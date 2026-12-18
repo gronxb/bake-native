@@ -602,22 +602,34 @@ extension BakeNativeRootView {
     panel.frame = CGRect(x: 8 + inset.left, y: max(8, inset.top), width: width, height: min(fit.height + 16, bounds.height / 2))
   }
 
+  @discardableResult
+  func handleMotionTick(nowMs: Double) -> UInt32 {
+    guard let d = doc else { return 0 }
+    let remaining = bake_doc_tick_motion(d, nowMs)
+    syncFixedWrapperBackdropAlpha()
+    if fitsContent {
+      updateContentHeightIfNeeded()
+    }
+    if BakeBackdropBlurLogic.shouldRefreshBackdropBlursOnMotionTick(
+      activeBlurViewCount: host.backdropBlurViews.allObjects.count,
+      remainingMotionCount: remaining
+    ) {
+      host.refreshBackdropBlurs(in: self)
+    }
+    if remaining == 0 {
+      motionDisplayLink?.invalidate()
+      motionDisplayLink = nil
+      schedulePostCommitChromeSync()
+    }
+    return remaining
+  }
+
   func updateMotionLink() {
     guard let doc else { return }
     let active = bake_doc_has_active_motion(doc) != 0
     if active && motionDisplayLink == nil {
       let link = BakeNativeDisplayLink(highRefreshRate: true) { [weak self] _ in
-        guard let self, let d = self.doc else { return }
-        let remaining = bake_doc_tick_motion(d, CACurrentMediaTime() * 1000.0)
-        self.syncFixedWrapperBackdropAlpha()
-        if self.fitsContent {
-          self.updateContentHeightIfNeeded()
-        }
-        if remaining == 0 {
-          self.motionDisplayLink?.invalidate()
-          self.motionDisplayLink = nil
-          self.schedulePostCommitChromeSync()
-        }
+        self?.handleMotionTick(nowMs: CACurrentMediaTime() * 1000.0)
       }
       link.add()
       motionDisplayLink = link

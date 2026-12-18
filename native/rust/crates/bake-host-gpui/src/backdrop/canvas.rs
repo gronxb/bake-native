@@ -9,6 +9,9 @@ use crate::scene::PaintRecord;
 
 /// Extract the effective CSS `backdrop-filter: blur(<px>)` radius from `rec`, if any.
 pub(crate) fn backdrop_blur_css_px(rec: &PaintRecord) -> Option<f32> {
+    if !(rec.opacity > 0.001) {
+        return None;
+    }
     let mut radius = 0.0f32;
     for op in &rec.css_effects.backdrop_filter {
         if let CssFilterOp::Blur(r) = *op {
@@ -225,13 +228,25 @@ impl BackdropCanvas {
         scissor: [i32; 4],
     ) {
         let op = opacity.clamp(0.0, 1.0);
-        if op <= 0.001 || sw == 0 || sh == 0 || src.len() < (sw as usize) * (sh as usize) * 4 {
+        let Some(req) = (sw as usize)
+            .checked_mul(sh as usize)
+            .and_then(|n| n.checked_mul(4))
+        else {
+            return;
+        };
+        if !(op > 0.001) || sw == 0 || sh == 0 || src.len() < req {
             return;
         }
-        let l = dx.max(scissor[0]);
-        let t = dy.max(scissor[1]);
-        let r = (dx + sw as i32).min(scissor[2]);
-        let b = (dy + sh as i32).min(scissor[3]);
+        let dx64 = i64::from(dx);
+        let dy64 = i64::from(dy);
+        let x0 = i64::from(self.x0);
+        let y0 = i64::from(self.y0);
+        let x1 = x0 + i64::from(self.w);
+        let y1 = y0 + i64::from(self.h);
+        let l = dx64.max(i64::from(scissor[0])).max(x0);
+        let t = dy64.max(i64::from(scissor[1])).max(y0);
+        let r = (dx64 + i64::from(sw)).min(i64::from(scissor[2])).min(x1);
+        let b = (dy64 + i64::from(sh)).min(i64::from(scissor[3])).min(y1);
         if r <= l || b <= t {
             return;
         }
@@ -239,11 +254,11 @@ impl BackdropCanvas {
         let stride = self.w as usize;
         let s_stride = sw as usize;
         for y in t..b {
-            let sy = (y - dy) as usize;
-            let row = ((y - self.y0) as usize) * stride;
+            let sy = (y - dy64) as usize;
+            let row = ((y - y0) as usize) * stride;
             let s_row = sy * s_stride;
             for x in l..r {
-                let sx = (x - dx) as usize;
+                let sx = (x - dx64) as usize;
                 let si = (s_row + sx) * 4;
                 let mut sa = src[si + 3] as u32;
                 if sa == 0 {
@@ -258,7 +273,96 @@ impl BackdropCanvas {
                 let sr = (src[si + 2] as u32 * sa + 127) / 255;
                 let sg = (src[si + 1] as u32 * sa + 127) / 255;
                 let sb = (src[si] as u32 * sa + 127) / 255;
-                let off = (row + (x - self.x0) as usize) * 4;
+                let off = (row + (x - x0) as usize) * 4;
+                if sa == 255 {
+                    self.rgba[off] = sr as u8;
+                    self.rgba[off + 1] = sg as u8;
+                    self.rgba[off + 2] = sb as u8;
+                    self.rgba[off + 3] = 255;
+                } else {
+                    let inv = 255 - sa;
+                    self.rgba[off] =
+                        (sr + (self.rgba[off] as u32 * inv + 127) / 255).min(255) as u8;
+                    self.rgba[off + 1] =
+                        (sg + (self.rgba[off + 1] as u32 * inv + 127) / 255).min(255) as u8;
+                    self.rgba[off + 2] =
+                        (sb + (self.rgba[off + 2] as u32 * inv + 127) / 255).min(255) as u8;
+                    self.rgba[off + 3] =
+                        (sa + (self.rgba[off + 3] as u32 * inv + 127) / 255).min(255) as u8;
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn blit_straight_bgra_scaled(
+        &mut self,
+        dx: i32,
+        dy: i32,
+        dw: u32,
+        dh: u32,
+        src_w: u32,
+        src_h: u32,
+        src: &[u8],
+        opacity: f32,
+        scissor: [i32; 4],
+    ) {
+        if dw == src_w && dh == src_h {
+            self.blit_straight_bgra(dx, dy, src_w, src_h, src, opacity, scissor);
+            return;
+        }
+        let op = opacity.clamp(0.0, 1.0);
+        let Some(req) = (src_w as usize)
+            .checked_mul(src_h as usize)
+            .and_then(|n| n.checked_mul(4))
+        else {
+            return;
+        };
+        if !(op > 0.001) || dw == 0 || dh == 0 || src_w == 0 || src_h == 0 || src.len() < req {
+            return;
+        }
+        let dx64 = i64::from(dx);
+        let dy64 = i64::from(dy);
+        let x0 = i64::from(self.x0);
+        let y0 = i64::from(self.y0);
+        let x1 = x0 + i64::from(self.w);
+        let y1 = y0 + i64::from(self.h);
+        let l = dx64.max(i64::from(scissor[0])).max(x0);
+        let t = dy64.max(i64::from(scissor[1])).max(y0);
+        let r = (dx64 + i64::from(dw)).min(i64::from(scissor[2])).min(x1);
+        let b = (dy64 + i64::from(dh)).min(i64::from(scissor[3])).min(y1);
+        if r <= l || b <= t {
+            return;
+        }
+        let op_u = (op * 255.0).round() as u32;
+        let stride = self.w as usize;
+        let s_stride = src_w as usize;
+        let sx_scale = src_w as f32 / dw as f32;
+        let sy_scale = src_h as f32 / dh as f32;
+        let max_sx = (src_w - 1) as usize;
+        let max_sy = (src_h - 1) as usize;
+        for y in t..b {
+            let sy = ((((y - dy64) as f32 + 0.5) * sy_scale).floor().max(0.0) as usize).min(max_sy);
+            let row = ((y - y0) as usize) * stride;
+            let s_row = sy * s_stride;
+            for x in l..r {
+                let sx =
+                    ((((x - dx64) as f32 + 0.5) * sx_scale).floor().max(0.0) as usize).min(max_sx);
+                let si = (s_row + sx) * 4;
+                let mut sa = src[si + 3] as u32;
+                if sa == 0 {
+                    continue;
+                }
+                if op_u < 255 {
+                    sa = (sa * op_u + 127) / 255;
+                    if sa == 0 {
+                        continue;
+                    }
+                }
+                let sr = (src[si + 2] as u32 * sa + 127) / 255;
+                let sg = (src[si + 1] as u32 * sa + 127) / 255;
+                let sb = (src[si] as u32 * sa + 127) / 255;
+                let off = (row + (x - x0) as usize) * 4;
                 if sa == 255 {
                     self.rgba[off] = sr as u8;
                     self.rgba[off + 1] = sg as u8;
@@ -423,5 +527,47 @@ mod tests {
         c.blit_straight_bgra(11, 21, 1, 1, &src, 1.0, sc);
         let cropped = c.crop_to_straight_bgra(11, 21, 1, 1).unwrap();
         assert_eq!(cropped.as_raw(), &[10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn backdrop_canvas_blits_scaled_straight_bgra_with_opacity_and_scissor() {
+        let mut c = BackdropCanvas::new(0, 0, 8, 8, 0xFF00_0000);
+        // 2x1 straight BGRA image: left pixel red (0, 0, 255, 255), right pixel blue (255, 0, 0, 255).
+        let src = [0u8, 0, 255, 255, 255, 0, 0, 255];
+        // Scale to 4x4 at (2, 2), clipped to x in [2..5) so rightmost column stays black.
+        c.blit_straight_bgra_scaled(2, 2, 4, 4, 2, 1, &src, 0.5, [2, 2, 5, 6]);
+        let left = c.crop_to_straight_bgra(2, 3, 1, 1).unwrap();
+        let right_clipped = c.crop_to_straight_bgra(5, 3, 1, 1).unwrap();
+        let right_inner = c.crop_to_straight_bgra(4, 3, 1, 1).unwrap();
+        // Straight BGRA output: left has R≈128 over black; right_inner has B≈128; clipped stays black.
+        assert!(left.as_raw()[2] > 100 && left.as_raw()[0] < 10);
+        assert!(right_inner.as_raw()[0] > 100 && right_inner.as_raw()[2] < 10);
+        assert_eq!(right_clipped.as_raw(), &[0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn backdrop_canvas_blit_handles_nan_opacity_oob_unclamped_scissor_and_zero_rects() {
+        let mut c = BackdropCanvas::new(10, 20, 4, 4, 0xFF00_0000);
+        let src = [0u8, 0, 255, 255, 255, 0, 0, 255];
+        let unclamped = [i32::MIN, i32::MIN, i32::MAX, i32::MAX];
+
+        // NaN opacity must be a safe no-op for both 1:1 and scaled blits.
+        c.blit_straight_bgra(10, 20, 2, 1, &src, f32::NAN, unclamped);
+        c.blit_straight_bgra_scaled(10, 20, 4, 4, 2, 1, &src, f32::NAN, unclamped);
+        assert_eq!(c.crop_to_straight_bgra(10, 20, 1, 1).unwrap().as_raw(), &[0, 0, 0, 255]);
+
+        // Zero dimensions, extreme overflow coordinates, and oversized src dimensions must not panic.
+        c.blit_straight_bgra_scaled(10, 20, 0, 4, 2, 1, &src, 1.0, unclamped);
+        c.blit_straight_bgra_scaled(10, 20, 4, 0, 2, 1, &src, 1.0, unclamped);
+        c.blit_straight_bgra_scaled(i32::MAX - 1, i32::MAX - 1, 100, 100, 2, 1, &src, 1.0, unclamped);
+        c.blit_straight_bgra_scaled(i32::MIN + 1, i32::MIN + 1, 100, 100, 2, 1, &src, 1.0, unclamped);
+        c.blit_straight_bgra(i32::MAX - 1, i32::MAX - 1, 100, 100, &src, 1.0, unclamped);
+        c.blit_straight_bgra_scaled(10, 20, 4, 4, u32::MAX, u32::MAX, &src, 1.0, unclamped);
+
+        // Negative/OOB origin extending partially onto the canvas with unclamped scissor clamps cleanly.
+        c.blit_straight_bgra_scaled(8, 18, 4, 4, 2, 1, &src, 1.0, unclamped);
+        // (10, 20) corresponds to x-dx=2 in dw=4 -> right half of 2x1 src (blue).
+        assert_eq!(c.crop_to_straight_bgra(10, 20, 1, 1).unwrap().as_raw(), &[255, 0, 0, 255]);
+        assert_eq!(c.crop_to_straight_bgra(13, 23, 1, 1).unwrap().as_raw(), &[0, 0, 0, 255]);
     }
 }

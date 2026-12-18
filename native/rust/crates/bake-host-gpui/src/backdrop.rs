@@ -17,11 +17,12 @@ use bake_core::paint_effects::blur_premul_rgba_mirror;
 use gpui::{App, Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
 use smallvec::smallvec;
 
-use crate::element::clamp_css_radii;
+use crate::element::{clamp_css_radii, compute_object_fit_box, paint_with_opacity};
 use crate::fonts::AppFontRegistry;
-use crate::images::SvgImageCache;
+use crate::images::{DecodedMedia, SvgImageCache};
 use crate::scene::{PaintContent, PaintRecord};
 
+pub(crate) use box_composite::shift_backdrop_records;
 pub(crate) use canvas::{BackdropCanvas, backdrop_blur_css_px, compute_capture_rect_px};
 
 use box_composite::{composite_record_box, fingerprint_backdrop};
@@ -80,8 +81,11 @@ pub(crate) fn paint_backdrop_blur(
     app_fonts: &Rc<RefCell<AppFontRegistry>>,
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
-    _cx: &mut App,
+    cx: &mut App,
 ) {
+    if !(target.opacity > 0.001) {
+        return;
+    }
     let scale = window.scale_factor().max(1.0);
     let vp_w: f32 = viewport_bounds.size.width.into();
     let vp_h: f32 = viewport_bounds.size.height.into();
@@ -98,7 +102,12 @@ pub(crate) fn paint_backdrop_blur(
         return;
     }
 
-    let key = fingerprint_backdrop(behind, target, cap, blur_css, scale, root_bg_argb);
+    let key = {
+        let cache = svg_cache.borrow();
+        fingerprint_backdrop(behind, target, cap, blur_css, scale, root_bg_argb, &|src| {
+            cache.media_dimensions_if_ready(src)
+        })
+    };
     let img = if let Some(cached) = svg_cache.borrow_mut().backdrops.get(key) {
         cached
     } else {
@@ -151,6 +160,107 @@ pub(crate) fn paint_backdrop_blur(
                         );
                     }
                 }
+                PaintContent::Image {
+                    src,
+                    object_fit,
+                    pos_x_pct,
+                    pos_x_px,
+                    pos_y_pct,
+                    pos_y_px,
+                    insets,
+                } if bg.opacity > 0.001 => {
+                    let content_x = bg.bounds.x + insets[3];
+                    let content_y = bg.bounds.y + insets[0];
+                    let content_w = (bg.bounds.w - insets[3] - insets[1]).max(0.0);
+                    let content_h = (bg.bounds.h - insets[0] - insets[2]).max(0.0);
+                    if content_w > 0.5 && content_h > 0.5 {
+                        let media = svg_cache
+                            .borrow_mut()
+                            .media_for_paint(src, || window.request_animation_frame());
+                        if let Some(media) = media {
+                            let (nat_w, nat_h) = match &media {
+                                DecodedMedia::Raster { width, height, .. } => {
+                                    ((*width).max(1) as f32, (*height).max(1) as f32)
+                                }
+                                DecodedMedia::Svg {
+                                    natural_w,
+                                    natural_h,
+                                    ..
+                                } => (*natural_w, *natural_h),
+                            };
+                            let (raw_dx, raw_dy, raw_dw, raw_dh) = compute_object_fit_box(
+                                nat_w,
+                                nat_h,
+                                content_w,
+                                content_h,
+                                *object_fit,
+                                *pos_x_pct,
+                                *pos_x_px,
+                                *pos_y_pct,
+                                *pos_y_px,
+                            );
+                            let box_l = (content_x * scale).floor() as i32;
+                            let box_t = (content_y * scale).floor() as i32;
+                            let box_r = ((content_x + content_w) * scale).ceil() as i32;
+                            let box_b = ((content_y + content_h) * scale).ceil() as i32;
+                            let img_scissor = [
+                                content_scissor[0].max(box_l),
+                                content_scissor[1].max(box_t),
+                                content_scissor[2].min(box_r),
+                                content_scissor[3].min(box_b),
+                            ];
+                            if img_scissor[2] > img_scissor[0] && img_scissor[3] > img_scissor[1] {
+                                let dx_px = ((content_x + raw_dx) * scale).round() as i32;
+                                let dy_px = ((content_y + raw_dy) * scale).round() as i32;
+                                let dw_px = (raw_dw * scale).round().max(1.0) as u32;
+                                let dh_px = (raw_dh * scale).round().max(1.0) as u32;
+                                match media {
+                                    DecodedMedia::Raster {
+                                        bgra_pixels,
+                                        width,
+                                        height,
+                                        ..
+                                    } => {
+                                        canvas.blit_straight_bgra_scaled(
+                                            dx_px,
+                                            dy_px,
+                                            dw_px,
+                                            dh_px,
+                                            width,
+                                            height,
+                                            &bgra_pixels,
+                                            bg.opacity,
+                                            img_scissor,
+                                        );
+                                    }
+                                    DecodedMedia::Svg { xml, .. } => {
+                                        if let Some((rw, rh, bgra)) = svg_cache
+                                            .borrow_mut()
+                                            .raster_svg_bgra(
+                                                &xml,
+                                                raw_dw,
+                                                raw_dh,
+                                                dw_px,
+                                                dh_px,
+                                                0xFF00_0000,
+                                            )
+                                        {
+                                            canvas.blit_straight_bgra(
+                                                dx_px,
+                                                dy_px,
+                                                rw,
+                                                rh,
+                                                &bgra,
+                                                bg.opacity,
+                                                img_scissor,
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -177,5 +287,20 @@ pub(crate) fn paint_backdrop_blur(
         bottom_right: px(clamped_r[2]),
         bottom_left: px(clamped_r[3]),
     };
-    let _ = window.paint_image(paint_bounds, corners, img, 0, false);
+    let draw_blur = |window: &mut Window, cx: &mut App| {
+        paint_with_opacity(target.opacity, paint_bounds, window, cx, |window, _cx| {
+            let _ = window.paint_image(paint_bounds, corners, img, 0, false);
+        });
+    };
+    if let Some(c) = target.clip_rect {
+        let mask_bounds = Bounds {
+            origin: point(origin.x + px(c.x), origin.y + px(c.y)),
+            size: size(px(c.w.max(0.0)), px(c.h.max(0.0))),
+        };
+        window.with_content_mask(Some(gpui::ContentMask { bounds: mask_bounds }), |window| {
+            draw_blur(window, cx);
+        });
+    } else {
+        draw_blur(window, cx);
+    }
 }

@@ -47,6 +47,8 @@ internal class RootDevState {
     var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     var motionCallbackPosted: Boolean = false
     var intrinsicCommitPending: Boolean = false
+    var tickMotionForTest: ((Double) -> Int)? = null
+    var backdropBlurFn: (java.nio.ByteBuffer, Int, Int, Float) -> Unit = BakeNativeRootView::blurBackdropMirror
 }
 
 internal fun BakeNativeRootView.onAfterNativeMutation() {
@@ -83,7 +85,7 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
                 snapshotRoot = pageScrollView,
                 fallbackBgArgb = fallbackBg,
                 density = density,
-                blurFn = BakeNativeRootView::blurBackdropMirror,
+                blurFn = devState.backdropBlurFn,
             )
         }
     } finally {
@@ -93,11 +95,17 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
 
 internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
     devState.motionCallbackPosted = false
-    val h = nativeHandle
-    if (h == 0L) return
     val nowMs = frameTimeNanos.toDouble() / 1_000_000.0
-    val remaining = jniTickMotion(h, nowMs)
+    val remaining = devState.tickMotionForTest?.invoke(nowMs) ?: run {
+        val h = nativeHandle
+        if (h == 0L) return
+        jniTickMotion(h, nowMs)
+    }
     updateFitsContentIfNeeded()
+    if (host.backdropBlurViews.isNotEmpty()) {
+        backdropBlurDirty = true
+        invalidate()
+    }
     if (remaining > 0) {
         if (decorOuterScrimView != null ||
             BakeStickyHelper.hasAnyFixed() ||

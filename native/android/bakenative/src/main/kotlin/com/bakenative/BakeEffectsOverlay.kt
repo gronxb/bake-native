@@ -348,7 +348,9 @@ internal fun refreshBackdropBlur(
     val state = target.backdropBlur ?: return
     val radiusDp = state.radiusDp
     if (radiusDp <= 0.05f || target.visibility != View.VISIBLE || target.alpha <= 0.01f) {
+        val hadBitmap = state.hasBitmap
         state.clearBitmap()
+        if (hadBitmap) target.invalidate()
         return
     }
     val rootW = snapshotRoot.width
@@ -358,7 +360,9 @@ internal fun refreshBackdropBlur(
     val padPx = ceil(sigmaPx * 3.0).toInt()
     val cap = rectInRoot?.let { computeBackdropCaptureBounds(it, rootW, rootH, padPx) }
     if (rectInRoot == null || cap == null) {
+        val hadBitmap = state.hasBitmap
         state.clearBitmap()
+        if (hadBitmap) target.invalidate()
         return
     }
     val cw = cap.width()
@@ -388,4 +392,5 @@ internal fun refreshBackdropBlur(
         offsetXPx = (cap.left - rectInRoot.left).toFloat(),
         offsetYPx = (cap.top - rectInRoot.top).toFloat(),
     )
+    target.invalidate()
 }

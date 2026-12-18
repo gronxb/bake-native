@@ -427,7 +427,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         }
         if (translationZ != tz) translationZ = tz
         updateWillNotDraw()
-        if (box.hasDrawableContent || overflowClip) {
+        if (box.hasDrawableContent || overflowClip || backdropBlur != null) {
             invalidate()
         }
     }

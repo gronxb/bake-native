@@ -96,6 +96,9 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
       suppressNativeBoxPaintForEffects()
       bakeLayoutEffectsHostLayer(of: self)
     }
+    if bakeAuxState(for: self, create: false)?.backdropBlurLayer != nil {
+      bakeLayoutBackdropBlurLayer(of: self)
+    }
   }
 
   func applyEffectsBitmap(

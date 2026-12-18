@@ -22,7 +22,7 @@ use super::media_chrome_paint::paint_bg_image;
 /// Paint GPUI primitives (`window.paint_image`, etc.) with hardware GPU opacity via
 /// `Interactivity`'s `base_style.opacity`, avoiding per-frame CPU pixel re-rasterization and
 /// GPU sprite-atlas re-uploads during `fade-in` / opacity animations.
-pub(super) fn paint_with_opacity(
+pub(crate) fn paint_with_opacity(
     opacity: f32,
     bounds: Bounds<Pixels>,
     window: &mut Window,

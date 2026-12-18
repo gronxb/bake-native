@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 @testable import BakeNativeKit
+import CBakeNativeRust
 import UIKit
 import XCTest
 
@@ -51,6 +52,188 @@ final class BackdropSnapshotTests: XCTestCase {
     root.setNeedsLayout()
     bakeRefreshBackdropBlur(for: scrim, in: root, radiusPt: 4)
     XCTAssertNotNil(scrim.superview?.layer.sublayers?.first { $0.contents != nil && $0 !== scrim.layer })
+    _ = window
+  }
+
+  private func sampleCenterRGB(of cgImage: CGImage) -> (r: UInt8, g: UInt8, b: UInt8) {
+    var pixel: [UInt8] = [0, 0, 0, 0]
+    let ctx = CGContext(
+      data: &pixel,
+      width: 1,
+      height: 1,
+      bitsPerComponent: 8,
+      bytesPerRow: 4,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )!
+    ctx.draw(cgImage, in: CGRect(x: -cgImage.width / 2, y: -cgImage.height / 2, width: cgImage.width, height: cgImage.height))
+    return (pixel[0], pixel[1], pixel[2])
+  }
+
+  func testOpacityAndTransformFastPathSyncBackdropBlurAndEffectsHostLayers() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+    let root = BakeView(frame: window.bounds)
+    root.backgroundColor = .white
+    let behind = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+    behind.backgroundColor = .red
+    let glass = BakeView(frame: CGRect(x: 20, y: 20, width: 120, height: 80))
+    root.addSubview(behind)
+    root.addSubview(glass)
+    window.addSubview(root)
+    window.isHidden = false
+    root.layoutIfNeeded()
+
+    var visual = bake_applied_visual()
+    visual.bg_argb = 0x1AFF_FFFF
+    visual.opacity = 1.0
+    visual.overflow_clip = 1
+    glass.applyVisual(visual)
+
+    bakeSetBackdropBlurRadius(4, on: glass)
+    bakeRefreshBackdropBlur(for: glass, in: root, radiusPt: 4)
+    let rgba: [UInt8] = Array(repeating: 255, count: 4 * 4 * 4)
+    rgba.withUnsafeBufferPointer { buf in
+      glass.applyEffectsBitmap(
+        padLeft: 4, padTop: 4, padRight: 4, padBottom: 4,
+        widthPx: 4, heightPx: 4, rgba: buf.baseAddress!, rgbaLen: buf.count,
+        scale: 1, suppressChildren: false
+      )
+    }
+
+    guard let blurLayer = bakeBackdropBlurLayer(of: glass, create: false),
+          let effectsHost = bakeAuxState(for: glass, create: false)?.effectsHostLayer
+    else {
+      XCTFail("expected both backdropBlurLayer and effectsHostLayer to exist")
+      return
+    }
+    XCTAssertEqual(blurLayer.opacity, 1.0, accuracy: 0.01)
+    XCTAssertEqual(effectsHost.opacity, 1.0, accuracy: 0.01)
+
+    // Opacity-only fast path in BakeView.applyVisual must propagate to both superlayer decorations.
+    visual.opacity = 0.25
+    glass.applyVisual(visual)
+    XCTAssertEqual(blurLayer.opacity, 0.25, accuracy: 0.01)
+    XCTAssertEqual(effectsHost.opacity, 0.25, accuracy: 0.01)
+
+    // Direct transform transition without an outer ring must also move both superlayer decorations.
+    var xform = bake_transform2d()
+    xform.a = 1
+    xform.d = 1
+    xform.tx = 18
+    xform.ty = -12
+    glass.applyDirectTransform(xform, ox: 50, oy: 50)
+    XCTAssertEqual(blurLayer.position.x, glass.layer.position.x, accuracy: 0.5)
+    XCTAssertEqual(blurLayer.position.y, glass.layer.position.y, accuracy: 0.5)
+    XCTAssertEqual(effectsHost.position.x, glass.layer.position.x, accuracy: 0.5)
+    XCTAssertEqual(effectsHost.position.y, glass.layer.position.y, accuracy: 0.5)
+
+    // Same-parent reordering (e.g. sendSubviewToBack) must keep blurLayer strictly below glass.layer.
+    root.sendSubviewToBack(glass)
+    bakeLayoutBackdropBlurLayer(of: glass)
+    if let sublayers = root.layer.sublayers,
+       let blurIdx = sublayers.firstIndex(of: blurLayer),
+       let glassIdx = sublayers.firstIndex(of: glass.layer)
+    {
+      XCTAssertLessThan(blurIdx, glassIdx)
+    } else {
+      XCTFail("expected both blurLayer and glass.layer in root.layer.sublayers")
+    }
+    _ = window
+  }
+
+  func testMotionTickRefreshesBackdropBlurForBehindAndSelfOpacityTransitions() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+    let root = BakeNativeRootView(frame: window.bounds)
+    root.backgroundColor = .white
+    window.addSubview(root)
+    window.isHidden = false
+    root.layoutIfNeeded()
+
+    let behind = BakeView(frame: CGRect(x: 20, y: 20, width: 120, height: 120))
+    behind.backgroundColor = .red
+    behind.alpha = 0
+    let glass = BakeView(frame: CGRect(x: 20, y: 20, width: 120, height: 120))
+    glass.backgroundColor = UIColor.white.withAlphaComponent(0.1)
+    glass.alpha = 0
+    root.pageContentViewForTesting.addSubview(behind)
+    root.pageContentViewForTesting.addSubview(glass)
+
+    bakeSetBackdropBlurRadius(4, on: glass)
+    root.host.backdropBlurViews.add(glass)
+
+    // Frame 0: glass alpha == 0 clears its blur layer.
+    root.host.refreshBackdropBlurs(in: root)
+    XCTAssertNil(bakeBackdropBlurLayer(of: glass, create: false))
+
+    // Mid-transition tick: both behind and glass rise to alpha 0.5.
+    behind.alpha = 0.5
+    glass.alpha = 0.5
+    root.handleMotionTick(nowMs: 50)
+    guard let midLayer = bakeBackdropBlurLayer(of: glass, create: false),
+          let midRaw = midLayer.contents
+    else {
+      XCTFail("expected backdropBlurLayer to be recreated during motion tick")
+      return
+    }
+    let midCG = midRaw as! CGImage
+    XCTAssertEqual(midLayer.opacity, 0.5, accuracy: 0.01)
+    let midRGB = sampleCenterRGB(of: midCG)
+    XCTAssertGreaterThan(midRGB.r, 200)
+    XCTAssertLessThan(midRGB.g, 190)
+
+    // Completion tick: both reach alpha 1.0.
+    behind.alpha = 1.0
+    glass.alpha = 1.0
+    root.handleMotionTick(nowMs: 300)
+    guard let endLayer = bakeBackdropBlurLayer(of: glass, create: false),
+          let endRaw = endLayer.contents
+    else {
+      XCTFail("expected backdropBlurLayer after transition completes")
+      return
+    }
+    let endCG = endRaw as! CGImage
+    XCTAssertEqual(endLayer.opacity, 1.0, accuracy: 0.01)
+    let endRGB = sampleCenterRGB(of: endCG)
+    XCTAssertGreaterThan(endRGB.r, 200)
+    XCTAssertLessThan(endRGB.g, 60)
+    _ = window
+  }
+
+  func testTransitioningSiblingStaysVisibleAboveBackdropBlurLayer() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+    let root = BakeNativeRootView(frame: window.bounds)
+    root.backgroundColor = .white
+    window.addSubview(root)
+    window.isHidden = false
+    root.layoutIfNeeded()
+
+    let glass = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 80))
+    glass.backgroundColor = UIColor.black.withAlphaComponent(0.15)
+    let toast = BakeView(frame: CGRect(x: 20, y: 20, width: 160, height: 80))
+    toast.backgroundColor = .green
+    toast.alpha = 0
+    toast.layer.zPosition = 20
+
+    root.pageContentViewForTesting.addSubview(glass)
+    root.pageContentViewForTesting.addSubview(toast)
+    bakeSetBackdropBlurRadius(6, on: glass)
+    root.host.backdropBlurViews.add(glass)
+
+    root.host.refreshBackdropBlurs(in: root)
+    toast.alpha = 1
+    root.handleMotionTick(nowMs: 250)
+
+    XCTAssertFalse(toast.isHidden)
+    XCTAssertEqual(toast.alpha, 1.0, accuracy: 0.01)
+    let blurLayer = bakeBackdropBlurLayer(of: glass, create: false)
+    XCTAssertNotNil(blurLayer)
+    if let blurLayer, let sublayers = glass.superview?.layer.sublayers,
+       let blurIdx = sublayers.firstIndex(of: blurLayer),
+       let glassIdx = sublayers.firstIndex(of: glass.layer)
+    {
+      XCTAssertLessThan(blurIdx, glassIdx)
+      XCTAssertLessThan(blurLayer.zPosition, toast.layer.zPosition)
+    }
     _ = window
   }
 }

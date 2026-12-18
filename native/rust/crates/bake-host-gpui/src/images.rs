@@ -117,6 +117,7 @@ pub(crate) struct CachedFontLine {
 pub struct SvgImageCache {
     pub(crate) decorations: crate::decorations::DecorationCache,
     pub(crate) backdrops: crate::backdrop::BackdropCache,
+    pub(crate) page_backdrop_snapshot: Option<(gpui::Point<gpui::Pixels>, Vec<crate::scene::PaintRecord>)>,
     #[cfg(target_os = "macos")]
     pub(crate) glyphs: crate::mac_glyphs::GlyphCache,
     pub(crate) font_lines: HashMap<crate::fonts::FontLineKey, Option<CachedFontLine>>,
@@ -138,6 +139,7 @@ impl Default for SvgImageCache {
         Self {
             decorations: Default::default(),
             backdrops: Default::default(),
+            page_backdrop_snapshot: None,
             canvases: HashMap::new(),
             #[cfg(target_os = "macos")]
             glyphs: Default::default(),
@@ -242,6 +244,30 @@ impl SvgImageCache {
             shared_media: Some(shared),
             ..Default::default()
         }
+    }
+
+    /// Read-only check for whether `src` is already decoded and its natural pixel dimensions.
+    pub(crate) fn media_dimensions_if_ready(&self, src: &str) -> Option<(u32, u32)> {
+        let dims = |m: &DecodedMedia| match m {
+            DecodedMedia::Raster { width, height, .. } => (*width, *height),
+            DecodedMedia::Svg {
+                natural_w,
+                natural_h,
+                ..
+            } => (
+                (natural_w.round() as u32).max(1),
+                (natural_h.round() as u32).max(1),
+            ),
+        };
+        if let Some(shared) = &self.shared_media {
+            if let Some(MediaCacheEntry::Ready(m)) = shared.get(src) {
+                return Some(dims(&m));
+            }
+        }
+        self.media
+            .get(src)
+            .and_then(|opt| opt.as_ref())
+            .map(dims)
     }
 
     /// Non-blocking media lookup: checks the shared background-decoded cache first.
