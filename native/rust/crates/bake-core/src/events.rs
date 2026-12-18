@@ -150,103 +150,8 @@ unsafe fn clear_ancestor_flag(mut node: *mut Node, flag: ElementState) {
     }
 }
 
-pub(crate) fn can_lift(node: &Node) -> bool {
-    use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE};
-    let style = &node.computed;
-    style.position == POSITION_FIXED
-        || node.element_state.contains(ElementState::POPOVER_OPEN)
-        || (style.z_index > 0 && matches!(style.position, POSITION_ABSOLUTE | POSITION_RELATIVE))
-}
-
-pub(crate) unsafe fn lifts_to_root(node: *const Node, overlays: &OverlayStack) -> bool {
-    use crate::sticky::{POSITION_FIXED, POSITION_STICKY};
-    if !can_lift(&*node) {
-        return false;
-    }
-    // A popover belongs to the top layer, even in a clipping or transformed
-    // stacking context. A native modal owns a separate window and its contents.
-    if overlays.is_open(node) && !overlays.is_modal(node) {
-        let mut p = (*node).parent;
-        while !p.is_null() && !(*p).is_root {
-            if (*p).removed || (*p).computed.is_hidden() || overlays.is_modal(p) {
-                return false;
-            }
-            p = (*p).parent;
-        }
-        return !p.is_null();
-    }
-    let fixed = (*node).computed.position == POSITION_FIXED;
-    let mut p = (*node).parent;
-    while !p.is_null() && !(*p).is_root {
-        let n = &*p;
-        let style = &n.computed;
-        if n.removed || style.is_hidden() || style.establishes_fixed_cb()
-            || style.opacity < 1.0 || style.z_index != 0 || style.inherited.pointer_events == 3
-            || matches!(style.position, POSITION_FIXED | POSITION_STICKY)
-            || n.css_computed.as_ref().is_some_and(|css| {
-                css.z_index.is_some() || css.c1.isolation == bake_css::CssIsolation::Isolate
-            })
-            || (!fixed && (style.overflow_x != 0 || style.overflow_y != 0))
-            || n.effective_view_kind() == crate::tags::VIEW_KIND_LIST
-            || n.kind == Tag::Dialog || overlays.is_open(p)
-        {
-            return false;
-        }
-        p = n.parent;
-    }
-    !p.is_null()
-}
-
-/// CSS stack level zero paints positioned boxes and stacking contexts after normal flow.
-pub(crate) fn paints_above_flow(node: &Node) -> bool {
-    let style = &node.computed;
-    style.position != crate::sticky::POSITION_STATIC || style.opacity < 1.0
-        || style.establishes_fixed_cb() || node.css_computed.as_ref().is_some_and(|css| {
-            css.c1.isolation == bake_css::CssIsolation::Isolate
-        })
-}
-
-/// Painting and hit testing use the same back-to-front order. Plain wrappers do not trap
-/// a positioned menu. Viewport-fixed content and the top layer also escape overflow clips.
-pub unsafe fn paint_children(parent: *const Node, overlays: &OverlayStack) -> Vec<*mut Node> {
-    use crate::tags::{DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_FLEX};
-
-    unsafe fn collect(parent: *const Node, overlays: &OverlayStack, out: &mut Vec<*mut Node>) {
-        for &child in &(*parent).children {
-            if lifts_to_root(child, overlays) {
-                out.push(child);
-                if overlays.entries.is_empty() {
-                    continue;
-                }
-            }
-            if (*child).applied.has_lift_candidate {
-                collect(child, overlays, out);
-            }
-        }
-    }
-
-    let mut children = Vec::with_capacity((*parent).children.len());
-    for &child in &(*parent).children {
-        if (*parent).is_root {
-            children.push(child);
-            if (*child).applied.has_lift_candidate {
-                collect(child, overlays, &mut children);
-            }
-        } else if !lifts_to_root(child, overlays) {
-            children.push(child);
-        }
-    }
-    // At stack level zero, positioned boxes and stacking contexts paint after
-    // in-flow content. Flex and grid use order-modified document order for ties.
-    let ordered = matches!((*parent).computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID);
-    children.sort_by_key(|&c| {
-        let style = &(*c).computed;
-        let positioned = paints_above_flow(&*c)
-            || (ordered && (*c).css_computed.as_ref().is_some_and(|css| css.z_index.is_some()));
-        (style.z_index, style.z_index == 0 && positioned, if ordered { style.order } else { 0 })
-    });
-    children
-}
+pub(crate) use crate::paint_order::paints_above_flow;
+pub use crate::paint_order::paint_children;
 
 /// 2D hit-test at `(x, y)` in root logical coordinates.
 /// Respects top-layer modals, z-index stacking, overflow clipping, 2D transforms,
@@ -340,9 +245,12 @@ unsafe fn hit_test_node(
         for child in paint_children(node, overlays).into_iter().rev() {
             let hit = if (*child).parent == node {
                 hit_test_node(child, child_x, child_y, next_sx, next_sy, overlays)
-            } else {
+            } else if overlays.is_open(child) {
                 let (ox, oy) = absolute_origin(child);
                 hit_test_node(child, px - ox, py - oy, 0.0, 0.0, overlays)
+            } else {
+                let (ox, oy) = crate::paint_order::lifted_parent_offset(child, node);
+                hit_test_node(child, child_x - ox, child_y - oy, next_sx, next_sy, overlays)
             };
             if !hit.is_null() {
                 return hit;

@@ -7,6 +7,7 @@ mod attributes;
 mod commit;
 mod computed_style;
 mod host_apply;
+mod host_lift;
 mod inline_ifc;
 mod interaction;
 mod layout_dump;
