@@ -315,6 +315,29 @@ enum BakeRootLayoutLogic {
       && abs(frameInVC.maxY - vcBoundsSize.height) <= 0.5
       && frameInVC.minY <= vcSafeAreaTop + 0.5
   }
+
+  /// Post-commit actions for `BakeNativeRootView` after a native document commit completes.
+  /// Motion link sync must still run when `hostCalls == 0 && layoutMs == 0` if motion is active
+  /// (e.g., an inline-only `opacity`/`transform` transition that holds Frame 0 at the previous
+  /// applied value) or if an existing motion link needs to tear down after cancellation.
+  static func postCommitActions(
+    hostCalls: UInt32,
+    layoutMs: Double,
+    hasActiveMotion: Bool,
+    hasMotionLink: Bool
+  ) -> BakePostCommitActions {
+    let didMutateHostOrLayout = hostCalls > 0 || layoutMs > 0
+    return BakePostCommitActions(
+      syncChrome: didMutateHostOrLayout,
+      updateMotionLink: didMutateHostOrLayout || hasActiveMotion || hasMotionLink
+    )
+  }
+}
+
+/// Decisions made after a native commit finishes.
+struct BakePostCommitActions: Equatable, Sendable {
+  var syncChrome: Bool
+  var updateMotionLink: Bool
 }
 
 /// Single keyboard lifecycle event descriptor emitted to JS.

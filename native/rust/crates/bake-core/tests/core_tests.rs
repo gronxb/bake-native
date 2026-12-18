@@ -3270,3 +3270,78 @@ fn view_lookup_scoped_to_a_page_finds_its_own_same_id_element() {
         assert!(doc.view_by_id_within("detail", "missing").is_null());
     }
 }
+
+#[test]
+fn inline_only_opacity_and_transform_transitions_hold_frame_zero_and_advance_to_target() {
+    let mut fh = FullHost::default();
+    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    let doc_ptr: *mut Doc = &mut *doc;
+    unsafe {
+        doc.load_stylesheet(
+            ".mover { width: 80px; height: 40px; transition: opacity 200ms linear, transform 200ms linear; }",
+        );
+
+        let class_node = doc.create_node(Tag::Div);
+        doc.set_class_list(class_node, "mover");
+        doc.set_style(class_node, StyleKey::Opacity, 0.2, UNIT_POINT);
+        doc.set_style(class_node, StyleKey::TranslateX, 0.0, UNIT_POINT);
+        doc.insert_node(doc.root, class_node, std::ptr::null_mut());
+
+        let inline_node = doc.create_node(Tag::Div);
+        doc.set_attr(
+            inline_node,
+            "style",
+            Some("transition: opacity 200ms linear, transform 200ms linear;"),
+        );
+        doc.set_style(inline_node, StyleKey::Width, 80.0, UNIT_POINT);
+        doc.set_style(inline_node, StyleKey::Height, 40.0, UNIT_POINT);
+        doc.set_style(inline_node, StyleKey::Opacity, 0.25, UNIT_POINT);
+        doc.set_style(inline_node, StyleKey::TranslateX, 0.0, UNIT_POINT);
+        doc.insert_node(doc.root, inline_node, std::ptr::null_mut());
+
+        let initial = doc.commit(390.0, 844.0);
+        assert!(initial.host_calls > 0);
+        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 0);
+
+        // Mutate ONLY inline opacity + translateX (no class/layout/attr change)
+        doc.set_style(class_node, StyleKey::Opacity, 0.9, UNIT_POINT);
+        doc.set_style(class_node, StyleKey::TranslateX, 40.0, UNIT_POINT);
+        doc.set_style(inline_node, StyleKey::Opacity, 1.0, UNIT_POINT);
+        doc.set_style(inline_node, StyleKey::TranslateX, 60.0, UNIT_POINT);
+
+        let stats = doc.commit(390.0, 844.0);
+        assert_eq!(stats.host_calls, 0, "Frame 0 holds previous applied values");
+        assert_eq!(stats.layout_ms, 0.0, "inline opacity/transform does not dirty layout");
+        assert_eq!(
+            bake_core::ffi::bake_doc_has_active_motion(doc_ptr),
+            1,
+            "transitions must be active immediately after commit"
+        );
+        assert!(((*class_node).computed.opacity - 0.2).abs() < 1e-4);
+        assert!(((*class_node).computed.transform.tx - 0.0).abs() < 1e-4);
+        assert!(((*inline_node).computed.opacity - 0.25).abs() < 1e-4);
+        assert!(((*inline_node).computed.transform.tx - 0.0).abs() < 1e-4);
+
+        // First motion tick anchors start_ms at 1000ms
+        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1000.0);
+        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 1);
+
+        // Midpoint at 1100ms (t = 0.5 linear)
+        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1100.0);
+        assert!(((*class_node).computed.opacity - 0.55).abs() < 1e-3);
+        assert!(((*class_node).computed.transform.tx - 20.0).abs() < 1e-2);
+        assert!(((*inline_node).computed.opacity - 0.625).abs() < 1e-3);
+        assert!(((*inline_node).computed.transform.tx - 30.0).abs() < 1e-2);
+        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 1);
+
+        // Completion at 1200ms (t = 1.0)
+        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1200.0);
+        assert!(((*class_node).computed.opacity - 0.9).abs() < 1e-4);
+        assert!(((*class_node).computed.transform.tx - 40.0).abs() < 1e-3);
+        assert!(((*inline_node).computed.opacity - 1.0).abs() < 1e-4);
+        assert!(((*inline_node).computed.transform.tx - 60.0).abs() < 1e-3);
+        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 0);
+        assert!(fh.motion_ends.contains(&(false, "opacity".to_owned())));
+        assert!(fh.motion_ends.contains(&(false, "transform".to_owned())));
+    }
+}

@@ -819,4 +819,42 @@ final class BakeRootLayoutLogicTests: XCTestCase {
       )
     )
   }
+
+  func testPostCommitActionsUpdatesMotionLinkWhenHostCallsAndLayoutAreZeroAndMotionIsActive() {
+    let inlineMotionStart = BakeRootLayoutLogic.postCommitActions(
+      hostCalls: 0,
+      layoutMs: 0,
+      hasActiveMotion: true,
+      hasMotionLink: false
+    )
+    XCTAssertFalse(inlineMotionStart.syncChrome)
+    XCTAssertTrue(inlineMotionStart.updateMotionLink)
+
+    let motionCancelled = BakeRootLayoutLogic.postCommitActions(
+      hostCalls: 0,
+      layoutMs: 0,
+      hasActiveMotion: false,
+      hasMotionLink: true
+    )
+    XCTAssertFalse(motionCancelled.syncChrome)
+    XCTAssertTrue(motionCancelled.updateMotionLink)
+
+    let idle = BakeRootLayoutLogic.postCommitActions(
+      hostCalls: 0,
+      layoutMs: 0,
+      hasActiveMotion: false,
+      hasMotionLink: false
+    )
+    XCTAssertFalse(idle.syncChrome)
+    XCTAssertFalse(idle.updateMotionLink)
+
+    let hostMutated = BakeRootLayoutLogic.postCommitActions(
+      hostCalls: 1,
+      layoutMs: 0,
+      hasActiveMotion: false,
+      hasMotionLink: false
+    )
+    XCTAssertTrue(hostMutated.syncChrome)
+    XCTAssertTrue(hostMutated.updateMotionLink)
+  }
 }

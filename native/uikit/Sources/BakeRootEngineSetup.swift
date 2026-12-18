@@ -207,8 +207,16 @@ extension BakeNativeRootView {
           }
         }
       }
-      if total.host_calls > 0 || total.layout_ms > 0 {
+      let actions = BakeRootLayoutLogic.postCommitActions(
+        hostCalls: total.host_calls,
+        layoutMs: total.layout_ms,
+        hasActiveMotion: self.doc.map { bake_doc_has_active_motion($0) != 0 } ?? false,
+        hasMotionLink: self.motionDisplayLink != nil
+      )
+      if actions.syncChrome {
         self.schedulePostCommitChromeSync()
+      }
+      if actions.updateMotionLink {
         self.updateMotionLink()
       }
     }
@@ -418,10 +426,19 @@ extension BakeNativeRootView {
       self.intrinsicCommitScheduled = false
       guard let doc = self.doc, self.viewportSize.width > 0, self.viewportSize.height > 0 else { return }
       let settled = self.settlePendingLayoutUpdates(doc: doc)
-      guard settled.host_calls > 0 || settled.layout_ms > 0 else { return }
-      self.metrics.lastLayoutMs = settled.layout_ms
-      self.metrics.lastHostCalls = settled.host_calls
-      self.syncPostCommitChrome()
+      let actions = BakeRootLayoutLogic.postCommitActions(
+        hostCalls: settled.host_calls,
+        layoutMs: settled.layout_ms,
+        hasActiveMotion: bake_doc_has_active_motion(doc) != 0,
+        hasMotionLink: self.motionDisplayLink != nil
+      )
+      if actions.syncChrome {
+        self.metrics.lastLayoutMs = settled.layout_ms
+        self.metrics.lastHostCalls = settled.host_calls
+        self.syncPostCommitChrome()
+      } else if actions.updateMotionLink {
+        self.updateMotionLink()
+      }
     }
   }
 
