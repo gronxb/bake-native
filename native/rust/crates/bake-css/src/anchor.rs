@@ -176,6 +176,7 @@ impl AnchorRefs {
             Some(Length::Px(v)) => format!("px{v}"),
             Some(Length::Percent(v)) => format!("pc{v}"),
             Some(Length::Calc { px, percent }) => format!("ca{px}/{percent}"),
+            Some(Length::Math(id)) => format!("ma{}", id.format_css().replace(' ', "_")),
             Some(Length::Auto) => "au".to_owned(),
             Some(Length::None) => "no".to_owned(),
         };
@@ -209,6 +210,12 @@ impl AnchorRefs {
                 _ if t.starts_with("ca") => {
                     let (a, b) = t[2..].split_once('/')?;
                     Some(Length::Calc { px: a.parse().ok()?, percent: b.parse().ok()? })
+                }
+                _ if t.starts_with("ma") => {
+                    let raw = t[2..].replace('_', " ");
+                    let expr = lengths::parse_math_len(&raw)?;
+                    let c = LenCtx { em: 0.0, rem: 0.0, vw: 0.0, vh: 0.0 };
+                    Some(c.length_expr(&expr))
                 }
                 _ => return None,
             })

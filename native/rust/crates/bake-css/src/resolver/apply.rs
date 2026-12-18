@@ -376,7 +376,7 @@ impl StyleResolver {
             Spec::Raw(r) if matches!(p, P::BoxShadow | P::TextShadow | P::Filter | P::BackdropFilter) => {
                 let current = s.color;
                 let scheme = s.color_scheme;
-                let len = |t: &str| lengths::lin(t).filter(|l| !l.has_pct).map(|l| c.length_lin(&l).resolve(Some(0.0)).unwrap_or(0.0));
+                let len = |t: &str| lengths::parse_math_len(t).filter(|e| !e.has_pct()).map(|e| c.length_expr(&e).resolve(Some(0.0)).unwrap_or(0.0));
                 let col = |t: &str| colors::parse(t).map(|cs| cs.resolve(current, scheme));
                 match (p, r) {
                     (P::Filter, Some(r)) => crate::rare_set!(s.fx, filter, crate::effects::filters(r, &len, &col, current).unwrap_or_default()),
@@ -398,7 +398,7 @@ impl StyleResolver {
             Spec::Raw(Some(r)) if matches!(p, P::ObjectFit | P::ObjectPosition | P::BackgroundSize | P::BackgroundPosition | P::BackgroundRepeat) => {
                 // Image properties: validated at parse time, computed here.
                 use crate::images as im;
-                let len = |t: &str| lengths::lin(t).map(|l| c.length_lin(&l));
+                let len = |t: &str| lengths::parse_math_len(t).map(|e| c.length_expr(&e));
                 match p {
                     P::ObjectFit => crate::rare_set!(s.bg, object_fit, im::CssObjectFit::from_keyword(r).unwrap_or_default()),
                     P::ObjectPosition => crate::rare_set!(s.bg, object_position, im::parse_position(r, &len).unwrap_or(im::CssImagePosition::CENTER)),
@@ -425,7 +425,7 @@ impl StyleResolver {
                     let g = r.as_ref().and_then(|r| {
                         gradients::any(
                             r,
-                            &|t| lengths::lin(t).map(|l| c.length_lin(&l)),
+                            &|t| lengths::parse_math_len(t).map(|e| c.length_expr(&e)),
                             &|t| colors::parse(t).map(|cs| cs.resolve(current, scheme)),
                         )
                     });

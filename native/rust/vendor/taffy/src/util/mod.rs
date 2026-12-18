@@ -48,6 +48,37 @@ pub fn set_layout_units(on: bool) {
     LAYOUT_UNITS.store(on, core::sync::atomic::Ordering::Relaxed);
 }
 
+/// Custom calc resolver callback for non-linear CSS math expressions (`min()`, `max()`, `clamp()`).
+#[cfg(all(feature = "calc", feature = "std"))]
+static CUSTOM_CALC_RESOLVER: std::sync::OnceLock<fn(u32, f32) -> f32> = std::sync::OnceLock::new();
+
+/// Registers the custom calc resolver used for handles created by [`custom_calc_handle`].
+#[cfg(all(feature = "calc", feature = "std"))]
+pub fn set_custom_calc_resolver(resolver: fn(u32, f32) -> f32) {
+    let _ = CUSTOM_CALC_RESOLVER.set(resolver);
+}
+
+/// Encodes a non-zero custom calc expression ID (`1 <= id < 2^29`) into a [`CalcHandle`].
+/// High 32 bits are zero, distinguishing it from [`length_percentage_calc`] (whose high 32 bits
+/// hold a non-zero `f32` fraction).
+#[cfg(feature = "calc")]
+pub fn custom_calc_handle(id: u32) -> crate::style::CalcHandle {
+    assert!(id > 0 && id < (1 << 29), "custom_calc_handle id out of 29-bit range: {id}");
+    crate::style::CalcHandle::from_bits(u64::from(id) << 3)
+}
+
+/// Returns the custom calc expression ID if `handle` was created by [`custom_calc_handle`].
+#[cfg(feature = "calc")]
+pub fn custom_calc_id(handle: crate::style::CalcHandle) -> Option<u32> {
+    let bits = handle.to_bits();
+    if (bits >> 32) == 0 {
+        let id = (bits as u32) >> 3;
+        if id > 0 { Some(id) } else { None }
+    } else {
+        None
+    }
+}
+
 /// OCT patch 10: a `calc(<length> + <percentage>)` as a [`CalcHandle`] that carries its value
 /// in its bits (no side table): the percentage as a fraction (an `f32`, the high 32 bits, never
 /// zero: a calc without a percentage is a plain length) and the length in whole 1/64 px (the low
@@ -60,10 +91,17 @@ pub fn length_percentage_calc(px: f32, fraction: f32) -> crate::style::CalcHandl
     crate::style::CalcHandle::from_bits(bits)
 }
 
-/// OCT patch 10: resolves a [`length_percentage_calc`] handle against a percentage basis as Blink
-/// does (`CalculationValue::Evaluate` in float, then one LayoutUnit truncation).
+/// OCT patch 10: resolves a [`length_percentage_calc`] or [`custom_calc_handle`] handle against a
+/// percentage basis as Blink does (`CalculationValue::Evaluate` in float, then one LayoutUnit truncation).
 #[cfg(feature = "calc")]
 pub fn resolve_length_percentage_calc(handle: crate::style::CalcHandle, basis: f32) -> f32 {
+    if let Some(id) = custom_calc_id(handle) {
+        #[cfg(feature = "std")]
+        if let Some(resolver) = CUSTOM_CALC_RESOLVER.get() {
+            return layout_unit(resolver(id, basis));
+        }
+        return 0.0;
+    }
     let bits = handle.to_bits();
     let fraction = f32::from_bits((bits >> 32) as u32);
     let px = ((bits as u32) as i32 >> 3) as f32 / 64.0;

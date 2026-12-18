@@ -222,6 +222,7 @@ pub(crate) fn resolve_dim_px(dim: Dim, ref_size: f32) -> f32 {
         Dim::Point(v) => v,
         Dim::Percent(p) => p * ref_size * 0.01,
         Dim::Calc(px, pct) => px + pct * ref_size * 0.01,
+        Dim::Math(id) => id.eval(f64::from(ref_size)) as f32,
         Dim::Auto => 0.0,
     }
 }
@@ -363,6 +364,12 @@ mod tests {
         assert_eq!(resolve_dim_px(Dim::Point(12.0), 400.0), 12.0);
         assert_eq!(resolve_dim_px(Dim::Percent(25.0), 400.0), 100.0);
         assert_eq!(resolve_dim_px(Dim::Calc(8.0, 50.0), 200.0), 108.0);
+        let math_id = bake_css::MathId::intern(bake_css::MathExpr::Min(vec![
+            bake_css::MathExpr::linear(100.0, 0.0),
+            bake_css::MathExpr::linear(0.0, 50.0),
+        ]));
+        assert_eq!(resolve_dim_px(Dim::Math(math_id), 400.0), 100.0);
+        assert_eq!(resolve_dim_px(Dim::Math(math_id), 120.0), 60.0);
         assert_eq!(resolve_dim_px(Dim::Auto, 400.0), 0.0);
     }
 

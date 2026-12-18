@@ -1,2 +1,0 @@
-/* expect: css-math-mixed */
-.a { width: min(100%, 640px); }

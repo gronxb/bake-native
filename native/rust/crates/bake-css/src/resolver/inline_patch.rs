@@ -47,7 +47,7 @@ impl StyleResolver {
             vw: self.environment.viewport_width,
             vh: self.environment.viewport_height,
         };
-        let ops = motion::transform(raw, &|t| lengths::lin(t).map(|l| ctx.length_lin(&l)))?;
+        let ops = motion::transform(raw, &|t| lengths::parse_math_len(t).map(|e| ctx.length_expr(&e)))?;
         Some((ops, raw))
     }
 

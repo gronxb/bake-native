@@ -24,6 +24,7 @@ pub fn resolve_underline_offset(offset: Length, font_size: f32) -> Option<f32> {
         Length::Px(px) => Some(px as f32),
         Length::Percent(pct) => Some((pct as f32 / 100.0) * font_size),
         Length::Calc { px, percent } => Some(px as f32 + (percent as f32 / 100.0) * font_size),
+        Length::Math(id) => Some(id.eval(f64::from(font_size)) as f32),
     }
 }
 

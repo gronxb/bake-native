@@ -807,7 +807,7 @@ impl<'a> Linter<'a> {
             }
             let allows_blur = self.target.is_some_and(|t| !support::BACKDROP_BLUR_PENDING_TARGETS.contains(&t));
             if allows_blur {
-                let any_len = |s: &str| crate::lengths::lin(s).is_some().then_some(0.0);
+                let any_len = |s: &str| crate::lengths::parse_math_len(s).is_some().then_some(0.0);
                 let any_col = |s: &str| crate::colors::parse(s).map(|_| crate::Rgba::rgb(0.0, 0.0, 0.0));
                 let mut ok = true;
                 for candidate in substitutions(&value, self.vars, 0) {

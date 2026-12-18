@@ -914,9 +914,9 @@ impl Doc {
             {
                 if let Some((above, below)) = self.strut_room(node) {
                     let add = |d: Dim, e: f32| match d {
-                        Dim::Point(v) => Dim::Point(v + e),
-                        Dim::Percent(p) => Dim::Calc(e, p),
+                        Dim::Point(v) => Dim::Point(v + e), Dim::Percent(p) => Dim::Calc(e, p),
                         Dim::Calc(v, p) => Dim::Calc(v + e, p),
+                        Dim::Math(id) => Dim::Math(id.add_px(f64::from(e))),
                         Dim::Auto => Dim::Point(e),
                     };
                     if above > 0.0 {

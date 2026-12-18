@@ -18,7 +18,7 @@ impl StyleResolver {
     pub(super) fn resolve_motion(&self, s: &mut ComputedStyle, c: &LenCtx, custom: &HashMap<String, String>) {
         let raw: Vec<(usize, String)> = std::mem::take(&mut s.motion_raw);
         let get = |p: Prop| raw.iter().find(|(k, _)| *k == p.idx()).map(|(_, v)| v.as_str());
-        let len = |t: &str| lengths::lin(t).map(|l| c.length_lin(&l));
+        let len = |t: &str| lengths::parse_math_len(t).map(|e| c.length_expr(&e));
         if let Some(t) = get(Prop::Transform) {
             s.set_own_transform(motion::transform(t, &len).unwrap_or_default());
         }
@@ -121,16 +121,16 @@ fn frames(
             match text::lower(name).as_str() {
                 "opacity" => v.opacity = motion::number(&value).map(|x| smin(1.0, smax(0.0, x))),
                 "transform" | "-webkit-transform" => {
-                    ch.own = motion::transform(&value, &|t| lengths::lin(t).map(|l| c.length_lin(&l)))
+                    ch.own = motion::transform(&value, &|t| lengths::parse_math_len(t).map(|e| c.length_expr(&e)))
                 }
                 "height" => {
                     v.height = if text::lower(text::trim(&value)) == "auto" {
                         Some(Length::Auto)
                     } else {
-                        lengths::lin(&value).map(|l| c.length_lin(&l))
+                        lengths::parse_math_len(&value).map(|e| c.length_expr(&e))
                     }
                 }
-                "translate" => ch.translate = motion::translate_property(&value, &|t| lengths::lin(t).map(|l| c.length_lin(&l))),
+                "translate" => ch.translate = motion::translate_property(&value, &|t| lengths::parse_math_len(t).map(|e| c.length_expr(&e))),
                 "rotate" => ch.rotate = motion::rotate_property(&value),
                 "scale" => ch.scale = motion::scale_property(&value),
                 "background-color" | "background" => {
@@ -165,7 +165,7 @@ fn frames(
                     let current = s.color;
                     let scheme = s.color_scheme;
                     let len = |t: &str| {
-                        lengths::lin(t).filter(|l| !l.has_pct).map(|l| c.length_lin(&l).resolve(Some(0.0)).unwrap_or(0.0))
+                        lengths::parse_math_len(t).filter(|e| !e.has_pct()).map(|e| c.length_expr(&e).resolve(Some(0.0)).unwrap_or(0.0))
                     };
                     let col = |t: &str| colors::parse(t).map(|cs| cs.resolve(current, scheme));
                     if p == "filter" {
@@ -279,6 +279,13 @@ fn compose_frame_transforms(out: &mut [KeyframeValues], channels: &[FrameTransfo
         pts
     }
     let lerp = |a: f64, b: f64, u: f64| a + (b - a) * u;
+    let to_math_expr = |l: Length| match l {
+        Length::Px(v) => crate::math_expr::MathExpr::linear(v, 0.0),
+        Length::Percent(p) => crate::math_expr::MathExpr::linear(0.0, p),
+        Length::Calc { px, percent } => crate::math_expr::MathExpr::linear(px, percent),
+        Length::Math(id) => id.expr(),
+        Length::Auto | Length::None => crate::math_expr::MathExpr::linear(0.0, 0.0),
+    };
     let len_parts = |l: Length| match l {
         Length::Px(v) => (v, 0.0),
         Length::Percent(p) => (0.0, p),
@@ -286,6 +293,25 @@ fn compose_frame_transforms(out: &mut [KeyframeValues], channels: &[FrameTransfo
         _ => (0.0, 0.0),
     };
     let mix_len = move |a: Length, b: Length, u: f64| {
+        if matches!(a, Length::Math(_)) || matches!(b, Length::Math(_)) {
+            let expr = crate::math_expr::MathExpr::Add(
+                Box::new(crate::math_expr::MathExpr::Scale(1.0 - u, Box::new(to_math_expr(a)))),
+                Box::new(crate::math_expr::MathExpr::Scale(u, Box::new(to_math_expr(b)))),
+            )
+            .simplify();
+            return match expr {
+                crate::math_expr::MathExpr::Linear { px, percent } => {
+                    if percent == 0.0 {
+                        Length::Px(px)
+                    } else if px == 0.0 {
+                        Length::Percent(percent)
+                    } else {
+                        Length::Calc { px, percent }
+                    }
+                }
+                other => Length::Math(crate::math_expr::MathId::intern(other)),
+            };
+        }
         let ((ap, aq), (bp, bq)) = (len_parts(a), len_parts(b));
         let (px, pc) = (lerp(ap, bp, u), lerp(aq, bq, u));
         if pc == 0.0 { Length::Px(px) } else if px == 0.0 { Length::Percent(pc) } else { Length::Calc { px, percent: pc } }
@@ -349,5 +375,31 @@ mod tests {
         let channels = vec![FrameTransforms { own: Some(vec![TransformOp::Rotate(45.0)]), ..Default::default() }];
         compose_frame_transforms(&mut out, &channels, &base);
         assert_eq!(out[0].transform, Some(vec![TransformOp::Rotate(45.0)]));
+    }
+
+    #[test]
+    fn compose_frame_transforms_interpolates_math_translate() {
+        let base = ComputedStyle::default();
+        let math_x = crate::math_expr::MathId::intern(crate::math_expr::MathExpr::Min(vec![
+            crate::math_expr::MathExpr::linear(100.0, 0.0),
+            crate::math_expr::MathExpr::linear(0.0, 50.0),
+        ]));
+        let mut out = vec![
+            KeyframeValues { offset: 0.0, ..Default::default() },
+            KeyframeValues { offset: 0.5, ..Default::default() },
+            KeyframeValues { offset: 1.0, ..Default::default() },
+        ];
+        let channels = vec![
+            FrameTransforms { translate: Some(Some((Length::Px(0.0), Length::Px(0.0)))), ..Default::default() },
+            FrameTransforms { rotate: Some(Some(0.0)), ..Default::default() },
+            FrameTransforms { translate: Some(Some((Length::Math(math_x), Length::Px(20.0)))), ..Default::default() },
+        ];
+        compose_frame_transforms(&mut out, &channels, &base);
+        let Some(ops) = &out[1].transform else { panic!("missing interpolated transform") };
+        let TransformOp::Translate(tx, ty) = ops[0] else { panic!("expected Translate") };
+        assert_eq!(ty, Length::Px(10.0));
+        // At basis 400: 0.5 * min(100, 200) = 50; at basis 100: 0.5 * min(100, 50) = 25.
+        assert_eq!(tx.resolve(Some(400.0)), Some(50.0));
+        assert_eq!(tx.resolve(Some(100.0)), Some(25.0));
     }
 }

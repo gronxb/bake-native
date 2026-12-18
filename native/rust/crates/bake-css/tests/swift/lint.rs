@@ -125,7 +125,6 @@ fn approximations_are_errors() {
         (".a { min-height: fit-content }", "css-intrinsic-size"),
         (".a { width: stretch }", "css-intrinsic-size"),
         (".a { height: -webkit-fill-available }", "css-intrinsic-size"),
-        (".a { width: min(100%, 600px) }", "css-math-mixed"),
         (".a { animation: spin 1s paused }", "css-animation-paused"),
         (".a { transition: width 1s }", "css-transition-property"),
         ("@keyframes k { from { width: 0 } }", "css-keyframes-property"),
@@ -728,4 +727,48 @@ fn custom_property_values_validate_unreadable_syntax_and_unsupported_functions()
     let out = lint_cli(json_in).expect("lint_cli should succeed");
     assert!(out.contains("css-value"), "expected css-value for invalid inline --bg substitution: {out}");
     assert!(out.contains("css-display-table"), "expected css-display-table for invalid inline --d substitution: {out}");
+}
+
+#[test]
+fn nested_and_mixed_percent_math_lints_clean_and_rejects_invalid() {
+    for css in [
+        ".a { width: min(200px, 100%) }",
+        ".a { width: clamp(100px, 50%, 180px) }",
+        ".a { width: calc(100% - min(40px, 20%)) }",
+        ".a { padding-left: max(12px, min(10%, 32px)) }",
+        ".a { max-width: clamp(16px, calc(2vw + 8px), 32px) }",
+        ".a { width: min(100px, max(40px, 10%)) }",
+        ".a { padding-bottom: max(16px, env(safe-area-inset-bottom)) }",
+        ".a { width: calc(100% - max(16px, env(safe-area-inset-left))) }",
+        ".a { background-position: min(10px, 2rem) 50% }",
+        ".a { background-position: calc(100% - 20px) 50% }",
+        ".a { background-size: min(200px, 50vw) auto }",
+    ] {
+        assert!(lint(css).is_empty(), "{css}: {:?}", lint(css));
+        for target in ["ios", "mac", "windows", "android"] {
+            assert!(ids_for(css, target).is_empty(), "{css} on {target}: {:?}", ids_for(css, target));
+        }
+    }
+    let bad: &[(&str, &str)] = &[
+        (".a { width: clamp(10px) }", "css-value"),
+        (".a { width: clamp(10px, 20px) }", "css-value"),
+        (".a { width: clamp(10px, 20px, 30px, 40px) }", "css-value"),
+        (".a { width: min() }", "css-value"),
+        (".a { width: min(10px, ) }", "css-value"),
+        (".a { width: min(10px, 5) }", "css-value"),
+        (".a { width: calc(10px / 0) }", "css-value"),
+        (".a { width: calc(10px / 2px) }", "css-value"),
+        (".a { width: calc(10px * 20px) }", "css-value"),
+        (".a { width: calc(1e308px * 10) }", "css-value"),
+        (".a { background-position: min(20px, 10%) 50% }", "css-value"),
+        (".a { object-position: clamp(10px, 50%, 40px) center }", "css-value"),
+        (".a { background-size: min(200px, 50%) auto }", "css-value"),
+        (".a { background-size: -10px }", "css-value"),
+        (".a { background-size: -50% auto }", "css-value"),
+        (".a { width: min(10ch, 20px) }", "css-unit"),
+        (".a { width: calc(100% - min(20px, 5lh)) }", "css-unit"),
+    ];
+    for (css, want) in bad {
+        assert_eq!(ids(css), [*want], "{css}");
+    }
 }

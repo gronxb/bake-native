@@ -14,6 +14,7 @@ pub(super) fn length_to_pct_px(l: Length, default_pct: f32) -> (f32, f32) {
         Length::Px(px) => (0.0, px as f32),
         Length::Percent(p) => ((p as f32) * 0.01, 0.0),
         Length::Calc { px, percent } => ((percent as f32) * 0.01, px as f32),
+        Length::Math(id) => (0.0, id.eval(0.0) as f32),
         Length::Auto | Length::None => (default_pct, 0.0),
     }
 }
@@ -24,6 +25,7 @@ fn bg_size_dim(l: Length) -> (u8, f32, f32) {
         Length::Px(px) => (0, 0.0, px as f32),
         Length::Percent(p) => (0, (p as f32) * 0.01, 0.0),
         Length::Calc { px, percent } => (0, (percent as f32) * 0.01, px as f32),
+        Length::Math(id) => (0, 0.0, id.eval(0.0) as f32),
     }
 }
 
@@ -77,6 +79,7 @@ pub(crate) fn css_transform_has_percent(ops: &[TransformOp]) -> bool {
     let has_pct = |l: Length| match l {
         Length::Percent(_) => true,
         Length::Calc { percent, .. } => percent != 0.0,
+        Length::Math(_) => true,
         _ => false,
     };
     ops.iter().any(|op| match *op {
@@ -219,6 +222,7 @@ pub(crate) fn len_to_dim(l: Length, default: Dim) -> Dim {
                 Dim::Calc(px as f32, percent as f32)
             }
         }
+        Length::Math(id) => Dim::Math(id),
     }
 }
 
@@ -340,6 +344,14 @@ pub(super) fn resolve_border_radius(l: Length, box_w_hint: f32, box_h_hint: f32)
                 };
                 ((px as f32) + basis * (percent as f32 / 100.0)).max(0.0)
             }
+        }
+        Length::Math(id) => {
+            let basis = if box_w_hint > 0.0 && box_h_hint > 0.0 {
+                box_w_hint.min(box_h_hint)
+            } else {
+                box_w_hint.max(box_h_hint)
+            };
+            (id.eval(f64::from(basis)) as f32).clamp(0.0, 9999.0)
         }
         _ => 0.0,
     }

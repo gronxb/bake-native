@@ -4,3 +4,8 @@
 #box { width: 85.25px; height: 24.5px; margin: 1.25px 0 0 2.5px; }
 #box:active { transform: scale(0.9); }
 #parent.move-on-focus:focus-within #spacer { height: 16px; }
+#math-min { width: min(200px, 100%); height: 8px; }
+#math-clamp { width: clamp(100px, 50%, 180px); height: 8px; }
+#math-calc { width: calc(100% - min(40px, 20%)); height: 8px; }
+#math-pad { box-sizing: border-box; width: 100%; padding-left: max(12px, min(10%, 24px)); }
+#math-pad-child { width: 100%; height: 8px; }

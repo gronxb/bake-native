@@ -1,7 +1,9 @@
 //! Pure mapping from `StyleComputed` / `bake_css::ComputedStyle` to Taffy `Style`,
 //! plus fieldset and table-cell anonymous box style derivation.
 
-use bake_css::ComputedStyle as CssComputed;
+use std::sync::Once;
+
+use bake_css::{ComputedStyle as CssComputed, MathId};
 use taffy::prelude::{
     AlignContent, AlignItems, AlignSelf, BoxSizing, Dimension, Display, FlexDirection, FlexWrap,
     JustifyContent, LengthPercentage, LengthPercentageAuto, Position, Rect, Size, Style,
@@ -89,8 +91,29 @@ pub(super) fn cell_content_style(cell: &Style) -> Style {
     }
 }
 
+fn resolve_math_calc(raw_id: u32, basis: f32) -> f32 {
+    MathId::from_raw(raw_id).map_or(0.0, |id| {
+        let v = id.eval(f64::from(basis)) as f32;
+        if v.is_finite() { v } else { 0.0 }
+    })
+}
+
+pub(super) fn math_calc_handle(id: MathId) -> taffy::CalcHandle {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| taffy::set_custom_calc_resolver(resolve_math_calc));
+    taffy::custom_calc_handle(id.raw())
+}
+
 /// `-(a + b)` for two lengths or percentages.
 fn negated_sum(a: LengthPercentage, b: LengthPercentage) -> LengthPercentageAuto {
+    let raw_a = a.into_raw();
+    let raw_b = b.into_raw();
+    if raw_a.is_plain_calc() {
+        if let Some(id) = taffy::custom_calc_id(raw_a.calc_value()).and_then(MathId::from_raw) {
+            let b_px = if raw_b.tag() == taffy::CompactLength::LENGTH_TAG { raw_b.value() } else { 0.0 };
+            return LengthPercentageAuto::calc(math_calc_handle(id.negate_and_sub_px(f64::from(b_px))));
+        }
+    }
     let parts = |v: LengthPercentage| {
         let raw = v.into_raw();
         match raw.tag() {
@@ -121,6 +144,7 @@ pub(super) fn to_dim(d: Dim) -> Dimension {
                 Dimension::calc(taffy::length_percentage_calc(px, pct / 100.0))
             }
         }
+        Dim::Math(id) => Dimension::calc(math_calc_handle(id)),
     }
 }
 
@@ -136,6 +160,7 @@ pub(super) fn to_lp(d: Dim) -> LengthPercentage {
                 LengthPercentage::calc(taffy::length_percentage_calc(px, pct / 100.0))
             }
         }
+        Dim::Math(id) => LengthPercentage::calc(math_calc_handle(id)),
     }
 }
 
@@ -151,6 +176,7 @@ pub(super) fn to_lpa(d: Dim) -> LengthPercentageAuto {
                 LengthPercentageAuto::calc(taffy::length_percentage_calc(px, pct / 100.0))
             }
         }
+        Dim::Math(id) => LengthPercentageAuto::calc(math_calc_handle(id)),
     }
 }
 
@@ -363,11 +389,18 @@ pub(super) fn to_taffy_style(
         }
     };
 
-    let row_gap = s.row_gap.or(s.gap).unwrap_or(0.0);
-    let col_gap = s.column_gap.or(s.gap).unwrap_or(0.0);
+    let gap_lp = |explicit: Option<f32>, css_len: Option<bake_css::Length>| {
+        if let Some(v) = explicit.or(s.gap) {
+            LengthPercentage::length(v)
+        } else if let Some(l) = css_len {
+            to_lp(crate::css_bridge::len_to_dim(l, Dim::Point(0.0)))
+        } else {
+            LengthPercentage::length(0.0)
+        }
+    };
     ts.gap = Size {
-        width: LengthPercentage::length(col_gap),
-        height: LengthPercentage::length(row_gap),
+        width: gap_lp(s.column_gap, css.map(|c| c.column_gap)),
+        height: gap_lp(s.row_gap, css.map(|c| c.row_gap)),
     };
 
     ts.padding = Rect {
@@ -471,12 +504,35 @@ mod tests {
     }
 
     #[test]
-    fn negated_sum_handles_lengths_and_percentages() {
+    fn negated_sum_handles_lengths_percentages_and_math() {
         let len = negated_sum(LengthPercentage::length(8.0), LengthPercentage::length(2.0));
         assert_eq!(len, LengthPercentageAuto::length(-10.0));
 
         let mixed = negated_sum(LengthPercentage::length(4.0), LengthPercentage::percent(0.1));
-        assert_eq!(mixed.into_raw().tag(), taffy::CompactLength::CALC_TAG);
+        assert!(mixed.into_raw().is_plain_calc());
+
+        // Exercise multiple distinct MathId values (bits 3..7 non-zero) so `is_plain_calc()`
+        // matches every ID rather than only IDs divisible by 32.
+        let id1 = MathId::intern(bake_css::MathExpr::Min(vec![
+            bake_css::MathExpr::linear(20.0, 0.0),
+            bake_css::MathExpr::linear(0.0, 10.0),
+        ]));
+        let id2 = MathId::intern(bake_css::MathExpr::Max(vec![
+            bake_css::MathExpr::linear(12.0, 0.0),
+            bake_css::MathExpr::linear(0.0, 5.0),
+        ]));
+        assert_ne!(id1.raw() & 0x1F, id2.raw() & 0x1F);
+        for (id, border, basis, expected) in [
+            (id1, 2.0f32, 100.0f32, -12.0f32), // -(min(20, 10) + 2)
+            (id1, 2.0f32, 300.0f32, -22.0f32), // -(min(20, 30) + 2)
+            (id2, 3.0f32, 100.0f32, -15.0f32), // -(max(12, 5) + 3)
+            (id2, 3.0f32, 400.0f32, -23.0f32), // -(max(12, 20) + 3)
+        ] {
+            let out = negated_sum(to_lp(Dim::Math(id)), LengthPercentage::length(border));
+            assert!(out.into_raw().is_plain_calc());
+            let resolved = taffy::resolve_length_percentage_calc(out.into_raw().calc_value(), basis);
+            assert!((resolved - expected).abs() < 0.05, "id={id:?} basis={basis}: got {resolved}, expected {expected}");
+        }
     }
 
     #[test]

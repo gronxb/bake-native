@@ -49,3 +49,17 @@ test(
     await expectFrame(screen);
   },
 );
+
+test(
+  'nested min, max, clamp and mixed percentage math resolve against container width',
+  { tags: scenarioTags('layout-events-react') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'layout-events-react');
+    // 300px container: min(200px,100%)=200, clamp(100px,50%,180px)=150,
+    // calc(100% - min(40px,20%))=260, padding-left max(12px,min(10%,24px))=24, inline min(180px,100%)=180.
+    await expect(screen.getByText('Math 200/150/260/24/180', { exact: true })).toBeVisible();
+    await screen.getByRole('button', 'Toggle math container').tap();
+    // 100px container: min=100, clamp=100, calc=80, padding-left=12, inline min=100.
+    await expect(screen.getByText('Math 100/100/80/12/100', { exact: true })).toBeVisible();
+  },
+);

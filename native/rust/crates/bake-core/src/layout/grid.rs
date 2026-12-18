@@ -32,6 +32,7 @@ fn css_len_to_min_track(l: Length) -> MinTrackSizingFunction {
                 ))
             }
         }
+        Length::Math(id) => MinTrackSizingFunction::calc(super::style_map::math_calc_handle(id)),
         Length::Auto | Length::None => MinTrackSizingFunction::auto(),
     }
 }
@@ -50,6 +51,7 @@ fn css_len_to_max_track(l: Length) -> MaxTrackSizingFunction {
                 ))
             }
         }
+        Length::Math(id) => MaxTrackSizingFunction::calc(super::style_map::math_calc_handle(id)),
         Length::Auto | Length::None => MaxTrackSizingFunction::auto(),
     }
 }
@@ -82,6 +84,7 @@ fn css_track_to_max(t: &GridTrack) -> MaxTrackSizingFunction {
                     ))
                 }
             }
+            Length::Math(id) => MaxTrackSizingFunction::fit_content_calc(super::style_map::math_calc_handle(id)),
             Length::Auto | Length::None => MaxTrackSizingFunction::auto(),
         },
         _ => MaxTrackSizingFunction::auto(),
