@@ -760,7 +760,7 @@ impl Doc {
                     self.layout_state.invalidate();
                 }
             }
-            if inherited_changed || css_diff.list_style || css_diff.custom_props || css_diff.font_family || text_decoration_changed {
+            if inherited_changed || css_diff.propagates_to_children() || text_decoration_changed {
                 propagate_inherit = true;
             }
         }
@@ -831,7 +831,7 @@ impl Doc {
         if (*node).kind == Tag::Svg
             && (force_inherit || dirty & (DIRTY_CUSTOM | DIRTY_STYLE | DIRTY_INHERIT | DIRTY_TEXT) != 0)
         {
-            self.css.sync_inline_svg(&mut *node, my_css.as_ref(), cx, self.motion.is_opacity_animated(node));
+            self.css.sync_inline_svg(&mut *node, my_css.as_ref(), parent_css, cx, self.motion.is_opacity_animated(node));
         }
         let child_len = (*node).children.len();
         for idx in 0..child_len {

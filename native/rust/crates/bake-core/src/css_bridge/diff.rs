@@ -12,6 +12,15 @@ pub(crate) struct CssDiff {
     pub grid: bool,
     pub visual: bool,
     pub font_family: bool,
+    pub svg: bool,
+}
+
+impl CssDiff {
+    /// True when any inherited CSS property tracked here changed and descendants must restyle.
+    #[inline]
+    pub(crate) fn propagates_to_children(self) -> bool {
+        self.list_style || self.custom_props || self.font_family || self.svg
+    }
 }
 
 /// Compare two `ComputedStyle` snapshots using O(1) `Arc::ptr_eq` fast paths where possible.
@@ -26,6 +35,7 @@ pub(crate) fn diff_css_computed(
         grid: css_grid_changed(prev, next),
         visual: css_visual_changed(prev, next),
         font_family: css_font_family_changed(prev, next),
+        svg: css_svg_changed(prev, next),
     }
 }
 
@@ -110,6 +120,20 @@ pub(crate) fn css_font_family_changed(
     }
 }
 
+/// Whether inherited SVG paint properties (`fill`, `stroke`, opacities, `stroke-width`) changed.
+#[inline]
+pub(crate) fn css_svg_changed(
+    prev: Option<&CssComputed>,
+    next: Option<&CssComputed>,
+) -> bool {
+    match (prev, next) {
+        (Some(a), Some(b)) => a.svg != b.svg,
+        (None, Some(b)) => b.svg != Default::default(),
+        (Some(a), None) => a.svg != Default::default(),
+        (None, None) => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -118,8 +142,8 @@ mod tests {
     use bake_css::{ComputedStyle, Rgba};
 
     use super::{
-        css_font_family_changed, css_grid_changed, css_visual_changed, custom_props_changed,
-        list_style_changed,
+        css_font_family_changed, css_grid_changed, css_svg_changed, css_visual_changed,
+        custom_props_changed, list_style_changed,
     };
 
     fn with_custom(entries: &[(&str, &str)]) -> ComputedStyle {
@@ -197,5 +221,21 @@ mod tests {
         assert!(css_font_family_changed(Some(&def), Some(&mono)));
         assert!(css_font_family_changed(None, Some(&mono)));
         assert!(css_font_family_changed(Some(&mono), None));
+
+        // inherited SVG paint properties (including non-normalized Rare<SvgStyle>)
+        assert!(!css_svg_changed(None, None));
+        assert!(!css_svg_changed(None, Some(&def)));
+        assert!(!css_svg_changed(Some(&def), None));
+        let mut non_norm_svg = ComputedStyle::default();
+        let _ = non_norm_svg.svg.write();
+        assert!(!non_norm_svg.svg.is_initial_ptr());
+        assert!(!css_svg_changed(None, Some(&non_norm_svg)));
+        assert!(!css_svg_changed(Some(&non_norm_svg), None));
+        let mut filled = ComputedStyle::default();
+        filled.svg.write().fill = Some(Rgba::from_u8(37.0, 99.0, 235.0, 1.0));
+        assert!(css_svg_changed(Some(&def), Some(&filled)));
+        assert!(css_svg_changed(None, Some(&filled)));
+        assert!(css_svg_changed(Some(&filled), None));
+        assert!(!css_svg_changed(Some(&filled), Some(&filled)));
     }
 }

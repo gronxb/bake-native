@@ -45,6 +45,11 @@ mod properties;
 pub fn parse_font_family_list(value: &str) -> Option<Vec<String>> {
     properties::font_family(value)
 }
+
+/// Whether `value` parses as a valid value (including CSS-wide keywords) for property `name`.
+pub fn is_valid_property_value(name: &str, value: &str) -> bool {
+    properties::Prop::by_name(name).is_some_and(|p| properties::parse(p, value).is_some())
+}
 mod rare;
 pub use rare::{Rare, RareGroup};
 mod resolver;
@@ -59,7 +64,7 @@ mod user_agent;
 
 pub use anchor::{AnchorDim, AnchorFn, AnchorRefs, AnchorSide, FLIP_BLOCK, FLIP_INLINE};
 pub use binary::{BINARY_VERSION, StyleBinaryError, StyleBinaryReader, StyleBinaryWriter};
-pub use colors::{named_colors, parse_color, replay_webkit_system_colors};
+pub use colors::{named_colors, parse_color, parse_color_with_current, replay_webkit_system_colors};
 pub use computed::{BackgroundStyle, C1Style, ComputedStyle, Declared, EffectsStyle, GridStyle, MotionStyle, SvgStyle};
 pub use element::{Page, PageElement};
 pub use font_face::{ALL_CODE_POINTS, FontDisplay, FontFaceError, FontFaceRule, FontFaceStyle, FontFormat, FontSource, parse_font_face, parse_font_face_for};
@@ -72,7 +77,7 @@ pub use lint::{CssDiagnostic, DiagnosticKind, IGNORED_HINTS, SVG_PROPERTIES, Var
 pub use support::{ANDROID_DEFAULT_MIN_SDK, ANDROID_RENDER_EFFECT_SDK, INPUT_TARGETS, INTERACTION_PSEUDOS, KEYWORD_CORPUS, NATIVE_TARGETS, RTL_PENDING_TARGETS, RULES, Rule, accepted_values, keyword_properties, message as support_message, rule, rule_targets};
 pub use motion::{AnimationSpec, IndividualTransforms, KeyframeValues, TimingFunction, TransformOp, TransitionSpec, compose as compose_transform, own_part as own_transform_part};
 pub use properties::FontVariantNumeric;
-pub use resolver::{ResolverCounters, StyleResolver, substitute_env};
+pub use resolver::{ResolverCounters, StyleResolver, substitute_env, substitute_vars};
 pub use selectors::PseudoElement;
 pub use stylesheet::{Origin, StyleSheet};
 pub use text::swift_double_description;
