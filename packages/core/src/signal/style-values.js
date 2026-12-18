@@ -13,7 +13,7 @@ export function parseCssInlineString(cssText) {
     if (rawKey.startsWith('--')) {
       out[rawKey] = val;
     } else {
-      const camel = rawKey.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      const camel = rawKey.toLowerCase().replace(/-([a-z])/g, (_, c) => c.toUpperCase());
       out[camel] = val;
     }
   }

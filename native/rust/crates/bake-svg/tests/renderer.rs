@@ -352,6 +352,26 @@ fn opacities() {
         one(r#"<rect width="10" height="10" fill="rgba(255,0,0,0.5)"/>"#)
             .is_close(Pixel(128, 0, 0, 128), 1)
     );
+    // Standalone SVG documents (e.g. `<img src="data:image/svg+xml,...">`) still honor root `<svg>`
+    // inline style opacity, root presentation attribute opacity, and nested `<svg>` opacity.
+    let root_style = render(
+        r#"<svg viewBox="0 0 10 10" style="opacity:0.5"><rect width="10" height="10" fill="red"/></svg>"#,
+        Size::new(10.0, 10.0),
+    )
+    .pixel(5.0, 5.0);
+    assert!(root_style.is_close(Pixel(128, 0, 0, 128), 1));
+    let root_attr = render(
+        r#"<svg viewBox="0 0 10 10" opacity="0.5"><rect width="10" height="10" fill="red"/></svg>"#,
+        Size::new(10.0, 10.0),
+    )
+    .pixel(5.0, 5.0);
+    assert!(root_attr.is_close(Pixel(128, 0, 0, 128), 1));
+    let nested_svg = render(
+        r#"<svg viewBox="0 0 10 10"><svg style="opacity:0.5"><rect width="10" height="10" fill="red"/></svg></svg>"#,
+        Size::new(10.0, 10.0),
+    )
+    .pixel(5.0, 5.0);
+    assert!(nested_svg.is_close(Pixel(128, 0, 0, 128), 1));
 }
 
 #[test]

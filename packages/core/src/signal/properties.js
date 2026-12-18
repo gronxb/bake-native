@@ -11,7 +11,26 @@ import {
 } from './style-keys.js';
 import { applyInputPropsPayload } from './input-props.js';
 import { normalizeTransformProp, parseCssInlineString } from './style-values.js';
+import { parseCssStyleObject } from './svg.js';
 import { applySwiftUiProps, extractSwiftTag } from './swift-ui.js';
+
+function parseInlineStyleText(raw) {
+  if (raw.includes('/*') || raw.includes('(') || raw.includes('"') || raw.includes("'")) {
+    return parseCssStyleObject(raw);
+  }
+  return parseCssInlineString(raw);
+}
+
+function flattenInlineStyle(input, out) {
+  if (!input) return;
+  if (typeof input === 'string') {
+    Object.assign(out, parseInlineStyleText(input));
+  } else if (Array.isArray(input)) {
+    for (let i = 0; i < input.length; i++) flattenInlineStyle(input[i], out);
+  } else if (typeof input === 'object') {
+    Object.assign(out, input);
+  }
+}
 
 const PASSTHROUGH_ATTRS = new Set([
   'id',
@@ -537,14 +556,11 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
 
           let styleObj = null;
           if (typeof rawStyle === 'string') {
-            styleObj = parseCssInlineString(rawStyle);
+            styleObj = parseInlineStyleText(rawStyle);
           } else if (rawStyle && typeof rawStyle === 'object') {
             if (Array.isArray(rawStyle)) {
               styleObj = {};
-              for (let i = 0; i < rawStyle.length; i++) {
-                const part = rawStyle[i];
-                if (part && typeof part === 'object') Object.assign(styleObj, part);
-              }
+              flattenInlineStyle(rawStyle, styleObj);
             } else {
               styleObj = rawStyle;
             }
@@ -718,10 +734,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     let styleObj = rawStyle;
     if (Array.isArray(rawStyle)) {
       styleObj = {};
-      for (let i = 0; i < rawStyle.length; i++) {
-        const part = rawStyle[i];
-        if (part && typeof part === 'object') Object.assign(styleObj, part);
-      }
+      flattenInlineStyle(rawStyle, styleObj);
     } else if (
       styleObj.transform &&
       typeof styleObj.transform === 'object' &&

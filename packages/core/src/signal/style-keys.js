@@ -495,7 +495,7 @@ function encodeTransform(transform, map) {
 }
 
 const CSS_FN_RE =
-  /(?:^|[\s,/(+\-*])(?:env|var|calc|max|min|clamp|anchor|anchor-size|color-mix|light-dark|fit-content|minmax|repeat|linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|url)\s*\(/i;
+  /(?:^|[\s,/(+\-*])(?:env|var|calc|max|min|clamp|anchor|anchor-size|color-mix|light-dark|fit-content|minmax|repeat|linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|url)\s*\(|!\s*important\s*$/i;
 
 const EXTRA_CSS_KEYS = new Set([
   'accentColor',
@@ -540,7 +540,7 @@ export function parseCssInlineString(cssText) {
     const rawKey = d.slice(0, colon).trim();
     const val = d.slice(colon + 1).trim();
     if (!rawKey || !val) continue;
-    out[styleKey(rawKey)] = val;
+    out[rawKey.startsWith('--') ? rawKey : styleKey(rawKey.toLowerCase())] = val;
   }
   return out;
 }

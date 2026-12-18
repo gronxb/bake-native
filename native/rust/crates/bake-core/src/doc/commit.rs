@@ -845,14 +845,7 @@ impl Doc {
         if (*node).kind == Tag::Svg
             && (force_inherit || dirty & (DIRTY_CUSTOM | DIRTY_STYLE | DIRTY_INHERIT | DIRTY_TEXT) != 0)
         {
-            if let Some(custom) = (*node).custom.as_mut() {
-                let styled = custom.payload.as_deref().zip(my_css.as_ref())
-                    .and_then(|(xml, root)| self.css.svg_colors(xml, root, cx));
-                if styled != custom.styled_svg {
-                    custom.styled_svg = styled;
-                    (*node).dirty |= DIRTY_CUSTOM;
-                }
-            }
+            self.css.sync_inline_svg(&mut *node, my_css.as_ref(), cx, self.motion.is_opacity_animated(node));
         }
         let child_len = (*node).children.len();
         for idx in 0..child_len {
