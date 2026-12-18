@@ -176,9 +176,11 @@ impl Doc {
         if (*node).direct_opacity == Some(clamped) && ((*node).computed.opacity - clamped).abs() <= f32::EPSILON {
             return;
         }
+        let had_direct = (*node).direct_opacity.is_some();
         (*node).direct_opacity = Some(clamped);
         (*node).computed.opacity = clamped;
-        mark_dirty(node, DIRTY_VISUAL);
+        let extra = if !had_direct && (*node).kind == Tag::Svg { DIRTY_STYLE } else { 0 };
+        mark_dirty(node, DIRTY_VISUAL | extra);
     }
 
     pub unsafe fn set_text(&mut self, node: *mut Node, text: &str) {

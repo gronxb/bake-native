@@ -128,7 +128,7 @@ function modelCssInline(h: CssInlineHistory): Record<string, string> {
     if (d.kind === 'valid') {
       const k = d.key.trim();
       const v = d.val.trim();
-      if (k && v) result[k.startsWith('--') ? k : camelCaseCssName(k)] = v;
+      if (k && v) result[k.startsWith('--') ? k : camelCaseCssName(k.toLowerCase())] = v;
     } else if (d.kind === 'custom') {
       const k = d.key.trim();
       const v = d.val.trim();
@@ -141,11 +141,13 @@ function modelCssInline(h: CssInlineHistory): Record<string, string> {
 const cssKeyArb = fc.constantFrom(
   'color',
   'background-color',
+  'Background-Color',
   'border-top-left-radius',
   '-webkit-line-clamp',
   'font-size',
   'z-index',
   'opacity',
+  'OPACITY',
 );
 const cssCustomKeyArb = fc.constantFrom('--brand-color', '--spacing-2', '--my-var');
 const cssValArb = fc.constantFrom('red', '#0f172a', '12px', 'url(https://a.b/c.png)', '1px solid #ccc', '0.5');
@@ -229,7 +231,7 @@ function cssInlineReached(h: CssInlineHistory): string[] {
     if (d.kind === 'valid') {
       if (d.key.includes('-')) out.push('camel-case-hyphen');
       if (d.val.includes(':')) out.push('colon-in-value-preserved');
-      const k = camelCaseCssName(d.key.trim());
+      const k = camelCaseCssName(d.key.trim().toLowerCase());
       if (seen.has(k)) hasDup = true;
       seen.add(k);
     } else if (d.kind === 'custom') {

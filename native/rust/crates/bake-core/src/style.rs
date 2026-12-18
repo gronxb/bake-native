@@ -696,7 +696,7 @@ impl StyleComputed {
             background_color: u32_val(StyleKey::BackgroundColor, 0x00000000),
             gradient: GradientSpec::default(),
             background_clip: 0,
-            opacity: num_px(StyleKey::Opacity, font_size).unwrap_or(1.0),
+            opacity: spec.get(StyleKey::Opacity).and_then(|e| match e.unit { UNIT_POINT => Some(e.value as f32), UNIT_PERCENT => Some(e.value as f32 * 0.01), _ => None }).filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0)).unwrap_or(1.0),
             border_radius_tl: radius_px(StyleKey::BorderTopLeftRadius, font_size).unwrap_or(base_r),
             border_radius_tr: radius_px(StyleKey::BorderTopRightRadius, font_size).unwrap_or(base_r),
             border_radius_br: radius_px(StyleKey::BorderBottomRightRadius, font_size).unwrap_or(base_r),

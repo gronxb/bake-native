@@ -456,7 +456,7 @@ impl MotionEngine {
                 .any(|a| a.node == node && a.frames.iter().any(|f| f.transform.is_some()))
     }
 
-    fn is_opacity_animated(&self, node: *mut Node) -> bool {
+    pub(crate) fn is_opacity_animated(&self, node: *mut Node) -> bool {
         self.active
             .iter()
             .any(|t| t.node == node && t.prop == MotionProp::Opacity)
