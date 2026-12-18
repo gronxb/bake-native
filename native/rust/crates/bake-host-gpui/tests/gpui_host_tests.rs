@@ -3348,6 +3348,48 @@ fn viewport_fixed_button_escapes_scroller_and_hits_above_later_content() {
     }
 }
 
+#[test]
+fn translatez_transform_establishes_fixed_containing_block_in_gpui_scene() {
+    let mut host = BakeDesktopHost::new(390.0, 844.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 }
+         .spacer { height: 120px }
+         .card { margin-left: 30px; width: 240px; height: 100px; transform: translateZ(0) }
+         .badge { position: fixed; top: 8px; left: 12px; width: 90px; height: 28px }
+         .tail { height: 1200px }
+         .later { position: relative; height: 20px }",
+    );
+    let (card, badge, tail, later) = unsafe {
+        let doc = &mut host.doc;
+        let root = doc.root;
+        let mut add = |parent, class| {
+            let child = doc.create_node(Tag::Div);
+            doc.set_class_list(child, class);
+            doc.insert_node(parent, child, std::ptr::null_mut());
+            child
+        };
+        add(root, "spacer");
+        let card = add(root, "card");
+        let badge = add(card, "badge");
+        let tail = add(root, "tail");
+        let later = add(root, "later");
+        (card, badge, tail, later)
+    };
+    host.commit_current();
+    for scroll_y in [0.0f32, 60.0] {
+        unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, scroll_y) };
+        let scene = host.build_scene(390.0, 844.0, 1.0);
+        let at = |node| scene.records.iter().position(|r| r.node_ptr == node as usize).unwrap();
+        let rec = &scene.records[at(badge)];
+        // Positioned relative to `.card` at (30, 120), NOT pinned to viewport (12, 8).
+        assert_eq!((rec.bounds.x, rec.bounds.y), (42.0, 128.0 - scroll_y));
+        // `.card` is a stacking context (paints above in-flow `.tail`) and traps `.badge`
+        // inside its own subtree (before later positioned `.later`), not lifted to root.
+        assert!(at(tail) < at(card) && at(card) < at(badge) && at(badge) < at(later));
+        assert_eq!(unsafe { host.doc.hit_test(50.0, 136.0 - scroll_y) }, badge);
+    }
+}
+
 /// A child aligned with a rounded `overflow: hidden` ancestor's corners (e.g. `tests/rn-parity-suite`
 /// `clippedFill` inside `clippedCard` with `borderRadius: 12, overflow: 'hidden'`) inherits those
 /// inner corner radii so GPUI's rectangular `ContentMask` does not let sharp corners stick out.

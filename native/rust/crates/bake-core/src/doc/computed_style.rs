@@ -156,6 +156,21 @@ impl Doc {
             }
             .to_owned(),
             "opacity" => format_num(c.opacity),
+            "transform" => {
+                let active = n.direct_transform.or_else(|| c.has_transform.then_some(c.transform));
+                match active {
+                    Some(t) => format!(
+                        "matrix({}, {}, {}, {}, {}, {})",
+                        format_num(t.a),
+                        format_num(t.b),
+                        format_num(t.c),
+                        format_num(t.d),
+                        format_num(t.tx),
+                        format_num(t.ty),
+                    ),
+                    None => "none".to_owned(),
+                }
+            }
             "animation-name" => {
                 if let Some(css) = n.css_computed.as_deref() {
                     if !css.motion.animations.is_empty() {

@@ -44,6 +44,12 @@ export default function App() {
           {'Popover ' + pops}
         </div>
       </div>
+      <div className="card-tz" data-testid="card-tz">
+        <span>TranslateZ card</span>
+        <div className="card-tz-toast" data-testid="card-tz-toast">
+          Fixed in translateZ card
+        </div>
+      </div>
       {GROUPS.map((g) => (
         <section className="group" key={g}>
           <h2 className="group-head">{'Group ' + g}</h2>
