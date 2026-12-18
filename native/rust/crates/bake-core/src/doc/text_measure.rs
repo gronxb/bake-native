@@ -536,19 +536,40 @@ impl Doc {
             let (m, l) = self.line_font(c)?;
             let mut b = m.baseline_in(l, self.dpr);
             let mut height = l;
-            if crate::layout::atomic_inline_label(cn) {
+            if crate::layout::is_inline_replaced(cn)
+                || (matches!(
+                    cn.computed.display,
+                    DISPLAY_INLINE_FLEX | DISPLAY_INLINE_BLOCK
+                ) && cn.control.is_none())
+            {
                 let s = &cn.computed;
                 let px = |d| if let Dim::Point(v) = d { v } else { 0.0 };
                 let top = px(s.padding_top) + s.border_width_top;
                 let edges = top + px(s.padding_bottom) + s.border_width_bottom;
-                height = match s.height {
-                    Dim::Point(h) if s.box_sizing == 0 => h + edges,
-                    Dim::Point(h) => h.max(edges),
-                    _ => l + edges,
-                };
-                b += top;
-                if s.display == crate::tags::DISPLAY_INLINE_FLEX {
-                    b += crate::layout::flex_text_offset(s, 0.0, height - edges - l).1;
+                if crate::layout::is_inline_replaced(cn) || !subtree_has_text(c) {
+                    // CSS 2.2 §10.8.1: inline replaced elements and empty atomic inlines
+                    // without in-flow line boxes use their bottom edge as their baseline.
+                    height = atomic_box_height_no_text(cn);
+                    b = height;
+                } else {
+                    height = match s.height {
+                        Dim::Point(h) if s.box_sizing == 0 => h + edges,
+                        Dim::Point(h) => h.max(edges),
+                        _ => {
+                            let inner_h = if s.display == DISPLAY_INLINE_FLEX
+                                && matches!(s.flex_direction, 0 | 2)
+                            {
+                                l.max(max_non_text_child_height(cn))
+                            } else {
+                                l
+                            };
+                            inner_h + edges
+                        }
+                    };
+                    b += top;
+                    if s.display == DISPLAY_INLINE_FLEX {
+                        b += crate::layout::flex_text_offset(s, 0.0, height - edges - l).1;
+                    }
                 }
             }
             up = up.max(b);
@@ -673,4 +694,53 @@ impl Doc {
             h: (lines - 1.0) * line_h + content_area + top + bottom,
         }
     }
+}
+
+unsafe fn subtree_has_text(node: *const Node) -> bool {
+    let n = &*node;
+    if n.removed || n.computed.display == DISPLAY_NONE {
+        return false;
+    }
+    if n.text.as_deref().is_some_and(|t| !t.is_empty()) {
+        return true;
+    }
+    n.children.iter().any(|&c| {
+        !c.is_null()
+            && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
+            && subtree_has_text(c)
+    })
+}
+
+unsafe fn atomic_box_height_no_text(n: &Node) -> f32 {
+    let s = &n.computed;
+    let px = |d| if let Dim::Point(v) = d { v } else { 0.0 };
+    let edges =
+        px(s.padding_top) + s.border_width_top + px(s.padding_bottom) + s.border_width_bottom;
+    match s.height {
+        Dim::Point(h) if s.box_sizing == 0 => h + edges,
+        Dim::Point(h) => h.max(edges),
+        _ => {
+            let intrinsic = n
+                .image_natural_size
+                .or_else(|| n.custom.as_ref().and_then(|c| c.intrinsic_size))
+                .map(|(_, ih)| ih)
+                .or_else(|| (n.kind == Tag::Video).then_some(150.0))
+                .unwrap_or_else(|| max_non_text_child_height(n));
+            intrinsic + edges
+        }
+    }
+}
+
+unsafe fn max_non_text_child_height(n: &Node) -> f32 {
+    n.children
+        .iter()
+        .filter(|&&c| {
+            !c.is_null()
+                && !(*c).removed
+                && (*c).computed.display != DISPLAY_NONE
+                && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
+                && !subtree_has_text(c)
+        })
+        .map(|&c| atomic_box_height_no_text(&*c))
+        .fold(0.0f32, f32::max)
 }

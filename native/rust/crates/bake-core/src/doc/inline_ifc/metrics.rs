@@ -165,7 +165,10 @@ impl Doc {
                 continue;
             }
             visible_children += 1;
-            if is_text_run(&*c) || (*c).computed.display == DISPLAY_INLINE {
+            if is_text_run(&*c)
+                || ((*c).computed.display == DISPLAY_INLINE
+                    && !crate::layout::is_inline_replaced(&*c))
+            {
                 has_inline_text_or_box = true;
             }
         }
