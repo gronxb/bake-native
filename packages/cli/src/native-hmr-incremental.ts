@@ -8,7 +8,7 @@
 // to the full build path.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { parseSync as parseOxc } from '@bake-native/compiler';
+import { nativeResolveConfig, tsconfigPathsPlugin } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import {
   type BuildTools,
@@ -23,7 +23,6 @@ import {
   pureModules,
   removedModules,
   rendererModule,
-  tsconfigPathsPlugin,
   uiScope,
 } from './build-bundle.ts';
 import {
@@ -43,12 +42,13 @@ import {
 import { DEV_ONLY_MODULE, type NativeDevResult, type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { hermescCompile } from './build-hermes.ts';
 import { cssSources, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
-import { SOURCE_MARK } from '@bake-native/compiler';
 import { extractClassTokens, hasNewClassToken } from './dev-cache.ts';
 import {
+  SOURCE_MARK,
   globalUsage,
   hostEmitIssues,
   markupIssues,
+  parseSync as parseOxc,
   usesElementApi,
   usesPageElements,
   usesPopover,
@@ -941,7 +941,7 @@ export async function tryIncrementalNativeHmr(
           build({
             root: opts.root,
             configFile: false,
-            resolve: { dedupe: react ? ['react', 'react-dom'] : ['octane'] },
+            resolve: nativeResolveConfig(Boolean(react), target),
             ...(react && {
               oxc: {
                 jsx: { runtime: 'automatic', development: true, refresh: true },

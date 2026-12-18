@@ -239,6 +239,7 @@ export async function bundleNative(
           buildNativeBundle(build, {
             root: opts.root,
             entryFile: join(gen, 'native-entry.js'),
+            target,
             isReact: Boolean(react),
             hmr: isHmr,
             refreshEntryFile,
@@ -416,6 +417,7 @@ export async function bundleNative(
   if (activeWorkers.length > 0 && workers.errors.length === 0) {
     workerChunks = await bundleNativeWorkers(activeWorkers, {
       root: opts.root,
+      target,
       build,
       define: defines(target, opts),
       plugins: [tsconfigPathsPlugin(opts.root), platform!.plugin, removed.plugin],

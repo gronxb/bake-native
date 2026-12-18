@@ -62,6 +62,8 @@ export interface WebBuildParams {
 export interface NativeBuildParams {
   root: string;
   entryFile: string;
+  /** Target platform (`'ios' | 'android' | 'mac' | 'windows' | 'web'`). Non-web targets enable `'bake-native'`. */
+  target?: string;
   isReact: boolean;
   hmr: boolean;
   refreshEntryFile?: string;
@@ -76,6 +78,8 @@ export interface WorkerBuildParams {
   root: string;
   entryPath: string;
   stem: string;
+  /** Target platform (`'ios' | 'android' | 'mac' | 'windows' | 'web'`). Non-web targets enable `'bake-native'`. */
+  target?: string;
   define: Record<string, string>;
   plugins?: any[];
 }

@@ -1,13 +1,22 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { defaultClientConditions } from 'vite';
+import { describe, onTestFinished, test } from 'vitest';
+import { createViteTools } from '../src/runtime.ts';
 import {
   buildNativeBundle,
   createNativeBuildConfig,
   DEV_ENTRY,
   DEV_REFRESH,
   devAppSources,
+  NATIVE_EXPORT_CONDITION,
+  NATIVE_RESOLVE_CONDITIONS,
+  nativeResolveConfig,
   normalizeBuildOutputs,
   OCTANE_PURE_FUNCTIONS,
+  resolveConditionsForTarget,
   VENDOR_CHUNK_PATTERN,
 } from '../src/native-build.ts';
 
@@ -128,5 +137,169 @@ describe('normalizeBuildOutputs and buildNativeBundle', () => {
       outputs.map((o) => o.fileName),
       ['app.js', 'app.css'],
     );
+  });
+});
+
+describe('bake-native export condition resolution', () => {
+  test('NATIVE_RESOLVE_CONDITIONS prefixes Vite defaultClientConditions with bake-native', () => {
+    assert.equal(NATIVE_EXPORT_CONDITION, 'bake-native');
+    assert.deepEqual([...NATIVE_RESOLVE_CONDITIONS], ['bake-native', ...defaultClientConditions]);
+    for (const target of ['ios', 'android', 'mac', 'windows', undefined]) {
+      assert.deepEqual(resolveConditionsForTarget(target), ['bake-native', ...defaultClientConditions]);
+    }
+    assert.equal(resolveConditionsForTarget('web'), undefined);
+    assert.deepEqual(nativeResolveConfig(true, 'ios'), {
+      dedupe: ['react', 'react-dom'],
+      conditions: ['bake-native', ...defaultClientConditions],
+    });
+    assert.deepEqual(nativeResolveConfig(false, 'web'), {
+      dedupe: ['octane'],
+    });
+  });
+
+  test('createNativeBuildConfig enables bake-native condition for native targets only', () => {
+    for (const target of ['ios', 'android', 'mac', 'windows', undefined]) {
+      const cfg = createNativeBuildConfig({
+        root: '/app',
+        entryFile: '/app/.bake/native-entry.js',
+        target,
+        isReact: true,
+        hmr: false,
+        plugins: [],
+        define: {},
+      });
+      assert.deepEqual(cfg.resolve?.conditions, ['bake-native', ...defaultClientConditions]);
+    }
+
+    const webCfg = createNativeBuildConfig({
+      root: '/app',
+      entryFile: '/app/.bake/native-entry.js',
+      target: 'web',
+      isReact: true,
+      hmr: false,
+      plugins: [],
+      define: {},
+    });
+    assert.equal(webCfg.resolve?.conditions, undefined);
+  });
+
+  test('Vite native build resolves bake-native exports on native targets and default/browser on web', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bake-export-cond-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+
+    const dualPkgDir = join(root, 'node_modules/dual-entry-pkg');
+    mkdirSync(dualPkgDir, { recursive: true });
+    writeFileSync(
+      join(dualPkgDir, 'package.json'),
+      JSON.stringify({
+        name: 'dual-entry-pkg',
+        version: '1.0.0',
+        type: 'module',
+        exports: {
+          '.': {
+            'bake-native': './native.js',
+            browser: './browser.js',
+            default: './web.js',
+          },
+          './sub': {
+            'bake-native': './sub-native.js',
+            default: './sub-web.js',
+          },
+        },
+      }),
+    );
+    writeFileSync(join(dualPkgDir, 'native.js'), `export const kind = 'NATIVE_ROOT_ENTRY';\n`);
+    writeFileSync(join(dualPkgDir, 'browser.js'), `export const kind = 'BROWSER_ROOT_ENTRY';\n`);
+    writeFileSync(join(dualPkgDir, 'web.js'), `export const kind = 'WEB_ROOT_ENTRY';\n`);
+    writeFileSync(join(dualPkgDir, 'sub-native.js'), `export const subKind = 'NATIVE_SUB_ENTRY';\n`);
+    writeFileSync(join(dualPkgDir, 'sub-web.js'), `export const subKind = 'WEB_SUB_ENTRY';\n`);
+
+    const browserOnlyPkgDir = join(root, 'node_modules/browser-only-pkg');
+    mkdirSync(browserOnlyPkgDir, { recursive: true });
+    writeFileSync(
+      join(browserOnlyPkgDir, 'package.json'),
+      JSON.stringify({
+        name: 'browser-only-pkg',
+        version: '1.0.0',
+        type: 'module',
+        exports: {
+          '.': {
+            browser: './browser.js',
+            default: './fallback.js',
+          },
+        },
+      }),
+    );
+    writeFileSync(join(browserOnlyPkgDir, 'browser.js'), `export const env = 'STANDARD_BROWSER_CONDITION';\n`);
+    writeFileSync(join(browserOnlyPkgDir, 'fallback.js'), `export const env = 'FALLBACK_CONDITION';\n`);
+
+    mkdirSync(join(root, 'src'), { recursive: true });
+    const entryFile = join(root, 'src/entry.js');
+    writeFileSync(
+      entryFile,
+      [
+        `import { kind } from 'dual-entry-pkg';`,
+        `import { subKind } from 'dual-entry-pkg/sub';`,
+        `import { env } from 'browser-only-pkg';`,
+        `export const summary = [kind, subKind, env].join('|');`,
+      ].join('\n'),
+    );
+
+    const tools = await createViteTools();
+
+    for (const target of ['ios', 'android', 'mac', 'windows']) {
+      const outputs = await buildNativeBundle(tools.build, {
+        root,
+        entryFile,
+        target,
+        isReact: false,
+        hmr: false,
+        plugins: [],
+        define: {},
+      });
+      const code = outputs
+        .filter((o) => o.type === 'chunk')
+        .map((o) => o.code)
+        .join('\n');
+      assert.match(code, /NATIVE_ROOT_ENTRY/, `${target} should resolve bake-native root entry`);
+      assert.match(code, /NATIVE_SUB_ENTRY/, `${target} should resolve bake-native subpath entry`);
+      assert.match(code, /STANDARD_BROWSER_CONDITION/, `${target} should preserve standard Vite browser condition`);
+      assert.doesNotMatch(code, /BROWSER_ROOT_ENTRY|WEB_ROOT_ENTRY|WEB_SUB_ENTRY/);
+    }
+
+    const webOutputs = await buildNativeBundle(tools.build, {
+      root,
+      entryFile,
+      target: 'web',
+      isReact: false,
+      hmr: false,
+      plugins: [],
+      define: {},
+    });
+    const webCode = webOutputs
+      .filter((o) => o.type === 'chunk')
+      .map((o) => o.code)
+      .join('\n');
+    assert.match(webCode, /BROWSER_ROOT_ENTRY/, 'web target should NOT resolve bake-native root entry');
+    assert.match(webCode, /WEB_SUB_ENTRY/, 'web target should resolve default subpath entry');
+    assert.doesNotMatch(webCode, /NATIVE_ROOT_ENTRY|NATIVE_SUB_ENTRY/);
+
+    // User-configured resolve.conditions in bake.config.ts still preserve bake-native on native targets.
+    const customTools = await createViteTools({ resolve: { conditions: ['custom-cond'] } });
+    const customOutputs = await buildNativeBundle(customTools.build, {
+      root,
+      entryFile,
+      target: 'ios',
+      isReact: false,
+      hmr: false,
+      plugins: [],
+      define: {},
+    });
+    const customCode = customOutputs
+      .filter((o) => o.type === 'chunk')
+      .map((o) => o.code)
+      .join('\n');
+    assert.match(customCode, /NATIVE_ROOT_ENTRY/);
+    assert.match(customCode, /STANDARD_BROWSER_CONDITION/);
   });
 });

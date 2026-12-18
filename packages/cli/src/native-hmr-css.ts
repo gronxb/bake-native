@@ -7,6 +7,7 @@
 // and image assets didn't change.
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { resolveConditionsForTarget } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import type { BuildTools } from './build-bundle.ts';
 import {
@@ -73,9 +74,11 @@ export async function rebuildNativeCssIncremental(params: {
     },
   };
 
+  const conditions = resolveConditionsForTarget(target);
   const result = await tools.build({
     root: opts.root,
     configFile: false,
+    ...(conditions && { resolve: { conditions } }),
     logLevel: 'silent',
     plugins: [entryPlugin, images.plugin, ...styles.plugins, fonts.plugin],
     build: {

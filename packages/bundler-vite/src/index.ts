@@ -6,8 +6,12 @@ export {
   DEV_ENTRY,
   DEV_REFRESH,
   devAppSources,
+  NATIVE_EXPORT_CONDITION,
+  NATIVE_RESOLVE_CONDITIONS,
+  nativeResolveConfig,
   normalizeBuildOutputs,
   OCTANE_PURE_FUNCTIONS,
+  resolveConditionsForTarget,
   VENDOR_CHUNK_PATTERN,
 } from './native-build.ts';
 export { createFindingLedger } from './plugins/finding-ledger.ts';

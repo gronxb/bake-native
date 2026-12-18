@@ -13,6 +13,34 @@ export const VENDOR_CHUNK_PATTERN =
 /** Pure functions from Octane's compiled output that Rolldown may tree-shake when unused. */
 export const OCTANE_PURE_FUNCTIONS = ['defineUniversalComponent', 'universalPlan'] as const;
 
+/** Package.json `exports` condition enabled for BakeNative native builds. */
+export const NATIVE_EXPORT_CONDITION = 'bake-native';
+
+/**
+ * Vite client resolve conditions (`defaultClientConditions`) prefixed with `'bake-native'`
+ * so packages can ship dedicated native entry files while preserving standard resolution.
+ */
+export const NATIVE_RESOLVE_CONDITIONS = [
+  NATIVE_EXPORT_CONDITION,
+  'module',
+  'browser',
+  'development|production',
+] as const;
+
+/** Returns Vite `resolve.conditions` for `target`, or `undefined` on `'web'` to keep Vite defaults. */
+export function resolveConditionsForTarget(target?: string): string[] | undefined {
+  return target === 'web' ? undefined : [...NATIVE_RESOLVE_CONDITIONS];
+}
+
+/** Returns Vite `resolve` options (`dedupe` and target-appropriate `conditions`) for native builds. */
+export function nativeResolveConfig(isReact: boolean, target?: string): { dedupe: string[]; conditions?: string[] } {
+  const conditions = resolveConditionsForTarget(target);
+  return {
+    dedupe: isReact ? ['react', 'react-dom'] : ['octane'],
+    ...(conditions && { conditions }),
+  };
+}
+
 function safeRealpath(path: string): string {
   try {
     return realpathSync(path);
@@ -40,11 +68,10 @@ export function createNativeBuildConfig(params: NativeBuildParams): InlineConfig
         ...(params.isReact && params.refreshEntryFile ? { [DEV_REFRESH]: params.refreshEntryFile } : {}),
       }
     : { app: params.entryFile };
-
   return {
     root: params.root,
     configFile: false,
-    resolve: { dedupe: params.isReact ? ['react', 'react-dom'] : ['octane'] },
+    resolve: nativeResolveConfig(params.isReact, params.target),
     ...(params.isReact && {
       oxc: params.hmr
         ? {
