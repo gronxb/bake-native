@@ -106,32 +106,62 @@ final class BakeHitTestUIKitTests: XCTestCase {
     XCTAssertTrue(coveredHit === frontWrapper, "front z=0 sibling in pageContentView must block z=-1 slider")
   }
 
-  func testAccessibilityElementsOrdersNegativeZSiblingBeforePositiveZSibling() {
+  func testNegativeZSliderMovesBeforeFrontCoverCardInSubviewsWhileDecorationsStayAtBack() {
     let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let deco = BakePaddingBoxBackground(frame: container.bounds)
     let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
     frontCard.applyVisual(makeVisual(zIndex: 2))
     let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
 
+    container.insertSubview(deco, at: 0)
     container.addSubview(frontCard)
     container.addSubview(slider)
 
-    guard let elements = container.accessibilityElements as? [UIView] else {
-      XCTFail("expected z-ordered accessibilityElements array when earlier sibling has higher zPosition")
-      return
-    }
-    XCTAssertEqual(elements.count, 2)
-    XCTAssertTrue(elements[0] === slider, "negative-z sibling must precede higher-z sibling in accessibilityElements")
-    XCTAssertTrue(elements[1] === frontCard, "front sibling must come last (unobstructed) in accessibilityElements")
+    XCTAssertEqual(container.subviews.count, 3)
+    XCTAssertTrue(container.subviews[0] === deco, "decoration must remain at the very back")
+    XCTAssertTrue(container.subviews[1] === slider, "negative-z slider must precede front cover card in subviews")
+    XCTAssertTrue(container.subviews[2] === frontCard, "front cover card must stay last (unobstructed) in subviews")
+    XCTAssertNil(container.accessibilityElements, "accessibilityElements must remain nil on normal/decorated views")
   }
 
-  func testAccessibilityElementsReturnsNilWhenSubviewsAreAlreadyNonDecreasing() {
+  func testApplyingNegativeZAfterAddSubviewSyncsSubviewOrder() {
     let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let a = BakeView(frame: CGRect(x: 0, y: 0, width: 100, height: 48))
-    let b = BakeView(frame: CGRect(x: 100, y: 0, width: 100, height: 48))
-    container.addSubview(a)
-    container.addSubview(b)
+    let deco = BakeBorderRing(frame: container.bounds)
+    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: 0)
 
+    container.insertSubview(deco, at: 0)
+    container.addSubview(frontCard)
+    container.addSubview(slider)
+    XCTAssertTrue(container.subviews[1] === frontCard)
+    XCTAssertTrue(container.subviews[2] === slider)
+
+    // Applying z-index: -1 after attachment reorders subviews back-to-front.
+    slider.applyVisual(makeVisual(zIndex: -1))
+    XCTAssertTrue(container.subviews[0] === deco)
+    XCTAssertTrue(container.subviews[1] === slider)
+    XCTAssertTrue(container.subviews[2] === frontCard)
     XCTAssertNil(container.accessibilityElements)
+  }
+
+  func testNonNegativeSiblingsAndDecoratedViewsStayUntouchedAndAccessibilityElementsRemainsNil() {
+    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let deco = BakePaddingBoxBackground(frame: container.bounds)
+    let stickyHeader = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 24))
+    stickyHeader.applyVisual(makeVisual(zIndex: 10))
+    let body = BakeView(frame: CGRect(x: 0, y: 24, width: 280, height: 24))
+    body.applyVisual(makeVisual(zIndex: 0))
+
+    container.insertSubview(deco, at: 0)
+    container.addSubview(stickyHeader)
+    container.addSubview(body)
+    bakeSyncNegativeZSubviewOrder(in: container)
+
+    XCTAssertEqual(container.subviews.count, 3)
+    XCTAssertTrue(container.subviews[0] === deco)
+    XCTAssertTrue(container.subviews[1] === stickyHeader, "non-negative siblings must stay in DOM order")
+    XCTAssertTrue(container.subviews[2] === body)
+    XCTAssertNil(container.accessibilityElements, "decorated container must not override accessibilityElements")
   }
 }
 #endif

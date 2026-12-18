@@ -441,6 +441,9 @@ extension BakeUIKitHost {
           parent.addSubview(child)
         }
       }
+      if !(child is BakeDecorationView) && (child.layer.zPosition < 0 || parent.bakeHasNegativeZContentSubview) {
+        bakeSyncNegativeZSubviewOrder(in: parent)
+      }
     }
     if !(parent is BakeText) && parent.accessibilityTraits == .staticText && parent.isAccessibilityElement {
       parent.isAccessibilityElement = false

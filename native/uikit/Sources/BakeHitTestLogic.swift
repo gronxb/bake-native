@@ -55,33 +55,68 @@ enum BakeHitTestLogic {
     return order.nonNegative + order.negative
   }
 
-  /// Returns subview indices stable-sorted back-to-front by ascending `zPosition` (preserving
-  /// DOM order for ties), or `nil` when `zPositions` is already monotonically non-decreasing.
+  struct SubviewOrderItem: Equatable, Sendable {
+    let zPosition: CGFloat
+    let isDecoration: Bool
+  }
+
+  /// Returns target ordered indices only when a non-decoration negative-`zPosition` subview sits
+  /// after a non-decoration non-negative subview (or negative-`zPosition` content subviews are
+  /// out of ascending order), else `nil` (zero work in the common case).
   ///
-  /// UIKit's default `accessibilityElements` walks `subviews` in DOM order, leaving a DOM-later
-  /// negative-`zPosition` sibling after a DOM-earlier front sibling so XCUITest reports the rear
-  /// sibling as covering the front one. Aligning accessibility order with back-to-front paint
-  /// order keeps front siblings unobstructed while avoiding allocation in the common ordered case.
-  static func orderAccessibilityBackToFront(zPositions: [CGFloat]) -> [Int]? {
-    let count = zPositions.count
+  /// Decorations (`isDecoration == true`) stay at the back in their relative order, negative-z
+  /// content subviews follow in ascending `zPosition` order (preserving DOM order for ties), and
+  /// non-negative content subviews remain last in their original DOM order.
+  static func reorderNegativeZContentSubviews(_ items: [SubviewOrderItem]) -> [Int]? {
+    let count = items.count
     guard count > 1 else { return nil }
-    var hasInversion = false
-    for i in 1..<count where zPositions[i - 1] > zPositions[i] {
-      hasInversion = true
-      break
-    }
-    guard hasInversion else { return nil }
-    var indices = Array(0..<count)
-    for i in 1..<count {
-      let key = indices[i]
-      let keyZ = zPositions[key]
-      var j = i - 1
-      while j >= 0 && zPositions[indices[j]] > keyZ {
-        indices[j + 1] = indices[j]
-        j -= 1
+    var seenNonNegativeContent = false
+    var lastNegativeZ: CGFloat?
+    var needsReorder = false
+    for item in items {
+      if item.isDecoration { continue }
+      if item.zPosition < 0 {
+        if seenNonNegativeContent {
+          needsReorder = true
+          break
+        }
+        if let prev = lastNegativeZ, prev > item.zPosition {
+          needsReorder = true
+          break
+        }
+        lastNegativeZ = item.zPosition
+      } else {
+        seenNonNegativeContent = true
       }
-      indices[j + 1] = key
     }
-    return indices
+    guard needsReorder else { return nil }
+
+    var decorations: [Int] = []
+    var negative: [Int] = []
+    var nonNegative: [Int] = []
+    nonNegative.reserveCapacity(count)
+    for i in 0..<count {
+      let item = items[i]
+      if item.isDecoration {
+        decorations.append(i)
+      } else if item.zPosition < 0 {
+        negative.append(i)
+      } else {
+        nonNegative.append(i)
+      }
+    }
+    if negative.count > 1 {
+      for i in 1..<negative.count {
+        let key = negative[i]
+        let keyZ = items[key].zPosition
+        var j = i - 1
+        while j >= 0 && items[negative[j]].zPosition > keyZ {
+          negative[j + 1] = negative[j]
+          j -= 1
+        }
+        negative[j + 1] = key
+      }
+    }
+    return decorations + negative + nonNegative
   }
 }
