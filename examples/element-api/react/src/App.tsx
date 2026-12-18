@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { place } from '../../src/floating.js';
 import '../../src/styles.css';
 
@@ -43,6 +43,38 @@ export default function App() {
   const [menu, setMenu] = useState<Corner | null>(null);
   const [pos, setPos] = useState({ x: 0, y: 0, placement: '', placed: false });
   const [log, setLog] = useState('Open the dialog or a popover');
+  const [showHeightDemo, setShowHeightDemo] = useState(false);
+  const [heightExpanded, setHeightExpanded] = useState(false);
+  const [heightToggleCount, setHeightToggleCount] = useState(0);
+  const [heightStatus, setHeightStatus] = useState('idle');
+  const heightPanel = useRef<HTMLDivElement>(null);
+  const heightMidFrames = useRef(0);
+  const heightRaf = useRef(0);
+
+  useEffect(() => {
+    if (!showHeightDemo || heightToggleCount === 0) return undefined;
+    heightMidFrames.current = 0;
+    let active = true;
+    const deadline = Date.now() + 2000;
+    const sample = () => {
+      if (!active) return;
+      const rect = heightPanel.current?.getBoundingClientRect();
+      if (rect && rect.height > 44 && rect.height < 156) {
+        heightMidFrames.current += 1;
+      }
+      if (Date.now() < deadline) {
+        heightRaf.current = requestAnimationFrame(sample);
+      }
+    };
+    heightRaf.current = requestAnimationFrame(sample);
+    return () => {
+      active = false;
+      if (heightRaf.current) {
+        cancelAnimationFrame(heightRaf.current);
+        heightRaf.current = 0;
+      }
+    };
+  }, [showHeightDemo, heightToggleCount]);
 
   // Dialog open: focus moves in. Closing: focus returns to the trigger, and the content waits for
   // its exit animation (none: unmounts now), as Presence does.
@@ -127,9 +159,14 @@ export default function App() {
         </p>
       </div>
       <div className="page" inert={dialog === 'open'}>
-        <button className="btn primary" data-testid="open-dialog" ref={trigger} onClick={() => setDialog('open')}>
-          Open dialog
-        </button>
+        <div className="row">
+          <button className="btn primary" data-testid="open-dialog" ref={trigger} onClick={() => setDialog('open')}>
+            Open dialog
+          </button>
+          <button className="btn" onClick={() => setShowHeightDemo(true)}>
+            Height transition
+          </button>
+        </div>
         <button className="btn corner tl" data-testid="anchor-tl" ref={tl} onClick={() => toggle('tl')}>
           Top left
         </button>
@@ -142,6 +179,34 @@ export default function App() {
         <button className="btn corner br" data-testid="anchor-br" ref={br} onClick={() => toggle('br')}>
           Bottom right
         </button>
+        {showHeightDemo && (
+          <div className="height-demo">
+            <button
+              className="btn"
+              onClick={() => {
+                setHeightStatus('animating');
+                setHeightExpanded((v) => !v);
+                setHeightToggleCount((c) => c + 1);
+              }}
+            >
+              Toggle height
+            </button>
+            <div
+              className={`height-panel${heightExpanded ? ' expanded' : ''}`}
+              data-testid="height-panel"
+              ref={heightPanel}
+              onTransitionEnd={(e) => {
+                if (heightRaf.current) {
+                  cancelAnimationFrame(heightRaf.current);
+                  heightRaf.current = 0;
+                }
+                const mid = heightMidFrames.current > 0 ? 'yes' : 'no';
+                setHeightStatus(`ended:${e.propertyName}:${heightExpanded ? 'expanded' : 'collapsed'}:mid=${mid}`);
+              }}
+            />
+            <span data-testid="height-sibling">{heightStatus}</span>
+          </div>
+        )}
       </div>
       {menu != null && (
         <div

@@ -49,6 +49,13 @@ fn transitions() {
     assert!(lint(".a { transition-property: height }").is_empty());
     assert!(!lint(".a { transition: width 200ms }").is_empty());
     assert!(!lint(".a { transition: margin 1s }").is_empty());
+    // Later `0s` overrides (including `all 0s`) stay in `transitions` so cascade lookup sees them.
+    let zero_all = style("div { transition: height 200ms linear, all 0s }", n("div"));
+    assert_eq!(zero_all.motion.transitions.len(), 2);
+    assert_eq!(zero_all.motion.transitions[0].property, "height");
+    assert_eq!(zero_all.motion.transitions[0].duration, 200.0);
+    assert_eq!(zero_all.motion.transitions[1].property, "all");
+    assert_eq!(zero_all.motion.transitions[1].duration, 0.0);
 }
 
 #[test]

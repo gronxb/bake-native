@@ -43,25 +43,35 @@ impl StyleResolver {
             let durs = items(Prop::TransitionDuration, "0s");
             let tims = items(Prop::TransitionTimingFunction, "ease");
             let dels = items(Prop::TransitionDelay, "0s");
-            s.motion.write().transitions = (0..props.len())
-                .filter_map(|i| {
-                    let p = text::lower(&props[i]);
-                    if p == "none" {
-                        return None;
-                    }
-                    let d = motion::at(&durs, i).and_then(|x| motion::time(x))?;
-                    let del = motion::at(&dels, i).and_then(|x| motion::time(x)).unwrap_or(0.0);
-                    if !(d > 0.0 || del > 0.0) {
-                        return None;
-                    }
-                    Some(TransitionSpec {
-                        property: p,
-                        duration: d,
-                        delay: del,
-                        timing: motion::at(&tims, i).and_then(|x| TimingFunction::parse(x)).unwrap_or(TimingFunction::EASE),
-                    })
-                })
-                .collect();
+            let mut resolved_transitions: Vec<TransitionSpec> = Vec::with_capacity(props.len());
+            for i in 0..props.len() {
+                let p = text::lower(&props[i]);
+                if p == "none" {
+                    continue;
+                }
+                let Some(d) = motion::at(&durs, i).and_then(|x| motion::time(x)) else {
+                    continue;
+                };
+                let del = motion::at(&dels, i).and_then(|x| motion::time(x)).unwrap_or(0.0);
+                // Preserve a 0s override when an earlier entry (e.g. `all 200ms`, or a later `all 0s`)
+                // would otherwise match.
+                let overrides_earlier = (p == "all" && !resolved_transitions.is_empty())
+                    || resolved_transitions
+                        .iter()
+                        .any(|prev| prev.property == "all" || prev.property == p);
+                if !(d > 0.0 || del > 0.0) && !overrides_earlier {
+                    continue;
+                }
+                resolved_transitions.push(TransitionSpec {
+                    property: p,
+                    duration: d,
+                    delay: del,
+                    timing: motion::at(&tims, i)
+                        .and_then(|x| TimingFunction::parse(x))
+                        .unwrap_or(TimingFunction::EASE),
+                });
+            }
+            s.motion.write().transitions = resolved_transitions;
         }
         if let Some(names) = get(Prop::AnimationName).map(motion::list) {
             let durs = items(Prop::AnimationDuration, "0s");

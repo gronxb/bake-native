@@ -236,3 +236,63 @@ test('resolveEventCancelable and createSyntheticEvent enforce cancelable, preven
   assert.equal(ptr.control.propagationStopped, true);
   assert.equal(ptr.control.immediateStopped, true);
 });
+
+test('createSyntheticEvent extracts transitionend and animationend names and elapsedTime from string, object, and JSON payloads', () => {
+  const emptyMeta = {
+    keyStr: '',
+    codeStr: '',
+    keyCodeNum: 0,
+    toggleNewState: undefined,
+    toggleOldState: undefined,
+    rawChangeVal: undefined,
+  };
+  const make = (evType: 'transitionend' | 'animationend', payload: number, extra: any) =>
+    createSyntheticEvent({
+      rawType: evType,
+      evType,
+      targetEl: { id: 'panel' },
+      targetMeta: createInitialMeta(),
+      isCheckbox: false,
+      isInputJson: false,
+      isCompositionEvent: false,
+      isDialogDismiss: false,
+      isPopoverDismiss: false,
+      parsed: parseEventExtra(extra),
+      payload,
+      extra,
+      metaDetails: emptyMeta,
+      now: () => 500,
+    }).ev;
+
+  // Android / GPUI plain string extra
+  const trStr = make('transitionend', 600, 'height');
+  assert.equal(trStr.propertyName, 'height');
+  assert.equal(trStr.elapsedTime, 0.6);
+  assert.deepEqual(trStr.nativeEvent, { propertyName: 'height', elapsedTime: 0.6 });
+
+  // iOS UIKit dictionary object extra
+  const trObj = make('transitionend', 600, { propertyName: 'height', elapsedTime: 0.6 });
+  assert.equal(trObj.propertyName, 'height');
+  assert.equal(trObj.elapsedTime, 0.6);
+  assert.deepEqual(trObj.nativeEvent, { propertyName: 'height', elapsedTime: 0.6 });
+
+  // JSON string extra
+  const trJson = make('transitionend', 0, '{"propertyName":"opacity","elapsedTime":0.25}');
+  assert.equal(trJson.propertyName, 'opacity');
+  assert.equal(trJson.elapsedTime, 0.25);
+
+  // animationend string & object payloads
+  const animStr = make('animationend', 200, 'exit');
+  assert.equal(animStr.animationName, 'exit');
+  assert.equal(animStr.elapsedTime, 0.2);
+
+  const animObj = make('animationend', 200, { animationName: 'fadeOutBox', elapsedTime: 0.12 });
+  assert.equal(animObj.animationName, 'fadeOutBox');
+  assert.equal(animObj.elapsedTime, 0.12);
+  assert.deepEqual(animObj.nativeEvent, { animationName: 'fadeOutBox', elapsedTime: 0.12 });
+
+  // Missing / non-matching extra falls back safely to empty string
+  const trNull = make('transitionend', 0, null);
+  assert.equal(trNull.propertyName, '');
+  assert.equal(trNull.elapsedTime, 0);
+});
