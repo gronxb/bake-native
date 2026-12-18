@@ -76,7 +76,6 @@ export const SCENARIOS = {
   'universal-ui-react': scenario('react/ui', english),
   shadcn: scenario('octane/shadcn'),
   'react-shadcn-base': scenario('react/react-shadcn-base', animated),
-  'react-shadcn': scenario('react/react-shadcn', animated),
   'ui-sdk-showcase': scenario('octane/ui-sdk-showcase'),
   'ui-sdk-showcase-react': scenario('react/ui-sdk-showcase'),
   'native-controls': scenario('octane/native-controls', english),

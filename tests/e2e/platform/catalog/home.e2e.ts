@@ -4,7 +4,7 @@ import { type Fixtures, scenarioTags } from '../../scenarios.ts';
 import { only } from '../../support/platform.ts';
 
 for (const [renderer, id, landmark] of [
-  ['React', 'react-shadcn', 'Edit summary'],
+  ['React', 'react-shadcn-base', 'Studio kit'],
   ['Octane', 'shadcn', 'Notifications'],
 ] as const) {
   test(

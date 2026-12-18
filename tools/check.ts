@@ -434,17 +434,16 @@ const STEPS = {
       '--bake-bin',
       debugBinary('bake_gpui_check'),
     ]),
-    // Exercise Radix and Base UI controls on the desktop host above.
+    // Exercise Base UI controls on the desktop host above.
     ...(process.platform === 'darwin' || process.platform === 'win32'
       ? [
           // One run: the files build their apps in parallel, and each file's tests drive their
           // hosts concurrently (the hosts mostly wait on real-time script steps).
           step(
-            'Radix controls, Base UI catalog and controls, and encrypted Codex Relay pairing on the headless desktop host',
+            'Base UI catalog and controls, and encrypted Codex Relay pairing on the headless desktop host',
             vitest,
             [
               'run',
-              'tests/e2e/react-shadcn/gallery.headless.test.ts',
               'tests/e2e/codex-relay/desktop.headless.test.ts',
               'tests/e2e/react-shadcn-base/catalog.test.ts',
               'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
@@ -502,14 +501,12 @@ const STEPS = {
       'packages/router-core/src/state.test.ts',
       'packages/router-core/src/tabs.test.ts',
       'packages/react/src/primitives.test.ts',
-      'packages/react/src/radix.test.ts',
       'packages/react/src/primitives.native.test.ts',
       'packages/react/src/primitives.release.test.ts',
       'packages/react/src/host-calls.test.ts',
       'packages/react/src/list.test.ts',
       'packages/react/src/ui/elements.test.ts',
       'packages/react/src/ui/swift-ui/index.test.ts',
-      'tests/parity/shadcn-burndown.test.ts',
       'tests/parity/fail-closed-regression.test.ts',
     ]),
     // The live prices of the React coin list (examples/react-coin-list/src/quotes.ts).

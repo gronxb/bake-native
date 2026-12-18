@@ -542,27 +542,6 @@ test('fail-closed: shadcn Table markup is supported; column elements, rowSpan an
   }
 });
 
-test('fail-closed: cmdk-* attributes are allowed only on their declared elements; unknown cmdk-* still fail', () => {
-  for (const target of NATIVE_TARGETS) {
-    assert.deepEqual(checkElement('div', [['cmdk-group-heading', '']], [], target), []);
-    assert.deepEqual(checkElement('input', [['cmdk-input', '']], [], target), []);
-    assert.deepEqual(checkElement('label', [['cmdk-label', '']], [], target), []);
-
-    assert.ok(
-      checkElement('div', [['cmdk-bogus', '']], [], target).length > 0,
-      `expected unknown cmdk-bogus to fail on ${target}`,
-    );
-    assert.ok(
-      checkElement('div', [['cmdk-input', '']], [], target).length > 0,
-      `expected misplaced cmdk-input on <div> to fail on ${target}`,
-    );
-    assert.ok(
-      checkElement('span', [['cmdk-root', '']], [], target).length > 0,
-      `expected misplaced cmdk-root on <span> to fail on ${target}`,
-    );
-  }
-});
-
 test('fail-closed: aria-roledescription is allowed; unknown aria-* attributes still fail', () => {
   for (const target of NATIVE_TARGETS) {
     assert.deepEqual(

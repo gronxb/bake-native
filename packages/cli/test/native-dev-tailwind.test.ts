@@ -26,7 +26,7 @@ function tailwindApp(): string {
   for (const name of readdirSync(join(repo, 'node_modules')))
     symlinkSync(join(repo, 'node_modules', name), join(modules, name), 'junction');
   // The shadcn example installs Tailwind (the root package does not).
-  const pkg = (name: string) => realpathSync(join(repo, 'examples/react-shadcn/node_modules', name));
+  const pkg = (name: string) => realpathSync(join(repo, 'examples/react-shadcn-base/node_modules', name));
   symlinkSync(pkg('tailwindcss'), join(modules, 'tailwindcss'), 'junction');
   mkdirSync(join(modules, '@tailwindcss'));
   symlinkSync(pkg('@tailwindcss/postcss'), join(modules, '@tailwindcss/postcss'), 'junction');

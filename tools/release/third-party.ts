@@ -15,8 +15,7 @@
 //   by its tsdown.config.ts as built), and the files declared in ASSETS (fonts, the Gradle wrapper,
 //   icon geometry). Any font, archive or library in the tarball that ASSETS does not declare fails.
 // - The renderers, screens, router and its bindings ship their own sources (the same
-//   guard), and for React the native Radix modules declared in ASSETS. Their npm dependencies
-//   install separately with their own licenses.
+//   guard). Their npm dependencies install separately with their own licenses.
 // - @bake-native/toolchain-<key>: the crates `cargo tree` resolves for each Rust tool, app and the
 //   Apple runtime, for the target and features tools/release/build-toolchain.ts and
 //   tools/build-xcframework build them with (first-party crates, inside this repository and not

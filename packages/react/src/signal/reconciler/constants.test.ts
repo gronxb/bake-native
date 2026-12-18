@@ -75,7 +75,7 @@ test('validateHydrationStrategy accepts valid strategies and rejects invalid one
 
 test('attribute, bubbling, and ref-event sets expose expected entries', () => {
   assert.equal(PASSTHROUGH_ATTR_SET.has('data-testid'), true);
-  assert.equal(PASSTHROUGH_ATTR_SET.has('cmdk-input'), true);
+  assert.equal(PASSTHROUGH_ATTR_SET.has('aria-label'), true);
   assert.equal(BUBBLING_EVENTS.has('keydown'), true);
   assert.equal(BUBBLING_EVENTS.has('scroll'), false);
   assert.ok('click' in REF_EVENT_MASK);

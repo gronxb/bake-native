@@ -23,7 +23,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
 const artifacts = join(here, '../.e2e/parity5/headless');
 
-export const TIER1_VARIANTS = ['app-a11y', 'react-view-defaults', 'react-shadcn', 'rn-migration', 'rn-parity-suite'];
+export const TIER1_VARIANTS = ['app-a11y', 'react-view-defaults', 'rn-migration', 'rn-parity-suite'];
 
 const argv = process.argv.slice(2);
 const opt = (n: string, d?: string) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);

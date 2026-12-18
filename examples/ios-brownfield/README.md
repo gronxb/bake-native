@@ -85,7 +85,7 @@ fails when a copy differs from its Octane original. Besides the ports:
 
 | Row | Example |
 | --- | --- |
-| shadcn/ui | `examples/react-shadcn`: a gallery of 51 shadcn/ui components, the CLI's files on app-owned stand-ins where a package does not build for native (menus, dialogs, forms, a calendar, a carousel, ...), on `@bake-native/react` |
+| Studio board | `examples/react-shadcn-base`: shadcn/ui with Base UI and Tailwind v4 on `@bake-native/react` |
 | Coin list | `examples/react-coin-list`: the React coin list of `benchmarks/crypto-list` (its `CoinRow` in a `List`) on the showcase's 5,000 generated coins, about a tenth of the rows on screen getting a new price each second |
 | Holo Cards | `examples/holo-cards/react`: the Holo Cards app in React (foil pack, tilt, pinch, twist, flip), its moving parts `View`s written through refs each frame |
 | Order screen in UIKit | `examples/brownfield-embed/react`: the live delivery card in React inside the UIKit order screen |

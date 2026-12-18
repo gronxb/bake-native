@@ -38,85 +38,7 @@ export const firstFramePolicy = {
 
 const adapter = fileURLToPath(new URL('../src', import.meta.url)).replaceAll('\\', '/');
 const checkedHost = `${adapter}/checked-host.js`;
-// Packages that drive the browser's DOM, and the module that stands in for each on native targets
-// (docs/design/react-shadcn-native.md). `major` is the published version the stand-in follows.
-const NATIVE_MODULES = {
-  'react-dom': { file: 'dom.js' },
-  '@radix-ui/primitive': { file: 'radix/primitive.js', major: 1 },
-  '@radix-ui/react-portal': { file: 'radix/portal.js', major: 1 },
-  '@radix-ui/react-presence': { file: 'radix/presence.js', major: 1 },
-  '@radix-ui/react-focus-scope': { file: 'radix/focus-scope.js', major: 1 },
-  '@radix-ui/react-focus-guards': { file: 'radix/focus-guards.js', major: 1 },
-  '@radix-ui/react-dismissable-layer': { file: 'radix/dismissable-layer.js', major: 1 },
-  '@radix-ui/react-use-layout-effect': { file: 'radix/use-layout-effect.js', major: 1 },
-  '@radix-ui/react-label': { file: 'radix/label.js', major: 2 },
-  '@radix-ui/react-collection': { file: 'radix/collection.js', major: 1 },
-  '@radix-ui/react-roving-focus': { file: 'radix/roving-focus.js', major: 1 },
-  '@radix-ui/react-popper': { file: 'radix/popper.js', major: 1 },
-  '@radix-ui/react-tooltip': { file: 'radix/tooltip.js', major: 1 },
-  '@radix-ui/react-hover-card': { file: 'radix/hover-card.js', major: 1 },
-  '@radix-ui/react-avatar': { file: 'radix/avatar.js', major: 1 },
-  '@radix-ui/react-checkbox': { file: 'radix/checkbox.js', major: 1 },
-  '@radix-ui/react-switch': { file: 'radix/switch.js', major: 1 },
-  '@radix-ui/react-radio-group': { file: 'radix/radio-group.js', major: 1 },
-  '@radix-ui/react-tabs': { file: 'radix/tabs.js', major: 1 },
-  '@radix-ui/react-menu': { file: 'radix/menu.js', major: 2 },
-  '@radix-ui/react-dropdown-menu': { file: 'radix/dropdown-menu.js', major: 2 },
-  '@radix-ui/react-context-menu': { file: 'radix/context-menu.js', major: 2 },
-  '@radix-ui/react-menubar': { file: 'radix/menubar.js', major: 1 },
-  '@radix-ui/react-select': { file: 'radix/select.js', major: 2 },
-  '@radix-ui/react-navigation-menu': { file: 'radix/navigation-menu.js', major: 1 },
-  '@radix-ui/react-collapsible': { file: 'radix/collapsible.js', major: 1 },
-  '@radix-ui/react-accordion': { file: 'radix/accordion.js', major: 1 },
-  '@radix-ui/react-slider': { file: 'radix/slider.js', major: 1 },
-  '@radix-ui/react-scroll-area': { file: 'radix/scroll-area.js', major: 1 },
-  'react-remove-scroll': { file: 'radix/remove-scroll.js', major: 2 },
-  'aria-hidden': { file: 'radix/aria-hidden.js', major: 1 },
-  vaul: {
-    file: 'compat/vaul.js',
-    major: 1,
-    members: {
-      Drawer: [
-        'Root',
-        'NestedRoot',
-        'Trigger',
-        'Portal',
-        'Close',
-        'Overlay',
-        'Content',
-        'Title',
-        'Description',
-        'Handle',
-      ],
-    },
-  },
-  'react-resizable-panels': { file: 'compat/react-resizable-panels.js', major: 4 },
-  'input-otp': { file: 'compat/input-otp.js', major: 1 },
-  cmdk: {
-    file: 'compat/cmdk.js',
-    major: 1,
-    members: {
-      Command: ['Input', 'List', 'Empty', 'Group', 'Item', 'Separator', 'Loading', 'Dialog'],
-    },
-  },
-  'embla-carousel-react': { file: 'compat/embla-carousel-react.js', major: 8 },
-  'react-day-picker': { file: 'compat/react-day-picker.js', major: 10 },
-  'next-themes': { file: 'compat/next-themes.js', major: 0 },
-  sonner: { file: 'compat/sonner.js', major: 2 },
-};
-// Framework modules the checks skip. The stand-ins are checked like the packages they replace.
-const ownModule = (path) =>
-  path.startsWith(adapter + '/') && !path.startsWith(adapter + '/radix/') && !path.startsWith(adapter + '/compat/');
-
-/** The version of package `name` that owns `file`. */
-function packageVersion(file, name) {
-  for (let dir = dirname(file); dir !== dirname(dir); dir = dirname(dir)) {
-    const manifest = join(dir, 'package.json');
-    if (!existsSync(manifest)) continue;
-    const json = JSON.parse(readFileSync(manifest, 'utf8'));
-    if (json.name === name) return json.version;
-  }
-}
+const ownModule = (path) => path.startsWith(adapter + '/');
 
 const REACT_TRANSFORM_CACHE_MAX = 1024;
 const reactTransformCache = new Map<string, { code: string; map: any } | null>();
@@ -178,7 +100,7 @@ function loc(file, source, offset) {
 
 // Imports and constants resolve where the expression is declared. A prop, destructured
 // parameter or local mutable binding shadows an outer constant even before its first use.
-function bindings(program: any, radixNamespaces?: any) {
+function bindings(program: any) {
   const frames = new WeakMap();
   const frame = (parent) => ({ parent, names: new Map(), resolved: null });
   const root = frame(null);
@@ -238,7 +160,7 @@ function bindings(program: any, radixNamespaces?: any) {
       if (decl?.param) params.add(name);
       else params.delete(name);
     }
-    f.resolved = { values, imports, params, radixNamespaces, at: (node) => resolveFrame(frames.get(node) ?? f) };
+    f.resolved = { values, imports, params, at: (node) => resolveFrame(frames.get(node) ?? f) };
     return f.resolved;
   }
   return resolveFrame(root);
@@ -308,17 +230,6 @@ function reference(node, scope, seen = new Set()) {
   if (node.type === 'MemberExpression' || node.type === 'JSXMemberExpression') {
     const owner = reference(node.object, here, seen);
     const key = nameOf(node.property);
-    if (owner?.module === 'radix-ui' && owner.name !== '*') {
-      const namespace = here.radixNamespaces?.get(owner.name);
-      if ((!node.computed || node.property.type === 'Literal') && namespace?.exports.includes(key)) {
-        return { module: namespace.module, name: key };
-      }
-      return;
-    }
-    const compoundMembers = owner && NATIVE_MODULES[owner.module]?.members?.[owner.name];
-    if (compoundMembers && (!node.computed || node.property.type === 'Literal') && compoundMembers.includes(key)) {
-      return { module: owner.module, name: `${owner.name}.${key}` };
-    }
     if (owner?.name === '*') return { module: owner.module, name: key === 'default' ? '*' : key };
     if (
       owner?.module === '@bake-native/react/ui' &&
@@ -449,7 +360,6 @@ function checkSource(
   adapterUI: any,
   importedView?: any,
   instrument?: any,
-  radixNamespaces?: any,
 ) {
   const { program } = parseSync(file, source);
   if (adapterUI) {
@@ -460,7 +370,7 @@ function checkSource(
     });
     return;
   }
-  const index = bindings(program, radixNamespaces);
+  const index = bindings(program);
   let scope = index;
   const report = (node: any, id: any, message: any, subject?: any) =>
     result.errors.push({ ...loc(file, source, node.start), id, subject, message });
@@ -858,51 +768,6 @@ function checkSource(
   }
 }
 
-// The umbrella exports module namespaces, not components. Read its resolved ESM entry and ask
-// the bundler for the scoped modules' exports before treating any member as an imported component.
-async function radixNamespaceExports(context, importer, cache) {
-  const entry = await context.resolve('radix-ui', importer);
-  if (!entry || entry.external || !existsSync(entry.id)) return;
-  if (!cache.has(entry.id)) {
-    const { program } = parseSync(entry.id, readFileSync(entry.id, 'utf8'));
-    const { imports } = bindings(program);
-    const namespaces = new Map();
-    for (const statement of program.body) {
-      if (statement.type === 'ExportAllDeclaration' && statement.exported) {
-        namespaces.set(nameOf(statement.exported), statement.source.value);
-      }
-      if (statement.type !== 'ExportNamedDeclaration' || statement.source) continue;
-      for (const spec of statement.specifiers) {
-        const binding = imports.get(nameOf(spec.local));
-        if (binding?.name === '*' && !binding.defaultImport) namespaces.set(nameOf(spec.exported), binding.module);
-      }
-    }
-    const exports = new Map();
-    for (const [name, module] of namespaces) {
-      if (!module.startsWith('@radix-ui/')) continue;
-      const resolved = await context.resolve(module, entry.id);
-      if (!resolved || resolved.external) continue;
-      let members = context.getModuleInfo(resolved.id)?.exports;
-      if ((!members || members.length === 0) && existsSync(resolved.id)) {
-        const { program: modProg } = parseSync(resolved.id, readFileSync(resolved.id, 'utf8'));
-        members = [];
-        for (const st of modProg.body) {
-          if (st.type === 'ExportNamedDeclaration') {
-            if (st.declaration?.id?.name) members.push(st.declaration.id.name);
-            if (st.declaration?.declarations) {
-              for (const d of st.declaration.declarations) if (d.id?.name) members.push(d.id.name);
-            }
-            for (const sp of st.specifiers ?? []) members.push(nameOf(sp.exported));
-          }
-        }
-      }
-      if (members?.length) exports.set(name, { module, exports: members });
-    }
-    cache.set(entry.id, exports);
-  }
-  return cache.get(entry.id);
-}
-
 // Follow the bundler's imports, including barrels and aliases. A user component that happens
 // to share a view's name keeps its own props. Only modules importing a generated view are read.
 async function viewImports(context: any, wrappers: any) {
@@ -964,49 +829,21 @@ export function reactChecks(root, target, catalog = []) {
   const recognizeView = reactViewWrapper(root, catalog);
   const result = { errors: [], styles: [], views: new Set(), events: new Set(), viewLocations: new Map() };
   const wrappers = new Map();
-  const standsInFor = new Map(),
-    moduleErrors = [];
   const isReactInternal = (p: string) =>
     ownModule(p) || /\/node_modules\/(?:react|react-dom|react-reconciler|scheduler)\//.test(p);
   const reactDomStubs = createReactDomStubs({ root, adapter, isInternal: isReactInternal });
   const plugin = {
     name: 'bake-react-capabilities',
     enforce: 'pre',
-    async resolveId(id, importer, options) {
+    async resolveId(id, importer) {
       if (!importer) return;
       if (target === 'web') return;
       const subpathStub = reactDomStubs.resolveSubpath(id, importer);
       if (subpathStub) return subpathStub;
-      // A stand-in imports what the package it replaces depends on, from that package's install.
-      const replaced = standsInFor.get(importer.replaceAll('\\', '/'));
-      const native = NATIVE_MODULES[id];
-      if (!native)
-        return replaced && /^[^./]/.test(id) ? this.resolve(id, replaced, { ...options, skipSelf: true }) : undefined;
-      const file = `${adapter}/${native.file}`;
-      if (native.major === undefined) {
-        if (id === 'react-dom') {
-          const namedStub = reactDomStubs.resolveRootNamed(importer);
-          if (namedStub) return namedStub;
-        }
-        return file;
-      }
-      const published = await this.resolve(id, replaced ?? importer, { ...options, skipSelf: true });
-      if (!published) return;
-      const version = packageVersion(published.id, id);
-      if (Number(version?.split('.')[0]) !== native.major) {
-        const source = existsSync(importer) ? readFileSync(importer, 'utf8') : '';
-        const offset = Math.max(0, source.search(new RegExp(`["']${id.replace(/[/.]/g, '\\$&')}["']`)));
-        moduleErrors.push({
-          ...loc(relative(root, importer).replaceAll('\\', '/'), source, offset),
-          id: 'react-native-module',
-          subject: id,
-          message: `${id} ${version} is not supported on native targets: @bake-native/react stands in for ${id} ${native.major}.x there, because the published module drives the browser's DOM. Instead: install ${id}@${native.major}, or render the component only where import.meta.env.BAKE_TARGET === 'web' (react-native-module).`,
-        });
-        // The published module stays in the bundle, so the build gets as far as reporting this.
-        return published;
-      }
-      standsInFor.set(file, published.id);
-      return file;
+      if (id !== 'react-dom') return;
+      const namedStub = reactDomStubs.resolveRootNamed(importer);
+      if (namedStub) return namedStub;
+      return `${adapter}/dom.js`;
     },
     load(id) {
       return reactDomStubs.load(id);
@@ -1053,12 +890,10 @@ export function reactChecks(root, target, catalog = []) {
     },
     async generateBundle(options, bundle) {
       result.errors.length = result.styles.length = 0;
-      result.errors.push(...moduleErrors);
       result.events.clear();
       result.views.clear();
       result.viewLocations.clear();
       const imports = await viewImports(this, wrappers);
-      const radixCache = new Map();
       const nativeOnlyOnWeb = new Set<any>();
       const chunks = Object.values<any>(bundle).filter((chunk) => chunk.type === 'chunk');
       result.errors.push(...reactDomStubs.survivingFindings(chunks));
@@ -1118,17 +953,13 @@ export function reactChecks(root, target, catalog = []) {
               }
             });
           } else {
-            const radix =
-              target !== 'web' && /['"]radix-ui['"]/.test(source)
-                ? await radixNamespaceExports(this, path, radixCache)
-                : undefined;
             const relFile = relative(root, path).replaceAll('\\', '/');
             const viewImportsMap = imports.get(normalized);
             const checkKey = createHash('sha256')
               .update(
                 `${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${
                   viewImportsMap ? [...viewImportsMap.entries()].map(([k, v]) => `${k}:${v}`).join(',') : ''
-                }\0${radix ? JSON.stringify([...radix]) : ''}`,
+                }`,
               )
               .digest('hex');
             let cached = reactCheckSourceCache.get(checkKey);
@@ -1140,7 +971,7 @@ export function reactChecks(root, target, catalog = []) {
                 events: new Set<string>(),
                 viewLocations: new Map<string, any>(),
               };
-              checkSource(source, relFile, target, live, local, adapterUI, viewImportsMap, undefined, radix);
+              checkSource(source, relFile, target, live, local, adapterUI, viewImportsMap);
               cached = {
                 errors: local.errors,
                 styles: local.styles,
