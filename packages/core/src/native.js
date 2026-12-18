@@ -311,10 +311,12 @@ export const NativeModuleRegistry = {
         'E_ARGUMENT',
       );
     }
-    // A required handle can be imported during a bake. Its first member read still trips the trap.
+    // A required handle can be imported during a bake or prefetch probe.
+    // Its first member read still trips the bake trap (or checks host registration during probe).
     if (globalThis.__bakeBaking) return moduleProxy(name);
     if (!lookup(name)) {
       if (unsupported === 'noop') return noopModuleProxy(name);
+      if (globalThis.__bakePrefetchProbe) return moduleProxy(name);
       throw missingModule(name);
     }
     return moduleProxy(name);

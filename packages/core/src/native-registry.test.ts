@@ -48,10 +48,9 @@ test('unsupported: noop returns a safe empty proxy on missing modules and reject
   assert.throws(() => NativeModuleRegistry.getEnforcing<OptionalHaptics>('NoopTest', { unsupported: 'throw' }), {
     code: 'E_UNAVAILABLE',
   });
-  assert.throws(
-    () => NativeModuleRegistry.getEnforcing<OptionalHaptics>('NoopTest', { unsupported: 'bogus' as any }),
-    { code: 'E_ARGUMENT' },
-  );
+  assert.throws(() => NativeModuleRegistry.getEnforcing<OptionalHaptics>('NoopTest', { unsupported: 'bogus' as any }), {
+    code: 'E_ARGUMENT',
+  });
   const proxy = NativeModuleRegistry.getEnforcing<OptionalHaptics>('NoopTest', { unsupported: 'noop' });
   assert.equal(proxy.impact('light'), undefined);
   const off = proxy.onChange(() => {});
@@ -89,5 +88,36 @@ test('unsupported: noop still records first-screen bake reads during baking', as
     restore();
     delete globalThis.__bakeBaking;
   }
-  assert.throws(throwIfRead, (e: any) => e.reads?.map((r: any) => r.what).join() === 'native.MissingBakeHaptics.impact');
+  assert.throws(
+    throwIfRead,
+    (e: any) => e.reads?.map((r: any) => r.what).join() === 'native.MissingBakeHaptics.impact',
+  );
+});
+
+test('getEnforcing returns a deferred proxy during prefetch probing without dropping noop or registered modules', async () => {
+  const prevNative = globalThis.native;
+  const prevProbe = (globalThis as any).__bakePrefetchProbe;
+  try {
+    globalThis.native = { KvStorage: { getString: (k: string) => `val:${k}` } };
+    (globalThis as any).__bakePrefetchProbe = true;
+    const { NativeModuleRegistry: registry } = await import(
+      /* @vite-ignore */ new URL('./native.js?prefetch-probe', import.meta.url).href
+    );
+    // Unregistered module handle succeeds at module top-level during prefetch probe.
+    const custom = registry.getEnforcing('CustomNativeModule');
+    assert.equal(registry.get('CustomNativeModule'), null);
+    // Accessing a member on the unregistered module still throws so probes never bake undefined values.
+    assert.throws(() => custom.readSecret(), { code: 'E_UNKNOWN_MODULE' });
+    // Registered probe modules keep working normally.
+    const kv = registry.getEnforcing('KvStorage');
+    assert.equal(kv.getString('token'), 'val:token');
+    // Explicit unsupported: 'noop' still returns a safe no-op proxy during prefetch probe.
+    const optional = registry.getEnforcing('OptionalProbeHaptics', { unsupported: 'noop' });
+    assert.equal(optional.impact('light'), undefined);
+  } finally {
+    if (prevNative === undefined) delete globalThis.native;
+    else globalThis.native = prevNative;
+    if (prevProbe === undefined) delete (globalThis as any).__bakePrefetchProbe;
+    else (globalThis as any).__bakePrefetchProbe = prevProbe;
+  }
 });

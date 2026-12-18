@@ -218,6 +218,7 @@ export async function injectWebPrefetch(
           warnings.push(`web prefetch skipped for screen "${name}": browser DOM API accessed during mount probe`);
           continue;
         }
+        if (res.warnings.length > 0) warnings.push(...res.warnings);
         if (res.specs.length > 0) screens[name] = res.specs;
       }
       manifest.screens = screens;
@@ -232,8 +233,9 @@ export async function injectWebPrefetch(
       });
       if (res.webDomSkipped) {
         warnings.push('web prefetch skipped: browser DOM API accessed during mount probe');
-      } else if (res.specs.length > 0) {
-        manifest.single = res.specs;
+      } else {
+        if (res.warnings.length > 0) warnings.push(...res.warnings);
+        if (res.specs.length > 0) manifest.single = res.specs;
       }
     }
 

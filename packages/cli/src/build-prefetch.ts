@@ -8,9 +8,7 @@
 
 import { existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { createContext, runInContext } from 'node:vm';
 import { rootPropParams } from '@bake-native/compiler';
-import { createMockHost } from '@bake-native/core/host';
 import { failClosed, throwErrors, type BuildFinding } from './build-checks.ts';
 import type { BuildTools } from './build-bundle.ts';
 import { sourceLookups } from './build-hmr.ts';
@@ -19,9 +17,10 @@ import type { NativeSources } from './build-sources.ts';
 import { stackFrames } from './first-screen-report.ts';
 import {
   MAX_PREFETCHES_PER_SCREEN,
-  WEB_PROBE_ORIGIN,
   buildTemplateFromSpans,
   diffSlotInString,
+  formatPrefetchProbeWarning,
+  isWebDomProbeError,
   pickProbeValues,
   renderPrefetchTemplate,
   slotId,
@@ -32,6 +31,7 @@ import {
   type ProbeValues,
   type SlotDescriptor,
 } from './build-prefetch-template.ts';
+import { runSingleProbe, type SingleRunOutput } from './build-prefetch-vm.ts';
 
 export type { PrefetchSpec };
 
@@ -51,333 +51,9 @@ export interface PrefetchProbeInput {
 export interface PrefetchProbeResult {
   specs: PrefetchSpec[];
   errors: BuildFinding[];
+  warnings: string[];
   /** True if probe threw on a browser-only DOM API in webMode without attempting any fetch. */
   webDomSkipped?: boolean;
-}
-
-interface SingleRunInput {
-  code: string;
-  css: string;
-  target: string;
-  viewport: number[];
-  screenName?: string;
-  lazyChunkCode?: Map<string, string>;
-  screenParams: Record<string, string>;
-  propValues: Record<string, string>;
-  storageValues: Record<string, string>;
-  clockMs: number;
-  randVal: number;
-  uuidVal: string;
-  randByte: number;
-  webMode?: boolean;
-}
-
-interface SingleRunOutput {
-  fetches: CapturedFetch[];
-  rootPropReads: string[];
-  hostPropReads: string[];
-  storageReads: string[];
-  registeredScreens: {
-    defaultParamsByScreen?: Record<string, Record<string, string>>;
-    defaultSearchByScreen?: Record<string, Record<string, string>>;
-  } | null;
-  error?: { name: string; message: string; stack: string };
-}
-
-function buildNestedProps(flat: Record<string, string>): Record<string, any> {
-  const root: Record<string, any> = Object.create(null);
-  for (const [k, v] of Object.entries(flat)) {
-    const parts = k.split('.');
-    let cur = root;
-    for (let i = 0; i < parts.length - 1; i++) {
-      if (typeof cur[parts[i]] !== 'object' || cur[parts[i]] === null) {
-        cur[parts[i]] = Object.create(null);
-      }
-      cur = cur[parts[i]];
-    }
-    cur[parts[parts.length - 1]] = v;
-  }
-  return root;
-}
-
-/** Run one isolated VM pass of the bundle, draining microtasks and bounded `delay <= 0` macrotasks. */
-async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOutput> {
-  const context = createContext(Object.create(null), {
-    codeGeneration: { strings: false, wasm: false },
-  });
-
-  const storageReads = new Set<string>();
-  const storageValues = input.storageValues;
-
-  const mockBn = createMockHost({
-    platform: input.target,
-    evalChunk: input.lazyChunkCode
-      ? (chunkId: string) => {
-          const chunkSrc = input.lazyChunkCode!.get(chunkId);
-          if (chunkSrc === undefined) throw new Error(`chunk not found: ${chunkId}`);
-          runInContext(chunkSrc, context, { timeout: 3000, filename: chunkId });
-        }
-      : undefined,
-  }) as any;
-
-  const readStorageKey = (fullKey: string): string | null => {
-    if (!fullKey) return null;
-    storageReads.add(fullKey);
-    return Object.hasOwn(storageValues, fullKey) ? storageValues[fullKey] : null;
-  };
-  mockBn.fetchStart = () => new Promise(() => {});
-  mockBn.invokeModule = (mod: string, method: string, args: any[] = []) => {
-    if (mod === 'KvStorage' && method === 'getString') {
-      const k = String(args[0] ?? '');
-      const opts = args[1] && typeof args[1] === 'object' ? args[1] : null;
-      const id = typeof opts?.id === 'string' && opts.id ? opts.id : 'default';
-      return k ? readStorageKey(`kv:${id}/${k}`) : null;
-    }
-    if (mod === 'KvStorage' && method === 'contains') {
-      const k = String(args[0] ?? '');
-      const opts = args[1] && typeof args[1] === 'object' ? args[1] : null;
-      const id = typeof opts?.id === 'string' && opts.id ? opts.id : 'default';
-      return k ? readStorageKey(`kv:${id}/${k}`) !== null : false;
-    }
-    if (mod === 'SecureStorage' && (method === 'getItemSync' || method === 'getItem')) {
-      const k = String(args[0] ?? '');
-      const opts = args[1] && typeof args[1] === 'object' ? args[1] : null;
-      if (opts && (opts.service || opts.format || opts.accessGroup)) return null;
-      return k ? readStorageKey(`secure:${k}`) : null;
-    }
-    if (mod === 'Storage' && (method === 'get' || method === 'getItem' || method === 'getItemSync')) {
-      const key = String(args[0] ?? '');
-      return key ? readStorageKey(key) : null;
-    }
-    if (mod === 'HttpStream' && method === 'open') {
-      return 1;
-    }
-    return null;
-  };
-  mockBn.invokeModuleAsync = (mod: string, method: string, args: any[] = []) => {
-    if (mod === 'SecureStorage' && method === 'getItem') {
-      const k = String(args[0] ?? '');
-      const opts = args[1] && typeof args[1] === 'object' ? args[1] : null;
-      if (opts && (opts.service || opts.format || opts.accessGroup)) return Promise.resolve(null);
-      return Promise.resolve(k ? readStorageKey(`secure:${k}`) : null);
-    }
-    if (mod === 'Storage' && (method === 'get' || method === 'getItem')) {
-      const key = String(args[0] ?? '');
-      return Promise.resolve(key ? readStorageKey(key) : null);
-    }
-    return Promise.resolve(null);
-  };
-
-  const fetches: CapturedFetch[] = [];
-  const rootPropReads = new Set<string>();
-  const hostPropReads = new Set<string>();
-
-  context.__bn = mockBn;
-  context.__bnPlatform = input.target;
-  context.__bnViewport = { width: input.viewport[0], height: input.viewport[1] };
-  context.__bakeAppCss = input.css || '';
-  context.__bakePrefetchProbe = true;
-  if (input.screenName !== undefined) context.__bnScreen = input.screenName;
-  if (Object.keys(input.screenParams).length > 0) {
-    context.__bnScreenParams = { ...input.screenParams };
-  }
-
-  const macrotasks: Array<() => void> = [];
-  let nextTimerId = 1;
-  const cancelledTimers = new Set<number>();
-
-  context.__bakeRecordPrefetchProbe = (rec: CapturedFetch) => {
-    let rawUrl = String(rec.url || '');
-    if (input.webMode && rawUrl.startsWith(`${WEB_PROBE_ORIGIN}/`)) {
-      rawUrl = rawUrl.slice(WEB_PROBE_ORIGIN.length);
-    }
-    const bodyStr = typeof rec.body === 'string' && rec.body.length > 0 ? rec.body : null;
-    fetches.push({
-      method: String(rec.method || 'GET').toUpperCase(),
-      url: rawUrl,
-      headers: rec.headers && typeof rec.headers === 'object' ? { ...rec.headers } : {},
-      body: bodyStr,
-      credentials: rec.credentials === 'include' || rec.credentials === 'omit' ? rec.credentials : 'same-origin',
-      hasBody: Boolean(rec.hasBody || bodyStr !== null),
-      hasNonStringBody: Boolean(rec.hasNonStringBody),
-      unsupportedReason: rec.unsupportedReason ?? null,
-      stack: String(rec.stack || ''),
-    });
-  };
-  context.__bakeProbeRecordPropRead = (tag: string, key: string) => {
-    if (tag === 'root') rootPropReads.add(key);
-    else hostPropReads.add(key);
-  };
-  context.__bakeProbeStorageRead = (key: string) => {
-    if (key) storageReads.add(key);
-    return Object.hasOwn(storageValues, key) ? storageValues[key] : null;
-  };
-  context.__bakeProbeEnqueueMacrotask = (fn: () => void, ms?: number) => {
-    const id = nextTimerId++;
-    if (typeof fn === 'function' && (ms === undefined || Number(ms) <= 0)) {
-      macrotasks.push(() => {
-        if (!cancelledTimers.has(id)) fn();
-      });
-    }
-    return id;
-  };
-  context.__bakeProbeCancelTimer = (id: number) => {
-    cancelledTimers.add(Number(id));
-  };
-
-  const nestedPropsJson = JSON.stringify(buildNestedProps(input.propValues));
-  const webShim = input.webMode
-    ? `
-    globalThis.window = globalThis;
-    globalThis.location = { href: 'https://bake-web.invalid/', origin: 'https://bake-web.invalid', pathname: '/', search: '', hash: '' };
-    globalThis.localStorage = {
-      getItem(k) { return globalThis.__bakeProbeStorageRead(String(k)); },
-      setItem() {},
-      removeItem() {},
-      clear() {},
-    };
-    `
-    : '';
-
-  runInContext(
-    `
-    globalThis.console = { log() {}, warn() {}, error() {}, info() {}, debug() {} };
-    globalThis.performance = { now: () => ${input.clockMs} % 100000, mark() {} };
-    globalThis.setTimeout = (fn, ms, ...args) => globalThis.__bakeProbeEnqueueMacrotask(() => fn(...args), ms);
-    globalThis.clearTimeout = (id) => globalThis.__bakeProbeCancelTimer(id);
-    globalThis.setInterval = () => 0;
-    globalThis.clearInterval = () => {};
-    globalThis.requestAnimationFrame = () => 0;
-    globalThis.cancelAnimationFrame = () => {};
-    globalThis.queueMicrotask = (cb) => {
-      if (typeof cb === 'function') Promise.resolve().then(cb).catch(() => {});
-    };
-    globalThis.__host = { post() {} };
-    // Internal host bridge table read by NativeModuleRegistry.get()/getEnforcing() in @bake-native/core.
-    // Expose only concrete storage/HTTP modules so NativeModuleRegistry.get('Unknown') stays null.
-    const hostNative = Object.create(null);
-    hostNative.KvStorage = {
-      getString(k, opts) { return globalThis.__bn.invokeModule('KvStorage', 'getString', [k, opts]); },
-      contains(k, opts) { return globalThis.__bn.invokeModule('KvStorage', 'contains', [k, opts]); },
-      set() {},
-      delete() {},
-      getAllKeys() { return []; },
-      clearAll() {},
-    };
-    hostNative.SecureStorage = {
-      getItem(k, opts) { return globalThis.__bn.invokeModuleAsync('SecureStorage', 'getItem', [k, opts]); },
-      getItemSync(k, opts) { return globalThis.__bn.invokeModule('SecureStorage', 'getItemSync', [k, opts]); },
-      setItem() { return Promise.resolve(); },
-      deleteItem() { return Promise.resolve(); },
-    };
-    hostNative.Storage = {
-      get(k) { return globalThis.__bn.invokeModule('Storage', 'get', [k]); },
-      getItem(k) { return globalThis.__bn.invokeModule('Storage', 'getItem', [k]); },
-      getItemSync(k) { return globalThis.__bn.invokeModule('Storage', 'getItemSync', [k]); },
-      set() {},
-      setItem() {},
-      remove() {},
-      removeItem() {},
-      clear() {},
-      keys() { return []; },
-    };
-    hostNative.HttpStream = {
-      open(u, o) { return globalThis.__bn.invokeModule('HttpStream', 'open', [u, o]); },
-      abort() {},
-    };
-    globalThis.native = hostNative;
-
-    const RealDate = globalThis.Date;
-    const CLOCK = ${input.clockMs};
-    function ProbeDate(...args) {
-      if (!new.target) return new RealDate(CLOCK).toString();
-      if (args.length === 0) return Reflect.construct(RealDate, [CLOCK], new.target);
-      return Reflect.construct(RealDate, args, new.target);
-    }
-    ProbeDate.prototype = RealDate.prototype;
-    ProbeDate.now = () => CLOCK;
-    ProbeDate.UTC = RealDate.UTC;
-    ProbeDate.parse = RealDate.parse;
-    globalThis.Date = ProbeDate;
-    globalThis.Math.random = () => ${input.randVal};
-    globalThis.crypto = {
-      randomUUID: () => ${JSON.stringify(input.uuidVal)},
-      getRandomValues(arr) {
-        if (arr && typeof arr.length === 'number') {
-          for (let i = 0; i < arr.length; i++) arr[i] = (${input.randByte} + i) & 0xff;
-        }
-        return arr;
-      },
-    };
-
-    const IGNORED_KEYS = new Set(['then', 'toJSON', 'constructor', '$$typeof', 'key', 'ref', 'children', 'valueOf', 'toString']);
-    const backing = ${nestedPropsJson};
-    function makePropProxy(target, tag, prefix) {
-      return new Proxy(target, {
-        get(t, key, receiver) {
-          if (typeof key === 'symbol' || IGNORED_KEYS.has(key)) return Reflect.get(t, key, receiver);
-          const full = prefix ? prefix + '.' + key : key;
-          globalThis.__bakeProbeRecordPropRead(tag, full);
-          const v = Reflect.get(t, key, receiver);
-          if (v !== null && typeof v === 'object') return makePropProxy(v, tag, full);
-          return v;
-        },
-      });
-    }
-    globalThis.__bakeProbeProps = makePropProxy(backing, 'root', '');
-    globalThis.__bakeInitialProps = makePropProxy(backing, 'host', '');
-    ${webShim}
-    `,
-    context,
-  );
-
-  let error: SingleRunOutput['error'];
-  const onUnhandled = (reason: any) => {
-    if (!error) {
-      error = {
-        name: String(reason?.name ?? 'Error'),
-        message: String(reason?.message ?? reason),
-        stack: String(reason?.stack ?? ''),
-      };
-    }
-  };
-  process.on('unhandledRejection', onUnhandled);
-  try {
-    runInContext(input.code, context, { timeout: 3000, filename: 'app.js' });
-    // Interleave microtask ticks and bounded delay<=0 macrotasks (React passive useEffect flush).
-    for (let turn = 0; turn < 32; turn++) {
-      for (let m = 0; m < 4; m++) await Promise.resolve();
-      const next = macrotasks.shift();
-      if (!next) break;
-      try {
-        next();
-      } catch (e: any) {
-        if (!error)
-          error = { name: String(e?.name ?? 'Error'), message: String(e?.message ?? e), stack: String(e?.stack ?? '') };
-      }
-    }
-    for (let m = 0; m < 4; m++) await Promise.resolve();
-  } catch (e: any) {
-    error = { name: String(e?.name ?? 'Error'), message: String(e?.message ?? e), stack: String(e?.stack ?? '') };
-  } finally {
-    process.off('unhandledRejection', onUnhandled);
-  }
-
-  let registeredScreens: SingleRunOutput['registeredScreens'] = null;
-  try {
-    registeredScreens = JSON.parse(
-      runInContext('JSON.stringify(globalThis.__bnRegisteredScreens ?? null)', context, { timeout: 1000 }),
-    );
-  } catch {}
-
-  return {
-    fetches,
-    rootPropReads: [...rootPropReads],
-    hostPropReads: [...hostPropReads],
-    storageReads: [...storageReads],
-    registeredScreens,
-    error,
-  };
 }
 
 function locateFromStack(
@@ -504,8 +180,22 @@ export async function probeScreenPrefetches(
   });
 
   if (run0.error && run0.fetches.length === 0) {
-    // Non-fetch mount effect threw (e.g. Worker, WebGPU canvas, browser DOM API in webMode).
-    return { specs: [], errors: [], ...(input.webMode ? { webDomSkipped: true } : {}) };
+    if (input.webMode && isWebDomProbeError(run0.error)) {
+      return { specs: [], errors: [], warnings: [], webDomSkipped: true };
+    }
+    const location = where ? locateFromStack(run0.error.stack, where, fallbackFile) : null;
+    return {
+      specs: [],
+      errors: [],
+      warnings: [
+        formatPrefetchProbeWarning({
+          error: run0.error,
+          screenName: input.screenName,
+          location,
+          webMode: input.webMode,
+        }),
+      ],
+    };
   }
 
   // Collect candidate slots from route defaults, root params, and observed reads in Run 0.
@@ -545,7 +235,7 @@ export async function probeScreenPrefetches(
 
   // Fast exit: no fetches in Run 0 and no candidate slots that could unlock a guarded fetch.
   if (run0.fetches.length === 0 && slots.length === 0) {
-    return { specs: [], errors: [] };
+    return { specs: [], errors: [], warnings: [] };
   }
 
   // 2. Run A (All-Filled Baseline) — filter out Storage keys that throw JSON SyntaxError without fetching.
@@ -665,7 +355,7 @@ export async function probeScreenPrefetches(
   const baselineFetches = useRunA ? runA.fetches : run0.fetches;
   const baselineVals = useRunA ? allVals : {};
   if (baselineFetches.length === 0) {
-    return { specs: [], errors: [] };
+    return { specs: [], errors: [], warnings: [] };
   }
 
   const errors: BuildFinding[] = [];
@@ -678,7 +368,7 @@ export async function probeScreenPrefetches(
       id: 'first-screen-fetch-limit',
       message: `first-frame fetch() called ${baselineFetches.length} times (max ${MAX_PREFETCHES_PER_SCREEN} per screen); combine or defer requests (${optOut})`,
     });
-    return { specs: [], errors };
+    return { specs: [], errors, warnings: [] };
   }
 
   // 3. Run D (Clock/PRNG/UUID Perturbation around the chosen baseline inputs)
@@ -697,7 +387,7 @@ export async function probeScreenPrefetches(
       id: 'first-screen-fetch-dynamic',
       message: `first-frame fetch() URL, headers, or body depend on clock/random runtime values (Date.now(), Math.random(), or crypto.randomUUID/getRandomValues) and cannot match at hydration (${optOut})`,
     });
-    return { specs: [], errors };
+    return { specs: [], errors, warnings: [] };
   }
 
   // 4. Run S_i (Per-Slot Perturbation around Run A)
@@ -724,7 +414,7 @@ export async function probeScreenPrefetches(
         id: 'first-screen-fetch-transformed',
         message: `first-frame fetch() branches conditionally on ${id} in a way Frame 0 cannot express statically (${optOut})`,
       });
-      return { specs: [], errors };
+      return { specs: [], errors, warnings: [] };
     }
 
     let rEnc: SingleRunOutput | null = null;
@@ -760,7 +450,7 @@ export async function probeScreenPrefetches(
           id: 'first-screen-fetch-transformed',
           message: `first-frame fetch() varies method, credentials, or body kind based on ${id}, which Frame 0 cannot express statically (${optOut})`,
         });
-        return { specs: [], errors };
+        return { specs: [], errors, warnings: [] };
       }
 
       if (f1.url !== b.url || f2.url !== b.url) {
@@ -777,7 +467,7 @@ export async function probeScreenPrefetches(
             id: 'first-screen-fetch-transformed',
             message: `first-frame fetch() transforms ${id} before passing it to URL ${JSON.stringify(b.url)}; only raw or encodeURIComponent() interpolation is supported (${optOut})`,
           });
-          return { specs: [], errors };
+          return { specs: [], errors, warnings: [] };
         }
         if (diff.status === 'matched') {
           usedSlotsPerFetch[i].add(slot);
@@ -807,7 +497,7 @@ export async function probeScreenPrefetches(
             id: 'first-screen-fetch-transformed',
             message: `first-frame fetch() transforms ${id} inside header "${hk}"; pass the ready-to-send value (${optOut})`,
           });
-          return { specs: [], errors };
+          return { specs: [], errors, warnings: [] };
         }
         if (diff.status === 'matched') {
           usedSlotsPerFetch[i].add(slot);
@@ -844,7 +534,7 @@ export async function probeScreenPrefetches(
             id: 'first-screen-fetch-transformed',
             message: `first-frame fetch() transforms ${id} inside request body; only raw, JSON string, or encodeURIComponent() interpolation is supported (${optOut})`,
           });
-          return { specs: [], errors };
+          return { specs: [], errors, warnings: [] };
         }
         if (diff.status === 'matched') {
           usedSlotsPerFetch[i].add(slot);
@@ -878,7 +568,7 @@ export async function probeScreenPrefetches(
           id: 'first-screen-fetch-prop-default',
           message: `first-frame fetch() uses non-empty root prop default for "${slot.key}", which fires a duplicate Render-1 request before initialProps arrive; read host.props.${slot.key} inside your mount effect or guard an empty default (if (!${slot.key}) return;), ${optOut}`,
         });
-        return { specs: [], errors };
+        return { specs: [], errors, warnings: [] };
       }
     }
   }
@@ -901,7 +591,7 @@ export async function probeScreenPrefetches(
         id: 'first-screen-fetch-transformed',
         message: `first-frame fetch() has overlapping dynamic spans in URL ${JSON.stringify(b.url)} (${optOut})`,
       });
-      return { specs: [], errors };
+      return { specs: [], errors, warnings: [] };
     }
 
     const tplHeaders: Record<string, string> = {};
@@ -914,7 +604,7 @@ export async function probeScreenPrefetches(
           id: 'first-screen-fetch-transformed',
           message: `first-frame fetch() has overlapping dynamic spans in header "${hk}" (${optOut})`,
         });
-        return { specs: [], errors };
+        return { specs: [], errors, warnings: [] };
       }
       tplHeaders[hk] = th;
     }
@@ -926,7 +616,7 @@ export async function probeScreenPrefetches(
         id: 'first-screen-fetch-transformed',
         message: `first-frame fetch() has overlapping dynamic spans in request body (${optOut})`,
       });
-      return { specs: [], errors };
+      return { specs: [], errors, warnings: [] };
     }
 
     const staticIssue = validatePrefetchCapture(b, tplUrl, tplHeaders, requiredPerFetch[i], {
@@ -939,7 +629,7 @@ export async function probeScreenPrefetches(
         id: staticIssue.id,
         message: staticIssue.message,
       });
-      return { specs: [], errors };
+      return { specs: [], errors, warnings: [] };
     }
 
     // Joint Verification (Run J): prove rendered template matches Run J exactly across all slots simultaneously.
@@ -952,7 +642,7 @@ export async function probeScreenPrefetches(
           id: 'first-screen-fetch-transformed',
           message: `first-frame fetch() URL failed joint multi-slot verification (${optOut})`,
         });
-        return { specs: [], errors };
+        return { specs: [], errors, warnings: [] };
       }
       if (Object.keys(jf.headers).length !== Object.keys(tplHeaders).length) {
         errors.push({
@@ -960,7 +650,7 @@ export async function probeScreenPrefetches(
           id: 'first-screen-fetch-transformed',
           message: `first-frame fetch() headers changed shape during joint multi-slot verification (${optOut})`,
         });
-        return { specs: [], errors };
+        return { specs: [], errors, warnings: [] };
       }
       for (const [hk, th] of Object.entries(tplHeaders)) {
         const renderedH = renderPrefetchTemplate(th, jointVals, false);
@@ -970,7 +660,7 @@ export async function probeScreenPrefetches(
             id: 'first-screen-fetch-transformed',
             message: `first-frame fetch() header "${hk}" failed joint multi-slot verification (${optOut})`,
           });
-          return { specs: [], errors };
+          return { specs: [], errors, warnings: [] };
         }
       }
       if (tplBody !== null || jf.body !== null) {
@@ -981,7 +671,7 @@ export async function probeScreenPrefetches(
             id: 'first-screen-fetch-transformed',
             message: `first-frame fetch() body failed joint multi-slot verification (${optOut})`,
           });
-          return { specs: [], errors };
+          return { specs: [], errors, warnings: [] };
         }
       }
     }
@@ -997,12 +687,13 @@ export async function probeScreenPrefetches(
     specs.push(spec);
   }
 
-  return { specs, errors };
+  return { specs, errors, warnings: [] };
 }
 
 export interface NativePrefetchMap {
   single?: PrefetchSpec[];
   byScreen: Map<string, PrefetchSpec[]>;
+  warnings: string[];
 }
 
 /**
@@ -1022,7 +713,7 @@ export async function probeNativePrefetches(
   inputs: NativeSources,
   previews: NativePreviews,
 ): Promise<NativePrefetchMap> {
-  const empty: NativePrefetchMap = { byScreen: new Map() };
+  const empty: NativePrefetchMap = { byScreen: new Map(), warnings: [] };
   if (!opts.baked || opts.dev || opts.prefetch === false || !inputs.bundle.binaryFetch) {
     return empty;
   }
@@ -1047,6 +738,7 @@ export async function probeNativePrefetches(
   };
 
   const allErrors: BuildFinding[] = [];
+  const allWarnings: string[] = [];
   const byScreen = new Map<string, PrefetchSpec[]>();
   const { declaredScreens, vp } = previews;
 
@@ -1068,6 +760,7 @@ export async function probeNativePrefetches(
         entryFile,
       );
       allErrors.push(...res.errors);
+      allWarnings.push(...res.warnings);
       if (res.specs.length > 0) byScreen.set(entry.name, res.specs);
     }
   } else {
@@ -1084,14 +777,15 @@ export async function probeNativePrefetches(
       fallbackEntry,
     );
     allErrors.push(...res.errors);
+    allWarnings.push(...res.warnings);
     if (allErrors.length > 0) {
       throwErrors(failClosed(allErrors, opts.root), target);
     }
-    return { single: res.specs.length > 0 ? res.specs : undefined, byScreen };
+    return { single: res.specs.length > 0 ? res.specs : undefined, byScreen, warnings: allWarnings };
   }
 
   if (allErrors.length > 0) {
     throwErrors(failClosed(allErrors, opts.root), target);
   }
-  return { byScreen };
+  return { byScreen, warnings: allWarnings };
 }
