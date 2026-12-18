@@ -455,6 +455,26 @@ mod tests {
     }
 
     #[test]
+    fn status_with_child_text_node_exposes_text_as_uia_name() {
+        let mut host = crate::host::BakeDesktopHost::new(390.0, 200.0, 1.0);
+        unsafe {
+            let status = host.doc.create_node(bake_core::tags::Tag::Div);
+            host.doc.set_attr(status, "role", Some("status"));
+            host.doc.set_attr(status, "aria-live", Some("polite"));
+            host.doc.set_attr(status, "data-testid", Some("live-status"));
+            let txt = host.doc.create_node(bake_core::tags::Tag::Text);
+            host.doc.set_text(txt, "Ready");
+            host.doc.insert_node(status, txt, std::ptr::null_mut());
+            host.doc.insert_node(host.doc.root, status, std::ptr::null_mut());
+        }
+        host.commit_current();
+
+        let tree = host.a11y_tree().expect("live a11y tree");
+        let status_node = tree.find_by_test_id("live-status").expect("status node");
+        assert_eq!(uia_name(status_node), "Ready");
+    }
+
+    #[test]
     fn uia_control_types_and_landmarks_match_core_aam_and_e2e_contract() {
         assert_eq!(uia_control_type_id("heading"), UIA_TEXT_CONTROL_TYPE);
         assert_eq!(uia_heading_level_id(2), Some(80052));

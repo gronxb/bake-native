@@ -6,6 +6,7 @@ mod json;
 pub(crate) mod name;
 mod role;
 mod snapshot;
+mod text_value;
 
 pub use name::{
     collect_descendant_text, effective_role, is_labelable, labelled_control, named_by_another,
