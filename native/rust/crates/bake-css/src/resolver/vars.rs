@@ -57,6 +57,12 @@ pub(super) fn resolve_custom_properties(customs: &[(String, String)], custom: &m
     }
 }
 
+/// Substitutes every `var(--name[, fallback])` in `value` using `custom`.
+/// Returns `None` when a referenced variable is missing with no fallback.
+pub fn substitute_vars(value: &str, custom: &HashMap<String, String>) -> Option<String> {
+    substitute(value, &|name| custom.get(name).cloned())
+}
+
 /// Replaces every `var(--name[, fallback])`. Returns None when a reference is invalid
 /// (missing without fallback) -> "invalid at computed-value time".
 pub(crate) fn substitute(value: &str, lookup: &dyn Fn(&str) -> Option<String>) -> Option<String> {

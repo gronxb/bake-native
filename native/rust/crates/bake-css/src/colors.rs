@@ -458,3 +458,9 @@ pub fn parse_color(raw: &str, scheme: ColorScheme) -> Option<Rgba> {
     }
     Some(spec.resolve(Rgba::rgb(0.0, 0.0, 0.0), scheme))
 }
+
+/// Parses one CSS color using `current` for `currentColor` and relative/mixed forms.
+pub fn parse_color_with_current(raw: &str, current: Rgba, scheme: ColorScheme) -> Option<Rgba> {
+    let spec = parse(text::trim(raw))?;
+    Some(spec.resolve(current, scheme))
+}

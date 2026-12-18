@@ -77,6 +77,20 @@ export default function App() {
           <span>Chip</span>
         </span>
       </div>
+      <div className="svg-fill-stage" data-testid="svg-fill-stage">
+        <svg className="svg-fill-class" data-testid="svg-fill-class" width="36" height="36" viewBox="0 0 36 36">
+          <rect width="36" height="36" />
+        </svg>
+        <svg data-testid="svg-fill-var-attr" width="36" height="36" viewBox="0 0 36 36" fill="var(--svg-brand-green)">
+          <rect width="36" height="36" />
+        </svg>
+        <svg data-testid="svg-fill-var-child" width="36" height="36" viewBox="0 0 36 36">
+          <path className="svg-fill-child-var" fill="#000000" d="M0 0h36v36H0z" />
+        </svg>
+      </div>
+      <p className="svg-fill-sentinel" data-testid="svg-fill-sentinel">
+        SVG fill swatches
+      </p>
       <div className="spacer"></div>
       <img className="lazy" src={photoJpg} width="120" height="80" loading="lazy" alt="lazy" />
     </main>

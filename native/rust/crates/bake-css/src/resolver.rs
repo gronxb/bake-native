@@ -25,7 +25,7 @@ use crate::stylesheet::{self, Origin, StyleSheet};
 use crate::text;
 use crate::types::*;
 
-pub use vars::substitute_env;
+pub use vars::{substitute_env, substitute_vars};
 #[allow(unused_imports)]
 pub(crate) use vars::{has_env, is_env_at, substitute};
 

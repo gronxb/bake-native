@@ -289,3 +289,40 @@ test('inline CSS comments in opacity values stay consistent between host and SVG
   assert.equal(objLeadingImpComment.customPayload, '<svg/>');
   session.dispose();
 });
+
+test('SVG fill, stroke, className, and inline var() styles serialize cleanly into XML payload', () => {
+  const { bn, session, apply } = createSession();
+  apply(
+    {
+      op: 'create',
+      id: 1,
+      type: 'svg',
+      props: {
+        className: 'icon-primary',
+        viewBox: '0 0 24 24',
+        fill: 'var(--brand)',
+        strokeWidth: 2,
+        style: { stroke: 'var(--accent)', fillOpacity: 0.9 },
+      },
+    },
+    {
+      op: 'create',
+      id: 2,
+      type: 'path',
+      props: {
+        className: 'icon-leaf',
+        d: 'M0 0h24v24H0z',
+        style: { fill: 'var(--leaf)' },
+      },
+    },
+    { op: 'insert', id: 2, parent: 1 },
+    { op: 'insert', id: 1, parent: null },
+  );
+  const svgNode = bn.root().children[0];
+  assert.equal(svgNode.attrs.get('style'), 'stroke:var(--accent);');
+  assert.equal(
+    svgNode.customPayload,
+    '<svg class="icon-primary" viewBox="0 0 24 24" fill="var(--brand)" stroke-width="2" style="stroke:var(--accent);fill-opacity:0.9"><path class="icon-leaf" d="M0 0h24v24H0z" style="fill:var(--leaf)"/></svg>',
+  );
+  session.dispose();
+});

@@ -14,6 +14,7 @@ mod inherit;
 mod merge;
 mod scope;
 mod svg;
+mod svg_xml;
 
 #[cfg(test)]
 mod tests;
