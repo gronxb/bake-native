@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { test } from 'vitest';
 import { HANDLER_KEY, HANDLER_PRESS } from '@bake-native/core/host';
 import {
@@ -9,6 +10,8 @@ import {
   normalizeScrollToArgs,
 } from './dom-element.js';
 import { createRendererState } from './state.js';
+import { invokeRefListeners } from './dispatch.js';
+import { unregisterHandlers } from './handlers.js';
 
 test('formatDataset, normalizeScrollToArgs, normalizeBoundingRect, normalizeRefListenerKey are pure', () => {
   assert.deepEqual(
@@ -194,13 +197,34 @@ test('getDomElement addEventListener/removeEventListener enforces supported even
   el.addEventListener('keydown', onceFn, { capture: true, once: true });
   assert.deepEqual(maskUpdates, [HANDLER_PRESS, HANDLER_PRESS | HANDLER_KEY]);
 
-  // Removing original function removes its __bakeOnceOf wrapper and updates mask
+  // Removing the original function removes its once registration and updates the mask.
   el.removeEventListener('keydown', onceFn, { capture: true });
   assert.deepEqual(maskUpdates, [HANDLER_PRESS, HANDLER_PRESS | HANDLER_KEY, HANDLER_PRESS]);
 
   el.removeEventListener('click', fn);
   assert.deepEqual(maskUpdates, [HANDLER_PRESS, HANDLER_PRESS | HANDLER_KEY, HANDLER_PRESS, 0]);
   assert.equal(state.getMeta(handle).refListeners, null);
+});
+
+test('abort during a click releases the mask, skips stale callbacks and cleans up on unmount', () => {
+  const state = createRendererState();
+  const handle = { id: 11 };
+  const updates: number[] = [];
+  const bn = { key: () => 11, handlers: (_handle: unknown, mask: number) => updates.push(mask) };
+  const el = getDomElement(handle, { state, getBn: () => bn, scheduleHydrationCommit() {} })!;
+  const controller = new AbortController();
+  const fail = () => assert.fail('unexpected click');
+  el.addEventListener('click', () => controller.abort(), { once: true });
+  el.addEventListener('click', fail, { signal: controller.signal });
+  invokeRefListeners(state.getMeta(handle), false, 'click', { currentTarget: el }, { immediateStopped: false });
+  el.addEventListener('click', fail, { signal: controller.signal });
+  assert.deepEqual(updates, [HANDLER_PRESS, 0]);
+  const next = new AbortController();
+  el.addEventListener('click', fail, { signal: next.signal });
+  unregisterHandlers(state, handle);
+  assert.equal(getEventListeners(next.signal, 'abort').length, 0);
+  next.abort();
+  assert.deepEqual(updates, [HANDLER_PRESS, 0, HANDLER_PRESS]);
 });
 
 test('getDomElement exposes offset* and client* from bn.offsetMetrics and resolves offsetParent', () => {

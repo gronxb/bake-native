@@ -518,7 +518,7 @@ const driver = {
           for (const c of batch.commands) {
             if (c.op === 'destroy' && elements.has(c.id)) {
               elements.delete(c.id);
-              if (__BAKE_ELEMENT_API__) refListeners.delete(c.id);
+              if (__BAKE_ELEMENT_API__) elementApi.destroyRefListeners(c.id);
             }
           }
         }

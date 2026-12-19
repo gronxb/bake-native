@@ -5,8 +5,9 @@
 // HANDLER_POINTER, so a host sends a press anywhere on the page to it (the nearest node with
 // pointer handlers, as for any element).
 
-/** { fn, capture, once } in the order added, as the DOM keeps them. */
-let listeners = [];
+import { NativeListenerList } from './native-listeners.js';
+
+let listeners;
 let documentObject = null;
 const watchers = new Set();
 
@@ -19,21 +20,17 @@ export function setPointerDocument(doc) {
   documentObject = doc;
 }
 
-export function addDocumentPointerDown(fn, capture, once) {
-  if (fn == null || listeners.some((l) => l.fn === fn && l.capture === capture)) return;
-  const had = listeners.length > 0;
-  listeners.push({ fn, capture, once });
-  if (!had) notify();
+export function addDocumentPointerDown(fn, capture, options) {
+  listeners ??= new NativeListenerList(notify);
+  if (listeners.add(fn, options, capture) && listeners.size === 1) notify();
 }
 
 export function removeDocumentPointerDown(fn, capture) {
-  const before = listeners.length;
-  listeners = listeners.filter((l) => !(l.fn === fn && l.capture === capture));
-  if (before > 0 && listeners.length === 0) notify();
+  listeners?.remove(fn, capture);
 }
 
 export function hasDocumentPointerDown() {
-  return listeners.length > 0;
+  return !!listeners?.size;
 }
 
 /** `watch` runs when the document gains its first pointerdown listener or loses its last. */
@@ -46,16 +43,14 @@ export function watchDocumentPointerDown(watch) {
  *  the way down to or up from the root. A listener added during the stage waits for the next
  *  press; one removed does not run. Stops at `stopImmediatePropagation` (`event.__immediate`). */
 export function dispatchDocumentPointerDown(event, capture) {
-  const stage = listeners.filter((l) => l.capture === capture);
+  if (!listeners?.size) return false;
+  const stage = [...listeners].filter((l) => l.capture === capture);
   if (stage.length === 0) return false;
   event.currentTarget = documentObject;
   event.eventPhase = capture ? 1 : 3;
   for (const l of stage) {
     if (event.__immediate) break;
-    if (!listeners.includes(l)) continue;
-    if (l.once) removeDocumentPointerDown(l.fn, l.capture);
-    if (typeof l.fn === 'function') l.fn.call(documentObject, event);
-    else l.fn.handleEvent(event);
+    l.call(documentObject, event);
   }
   return true;
 }

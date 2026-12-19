@@ -181,6 +181,10 @@ export function unregisterHandlers(state, handle) {
   state.parentOf.delete(handle);
   const meta = state.metaByHandle.get(handle);
   if (meta) {
+    if (meta.refListeners) {
+      for (const list of meta.refListeners.values()) list.clear();
+      meta.refListeners = null;
+    }
     meta.onLayout = null;
     meta.lastLayout = null;
     if (meta.key !== undefined) {
