@@ -13,13 +13,15 @@ import {
   HANDLER_POINTER,
   STYLE_KEY,
   TAG_ID,
-  TEXT_TAG_SET,
+  CUSTOM_TYPE,
+  resolveSignalTag,
   UNIT_AUTO,
   UNIT_PERCENT,
   UNIT_POINT,
   UNIT_UNSET,
   parseDim,
 } from './style-keys.js';
+import { isSwiftTag } from './tags.js';
 import { encodeColorEntry } from './style-color.js';
 import {
   createPropertyWriter,
@@ -34,36 +36,15 @@ import { createHydrationAdoptionSession } from './hydration-diagnostics.js';
 import { createCommitScheduler } from './commit-scheduler.js';
 import { NO_DIRECT } from '../direct-style.js';
 import { createEventDispatcher, EVENT_TO_MASK, MEDIA_EVENTS } from './events.js';
-import { isCheckableRec, isTextFieldRec } from './input-props.js';
+import { isValueControl, isCheckableRec, isTextFieldRec } from './input-props.js';
+import { isControlLabel, popoverRecord } from './focus-tree.js';
 import { isPopoverInvoker } from './popover-target.js';
 import { composeBakeTransformMatrix, parseCssInlineString } from './style-values.js';
 import { createSubtrees } from './subtrees.js';
 import { swiftUiTag } from './swift-ui.js';
 import { hasDocumentPointerDown, watchDocumentPointerDown } from '../document-pointer.js';
 
-const VALUE_CONTROL_TAGS = new Set([
-  'input',
-  'textarea',
-  'select',
-  'option',
-  'button',
-  'progress',
-  'meter',
-  'output',
-  'data',
-  'TextInput',
-  'bake-textinput',
-  'swiftui-textfield',
-  'swiftui-securefield',
-  'swiftui-slider',
-  'swiftui-picker',
-  'Picker',
-  'Slider',
-]);
-
 export { composeBakeTransformMatrix };
-
-const LEAF_TEXT_TAGS = new Set([...TEXT_TAG_SET, 'option']);
 
 // A text field always reports focus and blur, as a DOM text field does whatever listens: an
 // ancestor's focus listener (React's bubbling onFocus, focusin) and document.activeElement
@@ -71,7 +52,13 @@ const LEAF_TEXT_TAGS = new Set([...TEXT_TAG_SET, 'option']);
 const TEXT_FIELD_MASK = HANDLER_FOCUS | HANDLER_BLUR;
 
 function defaultHandlers(rec) {
-  if (rec.type === 'label' || isPopoverInvoker(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click;
+  if (
+    rec.type === 'swiftui-button' ||
+    isControlLabel(rec) ||
+    isPopoverInvoker(popoverRecord(rec)) ||
+    isCheckableRec(rec)
+  )
+    return EVENT_TO_MASK.click;
   return isTextFieldRec(rec) ? TEXT_FIELD_MASK : 0;
 }
 
@@ -87,26 +74,10 @@ function diffChartOnlyProps(a, b) {
   return n === 0;
 }
 
-function extractCustomTypeId(props) {
-  if (!props) return 0;
-  const raw = props.customTypeId ?? props['data-bake-custom-type'];
-  if (raw === undefined || raw === null || raw === '') return 0;
-  const n = Number(raw);
-  return Number.isFinite(n) && n >= 100 ? Math.trunc(n) : 0;
-}
-
-function resolveTagIdForSignal(type, props, useNativeSwiftUi = false) {
-  if (type === '#text') return TAG_ID.Text;
-  if (type in TAG_ID) return TAG_ID[type];
-  if (type.startsWith('swiftui-')) return swiftUiTag(type, props, useNativeSwiftUi);
-  if (type === 'bake-view-video') return TAG_ID.video;
-  return TAG_ID.View;
-}
-
 export function createSignalSession(bn, opts = {}) {
   const rootHandle = bn.root();
   const store = createNodeStore(bn, rootHandle, updateHandlerMask);
-  const { nodes, byKey, rootRec, failClosed } = store;
+  const { nodes, byKey, rootRec } = store;
   const geometry = createGeometryReader({ bn, nodes, byKey });
   const subtrees = createSubtrees(bn, store.clearHandle, handlePortalAttach, handlePortalDetach);
 
@@ -205,34 +176,17 @@ export function createSignalSession(bn, opts = {}) {
     }
   }
   const translations = new WeakMap(); // accepted update props -> previously committed props
-  const {
-    dirtySelects,
-    flushDirtySelects,
-    applyMixedLabelDefaults,
-    syncMixedLabelAttr,
-    applyProps,
-    applySimpleStyleDirect,
-  } = createPropertyWriter(bn, store.bindToggle, subtrees, (rec, open) => {
-    // An open <bake-modal> takes Android's back and Escape (events.js, `overlay` close entries).
-    if (open) events.api.pushCloseEntry({ kind: 'overlay', id: rec.id });
-    else events.api.removeCloseEntry({ kind: 'overlay', id: rec.id });
-  });
-  // Fail closed on what the core cannot lay out or the hosts cannot draw as Chromium does
-  // (`Doc::unsupported_reason` in bake-core: a <fieldset>'s groove border or a box painted under
-  // its rendered <legend>; a <table>'s separate borders, baseline cells, rowspan, ...). Only the
-  // core knows the cascade, so it is asked after each commit, for those elements in the tree.
-  function checkCommittedStyles() {
-    if (failClosed.size === 0 || typeof bn.computedStyle !== 'function') return;
-    for (const rec of failClosed) {
-      let top = rec;
-      while (top.parent) top = top.parent;
-      if (top !== rootRec || !rec.handle) continue;
-      const why = bn.computedStyle(rec.handle, '-bake-unsupported');
-      if (why) throw new Error(`BakeNative fail-closed: <${rec.type}> ${why}`);
-    }
-  }
-
-  const scheduler = createCommitScheduler(bn, checkCommittedStyles, () => events.schedulePostBatchFlush());
+  const { dirtySelects, flushDirtySelects, applyProps, applySimpleStyleDirect } = createPropertyWriter(
+    bn,
+    store.bindToggle,
+    subtrees,
+    (rec, open) => {
+      // An open <bake-modal> takes Android's back and Escape (events.js, `overlay` close entries).
+      if (open) events.api.pushCloseEntry({ kind: 'overlay', id: rec.id });
+      else events.api.removeCloseEntry({ kind: 'overlay', id: rec.id });
+    },
+  );
+  const scheduler = createCommitScheduler(bn, () => events.schedulePostBatchFlush());
   const { scheduleDirectCommit, markDirty, hasPendingChanges } = scheduler;
 
   const events = createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit);
@@ -253,7 +207,7 @@ export function createSignalSession(bn, opts = {}) {
   }
 
   function isLeafTextContainer(rec) {
-    return LEAF_TEXT_TAGS.has(rec.type) || rec.type === 'swiftui-text';
+    return rec.kind === TAG_ID.Text && rec.type !== '#text';
   }
 
   function findNextHandleAfter(parentRec, idx) {
@@ -267,9 +221,7 @@ export function createSignalSession(bn, opts = {}) {
     if (!parentRec || !parentRec.handle) return;
     if (
       subtrees.isRoot(parentRec) ||
-      parentRec.type === 'select' ||
-      parentRec.type === 'swiftui-picker' ||
-      parentRec.type === 'option' ||
+      parentRec.customTypeId === CUSTOM_TYPE.Select ||
       parentRec.type === 'swiftui-toggle' ||
       (parentRec.type === 'swiftui-button' && parentRec.buttonLabelHandle)
     )
@@ -278,9 +230,6 @@ export function createSignalSession(bn, opts = {}) {
     if (parentRec.wasCollapsedText) {
       setText(parentRec.handle, '');
       parentRec.wasCollapsedText = false;
-    }
-    if (parentRec.type === 'label' && children.some((c) => c.type !== '#text')) {
-      applyMixedLabelDefaults(parentRec);
     }
     let i = 0;
     while (i < children.length) {
@@ -329,13 +278,12 @@ export function createSignalSession(bn, opts = {}) {
 
   function syncParentLeafText(parentRec) {
     if (!parentRec) return;
-    if (subtrees.invalidate(parentRec) || !parentRec.handle) return;
-    if (parentRec.type === 'option' || parentRec.parent?.type === 'swiftui-picker') {
-      if (parentRec.parent?.type === 'select' || parentRec.parent?.type === 'swiftui-picker') {
-        dirtySelects.add(parentRec.parent);
-      }
+    if (subtrees.invalidate(parentRec)) return;
+    if (parentRec.parent?.customTypeId === CUSTOM_TYPE.Select) {
+      dirtySelects.add(parentRec.parent);
       return;
     }
+    if (!parentRec.handle) return;
     if (isLeafTextContainer(parentRec)) {
       const onlyText = parentRec.children.every((c) => c.type === '#text');
       if (onlyText) {
@@ -353,23 +301,19 @@ export function createSignalSession(bn, opts = {}) {
       }
     }
     // Removing a view cannot join text runs in an element-only container.
-    if (parentRec.hadTextChild || parentRec.type === 'label') syncTextRuns(parentRec);
+    if (parentRec.hadTextChild) syncTextRuns(parentRec);
   }
 
   function materializeSubtree(rec, parentRec, beforeRec) {
-    if (subtrees.isChildType(rec.type)) return;
-    if (rec.type === 'option') {
-      if (parentRec?.type === 'select') dirtySelects.add(parentRec);
-      return;
+    if (subtrees.isChildType(rec.type)) {
+      throw new Error('BakeNative fail-closed: ' + rec.type + ' requires a serialized host');
     }
     if (rec.type === '#text' && parentRec) {
       if (parentRec.type === 'swiftui-toggle' || (parentRec.type === 'swiftui-button' && parentRec.buttonLabelHandle)) {
         return;
       }
-      if (parentRec.type === 'option' || parentRec.parent?.type === 'swiftui-picker') {
-        if (parentRec.parent?.type === 'select' || parentRec.parent?.type === 'swiftui-picker') {
-          dirtySelects.add(parentRec.parent);
-        }
+      if (parentRec.parent?.customTypeId === CUSTOM_TYPE.Select) {
+        dirtySelects.add(parentRec.parent);
         return;
       }
       if (isLeafTextContainer(parentRec) && parentRec.children.every((c) => c.type === '#text')) {
@@ -395,7 +339,7 @@ export function createSignalSession(bn, opts = {}) {
       let claimed = adoption?.tryClaim(parentRec.handle, rec.kind, rec.customTypeId, before);
       let isNew = false;
       if (!claimed) {
-        if (rec.customTypeId >= 100 && typeof bn.createCustom === 'function') {
+        if (rec.kind === TAG_ID.Custom) {
           claimed = bn.createCustom(rec.customTypeId);
         } else {
           claimed = bn.create(rec.kind);
@@ -428,7 +372,7 @@ export function createSignalSession(bn, opts = {}) {
       }
       return;
     }
-    if (rec.type === 'select' || rec.type === 'swiftui-picker') {
+    if (rec.customTypeId === CUSTOM_TYPE.Select) {
       dirtySelects.add(rec);
       return;
     }
@@ -441,9 +385,6 @@ export function createSignalSession(bn, opts = {}) {
       setText(rec.handle, collectText(rec));
       rec.wasCollapsedText = true;
     } else {
-      if (rec.type === 'label' && rec.children.some((c) => c.type !== '#text')) {
-        applyMixedLabelDefaults(rec);
-      }
       let i = 0;
       while (i < rec.children.length) {
         const child = rec.children[i];
@@ -508,7 +449,7 @@ export function createSignalSession(bn, opts = {}) {
     }
 
     if (subtrees.attach(parentRec, childRec)) return;
-    if (parentRec.type === 'select' || parentRec.type === 'swiftui-picker') {
+    if (parentRec.customTypeId === CUSTOM_TYPE.Select) {
       dirtySelects.add(parentRec);
       return;
     }
@@ -534,7 +475,7 @@ export function createSignalSession(bn, opts = {}) {
       for (const evType of rec.listeners.keys()) {
         const base = evType.endsWith('capture') ? evType.slice(0, -7) : evType;
         mask |= EVENT_TO_MASK[evType] || EVENT_TO_MASK[base] || 0;
-        if (rec.type === 'swiftui-slider' && evType === 'valuechange') {
+        if (rec.kind === TAG_ID.Slider && evType === 'valuechange') {
           mask |= HANDLER_INPUT | HANDLER_CHANGE;
         }
       }
@@ -593,6 +534,13 @@ export function createSignalSession(bn, opts = {}) {
     switch (c.op) {
       case 'create':
       case 'recreate': {
+        const type = c.type;
+        const props = c.props || {};
+        const { tag: kind, customTypeId } = subtrees.isChildType(type)
+          ? { tag: null, customTypeId: 0 }
+          : isSwiftTag(type)
+            ? swiftUiTag(type, subtrees.useNativeSwiftUi)
+            : resolveSignalTag(type === '#text' ? 'Text' : type, props);
         const prev = c.op === 'recreate' ? nodes.get(c.id) : null;
         const parent = prev?.parent;
         let nextSibling = null;
@@ -611,10 +559,6 @@ export function createSignalSession(bn, opts = {}) {
           }
           retireNode(prev);
         }
-        const type = c.type || 'div';
-        const props = c.props || {};
-        const customTypeId = extractCustomTypeId(props);
-        const kind = customTypeId ? TAG_ID.Custom : resolveTagIdForSignal(type, props, subtrees.useNativeSwiftUi);
         const rec = store.create(c.id, type, props, kind, customTypeId, prev);
         rec.handlerMask |= defaultHandlers(rec);
         if (rec.listeners?.has('layout') || rec.listeners?.has('parentlayout')) layoutListeners.add(rec);
@@ -650,7 +594,7 @@ export function createSignalSession(bn, opts = {}) {
           unmountPortalsInSubtree(child);
         }
         if (subtrees.detach(parent, child)) break;
-        if (parent.type === 'select' || parent.type === 'swiftui-picker') {
+        if (parent.customTypeId === CUSTOM_TYPE.Select) {
           dirtySelects.add(parent);
         } else {
           syncParentLeafText(parent);
@@ -699,7 +643,7 @@ export function createSignalSession(bn, opts = {}) {
           else ariaModalNodes.delete(rec);
           applyProps(rec, nextProps, false, adoption);
           // A button that starts or stops naming a popover starts or stops hearing presses.
-          if (rec.type === 'button' || rec.type === 'input') updateHandlerMask(rec);
+          if (rec.kind === TAG_ID.View || rec.kind === TAG_ID.Text) updateHandlerMask(rec);
           if (rec.portalHost) {
             applyPortalContainerStyles(rec);
             subtrees.invalidate(rec.portalHost);
@@ -887,11 +831,10 @@ export function createSignalSession(bn, opts = {}) {
           if (clsStr === rec.lastClass) return 2;
           bn.className(h, clsStr);
           rec.lastClass = clsStr;
-          if (rec.mixedLabelApplied) syncMixedLabelAttr(rec);
           markDirty();
           return 1;
         }
-        if (name === 'src' && (type === 'img' || type === 'Image' || type === 'bake-image')) {
+        if (name === 'src' && rec.kind === TAG_ID.Image) {
           const imgSrc = resolveImageUrl(nextProps);
           if (imgSrc === null) return 0;
           rec.props = nextProps;
@@ -901,7 +844,7 @@ export function createSignalSession(bn, opts = {}) {
           markDirty();
           return 1;
         }
-        if (type === 'bake-chart' || type === 'Chart') {
+        if (rec.customTypeId === CUSTOM_TYPE.Chart) {
           if (name === 'points') {
             if (typeof bn.chart !== 'function' || value == null) return 0;
             if (value === rec.lastChartPts) {
@@ -963,7 +906,7 @@ export function createSignalSession(bn, opts = {}) {
         const srcStyle = source.style;
         if (srcStyle[NO_DIRECT] === true || 'translateX' in srcStyle || 'translateY' in srcStyle) return null;
         const rec = nodes.get(id);
-        if (!rec || rec.destroyed || !rec.handle || rec.type === 'svg' || rec.lastStyleRef !== source.last) {
+        if (!rec || rec.destroyed || !rec.handle || rec.kind === TAG_ID.Svg || rec.lastStyleRef !== source.last) {
           return null;
         }
         const txEntry = rec.styleMap?.get(STYLE_KEY.translateX);
@@ -1016,7 +959,7 @@ export function createSignalSession(bn, opts = {}) {
         rec.translationBinding =
           rec.lastStyleRef === source.last &&
           !rec.subtreeRoot &&
-          rec.type !== 'svg' &&
+          rec.kind !== TAG_ID.Svg &&
           source.style[NO_DIRECT] !== true &&
           source.keys.length === 1 &&
           source.keys[0] === 'transform' &&
@@ -1051,7 +994,7 @@ export function createSignalSession(bn, opts = {}) {
         return true;
       }
       if (
-        (type === 'bake-chart' || type === 'Chart') &&
+        rec.customTypeId === CUSTOM_TYPE.Chart &&
         typeof bn.chart === 'function' &&
         next.points != null &&
         diffChartOnlyProps(previous, next)
@@ -1161,8 +1104,8 @@ export function createSignalSession(bn, opts = {}) {
     },
     getControlValue(id) {
       const rec = nodes.get(id);
-      if (!rec || !VALUE_CONTROL_TAGS.has(rec.type)) return undefined;
-      if (rec.type === 'input' && (rec.props?.type === 'checkbox' || rec.props?.type === 'radio')) {
+      if (!rec || !isValueControl(rec)) return undefined;
+      if (isCheckableRec(rec)) {
         return String(rec.props?.value ?? 'on');
       }
       if (rec.lastValue !== undefined) return rec.lastValue;
@@ -1173,7 +1116,7 @@ export function createSignalSession(bn, opts = {}) {
     },
     setControlValue(id, value) {
       const rec = nodes.get(id);
-      if (!rec || rec.destroyed || !VALUE_CONTROL_TAGS.has(rec.type)) return false;
+      if (!rec || rec.destroyed || !isValueControl(rec)) return false;
       const str = value == null ? '' : String(value);
       rec.lastValue = str;
       rec.controlValue = str;

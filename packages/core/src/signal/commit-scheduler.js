@@ -1,6 +1,6 @@
 // Direct host writes wait for the renderer's reset, while imperative writes request a microtask.
 // A synchronous commit consumes both so the queued task does not commit a second time.
-export function createCommitScheduler(bn, checkCommittedStyles, schedulePostBatchFlush) {
+export function createCommitScheduler(bn, schedulePostBatchFlush) {
   let inBatch = false;
   let pending = false;
   let dirty = false;
@@ -10,7 +10,6 @@ export function createCommitScheduler(bn, checkCommittedStyles, schedulePostBatc
     dirty = false;
     if (typeof bn.commit !== 'function') return;
     bn.commit();
-    checkCommittedStyles();
   }
 
   function flushPending() {

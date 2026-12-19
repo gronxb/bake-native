@@ -62,7 +62,7 @@ test('a final draw while the previous frame is in flight reaches the canvas even
   const node = {};
   const attach = installCanvas(
     {},
-    { nodes: new Map([[1, { type: 'canvas' }]]), getHandle: () => node, scheduleDirectCommit: commit },
+    { nodes: new Map([[1, { kind: 12, customTypeId: 6 }]]), getHandle: () => node, scheduleDirectCommit: commit },
   );
   const el: any = { id: 1 };
   attach(el);

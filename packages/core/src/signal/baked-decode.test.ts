@@ -24,7 +24,7 @@ function sampleTree() {
   return {
     children: [
       {
-        kind: TAG_ID.SafeAreaView,
+        kind: TAG_ID.View,
         className: 'flex-1 bg-white',
         styles: new Map([
           [STYLE_KEY.flex, { value: 1, unit: UNIT_POINT }],
@@ -43,7 +43,7 @@ function sampleTree() {
             children: [],
           },
           {
-            kind: TAG_ID.Pressable,
+            kind: TAG_ID.View,
             handlers: HANDLER_PRESS | HANDLER_SCROLL,
             attrs: new Map([['aria-label', 'Submit']]),
             children: [
@@ -57,7 +57,7 @@ function sampleTree() {
           },
           {
             kind: TAG_ID.Custom,
-            customTypeId: 7,
+            customTypeId: 1,
             customPayload: '{"chart":"spark"}',
             floats: [1.5, 2.25, 3.75],
             children: [],
@@ -93,7 +93,7 @@ test('round-trips encodeBaked -> decodeBaked with styles, attrs, floats, params,
 
   assert.equal(decoded.roots.length, 1);
   const root = decoded.roots[0];
-  assert.equal(root.tag, 'SafeAreaView');
+  assert.equal(root.tag, 'View');
   assert.deepEqual(root.classList, ['flex-1', 'bg-white']);
   assert.deepEqual(root.attrs, { role: 'main', testid: 'root-safe' });
   assert.equal(root.styles.length, 2);
@@ -104,7 +104,7 @@ test('round-trips encodeBaked -> decodeBaked with styles, attrs, floats, params,
   assert.equal(textNode.text, `안녕, ${BAKED_PARAM_START}title${BAKED_PARAM_SEP}Home${BAKED_PARAM_END}!`);
   assert.deepEqual(decoded.params, [{ key: 'title', fallback: 'Home', nodeIndex: 1, field: 'text' }]);
 
-  assert.equal(pressableNode.tag, 'Pressable');
+  assert.equal(pressableNode.tag, 'View');
   assert.deepEqual(pressableNode.handlerNames, ['press', 'scroll']);
   assert.deepEqual(pressableNode.attrs, { 'aria-label': 'Submit' });
   assert.equal(pressableNode.children[0].tag, 'Image');
@@ -112,7 +112,7 @@ test('round-trips encodeBaked -> decodeBaked with styles, attrs, floats, params,
   assert.equal(pressableNode.children[0].styles[0].unitName, '%');
 
   assert.equal(customNode.tag, 'Custom');
-  assert.equal(customNode.customTypeId, 7);
+  assert.equal(customNode.customTypeId, 1);
   assert.equal(customNode.payload, '{"chart":"spark"}');
   assert.deepEqual(customNode.floats, [1.5, 2.25, 3.75]);
 });
@@ -147,7 +147,7 @@ test('rejects malformed buffers with Rust-equivalent BakedDecodeError codes', ()
     BAKED_ERROR.BadStyleSchema.variant,
   );
   expectVariant(
-    mutate((_, dv) => dv.setUint16(14, 99, true)),
+    mutate((_, dv) => dv.setUint16(14, 3, true)),
     BAKED_ERROR.BadKindTable.variant,
   );
   expectVariant(valid, BAKED_ERROR.HbcMismatch.variant, { expectedHbcIdentity: 0x9999n });
@@ -162,7 +162,7 @@ test('rejects malformed buffers with Rust-equivalent BakedDecodeError codes', ()
   expectVariant(
     mutate((buf, dv) => {
       const nodesOffset = dv.getUint32(32, true);
-      buf[nodesOffset] = 250;
+      buf[nodesOffset] = 14;
     }),
     BAKED_ERROR.BadKind.variant,
   );
@@ -197,7 +197,7 @@ test('rejects malformed buffers with Rust-equivalent BakedDecodeError codes', ()
   );
 });
 
-test('decodes checked-in Bake Studio .baked sample files', () => {
+test('validates the kind table of checked-in Bake Studio .baked sample files', () => {
   const samples = [
     resolve(process.cwd(), 'docs/public/studio/samples/norrow/frame.baked'),
     resolve(process.cwd(), 'docs/public/studio/samples/ios-swiftui.baked'),
@@ -205,9 +205,28 @@ test('decodes checked-in Bake Studio .baked sample files', () => {
   ];
   for (const samplePath of samples) {
     if (!existsSync(samplePath)) continue;
-    const decoded = decodeBaked(readFileSync(samplePath));
+    const bytes = readFileSync(samplePath);
+    if (bytes.readUInt16LE(14) !== 4) {
+      assert.throws(
+        () => decodeBaked(bytes),
+        (e) => e instanceof BakedDecodeError && e.variant === 'BadKindTable',
+      );
+      continue;
+    }
+    const decoded = decodeBaked(bytes);
     assert.equal(decoded.header.magic, BAKED_MAGIC);
     assert.ok(decoded.nodes.length > 0, `${samplePath} should contain nodes`);
     assert.ok(decoded.roots.length > 0, `${samplePath} should contain root nodes`);
   }
+});
+
+test('rejects out-of-range kinds before they can wrap to a valid byte', () => {
+  for (const kind of [-1, 14, 256, 0.5, NaN])
+    assert.throws(() => encodeBaked({ children: [{ kind }] }), /Unknown baked kind/);
+  assert.throws(() => encodeBaked({ children: [{ kind: 12, customTypeId: 65536 }] }), /Invalid baked custom type/);
+  const bytes = encodeBaked({ children: Array.from({ length: 14 }, (_, kind) => ({ kind })) });
+  assert.deepEqual(
+    decodeBaked(bytes).nodes.map((n) => n.kind),
+    Array.from({ length: 14 }, (_, i) => i),
+  );
 });

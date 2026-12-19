@@ -40,7 +40,7 @@ function setup() {
   const types = ['pointerenter', 'pointerleave', 'pointerover', 'pointerout'];
   for (const [id, name, parent] of tree) {
     names.set(id, name);
-    commands.push({ op: 'create', id, type: 'div', props: {} });
+    commands.push({ op: 'create', id, type: 'View', props: {} });
     commands.push({ op: 'insert', id, parent });
     for (const type of types) {
       const lid = nextLid++;
@@ -62,8 +62,7 @@ function setup() {
       JSON.stringify({ pointerId: 1, pointerType: 'mouse', clientX: 1, clientY: 2, ...payload }),
     );
   const take = () => log.splice(0, log.length);
-  const only = (...wanted: string[]) =>
-    take().filter((line) => wanted.some((w) => line.startsWith(w + '@')));
+  const only = (...wanted: string[]) => take().filter((line) => wanted.some((w) => line.startsWith(w + '@')));
   return { bn, session, node, send, take, only, root, elementFn };
 }
 
@@ -167,7 +166,7 @@ test('the boundary events come before the press and after the lift', () => {
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'create', id: 1, type: 'View', props: {} },
         { op: 'insert', id: 1, parent: null },
         { op: 'event', id: 1, type: 'pointerenter', listener: { id: 1 } },
         { op: 'event', id: 1, type: 'pointerdown', listener: { id: 2 } },
@@ -244,9 +243,9 @@ test('a wheel bubbles from the node the host sends it to, and preventDefault() r
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'create', id: 1, type: 'View', props: {} },
         { op: 'insert', id: 1, parent: null },
-        { op: 'create', id: 2, type: 'div', props: {} },
+        { op: 'create', id: 2, type: 'View', props: {} },
         { op: 'insert', id: 2, parent: 1 },
         { op: 'event', id: 2, type: 'wheel', listener: { id: 1 } },
         { op: 'event', id: 1, type: 'wheel', listener: { id: 2 } },

@@ -21,27 +21,16 @@ On the web the app runs in the browser: everything the browser supports works, a
 
 ## Elements
 
-Supported: `<a>`, `<abbr>`, `<address>`, `<article>`, `<aside>`, `<b>`, `<blockquote>`, `<br>`, `<button>`, `<canvas>`, `<cite>`, `<code>`, `<dd>`, `<del>`, `<details>`, `<dfn>`, `<dialog>`, `<div>`, `<dl>`, `<dt>`, `<em>`, `<fieldset>`, `<figcaption>`, `<figure>`, `<footer>`, `<form>`, `<h1>`, `<h2>`, `<h3>`, `<h4>`, `<h5>`, `<h6>`, `<header>`, `<hgroup>`, `<hr>`, `<i>`, `<input>`, `<kbd>`, `<label>`, `<legend>`, `<li>`, `<main>`, `<mark>`, `<menu>`, `<meter>`, `<nav>`, `<ol>`, `<optgroup>`, `<option>`, `<p>`, `<pre>`, `<progress>`, `<s>`, `<samp>`, `<search>`, `<section>`, `<select>`, `<small>`, `<span>`, `<strike>`, `<strong>`, `<summary>`, `<table>`, `<caption>`, `<thead>`, `<tbody>`, `<tfoot>`, `<tr>`, `<td>`, `<th>`, `<textarea>`, `<time>`, `<u>`, `<ul>`, `<var>`, `<img>`, `<video>`.
+The native host has 14 primitives. Renderer components and internal bindings map to these kinds. The host creates `Root` for each tree.
 
-Inside `<svg>`: `<svg>`, `<g>`, `<path>`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<defs>`, `<symbol>`, `<use>`, `<linearGradient>`, `<radialGradient>`, `<stop>`, `<clipPath>`, `<mask>`, `<text>`, `<tspan>`, `<title>`, `<desc>`.
+`View`, `Text`, `Image`, `ScrollView`, `List`, `TextInput`, `Switch`, `Slider`, `ActivityIndicator`, `Modal`, `Svg`, `WebView`, `Custom`, `Root`.
+
+Use `Svg` (the `<svg>` binding) for vector graphics. Its descendants are serialized into a single native view. These tags belong inside that view only.
+
+`<g>`, `<path>`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<defs>`, `<symbol>`, `<use>`, `<linearGradient>`, `<radialGradient>`, `<stop>`, `<clipPath>`, `<mask>`, `<text>`, `<tspan>`, `<title>`, `<desc>`.
 
 | Element | Note |
 | --- | --- |
-| `<a>` | A text container: links do not navigate on native targets (href is an error) |
-| `<canvas>` | Experimental WebGPU render passes only. Other context types return null |
-| `<dialog>` | An open dialog is a platform sheet; supports showModal(), close(), requestClose(), returnValue, open, onCancel and onClose |
-| `<fieldset>` | A group named by its first &lt;legend> child; the rendered legend is laid out at the top, outside the fieldset's flex or grid layout, as in Chromium. A box painted under a rendered legend (background, border, box-shadow, outline) and the user-agent groove border fail closed when the page renders: reset the border (Tailwind's preflight does). No disabled, form or name |
-| `<form>` | A container only: there is no form submission (handle onClick / onChange) |
-| `<legend>` | The first &lt;legend> child of a &lt;fieldset> names it and is its rendered legend |
-| `<table>` | Laid out by the core as Chromium lays out an auto-layout table (column widths from the cells' min- and max-content, rows as tall as their tallest cell, the first &lt;thead> on top and the first &lt;tfoot> at the bottom, captions above or below), named by its first &lt;caption>. Needs border-collapse: collapse (Tailwind's preflight sets it), its collapsed borders solid, in one color around each cell and only between rows and cells. A table these rules do not cover fails closed when the page renders: border-collapse: separate (border-spacing), cells aligned by baseline (a &lt;tr> outside a row group inherits it), percentage, min- or max- sizes on cells, a table height, a column only colSpan cells reach or a colSpan cell wider than its columns, positioned table parts, a &lt;th> in a row with &lt;td> cells (Chromium names it a row header), right-to-left tables |
-| `<caption>` | Above the table, or below it with caption-side: bottom; names its table |
-| `<thead>` | The first one is laid out above the other row groups |
-| `<tfoot>` | The first one is laid out below the other row groups |
-| `<tr>` | A row outside a &lt;thead>, &lt;tbody> or &lt;tfoot> fails closed: its cells inherit vertical-align: baseline |
-| `<td>` | vertical-align: top, middle (the user-agent default) or bottom; padding 1px by default. colSpan spans columns that other rows give widths; no rowSpan |
-| `<th>` | A column header; vertical-align: top, middle (the user-agent default) or bottom. colSpan as on &lt;td>; no rowSpan or scope |
-| `<img>` | Bundle assets (relative paths, copied and hashed by bake build), data: URLs and http(s) URLs (loaded through the host's fetch transport into the shared memory + disk cache; on Android cleartext http:// follows the app's Network Security Config, HTTPS only by default); PNG, JPEG, WebP, GIF (first frame), SVG |
-| `<video>` | Played by the platform player on iOS (AVPlayer) and Android (MediaPlayer); desktop hosts lay out the box and show the poster without playback. Size, poster, object-fit / object-position and border-radius clip are the core's, as Chromium lays them out. src: a bundle asset (relative path) or https:. The first screen shows the poster (or the empty box); playback starts after hydration. Ref: play(), pause(), currentTime. No system controls |
 | `<title>` | Not drawn, as in browsers |
 | `<desc>` | Not drawn, as in browsers |
 | `<bake-tabbar>` | only on iOS, macOS, Android |
@@ -51,30 +40,107 @@ Not supported (a build error):
 
 | Element | Why | Instead |
 | --- | --- | --- |
-| `<picture>` | native targets do not select between &lt;picture> sources by media query or format | &lt;img src> |
-| `<source>` | &lt;video> on native targets plays its src attribute only: there is no source selection by type or media query | &lt;video src> with one MP4 (H.264 / AAC) every platform player decodes |
+| `<a>` | native targets do not render HTML document tags | Text with a link role and a press handler |
+| `<abbr>` | native targets do not render HTML document tags | Text |
+| `<address>` | native targets do not render HTML document tags | View |
+| `<article>` | native targets do not render HTML document tags | View |
+| `<aside>` | native targets do not render HTML document tags | View |
+| `<b>` | native targets do not render HTML document tags | Text |
+| `<blockquote>` | native targets do not render HTML document tags | Text |
+| `<br>` | native targets do not render HTML document tags | a newline in Text |
+| `<button>` | native targets do not render HTML document tags | Pressable or a View with a button role and a press handler |
+| `<canvas>` | native targets do not render HTML document tags | a Custom canvas view |
+| `<caption>` | native targets do not render HTML document tags | Text |
+| `<cite>` | native targets do not render HTML document tags | Text |
+| `<code>` | native targets do not render HTML document tags | Text |
+| `<dd>` | native targets do not render HTML document tags | Text |
+| `<del>` | native targets do not render HTML document tags | Text |
+| `<details>` | native targets do not render HTML document tags | a View with explicit expanded state |
+| `<dfn>` | native targets do not render HTML document tags | Text |
+| `<dialog>` | native targets do not render HTML document tags | Modal |
+| `<div>` | native targets do not render HTML document tags | View |
+| `<dl>` | native targets do not render HTML document tags | List or a View containing rows |
+| `<dt>` | native targets do not render HTML document tags | Text |
+| `<em>` | native targets do not render HTML document tags | Text |
+| `<fieldset>` | native targets do not render HTML document tags | a View group with an accessible label |
+| `<figcaption>` | native targets do not render HTML document tags | Text |
+| `<figure>` | native targets do not render HTML document tags | View |
+| `<footer>` | native targets do not render HTML document tags | View |
+| `<form>` | native targets do not render HTML document tags | a View with explicit submit handling |
+| `<h1>` | native targets do not render HTML document tags | Text |
+| `<h2>` | native targets do not render HTML document tags | Text |
+| `<h3>` | native targets do not render HTML document tags | Text |
+| `<h4>` | native targets do not render HTML document tags | Text |
+| `<h5>` | native targets do not render HTML document tags | Text |
+| `<h6>` | native targets do not render HTML document tags | Text |
+| `<header>` | native targets do not render HTML document tags | View |
+| `<hgroup>` | native targets do not render HTML document tags | View |
+| `<hr>` | native targets do not render HTML document tags | a View with a border |
+| `<i>` | native targets do not render HTML document tags | Text |
+| `<img>` | native targets do not render HTML document tags | Image |
+| `<input>` | native targets do not render HTML document tags | TextInput, Switch or Slider |
+| `<kbd>` | native targets do not render HTML document tags | Text |
+| `<label>` | native targets do not render HTML document tags | Text and an accessible label on the control |
+| `<legend>` | native targets do not render HTML document tags | Text |
+| `<li>` | native targets do not render HTML document tags | View |
+| `<main>` | native targets do not render HTML document tags | View |
+| `<mark>` | native targets do not render HTML document tags | Text |
+| `<menu>` | native targets do not render HTML document tags | List or a View containing rows |
+| `<meter>` | native targets do not render HTML document tags | a Custom meter control |
+| `<nav>` | native targets do not render HTML document tags | View |
+| `<ol>` | native targets do not render HTML document tags | List or a View containing rows |
+| `<optgroup>` | native targets do not render HTML document tags | a Custom picker or a List of pressable rows |
+| `<option>` | native targets do not render HTML document tags | a Custom picker or a List of pressable rows |
+| `<p>` | native targets do not render HTML document tags | Text |
+| `<pre>` | native targets do not render HTML document tags | Text |
+| `<progress>` | native targets do not render HTML document tags | ActivityIndicator or a Custom progress control |
+| `<s>` | native targets do not render HTML document tags | Text |
+| `<samp>` | native targets do not render HTML document tags | Text |
+| `<search>` | native targets do not render HTML document tags | View |
+| `<section>` | native targets do not render HTML document tags | View |
+| `<select>` | native targets do not render HTML document tags | a Custom picker or a List of pressable rows |
+| `<small>` | native targets do not render HTML document tags | Text |
+| `<span>` | native targets do not render HTML document tags | Text |
+| `<strike>` | native targets do not render HTML document tags | Text |
+| `<strong>` | native targets do not render HTML document tags | Text |
+| `<summary>` | native targets do not render HTML document tags | Text |
+| `<table>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
+| `<tbody>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
+| `<td>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
+| `<textarea>` | native targets do not render HTML document tags | TextInput with multiline enabled |
+| `<tfoot>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
+| `<th>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
+| `<thead>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
+| `<time>` | native targets do not render HTML document tags | Text |
+| `<tr>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
+| `<u>` | native targets do not render HTML document tags | Text |
+| `<ul>` | native targets do not render HTML document tags | List or a View containing rows |
+| `<var>` | native targets do not render HTML document tags | Text |
+| `<video>` | native targets do not render HTML document tags | a Custom video view |
+| `<picture>` | native targets do not select between &lt;picture> sources by media query or format | Image with a source |
+| `<source>` | native targets do not select a media source | one source on the Custom video view |
 | `<track>` | text tracks (captions, subtitles) are not rendered on native targets | draw captions yourself from timeupdate (event.target.currentTime) |
-| `<bake-video>` | the Video native view (@bake-native/octane/video) became the built-in &lt;video> element | &lt;video src poster autoplay muted loop> with onLoadedMetadata / onTimeUpdate / onEnded and ref.play() / pause() / currentTime |
-| `<audio>` | &lt;audio> is not supported on native targets (only &lt;video> is) | a native audio module |
-| `<iframe>` | native targets cannot embed documents | a native module that opens a web view |
+| `<bake-video>` | the video player is a custom view | a Custom video view |
+| `<audio>` | &lt;audio> is not supported on native targets | a native audio module |
+| `<iframe>` | native targets cannot embed documents | WebView |
 | `<embed>` | native targets cannot embed documents | a native module |
 | `<object>` | native targets cannot embed documents | a native module |
 | `<col>` | table layout reads no column elements: column widths and backgrounds from &lt;col> are not laid out or painted | widths and backgrounds on the cells |
 | `<colgroup>` | table layout reads no column elements: column widths and backgrounds from &lt;colgroup> are not laid out or painted | widths and backgrounds on the cells |
-| `<ins>` | kept for symmetry with &lt;del>; use &lt;u> or a styled &lt;span> | &lt;u> |
-| `<sub>` | the native user-agent styles give it no vertical-align | a &lt;span> with a smaller font-size and vertical-align: sub |
-| `<sup>` | the native user-agent styles give it no vertical-align | a &lt;span> with a smaller font-size and vertical-align: super |
+| `<ins>` | native targets do not render HTML document tags | underlined Text |
+| `<sub>` | the native user-agent styles give it no vertical-align | Text with a smaller font-size and vertical-align: sub |
+| `<sup>` | the native user-agent styles give it no vertical-align | Text with a smaller font-size and vertical-align: super |
 | `<q>` | native user-agent styles do not generate automatic quotation marks for &lt;q> | write the quotation marks in the text |
-| `<datalist>` | input suggestions are not shown on native targets | a &lt;select> |
-| `<output>` | form association is not implemented | a &lt;span> |
+| `<datalist>` | input suggestions are not shown on native targets | a Custom picker |
+| `<output>` | form association is not implemented | Text |
 | `<slot>` | there is no shadow DOM | children props |
 | `<template>` | there is no DOM to clone templates into | a component |
 | `<pattern>` | SVG patterns are not drawn | a gradient or plain shapes |
 | `<filter>` | SVG filters are not drawn | plain shapes, gradients or opacity |
 | `<marker>` | SVG markers are not drawn | draw the arrowheads as shapes |
 | `<textPath>` | SVG text on a path is not drawn | &lt;text> with x / y positions |
-| `<image>` | embedded raster images inside &lt;svg> are not drawn on native targets | vector shapes, or an &lt;img> next to the &lt;svg> |
-| `<foreignObject>` | SVG foreignObject is not drawn | an HTML element over the &lt;svg> |
+| `<image>` | embedded raster images inside &lt;svg> are not drawn on native targets | vector shapes, or an Image next to the Svg |
+| `<foreignObject>` | SVG foreignObject is not drawn | a View over the Svg |
 
 Any other tag is an error too (`element-unknown`).
 
@@ -84,24 +150,6 @@ On every element: `class`, `className`, `id`, `style`, `key`, `ref`, `hidden`, `
 
 | Element | Also |
 | --- | --- |
-| `<button>` | `disabled`, `type`, `value`, `name`, `popovertarget`, `popoverTarget`, `popovertargetaction`, `popoverTargetAction` (`popovertargetaction`: toggle, show, hide; `popoverTargetAction`: toggle, show, hide) |
-| `<canvas>` | `width`, `height` |
-| `<details>` | `open` |
-| `<dialog>` | `open` |
-| `<input>` | `type`, `value`, `defaultValue`, `checked`, `defaultChecked`, `disabled`, `placeholder`, `name`, `min`, `max`, `step`, `maxlength`, `maxLength`, `switch`, `inputmode`, `inputMode`, `enterkeyhint`, `enterKeyHint`, `autocomplete`, `autoComplete`, `autocorrect`, `autoCorrect`, `autocapitalize`, `autoCapitalize`, `spellcheck`, `spellCheck`, `suppressNativeChangeWarning` (`type`: text, password, email, search, tel, url, number, checkbox, radio, range, date, time, datetime-local, color; `inputmode`: none, text, decimal, numeric, tel, search, email, url; `inputMode`: none, text, decimal, numeric, tel, search, email, url; `enterkeyhint`: enter, done, go, next, previous, search, send; `enterKeyHint`: enter, done, go, next, previous, search, send; `autocapitalize`: none, off, sentences, on, words, characters; `autoCapitalize`: none, off, sentences, on, words, characters; `autocorrect`: , on, off, true, false; `autoCorrect`: , on, off, true, false; `spellcheck`: , true, false; `spellCheck`: , true, false) |
-| `<label>` | `for`, `htmlFor` |
-| `<li>` | `value` |
-| `<meter>` | `value`, `min`, `max` |
-| `<ol>` | `start`, `reversed` |
-| `<optgroup>` | `label`, `disabled` |
-| `<option>` | `value`, `selected`, `disabled`, `label` |
-| `<progress>` | `value`, `max` |
-| `<select>` | `value`, `defaultValue`, `disabled`, `name` |
-| `<td>` | `colspan`, `colSpan` |
-| `<th>` | `colspan`, `colSpan` |
-| `<textarea>` | `value`, `defaultValue`, `disabled`, `placeholder`, `name`, `rows`, `maxlength`, `maxLength`, `inputmode`, `inputMode`, `enterkeyhint`, `enterKeyHint`, `autocomplete`, `autoComplete`, `autocorrect`, `autoCorrect`, `autocapitalize`, `autoCapitalize`, `spellcheck`, `spellCheck`, `suppressNativeChangeWarning` (`inputmode`: none, text, decimal, numeric, tel, search, email, url; `inputMode`: none, text, decimal, numeric, tel, search, email, url; `enterkeyhint`: enter, done, go, next, previous, search, send; `enterKeyHint`: enter, done, go, next, previous, search, send; `autocapitalize`: none, off, sentences, on, words, characters; `autoCapitalize`: none, off, sentences, on, words, characters; `autocorrect`: , on, off, true, false; `autoCorrect`: , on, off, true, false; `spellcheck`: , true, false; `spellCheck`: , true, false) |
-| `<img>` | `src`, `alt`, `width`, `height`, `loading`, `decoding` (`loading`: eager, lazy; `decoding`: async, auto, sync) |
-| `<video>` | `src`, `poster`, `width`, `height`, `autoplay`, `autoPlay`, `muted`, `loop`, `playsinline`, `playsInline`, `preload` (`preload`: auto, metadata, none, ) |
 | `<use>` | `href`, `xlinkHref`, `xlink:href` |
 | `<linearGradient>` | `href`, `xlinkHref`, `xlink:href` |
 | `<radialGradient>` | `href`, `xlinkHref`, `xlink:href` |
@@ -126,8 +174,8 @@ Not supported (a build error; any other attribute is `attribute-unknown`, an unr
 | `rel` | links do not navigate on native targets | onClick with a native module |
 | `lang` | the document language does not change shaping or :lang() on native targets | remove it |
 | `title` | there are no tooltips on native targets | visible text or aria-label |
-| `srcset` | responsive image candidate selection (srcset) is not implemented on native targets | src on &lt;img> |
-| `srcSet` | responsive image candidate selection (srcSet) is not implemented on native targets | src on &lt;img> |
+| `srcset` | responsive image candidate selection (srcset) is not implemented on native targets | a source on Image |
+| `srcSet` | responsive image candidate selection (srcSet) is not implemented on native targets | a source on Image |
 | `dangerouslySetInnerHTML` | there is no HTML parser or DOM innerHTML on native targets | render JSX elements directly |
 | `formAction` | there is no form submission on native targets | handle onClick and call fetch() |
 | `noValidate` | there is no form validation on native targets | validate in JS |
@@ -178,9 +226,9 @@ Not supported (a build error; any other attribute is `attribute-unknown`, an unr
 | `onClick` | `click` | any element |  |
 | `onPress` | `click` (alias of onClick) | any element |  |
 | `onBeforeInput` | `beforeinput` | any element; only on iOS, Android | `onBeforeInputCapture` |
-| `onInput` | `input` | `<input>`, `<textarea>`, `<select>`, `<bake-textinput>` |  |
-| `onChange` | `change` (a text field commits (Return or blur); in React, onChange of a text input, textarea or range, date, time or color input is the input event, as React DOM) | `<input>`, `<textarea>`, `<select>`, `<bake-textinput>`, `<bake-switch>` |  |
-| `onSubmit` | `submit` (a text field's commit (Return) when it has no change listener (an Octane onChange; a React text field's onChange is on input)) | `<input>`, `<textarea>`, `<bake-textinput>` |  |
+| `onInput` | `input` | `<bake-textinput>`, `<bake-custom>`, `<bake-slider>` |  |
+| `onChange` | `change` (A text field commits on Return or blur.) | `<bake-textinput>`, `<bake-custom>`, `<bake-slider>`, `<bake-switch>` |  |
+| `onSubmit` | `submit` (a text field's commit (Return) when it has no change listener (an Octane onChange; a React text field's onChange is on input)) | `<bake-textinput>` |  |
 | `onFocus` | `focus` (propagates (React semantics, as the web build): an ancestor hears its descendants' focus. elements focus by Tab / press (the core's focus model)) | any element | `onFocusCapture` |
 | `onBlur` | `blur` (propagates, as onFocus) | any element | `onBlurCapture` |
 | `onFocusIn` | `focusin` | any element | `onFocusInCapture` |
@@ -199,24 +247,24 @@ Not supported (a build error; any other attribute is `attribute-unknown`, an unr
 | `onLostPointerCapture` | `lostpointercapture` | any element; only on Windows, macOS, iOS, Android | `onLostPointerCaptureCapture` |
 | `onContextMenu` | `contextmenu` (a secondary click (on release on Windows), or a touch held 500 ms without moving, as Chromium on Android (its release is no click); native shows no menu of its own) | any element; only on Windows, macOS, iOS, Android | `onContextMenuCapture` |
 | `onWheel` | `wheel` (a mouse wheel or trackpad scroll, at the nearest element listening before anything scrolls; preventDefault() cancels the scroll. iOS sends no wheel (a touch scrolls)) | any element; only on Windows, macOS, Android | `onWheelCapture` |
-| `onCompositionStart` | `compositionstart` | `<input>`, `<textarea>` |  |
-| `onCompositionUpdate` | `compositionupdate` | `<input>`, `<textarea>` |  |
-| `onCompositionEnd` | `compositionend` | `<input>`, `<textarea>` |  |
+| `onCompositionStart` | `compositionstart` | `<bake-textinput>` |  |
+| `onCompositionUpdate` | `compositionupdate` | `<bake-textinput>` |  |
+| `onCompositionEnd` | `compositionend` | `<bake-textinput>` |  |
 | `onToggle` | `toggle` | any element |  |
-| `onCancel` | `cancel` | `<dialog>` |  |
-| `onClose` | `close` | `<dialog>`, `<bake-modal>` |  |
-| `onParentLayout` | `parentlayout` (BakeNative: the element's rect within its parent after layout) | `<div>`, `<button>`, `<bake-container>`, `<bake-scroll>` |  |
+| `onCancel` | `cancel` | `<bake-modal>` |  |
+| `onClose` | `close` | `<bake-modal>` |  |
+| `onParentLayout` | `parentlayout` (BakeNative: the element's rect within its parent after layout) | `<bake-container>`, `<bake-scroll>` |  |
 | `onLayout` | `layout` (BakeNative: the element's rect after layout) | any element |  |
 | `onScroll` | `scroll` (fired by an overflow: auto / scroll element; event.currentTarget.scrollTop / scrollLeft / clientWidth / clientHeight) | any element |  |
 | `onItemPress` | `itempress` | `<bake-header>` |  |
 | `onTabSelect` | `tabselect` | `<bake-tabbar>` |  |
-| `onLoad` | `load` (The image loaded (its natural size is laid out)) | `<img>`, `<bake-image>` |  |
-| `onError` | `error` (The image failed to load or decode; the video failed to load or play (event.target.error: &#123; code, message })) | `<img>`, `<bake-image>`, `<video>` |  |
-| `onLoadedMetadata` | `loadedmetadata` (duration and videoWidth / videoHeight are known (the natural size is laid out)) | `<video>` |  |
-| `onPlay` | `play` (playback started (play(), autoplay)) | `<video>` |  |
-| `onPause` | `pause` (playback paused (pause(), or the end without loop)) | `<video>` |  |
-| `onEnded` | `ended` (playback reached the end (not while looping)) | `<video>` |  |
-| `onTimeUpdate` | `timeupdate` (the position moved: at most every 250 ms, the last one always arrives (event.target.currentTime)) | `<video>` |  |
+| `onLoad` | `load` (The image loaded (its natural size is laid out)) | `<bake-image>` |  |
+| `onError` | `error` (The image failed to load or decode; the video failed to load or play (event.target.error: &#123; code, message })) | `<bake-image>`, `<bake-view-video>` |  |
+| `onLoadedMetadata` | `loadedmetadata` (duration and videoWidth / videoHeight are known (the natural size is laid out)) | `<bake-view-video>` |  |
+| `onPlay` | `play` (playback started (play(), autoplay)) | `<bake-view-video>` |  |
+| `onPause` | `pause` (playback paused (pause(), or the end without loop)) | `<bake-view-video>` |  |
+| `onEnded` | `ended` (playback reached the end (not while looping)) | `<bake-view-video>` |  |
+| `onTimeUpdate` | `timeupdate` (the position moved: at most every 250 ms, the last one always arrives (event.target.currentTime)) | `<bake-view-video>` |  |
 | `onAnimationStart` | `animationstart` (the element only (no bubbling); at the injected clock, for animations that start while the listener is attached) | any element |  |
 | `onAnimationIteration` | `animationiteration` (the element only (no bubbling)) | any element |  |
 | `onAnimationEnd` | `animationend` (the element only (no bubbling); wait for it to unmount after an exit animation) | any element |  |
@@ -305,7 +353,7 @@ Native globals with partial spec coverage fail closed on unlisted members (dot r
 | `ResizeObserver` | there are no DOM observers on native targets | onLayout |
 | `IntersectionObserver` | there are no DOM observers on native targets | List from @bake-native/react or List from @bake-native/octane |
 | `MutationObserver` | there are no DOM observers on native targets | update component state when the underlying data changes |
-| `Image` | there is no DOM Image constructor on native targets | &lt;img src> with onLoad / onError |
+| `Image` | there is no DOM Image constructor on native targets | Image with a source with onLoad / onError |
 | `MessageChannel` | there are no message channels on native targets | queueMicrotask / setTimeout |
 | `setImmediate` | there is no setImmediate on native targets | setTimeout(fn, 0) |
 | `process` | there is no Node.js process on native targets | import.meta.env |
@@ -347,7 +395,7 @@ The old import paths below fail the build. When an app calls a module by name wi
 
 ## CSS
 
-Properties: `-webkit-align-items`, `-webkit-align-self`, `-webkit-box-orient`, `-webkit-box-sizing`, `-webkit-flex`, `-webkit-flex-basis`, `-webkit-flex-direction`, `-webkit-flex-grow`, `-webkit-flex-shrink`, `-webkit-flex-wrap`, `-webkit-font-smoothing`, `-webkit-justify-content`, `-webkit-line-clamp`, `-webkit-margin-after`, `-webkit-margin-before`, `-webkit-margin-end`, `-webkit-margin-start`, `-webkit-padding-end`, `-webkit-padding-start`, `-webkit-text-decoration`, `-webkit-text-decoration-line`, `-webkit-transform`, `align-content`, `align-items`, `align-self`, `animation`, `animation-delay`, `animation-direction`, `animation-duration`, `animation-fill-mode`, `animation-iteration-count`, `animation-name`, `animation-timing-function`, `aspect-ratio`, `background`, `background-clip`, `background-color`, `background-image`, `background-position`, `background-repeat`, `background-size`, `block-size`, `border`, `border-block`, `border-block-color`, `border-block-end`, `border-block-end-color`, `border-block-end-style`, `border-block-end-width`, `border-block-start`, `border-block-start-color`, `border-block-start-style`, `border-block-start-width`, `border-block-style`, `border-block-width`, `border-bottom`, `border-bottom-color`, `border-bottom-left-radius`, `border-bottom-right-radius`, `border-bottom-style`, `border-bottom-width`, `border-color`, `border-end-end-radius`, `border-end-start-radius`, `border-inline`, `border-inline-color`, `border-inline-end`, `border-inline-end-color`, `border-inline-end-style`, `border-inline-end-width`, `border-inline-start`, `border-inline-start-color`, `border-inline-start-style`, `border-inline-start-width`, `border-inline-style`, `border-inline-width`, `border-left`, `border-left-color`, `border-left-style`, `border-left-width`, `border-radius`, `border-right`, `border-right-color`, `border-right-style`, `border-right-width`, `border-start-end-radius`, `border-start-start-radius`, `border-style`, `border-top`, `border-top-color`, `border-top-left-radius`, `border-top-right-radius`, `border-top-style`, `border-top-width`, `border-width`, `bottom`, `box-shadow`, `box-sizing`, `color`, `column-gap`, `display`, `fill`, `fill-opacity`, `flex`, `flex-basis`, `flex-direction`, `flex-flow`, `flex-grow`, `flex-shrink`, `flex-wrap`, `font`, `font-family`, `font-feature-settings`, `font-size`, `font-style`, `font-synthesis`, `font-synthesis-style`, `font-synthesis-weight`, `font-variant-numeric`, `font-variation-settings`, `font-weight`, `gap`, `height`, `inline-size`, `inset`, `inset-block`, `inset-block-end`, `inset-block-start`, `inset-inline`, `inset-inline-end`, `inset-inline-start`, `justify-content`, `left`, `letter-spacing`, `line-height`, `margin`, `margin-block`, `margin-block-end`, `margin-block-start`, `margin-bottom`, `margin-inline`, `margin-inline-end`, `margin-inline-start`, `margin-left`, `margin-right`, `margin-top`, `max-block-size`, `max-height`, `max-inline-size`, `max-width`, `min-block-size`, `min-height`, `min-inline-size`, `min-width`, `object-fit`, `object-position`, `opacity`, `order`, `outline`, `outline-color`, `outline-offset`, `outline-style`, `outline-width`, `overflow`, `overflow-wrap`, `overflow-x`, `overflow-y`, `padding`, `padding-block`, `padding-block-end`, `padding-block-start`, `padding-bottom`, `padding-inline`, `padding-inline-end`, `padding-inline-start`, `padding-left`, `padding-right`, `padding-top`, `pointer-events`, `position`, `right`, `rotate`, `row-gap`, `scale`, `stroke`, `stroke-opacity`, `stroke-width`, `text-align`, `text-decoration`, `text-decoration-line`, `text-overflow`, `text-transform`, `text-underline-offset`, `top`, `transform`, `transform-origin`, `transition`, `transition-delay`, `transition-duration`, `transition-property`, `transition-timing-function`, `translate`, `visibility`, `white-space`, `width`, `word-break`, `word-wrap`, `z-index`.
+Properties: `-webkit-align-items`, `-webkit-align-self`, `-webkit-box-orient`, `-webkit-box-sizing`, `-webkit-flex`, `-webkit-flex-basis`, `-webkit-flex-direction`, `-webkit-flex-grow`, `-webkit-flex-shrink`, `-webkit-flex-wrap`, `-webkit-font-smoothing`, `-webkit-justify-content`, `-webkit-line-clamp`, `-webkit-margin-after`, `-webkit-margin-before`, `-webkit-margin-end`, `-webkit-margin-start`, `-webkit-padding-end`, `-webkit-padding-start`, `-webkit-text-decoration`, `-webkit-text-decoration-line`, `-webkit-transform`, `align-content`, `align-items`, `align-self`, `animation`, `animation-delay`, `animation-direction`, `animation-duration`, `animation-fill-mode`, `animation-iteration-count`, `animation-name`, `animation-timing-function`, `aspect-ratio`, `background`, `background-clip`, `background-color`, `background-image`, `background-position`, `background-repeat`, `background-size`, `block-size`, `border`, `border-block`, `border-block-color`, `border-block-end`, `border-block-end-color`, `border-block-end-style`, `border-block-end-width`, `border-block-start`, `border-block-start-color`, `border-block-start-style`, `border-block-start-width`, `border-block-style`, `border-block-width`, `border-bottom`, `border-bottom-color`, `border-bottom-left-radius`, `border-bottom-right-radius`, `border-bottom-style`, `border-bottom-width`, `border-color`, `border-end-end-radius`, `border-end-start-radius`, `border-inline`, `border-inline-color`, `border-inline-end`, `border-inline-end-color`, `border-inline-end-style`, `border-inline-end-width`, `border-inline-start`, `border-inline-start-color`, `border-inline-start-style`, `border-inline-start-width`, `border-inline-style`, `border-inline-width`, `border-left`, `border-left-color`, `border-left-style`, `border-left-width`, `border-radius`, `border-right`, `border-right-color`, `border-right-style`, `border-right-width`, `border-start-end-radius`, `border-start-start-radius`, `border-style`, `border-top`, `border-top-color`, `border-top-left-radius`, `border-top-right-radius`, `border-top-style`, `border-top-width`, `border-width`, `bottom`, `box-shadow`, `box-sizing`, `color`, `column-gap`, `display`, `fill`, `fill-opacity`, `flex`, `flex-basis`, `flex-direction`, `flex-flow`, `flex-grow`, `flex-shrink`, `flex-wrap`, `font`, `font-family`, `font-feature-settings`, `font-size`, `font-style`, `font-synthesis`, `font-synthesis-style`, `font-synthesis-weight`, `font-variant-numeric`, `font-variation-settings`, `font-weight`, `gap`, `height`, `inline-size`, `inset`, `inset-block`, `inset-block-end`, `inset-block-start`, `inset-inline`, `inset-inline-end`, `inset-inline-start`, `justify-content`, `left`, `letter-spacing`, `line-height`, `margin`, `margin-block`, `margin-block-end`, `margin-block-start`, `margin-bottom`, `margin-inline`, `margin-inline-end`, `margin-inline-start`, `margin-left`, `margin-right`, `margin-top`, `max-block-size`, `max-height`, `max-inline-size`, `max-width`, `min-block-size`, `min-height`, `min-inline-size`, `min-width`, `object-fit`, `object-position`, `opacity`, `order`, `overflow`, `overflow-wrap`, `overflow-x`, `overflow-y`, `padding`, `padding-block`, `padding-block-end`, `padding-block-start`, `padding-bottom`, `padding-inline`, `padding-inline-end`, `padding-inline-start`, `padding-left`, `padding-right`, `padding-top`, `pointer-events`, `position`, `right`, `rotate`, `row-gap`, `scale`, `stroke`, `stroke-opacity`, `stroke-width`, `text-align`, `text-decoration`, `text-decoration-line`, `text-overflow`, `text-transform`, `text-underline-offset`, `top`, `transform`, `transform-origin`, `transition`, `transition-delay`, `transition-duration`, `transition-property`, `transition-timing-function`, `translate`, `visibility`, `white-space`, `width`, `word-break`, `word-wrap`, `z-index`.
 
 Accepted without effect (rendering hints): `-moz-osx-font-smoothing`, `text-rendering`, `font-smooth`, `-webkit-tap-highlight-color`, `-webkit-text-size-adjust`, `text-size-adjust`.
 
@@ -371,7 +419,6 @@ Keyword values each property accepts (values only some targets accept are in [Di
 | `font-synthesis-weight` | auto, none |
 | `font-variant-numeric` | normal, lining-nums, oldstyle-nums, proportional-nums, tabular-nums, slashed-zero |
 | `justify-content` | normal, start, end, left, right, center, stretch, flex-start, flex-end, space-between, space-around, space-evenly, safe center, unsafe center |
-| `outline-style` | auto, none, solid, dashed, dotted, double, groove, ridge, inset, outset |
 | `overflow-wrap` | normal, break-word, anywhere |
 | `overflow-x` | auto, visible, hidden, clip, scroll |
 | `overflow-y` | auto, visible, hidden, clip, scroll |
@@ -408,15 +455,15 @@ Not supported (a build error, with this id):
 | `css-line-clamp-overflow` | -webkit-line-clamp without overflow: hidden / clip in the same rule | Chromium paints the lines after the clamp below the box; native draws only the clamped lines | overflow: hidden in the rule | every native target |
 | `css-filter-function` | filter and filter functions | native views do not apply CSS filters | use opacity or box-shadow, or provide a preprocessed image | every native target |
 | `css-pseudo-never` | unsupported pseudo-classes | native state selectors are limited to :active, :focus, :disabled and :hover | set a class from application state | every native target |
-| `css-at-rule` | unsupported at-rules including @container | the native style profile excludes this rule or its syntax | use @media for viewport queries or wrap web-only rules in @supports not (-bake-native: true) | every native target |
+| `css-at-rule` | unsupported at-rules including @layer, @container and @property | native uses a single cascade without container queries or registered properties | use source order, @media or unregistered custom properties with var() fallbacks | every native target |
 | `css-font-face-remote` | @font-face src: url() of a remote font (http:, https:, //) | native hosts load fonts only from the app bundle, before the first frame | the font file in the app (url(./fonts/brand.woff2)): bake build bundles it | every native target |
 | `css-font-face-format` | @font-face fonts other than TrueType / OpenType / WOFF2 files (WOFF, EOT, SVG, data: URLs, tech()); on android, WOFF2 and local() | native hosts register .ttf, .otf and .woff2 files (android: .ttf / .otf files only) | a .ttf, .otf or .woff2 file in the app | every native target |
 | `css-font-face-descriptor` | @font-face descriptors other than font-family, src, font-weight, font-style, font-stretch, unicode-range, font-display, and invalid values | the host would ignore the descriptor | remove it, or wrap the rule in @supports not (-bake-native: true) | every native target |
 | `css-font-face-incomplete` | @font-face without font-family or src | the face could never be used | font-family and src | every native target |
 | `css-supports` | @supports conditions other than (-bake-native: true) | native evaluates no feature queries | @supports (-bake-native: true) or @supports not (-bake-native: true) | every native target |
 | `css-media-feature` | media features the engine does not evaluate | an unknown feature evaluates to false silently | width / height / orientation / aspect-ratio / resolution / prefers-color-scheme / prefers-reduced-motion / hover / pointer | every native target |
-| `css-keyframes-property` | @keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height | native does not animate the other layout properties (width, margins, padding, insets) or the rest | animate transform / opacity, height, or the paint properties | every native target |
-| `css-transition-property` | transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height (and those Chromium does not animate either) | native does not animate the other layout properties (width, margins, padding, insets) or the rest | transition transform / opacity, height, or the paint properties | every native target |
+| `css-keyframes-property` | @keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, box-shadow, height | native does not animate the other layout properties (width, margins, padding, insets) or the rest | animate transform / opacity, height, or the paint properties | every native target |
+| `css-transition-property` | transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, box-shadow, height (and those Chromium does not animate either) | native does not animate the other layout properties (width, margins, padding, insets) or the rest | transition transform / opacity, height, or the paint properties | every native target |
 | `css-animation-paused` | animation-play-state: paused (in the animation shorthand) | it is ignored: the animation runs | add / remove the animation with a class | every native target |
 | `css-display-table` | display: table and table display roles | native views do not implement table layout | use nested flex rows with explicit column widths | every native target |
 | `css-display-ruby` | display: ruby and ruby display roles | native views do not implement ruby layout | use a separate Text for the annotation | every native target |

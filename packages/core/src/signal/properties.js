@@ -1,6 +1,15 @@
 // Translate renderer props and style updates into native operations for one Signal session.
 import { getStyleOverlay } from '../direct-style.js';
-import { STYLE_KEY, UNIT_AUTO, UNIT_POINT, UNIT_UNSET, encodeExtraInlineCss, encodePropsStyles } from './style-keys.js';
+import {
+  TAG_ID,
+  CUSTOM_TYPE,
+  STYLE_KEY,
+  UNIT_AUTO,
+  UNIT_POINT,
+  UNIT_UNSET,
+  encodeExtraInlineCss,
+  encodePropsStyles,
+} from './style-keys.js';
 import { encodeColorEntry } from './style-color.js';
 import { applyInputPropsPayload } from './input-props.js';
 import { normalizeTransformProp, parseCssInlineString } from './style-values.js';
@@ -39,13 +48,7 @@ function flattenInlineStyle(input, out) {
 
 const PASSTHROUGH_ATTRS = new Set([
   'id',
-  // <td colSpan> / <th colSpan>: bake-core's table layout spans the cell over columns (and
-  // fails closed on rowSpan).
-  'colSpan',
-  'colspan',
-  'rowSpan',
-  'rowspan',
-  // <label for> (React: htmlFor): bake-core names the labelable element it points at.
+  // Explicit control associations for labels.
   'htmlFor',
   'for',
   'hidden',
@@ -118,36 +121,19 @@ const PASSTHROUGH_ATTRS = new Set([
 ]);
 
 const mapPairDiffCache = new WeakMap(); // prevMap -> WeakMap<nextMap, flatTriples[]>
-export const SIMPLE_STYLE_TAGS = new Set(['bake-container', 'bake-text', 'div', 'span', 'p']);
+export const SIMPLE_STYLE_TAGS = new Set(['bake-container', 'bake-text', 'View', 'Text']);
 const FAST_COLOR_OVERLAY_KEYS = Object.assign(Object.create(null), {
   backgroundColor: STYLE_KEY.backgroundColor,
   color: STYLE_KEY.color,
   borderColor: STYLE_KEY.borderColor,
 });
-export const SPECIAL_PROP_TYPES = new Set([
-  'bake-header',
-  'NativeHeader',
-  'bake-tabbar',
-  'NativeTabBar',
-  'video',
-  'bake-view-video',
-  'select',
-  'Chart',
-  'bake-chart',
-  'Custom',
-  'bake-custom',
-  'img',
-  'Image',
-  'bake-image',
-  'input',
-  'textarea',
-  'TextInput',
-  'bake-textinput',
-  'dialog',
-  'Modal',
-  'bake-modal',
-  'option',
-  'svg',
+export const SPECIAL_PROP_KINDS = new Set([
+  TAG_ID.Custom,
+  TAG_ID.Image,
+  TAG_ID.TextInput,
+  TAG_ID.Slider,
+  TAG_ID.Modal,
+  TAG_ID.Svg,
 ]);
 const STYLE_ONLY_PROPS = { style: null };
 
@@ -182,6 +168,7 @@ export function resetHandleProps(rec) {
   rec.lastSwiftUiPayload = undefined;
   rec.lastInlineText = undefined;
   rec.lastInputPayload = '';
+  rec.multiline = false;
   rec.lastImageSrc = null;
   rec.lastChartPts = null;
   rec.lastLayout = null;
@@ -196,11 +183,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
   function collectPickerOptions(children, options) {
     for (let i = 0; i < children.length; i++) {
       const c = children[i];
-      if (c.type === 'option') {
-        const label = collectText(c) || (c.props?.label != null ? String(c.props.label) : '');
-        const val = c.props?.value !== undefined ? String(c.props.value) : label;
-        options.push({ value: val, label });
-      } else if (c.type === 'swiftui-text') {
+      if (c.kind === TAG_ID.Text && c.type !== '#text') {
         const label =
           collectText(c) ||
           (c.props?.label != null ? String(c.props.label) : c.props?.text != null ? String(c.props.text) : '');
@@ -241,42 +224,6 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       }
     }
     dirtySelects.clear();
-  }
-
-  // A <label> holding elements lays them out in a row, like the inline flow it has on the web, as
-  // a rule of no specificity: the app's stylesheets and inline style win over it. Only a label
-  // without a class gets it: a class lays the label out by the app's CSS alone (`.field {
-  // display: flex; flex-direction: column }` stretches its children, as in Chromium, with no
-  // centering or gap of this emulation mixed in).
-  const MIXED_LABEL_ATTR = 'data-bake-mixed-label';
-  const MIXED_LABEL_SHEET = `:where(label[${MIXED_LABEL_ATTR}]) { display: flex; flex-direction: row; align-items: center; gap: 6px; }`;
-  let mixedLabelSheetAdded = false;
-
-  function applyMixedLabelDefaults(rec) {
-    if (rec.type !== 'label' || !rec.handle || rec.mixedLabelApplied) return;
-    if (typeof bn.stylesheet === 'function' && typeof bn.attr === 'function') {
-      if (!mixedLabelSheetAdded) {
-        bn.stylesheet(MIXED_LABEL_SHEET, 'bake:mixed-label');
-        mixedLabelSheetAdded = true;
-      }
-      rec.mixedLabelApplied = true;
-      syncMixedLabelAttr(rec);
-      return;
-    }
-    const sm = rec.styleMap;
-    if (!sm || !sm.has(STYLE_KEY.display)) bn.style(rec.handle, STYLE_KEY.display, 0, UNIT_POINT);
-    if (!sm || !sm.has(STYLE_KEY.flexDirection)) bn.style(rec.handle, STYLE_KEY.flexDirection, 0, UNIT_POINT);
-    if (!sm || !sm.has(STYLE_KEY.alignItems)) bn.style(rec.handle, STYLE_KEY.alignItems, 3, UNIT_POINT);
-    if (!sm || !sm.has(STYLE_KEY.gap)) bn.style(rec.handle, STYLE_KEY.gap, 6, UNIT_POINT);
-    rec.mixedLabelApplied = true;
-  }
-
-  function syncMixedLabelAttr(rec) {
-    if (!rec.mixedLabelApplied || !rec.handle || !mixedLabelSheetAdded) return;
-    const on = !rec.lastClass;
-    if (on === !!rec.mixedLabelAttr) return;
-    bn.attr(rec.handle, MIXED_LABEL_ATTR, on ? '' : null);
-    rec.mixedLabelAttr = on;
   }
 
   function applyStyleMapDiff(h, rec, nextMap, cacheablePair = false) {
@@ -374,10 +321,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     rec.props = props || {};
     const special = rec.isSpecialType;
     if (rec.subtreeRoot || special) subtrees.invalidate(rec);
-    if (special && rec.type === 'option') {
-      if (rec.parent?.type === 'select') dirtySelects.add(rec.parent);
-      return;
-    }
+    if (rec.parent?.customTypeId === CUSTOM_TYPE.Select) dirtySelects.add(rec.parent);
     const h = rec.handle;
     if (!h) return;
 
@@ -387,12 +331,11 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     if (clsStr !== rec.lastClass) {
       bn.className(h, clsStr);
       rec.lastClass = clsStr;
-      if (rec.mixedLabelApplied) syncMixedLabelAttr(rec);
     }
 
     if (special) {
       // Native Header / TabBar / Video / Select / Chart structured payloads
-      if (rec.type === 'bake-header' || rec.type === 'NativeHeader') {
+      if (rec.customTypeId === CUSTOM_TYPE.Header) {
         const payload = {
           title: props.title ?? '',
           subtitle: props.subtitle ?? null,
@@ -409,7 +352,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           rightItems: props.rightItems ?? [],
         };
         bn.customPayload(h, JSON.stringify(payload));
-      } else if (rec.type === 'bake-tabbar' || rec.type === 'NativeTabBar') {
+      } else if (rec.customTypeId === CUSTOM_TYPE.TabBar) {
         const payload = {
           items: props.items ?? [],
           selected: props.selected ?? '',
@@ -421,7 +364,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           minimizeBehavior: props.minimizeBehavior ?? null,
         };
         bn.customPayload(h, JSON.stringify(payload));
-      } else if (rec.type === 'video' || rec.type === 'bake-view-video') {
+      } else if (rec.customTypeId === CUSTOM_TYPE.Video) {
         const payload = {
           src: props.src ?? '',
           poster: props.poster ?? '',
@@ -432,10 +375,10 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           playsInline: props.playsInline !== false,
         };
         bn.customPayload(h, JSON.stringify(payload));
-      } else if (rec.type === 'select' || rec.type === 'swiftui-picker') {
+      } else if (rec.customTypeId === CUSTOM_TYPE.Select) {
         dirtySelects.add(rec);
       } else if (
-        (rec.type === 'Chart' || rec.type === 'bake-chart' || rec.type === 'Custom' || rec.type === 'bake-custom') &&
+        (rec.customTypeId === CUSTOM_TYPE.Chart || rec.customTypeId >= 100) &&
         props.points != null &&
         typeof bn.chart === 'function'
       ) {
@@ -454,7 +397,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       }
 
       // Images
-      if (rec.type === 'img' || rec.type === 'Image' || rec.type === 'bake-image') {
+      if (rec.kind === TAG_ID.Image) {
         const imgSrc = resolveImageUrl(props);
         if (imgSrc !== null && imgSrc !== rec.lastImageSrc) {
           bn.image(h, imgSrc);
@@ -480,7 +423,6 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     // SwiftUI Universal UI bridge (fallback layout on non-iOS platforms; iOS hosts native SwiftUI)
     if (special && rec.type.startsWith('swiftui-') && !subtrees.useNativeSwiftUi) {
       rec.styleMap = applySwiftUiProps(bn, rec, props, rec.styleMap, bindToggle, isInitial, adoption);
-      if (rec.parent?.type === 'swiftui-picker') dirtySelects.add(rec.parent);
     } else {
       // Standard CSS / RN inline style
       const rawStyle = props.style;
@@ -619,11 +561,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         }
       }
 
-      // Forward input/textarea/TextInput attributes & JSON payload so iOS & Android hosts receive them
-      if (
-        special &&
-        (rec.type === 'input' || rec.type === 'textarea' || rec.type === 'TextInput' || rec.type === 'bake-textinput')
-      ) {
+      if (rec.kind === TAG_ID.Slider || rec.kind === TAG_ID.TextInput) {
         applyInputPropsPayload(bn, rec, props, isInitial);
       }
     }
@@ -645,16 +583,12 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           continue;
         const isPresentationalDimAttr =
           (k === 'width' || k === 'height') &&
-          (rec.type === 'canvas' ||
-            rec.type === 'svg' ||
-            rec.type === 'img' ||
-            rec.type === 'Image' ||
-            rec.type === 'bake-image');
+          (rec.customTypeId === CUSTOM_TYPE.Canvas || rec.kind === TAG_ID.Svg || rec.kind === TAG_ID.Image);
         if (!isPresentationalDimAttr && !PASSTHROUGH_ATTRS.has(k) && !k.startsWith('aria-') && !k.startsWith('data-'))
           continue;
         const v = props[k];
         if (v === undefined || v === null || v === false) continue;
-        const s = k === 'open' && rec.type === 'dialog' && v === true ? '' : v === true ? 'true' : String(v);
+        const s = k === 'open' && rec.isDialog && v === true ? '' : v === true ? 'true' : String(v);
         if (trackRemoval) {
           if (!nextKeys) nextKeys = new Set();
           nextKeys.add(k);
@@ -667,7 +601,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       }
       if (trackRemoval) {
         for (const k of prevAttrs.keys()) {
-          if (k === 'open' && rec.type === 'dialog' && rec.dialogModalOpen) continue;
+          if (k === 'open' && rec.isDialog && rec.dialogModalOpen) continue;
           if (!nextKeys || !nextKeys.has(k)) {
             bn.attr(h, k, null);
             prevAttrs.delete(k);
@@ -676,14 +610,10 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       }
     }
 
-    // Dialog sheet (`<dialog open>`) vs RN Modal / `<bake-modal>` top-layer modal prop
-    if (special && rec.type === 'dialog') {
+    // A dialog sheet tracks its open attribute. A declarative Modal controls the host overlay.
+    if (special && rec.isDialog) {
       rec.dialogSheetOpen = Boolean(props.open !== undefined && props.open !== false && props.open !== null);
-    } else if (
-      special &&
-      (rec.type === 'Modal' || rec.type === 'bake-modal') &&
-      Boolean(props.open ?? props.visible) !== rec.modalOpen
-    ) {
+    } else if (special && rec.kind === TAG_ID.Modal && Boolean(props.open ?? props.visible) !== rec.modalOpen) {
       rec.modalOpen = Boolean(props.open ?? props.visible);
       if (rec.modalOpen && typeof bn.showModal === 'function') bn.showModal(h);
       else if (!rec.modalOpen && typeof bn.hideOverlay === 'function') bn.hideOverlay(h);
@@ -691,12 +621,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     }
 
     // Inline text prop (some compiled templates pass `text` directly)
-    if (
-      typeof props.text === 'string' &&
-      props.text !== rec.lastInlineText &&
-      rec.type !== 'swiftui-textfield' &&
-      rec.type !== 'swiftui-securefield'
-    ) {
+    if (typeof props.text === 'string' && props.text !== rec.lastInlineText && rec.kind === TAG_ID.Text) {
       adoption?.recordText?.(h, props.text);
       bn.text(h, props.text);
       rec.lastInlineText = props.text;
@@ -760,8 +685,6 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
   return {
     dirtySelects,
     flushDirtySelects,
-    applyMixedLabelDefaults,
-    syncMixedLabelAttr,
     applyProps,
     applySimpleStyleDirect,
   };

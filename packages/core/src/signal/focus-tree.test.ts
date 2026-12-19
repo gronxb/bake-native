@@ -1,3 +1,4 @@
+import { resolveSignalTag } from './tags.js';
 import { describe, expect, test } from 'vitest';
 import {
   findElementById,
@@ -10,7 +11,18 @@ import {
 } from './focus-tree.js';
 
 function makeRec(type, props = {}, children = []) {
-  const rec = { type, props, children: [], parent: null, destroyed: false, hiddenState: false, popoverOpen: false };
+  const { tag: kind, customTypeId } = resolveSignalTag(type, props);
+  const rec = {
+    kind,
+    customTypeId,
+    type,
+    props,
+    children: [],
+    parent: null,
+    destroyed: false,
+    hiddenState: false,
+    popoverOpen: false,
+  };
   for (const child of children) {
     child.parent = rec;
     rec.children.push(child);
@@ -20,23 +32,23 @@ function makeRec(type, props = {}, children = []) {
 
 describe('focus-tree', () => {
   test('isFocusableRec and isDisabledRec respect native focusable tags, disabled states, and tabIndex', () => {
-    expect(isFocusableRec(makeRec('button'))).toBe(true);
-    expect(isFocusableRec(makeRec('button', { disabled: true }))).toBe(false);
-    expect(isFocusableRec(makeRec('button', { disabled: 'true' }))).toBe(false);
-    expect(isFocusableRec(makeRec('button', { 'aria-disabled': 'true' }))).toBe(false);
-    expect(isFocusableRec(makeRec('button', { tabIndex: -1 }))).toBe(false);
-    expect(isFocusableRec(makeRec('div'))).toBe(false);
-    expect(isFocusableRec(makeRec('div', { tabIndex: 0 }))).toBe(true);
-    expect(isFocusableRec(makeRec('div', { tabindex: '2' }))).toBe(true);
-    expect(isDisabledRec(makeRec('button', { disabled: true }))).toBe(true);
-    expect(isDisabledRec(makeRec('button', { disabled: 'true' }))).toBe(true);
-    expect(isDisabledRec(makeRec('button'))).toBe(false);
+    expect(isFocusableRec(makeRec('View', { role: 'button' }))).toBe(true);
+    expect(isFocusableRec(makeRec('View', { role: 'button', disabled: true }))).toBe(false);
+    expect(isFocusableRec(makeRec('View', { role: 'button', disabled: 'true' }))).toBe(false);
+    expect(isFocusableRec(makeRec('View', { role: 'button', 'aria-disabled': 'true' }))).toBe(false);
+    expect(isFocusableRec(makeRec('View', { role: 'button', tabIndex: -1 }))).toBe(false);
+    expect(isFocusableRec(makeRec('View'))).toBe(false);
+    expect(isFocusableRec(makeRec('View', { tabIndex: 0 }))).toBe(true);
+    expect(isFocusableRec(makeRec('View', { tabindex: '2' }))).toBe(true);
+    expect(isDisabledRec(makeRec('View', { role: 'button', disabled: true }))).toBe(true);
+    expect(isDisabledRec(makeRec('View', { role: 'button', disabled: 'true' }))).toBe(true);
+    expect(isDisabledRec(makeRec('View', { role: 'button' }))).toBe(false);
   });
 
   test('isRecConnectedToRoot and isAriaModalActive check ancestry, hiddenState, and popoverOpen', () => {
-    const btn = makeRec('button');
-    const modal = makeRec('div', { 'aria-modal': 'true', popover: 'auto' }, [btn]);
-    const root = makeRec('root', {}, [modal]);
+    const btn = makeRec('View', { role: 'button' });
+    const modal = makeRec('View', { 'aria-modal': 'true', popover: 'auto' }, [btn]);
+    const root = makeRec('Root', {}, [modal]);
 
     expect(isRecConnectedToRoot(btn, root)).toBe(true);
     expect(isAriaModalActive(modal, root)).toBe(false);
@@ -50,12 +62,12 @@ describe('focus-tree', () => {
   });
 
   test('findFirstFocusable, labelControl, and findElementById traverse tree order', () => {
-    const hiddenBtn = makeRec('button');
+    const hiddenBtn = makeRec('View', { role: 'button' });
     hiddenBtn.hiddenState = true;
-    const targetInput = makeRec('input', { id: 'agree', type: 'checkbox' });
-    const label = makeRec('label', { htmlFor: 'agree' }, [makeRec('span')]);
-    const container = makeRec('div', {}, [hiddenBtn, label, targetInput]);
-    const root = makeRec('root', {}, [container]);
+    const targetInput = makeRec('Custom', { id: 'agree', customTypeId: 10 });
+    const label = makeRec('Text', { htmlFor: 'agree' }, [makeRec('Text')]);
+    const container = makeRec('View', {}, [hiddenBtn, label, targetInput]);
+    const root = makeRec('Root', {}, [container]);
 
     expect(findFirstFocusable(root)).toBe(targetInput);
     expect(findElementById(root, 'agree')).toBe(targetInput);

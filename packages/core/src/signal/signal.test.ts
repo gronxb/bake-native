@@ -61,7 +61,7 @@ test('recreating a node keeps its position and listeners but retires its native 
       {
         commands: [
           ...[1, 2, 3].flatMap((id) => [
-            { op: 'create', id, type: id === 2 ? 'input' : 'button' },
+            { op: 'create', id, type: id === 2 ? 'TextInput' : 'View' },
             { op: 'insert', id, parent: null },
           ]),
           { op: 'event', id: 2, type: 'click', listener: { id: 52 } },
@@ -71,7 +71,11 @@ test('recreating a node keeps its position and listeners but retires its native 
       element,
     );
     const oldKey = bn.root().children[1]._key;
-    session.applyBatch({ commands: [{ op: 'recreate', id: 2, type: 'button' }] }, root, element);
+    session.applyBatch(
+      { commands: [{ op: 'recreate', id: 2, type: 'View', props: { role: 'button' } }] },
+      root,
+      element,
+    );
     const nextKey = bn.root().children[1]._key;
     assert.equal(bn.root().children[1].handlers & (HANDLER_FOCUS | HANDLER_BLUR), 0);
     assert.equal(click(oldKey), 0);
@@ -97,11 +101,11 @@ test('removing a separator joins adjacent text after an element-only list update
     { op: 'insert', id, parent: id === 1 ? null : 1 },
   ];
   const remove = (id: number) => ({ op: 'remove', id, parent: 1 });
-  session.applyBatch({ commands: [...insert(1, 'div'), ...insert(2, 'div'), ...insert(3, 'div')] }, null, null);
+  session.applyBatch({ commands: [...insert(1, 'View'), ...insert(2, 'View'), ...insert(3, 'View')] }, null, null);
   const children = bn.root().children[0].children;
   const retained = children[1];
   session.applyBatch(
-    { commands: [remove(2), ...insert(4, '#text', 'a'), ...insert(5, 'div'), ...insert(6, '#text', 'b')] },
+    { commands: [remove(2), ...insert(4, '#text', 'a'), ...insert(5, 'View'), ...insert(6, '#text', 'b')] },
     null,
     null,
   );
@@ -117,22 +121,22 @@ test('removing a separator joins adjacent text after an element-only list update
   );
 });
 
-test('bold text keeps its HTML tag and updates in place between paragraph runs', () => {
+test('bold text keeps its Text kind and updates in place between paragraph runs', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'p' },
+        { op: 'create', id: 1, type: 'Text' },
         { op: 'create', id: 2, type: '#text', props: { value: 'The ' } },
         { op: 'insert', id: 2, parent: 1 },
-        { op: 'create', id: 3, type: 'b' },
+        { op: 'create', id: 3, type: 'Text', props: { style: { fontWeight: 'bold' } } },
         { op: 'insert', id: 3, parent: 1 },
         { op: 'create', id: 4, type: '#text', props: { value: 'spring' } },
         { op: 'insert', id: 4, parent: 3 },
         { op: 'create', id: 5, type: '#text', props: { value: ' update ' } },
         { op: 'insert', id: 5, parent: 1 },
-        { op: 'create', id: 6, type: 'span' },
+        { op: 'create', id: 6, type: 'Text' },
         { op: 'insert', id: 6, parent: 1 },
         { op: 'create', id: 7, type: '#text', props: { value: 'badge' } },
         { op: 'insert', id: 7, parent: 6 },
@@ -146,7 +150,7 @@ test('bold text keeps its HTML tag and updates in place between paragraph runs',
   );
   const runs = bn.root().children[0].children;
   const bold = runs[1];
-  assert.equal(TAG_NAMES[bold.kind], 'b');
+  assert.equal(TAG_NAMES[bold.kind], 'Text');
   assert.deepEqual(
     runs.map((run) => run.text),
     ['The ', 'spring', ' update ', 'badge', '!'],
@@ -252,29 +256,22 @@ test('binary .baked encoder produces valid header, nodes, styles, floats, string
   assert.ok(dv.getUint32(64, true) > 0, 'embedded CSS length recorded');
 });
 
-test('a baked first screen keeps each table cell colSpan as its payload, as bake-core encodes it', () => {
+test('a baked first screen uses 48-byte rows with the custom subtype at offset 14', () => {
   const bn = createMockHost();
-  const row = bn.create(TAG_ID.tr);
-  const wide = bn.create(TAG_ID.td);
-  bn.attr(wide, 'colSpan', '3');
-  const head = bn.create(TAG_ID.th);
-  const plain = bn.create(TAG_ID.td);
-  for (const cell of [wide, head, plain]) bn.insert(row, cell, null);
-  bn.insert(bn.root(), row, null);
+  for (const id of [1, 8, 9, 101]) bn.insert(bn.root(), bn.createCustom(id), null);
   const bytes = encodeBaked(bn.root());
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const strings = dv.getUint32(48, true);
-  const payload = (i: number) => {
-    const at = HEADER_SIZE + i * NODE_ROW_SIZE;
-    const [off, len] = [dv.getUint32(at + 40, true), dv.getUint32(at + 44, true)];
-    return new TextDecoder().decode(bytes.subarray(strings + off, strings + off + len));
-  };
-  assert.deepEqual([1, 2, 3].map(payload), ['3', '', '']);
+  assert.equal(dv.getUint16(14, true), 4);
+  assert.equal(NODE_ROW_SIZE, 48);
+  for (const [i, id] of [1, 8, 9, 101].entries()) {
+    assert.equal(dv.getUint8(HEADER_SIZE + i * 48), 12);
+    assert.equal(dv.getUint16(HEADER_SIZE + i * 48 + 14, true), id);
+  }
 });
 
 test('a baked first screen encodes node attributes (data-bake-text, data-slot, id) in the header attrs table', () => {
   const bn = createMockHost();
-  const card = bn.create(TAG_ID.div);
+  const card = bn.create(TAG_ID.View);
   bn.attr(card, 'data-slot', 'card');
   bn.attr(card, 'id', 'hero');
   const run = bn.create(TAG_ID.Text);
@@ -325,7 +322,7 @@ test('signal-driver forwards inline CSS env()/calc()/max()/min()/clamp()/var() v
         {
           op: 'create',
           id: 1,
-          type: 'div',
+          type: 'View',
           props: {
             style: {
               flex: 1,
@@ -378,7 +375,7 @@ test('signal-driver routes inline CSS logical properties via style attr in decla
         {
           op: 'create',
           id: 1,
-          type: 'div',
+          type: 'View',
           props: {
             dir: 'rtl',
             style: {
@@ -471,14 +468,19 @@ test('signal-driver routes inline CSS logical properties via style attr in decla
   assert.equal(handle.attrs.get('style'), 'padding-inline-start:24px;');
 });
 
-test('textarea rows are forwarded on mount and reset when omitted', () => {
+test('multiline TextInput and rows are forwarded on mount and reset when omitted', () => {
   const session = createSignalSession(createMockHost());
   const apply = (...commands) => session.applyBatch({ commands }, { dispatchEvent() {} }, (id) => ({ id }));
-  apply({ op: 'create', id: 1, type: 'textarea', props: { rows: 3 } }, { op: 'insert', id: 1, parent: null });
+  apply(
+    { op: 'create', id: 1, type: 'TextInput', props: { multiline: true, rows: 3 } },
+    { op: 'insert', id: 1, parent: null },
+  );
   const attrs = session.getHandle(1).attrs;
+  assert.equal(attrs.get('multiline'), 'true');
   assert.equal(attrs.get('rows'), '3');
   apply({ op: 'update', id: 1, props: {} });
   assert.equal(attrs.has('rows'), false);
+  assert.equal(attrs.has('multiline'), false);
 });
 
 test('signal-driver forwards the hidden attribute ([hidden] is display: none) and removes it when false', () => {
@@ -489,7 +491,7 @@ test('signal-driver forwards the hidden attribute ([hidden] is display: none) an
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: { hidden: true, 'data-state': 'closed' } },
+        { op: 'create', id: 1, type: 'View', props: { hidden: true, 'data-state': 'closed' } },
         { op: 'insert', id: 1, parent: null },
       ],
     },
@@ -521,10 +523,10 @@ test('a label activates its nested button once, including a press on the caption
   const apply = (...commands) => session.applyBatch({ commands }, root, element);
   const press = (id) => session.dispatchFromNative(root, element, null, session.getHandle(id)._key, 'press', 0, '');
   apply(
-    { op: 'create', id: 1, type: 'label' },
-    { op: 'create', id: 2, type: 'button', props: { role: 'checkbox' } },
-    { op: 'create', id: 3, type: 'span' },
-    { op: 'create', id: 4, type: 'a', props: { href: '/terms' } },
+    { op: 'create', id: 1, type: 'View', props: { 'data-bake-label': true } },
+    { op: 'create', id: 2, type: 'View', props: { role: 'button' } },
+    { op: 'create', id: 3, type: 'Text' },
+    { op: 'create', id: 4, type: 'Text', props: { role: 'link', href: '/terms' } },
     { op: 'insert', id: 1, parent: null },
     ...[2, 3, 4].map((id) => ({ op: 'insert', id, parent: 1 })),
     { op: 'event', id: 2, type: 'click', listener: { id: 7 } },
@@ -535,13 +537,10 @@ test('a label activates its nested button once, including a press on the caption
   press(2);
   press(4);
   assert.deepEqual(calls, [7, 7, 7]);
-  apply({ op: 'update', id: 2, props: { role: 'checkbox', disabled: true } });
+  apply({ op: 'update', id: 2, props: { role: 'button', disabled: true } });
   press(1);
   assert.deepEqual(calls, [7, 7, 7]);
-  apply(
-    { op: 'update', id: 2, props: { role: 'checkbox' } },
-    { op: 'event', id: 1, type: 'click', listener: { id: 9 } },
-  );
+  apply({ op: 'update', id: 2, props: { role: 'button' } }, { op: 'event', id: 1, type: 'click', listener: { id: 9 } });
   press(3);
   assert.deepEqual(calls, [7, 7, 7, 9]);
 });
@@ -555,9 +554,9 @@ test('explicit label association follows the current id and takes precedence ove
   const apply = (...commands) => session.applyBatch({ commands }, root, element);
   const press = () => session.dispatchFromNative(root, element, null, session.getHandle(1)._key, 'click', 0, '');
   apply(
-    { op: 'create', id: 1, type: 'label', props: { htmlFor: 'terms' } },
-    { op: 'create', id: 2, type: 'button' },
-    { op: 'create', id: 3, type: 'button', props: { id: 'terms' } },
+    { op: 'create', id: 1, type: 'View', props: { 'data-bake-label': true, htmlFor: 'terms' } },
+    { op: 'create', id: 2, type: 'View', props: { role: 'button' } },
+    { op: 'create', id: 3, type: 'View', props: { role: 'button', id: 'terms' } },
     { op: 'insert', id: 1, parent: null },
     { op: 'insert', id: 2, parent: 1 },
     { op: 'insert', id: 3, parent: null },
@@ -566,7 +565,7 @@ test('explicit label association follows the current id and takes precedence ove
   press();
   apply({ op: 'update', id: 1, props: { for: 'missing' } });
   press();
-  apply({ op: 'update', id: 1, props: {} });
+  apply({ op: 'update', id: 1, props: { 'data-bake-label': true } });
   press();
   assert.deepEqual(calls, [3, 2]);
 });
@@ -580,9 +579,9 @@ test('a label focuses a text field and toggles a native checkbox without overwri
   const apply = (...commands) => session.applyBatch({ commands }, root, element);
   const activate = () => session.dispatchFromNative(root, element, null, session.getHandle(1)._key, 'press', 0, '');
   apply(
-    { op: 'create', id: 1, type: 'label', props: { htmlFor: 'name' } },
-    { op: 'create', id: 2, type: 'input', props: { id: 'name' } },
-    { op: 'create', id: 3, type: 'input', props: { type: 'checkbox', id: 'updates', value: 'weekly' } },
+    { op: 'create', id: 1, type: 'View', props: { 'data-bake-label': true, htmlFor: 'name' } },
+    { op: 'create', id: 2, type: 'TextInput', props: { id: 'name' } },
+    { op: 'create', id: 3, type: 'Custom', props: { customTypeId: 10, id: 'updates', value: 'weekly' } },
     ...[1, 2, 3].map((id) => ({ op: 'insert', id, parent: null })),
     { op: 'event', id: 3, type: 'input', listener: { id: 4 } },
     { op: 'event', id: 3, type: 'change', listener: { id: 5 } },
@@ -613,7 +612,7 @@ test("an input event does not leave a value the next render's attribute diff rem
     session.dispatchFromNative(root, element, null, session.getHandle(id)._key, 'input', 0, text);
   apply(
     { op: 'create', id: 1, type: 'swiftui-textfield', props: { text: 'Ada', placeholder: 'Name' } },
-    { op: 'create', id: 2, type: 'input', props: { defaultValue: '', placeholder: 'Notes' } },
+    { op: 'create', id: 2, type: 'TextInput', props: { defaultValue: '', placeholder: 'Notes' } },
     ...[1, 2].map((id) => ({ op: 'insert', id, parent: null })),
     { op: 'event', id: 1, type: 'input', listener: { id: 3 } },
     { op: 'event', id: 2, type: 'input', listener: { id: 4 } },
@@ -642,9 +641,14 @@ test("signal-driver forwards a label's htmlFor / for, so the core can name the c
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'label', props: { htmlFor: 'form-username', 'data-slot': 'label' } },
-        { op: 'create', id: 2, type: 'label', props: { for: 'form-bio' } },
-        { op: 'create', id: 3, type: 'input', props: { id: 'form-username' } },
+        {
+          op: 'create',
+          id: 1,
+          type: 'View',
+          props: { 'data-bake-label': true, htmlFor: 'form-username', 'data-slot': 'label' },
+        },
+        { op: 'create', id: 2, type: 'View', props: { 'data-bake-label': true, for: 'form-bio' } },
+        { op: 'create', id: 3, type: 'TextInput', props: { id: 'form-username' } },
         { op: 'insert', id: 1, parent: null },
         { op: 'insert', id: 2, parent: null },
         { op: 'insert', id: 3, parent: null },
@@ -661,43 +665,26 @@ test("signal-driver forwards a label's htmlFor / for, so the core can name the c
   assert.equal(session.getHandle(1).attrs.has('htmlFor'), false, 'removing htmlFor removes the association');
 });
 
-// A <label> holding elements gets a row layout, like its inline flow on the web, but the app's
-// stylesheets win over it: a class saying `flex-direction: column` stacks its children.
-test("a label's row layout for its elements ranks below every stylesheet rule, never as inline style", () => {
+test('grouping Text and a control in a View adds no implicit row styles', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);
-  const root = { dispatchEvent() {} };
-  const elementFn = (id) => ({ id });
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'label', props: { class: 'field' } },
-        { op: 'create', id: 2, type: 'span', props: {} },
-        { op: 'create', id: 3, type: 'input', props: {} },
+        { op: 'create', id: 1, type: 'View' },
+        { op: 'create', id: 2, type: 'Text' },
+        { op: 'create', id: 3, type: 'TextInput' },
         { op: 'insert', id: 2, parent: 1 },
         { op: 'insert', id: 3, parent: 1 },
         { op: 'insert', id: 1, parent: null },
-        { op: 'create', id: 4, type: 'label', props: {} },
-        { op: 'insert', id: 4, parent: null },
       ],
     },
-    root,
-    elementFn,
+    null,
+    null,
   );
-  const label = session.getHandle(1);
-  for (const key of [STYLE_KEY.display, STYLE_KEY.flexDirection, STYLE_KEY.alignItems, STYLE_KEY.gap]) {
-    assert.equal(label.styles.has(key), false, `no inline ${STYLE_KEY_NAMES[key]}: it would beat .field`);
-  }
-  assert.equal(label.attrs.has('data-bake-mixed-label'), false, 'a class lays it out by the app CSS alone');
-  assert.equal(session.getHandle(4).attrs.has('data-bake-mixed-label'), false, 'a label of text only');
-  // Without a class, the row comes from a rule of no specificity, so `label { … }` still wins.
-  session.applyBatch({ commands: [{ op: 'update', id: 1, props: {} }] }, root, elementFn);
-  assert.equal(label.attrs.has('data-bake-mixed-label'), true, 'calibration: the class removed');
-  assert.equal(label.styles.has(STYLE_KEY.flexDirection), false);
-  const sheet = bn._stats.stylesheets.join('\n');
-  assert.match(sheet, /:where\(label\[data-bake-mixed-label\]\)\s*\{[^}]*flex-direction: row/);
-  session.applyBatch({ commands: [{ op: 'update', id: 1, props: { className: 'row' } }] }, root, elementFn);
-  assert.equal(label.attrs.has('data-bake-mixed-label'), false, 'a class given again');
+  assert.equal(session.getHandle(1).styles.size, 0);
+  assert.deepEqual(bn._stats.stylesheets, []);
+  session.dispose();
 });
 
 test('signal-driver forwards inline animation and transition longhands as CSS text', () => {
@@ -711,7 +698,7 @@ test('signal-driver forwards inline animation and transition longhands as CSS te
         {
           op: 'create',
           id: 1,
-          type: 'div',
+          type: 'View',
           props: { style: { animationName: 'none', transitionDuration: '0s', '--size': '40px' } },
         },
         { op: 'insert', id: 1, parent: null },
@@ -739,7 +726,7 @@ test('a renderer batch absorbs pending direct writes and measures layout after t
     session.applyBatch(
       {
         commands: [
-          { op: 'create', id: 1, type: 'div', props: {} },
+          { op: 'create', id: 1, type: 'View', props: {} },
           { op: 'insert', id: 1, parent: null },
           { op: 'event', id: 1, type: 'layout', listener: { id: 1 } },
         ],
@@ -792,7 +779,7 @@ test('disposing a Signal session detaches only its own host, even with a pending
     session.applyBatch(
       {
         commands: [
-          { op: 'create', id: 1, type: 'div', props: {} },
+          { op: 'create', id: 1, type: 'View', props: {} },
           { op: 'insert', id: 1, parent: null },
           { op: 'event', id: 1, type: 'layout', listener: { id: 1 } },
         ],
@@ -846,7 +833,7 @@ test('retiring a host during onLayout stops the current measurement pass', async
   session.applyBatch(
     {
       commands: [1, 2].flatMap((id) => [
-        { op: 'create', id, type: 'div', props: {} },
+        { op: 'create', id, type: 'View', props: {} },
         { op: 'insert', id, parent: null },
         { op: 'event', id, type: 'layout', listener: { id } },
       ]),
@@ -902,10 +889,10 @@ test('signal-driver chains __bnOnViewportChange for onLayout and handles native 
     session.applyBatch(
       {
         commands: [
-          { op: 'create', id: 1, type: 'div', props: {} },
+          { op: 'create', id: 1, type: 'View', props: {} },
           { op: 'insert', id: 1, parent: null },
           { op: 'event', id: 1, type: 'layout', listener: { id: 101 } },
-          { op: 'create', id: 2, type: 'div', props: { popover: 'auto' } },
+          { op: 'create', id: 2, type: 'View', props: { popover: 'auto' } },
           { op: 'insert', id: 2, parent: null },
           { op: 'event', id: 2, type: 'toggle', listener: { id: 202 } },
         ],
@@ -972,11 +959,11 @@ test('dialog autofocus follows the last input method across reopens', async () =
   const apply = (...commands) => session.applyBatch({ commands }, root, element);
   const modal = (open) => ({ role: 'dialog', 'aria-modal': open });
   apply(
-    { op: 'create', id: 1, type: 'button' },
+    { op: 'create', id: 1, type: 'View', props: { role: 'button' } },
     { op: 'insert', id: 1, parent: null },
-    { op: 'create', id: 2, type: 'div', props: modal(true) },
+    { op: 'create', id: 2, type: 'View', props: modal(true) },
     { op: 'insert', id: 2, parent: null },
-    { op: 'create', id: 3, type: 'div', props: { role: 'button', tabindex: 0 } },
+    { op: 'create', id: 3, type: 'View', props: { role: 'button', tabindex: 0 } },
     { op: 'insert', id: 3, parent: 2 },
   );
   await Promise.resolve();
@@ -1036,15 +1023,15 @@ test('signal-driver defers onLayout, aria-modal focus, and popover toggle to mic
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'create', id: 1, type: 'View', props: {} },
         { op: 'insert', id: 1, parent: null },
         { op: 'event', id: 1, type: 'layout', listener: { id: 101 } },
-        { op: 'create', id: 2, type: 'div', props: { role: 'dialog', 'aria-modal': 'true' } },
+        { op: 'create', id: 2, type: 'View', props: { role: 'dialog', 'aria-modal': 'true' } },
         { op: 'insert', id: 2, parent: 1 },
-        { op: 'create', id: 3, type: 'button', props: {} },
+        { op: 'create', id: 3, type: 'View', props: { role: 'button' } },
         { op: 'insert', id: 3, parent: 2 },
         { op: 'event', id: 3, type: 'focus', listener: { id: 102 } },
-        { op: 'create', id: 4, type: 'div', props: { popover: 'auto' } },
+        { op: 'create', id: 4, type: 'View', props: { popover: 'auto' } },
         { op: 'insert', id: 4, parent: 1 },
         { op: 'event', id: 4, type: 'toggle', listener: { id: 103 } },
       ],
@@ -1080,11 +1067,11 @@ test('a popover shown from a source hands the host that source, which light dism
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'create', id: 1, type: 'View', props: {} },
         { op: 'insert', id: 1, parent: null },
-        { op: 'create', id: 2, type: 'button', props: {} },
+        { op: 'create', id: 2, type: 'View', props: { role: 'button' } },
         { op: 'insert', id: 2, parent: 1 },
-        { op: 'create', id: 3, type: 'div', props: { popover: 'auto' } },
+        { op: 'create', id: 3, type: 'View', props: { popover: 'auto' } },
         { op: 'insert', id: 3, parent: 1 },
       ],
     },
@@ -1157,6 +1144,7 @@ test('signal-driver wires bake-list bind/unbind fast paths and bake-chart zero-a
     attr: () => {},
     text: () => {},
     handlers: () => {},
+    createCustom: (customTypeId) => Object.assign(bn.create(TAG_ID.Custom), { customTypeId }),
     chart: (h, pts) => chartCalls.push({ key: h.key, pts }),
     commit: () => {},
   };
@@ -1204,7 +1192,8 @@ test('signal-driver wires bake-list bind/unbind fast paths and bake-chart zero-a
   );
 
   assert.equal(created[0].kind, TAG_ID.List);
-  assert.equal(created[1].kind, TAG_ID.Chart);
+  assert.equal(created[1].kind, TAG_ID.Custom);
+  assert.equal(created[1].customTypeId, 1);
   assert.ok(styleCalls.some((s) => s.key === created[0].key && s.k === STYLE_KEY.listItemCount && s.v === 5000));
   assert.ok(styleCalls.some((s) => s.key === created[0].key && s.k === STYLE_KEY.listItemHeight && s.v === 64));
   assert.ok(styleCalls.some((s) => s.key === created[1].key && s.k === STYLE_KEY.lineColor && s.v === 0xff16a34a));
@@ -1314,7 +1303,8 @@ test('signal-driver hosts native SwiftUI on iOS with SUINode JSON serialization 
   assert.equal(bn._stats.nodesCreated, 1);
   assert.equal(bn._root.children.length, 1);
   const hostNode = bn._root.children[0];
-  assert.equal(hostNode.kind, TAG_ID.SwiftUi);
+  assert.equal(hostNode.kind, TAG_ID.Custom);
+  assert.equal(hostNode.customTypeId, 5);
   assert.equal(hostNode.className, 'connect-host');
   assert.deepEqual(hostNode.styles.get(STYLE_KEY.width), { value: 100, unit: UNIT_PERCENT });
   assert.deepEqual(hostNode.styles.get(STYLE_KEY.height), { value: 100, unit: UNIT_PERCENT });
@@ -1556,7 +1546,7 @@ test('signal-driver serializes SwiftUI ContextMenu slots on iOS and hides items/
   macSession.dispose();
 });
 
-test('signal-driver mounts BakeView portals on iOS SwiftUI Host with real HTML handles, explicit portal IDs, events, re-attach, and cleanup', () => {
+test('signal-driver mounts BakeView portals on iOS SwiftUI Host with native handles, explicit portal IDs, events, re-attach, and cleanup', () => {
   const iosHost = createMockHost({ platform: 'ios' });
   const iosSession = createSignalSession(iosHost);
   const clicks: number[] = [];
@@ -1570,8 +1560,8 @@ test('signal-driver mounts BakeView portals on iOS SwiftUI Host with real HTML h
         { op: 'create', id: 2, type: 'swiftui-contextmenu' },
         { op: 'create', id: 3, type: 'swiftui-contextmenutrigger' },
         { op: 'create', id: 4, type: 'swiftui-bakeview' },
-        { op: 'create', id: 5, type: 'div', props: { className: 'html-trigger-card' } },
-        { op: 'create', id: 6, type: 'button' },
+        { op: 'create', id: 5, type: 'View', props: { className: 'html-trigger-card' } },
+        { op: 'create', id: 6, type: 'View', props: { role: 'button' } },
         { op: 'create', id: 7, type: '#text', props: { value: 'HTML Trigger' } },
         { op: 'create', id: 8, type: 'swiftui-contextmenuitems' },
         { op: 'create', id: 9, type: 'swiftui-button', props: { label: 'Bookmark' } },
@@ -1580,7 +1570,7 @@ test('signal-driver mounts BakeView portals on iOS SwiftUI Host with real HTML h
         {
           op: 'create',
           id: 12,
-          type: 'div',
+          type: 'View',
           props: { className: 'html-preview-card', style: { width: '320px', padding: '18px' } },
         },
         { op: 'create', id: 13, type: '#text', props: { value: 'HTML Preview' } },
@@ -1605,7 +1595,8 @@ test('signal-driver mounts BakeView portals on iOS SwiftUI Host with real HTML h
   );
 
   const hostNode = iosHost._root.children[0];
-  assert.equal(hostNode.kind, TAG_ID.SwiftUi);
+  assert.equal(hostNode.kind, TAG_ID.Custom);
+  assert.equal(hostNode.customTypeId, 5);
   // swiftui-host stays a pure Taffy leaf (0 children) while portals live in the 0x0 hidden portalRoot.
   assert.equal(hostNode.children.length, 0);
   const portalRoot = iosHost._root.children[1];
@@ -1626,7 +1617,7 @@ test('signal-driver mounts BakeView portals on iOS SwiftUI Host with real HTML h
   assert.equal(tree.children[0].children[0].children[0].kind, 'bakeview');
   assert.equal(tree.children[0].children[0].children[0].props.hasExplicitWidth, undefined);
   assert.deepEqual(tree.children[0].children[0].children[0].children, []);
-  // React/Octane BakeView puts author style on the single wrapper child <div>; serialized node detects fixed width.
+  // React/Octane BakeView puts author style on the single wrapper child <View>; serialized node detects fixed width.
   assert.equal(tree.children[0].children[2].children[0].kind, 'bakeview');
   assert.equal(tree.children[0].children[2].children[0].props.hasExplicitWidth, true);
 
@@ -1636,7 +1627,7 @@ test('signal-driver mounts BakeView portals on iOS SwiftUI Host with real HTML h
   assert.equal(
     iosSession.tryUpdateDirect(
       wrapperRec,
-      'div',
+      'View',
       wrapperRec.props,
       { style: { width: '100%' } },
       true,
@@ -1645,7 +1636,7 @@ test('signal-driver mounts BakeView portals on iOS SwiftUI Host with real HTML h
     false,
   );
   assert.equal(
-    iosSession.hostMutations.commitPropUpdate(12, 'div', 'style', { width: '100%' }, { style: { width: '100%' } }, {}),
+    iosSession.hostMutations.commitPropUpdate(12, 'View', 'style', { width: '100%' }, { style: { width: '100%' } }, {}),
     0,
   );
   iosSession.applyBatch(
@@ -1693,7 +1684,7 @@ test('signal-driver mounts BakeView portals on iOS SwiftUI Host with real HTML h
   iosSession.applyBatch(
     {
       commands: [
-        { op: 'create', id: 20, type: 'div' },
+        { op: 'create', id: 20, type: 'View' },
         { op: 'create', id: 21, type: 'swiftui-host' },
         { op: 'create', id: 22, type: 'swiftui-bakeview' },
         { op: 'create', id: 23, type: 'swiftui-host' },
@@ -1710,7 +1701,7 @@ test('signal-driver mounts BakeView portals on iOS SwiftUI Host with real HTML h
   );
   assert.equal(portalRoot.children.length, 2);
   iosSession.applyBatch({ commands: [{ op: 'destroy', id: 20 }] }, root, element);
-  assert.equal(portalRoot.children.length, 0, 'destroying ancestor div unmounts both outer and nested portals');
+  assert.equal(portalRoot.children.length, 0, 'destroying ancestor View unmounts both outer and nested portals');
   iosSession.dispose();
 });
 
@@ -1731,7 +1722,7 @@ test('signal-driver creates app custom native views (customTypeId >= 100), forwa
         {
           op: 'create',
           id: 1,
-          type: 'div',
+          type: 'bake-custom',
           props: {
             'data-bake-custom-type': 101,
             style: { flex: 1 },
@@ -1888,7 +1879,7 @@ test('style-keys encodes inline justifySelf keywords matching bake-core codes', 
   assert.deepEqual(fromCssString.get(STYLE_KEY.justifySelf), { value: 3, unit: UNIT_POINT });
 });
 
-test('signal-driver separates <dialog open> sheet from showModal(), supports returnValue, requestClose, and cancel preventDefault', () => {
+test('signal-driver separates an open sheet sheet from showModal(), supports returnValue, requestClose, and cancel preventDefault', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);
   const log = [];
@@ -1908,16 +1899,16 @@ test('signal-driver separates <dialog open> sheet from showModal(), supports ret
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'button', props: {} },
+        { op: 'create', id: 1, type: 'View', props: { role: 'button' } },
         { op: 'insert', id: 1, parent: null },
-        { op: 'create', id: 2, type: 'dialog', props: { open: true } },
+        { op: 'create', id: 2, type: 'Modal', props: { role: 'dialog', open: true } },
         { op: 'insert', id: 2, parent: null },
         { op: 'event', id: 2, type: 'close', listener: { id: 102 } },
         { op: 'event', id: 2, type: 'cancel', listener: { id: 101 } },
         { op: 'event', id: 2, type: 'toggle', listener: { id: 103 } },
-        { op: 'create', id: 3, type: 'dialog', props: {} },
+        { op: 'create', id: 3, type: 'Modal', props: { role: 'dialog' } },
         { op: 'insert', id: 3, parent: null },
-        { op: 'create', id: 4, type: 'button', props: {} },
+        { op: 'create', id: 4, type: 'View', props: { role: 'button' } },
         { op: 'insert', id: 4, parent: 3 },
         { op: 'event', id: 3, type: 'cancel', listener: { id: 101 } },
         { op: 'event', id: 3, type: 'close', listener: { id: 102 } },
@@ -1927,14 +1918,14 @@ test('signal-driver separates <dialog open> sheet from showModal(), supports ret
     elementFn,
   );
 
-  // <dialog open> MUST NOT call bn.showModal, only set the "open" attribute
+  // an open sheet MUST NOT call bn.showModal, only set the "open" attribute
   const sheetHandle = session.getHandle(2);
   assert.equal(bn._stats.showModalCalls, 0);
   assert.equal(sheetHandle.modalOpen, false);
   assert.equal(sheetHandle.attrs.get('open'), '');
   assert.equal(session.isDialogOpen(2), true);
 
-  // Native dismiss on <dialog open> sheet fires ONLY 'close' (not 'cancel' or 'toggle')
+  // Native dismiss on an open sheet sheet fires ONLY 'close' (not 'cancel' or 'toggle')
   log.length = 0;
   const dismissFlags = session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'dismiss', 0, '');
   assert.equal(dismissFlags, 1);
@@ -1996,7 +1987,7 @@ test('signal-driver separates <dialog open> sheet from showModal(), supports ret
   assert.deepEqual(log, [{ lid: 102, type: 'close', cancelable: false }]);
 });
 
-test('signal-driver unified LIFO closeStack interleaves CloseWatcher, modal <dialog>, and popover', () => {
+test('signal-driver unified LIFO closeStack interleaves CloseWatcher, a modal dialog, and popover', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);
   const g = {};
@@ -2014,11 +2005,11 @@ test('signal-driver unified LIFO closeStack interleaves CloseWatcher, modal <dia
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'dialog', props: {} },
+        { op: 'create', id: 1, type: 'Modal', props: { role: 'dialog' } },
         { op: 'insert', id: 1, parent: null },
         { op: 'event', id: 1, type: 'cancel', listener: { id: 201 } },
         { op: 'event', id: 1, type: 'close', listener: { id: 202 } },
-        { op: 'create', id: 2, type: 'div', props: { popover: 'auto' } },
+        { op: 'create', id: 2, type: 'View', props: { popover: 'auto' } },
         { op: 'insert', id: 2, parent: null },
         { op: 'event', id: 2, type: 'toggle', listener: { id: 203 } },
       ],
@@ -2080,9 +2071,9 @@ test('moving focus from JS tells the focus listener even when the host sends no 
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'input', props: {} },
+        { op: 'create', id: 1, type: 'TextInput', props: {} },
         { op: 'insert', id: 1, parent: null },
-        { op: 'create', id: 2, type: 'input', props: {} },
+        { op: 'create', id: 2, type: 'TextInput', props: {} },
         { op: 'insert', id: 2, parent: null },
       ],
     },
@@ -2183,9 +2174,9 @@ test('Android predictive back: BakeCloseRequest.setHasTargets tracks CloseWatche
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: { popover: 'auto' } },
+        { op: 'create', id: 1, type: 'View', props: { popover: 'auto' } },
         { op: 'insert', id: 1, parent: null },
-        { op: 'create', id: 2, type: 'div', props: { popover: 'manual' } },
+        { op: 'create', id: 2, type: 'View', props: { popover: 'manual' } },
         { op: 'insert', id: 2, parent: null },
         { op: 'create', id: 3, type: 'bake-modal', props: { visible: false, open: false } },
         { op: 'insert', id: 3, parent: null },
@@ -2325,14 +2316,14 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'create', id: 1, type: 'View', props: {} },
         { op: 'insert', id: 1, parent: null },
         { op: 'event', id: 1, type: 'keydowncapture', listener: { id: 1 } },
         { op: 'event', id: 1, type: 'beforeinputcapture', listener: { id: 2 } },
         {
           op: 'create',
           id: 2,
-          type: 'input',
+          type: 'TextInput',
           props: {
             inputmode: 'numeric',
             enterkeyhint: 'done',
@@ -2491,7 +2482,7 @@ test('signal-driver populates animationName/propertyName/elapsedTime on animatio
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'create', id: 1, type: 'View', props: {} },
         { op: 'insert', id: 1, parent: null },
       ],
     },
@@ -2538,7 +2529,7 @@ test('radio change reports the option value and the native checked state separat
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'input', props: { type: 'radio', name: 'size', value: 's' } },
+        { op: 'create', id: 1, type: 'Custom', props: { customTypeId: 11, name: 'size', value: 's' } },
         { op: 'insert', id: 1, parent: null },
         { op: 'event', id: 1, type: 'change', listener: { id: 1 } },
       ],
@@ -2593,7 +2584,7 @@ test('controlled input snaps native value back when onChange rejects or truncate
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'input', props: { value: '' } },
+        { op: 'create', id: 1, type: 'TextInput', props: { value: '' } },
         { op: 'insert', id: 1, parent: null },
         { op: 'event', id: 1, type: 'input', listener: { id: 1 } },
       ],
@@ -2649,11 +2640,11 @@ test('document pointerdown: capture before the elements, bubble after them; the 
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'create', id: 1, type: 'View', props: {} },
         { op: 'insert', id: 1, parent: null },
         { op: 'event', id: 1, type: 'pointerdowncapture', listener: { id: 1 } },
         { op: 'event', id: 1, type: 'pointerdown', listener: { id: 3 } },
-        { op: 'create', id: 2, type: 'div', props: {} },
+        { op: 'create', id: 2, type: 'View', props: {} },
         { op: 'insert', id: 2, parent: 1 },
         { op: 'event', id: 2, type: 'pointerdown', listener: { id: 2 } },
       ],
@@ -2743,85 +2734,22 @@ test('document pointerdown: capture before the elements, bubble after them; the 
   assert.deepEqual(trace, ['outer-cap:1:1', 'inner:2:2', 'outer:3:1']);
 });
 
-test('a <table> the core cannot lay out fails closed after the commit, and a table it can does not', () => {
-  const bn = createMockHost();
-  const asked: number[] = [];
-  bn.computedStyle = (h: any, prop: string) => {
-    if (prop !== '-bake-unsupported') return '';
-    asked.push(h.kind);
-    return h.className.includes('border-separate')
-      ? 'uses `border-collapse: separate` (with its `border-spacing`), which native targets do not lay out'
-      : '';
-  };
-  const session = createSignalSession(bn);
-  const root = { dispatchEvent() {} };
-  const elementFn = (id: number) => ({ id });
-  const create = (id: number, type: string, className: string) => ({ op: 'create', id, type, props: { className } });
-  session.applyBatch(
-    {
-      commands: [
-        create(1, 'table', 'w-full caption-bottom text-sm'),
-        create(2, 'tbody', ''),
-        create(3, 'tr', 'border-b'),
-        create(4, 'td', 'p-2'),
-        { op: 'insert', id: 4, parent: 3 },
-        { op: 'insert', id: 3, parent: 2 },
-        { op: 'insert', id: 2, parent: 1 },
-        { op: 'insert', id: 1, parent: null },
-      ],
-    },
-    root,
-    elementFn,
-  );
-  assert.deepEqual(asked, [TAG_ID.table], 'the core is asked about the table only, not its parts');
-  assert.throws(
-    () =>
-      session.applyBatch(
-        { commands: [{ op: 'update', id: 1, props: { className: 'border-separate' } }] },
-        root,
-        elementFn,
-      ),
-    /BakeNative fail-closed: <table> uses `border-collapse: separate`/,
-  );
-});
-
-test('a <fieldset> the core cannot draw fails closed after the commit (computedStyle -bake-unsupported)', () => {
-  const bn = createMockHost();
-  const asked: number[] = [];
-  bn.computedStyle = (h: any, prop: string) => {
-    if (prop !== '-bake-unsupported') return '';
-    asked.push(h.kind);
-    return h.className.includes('painted') ? 'paints a background under its rendered <legend>' : '';
-  };
-  const session = createSignalSession(bn);
-  const root = { dispatchEvent() {} };
-  const elementFn = (id: number) => ({ id });
-  const create = (id: number, type: string, className: string) => ({ op: 'create', id, type, props: { className } });
-  session.applyBatch(
-    {
-      commands: [
-        create(1, 'fieldset', 'flex flex-col gap-4'),
-        create(2, 'legend', 'mb-1.5'),
-        create(3, 'div', 'painted'),
-        { op: 'insert', id: 2, parent: 1 },
-        { op: 'insert', id: 1, parent: null },
-        { op: 'insert', id: 3, parent: null },
-      ],
-    },
-    root,
-    elementFn,
-  );
-  assert.deepEqual(asked, [TAG_ID.fieldset], 'the core is asked about the fieldset only, not the div next to it');
-  assert.throws(
-    () => session.applyBatch({ commands: [{ op: 'update', id: 1, props: { className: 'painted' } }] }, root, elementFn),
-    /BakeNative fail-closed: <fieldset> paints a background under its rendered <legend>/,
-  );
-  // A removed fieldset is not asked again.
-  asked.length = 0;
-  bn.computedStyle = () => 'removed fieldsets are not asked';
-  session.applyBatch({ commands: [{ op: 'remove', id: 1, parent: null }] }, root, elementFn);
-  assert.deepEqual(asked, []);
-});
+for (const type of ['table', 'fieldset']) {
+  test(type + ' fails closed before any native view is created', () => {
+    const bn = createMockHost();
+    const session = createSignalSession(bn);
+    try {
+      assert.throws(
+        () => session.applyBatch({ commands: [{ op: 'create', id: 1, type }] }, null, null),
+        /unsupported element tag/,
+      );
+      assert.equal(bn._stats.nodesCreated, 0);
+      assert.equal(bn._stats.commits, 0);
+    } finally {
+      session.dispose();
+    }
+  });
+}
 
 test('signal-driver scrollIntoView honors scroll-margin and scroll-padding on scrollable ancestors', () => {
   const bn = createMockHost();
@@ -2842,8 +2770,8 @@ test('signal-driver scrollIntoView honors scroll-margin and scroll-padding on sc
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: { className: 'scroller' } },
-        { op: 'create', id: 2, type: 'div', props: { className: 'item' } },
+        { op: 'create', id: 1, type: 'View', props: { className: 'scroller' } },
+        { op: 'create', id: 2, type: 'View', props: { className: 'item' } },
         { op: 'insert', id: 1, parent: null },
         { op: 'insert', id: 2, parent: 1 },
       ],
@@ -2908,21 +2836,21 @@ test('text fields report focus and blur to JS without their own handlers, so an 
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'create', id: 1, type: 'View', props: {} },
         { op: 'insert', id: 1, parent: null },
         { op: 'event', id: 1, type: 'focus', listener: { id: 201 } },
         { op: 'event', id: 1, type: 'blur', listener: { id: 202 } },
-        { op: 'create', id: 2, type: 'input', props: { type: 'email' } },
+        { op: 'create', id: 2, type: 'TextInput', props: { type: 'email' } },
         { op: 'insert', id: 2, parent: 1 },
-        { op: 'create', id: 3, type: 'input', props: { type: 'checkbox' } },
+        { op: 'create', id: 3, type: 'Custom', props: { customTypeId: 10 } },
         { op: 'insert', id: 3, parent: 1 },
-        { op: 'create', id: 4, type: 'div', props: {} },
+        { op: 'create', id: 4, type: 'View', props: {} },
         { op: 'insert', id: 4, parent: 1 },
-        { op: 'create', id: 5, type: 'textarea', props: {} },
+        { op: 'create', id: 5, type: 'TextInput', props: {} },
         { op: 'insert', id: 5, parent: 4 },
-        { op: 'create', id: 6, type: 'input', props: { disabled: true } },
+        { op: 'create', id: 6, type: 'TextInput', props: { disabled: true } },
         { op: 'insert', id: 6, parent: 1 },
-        { op: 'create', id: 7, type: 'input', props: {} },
+        { op: 'create', id: 7, type: 'TextInput', props: {} },
         { op: 'insert', id: 7, parent: 1 },
       ],
     },
@@ -3003,10 +2931,10 @@ test('controlled input snaps back even during composing digits and supports impe
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'input', props: { value: '100', inputMode: 'numeric' } },
+        { op: 'create', id: 1, type: 'TextInput', props: { value: '100', inputMode: 'numeric' } },
         { op: 'insert', id: 1, parent: null },
         { op: 'event', id: 1, type: 'input', listener: { id: 1 } },
-        { op: 'create', id: 2, type: 'input', props: { defaultValue: '10' } },
+        { op: 'create', id: 2, type: 'TextInput', props: { defaultValue: '10' } },
         { op: 'insert', id: 2, parent: null },
         { op: 'event', id: 2, type: 'input', listener: { id: 2 } },
       ],
@@ -3042,7 +2970,7 @@ test('controlled input snaps back even during composing digits and supports impe
   );
 });
 
-test('non-ASCII IME composition is preserved until compositionend, checkbox avoids value attr, beforeinput/keydown see fresh value, and div.value is undefined', () => {
+test('non-ASCII IME composition is preserved until compositionend, checkbox avoids value attr, beforeinput/keydown see fresh value, and View.value is undefined', () => {
   const bn = createMockHost();
   const attrLog = [];
   const origAttr = bn.attr.bind(bn);
@@ -3083,13 +3011,13 @@ test('non-ASCII IME composition is preserved until compositionend, checkbox avoi
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'input', props: { value: '100' } },
+        { op: 'create', id: 1, type: 'TextInput', props: { value: '100' } },
         { op: 'insert', id: 1, parent: null },
         { op: 'event', id: 1, type: 'beforeinput', listener: { id: 10 } },
         { op: 'event', id: 1, type: 'keydown', listener: { id: 11 } },
-        { op: 'create', id: 2, type: 'input', props: { type: 'checkbox', value: 'yes' } },
+        { op: 'create', id: 2, type: 'Custom', props: { customTypeId: 10, value: 'yes' } },
         { op: 'insert', id: 2, parent: null },
-        { op: 'create', id: 3, type: 'div', props: {} },
+        { op: 'create', id: 3, type: 'View', props: {} },
         { op: 'insert', id: 3, parent: null },
       ],
     },
@@ -3187,18 +3115,18 @@ test('mobile programmatic focus() and blur() emit synthetic focus/blur for non-t
     session.applyBatch(
       {
         commands: [
-          { op: 'create', id: 1, type: 'button', props: {} },
+          { op: 'create', id: 1, type: 'View', props: { role: 'button' } },
           { op: 'insert', id: 1, parent: null },
           { op: 'event', id: 1, type: 'focus', listener: { id: 101 } },
           { op: 'event', id: 1, type: 'blur', listener: { id: 102 } },
-          { op: 'create', id: 2, type: 'button', props: {} },
+          { op: 'create', id: 2, type: 'View', props: { role: 'button' } },
           { op: 'insert', id: 2, parent: null },
           { op: 'event', id: 2, type: 'focus', listener: { id: 201 } },
           { op: 'event', id: 2, type: 'blur', listener: { id: 202 } },
-          { op: 'create', id: 3, type: 'button', props: { disabled: true } },
+          { op: 'create', id: 3, type: 'View', props: { role: 'button', disabled: true } },
           { op: 'insert', id: 3, parent: null },
           { op: 'event', id: 3, type: 'focus', listener: { id: 301 } },
-          { op: 'create', id: 4, type: 'input', props: { type: 'text' } },
+          { op: 'create', id: 4, type: 'TextInput', props: { type: 'text' } },
           { op: 'insert', id: 4, parent: null },
           { op: 'event', id: 4, type: 'focus', listener: { id: 401 } },
           { op: 'event', id: 4, type: 'blur', listener: { id: 402 } },
@@ -3246,7 +3174,7 @@ test('mobile programmatic focus() and blur() emit synthetic focus/blur for non-t
     session.applyBatch(
       {
         commands: [
-          { op: 'create', id: 5, type: 'button', props: {} },
+          { op: 'create', id: 5, type: 'View', props: { role: 'button' } },
           { op: 'insert', id: 5, parent: null },
           { op: 'event', id: 5, type: 'focus', listener: { id: 501 } },
           { op: 'event', id: 5, type: 'blur', listener: { id: 502 } },
@@ -3312,7 +3240,7 @@ test('mobile programmatic focus() and blur() emit synthetic focus/blur for non-t
     session.applyBatch(
       {
         commands: [
-          { op: 'create', id: 1, type: 'button', props: {} },
+          { op: 'create', id: 1, type: 'View', props: { role: 'button' } },
           { op: 'insert', id: 1, parent: null },
           { op: 'event', id: 1, type: 'focus', listener: { id: 101 } },
           { op: 'event', id: 1, type: 'blur', listener: { id: 102 } },
@@ -3371,16 +3299,16 @@ test('mobile focus() and blur() inside eventScope layout flush defer synthetic e
     session.applyBatch(
       {
         commands: [
-          { op: 'create', id: 1, type: 'button', props: {} },
+          { op: 'create', id: 1, type: 'View', props: { role: 'button' } },
           { op: 'insert', id: 1, parent: null },
           { op: 'event', id: 1, type: 'click', listener: { id: 100 } },
           { op: 'event', id: 1, type: 'focus', listener: { id: 101 } },
           { op: 'event', id: 1, type: 'blur', listener: { id: 102 } },
-          { op: 'create', id: 2, type: 'button', props: {} },
+          { op: 'create', id: 2, type: 'View', props: { role: 'button' } },
           { op: 'insert', id: 2, parent: null },
           { op: 'event', id: 2, type: 'focus', listener: { id: 201 } },
           { op: 'event', id: 2, type: 'blur', listener: { id: 202 } },
-          { op: 'create', id: 3, type: 'button', props: {} },
+          { op: 'create', id: 3, type: 'View', props: { role: 'button' } },
           { op: 'insert', id: 3, parent: null },
           { op: 'event', id: 3, type: 'focus', listener: { id: 301 } },
           { op: 'event', id: 3, type: 'blur', listener: { id: 302 } },
@@ -3462,11 +3390,11 @@ test('checkbox and radio register HANDLER_PRESS by default, expose post-toggle c
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'div', props: {} },
-        { op: 'create', id: 2, type: 'input', props: { type: 'checkbox', value: 'agree' } },
-        { op: 'create', id: 3, type: 'input', props: { type: 'radio', name: 'plan', value: 'pro' } },
-        { op: 'create', id: 4, type: 'label', props: { htmlFor: 'terms' } },
-        { op: 'create', id: 5, type: 'input', props: { type: 'checkbox', id: 'terms', value: 'yes' } },
+        { op: 'create', id: 1, type: 'View', props: {} },
+        { op: 'create', id: 2, type: 'Custom', props: { customTypeId: 10, value: 'agree' } },
+        { op: 'create', id: 3, type: 'Custom', props: { customTypeId: 11, name: 'plan', value: 'pro' } },
+        { op: 'create', id: 4, type: 'View', props: { 'data-bake-label': true, htmlFor: 'terms' } },
+        { op: 'create', id: 5, type: 'Custom', props: { customTypeId: 10, id: 'terms', value: 'yes' } },
         { op: 'insert', id: 1, parent: null },
         { op: 'insert', id: 2, parent: 1 },
         { op: 'insert', id: 3, parent: 1 },
@@ -3548,12 +3476,22 @@ test('switch/toggle input does not double-fire valuechange, uncontrolled checkab
   apply(
     { op: 'create', id: 1, type: 'bake-switch', props: {} },
     { op: 'create', id: 2, type: 'swiftui-toggle', props: {} },
-    { op: 'create', id: 3, type: 'input', props: { type: 'checkbox' } },
-    { op: 'create', id: 4, type: 'input', props: { type: 'checkbox', checked: false } },
-    { op: 'create', id: 5, type: 'input', props: { type: 'radio', name: 'tier', value: 'free', defaultChecked: true } },
-    { op: 'create', id: 6, type: 'input', props: { type: 'radio', name: 'tier', value: 'pro' } },
-    { op: 'create', id: 7, type: 'input', props: { type: 'radio', name: 'other', value: 'x', defaultChecked: true } },
-    { op: 'create', id: 8, type: 'input', props: { type: 'radio', name: 'tier', value: 'ctl', checked: true } },
+    { op: 'create', id: 3, type: 'Custom', props: { customTypeId: 10 } },
+    { op: 'create', id: 4, type: 'Custom', props: { customTypeId: 10, checked: false } },
+    {
+      op: 'create',
+      id: 5,
+      type: 'Custom',
+      props: { customTypeId: 11, name: 'tier', value: 'free', defaultChecked: true },
+    },
+    { op: 'create', id: 6, type: 'Custom', props: { customTypeId: 11, name: 'tier', value: 'pro' } },
+    {
+      op: 'create',
+      id: 7,
+      type: 'Custom',
+      props: { customTypeId: 11, name: 'other', value: 'x', defaultChecked: true },
+    },
+    { op: 'create', id: 8, type: 'Custom', props: { customTypeId: 11, name: 'tier', value: 'ctl', checked: true } },
     ...[1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ op: 'insert', id, parent: null })),
     { op: 'event', id: 1, type: 'click', listener: { id: 101 } },
     { op: 'event', id: 1, type: 'valuechange', listener: { id: 102 } },
@@ -3631,9 +3569,9 @@ test('signal-driver forwards lowercase HTML tabindex identically to React tabInd
   const apply = (...commands) => session.applyBatch({ commands }, root, elementFn);
 
   apply(
-    { op: 'create', id: 1, type: 'div', props: { role: 'radio', tabindex: '0' } },
+    { op: 'create', id: 1, type: 'View', props: { role: 'radio', tabindex: '0' } },
     { op: 'insert', id: 1, parent: null },
-    { op: 'create', id: 2, type: 'div', props: { role: 'radio', tabIndex: 0 } },
+    { op: 'create', id: 2, type: 'View', props: { role: 'radio', tabIndex: 0 } },
     { op: 'insert', id: 2, parent: null },
   );
 
@@ -3716,7 +3654,7 @@ test('signal-driver updates inline backgroundColor between concrete color and cu
   const apply = (...commands) => session.applyBatch({ commands }, root, elementFn);
 
   apply(
-    { op: 'create', id: 1, type: 'div', props: { style: { backgroundColor: 'currentColor' } } },
+    { op: 'create', id: 1, type: 'View', props: { style: { backgroundColor: 'currentColor' } } },
     { op: 'insert', id: 1, parent: null },
   );
   assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.backgroundColor), { value: 0, unit: UNIT_AUTO });
@@ -3789,7 +3727,7 @@ test('signal-driver updates inline lineHeight across unitless multiplier, explic
   const apply = (...commands) => session.applyBatch({ commands }, root, elementFn);
 
   apply(
-    { op: 'create', id: 1, type: 'p', props: { style: { fontSize: 16, lineHeight: 1.5 } } },
+    { op: 'create', id: 1, type: 'Text', props: { style: { fontSize: 16, lineHeight: 1.5 } } },
     { op: 'insert', id: 1, parent: null },
   );
   assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.lineHeight), { value: 1.5, unit: UNIT_FR });

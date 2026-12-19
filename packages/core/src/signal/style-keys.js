@@ -20,7 +20,7 @@ import {
   UNIT_VW,
 } from './schema.js';
 export * from './schema.js';
-export { TAG_ID, TEXT_TAG_SET, resolveTag } from './tags.js';
+export { TAG_ID, CUSTOM_TYPE, TEXT_TAG_SET, resolveTag, resolveSignalTag } from './tags.js';
 
 export const STYLE_KEY = Object.create(null);
 for (let i = 0; i < STYLE_KEY_NAMES.length; i++) {

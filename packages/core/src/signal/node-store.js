@@ -1,4 +1,4 @@
-import { SPECIAL_PROP_TYPES } from './properties.js';
+import { SPECIAL_PROP_KINDS } from './properties.js';
 import { TAG_ID } from './style-keys.js';
 
 // Renderer IDs outlive native handles. A text run may lose its handle while the renderer
@@ -6,10 +6,10 @@ import { TAG_ID } from './style-keys.js';
 export function createNodeStore(bn, rootHandle, updateHandlerMask) {
   const nodes = new Map();
   const byKey = new Map();
-  const failClosed = new Set();
   const pendingRefListeners = new Map();
 
   function create(id, type, props, kind, customTypeId, prev) {
+    const isDialog = kind === TAG_ID.Modal && props.role === 'dialog' && props.visible == null;
     const rec = {
       id,
       type,
@@ -38,16 +38,13 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
       scrollTop: 0,
       modalOpen: false,
       dialogModalOpen: false,
-      dialogSheetOpen: Boolean(
-        type === 'dialog' && props.open !== undefined && props.open !== false && props.open !== null,
-      ),
+      isDialog,
+      dialogSheetOpen: isDialog && props.open != null && props.open !== false,
       dialogReturnValue: '',
       popoverOpen: false,
       prevFocusId: null,
       hiddenState: false,
       wasCollapsedText: false,
-      mixedLabelApplied: false,
-      mixedLabelAttr: false,
       renderedText: undefined,
       buttonLabelHandle: null,
       toggleLabelHandle: null,
@@ -58,7 +55,7 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
       refListeners: prev?.refListeners ?? null,
       refListenerKeys: prev?.refListenerKeys ?? null,
       handlerMask: 0,
-      isSpecialType: SPECIAL_PROP_TYPES.has(type) || type.startsWith('swiftui-'),
+      isSpecialType: SPECIAL_PROP_KINDS.has(kind) || type.startsWith('swiftui-'),
       lastStyleBase: null,
       lastOverlayKey: '',
       lastOverlayVal: undefined,
@@ -68,7 +65,6 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
       _claimedInPlace: false,
     };
     nodes.set(id, rec);
-    if (type === 'fieldset' || type === 'table') failClosed.add(rec);
     const pending = pendingRefListeners.get(id);
     if (pending) {
       pendingRefListeners.delete(id);
@@ -108,7 +104,6 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
     if (rec.handle) byKey.delete(rec.key);
     if (rec.toggleSwitchHandle) byKey.delete(rec.toggleSwitchKey);
     if (pendingRefListeners.size) pendingRefListeners.delete(rec.id);
-    if (failClosed.size) failClosed.delete(rec);
     nodes.delete(rec.id);
   }
 
@@ -153,14 +148,13 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
     if (rec) updateHandlerMask(rec);
   }
 
-  const rootRec = create(0, 'View', {}, TAG_ID.View, 0);
+  const rootRec = create(0, 'Root', {}, TAG_ID.Root, 0);
   bindHandle(rootRec, rootHandle);
 
   return {
     nodes,
     byKey,
     rootRec,
-    failClosed,
     create,
     destroy,
     bindHandle,

@@ -180,9 +180,9 @@ export function installElementApi(global, element) {
   // properties (`--name`, case-sensitive, with env() substituted) as written.
   const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
   global.getComputedStyle = function getComputedStyle(el) {
-    if (el != null && (el.tagName === 'HTML' || el.tagName === 'BODY') && typeof el.id !== 'number') {
+    if (el != null && (el.tagName === 'HTML' || el.tagName === 'BODY')) {
       throw new TypeError(
-        `getComputedStyle(document.${el.tagName === 'HTML' ? 'documentElement' : 'body'}) is not supported on native targets: pass an element from a ref (custom properties set on :root inherit to it)`,
+        `getComputedStyle(document.${el.tagName === 'HTML' ? 'documentElement' : 'body'}) is not supported on native targets: pass a native primitive ref (custom properties set on :root inherit to it)`,
       );
     }
     if (el == null || typeof el.id !== 'number')

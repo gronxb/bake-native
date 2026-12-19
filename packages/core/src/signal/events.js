@@ -1,5 +1,6 @@
 import { dispatchSwiftUiEvent } from './swift-ui.js';
 import {
+  TAG_ID,
   HANDLER_ANIMATION,
   HANDLER_BLUR,
   HANDLER_CHANGE,
@@ -31,6 +32,7 @@ import {
 } from './input-props.js';
 import { popoverInvocation } from './popover-target.js';
 import {
+  popoverRecord,
   findElementById,
   findFirstFocusable,
   isAriaModalActive as isRecAriaModalActive,
@@ -161,7 +163,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   const ariaModalNodes = new Set(); // recs with aria-modal="true"
   const activeAriaModals = new Map(); // currently open/connected aria-modal rec -> prevFocusId
   // Unified LIFO stack of { kind: 'watcher' | 'modal' | 'popover' | 'overlay', ... }: `modal` is a
-  // `<dialog>` from showModal(), `overlay` an open `<bake-modal>` (React Native's Modal).
+  // dialog opened with showModal(), `overlay` a declarative Modal.
   const closeStack = [];
   let reportedCloseTargets = false;
   let externalRefListenerRunner = null;
@@ -349,7 +351,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   }
 
   function isDialogSheetOpen(rec) {
-    if (!rec || rec.destroyed || rec.type !== 'dialog') return false;
+    if (!rec || rec.destroyed || !rec.isDialog) return false;
     return Boolean(rec.dialogSheetOpen || rec.attrs?.has('open'));
   }
 
@@ -980,7 +982,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       typeof parsedPayload === 'object' &&
       !Array.isArray(parsedPayload) &&
       'value' in parsedPayload;
-    const isNumericSlider = targetRec.type === 'swiftui-slider';
+    const isNumericSlider = targetRec.kind === TAG_ID.Slider;
     const inputValStr = isInputJson
       ? String(parsedPayload.value ?? '')
       : typeof extra === 'string'
@@ -1067,8 +1069,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     let toggleNewState = basePayload.newState;
     let toggleOldState = basePayload.oldState;
     if (type === 'dismiss') {
-      if (targetRec.type === 'dialog') {
-        // User swiped down / tapped outside a `<dialog open>` sheet: fire ONLY 'close'
+      if (targetRec.isDialog) {
         targetRec.dialogSheetOpen = false;
         targetRec.dialogModalOpen = false;
         targetRec.modalOpen = false;
@@ -1427,8 +1428,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
         handled = true;
       }
-      // A `popovertarget` button: its popover, shown from it.
-      const invoked = popoverInvocation(path, elementById);
+      const invoked = popoverInvocation(path.map(popoverRecord), elementById);
       if (invoked) {
         togglePopover(invoked.target.id, invoked.force, undefined, invoked.source.id);
         handled = true;

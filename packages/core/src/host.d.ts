@@ -361,6 +361,11 @@ export declare const HANDLER_TOUCH_ACTION_PAN_X: number;
 export declare const HANDLER_TOUCH_ACTION_PAN_Y: number;
 export declare const HANDLER_WHEEL: number;
 export declare const HANDLER_LIST_BIND_ONLY: number;
+export declare const CUSTOM_TYPE: Readonly<Record<string, number>>;
+export declare function resolveSignalTag(
+  type: string,
+  props?: Record<string, unknown>,
+): { tag: number; customTypeId: number };
 export declare function resolveTag(type: string): number;
 export declare function tryParseColor(input: unknown): number | null;
 export declare function parseColor(input: unknown): number;
