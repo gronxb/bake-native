@@ -96,7 +96,7 @@ fn resolve_explicit_border_height(s: &StyleComputed, edges: f32) -> Option<f32> 
     }
 }
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     /// Applies line-box strut overhang to `computed_for_layout` before syncing to Taffy:
     /// - For `InlineRole::Paragraph` containers, applies both top (`above`) and bottom (`below`)
     ///   strut room.

@@ -126,6 +126,16 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
 impl NativeHostConfig for MockHostConfig {
     type View = MockViewId;
 
+    #[inline(always)]
+    fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void {
+        view.0 as *mut _
+    }
+
+    #[inline(always)]
+    fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View {
+        MockViewId(raw as usize)
+    }
+
     #[inline]
     fn null_view() -> Self::View {
         MockViewId(0)

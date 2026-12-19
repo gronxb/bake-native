@@ -87,20 +87,7 @@ fn layout_borders(c: &StyleComputed) -> (f32, f32, f32, f32) {
 
 #[inline]
 unsafe fn node_frame(node: *const Node) -> Frame {
-    let n = &*node;
-    if let Some(f) = n.applied.frame {
-        return f;
-    }
-    if n.is_root && !n.doc.is_null() {
-        let doc = &*n.doc;
-        return Frame {
-            x: 0.0,
-            y: 0.0,
-            w: doc.viewport_w,
-            h: doc.viewport_h,
-        };
-    }
-    Frame::default()
+    (*node).applied.frame.unwrap_or_default()
 }
 
 /// Returns true if `node` is connected to the document root and generates a CSS layout box.

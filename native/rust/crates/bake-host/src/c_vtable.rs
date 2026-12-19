@@ -140,6 +140,16 @@ impl NativeHostConfig for CHostVTable {
     type View = *mut c_void;
 
     #[inline(always)]
+    fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void {
+        view
+    }
+
+    #[inline(always)]
+    fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View {
+        raw
+    }
+
+    #[inline(always)]
     fn null_view() -> Self::View {
         std::ptr::null_mut()
     }

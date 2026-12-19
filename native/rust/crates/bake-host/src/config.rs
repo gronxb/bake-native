@@ -10,6 +10,15 @@ use crate::types::{
 pub trait NativeHostConfig {
     type View: Copy + Eq + std::fmt::Debug;
 
+    /// Handles round-trip through a node's opaque slot. The null handle maps to null.
+    fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
+    fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;
+
+    /// Transitional access to optional callbacks outside the vNext ABI.
+    fn legacy_callbacks(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
+
     fn null_view() -> Self::View;
 
     // -- Tree lifecycle --

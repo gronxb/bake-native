@@ -1,6 +1,6 @@
 use super::*;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     /// Query a resolved CSS computed style property (including `--*` custom properties) for `getComputedStyle`.
     /// Why the hosts cannot draw `node` as Chromium does, if they cannot (fail closed: the
     /// signal driver reads it through `computedStyle(node, '-bake-unsupported')` after every

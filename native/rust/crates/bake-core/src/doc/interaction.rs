@@ -1,6 +1,17 @@
 use super::*;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
+    /// Apply all list settings through the same style path as declarative updates.
+    pub unsafe fn set_list_config(&mut self, list: *mut Node, cfg: &bake_host::ListConfig) {
+        if list.is_null() || (*list).removed || (*list).kind != Tag::List {
+            return;
+        }
+        self.set_style(list, StyleKey::ListItemCount, cfg.item_count.into(), UNIT_POINT);
+        self.set_style(list, StyleKey::ListItemHeight, cfg.item_height.into(), UNIT_POINT);
+        self.set_style(list, StyleKey::ListHorizontal, cfg.horizontal.into(), UNIT_POINT);
+        self.set_style(list, StyleKey::ListFlags, cfg.flags.into(), UNIT_POINT);
+    }
+
     /// The row a virtualized `<List>`'s slot shows, as the host's recycler bound it (`None` marks
     /// the slot unbound/offscreen). Page coordinates (client rects, accessibility frames, layout
     /// dump, hit-testing) place the slot at that row; the host places the slot's view.
@@ -72,15 +83,18 @@ impl Doc {
         } else {
             (x, y)
         };
-        if self.host.set_scroll_to.is_none() && is_scrollport {
-            self.set_scroll_offset(node, cx, cy);
-            return;
-        }
         self.set_scroll_offset(node, cx, cy);
         if !(*node).view.is_null() {
-            if let Some(f) = self.host.set_scroll_to {
-                f(self.host.ctx, (*node).view, cx, cy, u8::from(animated));
-            }
+            self.host.set_scroll_to(H::view_from_raw((*node).view), cx, cy, animated);
+        }
+    }
+
+    pub unsafe fn list_scroll_to(&mut self, node: *mut Node, offset: f32, animated: bool) {
+        if node.is_null() || (*node).removed || (*node).effective_view_kind() != VIEW_KIND_LIST {
+            return;
+        }
+        if !(*node).view.is_null() {
+            self.host.list_scroll_to(H::view_from_raw((*node).view), offset, animated);
         }
     }
 
@@ -191,13 +205,11 @@ impl Doc {
     pub unsafe fn focus_node(&mut self, node: *mut Node, visible: bool) -> (*mut Node, *mut Node) {
         let (old, new) = self.input.set_focus(node, visible);
         if old != new {
-            if let Some(f) = self.host.set_focus {
-                if !old.is_null() && !(*old).removed && !(*old).view.is_null() {
-                    f(self.host.ctx, (*old).view, 0);
-                }
-                if !new.is_null() && !(*new).removed && !(*new).view.is_null() {
-                    f(self.host.ctx, (*new).view, 1);
-                }
+            if !old.is_null() && !(*old).removed && !(*old).view.is_null() {
+                self.host.set_focus(H::view_from_raw((*old).view), false);
+            }
+            if !new.is_null() && !(*new).removed && !(*new).view.is_null() {
+                self.host.set_focus(H::view_from_raw((*new).view), true);
             }
         }
         (old, new)
@@ -207,13 +219,11 @@ impl Doc {
         let prev = self.input.focused;
         let next = move_focus_next(self.root, &self.overlays, &mut self.input, reverse);
         if prev != next {
-            if let Some(f) = self.host.set_focus {
-                if !prev.is_null() && !(*prev).removed && !(*prev).view.is_null() {
-                    f(self.host.ctx, (*prev).view, 0);
-                }
-                if !next.is_null() && !(*next).removed && !(*next).view.is_null() {
-                    f(self.host.ctx, (*next).view, 1);
-                }
+            if !prev.is_null() && !(*prev).removed && !(*prev).view.is_null() {
+                self.host.set_focus(H::view_from_raw((*prev).view), false);
+            }
+            if !next.is_null() && !(*next).removed && !(*next).view.is_null() {
+                self.host.set_focus(H::view_from_raw((*next).view), true);
             }
         }
         next

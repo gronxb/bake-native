@@ -16,7 +16,7 @@ use crate::layout::vertical_align::{
 };
 use crate::node::InlineFragment;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     /// Post-Taffy pass: lay out multi-run LTR `InlineRole::Paragraph` containers with word-level
     /// line breaking and Blink baseline alignment. Returns `true` if any auto-height paragraph's
     /// border-box height changed and requires one more Taffy pass to reposition following siblings.
@@ -58,7 +58,7 @@ impl Doc {
     }
 
     unsafe fn collect_ifc_tokens(
-        &self,
+        &mut self,
         node: *mut Node,
         ancestors: &mut Vec<*mut Node>,
         out: &mut Vec<IfcToken>,

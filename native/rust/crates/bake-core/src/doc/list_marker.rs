@@ -195,10 +195,10 @@ pub(crate) unsafe fn is_marker_node(node: *const Node) -> bool {
     !node.is_null() && (*node).generated == Some(GeneratedKind::Marker)
 }
 
-impl super::Doc {
+impl<H: bake_host::NativeHostConfig> super::Doc<H> {
     /// Measures and places outside list markers (`GeneratedKind::Marker`) directly relative to
     /// their parent `<li>` border box (`ifc_frame`), without disturbing `<li>` flow layout.
-    pub(super) unsafe fn layout_list_markers<F>(&mut self, root: *mut Node, measure: &mut F)
+    pub(super) unsafe fn layout_list_markers<F>(layout: &crate::layout::TaffyLayout, root: *mut Node, measure: &mut F)
     where
         F: FnMut(*mut Node, crate::layout::MeasureWidth) -> (f32, f32),
     {
@@ -215,8 +215,8 @@ impl super::Doc {
                 if li.is_null() || (*li).removed || (*li).computed.is_hidden() {
                     continue;
                 }
-                let li_frame = self.layout.frame((*li).layout_id);
-                let [in_t, _in_r, _in_b, _in_l] = self.layout.content_insets((*li).layout_id);
+                let li_frame = layout.frame((*li).layout_id);
+                let [in_t, _in_r, _in_b, _in_l] = layout.content_insets((*li).layout_id);
                 let (mw, mh) = measure(node, crate::layout::MeasureWidth::MaxContent);
                 let font_size = (*node).computed.inherited.font_size;
                 let list_type = (*li)

@@ -10,7 +10,7 @@ use bake_css::ElementState;
 use crate::a11y::A11yProps;
 use crate::controls::{ControlKind, ControlState};
 use crate::custom_view::CustomViewData;
-use crate::doc::{Doc, ReleaseQueue};
+use crate::doc::ReleaseQueue;
 use crate::layout::LayoutNodeId;
 use crate::style::{Applied, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::tags::{
@@ -86,7 +86,7 @@ pub enum ListSlotBinding {
 }
 
 pub struct Node {
-    pub doc: *mut Doc,
+    pub doc: *mut c_void,
     pub kind: Tag,
     pub is_root: bool,
     pub parent: *mut Node,
@@ -185,13 +185,15 @@ pub struct Node {
     pub attached_to_tree: bool,
     pub view: *mut c_void,
     pub view_attached: bool,
+    // Some controls share a legacy view kind but need distinct native views.
+    pub(crate) host_kind: Option<bake_host::HostNodeKind>,
     pub removed: bool,
     pub generated: Option<GeneratedKind>,
 }
 
 impl Node {
     pub(crate) fn new(
-        doc: *mut Doc,
+        doc: *mut c_void,
         release_queue: ReleaseQueue,
         kind: Tag,
         is_root: bool,
@@ -252,6 +254,7 @@ impl Node {
             attached_to_tree,
             view: std::ptr::null_mut(),
             view_attached: false,
+            host_kind: None,
             removed: false,
             generated: None,
         }

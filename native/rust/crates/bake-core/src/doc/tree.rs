@@ -1,6 +1,6 @@
 use super::*;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     /// Create a new JS-owned node (`refs = 1`, `attached_to_tree = false`).
     pub unsafe fn create_node(&mut self, kind: Tag) -> *mut Node {
         self.create_node_internal(kind, 1, false)
@@ -24,7 +24,7 @@ impl Doc {
         initial_refs: u32,
         attached_to_tree: bool,
     ) -> *mut Node {
-        let doc_ptr: *mut Doc = self;
+        let doc_ptr = std::ptr::from_mut(self).cast();
         let placeholder_id = self.layout.create(std::ptr::null_mut());
         let mut node = Box::new(Node::new(
             doc_ptr,
@@ -123,7 +123,7 @@ impl Doc {
         ptr
     }
 
-    pub(super) unsafe fn detach_view(&self, node: *mut Node) -> u32 {
+    pub(super) unsafe fn detach_view(&mut self, node: *mut Node) -> u32 {
         let n = &mut *node;
         if !n.view_attached {
             return 0;
@@ -131,9 +131,9 @@ impl Doc {
         let parent = n.applied.lifted.map_or(n.parent, |(p, _)| p);
         n.view_attached = false;
         n.applied.lifted = None;
-        if let Some(remove) = self.host.remove_child {
+        if self.host.supports(|h| h.remove_child.is_some()) {
             if !parent.is_null() && !(*parent).view.is_null() && !n.view.is_null() {
-                remove(self.host.ctx, (*parent).view, n.view);
+                self.host.remove_child(H::view_from_raw((*parent).view), H::view_from_raw(n.view));
                 return 1;
             }
         }
@@ -249,9 +249,7 @@ impl Doc {
         (*node).parent = std::ptr::null_mut();
         (*node).removed = true;
         if !(*node).view.is_null() {
-            if let Some(release_fn) = self.host.release_view {
-                release_fn(self.host.ctx, (*node).view);
-            }
+            self.host.release_view(H::view_from_raw((*node).view));
             (*node).view = std::ptr::null_mut();
             (*node).view_attached = false;
         }
@@ -263,7 +261,9 @@ impl Doc {
             }
         }
     }
+}
 
+impl Doc {
     pub unsafe fn retain_node(node: *mut Node) {
         if !node.is_null() {
             (*node).refs.fetch_add(1, Ordering::Relaxed);
@@ -283,7 +283,9 @@ impl Doc {
             }
         }
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn drain_release_queue(&mut self) -> u32 {
         let items: Vec<ReleasePtr> = match self.release_queue.lock() {
             Ok(mut q) => std::mem::take(&mut *q),
@@ -307,9 +309,7 @@ impl Doc {
 
     unsafe fn free_node_main_thread(&mut self, node: *mut Node) {
         if !(*node).view.is_null() {
-            if let Some(release_fn) = self.host.release_view {
-                release_fn(self.host.ctx, (*node).view);
-            }
+            self.host.release_view(H::view_from_raw((*node).view));
             (*node).view = std::ptr::null_mut();
         }
         self.layout.remove((*node).layout_id);
@@ -318,7 +318,7 @@ impl Doc {
     }
 }
 
-impl Drop for Doc {
+impl<H: NativeHostConfig> Drop for Doc<H> {
     fn drop(&mut self) {
         unsafe {
             self.drain_release_queue();

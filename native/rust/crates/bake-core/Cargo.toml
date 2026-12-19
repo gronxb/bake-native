@@ -13,6 +13,8 @@ crate-type = ["rlib", "staticlib"]
 url-ffi = ["dep:url"]
 
 [dependencies]
+bake-host = { path = "../bake-host" }
+bake-services = { path = "../bake-services" }
 roxmltree = "0.21.2"
 bake-css = { path = "../bake-css" }
 bake-svg = { path = "../bake-svg", features = ["raster"] }

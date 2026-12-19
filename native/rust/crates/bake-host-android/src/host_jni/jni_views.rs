@@ -162,7 +162,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeScrol
     if node.is_null() || (*node).doc.is_null() {
         return 0.0;
     }
-    let (_, (x, y)) = (*(*node).doc).node_scroll_metrics(node);
+    let (_, (x, y)) = (*(*node).doc.cast::<Doc>()).node_scroll_metrics(node);
     select_scroll_limit(x, y, horizontal == JNI_TRUE)
 }
 
@@ -181,7 +181,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSc
     }
     let node = node_ptr as usize as *mut Node;
     if !node.is_null() && !(*node).doc.is_null() {
-        (*(*node).doc).set_scroll_offset(node, x, y);
+        (*(*node).doc.cast::<Doc>()).set_scroll_offset(node, x, y);
     }
 }
 
@@ -202,7 +202,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
         .ok()
         .and_then(|i| (&(*list).children).get(i))
     {
-        (*(*list).doc).set_list_slot_row(child, u32::try_from(row).ok());
+        (*(*list).doc.cast::<Doc>()).set_list_slot_row(child, u32::try_from(row).ok());
     }
 }
 
@@ -228,7 +228,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
         .ok()
         .and_then(|i| (&(*list).children).get(i))
     {
-        (*(*list).doc).set_list_slot_layout(child, u32::try_from(row).ok(), x_dp, y_dp);
+        (*(*list).doc.cast::<Doc>()).set_list_slot_layout(child, u32::try_from(row).ok(), x_dp, y_dp);
     }
 }
 
@@ -247,7 +247,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
     if list.is_null() || (*list).doc.is_null() {
         return;
     }
-    (*(*list).doc).set_list_content_size(list, width_dp, height_dp);
+    (*(*list).doc.cast::<Doc>()).set_list_content_size(list, width_dp, height_dp);
 }
 
 #[unsafe(no_mangle)]
@@ -265,7 +265,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetIn
     }
     let node = node_ptr as usize as *mut Node;
     if !node.is_null() && !(*node).removed && !(*node).doc.is_null() {
-        (*(*node).doc).set_intrinsic_size(node, w_dp, h_dp);
+        (*(*node).doc.cast::<Doc>()).set_intrinsic_size(node, w_dp, h_dp);
     }
 }
 
@@ -945,7 +945,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewF
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     let node = node_ptr as usize as *const Node;
     let doc_ptr = (&*inst.doc) as *const Doc as *mut Doc;
-    if (*node).doc != doc_ptr || (*node).removed || (*node).view.is_null() {
+    if (*node).doc.cast::<Doc>() != doc_ptr || (*node).removed || (*node).view.is_null() {
         return std::ptr::null_mut();
     }
     let gref = &(*((*node).view as *const AndroidViewHandle)).gref;

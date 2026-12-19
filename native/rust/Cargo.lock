@@ -453,6 +453,8 @@ name = "bake-core"
 version = "0.2.0"
 dependencies = [
  "bake-css",
+ "bake-host",
+ "bake-services",
  "bake-svg",
  "roxmltree 0.21.2",
  "serde_json",

@@ -1,6 +1,6 @@
 use super::*;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn start_transition(&mut self, tr: ActiveTransition) {
         self.motion.start_transition(tr);
     }
@@ -105,14 +105,10 @@ impl Doc {
                     if (*node).applied.transform != Some(t)
                         && ((*node).applied.transform.is_some() || !t.is_identity())
                     {
-                        if let Some(f) = self.host.set_transform {
-                            f(
-                                self.host.ctx,
-                                view,
-                                &t,
-                                (*node).computed.transform_origin_pct((*node).applied.frame.unwrap_or_default().w, (*node).applied.frame.unwrap_or_default().h).0,
-                                (*node).computed.transform_origin_pct((*node).applied.frame.unwrap_or_default().w, (*node).applied.frame.unwrap_or_default().h).1,
-                            );
+                        if self.host.supports(|h| h.set_transform.is_some()) {
+                            let frame = (*node).applied.frame.unwrap_or_default();
+                            let (ox, oy) = (*node).computed.transform_origin_pct(frame.w, frame.h);
+                            self.host.set_transform(H::view_from_raw(view), &t.into(), ox, oy);
                         }
                         (*node).applied.transform = Some(t);
                     }
@@ -123,8 +119,8 @@ impl Doc {
                         vis.z_index = 100_000 + (rank as i32) * 10;
                     }
                     if (*node).applied.visual != Some(vis) {
-                        if let Some(f) = self.host.set_visual {
-                            f(self.host.ctx, view, &vis);
+                        if self.host.supports(|h| h.set_visual.is_some()) {
+                            self.host.set_visual(H::view_from_raw(view), &vis.into());
                         }
                         (*node).applied.visual = Some(vis);
                     }
@@ -133,10 +129,10 @@ impl Doc {
                     let insets = self.text_insets(node);
                     let meta = build_applied_text_meta(&*node, insets);
                     if !(*node).applied.text_applied || (*node).applied.text_meta != Some(meta) {
-                        if let Some(f) = self.host.set_text {
+                        if self.host.supports(|h| h.set_text.is_some()) {
                             let raw = (*node).text.as_deref().unwrap_or("");
                             let s = apply_text_transform(raw, meta.text_transform);
-                            f(self.host.ctx, view, s.as_ptr(), s.len(), &meta);
+                            self.host.apply_text(view, &s, text_measure::family(&*node), meta);
                         }
                         (*node).applied.text_meta = Some(meta);
                         (*node).applied.text_applied = true;
@@ -147,8 +143,8 @@ impl Doc {
             true
         };
 
-        let on_end = self.host.on_motion_end;
-        let host_ctx = self.host.ctx;
+        let on_end = self.host.callbacks().on_motion_end;
+        let host_ctx = self.host.callbacks().ctx;
         if let Some(cb) = on_end {
             for c in &completions {
                 if !c.node.is_null() && !(*c.node).removed {

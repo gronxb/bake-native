@@ -1,6 +1,6 @@
 use super::*;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn load_stylesheet(&mut self, css: &str) {
         if self.css.add_stylesheet(css) {
             self.stylesheets_changed();
@@ -25,6 +25,7 @@ impl Doc {
     /// nodes goes with them: the relational keys (hashes of what the old selectors tested) and,
     /// once no stylesheet is left, the `bake-css` styles of nodes back on the direct path.
     unsafe fn stylesheets_changed(&mut self) {
+        self.text_cache.invalidate_all();
         if self.css.is_empty() {
             self.mark_all_dirty_reset_css();
         } else {
@@ -51,7 +52,7 @@ impl Doc {
             self.dark_mode = dark_mode;
             changed = true;
         }
-        if (self.dpr - dpr).abs() > 0.01 {
+        if dpr.is_finite() && self.dpr != dpr.max(0.5) {
             self.dpr = dpr.max(0.5);
             changed = true;
         }
@@ -62,8 +63,10 @@ impl Doc {
         if self.locale != locale {
             self.locale.clear();
             self.locale.push_str(locale);
+            changed = true;
         }
         if changed {
+            self.text_cache.invalidate_all();
             self.css.set_environment(self.viewport_w, self.viewport_h, self.dark_mode, self.dpr);
             if dark_changed {
                 self.motion.active.clear();
@@ -84,6 +87,7 @@ impl Doc {
         if (self.font_scale - clamped).abs() <= 1e-4 {
             return;
         }
+        self.text_cache.invalidate_all();
         self.font_scale = clamped;
         self.root_font_size = 16.0 * clamped;
         self.css.set_font_scale(clamped);

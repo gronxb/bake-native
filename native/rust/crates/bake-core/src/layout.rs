@@ -66,6 +66,7 @@ pub trait LayoutEngine {
 pub struct TaffyLayout {
     /// The host draws HTML pickers in its scene instead of mounting a system picker.
     pub html_pickers: bool,
+    pub(crate) runs: u64,
     tree: TaffyTree<*mut Node>,
     env: LayoutEnv,
     /// Every `<fieldset>` (by layout id) and how it is split (see [`Fieldset`]).
@@ -102,6 +103,7 @@ impl TaffyLayout {
             tree,
             env: LayoutEnv::default(),
             html_pickers: false,
+            runs: 0,
             fieldsets: HashMap::new(),
             content_boxes: HashMap::new(),
             legends: HashMap::new(),
@@ -189,6 +191,7 @@ impl TaffyLayout {
             let node_ptr = node_ctx.copied().unwrap_or(std::ptr::null_mut());
             apply_node_vertical_align(node_ptr, inputs.parent_size.width, style, env, out);
         };
+        self.runs = self.runs.saturating_add(1);
         let _ = self.tree.compute_layout_with_hooks(
             root,
             avail,

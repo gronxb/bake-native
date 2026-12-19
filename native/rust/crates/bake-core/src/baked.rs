@@ -209,7 +209,7 @@ struct ParsedNode<'a> {
 }
 
 pub fn load_baked(
-    doc: &mut Doc,
+    doc: &mut Doc<impl bake_host::NativeHostConfig>,
     bytes: &[u8],
     expected_hbc_identity: Option<u64>,
 ) -> Result<BakedHeader, BakedError> {
@@ -217,7 +217,7 @@ pub fn load_baked(
 }
 
 pub fn load_baked_with_params(
-    doc: &mut Doc,
+    doc: &mut Doc<impl bake_host::NativeHostConfig>,
     bytes: &[u8],
     expected_hbc_identity: Option<u64>,
     params_str: Option<&str>,
@@ -529,7 +529,7 @@ fn align4(n: usize) -> usize {
 
 /// Binary `.baked` writer (used by pre-baking tools and Rust<->JS byte-identity cross-check tests).
 pub fn encode_baked_from_doc(
-    doc: &Doc,
+    doc: &Doc<impl bake_host::NativeHostConfig>,
     css_source: &str,
     flags: u16,
     hbc_identity: u64,

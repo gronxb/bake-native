@@ -52,7 +52,7 @@ fn can_host_pseudos(n: &Node) -> bool {
         )
 }
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     /// Synchronize generated `::before`, `::after`, and anonymous-text children on `node`.
     /// Returns `true` if `node.children` changed (calling code should re-sync Taffy children).
     pub(super) unsafe fn sync_pseudos(

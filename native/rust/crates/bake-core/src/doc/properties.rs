@@ -1,6 +1,6 @@
 use super::*;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn set_custom_type(&mut self, node: *mut Node, type_id: CustomViewTypeId) {
         if node.is_null() || (*node).removed {
             return;
@@ -71,8 +71,8 @@ impl Doc {
             if let Some(mut vis) = (*node).applied.visual {
                 if vis.bg_argb != next_bg {
                     vis.bg_argb = next_bg;
-                    if let Some(f) = self.host.set_visual {
-                        f(self.host.ctx, (*node).view, &vis);
+                    if self.host.supports(|h| h.set_visual.is_some()) {
+                        self.host.set_visual(H::view_from_raw((*node).view), &vis.into());
                     }
                     (*node).applied.visual = Some(vis);
                 }
@@ -129,15 +129,13 @@ impl Doc {
         true
     }
 
-    unsafe fn apply_view_transform(&self, node: *mut Node, t: Transform2D) {
+    unsafe fn apply_view_transform(&mut self, node: *mut Node, t: Transform2D) {
         if (*node).applied.transform != Some(t)
             && ((*node).applied.transform.is_some() || !t.is_identity())
         {
-            if let Some(f) = self.host.set_transform {
-                let fr = (*node).applied.frame.unwrap_or_default();
-                let (ox, oy) = (*node).computed.transform_origin_pct(fr.w, fr.h);
-                f(self.host.ctx, (*node).view, &t, ox, oy);
-            }
+            let fr = (*node).applied.frame.unwrap_or_default();
+            let (ox, oy) = (*node).computed.transform_origin_pct(fr.w, fr.h);
+            self.host.set_transform_direct(H::view_from_raw((*node).view), &t.into(), ox, oy);
             (*node).applied.transform = Some(t);
         }
     }
@@ -189,6 +187,15 @@ impl Doc {
         let had_direct = (*node).direct_opacity.is_some();
         (*node).direct_opacity = Some(clamped);
         (*node).computed.opacity = clamped;
+        if !(*node).is_root && !(*node).view.is_null() {
+            self.host.set_opacity_direct(H::view_from_raw((*node).view), clamped);
+            if self.host.legacy().is_none() {
+                if let Some(vis) = (*node).applied.visual.as_mut() {
+                    vis.opacity = clamped;
+                }
+                return;
+            }
+        }
         let extra = if !had_direct && (*node).kind == Tag::Svg { DIRTY_STYLE } else { 0 };
         mark_dirty(node, DIRTY_VISUAL | extra);
     }
@@ -237,22 +244,25 @@ impl Doc {
             }
             anc = (*anc).parent;
         }
+        // An empty string may resolve to a generic box. Clear the live text
+        // view using its applied kind before considering the next view kind.
         // Direct zero-commit fast path for fixed-box `<Text>` ticks: push straight to the live host view
         // when no style/layout/a11y ancestor work is pending.
         if fixed_box
             && !marked_a11y_anc
             && !(*node).is_root
             && !(*node).view.is_null()
-            && (*node).effective_view_kind() == VIEW_KIND_TEXT
+            && (*node).applied.view_kind == Some(VIEW_KIND_TEXT)
+            && (*node).children.is_empty()
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
             && (*node).applied.text_applied
         {
             if let Some(mut meta) = (*node).applied.text_meta {
                 meta.argb = (*node).computed.inherited.color;
                 (*node).applied.text_meta = Some(meta);
-                if let Some(f) = self.host.set_text {
+                if self.host.supports(|h| h.set_text.is_some()) {
                     let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
-                    f(self.host.ctx, (*node).view, s.as_ptr(), s.len(), &meta);
+                    self.host.apply_text((*node).view, &s, text_measure::family(&*node), meta);
                 }
                 (*node).dirty &= !DIRTY_TEXT;
                 return;
@@ -286,15 +296,14 @@ impl Doc {
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
         {
             let color = (*node).computed.line_color;
-            if let Some(f) = self.host.set_custom_floats {
-                f(
-                    self.host.ctx,
-                    (*node).view,
-                    c.type_id,
-                    data.as_ptr(),
-                    data.len(),
-                    color,
-                );
+            if self.host.supports(|h| h.set_custom_floats.is_some()) {
+                let text = if self.host.legacy().is_some() {
+                    None
+                } else {
+                    c.styled_svg.as_deref().or(c.payload.as_deref())
+                };
+                let payload = host_values::custom(c.type_id, text, Some(data), color);
+                self.host.set_custom(H::view_from_raw((*node).view), &payload);
             }
             (*node).applied.chart_color = Some(color);
             (*node).applied.custom_floats_applied = true;

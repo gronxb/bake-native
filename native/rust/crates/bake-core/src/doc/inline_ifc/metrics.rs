@@ -8,12 +8,12 @@ use super::model::{ceil_layout_unit, round_dev};
 use crate::layout::InlineRole;
 use crate::node::InlineFragment;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     /// Query Blink-rounded `(ascent, descent, line_height)` for `node`.
     pub(super) unsafe fn ifc_font_metrics(&self, node: *const Node) -> (f32, f32, f32) {
         let i = &(*node).computed.inherited;
         let dpr = self.dpr.max(1.0);
-        let m = self.host.query_node_font_metrics(self.styled_font_metrics, node);
+        let m = self.host.callbacks().query_node_font_metrics(self.styled_font_metrics, node);
         let (asc, desc, nat_lh) = match m {
             Some(hm) => {
                 let a = round_dev(hm.ascent.abs(), dpr);
@@ -32,7 +32,7 @@ impl Doc {
     }
 
     /// Measure single-line advance width of `text` in `node`'s font.
-    pub(super) unsafe fn ifc_measure_text(&self, node: *const Node, text: &str) -> f32 {
+    pub(super) unsafe fn ifc_measure_text(&mut self, node: *const Node, text: &str) -> f32 {
         if text.is_empty() {
             return 0.0;
         }
@@ -42,19 +42,7 @@ impl Doc {
         let fvn = crate::text_extras::inherited_font_variant_numeric(node);
         let raw_w = if let Some(sm) = self.styled_measure {
             if !families.is_empty() || fvn != 0 {
-                sm(
-                    self.host.ctx,
-                    families,
-                    text,
-                    i.font_size,
-                    i.font_weight,
-                    i.font_style != 0,
-                    1,
-                    f32::INFINITY,
-                    i.word_break,
-                    fvn,
-                )
-                .map(|(w, _)| w)
+                self.measurement().styled(sm, &*node, text, 1, f32::INFINITY, fvn).map(|(w, _)| w)
             } else {
                 None
             }
@@ -62,20 +50,8 @@ impl Doc {
             None
         }
         .unwrap_or_else(|| {
-            if let Some(mf) = self.host.measure_text {
-                let (mut ow, mut oh) = (0.0f32, 0.0f32);
-                mf(
-                    self.host.ctx,
-                    text.as_ptr(),
-                    text.len(),
-                    i.font_size,
-                    i.font_weight,
-                    1,
-                    f32::INFINITY,
-                    &mut ow,
-                    &mut oh,
-                );
-                ow
+            if self.measurement().available() {
+                self.measurement().measure(Some(&*node), text, i.font_size, i.font_weight, 1, f32::INFINITY).0
             } else {
                 (text.chars().count() as f32) * i.font_size * 0.6
             }
@@ -90,7 +66,7 @@ impl Doc {
     }
 
     /// Measure the advance width of a single inter-word space in `node`'s font.
-    pub(super) unsafe fn ifc_space_width(&self, node: *const Node) -> f32 {
+    pub(super) unsafe fn ifc_space_width(&mut self, node: *const Node) -> f32 {
         let w_ab = self.ifc_measure_text(node, "a b");
         let w_a = self.ifc_measure_text(node, "a");
         let w_b = self.ifc_measure_text(node, "b");

@@ -1,22 +1,18 @@
 //! Intrinsic content boxes of HTML pickers. System picker measurements take precedence in layout.
-use super::{ControlKind, HostCallbacks, Node, author_select};
+use super::{ControlKind, NativeHostConfig, Node, author_select};
 use crate::controls::SelectOptions;
 
-pub(super) unsafe fn measure(n: &Node, kind: ControlKind, host: HostCallbacks, dpr: f32) -> Option<(f32, f32)> {
+pub(super) unsafe fn measure(n: &Node, kind: ControlKind, host: &mut super::measurement::Measurement<impl NativeHostConfig>, dpr: f32) -> Option<(f32, f32)> {
     use ControlKind::{Date, DateTime, Select, Time};
     if !matches!(kind, Select | Date | Time | DateTime) {
         return None;
     }
     let font = &n.computed.inherited;
     let fs = font.font_size;
-    let Some(measure) = host.measure_text else {
+    if !host.available() {
         return Some((0.0, (fs * 1.25).round()));
     };
-    let metrics = |s: &str| {
-        let (mut w, mut h) = (0.0, 0.0);
-        measure(host.ctx, s.as_ptr(), s.len(), fs, font.font_weight, 1, f32::INFINITY, &mut w, &mut h);
-        (w, h)
-    };
+    let mut metrics = |s: &str| host.measure(Some(n), s, fs, font.font_weight, 1, f32::INFINITY);
     let line = metrics("Ag").1;
     if kind == Select {
         let options = n.custom.as_ref().and_then(|c| c.payload.as_deref()).and_then(SelectOptions::parse);
@@ -30,7 +26,7 @@ pub(super) unsafe fn measure(n: &Node, kind: ControlKind, host: HostCallbacks, d
     }
     // The English date editor reserves the wider of each placeholder and the largest
     // allowed field, including the six-digit HTML maximum year. Each field has 1px padding.
-    let width = |s: &str| metrics(s).0;
+    let mut width = |s: &str| metrics(s).0;
     let mut edit = 0.0;
     if matches!(kind, Date | DateTime) {
         let year = n.get_attr("max").and_then(|s| s.split_once('-')).map_or("275760", |(y, _)| y);

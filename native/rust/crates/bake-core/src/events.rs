@@ -364,13 +364,7 @@ unsafe fn sticky_scrollport(node: *const Node) -> Frame {
     while !anc.is_null() {
         let n = &*anc;
         if n.is_root || matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
-            // The root is the host window and has no applied child frame.
-            let vp = if n.is_root && !n.doc.is_null() {
-                let doc = &*n.doc;
-                Frame { w: doc.viewport_w, h: doc.viewport_h, ..Frame::default() }
-            } else {
-                n.applied.frame.unwrap_or_default()
-            };
+            let vp = n.applied.frame.unwrap_or_default();
             return Frame { x: n.scroll_x, y: n.scroll_y, ..vp };
         }
         if let Some(sc) = n.applied.sticky {

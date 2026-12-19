@@ -1,6 +1,6 @@
 use super::*;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     pub fn modal_viewport(&self) -> Option<(f32, f32)> {
         self.overlays.modal_viewport().map(|vp| vp.size)
     }

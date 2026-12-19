@@ -1,0 +1,202 @@
+//! The document's single LRU is shared by Taffy, inline layout and text balancing.
+//! Borrow only the host and cache so Taffy may mutate its own tree during measurement.
+use super::*;
+use bake_services::{MeasuredSize, TextMeasureCache, TextMeasureKey};
+
+pub(super) struct Measurement<'a, H> {
+    pub host: &'a mut H,
+    pub cache: &'a mut TextMeasureCache,
+    pub dpr: f32,
+}
+
+impl<H: NativeHostConfig> Measurement<'_, H> {
+    pub fn available(&self) -> bool {
+        self.host.supports(|h| h.measure_text.is_some())
+    }
+
+    pub fn measure(
+        &mut self,
+        node: Option<&Node>,
+        text: &str,
+        fs: f32,
+        weight: u16,
+        lines: u8,
+        width: f32,
+    ) -> (f32, f32) {
+        let family = node.map_or("", text_measure::family);
+        let italic = node.is_some_and(|n| n.computed.inherited.font_style != 0);
+        // The engine applies letter spacing and line height after native shaping.
+        let req = bake_host::TextMeasureReq {
+            text_ptr: text.as_ptr(),
+            text_len: text.len(),
+            font_family_ptr: family.as_ptr(),
+            font_family_len: family.len(),
+            font_size: fs,
+            weight,
+            italic: italic.into(),
+            max_lines: lines,
+            max_width: width,
+            ..Default::default()
+        };
+        let size = self.request(&req, text, family);
+        (size.width, size.height)
+    }
+
+    fn request(
+        &mut self,
+        req: &bake_host::TextMeasureReq,
+        text: &str,
+        family: &str,
+    ) -> bake_host::Size {
+        let key = TextMeasureKey::new(
+            text,
+            family,
+            req.font_size,
+            req.weight,
+            req.italic != 0,
+            req.max_lines,
+            req.max_width,
+            req.letter_spacing,
+            req.line_height,
+            self.dpr,
+        );
+        let size = self.cache.get_or_measure(key, || {
+            let s = self.host.measure_text(req);
+            MeasuredSize {
+                width: s.width,
+                height: s.height,
+            }
+        });
+        bake_host::Size::new(size.width, size.height)
+    }
+
+    pub unsafe fn styled(
+        &mut self,
+        callback: StyledMeasureFn,
+        n: &Node,
+        text: &str,
+        lines: u8,
+        width: f32,
+        numeric: u8,
+    ) -> Option<(f32, f32)> {
+        let i = &n.computed.inherited;
+        let families = text_measure::node_font_families(n);
+        let italic = i.font_style != 0;
+        // Preserve fallback order and distinguish the styled hook from native requests.
+        let style = format!(
+            "\0styled:{}:{}:{}:{:?}",
+            callback as usize, i.word_break, numeric, families
+        );
+        let key = TextMeasureKey::new(
+            text,
+            style,
+            i.font_size,
+            i.font_weight,
+            italic,
+            lines,
+            width,
+            0.,
+            0.,
+            self.dpr,
+        );
+        if let Some(s) = self.cache.get(&key) {
+            return Some((s.width, s.height));
+        }
+        let (w, h) = callback(
+            self.host.callbacks().ctx,
+            families,
+            text,
+            i.font_size,
+            i.font_weight,
+            italic,
+            lines,
+            width,
+            i.word_break,
+            numeric,
+        )?;
+        self.cache.insert(
+            key,
+            MeasuredSize {
+                width: w,
+                height: h,
+            },
+        );
+        Some((w, h))
+    }
+}
+
+impl<H: NativeHostConfig> Doc<H> {
+    pub(super) fn measurement(&mut self) -> Measurement<'_, H> {
+        Measurement {
+            host: &mut self.host,
+            cache: &mut self.text_cache,
+            dpr: self.dpr,
+        }
+    }
+
+    /// Measure through the same host and cache as layout.
+    ///
+    /// # Safety
+    /// Both strings in `req` must remain valid UTF-8 for the duration of this call.
+    pub unsafe fn measure_text(&mut self, req: &bake_host::TextMeasureReq) -> bake_host::Size {
+        let text = req.text_str();
+        if self.measurement().available() {
+            self.measurement().request(req, text, req.font_family_str())
+        } else {
+            let (w, h) = self.measure_text_readonly(
+                text,
+                req.font_size,
+                req.weight,
+                req.max_lines,
+                req.max_width,
+            );
+            bake_host::Size::new(w, h)
+        }
+    }
+
+    pub unsafe fn measure_text_raw(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        weight: u16,
+        max_lines: u8,
+        max_width: f32,
+    ) -> (f32, f32) {
+        if self.measurement().available() {
+            self.measurement()
+                .measure(None, text, font_size, weight, max_lines, max_width)
+        } else {
+            self.measure_text_readonly(text, font_size, weight, max_lines, max_width)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_host::MockHostConfig;
+
+    #[test]
+    fn only_identical_requests_share_measurements() {
+        let mut host = MockHostConfig::new();
+        let mut cache = TextMeasureCache::new(8);
+        let mut m = Measurement {
+            host: &mut host,
+            cache: &mut cache,
+            dpr: 1.,
+        };
+        for (text, size, weight, lines, width) in [
+            ("sample", 14., 400, 1, 20.),
+            ("sample", 14., 400, 1, 21.),
+            ("sample", 14., 400, 2, 20.),
+            ("sample", 14., 700, 1, 20.),
+            ("sample", 15., 400, 1, 20.),
+            ("another", 14., 400, 1, 20.),
+        ] {
+            let measured = m.measure(None, text, size, weight, lines, width);
+            assert_eq!(m.measure(None, text, size, weight, lines, width), measured);
+        }
+        assert_eq!(cache.stats().hits, 6);
+        assert_eq!(host.calls.len(), 6);
+    }
+}

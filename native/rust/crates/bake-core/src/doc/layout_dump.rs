@@ -78,7 +78,7 @@ fn layout_dump_tag_and_role(node: &Node) -> (&'static str, &'static str) {
     }
 }
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     /// Deterministic parity5 layout dump JSON matching `tests/e2e/parity5/compare.mjs`.
     /// How many lines `n`'s own text takes at border-box width `w`: the host's text measure at the
     /// content-box width, in units of one line of the same font (not the box height, which
@@ -101,10 +101,10 @@ impl Doc {
         let italic = n.computed.inherited.font_style != 0;
         let families = super::text_measure::node_font_families(n);
         let one = self
-            .host
+            .host.callbacks()
             .query_node_font_metrics(self.styled_font_metrics, n)
             .map(|m| m.normal_line_height)
-            .unwrap_or_else(|| self.measure_text_raw("Ag", fs, weight, 1, f32::INFINITY).1);
+            .unwrap_or_else(|| self.measure_text_readonly("Ag", fs, weight, 1, f32::INFINITY).1);
         if one <= 0.0 || content_w <= 0.0 {
             return None;
         }
@@ -141,7 +141,7 @@ impl Doc {
             if let Some(sm) = self.styled_measure {
                 if !families.is_empty() || fvn != 0 || n.computed.inherited.word_break != 0 {
                     if let Some(pair) = sm(
-                        self.host.ctx,
+                        self.host.callbacks().ctx,
                         families,
                         s,
                         fs,
@@ -156,7 +156,7 @@ impl Doc {
                     }
                 }
             }
-            self.measure_text_raw(s, fs, weight, max_lines, mw)
+            self.measure_text_readonly(s, fs, weight, max_lines, mw)
         };
         let (out_w, mut h) = measure_with(text, eff_max_w);
         if eff_max_w.is_finite() && extra_w > 0.0 && out_w > 0.0 && out_w + extra_w > eff_max_w {
@@ -184,7 +184,7 @@ impl Doc {
         let mut first = true;
 
         unsafe fn walk(
-            doc: &Doc,
+            doc: &Doc<impl NativeHostConfig>,
             children: &[*mut Node],
             origin: (f32, f32),
             accumulated_scroll: (f32, f32),
