@@ -37,6 +37,9 @@ pub struct AndroidHostBridge<F: AndroidFlushSink, C: Clock = MonotonicClock> {
     pub prefetch: PrefetchStore<C>,
     pub timers: TimerScheduler<u64>,
     batch: PackedCommitBatch,
+    in_commit: bool,
+    pending_visuals: Vec<AndroidViewId>,
+    pending_geometry: Vec<AndroidViewId>,
     first_unflushed_id: usize,
     next_id: usize,
 }
@@ -55,17 +58,42 @@ impl<F: AndroidFlushSink, C: Clock> AndroidHostBridge<F, C> {
             prefetch: PrefetchStore::new(clock),
             timers: TimerScheduler::new(),
             batch: PackedCommitBatch::default(),
+            in_commit: false,
+            pending_visuals: Vec::new(),
+            pending_geometry: Vec::new(),
             first_unflushed_id: next_id,
             next_id,
         }
     }
 
-    fn flush_creation_if_pending(&mut self, view: AndroidViewId) {
-        // IDs are consecutive and never reused. Only the suffix allocated
-        // since the last flush can have a CreateView in this batch.
-        if (self.first_unflushed_id..self.next_id).contains(&view.0) {
-            self.on_commit_end();
+    /// Include imperative commands in an explicit transaction until on_commit_end.
+    /// JSI can also call Doc directly. Its only in-walk command, the RTL root
+    /// adjustment, is already the final mutation immediately before commit end.
+    pub fn begin_commit(&mut self) {
+        self.in_commit = true;
+    }
+
+    fn finish_command(&mut self) {
+        if !self.in_commit {
+            self.flush_pending();
         }
+    }
+
+    fn flush_pending(&mut self) {
+        if !self.batch.is_empty() {
+            // A panicking sink must not replay a partial flush during Drop.
+            let mut batch = std::mem::take(&mut self.batch);
+            self.sink.flush_batch(&batch);
+            batch.clear();
+            self.pending_geometry.clear();
+            self.pending_visuals.clear();
+            self.batch = batch;
+            self.first_unflushed_id = self.next_id;
+        }
+    }
+
+    fn creation_pending(&self, view: AndroidViewId) -> bool {
+        (self.first_unflushed_id..self.next_id).contains(&view.0)
     }
 }
 
@@ -118,15 +146,24 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     }
 
     fn set_frame(&mut self, view: AndroidViewId, x: f32, y: f32, w: f32, h: f32) {
+        if !self.creation_pending(view) {
+            self.pending_geometry.push(view);
+        }
         self.batch.begin(tag::SET_FRAME, view);
         self.batch.floats.extend([x, y, w, h]);
     }
 
     fn set_visual(&mut self, view: AndroidViewId, visual: &ResolvedVisual) {
+        if !self.creation_pending(view) {
+            self.pending_visuals.push(view);
+        }
         self.batch.visual(view, visual);
     }
 
     fn set_transform(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32) {
+        if !self.creation_pending(view) {
+            self.pending_geometry.push(view);
+        }
         self.batch.begin(tag::SET_TRANSFORM, view);
         self.batch
             .floats
@@ -159,15 +196,20 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
         self.batch.begin(tag::SET_SCROLL_TO, view);
         self.batch.ints.push(animated.into());
         self.batch.floats.extend([x, y]);
+        self.finish_command();
     }
 
     fn set_transform_direct(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32) {
-        self.flush_creation_if_pending(view);
+        if self.creation_pending(view) || self.pending_geometry.contains(&view) {
+            self.flush_pending();
+        }
         self.sink.set_transform_direct(view, t, ox, oy);
     }
 
     fn set_opacity_direct(&mut self, view: AndroidViewId, opacity: f32) {
-        self.flush_creation_if_pending(view);
+        if self.creation_pending(view) || self.pending_visuals.contains(&view) {
+            self.flush_pending();
+        }
         self.sink.set_opacity_direct(view, opacity);
     }
 
@@ -185,6 +227,7 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
         self.batch.begin(tag::LIST_SCROLL_TO, view);
         self.batch.ints.push(animated.into());
         self.batch.floats.push(offset);
+        self.finish_command();
     }
 
     fn set_handlers(&mut self, view: AndroidViewId, node_id: NodeId, mask: u32) {
@@ -200,21 +243,16 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     fn set_focus(&mut self, view: AndroidViewId, focused: bool) {
         self.batch.begin(tag::SET_FOCUS, view);
         self.batch.ints.push(focused.into());
+        self.finish_command();
     }
 
     fn has_pending_commit(&self) -> bool {
-        !self.batch.is_empty()
+        self.in_commit || !self.batch.is_empty()
     }
 
     fn on_commit_end(&mut self) {
-        if self.has_pending_commit() {
-            // A panicking sink must not replay a partial flush during Drop.
-            let mut batch = std::mem::take(&mut self.batch);
-            self.sink.flush_batch(&batch);
-            batch.clear();
-            self.batch = batch;
-            self.first_unflushed_id = self.next_id;
-        }
+        self.in_commit = false;
+        self.flush_pending();
     }
 
     fn measure_text(&mut self, req: &TextMeasureReq) -> Size {

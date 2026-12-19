@@ -19,6 +19,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     ffi::{CString, c_void},
+    rc::Rc,
     time::Instant,
 };
 
@@ -68,7 +69,52 @@ pub(crate) struct AndroidDirectInstance {
     pub(crate) media: RefCell<super::media::MediaCache>,
 }
 
+pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys::jlong {
+    let Ok(vm) = env.get_java_vm() else { return 0 };
+    let Ok(host_ref) = env.new_global_ref(view_host) else {
+        return 0;
+    };
+    let services = AndroidServices {
+        failure: Default::default(),
+        released: Default::default(),
+        vm: Rc::new(vm),
+        host: host_ref.clone(),
+    };
+    let Ok(sink) = JniAndroidSink::new(env, view_host, services.clone()) else {
+        return 0;
+    };
+    let inst = Box::new(AndroidDirectInstance {
+        services,
+        host_ref,
+        #[cfg(feature = "hermes")]
+        runtime: None,
+        #[cfg(feature = "hermes")]
+        worker_wake_target: None,
+        doc: document(sink),
+        start_time: Instant::now(),
+        _platform_cstr: CString::new("android").unwrap(),
+        last_commit: CommitStats::default(),
+        pre_eval_scripts: Vec::new(),
+        #[cfg(feature = "hermes")]
+        pre_eval_globals: Vec::new(),
+        screen: None,
+        screen_group: None,
+        screen_params_json: None,
+        media: Default::default(),
+        effects_cache: RefCell::new(HashMap::new()),
+        text_extras_cache: RefCell::new(HashMap::new()),
+        list_prepend_seq_cache: RefCell::new(HashMap::new()),
+        list_scroll_index_seq_cache: RefCell::new(HashMap::new()),
+    });
+    Box::into_raw(inst) as usize as jni::sys::jlong
+}
+
 impl AndroidDirectInstance {
+    pub(super) unsafe fn commit(&mut self, w: f32, h: f32) -> CommitStats {
+        self.doc.host.begin_commit();
+        self.doc.commit(w, h)
+    }
+
     pub(crate) fn env(&self) -> Option<JNIEnv<'_>> {
         self.doc.host.sink.failure().is_none().then_some(())?;
         let env = self.services.vm.get_env().ok()?;
@@ -77,11 +123,19 @@ impl AndroidDirectInstance {
 
     /// The Kotlin registry owns views. A lookup returns one JNI local reference.
     pub(crate) fn view<'a>(&self, env: &mut JNIEnv<'a>, raw: *mut c_void) -> JObject<'a> {
-        if raw.is_null()
-            || self.doc.host.sink.failure().is_some()
-            || env.exception_check().unwrap_or(true)
-        {
-            return JObject::null();
+        self.try_view(env, raw).unwrap_or_default()
+    }
+
+    pub(super) fn try_view<'a>(
+        &self,
+        env: &mut JNIEnv<'a>,
+        raw: *mut c_void,
+    ) -> jni::errors::Result<JObject<'a>> {
+        if self.doc.host.sink.failure().is_some() || env.exception_check()? {
+            return Err(jni::errors::Error::JavaException);
+        }
+        if raw.is_null() {
+            return Ok(JObject::null());
         }
         let id = AndroidHost::view_from_raw(raw);
         unsafe {
@@ -93,7 +147,6 @@ impl AndroidDirectInstance {
             )
         }
         .and_then(|v| v.l())
-        .unwrap_or_default()
     }
 
     pub(super) unsafe fn reset_document(&mut self, env: &mut JNIEnv) -> jni::errors::Result<()> {

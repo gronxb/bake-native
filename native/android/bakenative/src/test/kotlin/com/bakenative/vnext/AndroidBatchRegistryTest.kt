@@ -4,6 +4,10 @@ import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.MetricAffectingSpan
 import android.widget.SeekBar
+import com.bakenative.BakeImageView
+import com.bakenative.HANDLER_LOAD
+import com.bakenative.HANDLER_FOCUS
+import com.bakenative.HANDLER_BLUR
 import com.bakenative.BakeControlView
 import com.bakenative.BakeRecyclerList
 import com.bakenative.BakeText
@@ -23,9 +27,11 @@ import org.robolectric.annotation.Config
 class AndroidBatchRegistryTest {
     private val root = BakeView(RuntimeEnvironment.getApplication())
     private var commits = 0
+    private val callbacks = mutableListOf<String>()
     private val host = BakeViewHost(
         context = root.context,
-        onDispatchEvent = { _, _, _, _ -> },
+        onDispatchEvent = { _, type, _, _ -> callbacks.add(type) },
+        onSetScrollOffset = { _, _, _ -> callbacks.add("offset") },
         onFireTimer = {},
         onFireRaf = { _, _ -> },
         onResolveFetch = { _, _, _, _, _ -> },
@@ -44,6 +50,7 @@ class AndroidBatchRegistryTest {
             ),
             floatArrayOf(0f, 0f, 50f, 50f, 50f, 150f), emptyArray(),
         )
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         val list = root.getChildAt(0) as BakeRecyclerList
         assertEquals(1, commits)
         assertFalse(host.deferListSync)
@@ -98,13 +105,96 @@ class AndroidBatchRegistryTest {
     fun contentUpdatesKeepCssTextExtras() {
         host.flushCommitBatch(byteArrayOf(1), intArrayOf(2, 0, 1, 0), floatArrayOf(), emptyArray())
         val text = host.resolveView(2) as BakeText
-        text.applyTextExtras("serif", 3, "", 0, 3f)
+        text.applyTextExtras("sans-serif, serif, monospace", 3, "", 0, 3f)
         host.flushCommitBatch(
             byteArrayOf(8), intArrayOf(2, 0, 1, 1, 0, 0, 0, 0, -1, 400, 0, 0),
             floatArrayOf(0f, 0f, 0f, 0f, 16f, 0f, 20f), arrayOf("updated", "sans-serif"),
         )
         assertEquals("updated", text.textValue)
+        val families = BakeText::class.java.getDeclaredField("fontFamilies").apply { isAccessible = true }
+        assertEquals(listOf("sans-serif", "serif", "monospace"), families.get(text))
+        text.applyRunFamily("cursive")
+        assertEquals(listOf("cursive"), families.get(text))
         assertEquals(3f, text.underlineOffsetDp, 0f)
+    }
+
+    @Test
+    fun scrollFocusAndBlurDoNotCallNativeUntilTheBatchReturns() {
+        host.onScrollLimit = { _, _ -> callbacks.add("limit"); 100f }
+        val registry = host.batchRegistry
+        registry.createView(2, HostNodeKind.ScrollView, 0)
+        registry.createView(3, HostNodeKind.TextInput, 0)
+        root.isFocusableInTouchMode = true
+        registry.insertChild(1, 3, 0)
+        registry.setHandlers(2, 7, 0)
+        registry.setHandlers(3, 8, HANDLER_FOCUS or HANDLER_BLUR)
+        host.flushCommitBatch(
+            byteArrayOf(13, 18, 18), intArrayOf(2, 0, 0, 3, 0, 1, 3, 0, 0),
+            floatArrayOf(0f, 23f), emptyArray(),
+        )
+        assertEquals(emptyList<String>(), callbacks)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(listOf("limit", "limit", "offset", "focus", "blur"), callbacks)
+    }
+
+    @Test
+    fun resetAndFailedBatchesDiscardQueuedCommands() {
+        val registry = host.batchRegistry
+        registry.createView(2, HostNodeKind.TextInput, 0)
+        registry.setHandlers(2, 7, HANDLER_FOCUS)
+        host.flushCommitBatch(byteArrayOf(18), intArrayOf(2, 0, 1), floatArrayOf(), emptyArray())
+        registry.reset()
+        registry.createView(2, HostNodeKind.TextInput, 0)
+        registry.setHandlers(2, 7, HANDLER_FOCUS)
+        assertThrows(IllegalArgumentException::class.java) {
+            host.flushCommitBatch(byteArrayOf(18, 18), intArrayOf(2, 0, 1, 99, 0, 1), floatArrayOf(), emptyArray())
+        }
+        assertFalse(registry.applying)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(callbacks.isEmpty())
+    }
+
+    @Test
+    fun directOpacityRestoresHiddenControlsAndUpdatesTextEffects() {
+        val registry = host.batchRegistry
+        registry.createView(2, HostNodeKind.Switch, 0)
+        registry.createView(3, HostNodeKind.Text, 0)
+        val control = host.resolveView(2) as BakeControlView
+        host.setVisual(control, 0, 0f, 0f, 0f, 0f, 0f, 0, 0f, 0, 0f)
+        assertTrue(control.drawsNothing)
+        host.setOpacityDirect(2, 0.6f)
+        assertFalse(control.drawsNothing)
+        assertEquals(0.6f, control.alpha, 0f)
+        host.setOpacityDirect(2, 0f)
+        assertTrue(control.drawsNothing)
+        assertEquals(1f, control.alpha, 0f)
+        host.setOpacityDirect(3, 0.3f)
+        assertEquals(0.3f, (host.resolveView(3) as BakeText).visualOpacity, 0f)
+    }
+
+    @Test
+    fun capturedImageEventsCannotReachReusedIdsAfterReload() {
+        val registry = host.batchRegistry
+        fun image(): BakeImageView {
+            registry.createView(2, HostNodeKind.Image, 0)
+            registry.setHandlers(2, 7, HANDLER_LOAD)
+            return host.resolveView(2) as BakeImageView
+        }
+        val load = BakeImageView::class.java.getDeclaredField("onLoadListener").apply { isAccessible = true }
+        val error = BakeImageView::class.java.getDeclaredField("onErrorListener").apply { isAccessible = true }
+        val old = image()
+        val staleLoad = load.get(old) as Function0<*>
+        @Suppress("UNCHECKED_CAST")
+        val staleError = error.get(old) as (String) -> Unit
+        registry.reset()
+        val current = image()
+        staleLoad()
+        staleError("late")
+        (load.get(current) as Function0<*>).invoke()
+        assertEquals(listOf("load"), callbacks)
+        assertNull(load.get(old))
+        assertNull(error.get(old))
+        assertNull(old.onNaturalSize)
     }
 
     @Test

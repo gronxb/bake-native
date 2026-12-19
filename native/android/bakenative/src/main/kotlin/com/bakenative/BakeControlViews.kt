@@ -500,6 +500,12 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         borderStyle: Int,
     ) {
         applyBoxBackground(boxBackground, bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle)
+        applyOpacity(opacity)
+        val tz = zIndex.toFloat()
+        if (translationZ != tz) translationZ = tz
+    }
+
+    internal fun applyOpacity(opacity: Float) {
         // `opacity: 0` hides a control from sight only: Chromium still hit-tests it and exposes it
         // to accessibility (a transparent <select> laid over a drawn field opens the platform's
         // menu). Android drops a view at alpha 0 from accessibility (`View.isVisibleToUser`), so
@@ -511,8 +517,6 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         }
         val a = if (hidden) 1f else opacity
         if (alpha != a) alpha = a
-        val tz = zIndex.toFloat()
-        if (translationZ != tz) translationZ = tz
     }
 
     /** `opacity: 0`: the control is laid out, pressable and accessible, and draws nothing. */

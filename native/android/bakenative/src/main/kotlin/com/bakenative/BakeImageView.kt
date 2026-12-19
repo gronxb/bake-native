@@ -132,6 +132,11 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
         }
     }
 
+    internal fun releaseCallbacks() {
+        setLoadHandlers(null, null)
+        onNaturalSize = null
+    }
+
     fun setLoadHandlers(onLoad: (() -> Unit)?, onError: ((String) -> Unit)?) {
         onLoadListener = onLoad
         onErrorListener = onError

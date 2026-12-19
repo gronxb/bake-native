@@ -30,6 +30,7 @@ internal inline fun <T> BakeNativeRootView.withDeferredListSync(block: () -> T):
         host.deferListSync = prev
         if (!prev) {
             host.flushPendingListUpdates()
+            host.batchRegistry.drainActions()
             if (host.pendingCommit) {
                 host.pendingCommit = false
                 if (nativeHandle != 0L) onAfterNativeMutation()
@@ -67,7 +68,9 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
         }
     },
     onSetScrollOffset = { nodePtr, xDp, yDp ->
-        if (nodePtr != 0L) nativeSetScrollOffset(nativeHandle, nodePtr, xDp, yDp)
+        host.batchRegistry.afterBatch {
+            if (nativeHandle != 0L && nodePtr != 0L) nativeSetScrollOffset(nativeHandle, nodePtr, xDp, yDp)
+        }
     },
     onDispatchHostEvent = { name, payload ->
         val h = nativeHandle
@@ -80,10 +83,12 @@ internal fun BakeNativeRootView.createViewHost(): BakeViewHost = BakeViewHost(
         // The registry can flush while Rust exclusively borrows the document.
         // Defer native queries until that outer call has returned.
         if (host.deferListSync) host.pendingCommit = true
-        else if (nativeHandle != 0L) onAfterNativeMutation()
+        else host.batchRegistry.afterBatch { if (nativeHandle != 0L) onAfterNativeMutation() }
     },
 ).apply {
-    onScrollLimit = { nodePtr, horizontal -> if (nativeHandle == 0L) 0f else nativeScrollLimit(nativeHandle, nodePtr, horizontal) }
+    onScrollLimit = { nodePtr, horizontal ->
+        if (nativeHandle == 0L || batchRegistry.applying) 0f else nativeScrollLimit(nativeHandle, nodePtr, horizontal)
+    }
     onSetListSlotRow = { listNodePtr, slotIndex, row -> if (listNodePtr != 0L) nativeSetListSlotRow(nativeHandle, listNodePtr, slotIndex, row) }
     onSetListSlotLayout = { listNodePtr, slotIndex, row, xDp, yDp ->
         if (listNodePtr != 0L) nativeSetListSlotLayout(nativeHandle, listNodePtr, slotIndex, row, xDp, yDp)
@@ -110,18 +115,20 @@ internal fun BakeNativeRootView.bindViewHost() {
     host.onHeaderUpdated = { syncHeaderChrome() }
     pageScrollView.setBackgroundColor(Color.TRANSPARENT)
     pageScrollView.setScrollDetailHandler { xDp, yDp, hDp ->
-        val h = nativeHandle
-        if (h != 0L) nativeSetRootScrollOffset(h, xDp, yDp)
-        if (scrimView.visibility == View.VISIBLE) scrimView.invalidate()
-        if (host.backdropBlurViews.isNotEmpty()) {
-            backdropBlurDirty = true
-            invalidate()
+        host.batchRegistry.afterBatch {
+            val h = nativeHandle
+            if (h != 0L) nativeSetRootScrollOffset(h, xDp, yDp)
+            if (scrimView.visibility == View.VISIBLE) scrimView.invalidate()
+            if (host.backdropBlurViews.isNotEmpty()) {
+                backdropBlurDirty = true
+                invalidate()
+            }
+            if (!fitsContent) {
+                val effH = if (hDp > 0f) hDp else if (viewportHDp > 0f) viewportHDp else height.toFloat() / density
+                sendHostEventValue("scroll", linkedMapOf<String, Any?>("y" to yDp.toDouble(), "height" to effH.toDouble()))
+            }
+            emitVisualViewportIfChanged()
         }
-        if (!fitsContent) {
-            val effH = if (hDp > 0f) hDp else if (viewportHDp > 0f) viewportHDp else height.toFloat() / density
-            sendHostEventValue("scroll", linkedMapOf<String, Any?>("y" to yDp.toDouble(), "height" to effH.toDouble()))
-        }
-        emitVisualViewportIfChanged()
     }
     addView(pageScrollView)
     scrimView.visibility = View.GONE
@@ -185,8 +192,11 @@ internal fun BakeNativeRootView.jniReset(h: Long) {
     // leave slots behind, so retire any survivors before the next document.
     nativeHandle = 0L
     try {
-        nativeReset(h)
-        host.batchRegistry.reset()
+        try {
+            nativeReset(h)
+        } finally {
+            host.batchRegistry.reset()
+        }
     } finally {
         nativeHandle = h
     }

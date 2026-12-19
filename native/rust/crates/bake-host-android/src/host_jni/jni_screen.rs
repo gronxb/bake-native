@@ -9,6 +9,14 @@ use super::encode::{normalize_optional_trimmed, resolve_screen_quad};
 use super::jsi_values::jobject_to_jsi_value;
 #[cfg(feature = "hermes")]
 use bake_jsi::JsiValue;
+
+fn optional_string(env: &mut JNIEnv, value: &JString) -> jni::errors::Result<Option<String>> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    Ok(Some(env.get_string(value)?.into()))
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetScreen<'local>(
     mut env: JNIEnv<'local>,
@@ -21,10 +29,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSc
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
     let _fonts = inst.services.enter();
-    let raw = if !screen.is_null() {
-        env.get_string(&screen).ok().map(String::from)
-    } else {
-        None
+    let Ok(raw) = optional_string(&mut env, &screen) else {
+        return;
     };
     inst.screen = normalize_optional_trimmed(raw);
     #[cfg(feature = "hermes")]
@@ -47,10 +53,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSc
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
     let _fonts = inst.services.enter();
-    let raw = if !group.is_null() {
-        env.get_string(&group).ok().map(String::from)
-    } else {
-        None
+    let Ok(raw) = optional_string(&mut env, &group) else {
+        return;
     };
     inst.screen_group = normalize_optional_trimmed(raw);
     #[cfg(feature = "hermes")]
@@ -73,23 +77,23 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSc
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
     let _fonts = inst.services.enter();
+    let Ok(is_string) = env.is_instance_of(&params_obj, "java/lang/String") else {
+        return;
+    };
     let parsed: Vec<(String, String)> = if params_obj.is_null() {
         Vec::new()
-    } else if env
-        .is_instance_of(&params_obj, "java/lang/String")
-        .unwrap_or(false)
-    {
-        let jstr = JString::from(params_obj);
-        env.get_string(&jstr)
-            .ok()
-            .map(String::from)
-            .as_deref()
-            .map(bake_core::screen::parse_screen_params_json)
-            .unwrap_or_default()
+    } else if is_string {
+        let Ok(json) = env.get_string(<&JString>::from(&params_obj)) else {
+            return;
+        };
+        bake_core::screen::parse_screen_params_json(&String::from(json))
     } else {
         #[cfg(feature = "hermes")]
         {
-            jobject_to_jsi_value(&mut env, &params_obj, 0).to_string_pairs()
+            let Ok(params) = jobject_to_jsi_value(&mut env, &params_obj, 0) else {
+                return;
+            };
+            params.to_string_pairs()
         }
         #[cfg(not(feature = "hermes"))]
         {
@@ -126,25 +130,17 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
     saved_group: JString<'local>,
     explicit_params_json: JString<'local>,
 ) -> jobject {
-    let manifest: Option<String> = if !manifest_json.is_null() {
-        env.get_string(&manifest_json).ok().map(String::from)
-    } else {
-        None
+    let Ok(manifest) = optional_string(&mut env, &manifest_json) else {
+        return std::ptr::null_mut();
     };
-    let explicit: Option<String> = if !explicit_screen.is_null() {
-        env.get_string(&explicit_screen).ok().map(String::from)
-    } else {
-        None
+    let Ok(explicit) = optional_string(&mut env, &explicit_screen) else {
+        return std::ptr::null_mut();
     };
-    let saved_grp: Option<String> = if !saved_group.is_null() {
-        env.get_string(&saved_group).ok().map(String::from)
-    } else {
-        None
+    let Ok(saved_grp) = optional_string(&mut env, &saved_group) else {
+        return std::ptr::null_mut();
     };
-    let params_raw: Option<String> = if !explicit_params_json.is_null() {
-        env.get_string(&explicit_params_json).ok().map(String::from)
-    } else {
-        None
+    let Ok(params_raw) = optional_string(&mut env, &explicit_params_json) else {
+        return std::ptr::null_mut();
     };
     let quad = resolve_screen_quad(
         manifest.as_deref(),
@@ -160,8 +156,11 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
     };
     for (idx, item) in quad.iter().enumerate() {
         if let Some(s) = item {
-            if let Ok(js) = env.new_string(s) {
-                let _ = env.set_object_array_element(&arr, idx as i32, js);
+            let Ok(js) = env.new_string(s) else {
+                return std::ptr::null_mut();
+            };
+            if env.set_object_array_element(&arr, idx as i32, js).is_err() {
+                return std::ptr::null_mut();
             }
         }
     }
@@ -177,24 +176,19 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePrefe
     manifest_json: JString<'local>,
     resolved_screen: JString<'local>,
 ) -> jobject {
-    let manifest: Option<String> = if !manifest_json.is_null() {
-        env.get_string(&manifest_json).ok().map(String::from)
-    } else {
-        None
+    let Ok(manifest) = optional_string(&mut env, &manifest_json) else {
+        return std::ptr::null_mut();
     };
     let Some(manifest_str) = manifest.as_deref().filter(|s| !s.is_empty()) else {
         return std::ptr::null_mut();
     };
-    let screen: Option<String> = if !resolved_screen.is_null() {
-        env.get_string(&resolved_screen)
-            .ok()
-            .map(String::from)
-            .filter(|s| !s.is_empty())
-    } else {
-        None
+    let Ok(screen) = optional_string(&mut env, &resolved_screen) else {
+        return std::ptr::null_mut();
     };
-    let Some(keys) = bake_core::prefetch::prefetch_input_keys(manifest_str, screen.as_deref())
-    else {
+    let Some(keys) = bake_core::prefetch::prefetch_input_keys(
+        manifest_str,
+        screen.as_deref().filter(|s| !s.is_empty()),
+    ) else {
         return std::ptr::null_mut();
     };
     let json = bake_core::prefetch::input_keys_to_json(&keys);
@@ -216,23 +210,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
     storage_json: JString<'local>,
     allow_http: jboolean,
 ) -> jobject {
-    let get_opt = |env: &mut JNIEnv<'local>, js: &JString<'local>| -> Result<Option<String>, ()> {
-        if js.is_null() {
-            Ok(None)
-        } else {
-            match env.get_string(js) {
-                Ok(s) => {
-                    let st = String::from(s);
-                    Ok(if st.is_empty() { None } else { Some(st) })
-                }
-                Err(_) => {
-                    if env.exception_check().unwrap_or(false) {
-                        let _ = env.exception_clear();
-                    }
-                    Err(())
-                }
-            }
-        }
+    let get_opt = |env: &mut JNIEnv, js: &JString| {
+        optional_string(env, js).map(|value| value.filter(|s| !s.is_empty()))
     };
     let Ok(Some(manifest_str)) = get_opt(&mut env, &manifest_json) else {
         return std::ptr::null_mut();
@@ -240,9 +219,15 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
     let Ok(screen) = get_opt(&mut env, &resolved_screen) else {
         return std::ptr::null_mut();
     };
-    let params = get_opt(&mut env, &frame_params_json).ok().flatten();
-    let props = get_opt(&mut env, &initial_props_json).ok().flatten();
-    let storage = get_opt(&mut env, &storage_json).ok().flatten();
+    let Ok(params) = get_opt(&mut env, &frame_params_json) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(props) = get_opt(&mut env, &initial_props_json) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(storage) = get_opt(&mut env, &storage_json) else {
+        return std::ptr::null_mut();
+    };
     let items = bake_core::prefetch::resolve_prefetches(
         &manifest_str,
         screen.as_deref(),

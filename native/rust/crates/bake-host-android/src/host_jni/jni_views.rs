@@ -263,10 +263,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewB
         return std::ptr::null_mut();
     }
     let inst = &*(handle as usize as *const AndroidDirectInstance);
-    let (Ok(scope), Ok(id)) = (
-        env.get_string(&scope).map(String::from),
-        env.get_string(&id).map(String::from),
-    ) else {
+    let Ok(scope) = env.get_string(&scope).map(String::from) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(id) = env.get_string(&id).map(String::from) else {
         return std::ptr::null_mut();
     };
     inst.view(&mut env, inst.doc.view_by_id_within(&scope, &id))
@@ -325,7 +325,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEn
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
     let raw_loc = if !locale.is_null() {
-        env.get_string(&locale).ok().map(String::from)
+        let Ok(locale) = env.get_string(&locale) else {
+            return;
+        };
+        Some(locale.into())
     } else {
         None
     };
@@ -360,7 +363,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
             && inst.doc.live_nodes > 1
         {
             let (w, h) = (inst.doc.viewport_w, inst.doc.viewport_h);
-            inst.last_commit = inst.doc.commit(w, h);
+            inst.last_commit = inst.commit(w, h);
             committed = true;
         }
         (changed, next, committed)
@@ -371,7 +374,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
         crate::css_extras::sync_android_css_extras(inst);
     }
     #[cfg(feature = "hermes")]
-    if changed {
+    if changed && !_env.exception_check().unwrap_or(true) {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
         let _fonts = inst.services.enter();
         if let Some(ref rt) = inst.runtime {

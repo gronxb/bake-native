@@ -72,15 +72,27 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
         let inst = &*(handle as usize as *const AndroidDirectInstance);
         let _fonts = inst.services.enter();
         let Some(rt) = &inst.runtime else { return 0 };
-        let node = inst.doc.node_by_id(node_id as u64);
-        if node.is_null() {
-            return 0;
-        }
         let Ok(ev_type) = env.get_string(&type_str) else {
             return 0;
         };
+        // Only hover exit uses a null target. Never treat a stale generation as exit.
+        let node = if node_id == 0 {
+            if ev_type.to_bytes() != b"pointerover" {
+                return 0;
+            }
+            std::ptr::null_mut()
+        } else {
+            let node = inst.doc.node_by_id(node_id as u64);
+            if node.is_null() {
+                return 0;
+            }
+            node
+        };
         let extra_val = if !extra_obj.is_null() {
-            Some(jobject_to_jsi_value(&mut env, &extra_obj, 0))
+            let Ok(extra) = jobject_to_jsi_value(&mut env, &extra_obj, 0) else {
+                return 0;
+            };
+            Some(extra)
         } else {
             None
         };
@@ -100,49 +112,19 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent<'local>(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
+    env: JNIEnv<'local>,
+    thiz: JClass<'local>,
     handle: jlong,
     node_id: jlong,
     type_str: JString<'local>,
     payload: jdouble,
     extra_obj: JObject<'local>,
 ) -> jboolean {
-    if handle == 0 || type_str.is_null() {
-        return JNI_FALSE;
-    }
-    #[cfg(feature = "hermes")]
-    {
-        let inst = &*(handle as usize as *const AndroidDirectInstance);
-        let _fonts = inst.services.enter();
-        let Some(rt) = &inst.runtime else {
-            return JNI_FALSE;
-        };
-        let node = inst.doc.node_by_id(node_id as u64);
-        if node.is_null() {
-            return 0;
-        }
-        let Ok(ev_type) = env.get_string(&type_str) else {
-            return JNI_FALSE;
-        };
-        let extra_val = if !extra_obj.is_null() {
-            Some(jobject_to_jsi_value(&mut env, &extra_obj, 0))
-        } else {
-            None
-        };
-        let ok = rt.dispatch_event(
-            node,
-            ev_type.to_str().unwrap_or(""),
-            payload,
-            extra_val.as_ref(),
-        );
-        if ok { JNI_TRUE } else { JNI_FALSE }
-    }
-    #[cfg(not(feature = "hermes"))]
-    {
-        let _ = (&mut env, node_id, payload, extra_obj);
-        JNI_FALSE
-    }
+    u8::from(
+        Java_com_bakenative_BakeNativeRootView_nativeDispatchEventFlags(
+            env, thiz, handle, node_id, type_str, payload, extra_obj,
+        ) != 0,
+    )
 }
 
 #[unsafe(no_mangle)]
@@ -210,18 +192,26 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
         let _fonts = inst.services.enter();
         let Some(rt) = &inst.runtime else { return };
         let headers = if !headers_obj.is_null() {
-            jobject_to_jsi_value(&mut env, &headers_obj, 0)
+            let Ok(headers) = jobject_to_jsi_value(&mut env, &headers_obj, 0) else {
+                return;
+            };
+            headers
         } else {
             JsiValue::Object(Vec::new())
         };
         let body_str = if !body.is_null() {
-            let bytes = env.convert_byte_array(&body).unwrap_or_default();
+            let Ok(bytes) = super::read_bytes(&env, &body) else {
+                return;
+            };
             String::from_utf8_lossy(&bytes).into_owned()
         } else {
             String::new()
         };
         let err_opt: Option<String> = if !err_str.is_null() {
-            env.get_string(&err_str).ok().map(|s| s.into())
+            let Ok(s) = env.get_string(&err_str) else {
+                return;
+            };
+            Some(s.into())
         } else {
             None
         };
@@ -259,7 +249,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
             return;
         };
         let name: String = name_j.into();
-        let payload = jobject_to_jsi_value(&mut env, &payload_obj, 0);
+        let Ok(payload) = jobject_to_jsi_value(&mut env, &payload_obj, 0) else {
+            return;
+        };
         rt.dispatch_host_event(&name, &payload);
     }
     #[cfg(not(feature = "hermes"))]
@@ -283,11 +275,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSettl
         let inst = &*(handle as usize as *const AndroidDirectInstance);
         let _fonts = inst.services.enter();
         let Some(rt) = &inst.runtime else { return };
+        let Ok(val) = jobject_to_jsi_value(&mut env, &value_obj, 0) else {
+            return;
+        };
         if ok != JNI_FALSE {
-            let val = jobject_to_jsi_value(&mut env, &value_obj, 0);
             rt.settle_promise(promise_id as u32, Ok(&val));
         } else {
-            let err = format_promise_rejection(jobject_to_jsi_value(&mut env, &value_obj, 0));
+            let err = format_promise_rejection(val);
             rt.settle_promise(promise_id as u32, Err(&err));
         }
     }
@@ -335,7 +329,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
         let completions = inst.doc.tick_motion(now_ms);
         let w = inst.doc.viewport_w;
         let h = inst.doc.viewport_h;
-        inst.doc.commit(w, h);
+        inst.commit(w, h);
         completions
             .into_iter()
             .filter_map(|c| {

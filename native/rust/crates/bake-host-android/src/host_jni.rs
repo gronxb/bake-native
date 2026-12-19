@@ -30,5 +30,15 @@ pub use jni_lifecycle::*;
 pub use jni_screen::*;
 pub use jni_views::*;
 
+// jni 0.21 copies the region with an unchecked JNI call. A failed copy
+// must stop the caller before it looks up a second array or allocates a string.
+fn read_bytes(env: &jni::JNIEnv, array: &jni::objects::JByteArray) -> jni::errors::Result<Vec<u8>> {
+    let bytes = env.convert_byte_array(array)?;
+    if env.exception_check()? {
+        return Err(jni::errors::Error::JavaException);
+    }
+    Ok(bytes)
+}
+
 #[cfg(all(test, windows))]
 mod jvm_test;

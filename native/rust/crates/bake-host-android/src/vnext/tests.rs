@@ -10,6 +10,7 @@ type Bridge = AndroidHostBridge<RecordingAndroidSink>;
 #[test]
 fn wire_layout_for_recycled_lists_and_handlers() {
     let mut host = Bridge::new(RecordingAndroidSink::default());
+    host.begin_commit();
     let list = host.create_view(HostNodeKind::List, 0);
     let cfg = ListConfig {
         item_count: u32::MAX,
@@ -213,6 +214,7 @@ fn wire_layout_for_tree_and_view_mutations() {
     // operands independently of both the tag constants and the Rust decoder.
     let mut host = Bridge::new(RecordingAndroidSink::default());
     let root = AndroidViewId::ROOT;
+    host.begin_commit();
     let view = host.create_view(HostNodeKind::Custom, 501);
     host.insert_child(root, view, 7);
     host.set_frame(view, 11., 12., 13., 14.);
@@ -411,6 +413,7 @@ fn synchronous_calls_leave_pending_mutations_alone() {
     );
     assert_eq!(host.timers.pending_timer_count(), 0);
     let root = AndroidViewId::ROOT;
+    host.begin_commit();
     host.set_focus(root, true);
     let t = Transform2D {
         tx: 5.,
@@ -455,6 +458,7 @@ fn synchronous_calls_leave_pending_mutations_alone() {
 fn completed_prefetch_replays_once_without_flushing_views() {
     let mut host =
         AndroidHostBridge::with_clock(RecordingAndroidSink::default(), FakeClock::new(0));
+    host.begin_commit();
     host.set_focus(AndroidViewId::ROOT, true);
     let url = "https://example.org/data";
     let id = host.prefetch.start(PrefetchRequestMeta {

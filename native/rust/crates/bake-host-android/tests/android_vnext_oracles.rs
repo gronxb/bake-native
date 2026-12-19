@@ -3,6 +3,7 @@
 //!
 //!     doc.commit(320., 480.)                 // one ordered batch for changed views
 //!     doc.set_transform_direct(node, t)      // immediate, like direct opacity
+//!     doc.focus_node(input, true)            // immediate outside an explicit commit
 //!     doc.tick_motion_and_flush(50.)         // frame delivered before return
 //!     drop(doc)                              // detach and release delivered
 //!     doc.set_text(fixed, "changed")         // only text at the next commit
@@ -15,8 +16,9 @@
 //! observe the new value before commit with no batch or layout. For every
 //! fixed-box text change, exactly one text write crosses the boundary without
 //! layout. For every successful snapshot mount, the first batch contains the
-//! full hierarchy and content. Every direct write must follow creation of its
-//! target. Every motion frame and teardown must drain its pending mutations.
+//! full hierarchy and content. Direct writes follow creation and any older
+//! conflicting visual or geometry on their target. Outside a commit, each
+//! scroll, focus or blur reaches the sink before the command returns. Every motion frame and teardown must drain its pending mutations.
 //!
 //! Compare the same inputs on the independent, synchronous MockHostConfig and
 //! check the requested effects separately so two empty traces cannot agree.
@@ -152,6 +154,7 @@ fn single_flush_reconstructs_all_mutations_in_order() {
                 horizontal,
                 flags: 1,
             };
+            a.host.begin_commit();
             let live = populate(&mut a, list, cfg, title);
             let original = populate(&mut m, base, cfg, title);
             let ops = compare_commit(&mut a, &mut m);
@@ -195,6 +198,7 @@ fn single_flush_reconstructs_all_mutations_in_order() {
             saw!(ops, Op::SetTransform {transform, ..} if transform.tx == 3.25);
             saw!(ops, Op::SetFrame { .. });
             saw!(ops, Op::SetVisual { .. });
+            a.host.begin_commit();
             interact(&mut a, live);
             interact(&mut m, original);
             let changes = compare_commit(&mut a, &mut m);
@@ -210,8 +214,9 @@ fn single_flush_reconstructs_all_mutations_in_order() {
             saw!(changes, Op::RemoveChild { .. });
             saw!(changes, Op::ReleaseView { .. });
 
-            // No dirty tree remains. Imperative writes still need a commit
-            // boundary, and none should force layout or flush prematurely.
+            // Even without a dirty tree, an explicitly grouped sequence must
+            // reach the sink exactly once and perform no layout.
+            a.host.begin_commit();
             let before = a.layout_runs;
             a.list_scroll_to(list, 0., false);
             a.focus_node(std::ptr::null_mut(), false);
@@ -244,6 +249,41 @@ fn single_flush_reconstructs_all_mutations_in_order() {
                 "{pending:?}"
             );
         }
+    }
+}
+
+#[test]
+fn idle_commands_reach_the_sink_without_another_renderer_commit() {
+    unsafe {
+        let (mut a, mut m) = (android(), reference());
+        let (list, base) = (mount_list(&mut a), mount_list(&mut m));
+        compare_commit(&mut a, &mut m);
+        a.host.begin_commit();
+        let (scroll, input, _) = populate(&mut a, list, ListConfig::default(), "idle");
+        let (scroll_ref, input_ref, _) = populate(&mut m, base, ListConfig::default(), "idle");
+        compare_commit(&mut a, &mut m);
+        let layouts = a.layout_runs;
+        let check = |a: &mut Doc<Android>, m: &mut Doc<MockHostConfig>| {
+            let batches = std::mem::take(&mut a.host.sink.batches);
+            assert_eq!(batches.len(), 1);
+            let expected = std::mem::take(&mut m.host.calls);
+            assert_eq!(expected.len(), 1);
+            assert_eq!(decode_packed_batch(&batches[0]), expected);
+            assert!(!a.host.has_pending_commit());
+            assert_eq!(a.layout_runs, layouts);
+        };
+        a.scroll_to(scroll, 0., 20., false);
+        m.scroll_to(scroll_ref, 0., 20., false);
+        check(&mut a, &mut m);
+        a.focus_node(input, true);
+        m.focus_node(input_ref, true);
+        check(&mut a, &mut m);
+        a.focus_node(std::ptr::null_mut(), false);
+        m.focus_node(std::ptr::null_mut(), false);
+        check(&mut a, &mut m);
+        a.list_scroll_to(list, 23., true);
+        m.list_scroll_to(base, 23., true);
+        check(&mut a, &mut m);
     }
 }
 
@@ -370,6 +410,7 @@ fn bridge_drop_delivers_only_outstanding_mutations() {
     for committed in [false, true] {
         let mut batches = vec![];
         let mut host = AndroidHostBridge::new(Capture(&mut batches));
+        host.begin_commit();
         host.set_focus(AndroidViewId::ROOT, true);
         if committed {
             host.on_commit_end();
@@ -381,6 +422,39 @@ fn bridge_drop_delivers_only_outstanding_mutations() {
                 view: MockViewId(1),
                 focused: true
             }]]
+        );
+    }
+}
+
+#[test]
+fn queued_visual_or_geometry_precedes_a_direct_override_on_the_same_view() {
+    use SinkEvent::*;
+    for op in [5, 6, 7] {
+        let mut host = Android::new(RecordingAndroidSink::default());
+        let view = host.create_view(HostNodeKind::View, 0);
+        host.on_commit_end();
+        host.sink.events.clear();
+        let t = HostTransform {
+            tx: 42.,
+            ..Default::default()
+        };
+        match op {
+            5 => host.set_frame(view, 1., 2., 3., 4.),
+            6 => host.set_visual(view, &Default::default()),
+            _ => host.set_transform(view, &Default::default(), 0., 0.),
+        }
+        let direct = if op == 6 {
+            host.set_opacity_direct(view, 0.7);
+            DirectOpacity(view, 0.7)
+        } else {
+            host.set_transform_direct(view, &t, 0., 0.);
+            DirectTransform(view, t, 0., 0.)
+        };
+        host.on_commit_end();
+        assert!(
+            matches!(&host.sink.events[..], [Flush(b), d] if b.ops == [op] && *d == direct),
+            "{:?}",
+            host.sink.events
         );
     }
 }
@@ -410,6 +484,7 @@ fn direct_writes_wait_only_for_creation_of_their_target() {
             host.set_opacity_direct(first, 0.3);
         }
         assert!(!host.has_pending_commit());
+        host.begin_commit();
         host.set_focus(first, true);
         host.set_opacity_direct(last, 0.5);
         host.on_commit_end();

@@ -4,10 +4,10 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 
 use bake_core::doc::CommitStats;
 use bake_jsi::{BakeJsiValueRaw, JsiEnvC, JsiValue};
-use jni::JNIEnv;
-use jni::objects::{JByteArray, JObject, JObjectArray, JValue, JValueOwned};
+use jni::objects::{JByteArray, JObject, JObjectArray, JValue};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jint, jlong};
+use jni::{JNIEnv, errors::Result};
 
 use super::encode::{find_node_by_key, format_jsi_call_error, node_key_from_f64, write_c_err_buf};
 use super::instance::{AndroidDirectInstance, AndroidWakeTarget};
@@ -110,13 +110,16 @@ pub(super) unsafe extern "C" fn jsi_console_log(
     } else {
         CStr::from_ptr(msg).to_str().unwrap_or("")
     };
-    let Ok(jstr) = env.new_string(s) else { return };
-    let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
-        m.log_js,
-        ReturnType::Primitive(Primitive::Void),
-        &[JValue::Int(level).as_jni(), JValue::Object(&jstr).as_jni()],
-    );
+    let _ = env.with_local_frame(4, |env| -> Result<()> {
+        let jstr = env.new_string(s)?;
+        env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.log_js,
+            ReturnType::Primitive(Primitive::Void),
+            &[JValue::Int(level).as_jni(), JValue::Object(&jstr).as_jni()],
+        )?;
+        Ok(())
+    });
 }
 
 unsafe extern "C" fn jsi_set_screen_group(ctx: *mut c_void, group: *const c_char) {
@@ -128,13 +131,16 @@ unsafe extern "C" fn jsi_set_screen_group(ctx: *mut c_void, group: *const c_char
     } else {
         CStr::from_ptr(group).to_str().unwrap_or("")
     };
-    let Ok(jstr) = env.new_string(s) else { return };
-    let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
-        m.set_screen_group,
-        ReturnType::Primitive(Primitive::Void),
-        &[JValue::Object(&jstr).as_jni()],
-    );
+    let _ = env.with_local_frame(4, |env| -> Result<()> {
+        let jstr = env.new_string(s)?;
+        env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.set_screen_group,
+            ReturnType::Primitive(Primitive::Void),
+            &[JValue::Object(&jstr).as_jni()],
+        )?;
+        Ok(())
+    });
 }
 
 unsafe extern "C" fn jsi_wake_main(wake_ctx: *mut c_void) {
@@ -147,6 +153,9 @@ unsafe extern "C" fn jsi_wake_main(wake_ctx: *mut c_void) {
     let Ok(mut env) = target.vm.attach_current_thread() else {
         return;
     };
+    if env.exception_check().unwrap_or(true) {
+        return;
+    }
     let Some(m) = METHODS.get() else { return };
     if env
         .call_method_unchecked(
@@ -192,29 +201,31 @@ unsafe extern "C" fn jsi_load_chunk(
     };
     let m = METHODS.get().unwrap();
     let s = CStr::from_ptr(chunk_id).to_str().unwrap_or("");
-    let Ok(jstr) = env.new_string(s) else {
-        write_err("failed to allocate chunk_id jstring");
-        return -1;
-    };
-    let ret = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
-        m.load_chunk,
-        ReturnType::Object,
-        &[JValue::Object(&jstr).as_jni()],
-    );
-    let Ok(JValueOwned::Object(obj)) = ret else {
-        let _ = env.exception_clear();
-        write_err(&format!("loadChunk threw for {}", s));
-        return -1;
-    };
-    if obj.is_null() {
-        write_err(&format!("chunk not found: {}", s));
-        return -1;
-    }
-    let jarr = JByteArray::from(obj);
-    let Ok(bytes) = env.convert_byte_array(&jarr) else {
-        write_err(&format!("failed to read chunk bytes: {}", s));
-        return -1;
+    let result = env.with_local_frame(4, |env| -> Result<Option<Vec<u8>>> {
+        let jstr = env.new_string(s)?;
+        let obj = env
+            .call_method_unchecked(
+                inst.host_ref.as_obj(),
+                m.load_chunk,
+                ReturnType::Object,
+                &[JValue::Object(&jstr).as_jni()],
+            )?
+            .l()?;
+        if obj.is_null() {
+            return Ok(None);
+        }
+        super::read_bytes(env, <&JByteArray>::from(&obj)).map(Some)
+    });
+    let bytes = match result {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => {
+            write_err(&format!("chunk not found: {s}"));
+            return -1;
+        }
+        Err(_) => {
+            write_err(&format!("loadChunk failed for {s}"));
+            return -1;
+        }
     };
     if bytes.is_empty() {
         write_err(&format!("empty chunk: {}", s));
@@ -239,55 +250,38 @@ unsafe extern "C" fn jsi_on_commit(ctx: *mut c_void, stats: CommitStats) {
     crate::css_extras::sync_android_css_extras(inst);
 }
 
-unsafe fn unpack_jsi_call_result<'local>(
-    env: &mut JNIEnv<'local>,
-    res: jni::errors::Result<jni::objects::JValueGen<JObject<'local>>>,
+// A Java exception belongs to the outer JNI entry. inst.env() will reject
+// further callbacks until control returns to that caller.
+pub(super) unsafe fn invoke_jsi(
+    env: &mut JNIEnv,
     out_result: *mut *mut BakeJsiValueRaw,
     err_buf: *mut c_char,
     err_cap: usize,
     fallback_err: &[u8],
+    call: impl for<'a> FnOnce(&mut JNIEnv<'a>) -> Result<JObject<'a>>,
 ) -> c_int {
-    match res.and_then(|v| v.l()) {
-        Ok(obj) if !obj.is_null() => {
-            let arr = JObjectArray::from(obj);
-            let mode = env
-                .get_object_array_element(&arr, 0)
-                .ok()
-                .and_then(|m_obj| {
-                    let v = env
-                        .call_method(&m_obj, "intValue", "()I", &[])
-                        .and_then(|x| x.i())
-                        .ok();
-                    let _ = env.delete_local_ref(m_obj);
-                    v
-                })
-                .unwrap_or(-1);
-            let payload_obj = env
-                .get_object_array_element(&arr, 1)
-                .unwrap_or_else(|_| JObject::null());
-            let rc = match mode {
-                2 => 2,
-                1 => {
-                    let val = jobject_to_jsi_value(env, &payload_obj, 0);
-                    *out_result = val.to_raw();
-                    1
-                }
-                _ => {
-                    let err_msg = format_jsi_call_error(
-                        jobject_to_jsi_value(env, &payload_obj, 0),
-                        fallback_err,
-                    );
-                    write_c_err_buf(err_buf, err_cap, err_msg.as_bytes());
-                    -1
-                }
-            };
-            let _ = env.delete_local_ref(payload_obj);
-            rc
+    let result = env.with_local_frame(24, |env| -> Result<_> {
+        let arr = JObjectArray::from(call(env)?);
+        let mode = env.get_object_array_element(&arr, 0)?;
+        let mode = env.call_method(mode, "intValue", "()I", &[])?.i()?;
+        if mode == 2 {
+            return Ok((mode, JsiValue::Null));
         }
-        _ => {
-            if env.exception_check().unwrap_or(false) {
-                let _ = env.exception_clear();
-            }
+        let payload = env.get_object_array_element(&arr, 1)?;
+        Ok((mode, jobject_to_jsi_value(env, &payload, 0)?))
+    });
+    match result {
+        Ok((2, _)) => 2,
+        Ok((1, val)) => {
+            *out_result = val.to_raw();
+            1
+        }
+        Ok((_, val)) => {
+            let msg = format_jsi_call_error(val, fallback_err);
+            write_c_err_buf(err_buf, err_cap, msg.as_bytes());
+            -1
+        }
+        Err(_) => {
             write_c_err_buf(err_buf, err_cap, fallback_err);
             -1
         }
@@ -307,33 +301,30 @@ unsafe extern "C" fn jsi_invoke_module(
     let inst = &*(ctx as *const AndroidDirectInstance);
     let Some(mut env) = inst.env() else { return -1 };
     let m = METHODS.get().unwrap();
-    let Ok(jm) = env.new_string(CStr::from_ptr(mod_name).to_string_lossy().as_ref()) else {
-        return -1;
-    };
-    let Ok(jf) = env.new_string(CStr::from_ptr(meth_name).to_string_lossy().as_ref()) else {
-        return -1;
-    };
-    let args_val = JsiValue::from_raw(args);
-    let ja = jsi_value_to_jobject(&mut env, &args_val, 0);
-    let res = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
-        m.invoke_module_jsi,
-        ReturnType::Object,
-        &[
-            JValue::Int(req_id as jint).as_jni(),
-            JValue::Object(&jm).as_jni(),
-            JValue::Object(&jf).as_jni(),
-            JValue::Object(&ja).as_jni(),
-        ],
-    );
-    let _ = env.delete_local_ref(ja);
-    unpack_jsi_call_result(
+    invoke_jsi(
         &mut env,
-        res,
         out_result,
         err_buf,
         err_cap,
         b"module call failed",
+        |env| {
+            let jm = env.new_string(CStr::from_ptr(mod_name).to_string_lossy().as_ref())?;
+            let jf = env.new_string(CStr::from_ptr(meth_name).to_string_lossy().as_ref())?;
+            let args_val = JsiValue::from_raw(args);
+            let ja = jsi_value_to_jobject(env, &args_val, 0)?;
+            env.call_method_unchecked(
+                inst.host_ref.as_obj(),
+                m.invoke_module_jsi,
+                ReturnType::Object,
+                &[
+                    JValue::Int(req_id as jint).as_jni(),
+                    JValue::Object(&jm).as_jni(),
+                    JValue::Object(&jf).as_jni(),
+                    JValue::Object(&ja).as_jni(),
+                ],
+            )?
+            .l()
+        },
     )
 }
 
@@ -357,50 +348,46 @@ unsafe extern "C" fn jsi_invoke_view_command(
     } else {
         std::ptr::null_mut()
     };
-    let view = if node.is_null() {
-        JObject::null()
-    } else {
-        inst.view(&mut env, (*node).view)
-    };
-    let v = env.auto_local(view);
-    let vn = if view_name.is_null() {
-        ""
-    } else {
-        CStr::from_ptr(view_name).to_str().unwrap_or("")
-    };
-    let cn = if cmd_name.is_null() {
-        ""
-    } else {
-        CStr::from_ptr(cmd_name).to_str().unwrap_or("")
-    };
-    let Ok(jvn) = env.new_string(vn) else {
-        return -1;
-    };
-    let Ok(jcn) = env.new_string(cn) else {
-        return -1;
-    };
-    let args_val = JsiValue::from_raw(args);
-    let ja = jsi_value_to_jobject(&mut env, &args_val, 0);
-    let res = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
-        m.invoke_view_command_jsi,
-        ReturnType::Object,
-        &[
-            JValue::Object(&v).as_jni(),
-            JValue::Long(target_key as jlong).as_jni(),
-            JValue::Object(&jvn).as_jni(),
-            JValue::Object(&jcn).as_jni(),
-            JValue::Object(&ja).as_jni(),
-        ],
-    );
-    let _ = env.delete_local_ref(ja);
-    unpack_jsi_call_result(
+    invoke_jsi(
         &mut env,
-        res,
         out_result,
         err_buf,
         err_cap,
         b"view command failed",
+        |env| {
+            let view = if node.is_null() {
+                JObject::null()
+            } else {
+                inst.try_view(env, (*node).view)?
+            };
+            let vn = if view_name.is_null() {
+                ""
+            } else {
+                CStr::from_ptr(view_name).to_str().unwrap_or("")
+            };
+            let cn = if cmd_name.is_null() {
+                ""
+            } else {
+                CStr::from_ptr(cmd_name).to_str().unwrap_or("")
+            };
+            let jvn = env.new_string(vn)?;
+            let jcn = env.new_string(cn)?;
+            let args_val = JsiValue::from_raw(args);
+            let ja = jsi_value_to_jobject(env, &args_val, 0)?;
+            env.call_method_unchecked(
+                inst.host_ref.as_obj(),
+                m.invoke_view_command_jsi,
+                ReturnType::Object,
+                &[
+                    JValue::Object(&view).as_jni(),
+                    JValue::Long(target_key as jlong).as_jni(),
+                    JValue::Object(&jvn).as_jni(),
+                    JValue::Object(&jcn).as_jni(),
+                    JValue::Object(&ja).as_jni(),
+                ],
+            )?
+            .l()
+        },
     )
 }
 
@@ -415,34 +402,29 @@ unsafe extern "C" fn jsi_fetch_start(
     let inst = &*(ctx as *const AndroidDirectInstance);
     let Some(mut env) = inst.env() else { return };
     let m = METHODS.get().unwrap();
-    let Ok(ju) = env.new_string(CStr::from_ptr(url).to_string_lossy().as_ref()) else {
-        return;
-    };
-    let Ok(jm) = env.new_string(CStr::from_ptr(method).to_string_lossy().as_ref()) else {
-        return;
-    };
-    let headers_val = JsiValue::from_raw(headers);
-    let jh = jsi_value_to_jobject(&mut env, &headers_val, 0);
-    let body_s = if body.is_null() {
-        ""
-    } else {
-        CStr::from_ptr(body).to_str().unwrap_or("")
-    };
-    let Ok(jb) = env.new_string(body_s) else {
-        let _ = env.delete_local_ref(jh);
-        return;
-    };
-    let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
-        m.fetch_start_jsi,
-        ReturnType::Primitive(Primitive::Void),
-        &[
-            JValue::Int(req_id as jint).as_jni(),
-            JValue::Object(&ju).as_jni(),
-            JValue::Object(&jm).as_jni(),
-            JValue::Object(&jh).as_jni(),
-            JValue::Object(&jb).as_jni(),
-        ],
-    );
-    let _ = env.delete_local_ref(jh);
+    let _ = env.with_local_frame(16, |env| -> Result<()> {
+        let ju = env.new_string(CStr::from_ptr(url).to_string_lossy().as_ref())?;
+        let jm = env.new_string(CStr::from_ptr(method).to_string_lossy().as_ref())?;
+        let headers_val = JsiValue::from_raw(headers);
+        let jh = jsi_value_to_jobject(env, &headers_val, 0)?;
+        let body_s = if body.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(body).to_str().unwrap_or("")
+        };
+        let jb = env.new_string(body_s)?;
+        env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.fetch_start_jsi,
+            ReturnType::Primitive(Primitive::Void),
+            &[
+                JValue::Int(req_id as jint).as_jni(),
+                JValue::Object(&ju).as_jni(),
+                JValue::Object(&jm).as_jni(),
+                JValue::Object(&jh).as_jni(),
+                JValue::Object(&jb).as_jni(),
+            ],
+        )?;
+        Ok(())
+    });
 }

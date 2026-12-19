@@ -20,7 +20,12 @@ internal fun BakeViewHost.unregisterViewImpl(id: Int) {
     if (id >= 0 && id < viewsById.size) {
         val view = viewsById[id]
         if (view != null) {
-            if (view is BakeScroll) view.scrollLimit = null
+            if (view is BakeImageView) view.releaseCallbacks()
+            if (view is BakeScroll) {
+                view.scrollLimit = null
+                view.setScrollDetailHandler(null)
+            }
+            if (view is BakeTextInput) view.setFocusHandlers(null, null)
             if (view is BakeRecyclerList) {
                 activeLists.remove(view)
                 pendingListSyncs.remove(view)
@@ -195,9 +200,11 @@ internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
         }
         return
     }
-    // Blur can synchronously move a hoisted dialog back to the page. Let that
-    // finish before removeView starts mutating the window's child array.
-    if (child.parent !== parent) child.findFocus()?.clearFocus()
+    // A hoisted dialog can move back to the page on blur. Outside a batch
+    // blur first. During a batch the native callback must wait for Rust.
+    if (child.parent !== parent) {
+        child.findFocus()?.let { focused -> batchRegistry.afterBatch { focused.clearFocus() } }
+    }
     (child.parent as? ViewGroup)?.removeView(child)
 }
 

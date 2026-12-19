@@ -10,6 +10,7 @@ import com.bakenative.BakeSvgView
 import com.bakenative.BakeControlView
 import com.bakenative.BakeRecyclerList
 import com.bakenative.BakeStickyHelper
+import com.bakenative.BakeText
 import com.bakenative.BakeTextInput
 import com.bakenative.BakeViewHost
 import com.bakenative.BakeWebView
@@ -41,7 +42,40 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
 
     private fun resolve(id: Long) = requireNotNull(lookup(id)) { "Unknown Android view $id" }
 
+    var generation = 0L
+        private set
+    var applying = false
+        private set
+
+    private val deferredActions = ArrayDeque<() -> Unit>()
+
+    fun afterBatch(action: () -> Unit) {
+        if (applying) deferredActions.addLast(action) else action()
+    }
+
+    private fun command(id: Long, action: (View) -> Unit) {
+        val target = resolve(id)
+        afterBatch { if (lookup(id) === target) action(target) }
+    }
+
+    private var draining = false
+
+    fun drainActions() {
+        check(!applying)
+        // An action can dispatch JS, whose own commit appends to the same FIFO.
+        if (draining) return
+        draining = true
+        try {
+            while (deferredActions.isNotEmpty()) deferredActions.removeFirst().invoke()
+        } finally {
+            deferredActions.clear()
+            draining = false
+        }
+    }
+
     fun reset() {
+        generation++
+        deferredActions.clear()
         while (slots.size() > 0) {
             val id = slots.keyAt(slots.size() - 1)
             lookup(id)?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
@@ -49,21 +83,34 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         }
         host.pendingCommit = false
         host.pagePointerNode = 0L
+        host.hoverPointerNode = 0L
         host.handlerBindings.clear()
         host.nodeViews.clear()
         host.viewNodePtrs.clear()
     }
 
     override fun commit(apply: () -> Unit) {
+        check(!applying) { "Nested Android batch" }
         val deferred = host.deferListSync
         host.deferListSync = true
+        applying = true
         try {
             apply()
+            host.deferListSync = deferred
+            if (!deferred && host.pendingListSyncs.isNotEmpty()) {
+                afterBatch { host.flushPendingListUpdates() }
+            }
+            host.onCommit()
+        } catch (failure: Throwable) {
+            deferredActions.clear()
+            throw failure
         } finally {
             host.deferListSync = deferred
+            applying = false
         }
-        if (!deferred) host.flushPendingListUpdates()
-        host.onCommit()
+        // Root bindings normally drain on return from JNI. Standalone calls
+        // (including teardown) must also leave the native stack first.
+        if (!deferred && deferredActions.isNotEmpty()) host.mainHandler.post { drainActions() }
     }
 
     override fun createView(view: Long, kind: HostNodeKind, customType: Int) {
@@ -120,7 +167,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         host.setFrame(resolve(view), x, y, w, h)
 
     override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) =
-        host.setScrollTo(resolve(view), x, y, animated)
+        command(view) { host.setScrollTo(it, x, y, animated) }
 
     override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) =
         setTransformDirect(view, transform, ox, oy)
@@ -130,7 +177,11 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     }
 
     override fun setOpacityDirect(view: Long, opacity: Float) {
-        resolve(view).alpha = opacity
+        when (val target = resolve(view)) {
+            is BakeControlView -> target.applyOpacity(opacity)
+            is BakeText -> target.applyOpacity(opacity)
+            else -> target.alpha = opacity
+        }
     }
 
     override fun setVisual(view: Long, visual: DecodedVisual) {
@@ -218,5 +269,5 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         with(a11y) { host.setA11yImpl(resolve(view), role, headingLevel, flags, label, value, testId, hint) }
     }
 
-    override fun setFocus(view: Long, focused: Boolean) = host.setFocus(resolve(view), focused)
+    override fun setFocus(view: Long, focused: Boolean) = command(view) { host.setFocus(it, focused) }
 }

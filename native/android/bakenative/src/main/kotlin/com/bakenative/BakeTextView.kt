@@ -103,6 +103,15 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     internal var visualOpacity: Float = 1f
 
+    internal fun applyOpacity(opacity: Float) {
+        val next = opacity.coerceIn(0f, 1f)
+        if (visualOpacity != next) {
+            visualOpacity = next
+            invalidate()
+        }
+        syncEffectsAlpha()
+    }
+
     private fun syncEffectsAlpha() {
         val targetAlpha = if (effectsOverlay?.isActive == true && visualOpacity > 0f && visualOpacity < 1f) {
             1f
@@ -143,6 +152,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     /** A content-only commit must preserve CSS extras cached by the native host. */
     internal fun applyRunFamily(family: String) {
+        if (fontFamilies.size > 1 && fontFamilies.first() == family) return
         if (fontFamilyCsv != family) {
             applyTextExtras(family, fontSynthesis, textShadowSpec, fontVariantNumeric, underlineOffsetDp)
         }
@@ -254,8 +264,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         borderStyle: Int,
     ) {
         box.applyVisual(bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle, overflowClip)
-        visualOpacity = opacity.coerceIn(0f, 1f)
-        syncEffectsAlpha()
+        applyOpacity(opacity)
         if (elevation != elevationPx) elevation = elevationPx
         val tz = if (zIndex == 0 && BakeStickyHelper.hasActiveSticky(this)) {
             BakeStickyHelper.stickyMinZPx(this)
