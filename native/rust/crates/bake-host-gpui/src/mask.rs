@@ -69,17 +69,18 @@ impl MaskCache {
         Some(data)
     }
 
-    pub(crate) fn get_or_insert_image(
+    pub(crate) fn get_cached_image(&mut self, key: u64) -> Option<Arc<RenderImage>> {
+        let hit = self.composited.get_mut(&key)?;
+        hit.used = true;
+        Some(hit.image.clone())
+    }
+
+    pub(crate) fn insert_image(
         &mut self,
         key: u64,
+        img: Arc<RenderImage>,
         window: &mut Window,
-        build: impl FnOnce() -> Option<Arc<RenderImage>>,
-    ) -> Option<Arc<RenderImage>> {
-        if let Some(hit) = self.composited.get_mut(&key) {
-            hit.used = true;
-            return Some(hit.image.clone());
-        }
-        let img = build()?;
+    ) -> Arc<RenderImage> {
         if self.composited.len() >= MAX_MASK_CACHE_ENTRIES {
             for (_, evicted) in self.composited.drain() {
                 let _ = window.drop_image(evicted.image);
@@ -92,11 +93,24 @@ impl MaskCache {
                 used: true,
             },
         );
-        Some(img)
+        img
+    }
+
+    pub(crate) fn get_or_insert_image(
+        &mut self,
+        key: u64,
+        window: &mut Window,
+        build: impl FnOnce() -> Option<Arc<RenderImage>>,
+    ) -> Option<Arc<RenderImage>> {
+        if let Some(hit) = self.get_cached_image(key) {
+            return Some(hit);
+        }
+        let img = build()?;
+        Some(self.insert_image(key, img, window))
     }
 }
 
-fn hash_mask_alpha_key(
+pub(crate) fn hash_mask_alpha_key(
     pw: u32,
     ph: u32,
     scale: f32,

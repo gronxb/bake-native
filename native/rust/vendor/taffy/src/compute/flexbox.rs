@@ -61,6 +61,8 @@ struct FlexItem {
     flex_grow: f32,
     /// Force a flex line break after this item (`<br>` in an inline paragraph).
     break_after: bool,
+    /// BAKE patch 17: preserve unclamped first baseline for CSS `vertical-align`.
+    unclamped_baseline: bool,
     /// Whether the item's used flex basis is definite (rather than derived from the item's content)
     flex_basis_is_definite: bool,
 
@@ -472,8 +474,9 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
 
     // 7. Determine the hypothetical cross size of each item.
     debug_log!("determine_hypothetical_cross_size");
+    let is_single_line = !constants.is_wrap && flex_lines.len() == 1;
     for line in &mut flex_lines {
-        determine_hypothetical_cross_size(tree, line, &constants, known_dimensions, available_space);
+        determine_hypothetical_cross_size(tree, line, &constants, known_dimensions, available_space, is_single_line);
     }
 
     // Calculate child baselines. This function is internally smart and only computes child baselines
@@ -936,6 +939,7 @@ fn generate_anonymous_flex_items(
                 flex_grow: child_style.flex_grow(),
                 flex_shrink: child_style.flex_shrink(),
                 break_after: child_style.flex_break_after(),
+                unclamped_baseline: child_style.bake_unclamped_baseline(),
                 flex_basis_is_definite: false,
                 flex_basis: 0.0,
                 inner_flex_basis: 0.0,
@@ -1359,9 +1363,13 @@ fn collect_flex_lines<'a>(
     // is derived from its own content (and is thus indefinite) then all items are collected into a
     // single flex line, unless a forced break (`<br>`) is present in a wrapping container.
     if !constants.is_wrap {
-        let mut lines = new_vec_with_capacity(1);
-        lines.push(FlexLine { items: flex_items.as_mut_slice(), cross_size: 0.0, offset_cross: 0.0 });
-        lines
+        if flex_items.iter().any(|c| c.break_after) {
+            split_forced_flex_lines(flex_items.as_mut_slice())
+        } else {
+            let mut lines = new_vec_with_capacity(1);
+            lines.push(FlexLine { items: flex_items.as_mut_slice(), cross_size: 0.0, offset_cross: 0.0 });
+            lines
+        }
     } else if !constants.known_main_size_is_definite {
         split_forced_flex_lines(flex_items.as_mut_slice())
     } else {
@@ -1394,7 +1402,16 @@ fn collect_flex_lines<'a>(
                 let mut lines = new_vec_with_capacity(flex_items.len());
                 let mut items = &mut flex_items[..];
                 while !items.is_empty() {
-                    let (line_items, rest) = items.split_at_mut(1);
+                    let take = if items.len() >= 2
+                        && !items[0].break_after
+                        && items[1].break_after
+                        && items[1].hypothetical_outer_size.main(constants.dir) <= 0.0
+                    {
+                        2
+                    } else {
+                        1
+                    };
+                    let (line_items, rest) = items.split_at_mut(take);
                     lines.push(FlexLine { items: line_items, cross_size: 0.0, offset_cross: 0.0 });
                     items = rest;
                 }
@@ -1420,6 +1437,12 @@ fn collect_flex_lines<'a>(
                             // So first item in the line does not contribute a gap to the line length
                             let gap_contribution = if idx == 0 { 0.0 } else { main_axis_gap };
                             line_length += child.hypothetical_outer_size.main(constants.dir) + gap_contribution;
+                            // A zero-width forced break (`<br>` or trailing newline) terminates the
+                            // current line and must never soft-wrap onto a fresh empty line when the
+                            // preceding item filled or exceeded the available width.
+                            if child.break_after && child.hypothetical_outer_size.main(constants.dir) <= 0.0 {
+                                return false;
+                            }
                             line_length > main_axis_available_space && idx != 0
                         })
                         .map(|(idx, _)| idx)
@@ -2119,10 +2142,11 @@ fn determine_hypothetical_cross_size(
     constants: &AlgoConstants,
     node_size: Size<Option<f32>>,
     available_space: Size<AvailableSpace>,
+    is_single_line: bool,
 ) {
     // If the flex container is single-line and has a definite cross size then that is the cross size of the
     // line, whatever the hypothetical cross sizes of the items are
-    let line_cross_size_is_known = !constants.is_wrap && node_size.cross(constants.dir).is_some();
+    let line_cross_size_is_known = is_single_line && node_size.cross(constants.dir).is_some();
 
     for child in line.items.iter_mut() {
         let padding_border_sum = (child.padding + child.border).cross_axis_sum(constants.dir);
@@ -2305,8 +2329,12 @@ fn calculate_children_base_lines(
                 child.last_baseline = baseline + child.margin.top;
                 continue;
             }
-            let baseline = child_first_baseline(measured_size_and_baselines.baselines.first, height, child.overflow.y)
-                .unwrap_or(height);
+            let baseline = if child.unclamped_baseline {
+                measured_size_and_baselines.baselines.first.unwrap_or(height)
+            } else {
+                child_first_baseline(measured_size_and_baselines.baselines.first, height, child.overflow.y)
+                    .unwrap_or(height)
+            };
 
             child.baseline = baseline + child.margin.top;
         }
@@ -2322,7 +2350,7 @@ fn calculate_children_base_lines(
 fn calculate_cross_size(flex_lines: &mut [FlexLine], node_size: Size<Option<f32>>, constants: &AlgoConstants) {
     // If the flex container is single-line and has a definite cross size,
     // the cross size of the flex line is the flex container’s inner cross size.
-    if !constants.is_wrap && node_size.cross(constants.dir).is_some() {
+    if !constants.is_wrap && flex_lines.len() == 1 && node_size.cross(constants.dir).is_some() {
         let cross_axis_padding_border = constants.content_box_inset.cross_axis_sum(constants.dir);
         let cross_min_size = constants.min_size.cross(constants.dir);
         let cross_max_size = constants.max_size.cross(constants.dir);
@@ -2367,7 +2395,7 @@ fn calculate_cross_size(flex_lines: &mut [FlexLine], node_size: Size<Option<f32>
 
         // If the flex container is single-line, then clamp the line’s cross-size to be within the container’s computed min and max cross sizes.
         // Note that if CSS 2.1’s definition of min/max-width/height applied more generally, this behavior would fall out automatically.
-        if !constants.is_wrap {
+        if !constants.is_wrap && flex_lines.len() == 1 {
             let cross_axis_padding_border = constants.content_box_inset.cross_axis_sum(constants.dir);
             let cross_min_size = constants.min_size.cross(constants.dir);
             let cross_max_size = constants.max_size.cross(constants.dir);
@@ -2847,8 +2875,11 @@ fn calculate_flex_item(
         + item.margin.cross_start(direction)
         + cross_relative_inset;
 
-    let inner_baseline =
-        child_first_baseline(layout_output.baselines.first, size.height, item.overflow.y).unwrap_or(size.height);
+    let inner_baseline = if item.unclamped_baseline {
+        layout_output.baselines.first.unwrap_or(size.height)
+    } else {
+        child_first_baseline(layout_output.baselines.first, size.height, item.overflow.y).unwrap_or(size.height)
+    };
     // OCT patch 7: where the item's last baseline is (the container's last baseline).
     let inner_last_baseline =
         child_last_baseline(layout_output.baselines, size.height, item.overflow.y).unwrap_or(size.height);

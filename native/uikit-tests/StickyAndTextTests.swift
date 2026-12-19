@@ -28,6 +28,32 @@ final class StickyAndTextTests: XCTestCase {
     }
   }
 
+  func testZIndexAutoPositionedOverlayHitsAboveFollowingText() {
+    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 240, height: 60))
+    let overlay = BakeView(frame: container.bounds)
+    let underText = BakeText(frame: container.bounds)
+    underText.isUserInteractionEnabled = true
+
+    var posVis = bake_applied_visual()
+    posVis.opacity = 1
+    posVis.border_curve = 0x04
+    overlay.applyVisual(posVis)
+
+    var flowVis = bake_applied_visual()
+    flowVis.opacity = 1
+    underText.applyVisual(flowVis)
+
+    // DOM order: positioned overlay FIRST, normal-flow text SECOND.
+    container.addSubview(overlay)
+    container.addSubview(underText)
+
+    XCTAssertGreaterThan(overlay.layer.zPosition, underText.layer.zPosition)
+    XCTAssertTrue(
+      container.hitTest(CGPoint(x: 120, y: 30), with: nil) === overlay,
+      "z-index: auto positioned overlay must receive hits before following normal-flow text"
+    )
+  }
+
   func testPageExposesAndHitsAPopoverOutsideItsEmptyAnchor() {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let page = root.pageContentViewForTesting

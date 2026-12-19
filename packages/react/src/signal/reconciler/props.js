@@ -144,16 +144,31 @@ export function syncAttributes(bn, handle, meta, props) {
   }
 }
 
-export function applyHtmlSizeAttrs(type, props, styleMap) {
-  if (type !== 'img' && type !== 'Image' && type !== 'svg') return;
-  if (!styleMap.has(STYLE_KEY.width) && props.width !== undefined && props.width !== null) {
+const EXTRA_WIDTH_RE = /(?:^|;)\s*(?:width|inline-size)\s*:/i;
+const EXTRA_HEIGHT_RE = /(?:^|;)\s*(?:height|block-size)\s*:/i;
+
+export function applyHtmlSizeAttrs(type, props, styleMap, extraCss = undefined) {
+  if (type !== 'img' && type !== 'Image' && type !== 'svg') return styleMap;
+  const extra = extraCss ?? encodeExtraInlineCss(props.style);
+  const hasInlineWidth = styleMap.has(STYLE_KEY.width) || (extra.length > 0 && EXTRA_WIDTH_RE.test(extra));
+  const hasInlineHeight = styleMap.has(STYLE_KEY.height) || (extra.length > 0 && EXTRA_HEIGHT_RE.test(extra));
+  if (!hasInlineWidth && props.width !== undefined && props.width !== null) {
     const d = parseDim(props.width);
     if (d && Number.isFinite(d.value) && d.value > 0) styleMap.set(STYLE_KEY.width, d);
   }
-  if (!styleMap.has(STYLE_KEY.height) && props.height !== undefined && props.height !== null) {
+  if (!hasInlineHeight && props.height !== undefined && props.height !== null) {
     const d = parseDim(props.height);
     if (d && Number.isFinite(d.value) && d.value > 0) styleMap.set(STYLE_KEY.height, d);
   }
+  return styleMap;
+}
+
+function resolveStyleMapWithHtmlSizeAttrs(type, props, extraCss) {
+  const encoded = encodePropsStyles(props);
+  if ((type !== 'img' && type !== 'Image' && type !== 'svg') || (props.width == null && props.height == null)) {
+    return encoded;
+  }
+  return applyHtmlSizeAttrs(type, props, new Map(encoded), extraCss);
 }
 
 export function applyInitialOrHydratedProps(state, bn, handle, type, props) {
@@ -181,14 +196,13 @@ export function applyInitialOrHydratedProps(state, bn, handle, type, props) {
     meta.className = s;
   }
 
-  const styleMap = encodePropsStyles(props);
-  applyHtmlSizeAttrs(type, props, styleMap);
+  const extraCss = encodeExtraInlineCss(props.style);
+  const styleMap = resolveStyleMapWithHtmlSizeAttrs(type, props, extraCss);
   for (const [keyId, entry] of styleMap.entries()) {
     bn.style(handle, keyId, entry.value, entry.unit);
   }
   meta.styleMap = styleMap;
 
-  const extraCss = encodeExtraInlineCss(props.style);
   if (extraCss !== meta.extraStyle) {
     if (typeof bn.attr === 'function') bn.attr(handle, 'style', extraCss || null);
     meta.extraStyle = extraCss;
@@ -257,8 +271,8 @@ export function applyUpdatedProps(state, bn, handle, type, prevProps, nextProps)
   }
 
   const prevMap = meta.styleMap || encodePropsStyles(prevProps);
-  const nextMap = encodePropsStyles(nextProps);
-  applyHtmlSizeAttrs(type, nextProps, nextMap);
+  const nextExtraCss = encodeExtraInlineCss(nextProps.style);
+  const nextMap = resolveStyleMapWithHtmlSizeAttrs(type, nextProps, nextExtraCss);
 
   for (const [keyId, nextEntry] of nextMap.entries()) {
     const prevEntry = prevMap.get(keyId);
@@ -273,7 +287,6 @@ export function applyUpdatedProps(state, bn, handle, type, prevProps, nextProps)
   }
   meta.styleMap = nextMap;
 
-  const nextExtraCss = encodeExtraInlineCss(nextProps.style);
   if (nextExtraCss !== meta.extraStyle) {
     if (typeof bn.attr === 'function') bn.attr(handle, 'style', nextExtraCss || null);
     meta.extraStyle = nextExtraCss;

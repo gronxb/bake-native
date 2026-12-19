@@ -4,13 +4,15 @@ use taffy::prelude::{AvailableSpace, LengthPercentage, LengthPercentageAuto, Siz
 use taffy::LayoutOutput;
 
 use super::inline::{
-    atomic_inline_label, flex_text_offset, inline_role, text_first_baseline,
-    vertical_align_baseline_shift, InlineRole,
+    atomic_inline_label, flex_text_offset, inline_role, is_block_container_for_inline,
+    is_inline_level_child, text_first_baseline, InlineRole,
 };
+use super::vertical_align::{vertical_align_baseline_shift, vertical_align_delta};
 use crate::doc::{HostCallbacks, StyledFontMetricsFn};
 use crate::node::Node;
 use crate::tags::{
-    Tag, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
+    Tag, DISPLAY_CONTENTS, DISPLAY_INLINE, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX,
+    VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
 };
 
 /// Width constraint passed to the text measure callback so `MinContent` measures
@@ -284,7 +286,7 @@ where
 
     // Leaf container elements with direct own text (e.g. `Tag::Div` populated via `doc.set_text`)
     // must measure that text so shrink-to-fit inline-block/inline-flex boxes do not collapse to 0px.
-    let has_own_text = node.effective_view_kind() == VIEW_KIND_VIEW
+    let has_own_text = matches!(node.effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_SCROLL)
         && node.children.is_empty()
         && node.text.as_deref().is_some_and(|s| !s.is_empty());
     if node.effective_view_kind() != VIEW_KIND_TEXT && !has_own_text {
@@ -303,7 +305,9 @@ where
     }
 }
 
-/// Populates first/last baselines and CSS `vertical-align` shifts on a laid-out leaf box.
+/// Populates intrinsic first/last baselines on a laid-out leaf box.
+/// CSS `vertical-align` shifts run afterward via [`apply_node_vertical_align`] for both leaf and
+/// container nodes.
 pub(super) fn apply_leaf_baselines(
     text_ptr: *mut Node,
     parent_w: Option<f32>,
@@ -321,7 +325,6 @@ pub(super) fn apply_leaf_baselines(
         && (matches!(node_ref.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
             || super::inline::is_inline_replaced(node_ref))
         && node_ref.children.is_empty();
-    let mut own_line_h = node_ref.computed.inherited.line_height;
     if is_empty_atomic {
         // CSS 2.2 §10.8.1: an inline-block with no in-flow line boxes uses its
         // bottom margin edge as its baseline.
@@ -330,7 +333,6 @@ pub(super) fn apply_leaf_baselines(
     } else if let Some((b, line_h)) =
         unsafe { text_first_baseline(text_ptr, env.host, env.styled_font_metrics, env.dpr) }
     {
-        own_line_h = line_h;
         let lp = |v: LengthPercentage| {
             let raw = v.into_raw();
             match raw.tag() {
@@ -356,36 +358,163 @@ pub(super) fn apply_leaf_baselines(
         out.baselines.first = Some(top + offset + b);
         out.baselines.last = Some(top + offset + b + (lines - 1.0) * line_h);
     }
-    // Apply CSS `vertical-align` shifts inside an `InlineRole::Paragraph`.
-    if let Some(css) = node_ref.css_computed.as_deref() {
-        use bake_css::CssVerticalAlign;
-        let va = css.vertical_align;
-        if !matches!(
-            va,
-            CssVerticalAlign::Baseline | CssVerticalAlign::Top | CssVerticalAlign::Bottom
-        ) {
-            let parent = node_ref.parent;
-            let in_para = !parent.is_null() && unsafe { inline_role(parent) == InlineRole::Paragraph };
-            if in_para {
-                let p_inh = unsafe { (*parent).computed.inherited };
-                let p_metrics = unsafe {
-                    env.host
-                        .query_node_font_metrics(env.styled_font_metrics, parent)
+}
+
+/// Applies CSS 2.2 §10.8.1 inline-block baseline synthesis and CSS `vertical-align` shifts on
+/// **every** laid-out node (both leaves and non-leaf containers such as `inline-block` /
+/// `inline-flex` wrappers containing an `<svg>` or nested inline elements).
+pub(super) fn apply_node_vertical_align(
+    node_ptr: *mut Node,
+    parent_w: Option<f32>,
+    style: &Style,
+    env: LayoutEnv,
+    out: &mut LayoutOutput,
+) {
+    if node_ptr.is_null() {
+        return;
+    }
+    // SAFETY: node_ptr and its ancestors are alive for the duration of compute() on the main thread.
+    let node_ref = unsafe { &*node_ptr };
+    let mut layout_parent = node_ref.parent;
+    unsafe {
+        while !layout_parent.is_null() && (*layout_parent).computed.display == DISPLAY_CONTENTS {
+            layout_parent = (*layout_parent).parent;
+        }
+    }
+    if layout_parent.is_null() {
+        return;
+    }
+    let in_para = unsafe {
+        inline_role(layout_parent) == InlineRole::Paragraph
+            || (is_block_container_for_inline(&*layout_parent) && is_inline_level_child(node_ptr))
+    };
+    if !in_para {
+        return;
+    }
+
+    let resolve_lpa = |v: LengthPercentageAuto| {
+        let raw = v.into_raw();
+        if raw.is_plain_calc() {
+            taffy::resolve_length_percentage_calc(raw.calc_value(), parent_w.unwrap_or(0.0))
+        } else {
+            match raw.tag() {
+                taffy::CompactLength::LENGTH_TAG => raw.value(),
+                taffy::CompactLength::PERCENT_TAG => parent_w.map_or(0.0, |w| w * raw.value()),
+                _ => 0.0,
+            }
+        }
+    };
+    let mt = resolve_lpa(style.margin.top);
+    let mb = resolve_lpa(style.margin.bottom);
+
+    let is_iblk = node_ref.computed.display == DISPLAY_INLINE_BLOCK;
+    let is_overflow_clipped =
+        node_ref.computed.overflow_x != 0 || node_ref.computed.overflow_y != 0;
+    let is_replaced = super::inline::is_inline_replaced(node_ref);
+    let is_empty_atomic = node_ref.text.as_deref().map_or(true, str::is_empty)
+        && (matches!(node_ref.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+            || is_replaced)
+        && node_ref.children.is_empty();
+
+    let base_b = if is_replaced || is_empty_atomic || (is_iblk && is_overflow_clipped) {
+        out.size.height + mb
+    } else if is_iblk {
+        out.baselines
+            .last
+            .or(out.baselines.first)
+            .unwrap_or(out.size.height + mb)
+    } else {
+        out.baselines.first.unwrap_or(out.size.height + mb)
+    };
+
+    let (va, va_length) = node_ref
+        .css_computed
+        .as_deref()
+        .map_or((bake_css::CssVerticalAlign::Baseline, bake_css::Length::Auto), |c| {
+            (c.vertical_align, c.vertical_align_length)
+        });
+
+    use bake_css::CssVerticalAlign;
+    match va {
+        CssVerticalAlign::Top | CssVerticalAlign::Bottom => {}
+        CssVerticalAlign::Baseline => {
+            // CSS 2.2 §10.8.1: `inline-block` uses its last line box's baseline, or bottom margin
+            // edge when `overflow != visible` or empty; inline replaced boxes also use bottom margin edge.
+            if (is_iblk
+                && (is_overflow_clipped
+                    || out.baselines.last.is_some()
+                    || (is_empty_atomic && mb != 0.0)))
+                || (is_replaced && mb != 0.0)
+            {
+                out.baselines.first = Some(base_b);
+            }
+        }
+        CssVerticalAlign::Middle
+        | CssVerticalAlign::Sub
+        | CssVerticalAlign::Super
+        | CssVerticalAlign::TextTop
+        | CssVerticalAlign::TextBottom
+        | CssVerticalAlign::Length => {
+            let p_inh = unsafe { (*layout_parent).computed.inherited };
+            let p_metrics = unsafe {
+                env.host
+                    .query_node_font_metrics(env.styled_font_metrics, layout_parent)
+            }
+            .map(|pm| (pm.ascent, pm.descent));
+            let shifted = if node_ref.computed.display == DISPLAY_INLINE && !is_replaced {
+                // Non-atomic `display: inline` box (leaf text or inline container): CSS 2.2 §10.8.1
+                // aligns by the element's own font line-box bounds (ignoring vertical margins and
+                // children's bounding height), matching `inline_ifc` line-box alignment.
+                let own_font = unsafe { env.host.query_line_font(env.styled_font_metrics, node_ptr) };
+                let (own_above, own_below, own_lh) = match own_font {
+                    Some((m, lh)) => {
+                        let ab = m.baseline_in(lh, env.dpr);
+                        (ab, lh - ab, lh)
+                    }
+                    None => {
+                        let lh = if node_ref.computed.inherited.line_height > 0.0 {
+                            node_ref.computed.inherited.line_height
+                        } else {
+                            out.size.height
+                        };
+                        (base_b, lh - base_b, lh)
+                    }
+                };
+                if matches!(va, CssVerticalAlign::TextTop | CssVerticalAlign::TextBottom)
+                    && p_metrics.is_none()
+                {
+                    base_b
+                } else {
+                    let delta = vertical_align_delta(
+                        va,
+                        va_length,
+                        own_above,
+                        own_below,
+                        own_lh,
+                        p_inh.font_size,
+                        p_metrics.unwrap_or((0.0, 0.0)),
+                        env.dpr,
+                    );
+                    base_b - delta
                 }
-                .map(|pm| (pm.ascent, pm.descent));
-                let base_b = out.baselines.first.unwrap_or(out.size.height);
-                let shifted = vertical_align_baseline_shift(
+            } else {
+                let own_line_h =
+                    unsafe { env.host.query_line_font(env.styled_font_metrics, node_ptr) }
+                        .map_or(node_ref.computed.inherited.line_height, |(_, lh)| lh);
+                vertical_align_baseline_shift(
                     va,
-                    css.vertical_align_length,
+                    va_length,
                     base_b,
                     out.size.height,
+                    mt,
+                    mb,
                     own_line_h,
                     p_inh.font_size,
                     p_metrics,
                     env.dpr,
-                );
-                out.baselines.first = Some(shifted);
-            }
+                )
+            };
+            out.baselines.first = Some(shifted);
         }
     }
 }

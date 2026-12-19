@@ -9,6 +9,7 @@ pub(crate) enum Decoration {
     Gradient {
         bg: Rare<BackgroundStyle>,
         radii: [f32; 4],
+        origin_insets: [f32; 4],
         background: u32,
     },
     Rounded {
@@ -29,9 +30,10 @@ impl Decoration {
             Self::Gradient {
                 bg,
                 radii,
+                origin_insets,
                 background,
             } => {
-                let mut img = crate::gradients::raster(bg, w, h, scale);
+                let mut img = crate::gradients::raster_with_insets(bg, w, h, scale, *origin_insets);
                 let bg_a = ((background >> 24) & 0xFF) as u32;
                 if bg_a > 0 {
                     let bg_r = ((background >> 16) & 0xFF) as u32;
@@ -272,11 +274,123 @@ mod tests {
                 bake_css::GradientStop { color: bake_css::Rgba::WHITE, position: None },
             ],
         });
-        let grad = Decoration::Gradient { bg, radii: [10.0; 4], background: 0 };
+        let grad = Decoration::Gradient { bg, radii: [10.0; 4], origin_insets: [0.0; 4], background: 0 };
         let image = grad.raster(32, 32, 1.0).unwrap();
         assert_eq!(image.get_pixel(0, 0)[3], 0);
         assert_eq!(image.get_pixel(31, 0)[3], 0);
         assert_eq!(image.get_pixel(16, 16)[3], 255);
+    }
+
+    #[test]
+    fn sized_bottom_gradient_decoration_paints_only_4px_strip_over_background_color() {
+        let mut bg = Rare::<BackgroundStyle>::new();
+        {
+            let w = bg.write();
+            w.background_gradient = Some(bake_css::LinearGradient {
+                direction: bake_css::GradientDirection::Angle(90.0),
+                stops: vec![
+                    bake_css::GradientStop {
+                        color: bake_css::Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
+                        position: None,
+                    },
+                    bake_css::GradientStop {
+                        color: bake_css::Rgba { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
+                        position: None,
+                    },
+                ],
+            });
+            w.background_size =
+                bake_css::CssBackgroundSize::Explicit(bake_css::Length::Percent(100.0), bake_css::Length::Px(4.0));
+            w.background_position = bake_css::CssImagePosition {
+                x: bake_css::Length::Percent(0.0),
+                y: bake_css::Length::Percent(100.0),
+            };
+            w.background_repeat = bake_css::CssBackgroundRepeat { x: false, y: false };
+        }
+        let grad = Decoration::Gradient {
+            bg,
+            radii: [0.0; 4],
+            origin_insets: [0.0; 4],
+            background: 0xFFF1_F5F9,
+        };
+        let image = grad.raster(80, 40, 1.0).unwrap();
+        // Straight BGRA8: #f1f5f9 => [0xF9, 0xF5, 0xF1, 0xFF].
+        assert_eq!(image.get_pixel(40, 10).0, [0xF9, 0xF5, 0xF1, 0xFF]);
+        assert_eq!(image.get_pixel(40, 35).0, [0xF9, 0xF5, 0xF1, 0xFF]);
+        // Bottom 4px band (y=36..40): left is red (B<25, R>230), right is blue (B>230, R<25).
+        let bl = image.get_pixel(1, 38).0;
+        let br = image.get_pixel(78, 38).0;
+        assert!(bl[2] > 230 && bl[0] < 25 && bl[3] == 255, "expected red at bottom-left, got {bl:?}");
+        assert!(br[0] > 230 && br[2] < 25 && br[3] == 255, "expected blue at bottom-right, got {br:?}");
+    }
+
+    #[test]
+    fn transparent_border_insets_padding_box_gradient_origin_to_y_4_8() {
+        use std::collections::HashMap;
+        use bake_core::doc::{Doc, HostCallbacks};
+        use bake_core::tags::Tag;
+
+        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        unsafe {
+            doc.load_stylesheet(
+                ".tborder { box-sizing: border-box; width: 80px; height: 40px; \
+                 border: 4px solid transparent; background-color: #f1f5f9; \
+                 background-image: linear-gradient(90deg, #ff0000, #0000ff); \
+                 background-size: 100% 4px; background-position: top; background-repeat: no-repeat; }",
+            );
+            let node = doc.create_node(Tag::Div);
+            doc.set_class_list(node, "tborder");
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            doc.commit(390.0, 844.0);
+
+            let scene = crate::scene::build_scene_frame(&doc, &HashMap::new(), &HashMap::new());
+            let rec = scene
+                .records
+                .iter()
+                .find(|r| r.css_background.background_gradient.is_some())
+                .expect("gradient paint record");
+            assert!(!rec.has_visible_border(), "transparent border is not visible");
+            let origin_insets = crate::element::border_insets_for_padding_box(rec);
+            assert_eq!(origin_insets, [4.0; 4]);
+
+            // 1. Direct GPUI Decoration::Gradient path: 4px strip sits at y=4..8, not y=0..4.
+            let grad = Decoration::Gradient {
+                bg: rec.css_background.clone(),
+                radii: [0.0; 4],
+                origin_insets,
+                background: rec.bg_argb,
+            };
+            let image = grad.raster(80, 40, 1.0).unwrap();
+            let slate_bgra = [0xF9u8, 0xF5, 0xF1, 0xFF];
+            assert_eq!(image.get_pixel(6, 2).0, slate_bgra, "y=0..4 under transparent border must stay slate");
+            let strip_left = image.get_pixel(6, 6).0;
+            let strip_right = image.get_pixel(73, 6).0;
+            assert!(strip_left[2] > 230 && strip_left[0] < 25, "expected red at (6,6), got {strip_left:?}");
+            assert!(strip_right[0] > 230 && strip_right[2] < 25, "expected blue at (73,6), got {strip_right:?}");
+            assert_eq!(image.get_pixel(40, 20).0, slate_bgra, "body below y=8 must stay slate");
+
+            // 2. GPUI BoxEffectSpec path (e.g. with box-shadow): border_widths preserves [4.0; 4] with border_color = 0.
+            let fx_spec = crate::effects::BoxEffectSpec {
+                w: 80.0,
+                h: 40.0,
+                radii: [0.0; 4],
+                border_widths: origin_insets,
+                border_color: 0,
+                bg_argb: rec.bg_argb,
+                text_color_argb: rec.text_color_argb,
+                background_clip: rec.background_clip,
+                css_background: rec.css_background.clone(),
+                css_effects: rec.css_effects.clone(),
+                children: Vec::new(),
+                clip_children: false,
+                ua_focus_ring: false,
+            };
+            let fx_img = crate::effects::raster_box_effects_subpixel(&fx_spec, 1.0, 0, 0).unwrap();
+            assert_eq!(fx_img.get_pixel(6, 2).0, slate_bgra);
+            let fx_left = fx_img.get_pixel(6, 6).0;
+            assert!(fx_left[2] > 230 && fx_left[0] < 25, "expected red in effects path at (6,6), got {fx_left:?}");
+            assert_eq!(fx_img.get_pixel(40, 20).0, slate_bgra);
+        }
     }
 
     #[test]

@@ -734,6 +734,9 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// OCT patch 4: the node is laid out by the caller's [`InlineHook`](crate::tree::InlineHook)
     /// (oct-layout: an inline formatting context). Other nodes never reach the hook.
     pub bake_inline: bool,
+    /// BAKE patch 17: bypass flex scroll-container baseline clamping for inline-level boxes whose
+    /// first baseline was explicitly shifted by CSS `vertical-align` or CSS 2.2 §10.8.1.
+    pub bake_unclamped_baseline: bool,
     /// Should size styles apply to the content box or the border box of the node
     pub box_sizing: BoxSizing,
     /// Sets the direction of text, table and grid columns, and horizontal overflow.
@@ -900,6 +903,7 @@ impl<S: CheapCloneStr> Style<S> {
         item_is_replaced: false,
         item_is_compressible_replaced: false,
         bake_inline: false,
+        bake_unclamped_baseline: false,
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
         overflow: Point { x: Overflow::Visible, y: Overflow::Visible },
@@ -1396,6 +1400,10 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
     fn flex_break_after(&self) -> bool {
         self.flex_break_after
     }
+    #[inline(always)]
+    fn bake_unclamped_baseline(&self) -> bool {
+        self.bake_unclamped_baseline
+    }
 }
 
 #[cfg(feature = "flexbox")]
@@ -1419,6 +1427,10 @@ impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
     #[inline(always)]
     fn flex_break_after(&self) -> bool {
         (*self).flex_break_after()
+    }
+    #[inline(always)]
+    fn bake_unclamped_baseline(&self) -> bool {
+        (*self).bake_unclamped_baseline()
     }
 }
 
@@ -1680,6 +1692,7 @@ mod tests {
             item_is_replaced: false,
             item_is_compressible_replaced: false,
             bake_inline: false,
+            bake_unclamped_baseline: false,
             box_sizing: Default::default(),
             #[cfg(feature = "float_layout")]
             float: Default::default(),

@@ -19,8 +19,11 @@ import {
   TAG_NAMES,
   UNIT_AUTO,
   UNIT_DEG,
+  UNIT_EM,
+  UNIT_FR,
   UNIT_PERCENT,
   UNIT_POINT,
+  UNIT_REM,
   UNIT_VH,
   UNIT_VW,
   encodeExtraInlineCss,
@@ -361,6 +364,111 @@ test('signal-driver forwards inline CSS env()/calc()/max()/min()/clamp()/var() v
   );
   assert.equal(handle.attrs.has('style'), false);
   assert.equal(handle.styles.get(STYLE_KEY.paddingTop).value, 20);
+});
+
+test('signal-driver routes inline CSS logical properties via style attr in declaration order and clears on update', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  const elementFn = (id) => ({ id });
+
+  session.applyBatch(
+    {
+      commands: [
+        {
+          op: 'create',
+          id: 1,
+          type: 'div',
+          props: {
+            dir: 'rtl',
+            style: {
+              paddingLeft: 4,
+              paddingInlineStart: 24,
+              marginBlock: '6px 14px',
+              insetInlineStart: 12,
+              opacity: 0.9,
+            },
+          },
+        },
+        { op: 'insert', id: 1, parent: null },
+      ],
+    },
+    root,
+    elementFn,
+  );
+
+  const handle = session.getHandle(1);
+  assert.ok(handle);
+  assert.equal(handle.attrs.get('dir'), 'rtl');
+  assert.equal(handle.styles.get(STYLE_KEY.opacity).value, 0.9);
+  // Conflicting physical padding/inset keys are delegated to the style attr, not numeric styles
+  assert.equal(handle.styles.has(STYLE_KEY.paddingLeft), false);
+  assert.equal(handle.styles.has(STYLE_KEY.left), false);
+  assert.equal(
+    handle.attrs.get('style'),
+    'padding-left:4px;padding-inline-start:24px;margin-block:6px 14px;inset-inline-start:12px;',
+  );
+
+  // Updating logical value updates the style attribute cleanly
+  session.applyBatch(
+    {
+      commands: [
+        {
+          op: 'update',
+          id: 1,
+          props: {
+            dir: 'rtl',
+            style: { paddingInline: '8px 24px', opacity: 0.9 },
+          },
+        },
+      ],
+    },
+    root,
+    elementFn,
+  );
+  assert.equal(handle.attrs.get('style'), 'padding-inline:8px 24px;');
+
+  // Removing logical props clears the style attribute and restores numeric fast path
+  session.applyBatch(
+    {
+      commands: [
+        {
+          op: 'update',
+          id: 1,
+          props: {
+            dir: 'ltr',
+            style: { paddingLeft: 10, opacity: 0.9 },
+          },
+        },
+      ],
+    },
+    root,
+    elementFn,
+  );
+  assert.equal(handle.attrs.get('dir'), 'ltr');
+  assert.equal(handle.attrs.has('style'), false);
+  assert.equal(handle.styles.get(STYLE_KEY.paddingLeft).value, 10);
+
+  // Transitioning from physical back to logical unsets numeric STYLE_KEY.paddingLeft and sets style attr
+  session.applyBatch(
+    {
+      commands: [
+        {
+          op: 'update',
+          id: 1,
+          props: {
+            dir: 'rtl',
+            style: { paddingInlineStart: 24, opacity: 0.9 },
+          },
+        },
+      ],
+    },
+    root,
+    elementFn,
+  );
+  assert.equal(handle.attrs.get('dir'), 'rtl');
+  assert.equal(handle.styles.has(STYLE_KEY.paddingLeft), false);
+  assert.equal(handle.attrs.get('style'), 'padding-inline-start:24px;');
 });
 
 test('textarea rows are forwarded on mount and reset when omitted', () => {
@@ -1751,6 +1859,33 @@ test('style-keys maps dvh/svh/lvh to UNIT_VH and dvw/svw/lvw to UNIT_VW', () => 
   assert.deepEqual(m.get(STYLE_KEY.width), { value: 100, unit: UNIT_VW });
   assert.deepEqual(m.get(STYLE_KEY.minWidth), { value: 40, unit: UNIT_VW });
   assert.deepEqual(m.get(STYLE_KEY.maxWidth), { value: 80, unit: UNIT_VW });
+});
+
+test('style-keys encodes inline justifySelf keywords matching bake-core codes', () => {
+  const cases = [
+    ['auto', 0],
+    ['stretch', 1],
+    ['start', 2],
+    ['flex-start', 2],
+    ['end', 3],
+    ['flex-end', 3],
+    ['center', 4],
+    ['baseline', 5],
+    ['first baseline', 5],
+    ['normal', 6],
+    ['last baseline', 7],
+    ['last-baseline', 7],
+    ['self-start', 8],
+    ['self-end', 9],
+    ['left', 10],
+    ['right', 11],
+  ];
+  for (const [val, expected] of cases) {
+    const m = encodePropsStyles({ style: { justifySelf: val } });
+    assert.deepEqual(m.get(STYLE_KEY.justifySelf), { value: expected, unit: UNIT_POINT }, `justifySelf: ${val}`);
+  }
+  const fromCssString = encodePropsStyles({ style: 'justify-self: end' });
+  assert.deepEqual(fromCssString.get(STYLE_KEY.justifySelf), { value: 3, unit: UNIT_POINT });
 });
 
 test('signal-driver separates <dialog open> sheet from showModal(), supports returnValue, requestClose, and cancel preventDefault', () => {
@@ -3517,4 +3652,151 @@ test('signal-driver forwards lowercase HTML tabindex identically to React tabInd
 
   assert.equal(session.getHandle(1).attrs.get('tabindex'), undefined, 'removed lowercase tabindex clears native attr');
   assert.equal(session.getHandle(2).attrs.get('tabIndex'), undefined, 'removed React tabIndex clears native attr');
+});
+
+test('encodePropsStyles encodes inline currentColor (case-insensitive) across all color properties and CSS strings', () => {
+  const autoEntry = { value: 0, unit: UNIT_AUTO };
+  const all = encodePropsStyles({
+    style: {
+      backgroundColor: 'currentColor',
+      borderColor: 'currentcolor',
+      borderTopColor: 'CURRENTCOLOR',
+      borderRightColor: '  CurrentColor  ',
+      borderBottomColor: 'currentColor',
+      borderLeftColor: 'currentColor',
+      outlineColor: 'currentColor',
+      shadowColor: 'currentColor',
+      color: 'currentColor',
+    },
+    lineColor: 'currentColor',
+  });
+  for (const k of [
+    'backgroundColor',
+    'borderColor',
+    'borderTopColor',
+    'borderRightColor',
+    'borderBottomColor',
+    'borderLeftColor',
+    'outlineColor',
+    'shadowColor',
+    'color',
+    'lineColor',
+  ]) {
+    assert.deepEqual(all.get(STYLE_KEY[k]), autoEntry, `expected ${k}: currentColor -> UNIT_AUTO`);
+  }
+
+  // `background` shorthand and inline CSS strings
+  const fromBg = encodePropsStyles({ style: { background: 'CURRENTCOLOR' } });
+  assert.deepEqual(fromBg.get(STYLE_KEY.backgroundColor), autoEntry);
+  assert.equal(encodeExtraInlineCss({ background: 'CURRENTCOLOR' }), '');
+
+  const fromStr = encodePropsStyles({
+    style: 'color: #e11d48; background-color: currentColor; border-color: currentcolor',
+  });
+  assert.deepEqual(fromStr.get(STYLE_KEY.color), { value: 0xffe11d48, unit: UNIT_POINT });
+  assert.deepEqual(fromStr.get(STYLE_KEY.backgroundColor), autoEntry);
+  assert.deepEqual(fromStr.get(STYLE_KEY.borderColor), autoEntry);
+
+  // `!important` still routes through extraCss (not encoded directly)
+  const importantStyle = { backgroundColor: 'currentColor !important' };
+  assert.equal(encodePropsStyles({ style: importantStyle }).has(STYLE_KEY.backgroundColor), false);
+  assert.equal(encodeExtraInlineCss(importantStyle), 'background-color:currentColor !important;');
+
+  // Invalid values fail closed (not encoded as currentColor)
+  const invalid = encodePropsStyles({ style: { backgroundColor: 'currentColor2', borderColor: 'not-a-color' } });
+  assert.equal(invalid.has(STYLE_KEY.backgroundColor), false);
+  assert.equal(invalid.has(STYLE_KEY.borderColor), false);
+});
+
+test('signal-driver updates inline backgroundColor between concrete color and currentColor', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  const elementFn = (id) => ({ id });
+  const apply = (...commands) => session.applyBatch({ commands }, root, elementFn);
+
+  apply(
+    { op: 'create', id: 1, type: 'div', props: { style: { backgroundColor: 'currentColor' } } },
+    { op: 'insert', id: 1, parent: null },
+  );
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.backgroundColor), { value: 0, unit: UNIT_AUTO });
+
+  apply({ op: 'update', id: 1, props: { style: { backgroundColor: '#2563eb' } } });
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.backgroundColor), { value: 0xff2563eb, unit: UNIT_POINT });
+
+  apply({ op: 'update', id: 1, props: { style: 'background-color: CURRENTCOLOR' } });
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.backgroundColor), { value: 0, unit: UNIT_AUTO });
+});
+
+test('encodePropsStyles encodes unitless inline lineHeight as UNIT_FR, normal as UNIT_AUTO, and lengths with their units', () => {
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: 1.5 } }).get(STYLE_KEY.lineHeight), {
+    value: 1.5,
+    unit: UNIT_FR,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: '1.5' } }).get(STYLE_KEY.lineHeight), {
+    value: 1.5,
+    unit: UNIT_FR,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: 0 } }).get(STYLE_KEY.lineHeight), {
+    value: 0,
+    unit: UNIT_FR,
+  });
+  assert.deepEqual(encodePropsStyles({ style: 'font-size: 16px; line-height: 1.5' }).get(STYLE_KEY.lineHeight), {
+    value: 1.5,
+    unit: UNIT_FR,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: 'normal' } }).get(STYLE_KEY.lineHeight), {
+    value: 0,
+    unit: UNIT_AUTO,
+  });
+  assert.deepEqual(encodePropsStyles({ style: 'line-height: NORMAL' }).get(STYLE_KEY.lineHeight), {
+    value: 0,
+    unit: UNIT_AUTO,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: '24px' } }).get(STYLE_KEY.lineHeight), {
+    value: 24,
+    unit: UNIT_POINT,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: '150%' } }).get(STYLE_KEY.lineHeight), {
+    value: 150,
+    unit: UNIT_PERCENT,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: '1.5em' } }).get(STYLE_KEY.lineHeight), {
+    value: 1.5,
+    unit: UNIT_EM,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: '1.5rem' } }).get(STYLE_KEY.lineHeight), {
+    value: 1.5,
+    unit: UNIT_REM,
+  });
+
+  for (const raw of ['var(--lh)', 'calc(1.25 / 0.875)', '1.5 !important']) {
+    const s = { lineHeight: raw };
+    assert.equal(encodePropsStyles({ style: s }).has(STYLE_KEY.lineHeight), false);
+    assert.equal(encodeExtraInlineCss(s), `line-height:${raw};`);
+  }
+
+  for (const bad of [-1, '-1.5', '-10px', 'auto', '12pt']) {
+    assert.equal(encodePropsStyles({ style: { lineHeight: bad } }).has(STYLE_KEY.lineHeight), false);
+  }
+});
+
+test('signal-driver updates inline lineHeight across unitless multiplier, explicit px, and normal', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  const elementFn = (id) => ({ id });
+  const apply = (...commands) => session.applyBatch({ commands }, root, elementFn);
+
+  apply(
+    { op: 'create', id: 1, type: 'p', props: { style: { fontSize: 16, lineHeight: 1.5 } } },
+    { op: 'insert', id: 1, parent: null },
+  );
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.lineHeight), { value: 1.5, unit: UNIT_FR });
+
+  apply({ op: 'update', id: 1, props: { style: { fontSize: 16, lineHeight: '24px' } } });
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.lineHeight), { value: 24, unit: UNIT_POINT });
+
+  apply({ op: 'update', id: 1, props: { style: { fontSize: 16, lineHeight: 'normal' } } });
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.lineHeight), { value: 0, unit: UNIT_AUTO });
 });

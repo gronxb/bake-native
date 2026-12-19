@@ -8,7 +8,7 @@ use bake_core::paint_effects::{
     raster_mask_gradient_straight_rgba,
 };
 use bake_core::style::AppliedBgImageSpec;
-use bake_core::tags::{VIEW_KIND_SCROLL, VIEW_KIND_VIEW};
+use bake_core::tags::{VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
 use jni::JNIEnv;
 use jni::objects::{JObject, JValue};
 use jni::signature::{Primitive, ReturnType};
@@ -26,9 +26,9 @@ pub(crate) struct CachedMaskKey {
 }
 
 /// Aligned with `BakeViewHostViews.applyMask`, which applies `BakeMaskDrawer` to `BakeView`
-/// (`VIEW_KIND_VIEW` and `VIEW_KIND_SCROLL`).
+/// (`VIEW_KIND_VIEW` and `VIEW_KIND_SCROLL`) and `BakeText` (`VIEW_KIND_TEXT`).
 pub(crate) fn is_mask_eligible_view(vk: u32) -> bool {
-    matches!(vk, VIEW_KIND_VIEW | VIEW_KIND_SCROLL)
+    matches!(vk, VIEW_KIND_VIEW | VIEW_KIND_TEXT | VIEW_KIND_SCROLL)
 }
 
 unsafe fn clear_cached_mask(
@@ -171,14 +171,62 @@ pub(crate) unsafe fn sync_mask(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_core::tags::{VIEW_KIND_INPUT, VIEW_KIND_TEXT};
+    use bake_core::doc::{Doc, HostCallbacks};
+    use bake_core::tags::{Tag, VIEW_KIND_INPUT};
 
     #[test]
-    fn mask_eligibility_matches_bake_view_kinds() {
+    fn mask_eligibility_matches_bake_view_and_text_kinds() {
         assert!(is_mask_eligible_view(VIEW_KIND_VIEW));
+        assert!(is_mask_eligible_view(VIEW_KIND_TEXT));
         assert!(is_mask_eligible_view(VIEW_KIND_SCROLL));
-        assert!(!is_mask_eligible_view(VIEW_KIND_TEXT));
         assert!(!is_mask_eligible_view(VIEW_KIND_INPUT));
         assert!(!is_mask_eligible_view(999));
+    }
+
+    #[test]
+    fn span_icon_and_text_nodes_are_mask_eligible() {
+        unsafe {
+            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let icon = doc.create_node(Tag::Span);
+            doc.set_attr(
+                icon,
+                "style",
+                Some(
+                    "display: inline-block; width: 24px; height: 24px; background-color: #2563eb; mask-image: url(\"data:image/svg+xml,%3Csvg/%3E\");",
+                ),
+            );
+            doc.insert_node(doc.root, icon, std::ptr::null_mut());
+            let labeled = doc.create_node(Tag::Span);
+            doc.set_text(labeled, "Hi");
+            doc.set_attr(
+                labeled,
+                "style",
+                Some(
+                    "display: inline-block; background-color: #2563eb; mask-image: url(\"data:image/svg+xml,%3Csvg/%3E\");",
+                ),
+            );
+            doc.insert_node(doc.root, labeled, std::ptr::null_mut());
+            doc.commit(200.0, 200.0);
+
+            assert_eq!((*icon).effective_view_kind(), VIEW_KIND_TEXT);
+            assert!(is_mask_eligible_view((*icon).effective_view_kind()));
+            assert!(
+                (*icon)
+                    .css_computed
+                    .as_deref()
+                    .and_then(extract_mask_spec)
+                    .is_some()
+            );
+
+            assert_eq!((*labeled).effective_view_kind(), VIEW_KIND_TEXT);
+            assert!(is_mask_eligible_view((*labeled).effective_view_kind()));
+            assert!(
+                (*labeled)
+                    .css_computed
+                    .as_deref()
+                    .and_then(extract_mask_spec)
+                    .is_some()
+            );
+        }
     }
 }

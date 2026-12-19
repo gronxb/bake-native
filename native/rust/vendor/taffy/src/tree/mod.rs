@@ -34,6 +34,6 @@ pub use traits::LayoutBlockContainer;
 #[cfg(feature = "taffy_tree")]
 mod taffy_tree;
 #[cfg(feature = "taffy_tree")]
-pub use taffy_tree::{InlineHook, InlineHost, LayoutCounters, TaffyError, TaffyResult, TaffyTree};
+pub use taffy_tree::{BaselineHook, InlineHook, InlineHost, LayoutCounters, TaffyError, TaffyResult, TaffyTree};
 
 pub use layout::DetailedLayoutInfo;

@@ -1,6 +1,6 @@
 //! Inline formatting role classification, baseline calculation, and flex-text alignment helpers.
 
-use bake_css::{CssVerticalAlign, Length};
+use bake_css::{ComputedStyle as CssComputed, CssDisplay, CssTextAlign};
 use taffy::prelude::{
     AlignContent, AlignItems, AlignSelf, Display, FlexDirection, FlexWrap, JustifyContent,
     LengthPercentage, LengthPercentageAuto, Size, Style,
@@ -10,9 +10,10 @@ use crate::doc::{HostCallbacks, StyledFontMetricsFn};
 use crate::node::Node;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style::{Dim, StyleComputed};
+use crate::style_keys::StyleKey;
 use crate::tags::{
     Tag, DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_INLINE, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX,
-    DISPLAY_NONE, VIEW_KIND_TEXT,
+    DISPLAY_NONE, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
 };
 
 /// How a box takes part in an inline formatting context. Taffy has no inline layout, so the two
@@ -30,6 +31,16 @@ pub enum InlineRole {
     Text,
     LineBreak,
     Paragraph,
+}
+
+/// Whether `n` is an inline text node whose preserved whitespace (`pre`, `pre-wrap`,
+/// `break-spaces`, or `pre-line`) ends with a forced line break (`\n` or `\r`), so a
+/// following inline sibling or `<br>` must start on a fresh line box (CSS Text 3 §4.1.3).
+pub(crate) fn text_ends_with_preserved_newline(n: &Node) -> bool {
+    let ws = n.computed.inherited.white_space;
+    n.text
+        .as_deref()
+        .is_some_and(|t| crate::doc::text_breaks::strip_trailing_hard_breaks_for_ws(t, ws).1 > 0)
 }
 
 /// Whether `node` is an inline box that holds only text (see [`InlineRole::Text`]).
@@ -115,24 +126,92 @@ pub(crate) fn is_inline_replaced(n: &Node) -> bool {
         && matches!(n.kind, Tag::Img | Tag::Image | Tag::Svg | Tag::Video | Tag::Canvas)
 }
 
-/// An atomic inline-level box (`display: inline-flex`, `display: inline-block`, or an inline
-/// replaced element) that participates in a paragraph's line boxes as an indivisible inline item,
-/// whether empty, holding text, or containing children such as `<img>` or icon+label pairs.
-fn is_atomic_inline(n: &Node) -> bool {
-    (matches!(n.computed.display, DISPLAY_INLINE_FLEX | DISPLAY_INLINE_BLOCK)
-        || is_inline_replaced(n))
-        && n.control.is_none()
+/// Whether `n` has CSS `display: inline-grid` (not overridden by an inline `StyleKey::Display`).
+pub(crate) fn is_inline_grid(n: &Node) -> bool {
+    n.style.get(StyleKey::Display).is_none()
+        && n.css_computed
+            .as_deref()
+            .is_some_and(|c| c.display == CssDisplay::InlineGrid)
+}
+
+/// Whether `n` is an inline-level form control (`<input>`, `<select>`, `<textarea>`, `<progress>`,
+/// `<meter>`) whose computed outer display is inline (not overridden to block/flex/grid).
+fn is_inline_control(n: &Node) -> bool {
+    n.control.is_some()
+        && (matches!(
+            n.computed.display,
+            DISPLAY_INLINE | DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX
+        ) || (n.style.get(StyleKey::Display).is_none()
+            && n.css_computed.as_deref().is_some_and(|c| {
+                matches!(
+                    c.display,
+                    CssDisplay::Inline
+                        | CssDisplay::InlineBlock
+                        | CssDisplay::InlineFlex
+                        | CssDisplay::InlineGrid
+                )
+            })))
+}
+
+/// An atomic inline-level box (`display: inline-flex`, `display: inline-block`, `inline-grid`,
+/// an inline replaced element, or an inline form control) that participates in a paragraph's line
+/// boxes as an indivisible inline item.
+pub(crate) fn is_atomic_inline(n: &Node) -> bool {
+    matches!(n.computed.display, DISPLAY_INLINE_FLEX | DISPLAY_INLINE_BLOCK)
+        || is_inline_replaced(n)
+        || is_inline_grid(n)
+        || is_inline_control(n)
+}
+
+/// Resolves logical alignment (`0 = start`, `1 = center`, `2 = end`) from a block container's
+/// `text-align` and `direction`, honoring physical `left`/`right` vs logical `start`/`end` in RTL.
+fn logical_text_align(s: &StyleComputed, css: Option<&CssComputed>) -> u8 {
+    let rtl = s.inherited.direction == 1;
+    if let Some(c) = css {
+        let css_code = match c.text_align {
+            CssTextAlign::Start | CssTextAlign::Left => 0,
+            CssTextAlign::Center => 1,
+            CssTextAlign::Right | CssTextAlign::End => 2,
+            CssTextAlign::Justify => 3,
+        };
+        if css_code == s.inherited.text_align {
+            return match c.text_align {
+                CssTextAlign::Center => 1,
+                CssTextAlign::End => 2,
+                CssTextAlign::Left => if rtl { 2 } else { 0 },
+                CssTextAlign::Right => if rtl { 0 } else { 2 },
+                CssTextAlign::Start | CssTextAlign::Justify => 0,
+            };
+        }
+    }
+    match s.inherited.text_align {
+        1 => 1,
+        2 => 2,
+        _ => 0,
+    }
 }
 
 /// Horizontal self-alignment for an in-flow inline-level box inside a block container, derived
-/// from inherited `text-align` and writing direction so Taffy's block layout sizes it
-/// shrink-to-fit (`fit-content`) and aligns it like an inline box.
-pub(super) fn inline_block_justify_self(s: &StyleComputed) -> AlignSelf {
-    let rtl = s.inherited.direction == 1;
-    match (s.inherited.text_align, rtl) {
-        (1, _) => AlignSelf::CENTER,
-        (2, false) | (0, true) => AlignSelf::END,
+/// from the **parent** block container's `text-align` and writing direction so Taffy's block
+/// layout sizes it shrink-to-fit (`fit-content`) and aligns it like an inline box.
+pub(super) fn inline_block_justify_self(s: &StyleComputed, css: Option<&CssComputed>) -> AlignSelf {
+    match logical_text_align(s, css) {
+        1 => AlignSelf::CENTER,
+        2 => AlignSelf::END,
         _ => AlignSelf::START,
+    }
+}
+
+/// Main-axis alignment for an inline formatting context flex row (`InlineRole::Paragraph` or
+/// anonymous inline-run box), derived from the block container's `text-align` and `direction`.
+pub(super) fn paragraph_justify_content(
+    s: &StyleComputed,
+    css: Option<&CssComputed>,
+) -> JustifyContent {
+    match logical_text_align(s, css) {
+        1 => JustifyContent::CENTER,
+        2 => JustifyContent::FLEX_END,
+        _ => JustifyContent::FLEX_START,
     }
 }
 
@@ -175,13 +254,13 @@ pub(crate) fn flex_text_offset(c: &StyleComputed, free_x: f32, free_y: f32) -> (
 
 /// An inline element (`display: inline`) whose in-flow children are all inline runs, atomic
 /// inlines, or nested inline containers (e.g. `<span>nested <span>smaller</span> back</span>`).
-unsafe fn is_inline_container(node: *const Node) -> bool {
+pub(super) unsafe fn is_inline_container(node: *const Node) -> bool {
     let n = &*node;
     if n.removed
         || n.is_root
         || n.computed.display != DISPLAY_INLINE
         || n.children.is_empty()
-        || n.effective_view_kind() != crate::tags::VIEW_KIND_VIEW
+        || !matches!(n.effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_SCROLL)
         || matches!(n.computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
     {
         return false;
@@ -203,6 +282,29 @@ unsafe fn is_inline_container(node: *const Node) -> bool {
     in_flow > 0
 }
 
+/// Whether `n` is a block container eligible to establish inline formatting (either as a pure
+/// `InlineRole::Paragraph` or via anonymous inline-run boxes when mixing block and inline children).
+pub(super) fn is_block_container_for_inline(n: &Node) -> bool {
+    let block_container = match n.computed.display {
+        DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK => true,
+        DISPLAY_FLEX => n.kind == Tag::Text && !css_declares_display(n),
+        _ => false,
+    };
+    block_container
+        && (matches!(n.effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_SCROLL)
+            || matches!(n.kind, Tag::Td | Tag::Th | Tag::Fieldset))
+}
+
+/// Whether an in-flow child `node` participates as an inline-level item in a block container's
+/// inline formatting context or anonymous inline run.
+///
+/// # Safety
+/// `node`, its parent and its children must be live.
+pub(super) unsafe fn is_inline_level_child(node: *const Node) -> bool {
+    let cn = &*node;
+    is_inline_text(node) || is_atomic_inline(cn) || is_inline_container(node)
+}
+
 /// The [`InlineRole`] of `node`, from its own display, its parent's and its children's.
 ///
 /// # Safety
@@ -222,12 +324,7 @@ pub unsafe fn inline_role(node: *const Node) -> InlineRole {
     if is_inline_container(node) {
         return InlineRole::Paragraph;
     }
-    let block_container = match n.computed.display {
-        DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK => true,
-        DISPLAY_FLEX => n.kind == Tag::Text && !css_declares_display(n),
-        _ => false,
-    };
-    if !block_container || n.effective_view_kind() != crate::tags::VIEW_KIND_VIEW {
+    if !is_block_container_for_inline(n) {
         return InlineRole::None;
     }
     let mut in_flow = 0usize;
@@ -239,7 +336,7 @@ pub unsafe fn inline_role(node: *const Node) -> InlineRole {
         {
             continue;
         }
-        if !is_inline_text(c) && !is_atomic_inline(cn) && !is_inline_container(c) {
+        if !is_inline_level_child(c) {
             return InlineRole::None;
         }
         in_flow += 1;
@@ -252,14 +349,19 @@ pub unsafe fn inline_role(node: *const Node) -> InlineRole {
 }
 
 /// Maps an [`InlineRole`] onto the Taffy style built from the box's own CSS.
-pub(super) fn apply_inline_role(ts: &mut Style, s: &StyleComputed, inline: InlineRole) {
+pub(super) fn apply_inline_role(
+    ts: &mut Style,
+    s: &StyleComputed,
+    css: Option<&CssComputed>,
+    inline: InlineRole,
+) {
     let in_flow = !matches!(s.position, POSITION_ABSOLUTE | POSITION_FIXED);
     let atomic_inline_display =
         matches!(s.display, DISPLAY_INLINE_FLEX | DISPLAY_INLINE_BLOCK);
     match inline {
         InlineRole::None => {
             if in_flow && atomic_inline_display && ts.justify_self.is_none() {
-                ts.justify_self = Some(inline_block_justify_self(s));
+                ts.justify_self = Some(inline_block_justify_self(s, css));
             }
         }
         // In a block container: shrink-to-fit, placed by `text-align` (a `justify-self` other
@@ -267,7 +369,7 @@ pub(super) fn apply_inline_role(ts: &mut Style, s: &StyleComputed, inline: Inlin
         // parent ignores it: there the box is blockified, as in CSS.
         InlineRole::Text => {
             if ts.justify_self.is_none() {
-                ts.justify_self = Some(inline_block_justify_self(s));
+                ts.justify_self = Some(inline_block_justify_self(s, css));
             }
             if s.text_overflow == 1 && s.inherited.white_space == 1 {
                 ts.max_size.width = LengthPercentageAuto::percent(1.0);
@@ -283,14 +385,14 @@ pub(super) fn apply_inline_role(ts: &mut Style, s: &StyleComputed, inline: Inlin
         InlineRole::Paragraph => {
             ts.display = Display::Flex;
             ts.flex_direction = FlexDirection::Row;
-            ts.flex_wrap = FlexWrap::Wrap;
+            ts.flex_wrap = if matches!(s.inherited.white_space, 1 | 2) {
+                FlexWrap::NoWrap
+            } else {
+                FlexWrap::Wrap
+            };
             ts.align_items = AlignItems::BASELINE;
             ts.align_content = AlignContent::FLEX_START;
-            ts.justify_content = match s.inherited.text_align {
-                1 => JustifyContent::CENTER,
-                2 => JustifyContent::FLEX_END,
-                _ => JustifyContent::FLEX_START,
-            };
+            ts.justify_content = paragraph_justify_content(s, css);
             ts.gap = Size {
                 width: LengthPercentage::length(0.0),
                 height: LengthPercentage::length(0.0),
@@ -299,7 +401,7 @@ pub(super) fn apply_inline_role(ts: &mut Style, s: &StyleComputed, inline: Inlin
                 && (atomic_inline_display || s.display == DISPLAY_INLINE)
                 && ts.justify_self.is_none()
             {
-                ts.justify_self = Some(inline_block_justify_self(s));
+                ts.justify_self = Some(inline_block_justify_self(s, css));
             }
             if s.display == DISPLAY_INLINE && s.text_overflow == 1 && s.inherited.white_space == 1 {
                 ts.max_size.width = LengthPercentageAuto::percent(1.0);
@@ -307,50 +409,6 @@ pub(super) fn apply_inline_role(ts: &mut Style, s: &StyleComputed, inline: Inlin
                 ts.flex_shrink = 1.0;
             }
         }
-    }
-}
-
-/// Computes the shifted baseline for CSS `vertical-align` values (`sub`, `super`, `text-top`,
-/// `text-bottom`, `middle`, `<length>`/`<percentage>`) inside an `InlineRole::Paragraph`.
-pub(super) fn vertical_align_baseline_shift(
-    va: CssVerticalAlign,
-    va_length: Length,
-    base_b: f32,
-    box_height: f32,
-    own_line_h: f32,
-    parent_font_size: f32,
-    parent_ascent_descent: Option<(f32, f32)>,
-    dpr: f32,
-) -> f32 {
-    let dpr = dpr.max(1.0);
-    match va {
-        CssVerticalAlign::Sub => {
-            // Blink `InlineBoxState::ComputeShift` runs in zoomed device px:
-            // `-LayoutUnit(parent_font_size * dpr / 5 + 1) / dpr`.
-            let shift = ((parent_font_size * dpr / 5.0 + 1.0) * 64.0).trunc() / (64.0 * dpr);
-            base_b - shift
-        }
-        CssVerticalAlign::Super => {
-            // Blink `InlineBoxState::ComputeShift` runs in zoomed device px:
-            // `+LayoutUnit(parent_font_size * dpr / 3 + 1) / dpr`.
-            let shift = ((parent_font_size * dpr / 3.0 + 1.0) * 64.0).trunc() / (64.0 * dpr);
-            base_b + shift
-        }
-        CssVerticalAlign::TextTop => parent_ascent_descent.map_or(base_b, |(asc, _)| asc),
-        CssVerticalAlign::TextBottom => {
-            parent_ascent_descent.map_or(base_b, |(_, desc)| box_height - desc)
-        }
-        CssVerticalAlign::Middle => box_height * 0.5 + parent_font_size * 0.25,
-        CssVerticalAlign::Length => {
-            let lh = if own_line_h > 0.0 { own_line_h } else { parent_font_size * 1.25 };
-            let delta = match va_length {
-                Length::Px(px) => px as f32,
-                Length::Percent(pct) => (pct as f32 / 100.0) * lh,
-                _ => 0.0,
-            };
-            base_b + delta
-        }
-        _ => base_b,
     }
 }
 
@@ -397,135 +455,59 @@ mod tests {
         let mut s = default_computed();
         s.inherited.text_align = 1; // center
         let mut ts = Style::default();
-        apply_inline_role(&mut ts, &s, InlineRole::Text);
+        apply_inline_role(&mut ts, &s, None, InlineRole::Text);
         assert_eq!(ts.justify_self, Some(AlignSelf::CENTER));
 
         // Ellipsis + nowrap text allows shrinking to 100%
         s.text_overflow = 1;
         s.inherited.white_space = 1;
         let mut ts_ell = Style::default();
-        apply_inline_role(&mut ts_ell, &s, InlineRole::Text);
+        apply_inline_role(&mut ts_ell, &s, None, InlineRole::Text);
         assert_eq!(ts_ell.flex_shrink, 1.0);
 
         let mut ts_br = Style::default();
-        apply_inline_role(&mut ts_br, &s, InlineRole::LineBreak);
+        apply_inline_role(&mut ts_br, &s, None, InlineRole::LineBreak);
         assert!(ts_br.flex_break_after);
 
         let mut ts_p = Style::default();
-        apply_inline_role(&mut ts_p, &s, InlineRole::Paragraph);
+        apply_inline_role(&mut ts_p, &s, None, InlineRole::Paragraph);
         assert_eq!(ts_p.display, Display::Flex);
-        assert_eq!(ts_p.flex_wrap, FlexWrap::Wrap);
+        assert_eq!(ts_p.flex_wrap, FlexWrap::NoWrap);
         assert_eq!(ts_p.align_items, AlignItems::BASELINE);
         assert_eq!(ts_p.justify_content, JustifyContent::CENTER);
         assert_eq!(ts_p.justify_self, None, "block paragraph must still fill parent width");
+
+        // Normal white-space wraps paragraphs
+        s.inherited.white_space = 0;
+        let mut ts_pw = Style::default();
+        apply_inline_role(&mut ts_pw, &s, None, InlineRole::Paragraph);
+        assert_eq!(ts_pw.flex_wrap, FlexWrap::Wrap);
 
         // In-flow inline-flex and inline-block get shrink-to-fit justify_self in block layout
         let mut s_ifx = default_computed();
         s_ifx.display = DISPLAY_INLINE_FLEX;
         let mut ts_ifx = Style::default();
-        apply_inline_role(&mut ts_ifx, &s_ifx, InlineRole::None);
+        apply_inline_role(&mut ts_ifx, &s_ifx, None, InlineRole::None);
         assert_eq!(ts_ifx.justify_self, Some(AlignSelf::START));
 
         let mut s_iblk = default_computed();
         s_iblk.display = DISPLAY_INLINE_BLOCK;
         s_iblk.inherited.text_align = 2; // right
         let mut ts_iblk = Style::default();
-        apply_inline_role(&mut ts_iblk, &s_iblk, InlineRole::Paragraph);
+        apply_inline_role(&mut ts_iblk, &s_iblk, None, InlineRole::Paragraph);
         assert_eq!(ts_iblk.justify_self, Some(AlignSelf::END));
 
         // Out-of-flow inline-flex does not set shrink-to-fit justify_self
         s_ifx.position = POSITION_ABSOLUTE;
         let mut ts_oof = Style::default();
-        apply_inline_role(&mut ts_oof, &s_ifx, InlineRole::None);
+        apply_inline_role(&mut ts_oof, &s_ifx, None, InlineRole::None);
         assert_eq!(ts_oof.justify_self, None);
 
         // Regular block / flex leave justify_self None so they fill parent width
         let mut s_flex = default_computed();
         s_flex.display = DISPLAY_FLEX;
         let mut ts_flex = Style::default();
-        apply_inline_role(&mut ts_flex, &s_flex, InlineRole::None);
+        apply_inline_role(&mut ts_flex, &s_flex, None, InlineRole::None);
         assert_eq!(ts_flex.justify_self, None);
-    }
-
-    #[test]
-    fn vertical_align_baseline_shift_computes_sub_super_and_lengths() {
-        let sub = vertical_align_baseline_shift(
-            CssVerticalAlign::Sub,
-            Length::Auto,
-            14.0,
-            20.0,
-            20.0,
-            15.0,
-            Some((12.0, 4.0)),
-            1.0,
-        );
-        // shift = floor((15/5 + 1)*64)/64 = 4.0 -> 14 - 4 = 10
-        assert!((sub - 10.0).abs() < 1e-4);
-
-        let sup = vertical_align_baseline_shift(
-            CssVerticalAlign::Super,
-            Length::Auto,
-            14.0,
-            20.0,
-            20.0,
-            15.0,
-            Some((12.0, 4.0)),
-            1.0,
-        );
-        // shift = floor((15/3 + 1)*64)/64 = 6.0 -> 14 + 6 = 20
-        assert!((sup - 20.0).abs() < 1e-4);
-
-        assert_eq!(
-            vertical_align_baseline_shift(
-                CssVerticalAlign::TextTop,
-                Length::Auto,
-                14.0,
-                20.0,
-                20.0,
-                16.0,
-                Some((12.0, 4.0)),
-                1.0
-            ),
-            12.0
-        );
-        assert_eq!(
-            vertical_align_baseline_shift(
-                CssVerticalAlign::TextBottom,
-                Length::Auto,
-                14.0,
-                20.0,
-                20.0,
-                16.0,
-                Some((12.0, 4.0)),
-                1.0
-            ),
-            16.0
-        );
-        assert_eq!(
-            vertical_align_baseline_shift(
-                CssVerticalAlign::Middle,
-                Length::Auto,
-                14.0,
-                20.0,
-                20.0,
-                16.0,
-                None,
-                1.0
-            ),
-            14.0
-        );
-        assert_eq!(
-            vertical_align_baseline_shift(
-                CssVerticalAlign::Length,
-                Length::Percent(50.0),
-                14.0,
-                20.0,
-                20.0,
-                16.0,
-                None,
-                1.0
-            ),
-            24.0
-        );
     }
 }

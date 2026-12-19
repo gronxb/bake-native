@@ -20,6 +20,9 @@ struct Views {
     children: HashMap<View, Vec<View>>,
     parents: HashMap<View, View>,
     origins: HashMap<View, (f32, f32)>,
+    visuals: HashMap<View, bake_core::style::AppliedVisual>,
+    sticky_active: HashMap<View, bool>,
+    sticky_at_visual: HashMap<View, bool>,
     removed: Vec<(View, View)>,
 }
 
@@ -56,6 +59,20 @@ unsafe extern "C" fn set_frame(ctx: View, view: View, x: f32, y: f32, _: f32, _:
     (*ctx.cast::<Views>()).origins.insert(view, (x, y));
 }
 
+unsafe extern "C" fn set_visual(ctx: View, view: View, vis: *const bake_core::style::AppliedVisual) {
+    if !vis.is_null() {
+        let views = &mut *ctx.cast::<Views>();
+        views.visuals.insert(view, *vis);
+        views.sticky_at_visual.insert(view, views.sticky_active.get(&view).copied().unwrap_or(false));
+    }
+}
+
+unsafe extern "C" fn set_sticky(ctx: View, view: View, sc: *const bake_core::sticky::StickyConstraint) {
+    let views = &mut *ctx.cast::<Views>();
+    let active = !sc.is_null();
+    views.sticky_active.insert(view, active);
+}
+
 fn new_host_doc(views: &mut Views) -> (Box<Doc>, View) {
     let cb = HostCallbacks {
         ctx: std::ptr::from_mut(views).cast(),
@@ -63,6 +80,8 @@ fn new_host_doc(views: &mut Views) -> (Box<Doc>, View) {
         insert_child: Some(insert),
         remove_child: Some(remove),
         set_frame: Some(set_frame),
+        set_visual: Some(set_visual),
+        set_sticky: Some(set_sticky),
         ..Default::default()
     };
     let root = 999 as View;
@@ -547,5 +566,170 @@ fn inline_z_index_zero_isolates_and_clickable_static_div_does_not_trap_relative_
         assert_eq!(views.parents[&(*inner).view], (*container).view);
         assert_eq!(hit_test(doc.root, &doc.overlays, 30.0, 30.0), inner);
         assert_eq!(hit_test(doc.root, &doc.overlays, 150.0, 50.0), abs);
+    }
+}
+
+unsafe fn text_run(doc: &mut Doc, parent: *mut Node, content: &str) -> *mut Node {
+    let n = doc.create_node(Tag::Text);
+    doc.set_attr(n, "data-bake-text", Some("1"));
+    doc.set_text(n, content);
+    doc.insert_node(parent, n, null_mut());
+    n
+}
+
+#[test]
+fn z_index_auto_absolute_paints_and_hits_above_following_text_runs_and_blocks() {
+    let mut views = Views::default();
+    let (mut doc, _) = new_host_doc(&mut views);
+    unsafe {
+        doc.load_stylesheet(
+            "body { margin: 0 }
+             .stage { position: relative; width: 240px; height: 60px }
+             .abs { position: absolute; left: 0; top: 0; width: 240px; height: 60px; background: #2563eb }
+             .under { width: 240px; height: 60px }
+             .p-under { margin: 0; width: 240px; height: 30px }
+             .btn-under { width: 240px; height: 30px }",
+        );
+        let root = doc.root;
+        let stage = div(&mut doc, root, "stage");
+        let abs = div(&mut doc, stage, "abs");
+        let _abs_label = text_run(&mut doc, abs, "Abs overlay");
+        // Following normal-flow elements overlapping `abs`:
+        // 1) A static `<div>` containing a `#text` run (`data-bake-text="1"`)
+        let under_div = div(&mut doc, stage, "under");
+        let under_div_text = text_run(&mut doc, under_div, "Under div text");
+        // 2) A `<p>` containing mixed `#text` + `<span>`
+        let under_p = doc.create_node(Tag::P);
+        doc.set_class_list(under_p, "p-under");
+        doc.insert_node(stage, under_p, null_mut());
+        let under_p_text = text_run(&mut doc, under_p, "Under p ");
+        let under_span = doc.create_node(Tag::Span);
+        doc.set_text(under_span, "span");
+        doc.insert_node(under_p, under_span, null_mut());
+        // 3) A direct `#text` sibling of `abs`
+        let direct_text = text_run(&mut doc, stage, "Direct sibling text");
+        // 4) A normal-flow `<button>` containing `#text`
+        let under_btn = doc.create_node(Tag::Button);
+        doc.set_class_list(under_btn, "btn-under");
+        doc.insert_node(stage, under_btn, null_mut());
+        let under_btn_text = text_run(&mut doc, under_btn, "Under button");
+
+        doc.commit(390.0, 844.0);
+
+        // Anonymous `#text` runs must NEVER inherit RN `position: relative` or lift out of parents.
+        for run in [under_div_text, under_p_text, direct_text, under_btn_text] {
+            assert_eq!((*run).computed.position, bake_core::sticky::POSITION_STATIC);
+            assert_eq!(
+                views.visuals[&(*run).view].border_curve & 0x04,
+                0,
+                "anonymous #text run must not set paints_above_flow bit"
+            );
+        }
+        assert_eq!(views.parents[&(*under_div_text).view], (*under_div).view);
+        assert_eq!(views.parents[&(*under_p_text).view], (*under_p).view);
+        assert_eq!(views.parents[&(*under_btn_text).view], (*under_btn).view);
+        assert_ne!(
+            views.visuals[&(*abs).view].border_curve & 0x04,
+            0,
+            "z-index: auto position:absolute must set paints_above_flow bit"
+        );
+
+        let order = paint_children(stage, &doc.overlays);
+        let abs_pos = order.iter().position(|&n| n == abs).unwrap();
+        for under in [under_div, under_p, direct_text, under_btn] {
+            let pos = order.iter().position(|&n| n == under).unwrap();
+            assert!(pos < abs_pos, "normal-flow sibling must paint before z-index:auto absolute");
+        }
+        assert!(!order.contains(&under_div_text), "nested #text run must not lift into stage");
+        assert!(!order.contains(&under_p_text), "nested #text run inside <p> must not lift");
+
+        // Hit-testing inside the overlap region must hit `abs` (or its own label), NEVER following text.
+        let hit = hit_test(doc.root, &doc.overlays, 40.0, 15.0);
+        assert!(
+            hit == abs || (!hit.is_null() && (*hit).parent == abs),
+            "hit must land on absolute overlay, got {:?}",
+            if hit.is_null() { None } else { Some((*hit).kind) }
+        );
+    }
+}
+
+#[test]
+fn z_index_auto_fixed_paints_and_hits_above_following_text_runs_and_nested_blocks() {
+    let mut views = Views::default();
+    let (mut doc, root_view) = new_host_doc(&mut views);
+    unsafe {
+        doc.load_stylesheet(
+            "body { margin: 0 }
+             .page { width: 320px }
+             .fixed-box { position: fixed; left: 0; top: 0; width: 220px; height: 50px; background: #16a34a }
+             .after-wrap { width: 220px; height: 50px }",
+        );
+        let root = doc.root;
+        let page = div(&mut doc, root, "page");
+        let fixed_box = div(&mut doc, page, "fixed-box");
+        let after_wrap = div(&mut doc, page, "after-wrap");
+        let after_text = text_run(&mut doc, after_wrap, "Following text under fixed");
+        doc.commit(390.0, 844.0);
+
+        // `fixed_box` lifts to root with above-flow flag; `after_text` stays static inside `after_wrap`.
+        assert_eq!(views.parents[&(*fixed_box).view], root_view);
+        assert_eq!(views.parents[&(*after_text).view], (*after_wrap).view);
+        assert_eq!((*after_text).computed.position, bake_core::sticky::POSITION_STATIC);
+        assert_eq!(views.visuals[&(*after_text).view].border_curve & 0x04, 0);
+        assert_ne!(views.visuals[&(*fixed_box).view].border_curve & 0x04, 0);
+
+        let root_order = paint_children(root, &doc.overlays);
+        assert!(
+            root_order.iter().position(|&n| n == page).unwrap()
+                < root_order.iter().position(|&n| n == fixed_box).unwrap(),
+            "normal-flow page subtree must paint before lifted position:fixed overlay"
+        );
+        assert!(!root_order.contains(&after_text), "#text run must never lift into root");
+
+        assert_eq!(hit_test(doc.root, &doc.overlays, 30.0, 10.0), fixed_box);
+    }
+}
+
+#[test]
+fn zero_css_text_run_stays_static_while_explicit_text_retains_its_default() {
+    let mut views = Views::default();
+    let (mut doc, _root_view) = new_host_doc(&mut views);
+    unsafe {
+        let root = doc.root;
+        let wrap = div(&mut doc, root, "");
+        let run = text_run(&mut doc, wrap, "Zero CSS text");
+        doc.commit(390.0, 844.0);
+        assert_eq!((*run).computed.position, bake_core::sticky::POSITION_STATIC);
+        assert_eq!(views.parents[&(*run).view], (*wrap).view);
+        doc.set_attr(run, "data-bake-text", None);
+        doc.commit(390.0, 844.0);
+        assert_eq!((*run).computed.position, bake_core::sticky::POSITION_RELATIVE);
+        doc.set_attr(run, "data-bake-text", Some("1"));
+        doc.commit(390.0, 844.0);
+        assert_eq!((*run).computed.position, bake_core::sticky::POSITION_STATIC);
+    }
+}
+
+#[test]
+fn fixed_to_static_clears_sticky_before_resetting_the_host_paint_level() {
+    let mut views = Views::default();
+    let (mut doc, _) = new_host_doc(&mut views);
+    unsafe {
+        let root = doc.root;
+        doc.load_stylesheet(
+            "body { margin: 0 }
+             .toggle-fixed { position: fixed; left: 0; top: 0; width: 120px; height: 40px }
+             .toggle-static { position: static; width: 120px; height: 40px }",
+        );
+        let toggle = div(&mut doc, root, "toggle-fixed");
+        doc.commit(390.0, 844.0);
+
+        assert_eq!(views.sticky_active.get(&(*toggle).view), Some(&true));
+        assert_ne!(views.visuals[&(*toggle).view].border_curve & 0x04, 0);
+        doc.set_class_list(toggle, "toggle-static");
+        doc.commit(390.0, 844.0);
+        assert_eq!(views.sticky_active.get(&(*toggle).view), Some(&false));
+        assert!(!views.sticky_at_visual[&(*toggle).view], "sticky must clear before host visual reset");
+        assert_eq!(views.visuals[&(*toggle).view].border_curve & 0x04, 0);
     }
 }

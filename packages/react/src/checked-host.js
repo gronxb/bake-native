@@ -13,6 +13,9 @@ import { checkElement, validateInlineCssVarValue, valueChecked } from '@bake-nat
 // Any property or value outside this table fails closed immediately.
 const CSS_LENGTH = /^(?:0|-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|%|rem|em|vw|vh))$/;
 const CSS_NONNEG_LENGTH = /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:px|%|rem|em|vw|vh))$/;
+const CSS_LENGTH_NO_PCT = /^(?:0|-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|vw|vh))$/;
+const CSS_NONNEG_LENGTH_NO_PCT = /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|vw|vh))$/;
+const CSS_NONNEG_NUMBER = /^(?:\+?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?|-0(?:\.0+)?)$/i;
 const CSS_RATIO = /^(?:\d+(?:\.\d+)?)(?:\s*\/\s*\d+(?:\.\d+)?)?$/;
 const TRANSFORM_FN = String.raw`(?:(?:translate|scale)(?:[xyz]|3d)?|rotatez?)\([^()]*\)`;
 const CSS_TRANSFORM = new RegExp(String.raw`^\s*(?:none|${TRANSFORM_FN}(?:\s*${TRANSFORM_FN})*)\s*$`, 'i');
@@ -23,17 +26,118 @@ const CSS_VAR_MAX_LEN = 256;
 const isLength = (v) => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && CSS_LENGTH.test(v));
 const isNonNegLength = (v) =>
   (typeof v === 'number' && Number.isFinite(v) && v >= 0) || (typeof v === 'string' && CSS_NONNEG_LENGTH.test(v));
+const isLengthNoPct = (v) =>
+  (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && CSS_LENGTH_NO_PCT.test(v));
+const isNonNegLengthNoPct = (v) =>
+  (typeof v === 'number' && Number.isFinite(v) && v >= 0) ||
+  (typeof v === 'string' && CSS_NONNEG_LENGTH_NO_PCT.test(v));
 const isLengthOrAuto = (v) => v === 'auto' || isLength(v);
 const isNonNegLengthOrAuto = (v) => v === 'auto' || isNonNegLength(v);
 
+function splitCssTopLevelSpaces(s) {
+  const parts = [];
+  let start = -1;
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 40) {
+      if (start < 0) start = i;
+      depth++;
+    } else if (c === 41) {
+      if (depth === 0) return null;
+      depth--;
+    } else if (c <= 32 && depth === 0) {
+      if (start >= 0) {
+        parts.push(s.slice(start, i));
+        start = -1;
+      }
+    } else if (start < 0) {
+      start = i;
+    }
+  }
+  if (depth !== 0) return null;
+  if (start >= 0) parts.push(s.slice(start));
+  return parts;
+}
+
+const isMulti = (max, pred) => (v) => {
+  if (pred(v)) return true;
+  if (typeof v !== 'string') return false;
+  const parts = splitCssTopLevelSpaces(v.trim());
+  return parts !== null && parts.length >= 1 && parts.length <= max && parts.every(pred);
+};
+const isOneToTwo = (pred) => isMulti(2, pred);
+const isOneToFour = (pred) => isMulti(4, pred);
+
+const UNSUPPORTED_BORDER_STYLES = new Set(['dashed', 'dotted', 'double', 'groove', 'ridge', 'inset', 'outset']);
+const VERTICAL_ALIGN_KEYWORDS = new Set([
+  'baseline',
+  'sub',
+  'super',
+  'text-top',
+  'text-bottom',
+  'middle',
+  'top',
+  'bottom',
+]);
+const NON_COLOR_BORDER_KEYWORDS = new Set([
+  'none',
+  'hidden',
+  'solid',
+  'thin',
+  'medium',
+  'thick',
+  ...UNSUPPORTED_BORDER_STYLES,
+]);
+const isBorderWidth = (v) => isNonNegLengthNoPct(v) || v === 'thin' || v === 'medium' || v === 'thick';
+const isBorderStyle = (v) => v === 'none' || v === 'hidden' || v === 'solid';
+const isBorderColor = (v) => {
+  if (typeof v !== 'string') return false;
+  const trimmed = v.trim();
+  if (NON_COLOR_BORDER_KEYWORDS.has(trimmed.toLowerCase())) {
+    return false;
+  }
+  return CSS_COLOR.test(trimmed);
+};
+const isBorderShorthand = (v) => {
+  if (v === 0) return true;
+  if (typeof v !== 'string') return false;
+  const parts = splitCssTopLevelSpaces(v.trim());
+  if (!parts || parts.length === 0 || parts.length > 3) return false;
+  let hasWidth = false;
+  let hasStyle = false;
+  let hasColor = false;
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    if (UNSUPPORTED_BORDER_STYLES.has(lower)) return false;
+    if (!hasStyle && isBorderStyle(lower)) {
+      hasStyle = true;
+    } else if (!hasWidth && isBorderWidth(lower)) {
+      hasWidth = true;
+    } else if (!hasColor && isBorderColor(part)) {
+      hasColor = true;
+    } else {
+      return false;
+    }
+  }
+  return true;
+};
+
 const INLINE_STYLE_RULES = {
+  direction: (v) => v === 'ltr' || v === 'rtl',
   pointerEvents: (v) => v === 'auto' || v === 'none',
   position: (v) => v === 'static' || v === 'relative' || v === 'absolute' || v === 'fixed' || v === 'sticky',
   top: isLengthOrAuto,
   right: isLengthOrAuto,
   bottom: isLengthOrAuto,
   left: isLengthOrAuto,
-  inset: isLengthOrAuto,
+  inset: isOneToFour(isLengthOrAuto),
+  insetInline: isOneToTwo(isLengthOrAuto),
+  insetInlineStart: isLengthOrAuto,
+  insetInlineEnd: isLengthOrAuto,
+  insetBlock: isOneToTwo(isLengthOrAuto),
+  insetBlockStart: isLengthOrAuto,
+  insetBlockEnd: isLengthOrAuto,
   // Radix ScrollArea's content (radix/scroll-area.js): as wide as what it holds, at least the
   // viewport (the published `display: table` shrink-to-fit width).
   width: (v) => v === 'fit-content' || isNonNegLengthOrAuto(v),
@@ -42,16 +146,74 @@ const INLINE_STYLE_RULES = {
   maxWidth: (v) => v === 'none' || isNonNegLength(v),
   minHeight: isNonNegLengthOrAuto,
   maxHeight: (v) => v === 'none' || isNonNegLength(v),
-  padding: isNonNegLength,
+  inlineSize: (v) => v === 'fit-content' || v === 'min-content' || v === 'max-content' || isNonNegLengthOrAuto(v),
+  blockSize: (v) => v === 'fit-content' || v === 'min-content' || v === 'max-content' || isNonNegLengthOrAuto(v),
+  minInlineSize: (v) => v === 'min-content' || v === 'max-content' || isNonNegLengthOrAuto(v),
+  maxInlineSize: (v) => v === 'none' || v === 'min-content' || v === 'max-content' || isNonNegLength(v),
+  minBlockSize: isNonNegLengthOrAuto,
+  maxBlockSize: (v) => v === 'none' || isNonNegLength(v),
+  padding: isOneToFour(isNonNegLength),
   paddingTop: isNonNegLength,
   paddingRight: isNonNegLength,
   paddingBottom: isNonNegLength,
   paddingLeft: isNonNegLength,
-  margin: isLengthOrAuto,
+  paddingInline: isOneToTwo(isNonNegLength),
+  paddingInlineStart: isNonNegLength,
+  paddingInlineEnd: isNonNegLength,
+  paddingBlock: isOneToTwo(isNonNegLength),
+  paddingBlockStart: isNonNegLength,
+  paddingBlockEnd: isNonNegLength,
+  margin: isOneToFour(isLengthOrAuto),
   marginTop: isLengthOrAuto,
   marginRight: isLengthOrAuto,
   marginBottom: isLengthOrAuto,
   marginLeft: isLengthOrAuto,
+  marginInline: isOneToTwo(isLengthOrAuto),
+  marginInlineStart: isLengthOrAuto,
+  marginInlineEnd: isLengthOrAuto,
+  marginBlock: isOneToTwo(isLengthOrAuto),
+  marginBlockStart: isLengthOrAuto,
+  marginBlockEnd: isLengthOrAuto,
+  borderInline: isBorderShorthand,
+  borderInlineStart: isBorderShorthand,
+  borderInlineEnd: isBorderShorthand,
+  borderInlineWidth: isOneToTwo(isBorderWidth),
+  borderInlineStyle: isOneToTwo(isBorderStyle),
+  borderInlineColor: isOneToTwo(isBorderColor),
+  borderInlineStartWidth: isBorderWidth,
+  borderInlineStartStyle: isBorderStyle,
+  borderInlineStartColor: isBorderColor,
+  borderInlineEndWidth: isBorderWidth,
+  borderInlineEndStyle: isBorderStyle,
+  borderInlineEndColor: isBorderColor,
+  borderBlock: isBorderShorthand,
+  borderBlockStart: isBorderShorthand,
+  borderBlockEnd: isBorderShorthand,
+  borderBlockWidth: isOneToTwo(isBorderWidth),
+  borderBlockStyle: isOneToTwo(isBorderStyle),
+  borderBlockColor: isOneToTwo(isBorderColor),
+  borderBlockStartWidth: isBorderWidth,
+  borderBlockStartStyle: isBorderStyle,
+  borderBlockStartColor: isBorderColor,
+  borderBlockEndWidth: isBorderWidth,
+  borderBlockEndStyle: isBorderStyle,
+  borderBlockEndColor: isBorderColor,
+  borderStartStartRadius: isNonNegLength,
+  borderStartEndRadius: isNonNegLength,
+  borderEndStartRadius: isNonNegLength,
+  borderEndEndRadius: isNonNegLength,
+  scrollMarginInline: isOneToTwo(isLengthNoPct),
+  scrollMarginInlineStart: isLengthNoPct,
+  scrollMarginInlineEnd: isLengthNoPct,
+  scrollMarginBlock: isOneToTwo(isLengthNoPct),
+  scrollMarginBlockStart: isLengthNoPct,
+  scrollMarginBlockEnd: isLengthNoPct,
+  scrollPaddingInline: isOneToTwo(isNonNegLengthOrAuto),
+  scrollPaddingInlineStart: isNonNegLengthOrAuto,
+  scrollPaddingInlineEnd: isNonNegLengthOrAuto,
+  scrollPaddingBlock: isOneToTwo(isNonNegLengthOrAuto),
+  scrollPaddingBlockStart: isNonNegLengthOrAuto,
+  scrollPaddingBlockEnd: isNonNegLengthOrAuto,
   gap: isNonNegLength,
   rowGap: isNonNegLength,
   columnGap: isNonNegLength,
@@ -63,6 +225,13 @@ const INLINE_STYLE_RULES = {
     return Number.isFinite(n) && n >= 0 && n <= 1;
   },
   zIndex: (v) => v === 'auto' || Number.isSafeInteger(v) || (typeof v === 'string' && /^-?\d+$/.test(v)),
+  lineHeight: (v) => {
+    if (typeof v === 'number') return Number.isFinite(v) && v >= 0;
+    if (typeof v !== 'string') return false;
+    const s = v.trim().toLowerCase();
+    return s === 'normal' || (CSS_NONNEG_NUMBER.test(s) && Number.isFinite(Number(s))) || CSS_NONNEG_LENGTH.test(s);
+  },
+  verticalAlign: (v) => isLength(v) || (typeof v === 'string' && VERTICAL_ALIGN_KEYWORDS.has(v.trim().toLowerCase())),
   color: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),
   backgroundColor: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),
   borderColor: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),

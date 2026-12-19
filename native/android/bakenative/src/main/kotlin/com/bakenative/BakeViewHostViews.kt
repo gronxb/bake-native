@@ -580,16 +580,25 @@ internal fun BakeViewHost.applyMaskImpl(
     gradHeight: Int,
     gradRgba: ByteBuffer?,
 ) {
-    val bv = view as? BakeView ?: return
-    bv.applyMask(
-        url, sizeMode, repeatMode, widthAuto, heightAuto,
-        widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
-        maskMode, gradWidth, gradHeight, gradRgba, bundleAssetPrefix, bundleDir,
-    )
+    when (view) {
+        is BakeView -> view.applyMask(
+            url, sizeMode, repeatMode, widthAuto, heightAuto,
+            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
+            maskMode, gradWidth, gradHeight, gradRgba, bundleAssetPrefix, bundleDir,
+        )
+        is BakeText -> view.applyMask(
+            url, sizeMode, repeatMode, widthAuto, heightAuto,
+            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
+            maskMode, gradWidth, gradHeight, gradRgba, bundleAssetPrefix, bundleDir,
+        )
+    }
 }
 
 internal fun clearMaskImpl(view: View) {
-    (view as? BakeView)?.clearMask()
+    when (view) {
+        is BakeView -> view.clearMask()
+        is BakeText -> view.clearMask()
+    }
 }
 
 internal fun BakeViewHost.setCustomPayloadImpl(view: View, customTypeId: Int, payload: String) {

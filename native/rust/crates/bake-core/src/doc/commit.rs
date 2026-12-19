@@ -256,7 +256,11 @@ impl Doc {
         let node_has_style_attr = (*node)
             .get_attr("style")
             .is_some_and(|s| !s.trim().is_empty());
-        let use_css = !(*node).is_root && (has_css || parent_css.is_some() || node_has_style_attr);
+        let node_has_dir_attr = (*node)
+            .get_attr("dir")
+            .is_some_and(|s| !s.trim().is_empty());
+        let use_css = !(*node).is_root
+            && (has_css || parent_css.is_some() || node_has_style_attr || node_has_dir_attr);
 
         if force_inherit || (dirty & (DIRTY_STYLE | DIRTY_INHERIT)) != 0 {
             let old_computed = (*node).computed;
@@ -265,13 +269,14 @@ impl Doc {
             let mut new_computed = if !use_css {
                 (*node).css_computed = None;
                 // Zero-CSS numeric fast path (RN & inline styles)
-                let mut resolved = StyleComputed::resolve(
+                let mut resolved = StyleComputed::resolve_with_dpr(
                     (*node).kind,
                     &(*node).style,
                     parent_inherited,
                     eff_w,
                     eff_h,
                     eff_root_font_size,
+                    self.dpr,
                 );
                 // When CSS stylesheets are active, the document root behaves as a standard block
                 // viewport container so page children (e.g. `<main class="app">`) are never
@@ -341,7 +346,12 @@ impl Doc {
                         }
                         Some(crate::node::GeneratedKind::AnonymousText) => None,
                         None => {
-                            let resolved = self.css.resolve_node_ex(node, parent_css, cx);
+                            let resolved = self.css.resolve_node_with_direction(
+                                node,
+                                parent_css,
+                                parent_inherited.direction == 1,
+                                cx,
+                            );
                             (*node).css_computed = resolved.clone();
                             resolved
                         }
@@ -359,21 +369,27 @@ impl Doc {
                         self.dpr,
                     )
                 } else {
-                    StyleComputed::resolve(
+                    StyleComputed::resolve_with_dpr(
                         (*node).kind,
                         &(*node).style,
                         parent_inherited,
                         eff_w,
                         eff_h,
                         eff_root_font_size,
+                        self.dpr,
                     )
                 }
             };
 
             // Propagate non-inherited clipping, line-clamp, and text-decoration onto inline descendants.
             line_clamp::apply_node_parent_clamp(&*node, &mut new_computed, parent_clamp);
-            if is_text_run(&*node) && !(*node).parent.is_null() {
-                paint::propagate_text_run_non_inherited(&(*(*node).parent).computed, &mut new_computed);
+            if is_text_run(&*node) {
+                // Anonymous `#text` runs reuse `Tag::Text` for host text views, but per CSS 2.2
+                // they are non-positioned inline text nodes — never RN `position: relative` boxes.
+                new_computed.position = POSITION_STATIC;
+                if !(*node).parent.is_null() {
+                    paint::propagate_text_run_non_inherited(&(*(*node).parent).computed, &mut new_computed);
+                }
             } else if !use_css && !(*node).parent.is_null() {
                 paint::propagate_non_atomic_text_decoration(&(*(*node).parent).computed, &mut new_computed);
             }
@@ -494,6 +510,7 @@ impl Doc {
                 }
             }
 
+            let color_before_motion = new_computed.inherited.color;
             // Wire CSS transitions & `@keyframes` animations into MotionEngine
             self.sync_node_motion(
                 node,
@@ -505,6 +522,13 @@ impl Doc {
             );
             if let Some(c) = self.motion.initial_color(node) {
                 new_computed.inherited.color = c;
+            }
+            if new_computed.inherited.color != color_before_motion {
+                crate::css_bridge::re_resolve_node_current_color(
+                    &mut new_computed,
+                    &(*node).style,
+                    (*node).css_computed.as_deref(),
+                );
             }
 
             new_computed.border_width_top = snap_border_width(new_computed.border_width_top, self.dpr);
@@ -521,9 +545,15 @@ impl Doc {
             let new_child_clamp = line_clamp::node_child_clamp_context(&*node, &new_computed, parent_clamp);
             let clamp_changed = new_computed.number_of_lines != old_computed.number_of_lines
                 || new_computed.text_overflow != old_computed.text_overflow;
-            if new_computed != (*node).computed || css_diff.grid {
+            let text_align_changed = new_computed.inherited.text_align != old_inherited.text_align
+                || new_computed.inherited.white_space != old_inherited.white_space
+                || prev_css.as_deref().map(|c| c.text_align)
+                    != (*node).css_computed.as_deref().map(|c| c.text_align);
+            let parent_align_changed =
+                text_align_changed || new_computed.inherited.direction != old_inherited.direction;
+            if new_computed != (*node).computed || css_diff.grid || text_align_changed {
                 let layout_changed =
-                    new_computed.layout_differs(&(*node).computed) || css_diff.grid;
+                    new_computed.layout_differs(&(*node).computed) || css_diff.grid || text_align_changed;
                 // A label that shows or hides names its control or stops naming it (Chromium
                 // reads no name from a hidden label).
                 if new_computed.is_hidden() != (*node).computed.is_hidden() {
@@ -538,6 +568,9 @@ impl Doc {
                 if layout_changed {
                     (*node).dirty |= DIRTY_LAYOUT;
                     self.layout_state.invalidate();
+                }
+                if parent_align_changed {
+                    mark_layout_children_dirty(node);
                 }
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
@@ -556,6 +589,7 @@ impl Doc {
                 }
             }
             if inherited_changed
+                || text_align_changed
                 || css_diff.propagates_to_children()
                 || text_decoration_changed
                 || new_child_clamp != old_child_clamp
@@ -697,6 +731,8 @@ impl Doc {
             if (*node).line_box {
                 computed_for_layout.padding_top = Dim::Point(0.0);
                 computed_for_layout.padding_bottom = Dim::Point(0.0);
+                computed_for_layout.margin_top = Dim::Point(0.0);
+                computed_for_layout.margin_bottom = Dim::Point(0.0);
                 computed_for_layout.border_width_top = 0.0;
                 computed_for_layout.border_width_bottom = 0.0;
             }
@@ -733,6 +769,17 @@ impl Doc {
                 eff_w,
                 eff_h,
             );
+        }
+    }
+}
+
+unsafe fn mark_layout_children_dirty(node: *mut Node) {
+    for &c in &(*node).children {
+        if !c.is_null() {
+            (*c).dirty |= DIRTY_LAYOUT;
+            if (*c).computed.display == DISPLAY_CONTENTS {
+                mark_layout_children_dirty(c);
+            }
         }
     }
 }

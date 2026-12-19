@@ -435,4 +435,64 @@ class BakeNegativeZRangeTouchTest {
         assertEquals(1, frontClicks)
         assertEquals(initialProgress, seekBar.progress)
     }
+
+    @Test
+    fun zIndexAutoPositionedOverlayDrawsAndReceivesTouchesAboveFollowingNormalFlowText() {
+        var overlayClicks = 0
+        var underTextClicks = 0
+        val host = BakeViewHost(
+            context = context,
+            onDispatchEvent = { _, _, _, _ -> },
+            onFireTimer = {},
+            onFireRaf = { _, _ -> },
+            onResolveFetch = { _, _, _, _, _ -> },
+            onSetScrollOffset = { _, _, _ -> },
+        )
+        val container = BakeView(context).apply { applyFrame(0, 0, 240, 60) }
+        val overlay = BakeView(context).apply {
+            applyFrame(0, 0, 240, 60)
+            isClickable = true
+            setOnClickListener { overlayClicks++ }
+        }
+        val underText = BakeText(context).apply {
+            applyFrame(0, 0, 240, 60)
+            isClickable = true
+            setOnClickListener { underTextClicks++ }
+        }
+        // DOM order: positioned overlay FIRST, normal-flow text SECOND (overlapping identical bounds).
+        container.addView(overlay)
+        container.addView(underText)
+        host.setVisual(
+            overlay,
+            bgArgb = 0xFF2563EB.toInt(),
+            rTL = 0f, rTR = 0f, rBR = 0f, rBL = 0f,
+            borderWidthDp = 0f, borderArgb = 0, opacity = 1f, overflowClip = 0, elevationDp = 0f,
+            zIndex = 0,
+            borderStyle = BORDER_STYLE_POSITIONED_FLAG,
+        )
+        host.setVisual(
+            underText,
+            bgArgb = 0,
+            rTL = 0f, rTR = 0f, rBR = 0f, rBL = 0f,
+            borderWidthDp = 0f, borderArgb = 0, opacity = 1f, overflowClip = 0, elevationDp = 0f,
+            zIndex = 0,
+            borderStyle = 0,
+        )
+        attach(container)
+        container.applyFrame(0, 0, 240, 60)
+        overlay.applyFrame(0, 0, 240, 60)
+        underText.applyFrame(0, 0, 240, 60)
+
+        assertTrue(
+            "z-index: auto positioned overlay must have strictly higher Z than following normal-flow text",
+            overlay.z > underText.z,
+        )
+        val reverseOrder = BakeHitTestLogic.reversePaintOrderIndices(floatArrayOf(overlay.z, underText.z))
+        assertEquals(0, reverseOrder[0])
+        assertEquals(1, reverseOrder[1])
+
+        sendTapAndDrag(container, 120f, 30f, 120f, 30f)
+        assertEquals("positioned overlay must receive tap", 1, overlayClicks)
+        assertEquals("following normal-flow text must NOT intercept tap", 0, underTextClicks)
+    }
 }

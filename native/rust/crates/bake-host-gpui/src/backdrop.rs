@@ -28,7 +28,7 @@ pub(crate) use canvas::{
 };
 
 use box_composite::{composite_record_box, fingerprint_backdrop};
-use text_composite::composite_record_text;
+pub(crate) use text_composite::composite_record_text;
 
 struct BackdropEntry {
     key: u64,

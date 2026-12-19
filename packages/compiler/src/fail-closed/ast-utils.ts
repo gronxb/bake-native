@@ -244,7 +244,7 @@ function hasInvalidInlineCssSyntax(s: string): boolean {
   return quote !== 0 || stack.length > 0;
 }
 
-function staticCustomPropDecl(name: string, n: any): string | null {
+function unwrapExpr(n: any): any {
   while (
     n &&
     (n.type === 'TSAsExpression' ||
@@ -254,6 +254,11 @@ function staticCustomPropDecl(name: string, n: any): string | null {
   ) {
     n = n.expression;
   }
+  return n;
+}
+
+function staticCustomPropDecl(name: string, n: any): string | null {
+  n = unwrapExpr(n);
   if (!n) return null;
   if (n.type === 'Literal' || (n.type === 'TemplateLiteral' && !n.expressions.length)) {
     const v = lit(n);
@@ -303,7 +308,21 @@ export function styleCss(node: any, resolve?: (expr: any) => any[]): string | nu
         }
         continue;
       }
-      let v = lit(p.value);
+      const valNode = unwrapExpr(p.value);
+      let v = lit(valNode);
+      if (v === undefined && valNode) {
+        if (valNode.type === 'Identifier' && (valNode.name === 'NaN' || valNode.name === 'Infinity')) {
+          v = valNode.name;
+        } else if (valNode.type === 'UnaryExpression' && (valNode.operator === '-' || valNode.operator === '+')) {
+          const argNode = unwrapExpr(valNode.argument);
+          if (argNode?.type === 'Identifier' && argNode.name === 'Infinity') {
+            v = `${valNode.operator}Infinity`;
+          } else {
+            const arg = lit(argNode);
+            if (typeof arg === 'number') v = valNode.operator === '-' ? -arg : +arg;
+          }
+        }
+      }
       if (typeof v === 'number') v = v === 0 || UNITLESS.has(name) ? String(v) : `${v}px`;
       decls.push(`${name}: ${typeof v === 'string' ? v : 'initial'}`);
     }

@@ -631,7 +631,7 @@ impl CtFaceCache {
         rtl: bool,
         font_variant_numeric: u8,
     ) -> Option<RasterizedLine> {
-        let s = scale.max(1.0);
+        let s = scale.max(1e-3);
         let line = self.build_line(
             runs,
             font_size * s,

@@ -359,6 +359,30 @@ impl Doc {
 
         if !(*node).is_root && !(*node).view.is_null() {
             let view = (*node).view;
+            // Compute sticky/fixed constraint upfront. Clear obsolete constraints BEFORE `set_visual`
+            // so native hosts drop sticky Z floors before resetting `translationZ`/`zPosition` to 0.
+            let sticky = if (*node).computed.position == POSITION_FIXED && has_fixed_cb_ancestor(node) {
+                None
+            } else {
+                let sticky_limit = if (*node).computed.position == POSITION_FIXED {
+                    Frame { x: 0.0, y: 0.0, w: self.viewport_w, h: self.viewport_h }
+                } else {
+                    parent_in_scroll
+                };
+                let (size, insets) = if (*node).computed.position == POSITION_STICKY {
+                    self.sticky_scrollport((*node).parent)
+                } else {
+                    ((self.viewport_w, self.viewport_h), [0.0; 4])
+                };
+                StickyConstraint::from_computed(&(*node).computed, my_in_scroll, sticky_limit, size, insets)
+            };
+            if sticky.is_none() && (*node).applied.sticky.is_some() {
+                if let Some(f) = self.host.set_sticky {
+                    f(self.host.ctx, view, std::ptr::null());
+                    stats.host_calls += 1;
+                }
+                (*node).applied.sticky = None;
+            }
 
             // Visual
             if (dirty & (DIRTY_VISUAL | DIRTY_STYLE)) != 0 || (*node).applied.visual.is_none() {
@@ -528,17 +552,7 @@ impl Doc {
                             f(self.host.ctx, view, bal.as_ptr(), bal.len(), &meta);
                         } else {
                             let raw = select_label.as_deref().or((*node).text.as_deref()).unwrap_or("");
-                            let s = apply_text_transform(raw, meta.text_transform);
-                            let s = expand_tabs(
-                                s.as_ref(),
-                                (*node).computed.inherited.white_space,
-                                (*node).computed.inherited.tab_size,
-                            );
-                            let s = flex_trimmed_text(&*node, s.as_ref());
-                            let s = apply_word_break_opportunities(
-                                s,
-                                (*node).computed.inherited.word_break,
-                            );
+                            let s = text_breaks::format_host_display_text(&*node, raw, meta.text_transform);
                             f(self.host.ctx, view, s.as_ptr(), s.len(), &meta);
                         }
                         stats.host_calls += 1;
@@ -636,40 +650,15 @@ impl Doc {
                 }
             }
 
-            // Sticky / Fixed constraint (scrollport-relative coordinates, RC-12 / RC-13).
-            // A `position: fixed` node inside a transformed/filtered ancestor scrolls with that
-            // containing block rather than pinning to the viewport.
-            let sticky = if (*node).computed.position == POSITION_FIXED
-                && has_fixed_cb_ancestor(node)
-            {
-                None
-            } else {
-                let sticky_limit = if (*node).computed.position == POSITION_FIXED {
-                    Frame {
-                        x: 0.0,
-                        y: 0.0,
-                        w: self.viewport_w,
-                        h: self.viewport_h,
+            // Install active constraints after the visual and frame have been applied.
+            if let Some(sc) = &sticky {
+                if (*node).applied.sticky != sticky || !(*node).view_attached {
+                    if let Some(f) = self.host.set_sticky {
+                        f(self.host.ctx, view, sc);
+                        stats.host_calls += 1;
                     }
-                } else {
-                    parent_in_scroll
-                };
-                let (size, insets) = if (*node).computed.position == POSITION_STICKY {
-                    self.sticky_scrollport((*node).parent)
-                } else {
-                    ((self.viewport_w, self.viewport_h), [0.0; 4])
-                };
-                StickyConstraint::from_computed(&(*node).computed, my_in_scroll, sticky_limit, size, insets)
-            };
-            if (*node).applied.sticky != sticky || (!(*node).view_attached && sticky.is_some()) {
-                if let Some(f) = self.host.set_sticky {
-                    match &sticky {
-                        Some(sc) => f(self.host.ctx, view, sc),
-                        None => f(self.host.ctx, view, std::ptr::null()),
-                    }
-                    stats.host_calls += 1;
+                    (*node).applied.sticky = sticky;
                 }
-                (*node).applied.sticky = sticky;
             }
 
             // Handlers (OR touch-action bits so native pan/scroll hosts honor `touch-action`)

@@ -416,7 +416,7 @@ function colorShapeStats(
 }
 
 test(
-  'mask-image clips background-color to an SVG alpha shape and re-tints dynamically',
+  'mask-image clips background-color to an SVG alpha shape on div and span and re-tints dynamically',
   { tags: [...tags, 'parity'] },
   async ({ app, device, platform, screen }: Fixtures) => {
     await open({ app, device, platform, screen });
@@ -442,77 +442,74 @@ test(
     // `#e11d48` is (225, 29, 72) in sRGB and ~(206, 54, 76) in Display P3; requiring `b > 48`
     // rejects `#ff0000` red borders whose Display P3 blue channel stays <= 35.
     const isRose = (r: number, g: number, b: number) => r > 175 && g < 95 && b > 48 && b < 135;
+    // `#0d9488` teal (span initial) and `#9333ea` purple (span re-tinted), tolerant of Display P3.
+    const isTeal = (r: number, g: number, b: number) =>
+      r < 85 && g > 115 && g < 185 && b > 105 && b < 175 && Math.abs(g - b) < 40;
+    const isPurple = (r: number, g: number, b: number) => r > 110 && r < 190 && g < 95 && b > 190;
     const isWhite = (r: number, g: number, b: number) => r > 235 && g > 235 && b > 235;
     const pixel = (png: PNG, x: number, y: number): [number, number, number] => {
       const i = (y * png.width + x) * 4;
       return [png.data[i], png.data[i + 1], png.data[i + 2]];
+    };
+    const assertCircularShape = (
+      png: PNG,
+      yStart: number,
+      minPx: number,
+      pred: (r: number, g: number, b: number) => boolean,
+      label: string,
+    ) => {
+      const shape = colorShapeStats(png, yStart, pred);
+      const w = shape.x1 - shape.x0 + 1;
+      const h = shape.y1 - shape.y0 + 1;
+      expect(w, `${label} width (${w}px) should be >= ${minPx}px`).toBeGreaterThanOrEqual(minPx);
+      expect(h, `${label} height (${h}px) should be >= ${minPx}px`).toBeGreaterThanOrEqual(minPx);
+      expect(
+        pred(...pixel(png, (shape.x0 + shape.x1) >> 1, (shape.y0 + shape.y1) >> 1)),
+        `center of ${label} must be tinted`,
+      ).toBe(true);
+      for (const [cx, cy] of [
+        [shape.x0, shape.y0],
+        [shape.x1, shape.y0],
+        [shape.x0, shape.y1],
+        [shape.x1, shape.y1],
+      ]) {
+        expect(
+          isWhite(...pixel(png, cx, cy)),
+          `corner (${cx}, ${cy}) outside ${label} must remain white, got ${pixel(png, cx, cy).join(',')}`,
+        ).toBe(true);
+      }
+      const ratio = shape.count / (w * h);
+      expect(
+        ratio,
+        `${label} fill ratio (${ratio.toFixed(3)}) must be circular (~0.785), not solid 1.0`,
+      ).toBeGreaterThan(0.6);
+      expect(ratio, `${label} fill ratio (${ratio.toFixed(3)}) must be circular (~0.785), not solid 1.0`).toBeLessThan(
+        0.88,
+      );
     };
 
     const bluePng = PNG.sync.read(readFileSync(await app.screenshot('view-defaults-mask-blue')));
     const pxPerCss = bluePng.width / pageBox.width;
     const yStart = Math.min(bluePng.height - 1, Math.max(0, Math.floor(showBtnBottomCss * pxPerCss)));
     const minPx = Math.floor(28 * pxPerCss);
-    const blueShape = colorShapeStats(bluePng, yStart, isBlue);
-    const bw = blueShape.x1 - blueShape.x0 + 1;
-    const bh = blueShape.y1 - blueShape.y0 + 1;
-    expect(bw, `blue masked icon width (${bw}px) should be >= ${minPx}px`).toBeGreaterThanOrEqual(minPx);
-    expect(bh, `blue masked icon height (${bh}px) should be >= ${minPx}px`).toBeGreaterThanOrEqual(minPx);
-    expect(
-      isBlue(...pixel(bluePng, (blueShape.x0 + blueShape.x1) >> 1, (blueShape.y0 + blueShape.y1) >> 1)),
-      'center of SVG circle mask must be tinted blue (#2563eb)',
-    ).toBe(true);
-    for (const [cx, cy] of [
-      [blueShape.x0, blueShape.y0],
-      [blueShape.x1, blueShape.y0],
-      [blueShape.x0, blueShape.y1],
-      [blueShape.x1, blueShape.y1],
-    ]) {
-      expect(
-        isWhite(...pixel(bluePng, cx, cy)),
-        `corner (${cx}, ${cy}) outside SVG circle mask must remain white, got ${pixel(bluePng, cx, cy).join(',')}`,
-      ).toBe(true);
-    }
-    const blueRatio = blueShape.count / (bw * bh);
-    expect(
-      blueRatio,
-      `circle mask fill ratio (${blueRatio.toFixed(3)}) must be circular (~0.785), not solid 1.0`,
-    ).toBeGreaterThan(0.6);
-    expect(
-      blueRatio,
-      `circle mask fill ratio (${blueRatio.toFixed(3)}) must be circular (~0.785), not solid 1.0`,
-    ).toBeLessThan(0.88);
+    assertCircularShape(bluePng, yStart, minPx, isBlue, 'div SVG circle mask (#2563eb)');
+    assertCircularShape(bluePng, yStart, minPx, isTeal, 'span SVG circle mask (#0d9488)');
 
-    // Dynamically re-tint the masked icon from blue (#2563eb) to rose (#e11d48).
+    // Dynamically re-tint both masked icons (div: blue -> rose, span: teal -> purple).
     await screen.getByRole('button', 'Retint mask').tap();
     await expect(screen.getByText('mask:rose')).toBeVisible();
     await new Promise((r) => setTimeout(r, 80));
 
     const rosePng = PNG.sync.read(readFileSync(await app.screenshot('view-defaults-mask-rose')));
-    const remainingBlue = colorShapeStats(rosePng, yStart, isBlue);
-    expect(remainingBlue.count, 'blue mask pixels must disappear after dynamic re-tint').toBeLessThan(10);
-
-    const roseShape = colorShapeStats(rosePng, yStart, isRose);
-    const rw = roseShape.x1 - roseShape.x0 + 1;
-    const rh = roseShape.y1 - roseShape.y0 + 1;
-    expect(rw, `rose masked icon width (${rw}px) should be >= ${minPx}px`).toBeGreaterThanOrEqual(minPx);
-    expect(rh, `rose masked icon height (${rh}px) should be >= ${minPx}px`).toBeGreaterThanOrEqual(minPx);
     expect(
-      isRose(...pixel(rosePng, (roseShape.x0 + roseShape.x1) >> 1, (roseShape.y0 + roseShape.y1) >> 1)),
-      'center of SVG circle mask must re-tint to rose (#e11d48)',
-    ).toBe(true);
-    for (const [cx, cy] of [
-      [roseShape.x0, roseShape.y0],
-      [roseShape.x1, roseShape.y0],
-      [roseShape.x0, roseShape.y1],
-      [roseShape.x1, roseShape.y1],
-    ]) {
-      expect(
-        isWhite(...pixel(rosePng, cx, cy)),
-        `corner (${cx}, ${cy}) outside re-tinted SVG circle mask must remain white`,
-      ).toBe(true);
-    }
-    const roseRatio = roseShape.count / (rw * rh);
-    expect(roseRatio).toBeGreaterThan(0.6);
-    expect(roseRatio).toBeLessThan(0.88);
+      colorShapeStats(rosePng, yStart, isBlue).count,
+      'blue mask pixels must disappear after re-tint',
+    ).toBeLessThan(10);
+    expect(
+      colorShapeStats(rosePng, yStart, isTeal).count,
+      'teal span pixels must disappear after re-tint',
+    ).toBeLessThan(10);
+    assertCircularShape(rosePng, yStart, minPx, isRose, 're-tinted div SVG circle mask (#e11d48)');
+    assertCircularShape(rosePng, yStart, minPx, isPurple, 're-tinted span SVG circle mask (#9333ea)');
   },
 );

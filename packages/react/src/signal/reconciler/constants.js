@@ -64,6 +64,7 @@ export const PASSTHROUGH_ATTRS = [
   'step',
   'popover',
   'open',
+  'dir',
 ];
 
 export const PASSTHROUGH_ATTR_SET = new Set(PASSTHROUGH_ATTRS);

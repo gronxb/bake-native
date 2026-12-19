@@ -113,13 +113,23 @@ impl Doc {
         if n.computed.overflow_y != 0 && content_h <= one * 0.5 {
             return Some(0);
         }
+        let ws = n.computed.inherited.white_space;
+        let (text, trailing_breaks) = super::text_breaks::strip_trailing_hard_breaks_for_ws(text, ws);
+        if text.is_empty() && trailing_breaks > 0 {
+            let lines = if max_lines > 0 {
+                trailing_breaks.min(max_lines as usize)
+            } else {
+                trailing_breaks
+            };
+            return Some(lines as u32);
+        }
         let letter_spacing = n.computed.inherited.letter_spacing;
         let extra_w = if letter_spacing.abs() > 0.001 {
             (text.chars().count() as f32) * letter_spacing
         } else {
             0.0
         };
-        let eff_max_w = if n.computed.inherited.white_space == 1 {
+        let eff_max_w = if ws == 1 {
             f32::INFINITY
         } else if extra_w < 0.0 {
             content_w - extra_w
@@ -154,7 +164,14 @@ impl Doc {
             let (_, wrap_h) = measure_with(text, scaled_w);
             h = wrap_h.max(h);
         }
-        Some((h / one).round().max(1.0) as u32)
+        let mut lines = (h / one).round().max(1.0) as u32;
+        if trailing_breaks > 1 {
+            lines = lines.saturating_add((trailing_breaks - 1) as u32);
+            if max_lines > 0 {
+                lines = lines.min(u32::from(max_lines));
+            }
+        }
+        Some(lines)
     }
 
     pub unsafe fn layout_dump_json(&self) -> String {
@@ -306,11 +323,13 @@ impl Doc {
                 );
                 let mut text_node_ptr: usize = ptr as usize;
                 let owned_txt: String;
-                let txt_raw = n.text.as_deref().unwrap_or("").trim();
-                let txt = if has_elements && !fold_children {
-                    ""
+                let owned_raw_lines: String;
+                let raw_own = n.text.as_deref().unwrap_or("");
+                let txt_raw = raw_own.trim();
+                let (txt, raw_for_lines) = if has_elements && !fold_children {
+                    ("", "")
                 } else if !txt_raw.is_empty() {
-                    txt_raw
+                    (txt_raw, raw_own)
                 } else if !n.children.is_empty() {
                     // The node's text runs (or, for a folded control, its children's text) in order.
                     let mut buf = String::new();
@@ -325,9 +344,10 @@ impl Doc {
                         }
                     }
                     owned_txt = buf.trim().to_owned();
-                    owned_txt.as_str()
+                    owned_raw_lines = buf;
+                    (owned_txt.as_str(), owned_raw_lines.as_str())
                 } else {
-                    ""
+                    ("", "")
                 };
                 out.push_str(",\"text\":");
                 json_escape(txt, out);
@@ -356,7 +376,7 @@ impl Doc {
                         let _ = write!(out, ",\"lines\":{}", n.inline_line_count);
                     } else {
                         let (lw, lh) = n.applied.frame.map_or((f.w, f.h), |lf| (lf.w, lf.h));
-                        if let Some(lines) = doc.text_line_count(n, txt, lw, lh) {
+                        if let Some(lines) = doc.text_line_count(n, raw_for_lines, lw, lh) {
                             let _ = write!(out, ",\"lines\":{lines}");
                         }
                     }

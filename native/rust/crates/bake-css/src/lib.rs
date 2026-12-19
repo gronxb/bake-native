@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 mod anchor;
+mod background_shorthand;
 mod binary;
 mod colors;
 mod colors_mix;

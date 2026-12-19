@@ -108,14 +108,30 @@ pub fn mask_gradient_fingerprint(mask: &CssMaskStyle) -> u64 {
     )
 }
 
-/// Content fingerprint of a box's background gradient including resolved stop colors.
+/// Content fingerprint of a box's background gradient including resolved stop colors and
+/// `background-size`, `background-position`, and `background-repeat`.
 pub fn bg_gradient_fingerprint(bg: &BackgroundStyle) -> u64 {
+    let mut h = DefaultHasher::new();
     hash_any_gradient(
         bg.background_image.as_deref(),
         bg.background_gradient.as_ref(),
         bg.background_radial.as_ref(),
         bg.background_conic.as_ref(),
     )
+    .hash(&mut h);
+    match bg.background_size {
+        CssBackgroundSize::Cover => 0u8.hash(&mut h),
+        CssBackgroundSize::Contain => 1u8.hash(&mut h),
+        CssBackgroundSize::Explicit(w, ht) => {
+            2u8.hash(&mut h);
+            hash_length(w, &mut h);
+            hash_length(ht, &mut h);
+        }
+    }
+    hash_length(bg.background_position.x, &mut h);
+    hash_length(bg.background_position.y, &mut h);
+    bg.background_repeat.hash(&mut h);
+    h.finish()
 }
 
 use crate::style::AppliedBgImageSpec;
@@ -440,5 +456,78 @@ mod tests {
             ..Default::default()
         };
         assert_ne!(mask_gradient_fingerprint(&make(1.0)), mask_gradient_fingerprint(&make(0.2)));
+    }
+
+    #[test]
+    fn span_display_modes_resolve_mask_spec_and_layout() {
+        use crate::doc::{Doc, HostCallbacks};
+        use crate::tags::{Tag, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
+
+        unsafe {
+            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            doc.set_stylesheet(
+                "test",
+                r#"
+                .flex-row { display: flex; flex-direction: row; gap: 8px; }
+                .icon-ib {
+                  display: inline-block; width: 24px; height: 24px; background-color: #2563eb;
+                  mask-image: url("data:image/svg+xml,%3Csvg/%3E"); mask-size: contain; mask-repeat: no-repeat; mask-position: center;
+                }
+                .icon-blk {
+                  display: block; width: 24px; height: 24px; background-color: #2563eb;
+                  mask-image: url("data:image/svg+xml,%3Csvg/%3E");
+                }
+                .icon-ifx {
+                  display: inline-flex; width: 24px; height: 24px; background-color: #2563eb;
+                  mask-image: url("data:image/svg+xml,%3Csvg/%3E");
+                }
+                .icon-inline-in-flex {
+                  width: 24px; height: 24px; background-color: #2563eb;
+                  mask-image: url("data:image/svg+xml,%3Csvg/%3E");
+                }
+                "#,
+            );
+            let row = doc.create_node(Tag::Div);
+            doc.set_attr(row, "class", Some("flex-row"));
+            let ib = doc.create_node(Tag::Span);
+            doc.set_attr(ib, "class", Some("icon-ib"));
+            let blk = doc.create_node(Tag::Span);
+            doc.set_attr(blk, "class", Some("icon-blk"));
+            let ifx = doc.create_node(Tag::Span);
+            doc.set_attr(ifx, "class", Some("icon-ifx"));
+            let inl = doc.create_node(Tag::Span);
+            doc.set_attr(inl, "class", Some("icon-inline-in-flex"));
+            let txt = doc.create_node(Tag::Span);
+            doc.set_attr(txt, "class", Some("icon-ib"));
+            doc.set_text(txt, "Hi");
+            for &n in &[ib, blk, ifx, inl, txt] {
+                doc.insert_node(row, n, std::ptr::null_mut());
+            }
+            doc.insert_node(doc.root, row, std::ptr::null_mut());
+            doc.commit(300.0, 200.0);
+
+            assert_eq!((*ib).effective_view_kind(), VIEW_KIND_TEXT);
+            assert_eq!((*blk).effective_view_kind(), VIEW_KIND_TEXT);
+            assert_eq!((*ifx).effective_view_kind(), VIEW_KIND_VIEW);
+            assert_eq!((*inl).effective_view_kind(), VIEW_KIND_TEXT);
+            assert_eq!((*txt).effective_view_kind(), VIEW_KIND_TEXT);
+
+            for (label, n) in [
+                ("inline-block", ib),
+                ("block", blk),
+                ("inline-flex", ifx),
+                ("inline-in-flex", inl),
+                ("text-span", txt),
+            ] {
+                let spec = (*n)
+                    .css_computed
+                    .as_deref()
+                    .and_then(extract_mask_spec)
+                    .unwrap_or_else(|| panic!("{label} should have an active MaskSpec"));
+                assert_eq!(spec.url.as_deref(), Some("data:image/svg+xml,%3Csvg/%3E"), "{label}");
+                let f = (*n).applied.frame.unwrap();
+                assert!((f.w - 24.0).abs() < 0.5 && (f.h - 24.0).abs() < 0.5, "{label} frame={f:?}");
+            }
+        }
     }
 }

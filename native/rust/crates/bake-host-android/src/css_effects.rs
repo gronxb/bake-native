@@ -561,4 +561,41 @@ mod tests {
             assert!(prepare_node_box_effects(hidden, false, false, 1.0).is_none());
         }
     }
+
+    #[test]
+    fn sized_axis_aligned_gradient_routes_to_effects_without_native_full_box_gradient() {
+        let mut doc = test_doc();
+        unsafe {
+            doc.load_stylesheet(
+                ".bar { width: 100px; height: 40px; background-color: #f1f5f9; \
+                 background-image: linear-gradient(90deg, #ff0000, #0000ff); \
+                 background-size: 100% 4px; background-position: bottom; background-repeat: no-repeat; }",
+            );
+            let node = doc.create_node(Tag::Div);
+            doc.set_class_list(node, "bar");
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            doc.commit(390.0, 844.0);
+
+            // Fast-path GradientSpec must be inactive so Android never paints a full-box LinearGradient.
+            assert_eq!((*node).computed.gradient.stop_count, 0);
+            let prepared = prepare_node_box_effects(node, false, false, 1.0)
+                .expect("sized gradient must route through effects rasterizer");
+            let rendered = rasterize_prepared_effects(&prepared, 1.0).unwrap();
+            let px = |x: u32, y: u32| -> [u8; 4] {
+                let i = ((y * rendered.bitmap.width + x) * 4) as usize;
+                [
+                    rendered.bitmap.premul_rgba[i],
+                    rendered.bitmap.premul_rgba[i + 1],
+                    rendered.bitmap.premul_rgba[i + 2],
+                    rendered.bitmap.premul_rgba[i + 3],
+                ]
+            };
+            assert_eq!(px(50, 10), [0xF1, 0xF5, 0xF9, 0xFF]);
+            assert_eq!(px(50, 35), [0xF1, 0xF5, 0xF9, 0xFF]);
+            let bl = px(1, 38);
+            let br = px(98, 38);
+            assert!(bl[0] > 230 && bl[2] < 25 && bl[3] == 255);
+            assert!(br[2] > 230 && br[0] < 25 && br[3] == 255);
+        }
+    }
 }

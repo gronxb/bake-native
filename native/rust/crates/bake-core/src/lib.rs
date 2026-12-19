@@ -20,6 +20,7 @@ pub mod events;
 pub mod ffi;
 pub mod ffi_node_inspect;
 pub mod layout;
+pub(crate) mod line_height;
 pub mod motion;
 pub(crate) mod motion_interp;
 pub mod motion_policy;
@@ -37,6 +38,7 @@ pub mod style_keys;
 pub mod table;
 pub mod tags;
 pub mod text_extras;
+pub mod transform;
 #[cfg(feature = "url-ffi")]
 pub mod url_ffi;
 #[cfg(feature = "url-ffi")]

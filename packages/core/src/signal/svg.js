@@ -170,9 +170,11 @@ export function parseCssStyleObject(cssText) {
     const val = stripCssComments(d.slice(colon + 1)).trim();
     if (!rawKey || !val) continue;
     if (rawKey.startsWith('--')) {
+      if (rawKey in out) delete out[rawKey];
       out[rawKey] = val;
     } else {
       const camel = rawKey.toLowerCase().replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      if (camel in out) delete out[camel];
       out[camel] = val;
     }
   }
