@@ -1,11 +1,13 @@
 //! Named areas and lines from the parity5 layout screen, with a definite middle row.
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::tags::Tag;
 
 #[test]
 fn grid_areas_and_lines_place_out_of_order_children_across_updates() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             r#"body { margin: 0 }
                .board { display: grid; width: 320px; gap: 4px;
@@ -49,7 +51,7 @@ fn grid_areas_and_lines_place_out_of_order_children_across_updates() {
 #[test]
 fn named_lines_inside_repeated_tracks_and_after_them_keep_their_indices() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
              .board { display: grid; grid-template-columns: 40px repeat(2, [cell] 30px 20px) [tail] 15px }
@@ -72,7 +74,7 @@ fn grid_item_justify_self_aligns_in_ltr_rtl_inline_and_contents() {
     use bake_core::style_keys::{StyleKey, UNIT_POINT};
 
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             r#"body { margin: 0 }
                .grid { display: grid; width: 300px; grid-template-columns: 300px; }

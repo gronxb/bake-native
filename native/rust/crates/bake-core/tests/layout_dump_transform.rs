@@ -4,7 +4,9 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
@@ -31,7 +33,7 @@ unsafe fn div(doc: &mut Doc, parent: *mut Node, class: &str) -> *mut Node {
 #[test]
 fn fractional_marker_offsets_are_resolved_before_snapping_to_device_pixels() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
              .chart { position: absolute; left: 162px; top: 944.5px; width: 96px; height: 32px }
@@ -52,7 +54,7 @@ fn fractional_marker_offsets_are_resolved_before_snapping_to_device_pixels() {
 #[test]
 fn the_dump_reports_boxes_where_their_transforms_paint_them() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
              .w { position: absolute; left: 24px; top: 168px; width: 158px; height: 32px }
@@ -77,19 +79,10 @@ fn the_dump_reports_boxes_where_their_transforms_paint_them() {
     }
 }
 
-// Sticky constraints are installed when the host creates a view.
-fn scroll_host() -> HostCallbacks {
-    use std::ffi::c_void;
-    unsafe extern "C" fn create_view(_: *mut c_void, _: u32) -> *mut c_void {
-        std::ptr::dangling_mut()
-    }
-    HostCallbacks { create_view: Some(create_view), ..Default::default() }
-}
-
 #[test]
 fn page_scroll_keeps_document_rects_and_moves_the_sticky_subtree() {
     unsafe {
-        let mut doc = Doc::new(scroll_host(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
              .intro { height: 60px }
@@ -117,7 +110,7 @@ fn page_scroll_keeps_document_rects_and_moves_the_sticky_subtree() {
 #[test]
 fn page_footer_pins_to_viewport_bottom_until_its_flow_position_reaches_it() {
     unsafe {
-        let mut doc = Doc::new(scroll_host(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
              .rows { height: 500px }
@@ -138,16 +131,8 @@ fn page_footer_pins_to_viewport_bottom_until_its_flow_position_reaches_it() {
 
 #[test]
 fn inner_scroll_moves_content_but_keeps_its_footer_and_viewport_fixed_button_pinned() {
-    use std::ffi::c_void;
-    unsafe extern "C" fn bind(ctx: *mut c_void, _: *mut c_void, node: *mut Node, mask: u32) {
-        (*ctx.cast::<Vec<(*mut Node, u32)>>()).push((node, mask));
-    }
     unsafe {
-        let mut bindings = Vec::<(*mut Node, u32)>::new();
-        let mut host = scroll_host();
-        host.ctx = std::ptr::from_mut(&mut bindings).cast();
-        host.set_handlers = Some(bind);
-        let mut doc = Doc::new(host, std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
              .list { height: 200px; overflow-y: auto }
@@ -163,9 +148,13 @@ fn inner_scroll_moves_content_but_keeps_its_footer_and_viewport_fixed_button_pin
         div(&mut doc, root, "rows");
         doc.commit(400.0, 300.0);
         // Native scrolling needs the node even without a JS scroll listener.
-        assert_eq!(bindings, [(list, 0)]);
+        let bindings: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
+            bake_host::HostCall::SetHandlers { node_id, mask, .. } => Some((*node_id, *mask)),
+            _ => None,
+        }).collect();
+        assert_eq!(bindings, [(bake_host::NodeId(u64::from((*list).layout_id) as usize), 0)]);
         doc.set_scroll_offset(root, 0.0, 100.0);
-        doc.set_scroll_offset(bindings[0].0, 0.0, 150.0);
+        doc.set_scroll_offset(list, 0.0, 150.0);
         let dump = doc.layout_dump_json();
         assert_eq!(rect(&dump, "0/0"), [0.0, -150.0, 400.0, 600.0]);
         assert_eq!(rect(&dump, "0/1"), [0.0, 170.0, 400.0, 30.0]);
@@ -176,7 +165,7 @@ fn inner_scroll_moves_content_but_keeps_its_footer_and_viewport_fixed_button_pin
 #[test]
 fn sticky_insets_use_scrollport_content_size_not_container_height() {
     unsafe {
-        let mut doc = Doc::new(scroll_host(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
              .list { box-sizing: border-box; height: 200px; overflow-y: auto;
@@ -206,7 +195,7 @@ fn sticky_insets_use_scrollport_content_size_not_container_height() {
 #[test]
 fn nested_sticky_moves_only_the_distance_its_parent_has_not_consumed() {
     unsafe {
-        let mut doc = Doc::new(scroll_host(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
              .lead { height: 50px }
@@ -243,7 +232,7 @@ fn dump_pointers_are_signed_64_bit_integers() {
     assert_eq!(bake_core::doc::dump_ptr(tagged), -0x4bff_ff87_edcb_a988);
     assert_eq!(bake_core::doc::dump_ptr(tagged) as u64 as usize, tagged);
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         let root = doc.root;
         let n = div(&mut doc, root, "");
         doc.commit(390.0, 844.0);
@@ -257,7 +246,7 @@ fn dump_pointers_are_signed_64_bit_integers() {
 #[test]
 fn a_positioned_menu_competes_with_its_wrappers_siblings_until_isolated() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
              .wrap { position: relative; margin-left: 40px; width: 140px; height: 30px }
@@ -283,7 +272,7 @@ fn a_positioned_menu_competes_with_its_wrappers_siblings_until_isolated() {
 #[test]
 fn positioned_siblings_compete_in_tree_order_above_flow_content() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
              .layers { position: relative; width: 300px }

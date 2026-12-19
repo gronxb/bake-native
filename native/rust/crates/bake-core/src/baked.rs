@@ -783,7 +783,7 @@ pub fn encode_baked_from_doc(
 #[cfg(test)]
 mod param_tests {
     use super::*;
-    use crate::doc::HostCallbacks;
+    use bake_host::MockHostConfig;
 
     #[test]
     fn substitute_baked_params_replaces_tokens_and_falls_back_cleanly() {
@@ -822,7 +822,7 @@ mod param_tests {
 
     #[test]
     fn load_baked_with_params_substitutes_image_and_text_before_hermes() {
-        let mut src_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut src_doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         unsafe {
             let root = src_doc.root;
             let img = src_doc.create_baked_node(Tag::Image);
@@ -841,7 +841,7 @@ mod param_tests {
         }
         let baked = encode_baked_from_doc(&src_doc, "", 0, 0x1234, 390.0, 844.0);
 
-        let mut dst_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut dst_doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         load_baked_with_params(
             &mut dst_doc,
             &baked,
@@ -862,7 +862,7 @@ mod param_tests {
 
     #[test]
     fn baked_frame_preserves_node_attributes_including_text_runs_and_data_slots() {
-        let mut src_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut src_doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         let css = "button { font-size: 13px; } bake-text { font-size: 14px; } [data-slot=\"card\"] { padding-top: 20px; } #hero { margin-left: 12px; }";
         unsafe {
             src_doc.load_stylesheet(css);
@@ -884,7 +884,7 @@ mod param_tests {
         }
         let baked = encode_baked_from_doc(&src_doc, css, 0, 0x5678, 390.0, 844.0);
 
-        let mut dst_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut dst_doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         load_baked_with_params(
             &mut dst_doc,
             &baked,
@@ -925,7 +925,7 @@ mod param_tests {
 
         // Bake at default fontScale = 1.0 with RN rem text, CSS rem box, default text, and fixed px.
         let css = ".rem-copy { font-size: 1.25rem; line-height: 1.5rem; width: 10rem; } .px-copy { font-size: 16px; width: 100px; }";
-        let mut src_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut src_doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         unsafe {
             src_doc.load_stylesheet(css);
             let root = src_doc.root;
@@ -963,7 +963,7 @@ mod param_tests {
         let baked = encode_baked_from_doc(&src_doc, css, 0, 0x9999, 390.0, 844.0);
 
         // Load the same .baked snapshot on a device with system font_scale = 1.5
-        let mut dst_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut dst_doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         unsafe {
             dst_doc.set_font_scale(1.5);
         }
@@ -1005,7 +1005,7 @@ mod param_tests {
         use crate::style_keys::UNIT_REM;
 
         // 1) App sets `html { font-size: 20px }`, while an isolated style scope must use 16 * font_scale.
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         unsafe {
             doc.set_font_scale(1.5);
             doc.load_stylesheet("html { font-size: 20px; } body { font-size: 22px; }");
@@ -1039,7 +1039,7 @@ mod param_tests {
         }
 
         // 2) Zero-CSS path: h1 margins scale with root_font_size, <small> scales relative to parent.
-        let mut plain = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut plain = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         unsafe {
             plain.set_font_scale(2.0);
             let root = plain.root;

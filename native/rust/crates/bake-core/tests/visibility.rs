@@ -6,27 +6,13 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::ffi::c_void;
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
 use bake_core::node::Node;
-use bake_core::style::{AppliedTextMeta, AppliedVisual};
+use bake_core::style::AppliedVisual;
 use bake_core::tags::Tag;
-
-thread_local! {
-    static VISUALS: RefCell<HashMap<usize, AppliedVisual>> = RefCell::new(HashMap::new());
-    static TEXTS: RefCell<HashMap<usize, u32>> = RefCell::new(HashMap::new());
-}
-
-unsafe extern "C" fn record_visual(_ctx: *mut c_void, view: *mut c_void, v: *const AppliedVisual) {
-    VISUALS.with(|m| m.borrow_mut().insert(view as usize, *v));
-}
-
-unsafe extern "C" fn record_text(_ctx: *mut c_void, view: *mut c_void, _utf8: *const u8, _len: usize, meta: *const AppliedTextMeta) {
-    TEXTS.with(|m| m.borrow_mut().insert(view as usize, (*meta).argb));
-}
 
 unsafe extern "C" fn measure(
     _ctx: *mut c_void,
@@ -43,20 +29,13 @@ unsafe extern "C" fn measure(
     *out_h = (font_size * 1.25).round();
 }
 
-static NEXT_VIEW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT_VIEW.fetch_add(16, std::sync::atomic::Ordering::Relaxed) as *mut c_void
+unsafe fn visual(doc: &support::MockDoc, n: *mut Node) -> AppliedVisual {
+    doc.host.views[&bake_host::MockViewId((*n).view as usize)].visual.unwrap().into()
 }
 
-fn visual(n: *mut Node) -> AppliedVisual {
-    let view = unsafe { (*n).view as usize };
-    VISUALS.with(|m| *m.borrow().get(&view).expect("the host got the box's visual"))
-}
-
-fn text_alpha(n: *mut Node) -> u32 {
-    let view = unsafe { (*n).view as usize };
-    TEXTS.with(|m| *m.borrow().get(&view).expect("the host got the text")) >> 24
+unsafe fn text_alpha(doc: &support::MockDoc, n: *mut Node) -> u32 {
+    let view = &doc.host.views[&bake_host::MockViewId((*n).view as usize)];
+    view.text_runs.as_ref().unwrap().runs[0].argb >> 24
 }
 
 /// Paints nothing of its own: no background, gradient, border or shadow.
@@ -80,16 +59,8 @@ const CSS: &str = r#"
 #[test]
 fn a_hidden_box_paints_nothing_until_it_is_visible() {
     unsafe {
-        let mut doc = Doc::new(
-            HostCallbacks {
-                measure_text: Some(measure),
-                create_view: Some(create_view),
-                set_visual: Some(record_visual),
-                set_text: Some(record_text),
-                ..HostCallbacks::default()
-            },
-            std::ptr::null_mut(),
-        );
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
         doc.load_stylesheet(CSS);
         let root = doc.root;
         let pop = doc.create_node(Tag::Div);
@@ -109,23 +80,23 @@ fn a_hidden_box_paints_nothing_until_it_is_visible() {
         doc.commit(390.0, 844.0);
 
         // Mounted hidden at (0,0): nothing of it is drawn there, its text included.
-        assert!(paints_nothing(&visual(pop)), "a visibility: hidden box paints no background, border or shadow: {:?}", visual(pop));
-        assert_eq!(text_alpha(title), 0, "its text inherits visibility: hidden and is not drawn");
-        assert_eq!(visual(input).opacity, 0.0, "a platform-drawn field in a hidden box is not drawn");
+        assert!(paints_nothing(&visual(&doc, pop)), "a visibility: hidden box paints no background, border or shadow: {:?}", visual(&doc, pop));
+        assert_eq!(text_alpha(&doc, title), 0, "its text inherits visibility: hidden and is not drawn");
+        assert_eq!(visual(&doc, input).opacity, 0.0, "a platform-drawn field in a hidden box is not drawn");
         // A descendant that is visible again paints (Chromium shows it).
-        assert_eq!(visual(shown).bg_argb, 0xFF00_00FF);
+        assert_eq!(visual(&doc, shown).bg_argb, 0xFF00_00FF);
         // It keeps its box in the layout.
         assert_eq!((*pop).applied.frame.unwrap().w, 218.0);
 
         // Placed: drawn where it belongs, with everything it paints.
         doc.set_class_list(pop, "popover placed");
         doc.commit(390.0, 844.0);
-        let v = visual(pop);
+        let v = visual(&doc, pop);
         assert_eq!(v.bg_argb, 0xFFFF_FFFF);
         assert_eq!(v.border_argb, 0xFFE5_E5E5);
         assert!(v.shadow.is_visible());
-        assert_eq!(text_alpha(title), 0xFF);
-        assert_eq!(visual(input).opacity, 1.0);
+        assert_eq!(text_alpha(&doc, title), 0xFF);
+        assert_eq!(visual(&doc, input).opacity, 1.0);
         let f = (*pop).applied.frame.unwrap();
         assert_eq!((f.x, f.y), (16.0, 140.0));
     }
@@ -137,37 +108,8 @@ fn a_hidden_box_paints_nothing_until_it_is_visible() {
 #[test]
 fn display_none_subtree_creates_zero_host_views_until_shown() {
     unsafe {
-        #[derive(Default)]
-        struct Counts {
-            created: usize,
-            inserted: Vec<(usize, i32)>,
-            removed: usize,
-        }
-        unsafe extern "C" fn count_create(ctx: *mut c_void, _kind: u32) -> *mut c_void {
-            let c = &mut *(ctx as *mut Counts);
-            c.created += 1;
-            NEXT_VIEW.fetch_add(16, std::sync::atomic::Ordering::Relaxed) as *mut c_void
-        }
-        unsafe extern "C" fn count_insert(ctx: *mut c_void, _parent: *mut c_void, child: *mut c_void, idx: i32) {
-            let c = &mut *(ctx as *mut Counts);
-            c.inserted.push((child as usize, idx));
-        }
-        unsafe extern "C" fn count_remove(ctx: *mut c_void, _parent: *mut c_void, _child: *mut c_void) {
-            let c = &mut *(ctx as *mut Counts);
-            c.removed += 1;
-        }
-        let mut counts = Counts::default();
-        let mut doc = Doc::new(
-            HostCallbacks {
-                ctx: &mut counts as *mut Counts as *mut c_void,
-                measure_text: Some(measure),
-                create_view: Some(count_create),
-                insert_child: Some(count_insert),
-                remove_child: Some(count_remove),
-                ..HostCallbacks::default()
-            },
-            1 as *mut c_void,
-        );
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
         doc.load_stylesheet(".hide { display: none; } .show { display: block; width: 100px; height: 20px; }");
         let root = doc.root;
         let first = doc.create_node(Tag::Div);
@@ -186,22 +128,25 @@ fn display_none_subtree_creates_zero_host_views_until_shown() {
         doc.insert_node(root, last, std::ptr::null_mut());
 
         doc.commit(390.0, 844.0);
-        assert_eq!(counts.created, 2, "only the 2 visible siblings get host views; display:none subtree gets 0");
+        assert_eq!(doc.host.views_created, 2, "only the 2 visible siblings get host views; display:none subtree gets 0");
         assert!((*hidden).view.is_null() && (*child).view.is_null());
         // `last` sits at host subview index 1 (right after `first`), not index 2.
-        assert_eq!(counts.inserted.last().unwrap().1, 1);
+        assert_eq!(doc.host.calls.iter().rev().find_map(|call| match call {
+            bake_host::HostCall::InsertChild { index, .. } => Some(*index),
+            _ => None,
+        }).unwrap(), 1);
 
         // Showing the hidden subtree creates its 2 views and attaches at index 1.
         doc.set_class_list(hidden, "show");
         doc.commit(390.0, 844.0);
-        assert_eq!(counts.created, 4);
+        assert_eq!(doc.host.views_created, 4);
         assert!(!(*hidden).view.is_null() && (*hidden).view_attached);
         assert!(!(*child).view.is_null() && (*child).view_attached);
 
         // Hiding again detaches `hidden` cleanly from its parent.
         doc.set_class_list(hidden, "hide");
         doc.commit(390.0, 844.0);
-        assert_eq!(counts.removed, 1);
+        assert_eq!(doc.host.calls.iter().filter(|c| matches!(c, bake_host::HostCall::RemoveChild { .. })).count(), 1);
         assert!(!(*hidden).view_attached);
     }
 }
@@ -212,14 +157,7 @@ fn display_none_subtree_creates_zero_host_views_until_shown() {
 #[test]
 fn top_layer_popover_paints_above_author_z_index() {
     unsafe {
-        let mut doc = Doc::new(
-            HostCallbacks {
-                create_view: Some(create_view),
-                set_visual: Some(record_visual),
-                ..Default::default()
-            },
-            std::ptr::null_mut(),
-        );
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             r#"
             .panel { position: fixed; inset: 0; z-index: 40; background: #fff; }
@@ -239,8 +177,8 @@ fn top_layer_popover_paints_above_author_z_index() {
         doc.show_popover(pop, true);
         doc.commit(390.0, 844.0);
 
-        let panel_z = visual(panel).z_index;
-        let pop_z = visual(pop).z_index;
+        let panel_z = visual(&doc, panel).z_index;
+        let pop_z = visual(&doc, pop).z_index;
         assert_eq!(panel_z, 40);
         assert!(
             pop_z > panel_z,

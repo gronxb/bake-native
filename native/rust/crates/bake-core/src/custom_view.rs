@@ -117,7 +117,8 @@ pub struct CustomViewData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doc::{Doc, HostCallbacks};
+    use bake_host::MockHostConfig;
+    use crate::doc::Doc;
     use crate::style_keys::{StyleKey, UNIT_POINT};
     use crate::tags::Tag;
 
@@ -138,7 +139,7 @@ mod tests {
     #[test]
     fn custom_view_intrinsic_height_does_not_aspect_scale_with_width() {
         unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             let custom = doc.create_node(Tag::Custom);
             doc.set_custom_type(custom, custom_view_type_id("EnrichedMarkdown"));
             doc.set_style(custom, StyleKey::Width, 350.0, UNIT_POINT);

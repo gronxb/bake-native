@@ -1,26 +1,13 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
-static NEXT_VIEW: AtomicUsize = AtomicUsize::new(1024);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT_VIEW.fetch_add(16, Ordering::Relaxed) as *mut c_void
-}
-
 unsafe fn doc_with(css: &str) -> Box<Doc> {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            create_view: Some(create_view),
-            ..Default::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
     doc.load_stylesheet(css);
     doc
 }

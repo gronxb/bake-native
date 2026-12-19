@@ -14,7 +14,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let styled = self.styled_measure;
         let fonts = self.styled_font_metrics;
         self.layout.set_env(crate::layout::LayoutEnv {
-            host: self.hooks.layout_callbacks(),
+            hooks: self.hooks,
             styled_font_metrics: self.styled_font_metrics,
             dpr: self.dpr,
             external_header: self.external_header,

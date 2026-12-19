@@ -422,10 +422,7 @@ mod tests {
     #[test]
     fn toggle_buttons_expose_pressed_state_to_native_hosts() {
         unsafe {
-            let mut doc = crate::doc::Doc::new(
-                crate::doc::HostCallbacks::default(),
-                std::ptr::null_mut(),
-            );
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             let button = doc.create_node(Tag::Button);
             doc.insert_node(doc.root, button, std::ptr::null_mut());
             let mask = BAKE_A11Y_CHECKABLE | BAKE_A11Y_CHECKED;
@@ -443,10 +440,7 @@ mod tests {
     #[test]
     fn pressing_a_label_does_not_turn_it_into_a_button_that_hides_its_checkbox() {
         unsafe {
-            let mut doc = crate::doc::Doc::new(
-                crate::doc::HostCallbacks::default(),
-                std::ptr::null_mut(),
-            );
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             let label = doc.create_node(Tag::Label);
             doc.set_handlers(label, HANDLER_PRESS);
             doc.insert_node(doc.root, label, std::ptr::null_mut());
@@ -468,10 +462,7 @@ mod tests {
     #[test]
     fn label_accessible_name_applies_css_text_transform() {
         unsafe {
-            let mut doc = crate::doc::Doc::new(
-                crate::doc::HostCallbacks::default(),
-                std::ptr::null_mut(),
-            );
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             doc.load_stylesheet(".cap { text-transform: capitalize; }");
             let label = doc.create_node(crate::tags::Tag::Label);
             doc.set_class_list(label, "cap");
@@ -494,10 +485,7 @@ mod tests {
     #[test]
     fn aria_labelledby_reads_aria_hidden_target_and_heading_reads_button_child() {
         unsafe {
-            let mut doc = crate::doc::Doc::new(
-                crate::doc::HostCallbacks::default(),
-                std::ptr::null_mut(),
-            );
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             // 1. aria-labelledby referencing an aria-hidden="true" heading (cmdk CommandGroup pattern)
             let hidden_head = doc.create_node(crate::tags::Tag::Div);
             doc.set_attr(hidden_head, "id", Some("grp-heading"));
@@ -553,10 +541,7 @@ mod tests {
     #[test]
     fn a11y_snapshot_includes_css_transform_translation() {
         unsafe {
-            let mut doc = crate::doc::Doc::new(
-                crate::doc::HostCallbacks::default(),
-                std::ptr::null_mut(),
-            );
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             doc.load_stylesheet(
                 ".track { position: relative; width: 200px; height: 20px; }
                  .wrap { position: absolute; left: 75%; top: 0; width: 12px; height: 12px; transform: translateX(-75%); }
@@ -604,10 +589,7 @@ mod tests {
     #[test]
     fn text_only_author_named_containers_populate_value_from_child_text() {
         unsafe {
-            let mut doc = crate::doc::Doc::new(
-                crate::doc::HostCallbacks::default(),
-                std::ptr::null_mut(),
-            );
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             // Dynamic Octane / React JSX: <div role="status"> with child Tag::Text matches own text.
             let status = doc.create_node(Tag::Div);
             doc.set_attr(status, "role", Some("status"));
@@ -691,10 +673,7 @@ mod tests {
     #[test]
     fn text_only_author_named_containers_do_not_flatten_interactive_or_override_explicit_attrs() {
         unsafe {
-            let mut doc = crate::doc::Doc::new(
-                crate::doc::HostCallbacks::default(),
-                std::ptr::null_mut(),
-            );
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             // Interactive <button> child inside role="status" must NOT be flattened into value.
             let status_with_btn = doc.create_node(Tag::Div);
             doc.set_attr(status_with_btn, "role", Some("status"));

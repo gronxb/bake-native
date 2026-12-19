@@ -1,4 +1,5 @@
-use crate::doc::{Doc, HostCallbacks};
+use crate::doc::Doc;
+use bake_host::MockHostConfig;
 use crate::tags::Tag;
 
 /// The page is laid out inside `body`'s margin, as in Chromium: 8px by the user agent sheet
@@ -12,7 +13,7 @@ fn the_page_is_laid_out_inside_the_body_margin() {
             ("body { margin: 0 } .a { height: 10px; }", (0.0, 0.0), 390.0),
             ("body { margin: 4px 12px } .a { height: 10px; }", (12.0, 4.0), 366.0),
         ] {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             doc.load_stylesheet(css);
             let a = doc.create_node(Tag::Div);
             doc.set_class_list(a, "a");
@@ -31,7 +32,7 @@ fn the_page_is_laid_out_inside_the_body_margin() {
 #[test]
 fn a_block_level_button_fits_its_content() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             * { box-sizing: border-box; margin: 0; padding: 0; border: 0; }
@@ -43,7 +44,7 @@ fn a_block_level_button_fits_its_content() {
             .box { width: 50px; height: 20px; flex-shrink: 0; }
             "#,
         );
-        let mk = |doc: &mut Doc, tag: Tag, class: &str, parent: *mut crate::node::Node| {
+        let mk = |doc: &mut Doc<MockHostConfig>, tag: Tag, class: &str, parent: *mut crate::node::Node| {
             let n = doc.create_node(tag);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
@@ -79,7 +80,7 @@ fn a_block_level_button_fits_its_content() {
 #[test]
 fn transform_origin_resolves_against_the_laid_out_box() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             .a { width: 200px; height: 100px; transform: scale(2); transform-origin: 10px 25px; }
@@ -115,7 +116,7 @@ fn transform_origin_resolves_against_the_laid_out_box() {
 #[test]
 fn container_queries_resolve_against_laid_out_container_size() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             body { margin: 0; font-size: 16px; }
@@ -180,7 +181,7 @@ fn container_queries_resolve_against_laid_out_container_size() {
 #[test]
 fn scroll_margin_and_scroll_padding_computed_style_match_chromium() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             .scroller {
@@ -219,7 +220,7 @@ fn scroll_margin_and_scroll_padding_computed_style_match_chromium() {
 #[test]
 fn flex_order_and_inline_percent_translate_match_chromium() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             body { margin: 0; }
@@ -276,36 +277,7 @@ fn flex_order_and_inline_percent_translate_match_chromium() {
 #[test]
 fn tab_size_expands_pre_tabs_and_empty_clip_path_hides_paint() {
     unsafe {
-        let mut captured = String::new();
-        unsafe extern "C" fn on_set_text(
-            ctx: *mut std::ffi::c_void,
-            _view: *mut std::ffi::c_void,
-            utf8: *const u8,
-            len: usize,
-            _meta: *const crate::style::AppliedTextMeta,
-        ) {
-            let s = std::str::from_utf8(std::slice::from_raw_parts(utf8, len)).unwrap();
-            if !s.is_empty() {
-                let out = &mut *(ctx as *mut String);
-                *out = s.to_owned();
-            }
-        }
-        unsafe extern "C" fn on_create(
-            _ctx: *mut std::ffi::c_void,
-            _kind: u32,
-        ) -> *mut std::ffi::c_void {
-            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as *mut std::ffi::c_void
-        }
-        let mut doc = Doc::new(
-            HostCallbacks {
-                ctx: &mut captured as *mut String as *mut std::ffi::c_void,
-                create_view: Some(on_create),
-                set_text: Some(on_set_text),
-                ..Default::default()
-            },
-            1 as *mut std::ffi::c_void,
-        );
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             .code { white-space: pre; tab-size: 4; }
@@ -322,6 +294,7 @@ fn tab_size_expands_pre_tabs_and_empty_clip_path_hides_paint() {
         doc.insert_node(doc.root, sr, std::ptr::null_mut());
 
         doc.commit(320.0, 400.0);
+        let captured = &doc.host.views[&bake_host::MockViewId((*pre).view as usize)].text_runs.as_ref().unwrap().runs[0].text;
         assert_eq!(captured, "a   b", "tab-size: 4 must expand 'a\\tb' to 'a   b'");
         let vis = (*sr).applied.visual.expect("sr visual");
         assert_eq!(vis.opacity, 0.0, "clip-path: inset(50%) must suppress paint via opacity 0");
@@ -331,26 +304,6 @@ fn tab_size_expands_pre_tabs_and_empty_clip_path_hides_paint() {
 #[test]
 fn text_wrap_balance_pretty_and_nowrap_match_chromium() {
     unsafe {
-        let mut captured: std::collections::HashMap<usize, String> =
-            std::collections::HashMap::new();
-        unsafe extern "C" fn on_set_text(
-            ctx: *mut std::ffi::c_void,
-            view: *mut std::ffi::c_void,
-            utf8: *const u8,
-            len: usize,
-            _meta: *const crate::style::AppliedTextMeta,
-        ) {
-            let s = std::str::from_utf8(std::slice::from_raw_parts(utf8, len)).unwrap();
-            let map = &mut *(ctx as *mut std::collections::HashMap<usize, String>);
-            map.insert(view as usize, s.to_owned());
-        }
-        unsafe extern "C" fn on_create(
-            _ctx: *mut std::ffi::c_void,
-            _kind: u32,
-        ) -> *mut std::ffi::c_void {
-            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(100);
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as *mut std::ffi::c_void
-        }
         // Monospace metric: 7.0 px per char, 20.0 px line height.
         unsafe extern "C" fn on_measure(
             _ctx: *mut std::ffi::c_void,
@@ -374,17 +327,8 @@ fn text_wrap_balance_pretty_and_nowrap_match_chromium() {
                 *out_h = lines * 20.0;
             }
         }
-        let mut doc = Doc::new(
-            HostCallbacks {
-                ctx: &mut captured as *mut std::collections::HashMap<usize, String>
-                    as *mut std::ffi::c_void,
-                create_view: Some(on_create),
-                set_text: Some(on_set_text),
-                measure_text: Some(on_measure),
-                ..Default::default()
-            },
-            1 as *mut std::ffi::c_void,
-        );
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.hooks_mut().measure_text = Some(on_measure);
         doc.load_stylesheet(
             r#"
             .bal { width: 370px; font-size: 14px; line-height: 20px; text-wrap: balance; }
@@ -415,7 +359,7 @@ fn text_wrap_balance_pretty_and_nowrap_match_chromium() {
 
         // At 370px (7px/char), greedy wraps 52+36 chars; text-wrap: balance splits 44+44 while
         // keeping DOM text untouched for a11y/textContent.
-        let bal_sent = captured.get(&((*bal).view as usize)).expect("bal text");
+        let bal_sent = &doc.host.views[&bake_host::MockViewId((*bal).view as usize)].text_runs.as_ref().unwrap().runs[0].text;
         assert_eq!(
             bal_sent,
             "Your payment of $29.99 has been processed. A\nreceipt has been sent to your email address."
@@ -427,7 +371,7 @@ fn text_wrap_balance_pretty_and_nowrap_match_chromium() {
         );
 
         // text-wrap: pretty avoids orphan single word "address." on the last line.
-        let prt_sent = captured.get(&((*prt).view as usize)).expect("prt text");
+        let prt_sent = &doc.host.views[&bake_host::MockViewId((*prt).view as usize)].text_runs.as_ref().unwrap().runs[0].text;
         assert!(
             !prt_sent.ends_with("\naddress."),
             "text-wrap: pretty should avoid orphan last word; got: {prt_sent:?}"
@@ -451,7 +395,7 @@ fn pressable_inline_flex_and_text_align_override_button_ua_defaults() {
 
     unsafe {
         // Case 1: With CSS stylesheet (UA `button { display: inline-block; text-align: center }`)
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             "* { box-sizing: border-box; margin: 0; padding: 0; } .bake-text { display: block; }",
         );
@@ -538,7 +482,7 @@ fn pressable_inline_flex_and_text_align_override_button_ua_defaults() {
         );
 
         // Case 2: Zero-CSS fast path (`StyleComputed::resolve`) must match.
-        let mut nocss = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut nocss = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         let nb = nocss.create_node(Tag::Button);
         nocss.set_style(nb, StyleKey::Display, DISPLAY_FLEX as f64, UNIT_POINT);
         nocss.set_style(nb, StyleKey::FlexDirection, 1.0, UNIT_POINT);
@@ -561,7 +505,7 @@ fn pressable_inline_flex_and_text_align_override_button_ua_defaults() {
 fn inline_font_size_recomputes_unitless_css_line_height() {
     use crate::style_keys::{StyleKey, UNIT_POINT};
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             "body { font-size: 16px; line-height: 1.4; }
              .text-base { font-size: 14px; line-height: 1.4; }
@@ -617,7 +561,7 @@ fn nested_and_mixed_percent_math_layout() {
     ";
     let measure = |container_w: f32, cls: &str| -> (f32, f32) {
         unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             doc.load_stylesheet(css);
             let container = doc.create_node(Tag::Div);
             doc.set_attr(container, "style", Some(&format!("width: {container_w}px; display: block;")));
@@ -671,7 +615,7 @@ fn math_clamp_min_gt_max_grid_border_radius_and_dynamic_gap_relayout() {
         .rounded { width: 200px; height: 100px; border-radius: min(24px, 10%); }
     ";
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(css);
 
         // 1. clamp(min > max): min wins (CSS Values 4: max(140, min(50%, 100)) = 140).

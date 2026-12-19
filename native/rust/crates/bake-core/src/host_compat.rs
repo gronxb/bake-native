@@ -2,7 +2,7 @@
 use crate::{
     a11y::BakeA11yProps,
     controls::{ControlKind as LegacyKind, ControlState},
-    doc::{DocHooks, HostCallbacks, HostFontMetrics, StyledFontMetricsFn},
+    doc::{DocHooks, HostCallbacks},
     host_values,
     node::Node,
     style::{AppliedImageSpec, AppliedTextMeta},
@@ -89,26 +89,7 @@ impl From<&HostCallbacks> for DocHooks {
     }
 }
 
-// LayoutEnv still stores the C table. Only its baseline query needs a context and metrics.
-impl DocHooks {
-    pub(crate) fn layout_callbacks(&self) -> HostCallbacks {
-        HostCallbacks {
-            ctx: self.ctx,
-            font_metrics: self.font_metrics,
-            ..Default::default()
-        }
-    }
-}
-
 impl HostCallbacks {
-    pub(crate) unsafe fn query_line_font(
-        &self,
-        styled: Option<StyledFontMetricsFn>,
-        node: *const Node,
-    ) -> Option<(HostFontMetrics, f32)> {
-        DocHooks::from(self).query_line_font(styled, node)
-    }
-
     fn create_legacy(&self, vk: u32, custom: u32) -> *mut c_void {
         if vk == VIEW_KIND_CUSTOM && custom != 0 {
             if let Some(f) = self.create_custom_view {

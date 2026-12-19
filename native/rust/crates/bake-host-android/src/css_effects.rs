@@ -158,19 +158,19 @@ pub(crate) fn rasterize_prepared_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_core::doc::{Doc, HostCallbacks};
+    use bake_core::doc::Doc;
+    use bake_host::MockHostConfig;
     use bake_core::style::Frame;
     use bake_core::tags::Tag;
     use bake_css::{ComputedStyle, CssShadow, Rgba};
-    use std::ffi::c_void;
     use std::sync::Arc;
 
-    fn test_doc() -> Box<Doc> {
-        Doc::new(HostCallbacks::default(), std::ptr::dangling_mut::<c_void>())
+    fn test_doc() -> Box<Doc<MockHostConfig>> {
+        Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID)
     }
 
     unsafe fn make_box_node(
-        doc: &mut Doc,
+        doc: &mut Doc<MockHostConfig>,
         w: f32,
         h: f32,
         bg_argb: u32,

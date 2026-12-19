@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn labelability_and_naming_predicates() {
         unsafe {
-            let mut doc = crate::doc::Doc::new(crate::doc::HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             let input = doc.create_node(Tag::Input);
             assert!(is_labelable(&*input));
             assert!(named_by_another(&*input));
@@ -345,7 +345,7 @@ mod tests {
     #[test]
     fn unnamed_section_demotes_to_generic_while_named_section_is_region() {
         unsafe {
-            let mut doc = crate::doc::Doc::new(crate::doc::HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             let sec = doc.create_node(Tag::Section);
             doc.insert_node(doc.root, sec, std::ptr::null_mut());
             assert_eq!(effective_role(sec), AxRole::Generic);
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn summary_inherits_expanded_state_from_details_unless_overridden() {
         unsafe {
-            let mut doc = crate::doc::Doc::new(crate::doc::HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             let details = doc.create_node(Tag::Details);
             let summary = doc.create_node(Tag::Summary);
             doc.insert_node(doc.root, details, std::ptr::null_mut());

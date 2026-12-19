@@ -1,5 +1,6 @@
 // Fixed inputs, no platform host. Check the work and output, never a wall-clock threshold.
 use super::*;
+use bake_host::MockHostConfig;
 use std::hint::black_box;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -11,8 +12,8 @@ fn median(label: &str, mut run: impl FnMut() -> Duration) {
     eprintln!("{label}: median {:?}/op", samples[3]);
 }
 
-fn row(count: usize) -> (Box<Doc>, Vec<*mut Node>) {
-    let mut doc = Doc::new(HostCallbacks::default(), null_mut());
+fn row(count: usize) -> (Box<Doc<MockHostConfig>>, Vec<*mut Node>) {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let mut children = Vec::with_capacity(count);
     for _ in 0..count {
         unsafe {

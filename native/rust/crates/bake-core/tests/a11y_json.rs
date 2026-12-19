@@ -4,19 +4,14 @@
 //! (`aria-describedby`), `states.modal`, and which element has `states.focused`.
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::{CStr, c_void};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::ffi::CStr;
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::ffi::{bake_core_string_free, bake_doc_a11y_json, bake_node_a11y_error_message};
 use bake_core::node::Node;
 use bake_core::tags::Tag;
-
-static NEXT: AtomicUsize = AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT.fetch_add(16, Ordering::Relaxed) as *mut c_void
-}
 
 unsafe fn el(
     doc: &mut Doc,
@@ -39,11 +34,7 @@ unsafe fn el(
 }
 
 unsafe fn a11y_json(doc: &Doc) -> String {
-    let p = bake_doc_a11y_json(doc);
-    assert!(!p.is_null());
-    let s = CStr::from_ptr(p).to_str().unwrap().to_owned();
-    bake_core_string_free(p);
-    s
+    doc.a11y_json()
 }
 
 #[test]
@@ -54,13 +45,7 @@ fn a_null_doc_has_no_tree() {
 #[test]
 fn the_tree_names_a_modal_dialog_and_the_focused_element() {
     unsafe {
-        let mut doc = Doc::new(
-            HostCallbacks {
-                create_view: Some(create_view),
-                ..Default::default()
-            },
-            1 as *mut c_void,
-        );
+        let mut doc = mock_doc();
         doc.load_stylesheet("div, h2, p, button { display: block; width: 200px; height: 20px; }");
         let root = doc.root;
         el(&mut doc, root, Tag::Button, &[], Some("Edit \"summary\""));
@@ -119,7 +104,7 @@ fn the_tree_names_a_modal_dialog_and_the_focused_element() {
 #[test]
 fn an_elements_own_text_is_a_text_child() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+        let mut doc = mock_doc();
         doc.load_stylesheet("p, span, div { display: block; width: 200px; height: 20px; }");
         let root = doc.root;
         let p = el(&mut doc, root, Tag::P, &[], None);
@@ -149,7 +134,7 @@ fn an_elements_own_text_is_a_text_child() {
 #[test]
 fn grid_row_computes_name_from_contents_while_table_row_stays_empty() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+        let mut doc = mock_doc();
         doc.load_stylesheet("table { border-collapse: collapse; } div { display: block; }");
         let root = doc.root;
 
@@ -192,7 +177,7 @@ fn grid_row_computes_name_from_contents_while_table_row_stays_empty() {
 #[test]
 fn html_aam_section_img_svg_paragraph_details_and_native_inputs_match_chromium() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "section, div, header, p, details, summary { display: block; }
              .flex-p { display: flex; }",
@@ -295,7 +280,7 @@ unsafe fn error_message(node: *const Node) -> Option<String> {
 #[test]
 fn an_invalid_fields_error_message_is_its_description() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+        let mut doc = mock_doc();
         doc.load_stylesheet("input, p { display: block; width: 200px; height: 20px; }");
         let root = doc.root;
         let field = el(

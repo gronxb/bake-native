@@ -3,7 +3,9 @@
 use std::ffi::c_void;
 
 use bake_core::controls::SelectOptions;
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
@@ -34,12 +36,6 @@ unsafe extern "C" fn measure(
     *out_h = (font_size * 1.45).round();
 }
 
-static NEXT_VIEW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT_VIEW.fetch_add(16, std::sync::atomic::Ordering::Relaxed) as *mut c_void
-}
-
 /// `<div class="w"><select class="{class}">…</select></div>` with the options the JS driver
 /// hands the select as its payload.
 unsafe fn select_in_wrapper(
@@ -57,14 +53,8 @@ unsafe fn select_in_wrapper_at(
     class: &str,
     labels: &[&str],
 ) -> (Box<Doc>, *mut Node, *mut Node) {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            measure_text: Some(measure),
-            create_view: Some(create_view),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
+    doc.hooks_mut().measure_text = Some(measure);
     doc.set_environment(false, dpr, false, "en");
     doc.load_stylesheet(css);
     let wrap = doc.create_node(Tag::Div);

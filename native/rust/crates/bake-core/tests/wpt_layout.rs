@@ -6,7 +6,9 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 use serde_json::Value;
@@ -208,7 +210,7 @@ fn rects_match(actual: Option<[f32; 4]>, expected: Option<[f32; 4]>, tol: f32) -
 
 fn run_case(case: &LayoutCase) -> Result<(), Vec<String>> {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.dpr = 1.0;
         doc.load_stylesheet(&case.css);
         let mut key_paths = BTreeMap::new();

@@ -2,7 +2,8 @@
 //! across pure inline styles, CSS cascade merging, inheritance, dynamic updates, and `.baked`.
 
 use bake_core::baked::{encode_baked_from_doc, load_baked};
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
 use bake_core::style_keys::{StyleKey, UNIT_AUTO, UNIT_POINT};
 use bake_core::tags::Tag;
 
@@ -14,7 +15,7 @@ const AMBER: u32 = 0xFFD9_7706;
 #[test]
 fn inline_background_current_color_inherits_css_class_and_updates_dynamically() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             ".rose { color: #e11d48; } .emerald { color: #059669; } .bg-blue { background-color: #2563eb; }",
         );
@@ -55,7 +56,7 @@ fn inline_background_current_color_inherits_css_class_and_updates_dynamically() 
 #[test]
 fn inline_background_current_color_with_own_inline_color_and_css_class_color() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(".rose { color: #e11d48; } .emerald { color: #059669; }");
 
         // Own CSS class color + inline backgroundColor: currentColor
@@ -99,7 +100,7 @@ fn inline_background_current_color_with_own_inline_color_and_css_class_color() {
 #[test]
 fn inline_current_color_works_without_any_stylesheet_for_all_color_keys() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
 
         let parent = doc.create_node(Tag::View);
         doc.set_style(parent, StyleKey::Color, ROSE as f64, UNIT_POINT);
@@ -152,7 +153,7 @@ fn inline_current_color_works_without_any_stylesheet_for_all_color_keys() {
 #[test]
 fn css_current_color_and_default_border_color_track_inline_color_override() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             ".bg-cc { background-color: currentColor; border: 2px solid; } .mixed { background-color: color-mix(in oklab, currentcolor 50%, transparent); }",
         );
@@ -181,16 +182,8 @@ fn css_current_color_and_default_border_color_track_inline_color_override() {
 
 #[test]
 fn leaf_text_with_inline_background_current_color_updates_when_own_color_changes() {
-    unsafe extern "C" fn fake_create_view(_ctx: *mut std::ffi::c_void, _kind: u32) -> *mut std::ffi::c_void {
-        1usize as *mut std::ffi::c_void
-    }
-
     unsafe {
-        let host = HostCallbacks {
-            create_view: Some(fake_create_view),
-            ..HostCallbacks::default()
-        };
-        let mut doc = Doc::new(host, std::ptr::null_mut());
+        let mut doc = mock_doc();
 
         let txt = doc.create_node(Tag::Text);
         doc.set_text(txt, "Badge");
@@ -215,7 +208,7 @@ fn leaf_text_with_inline_background_current_color_updates_when_own_color_changes
 #[test]
 fn baked_round_trip_preserves_inline_current_color() {
     unsafe {
-        let mut src = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut src = mock_doc();
         let parent = src.create_node(Tag::Div);
         src.set_style(parent, StyleKey::Color, ROSE as f64, UNIT_POINT);
         let child = src.create_node(Tag::Div);
@@ -225,7 +218,7 @@ fn baked_round_trip_preserves_inline_current_color() {
         src.insert_node(src.root, parent, std::ptr::null_mut());
 
         let bytes = encode_baked_from_doc(&src, "", 0, 0, 390.0, 844.0);
-        let mut dst = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut dst = mock_doc();
         load_baked(&mut dst, &bytes, None).expect("load_baked should accept UNIT_AUTO color entries");
         dst.commit(390.0, 844.0);
 
@@ -239,7 +232,7 @@ fn baked_round_trip_preserves_inline_current_color() {
 #[test]
 fn keyframes_color_animation_updates_and_restores_inline_and_css_current_color() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "@keyframes pulseColor { from { color: #ff0000; } to { color: #0000ff; } } \
              .anim { color: #059669; animation: pulseColor 200ms linear; } \
@@ -311,7 +304,7 @@ fn keyframes_color_animation_updates_and_restores_inline_and_css_current_color()
 #[test]
 fn css_color_transition_updates_inline_current_color_on_frame_zero_mid_and_end() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             ".tr { transition: color 200ms linear; } .a { color: #ff0000; } .b { color: #0000ff; }",
         );
@@ -346,16 +339,8 @@ fn css_color_transition_updates_inline_current_color_on_frame_zero_mid_and_end()
 
 #[test]
 fn leaf_text_with_css_outline_or_inline_border_width_recomputes_on_live_color_update() {
-    unsafe extern "C" fn fake_create_view(_ctx: *mut std::ffi::c_void, _kind: u32) -> *mut std::ffi::c_void {
-        1usize as *mut std::ffi::c_void
-    }
-
     unsafe {
-        let host = HostCallbacks {
-            create_view: Some(fake_create_view),
-            ..HostCallbacks::default()
-        };
-        let mut doc = Doc::new(host, std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             ".outlined { outline: 2px solid; } \
              .bordered-unset { border-style: solid; border-top-color: initial; border-right-color: unset; }",

@@ -3,7 +3,8 @@
 //! wrapping height, CSS + zero-CSS inheritance, dynamic updates, DPR rounding, and `.baked`.
 
 use bake_core::baked::{encode_baked_from_doc, load_baked};
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
 use bake_core::style_keys::{
     StyleKey, UNIT_AUTO, UNIT_EM, UNIT_FR, UNIT_PERCENT, UNIT_POINT, UNIT_REM,
 };
@@ -15,7 +16,7 @@ const SAMPLE_PARAGRAPH: &str =
 #[test]
 fn inline_unitless_line_height_wrapping_height_matches_css_and_px() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { font-size: 15px; line-height: 20px; } \
              .narrow { width: 160px; margin: 0; } \
@@ -73,7 +74,7 @@ fn inline_unitless_line_height_wrapping_height_matches_css_and_px() {
 fn inline_unitless_line_height_inherits_as_multiplier_across_css_and_zero_css() {
     // 1. CSS mode: parent sets inline `fontSize: 16, lineHeight: 1.5`, child sets `fontSize: 28`.
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { font-size: 15px; line-height: 20px; } \
              .text-xl { font-size: 20px; } \
@@ -133,7 +134,7 @@ fn inline_unitless_line_height_inherits_as_multiplier_across_css_and_zero_css() 
 
     // 2. Zero-CSS fast path (no stylesheets at all): factor inheritance must still work identically.
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         let parent = doc.create_node(Tag::Div);
         doc.set_style(parent, StyleKey::FontSize, 16.0, UNIT_POINT);
         doc.set_style(parent, StyleKey::LineHeight, 1.5, UNIT_FR);
@@ -156,7 +157,7 @@ fn inline_unitless_line_height_inherits_as_multiplier_across_css_and_zero_css() 
 #[test]
 fn inline_length_percent_em_rem_inherit_as_computed_px_not_multiplier() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet("body { font-size: 16px; }");
 
         for (label, unit, val) in [
@@ -192,7 +193,7 @@ fn inline_length_percent_em_rem_inherit_as_computed_px_not_multiplier() {
 #[test]
 fn inline_normal_resets_inherited_line_height_and_dynamic_px_to_factor_updates_child() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet("body { font-size: 16px; line-height: 48px; }");
 
         // Parent starts with fixed inline `24px`, child has `fontSize: 28`.
@@ -236,7 +237,7 @@ fn inline_normal_resets_inherited_line_height_and_dynamic_px_to_factor_updates_c
 #[test]
 fn inline_unitless_line_height_matches_dpr_truncation_and_baked_round_trip() {
     unsafe {
-        let mut src_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut src_doc = mock_doc();
         src_doc.dpr = 1.0;
         src_doc.load_stylesheet("body { font-size: 16px; line-height: 20px; }");
 
@@ -267,7 +268,7 @@ fn inline_unitless_line_height_matches_dpr_truncation_and_baked_round_trip() {
         // Round-trip through `.baked` binary format and verify identical resolution & inheritance.
         let css = "body { font-size: 16px; line-height: 20px; }";
         let bytes = encode_baked_from_doc(&src_doc, css, 0, 0, 390.0, 600.0);
-        let mut dst_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut dst_doc = mock_doc();
         dst_doc.dpr = 1.0;
         load_baked(&mut dst_doc, &bytes, None).expect("load .baked");
         dst_doc.commit(390.0, 600.0);
@@ -287,7 +288,7 @@ fn inline_unitless_line_height_matches_dpr_truncation_and_baked_round_trip() {
 #[test]
 fn invalid_inline_line_height_falls_back_to_inherited_css_factor_with_inline_font_size() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet("body { font-size: 16px; line-height: 1.5; }");
 
         let p = doc.create_node(Tag::P);

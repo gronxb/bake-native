@@ -5,7 +5,9 @@
 
 use std::ffi::c_void;
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
@@ -51,22 +53,10 @@ unsafe extern "C" fn fixed_metrics(
     1
 }
 
-static NEXT_VIEW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1024);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT_VIEW.fetch_add(16, std::sync::atomic::Ordering::Relaxed) as *mut c_void
-}
-
 unsafe fn make_doc(css: &str) -> Box<Doc> {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            measure_text: Some(measure_fixed),
-            font_metrics: Some(fixed_metrics),
-            create_view: Some(create_view),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
+    doc.hooks_mut().measure_text = Some(measure_fixed);
+    doc.hooks_mut().font_metrics = Some(fixed_metrics);
     doc.load_stylesheet(css);
     doc
 }

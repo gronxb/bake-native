@@ -14,26 +14,19 @@
 //! cell "INV001", cell "Paid now", cell "Total", cell "".
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use bake_core::a11y::{AxNodeSnapshot, AxRole};
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
-
-static NEXT: AtomicUsize = AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT.fetch_add(16, Ordering::Relaxed) as *mut c_void
-}
 
 fn tag(name: &str) -> Tag {
     Tag::from_name(name).unwrap_or_else(|| panic!("the core has a <{name}> tag"))
 }
 
 fn new_doc() -> Box<Doc> {
-    let mut doc = Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe { doc.load_stylesheet(".none { display: none; }") };
     doc
 }

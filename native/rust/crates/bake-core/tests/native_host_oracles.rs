@@ -550,7 +550,7 @@ fn opacity_reconciles_hidden_svg_and_stacking_views_without_layout() {
 #[test]
 fn retained_nodes_cannot_call_a_destroyed_document() {
     unsafe {
-        let mut doc = Doc::new(Default::default(), null_mut());
+        let mut doc = direct();
         let parent = doc.create_baked_node(Tag::View);
         doc.insert_node(doc.root, parent, null_mut());
         let child = doc.create_node(Tag::View);

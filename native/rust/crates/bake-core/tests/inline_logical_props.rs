@@ -4,7 +4,9 @@
 //! zero-stylesheet documents, and `.baked` round-trip.
 
 use bake_core::baked::{encode_baked_from_doc, load_baked};
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::style::Dim;
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
@@ -19,7 +21,7 @@ fn assert_approx(actual: f32, expected: f32, msg: &str) {
 #[test]
 fn inline_padding_and_margin_logical_props_in_ltr_and_rtl() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             ".box { box-sizing: border-box; width: 200px; } .inner { width: 40px; height: 20px; }",
         );
@@ -89,7 +91,7 @@ fn inline_padding_and_margin_logical_props_in_ltr_and_rtl() {
 #[test]
 fn inline_inset_border_radius_and_sizing_logical_props_in_ltr_and_rtl() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(".stage { position: relative; width: 200px; height: 100px; }");
 
         let build_case = |doc: &mut Doc, dir: &str| {
@@ -153,7 +155,7 @@ fn inline_inset_border_radius_and_sizing_logical_props_in_ltr_and_rtl() {
 #[test]
 fn inline_logical_vs_physical_declaration_order_and_stylesheet_override() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(".box { padding-left: 4px; }");
 
         // 1. Logical before physical -> physical wins on shared edge (LTR: left=4, right=16)
@@ -200,7 +202,7 @@ fn inline_logical_vs_physical_declaration_order_and_stylesheet_override() {
 #[test]
 fn inline_logical_props_respect_inline_direction_on_parent_and_self_and_dynamic_updates() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(".card { box-sizing: border-box; width: 180px; }");
 
         // Ancestor sets inline `StyleKey::Direction = rtl` -> child inherits RTL for logical padding
@@ -248,7 +250,7 @@ fn inline_logical_props_respect_inline_direction_on_parent_and_self_and_dynamic_
 #[test]
 fn stylesheet_logical_prop_respects_inline_direction_on_same_element_without_style_attr() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(".ps-6 { padding-inline-start: 24px; }");
 
         let node = doc.create_node(Tag::Div);
@@ -272,7 +274,7 @@ fn stylesheet_logical_prop_respects_inline_direction_on_same_element_without_sty
 fn inline_logical_props_work_in_zero_stylesheet_doc_and_baked_roundtrip() {
     unsafe {
         // Zero-stylesheet document!
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
 
         let ltr_node = doc.create_node(Tag::Div);
         doc.set_attr(
@@ -316,7 +318,7 @@ fn inline_logical_props_work_in_zero_stylesheet_doc_and_baked_roundtrip() {
 
         // Round-trip through binary `.baked` snapshot and verify exact preservation!
         let baked_bytes = encode_baked_from_doc(&doc, "", 0, 0, 360.0, 400.0);
-        let mut reloaded = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut reloaded = mock_doc();
         load_baked(&mut reloaded, &baked_bytes, None).expect("load_baked should succeed");
         reloaded.commit(360.0, 400.0);
 
@@ -345,7 +347,7 @@ fn inline_logical_props_work_in_zero_stylesheet_doc_and_baked_roundtrip() {
         assert_eq!((*r_rtl_child).computed.padding_right, Dim::Point(0.0));
 
         // Document-level `doc.rtl = true` flips top-level inline logical props even without stylesheets
-        let mut rtl_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut rtl_doc = mock_doc();
         rtl_doc.rtl = true;
         let top_node = rtl_doc.create_node(Tag::Div);
         rtl_doc.set_attr(top_node, "style", Some("padding-inline:6px 18px;"));

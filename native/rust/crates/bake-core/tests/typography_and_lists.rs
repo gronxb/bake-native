@@ -1,7 +1,9 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::tags::Tag;
 use bake_core::text_extras::{
     inherited_font_variant_numeric, inherited_underline_offset, placeholder_color_argb,
@@ -36,13 +38,8 @@ unsafe extern "C" fn measure_fixed(
 }
 
 fn make_doc() -> Box<Doc> {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            measure_text: Some(measure_fixed),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
+    unsafe { doc.hooks_mut().measure_text = Some(measure_fixed); }
     doc.dpr = 1.0;
     doc
 }

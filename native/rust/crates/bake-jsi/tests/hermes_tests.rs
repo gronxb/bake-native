@@ -3,16 +3,14 @@
 use std::ffi::{c_char, c_int, c_void, CStr};
 
 use bake_core::baked::{encode_baked_from_doc, load_baked};
-use bake_core::doc::{CommitStats, Doc, HostCallbacks};
+use bake_core::doc::{CommitStats, Doc};
 use bake_core::style_keys::{StyleKey, HANDLER_PRESS, UNIT_POINT};
 use bake_core::tags::Tag;
+use bake_host::MockHostConfig;
 use bake_jsi::{BakeJsiValueRaw, BakeRuntime, JsiEnvC, JsiValue};
 
 #[derive(Default)]
 struct TestEnv {
-    views_created: u32,
-    next_view_id: usize,
-    text_updates: Vec<String>,
     logs: Vec<String>,
     pending_timers: Vec<u32>,
     timer_delays: Vec<(u32, f64)>,
@@ -24,25 +22,6 @@ struct TestEnv {
     view_cmds: Vec<(String, String, JsiValue)>,
     commit_events: Vec<CommitStats>,
     now: f64,
-}
-
-unsafe extern "C" fn h_create_view(ctx: *mut c_void, _vk: u32) -> *mut c_void {
-    let e = &mut *(ctx as *mut TestEnv);
-    e.views_created += 1;
-    e.next_view_id += 1;
-    e.next_view_id as *mut c_void
-}
-
-unsafe extern "C" fn h_set_text(
-    ctx: *mut c_void,
-    _v: *mut c_void,
-    utf8: *const u8,
-    len: usize,
-    _meta: *const bake_core::style::AppliedTextMeta,
-) {
-    let e = &mut *(ctx as *mut TestEnv);
-    let s = std::str::from_utf8(std::slice::from_raw_parts(utf8, len)).unwrap_or("");
-    e.text_updates.push(s.to_owned());
 }
 
 unsafe extern "C" fn j_schedule_timeout(ctx: *mut c_void, id: u32, delay: f64, _rep: u8) {
@@ -164,15 +143,9 @@ unsafe extern "C" fn j_invoke_view_command(
     1
 }
 
-fn make_hosts(env: &mut TestEnv) -> (HostCallbacks, JsiEnvC) {
+fn make_jsi_env(env: &mut TestEnv) -> JsiEnvC {
     let ptr = env as *mut TestEnv as *mut c_void;
-    let host = HostCallbacks {
-        ctx: ptr,
-        create_view: Some(h_create_view),
-        set_text: Some(h_set_text),
-        ..Default::default()
-    };
-    let jsi = JsiEnvC {
+    JsiEnvC {
         ctx: ptr,
         schedule_timeout: Some(j_schedule_timeout),
         cancel_timeout: Some(j_cancel_timeout),
@@ -184,8 +157,7 @@ fn make_hosts(env: &mut TestEnv) -> (HostCallbacks, JsiEnvC) {
         invoke_view_command: Some(j_invoke_view_command),
         platform_os: c"macos".as_ptr(),
         ..Default::default()
-    };
-    (host, jsi)
+    }
 }
 
 #[test]
@@ -193,9 +165,7 @@ fn hermes_baked_hydration_zero_views_created_and_event_dispatch() {
     assert_eq!(BakeRuntime::bytecode_version(), 100);
 
     // 1. Build a baked first-frame snapshot
-    let mut baker_env = TestEnv::default();
-    let (bh, _) = make_hosts(&mut baker_env);
-    let mut baker_doc = Doc::new(bh, 1 as *mut c_void);
+    let mut baker_doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let baked = unsafe {
         let container = baker_doc.create_node(Tag::View);
         baker_doc.set_style(container, StyleKey::Width, 300.0, UNIT_POINT);
@@ -212,15 +182,15 @@ fn hermes_baked_hydration_zero_views_created_and_event_dispatch() {
 
     // 2. Cold start: decode .baked and draw first frame BEFORE Hermes starts
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     load_baked(&mut doc, &baked, Some(0x1234)).expect("baked load succeeds");
     unsafe { doc.commit(390.0, 844.0) };
-    assert_eq!(env.views_created, 2);
-    let views_before_hermes = env.views_created;
+    assert_eq!(doc.host.views_created, 2);
+    let views_before_hermes = doc.host.views_created;
 
     // 3. Boot Hermes, take hydration tree, adopt with viewsCreatedOnAdopt == 0!
-    let doc_ptr: *mut Doc = &mut *doc;
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
     let js = br#"
       var tree = __bn.takeHydrationTree();
@@ -248,7 +218,7 @@ fn hermes_baked_hydration_zero_views_created_and_event_dispatch() {
     "#;
     rt.eval_bundle(js, "hydrate.js").expect("hydrate js runs cleanly");
     assert_eq!(
-        env.views_created - views_before_hermes,
+        doc.host.views_created - views_before_hermes,
         0,
         "viewsCreatedOnAdopt MUST be 0"
     );
@@ -256,9 +226,12 @@ fn hermes_baked_hydration_zero_views_created_and_event_dispatch() {
     // 4. Dispatch press event -> updates fixed-box text with layoutMs == 0!
     let container_node = unsafe { (&(*doc.root).children)[0] };
     assert!(rt.dispatch_event(container_node, "press", 0.0, None));
-    assert_eq!(env.text_updates.last().map(|s| s.as_str()), Some("Count: 1"));
+    assert_eq!(doc.host.calls.iter().rev().find_map(|call| match call {
+        bake_host::HostCall::SetText { runs, .. } => Some(runs.runs[0].text.as_str()),
+        _ => None,
+    }), Some("Count: 1"));
     assert_eq!(env.logs.last().map(|s| s.as_str()), Some("layoutMs=0"));
-    assert_eq!(env.views_created, views_before_hermes);
+    assert_eq!(doc.host.views_created, views_before_hermes);
 
     drop(rt);
 }
@@ -266,8 +239,8 @@ fn hermes_baked_hydration_zero_views_created_and_event_dispatch() {
 #[test]
 fn hermes_hydration_tree_includes_utf8_baked_text_and_omits_empty() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     unsafe {
         let box_node = doc.create_node(Tag::View);
         let empty_txt = doc.create_node(Tag::Text);
@@ -299,8 +272,8 @@ fn hermes_hydration_tree_includes_utf8_baked_text_and_omits_empty() {
 #[test]
 fn desktop_intl_installer_is_lazy_and_retries_failed_loads() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let rt = unsafe { BakeRuntime::new(&mut *doc, &jsi_env, 390.0, 844.0, 2.0) };
     // Plain macOS and Windows builds keep the dynamic Intl loader hook.
     let bundled = option_env!("BAKE_APP_INTL_DIR").is_some();
@@ -327,8 +300,8 @@ fn desktop_intl_installer_is_lazy_and_retries_failed_loads() {
 fn baked_indices_and_hydration_follow_live_sibling_order_after_a_move() {
     use bake_core::ffi::bake_node_next_sibling as next;
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, std::ptr::dangling_mut());
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     unsafe {
         let [a, b, c, nested] = [(); 4].map(|_| doc.create_node(Tag::View));
         for child in [a, b, c] {
@@ -356,8 +329,8 @@ fn baked_indices_and_hydration_follow_live_sibling_order_after_a_move() {
 #[test]
 fn bound_translation_survives_handle_gc_and_rejects_detached_views() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let rt = unsafe { BakeRuntime::new(&mut *doc, &jsi_env, 390.0, 844.0, 2.0) };
     rt.eval_bundle(
         br#"
@@ -404,9 +377,9 @@ fn bound_translation_survives_handle_gc_and_rejects_detached_views() {
 fn hermes_10k_node_lifecycle_zero_leaks_and_runtime_builtins() {
     let mut env = TestEnv::default();
     env.now = 42.5;
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 400.0, 800.0, 2.0) };
 
     // 1. Test timers, rAF, performance.now, crypto, Intl, fetch, native modules, native view cmds
@@ -502,15 +475,15 @@ fn hermes_10k_node_lifecycle_zero_leaks_and_runtime_builtins() {
 #[test]
 fn hermes_events_host_events_and_async_promise_settlement() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let node = unsafe {
         let n = doc.create_node(Tag::View);
         doc.insert_node(doc.root, n, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
         n
     };
-    let doc_ptr: *mut Doc = &mut *doc;
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     let js = br#"
@@ -582,9 +555,9 @@ fn hermes_events_host_events_and_async_promise_settlement() {
 #[test]
 fn late_module_completion_cannot_settle_a_reloaded_runtime() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let load = || {
         let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
         rt.eval_bundle(b"__bn.invokeModule('AsyncMod', 'asyncOp', []).then(v => console.log(v))", "async.js").unwrap();
@@ -601,9 +574,9 @@ fn late_module_completion_cannot_settle_a_reloaded_runtime() {
 #[test]
 fn hermes_computed_style_and_bake_measure_text() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     let js = br#"
@@ -643,9 +616,9 @@ fn hermes_computed_style_and_bake_measure_text() {
 #[test]
 fn console_formats_objects_arrays_and_errors_for_the_terminal() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     let js = br#"
@@ -684,9 +657,9 @@ fn console_formats_objects_arrays_and_errors_for_the_terminal() {
 #[test]
 fn hermes_dispatch_event_prevent_default_bitmask() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let node = unsafe { doc.create_node(Tag::View) };
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
@@ -730,9 +703,9 @@ fn hermes_dispatch_event_prevent_default_bitmask() {
 #[test]
 fn hermes_jsi_spec_compliance_timers_crypto_abort_url_and_binary_stream() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     let js = br#"
@@ -860,9 +833,9 @@ fn hermes_jsi_spec_compliance_timers_crypto_abort_url_and_binary_stream() {
 #[test]
 fn hermes_zero_json_jsi_boundaries_work_with_json_poisoned() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     // Poison JSON.stringify and JSON.parse to prove no JSI boundary touches JSON.
@@ -1065,19 +1038,19 @@ fn hermes_eval_chunk_lazy_idempotent_fail_closed_and_buffer_release() {
     let ctx_ptr = &mut *chunk_ctx as *mut ChunkCtx as *mut c_void;
 
     let mut env = TestEnv::default();
-    let (host, mut jsi_env) = make_hosts(&mut env);
+    let mut jsi_env = make_jsi_env(&mut env);
     jsi_env.ctx = ctx_ptr;
     jsi_env.console_log = Some(log_cb);
     jsi_env.load_chunk = Some(load_chunk);
 
-    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     // Insert a baked child before booting Hermes to test __bn.hasBakedTree().
     unsafe {
         let child = doc.create_node(Tag::View);
         doc.insert_node(doc.root, child, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
     }
-    let doc_ptr: *mut Doc = &mut *doc;
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     let boot_js = br#"
@@ -1123,9 +1096,9 @@ fn hermes_eval_chunk_lazy_idempotent_fail_closed_and_buffer_release() {
 #[test]
 fn hermes_whatwg_ecma_hardening_console_perf_clone_timers_domex_crypto_url() {
     let mut env = TestEnv::default();
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     let js = br#"
@@ -1442,9 +1415,9 @@ fn hermes_whatwg_ecma_hardening_console_perf_clone_timers_domex_crypto_url() {
 fn hermes_adversarial_critic_fixes_crypto_perf_timers_clone_console_url() {
     let mut env = TestEnv::default();
     env.now = 123_456.75;
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     let js = br#"
@@ -1720,9 +1693,9 @@ fn hermes_adversarial_critic_fixes_crypto_perf_timers_clone_console_url() {
 fn hermes_performance_time_origin_tracks_initial_monotonic_offset() {
     let mut env = TestEnv::default();
     env.now = 50_000.0;
-    let (host, jsi_env) = make_hosts(&mut env);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     rt.eval_bundle(
@@ -1758,10 +1731,10 @@ fn hermes_performance_time_origin_tracks_initial_monotonic_offset() {
 #[test]
 fn hermes_inline_only_opacity_and_transform_transitions_invoke_on_commit() {
     let mut env = TestEnv::default();
-    let (host, mut jsi_env) = make_hosts(&mut env);
+    let mut jsi_env = make_jsi_env(&mut env);
     jsi_env.on_commit = Some(j_on_commit);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     let script = format!(
@@ -1821,7 +1794,7 @@ fn hermes_inline_only_opacity_and_transform_transitions_invoke_on_commit() {
     let opacity_timer = env.pending_timers[0];
     rt.fire_timer(opacity_timer);
     assert_eq!(
-        unsafe { bake_core::ffi::bake_doc_has_active_motion(doc_ptr) },
+        u8::from(!doc.motion.is_empty()),
         1,
         "inline opacity change should activate CSS transition"
     );
@@ -1835,9 +1808,9 @@ fn hermes_inline_only_opacity_and_transform_transitions_invoke_on_commit() {
 
     // Finish opacity transition before testing transform-only
     unsafe {
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1000.0);
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1250.0);
-        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 0);
+        doc.tick_motion_and_flush(1000.0);
+        doc.tick_motion_and_flush(1250.0);
+        assert_eq!(doc.motion.active_count(), 0);
     }
 
     // 2. Timer triggers ONLY inline transform change (host_calls == 0, layout_ms == 0.0 on Frame 0)
@@ -1845,7 +1818,7 @@ fn hermes_inline_only_opacity_and_transform_transitions_invoke_on_commit() {
     let transform_timer = env.pending_timers[1];
     rt.fire_timer(transform_timer);
     assert_eq!(
-        unsafe { bake_core::ffi::bake_doc_has_active_motion(doc_ptr) },
+        u8::from(!doc.motion.is_empty()),
         1,
         "inline transform change should activate CSS transition"
     );
@@ -1858,9 +1831,9 @@ fn hermes_inline_only_opacity_and_transform_transitions_invoke_on_commit() {
     assert_eq!(env.commit_events[0].layout_ms, 0.0);
 
     unsafe {
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 2000.0);
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 2250.0);
-        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 0);
+        doc.tick_motion_and_flush(2000.0);
+        doc.tick_motion_and_flush(2250.0);
+        assert_eq!(doc.motion.active_count(), 0);
     }
 
     // 3. Timer triggers inline opacity + transform when `transition` itself is in inline `style` attr
@@ -1868,7 +1841,7 @@ fn hermes_inline_only_opacity_and_transform_transitions_invoke_on_commit() {
     let inline_tr_timer = env.pending_timers[2];
     rt.fire_timer(inline_tr_timer);
     assert_eq!(
-        unsafe { bake_core::ffi::bake_doc_has_active_motion(doc_ptr) },
+        u8::from(!doc.motion.is_empty()),
         1,
         "inline style transition attr should activate transition on inline opacity/transform update"
     );

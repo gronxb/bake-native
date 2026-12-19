@@ -7,23 +7,15 @@
 //! the box).
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
 use bake_core::tags::Tag;
-
-static NEXT: AtomicUsize = AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT.fetch_add(16, Ordering::Relaxed) as *mut c_void
-}
 
 const RED: u32 = 0xFFFF_0000;
 
 /// Whether the hosts get the red background for each control.
 fn painted(appearance: &str, controls: &[(&str, Tag, Option<&str>)]) -> Vec<(String, bool)> {
-    let mut doc = Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(&format!(
             ".x {{ width: 60px; height: 30px; background-color: rgb(255 0 0); appearance: {appearance}; }}"

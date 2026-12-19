@@ -4,7 +4,7 @@ use taffy::prelude::{AvailableSpace, LengthPercentage, LengthPercentageAuto, Siz
 use taffy::LayoutOutput;
 
 use super::flex_text_offset;
-use crate::doc::{HostCallbacks, StyledFontMetricsFn};
+use crate::doc::{DocHooks, StyledFontMetricsFn};
 use crate::node::Node;
 use crate::tags::{Tag, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
 
@@ -21,7 +21,7 @@ pub enum MeasureWidth {
 /// callbacks never dereference `Node::doc` while `&mut Doc` is active.
 #[derive(Clone, Copy)]
 pub(crate) struct LayoutEnv {
-    pub host: HostCallbacks,
+    pub hooks: DocHooks,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub dpr: f32,
     pub external_header: bool,
@@ -31,7 +31,7 @@ pub(crate) struct LayoutEnv {
 impl Default for LayoutEnv {
     fn default() -> Self {
         Self {
-            host: HostCallbacks::default(),
+            hooks: DocHooks::default(),
             styled_font_metrics: None,
             dpr: 1.0,
             external_header: false,
@@ -284,7 +284,7 @@ pub(super) fn apply_leaf_baselines(
         return;
     }
     if let Some((metrics, line_h)) =
-        unsafe { env.host.query_line_font(env.styled_font_metrics, text_ptr) }
+        unsafe { env.hooks.query_line_font(env.styled_font_metrics, text_ptr) }
     {
         let b = metrics.baseline_in(line_h, env.dpr);
         let lp = |v: LengthPercentage| {

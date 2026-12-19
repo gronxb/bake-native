@@ -22,7 +22,7 @@ unsafe extern "C" fn committed(ctx: *mut c_void, stats: CommitStats) {
 }
 
 fn snapshot() -> Vec<u8> {
-    let mut baker = Doc::new(HostCallbacks::default(), ROOT);
+    let mut baker = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     unsafe {
         let node = baker.create_node(Tag::View);
         baker.set_style(node, StyleKey::Width, 100., UNIT_POINT);
@@ -266,18 +266,18 @@ fn c_vtable_history() {
 fn legacy_c_constructor_still_accepts_a_null_environment() {
     unsafe {
         assert!(bake_jsi_runtime_new(null_mut(), null(), 1., 1., 1.).is_null());
-        let mut doc = Doc::new(HostCallbacks::default(), ROOT);
-        let runtime =
-            bake_jsi_runtime_new(std::ptr::from_mut(&mut *doc).cast(), null(), 1., 1., 1.);
+        let doc = bake_core::ffi::bake_doc_new(&Default::default(), ROOT);
+        let runtime = bake_jsi_runtime_new(doc.cast(), null(), 1., 1., 1.);
         assert!(!runtime.is_null());
         bake_jsi_runtime_free(runtime);
+        bake_core::ffi::bake_doc_free(doc);
     }
 }
 
 #[test]
 fn reject_foreign_nodes_including_secondary_arguments() {
     let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
-    let foreign = Doc::new(HostCallbacks::default(), ROOT);
+    let foreign = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let handle = JsiDocHandle::new(&mut *doc);
     unsafe {
         let ops = &*handle.ops;

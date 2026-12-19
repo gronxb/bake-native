@@ -1,34 +1,15 @@
 //! Integration tests for CSS `height` transitions (`transition: height ...` and `transition: all ...`).
-use bake_core::doc::{Doc, HostCallbacks};
-use bake_core::style::{Dim, Frame};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
+use bake_core::style::Dim;
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
-use std::collections::HashMap;
 use std::ffi::c_void;
 
 #[derive(Default)]
 struct State {
-    next_view: usize,
-    frames: HashMap<usize, Frame>,
     motion_ends: Vec<(usize, bool, String, f64)>,
-}
-
-unsafe extern "C" fn create(ctx: *mut c_void, _: u32) -> *mut c_void {
-    let st = unsafe { &mut *ctx.cast::<State>() };
-    st.next_view += 1;
-    st.next_view as *mut c_void
-}
-
-unsafe extern "C" fn set_frame(
-    ctx: *mut c_void,
-    view: *mut c_void,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-) {
-    let st = unsafe { &mut *ctx.cast::<State>() };
-    st.frames.insert(view as usize, Frame { x, y, w, h });
 }
 
 unsafe extern "C" fn on_motion_end(
@@ -48,23 +29,24 @@ unsafe extern "C" fn on_motion_end(
         .push((node as usize, is_animation != 0, prop, elapsed_ms));
 }
 
-fn new_doc(state: &mut State) -> Box<Doc> {
-    Doc::new(
-        HostCallbacks {
-            ctx: (state as *mut State).cast(),
-            create_view: Some(create),
-            set_frame: Some(set_frame),
-            on_motion_end: Some(on_motion_end),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    )
+unsafe fn new_doc(state: &mut State) -> Box<Doc> {
+    let mut doc = mock_doc();
+    unsafe {
+        let hooks = doc.hooks_mut();
+        hooks.ctx = std::ptr::from_mut(state).cast();
+        hooks.on_motion_end = Some(on_motion_end);
+    }
+    doc
+}
+
+fn frame(doc: &Doc, view: usize) -> bake_host::Frame {
+    doc.host.views[&bake_host::MockViewId(view)].frame.unwrap()
 }
 
 #[test]
 fn css_class_height_transition_interpolates_frame_and_sibling_and_fires_transitionend() {
     let mut state = State::default();
-    let mut doc = new_doc(&mut state);
+    let mut doc = unsafe { new_doc(&mut state) };
     unsafe {
         doc.load_stylesheet(
             ".col { display: flex; flex-direction: column; width: 300px; }
@@ -88,8 +70,8 @@ fn css_class_height_transition_interpolates_frame_and_sibling_and_fires_transiti
         let panel_view = (*panel).view as usize;
         let after_view = (*after).view as usize;
         assert!(doc.motion.is_empty(), "initial mount must not start a height transition");
-        assert!((state.frames[&panel_view].h - 40.0).abs() < 0.1);
-        assert!((state.frames[&after_view].y - 40.0).abs() < 0.1);
+        assert!((frame(&doc, panel_view).h - 40.0).abs() < 0.1);
+        assert!((frame(&doc, after_view).y - 40.0).abs() < 0.1);
 
         // Toggle .open: height 40px -> 160px over 200ms linear
         doc.set_class_list(panel, "panel open");
@@ -105,54 +87,54 @@ fn css_class_height_transition_interpolates_frame_and_sibling_and_fires_transiti
             Dim::Point(40.0),
             "Frame 0 must hold starting height without flashing target height"
         );
-        assert!((state.frames[&panel_view].h - 40.0).abs() < 0.1);
-        assert!((state.frames[&after_view].y - 40.0).abs() < 0.1);
+        assert!((frame(&doc, panel_view).h - 40.0).abs() < 0.1);
+        assert!((frame(&doc, after_view).y - 40.0).abs() < 0.1);
 
         // t=0ms binds start_ms
         doc.tick_motion_and_flush(1000.0);
-        assert!((state.frames[&panel_view].h - 40.0).abs() < 0.1);
+        assert!((frame(&doc, panel_view).h - 40.0).abs() < 0.1);
         assert!(state.motion_ends.is_empty());
 
         // t=50ms (25%): 40 + 0.25 * 120 = 70px
         doc.tick_motion_and_flush(1050.0);
         assert!(
-            (state.frames[&panel_view].h - 70.0).abs() < 0.5,
+            (frame(&doc, panel_view).h - 70.0).abs() < 0.5,
             "expected 70px at 25%, got {}",
-            state.frames[&panel_view].h
+            frame(&doc, panel_view).h
         );
         assert!(
-            (state.frames[&after_view].y - 70.0).abs() < 0.5,
+            (frame(&doc, after_view).y - 70.0).abs() < 0.5,
             "sibling below must shift to y=70px at 25%, got {}",
-            state.frames[&after_view].y
+            frame(&doc, after_view).y
         );
 
         // t=100ms (50%): 100px
         doc.tick_motion_and_flush(1100.0);
         assert!(
-            (state.frames[&panel_view].h - 100.0).abs() < 0.5,
+            (frame(&doc, panel_view).h - 100.0).abs() < 0.5,
             "expected 100px at 50%, got {}",
-            state.frames[&panel_view].h
+            frame(&doc, panel_view).h
         );
-        assert!((state.frames[&after_view].y - 100.0).abs() < 0.5);
+        assert!((frame(&doc, after_view).y - 100.0).abs() < 0.5);
 
         // t=150ms (75%): 130px
         doc.tick_motion_and_flush(1150.0);
         assert!(
-            (state.frames[&panel_view].h - 130.0).abs() < 0.5,
+            (frame(&doc, panel_view).h - 130.0).abs() < 0.5,
             "expected 130px at 75%, got {}",
-            state.frames[&panel_view].h
+            frame(&doc, panel_view).h
         );
-        assert!((state.frames[&after_view].y - 130.0).abs() < 0.5);
+        assert!((frame(&doc, after_view).y - 130.0).abs() < 0.5);
         assert!(state.motion_ends.is_empty());
 
         // t=200ms (100%): 160px + on_motion_end("height")
         doc.tick_motion_and_flush(1200.0);
         assert!(
-            (state.frames[&panel_view].h - 160.0).abs() < 0.1,
+            (frame(&doc, panel_view).h - 160.0).abs() < 0.1,
             "expected 160px at completion, got {}",
-            state.frames[&panel_view].h
+            frame(&doc, panel_view).h
         );
-        assert!((state.frames[&after_view].y - 160.0).abs() < 0.1);
+        assert!((frame(&doc, after_view).y - 160.0).abs() < 0.1);
         assert!(doc.motion.is_empty(), "motion must finish at duration");
         assert_eq!(
             state.motion_ends,
@@ -164,7 +146,7 @@ fn css_class_height_transition_interpolates_frame_and_sibling_and_fires_transiti
 #[test]
 fn inline_style_height_transition_works_with_and_without_stylesheet() {
     let mut state = State::default();
-    let mut doc = new_doc(&mut state);
+    let mut doc = unsafe { new_doc(&mut state) };
     unsafe {
         // Zero stylesheets loaded on Doc: inline `style` attr carries `transition` and numeric StyleKey::Height
         let box_node = doc.create_node(Tag::Div);
@@ -175,24 +157,24 @@ fn inline_style_height_transition_works_with_and_without_stylesheet() {
 
         doc.commit(390.0, 844.0);
         let view = (*box_node).view as usize;
-        assert!((state.frames[&view].h - 0.0).abs() < 0.1);
+        assert!((frame(&doc, view).h - 0.0).abs() < 0.1);
         assert!(doc.motion.is_empty());
 
         doc.set_style(box_node, StyleKey::Height, 120.0, UNIT_POINT);
         doc.commit(390.0, 844.0);
         assert!(!doc.motion.is_empty());
-        assert!((state.frames[&view].h - 0.0).abs() < 0.1);
+        assert!((frame(&doc, view).h - 0.0).abs() < 0.1);
 
         doc.tick_motion_and_flush(0.0);
         doc.tick_motion_and_flush(100.0);
         assert!(
-            (state.frames[&view].h - 60.0).abs() < 0.5,
+            (frame(&doc, view).h - 60.0).abs() < 0.5,
             "inline style height 0->120 at 50% must be 60px, got {}",
-            state.frames[&view].h
+            frame(&doc, view).h
         );
 
         doc.tick_motion_and_flush(200.0);
-        assert!((state.frames[&view].h - 120.0).abs() < 0.1);
+        assert!((frame(&doc, view).h - 120.0).abs() < 0.1);
         assert!(doc.motion.is_empty());
         assert_eq!(state.motion_ends.len(), 1);
         assert_eq!(state.motion_ends[0].2, "height");
@@ -202,7 +184,7 @@ fn inline_style_height_transition_works_with_and_without_stylesheet() {
 #[test]
 fn height_transition_retargeting_mid_flight_reverses_from_current_height() {
     let mut state = State::default();
-    let mut doc = new_doc(&mut state);
+    let mut doc = unsafe { new_doc(&mut state) };
     unsafe {
         doc.load_stylesheet(
             ".panel { width: 200px; height: 0px; transition: height 200ms linear; }
@@ -215,14 +197,14 @@ fn height_transition_retargeting_mid_flight_reverses_from_current_height() {
         doc.insert_node(doc.root, panel, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
         let view = (*panel).view as usize;
-        assert!((state.frames[&view].h - 0.0).abs() < 0.1);
+        assert!((frame(&doc, view).h - 0.0).abs() < 0.1);
 
         // Open 0px -> 120px
         doc.set_class_list(panel, "panel open");
         doc.commit(390.0, 844.0);
         doc.tick_motion_and_flush(0.0);
         doc.tick_motion_and_flush(100.0); // halfway: 60px
-        assert!((state.frames[&view].h - 60.0).abs() < 0.5);
+        assert!((frame(&doc, view).h - 60.0).abs() < 0.5);
 
         // Unrelated restyle mid-flight must NOT cancel or reset the running transition
         doc.set_class_list(panel, "panel open accent");
@@ -235,22 +217,22 @@ fn height_transition_retargeting_mid_flight_reverses_from_current_height() {
         doc.commit(390.0, 844.0);
         assert!(!doc.motion.is_empty());
         assert!(
-            (state.frames[&view].h - 60.0).abs() < 0.5,
+            (frame(&doc, view).h - 60.0).abs() < 0.5,
             "reversal Frame 0 must hold current interpolated 60px, got {}",
-            state.frames[&view].h
+            frame(&doc, view).h
         );
 
         // Tick reversal: binds start_ms = 500, halfway at 600 -> 30px, done at 700 -> 0px
         doc.tick_motion_and_flush(500.0);
         doc.tick_motion_and_flush(600.0);
         assert!(
-            (state.frames[&view].h - 30.0).abs() < 0.5,
+            (frame(&doc, view).h - 30.0).abs() < 0.5,
             "reversal midpoint 60->0 must be 30px, got {}",
-            state.frames[&view].h
+            frame(&doc, view).h
         );
 
         doc.tick_motion_and_flush(700.0);
-        assert!((state.frames[&view].h - 0.0).abs() < 0.1);
+        assert!((frame(&doc, view).h - 0.0).abs() < 0.1);
         assert!(doc.motion.is_empty());
         assert_eq!(state.motion_ends.len(), 1);
         assert_eq!(state.motion_ends[0].2, "height");
@@ -260,7 +242,7 @@ fn height_transition_retargeting_mid_flight_reverses_from_current_height() {
 #[test]
 fn height_transition_supports_percent_and_mixed_px_percent() {
     let mut state = State::default();
-    let mut doc = new_doc(&mut state);
+    let mut doc = unsafe { new_doc(&mut state) };
     unsafe {
         doc.load_stylesheet(
             ".parent { width: 200px; height: 200px; }
@@ -284,8 +266,8 @@ fn height_transition_supports_percent_and_mixed_px_percent() {
         doc.commit(390.0, 844.0);
         let pct_view = (*pct).view as usize;
         let mix_view = (*mix).view as usize;
-        assert!((state.frames[&pct_view].h - 50.0).abs() < 0.1);
-        assert!((state.frames[&mix_view].h - 40.0).abs() < 0.1);
+        assert!((frame(&doc, pct_view).h - 50.0).abs() < 0.1);
+        assert!((frame(&doc, mix_view).h - 40.0).abs() < 0.1);
 
         // 25% -> 75% (50px -> 150px) and 40px -> 50% (40px -> 100px)
         doc.set_class_list(pct, "pct expanded");
@@ -296,19 +278,19 @@ fn height_transition_supports_percent_and_mixed_px_percent() {
         doc.tick_motion_and_flush(0.0);
         doc.tick_motion_and_flush(100.0);
         assert!(
-            (state.frames[&pct_view].h - 100.0).abs() < 0.5,
+            (frame(&doc, pct_view).h - 100.0).abs() < 0.5,
             "25% -> 75% of 200px at 50% must be 100px, got {}",
-            state.frames[&pct_view].h
+            frame(&doc, pct_view).h
         );
         assert!(
-            (state.frames[&mix_view].h - 70.0).abs() < 0.5,
+            (frame(&doc, mix_view).h - 70.0).abs() < 0.5,
             "40px -> 50% (100px) at 50% must be 70px, got {}",
-            state.frames[&mix_view].h
+            frame(&doc, mix_view).h
         );
 
         doc.tick_motion_and_flush(200.0);
-        assert!((state.frames[&pct_view].h - 150.0).abs() < 0.1);
-        assert!((state.frames[&mix_view].h - 100.0).abs() < 0.1);
+        assert!((frame(&doc, pct_view).h - 150.0).abs() < 0.1);
+        assert!((frame(&doc, mix_view).h - 100.0).abs() < 0.1);
         assert_eq!((*pct).computed.height, Dim::Percent(75.0));
         assert_eq!((*mix).computed.height, Dim::Percent(50.0));
         assert!(doc.motion.is_empty());
@@ -316,15 +298,15 @@ fn height_transition_supports_percent_and_mixed_px_percent() {
         // Resizing parent to 400px after completion must still resolve 75% -> 300px and 50% -> 200px
         doc.set_class_list(parent, "parent tall");
         doc.commit(390.0, 844.0);
-        assert!((state.frames[&pct_view].h - 300.0).abs() < 0.1);
-        assert!((state.frames[&mix_view].h - 200.0).abs() < 0.1);
+        assert!((frame(&doc, pct_view).h - 300.0).abs() < 0.1);
+        assert!((frame(&doc, mix_view).h - 200.0).abs() < 0.1);
     }
 }
 
 #[test]
 fn transition_all_animates_height_and_delay_and_edge_cases_behave_per_spec() {
     let mut state = State::default();
-    let mut doc = new_doc(&mut state);
+    let mut doc = unsafe { new_doc(&mut state) };
     unsafe {
         doc.load_stylesheet(
             ".allbox { width: 100px; height: 20px; transition: all 200ms linear 100ms; }
@@ -402,20 +384,20 @@ fn transition_all_animates_height_and_delay_and_edge_cases_behave_per_spec() {
         doc.tick_motion_and_flush(1000.0); // start_ms = 1000
         doc.tick_motion_and_flush(1050.0); // still inside 100ms delay
         assert!(
-            (state.frames[&all_view].h - 20.0).abs() < 0.1,
+            (frame(&doc, all_view).h - 20.0).abs() < 0.1,
             "height must hold at 20px during transition-delay, got {}",
-            state.frames[&all_view].h
+            frame(&doc, all_view).h
         );
 
         doc.tick_motion_and_flush(1200.0); // 100ms after delay => 50% => 60px
         assert!(
-            (state.frames[&all_view].h - 60.0).abs() < 0.5,
+            (frame(&doc, all_view).h - 60.0).abs() < 0.5,
             "expected 60px halfway after delay, got {}",
-            state.frames[&all_view].h
+            frame(&doc, all_view).h
         );
 
         doc.tick_motion_and_flush(1300.0); // complete
-        assert!((state.frames[&all_view].h - 100.0).abs() < 0.1);
+        assert!((frame(&doc, all_view).h - 100.0).abs() < 0.1);
         assert!(doc.motion.is_empty());
         assert_eq!(
             state.motion_ends,
@@ -427,7 +409,7 @@ fn transition_all_animates_height_and_delay_and_edge_cases_behave_per_spec() {
 #[test]
 fn inline_height_transition_starts_when_added_on_commit_and_cancels_on_removal_or_display_none() {
     let mut state = State::default();
-    let mut doc = new_doc(&mut state);
+    let mut doc = unsafe { new_doc(&mut state) };
     unsafe {
         // Initial mount without stylesheet or `style` attr (`css_computed == None`)
         let box_node = doc.create_node(Tag::Div);
@@ -436,7 +418,7 @@ fn inline_height_transition_starts_when_added_on_commit_and_cancels_on_removal_o
         doc.insert_node(doc.root, box_node, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
         let view = (*box_node).view as usize;
-        assert!((state.frames[&view].h - 40.0).abs() < 0.1);
+        assert!((frame(&doc, view).h - 40.0).abs() < 0.1);
         assert!(doc.motion.is_empty());
 
         // Add `transition: height 200ms linear` AND change height 40 -> 160 in the same commit
@@ -447,11 +429,11 @@ fn inline_height_transition_starts_when_added_on_commit_and_cancels_on_removal_o
             !doc.motion.is_empty(),
             "adding transition alongside height change on an already-rendered node must transition"
         );
-        assert!((state.frames[&view].h - 40.0).abs() < 0.1);
+        assert!((frame(&doc, view).h - 40.0).abs() < 0.1);
 
         doc.tick_motion_and_flush(0.0);
         doc.tick_motion_and_flush(100.0);
-        assert!((state.frames[&view].h - 100.0).abs() < 0.5);
+        assert!((frame(&doc, view).h - 100.0).abs() < 0.5);
 
         // Removing inline `style` attr mid-flight must cancel the active height transition
         doc.set_attr(box_node, "style", None);
@@ -460,7 +442,7 @@ fn inline_height_transition_starts_when_added_on_commit_and_cancels_on_removal_o
             doc.motion.is_empty(),
             "clearing inline transition style must cancel active height transition"
         );
-        assert!((state.frames[&view].h - 160.0).abs() < 0.1);
+        assert!((frame(&doc, view).h - 160.0).abs() < 0.1);
 
         // Starting a new transition then hiding with `display: none` must cancel it
         doc.set_attr(box_node, "style", Some("transition: height 200ms linear;"));

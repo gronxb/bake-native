@@ -281,7 +281,8 @@ mod tests {
 
     #[test]
     fn moving_a_trigger_changes_which_siblings_match_in_each_direction() {
-        let mut doc = Doc::new(HostCallbacks::default(), null_mut());
+        use bake_host::MockHostConfig;
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         unsafe {
             doc.load_stylesheet(".active ~ .item { opacity: 0.5 } .item:has(~ .active) { opacity: 0.25 }");
             let [left, trigger, right] = ["item", "active", "item"].map(|class| {

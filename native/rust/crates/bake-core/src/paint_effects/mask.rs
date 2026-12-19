@@ -345,6 +345,7 @@ pub fn raster_mask_gradient_straight_rgba(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bake_host::MockHostConfig;
     use bake_css::{CssBackgroundRepeat, CssImagePosition, CssMaskMode};
 
     #[test]
@@ -460,11 +461,11 @@ mod tests {
 
     #[test]
     fn span_display_modes_resolve_mask_spec_and_layout() {
-        use crate::doc::{Doc, HostCallbacks};
+        use crate::doc::Doc;
         use crate::tags::{Tag, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
 
         unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             doc.set_stylesheet(
                 "test",
                 r#"

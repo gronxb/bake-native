@@ -2,58 +2,20 @@
 //! layout and event ancestry still belong to the inner scroller.
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
 use bake_core::style_keys::{StyleKey, UNIT_POINT, UNIT_UNSET};
 use bake_core::tags::Tag;
-use std::collections::HashMap;
-use std::ffi::c_void;
 use std::ptr::null_mut;
 
-type View = *mut c_void;
-
-#[derive(Default)]
-struct Views {
-    next: usize,
-    parents: HashMap<View, View>,
-    origins: HashMap<View, (f32, f32)>,
-    removed: Vec<(View, View)>,
-}
-
-unsafe extern "C" fn create(ctx: View, _: u32) -> View {
-    let views = &mut *ctx.cast::<Views>();
-    views.next += 1;
-    views.next as View
-}
-
-unsafe extern "C" fn insert(ctx: View, parent: View, child: View, _: i32) {
-    (*ctx.cast::<Views>()).parents.insert(child, parent);
-}
-
-unsafe extern "C" fn remove(ctx: View, parent: View, child: View) {
-    let views = &mut *ctx.cast::<Views>();
-    views.removed.push((parent, child));
-    if views.parents.get(&child) == Some(&parent) {
-        views.parents.remove(&child);
-    }
-}
-
-unsafe extern "C" fn set_frame(ctx: View, view: View, x: f32, y: f32, _: f32, _: f32) {
-    (*ctx.cast::<Views>()).origins.insert(view, (x, y));
-}
+#[path = "support/hierarchy.rs"]
+mod hierarchy;
+use hierarchy::{ROOT, origin, parent, removals};
 
 #[test]
 fn fixed_view_escapes_overflow_but_respects_a_transform_and_its_wrappers_lifetime() {
-    let mut views = Views::default();
-    let cb = HostCallbacks {
-        ctx: std::ptr::from_mut(&mut views).cast(),
-        create_view: Some(create),
-        insert_child: Some(insert),
-        remove_child: Some(remove),
-        set_frame: Some(set_frame),
-        ..Default::default()
-    };
-    let root = 99 as View;
-    let mut doc = Doc::new(cb, root);
+    let root = ROOT;
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             "body { margin: 0 }
@@ -70,43 +32,34 @@ fn fixed_view_escapes_overflow_but_respects_a_transform_and_its_wrappers_lifetim
         doc.insert_node(doc.root, list, null_mut());
         doc.commit(390.0, 844.0);
         let v = (*button).view;
-        assert_eq!(views.parents[&v], root);
-        assert_eq!(views.origins[&v], (326.0, 780.0));
+        assert_eq!(parent(&doc, v).unwrap(), root);
+        assert_eq!(origin(&doc, v), (326.0, 780.0));
         assert_eq!((*button).parent, list);
 
         doc.set_class_list(list, "list local");
         doc.commit(390.0, 844.0);
-        assert_eq!(views.parents[&v], (*list).view);
-        assert_eq!(views.origins[&v], (286.0, 86.0));
+        assert_eq!(parent(&doc, v).unwrap(), (*list).view);
+        assert_eq!(origin(&doc, v), (286.0, 86.0));
         doc.set_class_list(list, "list");
         doc.commit(390.0, 844.0);
-        assert_eq!(views.parents[&v], root);
+        assert_eq!(parent(&doc, v).unwrap(), root);
         doc.set_class_list(list, "list hidden");
         doc.commit(390.0, 844.0);
-        assert!(!views.parents.contains_key(&v));
+        assert!(parent(&doc, v).is_none());
 
         doc.set_class_list(list, "list");
         doc.commit(390.0, 844.0);
-        assert_eq!(views.parents[&v], root);
+        assert_eq!(parent(&doc, v).unwrap(), root);
         doc.remove_node(doc.root, list);
-        assert!(!views.parents.contains_key(&v));
-        assert_eq!(views.removed.last(), Some(&(root, v)));
+        assert!(parent(&doc, v).is_none());
+        assert_eq!(removals(&doc).last(), Some((root, v)));
     }
 }
 
 #[test]
 fn opening_a_popover_escapes_its_clipped_stacking_context_for_paint_and_input() {
-    let mut views = Views::default();
-    let cb = HostCallbacks {
-        ctx: std::ptr::from_mut(&mut views).cast(),
-        create_view: Some(create),
-        insert_child: Some(insert),
-        remove_child: Some(remove),
-        set_frame: Some(set_frame),
-        ..Default::default()
-    };
-    let root = 99 as View;
-    let mut doc = Doc::new(cb, root);
+    let root = ROOT;
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             "body { margin: 0 }
@@ -127,15 +80,15 @@ fn opening_a_popover_escapes_its_clipped_stacking_context_for_paint_and_input() 
             doc.show_popover(menu, false);
             doc.commit(390.0, 844.0);
             let v = (*menu).view;
-            assert_eq!(views.parents[&v], root);
-            assert_eq!(views.origins[&v], (10.0, 60.0));
+            assert_eq!(parent(&doc, v).unwrap(), root);
+            assert_eq!(origin(&doc, v), (10.0, 60.0));
             assert_eq!((*menu).parent, clip);
             assert_eq!(bake_core::events::hit_test(doc.root, &doc.overlays, 13.0, 62.0), menu);
             assert_eq!(bake_core::events::bounding_client_rect(menu).x, 10.0);
             assert!(doc.layout_dump_json().contains("\"rect\":[10,60,100,50]"));
             doc.hide_overlay(menu);
             doc.commit(390.0, 844.0);
-            assert!(!views.parents.contains_key(&v));
+            assert!(parent(&doc, v).is_none());
             assert_ne!(bake_core::events::hit_test(doc.root, &doc.overlays, 13.0, 62.0), menu);
         }
     }
@@ -143,17 +96,8 @@ fn opening_a_popover_escapes_its_clipped_stacking_context_for_paint_and_input() 
 
 #[test]
 fn pure_3d_identity_transforms_establish_fixed_containing_block() {
-    let mut views = Views::default();
-    let cb = HostCallbacks {
-        ctx: std::ptr::from_mut(&mut views).cast(),
-        create_view: Some(create),
-        insert_child: Some(insert),
-        remove_child: Some(remove),
-        set_frame: Some(set_frame),
-        ..Default::default()
-    };
-    let root = 99 as View;
-    let mut doc = Doc::new(cb, root);
+    let root = ROOT;
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             "body { margin: 0 }
@@ -190,12 +134,12 @@ fn pure_3d_identity_transforms_establish_fixed_containing_block() {
                 "{cls}: getComputedStyle(container).transform must report identity matrix"
             );
             assert_eq!(
-                views.parents[&v],
+                parent(&doc, v).unwrap(),
                 (*container).view,
                 "{cls}: fixed child must stay under container, not lift to root"
             );
             assert_eq!(
-                views.origins[&v],
+                origin(&doc, v),
                 (0.0, 0.0),
                 "{cls}: fixed child frame must be (0, 0) relative to container"
             );
@@ -222,8 +166,8 @@ fn pure_3d_identity_transforms_establish_fixed_containing_block() {
         let v = (*child).view;
         assert!(!(*container).computed.establishes_fixed_cb());
         assert_eq!(doc.computed_style_prop(container, "transform"), "none");
-        assert_eq!(views.parents[&v], root);
-        assert_eq!(views.origins[&v], (0.0, 0.0));
+        assert_eq!(parent(&doc, v).unwrap(), root);
+        assert_eq!(origin(&doc, v), (0.0, 0.0));
         assert!((*child).applied.sticky.is_some());
         let rect = bake_core::events::bounding_client_rect(child);
         assert_eq!((rect.x, rect.y), (0.0, 0.0));
@@ -235,8 +179,8 @@ fn pure_3d_identity_transforms_establish_fixed_containing_block() {
             doc.commit(390.0, 844.0);
             assert!((*container).computed.establishes_fixed_cb());
             assert_eq!(doc.computed_style_prop(container, "transform"), "matrix(1, 0, 0, 1, 0, 0)");
-            assert_eq!(views.parents[&v], (*container).view);
-            assert_eq!(views.origins[&v], (0.0, 0.0));
+            assert_eq!(parent(&doc, v).unwrap(), (*container).view);
+            assert_eq!(origin(&doc, v), (0.0, 0.0));
             assert!((*child).applied.sticky.is_none());
             let rect = bake_core::events::bounding_client_rect(child);
             assert_eq!((rect.x, rect.y), (40.0, 120.0));
@@ -245,7 +189,7 @@ fn pure_3d_identity_transforms_establish_fixed_containing_block() {
             doc.commit(390.0, 844.0);
             assert!(!(*container).computed.establishes_fixed_cb());
             assert_eq!(doc.computed_style_prop(container, "transform"), "none");
-            assert_eq!(views.parents[&v], root);
+            assert_eq!(parent(&doc, v).unwrap(), root);
             assert!((*child).applied.sticky.is_some());
             let rect = bake_core::events::bounding_client_rect(child);
             assert_eq!((rect.x, rect.y), (0.0, 0.0));

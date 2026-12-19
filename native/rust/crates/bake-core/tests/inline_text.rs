@@ -10,7 +10,9 @@
 
 use std::ffi::c_void;
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::tags::Tag;
@@ -77,18 +79,9 @@ unsafe extern "C" fn measure(
     *out_h = lines * content_area(font_size);
 }
 
-static NEXT_VIEW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(16);
-
-/// A distinct non-null view per node, so the engine applies frames and text to it.
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT_VIEW.fetch_add(16, std::sync::atomic::Ordering::Relaxed) as *mut c_void
-}
-
 unsafe fn doc_with(css: &str) -> Box<Doc> {
-    let mut doc = Doc::new(
-        HostCallbacks { measure_text: Some(measure), create_view: Some(create_view), ..HostCallbacks::default() },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
+    doc.hooks_mut().measure_text = Some(measure);
     doc.load_stylesheet(css);
     doc
 }
@@ -412,7 +405,6 @@ fn nested_rn_text_inherits_the_outer_inline_style() {
     }
 }
 
-
 /// tests/e2e/parity5 app-a11y: `<input class="a11y-field">` under the app's
 /// `input { border: 1px solid; padding: 4px 8px; font-size: .875em; line-height: normal }` is 30
 /// tall in Chromium: its content box is one line of its font (20 at 14px), not 1.25em (18).
@@ -461,15 +453,9 @@ unsafe extern "C" fn font_metrics(
 }
 
 unsafe fn doc_with_metrics(css: &str) -> Box<Doc> {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            measure_text: Some(measure),
-            create_view: Some(create_view),
-            font_metrics: Some(font_metrics),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
+    doc.hooks_mut().measure_text = Some(measure);
+    doc.hooks_mut().font_metrics = Some(font_metrics);
     doc.load_stylesheet(css);
     doc
 }
@@ -945,7 +931,7 @@ fn s_strike_and_del_resolve_line_through() {
         );
 
         // Zero-CSS fast path also applies line-through default.
-        let mut plain = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut plain = mock_doc();
         let plain_root = plain.root;
         for tag in [Tag::S, Tag::Strike, Tag::Del] {
             let n = plain.create_node(tag);
@@ -1021,7 +1007,7 @@ fn inline_text_decoration_overrides_and_propagates_across_css_and_zero_css_desce
         //    - `<s>outer <span>inner</span></s>` propagates `2` to both run and `<span>`
         //    - `<s style={{ textDecoration: 'none' }}>outer <span>inner</span></s>` stays `0`
         //    - `<s><span style={{ display: 'inline-block' }}>atomic</span></s>` does not propagate
-        let mut plain = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut plain = mock_doc();
         let plain_root = plain.root;
 
         let s_plain = el(&mut plain, plain_root, Tag::S, "");
@@ -1070,7 +1056,7 @@ fn inline_text_decoration_overrides_and_propagates_across_css_and_zero_css_desce
 
 /// Line font queries
 /// must consult `Doc::styled_font_metrics` with the node's inherited CSS `font-family` list before
-/// falling back to unstyled `HostCallbacks::font_metrics`.
+/// falling back to unstyled `DocHooks::font_metrics`.
 #[test]
 fn styled_font_metrics_drive_line_font_and_baseline() {
     use bake_core::doc::HostFontMetrics;
@@ -1124,15 +1110,9 @@ fn styled_font_metrics_drive_line_font_and_baseline() {
     }
 
     unsafe {
-        let mut doc = Doc::new(
-            HostCallbacks {
-                measure_text: Some(measure),
-                create_view: Some(create_view),
-                font_metrics: Some(segoe_fallback_metrics),
-                ..Default::default()
-            },
-            std::ptr::null_mut(),
-        );
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
+        doc.hooks_mut().font_metrics = Some(segoe_fallback_metrics);
         doc.styled_font_metrics = Some(times_styled_metrics);
         doc.set_stylesheet(
             "test",

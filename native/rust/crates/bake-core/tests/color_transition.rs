@@ -1,54 +1,20 @@
 //! Verify CSS color transitions on container elements (e.g. `<button class="transition-all">`)
 //! propagate interpolated and final colors to child text runs and child SVGs (`currentColor`).
-use bake_core::doc::{Doc, HostCallbacks};
-use bake_core::style::AppliedTextMeta;
+mod support;
+use support::mock_doc;
 use bake_core::tags::Tag;
-use std::collections::HashMap;
-use std::ffi::c_void;
 
-#[derive(Default)]
-struct State {
-    next_view: usize,
-    text_colors: HashMap<usize, u32>,
-    svg_colors: HashMap<usize, u32>,
+fn text_color(doc: &support::MockDoc, view: usize) -> Option<u32> {
+    Some(doc.host.views[&bake_host::MockViewId(view)].text_runs.as_ref()?.runs[0].argb)
 }
 
-unsafe extern "C" fn create(ctx: *mut c_void, _: u32) -> *mut c_void {
-    let st = unsafe { &mut *ctx.cast::<State>() };
-    st.next_view += 1;
-    st.next_view as *mut c_void
-}
-
-unsafe extern "C" fn set_text(
-    ctx: *mut c_void,
-    view: *mut c_void,
-    _: *const u8,
-    _: usize,
-    meta: *const AppliedTextMeta,
-) {
-    let st = unsafe { &mut *ctx.cast::<State>() };
-    let color = unsafe { (*meta).argb };
-    st.text_colors.insert(view as usize, color);
-}
-
-unsafe extern "C" fn set_payload(ctx: *mut c_void, view: *mut c_void, arg: u32, _: *const u8, _: usize) {
-    let st = unsafe { &mut *ctx.cast::<State>() };
-    st.svg_colors.insert(view as usize, arg);
+fn svg_color(doc: &support::MockDoc, view: usize) -> Option<u32> {
+    Some(doc.host.views[&bake_host::MockViewId(view)].custom.as_ref()?.accent_argb)
 }
 
 #[test]
 fn button_transition_all_propagates_color_change_to_text_and_svg_children() {
-    let mut state = State::default();
-    let mut doc = Doc::new(
-        HostCallbacks {
-            ctx: (&raw mut state).cast(),
-            create_view: Some(create),
-            set_text: Some(set_text),
-            set_custom_payload: Some(set_payload),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             ".page { color: #1c1917; }
@@ -77,8 +43,8 @@ fn button_transition_all_propagates_color_change_to_text_and_svg_children() {
         doc.commit(390.0, 844.0);
         let text_view = (*text).view as usize;
         let svg_view = (*svg).view as usize;
-        assert_eq!(state.text_colors.get(&text_view).copied(), Some(0xFFFA_FAFA));
-        assert_eq!(state.svg_colors.get(&svg_view).copied(), Some(0xFFFA_FAFA));
+        assert_eq!(text_color(&doc, text_view), Some(0xFFFA_FAFA));
+        assert_eq!(svg_color(&doc, svg_view), Some(0xFFFA_FAFA));
 
         // Switch button from primary (white) to ghost (inherited #1c1917)
         doc.set_class_list(btn, "btn");
@@ -86,24 +52,24 @@ fn button_transition_all_propagates_color_change_to_text_and_svg_children() {
 
         // Start transition at t=0, advance to midpoint, then finish past 150ms
         doc.tick_motion_and_flush(0.0);
-        assert_eq!(state.text_colors.get(&text_view).copied(), Some(0xFFFA_FAFA));
-        assert_eq!(state.svg_colors.get(&svg_view).copied(), Some(0xFFFA_FAFA));
+        assert_eq!(text_color(&doc, text_view), Some(0xFFFA_FAFA));
+        assert_eq!(svg_color(&doc, svg_view), Some(0xFFFA_FAFA));
 
         doc.tick_motion_and_flush(75.0);
-        let mid_text = state.text_colors.get(&text_view).copied().unwrap();
-        let mid_svg = state.svg_colors.get(&svg_view).copied().unwrap();
+        let mid_text = text_color(&doc, text_view).unwrap();
+        let mid_svg = svg_color(&doc, svg_view).unwrap();
         assert_ne!(mid_text, 0xFFFA_FAFA, "child text color should interpolate mid-transition");
         assert_ne!(mid_text, 0xFF1C_1917, "child text color should not snap before end");
         assert_eq!(mid_svg, mid_text, "child svg currentColor should track interpolated text color");
 
         doc.tick_motion_and_flush(200.0);
         assert_eq!(
-            state.text_colors.get(&text_view).copied(),
+            text_color(&doc, text_view),
             Some(0xFF1C_1917),
             "child text must reach inherited target color after transition completes"
         );
         assert_eq!(
-            state.svg_colors.get(&svg_view).copied(),
+            svg_color(&doc, svg_view),
             Some(0xFF1C_1917),
             "child svg currentColor must reach inherited target color after transition completes"
         );
@@ -112,17 +78,7 @@ fn button_transition_all_propagates_color_change_to_text_and_svg_children() {
 
 #[test]
 fn dark_class_toggle_propagates_inherited_color_through_transitioning_button() {
-    let mut state = State::default();
-    let mut doc = Doc::new(
-        HostCallbacks {
-            ctx: (&raw mut state).cast(),
-            create_view: Some(create),
-            set_text: Some(set_text),
-            set_custom_payload: Some(set_payload),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             ":root { --fg: #1c1917; }
@@ -152,8 +108,8 @@ fn dark_class_toggle_propagates_inherited_color_through_transitioning_button() {
         doc.commit(390.0, 844.0);
         let text_view = (*text).view as usize;
         let svg_view = (*svg).view as usize;
-        assert_eq!(state.text_colors.get(&text_view).copied(), Some(0xFF1C_1917));
-        assert_eq!(state.svg_colors.get(&svg_view).copied(), Some(0xFF1C_1917));
+        assert_eq!(text_color(&doc, text_view), Some(0xFF1C_1917));
+        assert_eq!(svg_color(&doc, svg_view), Some(0xFF1C_1917));
 
         // Toggle .dark on ancestor shell
         doc.set_class_list(shell, "dark shell");
@@ -162,12 +118,12 @@ fn dark_class_toggle_propagates_inherited_color_through_transitioning_button() {
         doc.tick_motion_and_flush(200.0);
 
         assert_eq!(
-            state.text_colors.get(&text_view).copied(),
+            text_color(&doc, text_view),
             Some(0xFFFA_FAFA),
             "button text must transition to dark-mode foreground"
         );
         assert_eq!(
-            state.svg_colors.get(&svg_view).copied(),
+            svg_color(&doc, svg_view),
             Some(0xFFFA_FAFA),
             "button svg icon must transition to dark-mode foreground"
         );
@@ -176,17 +132,7 @@ fn dark_class_toggle_propagates_inherited_color_through_transitioning_button() {
 
 #[test]
 fn keyframes_color_animation_propagates_to_children_and_restores_without_forwards() {
-    let mut state = State::default();
-    let mut doc = Doc::new(
-        HostCallbacks {
-            ctx: (&raw mut state).cast(),
-            create_view: Some(create),
-            set_text: Some(set_text),
-            set_custom_payload: Some(set_payload),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             "@keyframes flash { from { color: #1c1917; } to { color: #ff0000; } }
@@ -214,20 +160,20 @@ fn keyframes_color_animation_propagates_to_children_and_restores_without_forward
 
         doc.tick_motion_and_flush(0.0);
         doc.tick_motion_and_flush(50.0);
-        let mid_text = state.text_colors.get(&text_view).copied().unwrap();
-        let mid_svg = state.svg_colors.get(&svg_view).copied().unwrap();
+        let mid_text = text_color(&doc, text_view).unwrap();
+        let mid_svg = svg_color(&doc, svg_view).unwrap();
         assert_ne!(mid_text, 0xFF1C_1917, "child text must animate color mid-keyframe");
         assert_eq!(mid_svg, mid_text, "child svg must match animated keyframe color");
 
         // Complete past 100ms with default `fill-mode: none`: subtree must restore to #1c1917
         doc.tick_motion_and_flush(150.0);
         assert_eq!(
-            state.text_colors.get(&text_view).copied(),
+            text_color(&doc, text_view),
             Some(0xFF1C_1917),
             "child text must restore to base CSS color when non-forwards @keyframes ends"
         );
         assert_eq!(
-            state.svg_colors.get(&svg_view).copied(),
+            svg_color(&doc, svg_view),
             Some(0xFF1C_1917),
             "child svg must restore to base CSS color when non-forwards @keyframes ends"
         );
@@ -236,17 +182,7 @@ fn keyframes_color_animation_propagates_to_children_and_restores_without_forward
 
 #[test]
 fn nested_css_element_and_direct_svg_and_nested_transitions_converge() {
-    let mut state = State::default();
-    let mut doc = Doc::new(
-        HostCallbacks {
-            ctx: (&raw mut state).cast(),
-            create_view: Some(create),
-            set_text: Some(set_text),
-            set_custom_payload: Some(set_payload),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             ".wrap { color: #1c1917; transition: all 100ms linear; }
@@ -282,8 +218,8 @@ fn nested_css_element_and_direct_svg_and_nested_transitions_converge() {
         doc.commit(390.0, 844.0);
         let text_view = (*text).view as usize;
         let svg_view = (*direct_svg).view as usize;
-        assert_eq!(state.text_colors.get(&text_view).copied(), Some(0xFF1C_1917));
-        assert_eq!(state.svg_colors.get(&svg_view).copied(), Some(0xFF1C_1917));
+        assert_eq!(text_color(&doc, text_view), Some(0xFF1C_1917));
+        assert_eq!(svg_color(&doc, svg_view), Some(0xFF1C_1917));
 
         doc.set_class_list(wrap, "wrap alt");
         doc.set_class_list(direct_svg, "direct-svg alt");
@@ -294,12 +230,12 @@ fn nested_css_element_and_direct_svg_and_nested_transitions_converge() {
             doc.tick_motion_and_flush((step as f64) * 50.0);
         }
         assert_eq!(
-            state.text_colors.get(&text_view).copied(),
+            text_color(&doc, text_view),
             Some(0xFF0F_766E),
             "nested CSS span inside parent+child transition-all must converge to target color"
         );
         assert_eq!(
-            state.svg_colors.get(&svg_view).copied(),
+            svg_color(&doc, svg_view),
             Some(0xFF0F_766E),
             "directly transitioning svg must converge to target color"
         );
@@ -308,17 +244,7 @@ fn nested_css_element_and_direct_svg_and_nested_transitions_converge() {
 
 #[test]
 fn keyframes_color_plateau_differing_from_base_css_propagates_on_frame_zero_and_restores() {
-    let mut state = State::default();
-    let mut doc = Doc::new(
-        HostCallbacks {
-            ctx: (&raw mut state).cast(),
-            create_view: Some(create),
-            set_text: Some(set_text),
-            set_custom_payload: Some(set_payload),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             "@keyframes hold { 0%, 100% { color: #ff0000; } }
@@ -345,12 +271,12 @@ fn keyframes_color_plateau_differing_from_base_css_propagates_on_frame_zero_and_
         let text_view = (*text).view as usize;
         let svg_view = (*svg).view as usize;
         assert_eq!(
-            state.text_colors.get(&text_view).copied(),
+            text_color(&doc, text_view),
             Some(0xFFFF_0000),
             "child text must receive 0% keyframe color on initial commit"
         );
         assert_eq!(
-            state.svg_colors.get(&svg_view).copied(),
+            svg_color(&doc, svg_view),
             Some(0xFFFF_0000),
             "child svg must receive 0% keyframe color on initial commit"
         );
@@ -358,18 +284,18 @@ fn keyframes_color_plateau_differing_from_base_css_propagates_on_frame_zero_and_
         // Across ticks on a constant plateau, children remain #ff0000
         doc.tick_motion_and_flush(0.0);
         doc.tick_motion_and_flush(50.0);
-        assert_eq!(state.text_colors.get(&text_view).copied(), Some(0xFFFF_0000));
-        assert_eq!(state.svg_colors.get(&svg_view).copied(), Some(0xFFFF_0000));
+        assert_eq!(text_color(&doc, text_view), Some(0xFFFF_0000));
+        assert_eq!(svg_color(&doc, svg_view), Some(0xFFFF_0000));
 
         // Completion without `forwards` restores base CSS color #1c1917
         doc.tick_motion_and_flush(150.0);
         assert_eq!(
-            state.text_colors.get(&text_view).copied(),
+            text_color(&doc, text_view),
             Some(0xFF1C_1917),
             "child text must restore to base CSS color after non-forwards plateau ends"
         );
         assert_eq!(
-            state.svg_colors.get(&svg_view).copied(),
+            svg_color(&doc, svg_view),
             Some(0xFF1C_1917),
             "child svg must restore to base CSS color after non-forwards plateau ends"
         );

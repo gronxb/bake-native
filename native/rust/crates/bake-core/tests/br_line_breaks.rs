@@ -1,4 +1,6 @@
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
@@ -75,21 +77,11 @@ unsafe extern "C" fn font_metrics_fixed(
     1
 }
 
-unsafe extern "C" fn create_view(_ctx: *mut std::ffi::c_void, _kind: u32) -> *mut std::ffi::c_void {
-    1usize as *mut std::ffi::c_void
-}
-
 unsafe fn new_doc(css: &str) -> Box<Doc> {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            measure_text: Some(measure_fixed),
-            font_metrics: Some(font_metrics_fixed),
-            create_view: Some(create_view),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
     unsafe {
+        doc.hooks_mut().measure_text = Some(measure_fixed);
+        doc.hooks_mut().font_metrics = Some(font_metrics_fixed);
         doc.set_stylesheet("test", css);
     }
     doc
@@ -143,54 +135,10 @@ fn br_in_flex_container_is_blockified() {
 
 #[test]
 fn host_display_text_and_layout_dump_strip_trailing_preserved_newlines() {
-    use std::collections::HashMap;
-    use std::ffi::c_void;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct CaptureCtx {
-        next_view: AtomicUsize,
-        texts: std::sync::Mutex<HashMap<usize, String>>,
-    }
-
-    unsafe extern "C" fn capture_create_view(ctx: *mut c_void, _kind: u32) -> *mut c_void {
-        let c = unsafe { &*(ctx as *const CaptureCtx) };
-        c.next_view.fetch_add(1, Ordering::Relaxed) as *mut c_void
-    }
-
-    unsafe extern "C" fn capture_set_text(
-        ctx: *mut c_void,
-        view: *mut c_void,
-        utf8: *const u8,
-        len: usize,
-        _meta: *const bake_core::style::AppliedTextMeta,
-    ) {
-        let c = unsafe { &*(ctx as *const CaptureCtx) };
-        let s = if utf8.is_null() || len == 0 {
-            String::new()
-        } else {
-            let bytes = unsafe { std::slice::from_raw_parts(utf8, len) };
-            String::from_utf8_lossy(bytes).into_owned()
-        };
-        c.texts.lock().unwrap().insert(view as usize, s);
-    }
-
     unsafe {
-        let cap = Box::new(CaptureCtx {
-            next_view: AtomicUsize::new(1),
-            texts: std::sync::Mutex::new(HashMap::new()),
-        });
-        let cap_ptr = &*cap as *const CaptureCtx as *mut c_void;
-        let mut doc = Doc::new(
-            HostCallbacks {
-                ctx: cap_ptr,
-                measure_text: Some(measure_fixed),
-                font_metrics: Some(font_metrics_fixed),
-                create_view: Some(capture_create_view),
-                set_text: Some(capture_set_text),
-                ..HostCallbacks::default()
-            },
-            std::ptr::null_mut(),
-        );
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure_fixed);
+        doc.hooks_mut().font_metrics = Some(font_metrics_fixed);
         doc.set_stylesheet(
             "test",
             "body { margin: 0; font-size: 16px; line-height: 24px; }
@@ -225,11 +173,11 @@ fn host_display_text_and_layout_dump_strip_trailing_preserved_newlines() {
         assert_eq!((*pl2).text.as_deref(), Some("Hello\n\n"));
 
         // Host display text strips one trailing hard break (and pre-line tail spaces/tabs)
-        let texts = cap.texts.lock().unwrap();
-        assert_eq!(texts.get(&((*pw1).view as usize)).map(String::as_str), Some("Hello"));
-        assert_eq!(texts.get(&((*pw2).view as usize)).map(String::as_str), Some("Hello\n"));
-        assert_eq!(texts.get(&((*pl1).view as usize)).map(String::as_str), Some("Hello"));
-        assert_eq!(texts.get(&((*pl2).view as usize)).map(String::as_str), Some("Hello\n"));
+        let text = |n: *mut Node| &doc.host.views[&bake_host::MockViewId((*n).view as usize)].text_runs.as_ref().unwrap().runs[0].text;
+        assert_eq!(text(pw1), "Hello");
+        assert_eq!(text(pw2), "Hello\n");
+        assert_eq!(text(pl1), "Hello");
+        assert_eq!(text(pl2), "Hello\n");
 
         // Layout dump line counts match text_measure (1, 2, 1, 2)
         let dump = doc.layout_dump_json();
