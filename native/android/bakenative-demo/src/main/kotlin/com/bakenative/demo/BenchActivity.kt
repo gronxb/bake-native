@@ -104,7 +104,7 @@ class BenchActivity : Activity() {
           __bn.insert(hdr, hdrTxt, null);
           __bn.insert(col, hdr, null);
 
-          var list = __bn.create(3); // List -> BakeRecyclerList
+          var list = __bn.create(4); // List -> BakeRecyclerList
           __bn.style(list, 12, W, 0); __bn.style(list, 13, H - 56, 0);
           __bn.style(list, 108, COUNT, 0); __bn.style(list, 109, ROW_H, 0);
           __bn.handlers(list, 2);
@@ -125,7 +125,7 @@ class BenchActivity : Activity() {
             __bn.style(nameT, 81, 0xFF0F172A, 0); __bn.style(nameT, 82, 15, 0); __bn.style(nameT, 83, 600, 0);
             __bn.text(nameT, coins[s].sym);
 
-            var chart = __bn.create(10); // Chart
+            var chart = __bn.createCustom(1); // Chart
             __bn.style(chart, 12, 96, 0); __bn.style(chart, 13, 32, 0);
             __bn.style(chart, 75, coins[s].chg >= 0 ? 0xFF16A34A : 0xFFDC2626, 0);
             __bn.chart(chart, coins[s].pts);

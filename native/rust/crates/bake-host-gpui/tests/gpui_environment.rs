@@ -41,8 +41,8 @@ fn gpui_set_environment_toggles_prefers_color_scheme_dark_css_variables() {
         __bn.insert(root, page, null);
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        span = Tag::Span as u32,
+        div = Tag::View as u32,
+        span = Tag::Text as u32,
     );
 
     host.set_environment(false, 2.0, false, "en-US");
@@ -102,7 +102,8 @@ fn gpui_tailwind_v4_pill_radius_ring_border_and_instant_dark_mode_flip() {
         .pill {
             width: 36px;
             height: 20px;
-            display: inline-flex;
+            display: flex;
+            flex-direction: row;
             align-items: center;
             border-radius: 3.40282e38px;
             background-color: #22c55e;
@@ -122,6 +123,7 @@ fn gpui_tailwind_v4_pill_radius_ring_border_and_instant_dark_mode_flip() {
         var card = __bn.create({div});
         __bn.className(card, "card");
         var pill = __bn.create({button});
+        __bn.attr(pill, "role", "button");
         __bn.className(pill, "pill");
         var thumb = __bn.create({span});
         __bn.className(thumb, "thumb");
@@ -130,9 +132,9 @@ fn gpui_tailwind_v4_pill_radius_ring_border_and_instant_dark_mode_flip() {
         __bn.insert(root, card, null);
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        button = Tag::Button as u32,
-        span = Tag::Span as u32,
+        div = Tag::View as u32,
+        button = Tag::View as u32,
+        span = Tag::Text as u32,
     );
 
     host.set_environment(false, 2.0, false, "en-US");

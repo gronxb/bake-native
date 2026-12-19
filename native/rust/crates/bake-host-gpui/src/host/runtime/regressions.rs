@@ -28,7 +28,8 @@ fn absolute_pivot_matches_hit_and_accessibility_after_layout_only_resize() {
     let mut host = BakeDesktopHost::new(100., 100., 1.);
     host.load_stylesheet("body { margin: 0 } #pivot { width: 100%; height: 80px; transform: scale(0.5); transform-origin: 20px 0; background-color: red }");
     let node = unsafe {
-        let node = host.doc.create_node(Tag::Button);
+        let node = host.doc.create_node(Tag::View);
+        host.doc.set_attr(node, "role", Some("button"));
         host.doc.set_attr(node, "id", Some("pivot"));
         host.doc
             .insert_node(host.doc.root, node, std::ptr::null_mut());
@@ -82,7 +83,7 @@ fn synchronous_handlers_can_remove_the_hit_before_default_actions() {
             b.commit();
         "#,
             input = Tag::TextInput as u32,
-            div = Tag::Div as u32,
+            div = Tag::View as u32,
             mask = HANDLER_WHEEL | HANDLER_POINTER | HANDLER_PRESS
         );
         host.boot_hermes_and_eval(source.as_bytes(), "remove.js")

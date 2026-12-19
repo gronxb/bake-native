@@ -58,7 +58,7 @@ const APP: &str = r#"
   __bn.stylesheet('.late { height: 7px; }');
   __bn.stylesheet('.box { width: 10px; height: 10px; }', 'app.css');
   __bn.stylesheet('.box { height: 20px; }', 'theme.css');
-  var box = __bn.create(11); // div
+  var box = __bn.create(0); // View
   __bn.className(box, 'box');
   __bn.insert(__bn.root(), box, null);
   globalThis.__box = box;

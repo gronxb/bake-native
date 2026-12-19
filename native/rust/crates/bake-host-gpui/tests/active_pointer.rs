@@ -5,7 +5,7 @@ use bake_host_gpui::host::BakeDesktopHost;
 #[test]
 fn pointer_listeners_read_the_current_active_layout() {
     let mut host = BakeDesktopHost::new(320.0, 240.0, 1.0);
-    host.load_stylesheet("body { margin: 0 } div { width: 100px; height: 40px } div:active { width: 180px }");
+    host.load_stylesheet("body { margin: 0 } bake-container { width: 100px; height: 40px } bake-container:active { width: 180px }");
     let js = format!(
         r#"
         var target = __bn.create({});
@@ -19,7 +19,7 @@ fn pointer_listeners_read_the_current_active_layout() {
         }};
         __bn.commit();
         "#,
-        Tag::Div as u32, HANDLER_POINTER,
+        Tag::View as u32, HANDLER_POINTER,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "active_pointer.js").unwrap();
     host.build_scene(320.0, 240.0, 1.0);

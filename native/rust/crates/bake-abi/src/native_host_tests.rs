@@ -1,6 +1,6 @@
 use super::*;
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
-use bake_core::{baked::encode_baked_from_doc, tags::Tag};
+use bake_core::{baked::encode_baked_from_doc, custom_view::*, tags::Tag};
 use bake_host::{HostCall, HostNodeKind, MockHostConfig};
 use std::ptr::null;
 
@@ -270,13 +270,13 @@ fn document_hooks_share_services_context_and_copy_completions_before_removal() {
         );
         assert_eq!((*doc).font_metrics(16., 400).unwrap().ascent, 12.);
         assert_eq!(log.fonts, 1);
-        let view = append(doc, Tag::Div);
+        let view = append(doc, Tag::View);
         let text = append(doc, Tag::Text);
         bake_native_node_set_text(text, c"123".as_ptr(), 3);
         let css = "@keyframes fade { from { opacity:1 } to { opacity:0 } }
-            div { transition:opacity 100ms linear }
+            bake-container { transition:opacity 100ms linear }
             bake-text { animation:fade 200ms linear forwards }
-            div, bake-text { background-image:url(first.png) }";
+            bake-container, bake-text { background-image:url(first.png) }";
         (*doc).set_stylesheet("test", css);
         (*doc).set_style(view, StyleKey::Opacity, 0.25, UNIT_POINT);
         bake_native_doc_commit(doc, 320., 480.);
@@ -464,12 +464,36 @@ fn checked_snapshot_rejects_mismatched_identity_before_substituting_parameters()
 }
 
 #[test]
-fn native_chrome_is_distinct_even_when_the_vtable_receives_generic_views() {
+fn primitive_ids_are_distinct_from_callback_view_kinds() {
+    unsafe {
+        let doc = bake_native_doc_new(&CHostVTable::default(), null_mut());
+        for (id, tag) in [
+            (0, Tag::View), (1, Tag::Text), (2, Tag::Image), (3, Tag::ScrollView),
+            (4, Tag::List), (5, Tag::TextInput), (6, Tag::Switch), (7, Tag::Slider),
+            (8, Tag::ActivityIndicator), (9, Tag::Modal), (10, Tag::Svg),
+            (11, Tag::WebView), (12, Tag::Custom),
+        ] {
+            let node = bake_native_node_create(doc, id);
+            assert_eq!(node.as_ref().map(|n| n.kind), Some(tag));
+        }
+        assert_eq!((*bake_native_doc_root(doc)).kind, Tag::Root);
+        for id in [13, 14, 66, u32::MAX] {
+            assert!(bake_native_node_create(doc, id).is_null());
+        }
+        bake_native_doc_free(doc);
+    }
+}
+
+#[test]
+fn native_chrome_keeps_its_view_kind_on_custom_nodes() {
     use bake_core::tags::{VIEW_KIND_HEADER, VIEW_KIND_TABBAR};
     unsafe {
         let doc = bake_native_doc_new(&CHostVTable::default(), null_mut());
-        let header = append(doc, Tag::NativeHeader);
-        let bar = append(doc, Tag::NativeTabBar);
+        let header = (*doc).create_custom_node(CUSTOM_TYPE_HEADER);
+        let bar = (*doc).create_custom_node(CUSTOM_TYPE_TABBAR);
+        for node in [header, bar] {
+            bake_native_node_insert(bake_native_doc_root(doc), node, null_mut());
+        }
         assert_eq!(bake_native_node_view_kind(header), VIEW_KIND_HEADER);
         assert_eq!(bake_native_node_view_kind(bar), VIEW_KIND_TABBAR);
         bake_native_doc_free(doc);
@@ -481,14 +505,15 @@ fn native_control_subtypes_survive_generic_host_patches() {
     use bake_core::controls::ControlKind;
     unsafe {
         let doc = bake_native_doc_new(&CHostVTable::default(), null_mut());
-        for (tag, kind) in [
-            (Tag::Select, ControlKind::Select),
-            (Tag::Progress, ControlKind::Progress),
-            (Tag::Meter, ControlKind::Meter),
-            (Tag::View, ControlKind::None),
+        for (id, kind) in [
+            (CUSTOM_TYPE_SELECT, ControlKind::Select),
+            (CUSTOM_TYPE_PROGRESS, ControlKind::Progress),
+            (CUSTOM_TYPE_METER, ControlKind::Meter),
         ] {
-            assert_eq!(bake_native_node_control_kind(append(doc, tag)), kind as u8);
+            let node = (*doc).create_custom_node(id);
+            assert_eq!(bake_native_node_control_kind(node), kind as u8);
         }
+        assert_eq!(bake_native_node_control_kind(append(doc, Tag::View)), ControlKind::None as u8);
         bake_native_doc_free(doc);
     }
 }

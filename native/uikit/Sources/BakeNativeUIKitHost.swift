@@ -172,19 +172,7 @@ final class BakeNativeUIKitHost {
     table.set_control = { ctx, ptr, patch in
       withPayload(ctx, ptr, patch) { owner, v, patch in
         guard let patch else { return }
-        if let control = v as? BakeControlContainer, let services = owner.services,
-           UInt32(patch.pointee.kind) != BAKE_HOST_CONTROL_ACTIVITY_INDICATOR {
-          if let kind = owner.controlSubtypes.object(forKey: control)?.uint8Value {
-            let p = patch.pointee
-            control.applyControl(kind: kind, value: BakeHostPayloads.string(p.value_ptr, p.value_len),
-                                 checked: p.checked != 0, disabled: p.disabled != 0, numericValue: p.numeric_value)
-          } else {
-            services.queueControl(control, patch: patch.pointee)
-          }
-        } else if let leaf = v as? BakeHostLeaf, let services = owner.services {
-          let kind = patch.pointee.multiline != 0 ? BAKE_VIEW_KIND_TEXTAREA : BAKE_VIEW_KIND_INPUT
-          BakeNativeUIKitHost.control(leaf.mount(kind, using: services), patch.pointee)
-        } else { BakeNativeUIKitHost.control(v, patch.pointee) }
+        owner.applyControl(patch.pointee, to: v)
       }
     }
     table.set_custom = { ctx, ptr, payload in

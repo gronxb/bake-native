@@ -710,7 +710,7 @@ final class StickyAndTextTests: XCTestCase {
     putU16(6, 0)           // flags
     putU32(8, 1)           // node_count = 1
     putU16(12, 3)          // style_schema_version = 3
-    putU16(14, 3)          // kind_table_version = 3
+    putU16(14, 4)          // kind_table_version = 4
     putU64(16, fnv1a64(bundleBytes))
     putU32(24, w.bitPattern)
     putU32(28, h.bitPattern)

@@ -538,7 +538,6 @@ public final class BakeNativeRootView: UIView {
       host.styleContext = nil
       host.pendingCommands.removeAll()
       host.pendingBindings.removeAll()
-      host.pendingChrome.removeAll()
       host.handlerBindings.removeAll()
       host.viewToNode.removeAll()
     }

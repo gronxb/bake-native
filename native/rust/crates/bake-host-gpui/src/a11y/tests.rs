@@ -7,13 +7,14 @@ fn frames_are_where_the_window_shows_a_node_after_the_page_scrolls() {
     unsafe {
         let root = host.doc.root;
         host.doc
-            .set_stylesheet("page.css", "#gap { height: 300px } #tall { height: 2000px }");
+            .set_stylesheet("page.css", "#gap { height: 300px } #tall { height: 2000px } [role=button] { height: 40px }");
         for id in ["gap", "tall"] {
-            let filler = host.doc.create_node(Tag::Div);
+            let filler = host.doc.create_node(Tag::View);
             host.doc.set_attr(filler, "id", Some(id));
             host.doc.insert_node(root, filler, std::ptr::null_mut());
         }
-        let button = host.doc.create_node(Tag::Button);
+        let button = host.doc.create_node(Tag::View);
+        host.doc.set_attr(button, "role", Some("button"));
         host.doc.set_attr(button, "aria-label", Some("Save"));
         host.doc.set_attr(button, "data-testid", Some("save"));
         host.doc.insert_node(root, button, (&(*root).children)[1]);
@@ -39,13 +40,14 @@ fn a_node_the_window_does_not_show_is_offscreen_until_the_page_scrolls_to_it() {
     unsafe {
         let root = host.doc.root;
         host.doc
-            .set_stylesheet("page.css", "#gap { height: 1500px } #tall { height: 2000px }");
+            .set_stylesheet("page.css", "#gap { height: 1500px } #tall { height: 2000px } [role=button] { height: 40px }");
         for id in ["gap", "tall"] {
-            let filler = host.doc.create_node(Tag::Div);
+            let filler = host.doc.create_node(Tag::View);
             host.doc.set_attr(filler, "id", Some(id));
             host.doc.insert_node(root, filler, std::ptr::null_mut());
         }
-        let button = host.doc.create_node(Tag::Button);
+        let button = host.doc.create_node(Tag::View);
+        host.doc.set_attr(button, "role", Some("button"));
         host.doc.set_attr(button, "aria-label", Some("Save"));
         host.doc.set_attr(button, "data-testid", Some("save"));
         host.doc.insert_node(root, button, (&(*root).children)[1]);
@@ -108,10 +110,10 @@ fn boxed_page(page_css: &str) -> crate::host::BakeDesktopHost {
     unsafe {
         let root = host.doc.root;
         host.doc.set_stylesheet("page.css", page_css);
-        let outer = host.doc.create_node(Tag::Div);
+        let outer = host.doc.create_node(Tag::View);
         host.doc.set_attr(outer, "id", Some("box"));
         host.doc.insert_node(root, outer, std::ptr::null_mut());
-        let inner = host.doc.create_node(Tag::Div);
+        let inner = host.doc.create_node(Tag::View);
         host.doc.set_attr(inner, "id", Some("inner"));
         host.doc.insert_node(outer, inner, std::ptr::null_mut());
     }
@@ -151,13 +153,13 @@ fn a_native_header_and_tab_bar_list_their_parts_where_the_window_shows_them() {
     let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
     unsafe {
         let root = host.doc.root;
-        let header = host.doc.create_node(Tag::NativeHeader);
+        let header = host.doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_HEADER);
         host.doc.set_custom_payload(
             header,
             r#"{"title":"Contacts","rightItems":[{"id":"star","systemImage":"star.fill"}]}"#,
         );
         host.doc.insert_node(root, header, std::ptr::null_mut());
-        let bar = host.doc.create_node(Tag::NativeTabBar);
+        let bar = host.doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_TABBAR);
         host.doc.set_custom_payload(
             bar,
             r#"{"selected":"inbox","tabs":[{"id":"home","label":"Home"},{"id":"inbox","label":"Inbox"}]}"#,
@@ -202,7 +204,7 @@ fn a_native_header_and_tab_bar_list_their_parts_where_the_window_shows_them() {
 
 #[test]
 fn a_scroll_box_scrolls_along_the_axis_its_content_overflows() {
-    let css = "#box { height: 100px; width: 200px; overflow: auto } #inner { height: 500px }";
+    let css = "#box { height: 100px; width: 200px; overflow: auto } #inner { height: 500px; flex-shrink: 0 }";
     let host = boxed_page(css);
     let tree = host.a11y_tree().expect("live a11y tree");
     let scroller = tree.find_by_test_id("box").expect("the box");

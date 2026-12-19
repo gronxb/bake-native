@@ -91,7 +91,7 @@ mod tests {
             }};
             __bn.commit();
             "#,
-            div = Tag::Div as u32,
+            div = Tag::View as u32,
             pointer = bake_core::style_keys::HANDLER_POINTER,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "pointer_stream.js")

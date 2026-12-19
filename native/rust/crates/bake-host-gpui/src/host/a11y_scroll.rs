@@ -136,21 +136,25 @@ mod tests {
             host.doc.set_stylesheet(
                 "page.css",
                 "#gap { height: 300px } #box { height: 200px; overflow: auto } \
+                 #box > * { flex-shrink: 0 } #inside, #late { height: 40px } \
                  #pad { height: 600px } #rest { height: 400px } #tall { height: 2000px }",
             );
             let add = |host: &mut BakeDesktopHost, parent, tag, id: &str| {
                 let node = host.doc.create_node(tag);
                 host.doc.set_attr(node, "id", Some(id));
+                if matches!(id, "inside" | "late") {
+                    host.doc.set_attr(node, "role", Some("button"));
+                }
                 host.doc.insert_node(parent, node, std::ptr::null_mut());
                 node
             };
-            add(&mut host, root, Tag::Div, "gap");
-            let scroller = add(&mut host, root, Tag::Div, "box");
-            add(&mut host, scroller, Tag::Div, "pad");
-            add(&mut host, scroller, Tag::Button, "inside");
-            add(&mut host, scroller, Tag::Div, "rest");
-            add(&mut host, root, Tag::Div, "tall");
-            add(&mut host, root, Tag::Button, "late");
+            add(&mut host, root, Tag::View, "gap");
+            let scroller = add(&mut host, root, Tag::View, "box");
+            add(&mut host, scroller, Tag::View, "pad");
+            add(&mut host, scroller, Tag::View, "inside");
+            add(&mut host, scroller, Tag::View, "rest");
+            add(&mut host, root, Tag::View, "tall");
+            add(&mut host, root, Tag::View, "late");
         }
         host.commit_current();
         host

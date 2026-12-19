@@ -516,14 +516,12 @@ mod tests {
         unsafe {
             let root = host.doc.root;
 
-            let cb = host.doc.create_node(Tag::Input);
-            host.doc.set_attr(cb, "type", Some("checkbox"));
+            let cb = host.doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_CHECKBOX);
             host.doc.set_attr(cb, "aria-label", Some("Remember me"));
             host.doc.set_attr(cb, "data-testid", Some("remember"));
             host.doc.insert_node(root, cb, std::ptr::null_mut());
 
-            let slider = host.doc.create_node(Tag::Input);
-            host.doc.set_attr(slider, "type", Some("range"));
+            let slider = host.doc.create_node(Tag::Slider);
             host.doc.set_attr(slider, "aria-label", Some("Volume"));
             host.doc.set_attr(slider, "min", Some("0"));
             host.doc.set_attr(slider, "max", Some("10"));
@@ -531,7 +529,7 @@ mod tests {
             host.doc.set_attr(slider, "data-testid", Some("volume"));
             host.doc.insert_node(root, slider, std::ptr::null_mut());
 
-            let email = host.doc.create_node(Tag::Input);
+            let email = host.doc.create_node(Tag::TextInput);
             host.doc.set_attr(email, "type", Some("text"));
             host.doc.set_attr(email, "aria-label", Some("Email"));
             host.doc.set_attr(email, "data-testid", Some("email"));

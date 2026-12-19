@@ -2,8 +2,7 @@
 import CBakeNativeRust
 import UIKit
 
-/// A stable retained handle for kinds whose concrete UIKit class is selected after create_view.
-/// Editors resolve on their first control patch. Older hosts may also defer chrome.
+/// Stable TextInput handle until the first control patch supplies the multiline flag.
 @MainActor
 final class BakeHostLeaf: BakeView {
   var mounted: UIView?
@@ -56,20 +55,5 @@ final class BakeHostLeaf: BakeView {
 func bakeMountedView(_ handle: UnsafeMutableRawPointer) -> UIView {
   let raw = Unmanaged<UIView>.fromOpaque(handle).takeUnretainedValue()
   return (raw as? BakeHostLeaf)?.mounted ?? raw
-}
-
-extension BakeUIKitHost {
-  func resolveNativeChrome() {
-    let pending = pendingChrome
-    pendingChrome.removeAll(keepingCapacity: true)
-    for box in pending {
-      guard let leaf = box.view as? BakeHostLeaf, let node = findNode(for: leaf) else { continue }
-      let kind = bake_native_node_view_kind(node)
-      guard kind == BAKE_VIEW_KIND_HEADER || kind == BAKE_VIEW_KIND_TABBAR else { continue }
-      let target = leaf.mount(kind, using: self)
-      viewToNode.removeValue(forKey: ObjectIdentifier(leaf))
-      viewToNode[ObjectIdentifier(target)] = node
-    }
-  }
 }
 #endif

@@ -170,6 +170,31 @@ enum BakeHostPicker {
 }
 
 extension BakeNativeUIKitHost {
+  func applyControl(_ patch: BakeControlPatch, to view: UIView) {
+    if let control = view as? BakeControlContainer, let services {
+      let kind: UInt8
+      if let subtype = controlSubtypes.object(forKey: control) {
+        kind = subtype.uint8Value
+      } else {
+        switch UInt32(patch.kind) {
+        case BAKE_HOST_CONTROL_SWITCH: kind = 1
+        case BAKE_HOST_CONTROL_SLIDER: kind = 3
+        case BAKE_HOST_CONTROL_ACTIVITY_INDICATOR: kind = 6
+        default:
+          services.queueControl(control, patch: patch)
+          return
+        }
+      }
+      control.applyControl(kind: kind, value: BakeHostPayloads.string(patch.value_ptr, patch.value_len),
+                           checked: patch.checked != 0, disabled: patch.disabled != 0, numericValue: patch.numeric_value)
+    } else if let leaf = view as? BakeHostLeaf, let services {
+      let kind = patch.multiline != 0 ? BAKE_VIEW_KIND_TEXTAREA : BAKE_VIEW_KIND_INPUT
+      Self.control(leaf.mount(kind, using: services), patch)
+    } else {
+      Self.control(view, patch)
+    }
+  }
+
   static func control(_ v: UIView, _ patch: BakeControlPatch) {
     (v as? UIControl)?.isEnabled = patch.disabled == 0 && patch.read_only == 0
     switch v {

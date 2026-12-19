@@ -16,7 +16,7 @@ fn nested_relative_in_static_wrapper_paints_after_earlier_absolute_in_scene_fram
         let doc = host.document_mut();
         let root = doc.root;
         let mut add = |parent, class| {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -51,7 +51,7 @@ fn lifted_relative_inside_scaled_stacking_context_composes_parent_transform() {
         let doc = host.document_mut();
         let root = doc.root;
         let mut add = |parent, class| {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -91,7 +91,7 @@ fn positioned_child_inside_list_slot_paints_inside_slot_at_bound_offset() {
         doc.set_style(list, StyleKey::ListItemHeight, 60.0, UNIT_POINT);
         doc.insert_node(root, list, std::ptr::null_mut());
         let mut add = |parent, class| {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -136,7 +136,7 @@ fn nested_relative_inside_scroll_view_scrolls_and_clips_with_scrollport() {
         doc.set_class_list(sv, "sv");
         doc.insert_node(root, sv, std::ptr::null_mut());
         let mut add = |parent, class| {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -175,7 +175,7 @@ fn z_index_auto_fixed_and_absolute_paint_and_hit_above_following_text_runs() {
         let doc = host.document_mut();
         let root = doc.root;
         let mut add_div = |parent, class| {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n

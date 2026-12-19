@@ -339,7 +339,7 @@ mod tests {
                  background-image: linear-gradient(90deg, #ff0000, #0000ff); \
                  background-size: 100% 4px; background-position: top; background-repeat: no-repeat; }",
             );
-            let node = doc.create_node(Tag::Div);
+            let node = doc.create_node(Tag::View);
             doc.set_class_list(node, "tborder");
             doc.insert_node(doc.root, node, std::ptr::null_mut());
             doc.commit(390.0, 844.0);

@@ -25,7 +25,7 @@ fn host_with_header() -> BakeDesktopHost {
     let js = format!(
         r#"
         var root = __bn.root();
-        var header = __bn.create({header});
+        var header = __bn.createCustom({header});
         __bn.customPayload(header, JSON.stringify({{
             title: "Contacts",
             leftItems: [{{ id: "back", title: "Back" }}],
@@ -36,6 +36,7 @@ fn host_with_header() -> BakeDesktopHost {
         }}));
         __bn.insert(root, header, null);
         var body = __bn.create({button});
+        __bn.attr(body, "role", "button");
         __bn.text(body, "Large title");
         __bn.insert(root, body, null);
         globalThis.__bnDispatch = function(key, type, payload, extra) {{
@@ -44,8 +45,8 @@ fn host_with_header() -> BakeDesktopHost {
         }};
         __bn.commit();
         "#,
-        header = Tag::NativeHeader as u32,
-        button = Tag::Button as u32,
+        header = bake_core::custom_view::CUSTOM_TYPE_HEADER,
+        button = Tag::View as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "a11y_header.js")
         .expect("eval");
@@ -167,7 +168,7 @@ fn host_with_role_slider(now: f64, step: f64) -> (BakeDesktopHost, u64) {
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
+        div = Tag::View as u32,
         keys = HANDLER_KEY,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "a11y_slider.js")
@@ -228,7 +229,7 @@ fn host_with_field(value: &str) -> (BakeDesktopHost, u64) {
         __bn.insert(root, field, null);
         __bn.commit();
         "#,
-        input = Tag::Input as u32,
+        input = Tag::TextInput as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "a11y_field.js")
         .expect("eval");
@@ -293,39 +294,34 @@ fn host_with_checkables() -> BakeDesktopHost {
     let js = format!(
         r#"
         var root = __bn.root();
-        var cb = __bn.create({input});
+        var cb = __bn.createCustom({checkbox});
         __bn.className(cb, "c");
-        __bn.attr(cb, "type", "checkbox");
         __bn.attr(cb, "aria-label", "Accept");
         __bn.handlers(cb, {press});
         __bn.insert(root, cb, null);
 
-        var radio = __bn.create({input});
+        var radio = __bn.createCustom({radio});
         __bn.className(radio, "c");
-        __bn.attr(radio, "type", "radio");
         __bn.attr(radio, "aria-label", "Pro");
         __bn.handlers(radio, {press});
         __bn.insert(root, radio, null);
 
-        var disabledCb = __bn.create({input});
+        var disabledCb = __bn.createCustom({checkbox});
         __bn.className(disabledCb, "c");
-        __bn.attr(disabledCb, "type", "checkbox");
         __bn.attr(disabledCb, "disabled", "true");
         __bn.attr(disabledCb, "aria-label", "Locked");
         __bn.handlers(disabledCb, {press});
         __bn.insert(root, disabledCb, null);
 
-        var preventCb = __bn.create({input});
+        var preventCb = __bn.createCustom({checkbox});
         __bn.className(preventCb, "c");
-        __bn.attr(preventCb, "type", "checkbox");
         __bn.attr(preventCb, "checked", "true");
         __bn.attr(preventCb, "aria-label", "Prevented");
         __bn.handlers(preventCb, {press});
         __bn.insert(root, preventCb, null);
 
-        var syncPreventCb = __bn.create({input});
+        var syncPreventCb = __bn.createCustom({checkbox});
         __bn.className(syncPreventCb, "c");
-        __bn.attr(syncPreventCb, "type", "checkbox");
         __bn.attr(syncPreventCb, "aria-label", "SyncPrevent");
         __bn.handlers(syncPreventCb, {press});
         __bn.insert(root, syncPreventCb, null);
@@ -348,7 +344,8 @@ fn host_with_checkables() -> BakeDesktopHost {
         }};
         __bn.commit();
         "#,
-        input = Tag::Input as u32,
+        checkbox = bake_core::custom_view::CUSTOM_TYPE_CHECKBOX,
+        radio = bake_core::custom_view::CUSTOM_TYPE_RADIO,
         press = bake_core::style_keys::HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "checkable_click.js")

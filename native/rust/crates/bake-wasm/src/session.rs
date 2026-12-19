@@ -7,7 +7,7 @@ use bake_core::doc::{CommitStats, Doc};
 use bake_core::node::Node;
 use bake_core::style::{Frame, Transform2D};
 
-use crate::compat::{scan_detected_params, try_upgrade_compat_kind_table};
+use crate::compat::scan_detected_params;
 use crate::dto::{
     DetectedParam, HeaderDto, PaintRecordDto, ScrollContainerDto, StatsDto, StudioSnapshotDto,
     ViewportDto,
@@ -50,22 +50,7 @@ impl StudioSession {
         params_str: Option<&str>,
     ) -> Result<BakedHeader, BakedError> {
         let mut next_doc = Doc::new_with_host(StudioHost, ());
-        let (effective_bytes, header) =
-            match load_baked_with_params(&mut next_doc, bytes, None, params_str) {
-                Ok(header) => (std::borrow::Cow::Borrowed(bytes), header),
-                Err(BakedError::BadKindTable) => {
-                    if let Some(upgraded) = try_upgrade_compat_kind_table(bytes) {
-                        next_doc = Doc::new_with_host(StudioHost, ());
-                        let header =
-                            load_baked_with_params(&mut next_doc, &upgraded, None, params_str)?;
-                        (std::borrow::Cow::Owned(upgraded), header)
-                    } else {
-                        return Err(BakedError::BadKindTable);
-                    }
-                }
-                Err(err) => return Err(err),
-            };
-        let bytes = effective_bytes.as_ref();
+        let header = load_baked_with_params(&mut next_doc, bytes, None, params_str)?;
 
         let css = if header.css_len > 0 {
             let start = header.css_offset as usize;

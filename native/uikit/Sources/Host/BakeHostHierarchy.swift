@@ -7,8 +7,6 @@ extension BakeNativeUIKitHost {
     if let services {
       if UInt32(kind) == BAKE_HOST_CUSTOM || UInt32(kind) == BAKE_HOST_SWITCH {
         switch customType {
-        case BAKE_CUSTOM_TYPE_HEADER: return services.createView(kind: BAKE_VIEW_KIND_HEADER)
-        case BAKE_CUSTOM_TYPE_TABBAR: return services.createView(kind: BAKE_VIEW_KIND_TABBAR)
         case BAKE_CUSTOM_TYPE_DATE, BAKE_CUSTOM_TYPE_TIME, BAKE_CUSTOM_TYPE_DATETIME, BAKE_CUSTOM_TYPE_COLOR:
           services.viewsCreated += 1
           return BakeHostPicker.create(customType)
@@ -22,10 +20,8 @@ extension BakeNativeUIKitHost {
       }
       switch UInt32(kind) {
       case BAKE_HOST_TEXT_INPUT: return BakeHostLeaf()
-      case BAKE_HOST_VIEW where customType == BAKE_CUSTOM_TYPE_CONTROL:
-        let leaf = BakeHostLeaf()
-        services.pendingChrome.append(BakeUIKitHost.WeakViewBox(leaf))
-        return leaf
+      case BAKE_HOST_WEB_VIEW:
+        return services.createCustomView(kind: BAKE_VIEW_KIND_CUSTOM, customTypeId: BakeWebView.customTypeId)
       case BAKE_HOST_LIST: return services.createView(kind: BAKE_VIEW_KIND_LIST)
       case BAKE_HOST_TEXT: return services.createView(kind: BAKE_VIEW_KIND_TEXT)
       case BAKE_HOST_IMAGE: return services.createView(kind: BAKE_VIEW_KIND_IMAGE)
@@ -65,6 +61,8 @@ extension BakeNativeUIKitHost {
         return registered
       }
       switch customType {
+      case BAKE_CUSTOM_TYPE_HEADER: return BakeHeaderView()
+      case BAKE_CUSTOM_TYPE_TABBAR: return BakeTabBarView()
       case BAKE_CUSTOM_TYPE_CHART: return BakeChartView()
       case BAKE_CUSTOM_TYPE_SVG: return BakeSvgView()
       case BAKE_CUSTOM_TYPE_SWIFTUI: return BakeSwiftUIHostView()

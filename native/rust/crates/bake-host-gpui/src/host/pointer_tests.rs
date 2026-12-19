@@ -61,6 +61,7 @@ fn a_press_outside_an_open_popover_closes_it_and_reaches_what_is_under_it() {
         r#"
         var root = __bn.root();
         var count = __bn.create({button});
+        __bn.attr(count, "role", "button");
         __bn.className(count, "count");
         __bn.handlers(count, {press});
         __bn.insert(root, count, null);
@@ -77,8 +78,8 @@ fn a_press_outside_an_open_popover_closes_it_and_reaches_what_is_under_it() {
         __bn.showPopover(menu, true);
         __bn.commit();
         "#,
-        button = Tag::Button as u32,
-        div = Tag::Div as u32,
+        button = Tag::View as u32,
+        div = Tag::View as u32,
         press = HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "light_dismiss.js")
@@ -114,10 +115,12 @@ fn a_press_on_the_element_that_showed_the_popover_reaches_it_without_a_light_dis
         __bn.className(anchor, "anchor");
         __bn.insert(root, anchor, null);
         var trigger = __bn.create({button});
+        __bn.attr(trigger, "role", "button");
         __bn.className(trigger, "trigger");
         __bn.handlers(trigger, {press});
         __bn.insert(anchor, trigger, null);
         var other = __bn.create({button});
+        __bn.attr(other, "role", "button");
         __bn.className(other, "other");
         __bn.handlers(other, {press});
         __bn.insert(root, other, null);
@@ -135,8 +138,8 @@ fn a_press_on_the_element_that_showed_the_popover_reaches_it_without_a_light_dis
         __bn.showPopover(menu, true, anchor);
         __bn.commit();
         "#,
-        button = Tag::Button as u32,
-        div = Tag::Div as u32,
+        button = Tag::View as u32,
+        div = Tag::View as u32,
         press = HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "light_dismiss_source.js")
@@ -176,6 +179,7 @@ fn clicking_overflowing_child_over_sibling_hits_child_and_overflow_hidden_clips(
         __bn.className(s1, "stage");
         __bn.insert(root, s1, null);
         var back1 = __bn.create({button});
+        __bn.attr(back1, "role", "button");
         __bn.className(back1, "back");
         __bn.handlers(back1, {press});
         __bn.insert(s1, back1, null);
@@ -183,6 +187,7 @@ fn clicking_overflowing_child_over_sibling_hits_child_and_overflow_hidden_clips(
         __bn.className(p1, "parent-vis");
         __bn.insert(s1, p1, null);
         var over1 = __bn.create({button});
+        __bn.attr(over1, "role", "button");
         __bn.className(over1, "over");
         __bn.handlers(over1, {press});
         __bn.insert(p1, over1, null);
@@ -191,6 +196,7 @@ fn clicking_overflowing_child_over_sibling_hits_child_and_overflow_hidden_clips(
         __bn.className(s2, "stage");
         __bn.insert(root, s2, null);
         var back2 = __bn.create({button});
+        __bn.attr(back2, "role", "button");
         __bn.className(back2, "back");
         __bn.handlers(back2, {press});
         __bn.insert(s2, back2, null);
@@ -198,6 +204,7 @@ fn clicking_overflowing_child_over_sibling_hits_child_and_overflow_hidden_clips(
         __bn.className(p2, "parent-hid");
         __bn.insert(s2, p2, null);
         var over2 = __bn.create({button});
+        __bn.attr(over2, "role", "button");
         __bn.className(over2, "over");
         __bn.handlers(over2, {press});
         __bn.insert(p2, over2, null);
@@ -213,8 +220,8 @@ fn clicking_overflowing_child_over_sibling_hits_child_and_overflow_hidden_clips(
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        button = Tag::Button as u32,
+        div = Tag::View as u32,
+        button = Tag::View as u32,
         press = HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "overflow_hit.js")
@@ -237,7 +244,7 @@ fn clicking_overflowing_child_over_sibling_hits_child_and_overflow_hidden_clips(
 #[test]
 fn popover_painted_above_a_sheet_receives_pointer_and_click() {
     let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
-    host.load_stylesheet("dialog { width: 200px; height: 120px } .menu { width: 100px; height: 100px }");
+    host.load_stylesheet("bake-modal { width: 200px; height: 120px } .menu { width: 100px; height: 100px }");
     let js = format!(
         r#"
         var sheet = __bn.create({dialog}), menu = __bn.create({div});
@@ -251,7 +258,7 @@ fn popover_painted_above_a_sheet_receives_pointer_and_click() {
         __bn.showPopover(menu, true);
         __bn.commit();
         "#,
-        dialog = Tag::Dialog as u32, div = Tag::Div as u32, handlers = HANDLER_POINTER | HANDLER_PRESS,
+        dialog = Tag::Modal as u32, div = Tag::View as u32, handlers = HANDLER_POINTER | HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "sheet_menu.js").unwrap();
     host.build_scene(320.0, 480.0, 1.0);
@@ -268,8 +275,8 @@ fn pointer_events_follow_the_centered_sheet_and_only_a_click_dismisses_its_backd
     host.load_stylesheet(
         "body { margin: 0 } \
          .page { position: fixed; inset: 0 } \
-         dialog { width: 200px; height: 120px; margin: 0; padding: 0; border: 0 } \
-         .target { width: 120px; height: 34px } dialog:active .target:active { height: 44px }",
+         bake-modal { width: 200px; height: 120px; margin: 0; padding: 0; border: 0 } \
+         .target { width: 120px; height: 34px } bake-modal:active .target:active { height: 44px }",
     );
     let js = format!(
         r#"
@@ -292,7 +299,7 @@ fn pointer_events_follow_the_centered_sheet_and_only_a_click_dismisses_its_backd
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32, dialog = Tag::Dialog as u32, pointer = HANDLER_POINTER,
+        div = Tag::View as u32, dialog = Tag::Modal as u32, pointer = HANDLER_POINTER,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "sheet_pointer.js").unwrap();
     host.build_scene(320.0, 480.0, 1.0);
@@ -335,6 +342,8 @@ fn clicking_overflowing_child_inside_open_sheet_hits_child_instead_of_sibling_be
         __bn.insert(dlg, stage, null);
 
         var back = __bn.create({button});
+
+        __bn.attr(back, "role", "button");
         __bn.className(back, "back");
         __bn.handlers(back, {press});
         __bn.insert(stage, back, null);
@@ -344,6 +353,8 @@ fn clicking_overflowing_child_inside_open_sheet_hits_child_instead_of_sibling_be
         __bn.insert(stage, parent, null);
 
         var over = __bn.create({button});
+
+        __bn.attr(over, "role", "button");
         __bn.className(over, "over");
         __bn.handlers(over, {press});
         __bn.insert(parent, over, null);
@@ -355,9 +366,9 @@ fn clicking_overflowing_child_inside_open_sheet_hits_child_instead_of_sibling_be
         }};
         __bn.commit();
         "#,
-        dialog = Tag::Dialog as u32,
-        div = Tag::Div as u32,
-        button = Tag::Button as u32,
+        dialog = Tag::Modal as u32,
+        div = Tag::View as u32,
+        button = Tag::View as u32,
         press = HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "sheet_overflow_hit.js")

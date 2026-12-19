@@ -1,6 +1,6 @@
 //! Replay the same Doc commits through the recording sink, HotSpot JNI and Robolectric.
 use crate::batch::{PackedCommitBatch, decode_packed_batch};
-use bake_core::{doc::Doc, tags::Tag};
+use bake_core::{custom_view::*, doc::Doc, tags::Tag};
 use bake_host::{HostCall, HostNodeKind, NativeHostConfig};
 use std::ptr::null_mut;
 
@@ -10,30 +10,32 @@ pub(crate) fn commits<H: NativeHostConfig>(
 ) -> [PackedCommitBatch; 3] {
     // SAFETY: the document owns these nodes through clear_children.
     unsafe {
-        let mut add = |tag, attrs: &[(&str, &str)]| {
-            let node = doc.create_baked_node(tag);
+        let mut add = |id, attrs: &[(&str, &str)]| {
+            let node = doc.create_custom_node(id);
             for &(key, value) in attrs {
                 doc.set_attr(node, key, Some(value));
             }
             doc.insert_node(doc.root, node, null_mut());
             node
         };
-        let header = add(Tag::NativeHeader, &[]);
-        let tabs = add(Tag::NativeTabBar, &[]);
-        let checkbox = add(Tag::Input, &[("type", "checkbox"), ("checked", "")]);
-        let radio = add(Tag::Input, &[("type", "radio"), ("disabled", "")]);
-        let select = add(Tag::Select, &[("value", "b"), ("disabled", "")]);
-        let progress = add(Tag::Progress, &[("value", "0.25")]);
-        let meter = add(Tag::Meter, &[("value", "0.75"), ("disabled", "")]);
+        let header = add(CUSTOM_TYPE_HEADER, &[]);
+        let tabs = add(CUSTOM_TYPE_TABBAR, &[]);
+        let checkbox = add(CUSTOM_TYPE_CHECKBOX, &[("checked", "")]);
+        let radio = add(CUSTOM_TYPE_RADIO, &[("disabled", "")]);
+        let select = add(CUSTOM_TYPE_SELECT, &[("value", "b"), ("disabled", "")]);
+        let progress = add(CUSTOM_TYPE_PROGRESS, &[("value", "0.25")]);
+        let meter = add(CUSTOM_TYPE_METER, &[("value", "0.75"), ("disabled", "")]);
         for (kind, value) in [
-            ("date", "2026-12-20"),
-            ("time", "13:42"),
-            ("datetime-local", "2026-12-20T13:42"),
-            ("color", "#123456"),
+            (CUSTOM_TYPE_DATE, "2026-12-20"),
+            (CUSTOM_TYPE_TIME, "13:42"),
+            (CUSTOM_TYPE_DATETIME, "2026-12-20T13:42"),
+            (CUSTOM_TYPE_COLOR, "#123456"),
         ] {
-            add(Tag::Input, &[("type", kind), ("value", value)]);
+            add(kind, &[("value", value)]);
         }
-        let slider = add(Tag::Input, &[("type", "range"), ("value", "25")]);
+        let slider = doc.create_baked_node(Tag::Slider);
+        doc.set_attr(slider, "value", Some("25"));
+        doc.insert_node(doc.root, slider, null_mut());
         doc.set_custom_payload(header, r#"{"title":"Inbox"}"#);
         doc.set_custom_payload(tabs, r#"{"items":[{"id":"home","label":"Home"}]}"#);
         doc.set_custom_payload(select, r#"{"options":["a","b"]}"#);

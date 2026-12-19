@@ -76,6 +76,8 @@ fn desktop_e2e_ime_korean_composition_cursor_selection_and_clipboard() {
         __bn.insert(wrap, inp, null);
 
         var ta = __bn.create({textarea});
+
+        __bn.attr(ta, "multiline", "true");
         __bn.className(ta, "multi");
         __bn.attr(ta, "data-testid", "composer");
         __bn.insert(wrap, ta, null);
@@ -92,9 +94,9 @@ fn desktop_e2e_ime_korean_composition_cursor_selection_and_clipboard() {
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        input = Tag::Input as u32,
-        textarea = Tag::Textarea as u32,
+        div = Tag::View as u32,
+        input = Tag::TextInput as u32,
+        textarea = Tag::TextInput as u32,
     );
 
     host.boot_hermes_and_eval(js.as_bytes(), "ime_e2e.js")
@@ -403,8 +405,8 @@ fn desktop_e2e_async_image_decoding_http_png_and_error_non_blocking() {
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        img = Tag::Img as u32,
+        div = Tag::View as u32,
+        img = Tag::Image as u32,
         hload = HANDLER_LOAD,
         port = addr.port(),
     );
@@ -470,9 +472,14 @@ fn desktop_e2e_accessibility_tree_live_regions_and_programmatic_actions() {
         r#"
         var root = __bn.root();
         var main = __bn.create({main});
+        __bn.attr(main, "role", "main");
         __bn.className(main, "shell");
 
         var h2 = __bn.create({h2});
+
+        __bn.attr(h2, "role", "heading");
+
+        __bn.attr(h2, "aria-level", "2");
         __bn.text(h2, "Streaming Chat");
         __bn.insert(main, h2, null);
 
@@ -484,12 +491,16 @@ fn desktop_e2e_accessibility_tree_live_regions_and_programmatic_actions() {
         __bn.insert(main, status, null);
 
         var composer = __bn.create({textarea});
+
+        __bn.attr(composer, "multiline", "true");
         __bn.className(composer, "row");
         __bn.attr(composer, "data-testid", "chat-composer");
         __bn.attr(composer, "placeholder", "Ask anything...");
         __bn.insert(main, composer, null);
 
         var sendBtn = __bn.create({btn});
+
+        __bn.attr(sendBtn, "role", "button");
         __bn.className(sendBtn, "row");
         __bn.attr(sendBtn, "data-testid", "send-btn");
         __bn.attr(sendBtn, "aria-description", "Submits the current prompt");
@@ -512,11 +523,11 @@ fn desktop_e2e_accessibility_tree_live_regions_and_programmatic_actions() {
         }};
         __bn.commit();
         "#,
-        main = Tag::Main as u32,
-        h2 = Tag::H2 as u32,
-        div = Tag::Div as u32,
-        textarea = Tag::Textarea as u32,
-        btn = Tag::Button as u32,
+        main = Tag::View as u32,
+        h2 = Tag::Text as u32,
+        div = Tag::View as u32,
+        textarea = Tag::TextInput as u32,
+        btn = Tag::View as u32,
         text = Tag::Text as u32,
         hpress = HANDLER_PRESS,
     );
@@ -603,6 +614,8 @@ fn desktop_e2e_transform_rotate_scale_scene_raster_and_hit_test() {
         __bn.insert(stage, scaled, null);
 
         var rotBtn = __bn.create({btn});
+
+        __bn.attr(rotBtn, "role", "button");
         __bn.className(rotBtn, "rotated-btn");
         __bn.handlers(rotBtn, {hpress});
         __bn.insert(stage, rotBtn, null);
@@ -619,8 +632,8 @@ fn desktop_e2e_transform_rotate_scale_scene_raster_and_hit_test() {
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        btn = Tag::Button as u32,
+        div = Tag::View as u32,
+        btn = Tag::View as u32,
         hpress = HANDLER_PRESS,
     );
 

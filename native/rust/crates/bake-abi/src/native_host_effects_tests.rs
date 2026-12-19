@@ -71,13 +71,13 @@ fn layout_passes_service_context_to_both_styled_callbacks() {
             None
         );
         assert!(styled_metrics(hooks, &[], 10., 400, false).is_none());
-        let row = bake_native_node_create(doc, Tag::Div as u32);
-        let label = bake_native_node_create(doc, Tag::Span as u32);
-        let small = bake_native_node_create(doc, Tag::Span as u32);
+        let row = bake_native_node_create(doc, Tag::View as u32);
+        let label = bake_native_node_create(doc, Tag::Text as u32);
+        let small = bake_native_node_create(doc, Tag::Text as u32);
         (*doc).set_stylesheet(
             "test",
-            "div { display:flex; align-items:baseline }
-                span { font-family: Probe; font-size:20px; font-variant-numeric:tabular-nums }
+            "bake-container { flex-direction:row; align-items:baseline }
+                bake-text { font-family: Probe; font-size:20px; font-variant-numeric:tabular-nums }
                 .small { font-size:10px }",
         );
         bake_native_node_set_attr(small, c"class".as_ptr(), 5, c"small".as_ptr(), 5);
@@ -179,9 +179,9 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
             (*doc).insert_node((*doc).root, n, std::ptr::null_mut());
             n
         };
-        let strip = add(Tag::Div, "strip");
-        let label = add(Tag::Span, "label");
-        let field = add(Tag::Input, "field");
+        let strip = add(Tag::View, "strip");
+        let label = add(Tag::Text, "label");
+        let field = add(Tag::TextInput, "field");
         (*doc).set_text(label, "123");
         let apply = |scale| {
             bake_native_doc_apply_effects(doc, state, scale, Some(paint), Some(clear), Some(text))
@@ -241,10 +241,10 @@ fn null_callbacks_and_null_style_context_are_ignored_safely() {
         assert!((*doc).styled_measure.is_none());
         assert!((*doc).styled_font_metrics.is_none());
         (*doc).load_stylesheet(STYLE);
-        let strip = (*doc).create_node(Tag::Div);
+        let strip = (*doc).create_node(Tag::View);
         (*doc).set_class_list(strip, "strip");
         (*doc).insert_node((*doc).root, strip, std::ptr::null_mut());
-        let label = (*doc).create_node(Tag::Span);
+        let label = (*doc).create_node(Tag::Text);
         (*doc).set_class_list(label, "label");
         (*doc).set_text(label, "123");
         (*doc).insert_node((*doc).root, label, std::ptr::null_mut());

@@ -360,8 +360,8 @@ mod tests {
             AndroidViewId::ROOT,
         );
         unsafe {
-            let parent = doc.create_node(Tag::Div);
-            let child = doc.create_node(Tag::Div);
+            let parent = doc.create_node(Tag::View);
+            let child = doc.create_node(Tag::View);
             doc.insert_node(doc.root, parent, std::ptr::null_mut());
             doc.insert_node(parent, child, std::ptr::null_mut());
 

@@ -472,8 +472,8 @@ mod tests {
             globalThis.__bnDispatch = function() {{ return 0; }};
             __bn.commit();
             "#,
-            input = Tag::Input as u32,
-            div = Tag::Div as u32,
+            input = Tag::TextInput as u32,
+            div = Tag::View as u32,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "commands_a11y.js").expect("eval");
         host.build_scene(400.0, 600.0, 1.0);

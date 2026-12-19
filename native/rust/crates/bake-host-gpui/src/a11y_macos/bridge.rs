@@ -589,11 +589,12 @@ mod tests {
                 let root = host.doc.root;
                 host.doc.set_stylesheet("page.css", "#gap { height: 300px } #tall { height: 2000px }");
                 for id in ["gap", "tall"] {
-                    let filler = host.doc.create_node(Tag::Div);
+                    let filler = host.doc.create_node(Tag::View);
                     host.doc.set_attr(filler, "id", Some(id));
                     host.doc.insert_node(root, filler, std::ptr::null_mut());
                 }
-                let button = host.doc.create_node(Tag::Button);
+                let button = host.doc.create_node(Tag::View);
+                host.doc.set_attr(button, "role", Some("button"));
                 host.doc.set_attr(button, "aria-label", Some("Save"));
                 host.doc.set_attr(button, "data-testid", Some("save"));
                 host.doc.insert_node(root, button, std::ptr::null_mut());
@@ -662,12 +663,13 @@ mod tests {
             let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
             unsafe {
                 let root = host.doc.root;
-                let field = host.doc.create_node(Tag::Input);
+                let field = host.doc.create_node(Tag::TextInput);
                 host.doc.set_attr(field, "type", Some("text"));
                 host.doc.set_attr(field, "data-testid", Some("city"));
                 host.doc.set_attr(field, "value", Some("Seoul"));
                 host.doc.insert_node(root, field, std::ptr::null_mut());
-                let button = host.doc.create_node(Tag::Button);
+                let button = host.doc.create_node(Tag::View);
+                host.doc.set_attr(button, "role", Some("button"));
                 host.doc.set_attr(button, "data-testid", Some("save"));
                 host.doc.insert_node(root, button, std::ptr::null_mut());
             }
@@ -717,8 +719,7 @@ mod tests {
             unsafe {
                 let root = host.doc.root;
 
-                let cb = host.doc.create_node(Tag::Input);
-                host.doc.set_attr(cb, "type", Some("checkbox"));
+                let cb = host.doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_CHECKBOX);
                 host.doc.set_attr(cb, "aria-label", Some("Remember me"));
                 host.doc.set_attr(cb, "data-testid", Some("remember"));
                 host.doc.insert_node(root, cb, std::ptr::null_mut());
@@ -728,8 +729,7 @@ mod tests {
                 host.doc.set_attr(sw, "data-testid", Some("fast-switch"));
                 host.doc.insert_node(root, sw, std::ptr::null_mut());
 
-                let slider = host.doc.create_node(Tag::Input);
-                host.doc.set_attr(slider, "type", Some("range"));
+                let slider = host.doc.create_node(Tag::Slider);
                 host.doc.set_attr(slider, "aria-label", Some("Volume"));
                 host.doc.set_attr(slider, "min", Some("0"));
                 host.doc.set_attr(slider, "max", Some("10"));
@@ -737,13 +737,13 @@ mod tests {
                 host.doc.set_attr(slider, "data-testid", Some("volume"));
                 host.doc.insert_node(root, slider, std::ptr::null_mut());
 
-                let search = host.doc.create_node(Tag::Input);
+                let search = host.doc.create_node(Tag::TextInput);
                 host.doc.set_attr(search, "type", Some("search"));
                 host.doc.set_attr(search, "aria-label", Some("Search"));
                 host.doc.set_attr(search, "data-testid", Some("search"));
                 host.doc.insert_node(root, search, std::ptr::null_mut());
 
-                let email = host.doc.create_node(Tag::Input);
+                let email = host.doc.create_node(Tag::TextInput);
                 host.doc.set_attr(email, "type", Some("text"));
                 host.doc.set_attr(email, "aria-label", Some("Email"));
                 host.doc.set_attr(email, "data-testid", Some("email"));
@@ -875,19 +875,19 @@ mod tests {
                     "sync.css",
                     "#cb { height: 40px } #spacer { height: 220px } #bottom { height: 40px }",
                 );
-                let cb = raw_host.doc.create_node(Tag::Input);
+                let cb = raw_host.doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_CHECKBOX);
                 raw_host.doc.set_attr(cb, "id", Some("cb"));
-                raw_host.doc.set_attr(cb, "type", Some("checkbox"));
                 raw_host.doc.set_attr(cb, "aria-label", Some("Remember me"));
                 raw_host.doc.set_attr(cb, "data-testid", Some("sync-cb"));
                 raw_host.doc.insert_node(root, cb, std::ptr::null_mut());
 
                 // Tall spacer + offscreen item so AXScrollDownByPage scrolls the page.
-                let spacer = raw_host.doc.create_node(Tag::Div);
+                let spacer = raw_host.doc.create_node(Tag::View);
                 raw_host.doc.set_attr(spacer, "id", Some("spacer"));
                 raw_host.doc.insert_node(root, spacer, std::ptr::null_mut());
 
-                let bottom = raw_host.doc.create_node(Tag::Button);
+                let bottom = raw_host.doc.create_node(Tag::View);
+                raw_host.doc.set_attr(bottom, "role", Some("button"));
                 raw_host.doc.set_attr(bottom, "id", Some("bottom"));
                 raw_host.doc.set_attr(bottom, "aria-label", Some("Bottom"));
                 raw_host.doc.set_attr(bottom, "data-testid", Some("sync-bottom"));

@@ -9,7 +9,7 @@ use bake_core::style_keys::{
     HANDLER_POINTER, HANDLER_PRESS,
     HANDLER_TOUCH_ACTION_NONE, HANDLER_TOUCH_ACTION_PAN_X, HANDLER_TOUCH_ACTION_PAN_Y,
 };
-use bake_core::tags::Tag;
+use bake_core::a11y::{AxRole, effective_role};
 use bake_jsi::JsiValue;
 use gpui::CursorStyle;
 
@@ -247,7 +247,7 @@ impl BakeDesktopHost {
                         CursorStyle::IBeam
                     };
                 }
-                if (*anc).kind == Tag::A {
+                if effective_role(anc) == AxRole::Link {
                     return if is_disabled_node(anc) {
                         CursorStyle::Arrow
                     } else {
@@ -268,18 +268,10 @@ impl BakeDesktopHost {
             if !(*cur).removed && !(*cur).computed.is_hidden() {
                 let disabled = (*cur).a11y.disabled
                     || (*cur).control.as_ref().is_some_and(|c| c.disabled);
-                let focusable = !disabled
-                    && (matches!(
-                        (*cur).kind,
-                        Tag::TextInput
-                            | Tag::Input
-                            | Tag::Textarea
-                            | Tag::Button
-                            | Tag::Pressable
-                            | Tag::A
-                            | Tag::Switch
-                    ) || (*cur).tab_index.is_some());
-                if focusable {
+                if !disabled && ((*cur).tab_index.is_some()
+                    || ((*cur).control.is_some() && bake_core::events::is_focusable(cur))
+                    || matches!(effective_role(cur), AxRole::Button | AxRole::Link))
+                {
                     return cur;
                 }
             }

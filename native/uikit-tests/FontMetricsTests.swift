@@ -77,14 +77,14 @@ final class HostFontMetricsTests: XCTestCase {
     root.host.textScale = 1
     bake_native_doc_set_environment(doc, 0, 1, 0, "en", 2)
     let css = """
-      div { display:flex; align-items:baseline }
-      span { font-family:MissingProbe; font-size:12px; font-variant-numeric:tabular-nums }
+      bake-container { flex-direction:row; align-items:baseline }
+      bake-text { font-family:MissingProbe; font-size:12px; font-variant-numeric:tabular-nums }
       .custom { font-family:Probe; font-size:20px }
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
-    let row = try XCTUnwrap(bake_native_node_create(doc, 11))
-    let custom = try XCTUnwrap(bake_native_node_create(doc, 37))
-    let small = try XCTUnwrap(bake_native_node_create(doc, 37))
+    let row = try XCTUnwrap(bake_native_node_create(doc, 0))
+    let custom = try XCTUnwrap(bake_native_node_create(doc, 1))
+    let small = try XCTUnwrap(bake_native_node_create(doc, 1))
     bake_native_node_set_attr(custom, "class", 5, "custom", 6)
     bake_native_node_insert(bake_native_doc_root(doc), row, nil)
     for node in [custom, small] {

@@ -151,7 +151,7 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
         b.insert(root, mover);
         b.commit();
     "#,
-            Tag::Div as u8,
+            Tag::View as u8,
             StyleKey::Opacity as u16,
             UNIT_POINT
         ),
@@ -271,6 +271,23 @@ fn legacy_c_constructor_still_accepts_a_null_environment() {
         assert!(!runtime.is_null());
         bake_jsi_runtime_free(runtime);
         bake_core::ffi::bake_doc_free(doc);
+    }
+}
+
+#[test]
+fn creation_rejects_reserved_root_and_out_of_table_ids() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let handle = JsiDocHandle::new(&mut *doc);
+    unsafe {
+        let ops = &*handle.ops;
+        for id in [13, 14, 65, 255] {
+            assert!((ops.create)(handle.ctx, id).is_null());
+        }
+        let canvas = (ops.create_custom)(handle.ctx, bake_core::custom_view::CUSTOM_TYPE_CANVAS);
+        assert_eq!((*canvas).kind, Tag::Custom);
+        assert_eq!((*canvas).custom_type_id(), 6);
+        Doc::release_node_async(canvas);
+        assert_eq!(doc.drain_release_queue(), 1);
     }
 }
 
@@ -399,7 +416,7 @@ fn overlay_dismissal_forgets_collected_focus_target() {
         eval(
             &rt,
             r#"
-            var b = __bn, root = b.root(), n = b.create(0), modal = b.create(0);
+            var b = __bn, root = b.root(), n = b.create(0), modal = b.create(9);
             b.insert(root, n); b.insert(root, modal);
             b.focus(n, true); b.showModal(modal); b.focus(modal, true);
             b.remove(root, n); n = null;

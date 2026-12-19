@@ -109,7 +109,6 @@ final class BakeUIKitHost {
   lazy var nativeHost = BakeNativeUIKitHost(services: self)
   var docPtr: OpaquePointer?
   var applyingPatch = false
-  var pendingChrome: [WeakViewBox] = []
   var pendingBindings: [ObjectIdentifier: (WeakViewBox, UInt, UInt32)] = [:]
   var pendingMotionEnds: [(HandlerBinding, String, Double, String)] = []
   var pendingCommands: [() -> Void] = []

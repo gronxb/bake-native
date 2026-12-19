@@ -30,7 +30,7 @@ impl BakeDesktopHost {
         if let Some(ctrl) = &(*node).control {
             return matches!(ctrl.kind, ControlKind::TextInput | ControlKind::TextArea);
         }
-        matches!((*node).kind, Tag::TextInput | Tag::Input | Tag::Textarea)
+        (*node).kind == Tag::TextInput
     }
 
     /// Transition focus with proper `blur`, `change` (when text changed while focused), and `focus` events.

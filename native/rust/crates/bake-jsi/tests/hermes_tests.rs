@@ -581,7 +581,7 @@ fn hermes_computed_style_and_bake_measure_text() {
 
     let js = br#"
       __bn.stylesheet(':root { --theme-accent: #2563eb; } .box { display: flex; padding-top: 12px; }');
-      var n = __bn.create(11); // div
+      var n = __bn.create(0); // View
       __bn.className(n, 'box');
       __bn.insert(__bn.root(), n, null);
       __bn.commit();
@@ -1741,17 +1741,17 @@ fn hermes_inline_only_opacity_and_transform_transitions_invoke_on_commit() {
         r#"
           __bn.stylesheet(".mover {{ width: 80px; height: 40px; transition: opacity 200ms linear, transform 200ms linear; }}");
           var root = __bn.root();
-          var opacityBox = __bn.create({div_tag});
+          var opacityBox = __bn.create({view_tag});
           __bn.className(opacityBox, "mover");
           __bn.style(opacityBox, {opacity_key}, 0.2, {unit_pt});
           __bn.insert(root, opacityBox, null);
 
-          var transformBox = __bn.create({div_tag});
+          var transformBox = __bn.create({view_tag});
           __bn.className(transformBox, "mover");
           __bn.style(transformBox, {tx_key}, 0, {unit_pt});
           __bn.insert(root, transformBox, null);
 
-          var inlineTransitionBox = __bn.create({div_tag});
+          var inlineTransitionBox = __bn.create({view_tag});
           __bn.attr(inlineTransitionBox, "style", "transition: opacity 200ms linear, transform 200ms linear;");
           __bn.style(inlineTransitionBox, {width_key}, 80, {unit_pt});
           __bn.style(inlineTransitionBox, {height_key}, 40, {unit_pt});
@@ -1776,7 +1776,7 @@ fn hermes_inline_only_opacity_and_transform_transitions_invoke_on_commit() {
             globalThis.__stats.push(__bn.commit());
           }}, 30);
         "#,
-        div_tag = Tag::Div as u16,
+        view_tag = Tag::View as u16,
         opacity_key = StyleKey::Opacity as u16,
         tx_key = StyleKey::TranslateX as u16,
         width_key = StyleKey::Width as u16,

@@ -371,11 +371,24 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     let doc = try XCTUnwrap(root.doc)
     bake_native_doc_set_external_chrome(doc, 0, 0)
     var matrix = BakeTransform2D(a: 2, b: 0, c: 0, d: 3, tx: 4, ty: 5)
-    let nodes = try [UInt32(6), 55, 66, 67].map { tag in
-      let node = try XCTUnwrap(bake_native_node_create(doc, tag))
-      bake_native_node_insert(bake_native_doc_root(doc), node, nil)
+    let bytes = UIKitBakedFixture.encodeBaked(
+      roots: [
+        .init(kind: 5), .init(kind: 5),
+        .init(kind: 12, customTypeId: UInt16(BAKE_CUSTOM_TYPE_HEADER)),
+        .init(kind: 12, customTypeId: UInt16(BAKE_CUSTOM_TYPE_TABBAR)),
+      ], bundleBytes: Data(), w: 320, h: 480)
+    let result = bytes.withUnsafeBytes { buffer in
+      bake_native_doc_load_baked(doc, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
+    }
+    XCTAssertEqual(result, 0)
+    let field = try XCTUnwrap(bake_native_node_first_child(bake_native_doc_root(doc)))
+    let area = try XCTUnwrap(bake_native_node_next_sibling(field))
+    bake_native_node_set_attr(area, "multiline", 9, "true", 4)
+    let header = try XCTUnwrap(bake_native_node_next_sibling(area))
+    let tabs = try XCTUnwrap(bake_native_node_next_sibling(header))
+    let nodes = [field, area, header, tabs]
+    for node in nodes {
       bake_native_node_set_transform_direct(doc, node, &matrix, 25, 75)
-      return node
     }
     _ = bake_native_doc_commit(doc, 320, 480)
     let views = try nodes.map { bakeMountedView(try XCTUnwrap(bake_native_node_view($0))) }
@@ -462,8 +475,9 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     bake_native_node_set_text(error, "Required", 8)
     bake_native_node_set_attr(error, "id", 2, "err", 3)
     bake_native_node_insert(parent, error, nil)
-    for tag: UInt32 in [6, 55] { // TextInput, textarea
-      let node = try XCTUnwrap(bake_native_node_create(doc, tag))
+    for multiline in [false, true] {
+      let node = try XCTUnwrap(bake_native_node_create(doc, 5))
+      if multiline { bake_native_node_set_attr(node, "multiline", 9, "true", 4) }
       bake_native_node_set_handlers(node, 1)
       bake_native_node_set_attr(node, "aria-label", 10, "Name", 4)
       bake_native_node_set_attr(node, "aria-invalid", 12, "true", 4)
@@ -496,12 +510,12 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.doc)
     let parent = try XCTUnwrap(bake_native_doc_root(doc))
-    let box = try XCTUnwrap(bake_native_node_create(doc, 11))
+    let box = try XCTUnwrap(bake_native_node_create(doc, 0))
     let text = try XCTUnwrap(bake_native_node_create(doc, 1))
     bake_native_node_set_text(text, "123", 3)
     let css = """
       @keyframes fade { from { opacity:1 } to { opacity:0 } }
-      div { transition:opacity 100ms linear }
+      bake-container { transition:opacity 100ms linear }
       bake-text { animation:fade 200ms linear forwards }
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
@@ -530,7 +544,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.doc)
-    let nodes = try [UInt32(11), 1].map { tag in
+    let nodes = try [UInt32(0), 1].map { tag in
       try XCTUnwrap(bake_native_node_create(doc, tag))
     }
     bake_native_node_set_text(nodes[1], "123", 3)
@@ -543,7 +557,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
         let data = UIGraphicsImageRenderer(size: size).pngData { ctx in
           ctx.fill(CGRect(origin: .zero, size: size))
         }
-        css = "div, bake-text { background-image:url('data:image/png;base64," + data.base64EncodedString() + "') }"
+        css = "bake-container, bake-text { background-image:url('data:image/png;base64," + data.base64EncodedString() + "') }"
       }
       XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
       _ = bake_native_doc_commit(doc, 320, 480)

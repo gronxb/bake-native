@@ -16,7 +16,9 @@ pub(super) struct PaintCache {
 
 fn box_spec(doc: &NativeDoc, n: &Node) -> Option<BoxEffectSpec> {
     let c = &n.computed;
-    if !matches!(n.effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_TEXT | VIEW_KIND_SCROLL | VIEW_KIND_INPUT)
+    let kind = n.effective_view_kind();
+    let editor = matches!(kind, VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA);
+    if !(editor || matches!(kind, VIEW_KIND_VIEW | VIEW_KIND_TEXT | VIEW_KIND_SCROLL))
         || c.display == DISPLAY_NONE || c.inherited.visibility == 1
         || c.clip_path_empty
     {
@@ -31,7 +33,7 @@ fn box_spec(doc: &NativeDoc, n: &Node) -> Option<BoxEffectSpec> {
         && doc.input.focus_visible
         && c.ring_width <= 0.
         && !c.border_is_ring
-        && n.effective_view_kind() != VIEW_KIND_INPUT
+        && !editor
         && (fx.outline_style == CssOutlineStyle::None || fx.outline_width <= 0.);
     let widths = [c.border_width_top, c.border_width_right, c.border_width_bottom, c.border_width_left];
     let clip = c.background_clip == 1 && widths.iter().any(|&w| w > 0.);

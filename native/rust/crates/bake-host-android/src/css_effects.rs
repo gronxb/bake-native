@@ -8,7 +8,7 @@ use bake_core::paint_effects::{
     raster_box_effects_premul_rgba,
 };
 use bake_core::tags::{
-    VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
+    VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_TEXTAREA, VIEW_KIND_VIEW,
 };
 use bake_css::CssOutlineStyle;
 
@@ -35,7 +35,7 @@ pub(crate) fn should_show_ua_focus_ring(
         && focus_visible
         && ring_width <= 0.0
         && !border_is_ring
-        && !matches!(vk, VIEW_KIND_CONTROL | VIEW_KIND_INPUT)
+        && !matches!(vk, VIEW_KIND_CONTROL | VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA)
         && !has_author_outline
 }
 
@@ -169,6 +169,14 @@ mod tests {
         Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID)
     }
 
+    #[test]
+    fn both_text_input_modes_supply_their_own_focus_ring() {
+        for kind in [VIEW_KIND_INPUT, VIEW_KIND_TEXTAREA] {
+            assert!(!should_show_ua_focus_ring(true, true, 0., false, kind, false));
+        }
+        assert!(should_show_ua_focus_ring(true, true, 0., false, VIEW_KIND_VIEW, false));
+    }
+
     unsafe fn make_box_node(
         doc: &mut Doc<MockHostConfig>,
         w: f32,
@@ -287,7 +295,7 @@ mod tests {
                  background-image: linear-gradient(90deg, #ff0000, #0000ff); \
                  background-size: 100% 4px; background-position: bottom; background-repeat: no-repeat; }",
             );
-            let node = doc.create_node(Tag::Div);
+            let node = doc.create_node(Tag::View);
             doc.set_class_list(node, "bar");
             doc.insert_node(doc.root, node, std::ptr::null_mut());
             doc.commit(390.0, 844.0);

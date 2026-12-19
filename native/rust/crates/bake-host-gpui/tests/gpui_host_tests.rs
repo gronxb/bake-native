@@ -24,7 +24,7 @@ fn baked_image_reserves_its_bundle_aspect_ratio_before_decode() {
     ).unwrap();
     let baked = unsafe {
         let mut doc = snapshot_doc();
-        let image = doc.create_node(Tag::Img);
+        let image = doc.create_node(Tag::Image);
         doc.set_image_source(image, "asset://banner.png");
         doc.set_attr(image, "width", Some("60"));
         doc.insert_node(doc.root, image, std::ptr::null_mut());
@@ -229,6 +229,7 @@ fn gpui_dynamic_chat_timeline_measures_heights_sticks_to_bottom_and_reports_a11y
             labels.push(txt);
         }}
         var btn = __bn.create({tag_btn});
+        __bn.attr(btn, "role", "button");
         __bn.style(btn, {k_w}, 300, 0);
         __bn.style(btn, {k_h}, 40, 0);
         __bn.handlers(btn, {h_press});
@@ -260,7 +261,7 @@ fn gpui_dynamic_chat_timeline_measures_heights_sticks_to_bottom_and_reports_a11y
         tag_list = Tag::List as u32,
         tag_view = Tag::View as u32,
         tag_text = Tag::Text as u32,
-        tag_btn = Tag::Button as u32,
+        tag_btn = Tag::View as u32,
         k_w = StyleKey::Width as u32,
         k_h = StyleKey::Height as u32,
         k_cnt = StyleKey::ListItemCount as u32,
@@ -335,7 +336,7 @@ fn gpui_builtin_modules_and_svg_chart_scene_records() {
         __bn.customPayload(svg, '<svg width="48" height="48"><circle cx="24" cy="24" r="20" fill="#22c55e"/></svg>');
         __bn.insert(root, svg, null);
 
-        var chart = __bn.create({});
+        var chart = __bn.createCustom({});
         __bn.style(chart, {}, 120, 0);
         __bn.style(chart, {}, 40, 0);
         __bn.style(chart, {}, 0xFF22C55E, 0);
@@ -352,7 +353,7 @@ fn gpui_builtin_modules_and_svg_chart_scene_records() {
         Tag::Svg as u32,
         StyleKey::Width as u32,
         StyleKey::Height as u32,
-        Tag::Chart as u32,
+        bake_core::custom_view::CUSTOM_TYPE_CHART,
         StyleKey::Width as u32,
         StyleKey::Height as u32,
         StyleKey::LineColor as u32,
@@ -437,8 +438,8 @@ fn gpui_gradients_multiline_text_pointer_hover_and_titlebar_bg_detection() {
         globalThis.__logPtr = function() {{ console.log("ptr=" + ptrEvents.join(",")); }};
         __bn.commit();
         "#,
-        Tag::Div as u32,
-        Tag::Div as u32,
+        Tag::View as u32,
+        Tag::View as u32,
         bake_core::style_keys::HANDLER_POINTER,
         Tag::Text as u32,
     );
@@ -506,6 +507,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         .inline-sample {{ font-size: 12px; }}
         .inline-padded {{ padding: 3px 8px; }}
         .sample-img {{
+            object-fit: fill;
             padding: 4px;
             border-width: 2px;
             border-style: solid;
@@ -553,7 +555,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         var shell = __bn.create({div});
         __bn.className(shell, "shell");
 
-        var hdr = __bn.create({header});
+        var hdr = __bn.createCustom({header});
         __bn.className(hdr, "hdr");
         __bn.customPayload(hdr, JSON.stringify({{
             title: "Nav",
@@ -564,6 +566,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         __bn.insert(shell, hdr, null);
 
         var card = __bn.create({anchor});
+        __bn.attr(card, "role", "link");
         __bn.className(card, "link");
         var s1 = __bn.create({span});
         __bn.className(s1, "link-title");
@@ -612,7 +615,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         __bn.className(spacer, "spacer");
         __bn.insert(shell, spacer, null);
 
-        var tabbar = __bn.create({tabbar});
+        var tabbar = __bn.createCustom({tabbar});
         __bn.className(tabbar, "tabbar");
         __bn.customPayload(tabbar, JSON.stringify({{
             selected: "feed",
@@ -626,13 +629,13 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         __bn.insert(root, shell, null);
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        header = Tag::NativeHeader as u32,
-        anchor = Tag::A as u32,
-        span = Tag::Span as u32,
-        img = Tag::Img as u32,
-        p = Tag::P as u32,
-        tabbar = Tag::NativeTabBar as u32,
+        div = Tag::View as u32,
+        header = bake_core::custom_view::CUSTOM_TYPE_HEADER,
+        anchor = Tag::View as u32,
+        span = Tag::Text as u32,
+        img = Tag::Image as u32,
+        p = Tag::Text as u32,
+        tabbar = bake_core::custom_view::CUSTOM_TYPE_TABBAR,
         svg_uri = svg_uri,
         handler_load = bake_core::style_keys::HANDLER_LOAD,
         handler_pointer = bake_core::style_keys::HANDLER_POINTER,
@@ -686,7 +689,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
     assert_eq!(padded, [plain[0] + 3.0, 8.0, plain[2] + 3.0, 8.0]);
     assert_eq!(padded_height, plain_height + 6.0);
 
-    // 4. `<img>` intrinsic size (60x30 + 12px insets), default fill, insets, load event, bg-box, bg-text
+    // 4. `<img>` intrinsic size (60x30 + 12px insets), explicit fill, insets, load event, bg-box, bg-text
     let img_rec = scene
         .records
         .iter()
@@ -698,7 +701,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         img_rec.bounds
     );
     if let PaintContent::Image { object_fit, insets, .. } = img_rec.content {
-        assert_eq!(object_fit, 2, "default <img> object-fit must be fill (2)");
+        assert_eq!(object_fit, 2, "Image must honor object-fit: fill (2)");
         assert_eq!(insets, [6.0, 6.0, 6.0, 6.0]);
     }
     assert!(
@@ -707,12 +710,12 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         host.logs()
     );
     assert!(
-        scene.records.iter().any(|r| r.tag == Tag::Div && r.bg_image.is_some()),
+        scene.records.iter().any(|r| r.tag == Tag::View && r.bg_image.is_some()),
         "div.bg-box should carry PaintRecord.bg_image"
     );
     assert!(
         scene.records.iter().any(|r| {
-            r.tag == Tag::P
+            r.tag == Tag::Text
                 && r.bg_image.is_some()
                 && matches!(&r.content, PaintContent::Text { text, .. } if text == "CSS Background Text")
         }),
@@ -1104,10 +1107,12 @@ fn gpui_sticky_header_hit_test_while_scrolled_and_scroll_clamp_on_back_navigatio
         __bn.attr(hdr, "data-testid", "sticky-header");
 
         var backBtn = __bn.create({button});
+        __bn.attr(backBtn, "role", "button");
         __bn.className(backBtn, "nav-btn");
         __bn.attr(backBtn, "data-testid", "back-btn");
 
         var settingsBtn = __bn.create({button});
+        __bn.attr(settingsBtn, "role", "button");
         __bn.className(settingsBtn, "nav-btn");
         __bn.attr(settingsBtn, "data-testid", "settings-btn");
 
@@ -1136,6 +1141,7 @@ fn gpui_sticky_header_hit_test_while_scrolled_and_scroll_clamp_on_back_navigatio
                 __bn.className(body, "body-tall");
                 for (var i = 0; i < 8; i++) {{
                     var row = __bn.create({button});
+                    __bn.attr(row, "role", "button");
                     __bn.className(row, "row");
                     __bn.handlers(row, {press});
                     rowKeys[__bn.key(row)] = true;
@@ -1179,10 +1185,10 @@ fn gpui_sticky_header_hit_test_while_scrolled_and_scroll_clamp_on_back_navigatio
         __bn.insert(root, shell, null);
         buildRows();
         "#,
-        div = Tag::Div as u32,
-        header = Tag::Header as u32,
-        button = Tag::Button as u32,
-        span = Tag::Span as u32,
+        div = Tag::View as u32,
+        header = Tag::View as u32,
+        button = Tag::View as u32,
+        span = Tag::Text as u32,
         press = HANDLER_PRESS,
     );
 
@@ -1222,7 +1228,7 @@ fn gpui_sticky_header_hit_test_while_scrolled_and_scroll_clamp_on_back_navigatio
     let hdr_rec = scrolled_scene
         .records
         .iter()
-        .find(|r| r.tag == Tag::Header)
+        .find(|r| r.tag == Tag::View && r.bg_argb == 0xFFFF_FFFF)
         .expect("sticky header paint record");
     assert!(
         hdr_rec.bounds.y.abs() < 0.5,
@@ -1524,10 +1530,11 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
         r#"
         .page { width: 400px; height: 900px; background-color: #ffffff; }
         .bg-btn { width: 120px; height: 40px; background-color: #e4e4e7; }
-        dialog.my-modal { width: 200px; height: 120px; background-color: #ffffff; }
-        dialog.my-modal::backdrop { background-color: rgba(0, 0, 0, 0.5); }
+        bake-modal:not([open]) { display: none; }
+        bake-modal.my-modal { width: 200px; height: 120px; background-color: #ffffff; }
+        bake-modal.my-modal::backdrop { background-color: rgba(0, 0, 0, 0.5); }
         .modal-btn { width: 80px; height: 32px; background-color: #2563eb; }
-        dialog.my-sheet { width: 220px; height: 100px; background-color: #fafafa; }
+        bake-modal.my-sheet { width: 220px; height: 100px; background-color: #fafafa; }
         "#,
     );
 
@@ -1538,6 +1545,7 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
         __bn.className(page, "page");
 
         var bgBtn = __bn.create({button});
+        __bn.attr(bgBtn, "role", "button");
         __bn.className(bgBtn, "bg-btn");
         __bn.handlers(bgBtn, {press});
         __bn.insert(page, bgBtn, null);
@@ -1545,6 +1553,7 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
         var dlg = __bn.create({dialog});
         __bn.className(dlg, "my-modal");
         var modalBtn = __bn.create({button});
+        __bn.attr(modalBtn, "role", "button");
         __bn.className(modalBtn, "modal-btn");
         __bn.handlers(modalBtn, {press});
         __bn.insert(dlg, modalBtn, null);
@@ -1601,9 +1610,9 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
 
         globalThis.__openModal();
         "#,
-        div = Tag::Div as u32,
-        button = Tag::Button as u32,
-        dialog = Tag::Dialog as u32,
+        div = Tag::View as u32,
+        button = Tag::View as u32,
+        dialog = Tag::Modal as u32,
         press = HANDLER_PRESS,
     );
 
@@ -1624,7 +1633,7 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
     let dialog_idx = modal_scene
         .records
         .iter()
-        .position(|r| r.tag == Tag::Dialog)
+        .position(|r| r.tag == Tag::Modal)
         .expect("expected Dialog record in modal scene");
     assert!(
         backdrop_idx < dialog_idx,
@@ -1634,7 +1643,7 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
     // Split page scene omits modal when rendered separately above titlebar
     let page_only = host.build_scene_split(400.0, 500.0, 2.0, false);
     assert!(
-        !page_only.records.iter().any(|r| r.tag == Tag::Dialog),
+        !page_only.records.iter().any(|r| r.tag == Tag::Modal),
         "split page scene must omit modal dialog"
     );
 
@@ -1656,7 +1665,7 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
     let btn_rec = modal_scene
         .records
         .iter()
-        .find(|r| r.tag == Tag::Button)
+        .find(|r| r.tag == Tag::View && r.bg_argb == 0xFF25_63EB)
         .expect("modal button record");
     assert!(host.handle_click(
         btn_rec.bounds.x + btn_rec.bounds.w * 0.5,
@@ -1714,7 +1723,7 @@ fn gpui_fixed_modal_paints_to_the_bottom_of_the_window() {
     let mut host = BakeDesktopHost::new(1024.0, 768.0, 1.0);
     host.load_stylesheet(
         r#"
-        dialog.full { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+        bake-modal.full { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
           box-sizing: border-box; margin: 0; border: none; padding: 0; display: flex; flex-direction: column; }
         .body { flex: 1; min-height: 0; }
         .dock { display: flex; flex-shrink: 0; padding: 10px 14px; }
@@ -1730,6 +1739,7 @@ fn gpui_fixed_modal_paints_to_the_bottom_of_the_window() {
         var dock = __bn.create({div});
         __bn.className(dock, "dock");
         var btn = __bn.create({button});
+        __bn.attr(btn, "role", "button");
         __bn.className(btn, "dock-btn");
         __bn.handlers(btn, {press});
         __bn.insert(dock, btn, null);
@@ -1744,9 +1754,9 @@ fn gpui_fixed_modal_paints_to_the_bottom_of_the_window() {
         __bn.showModal(dlg);
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        button = Tag::Button as u32,
-        dialog = Tag::Dialog as u32,
+        div = Tag::View as u32,
+        button = Tag::View as u32,
+        dialog = Tag::Modal as u32,
         press = HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "fixed_modal.js")
@@ -1761,10 +1771,10 @@ fn gpui_fixed_modal_paints_to_the_bottom_of_the_window() {
             bake_core::style::Frame { x, y, w: (b.x + b.w).min(c.x + c.w) - x, h: (b.y + b.h).min(c.y + c.h) - y }
         })
     };
-    let dialog = scene.records.iter().find(|r| r.tag == Tag::Dialog).expect("dialog record");
+    let dialog = scene.records.iter().find(|r| r.tag == Tag::Modal).expect("dialog record");
     assert_eq!((dialog.bounds.y, dialog.bounds.h), (0.0, 802.0), "{:?}", dialog.bounds);
     assert_eq!(visible(dialog).h, 802.0, "dialog clipped: {:?} clip {:?}", dialog.bounds, dialog.clip_rect);
-    let btn = scene.records.iter().find(|r| r.tag == Tag::Button).expect("dock button record");
+    let btn = scene.records.iter().find(|r| r.tag == Tag::View && r.bg_argb == 0xFF23_201E).expect("dock button record");
     assert_eq!(btn.bounds.y + btn.bounds.h, 802.0 - 10.0, "{:?}", btn.bounds);
     assert_eq!(visible(btn), btn.bounds, "dock button clipped by {:?}", btn.clip_rect);
 
@@ -1786,7 +1796,7 @@ fn gpui_full_window_modal_keeps_clear_of_the_title_bar() {
     let mut host = BakeDesktopHost::new(1024.0, 768.0, 1.0);
     host.load_stylesheet(
         r#"
-        dialog.full { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+        bake-modal.full { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
           box-sizing: border-box; margin: 0; border: none; display: flex; flex-direction: column;
           padding-top: env(safe-area-inset-top, 0px); }
         .topbar { height: 30px; flex-shrink: 0; background-color: #151413; }
@@ -1803,8 +1813,8 @@ fn gpui_full_window_modal_keeps_clear_of_the_title_bar() {
         __bn.showModal(dlg);
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        dialog = Tag::Dialog as u32,
+        div = Tag::View as u32,
+        dialog = Tag::Modal as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "titlebar_modal.js")
         .expect("eval titlebar_modal");
@@ -1813,12 +1823,12 @@ fn gpui_full_window_modal_keeps_clear_of_the_title_bar() {
     host.build_scene_split(1024.0, 768.0, 1.0, false);
     let scene = host.build_modal_scene(1024.0, 768.0 + TITLEBAR_HEIGHT);
 
-    let dialog = scene.records.iter().find(|r| r.tag == Tag::Dialog).expect("dialog record");
+    let dialog = scene.records.iter().find(|r| r.tag == Tag::Modal).expect("dialog record");
     assert_eq!((dialog.bounds.y, dialog.bounds.h), (0.0, 768.0 + TITLEBAR_HEIGHT), "the modal still covers the window: {:?}", dialog.bounds);
     let bar = scene
         .records
         .iter()
-        .find(|r| r.tag == Tag::Div && r.bounds.h == 30.0)
+        .find(|r| r.tag == Tag::View && r.bounds.h == 30.0)
         .expect("top bar record");
     assert_eq!(bar.bounds.y, TITLEBAR_HEIGHT, "the top bar starts below the title bar: {:?}", bar.bounds);
 }
@@ -1835,10 +1845,10 @@ html:not(#_#_#_), body:not(#_#_#_) {
   line-height: 1.5; color: #00ff00; letter-spacing: 0.2em; text-transform: uppercase;
   font-size: 20px; font-family: serif; font-weight: 900; text-align: center; white-space: nowrap;
 }
-div:not(#_#_#_#_#_#_), span:not(#_#_#_#_#_#_), button:not(#_#_#_#_#_#_) {
+bake-container:not(#_#_#_#_#_#_), bake-text:not(#_#_#_#_#_#_), [role=button]:not(#_#_#_#_#_#_) {
   background-color: #0000ff; border-radius: 0; gap: 40px; opacity: 0.5; min-height: 60px;
 }
-dialog:not(#_#_#_#_#_#_) { max-width: 50%; max-height: 50%; inset: 40px; background-color: #ffffff; }
+bake-modal:not(#_#_#_#_#_#_) { max-width: 50%; max-height: 50%; inset: 40px; background-color: #ffffff; }
 .app:not(#_#_#_#_#_#_) { padding: 30px; }
 "#;
 
@@ -1872,7 +1882,7 @@ fn render_dev_overlay(app_css: &str) -> (Vec<String>, f32) {
           ],
         }});
         "#,
-        div = Tag::Div as u32,
+        div = Tag::View as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "dev_overlay.js").expect("eval dev-overlay.js");
     host.set_modal_insets(desktop_modal_insets(true));
@@ -1898,7 +1908,7 @@ fn render_dev_overlay(app_css: &str) -> (Vec<String>, f32) {
             unsafe { walk(c, depth + 1, out, topbar) };
         }
     }
-    let dialog = unsafe { (*host.document().root).children.iter().copied().find(|&c| (*c).kind == Tag::Dialog) }
+    let dialog = unsafe { (*host.document().root).children.iter().copied().find(|&c| (*c).kind == Tag::Modal) }
         .expect("the overlay mounts a dialog in the root");
     let mut out = Vec::new();
     let mut topbar = 0;
@@ -1944,6 +1954,7 @@ fn gpui_inner_scroller_sticky_bottom_and_z_order() {
               overflow-y: auto;
               background-color: #ffffff;
             }
+            .scroller > * { flex-shrink: 0; }
             .sticky-hdr {
               position: sticky;
               top: 0px;
@@ -1963,22 +1974,22 @@ fn gpui_inner_scroller_sticky_bottom_and_z_order() {
             "#,
         );
 
-        let scroller = doc.create_node(Tag::Div);
+        let scroller = doc.create_node(Tag::View);
         doc.set_class_list(scroller, "scroller");
 
-        let hdr = doc.create_node(Tag::Div);
+        let hdr = doc.create_node(Tag::View);
         doc.set_class_list(hdr, "sticky-hdr");
         doc.insert_node(scroller, hdr, std::ptr::null_mut());
 
         let mut rows = Vec::new();
         for _ in 0..6 {
-            let row = doc.create_node(Tag::Div);
+            let row = doc.create_node(Tag::View);
             doc.set_class_list(row, "row");
             doc.insert_node(scroller, row, std::ptr::null_mut());
             rows.push(row);
         }
 
-        let foot = doc.create_node(Tag::Div);
+        let foot = doc.create_node(Tag::View);
         doc.set_class_list(foot, "sticky-foot");
         doc.insert_node(scroller, foot, std::ptr::null_mut());
 
@@ -2110,6 +2121,7 @@ fn gpui_svg_presentational_width_height_yields_to_css_size_rules() {
 
         // 1. Lucide <Settings /> inside shadcn <Button size="icon"> (`[&_svg:not([class*='size-'])]:size-4`)
         var btn = __bn.create({button});
+        __bn.attr(btn, "role", "button");
         __bn.className(btn, "icon-btn [&_svg:not([class*='size-'])]:size-4");
         var gear = __bn.create({svg});
         __bn.className(gear, "lucide lucide-settings");
@@ -2137,8 +2149,8 @@ fn gpui_svg_presentational_width_height_yields_to_css_size_rules() {
         __bn.insert(root, row, null);
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        button = Tag::Button as u32,
+        div = Tag::View as u32,
+        button = Tag::View as u32,
         svg = Tag::Svg as u32,
     );
 
@@ -2204,7 +2216,7 @@ fn gpui_shadcn_tw_animate_css_minified_var_enter_animation_plays_smoothly() {
         __bn.insert(root, card, null);
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
+        div = Tag::View as u32,
     );
 
     host.boot_hermes_and_eval(js.as_bytes(), "tw_animate.js")
@@ -2275,7 +2287,7 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
             width: 280px; height: 48px; text-align: center;
             font-size: 24px; letter-spacing: 6px;
         }
-        .link { width: 100px; height: 24px; }
+        .link { width: 100px; height: 24px; cursor: auto; }
         .no-drop { width: 100px; height: 24px; cursor: not-allowed; }
         .action-btn { width: 120px; height: 32px; }
     "#;
@@ -2285,6 +2297,7 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
         var root = __bn.root();
 
         var bgBtn = __bn.create({button});
+        __bn.attr(bgBtn, "role", "button");
         __bn.className(bgBtn, "bg-btn");
         __bn.handlers(bgBtn, {press});
         __bn.insert(root, bgBtn, null);
@@ -2302,6 +2315,8 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
         __bn.insert(modal, input, null);
 
         var link = __bn.create({a});
+        __bn.attr(link, "role", "link");
+        __bn.attr(link, "tabindex", "0");
         __bn.className(link, "link");
         __bn.attr(link, "href", "https://example.com");
         __bn.insert(modal, link, null);
@@ -2311,6 +2326,7 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
         __bn.insert(modal, noDrop, null);
 
         var cancelBtn = __bn.create({button});
+        __bn.attr(cancelBtn, "role", "button");
         __bn.className(cancelBtn, "action-btn");
         __bn.attr(cancelBtn, "aria-label", "Decline");
         __bn.handlers(cancelBtn, {press});
@@ -2320,9 +2336,10 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
         __bn.insert(modal, cancelBtn, null);
 
         var approveBtn = __bn.create({button});
+        __bn.attr(approveBtn, "role", "button");
         __bn.className(approveBtn, "action-btn");
         __bn.attr(approveBtn, "aria-label", "Approve");
-        __bn.attr(approveBtn, "disabled", "true");
+        __bn.attr(approveBtn, "aria-disabled", "true");
         __bn.handlers(approveBtn, {press});
         __bn.insert(modal, approveBtn, null);
 
@@ -2336,10 +2353,10 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
         }};
         __bn.commit();
         "#,
-        button = Tag::Button as u32,
-        div = Tag::Div as u32,
-        input = Tag::Input as u32,
-        a = Tag::A as u32,
+        button = Tag::View as u32,
+        div = Tag::View as u32,
+        input = Tag::TextInput as u32,
+        a = Tag::View as u32,
         text = Tag::Text as u32,
         press = HANDLER_PRESS,
     );
@@ -2663,7 +2680,7 @@ fn gpui_background_clip_padding_box_insets_the_background_by_the_border() {
         }});
         __bn.commit();
         "#,
-        Tag::Div as u32,
+        Tag::View as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "background_clip.js").expect("eval");
     let scene = host.build_scene(320.0, 480.0, 2.0);
@@ -2696,18 +2713,19 @@ fn gpui_background_clip_padding_box_insets_the_background_by_the_border() {
 /// and one element per kind. Calibration: the same elements without padding-box fill the border box.
 #[test]
 fn gpui_background_clip_padding_box_on_every_view_kind() {
+    use bake_core::custom_view::{CUSTOM_TYPE_CHART, CUSTOM_TYPE_SELECT, CUSTOM_TYPE_VIDEO};
     let kinds = [
-        ("span", Tag::Span),
-        ("input", Tag::Input),
-        ("textarea", Tag::Textarea),
-        ("select", Tag::Select),
-        ("img", Tag::Img),
-        ("svg", Tag::Svg),
-        ("chart", Tag::Chart),
-        ("scroll", Tag::ScrollView),
-        ("list", Tag::List),
-        ("video", Tag::Video),
-        ("button", Tag::Button),
+        ("span", Tag::Text, 0),
+        ("input", Tag::TextInput, 0),
+        ("textarea", Tag::TextInput, 0),
+        ("select", Tag::Custom, CUSTOM_TYPE_SELECT),
+        ("img", Tag::Image, 0),
+        ("svg", Tag::Svg, 0),
+        ("chart", Tag::Custom, CUSTOM_TYPE_CHART),
+        ("scroll", Tag::ScrollView, 0),
+        ("list", Tag::List, 0),
+        ("video", Tag::Custom, CUSTOM_TYPE_VIDEO),
+        ("button", Tag::View, 0),
     ];
     for clip in ["padding-box", "border-box"] {
         let mut host = BakeDesktopHost::new(320.0, 900.0, 2.0);
@@ -2716,11 +2734,17 @@ fn gpui_background_clip_padding_box_on_every_view_kind() {
         ));
         let creates: String = kinds
             .iter()
-            .map(|(_, tag)| {
-                format!(
-                    "var n = __bn.create({}); __bn.className(n, 'k'); __bn.insert(root, n, null);",
-                    *tag as u32
-                )
+            .map(|&(name, tag, subtype)| {
+                let create = match tag {
+                    Tag::Custom => format!("__bn.createCustom({subtype})"),
+                    _ => format!("__bn.create({})", tag as u32),
+                };
+                let attrs = match name {
+                    "textarea" => "__bn.attr(n, 'multiline', 'true');",
+                    "button" => "__bn.attr(n, 'role', 'button');",
+                    _ => "",
+                };
+                format!("var n = {create}; {attrs} __bn.className(n, 'k'); __bn.insert(root, n, null);")
             })
             .collect();
         let js = format!("var root = __bn.root(); {creates} __bn.commit();");
@@ -2728,7 +2752,7 @@ fn gpui_background_clip_padding_box_on_every_view_kind() {
         let scene = host.build_scene(320.0, 900.0, 2.0);
         let red: Vec<_> = scene.records.iter().filter(|r| r.bg_argb == 0xFFFF_0000).collect();
         assert_eq!(red.len(), kinds.len(), "{clip}: one red record per kind, got {}", red.len());
-        for (rec, (name, _)) in red.iter().zip(kinds.iter()) {
+        for (rec, (name, _, _)) in red.iter().zip(kinds.iter()) {
             let want = (clip == "padding-box").then_some(([4.0; 4], [[0.0; 2]; 4]));
             assert_eq!(rec.padding_box(rec.radius), want, "{name} ({clip})");
         }
@@ -2750,7 +2774,7 @@ fn gpui_background_clip_padding_box_unequal_borders_shape_each_axis() {
     );
     let js = format!(
         "var root = __bn.root(); var n = __bn.create({}); __bn.className(n, 'k'); __bn.insert(root, n, null); __bn.commit();",
-        Tag::Div as u32
+        Tag::View as u32
     );
     host.boot_hermes_and_eval(js.as_bytes(), "unequal_borders.js").expect("eval");
     let scene = host.build_scene(320.0, 480.0, 2.0);
@@ -2774,11 +2798,12 @@ fn gpui_test_tap_scrolls_only_to_reach_an_offscreen_target() {
     );
     unsafe {
         let doc = host.document_mut();
-        let page = doc.create_node(Tag::Div);
+        let page = doc.create_node(Tag::View);
         doc.set_class_list(page, "page");
         doc.insert_node(doc.root, page, std::ptr::null_mut());
         let mut add = |class: &str, id: &str| {
-            let n = doc.create_node(if id.is_empty() { Tag::Div } else { Tag::Button });
+            let n = doc.create_node(Tag::View);
+            if !id.is_empty() { doc.set_attr(n, "role", Some("button")); }
             doc.set_class_list(n, class);
             if !id.is_empty() {
                 doc.set_attr(n, "data-testid", Some(id));
@@ -2819,11 +2844,12 @@ fn gpui_overflow_hidden_clips_the_elements_own_text_to_its_padding_box() {
     unsafe {
         let doc = host.document_mut();
         for (modal, label) in [(false, "PageClose"), (true, "ModalClose")] {
-            let holder = doc.create_node(Tag::Div);
+            let holder = doc.create_node(Tag::View);
             doc.set_class_list(holder, "dlg");
-            let btn = doc.create_node(Tag::Button);
+            let btn = doc.create_node(Tag::View);
+            doc.set_attr(btn, "role", Some("button"));
             doc.set_class_list(btn, "btn");
-            let sr = doc.create_node(Tag::Span);
+            let sr = doc.create_node(Tag::Text);
             doc.set_class_list(sr, "sr-only");
             doc.set_text(sr, label);
             doc.insert_node(btn, sr, std::ptr::null_mut());
@@ -2834,7 +2860,7 @@ fn gpui_overflow_hidden_clips_the_elements_own_text_to_its_padding_box() {
             }
         }
         for (class, label) in [("boxed", "Boxed long label"), ("free", "Free long label")] {
-            let n = doc.create_node(Tag::Span);
+            let n = doc.create_node(Tag::Text);
             doc.set_class_list(n, class);
             doc.set_text(n, label);
             doc.insert_node(doc.root, n, std::ptr::null_mut());
@@ -2902,7 +2928,7 @@ fn gpui_reports_the_pointer_node_under_the_mouse_only_when_it_changes() {
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
+        div = Tag::View as u32,
         hp = bake_core::style_keys::HANDLER_POINTER,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "gpui_pointer_over.js").expect("eval");
@@ -2972,7 +2998,7 @@ fn gpui_wheel_reaches_the_nearest_listener_before_the_scroll_and_can_be_canceled
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
+        div = Tag::View as u32,
         wheel = bake_core::style_keys::HANDLER_WHEEL,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "gpui_wheel.js").expect("eval");
@@ -3009,7 +3035,7 @@ fn programmatic_page_scroll_notifies_virtual_rows_with_the_clamped_viewport() {
         __bnHostListeners.scroll = [function(v) {{ console.log("page=" + v.y + "," + v.height); }}];
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
+        div = Tag::View as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "page_scroll.js").unwrap();
     host.build_scene(320.0, 480.0, 2.0);
@@ -3029,7 +3055,7 @@ fn gpui_inner_scroller_clamps_at_its_end_and_chains_to_the_page() {
         r#"
         .page { width: 320px; height: 2000px; }
         .scroller { width: 200px; height: 100px; overflow-y: auto; }
-        .item { height: 50px; }
+        .item { height: 50px; flex-shrink: 0; }
         "#,
     );
     let js = format!(
@@ -3045,7 +3071,7 @@ fn gpui_inner_scroller_clamps_at_its_end_and_chains_to_the_page() {
         globalThis.__bnDispatch = function() {{ return 0; }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
+        div = Tag::View as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "gpui_clamp.js").expect("eval");
     host.build_scene(320.0, 480.0, 1.0);
@@ -3074,7 +3100,7 @@ fn legacy_select_has_no_native_picker_or_options_menu() {
     let mut host = BakeDesktopHost::new(380., 600., 1.);
     let select = unsafe {
         let root = host.document().root;
-        let node = host.document_mut().create_node(Tag::Select);
+        let node = host.document_mut().create_custom_node(bake_core::custom_view::CUSTOM_TYPE_SELECT);
         host.document_mut().set_custom_payload(node, r#"{"options":[{"value":"a","label":"Apple"}]}"#);
         host.document_mut().insert_node(root, node, std::ptr::null_mut());
         node
@@ -3092,12 +3118,12 @@ fn programmatic_inner_scroll_stops_at_the_end_of_the_padding_box() {
     host.load_stylesheet(
         "body { margin: 0 }
          .list { box-sizing: border-box; height: 200px; overflow: auto; padding: 10px 12px; border: 2px solid black; }
-         .rows { height: 680px; }",
+         .rows { height: 680px; flex-shrink: 0; }",
     );
     unsafe {
         let doc = host.document_mut();
-        let list = doc.create_node(Tag::Div);
-        let rows = doc.create_node(Tag::Div);
+        let list = doc.create_node(Tag::View);
+        let rows = doc.create_node(Tag::View);
         doc.set_attr(list, "data-testid", Some("list"));
         doc.set_class_list(list, "list");
         doc.set_class_list(rows, "rows");
@@ -3119,8 +3145,8 @@ fn scrolling_rows_clip_to_the_padding_box_inside_the_list_border() {
     );
     let list = unsafe {
         let doc = host.document_mut();
-        let list = doc.create_node(Tag::Div);
-        let rows = doc.create_node(Tag::Div);
+        let list = doc.create_node(Tag::View);
+        let rows = doc.create_node(Tag::View);
         doc.set_class_list(list, "list");
         doc.set_class_list(rows, "rows");
         doc.insert_node(list, rows, std::ptr::null_mut());
@@ -3151,7 +3177,7 @@ fn viewport_fixed_button_escapes_scroller_and_hits_above_later_content() {
         let doc = host.document_mut();
         let root = doc.root;
         let mut add = |parent, class| {
-            let child = doc.create_node(Tag::Div);
+            let child = doc.create_node(Tag::View);
             doc.set_class_list(child, class);
             doc.insert_node(parent, child, std::ptr::null_mut());
             child
@@ -3196,7 +3222,7 @@ fn translatez_transform_establishes_fixed_containing_block_in_gpui_scene() {
         let doc = host.document_mut();
         let root = doc.root;
         let mut add = |parent, class| {
-            let child = doc.create_node(Tag::Div);
+            let child = doc.create_node(Tag::View);
             doc.set_class_list(child, class);
             doc.insert_node(parent, child, std::ptr::null_mut());
             child
@@ -3261,7 +3287,7 @@ fn gpui_rounded_overflow_hidden_clips_child_corners() {
         __bn.insert(root, card, null);
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
+        div = Tag::View as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "clip_corners.js")
         .expect("eval clip_corners.js");
@@ -3312,8 +3338,8 @@ fn gpui_scene_propagates_background_smoothing_and_preserved_spaces_to_text() {
         __bn.insert(root, btn, null);
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        span = Tag::Span as u32,
+        div = Tag::View as u32,
+        span = Tag::Text as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "text_bg_ws.js")
         .expect("eval text_bg_ws.js");
@@ -3384,6 +3410,7 @@ fn gpui_opacity_group_preblends_foreground_over_solid_backdrop() {
         r#"
         var root = __bn.root();
         var btn = __bn.create({button});
+        __bn.attr(btn, "role", "button");
         __bn.className(btn, "btn");
         var lbl = __bn.create({span});
         __bn.className(lbl, "lbl");
@@ -3392,8 +3419,8 @@ fn gpui_opacity_group_preblends_foreground_over_solid_backdrop() {
         __bn.insert(root, btn, null);
         __bn.commit();
         "#,
-        button = Tag::Button as u32,
-        span = Tag::Span as u32,
+        button = Tag::View as u32,
+        span = Tag::Text as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "opacity_group.js")
         .expect("eval opacity_group.js");
@@ -3401,7 +3428,7 @@ fn gpui_opacity_group_preblends_foreground_over_solid_backdrop() {
     let btn_rec = scene
         .records
         .iter()
-        .find(|r| r.tag == Tag::Button)
+        .find(|r| r.tag == Tag::View)
         .expect("Disabled button record");
     let grp = btn_rec
         .opacity_group
@@ -3602,14 +3629,14 @@ fn gpui_a11y_exposes_host_painted_header_and_tabbar_items() {
             return true;
         }};
         var root = __bn.root();
-        var hdr = __bn.create({header});
+        var hdr = __bn.createCustom({header});
         __bn.customPayload(hdr, JSON.stringify({{
             title: "Mail",
             leftItems: [{{ id: "back", title: "Back" }}],
             rightItems: [{{ id: "compose", title: "Compose", disabled: false }}, {{ id: "off", title: "Off", disabled: true }}]
         }}));
         __bn.insert(root, hdr, null);
-        var tabbar = __bn.create({tabbar});
+        var tabbar = __bn.createCustom({tabbar});
         __bn.customPayload(tabbar, JSON.stringify({{
             selected: "inbox",
             tabs: [
@@ -3621,8 +3648,8 @@ fn gpui_a11y_exposes_host_painted_header_and_tabbar_items() {
         __bn.insert(root, tabbar, null);
         __bn.commit();
         "#,
-        header = Tag::NativeHeader as u32,
-        tabbar = Tag::NativeTabBar as u32,
+        header = bake_core::custom_view::CUSTOM_TYPE_HEADER,
+        tabbar = bake_core::custom_view::CUSTOM_TYPE_TABBAR,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "gpui_a11y_chrome.js")
         .expect("eval chrome a11y test");
@@ -3694,11 +3721,11 @@ fn gpui_baked_first_frame_and_live_js_follow_font_scale() {
     unsafe {
         build_doc.load_stylesheet(css);
         let root = build_doc.root;
-        let rem_box = build_doc.create_baked_node(Tag::Div);
+        let rem_box = build_doc.create_baked_node(Tag::View);
         build_doc.set_class_list(rem_box, "rem-box");
         build_doc.insert_node(root, rem_box, std::ptr::null_mut());
 
-        let px_box = build_doc.create_baked_node(Tag::Div);
+        let px_box = build_doc.create_baked_node(Tag::View);
         build_doc.set_class_list(px_box, "px-box");
         build_doc.insert_node(root, px_box, std::ptr::null_mut());
 

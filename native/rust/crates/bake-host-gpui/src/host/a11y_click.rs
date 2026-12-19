@@ -213,7 +213,7 @@ mod host_tests {
                 var n = __bn.create(tag);
                 __bn.className(n, cls);
                 __bn.attr(n, "aria-label", id);
-                if (mask) __bn.handlers(n, mask);
+                if (mask) {{ __bn.attr(n, "role", "button"); __bn.handlers(n, mask); }}
                 __bn.insert(root, n, null);
                 names[__bn.key(n)] = id;
                 return n;
@@ -228,8 +228,8 @@ mod host_tests {
             }};
             __bn.commit();
             "#,
-            button = Tag::Button as u32,
-            div = Tag::Div as u32,
+            button = Tag::View as u32,
+            div = Tag::View as u32,
             mask = HANDLER_POINTER | HANDLER_PRESS,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "a11y_click_triggers.js")
@@ -298,7 +298,7 @@ mod host_tests {
             add({input}, "field", 0);
             add({div}, "text", 0);
             add({div}, "trigger", {pointer} | {press});
-            add({button}, "hidden", {press});
+            __bn.attr(add({button}, "hidden", {press}), "role", "button");
             add({div}, "cover", 0, "cover");
             add({div}, "spacer", 0, "spacer");
             add({div}, "fixed", {pointer} | {press}, "fixed");
@@ -310,9 +310,9 @@ mod host_tests {
             }};
             __bn.commit();
             "#,
-            div = Tag::Div as u32,
-            input = Tag::Input as u32,
-            button = Tag::Button as u32,
+            div = Tag::View as u32,
+            input = Tag::TextInput as u32,
+            button = Tag::View as u32,
             pointer = HANDLER_POINTER,
             press = HANDLER_PRESS,
         );

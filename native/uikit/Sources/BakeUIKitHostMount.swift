@@ -186,7 +186,6 @@ extension BakeUIKitHost {
 
   // Called only after a Rust entry point returns. A recycled ID cannot bind a replacement view.
   func flushBindings() {
-    resolveNativeChrome()
     let bindings = pendingBindings
     pendingBindings.removeAll(keepingCapacity: true)
     guard let doc = docPtr else { return }

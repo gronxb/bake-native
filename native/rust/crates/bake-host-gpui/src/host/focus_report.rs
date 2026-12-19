@@ -216,6 +216,7 @@ mod host_tests {
             var city = make({input}, "city");
             var zip = make({input}, "zip");
             var next = make({button}, "next");
+            __bn.attr(next, "role", "button");
             __bn.handlers(next, {press});
             globalThis.__bnDispatch = function(key, type, payload, extra) {{
                 if (type === "focus" || type === "blur" || type === "press") console.log("ev=" + type + "@" + names[key]);
@@ -225,7 +226,7 @@ mod host_tests {
             __bn.commit();
             "#,
             input = Tag::TextInput as u32,
-            button = Tag::Button as u32,
+            button = Tag::View as u32,
             press = HANDLER_PRESS,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "focus_report.js")
@@ -251,7 +252,7 @@ mod host_tests {
             }};
             __bn.commit();
             "#,
-            input = Tag::Input as u32,
+            input = Tag::TextInput as u32,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "focus_report_fields.js")
             .expect("eval");

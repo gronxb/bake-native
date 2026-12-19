@@ -88,6 +88,8 @@ extension BakeUIKitHost {
   }
 
   func createCustomView(kind: UInt32, customTypeId: UInt32) -> UIView {
+    if customTypeId == BAKE_CUSTOM_TYPE_HEADER { return createView(kind: BAKE_VIEW_KIND_HEADER) }
+    if customTypeId == BAKE_CUSTOM_TYPE_TABBAR { return createView(kind: BAKE_VIEW_KIND_TABBAR) }
     if let custom = BakeNativeCustomViewRegistry.shared.create(typeId: customTypeId) {
       if let cv = custom as? BakeNativeCustomView {
         cv.onCustomEvent = { [weak self, weak custom] event, json in

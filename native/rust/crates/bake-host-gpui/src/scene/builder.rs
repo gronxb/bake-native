@@ -27,7 +27,7 @@ pub unsafe fn find_open_sheet_node(doc: &Doc) -> Option<*mut Node> {
             return;
         }
         let node = &*n;
-        if node.kind == Tag::Dialog
+        if node.kind == Tag::Modal
             && node.get_attr("open").is_some()
             && !node.element_state.contains(bake_css::ElementState::MODAL)
             && !doc.overlays.is_open(n)
@@ -212,7 +212,7 @@ mod tests {
         use crate::native_host::GpuiNativeHost;
         let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
         unsafe {
-            let label = doc.create_baked_node(Tag::Label);
+            let label = doc.create_baked_node(Tag::View);
             (*label).computed.display = DISPLAY_FLEX;
             let text_node = doc.create_baked_node(Tag::Text);
             (*text_node).parent = label;

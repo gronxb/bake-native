@@ -190,10 +190,12 @@ mod tests {
         let mut host = BakeDesktopHost::new(400.0, 800.0, 1.0);
         unsafe {
             let root = host.doc.root;
-            let edit = host.doc.create_node(Tag::Button);
-            let other = host.doc.create_node(Tag::Button);
-            let sheet = host.doc.create_node(Tag::Dialog);
-            let field = host.doc.create_node(Tag::Input);
+            let edit = host.doc.create_node(Tag::View);
+            host.doc.set_attr(edit, "role", Some("button"));
+            let other = host.doc.create_node(Tag::View);
+            host.doc.set_attr(other, "role", Some("button"));
+            let sheet = host.doc.create_node(Tag::Modal);
+            let field = host.doc.create_node(Tag::TextInput);
             host.doc.set_attr(field, "type", Some("text"));
             host.doc.insert_node(sheet, field, std::ptr::null_mut());
             for node in [edit, other, sheet] {

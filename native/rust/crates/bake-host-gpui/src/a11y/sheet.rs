@@ -99,7 +99,7 @@ mod tests {
         use bake_core::tags::Tag;
         let mut host = crate::host::BakeDesktopHost::new(400.0, 800.0, 1.0);
         host.load_stylesheet(
-            "body { margin: 0 } dialog { position: absolute; inset: auto 0 0 0; box-sizing: border-box; height: 200px; border: 0; padding: 20px } button { width: 80px; height: 40px }",
+            "body { margin: 0 } bake-modal { position: absolute; inset: auto 0 0 0; box-sizing: border-box; height: 200px; border: 0; padding: 20px } [role=button] { width: 80px; height: 40px }",
         );
         let js = format!(
             r#"
@@ -108,6 +108,7 @@ mod tests {
             __bn.attr(sheet, "open", "");
             __bn.attr(sheet, "aria-label", "Edit name");
             var done = __bn.create({button});
+            __bn.attr(done, "role", "button");
             __bn.attr(done, "aria-label", "Done");
             __bn.handlers(done, {press});
             __bn.insert(sheet, done, null);
@@ -119,8 +120,8 @@ mod tests {
             }};
             __bn.commit();
             "#,
-            dialog = Tag::Dialog as u32,
-            button = Tag::Button as u32,
+            dialog = Tag::Modal as u32,
+            button = Tag::View as u32,
             press = bake_core::style_keys::HANDLER_PRESS,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "a11y_sheet.js")
@@ -166,17 +167,19 @@ mod tests {
         use bake_core::tags::Tag;
         let mut host = crate::host::BakeDesktopHost::new(400.0, 800.0, 1.0);
         host.load_stylesheet(
-            "body { margin: 0 } button { display: block; width: 80px; height: 40px }",
+            "body { margin: 0 } [role=button] { display: block; width: 80px; height: 40px }",
         );
         let js = format!(
             r#"
             var root = __bn.root();
             var page = __bn.create({button});
+            __bn.attr(page, "role", "button");
             __bn.attr(page, "aria-label", "Open");
             __bn.insert(root, page, null);
             var dialog = __bn.create({dialog});
             __bn.attr(dialog, "aria-label", "Note");
             var close = __bn.create({button});
+            __bn.attr(close, "role", "button");
             __bn.attr(close, "aria-label", "Close");
             __bn.insert(dialog, close, null);
             __bn.insert(root, dialog, null);
@@ -184,8 +187,8 @@ mod tests {
             __bn.showModal(dialog);
             __bn.commit();
             "#,
-            dialog = Tag::Dialog as u32,
-            button = Tag::Button as u32,
+            dialog = Tag::Modal as u32,
+            button = Tag::View as u32,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "a11y_modal_layer.js")
             .expect("eval");

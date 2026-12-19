@@ -60,7 +60,7 @@ pub(super) unsafe fn build_node_content(
         VIEW_KIND_CUSTOM | VIEW_KIND_VIDEO => {
             if let Some(frame) = n.custom.as_ref().and_then(|c| c.canvas.as_ref()) {
                 PaintContent::Canvas(frame.clone())
-            } else if n.kind == Tag::Chart {
+            } else if n.kind == Tag::Custom && n.custom_type_id() == bake_core::custom_view::CUSTOM_TYPE_CHART {
                 PaintContent::Chart {
                     points: n
                         .custom
@@ -317,17 +317,17 @@ mod tests {
             );
             let root = doc.root;
 
-            let pw1 = doc.create_node(Tag::P);
+            let pw1 = doc.create_node(Tag::Text);
             doc.set_attr(pw1, "class", Some("pw"));
             doc.set_text(pw1, "Hello\n");
             doc.insert_node(root, pw1, std::ptr::null_mut());
 
-            let pw2 = doc.create_node(Tag::P);
+            let pw2 = doc.create_node(Tag::Text);
             doc.set_attr(pw2, "class", Some("pw"));
             doc.set_text(pw2, "Hello\n\n");
             doc.insert_node(root, pw2, std::ptr::null_mut());
 
-            let pl1 = doc.create_node(Tag::P);
+            let pl1 = doc.create_node(Tag::Text);
             doc.set_attr(pl1, "class", Some("pl"));
             doc.set_text(pl1, "Hello\n   ");
             doc.insert_node(root, pl1, std::ptr::null_mut());

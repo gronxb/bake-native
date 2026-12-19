@@ -101,13 +101,13 @@ fn find_by_spec(root: *mut Node, spec: &str) -> *mut Node {
                 if trimmed == needle {
                     let is_interactive = matches!(
                         (*node).kind,
-                        Tag::Button | Tag::Pressable | Tag::A | Tag::Input | Tag::Textarea | Tag::TextInput
+                        Tag::TextInput | Tag::Switch | Tag::Slider
                     ) || ((*node).handlers & HANDLER_PRESS) != 0
                         || (*node).attributes.iter().any(|(k, v)| {
                             k == "role"
                                 && matches!(
                                     v.as_str(),
-                                    "button" | "tab" | "combobox" | "menuitem" | "option"
+                                    "button" | "link" | "tab" | "combobox" | "menuitem" | "option"
                                 )
                         });
                     if is_interactive && interactive_hit.is_null() {

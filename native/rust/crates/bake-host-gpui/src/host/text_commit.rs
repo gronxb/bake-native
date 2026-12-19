@@ -75,6 +75,7 @@ mod tests {
             __bn.attr(field, "type", "text");
             __bn.insert(root, field, null);
             var area = __bn.create({textarea});
+            __bn.attr(area, "multiline", "true");
             __bn.insert(root, area, null);
             globalThis.__bnDispatch = function(key, type, payload, extra) {{
                 if (type !== "change" && type !== "submit" && type !== "input") return 0;
@@ -83,8 +84,8 @@ mod tests {
             }};
             __bn.commit();
             "#,
-            input = Tag::Input as u32,
-            textarea = Tag::Textarea as u32,
+            input = Tag::TextInput as u32,
+            textarea = Tag::TextInput as u32,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "text_commit.js")
             .expect("eval");
