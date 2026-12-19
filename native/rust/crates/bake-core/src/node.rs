@@ -85,6 +85,7 @@ pub struct Node {
     pub computed: StyleComputed,
     /// Optional compositor-bypass direct transform/opacity overrides (survive restyles).
     pub direct_transform: Option<crate::style::Transform2D>,
+    pub direct_transform_origin: Option<(f32, f32)>,
     pub direct_opacity: Option<f32>,
 
     // Content & specialized payloads
@@ -117,6 +118,8 @@ pub struct Node {
     pub handlers: u32,
     pub layout_id: LayoutNodeId,
     pub applied: Applied,
+    /// Valid only alongside an applied matrix. Recreating a view clears that matrix.
+    pub(crate) applied_transform_origin: Option<(f32, f32)>,
     pub dirty: u16,
 
     /// Tree link (+1 if attached) + JS handle (+1 if held by JSI NativeState).
@@ -160,6 +163,7 @@ impl Node {
             container_size: None,
             computed,
             direct_transform: None,
+            direct_transform_origin: None,
             direct_opacity: None,
             text: None,
             balanced_text: None,
@@ -178,6 +182,7 @@ impl Node {
             handlers: 0,
             layout_id,
             applied: Applied::default(),
+            applied_transform_origin: None,
             dirty: DIRTY_INITIAL,
             refs: AtomicU32::new(initial_refs),
             release_queue,
@@ -236,26 +241,25 @@ impl Node {
     /// Resolved host view kind taking `<input type="...">` control kinds and CSS `overflow: auto|scroll`
     /// into account (RC-5, RC-7, RC-11).
     pub fn effective_view_kind(&self) -> u32 {
-        if self.kind == Tag::Input {
-            if let Some(ctrl) = &self.control {
-                if matches!(
-                    ctrl.kind,
-                    ControlKind::Checkbox
-                        | ControlKind::Radio
-                        | ControlKind::Toggle
-                        | ControlKind::Slider
-                        | ControlKind::Select
-                        | ControlKind::Progress
-                        | ControlKind::Meter
-                        | ControlKind::Spinner
-                        | ControlKind::Date
-                        | ControlKind::Time
-                        | ControlKind::DateTime
-                        | ControlKind::Color
-                ) {
-                    return VIEW_KIND_CONTROL;
-                }
-            }
+        if self.kind == Tag::Input
+            && let Some(ctrl) = &self.control
+            && matches!(
+                ctrl.kind,
+                ControlKind::Checkbox
+                    | ControlKind::Radio
+                    | ControlKind::Toggle
+                    | ControlKind::Slider
+                    | ControlKind::Select
+                    | ControlKind::Progress
+                    | ControlKind::Meter
+                    | ControlKind::Spinner
+                    | ControlKind::Date
+                    | ControlKind::Time
+                    | ControlKind::DateTime
+                    | ControlKind::Color
+            )
+        {
+            return VIEW_KIND_CONTROL;
         }
         let mut base = self.kind.host_view_kind();
         if base == VIEW_KIND_TEXT
@@ -276,6 +280,9 @@ impl Node {
 }
 
 /// Mark `node` with `bits` and bubble `DIRTY_SUBTREE` up to root.
+///
+/// # Safety
+/// A non-null node and its parent chain must be live and exclusively accessible.
 pub unsafe fn mark_dirty(node: *mut Node, bits: u16) {
     if node.is_null() {
         return;

@@ -89,18 +89,17 @@ impl<H: NativeHostConfig> Doc<H> {
                     }
                     if (*node).style.get(StyleKey::Overflow).is_none()
                         && (*node).style.get(StyleKey::OverflowY).is_none()
+                        && let Some(ov_y) = self.css.root_overflow_y()
                     {
-                        if let Some(ov_y) = self.css.root_overflow_y() {
-                            resolved.overflow_y = ov_y;
-                        }
+                        resolved.overflow_y = ov_y;
                     }
                     if self.css.root_direction() == 1 {
                         resolved.inherited.direction = 1;
                     }
-                    if (*node).style.get(StyleKey::FontSize).is_none() {
-                        if let Some(body_fs) = self.css.body_font_size() {
-                            resolved.inherited.font_size = body_fs;
-                        }
+                    if (*node).style.get(StyleKey::FontSize).is_none()
+                        && let Some(body_fs) = self.css.body_font_size()
+                    {
+                        resolved.inherited.font_size = body_fs;
                     }
                     // `body`'s margin: Chromium lays the page out inside it (8px unless reset).
                     if let Some([t, r, bm, l]) = self.css.body_margin() {
@@ -257,21 +256,23 @@ impl<H: NativeHostConfig> Doc<H> {
 
             if let Some(dt) = (*node).direct_transform {
                 new_computed.transform = dt;
+                if let Some(origin) = (*node).direct_transform_origin {
+                    new_computed.set_direct_origin(origin);
+                }
             } else if let Some(prev_frame) = (*node).applied.frame {
                 if let Some(t) =
                     resolve_inline_percent_transform(node, prev_frame.w, prev_frame.h, eff_root_font_size)
                 {
                     new_computed.transform = t;
-                } else if let Some(css_ref) = (*node).css_computed.as_deref() {
-                    if crate::css_bridge::css_transform_has_percent(&css_ref.transform)
-                        && !crate::css_bridge::inline_has_transform(&(*node).style)
-                    {
-                        new_computed.transform = crate::css_bridge::transform_from_css_ops(
-                            &css_ref.transform,
-                            prev_frame.w,
-                            prev_frame.h,
-                        );
-                    }
+                } else if let Some(css_ref) = (*node).css_computed.as_deref()
+                    && crate::css_bridge::css_transform_has_percent(&css_ref.transform)
+                    && !crate::css_bridge::inline_has_transform(&(*node).style)
+                {
+                    new_computed.transform = crate::css_bridge::transform_from_css_ops(
+                        &css_ref.transform,
+                        prev_frame.w,
+                        prev_frame.h,
+                    );
                 }
             }
             if let Some(do_) = (*node).direct_opacity {
@@ -422,11 +423,11 @@ impl<H: NativeHostConfig> Doc<H> {
                 let eff = bake_css::Rgba::new(c.r, c.g, c.b, (c.a * ph.opacity).clamp(0.0, 1.0));
                 Some(crate::text_extras::rgba_to_argb_u32(eff))
             });
-            if let Some(ctrl) = (*node).control.as_mut() {
-                if ctrl.placeholder_color_argb != next_ph {
-                    ctrl.placeholder_color_argb = next_ph;
-                    (*node).dirty |= DIRTY_CONTROL | DIRTY_VISUAL;
-                }
+            if let Some(ctrl) = (*node).control.as_mut()
+                && ctrl.placeholder_color_argb != next_ph
+            {
+                ctrl.placeholder_color_argb = next_ph;
+                (*node).dirty |= DIRTY_CONTROL | DIRTY_VISUAL;
             }
         }
         if (*node).kind == Tag::Svg

@@ -191,6 +191,12 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     translationBase = nil
   }
 
+  func applyDirectOpacity(_ opacity: Float) {
+    lastVisual?.opacity = opacity
+    alpha = BakeBackdropBlurLogic.clampedViewOpacity(opacity)
+    if bakeHasSuperlayerDecorations(self) { bakeLayoutOuterRing(of: self) }
+  }
+
   func applyDirectTransform(_ t: bake_transform2d, ox: CGFloat, oy: CGFloat) {
     let anchor = BakeViewTransformMath.anchorPoint(oxPercent: ox, oyPercent: oy)
     let originChanged = anchor.x != directOriginX || anchor.y != directOriginY

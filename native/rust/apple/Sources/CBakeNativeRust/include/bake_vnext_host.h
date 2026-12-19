@@ -197,6 +197,9 @@ typedef struct BakeVNextDoc BakeVNextDoc;
 BakeVNextDoc *bake_vnext_doc_new(const BakeCHostVTable *, void *root_view);
 void bake_vnext_doc_free(BakeVNextDoc *);
 bake_node *bake_vnext_doc_root(BakeVNextDoc *);
+/* Use the full generational ID supplied to set_handlers. The result is borrowed
+ * until removal or doc_free. Unknown and expired IDs return NULL. */
+bake_node *bake_vnext_doc_node_by_id(BakeVNextDoc *, uint64_t id);
 bake_commit_stats bake_vnext_doc_commit(BakeVNextDoc *, float w, float h);
 int32_t bake_vnext_doc_load_baked(BakeVNextDoc *, const uint8_t *, size_t);
 void bake_vnext_doc_set_environment(BakeVNextDoc *, uint8_t dark, float dpr, uint8_t rtl,
@@ -206,6 +209,13 @@ void bake_vnext_node_set_transform_direct(BakeVNextDoc *, bake_node *, const Bak
                                           float ox, float oy);
 void bake_vnext_node_set_opacity_direct(BakeVNextDoc *, bake_node *, float opacity);
 void bake_vnext_node_list_scroll_to(BakeVNextDoc *, bake_node *, float offset, uint8_t animated);
+/* Enqueue feedback until the current Rust call returns. Viewport dimensions
+ * come from layout. Report the offset and virtual content extent separately. */
+void bake_vnext_doc_set_scroll_offset(BakeVNextDoc *, bake_node *, float x, float y);
+void bake_vnext_doc_set_list_content_size(BakeVNextDoc *, bake_node *list, float width, float height);
+/* slot_view is the native child view handle. A negative row unbinds it. */
+void bake_vnext_doc_set_list_slot_layout(BakeVNextDoc *, bake_node *list, void *slot_view,
+                                         int32_t row, float x, float y);
 
 /* The store copies all inputs. Callbacks are synchronous, non-reentrant, and
  * borrow their data until return. Serialize access and invalidate before free
@@ -246,6 +256,9 @@ BakePrefetchStoreHandle *bake_prefetch_store_new(const BakePrefetchCallbacks *);
 void bake_prefetch_store_free(BakePrefetchStoreHandle *);
 /* Returns a transport ID or zero for invalid input. */
 uint64_t bake_prefetch_store_start(BakePrefetchStoreHandle *, const BakePrefetchRequest *);
+/* Returns 1 if the transport accepted the replacement headers, otherwise 0. */
+uint8_t bake_prefetch_store_set_refreshed_headers(BakePrefetchStoreHandle *, uint64_t transport_id,
+                                                 const BakePrefetchHeader *, size_t);
 /* 0 miss, 1 replayed, 2 attached. Supply the requesting stream's headers in declared. */
 uint8_t bake_prefetch_store_claim(BakePrefetchStoreHandle *, const BakePrefetchRequest *, uint32_t stream);
 /* Returns the transport ID to cancel, or zero. */

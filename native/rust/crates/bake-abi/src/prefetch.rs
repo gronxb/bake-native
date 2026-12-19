@@ -166,6 +166,10 @@ impl Store {
     }
 }
 
+/// # Safety
+/// A non-null callback table must be aligned and readable. Its contents are copied.
+/// Keep callbacks and context valid through free. Serialize calls on one thread.
+/// Callbacks must not unwind, reenter, free the store or retain borrowed payloads.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_new(callbacks: *const Callbacks) -> *mut Store {
     Box::into_raw(Box::new(Store {
@@ -174,6 +178,9 @@ pub unsafe extern "C" fn bake_prefetch_store_new(callbacks: *const Callbacks) ->
     }))
 }
 
+/// # Safety
+/// Pass null or a live owned store exactly once after invalidation and after all
+/// calls and transport notifications have stopped. Keep the context alive until return.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_free(store: *mut Store) {
     if !store.is_null() {
@@ -181,6 +188,9 @@ pub unsafe extern "C" fn bake_prefetch_store_free(store: *mut Store) {
     }
 }
 
+/// # Safety
+/// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
+/// The request and nonempty nested slices must be aligned, readable and stable during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_start(
     store: *mut Store,
@@ -195,6 +205,31 @@ pub unsafe extern "C" fn bake_prefetch_store_start(
     store.inner.start(meta).0
 }
 
+/// # Safety
+/// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
+/// Nonempty header and byte slices must be aligned, readable and stable during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_prefetch_store_set_refreshed_headers(
+    store: *mut Store,
+    transport_id: u64,
+    ptr: *const Header,
+    len: usize,
+) -> u8 {
+    let Some(store) = store.as_mut() else {
+        return 0;
+    };
+    let Some(headers) = (Headers { ptr, len }).pairs() else {
+        return 0;
+    };
+    store
+        .inner
+        .set_refreshed_headers(PrefetchId(transport_id), headers)
+        .into()
+}
+
+/// # Safety
+/// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
+/// The request and nonempty nested slices must be aligned, readable and stable during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_claim(
     store: *mut Store,
@@ -228,6 +263,8 @@ pub unsafe extern "C" fn bake_prefetch_store_claim(
     result
 }
 
+/// # Safety
+/// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_cancel_stream(store: *mut Store, stream: u32) -> u64 {
     store
@@ -236,6 +273,9 @@ pub unsafe extern "C" fn bake_prefetch_store_cancel_stream(store: *mut Store, st
         .map_or(0, |id| id.0)
 }
 
+/// # Safety
+/// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
+/// The head and nonempty nested slices must be aligned, readable and stable during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_on_head(
     store: *mut Store,
@@ -260,6 +300,9 @@ pub unsafe extern "C" fn bake_prefetch_store_on_head(
     store.send(event);
 }
 
+/// # Safety
+/// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
+/// A nonempty chunk must be readable and immutable for len bytes during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_on_chunk(
     store: *mut Store,
@@ -274,6 +317,8 @@ pub unsafe extern "C" fn bake_prefetch_store_on_chunk(
     store.send(event);
 }
 
+/// # Safety
+/// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_on_complete(store: *mut Store, id: u64) {
     if let Some(store) = store.as_mut() {
@@ -282,6 +327,9 @@ pub unsafe extern "C" fn bake_prefetch_store_on_complete(store: *mut Store, id: 
     }
 }
 
+/// # Safety
+/// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
+/// A nonempty message must be readable and immutable for its byte length during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_on_error(store: *mut Store, id: u64, message: Bytes) {
     if let Some(store) = store.as_mut() {
@@ -292,6 +340,9 @@ pub unsafe extern "C" fn bake_prefetch_store_on_error(store: *mut Store, id: u64
     }
 }
 
+/// # Safety
+/// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
+/// Run before free. Abort and error callbacks may run synchronously.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_invalidate_all(store: *mut Store) {
     let Some(store) = store.as_mut() else { return };
@@ -329,6 +380,82 @@ mod tests {
     }
     unsafe extern "C" fn abort(ctx: *mut c_void, id: u64) {
         (*ctx.cast::<Log>()).aborted.push(id);
+    }
+
+    #[test]
+    fn refresh_after_start_copies_bytes_and_teardown_drains_callbacks_once() {
+        let mut log = Log::default();
+        unsafe {
+            let store = bake_prefetch_store_new(&Callbacks {
+                ctx: std::ptr::from_mut(&mut log).cast(),
+                abort: Some(abort),
+                error: Some(data),
+                chunk: Some(data),
+                ..Callbacks::default()
+            });
+            let mut request = Request {
+                method: "GET".into(),
+                canonical_url: "https://example.org/".into(),
+                ttl_ms: 60000,
+                ..Request::default()
+            };
+            let id = bake_prefetch_store_start(store, &request);
+            let header = Header {
+                name: "X-Version".into(),
+                value: "new".into(),
+            };
+            request.declared = Headers {
+                ptr: &header,
+                len: 1,
+            };
+            assert_eq!(bake_prefetch_store_claim(store, &request, 7), 0);
+            assert_eq!(
+                bake_prefetch_store_set_refreshed_headers(store, id, std::ptr::null(), 0),
+                1
+            );
+            {
+                let owned = String::from("new");
+                let updated = Header {
+                    name: "x-version".into(),
+                    value: owned.as_str().into(),
+                };
+                assert_eq!(
+                    bake_prefetch_store_set_refreshed_headers(store, id, &updated, 1),
+                    1
+                );
+            }
+            let bad = Bytes {
+                ptr: [255u8].as_ptr(),
+                len: 1,
+            };
+            let malformed = Header {
+                name: header.name,
+                value: bad,
+            };
+            assert_eq!(
+                bake_prefetch_store_set_refreshed_headers(store, id, &malformed, 1),
+                0
+            );
+            request.declared.ptr = &malformed;
+            assert_eq!(bake_prefetch_store_start(store, &request), 0);
+            request.declared.ptr = &header;
+            assert_eq!(
+                bake_prefetch_store_set_refreshed_headers(store, id, &header, usize::MAX),
+                0
+            );
+            assert_eq!(bake_prefetch_store_claim(store, &request, 7), 2);
+            bake_prefetch_store_on_chunk(store, id, bad.ptr, usize::MAX);
+            bake_prefetch_store_invalidate_all(store);
+            bake_prefetch_store_invalidate_all(store);
+            bake_prefetch_store_on_complete(store, id);
+            assert_eq!(
+                bake_prefetch_store_set_refreshed_headers(store, id, &header, 1),
+                0
+            );
+            bake_prefetch_store_free(store);
+        }
+        assert_eq!(log.aborted.len(), 1);
+        assert_eq!(log.events, [(7, b"invalidated".to_vec())]);
     }
 
     #[test]

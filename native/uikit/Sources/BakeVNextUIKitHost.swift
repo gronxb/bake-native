@@ -30,7 +30,7 @@ final class BakeVNextUIKitHost {
   var bundleDirectory: URL?
   let slots = NSMapTable<UIView, BakeCollectionList>.weakToWeakObjects()
   let lists = NSHashTable<BakeCollectionList>.weakObjects()
-  var pendingSticky: [ObjectIdentifier: BakeStickyConstraint] = [:]
+  var stickyBindings: [ObjectIdentifier: StickyBinding] = [:]
 
   func makeVTable() -> BakeCHostVTable {
     var table = BakeCHostVTable()
@@ -47,7 +47,7 @@ final class BakeVNextUIKitHost {
       MainActor.assumeIsolated {
         let released = Unmanaged<UIView>.fromOpaque(ptr).takeRetainedValue()
         let owner = host(ctx)
-        owner.pendingSticky.removeValue(forKey: ObjectIdentifier(released))
+        owner.sticky(released, nil)
         owner.slots.removeObject(forKey: released)
         if let list = released as? BakeCollectionList { owner.lists.remove(list) }
       }
@@ -83,9 +83,22 @@ final class BakeVNextUIKitHost {
       guard let v = view(ptr), let transform else { return }
       BakeVNextUIKitHost.transform(v, transform.pointee, ox, oy)
     }
-    table.set_transform_direct = table.set_transform
+    table.set_transform_direct = { @MainActor _, ptr, transform, ox, oy in
+      guard let v = view(ptr), let transform else { return }
+      BakeVNextUIKitHost.withoutAnimations {
+        BakeVNextUIKitHost.transform(v, transform.pointee, ox, oy)
+      }
+    }
     table.set_opacity_direct = { @MainActor _, ptr, opacity in
-      view(ptr)?.layer.opacity = opacity
+      guard let v = view(ptr) else { return }
+      BakeVNextUIKitHost.withoutAnimations {
+        if let box = v as? BakeView {
+          box.applyDirectOpacity(opacity)
+        } else {
+          v.layer.opacity = opacity
+          if bakeHasSuperlayerDecorations(v) { bakeLayoutOuterRing(of: v) }
+        }
+      }
     }
     table.set_text = { _, ptr, runs in
       MainActor.assumeIsolated {

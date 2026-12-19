@@ -49,6 +49,7 @@ extension BakeVNextUIKitHost {
   }
 
   func insert(_ child: UIView, into parent: UIView, at index: Int) {
+    defer { refreshSticky(in: child) }
     if let list = parent as? BakeCollectionList {
       slots.setObject(list, forKey: child)
       list.registerSlot(child, at: index)
@@ -63,17 +64,15 @@ extension BakeVNextUIKitHost {
       container.addSubview(child)
     }
     (container as? BakeScrollView)?.markContentSizeDirty()
-    if !pendingSticky.isEmpty { attachSticky(in: child) }
   }
 
   func remove(_ child: UIView, from parent: UIView) {
+    defer { refreshSticky(in: child) }
     if let list = parent as? BakeCollectionList {
       slots.removeObject(forKey: child)
       list.unregisterSlot(child)
       return
     }
-    if child.bakeHasStickyConstraint { sticky(child, nil) }
-    pendingSticky.removeValue(forKey: ObjectIdentifier(child))
     child.removeFromSuperview()
     (parent as? BakeScrollView)?.markContentSizeDirty()
   }
@@ -88,14 +87,30 @@ extension BakeVNextUIKitHost {
     list?.onSlotMeasuredExtent(v, size: rect.size)
   }
 
-  private func attachSticky(in v: UIView) {
-    if let constraint = pendingSticky[ObjectIdentifier(v)] { sticky(v, constraint) }
-    for child in v.subviews where !pendingSticky.isEmpty { attachSticky(in: child) }
+  struct StickyBinding {
+    let constraint: BakeStickyConstraint
+    weak var owner: BakeScrollView?
+  }
+
+  // A subtree move can change the outermost scroll view even when the nearest
+  // one stays put. Retain the constraint while waiting for a new ancestor.
+  private func refreshSticky(in v: UIView) {
+    guard !stickyBindings.isEmpty else { return }
+    if let binding = stickyBindings[ObjectIdentifier(v)] {
+      sticky(v, binding.constraint)
+    }
+    for child in v.subviews { refreshSticky(in: child) }
   }
 
   func sticky(_ v: UIView, _ constraint: BakeStickyConstraint?) {
     let key = ObjectIdentifier(v)
-    let fixed = constraint.map { BakeEventFlagDecoder.isFixedPosition(edgeMask: $0.edge_mask) } ?? false
+    let old = stickyBindings[key]?.owner
+    guard let constraint, constraint.edge_mask != 0 else {
+      stickyBindings.removeValue(forKey: key)
+      old?.setSticky(view: v, constraint: nil)
+      return
+    }
+    let fixed = BakeEventFlagDecoder.isFixedPosition(edgeMask: constraint.edge_mask)
     var ancestor = v.superview
     var nearest: BakeScrollView?
     var outermost: BakeScrollView?
@@ -106,11 +121,17 @@ extension BakeVNextUIKitHost {
       }
       ancestor = parent.superview
     }
-    let old = v.bakeIsFixedPosition ? outermost : nearest
     let next = fixed ? outermost : nearest
     if old !== next { old?.setSticky(view: v, constraint: nil) }
-    pendingSticky[key] = next == nil ? constraint : nil
+    stickyBindings[key] = StickyBinding(constraint: constraint, owner: next)
     next?.setSticky(view: v, constraint: constraint)
+  }
+
+  static func withoutAnimations(_ update: () -> Void) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    defer { CATransaction.commit() }
+    UIView.performWithoutAnimation(update)
   }
 
   static func transform(_ v: UIView, _ t: BakeTransform2D, _ ox: Float, _ oy: Float) {

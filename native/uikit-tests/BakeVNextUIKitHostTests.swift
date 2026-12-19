@@ -97,6 +97,167 @@ final class BakeVNextUIKitHostTests: XCTestCase {
 
   #if canImport(UIKit)
   @MainActor
+  func testDeclarativeOpacityRestoresBoxAndClippedOuterRing() throws {
+    let owner = BakeVNextUIKitHost()
+    let parent = UIView()
+    let box = BakeView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+    parent.addSubview(box)
+    defer { withExtendedLifetime((parent, owner)) {} }
+    let table = owner.makeVTable()
+    let ptr = Unmanaged.passUnretained(box).toOpaque()
+    var visual = BakeResolvedVisual()
+    visual.opacity = 1
+    visual.overflow_clip = true
+    visual.border_curve = 0x02
+    visual.border_width = 2
+    visual.border_argb = 0xff0000ff
+    table.set_visual?(table.ctx, ptr, &visual)
+    let ring = try XCTUnwrap(bakeAuxState(for: box, create: false)?.outerRingLayer)
+    XCTAssertTrue(ring.superlayer === parent.layer)
+    table.set_opacity_direct?(table.ctx, ptr, 0.25)
+    XCTAssertEqual(box.layer.opacity, 0.25)
+    XCTAssertEqual(ring.opacity, 0.25)
+    table.set_visual?(table.ctx, ptr, &visual)
+    XCTAssertEqual(box.layer.opacity, 1)
+    XCTAssertEqual(ring.opacity, 1)
+  }
+
+  @MainActor
+  func testDirectWritesAddNoAnimationsInsideUIKitAnimation() {
+    let owner = BakeVNextUIKitHost()
+    defer { withExtendedLifetime(owner) {} }
+    let table = owner.makeVTable()
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    window.isHidden = false
+    defer { window.isHidden = true }
+    for view in [BakeView(), UIView()] {
+      window.addSubview(view)
+      view.frame = CGRect(x: 0, y: 0, width: 80, height: 40)
+      view.layer.removeAllAnimations()
+      CATransaction.begin()
+      CATransaction.setDisableActions(false)
+      UIView.animate(withDuration: 1) {
+        let ptr = Unmanaged.passUnretained(view).toOpaque()
+        var t = BakeTransform2D(a: 2, b: 0, c: 0, d: 2, tx: 6, ty: 3)
+        table.set_transform_direct?(table.ctx, ptr, &t, 20, 80)
+        table.set_opacity_direct?(table.ctx, ptr, 0.4)
+      }
+      XCTAssertFalse(CATransaction.disableActions())
+      CATransaction.commit()
+      XCTAssertEqual(view.layer.opacity, 0.4)
+      XCTAssertEqual(view.layer.transform.m11, 2)
+      XCTAssertEqual(view.layer.animationKeys() ?? [], [])
+    }
+  }
+
+  @MainActor
+  func testSwitchInputOnlyAndOrderedInputChange() {
+    let owner = BakeVNextUIKitHost()
+    let toggle = UISwitch()
+    let input = UInt32(BAKE_HANDLER_INPUT)
+    let change = UInt32(BAKE_HANDLER_CHANGE)
+    var events: [String] = []
+    owner.onEvent = { id, name, value, payload in
+      XCTAssertEqual(id, 12)
+      XCTAssertEqual(value, 1)
+      XCTAssertEqual(payload as? String, "true")
+      events.append(name)
+    }
+    toggle.isOn = true
+    owner.bind(toggle, id: 12, mask: input)
+    toggle.sendActions(for: .valueChanged)
+    XCTAssertEqual(events, ["input"])
+    events.removeAll()
+    owner.bind(toggle, id: 12, mask: input | change)
+    toggle.sendActions(for: .valueChanged)
+    XCTAssertEqual(events, ["input", "change"])
+  }
+
+  @MainActor
+  func testSliderCommitsOncePerEndAndRebindingRemovesOldActions() {
+    let owner = BakeVNextUIKitHost()
+    let slider = BakeVNextSlider()
+    slider.maximumValue = 10
+    slider.step = 2
+    let input = UInt32(BAKE_HANDLER_INPUT)
+    let change = UInt32(BAKE_HANDLER_CHANGE)
+    var events: [String] = []
+    owner.onEvent = { _, name, value, _ in events.append("\(name) \(Int(value))") }
+    let endings: [UIControl.Event] = [.touchUpInside, .touchUpOutside, .touchCancel]
+    for end in endings {
+      owner.bind(slider, id: 9, mask: input | change)
+      events.removeAll()
+      slider.value = 3.8
+      slider.sendActions(for: .valueChanged)
+      slider.value = 6.2
+      slider.sendActions(for: .valueChanged)
+      XCTAssertEqual(events, ["input 4", "input 6"])
+      slider.sendActions(for: end)
+      XCTAssertEqual(events, ["input 4", "input 6", "change 6"])
+    }
+    owner.bind(slider, id: 9, mask: input)
+    events.removeAll()
+    slider.sendActions(for: .valueChanged)
+    for end in endings { slider.sendActions(for: end) }
+    XCTAssertEqual(events, ["input 6"])
+  }
+
+  @MainActor
+  func testStickySubtreeMovesBetweenScrollOwnersAndClears() {
+    let owner = BakeVNextUIKitHost()
+    let outer = BakeScrollView()
+    let inner = BakeScrollView()
+    let other = BakeScrollView()
+    for scroll in [outer, inner, other] {
+      scroll.frame = CGRect(x: 0, y: 0, width: 200, height: 100)
+      scroll.contentSize = CGSize(width: 200, height: 900)
+    }
+    let wrapper = BakeView()
+    let sticky = BakeView()
+    let fixed = BakeView()
+    var top = BakeStickyConstraint()
+    top.edge_mask = 1
+    top.limit_h = 900
+    var pin = BakeStickyConstraint()
+    pin.edge_mask = 16
+    owner.sticky(sticky, top)
+    owner.sticky(fixed, pin)
+    owner.insert(sticky, into: wrapper, at: 0)
+    owner.insert(fixed, into: wrapper, at: 1)
+    inner.contentOffset.y = 30
+    outer.contentOffset.y = 60
+    other.contentOffset.y = 90
+    owner.insert(wrapper, into: inner, at: 0)
+    owner.insert(inner, into: outer, at: 0)
+    XCTAssertEqual(sticky.bakeStickyOffset.y, 30)
+    XCTAssertEqual(fixed.bakeStickyOffset.y, 60)
+    inner.applyStickyOffsets()
+    XCTAssertEqual(fixed.bakeStickyOffset.y, 60)
+    owner.remove(wrapper, from: inner)
+    XCTAssertEqual(sticky.bakeStickyOffset, .zero)
+    XCTAssertEqual(fixed.bakeStickyOffset, .zero)
+    owner.insert(wrapper, into: other, at: 0)
+    outer.applyStickyOffsets()
+    inner.applyStickyOffsets()
+    XCTAssertEqual(sticky.bakeStickyOffset.y, 90)
+    XCTAssertEqual(fixed.bakeStickyOffset.y, 90)
+    owner.insert(wrapper, into: inner, at: 0)
+    other.applyStickyOffsets()
+    XCTAssertEqual(sticky.bakeStickyOffset.y, 30)
+    XCTAssertEqual(fixed.bakeStickyOffset.y, 60)
+    owner.sticky(fixed, top)
+    outer.applyStickyOffsets()
+    XCTAssertEqual(fixed.bakeStickyOffset.y, 30)
+    owner.sticky(sticky, nil)
+    owner.sticky(fixed, nil)
+    owner.insert(wrapper, into: other, at: 0)
+    inner.applyStickyOffsets()
+    XCTAssertFalse(sticky.bakeHasStickyConstraint)
+    XCTAssertEqual(sticky.bakeStickyOffset, .zero)
+    XCTAssertEqual(fixed.bakeStickyOffset, .zero)
+  }
+
+  @MainActor
   func testListRecyclesSlotsAndDirectUpdatesReachLayer() throws {
     let owner = BakeVNextUIKitHost()
     defer { withExtendedLifetime(owner) {} }

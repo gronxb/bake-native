@@ -243,6 +243,72 @@ fn direct_gpu_and_fixed_text_never_relayout() {
 }
 
 #[test]
+fn pivot_only_style_changes_reach_the_host() {
+    unsafe {
+        let mut doc = direct();
+        let root = doc.root;
+        let n = append(&mut doc, root, Tag::View);
+        doc.set_style(n, StyleKey::TranslateX, 17., UNIT_POINT);
+        doc.commit(320., 480.);
+        let view = doc.host.views[&MockHostConfig::ROOT_ID].children[0];
+        for x in [0., 25., 100., -10.] {
+            doc.set_style(n, StyleKey::TransformOriginX, x, UNIT_POINT);
+            doc.commit(320., 480.);
+            let (t, ox, oy) = doc.host.views[&view].transform.unwrap();
+            assert_eq!((t.tx, ox, oy), (17., x as f32, 50.));
+        }
+    }
+}
+
+#[test]
+fn direct_origin_survives_deferral_and_restyle_until_the_style_reclaims_it() {
+    unsafe {
+        for (x, y) in [(0., 100.), (35., 70.), (-20., 125.)] {
+            let mut doc = direct();
+            let root = doc.root;
+            let n = append(&mut doc, root, Tag::View);
+            doc.set_style(n, StyleKey::TranslateX, 17., UNIT_POINT);
+            doc.set_style(n, StyleKey::TransformOriginY, 15., UNIT_POINT);
+            let t = Transform2D {
+                tx: 17.,
+                ..Transform2D::IDENTITY
+            };
+            assert!(!doc.set_transform_direct_with_origin(n, t, x, y));
+            doc.commit(320., 480.);
+            let view = doc.host.views[&MockHostConfig::ROOT_ID].children[0];
+            let expected = |ox, oy| Some((t.into(), ox, oy));
+            assert_eq!(doc.host.views[&view].transform, expected(x, y));
+            let runs = doc.layout_runs;
+            for (pivot, opacity) in [((x + 5., y), 0.5), ((x + 5., y - 5.), 0.75)] {
+                let (ox, oy) = pivot;
+                let before = doc.host.direct_gpu_calls;
+                for _ in 0..2 {
+                    assert!(doc.set_transform_direct_with_origin(n, t, ox, oy));
+                }
+                assert_eq!(doc.host.direct_gpu_calls, before + 1);
+                assert_eq!(doc.host.views[&view].transform, expected(ox, oy));
+                doc.set_style(n, StyleKey::Opacity, opacity, UNIT_POINT);
+                doc.commit(320., 480.);
+                assert_eq!((*n).computed.transform_origin_pct(320., 480.), pivot);
+                assert_eq!(doc.host.views[&view].transform, expected(ox, oy));
+            }
+            assert_eq!(doc.layout_runs, runs);
+            // The declared translation is unchanged. Only the pivot needs restoring.
+            doc.set_style(n, StyleKey::TranslateX, 17., UNIT_POINT);
+            doc.commit(320., 480.);
+            assert_eq!(doc.host.views[&view].transform, expected(50., 15.));
+            assert!((*n).direct_transform_origin.is_none());
+            assert!(doc.set_transform_direct_with_origin(n, t, x, y));
+            doc.set_style(n, StyleKey::TranslateX, 23., UNIT_POINT);
+            doc.commit(320., 480.);
+            let (matrix, ox, oy) = doc.host.views[&view].transform.unwrap();
+            assert_eq!((matrix.tx, ox, oy), (23., 50., 15.));
+            assert!((*n).direct_transform_origin.is_none());
+        }
+    }
+}
+
+#[test]
 fn snapshot_preserves_calls_and_views() {
     unsafe {
         let mut source = direct();

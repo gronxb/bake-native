@@ -156,16 +156,30 @@ extension BakeVNextUIKitHost {
       if flags.wantsChange || flags.wantsSliderInput || flags.wantsPress {
         control.addAction(UIAction(identifier: actionID) { [weak control] _ in
           if let toggle = control as? UISwitch {
-            let value: Double = toggle.isOn ? 1 : 0
-            if flags.wantsPress { send("press", value, ["checked": toggle.isOn]) }
-            if flags.wantsChange { send("change", value, String(toggle.isOn)) }
+            let checked = toggle.isOn
+            let value: Double = checked ? 1 : 0
+            if flags.wantsPress { send("press", value, ["checked": checked]) }
+            if flags.wantsInput { send("input", value, String(checked)) }
+            if flags.wantsChange { send("change", value, String(checked)) }
           } else if let slider = control as? BakeVNextSlider {
             slider.snap()
             let value = Double(slider.value)
             if flags.wantsSliderInput { send("input", value, String(value)) }
-            if flags.wantsChange { send("change", value, String(value)) }
           }
         }, for: .valueChanged)
+      }
+      if let slider = control as? BakeVNextSlider {
+        let commitID = UIAction.Identifier("BakeVNext.commit")
+        let end: UIControl.Event = [.touchUpInside, .touchUpOutside, .touchCancel]
+        slider.removeAction(identifiedBy: commitID, for: end)
+        if flags.wantsChange {
+          slider.addAction(UIAction(identifier: commitID) { [weak slider] _ in
+            guard let slider else { return }
+            slider.snap()
+            let value = Double(slider.value)
+            send("change", value, String(value))
+          }, for: end)
+        }
       }
     }
     switch v {
