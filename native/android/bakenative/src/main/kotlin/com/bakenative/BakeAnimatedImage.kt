@@ -73,9 +73,6 @@ internal class BakeAnimatedDrawable(
     internal val currentFrameIndex: Int
         get() = frameIndex
 
-    internal val frameCount: Int
-        get() = data.frames.size
-
     private fun scheduleNext() {
         if (!running || data.frames.size <= 1) return
         val delay = data.frames[frameIndex].delayMs.coerceAtLeast(10L)
@@ -176,7 +173,6 @@ internal object BakeAnimatedImageDecoder {
     private const val CHUNK_FDAT = 0x66644154
     private const val CHUNK_IEND = 0x49454E44
 
-    private const val DISPOSE_NONE = 0
     private const val DISPOSE_BACKGROUND = 1
     private const val DISPOSE_PREVIOUS = 2
 

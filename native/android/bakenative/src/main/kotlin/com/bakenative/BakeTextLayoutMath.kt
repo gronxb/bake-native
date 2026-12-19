@@ -101,12 +101,6 @@ internal object BakeTextLayoutMath {
         return (wb shl 32) or hb
     }
 
-    fun unpackFirstFloat(packed: Long): Float =
-        java.lang.Float.intBitsToFloat((packed ushr 32).toInt())
-
-    fun unpackSecondFloat(packed: Long): Float =
-        java.lang.Float.intBitsToFloat((packed and 0xFFFFFFFFL).toInt())
-
     fun firstPrivateUseCodePoint(text: String): Int {
         var i = 0
         val n = text.length

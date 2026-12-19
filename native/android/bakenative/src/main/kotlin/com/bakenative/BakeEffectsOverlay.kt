@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.TextPaint
 import java.nio.ByteBuffer
-import kotlin.math.abs
 
 /** Box shadows, outlines and complex gradients rasterized by bake_core::paint_effects. */
 internal class BakeEffectsOverlay {
@@ -143,20 +142,4 @@ internal fun drawBakeTextShadows(
         drawRun(canvas, shadowPaint, s.dxPx, s.dyPx)
     }
     shadowPaint.maskFilter = null
-}
-
-internal fun textShadowSpecsEqual(a: List<BakeTextShadow>, b: List<BakeTextShadow>): Boolean {
-    if (a.size != b.size) return false
-    for (i in a.indices) {
-        val sa = a[i]
-        val sb = b[i]
-        if (sa.colorArgb != sb.colorArgb ||
-            abs(sa.dxPx - sb.dxPx) > 1e-4f ||
-            abs(sa.dyPx - sb.dyPx) > 1e-4f ||
-            abs(sa.blurPx - sb.blurPx) > 1e-4f
-        ) {
-            return false
-        }
-    }
-    return true
 }

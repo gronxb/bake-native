@@ -190,13 +190,6 @@ internal object BakeFontRegistry {
         }
     }
 
-    @Synchronized
-    fun hasCustomFamilies(): Boolean = rulesByFamily.isNotEmpty()
-
-    @Synchronized
-    fun hasFamily(family: String): Boolean =
-        rulesByFamily.containsKey(family.lowercase(Locale.US))
-
     /**
      * Resolves a CSS `font-family` stack against registered `@font-face` rules.
      * Returns `null` when no custom rule in the stack matches (letting callers fall back to

@@ -33,8 +33,6 @@ internal object BakeStickyHelper {
     fun state(view: View): BakeViewTransformState =
         states.getOrPut(view) { BakeViewTransformState() }
 
-    fun stateOrNull(view: View): BakeViewTransformState? = states[view]
-
     fun activeAnimationMatrix(view: View): Matrix? =
         if (states.isEmpty()) null else states[view]?.takeIf { it.useMatrix }?.animMatrix
 

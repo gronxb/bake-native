@@ -9,18 +9,6 @@ internal object BakeHitTestLogic {
         width > 0 && height > 0 && x >= 0f && y >= 0f && x < width.toFloat() && y < height.toFloat()
 
     /**
-     * Returns true when sibling z-levels differ and cannot be visited in plain reverse child order.
-     */
-    fun hasNonUniformZ(zValues: FloatArray): Boolean {
-        if (zValues.size <= 1) return false
-        val first = zValues[0]
-        for (i in 1 until zValues.size) {
-            if (zValues[i] != first) return true
-        }
-        return false
-    }
-
-    /**
      * Returns child indices ordered front-to-back: descending by [zValues], breaking ties by
      * descending child index (matching CSS paint order and Android's Z-sorted touch dispatch).
      */

@@ -6,6 +6,11 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class BakeTextLayoutMathTest {
+    private fun BakeTextLayoutMath.unpackFirstFloat(packed: Long): Float =
+        java.lang.Float.intBitsToFloat((packed ushr 32).toInt())
+
+    private fun BakeTextLayoutMath.unpackSecondFloat(packed: Long): Float =
+        java.lang.Float.intBitsToFloat((packed and 0xFFFFFFFFL).toInt())
 
     @Test
     fun chromiumBaselineFloorsHalfLeading() {

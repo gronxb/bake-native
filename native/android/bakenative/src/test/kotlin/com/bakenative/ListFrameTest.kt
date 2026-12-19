@@ -24,4 +24,42 @@ class ListFrameTest {
         list.applyFrame(8, 130, 382, 130)
         assertEquals(listOf(8, 130, 374, 0), listOf(list.left, list.top, list.width, list.height))
     }
+
+    @Test
+    fun deferredLayoutUsesFinalConfigAndIndexBeforeProcessingReentrantCommands() {
+        val context = RuntimeEnvironment.getApplication()
+        val list = BakeRecyclerList(context)
+        val density = context.resources.displayMetrics.density
+        val width = (200 * density).toInt()
+        val height = (100 * density).toInt()
+        repeat(8) { list.registerSlotDeferred(it, BakeView(context)) }
+        var queued = false
+        list.setBindHandlers(onBind = { _, _ ->
+            if (!queued) {
+                queued = true
+                list.queueScrollToIndex(2, 2, false)
+            }
+        }, onUnbind = null)
+        // Queue in reverse order. A bind during layout queues work for the next flush.
+        list.queueScrollToIndex(1, 5, false)
+        list.queueScrollTo(50f, 0f, false)
+        list.queueListConfig(20, 50f, true)
+        list.queuePrepend(1, 3)
+        list.queueListFlags(LIST_FLAG_DYNAMIC_HEIGHT)
+        list.applyFrameDeferred(0, 0, width, height)
+        list.flushPendingUpdates()
+        assertEquals(20, list.metrics.itemCount)
+        assertEquals(LIST_FLAG_DYNAMIC_HEIGHT, list.metrics.flags)
+        assertEquals(200f, list.metrics.viewportExtentDp, 1f)
+        assertEquals(250f, list.currentScrollOffsetDp().first, 1f)
+        assertEquals(0f, list.currentScrollOffsetDp().second, 0f)
+
+        list.flushPendingUpdates()
+        assertEquals(100f, list.currentScrollOffsetDp().first, 1f)
+        list.queuePrepend(1, 3)
+        list.queueScrollToIndex(2, 7, false)
+        list.flushPendingUpdates()
+        assertEquals(20, list.metrics.itemCount)
+        assertEquals(100f, list.currentScrollOffsetDp().first, 1f)
+    }
 }
