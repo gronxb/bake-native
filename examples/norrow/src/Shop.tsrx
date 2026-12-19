@@ -1,3 +1,4 @@
+import { Image, Pressable, Text, View } from '@bake-native/octane';
 import { CATEGORIES, POPULAR, PRODUCTS, groupN, money } from './data.js';
 import { refresh$, updated$, refreshNow } from './store.tsrx';
 import { Art } from './Art.tsrx';
@@ -11,19 +12,19 @@ import { IconAlert, IconSearch, IconTruck } from './Icons.tsrx';
 
 export function ProductCard(props) @{
   const p = props.product;
-  <div class="pcard" role="button" aria-label={p.name + ', ' + money(p.price)} onClick={() => props.onOpen(p)}>
-    <div class="tile"><Photo art={p.art} /></div>
-    <div>
-      <p class="pcard-name">{p.name}</p>
-      <p class="pcard-maker">{p.maker}</p>
-    </div>
-    <p class="price">
-      <span>{money(p.price)}</span>
+  <Pressable class="pcard" accessibilityRole="button" accessibilityLabel={p.name + ', ' + money(p.price)} onPress={() => props.onOpen(p)}>
+    <View class="tile"><Photo art={p.art} /></View>
+    <View>
+      <Text class="pcard-name">{p.name}</Text>
+      <Text class="pcard-maker">{p.maker}</Text>
+    </View>
+    <Text class="price">
+      <Text>{money(p.price)}</Text>
       @if (p.was) {
-        <span class="was">{'was ' + money(p.was)}</span>
+        <Text class="was">{'was ' + money(p.was)}</Text>
       }
-    </p>
-  </div>
+    </Text>
+  </Pressable>
 }
 
 export function Shop(props) @{
@@ -31,102 +32,83 @@ export function Shop(props) @{
   const loading = props.loading;
 
   <>
-    <style>
-      .banner { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-2) var(--s-3) var(--s-3);
-        background: var(--accent); border-radius: var(--r-lg); color: var(--on-accent); }
-      .banner-body { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); }
-      .banner-eyebrow { font-size: var(--t-caption); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--on-accent-2); }
-      .banner-title { font-size: var(--t-title); font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
-      .banner-btn { margin-top: var(--s-1); background: var(--on-accent); border-color: var(--on-accent); color: var(--accent); }
-      .banner-photo { width: 104px; height: 128px; object-fit: cover; border-radius: var(--r-md); flex-shrink: 0; }
 
-      .cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-1); }
-      .cat { display: flex; flex-direction: column; align-items: center; gap: var(--s-half); cursor: pointer; }
-      .cat .tile { width: 100%; height: 72px; }
-      .cat-label { font-size: var(--t-label); font-weight: 500; }
-
-      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3) var(--s-2); }
-      .perk { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2); border: 1px solid var(--border); border-radius: var(--r-lg); }
-      .perk-text { display: flex; flex-direction: column; gap: var(--s-half); }
-      .perk-title { font-size: var(--t-body); font-weight: 600; }
-    </style>
-
-    <div class="search" role="button" aria-label="Search products" onClick={() => props.onBrowse('all')}>
+    <Pressable class="search" accessibilityRole="button" accessibilityLabel="Search products" onPress={() => props.onBrowse('all')}>
       <IconSearch size={18} />
-      <span class="search-text">{'Search ' + groupN(PRODUCTS.length) + ' products'}</span>
-    </div>
+      <Text class="search-text">{'Search ' + groupN(PRODUCTS.length) + ' products'}</Text>
+    </Pressable>
 
     @if (refresh === 'error') {
-      <div class="notice" role="alert">
+      <View class="notice" accessibilityRole="alert">
         <IconAlert class="icon notice-icon" />
-        <p class="notice-text">Couldn't refresh the shop. You're seeing the prices from your last visit.</p>
-        <div role="button" class="btn btn-sm" onClick={refreshNow}><span>Try again</span></div>
-      </div>
+        <Text class="notice-text">Couldn't refresh the shop. You're seeing the prices from your last visit.</Text>
+        <Pressable accessibilityRole="button" class="btn btn-sm" onPress={refreshNow}><Text>Try again</Text></Pressable>
+      </View>
     }
 
     @if (loading) {
       <>
         <Sk h={176} r="16px" />
-        <div class="cats">
-          <div class="sk-col"><Sk h={72} r="12px" /><Sk h={14} /></div>
-          <div class="sk-col"><Sk h={72} r="12px" /><Sk h={14} /></div>
-          <div class="sk-col"><Sk h={72} r="12px" /><Sk h={14} /></div>
-          <div class="sk-col"><Sk h={72} r="12px" /><Sk h={14} /></div>
-        </div>
-        <div class="section">
-          <div class="section-head">
-            <div class="sk-col">
+        <View class="cats">
+          <View class="sk-col"><Sk h={72} r="12px" /><Sk h={14} /></View>
+          <View class="sk-col"><Sk h={72} r="12px" /><Sk h={14} /></View>
+          <View class="sk-col"><Sk h={72} r="12px" /><Sk h={14} /></View>
+          <View class="sk-col"><Sk h={72} r="12px" /><Sk h={14} /></View>
+        </View>
+        <View class="section">
+          <View class="section-head">
+            <View class="sk-col">
               <Sk w="160px" h={18} />
               <Sk w="104px" h={13} />
-            </div>
+            </View>
             <Sk w="48px" h={14} />
-          </div>
+          </View>
           <GridSkeleton count={4} />
-        </div>
+        </View>
       </>
     } @else {
       <>
-        <section class="banner" aria-label="Winter edit">
-          <div class="banner-body">
-            <p class="banner-eyebrow">The winter edit</p>
-            <p class="banner-title">Warm layers, made to last.</p>
-            <div role="button" class="btn btn-sm banner-btn" onClick={() => props.onBrowse('wear')}><span>Shop the edit</span></div>
-          </div>
-          <img class="banner-photo" src={HERO} alt="" />
-        </section>
+        <View class="banner" accessibilityLabel="Winter edit">
+          <View class="banner-body">
+            <Text class="banner-eyebrow">The winter edit</Text>
+            <Text class="banner-title">Warm layers, made to last.</Text>
+            <Pressable accessibilityRole="button" class="btn btn-sm banner-btn" onPress={() => props.onBrowse('wear')}><Text>Shop the edit</Text></Pressable>
+          </View>
+          <Image class="banner-photo" source={HERO} alt="" />
+        </View>
 
-        <div class="cats">
+        <View class="cats">
           @for (const c of CATEGORIES; key c.id) {
-            <div class="cat" role="button" aria-label={'Browse ' + c.label} onClick={() => props.onBrowse(c.id)}>
+            <Pressable class="cat" accessibilityRole="button" accessibilityLabel={'Browse ' + c.label} onPress={() => props.onBrowse(c.id)}>
               // bake-allow aot-template-program -- four fixed tiles, each a different line drawing (Art's @switch): no one row shape holds them
-              <div class="tile"><Art art={c.art} size={40} /></div>
-              <p class="cat-label">{c.label as string}</p>
-            </div>
+              <View class="tile"><Art art={c.art} size={40} /></View>
+              <Text class="cat-label">{c.label as string}</Text>
+            </Pressable>
           }
-        </div>
+        </View>
 
-        <section class="section" aria-label="Popular this week">
-          <div class="section-head">
-            <div>
-              <h3 class="section-title">Popular this week</h3>
-              <p class="muted">{updated$}</p>
-            </div>
-            <p class="link" role="button" onClick={() => props.onBrowse('all')}>See all</p>
-          </div>
-          <div class="grid">
+        <View class="section" accessibilityLabel="Popular this week">
+          <View class="section-head">
+            <View>
+              <Text accessibilityRole="heading" class="section-title">Popular this week</Text>
+              <Text class="muted">{updated$}</Text>
+            </View>
+            <Pressable class="link" accessibilityRole="button" onPress={() => props.onBrowse('all')}>See all</Pressable>
+          </View>
+          <View class="grid">
             @for (const p of POPULAR; key p.id) {
               <ProductCard product={p} onOpen={props.onOpen} />
             }
-          </div>
-        </section>
+          </View>
+        </View>
 
-        <div class="perk">
+        <View class="perk">
           <IconTruck />
-          <div class="perk-text">
-            <p class="perk-title">Free delivery over $50</p>
-            <p class="muted">Returns are free within 30 days</p>
-          </div>
-        </div>
+          <View class="perk-text">
+            <Text class="perk-title">Free delivery over $50</Text>
+            <Text class="muted">Returns are free within 30 days</Text>
+          </View>
+        </View>
       </>
     }
   </>

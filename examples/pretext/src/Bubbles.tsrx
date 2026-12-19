@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/octane';
 import { useState, useEffect, useRef } from 'octane';
 import { Notice } from './Notice.tsrx';
 import { useRect } from './use-rect.tsrx';
@@ -67,15 +68,14 @@ export function Bubbles() @{
   @if (error) {
     <Notice message={error} />
   } @else {
-  <div class="bb-page" ref={page.ref} onLayout={page.onLayout}>
-    <div class="bb-controls">
-      <div class="bb-row">
-        <p class="label">Chat width</p>
-        <p class="value">{chatWidth + ' px'}</p>
-      </div>
-      <div
+  <View class="bb-page" onLayout={page.onLayout}>
+    <View class="bb-controls">
+      <View class="bb-row">
+        <Text class="label">Chat width</Text>
+        <Text class="value">{chatWidth + ' px'}</Text>
+      </View>
+      <View
         class="slider"
-        ref={slider.ref}
         onLayout={slider.onLayout}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -88,52 +88,51 @@ export function Bubbles() @{
         onPointerUp={() => (track.current.drag = null)}
         onPointerCancel={() => (track.current.drag = null)}
       >
-        <div class="slider-rail"></div>
-        <div class="slider-fill" style={{ width: fraction * trackW + 'px' }}></div>
-        <div class="slider-thumb" style={{ left: fraction * trackW - 12 + 'px' }}></div>
-      </div>
+        <View class="slider-rail"></View>
+        <View class="slider-fill" style={{ width: fraction * trackW + 'px' }}></View>
+        <View class="slider-thumb" style={{ left: fraction * trackW - 12 + 'px' }}></View>
+      </View>
       @if (result) {
-        <div class="bb-stats">
-          <p class="stat">{'relayout ' + relayout.toFixed(2) + ' ms'}</p>
-          <p class="stat">{'prepare ' + prep.ms.toFixed(1) + ' ms'}</p>
-          <p class={mismatch ? 'stat stat-bad' : 'stat'}>{mismatch ? mismatch + ' line mismatches' : 'lines match'}</p>
-        </div>
+        <View class="bb-stats">
+          <Text class="stat">{'relayout ' + relayout.toFixed(2) + ' ms'}</Text>
+          <Text class="stat">{'prepare ' + prep.ms.toFixed(1) + ' ms'}</Text>
+          <Text class={mismatch ? 'stat stat-bad' : 'stat'}>{mismatch ? mismatch + ' line mismatches' : 'lines match'}</Text>
+        </View>
       }
-    </div>
-    <div class="bb-panels">
-      <section class="panel">
-        <p class="panel-title">CSS fit-content</p>
-        <p class="panel-metric">{result ? 'Wasted ' + Math.round(result.wasted).toLocaleString() + ' px²' : ' '}</p>
-        <div class="chat" style={{ width: chatWidth + 'px' }}>
+    </View>
+    <View class="bb-panels">
+      <View class="panel">
+        <Text class="panel-title">CSS fit-content</Text>
+        <Text class="panel-metric">{result ? 'Wasted ' + Math.round(result.wasted).toLocaleString() + ' px²' : ' '}</Text>
+        <View class="chat" style={{ width: chatWidth + 'px' }}>
           @for (const m of MESSAGES; key m.text) {
-            <div class={m.side === 'sent' ? 'bubble sent' : 'bubble recv'} style={{ maxWidth: bubbleMax + 'px' }}>
-              <p class="bubble-text">{m.text}</p>
-            </div>
+            <View class={m.side === 'sent' ? 'bubble sent' : 'bubble recv'} style={{ maxWidth: bubbleMax + 'px' }}>
+              <Text class="bubble-text">{m.text}</Text>
+            </View>
           }
-        </div>
-      </section>
-      <section class="panel">
-        <p class="panel-title">Pretext shrink-wrap</p>
-        <p class="panel-metric">Wasted 0 px²</p>
-        <div class="chat" style={{ width: chatWidth + 'px' }}>
+        </View>
+      </View>
+      <View class="panel">
+        <Text class="panel-title">Pretext shrink-wrap</Text>
+        <Text class="panel-metric">Wasted 0 px²</Text>
+        <View class="chat" style={{ width: chatWidth + 'px' }}>
           @for (const m of MESSAGES; key m.text) {
             <TightBubble m={m} width={result ? result.widths[MESSAGES.indexOf(m)].tightWidth : 0} max={bubbleMax} onHeight={(h) => check(MESSAGES.indexOf(m), h)} />
           }
-        </div>
-      </section>
-    </div>
-  </div>
+        </View>
+      </View>
+    </View>
+  </View>
   }
 }
 
 function TightBubble(props) @{
   const r = useRect((rect) => props.onHeight(rect.height));
-  <div
-    ref={r.ref}
+  <View
     onLayout={r.onLayout}
     class={props.m.side === 'sent' ? 'bubble sent' : 'bubble recv'}
     style={{ width: props.width ? props.width + 'px' : 'auto', maxWidth: props.max + 'px' }}
   >
-    <p class="bubble-text">{props.m.text}</p>
-  </div>
+    <Text class="bubble-text">{props.m.text}</Text>
+  </View>
 }

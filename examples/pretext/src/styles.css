@@ -46,7 +46,7 @@
 /* ---------- top bar ---------- */
 
 .bar {
-  display: flex;
+  display: flex; flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
@@ -69,7 +69,7 @@
 }
 
 .tabs {
-  display: flex;
+  display: flex; flex-direction: row;
   padding: 3px;
   border-radius: 10px;
   background-color: var(--chip);
@@ -120,12 +120,17 @@
   overflow: hidden;
   /* The stage is the screen: a drag on it moves an orb, it never scrolls or swipes back
      (pointer capture alone does not stop native panning, in Chromium either). */
-  touch-action: none;
+
 }
 
 .ed-orb {
   position: absolute;
 }
+.ed-glow-0 { box-shadow: 0 0 60px 15px rgba(196, 163, 90, 0.16); }
+.ed-glow-1 { box-shadow: 0 0 60px 15px rgba(100, 140, 255, 0.16); }
+.ed-glow-2 { box-shadow: 0 0 60px 15px rgba(232, 100, 130, 0.16); }
+.ed-glow-3 { box-shadow: 0 0 60px 15px rgba(80, 200, 140, 0.16); }
+.ed-glow-4 { box-shadow: 0 0 60px 15px rgba(150, 100, 220, 0.16); }
 
 /* The article before the first Pretext frame: CSS text, one column (Editorial.tsrx). */
 .ed-static {
@@ -234,7 +239,7 @@
 }
 
 .bb-row {
-  display: flex;
+  display: flex; flex-direction: row;
   justify-content: space-between;
 }
 
@@ -253,7 +258,7 @@
   height: 28px;
   margin-top: 6px;
   /* A horizontal drag sets the width; a vertical one still scrolls the page. */
-  touch-action: pan-y;
+
 }
 
 .slider-rail {
@@ -286,14 +291,14 @@
 }
 
 .bb-stats {
-  display: flex;
+  display: flex; flex-direction: row;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
 }
 
 .bb-panels {
-  display: flex;
+  display: flex; flex-direction: row;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 16px;
@@ -365,7 +370,7 @@
 }
 
 .ct-stats {
-  display: flex;
+  display: flex; flex-direction: row;
   flex-wrap: wrap;
   gap: 8px;
   padding: 8px 16px;
@@ -400,7 +405,7 @@
   position: absolute;
   left: 16px;
   right: 16px;
-  display: flex;
+  display: flex; flex-direction: row;
 }
 
 .ct-row.sent {
@@ -431,4 +436,9 @@ p {
   margin-top: 4px;
   font: 400 13px/18px system-ui;
   color: var(--muted);
+}
+
+@supports not (-bake-native: true) {
+  .ed-stage { touch-action: none; }
+  .slider { touch-action: pan-y; }
 }

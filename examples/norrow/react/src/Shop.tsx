@@ -1,3 +1,4 @@
+import { Image, Pressable, Text, View } from '@bake-native/react';
 import { CATEGORIES, POPULAR, PRODUCTS, groupN, money } from '../../src/data.js';
 import { refresh$, updated$, refreshNow, useSig, type Product } from './store';
 import { Art } from './Art';
@@ -12,19 +13,24 @@ import { IconAlert, IconSearch, IconTruck } from './Icons';
 
 export function ProductCard({ product: p, onOpen }: { product: Product; onOpen: (p: Product) => void }) {
   return (
-    <div className="pcard" role="button" aria-label={p.name + ', ' + money(p.price)} onClick={() => onOpen(p)}>
-      <div className="tile">
+    <Pressable
+      className="pcard"
+      accessibilityRole="button"
+      accessibilityLabel={p.name + ', ' + money(p.price)}
+      onPress={() => onOpen(p)}
+    >
+      <View className="tile">
         <Photo art={p.art} />
-      </div>
-      <div>
-        <p className="pcard-name">{p.name}</p>
-        <p className="pcard-maker">{p.maker}</p>
-      </div>
-      <p className="price">
-        <span>{money(p.price)}</span>
-        {p.was ? <span className="was">{'was ' + money(p.was)}</span> : null}
-      </p>
-    </div>
+      </View>
+      <View>
+        <Text className="pcard-name">{p.name}</Text>
+        <Text className="pcard-maker">{p.maker}</Text>
+      </View>
+      <Text className="price">
+        <Text>{money(p.price)}</Text>
+        {p.was ? <Text className="was">{'was ' + money(p.was)}</Text> : null}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -42,107 +48,114 @@ export function Shop({
 
   return (
     <>
-      <div className="search" role="button" aria-label="Search products" onClick={() => onBrowse('all')}>
+      <Pressable
+        className="search"
+        accessibilityRole="button"
+        accessibilityLabel="Search products"
+        onPress={() => onBrowse('all')}
+      >
         <IconSearch size={18} />
-        <span className="search-text">{'Search ' + groupN(PRODUCTS.length) + ' products'}</span>
-      </div>
+        <Text className="search-text">{'Search ' + groupN(PRODUCTS.length) + ' products'}</Text>
+      </Pressable>
 
       {refresh === 'error' && (
-        <div className="notice" role="alert">
+        <View className="notice" accessibilityRole="alert">
           <IconAlert className="icon notice-icon" />
-          <p className="notice-text">Couldn't refresh the shop. You're seeing the prices from your last visit.</p>
-          <div role="button" className="btn btn-sm" onClick={refreshNow}>
-            <span>Try again</span>
-          </div>
-        </div>
+          <Text className="notice-text">Couldn't refresh the shop. You're seeing the prices from your last visit.</Text>
+          <Pressable accessibilityRole="button" className="btn btn-sm" onPress={refreshNow}>
+            <Text>Try again</Text>
+          </Pressable>
+        </View>
       )}
 
       {loading ? (
         <>
-          <Sk h={176} r="16px" />
-          <div className="cats">
-            <div className="sk-col">
-              <Sk h={72} r="12px" />
+          <Sk h={176} r={16} />
+          <View className="cats">
+            <View className="sk-col">
+              <Sk h={72} r={12} />
               <Sk h={14} />
-            </div>
-            <div className="sk-col">
-              <Sk h={72} r="12px" />
+            </View>
+            <View className="sk-col">
+              <Sk h={72} r={12} />
               <Sk h={14} />
-            </div>
-            <div className="sk-col">
-              <Sk h={72} r="12px" />
+            </View>
+            <View className="sk-col">
+              <Sk h={72} r={12} />
               <Sk h={14} />
-            </div>
-            <div className="sk-col">
-              <Sk h={72} r="12px" />
+            </View>
+            <View className="sk-col">
+              <Sk h={72} r={12} />
               <Sk h={14} />
-            </div>
-          </div>
-          <div className="section">
-            <div className="section-head">
-              <div className="sk-col">
-                <Sk w="160px" h={18} />
-                <Sk w="104px" h={13} />
-              </div>
-              <Sk w="48px" h={14} />
-            </div>
+            </View>
+          </View>
+          <View className="section">
+            <View className="section-head">
+              <View className="sk-col">
+                <Sk w={160} h={18} />
+                <Sk w={104} h={13} />
+              </View>
+              <Sk w={48} h={14} />
+            </View>
             <GridSkeleton count={4} />
-          </div>
+          </View>
         </>
       ) : (
         <>
-          <section className="banner" aria-label="Winter edit">
-            <div className="banner-body">
-              <p className="banner-eyebrow">The winter edit</p>
-              <p className="banner-title">Warm layers, made to last.</p>
-              <div role="button" className="btn btn-sm banner-btn" onClick={() => onBrowse('wear')}>
-                <span>Shop the edit</span>
-              </div>
-            </div>
-            <img className="banner-photo" src={HERO} alt="" />
-          </section>
+          <View className="banner" accessibilityLabel="Winter edit">
+            <View className="banner-body">
+              <Text className="banner-eyebrow">The winter edit</Text>
+              <Text className="banner-title">Warm layers, made to last.</Text>
+              <Pressable accessibilityRole="button" className="btn btn-sm banner-btn" onPress={() => onBrowse('wear')}>
+                <Text>Shop the edit</Text>
+              </Pressable>
+            </View>
+            <Image className="banner-photo" source={HERO} alt="" />
+          </View>
 
-          <div className="cats">
+          <View className="cats">
             {CATEGORIES.map((c) => (
-              <div
+              <Pressable
                 className="cat"
                 key={c.id}
-                role="button"
-                aria-label={'Browse ' + c.label}
-                onClick={() => onBrowse(c.id)}
+                accessibilityRole="button"
+                accessibilityLabel={'Browse ' + c.label}
+                onPress={() => onBrowse(c.id)}
               >
-                <div className="tile">
+                <View className="tile">
                   <Art art={c.art} size={40} />
-                </div>
-                <p className="cat-label">{c.label}</p>
-              </div>
+                </View>
+                <Text className="cat-label">{c.label}</Text>
+              </Pressable>
             ))}
-          </div>
+          </View>
 
-          <section className="section" aria-label="Popular this week">
-            <div className="section-head">
-              <div>
-                <h3 className="section-title">Popular this week</h3>
-                <p className="muted">{updated}</p>
-              </div>
-              <p className="link" role="button" onClick={() => onBrowse('all')}>
+          <View className="section" accessibilityLabel="Popular this week">
+            <View className="section-head">
+              <View>
+                <Text accessibilityRole="heading" className="section-title">
+                  Popular this week
+                </Text>
+                <Text className="muted">{updated}</Text>
+              </View>
+              <Pressable className="link" accessibilityRole="button" onPress={() => onBrowse('all')}>
                 See all
-              </p>
-            </div>
-            <div className="grid">
+              </Pressable>
+            </View>
+            <View className="grid">
               {POPULAR.map((p: Product) => (
                 <ProductCard key={p.id} product={p} onOpen={onOpen} />
               ))}
-            </div>
-          </section>
+            </View>
+          </View>
 
-          <div className="perk">
+          <View className="perk">
             <IconTruck />
-            <div className="perk-text">
-              <p className="perk-title">Free delivery over $50</p>
-              <p className="muted">Returns are free within 30 days</p>
-            </div>
-          </div>
+            <View className="perk-text">
+              <Text className="perk-title">Free delivery over $50</Text>
+              <Text className="muted">Returns are free within 30 days</Text>
+            </View>
+          </View>
         </>
       )}
     </>

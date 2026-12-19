@@ -1,3 +1,4 @@
+@import '../react/src/norrow.css';
 /* Norrow design tokens and shared components.
    Black and white: white pages, near-black text, one accent that is the ink itself (black
    buttons in light, white in dark), neutral tiles behind every product drawing. One radius scale
@@ -43,7 +44,7 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 180ms;
   --base: 360ms;
-  color-scheme: light dark;
+
 }
 
 @media (prefers-color-scheme: dark) {
@@ -85,44 +86,44 @@ p, h1, h2, h3 { margin: 0; }
   font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
   font-size: var(--t-body);
   line-height: 1.4;
-  accent-color: var(--accent);
+
 }
 
 /* Tabs: an underline tab bar; the indicator slides. */
-.tabs { position: relative; display: flex; height: var(--control-h); border-bottom: 1px solid var(--border); }
+.tabs { position: relative; display: flex; flex-direction: row; height: var(--control-h); border-bottom: 1px solid var(--border); }
 .tab-thumb { position: absolute; left: 0; bottom: -1px; width: calc(100% / 3); height: 2px; background: var(--text);
   transition: transform var(--base) var(--ease); }
 .tab-thumb.at-browse { transform: translateX(100%); }
 .tab-thumb.at-orders { transform: translateX(200%); }
-.tab { flex: 1; display: flex; align-items: center; justify-content: center; font-size: var(--t-body); font-weight: 500;
-  color: var(--text-3); cursor: pointer; }
+.tab { flex: 1; display: flex; flex-direction: row; align-items: center; justify-content: center; font-size: var(--t-body); font-weight: 500;
+  color: var(--text-3); }
 .tab.on { color: var(--text); font-weight: 600; }
 
 /* Sections. */
 .section { display: flex; flex-direction: column; gap: var(--s-2); }
-.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-1); }
+.section-head { display: flex; flex-direction: row; align-items: baseline; justify-content: space-between; gap: var(--s-1); }
 .section-title { font-size: var(--t-headline); font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
-.link { font-size: var(--t-label); font-weight: 600; color: var(--text); text-decoration-line: underline; cursor: pointer; }
+.link { font-size: var(--t-label); font-weight: 600; color: var(--text); text-decoration-line: underline; }
 .eyebrow { font-size: var(--t-caption); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.08em; }
 .muted { font-size: var(--t-label); color: var(--text-2); }
 .card { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2); background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--r-lg); }
 
 /* A number and its unit, 2:1, on one baseline. */
-.metric { display: flex; align-items: baseline; gap: var(--s-half); }
+.metric { display: flex; flex-direction: row; align-items: baseline; gap: var(--s-half); }
 .metric-num { font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
 .metric-unit { font-weight: 600; line-height: 1; }
 .metric-hero .metric-num { font-size: var(--t-hero); }
 .metric-hero .metric-unit { font-size: var(--t-title); }
 
 /* Buttons: two heights, one radius; the primary is the ink fill. */
-.btn { display: flex; align-items: center; justify-content: center; gap: var(--s-1); height: var(--control-h);
+.btn { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: var(--s-1); height: var(--control-h);
   padding: 0 var(--s-2); box-sizing: border-box; border: 1px solid var(--fill-strong); border-radius: var(--r-md);
-  background: var(--surface); color: var(--text); font-size: var(--t-body); font-weight: 600; cursor: pointer;
+  background: var(--surface); color: var(--text); font-size: var(--t-body); font-weight: 600;
   transition: opacity var(--fast) var(--ease); }
 /* Buttons are <div role="button">: a <button>'s text is drawn from its top-left padding on iOS
    (the flex box does not center it), while a div's text is laid out like any flex item. */
-.btn[aria-disabled="true"] { opacity: 0.6; }
+.btn:disabled { opacity: 0.6; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn-sm { height: var(--control-sm); font-size: var(--t-label); }
 .btn-block { width: 100%; }
@@ -131,46 +132,46 @@ p, h1, h2, h3 { margin: 0; }
 .btn-primary:disabled { opacity: 1; }
 
 /* Search field (Shop opens Browse with it; Browse types into it). */
-.search { display: flex; align-items: center; gap: var(--s-1); height: var(--control-h); padding: 0 var(--s-2);
-  box-sizing: border-box; background: var(--fill); border-radius: var(--r-md); color: var(--text-3); cursor: pointer; }
+.search { display: flex; flex-direction: row; align-items: center; gap: var(--s-1); height: var(--control-h); padding: 0 var(--s-2);
+  box-sizing: border-box; background: var(--fill); border-radius: var(--r-md); color: var(--text-3); }
 .search-text { flex: 1; font-size: var(--t-body); color: var(--text-3); }
 
 /* Chips (filters). */
-.chips { display: flex; gap: var(--s-1); overflow-x: auto; }
+.chips { display: flex; flex-direction: row; gap: var(--s-1); overflow-x: auto; }
 .chips .chip { flex-shrink: 0; }
-.chip { display: flex; align-items: center; height: var(--control-sm); padding: 0 var(--s-2); border: 1px solid var(--fill-strong);
+.chip { display: flex; flex-direction: row; align-items: center; height: var(--control-sm); padding: 0 var(--s-2); border: 1px solid var(--fill-strong);
   border-radius: var(--r-md); background-color: var(--surface); color: var(--text); font-size: var(--t-label);
-  font-weight: 500; cursor: pointer; transition: background-color var(--fast) var(--ease); }
+  font-weight: 500; transition: background-color var(--fast) var(--ease); }
 .chip.on { background-color: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 /* Product tiles. */
-.art { display: block; }
-.tile { display: flex; align-items: center; justify-content: center; background: var(--tile); border-radius: var(--r-md);
+.art { display: flex; }
+.tile { display: flex; flex-direction: row; align-items: center; justify-content: center; background: var(--tile); border-radius: var(--r-md);
   color: var(--text-2); overflow: hidden; }
 /* A product photo fills its tile; the tile's radius clips it. */
-.photo { display: block; width: 100%; height: 100%; object-fit: cover; }
-.price { display: flex; align-items: baseline; gap: var(--s-1); font-size: var(--t-body); font-weight: 600; }
+.photo { display: flex; width: 100%; height: 100%; object-fit: cover; }
+.price { display: flex; flex-direction: row; align-items: baseline; gap: var(--s-1); font-size: var(--t-body); font-weight: 600; }
 .was { font-size: var(--t-label); font-weight: 400; color: var(--text-3); }
 .badge { padding: 2px var(--s-1); border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent);
   font-size: var(--t-caption); font-weight: 600; }
 
 /* Notices: the error banner (icon + text + a fix). */
-.notice { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-1) var(--s-1) var(--s-2);
+.notice { display: flex; flex-direction: row; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-1) var(--s-1) var(--s-2);
   background: var(--fill); border-radius: var(--r-md); color: var(--text); }
 .notice-icon { flex-shrink: 0; }
 .notice-text { flex: 1; font-size: var(--t-label); line-height: 1.35; }
 
 /* Empty states: what happened, then the next action. */
 .empty { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: var(--s-4) var(--s-2); text-align: center; }
-.empty-icon { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: var(--r-lg);
+.empty-icon { display: flex; flex-direction: row; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: var(--r-lg);
   background: var(--tile); color: var(--text); }
 .empty-title { font-size: var(--t-headline); font-weight: 600; margin-top: var(--s-1); }
 .empty-body { font-size: var(--t-label); color: var(--text-2); max-width: 280px; }
 .empty .btn { margin-top: var(--s-1); }
 
 /* Browse rows (Browse.tsrx's Row is its own component, so its rules live here). */
-.row { display: flex; align-items: center; gap: var(--s-2); height: 88px; box-sizing: border-box; border-bottom: 1px solid var(--border);
-  cursor: pointer; }
+.row { display: flex; flex-direction: row; align-items: center; gap: var(--s-2); height: 88px; box-sizing: border-box; border-bottom: 1px solid var(--border);
+ }
 .row-body { flex: 1; display: flex; flex-direction: column; gap: var(--s-half); min-width: 0; }
 .row-name { font-size: var(--t-body); font-weight: 600; white-space: nowrap; overflow: hidden; }
 .row-meta { font-size: var(--t-label); color: var(--text-2); white-space: nowrap; overflow: hidden; }
@@ -178,7 +179,7 @@ p, h1, h2, h3 { margin: 0; }
 
 /* Live tracking (Orders.tsrx): these classes and attributes are written by signals each tick, and
    a bound class is not scoped, so their rules are global. */
-.step { display: flex; align-items: center; gap: var(--s-2); height: 40px; color: var(--text-3); }
+.step { display: flex; flex-direction: row; align-items: center; gap: var(--s-2); height: 40px; color: var(--text-3); }
 .step-dot { width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--text-3); border-radius: 6px;
   background-color: var(--surface); transition: background-color var(--base) var(--ease); }
 .step-label { font-size: var(--t-body); }
@@ -204,9 +205,9 @@ p, h1, h2, h3 { margin: 0; }
   animation: shine 1.3s var(--ease) infinite; }
 @keyframes shine { from { transform: translateX(-100%) } to { transform: translateX(100%) } }
 .sk-col { display: flex; flex-direction: column; gap: var(--s-1); }
-.sk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3) var(--s-2); }
+.sk-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--s-3) var(--s-2); }
 .sk-rows { display: flex; flex-direction: column; }
-.sk-row { display: flex; align-items: center; gap: var(--s-2); height: 88px; border-bottom: 1px solid var(--border); }
+.sk-row { display: flex; flex-direction: row; align-items: center; gap: var(--s-2); height: 88px; border-bottom: 1px solid var(--border); }
 .sk-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -215,7 +216,16 @@ p, h1, h2, h3 { margin: 0; }
 }
 
 /* Product card (Shop's grid; its own component, so its rules live here). */
-.pcard { display: flex; flex-direction: column; gap: var(--s-1); cursor: pointer; }
+.pcard { display: flex; flex-direction: column; gap: var(--s-1); }
 .pcard .tile { height: 164px; }
 .pcard-name { font-size: var(--t-body); font-weight: 500; line-height: 1.3; }
 .pcard-maker { font-size: var(--t-label); color: var(--text-2); }
+
+.cats > .cat, .cats > .sk-col { flex: 1; min-width: 0; }
+.grid > .pcard, .sk-grid > .sk-col { width: calc(50% - 8px); }
+.actions > .btn { flex: 1; }
+.actions > .btn-primary { flex: 2; }
+.sk-row > .sk-col { flex: 1; }
+.sheet { background-color: var(--bg); margin-top: auto; max-height: 100%; overflow-y: auto; }
+
+.sheet-backdrop { position: absolute; inset: 0; background-color: rgba(0, 0, 0, 0.4); }

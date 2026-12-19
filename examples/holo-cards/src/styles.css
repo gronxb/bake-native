@@ -1,6 +1,5 @@
 @import '../shared/cards.css';
 
-:root { color-scheme: dark; }
 body { margin: 0; background: #111018; color: #fff8ed; font-family: system-ui, sans-serif; }
 .wordmark { font-size: 23px; font-weight: 900; letter-spacing: 3px; color: #fff8ed; }
 .metric { font-family: monospace; font-size: 11px; color: #e4d1dc; letter-spacing: 1px; }
@@ -11,7 +10,7 @@ body { margin: 0; background: #111018; color: #fff8ed; font-family: system-ui, s
 .turn { border: 0; background: transparent; padding: 0; }
 /* No text selection: with a mouse, a drag over the card would select its text, and the next drag would
    move that selection, which cancels the pointer that tilts and flips the card. */
-.card-room { height: 57vh; min-height: 300px; max-height: 620px; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+.card-room { height: 57vh; min-height: 300px; max-height: 620px; position: relative; display: flex; flex-direction: row; align-items: center; justify-content: center; overflow: hidden; }
 .playing-card { position: relative; height: 88%; aspect-ratio: 0.7168; border-radius: 14px; pointer-events: none; }
 .print-tile { position: absolute; width: 50%; height: 50%; overflow: hidden; pointer-events: none; }
 .diagonal-clip { position: absolute; left: -100%; top: -100%; width: 300%; height: 300%; overflow: hidden; }
@@ -23,9 +22,9 @@ body { margin: 0; background: #111018; color: #fff8ed; font-family: system-ui, s
 .foil-grain, .foil-beam, .foil-glare { position: absolute; }
 .foil-grain { left: -14%; top: -10%; width: 128%; height: 120%; object-fit: fill; }
 .foil-beam { width: 68%; height: 160%; top: -30%; left: 16%; background-image: linear-gradient(90deg, transparent, rgba(98,122,255,0.04) 12%, rgba(73,244,255,0.30) 27%, rgba(198,255,122,0.22) 37%, rgba(255,243,200,0.46) 47%, rgba(255,169,214,0.30) 55%, rgba(170,100,255,0.24) 67%, transparent 88%); }
-.foil-glare { left: 10%; top: 4%; width: 73%; height: 69%; background-image: radial-gradient(ellipse at center, rgba(255,253,229,0.42), rgba(212,244,255,0.14) 25%, transparent 65%); }
+.foil-glare { left: 10%; top: 4%; width: 73%; height: 69%; background-image: linear-gradient(135deg, rgba(255,253,229,0.42), rgba(212,244,255,0.14) 25%, transparent 65%); }
 .sunlight { position: absolute; left: 50%; top: 50%; width: 150px; height: 150px; margin-left: -75px; margin-top: -75px; border-radius: 75px; overflow: hidden;
-  background-image: radial-gradient(circle at center, rgba(255,254,223,.89), rgba(255,244,188,.68) 18%, rgba(255,228,166,.43) 40%, rgba(255,232,191,.15) 62%, rgba(255,241,216,0) 74%); }
+  background-image: linear-gradient(135deg, rgba(255,254,223,.89), rgba(255,244,188,.68) 18%, rgba(255,228,166,.43) 40%, rgba(255,232,191,.15) 62%, rgba(255,241,216,0) 74%); }
 .ray-v, .ray-h { position: absolute; }
 .ray-v { left: 4px; top: 0; width: 1.3px; height: 9px; border-radius: 1px; background: #fffbe7; }
 .ray-h { left: 1px; top: 4px; width: 7px; height: 1.3px; border-radius: 1px; background: #ffffff; }
@@ -40,7 +39,7 @@ body { margin: 0; background: #111018; color: #fff8ed; font-family: system-ui, s
 .mini { width: 49px; height: 67px; padding: 2px; background: #28232c; border: 1px solid #48404c; border-radius: 5px; }
 .mini.chosen { border: 2px solid #ffdc91; padding: 1px; }
 
-.pack-stage { background-image: radial-gradient(ellipse at center, #324349, #1d252e 48%, #111018 79%); }
+.pack-stage { background-image: linear-gradient(135deg, #324349, #1d252e 48%, #111018 79%); }
 .pack-shell { position: relative; height: 76%; aspect-ratio: 0.7; pointer-events: none; }
 .pouch, .pack-print, .packed-card, .pack-gloss { position: absolute; pointer-events: none; }
 .pouch { left: 0; right: 0; top: 11%; bottom: 0; overflow: hidden; }
@@ -68,3 +67,26 @@ body { margin: 0; background: #111018; color: #fff8ed; font-family: system-ui, s
 .strip-print { position: absolute; top: 0; width: 1400%; height: 100%; object-fit: fill; }
 .reveal-glint { position: absolute; left: 34%; top: -26%; height: 150%; width: 32%; background-image: linear-gradient(90deg, transparent, rgba(191,249,255,0.45) 43%, rgba(255,255,252,0.76) 52%, transparent 88%); }
 .burst-spark { position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; pointer-events: none; }
+
+@supports not (-bake-native: true) {
+  .card-room { touch-action: none; user-select: none; }
+}
+
+.card-room.ember { background-image: linear-gradient(140deg, #b83f16, #111018 76%); }
+.illus.ember { background-image: linear-gradient(140deg, #ffffff, #ffe2cf 45%, #ffb48a); }
+.face-head.ember { background-image: linear-gradient(90deg, #ff8a4c, #ffb48a); }
+.card-room.tide { background-image: linear-gradient(140deg, #1a64a6, #111018 76%); }
+.illus.tide { background-image: linear-gradient(140deg, #ffffff, #d6edff 45%, #8fd0ff); }
+.face-head.tide { background-image: linear-gradient(90deg, #4cb4ff, #8fd0ff); }
+.card-room.grove { background-image: linear-gradient(140deg, #257a3e, #111018 76%); }
+.illus.grove { background-image: linear-gradient(140deg, #ffffff, #d9f6e0 45%, #98e6ae); }
+.face-head.grove { background-image: linear-gradient(90deg, #5fd07e, #98e6ae); }
+.card-room.volt { background-image: linear-gradient(140deg, #8a6a00, #111018 76%); }
+.illus.volt { background-image: linear-gradient(140deg, #ffffff, #fff4c2 45%, #ffe27a); }
+.face-head.volt { background-image: linear-gradient(90deg, #ffcf2e, #ffe27a); }
+.card-room.umbra { background-image: linear-gradient(140deg, #5b33b8, #111018 76%); }
+.illus.umbra { background-image: linear-gradient(140deg, #ffffff, #ebe1ff 45%, #c8adff); }
+.face-head.umbra { background-image: linear-gradient(90deg, #a77dff, #c8adff); }
+.card-room.prism { background-image: linear-gradient(140deg, #b0307f, #111018 76%); }
+.illus.prism { background-image: linear-gradient(140deg, #ffffff, #ffe3f5 45%, #ffb8e6); }
+.face-head.prism { background-image: linear-gradient(90deg, #ff8fd6, #ffb8e6); }

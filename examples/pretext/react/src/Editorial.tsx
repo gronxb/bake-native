@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { useState, useEffect, useRef, type PointerEvent } from 'react';
 import { Notice } from './Notice';
 import { useRect } from './use-rect';
@@ -147,9 +148,8 @@ export function Editorial() {
 
   if (error) return <Notice message={error} />;
   return (
-    <div
+    <View
       className="ed-stage"
-      ref={stage.ref}
       onLayout={stage.onLayout}
       onPointerDown={down}
       onPointerMove={move}
@@ -157,73 +157,68 @@ export function Editorial() {
       onPointerCancel={up}
     >
       {!view && (
-        <div className="ed-static">
-          <p className="ed-static-headline">{HEADLINE_TEXT}</p>
+        <View className="ed-static">
+          <Text className="ed-static-headline">{HEADLINE_TEXT}</Text>
           {STATIC_PARAGRAPHS.map((p) => (
-            <p className="ed-static-p" key={p}>
+            <Text className="ed-static-p" key={p}>
               {p}
-            </p>
+            </Text>
           ))}
-        </div>
+        </View>
       )}
       {view && (
         <>
-          {view.orbs.map((o: any) => (
-            <div
-              className="ed-orb"
+          {view.orbs.map((o: any, index: number) => (
+            <View
+              className={'ed-orb ed-glow-' + index}
               key={o.color}
               style={{
-                left: o.x - o.r + 'px',
-                top: o.y - o.r + 'px',
-                width: o.r * 2 + 'px',
-                height: o.r * 2 + 'px',
-                borderRadius: o.r + 'px',
+                left: o.x - o.r,
+                top: o.y - o.r,
+                width: o.r * 2,
+                height: o.r * 2,
+                borderRadius: o.r,
                 backgroundColor: 'rgba(' + o.color + ', 0.2)',
-                boxShadow: '0 0 60px 15px rgba(' + o.color + ', 0.16)',
-                opacity: o.paused ? '0.45' : '1',
+                opacity: o.paused ? 0.45 : 1,
               }}
-            ></div>
+            ></View>
           ))}
           {view.headline.lines.map((l: any) => (
-            <span
+            <Text
               className="ed-headline"
               key={l.y}
               style={{
-                left: view.headline.x + 'px',
-                top: view.headline.y + l.y + 'px',
-                fontSize: view.headline.size + 'px',
-                lineHeight: view.headline.lineHeight + 'px',
+                left: view.headline.x,
+                top: view.headline.y + l.y,
+                fontSize: view.headline.size,
+                lineHeight: view.headline.lineHeight,
               }}
             >
               {l.text}
-            </span>
+            </Text>
           ))}
-          <span className="ed-dropcap" style={{ left: view.dropCap.x + 'px', top: view.dropCap.y + 'px' }}>
+          <Text className="ed-dropcap" style={{ left: view.dropCap.x, top: view.dropCap.y }}>
             {st.current.article ? st.current.article.dropCap : ''}
-          </span>
+          </Text>
           {view.quotes.map((q: any) => (
-            <div
-              className="ed-quote"
-              key={q.colIdx}
-              style={{ left: q.x + 'px', top: q.y + 'px', width: q.w + 'px', height: q.h + 'px' }}
-            ></div>
+            <View className="ed-quote" key={q.colIdx} style={{ left: q.x, top: q.y, width: q.w, height: q.h }}></View>
           ))}
           {view.quoteLines.map((l: any) => (
-            <span className="ed-quote-line" key={l.k} style={{ left: l.x + 'px', top: l.y + 'px' }}>
+            <Text className="ed-quote-line" key={l.k} style={{ left: l.x, top: l.y }}>
               {l.text}
-            </span>
+            </Text>
           ))}
           {view.body.map((l: any) => (
-            <span className="ed-line" key={l.k} style={{ left: l.x + 'px', top: l.y + 'px' }}>
+            <Text className="ed-line" key={l.k} style={{ left: l.x, top: l.y }}>
               {l.text}
-            </span>
+            </Text>
           ))}
         </>
       )}
       {stats && (
-        <div className="hud">
-          <p className="hud-main">{stats.shown.toFixed(0) + ' updates/s'}</p>
-          <p className="hud-sub">
+        <View className="hud">
+          <Text className="hud-main">{stats.shown.toFixed(0) + ' updates/s'}</Text>
+          <Text className="hud-sub">
             {'layout ' +
               stats.layout.toFixed(2) +
               ' ms · max ' +
@@ -231,12 +226,12 @@ export function Editorial() {
               ' · loop ' +
               stats.fps.toFixed(0) +
               '/s'}
-          </p>
-          <p className="hud-sub">{stats.lines + ' lines · prepare ' + stats.prepare.toFixed(0) + ' ms'}</p>
-          <p className="hud-sub">{'first frame ' + stats.first + ' ms after start'}</p>
-        </div>
+          </Text>
+          <Text className="hud-sub">{stats.lines + ' lines · prepare ' + stats.prepare.toFixed(0) + ' ms'}</Text>
+          <Text className="hud-sub">{'first frame ' + stats.first + ' ms after start'}</Text>
+        </View>
       )}
-      <p className="ed-hint">Drag an orb · tap to pause</p>
-    </div>
+      <Text className="ed-hint">Drag an orb · tap to pause</Text>
+    </View>
   );
 }

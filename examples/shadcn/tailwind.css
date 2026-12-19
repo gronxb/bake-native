@@ -269,3 +269,12 @@
     animation-duration: 1ms;
   }
 }
+
+@media (width >= 40rem) {
+  .workspace-cards > .workspace-card { width: calc(50% - 0.625rem); }
+  .workspace-cards > .wide-card { width: 100%; }
+}
+@media (width >= 64rem) {
+  .workspace-cards > .workspace-card { width: calc(50% - 0.75rem); }
+  .workspace-cards > .wide-card { width: 100%; }
+}

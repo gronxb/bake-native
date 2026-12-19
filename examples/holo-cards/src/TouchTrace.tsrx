@@ -1,4 +1,4 @@
-import { transform } from '@bake-native/octane';
+import { View, transform } from '@bake-native/octane';
 
 const hidden = transform().scale(0);
 const trailLength = 6;
@@ -71,17 +71,17 @@ export function drawTrace(trace) {
 }
 
 function Finger({ slot }) @{
-  <div class={slot.index === 0 ? 'touch-slot' : 'touch-slot second'}>
+  <View class={slot.index === 0 ? 'touch-slot' : 'touch-slot second'}>
     @for (const dot of slot.dots; key dot.i) {
-      <div class="touch-dot" style={{ transform: dot.pose$ }} />
+      <View class="touch-dot" style={{ transform: dot.pose$ }} />
     }
-    <div class="touch-ring" style={{ transform: slot.ring$ }}><div class="touch-center" /></div>
-  </div>
+    <View class="touch-ring" style={{ transform: slot.ring$ }}><View class="touch-center" /></View>
+  </View>
 }
 
 export function TouchTrace({ trace }) @{
-  <div class="touch-overlay" aria-hidden="true">
-    <div class="touch-span" style={{ transform: trace.span$ }} />
+  <View class="touch-overlay" aria-hidden="true">
+    <View class="touch-span" style={{ transform: trace.span$ }} />
     <Finger slot={trace.slots[0]} /><Finger slot={trace.slots[1]} />
-  </div>
+  </View>
 }

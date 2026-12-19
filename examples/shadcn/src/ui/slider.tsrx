@@ -1,3 +1,4 @@
+import { View } from '@bake-native/octane';
 import { useRef } from 'octane';
 import { cn } from '@octanejs/shadcn/cn';
 
@@ -32,18 +33,15 @@ export function Slider(props) @{
     const { x, width } = box.current;
     if (width > 0) set(min + ((e.pageX - x) / width) * (max - min));
   };
-  <div
-    role="slider"
-    tabindex="0"
-    aria-label={props['aria-label']}
+  <View
+    accessibilityRole="slider"
+    accessibilityLabel={props['aria-label']}
     aria-valuemin={min}
     aria-valuemax={max}
     aria-valuenow={value}
     aria-valuetext={props.valueText}
-    data-slot="slider"
-    data-orientation="horizontal"
     class={cn('relative flex h-5 w-full items-center select-none', props.class)}
-    onLayout={(e) => {
+    onLayout={({ nativeEvent: { layout: e } }) => {
       box.current = { x: e.x, width: e.width };
     }}
     onPointerDown={(e) => {
@@ -65,9 +63,9 @@ export function Slider(props) @{
       if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') set(value - step);
     }}
   >
-    <div data-slot="slider-track" data-orientation="horizontal" class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-muted">
-      <div data-slot="slider-range" data-orientation="horizontal" class="absolute h-full bg-primary" style={{ width: pct + '%' }} />
-    </div>
-    <div data-slot="slider-thumb" class="absolute -ml-2 block size-4 shrink-0 rounded-full border border-primary bg-white" style={{ left: pct + '%' }} />
-  </div>
+    <View class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-muted">
+      <View class="absolute h-full bg-primary" style={{ width: pct + '%' }} />
+    </View>
+    <View class="absolute -ml-2 flex size-4 shrink-0 rounded-full border border-primary bg-white" style={{ left: pct + '%' }} />
+  </View>
 }

@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/octane';
 import { useState, useEffect, useRef } from 'octane';
 import { Notice } from './Notice.tsrx';
 import { BOOT } from './boot.js';
@@ -133,9 +134,8 @@ export function Editorial(props) @{
   @if (error) {
     <Notice message={error} />
   } @else {
-  <div
+  <View
     class="ed-stage"
-    ref={stage.ref}
     onLayout={stage.onLayout}
     onPointerDown={down}
     onPointerMove={move}
@@ -143,17 +143,17 @@ export function Editorial(props) @{
     onPointerCancel={up}
   >
     @if (!view) {
-      <div class="ed-static">
-        <p class="ed-static-headline">{HEADLINE_TEXT}</p>
+      <View class="ed-static">
+        <Text class="ed-static-headline">{HEADLINE_TEXT}</Text>
         @for (const p of STATIC_PARAGRAPHS; key p) {
-          <p class="ed-static-p">{p}</p>
+          <Text class="ed-static-p">{p}</Text>
         }
-      </div>
+      </View>
     }
     @if (view) {
       <>
       @for (const o of view.orbs; key o.color) {
-        <div
+        <View
           class="ed-orb"
           style={{
             left: o.x - o.r + 'px',
@@ -165,10 +165,10 @@ export function Editorial(props) @{
             boxShadow: '0 0 60px 15px rgba(' + o.color + ', 0.16)',
             opacity: o.paused ? '0.45' : '1',
           }}
-        ></div>
+        ></View>
       }
       @for (const l of view.headline.lines; key l.y) {
-        <span
+        <Text
           class="ed-headline"
           style={{
             left: view.headline.x + 'px',
@@ -178,29 +178,29 @@ export function Editorial(props) @{
           }}
         >
           {l.text}
-        </span>
+        </Text>
       }
-      <span class="ed-dropcap" style={{ left: view.dropCap.x + 'px', top: view.dropCap.y + 'px' }}>{st.current.article ? st.current.article.dropCap : ''}</span>
+      <Text class="ed-dropcap" style={{ left: view.dropCap.x + 'px', top: view.dropCap.y + 'px' }}>{st.current.article ? st.current.article.dropCap : ''}</Text>
       @for (const q of view.quotes; key q.colIdx) {
-        <div class="ed-quote" style={{ left: q.x + 'px', top: q.y + 'px', width: q.w + 'px', height: q.h + 'px' }}></div>
+        <View class="ed-quote" style={{ left: q.x + 'px', top: q.y + 'px', width: q.w + 'px', height: q.h + 'px' }}></View>
       }
       @for (const l of view.quoteLines; key l.k) {
-        <span class="ed-quote-line" style={{ left: l.x + 'px', top: l.y + 'px' }}>{l.text}</span>
+        <Text class="ed-quote-line" style={{ left: l.x + 'px', top: l.y + 'px' }}>{l.text}</Text>
       }
       @for (const l of view.body; key l.k) {
-        <span class="ed-line" style={{ left: l.x + 'px', top: l.y + 'px' }}>{l.text}</span>
+        <Text class="ed-line" style={{ left: l.x + 'px', top: l.y + 'px' }}>{l.text}</Text>
       }
       </>
     }
     @if (stats) {
-      <div class="hud">
-        <p class="hud-main">{stats.shown.toFixed(0) + ' updates/s'}</p>
-        <p class="hud-sub">{'layout ' + stats.layout.toFixed(2) + ' ms · max ' + stats.layoutMax.toFixed(1) + ' · loop ' + stats.fps.toFixed(0) + '/s'}</p>
-        <p class="hud-sub">{stats.lines + ' lines · prepare ' + stats.prepare.toFixed(0) + ' ms'}</p>
-        <p class="hud-sub">{'first frame ' + stats.first + ' ms after start'}</p>
-      </div>
+      <View class="hud">
+        <Text class="hud-main">{stats.shown.toFixed(0) + ' updates/s'}</Text>
+        <Text class="hud-sub">{'layout ' + stats.layout.toFixed(2) + ' ms · max ' + stats.layoutMax.toFixed(1) + ' · loop ' + stats.fps.toFixed(0) + '/s'}</Text>
+        <Text class="hud-sub">{stats.lines + ' lines · prepare ' + stats.prepare.toFixed(0) + ' ms'}</Text>
+        <Text class="hud-sub">{'first frame ' + stats.first + ' ms after start'}</Text>
+      </View>
     }
-    <p class="ed-hint">Drag an orb · tap to pause</p>
-  </div>
+    <Text class="ed-hint">Drag an orb · tap to pause</Text>
+  </View>
   }
 }

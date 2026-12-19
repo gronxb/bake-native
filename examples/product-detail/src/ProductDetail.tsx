@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { useEffect, useState } from 'react';
 import { Gallery } from './Gallery';
 
@@ -25,35 +26,37 @@ export function ProductDetail({ id, title, imageUrl }: Preview) {
   }, [id, attempt]);
 
   return (
-    <main className="product">
-      <p className="label">SHOP / PRODUCT {id}</p>
+    <View accessibilityRole="main" className="product">
+      <Text className="label">SHOP / PRODUCT {id}</Text>
       <Gallery preview={imageUrl} images={product?.images} />
-      <h1>{product?.title ?? title}</h1>
+      <Text className="title" accessibilityRole="heading">
+        {product?.title ?? title}
+      </Text>
       {product ? (
         <>
-          <p className="price">{`$${product.price.toFixed(2)}`}</p>
-          <p className="description">{product.description}</p>
+          <Text className="price">{`$${product.price.toFixed(2)}`}</Text>
+          <Text className="description">{product.description}</Text>
         </>
       ) : failed ? (
         <>
-          <p>Could not load product details.</p>
-          <button
-            onClick={() => {
+          <Text>Could not load product details.</Text>
+          <Pressable
+            onPress={() => {
               setFailed(false);
               setAttempt(attempt + 1);
             }}
           >
             Try again
-          </button>
+          </Pressable>
         </>
       ) : (
-        <div className="skeleton">
-          <div className="bar amount" />
-          <div className="bar" />
-          <div className="bar short" />
-          <p className="description">Loading details…</p>
-        </div>
+        <View className="skeleton">
+          <View className="bar amount" />
+          <View className="bar" />
+          <View className="bar short" />
+          <Text className="description">Loading details…</Text>
+        </View>
       )}
-    </main>
+    </View>
   );
 }

@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type PointerEvent } from 'react';
-import { StyleSheet, View, transform, type LayoutChangeEvent } from '@bake-native/react';
+import { Image, Pressable, Text, StyleSheet, View, transform, type LayoutChangeEvent } from '@bake-native/react';
 import { Credit } from './Credit';
 import { Pack } from './Pack';
 import { TouchTrace, makeTrace, traceDown, traceMove, traceUp, drawTrace } from './TouchTrace';
@@ -90,19 +90,19 @@ const PrintedTile = memo(function PrintedTile({
     <View className="print-tile" ref={tile.pose.ref()} style={{ position: 'absolute', left: tile.left, top: tile.top }}>
       <View className="diagonal-clip" ref={tile.clip.ref()} style={styles.absolute}>
         <View className="diagonal-content" ref={tile.unclip.ref()} style={styles.absolute}>
-          <div className="print-sheet" style={{ left: tile.sheetLeft, top: tile.sheetTop }}>
+          <View className="print-sheet" style={{ left: tile.sheetLeft, top: tile.sheetTop }}>
             <View className="face-scale" ref={h.print.ref(tile.i)} style={styles.absolute}>
               <Face c={c} />
             </View>
-            <img className="printed" src={deck.back} alt="" style={{ opacity: back ? 1 : 0 }} />
+            <Image className="printed" source={deck.back} alt="" style={{ opacity: back ? 1 : 0 }} />
             {/* The back is a plain print with a faint sheen. On the front, the foil goes with the
               rarity: a common has none (the glare and the finger's light only), a rare the holo
               foil, a secret rare the holo foil and a rainbow. */}
-            <div className="laminate" style={{ opacity: back ? 0.08 : 1 }}>
+            <View className="laminate" style={{ opacity: back ? 0.08 : 1 }}>
               {c.rarity !== 'common' ? (
                 <>
                   <View className="foil-grain" ref={h.foil.ref(tile.i)} style={styles.absolute}>
-                    <img className="foil-fill" src={foil} alt="" />
+                    <Image className="foil-fill" source={foil} alt="" />
                   </View>
                   <View className="foil-beam" ref={h.beam.ref(tile.i)} style={styles.absolute} />
                 </>
@@ -112,8 +112,8 @@ const PrintedTile = memo(function PrintedTile({
               ) : null}
               <View className="foil-glare" ref={h.glare.ref(tile.i)} style={styles.absolute} />
               <View className="sunlight" ref={h.sun.ref(tile.i)} style={styles.dark} />
-            </div>
-          </div>
+            </View>
+          </View>
         </View>
       </View>
     </View>
@@ -387,15 +387,14 @@ function HoloCards({ cards, seen, onPack }: { cards: Creature[]; seen: ReadonlyS
   const card = cards[index];
   const a = AFFINITY[card.affinity];
   return (
-    <div className="binder">
-      <div className="binder-mast">
-        <span className="wordmark">Holo Cards</span>
-      </div>
-      <div
-        className="card-room"
-        data-testid="card-stage"
+    <View className="binder">
+      <View className="binder-mast">
+        <Text className="wordmark">Holo Cards</Text>
+      </View>
+      <View
+        className={'card-room ' + card.affinity}
+        testID="card-stage"
         ref={stage}
-        style={{ backgroundImage: 'radial-gradient(ellipse at center, ' + a.ink + ', #111018 76%)' }}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={(e) => end(e, false)}
@@ -413,74 +412,74 @@ function HoloCards({ cards, seen, onPack }: { cards: Creature[]; seen: ReadonlyS
             <PrintedTile key={tile.i} h={h} tile={tile} c={card} back={back} />
           ))}
         </View>
-        <div className="card-hud">
-          <span className="metric">
+        <View className="card-hud">
+          <View className="metric">
             {back ? 'Back' : 'Front'} · <Live cell={h.zoomText} />
-          </span>
-          <span className="metric">
+          </View>
+          <View className="metric">
             <Live cell={h.action} />
-          </span>
-          <span className="metric">
+          </View>
+          <View className="metric">
             <Live cell={h.fps} /> FPS
-          </span>
-        </div>
+          </View>
+        </View>
         <TouchTrace trace={h.trace} />
-      </div>
-      <div className="details">
-        <div className="caption">
-          <span className="series">{`${SET} · ${RARITY[card.rarity].label}`}</span>
-          <span className="serial">{serial(card)}</span>
-        </div>
-        <div className="name-row">
-          <h1>{card.name}</h1>
-          <button className="turn" onClick={flip}>
+      </View>
+      <View className="details">
+        <View className="caption">
+          <Text className="series">{`${SET} · ${RARITY[card.rarity].label}`}</Text>
+          <Text className="serial">{serial(card)}</Text>
+        </View>
+        <View className="name-row">
+          <Text accessibilityRole="heading">{card.name}</Text>
+          <Pressable className="turn" onPress={flip}>
             Flip ↻
-          </button>
-        </div>
-        <p className="hint">
+          </Pressable>
+        </View>
+        <Text className="hint">
           Drag to tilt. Swipe from one side edge to the other to flip. Pinch and twist to zoom and rotate. Double-tap to
           reset.
-        </p>
-        <div className="binder-picks">
+        </Text>
+        <View className="binder-picks">
           {cards.map((item, i) => (
-            <button
+            <Pressable
               key={item.id}
               className={i === index ? 'mini chosen' : 'mini'}
-              aria-label={item.name}
-              data-testid={'card-pick-' + i}
+              accessibilityLabel={item.name}
+              testID={'card-pick-' + i}
               aria-pressed={i === index}
-              onClick={() => choose(i)}
+              onPress={() => choose(i)}
             >
-              <div className="mini-stock" style={{ backgroundColor: AFFINITY[item.affinity].light }}>
-                <div className="mini-window">
+              <View className="mini-stock" style={{ backgroundColor: AFFINITY[item.affinity].light }}>
+                <View className="mini-window">
                   <Illustration c={item} />
-                </div>
-                <div className="mini-glyph">
+                </View>
+                <View className="mini-glyph">
                   <Glyph affinity={item.affinity} size={12} />
-                </div>
-                <span className="mini-number">{String(item.number).padStart(2, '0')}</span>
-              </div>
-            </button>
+                </View>
+                <Text className="mini-number">{String(item.number).padStart(2, '0')}</Text>
+              </View>
+            </Pressable>
           ))}
-        </div>
-        <div className="binder-row">
-          <div className="dex">
+        </View>
+        <View className="binder-row">
+          <View className="dex">
             {CREATURES.map((c) => (
-              <div
+              <View
                 key={c.id}
                 className={seen.has(c.id) ? 'dex-slot seen' : 'dex-slot'}
                 style={{ backgroundColor: seen.has(c.id) ? AFFINITY[c.affinity].color : '#2a2530' }}
               />
             ))}
-          </div>
-          <span className="dex-count">{`${seen.size} / ${CREATURES.length} collected`}</span>
-          <button className="turn replay" onClick={onPack}>
+          </View>
+          <Text className="dex-count">{`${seen.size} / ${CREATURES.length} collected`}</Text>
+          <Pressable className="turn replay" onPress={onPack}>
             New pack ↺
-          </button>
-        </div>
+          </Pressable>
+        </View>
         <Credit />
-      </div>
-    </div>
+      </View>
+    </View>
   );
 }
 

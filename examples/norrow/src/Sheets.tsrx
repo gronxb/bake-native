@@ -1,3 +1,4 @@
+import { Picker } from '@bake-native/octane/ui';
 import { useState, useEffect } from 'octane';
 import { VARIANTS, money } from './data.js';
 import { bag$, bagTotal, addToBag, removeFromBag, checkout$, checkOut } from './store.tsrx';
@@ -5,7 +6,7 @@ import { Photo } from './Photo.tsrx';
 import { PHOTOS } from './photos.js';
 import { CARD_LIMIT } from './store.tsrx';
 import { IconBag, IconGift, IconAlert, IconMinus, IconPlus } from './Icons.tsrx';
-import { NativeModuleRegistry } from '@bake-native/octane';
+import { ActivityIndicator, Image, Modal, Pressable, Switch, Text, TextInput, View, NativeModuleRegistry } from '@bake-native/octane';
 
 // Share: Norrow's own native module (native/ios/NorrowShareModule.swift, shipped in Norrow.xcframework
 // by `bake package`). Hosts without it (web, the other native hosts) hide the action.
@@ -15,10 +16,7 @@ function share(p) {
   norrowShare.share(p.name + ' · ' + money(p.price), 'https://norrow.example/p/' + p.id).catch(() => {});
 }
 
-// Two <dialog>s: iOS and macOS present a SwiftUI sheet, Android a bottom sheet, the browser pins
-// it to the bottom. The controls inside are the platform's own: a menu picker, a switch
-// and a date picker.
-
+// Product and bag sheets share the same modal presentation.
 
 export function ProductSheet(props) @{
   const p = props.product;
@@ -41,84 +39,65 @@ export function ProductSheet(props) @{
   const [canShare, setCanShare] = useState(false);
   useEffect(() => setCanShare(NativeModuleRegistry.get('NorrowShare') !== null), []);
 
-  <dialog open={props.open && !!p} aria-label="Product" onClose={props.onClose}>
-    <style>
-      .sheet { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-1) var(--s-2) var(--s-2);
-        color: var(--text); font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); accent-color: var(--accent); }
-      .hero-tile { height: 168px; }
-      .p-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2); }
-      .p-name { font-size: var(--t-title); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
-      .p-price-col { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-half); }
-      .p-price { font-size: var(--t-headline); font-weight: 600; }
-      .opts { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
-      .opt { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 52px;
-        border-bottom: 1px solid var(--border); }
-      .opt-label { display: flex; align-items: center; gap: var(--s-1); font-size: var(--t-body); font-weight: 500; }
-      .stepper { display: flex; align-items: center; gap: var(--s-1); }
-      .step-btn { display: flex; align-items: center; justify-content: center; width: var(--control-sm); height: var(--control-sm);
-        border: 1px solid var(--fill-strong); border-radius: var(--r-md); color: var(--text); cursor: pointer; }
-      .step-btn.off { opacity: 0.4; }
-      .qty-value { width: 24px; text-align: center; font-size: var(--t-body); font-weight: 600; }
-      .actions { display: grid; grid-template-columns: 1fr 2fr; gap: var(--s-1); }
-      .share-link { font-size: var(--t-label); font-weight: 600; color: var(--accent); cursor: pointer; }
-    </style>
+  <Modal transparent visible={props.open && !!p} accessibilityLabel="Product" onRequestClose={props.onClose} onKeyDown={(e) => { if (e.key === 'Escape') props.onClose(); }}>
+    <Pressable class="sheet-backdrop" accessibilityLabel="Dismiss" onPress={props.onClose} />
     @if (p) {
-      <div class="sheet">
-        <div class="tile hero-tile"><Photo art={p.art} /></div>
-        <div class="p-head">
-          <div>
-            <p class="p-name">{p.name}</p>
-            <p class="muted">{p.maker + ' · ' + p.rating + ' rating'}</p>
-          </div>
-          <div class="p-price-col">
-            <p class="p-price">{money(p.price)}</p>
+      <View class="sheet">
+        <View class="tile hero-tile"><Photo art={p.art} /></View>
+        <View class="p-head">
+          <View>
+            <Text class="p-name">{p.name}</Text>
+            <Text class="muted">{p.maker + ' · ' + p.rating + ' rating'}</Text>
+          </View>
+          <View class="p-price-col">
+            <Text class="p-price">{money(p.price)}</Text>
             @if (p.was) {
-              <p class="was">{'was ' + money(p.was)}</p>
+              <Text class="was">{'was ' + money(p.was)}</Text>
             }
             @if (canShare) {
-              <div role="button" class="share-link" aria-label="Share" onClick={() => share(p)}><span>Share</span></div>
+              <Pressable accessibilityRole="button" class="share-link" accessibilityLabel="Share" onPress={() => share(p)}><Text>Share</Text></Pressable>
             }
-          </div>
-        </div>
-        <div class="opts">
-          <label class="opt">
-            <span class="opt-label">Color</span>
-            <select value={variant} aria-label="Color" onChange={(e) => setVariant(e.target.value)}>
+          </View>
+        </View>
+        <View class="opts">
+          <View class="opt">
+            <View class="opt-label">Color</View>
+            <Picker selectedValue={variant} accessibilityLabel="Color" onValueChange={setVariant}>
               @for (const v of VARIANTS; key v) {
-                <option value={v}>{v as string}</option>
+                <Picker.Item value={v} label={v as string} />
               }
-            </select>
-          </label>
-          <div class="opt">
-            <span class="opt-label">Quantity</span>
-            <div class="stepper">
-              <div role="button" class={qty > 1 ? 'step-btn' : 'step-btn off'} aria-label="One fewer" onClick={() => setQty(Math.max(1, qty - 1))}>
+            </Picker>
+          </View>
+          <View class="opt">
+            <View class="opt-label">Quantity</View>
+            <View class="stepper">
+              <Pressable accessibilityRole="button" class={qty > 1 ? 'step-btn' : 'step-btn off'} accessibilityLabel="One fewer" onPress={() => setQty(Math.max(1, qty - 1))}>
                 <IconMinus size={18} />
-              </div>
-              <span class="qty-value">{qty}</span>
-              <div role="button" class={qty < 9 ? 'step-btn' : 'step-btn off'} aria-label="One more" onClick={() => setQty(Math.min(9, qty + 1))}>
+              </Pressable>
+              <Text class="qty-value">{qty}</Text>
+              <Pressable accessibilityRole="button" class={qty < 9 ? 'step-btn' : 'step-btn off'} accessibilityLabel="One more" onPress={() => setQty(Math.min(9, qty + 1))}>
                 <IconPlus size={18} />
-              </div>
-            </div>
-          </div>
-          <label class="opt">
-            <span class="opt-label"><IconGift size={18} /><span>Gift wrap · $4</span></span>
-            <input type="checkbox" switch checked={gift} aria-label="Gift wrap" onChange={(e) => setGift(e.target.checked)} />
-          </label>
-          <label class="opt">
-            <span class="opt-label">Deliver on</span>
-            <input type="date" value={date} aria-label="Delivery date" onChange={(e) => setDate(e.target.value)} />
-          </label>
-        </div>
-        <div class="actions">
-          <div role="button" class="btn" onClick={props.onClose}><span>Cancel</span></div>
-          <div role="button" class="btn btn-primary" onClick={() => { addToBag(p, variant, qty, gift); props.onClose(); }}>
-            <span>{'Add to bag · ' + money(total)}</span>
-          </div>
-        </div>
-      </div>
+              </Pressable>
+            </View>
+          </View>
+          <View class="opt">
+            <View class="opt-label"><IconGift size={18} /><Text>Gift wrap · $4</Text></View>
+            <Switch value={gift} accessibilityLabel="Gift wrap" onValueChange={setGift} />
+          </View>
+          <View class="opt">
+            <View class="opt-label">Deliver on</View>
+            <TextInput value={date} accessibilityLabel="Delivery date" onChangeText={setDate} />
+          </View>
+        </View>
+        <View class="actions">
+          <Pressable accessibilityRole="button" class="btn" onPress={props.onClose}><Text>Cancel</Text></Pressable>
+          <Pressable accessibilityRole="button" class="btn btn-primary" onPress={() => { addToBag(p, variant, qty, gift); props.onClose(); }}>
+            <Text>{'Add to bag · ' + money(total)}</Text>
+          </Pressable>
+        </View>
+      </View>
     }
-  </dialog>
+  </Modal>
 }
 
 export function BagSheet(props) @{
@@ -128,72 +107,67 @@ export function BagSheet(props) @{
   const subtotal = bagTotal(bag);
   const delivery = subtotal >= 50 || subtotal === 0 ? 0 : 6;
 
-  <dialog open={props.open} aria-label="Bag" onClose={props.onClose}>
-    <style>
-      .sheet { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-1) var(--s-2) var(--s-2);
-        color: var(--text); font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); accent-color: var(--accent); }
-      .bag-title { font-size: var(--t-title); font-weight: 700; letter-spacing: -0.02em; }
-      .line { display: flex; align-items: center; gap: var(--s-2); height: 72px; border-bottom: 1px solid var(--border); }
-      .line-body { flex: 1; display: flex; flex-direction: column; gap: var(--s-half); min-width: 0; }
-      .line-name { font-size: var(--t-body); font-weight: 600; }
-      .remove { display: flex; align-items: center; justify-content: center; width: var(--control-sm); height: var(--control-sm);
-        padding: 0; border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--text); cursor: pointer; }
-      .sums { display: flex; flex-direction: column; gap: var(--s-1); margin-top: var(--s-1); }
-      .sum { display: flex; justify-content: space-between; font-size: var(--t-body); color: var(--text-2); }
-      .sum-total { margin-top: var(--s-half); padding-top: var(--s-2); border-top: 1px solid var(--border); color: var(--text); font-weight: 600; font-size: var(--t-headline); }
-      .pay-spinner { width: 18px; height: 18px; }
-    </style>
-    <div class="sheet">
-      <p class="bag-title">Bag</p>
+  <Modal transparent visible={props.open} accessibilityLabel="Bag" onRequestClose={props.onClose} onKeyDown={(e) => { if (e.key === 'Escape') props.onClose(); }}>
+    <Pressable class="sheet-backdrop" accessibilityLabel="Dismiss" onPress={props.onClose} />
+    <View class="sheet">
+      <View class="section-head">
+        <Text class="bag-title">Bag</Text>
+        <Pressable class="link" onPress={props.onClose}>Close</Pressable>
+      </View>
       @if (bag.length === 0) {
-        <div class="empty">
-          <div class="empty-icon"><IconBag /></div>
-          <p class="empty-title">Your bag is empty</p>
-          <p class="empty-body">Things you add show up here, ready to check out.</p>
-          <div role="button" class="btn btn-sm" onClick={() => props.onBrowse()}><span>Browse products</span></div>
-        </div>
+        <View class="empty">
+          <View class="empty-icon"><IconBag /></View>
+          <Text class="empty-title">Your bag is empty</Text>
+          <Text class="empty-body">Things you add show up here, ready to check out.</Text>
+          <Pressable accessibilityRole="button" class="btn btn-sm" onPress={() => props.onBrowse()}><Text>Browse products</Text></Pressable>
+        </View>
       } @else {
         <>
-          <div>
+          <View>
             @for (const i of bag; key i.key) {
-              <div class="line">
-                <div class="tile" style={{ width: '56px', height: '56px' }}><img class="photo" src={PHOTOS[i.product.art]} alt="" /></div>
-                <div class="line-body">
-                  <p class="line-name">{i.product.name}</p>
-                  <p class="muted">{i.variant + ' · ' + i.qty + ' × ' + money(i.product.price) + (i.gift ? ' · gift wrap' : '')}</p>
-                </div>
-                <div role="button" class="remove" aria-label={'Remove ' + i.product.name} aria-disabled={paying ? 'true' : 'false'} onClick={() => { if (!paying) removeFromBag(i.key); }}>
-                  <svg class="icon" width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M6.5 6.5l11 11" />
-                    <path d="M17.5 6.5l-11 11" />
-                  </svg>
-                </div>
-              </div>
+              <BagLine item={i} paying={paying} />
             }
-          </div>
-          <div class="sums">
-            <div class="sum"><span>Subtotal</span><span>{money(subtotal)}</span></div>
-            <div class="sum"><span>Delivery</span><span>{delivery === 0 ? 'Free' : money(delivery)}</span></div>
-            <div class="sum sum-total"><span>Total</span><span>{money(subtotal + delivery)}</span></div>
-          </div>
+          </View>
+          <View class="sums">
+            <View class="sum"><Text>Subtotal</Text><Text>{money(subtotal)}</Text></View>
+            <View class="sum"><Text>Delivery</Text><Text>{delivery === 0 ? 'Free' : money(delivery)}</Text></View>
+            <View class="sum sum-total"><Text>Total</Text><Text>{money(subtotal + delivery)}</Text></View>
+          </View>
           @if (declined) {
-            <div class="notice" role="alert">
+            <View class="notice" accessibilityRole="alert">
               <IconAlert class="icon notice-icon" />
-              <p class="notice-text">{'Your card was declined for ' + money(subtotal + delivery) + '. It covers up to ' + money(CARD_LIMIT) + '; remove an item and try again. Your bag is saved.'}</p>
-            </div>
+              <Text class="notice-text">{'Your card was declined for ' + money(subtotal + delivery) + '. It covers up to ' + money(CARD_LIMIT) + '; remove an item and try again. Your bag is saved.'}</Text>
+            </View>
           }
-          <div role="button" class="btn btn-primary btn-block" aria-disabled={paying ? 'true' : 'false'} onClick={() => { if (!paying) checkOut(subtotal + delivery, props.onPlaced); }}>
+          <Pressable accessibilityRole="button" class="btn btn-primary btn-block" accessibilityState={{ disabled: paying }} onPress={() => { if (!paying) checkOut(subtotal + delivery, props.onPlaced); }}>
             @if (paying) {
               <>
-                <progress class="pay-spinner" aria-label="Paying"></progress>
-                <span>Paying…</span>
+                <ActivityIndicator class="pay-spinner" accessibilityLabel="Paying"></ActivityIndicator>
+                <Text>Paying…</Text>
               </>
             } @else {
-              <span>{'Check out · ' + money(subtotal + delivery)}</span>
+              <Text>{'Check out · ' + money(subtotal + delivery)}</Text>
             }
-          </div>
+          </Pressable>
         </>
       }
-    </div>
-  </dialog>
+    </View>
+  </Modal>
+}
+
+function BagLine(props) @{
+  const { item: i, paying } = props;
+  <View class="line">
+    <View class="tile" style={{ width: '56px', height: '56px' }}><Image class="photo" source={PHOTOS[i.product.art]} alt="" /></View>
+    <View class="line-body">
+      <Text class="line-name">{i.product.name}</Text>
+      <Text class="muted">{i.variant + ' · ' + i.qty + ' × ' + money(i.product.price) + (i.gift ? ' · gift wrap' : '')}</Text>
+    </View>
+    <Pressable accessibilityRole="button" class="remove" accessibilityLabel={'Remove ' + i.product.name} accessibilityState={{ disabled: paying }} onPress={() => { if (!paying) removeFromBag(i.key); }}>
+      <svg class="icon" width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6.5 6.5l11 11" />
+        <path d="M17.5 6.5l-11 11" />
+      </svg>
+    </Pressable>
+  </View>
 }

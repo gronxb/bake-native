@@ -1,3 +1,4 @@
+import { Image, View } from '@bake-native/react';
 import { AFFINITY, type Affinity, type Creature } from '../../shared/creatures';
 import { GLYPH_PATHS } from '../../shared/glyphs';
 import helix from './cards/helix.jpg';
@@ -47,14 +48,10 @@ export function Glyph({ affinity, size = 16 }: { affinity: Affinity; size?: numb
 }
 
 export function Illustration({ c }: { c: Creature }) {
-  const a = AFFINITY[c.affinity];
   const print = c.id === 'helix' || c.id === 'vesper' || c.id === 'tidal';
   return (
-    <div
-      className="window-art illus"
-      style={{ backgroundImage: `radial-gradient(ellipse at center, #ffffff, ${a.light} 45%, ${a.glow})` }}
-    >
-      <img className={print ? 'illus-print' : 'illus-art'} src={ART[c.id]} alt="" />
-    </div>
+    <View className={'window-art illus ' + c.affinity}>
+      <Image className={print ? 'illus-print' : 'illus-art'} source={ART[c.id]} alt="" />
+    </View>
   );
 }

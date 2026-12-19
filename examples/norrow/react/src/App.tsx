@@ -1,3 +1,4 @@
+import { View } from '@bake-native/react';
 import { useState } from 'react';
 import { Header } from '@bake-native/react/ui';
 import { Shop } from './Shop';
@@ -7,10 +8,9 @@ import { TabBar, type Tab } from './Tabs';
 import { ProductSheet, BagSheet } from './Sheets';
 import { bag$, refresh$, refreshNow, trackOrder, useSig, type Product } from './store';
 import '../../src/styles.css';
-import './norrow.css';
 
 // The React version of examples/norrow (src/App.tsrx), a small shop, on the same data, photos and
-// stylesheet: the Octane screens' scoped styles are in norrow.css; the module signals are a
+// stylesheet: the module signals are a
 // small external store (store.ts). The first screen (DEFAULT_TAB) is baked at build time and
 // drawn before JavaScript starts; JavaScript then adopts it without creating a view. Keep it a
 // constant.
@@ -84,7 +84,7 @@ export default function App() {
         rightItems={items}
         onItemPress={(id) => (id === 'bag' ? setBagOpen(true) : refreshNow())}
       />
-      <main className="app">
+      <View accessibilityRole="main" className="app">
         <TabBar tabs={TABS} selected={tab} onSelect={open} />
         {tab === 'browse' ? (
           <Browse filter={filter} loading={loading} onOpen={setProduct} />
@@ -93,7 +93,7 @@ export default function App() {
         ) : (
           <Shop loading={loading} onOpen={setProduct} onBrowse={browse} />
         )}
-      </main>
+      </View>
       <ProductSheet open={product !== null} product={product} onClose={() => setProduct(null)} />
       <BagSheet
         open={bagOpen}

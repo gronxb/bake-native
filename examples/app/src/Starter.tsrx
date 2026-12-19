@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/octane';
 // The official Octane starter page, unchanged apart from living inside the gallery shell
 // (the page fills the space under the app bar instead of the whole viewport).
 import { Counter } from "./Counter.tsrx";
@@ -29,98 +30,9 @@ const LINKS = [
   },
 ];
 
-// The documentation cards. An assigned <style> is a theme: the page's own
-// <style apply={linkTheme}> block below applies it, so its rules reach the
-// items beside that block and everything below them.
-const linkTheme = <style>
-  .links {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    width: 100%;
-    max-width: 42rem;
-    margin: 0;
-    padding: 0;
-  }
-  .link-item {
-    flex: 1 1 15rem;
-  }
-  .link {
-    display: flex;
-    flex-direction: column;
-    padding: 1rem;
-    border: 1px solid var(--border);
-    border-radius: 0.9rem;
-    background: var(--surface-subtle);
-    color: var(--text);
-    text-align: left;
-    text-decoration: none;
-  }
-  /* Web only: native hosts give pressed and hover feedback themselves. */
-  @supports not (-bake-native: true) {
-    .links {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-      list-style: none;
-    }
-    .link:hover {
-      border-color: var(--card-hover-border);
-      background: var(--card-hover-bg);
-    }
-    .link {
-      transition:
-        background 0.15s,
-        border-color 0.15s,
-        transform 0.15s;
-    }
-    .link:hover {
-      transform: translateY(-1px);
-    }
-  }
-  .link-title {
-    font-size: 0.95rem;
-    font-weight: 600;
-  }
-  .link-body {
-    margin-top: 0.15rem;
-    color: var(--text-secondary);
-    font-size: 0.82rem;
-    line-height: 1.4;
-  }
-</style>;
-
 export function Starter() @{
   <>
-    <style apply={linkTheme}>
-      .page {
-        display: flex;
-        flex: 1;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 1.25rem;
-        padding: 3rem 1.5rem;
-        text-align: center;
-      }
-      .mark {
-        width: 5rem;
-        height: auto;
-      }
-      .title {
-        margin: 0;
-        font-size: 3rem;
-        line-height: 1.1;
-        letter-spacing: -0.03em;
-      }
-      .lede {
-        max-width: 34rem;
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: 1.25rem;
-      }
-    </style>
-    <main class="page">
+    <View accessibilityRole="main" class="page">
       <Counter />
       <svg class="mark" viewBox="0 0 84 108" fill="none" aria-hidden="true">
         <path
@@ -132,33 +44,33 @@ export function Starter() @{
           fill="#FF415A"
         />
       </svg>
-      <h1 class="title">octane</h1>
-      <p class="lede">
+      <Text accessibilityRole="heading" class="title">octane</Text>
+      <Text class="lede">
         React’s programming model, compiled. Edit src/App.tsrx and save — the page
         updates without a reload.
-      </p>
-      <ul class="links">
+      </Text>
+      <View accessibilityRole="list" class="links">
         // The target guard sits outside the rows: inside a row it would make every row a range.
         @if (WEB) {
           @for (const link of LINKS; key link.href) {
-            <li class="link-item">
-              <a class="link" href={link.href} target="_blank" rel="noreferrer">
-                <span class="link-title">{link.title as string}</span>
-                <span class="link-body">{link.body as string}</span>
-              </a>
-            </li>
+            <View accessibilityRole="listitem" class="link-item">
+              <Pressable class="link" accessibilityRole="link" onPress={() => window.open(link.href, "_blank", "noopener,noreferrer")}>
+                <Text class="link-title">{link.title as string}</Text>
+                <Text class="link-body">{link.body as string}</Text>
+              </Pressable>
+            </View>
           }
         } @else {
           @for (const link of LINKS; key link.href) {
-            <li class="link-item">
-              <a class="link">
-                <span class="link-title">{link.title as string}</span>
-                <span class="link-body">{link.body as string}</span>
-              </a>
-            </li>
+            <View accessibilityRole="listitem" class="link-item">
+              <View class="link">
+                <Text class="link-title">{link.title as string}</Text>
+                <Text class="link-body">{link.body as string}</Text>
+              </View>
+            </View>
           }
         }
-      </ul>
-    </main>
+      </View>
+    </View>
   </>
 }

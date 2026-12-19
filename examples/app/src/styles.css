@@ -1,7 +1,13 @@
+@import './controls.css';
+@import './starter.css';
+@import './stats.css';
+@import './todo.css';
+@import './transit.css';
+
 /* Design system for the demo gallery.
-   Tokens extend the Octane starter's palette (dark by default, light follows the OS).
-   Everything here stays inside what BakeNative draws natively, so web, macOS and iOS match:
-   no shadows, gradients, transforms, transitions or inner scrolling. */
+Tokens extend the Octane starter's palette (dark by default, light follows the OS).
+Everything here stays inside what BakeNative draws natively, so web, macOS and iOS match:
+no shadows, gradients, transforms, transitions or inner scrolling. */
 :root {
   --bg: #23272f;
   --panel: #2b3138;
@@ -45,8 +51,8 @@
   --text-hero: 56px;
 }
 /* octanejs.dev defaults to dark and offers a toggle. A scaffold has no
-   toggle to offer, so the same palette follows the operating system
-   instead — and the values on both sides are the site's own. */
+toggle to offer, so the same palette follows the operating system
+instead — and the values on both sides are the site's own. */
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #ffffff;
@@ -76,57 +82,17 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(
-    --font-sans,
-    Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif
+  --font-sans,
+  Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif
   );
   font-size: 16px;
   line-height: 1.6;
-  -webkit-font-smoothing: antialiased;
 }
-code,
-pre,
-kbd,
-samp {
-  font-family: var(--font-mono, "SF Mono", SFMono-Regular, ui-monospace, Menlo, Consolas, monospace);
-}
-a {
-  color: var(--accent-text);
-  text-decoration: none;
-}
-/* Browser defaults and pointer feedback. Native hosts use platform controls. */
 @supports not (-bake-native: true) {
-  :root {
-    color-scheme: dark;
-  }
-  @media (prefers-color-scheme: light) {
-    :root {
-      color-scheme: light;
-    }
-  }
-  .segmented.seg-5 {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-  }
-  .segment,
-  .btn,
-  .btn-quiet,
-  .chip {
-    display: block;
-    cursor: pointer;
-  }
-  .btn:disabled,
-  .btn-quiet:disabled {
-    cursor: default;
-  }
-  .badge {
-    display: block;
-  }
-  a:hover {
-    color: var(--accent-hover);
-  }
-  ::selection {
-    background: rgba(255, 65, 90, 0.45);
-  }
+  :root { color-scheme: dark; }
+  @media (prefers-color-scheme: light) { :root { color-scheme: light; } }
+  .segment, .btn, .btn-quiet, .chip { cursor: pointer; }
+  .btn:disabled, .btn-quiet:disabled { cursor: default; }
 }
 
 /* ---------- Gallery shell ---------- */

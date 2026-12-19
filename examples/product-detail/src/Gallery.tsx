@@ -1,3 +1,4 @@
+import { Image, Pressable, Text, View } from '@bake-native/react';
 import { useRef, useState } from 'react';
 
 export function Gallery({ preview, images = [] }: { preview: string; images?: string[] }) {
@@ -6,8 +7,8 @@ export function Gallery({ preview, images = [] }: { preview: string; images?: st
   const move = (step: number) => setIndex((i) => (i + step + images.length) % images.length);
 
   return (
-    <div className="gallery">
-      <div
+    <View className="gallery">
+      <View
         className="hero"
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -23,15 +24,19 @@ export function Gallery({ preview, images = [] }: { preview: string; images?: st
           if (images.length > 1 && Math.abs(dx) > 40) move(dx < 0 ? 1 : -1);
         }}
       >
-        <img className="photo" src={images[index] ?? preview} alt="Product photo" />
-      </div>
+        <Image resizeMode="contain" className="photo" source={images[index] ?? preview} alt="Product photo" />
+      </View>
       {images.length > 1 && (
-        <div className="controls">
-          <button onClick={() => move(-1)}>Previous</button>
-          <p>{`${index + 1} / ${images.length}`}</p>
-          <button onClick={() => move(1)}>Next</button>
-        </div>
+        <View className="controls">
+          <Pressable className="control" onPress={() => move(-1)}>
+            Previous
+          </Pressable>
+          <Text>{`${index + 1} / ${images.length}`}</Text>
+          <Pressable className="control" onPress={() => move(1)}>
+            Next
+          </Pressable>
+        </View>
       )}
-    </div>
+    </View>
   );
 }

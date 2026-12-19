@@ -1,3 +1,4 @@
+import { Image, Pressable, Text, View } from '@bake-native/octane';
 import { PAST_ORDERS, POPULAR, money } from './data.js';
 import { track$, orderId$, eta$, away$, courierX$, courierY$, lastSeen$, STEPS, ROUTE, ROUTE_POINTS, trackOrder, relocate, stopTracking } from './store.tsrx';
 import { PHOTOS } from './photos.js';
@@ -12,13 +13,11 @@ const STEP_LABELS = ['Ordered', 'Packed', 'On the way', 'Delivered'];
 const HOME = ROUTE[ROUTE.length - 1];
 const SHOP = ROUTE[0];
 
-// Bound classes and attributes live in style-less components: a bound class in a component with
-// a scoped <style> is not applied on the web (octane 0.25.0; see the README).
 function Step(props) @{
-  <div class={props.class$}>
-    <div class="step-dot"></div>
-    <p class="step-label">{props.label}</p>
-  </div>
+  <View class={props.class$}>
+    <View class="step-dot"></View>
+    <Text class="step-label">{props.label}</Text>
+  </View>
 }
 
 // The map is 640 wide with the route in the middle 320 and is cropped, never stretched
@@ -27,7 +26,7 @@ function Step(props) @{
 // <svg> is not applied on iOS (the shapes take the <svg>'s color), so the streets and the route
 // are separate drawings stacked in one box.
 function CourierMap() @{
-  <div class="map" aria-label="Courier on the map">
+  <View class="map" accessibilityLabel="Courier on the map">
     <svg class="map-layer streets" width="640" height="160" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
       <g stroke="currentColor" stroke-width="10" stroke-linecap="round">
         <path d="M0 96h640" />
@@ -51,77 +50,60 @@ function CourierMap() @{
       <circle cx={courierX$} cy={courierY$} r="7" fill="currentColor" />
       </g>
     </svg>
-  </div>
+  </View>
 }
 
 export function Orders(props) @{
   const track = track$.get();
 
   <>
-    <style>
-      .eta { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3); background: var(--accent);
-        border-radius: var(--r-lg); color: var(--on-accent); }
-      .eta-label { font-size: var(--t-label); font-weight: 600; color: var(--on-accent-2); }
-      .eta-sub { font-size: var(--t-label); color: var(--on-accent-2); }
-      .order-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
-      .order-title { font-size: var(--t-headline); font-weight: 600; }
-      .steps { display: flex; flex-direction: column; }
-      .past { display: flex; align-items: center; gap: var(--s-2); height: 72px; border-bottom: 1px solid var(--border); }
-      .past-body { flex: 1; display: flex; flex-direction: column; gap: var(--s-half); }
-      .past-title { font-size: var(--t-body); font-weight: 600; }
-      .lost-text { display: flex; flex-direction: column; gap: var(--s-half); }
-      .lost-title { font-weight: 600; }
-      .eta-live { display: flex; align-items: center; gap: var(--s-half); }
-      .live-dot { width: 8px; height: 8px; margin-right: var(--s-half); border-radius: 4px; background: var(--on-accent); }
-    </style>
-
     @switch (track) {
       @case 'locating': {
         <>
           <Sk h={148} r="16px" />
           <Sk h={160} r="12px" />
-          <p class="muted" aria-live="polite">Finding your courier…</p>
+          <Text class="muted" aria-live="polite">Finding your courier…</Text>
         </>
       }
       @case 'delivered': {
-        <section class="eta" aria-label="Delivered">
-          <p class="eta-label">{'Order #'}{orderId$}</p>
-          <p class="metric metric-hero"><span class="metric-num">Delivered</span></p>
-          <p class="eta-sub">Left at your door. Enjoy it.</p>
-        </section>
+        <View class="eta" accessibilityLabel="Delivered">
+          <Text class="eta-label">{'Order #'}{orderId$}</Text>
+          <Text class="metric metric-hero"><Text class="metric-num">Delivered</Text></Text>
+          <Text class="eta-sub">Left at your door. Enjoy it.</Text>
+        </View>
       }
       @case 'idle': {
-        <section class="card" aria-label="Active order">
-          <div class="order-head">
-            <div>
-              <p class="order-title">{'Order #'}{orderId$}</p>
-              <p class="muted">3 items · $214 · Arriving today</p>
-            </div>
+        <View class="card" accessibilityLabel="Active order">
+          <View class="order-head">
+            <View>
+              <Text class="order-title">{'Order #'}{orderId$}</Text>
+              <Text class="muted">3 items · $214 · Arriving today</Text>
+            </View>
             <IconTruck />
-          </div>
+          </View>
           <CourierMap />
-          <div role="button" class="btn btn-primary btn-block" onClick={() => trackOrder()}><span>Track live</span></div>
-        </section>
+          <Pressable accessibilityRole="button" class="btn btn-primary btn-block" onPress={() => trackOrder()}><Text>Track live</Text></Pressable>
+        </View>
       }
       @default: {
         <>
-          <section class="eta" aria-label="Arriving in">
-            <p class="eta-label eta-live"><span class="live-dot pulse"></span><span>{'Order #'}{orderId$}{' · arriving in'}</span></p>
-            <p class="metric metric-hero">
-              <span class="metric-num">{eta$}</span>
-              <span class="metric-unit">min</span>
-            </p>
-            <p class="eta-sub">{away$}</p>
-          </section>
+          <View class="eta" accessibilityLabel="Arriving in">
+            <Text class="eta-label eta-live"><Text class="live-dot pulse"></Text><Text>{'Order #'}{orderId$}{' · arriving in'}</Text></Text>
+            <Text class="metric metric-hero">
+              <Text class="metric-num">{eta$}</Text>
+              <Text class="metric-unit">min</Text>
+            </Text>
+            <Text class="eta-sub">{away$}</Text>
+          </View>
           @if (track === 'lost') {
-            <div class="notice" role="alert">
+            <View class="notice" accessibilityRole="alert">
               <IconSignal class="icon notice-icon" />
-              <p class="notice-text lost-text">
-                <span class="lost-title">Lost the courier's signal</span>
-                <span>{lastSeen$}</span>
-              </p>
-              <div role="button" class="btn btn-sm" onClick={relocate}><span>Refresh location</span></div>
-            </div>
+              <Text class="notice-text lost-text">
+                <Text class="lost-title">Lost the courier's signal</Text>
+                <Text>{lastSeen$}</Text>
+              </Text>
+              <Pressable accessibilityRole="button" class="btn btn-sm" onPress={relocate}><Text>Refresh location</Text></Pressable>
+            </View>
           }
           <CourierMap />
         </>
@@ -129,36 +111,41 @@ export function Orders(props) @{
     }
 
     @if (track !== 'locating') {
-      <section class="card" aria-label="Delivery steps">
-        <div class="steps">
+      <View class="card" accessibilityLabel="Delivery steps">
+        <View class="steps">
           <Step class$={STEPS[0]} label={STEP_LABELS[0]} />
           <Step class$={STEPS[1]} label={STEP_LABELS[1]} />
           <Step class$={STEPS[2]} label={STEP_LABELS[2]} />
           <Step class$={STEPS[3]} label={STEP_LABELS[3]} />
-        </div>
+        </View>
         @if (track === 'live' || track === 'lost') {
-          <div role="button" class="btn" onClick={stopTracking}><span>Stop tracking</span></div>
+          <Pressable accessibilityRole="button" class="btn" onPress={stopTracking}><Text>Stop tracking</Text></Pressable>
         }
         @if (track === 'delivered') {
-          <div role="button" class="btn" onClick={() => props.onShop()}><span>Back to the shop</span></div>
+          <Pressable accessibilityRole="button" class="btn" onPress={() => props.onShop()}><Text>Back to the shop</Text></Pressable>
         }
-      </section>
+      </View>
     }
 
-    <section class="section" aria-label="Past orders">
-      <h3 class="section-title">Past orders</h3>
-      <div>
+    <View class="section" accessibilityLabel="Past orders">
+      <Text accessibilityRole="heading" class="section-title">Past orders</Text>
+      <View>
         @for (const o of PAST_ORDERS; key o.id) {
-          <div class="past">
-            <div class="tile" style={{ width: '56px', height: '56px' }}><img class="photo" src={PHOTOS[o.art]} alt="" /></div>
-            <div class="past-body">
-              <p class="past-title">{'#' + o.id + ' · ' + money(o.total)}</p>
-              <p class="muted">{o.when + ' · ' + o.items + (o.items === 1 ? ' item' : ' items')}</p>
-            </div>
-            <div role="button" class="btn btn-sm" onClick={() => props.onOpen(POPULAR.find((p) => p.art === o.art) ?? POPULAR[0])}><span>View item</span></div>
-          </div>
+          <PastOrder order={o} onOpen={props.onOpen} />
         }
-      </div>
-    </section>
+      </View>
+    </View>
   </>
+}
+
+function PastOrder(props) @{
+  const o = props.order;
+  <View class="past">
+    <View class="tile" style={{ width: '56px', height: '56px' }}><Image class="photo" source={PHOTOS[o.art]} alt="" /></View>
+    <View class="past-body">
+      <Text class="past-title">{'#' + o.id + ' · ' + money(o.total)}</Text>
+      <Text class="muted">{o.when + ' · ' + o.items + (o.items === 1 ? ' item' : ' items')}</Text>
+    </View>
+    <Pressable accessibilityRole="button" class="btn btn-sm" onPress={() => props.onOpen(POPULAR.find((p) => p.art === o.art) ?? POPULAR[0])}><Text>View item</Text></Pressable>
+  </View>
 }

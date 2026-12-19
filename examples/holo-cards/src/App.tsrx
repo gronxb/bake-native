@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'octane';
 import { createScope } from 'octane/signals';
-import { transform } from '@bake-native/octane';
+import { Image, Pressable, Text, View, transform } from '@bake-native/octane';
 import { Credit } from './Credit.tsrx';
 import { Pack } from './Pack.tsrx';
 import { TouchTrace, makeTrace$, traceDown, traceMove, traceUp, drawTrace } from './TouchTrace.tsrx';
@@ -10,6 +10,15 @@ import { makeTiles, projectTiles, sizeClips, surfacePoint } from './perspective.
 import { AFFINITY, CREATURES, RARITY, SET, createBinder, drawForBinder, type Creature } from '../shared/creatures';
 import { FACE_WIDTH, Face } from './Face.tsrx';
 import { Glyph, Illustration } from './Art.tsrx';
+
+const AFFINITY_CLASS = {
+  ember: 'card-room ember',
+  tide: 'card-room tide',
+  grove: 'card-room grove',
+  volt: 'card-room volt',
+  umbra: 'card-room umbra',
+  prism: 'card-room prism',
+};
 
 const serial = (c: Creature) => String(c.number).padStart(2, '0') + ' / ' + CREATURES.length;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -31,40 +40,40 @@ function makeCard$() {
 }
 
 function PrintedTile({ h, tile, card, back }) @{
-  <div class="print-tile" aria-hidden="true" style={{ left: tile.left, top: tile.top, transform: tile.pose$ }}>
-    <div class="diagonal-clip" style={{ transform: tile.clip$ }}>
-      <div class="diagonal-content" style={{ transform: tile.unclip$ }}>
-        <div class="print-sheet" style={{ left: tile.sheetLeft, top: tile.sheetTop }}>
-          @if (back) { <img class="printed" src={deck.back} alt="" /> }
-          @else { <div class="face-scale" style={{ transform: h.print$ }}><Face c={card} /></div> }
-          <div class="laminate" style={{ opacity: back ? .08 : 1 }}>
+  <View class="print-tile" aria-hidden="true" style={{ left: tile.left, top: tile.top, transform: tile.pose$ }}>
+    <View class="diagonal-clip" style={{ transform: tile.clip$ }}>
+      <View class="diagonal-content" style={{ transform: tile.unclip$ }}>
+        <View class="print-sheet" style={{ left: tile.sheetLeft, top: tile.sheetTop }}>
+          @if (back) { <Image class="printed" source={deck.back} alt="" /> }
+          @else { <View class="face-scale" style={{ transform: h.print$ }}><Face c={card} /></View> }
+          <View class="laminate" style={{ opacity: back ? .08 : 1 }}>
             @if (!back && card.rarity !== 'common') {
               <>
-                <img class="foil-grain" src={foil} alt="" style={{ transform: h.foil$ }} />
-                <div class="foil-beam" style={{ transform: h.beam$ }} />
+                <Image class="foil-grain" source={foil} alt="" style={{ transform: h.foil$ }} />
+                <View class="foil-beam" style={{ transform: h.beam$ }} />
               </>
             }
             @if (!back && card.rarity === 'secret') {
-              <div class="rainbow" style={{ transform: h.rainbow$ }} />
+              <View class="rainbow" style={{ transform: h.rainbow$ }} />
             }
-            <div class="foil-glare" style={{ transform: h.glare$ }} />
-            @if (!back) { <div class="sunlight" style={{ transform: h.sun$, opacity: h.brightness$ }} /> }
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+            <View class="foil-glare" style={{ transform: h.glare$ }} />
+            @if (!back) { <View class="sunlight" style={{ transform: h.sun$, opacity: h.brightness$ }} /> }
+          </View>
+        </View>
+      </View>
+    </View>
+  </View>
 }
 
 function BinderPick({ item, index, selected, choose }: { item: Creature; index: number; selected: boolean; choose: (index: number) => void }) @{
-  <button class={selected ? 'mini chosen' : 'mini'} aria-label={item.name} data-testid={'card-pick-' + index}
-    aria-pressed={selected} onClick={() => choose(index)}>
-    <div class="mini-stock" style={{ backgroundColor: AFFINITY[item.affinity].light }}>
-      <div class="mini-window"><Illustration c={item} /></div>
-      <div class="mini-glyph"><Glyph affinity={item.affinity} size={12} /></div>
-      <span class="mini-number">{String(item.number).padStart(2, '0')}</span>
-    </div>
-  </button>
+  <Pressable class={selected ? 'mini chosen' : 'mini'} accessibilityLabel={item.name} testID={'card-pick-' + index}
+    aria-pressed={selected} onPress={() => choose(index)}>
+    <View class="mini-stock" style={{ backgroundColor: AFFINITY[item.affinity].light }}>
+      <View class="mini-window"><Illustration c={item} /></View>
+      <View class="mini-glyph"><Glyph affinity={item.affinity} size={12} /></View>
+      <Text class="mini-number">{String(item.number).padStart(2, '0')}</Text>
+    </View>
+  </Pressable>
 }
 
 function HoloCards({ cards, seen, onPack }: { cards: Creature[]; seen: ReadonlySet<string>; onPack: () => void }) @{
@@ -227,43 +236,42 @@ function HoloCards({ cards, seen, onPack }: { cards: Creature[]; seen: ReadonlyS
     }
   };
   const card = cards[index];
-  <div class="binder">
-    <div class="binder-mast"><span class="wordmark">Holo Cards</span></div>
-    <div class="card-room" data-testid="card-stage"
-      onLayout={e => { if (e.width && e.height) { h.stageWidth = e.width; h.stageHeight = e.height; } }}
-      style={{ backgroundImage: 'radial-gradient(ellipse at center, ' + AFFINITY[card.affinity].ink + ', #111018 76%)' }}
+  <View class="binder">
+    <View class="binder-mast"><Text class="wordmark">Holo Cards</Text></View>
+    <View class={AFFINITY_CLASS[card.affinity]} testID="card-stage"
+      onLayout={({ nativeEvent: { layout: e } }) => { if (e.width && e.height) { h.stageWidth = e.width; h.stageHeight = e.height; } }}
       onPointerDown={down} onPointerMove={move} onPointerUp={e => end(e, false)} onPointerCancel={e => end(e, true)}>
-      <div class="playing-card" data-testid="card-print" role="img" aria-label={back ? 'Card back' : card.name + ' card front'} style={{ transform: h.face$ }}
-        onLayout={e => { if (e.width && e.height) { h.width = e.width; h.height = e.height; } }}>
+      <View class="playing-card" testID="card-print" accessibilityRole="img" accessibilityLabel={back ? 'Card back' : card.name + ' card front'} style={{ transform: h.face$ }}
+        onLayout={({ nativeEvent: { layout: e } }) => { if (e.width && e.height) { h.width = e.width; h.height = e.height; } }}>
         @for (const tile of h.tiles; key tile.i) {
           <PrintedTile h={h} tile={tile} card={card} back={back} />
         }
-      </div>
-      <div class="card-hud"><span class="metric">{back ? 'Back' : 'Front'} · {h.zoom$}</span><span class="metric">{h.action$}</span><span class="metric">{h.fps$} FPS</span></div>
+      </View>
+      <View class="card-hud"><Text class="metric">{back ? 'Back' : 'Front'} · {h.zoom$}</Text><Text class="metric">{h.action$}</Text><Text class="metric">{h.fps$} FPS</Text></View>
       <TouchTrace trace={h.trace} />
-    </div>
-    <div class="details">
-      <div class="caption"><span class="series">{`${SET} · ${RARITY[card.rarity].label}`}</span><span class="serial">{serial(card)}</span></div>
-      <div class="name-row"><h1>{card.name}</h1><button class="turn" onClick={flip}>Flip ↻</button></div>
-      <p class="hint">Drag to tilt. Swipe from one side edge to the other to flip. Pinch and twist to zoom and rotate. Double-tap to reset.</p>
-      <div class="binder-picks">
+    </View>
+    <View class="details">
+      <View class="caption"><Text class="series">{`${SET} · ${RARITY[card.rarity].label}`}</Text><Text class="serial">{serial(card)}</Text></View>
+      <View class="name-row"><Text accessibilityRole="heading">{card.name}</Text><Pressable class="turn" onPress={flip}>Flip ↻</Pressable></View>
+      <Text class="hint">Drag to tilt. Swipe from one side edge to the other to flip. Pinch and twist to zoom and rotate. Double-tap to reset.</Text>
+      <View class="binder-picks">
         @for (const [i, item] of cards.entries(); key item.id) {
           <BinderPick item={item} index={i} selected={i === index} choose={choose} />
         }
-      </div>
-      <div class="binder-row">
-        <div class="dex">
+      </View>
+      <View class="binder-row">
+        <View class="dex">
           @for (const c of CREATURES; key c.id) {
-            <div class={seen.has(c.id) ? 'dex-slot seen' : 'dex-slot'}
+            <View class={seen.has(c.id) ? 'dex-slot seen' : 'dex-slot'}
               style={{ backgroundColor: seen.has(c.id) ? AFFINITY[c.affinity].color : '#2a2530' }} />
           }
-        </div>
-        <span class="dex-count">{`${seen.size} / ${CREATURES.length} collected`}</span>
-        <button class="turn replay" onClick={onPack}>New pack ↺</button>
-      </div>
+        </View>
+        <Text class="dex-count">{`${seen.size} / ${CREATURES.length} collected`}</Text>
+        <Pressable class="turn replay" onPress={onPack}>New pack ↺</Pressable>
+      </View>
       <Credit />
-    </div>
-  </div>
+    </View>
+  </View>
 }
 
 export function App() @{

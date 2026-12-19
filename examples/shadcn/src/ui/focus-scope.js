@@ -7,9 +7,13 @@ const TABBABLE =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Run from a layout effect while the modal is open (`el`: its content); returns the cleanup. */
-export function modalFocus(el) {
+export function modalFocus(label) {
   {
-    if (!WEB || !el) return undefined;
+    if (!WEB) return undefined;
+    const el =
+      document.getElementById(label ? label + '-surface' : 'command-surface') ??
+      document.getElementById('command-surface');
+    if (!el) return undefined;
     const back = document.activeElement;
     const all = () => Array.from(el.querySelectorAll(TABBABLE));
     if (!el.contains(document.activeElement)) all()[0]?.focus();

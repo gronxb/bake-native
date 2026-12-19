@@ -1,3 +1,4 @@
+import { ScrollView, Text, View } from '@bake-native/octane';
 import { useState, useEffect, useRef } from 'octane';
 import { Notice } from './Notice.tsrx';
 import { useRect } from './use-rect.tsrx';
@@ -105,24 +106,23 @@ export function Chat() @{
   @if (error) {
     <Notice message={error} />
   } @else {
-  <div class="ct-page">
-    <div class="ct-stats">
+  <View class="ct-page">
+    <View class="ct-stats">
       @if (m) {
         <>
-        <p class="stat">{m.count.toLocaleString() + ' / ' + COUNT.toLocaleString() + ' prepared · ' + (m.prepareMs / 1000).toFixed(2) + ' s'}</p>
-        <p class="stat">{'all heights at this width ' + m.relayoutMs.toFixed(1) + ' ms'}</p>
-        <p class="stat">{rows.length + ' rows drawn · first rows ' + firstAt.current.toFixed(0) + ' ms'}</p>
-        <p class={mismatch ? 'stat stat-bad' : 'stat'}>{mismatch ? mismatch + ' height mismatches' : 'heights match'}</p>
+        <Text class="stat">{m.count.toLocaleString() + ' / ' + COUNT.toLocaleString() + ' prepared · ' + (m.prepareMs / 1000).toFixed(2) + ' s'}</Text>
+        <Text class="stat">{'all heights at this width ' + m.relayoutMs.toFixed(1) + ' ms'}</Text>
+        <Text class="stat">{rows.length + ' rows drawn · first rows ' + firstAt.current.toFixed(0) + ' ms'}</Text>
+        <Text class={mismatch ? 'stat stat-bad' : 'stat'}>{mismatch ? mismatch + ' height mismatches' : 'heights match'}</Text>
         </>
       }
       @if (m && !m.done) {
-        <div class="progress"><div class="progress-fill" style={{ width: (m.count / COUNT) * 100 + '%' }}></div></div>
+        <View class="progress"><View class="progress-fill" style={{ width: (m.count / COUNT) * 100 + '%' }}></View></View>
       }
-    </div>
-    <div
+    </View>
+    <ScrollView
       class="ct-scroll"
-      data-testid="chat-scroll"
-      ref={scroller.ref}
+      testID="chat-scroll"
       onLayout={scroller.onLayout}
       onScroll={(e) => {
         view.current.y = e.target.scrollTop;
@@ -130,21 +130,21 @@ export function Chat() @{
         redraw();
       }}
     >
-      <div class="ct-list" style={{ height: (m ? m.height : 0) + 'px' }}>
+      <View class="ct-list" style={{ height: (m ? m.height : 0) + 'px' }}>
         @for (const r of rows; key r.slot) {
           <ChatRow slot={r.slot} i={r.i} side={r.msg.side} text={r.msg.text} top={r.top} width={r.width} lines={r.lines} onHeight={check} />
         }
-      </div>
-    </div>
-  </div>
+      </View>
+    </ScrollView>
+  </View>
   }
 }
 
 function ChatRow(props) @{
   const rect = useRect((x) => props.onHeight(props.slot, props.i, props.lines, x.height));
-  <div class={props.side === 'sent' ? 'ct-row sent' : 'ct-row recv'} style={{ top: props.top + 'px' }}>
-    <div class={props.side === 'sent' ? 'bubble sent' : 'bubble recv'} ref={rect.ref} onLayout={rect.onLayout} data-lines={props.lines} style={{ width: props.width + 'px' }}>
-      <p class="bubble-text">{props.text}</p>
-    </div>
-  </div>
+  <View class={props.side === 'sent' ? 'ct-row sent' : 'ct-row recv'} style={{ top: props.top + 'px' }}>
+    <View class={props.side === 'sent' ? 'bubble sent' : 'bubble recv'} onLayout={rect.onLayout} style={{ width: props.width + 'px' }}>
+      <Text class="bubble-text">{props.text}</Text>
+    </View>
+  </View>
 }

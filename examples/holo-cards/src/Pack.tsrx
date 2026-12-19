@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'octane';
 import { createScope } from 'octane/signals';
-import { transform } from '@bake-native/octane';
+import { Image, Pressable, Text, View, transform } from '@bake-native/octane';
 import { TouchTrace, makeTrace$, traceDown, traceMove, traceUp, drawTrace } from './TouchTrace.tsrx';
 import seal from './cards/seal.jpg';
 import sleeve from './cards/sleeve.webp';
@@ -123,38 +123,43 @@ export function Pack({ onOpen }) @{
       pack.progress$.set(Math.round((pack.phase === 'sealed' ? pack.tear : pack.lift) * 100) + '%');
     }
   };
-  <div class="binder">
-    <div class="binder-mast"><span class="wordmark">Holo Cards</span></div>
-    <div class="card-room pack-stage" data-testid="pack-stage"
+  <View class="binder">
+    <View class="binder-mast"><Text class="wordmark">Holo Cards</Text></View>
+    <View class="card-room pack-stage" testID="pack-stage"
       onPointerDown={down} onPointerMove={move} onPointerUp={e => end(e, false)} onPointerCancel={e => end(e, true)}>
-      <div class="pack-shell" onLayout={e => { if (e.width && e.height) pack.box = { width: e.width, height: e.height }; }}>
-        <img class="packed-card" src={deck.back} alt="" style={{ transform: pack.lastCard$ }} />
-        <img class="packed-card" src={deck.back} alt="" style={{ transform: pack.stack$ }} />
-        <div class="packed-card lifted" style={{ transform: pack.card$ }}>
-          <img class="pack-print" src={deck.back} alt="" /><div class="reveal-glint" style={{ transform: pack.gleam$ }} />
-        </div>
-        <div class="pouch lining" style={{ transform: pack.lining$ }} />
-        <div class="pouch" style={{ transform: pack.pouch$ }}>
-          <img class="pack-print" src={sleeve} alt="" /><div class="pack-gloss" style={{ transform: pack.gloss$ }} />
-        </div>
+      <View class="pack-shell" onLayout={({ nativeEvent: { layout: e } }) => { if (e.width && e.height) pack.box = { width: e.width, height: e.height }; }}>
+        <Image class="packed-card" source={deck.back} alt="" style={{ transform: pack.lastCard$ }} />
+        <Image class="packed-card" source={deck.back} alt="" style={{ transform: pack.stack$ }} />
+        <View class="packed-card lifted" style={{ transform: pack.card$ }}>
+          <Image class="pack-print" source={deck.back} alt="" /><View class="reveal-glint" style={{ transform: pack.gleam$ }} />
+        </View>
+        <View class="pouch lining" style={{ transform: pack.lining$ }} />
+        <View class="pouch" style={{ transform: pack.pouch$ }}>
+          <Image class="pack-print" source={sleeve} alt="" /><View class="pack-gloss" style={{ transform: pack.gloss$ }} />
+        </View>
         @for (const strip of pack.strips; key strip.i) {
-          <div class="seal-strip" style={{ left: (100 * strip.i / pack.strips.length) + '%', transform: strip.pose$ }}>
-            <img class="strip-print" src={seal} alt="" style={{ left: (-100 * strip.i) + '%' }} />
-          </div>
+          <SealStrip strip={strip} count={pack.strips.length} />
         }
         @for (const spark of pack.sparks; key spark.i) {
-          <div class="burst-spark" style={{ transform: spark.pose$ }}><div class="ray-v" /><div class="ray-h" /></div>
+          <View class="burst-spark" style={{ transform: spark.pose$ }}><View class="ray-v" /><View class="ray-h" /></View>
         }
-      </div>
-      <div class="card-hud"><span class="metric">{phase === 'sealed' ? 'Sealed' : phase === 'open' ? 'Opened' : 'Drawing'}</span><span class="metric">{pack.progress$}</span></div>
+      </View>
+      <View class="card-hud"><Text class="metric">{phase === 'sealed' ? 'Sealed' : phase === 'open' ? 'Opened' : 'Drawing'}</Text><Text class="metric">{pack.progress$}</Text></View>
       <TouchTrace trace={pack.trace} />
-    </div>
-    <div class="details">
-      <div class="caption"><span class="series">PRISMATIC COLLECTION</span><span class="serial">5 CARDS</span></div>
-      <div class="name-row"><h1>{phase === 'sealed' ? 'Holo pack' : 'Open pack'}</h1>
-        <button class="turn" onClick={finish}>{phase === 'sealed' ? 'Tear seal' : 'Draw cards'}</button></div>
-      <p class="hint">{phase === 'sealed' ? 'Drag across the silver seal at the top, starting from either end.' : 'Hold the exposed card and pull it up out of the wrapper.'}</p>
+    </View>
+    <View class="details">
+      <View class="caption"><Text class="series">PRISMATIC COLLECTION</Text><Text class="serial">5 CARDS</Text></View>
+      <View class="name-row"><Text accessibilityRole="heading">{phase === 'sealed' ? 'Holo pack' : 'Open pack'}</Text>
+        <Pressable class="turn" onPress={finish}>{phase === 'sealed' ? 'Tear seal' : 'Draw cards'}</Pressable></View>
+      <Text class="hint">{phase === 'sealed' ? 'Drag across the silver seal at the top, starting from either end.' : 'Hold the exposed card and pull it up out of the wrapper.'}</Text>
       <Credit />
-    </div>
-  </div>
+    </View>
+  </View>
+}
+
+function SealStrip(props) @{
+  const strip = props.strip;
+  <View class="seal-strip" style={{ left: (100 * strip.i / props.count) + '%', transform: strip.pose$ }}>
+    <Image class="strip-print" source={seal} alt="" style={{ left: (-100 * strip.i) + '%' }} />
+  </View>
 }

@@ -1,3 +1,4 @@
+import { Text as CoreText, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Host, BottomSheet, Column, Row, Spacer, Text, Button, Switch, Checkbox, Slider, Picker, TextInput, Header, TabBar } from '@bake-native/octane/ui';
 import {
@@ -116,11 +117,11 @@ export function App() @{
                       gap: '4px',
                     }}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
-                      <div style={{ width: '24px', height: '24px', borderRadius: '12px', backgroundColor: '#007aff', color: '#ffffff', fontSize: '12px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>B</div>
-                      <span style={{ fontSize: '16px', fontWeight: '700', color: '#111827' }}>Hold for preview</span>
-                    </div>
-                    <span style={{ fontSize: '13px', color: '#6e6e73' }}>HTML/CSS card inside SwiftUI ContextMenu</span>
+                    <View style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
+                      <View style={{ width: '24px', height: '24px', borderRadius: '12px', backgroundColor: '#007aff', color: '#ffffff', fontSize: '12px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>B</View>
+                      <CoreText style={{ fontSize: '16px', fontWeight: '700', color: '#111827' }}>Hold for preview</CoreText>
+                    </View>
+                    <CoreText style={{ fontSize: '13px', color: '#6e6e73' }}>HTML/CSS card inside SwiftUI ContextMenu</CoreText>
                   </BakeView>
                 </ContextMenu.Trigger>
                 <ContextMenu.Items>
@@ -141,11 +142,11 @@ export function App() @{
                       gap: '10px',
                     }}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '18px', fontWeight: '700', color: '#111827' }}>Expanded post preview</span>
-                      <span style={{ fontSize: '11px', fontWeight: '600', color: '#007aff', backgroundColor: '#e8f2ff', padding: '3px 8px', borderRadius: '999px' }}>HTML</span>
-                    </div>
-                    <p style={{ margin: '0', fontSize: '14px', lineHeight: '20px', color: '#374151' }}>Full HTML and CSS content laid out by Rust Taffy and rendered inside SwiftUI ContextMenu.Preview.</p>
+                    <View style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <CoreText style={{ fontSize: '18px', fontWeight: '700', color: '#111827' }}>Expanded post preview</CoreText>
+                      <CoreText style={{ fontSize: '11px', fontWeight: '600', color: '#007aff', backgroundColor: '#e8f2ff', padding: '3px 8px', borderRadius: '999px' }}>HTML</CoreText>
+                    </View>
+                    <CoreText style={{ margin: '0', fontSize: '14px', lineHeight: '20px', color: '#374151' }}>Full HTML and CSS content laid out by Rust Taffy and rendered inside SwiftUI ContextMenu.Preview.</CoreText>
                   </BakeView>
                 </ContextMenu.Preview>
               </ContextMenu>

@@ -1,5 +1,5 @@
 import { useEffect, useState, type PointerEvent } from 'react';
-import { StyleSheet, View, transform, type LayoutChangeEvent } from '@bake-native/react';
+import { Image, Pressable, Text, StyleSheet, View, transform, type LayoutChangeEvent } from '@bake-native/react';
 import { TouchTrace, makeTrace, traceDown, traceMove, traceUp, drawTrace } from './TouchTrace';
 import { Cell, Live, Pose } from './views';
 import { Credit } from './Credit';
@@ -214,13 +214,13 @@ export function Pack({ onOpen }: { onOpen: () => void }) {
     if (width && height) pack.box = { width, height };
   };
   return (
-    <div className="binder">
-      <div className="binder-mast">
-        <span className="wordmark">Holo Cards</span>
-      </div>
-      <div
+    <View className="binder">
+      <View className="binder-mast">
+        <Text className="wordmark">Holo Cards</Text>
+      </View>
+      <View
         className="card-room pack-stage"
-        data-testid="pack-stage"
+        testID="pack-stage"
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={(e) => end(e, false)}
@@ -228,18 +228,18 @@ export function Pack({ onOpen }: { onOpen: () => void }) {
       >
         <View className="pack-shell" onLayout={layout}>
           <View className="packed-card" ref={pack.lastCard.ref()} style={styles.packed}>
-            <img className="pack-print" src={deck.back} alt="" />
+            <Image className="pack-print" source={deck.back} alt="" />
           </View>
           <View className="packed-card" ref={pack.stack.ref()} style={styles.packed}>
-            <img className="pack-print" src={deck.back} alt="" />
+            <Image className="pack-print" source={deck.back} alt="" />
           </View>
           <View className="packed-card lifted" ref={pack.card.ref()} style={styles.lifted}>
-            <img className="pack-print" src={deck.back} alt="" />
+            <Image className="pack-print" source={deck.back} alt="" />
             <View className="reveal-glint" ref={pack.gleam.ref()} style={styles.unseen} />
           </View>
           <View className="pouch lining" ref={pack.lining.ref()} style={styles.absolute} />
           <View className="pouch" ref={pack.pouch.ref()} style={styles.absolute}>
-            <img className="pack-print" src={sleeve} alt="" />
+            <Image className="pack-print" source={sleeve} alt="" />
             <View className="pack-gloss" ref={pack.gloss.ref()} style={styles.absolute} />
           </View>
           {pack.strips.map((strip) => (
@@ -249,42 +249,42 @@ export function Pack({ onOpen }: { onOpen: () => void }) {
               ref={strip.pose.ref()}
               style={{ position: 'absolute', left: `${(100 * strip.i) / 14}%` }}
             >
-              <img className="strip-print" src={seal} alt="" style={{ left: -100 * strip.i + '%' }} />
+              <Image className="strip-print" source={seal} alt="" style={{ left: `${-100 * strip.i}%` }} />
             </View>
           ))}
           {pack.sparks.map((spark) => (
             <View key={spark.i} className="burst-spark" ref={spark.pose.ref()} style={styles.unseen}>
-              <div className="ray-v" />
-              <div className="ray-h" />
+              <View className="ray-v" />
+              <View className="ray-h" />
             </View>
           ))}
         </View>
-        <div className="card-hud">
-          <span className="metric">{phase === 'sealed' ? 'Sealed' : phase === 'open' ? 'Opened' : 'Drawing'}</span>
-          <span className="metric">
+        <View className="card-hud">
+          <Text className="metric">{phase === 'sealed' ? 'Sealed' : phase === 'open' ? 'Opened' : 'Drawing'}</Text>
+          <View className="metric">
             <Live cell={pack.progress} />
-          </span>
-        </div>
+          </View>
+        </View>
         <TouchTrace trace={pack.trace} />
-      </div>
-      <div className="details">
-        <div className="caption">
-          <span className="series">PRISMATIC COLLECTION</span>
-          <span className="serial">5 CARDS</span>
-        </div>
-        <div className="name-row">
-          <h1>{phase === 'sealed' ? 'Holo pack' : 'Open pack'}</h1>
-          <button className="turn" onClick={finish}>
+      </View>
+      <View className="details">
+        <View className="caption">
+          <Text className="series">PRISMATIC COLLECTION</Text>
+          <Text className="serial">5 CARDS</Text>
+        </View>
+        <View className="name-row">
+          <Text accessibilityRole="heading">{phase === 'sealed' ? 'Holo pack' : 'Open pack'}</Text>
+          <Pressable className="turn" onPress={finish}>
             {phase === 'sealed' ? 'Tear seal' : 'Draw cards'}
-          </button>
-        </div>
-        <p className="hint">
+          </Pressable>
+        </View>
+        <Text className="hint">
           {phase === 'sealed'
             ? 'Drag across the silver seal at the top, starting from either end.'
             : 'Hold the exposed card and pull it up out of the wrapper.'}
-        </p>
+        </Text>
         <Credit />
-      </div>
-    </div>
+      </View>
+    </View>
   );
 }

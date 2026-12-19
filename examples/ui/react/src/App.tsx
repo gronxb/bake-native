@@ -1,3 +1,4 @@
+import { Text as CoreText, View } from '@bake-native/react';
 import { useState } from 'react';
 import {
   Host,
@@ -117,7 +118,7 @@ export default function App() {
               </Text>
               {/* A one-line label in a narrow column ends in an ellipsis at the column's edge; a Row
                   that aligns its children at the end puts min on the bottom of the large 12. */}
-              <Column spacing={8} style={{ width: '240px' }} testID="eta-column">
+              <Column spacing={8} style={{ width: 240 }} testID="eta-column">
                 <Text testID="one-line-note" numberOfLines={1}>
                   Leave the parcel at the front desk and ask the concierge to sign for it.
                 </Text>
@@ -139,35 +140,34 @@ export default function App() {
                       style={{
                         padding: '14px 16px',
                         backgroundColor: '#ffffff',
-                        borderRadius: '14px',
+                        borderRadius: 14,
                         border: '1px solid #d1d1d6',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '4px',
+                        gap: 4,
                       }}
                     >
-                      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
-                        <div
+                      <View style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <View
                           style={{
-                            width: '24px',
-                            height: '24px',
-                            borderRadius: '12px',
+                            width: 24,
+                            height: 24,
+                            borderRadius: 12,
                             backgroundColor: '#007aff',
-                            color: '#ffffff',
-                            fontSize: '12px',
-                            fontWeight: 700,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                           }}
                         >
-                          B
-                        </div>
-                        <span style={{ fontSize: '16px', fontWeight: 700, color: '#111827' }}>Hold for preview</span>
-                      </div>
-                      <span style={{ fontSize: '13px', color: '#6e6e73' }}>
+                          <CoreText style={{ color: '#ffffff', fontSize: 12, fontWeight: 700 }}>B</CoreText>
+                        </View>
+                        <CoreText style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>
+                          Hold for preview
+                        </CoreText>
+                      </View>
+                      <CoreText style={{ fontSize: 13, color: '#6e6e73' }}>
                         HTML/CSS card inside SwiftUI ContextMenu
-                      </span>
+                      </CoreText>
                     </BakeView>
                   </ContextMenu.Trigger>
                   <ContextMenu.Items>
@@ -189,15 +189,15 @@ export default function App() {
                   <ContextMenu.Preview>
                     <BakeView
                       style={{
-                        width: '320px',
+                        width: 320,
                         padding: '18px',
                         backgroundColor: '#ffffff',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '10px',
+                        gap: 10,
                       }}
                     >
-                      <div
+                      <View
                         style={{
                           display: 'flex',
                           flexDirection: 'row',
@@ -205,26 +205,27 @@ export default function App() {
                           justifyContent: 'space-between',
                         }}
                       >
-                        <span style={{ fontSize: '18px', fontWeight: 700, color: '#111827' }}>
+                        <CoreText style={{ fontSize: 18, fontWeight: 700, color: '#111827' }}>
                           Expanded post preview
-                        </span>
-                        <span
+                        </CoreText>
+                        <CoreText
                           style={{
-                            fontSize: '11px',
+                            fontSize: 11,
                             fontWeight: 600,
                             color: '#007aff',
                             backgroundColor: '#e8f2ff',
-                            padding: '3px 8px',
-                            borderRadius: '999px',
+                            paddingVertical: 3,
+                            paddingHorizontal: 8,
+                            borderRadius: 999,
                           }}
                         >
                           HTML
-                        </span>
-                      </div>
-                      <p style={{ margin: 0, fontSize: '14px', lineHeight: '20px', color: '#374151' }}>
+                        </CoreText>
+                      </View>
+                      <CoreText style={{ margin: 0, fontSize: 14, lineHeight: 20, color: '#374151' }}>
                         Full HTML and CSS content laid out by Rust Taffy and rendered inside SwiftUI
                         ContextMenu.Preview.
-                      </p>
+                      </CoreText>
                     </BakeView>
                   </ContextMenu.Preview>
                 </ContextMenu>
