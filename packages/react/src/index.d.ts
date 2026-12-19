@@ -9,6 +9,7 @@ import type {
   ViewStyle,
 } from '@bake-native/core';
 export * from './keyboard.js';
+export * from './rn-tier1.js';
 
 export * from '@bake-native/core';
 
