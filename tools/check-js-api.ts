@@ -177,18 +177,41 @@ const RN_SHARED_ROOT = [
   'useWindowDimensions',
 ];
 
+// React Native Tier 1 drop-in exports live only on @bake-native/react (reactNativeCompat: true).
+const REACT_ONLY_RN_TIER1 = {
+  default: new Set(['Animated', 'Appearance', 'FlatList', 'SectionList', 'StatusBar', 'useColorScheme']),
+  types: new Set([
+    'Animated',
+    'Appearance',
+    'ColorSchemeName',
+    'FlatList',
+    'FlatListHandle',
+    'FlatListProps',
+    'SectionList',
+    'SectionListData',
+    'SectionListHandle',
+    'SectionListProps',
+    'SectionListRenderItem',
+    'StatusBar',
+    'StatusBarProps',
+    'StatusBarStyle',
+    'useColorScheme',
+  ]),
+};
+
 function assertAdapterRootParity() {
   const reactPkg = packages.find(({ pkg }) => pkg.name === '@bake-native/react');
   const octanePkg = packages.find(({ pkg }) => pkg.name === '@bake-native/octane');
   if (!reactPkg || !octanePkg) return;
-  for (const condition of ['default', 'types']) {
+  for (const condition of ['default', 'types'] as const) {
     const reactNames = new Set(
       symbols(resolve(reactPkg.root, reactPkg.pkg.exports['.'][condition]), condition === 'types'),
     );
     const octaneNames = new Set(
       symbols(resolve(octanePkg.root, octanePkg.pkg.exports['.'][condition]), condition === 'types'),
     );
-    const onlyInReact = [...reactNames].filter((n) => !octaneNames.has(n)).sort();
+    const allowedReactOnly = REACT_ONLY_RN_TIER1[condition];
+    const onlyInReact = [...reactNames].filter((n) => !octaneNames.has(n) && !allowedReactOnly.has(n)).sort();
     const onlyInOctane = [...octaneNames].filter((n) => !reactNames.has(n)).sort();
     if (onlyInReact.length || onlyInOctane.length) {
       const parts = [];
