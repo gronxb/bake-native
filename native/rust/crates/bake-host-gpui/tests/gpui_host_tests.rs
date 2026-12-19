@@ -491,12 +491,15 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         .link-title {{ font-size: 16px; }}
         .link-desc {{ font-size: 13px; }}
         .pill {{
+            display: inline-block;
             width: 120px;
             padding: 3px 8px;
             border-radius: 6px;
             text-transform: uppercase;
             font-size: 12px;
         }}
+        .inline-sample {{ font-size: 12px; }}
+        .inline-padded {{ padding: 3px 8px; }}
         .sample-img {{
             padding: 4px;
             border-width: 2px;
@@ -571,6 +574,14 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
         __bn.className(pill, "pill");
         __bn.text(pill, "change +4.2%");
         __bn.insert(shell, pill, null);
+        var plain = __bn.create({span});
+        __bn.className(plain, "inline-sample");
+        __bn.text(plain, "plain");
+        __bn.insert(shell, plain, null);
+        var padded = __bn.create({span});
+        __bn.className(padded, "inline-sample inline-padded");
+        __bn.text(padded, "padded");
+        __bn.insert(shell, padded, null);
 
         var img = __bn.create({img});
         __bn.className(img, "sample-img");
@@ -657,6 +668,18 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
     if let PaintContent::Text { insets, .. } = pill_rec.content {
         assert_eq!(insets, [3.0, 8.0, 3.0, 8.0]);
     }
+    // Inline spans include the font's half-leading in their paint offsets. Compare
+    // the same font on the same line to isolate the exact padding on every host.
+    let inline = |label: &str| {
+        scene.records.iter().find_map(|r| match &r.content {
+            PaintContent::Text { text, insets, .. } if text == label => Some((*insets, r.bounds.h)),
+            _ => None,
+        }).expect("inline sample")
+    };
+    let (plain, plain_height) = inline("plain");
+    let (padded, padded_height) = inline("padded");
+    assert_eq!(padded, [plain[0] + 3.0, 8.0, plain[2] + 3.0, 8.0]);
+    assert_eq!(padded_height, plain_height + 6.0);
 
     // 4. `<img>` intrinsic size (60x30 + 12px insets), default fill, insets, load event, bg-box, bg-text
     let img_rec = scene
