@@ -256,4 +256,102 @@ mod tests {
             drop(Box::from_raw(root_sentinel as *mut u8));
         }
     }
+
+    #[test]
+    fn sync_masks_emits_for_span_icon_and_text_nodes() {
+        #[derive(Default)]
+        struct Seen {
+            events: Vec<(usize, Option<String>)>,
+        }
+        unsafe extern "C" fn on_mask(
+            ctx: *mut c_void,
+            view: *mut c_void,
+            spec: *const BakeAppleMaskSpec,
+        ) {
+            let seen = &mut *(ctx as *mut Seen);
+            if spec.is_null() {
+                seen.events.push((view as usize, None));
+            } else {
+                let s = &*spec;
+                let url = if s.url.is_null() || s.url_len == 0 {
+                    String::new()
+                } else {
+                    String::from_utf8_lossy(std::slice::from_raw_parts(
+                        s.url as *const u8,
+                        s.url_len,
+                    ))
+                    .into_owned()
+                };
+                seen.events.push((view as usize, Some(url)));
+            }
+        }
+
+        unsafe {
+            let mut host = HostCallbacks::default();
+            host.create_view = Some(create_view);
+            host.release_view = Some(release_view);
+            let root_sentinel = Box::into_raw(Box::new(0u8)) as *mut c_void;
+            let mut doc = Doc::new(host, root_sentinel);
+            doc.dpr = 2.0;
+
+            let icon = doc.create_node(Tag::Span);
+            doc.set_attr(
+                icon,
+                "style",
+                Some(
+                    "display: inline-block; width: 24px; height: 24px; background-color: #2563eb; mask-image: url(\"data:image/svg+xml,%3Csvg/%3E\");",
+                ),
+            );
+            doc.insert_node(doc.root, icon, std::ptr::null_mut());
+
+            let labeled = doc.create_node(Tag::Span);
+            doc.set_text(labeled, "Hi");
+            doc.set_attr(
+                labeled,
+                "style",
+                Some(
+                    "display: inline-block; background-color: #2563eb; mask-image: url(\"data:image/svg+xml,%3Csvg/%3E\");",
+                ),
+            );
+            doc.insert_node(doc.root, labeled, std::ptr::null_mut());
+            doc.commit(200.0, 200.0);
+
+            assert_eq!((*icon).effective_view_kind(), VIEW_KIND_TEXT);
+            assert_eq!((*labeled).effective_view_kind(), VIEW_KIND_TEXT);
+
+            let mut seen = Seen::default();
+            let doc_ptr: *const Doc = &*doc;
+            bake_apple_doc_sync_masks(
+                doc_ptr,
+                (&mut seen as *mut Seen) as *mut c_void,
+                2.0,
+                Some(on_mask),
+            );
+            assert_eq!(
+                seen.events,
+                vec![
+                    ((*icon).view as usize, Some("data:image/svg+xml,%3Csvg/%3E".into())),
+                    ((*labeled).view as usize, Some("data:image/svg+xml,%3Csvg/%3E".into())),
+                ]
+            );
+
+            // Clearing mask-image on icon emits NULL clear only for icon.
+            doc.set_attr(
+                icon,
+                "style",
+                Some("display: inline-block; width: 24px; height: 24px; background-color: #2563eb; mask-image: none;"),
+            );
+            doc.commit(200.0, 200.0);
+            bake_apple_doc_sync_masks(
+                doc_ptr,
+                (&mut seen as *mut Seen) as *mut c_void,
+                2.0,
+                Some(on_mask),
+            );
+            assert_eq!(seen.events.last(), Some(&((*icon).view as usize, None)));
+            bake_apple_doc_release_extras(doc_ptr);
+            drop(doc);
+            drop(Box::from_raw(root_sentinel as *mut u8));
+        }
+    }
 }

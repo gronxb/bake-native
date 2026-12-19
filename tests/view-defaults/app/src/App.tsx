@@ -259,6 +259,13 @@ export default function App() {
                 }}
               />
             </div>
+            <div className="mask-stage">
+              <span
+                className="mask-span-icon"
+                data-testid="mask-span-icon"
+                style={{ backgroundColor: maskRose ? '#9333ea' : '#0d9488' }}
+              />
+            </div>
             <button
               type="button"
               onClick={() => {

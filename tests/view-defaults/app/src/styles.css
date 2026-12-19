@@ -37,6 +37,20 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
 }
 .mask-section { display: flex; flex-direction: row; align-items: center; gap: 12px; padding-bottom: 48px; }
 .mask-stage { padding: 12px; background-color: #ffffff; }
+.mask-span-icon {
+  display: inline-block;
+  width: 48px;
+  height: 48px;
+  vertical-align: top;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Ccircle%20cx='12'%20cy='12'%20r='10'%20fill='black'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Ccircle%20cx='12'%20cy='12'%20r='10'%20fill='black'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
 .justify-self-section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 48px; }
 .justify-self-grid { display: grid; grid-template-columns: 240px; gap: 6px; width: 240px; background-color: #f3f4f6; }
 .js-box { width: 60px; height: 20px; }

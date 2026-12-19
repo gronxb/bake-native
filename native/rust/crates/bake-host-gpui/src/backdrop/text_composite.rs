@@ -22,7 +22,7 @@ use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn composite_record_text(
+pub(crate) fn composite_record_text(
     canvas: &mut BackdropCanvas,
     rec: &PaintRecord,
     origin: gpui::Point<Pixels>,
