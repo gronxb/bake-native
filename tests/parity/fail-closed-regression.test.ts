@@ -58,14 +58,14 @@ test('fail-closed: checked-host validates dynamic inline styles via spread and c
     },
   ]) {
     assert.doesNotThrow(
-      () => host('App.tsx:1', 'windows', 'div', { style }),
+      () => host('App.tsx:1', 'windows', 'bake-container', { style }),
       `expected checked-host to allow supported dynamic style ${JSON.stringify(style)}`,
     );
   }
 
   // Adjacent unsupported values & keys MUST fail closed
   assert.throws(
-    () => host('App.tsx:2', 'ios', 'div', { style: { pointerEvents: 'box-none' } }),
+    () => host('App.tsx:2', 'ios', 'bake-container', { style: { pointerEvents: 'box-none' } }),
     /inline style `pointerEvents: box-none`/,
   );
   for (const [key, value] of [
@@ -135,15 +135,15 @@ test('fail-closed: checked-host validates dynamic inline styles via spread and c
     ['--x', { a: 1 }],
   ] as const) {
     assert.throws(
-      () => host('App.tsx:3', 'windows', 'div', { style: { [key]: value } }),
+      () => host('App.tsx:3', 'windows', 'bake-container', { style: { [key]: value } }),
       new RegExp(`inline style \`${key}`),
       `expected checked-host to reject dynamic inline style ${key}: ${value}`,
     );
   }
-  assert.throws(() => host('App.tsx:4', 'ios', 'div', { style: 'color: red' }), /Pass an object for style/);
+  assert.throws(() => host('App.tsx:4', 'ios', 'bake-container', { style: 'color: red' }), /Pass an object for style/);
 
   // cloneElement path must allow verified dynamic styles and still fail closed on unsupported styles & reserved attrs
-  const fakeEl = { type: 'div', props: {} };
+  const fakeEl = { type: 'bake-container', props: {} };
   assert.doesNotThrow(() => clone('App.tsx:5', 'mac', () => null, fakeEl, { style: { opacity: 0.5 } }));
   assert.throws(
     () => clone('App.tsx:5', 'mac', () => null, fakeEl, { style: { backdropFilter: 'blur(4px)' } }),
@@ -155,7 +155,7 @@ test('fail-closed: checked-host validates dynamic inline styles via spread and c
   );
   assert.throws(
     () => clone('App.tsx:7', 'ios', () => null, fakeEl, { src: 'https://example.com/a.png' }),
-    /`src` reaches <div>/,
+    /`src` reaches <bake-container>/,
   );
 });
 
@@ -163,7 +163,7 @@ test('fail-closed: checked-host & markup-support reject unsupported tags, handle
   for (const target of NATIVE_TARGETS) {
     assert.deepEqual(
       checkElement(
-        'canvas',
+        'bake-custom',
         [
           ['width', '320'],
           ['height', '180'],
@@ -173,12 +173,12 @@ test('fail-closed: checked-host & markup-support reject unsupported tags, handle
       ),
       [],
     );
-    for (const tag of ['iframe', 'marquee', 'embed', 'object']) {
+    for (const tag of ['div', 'canvas', 'iframe', 'marquee', 'embed', 'object']) {
       const issues = checkElement(tag, [], [], target);
       assert.ok(issues.length > 0, `expected <${tag}> to fail closed on ${target}`);
     }
     for (const handler of ['onMouseMove', 'onDragStart', 'onDrop', 'onDoubleClick']) {
-      const issues = checkElement('div', [], [handler], target);
+      const issues = checkElement('bake-container', [], [handler], target);
       assert.ok(issues.length > 0, `expected ${handler} to fail closed on ${target}`);
     }
     for (const [attr, val] of [
@@ -187,7 +187,7 @@ test('fail-closed: checked-host & markup-support reject unsupported tags, handle
       ['role', 'marquee'],
       ['aria-bogus-state', 'true'],
     ] as const) {
-      const issues = checkElement('div', [[attr, val]], [], target);
+      const issues = checkElement('bake-container', [[attr, val]], [], target);
       assert.ok(issues.length > 0, `expected ${attr}=${val} to fail closed on ${target}`);
     }
   }
@@ -197,9 +197,9 @@ test('fail-closed: checked-host & markup-support reject unsupported tags, handle
   (globalThis as any).__bakeBaking = true;
   try {
     assert.throws(() => host('App.tsx:8', 'ios', 'iframe', {}), /iframe/i);
-    assert.throws(() => host('App.tsx:9', 'windows', 'div', { onDragStart: () => {} }), /onDragStart/);
-    assert.throws(() => host('App.tsx:10', 'mac', 'div', { contentEditable: 'true' }), /contentEditable/i);
-    assert.throws(() => host('App.tsx:11', 'android', 'div', { role: 'marquee' }), /marquee/i);
+    assert.throws(() => host('App.tsx:9', 'windows', 'bake-container', { onDragStart: () => {} }), /onDragStart/);
+    assert.throws(() => host('App.tsx:10', 'mac', 'bake-container', { contentEditable: 'true' }), /contentEditable/i);
+    assert.throws(() => host('App.tsx:11', 'android', 'bake-container', { role: 'marquee' }), /marquee/i);
   } finally {
     (globalThis as any).__bakeBaking = prevBaking;
   }
@@ -219,8 +219,8 @@ test('fail-closed: checked-host defaults to drop+warn on spread attributes and t
   (globalThis as any).__bakeReportWarning = (report: any) => warnings.push(report);
   try {
     // Default non-baking runtime: unsupported spread attribute-* props are dropped and reported once.
-    const first = host('StrictHost.tsx:1', 'ios', 'div', { contentEditable: 'true', id: 'keep' });
-    const second = host('StrictHost.tsx:1', 'ios', 'div', { contentEditable: 'true', id: 'keep' });
+    const first = host('StrictHost.tsx:1', 'ios', 'bake-container', { contentEditable: 'true', id: 'keep' });
+    const second = host('StrictHost.tsx:1', 'ios', 'bake-container', { contentEditable: 'true', id: 'keep' });
     assert.deepEqual(first, { id: 'keep' });
     assert.deepEqual(second, { id: 'keep' });
     assert.equal(warnings.length, 1);
@@ -231,7 +231,7 @@ test('fail-closed: checked-host defaults to drop+warn on spread attributes and t
     // Opt-in globalThis.__bakeStrictHost throws immediately with bakeHostErrors.
     (globalThis as any).__bakeStrictHost = true;
     assert.throws(
-      () => host('StrictHost.tsx:2', 'mac', 'div', { contentEditable: 'true', id: 'keep' }),
+      () => host('StrictHost.tsx:2', 'mac', 'bake-container', { contentEditable: 'true', id: 'keep' }),
       (err: any) => {
         assert.ok(err instanceof TypeError);
         assert.ok(Array.isArray(err.bakeHostErrors));
@@ -243,7 +243,7 @@ test('fail-closed: checked-host defaults to drop+warn on spread attributes and t
       },
     );
     assert.throws(
-      () => host('StrictHost.tsx:3', 'android', 'div', { role: 'marquee' }),
+      () => host('StrictHost.tsx:3', 'android', 'bake-container', { role: 'marquee' }),
       (err: any) =>
         err instanceof TypeError &&
         Array.isArray(err.bakeHostErrors) &&
@@ -255,7 +255,7 @@ test('fail-closed: checked-host defaults to drop+warn on spread attributes and t
     (globalThis as any).__bakeStrictHost = false;
     process.env.BAKE_STRICT_HOST = '1';
     assert.throws(
-      () => host('StrictHost.tsx:4', 'windows', 'div', { draggable: 'true' }),
+      () => host('StrictHost.tsx:4', 'windows', 'bake-container', { draggable: 'true' }),
       (err: any) =>
         err instanceof TypeError &&
         Array.isArray(err.bakeHostErrors) &&
@@ -452,7 +452,7 @@ test('B1.2: ref.addEventListener registers click without JSX onClick and fails c
       return () => divRef.removeEventListener('click', fn);
     }, []);
     // Deliberately NO JSX onClick prop
-    return React.createElement('div', { ref }, 'tap me');
+    return React.createElement('bake-container', { ref }, 'tap me');
   }
 
   renderer.createRoot().render(React.createElement(App));
@@ -474,170 +474,46 @@ test('B1.2: ref.addEventListener registers click without JSX onClick and fails c
   );
 });
 
-test('fail-closed: <fieldset> and <legend> are supported markup; a disabled fieldset and its neighbours still fail', () => {
+test('fail-closed: HTML document tags (fieldset, legend, table, s, strike, del) fail closed on native targets', () => {
+  const htmlTags = [
+    'fieldset',
+    'legend',
+    'output',
+    'datalist',
+    'table',
+    'thead',
+    'tbody',
+    'tfoot',
+    'tr',
+    'th',
+    'td',
+    'caption',
+    'col',
+    'colgroup',
+    's',
+    'strike',
+    'del',
+  ];
   for (const target of NATIVE_TARGETS) {
-    // shadcn's FieldSet and FieldLegend as the CLI writes them.
-    assert.deepEqual(
-      checkElement(
-        'fieldset',
-        [
-          ['className', 'flex flex-col gap-4'],
-          ['data-slot', 'field-set'],
-        ],
-        [],
-        target,
-      ),
-      [],
-    );
-    assert.deepEqual(
-      checkElement(
-        'legend',
-        [
-          ['className', 'mb-1.5 font-medium'],
-          ['data-slot', 'field-legend'],
-          ['data-variant', 'legend'],
-        ],
-        [],
-        target,
-      ),
-      [],
-    );
-    assert.deepEqual(
-      checkElement(
-        'fieldset',
-        [
-          ['aria-label', 'Profile'],
-          ['role', 'radiogroup'],
-        ],
-        [],
-        target,
-      ),
-      [],
-    );
-
-    // fieldset[disabled] does not disable its controls on native targets: it fails closed.
-    const disabled = checkElement('fieldset', [['disabled', '']], [], target);
-    assert.equal(disabled.length, 1, `expected <fieldset disabled> to fail closed on ${target}`);
-    assert.match(disabled[0].message, /disabled/);
-    // Calibration: the same attribute on a control is supported.
-    assert.deepEqual(checkElement('button', [['disabled', '']], [], target), []);
-    // The other form-association attributes of a fieldset fail too.
-    for (const attr of ['form', 'name']) {
-      assert.ok(
-        checkElement('fieldset', [[attr, 'x']], [], target).length > 0,
-        `expected <fieldset ${attr}> to fail on ${target}`,
-      );
+    for (const tag of htmlTags) {
+      const issues = checkElement(tag, [], [], target);
+      assert.ok(issues.length > 0, `expected <${tag}> to fail closed on ${target}`);
+      assert.equal(issues[0].id, `element-${tag}`);
     }
-    // The neighbouring unsupported markup still fails.
-    for (const tag of ['output', 'datalist']) {
-      assert.ok(checkElement(tag, [], [], target).length > 0, `expected <${tag}> to fail closed on ${target}`);
-    }
+    // Calibration: v4 primitives remain supported.
+    assert.deepEqual(checkElement('bake-container', [['role', 'radiogroup'], ['aria-label', 'Profile']], [], target), []);
+    assert.deepEqual(checkElement('bake-text', [['className', 'price']], [], target), []);
   }
-  assert.doesNotThrow(() => host('Field.tsx:1', 'ios', 'fieldset', { className: 'flex flex-col gap-4' }));
-  assert.doesNotThrow(() => host('Field.tsx:2', 'android', 'legend', { 'data-variant': 'legend' }));
-  const prevBaking = (globalThis as any).__bakeBaking;
-  (globalThis as any).__bakeBaking = true;
-  try {
-    assert.throws(() => host('Field.tsx:3', 'mac', 'fieldset', { disabled: true }), /disabled/);
-  } finally {
-    (globalThis as any).__bakeBaking = prevBaking;
-  }
-});
-
-test('fail-closed: shadcn Table markup is supported; column elements, rowSpan and scope still fail', () => {
-  for (const target of NATIVE_TARGETS) {
-    // shadcn's Table as the CLI writes it (table.tsx, radix-nova).
-    const cases: [string, [string, string][]][] = [
-      [
-        'table',
-        [
-          ['className', 'w-full caption-bottom text-sm'],
-          ['data-slot', 'table'],
-        ],
-      ],
-      [
-        'thead',
-        [
-          ['className', '[&_tr]:border-b'],
-          ['data-slot', 'table-header'],
-        ],
-      ],
-      [
-        'tbody',
-        [
-          ['className', '[&_tr:last-child]:border-0'],
-          ['data-slot', 'table-body'],
-        ],
-      ],
-      [
-        'tfoot',
-        [
-          ['className', 'border-t bg-muted/50 font-medium [&>tr]:last:border-b-0'],
-          ['data-slot', 'table-footer'],
-        ],
-      ],
-      [
-        'tr',
-        [
-          ['className', 'border-b transition-colors hover:bg-muted/50'],
-          ['data-slot', 'table-row'],
-        ],
-      ],
-      [
-        'th',
-        [
-          ['className', 'h-10 px-2 text-left align-middle font-medium whitespace-nowrap'],
-          ['data-slot', 'table-head'],
-        ],
-      ],
-      [
-        'td',
-        [
-          ['className', 'p-2 align-middle whitespace-nowrap'],
-          ['data-slot', 'table-cell'],
-          ['colSpan', '3'],
-        ],
-      ],
-      [
-        'caption',
-        [
-          ['className', 'mt-4 text-sm text-muted-foreground'],
-          ['data-slot', 'table-caption'],
-        ],
-      ],
-    ];
-    for (const [tag, props] of cases)
-      assert.deepEqual(checkElement(tag, props, [], target), [], `<${tag}> on ${target}`);
-
-    // What table layout does not implement fails closed, with its own reason.
-    for (const tag of ['col', 'colgroup']) {
-      const [issue] = checkElement(tag, [], [], target);
-      assert.match(issue?.message ?? '', /column elements/, `expected <${tag}> to fail closed on ${target}`);
-    }
-    assert.match(checkElement('td', [['rowSpan', '2']], [], target)[0]?.message ?? '', /spanning rows/);
-    assert.match(checkElement('th', [['scope', 'row']], [], target)[0]?.message ?? '', /scope/);
-    // Calibration: colSpan belongs to cells only.
-    assert.ok(
-      checkElement('div', [['colSpan', '2']], [], target).length > 0,
-      `expected <div colSpan> to fail on ${target}`,
-    );
-  }
-  assert.doesNotThrow(() => host('Table.tsx:1', 'ios', 'table', { className: 'w-full caption-bottom text-sm' }));
-  assert.doesNotThrow(() => host('Table.tsx:2', 'android', 'td', { colSpan: 3 }));
-  const prevBaking = (globalThis as any).__bakeBaking;
-  (globalThis as any).__bakeBaking = true;
-  try {
-    assert.throws(() => host('Table.tsx:3', 'mac', 'td', { rowSpan: 2 }), /rowSpan/);
-  } finally {
-    (globalThis as any).__bakeBaking = prevBaking;
-  }
+  assert.throws(() => host('Field.tsx:1', 'ios', 'fieldset', { className: 'flex flex-col gap-4' }), /fieldset/);
+  assert.throws(() => host('Table.tsx:1', 'ios', 'table', { className: 'w-full' }), /table/);
+  assert.throws(() => host('Price.tsx:1', 'android', 'del', { className: 'price' }), /del/);
 });
 
 test('fail-closed: aria-roledescription is allowed; unknown aria-* attributes still fail', () => {
   for (const target of NATIVE_TARGETS) {
     assert.deepEqual(
       checkElement(
-        'div',
+        'bake-container',
         [
           ['role', 'region'],
           ['aria-roledescription', 'carousel'],
@@ -649,7 +525,7 @@ test('fail-closed: aria-roledescription is allowed; unknown aria-* attributes st
     );
     assert.deepEqual(
       checkElement(
-        'div',
+        'bake-container',
         [
           ['role', 'group'],
           ['aria-roledescription', 'slide'],
@@ -660,7 +536,7 @@ test('fail-closed: aria-roledescription is allowed; unknown aria-* attributes st
       [],
     );
     assert.ok(
-      checkElement('div', [['aria-owns', 'x']], [], target).length > 0,
+      checkElement('bake-container', [['aria-owns', 'x']], [], target).length > 0,
       `expected aria-owns to fail on ${target}`,
     );
   }
@@ -704,17 +580,5 @@ test('fail-closed: encodeExtraInlineCss warns (and throws in strict mode) on unr
     (globalThis as any).__bakeReportWarning = prevWarning;
     if (prevEnv === undefined) delete process.env.BAKE_STRICT_HOST;
     else process.env.BAKE_STRICT_HOST = prevEnv;
-  }
-});
-
-test('fail-closed: s, strike, and del inline line-through tags are accepted on all native targets', () => {
-  for (const target of NATIVE_TARGETS) {
-    for (const tag of ['s', 'strike', 'del']) {
-      assert.deepEqual(checkElement(tag, [], [], target), [], `expected <${tag}> to be supported on ${target}`);
-      assert.doesNotThrow(
-        () => host('App.tsx:10', target, tag, { className: 'price' }),
-        `expected checked-host to allow <${tag}> on ${target}`,
-      );
-    }
   }
 });

@@ -788,7 +788,8 @@ async function viewImports(context: any, wrappers: any) {
       const id = (await context.resolve(specifier, file))?.id;
       if (reachable.has(id)) modules.set(specifier, id);
     }
-    const lookup = (specifier, name, seen) => exported.get(modules.get(specifier))?.(name, seen);
+    const lookup: any = (specifier, name, seen) => exported.get(modules.get(specifier))?.(name, seen);
+    lookup.cacheKey = [...modules.entries()].map(([k, v]) => `${k}:${v}`).join(',');
     imports.set(file, lookup);
     const scope = bindings(program);
     exported.set(file, (name, seen = new Set()) => {
@@ -952,11 +953,7 @@ export function reactChecks(root, target, catalog = []) {
             const relFile = relative(root, path).replaceAll('\\', '/');
             const viewImportsMap = imports.get(normalized);
             const checkKey = createHash('sha256')
-              .update(
-                `${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${
-                  viewImportsMap ? [...viewImportsMap.entries()].map(([k, v]) => `${k}:${v}`).join(',') : ''
-                }`,
-              )
+              .update(`${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${viewImportsMap?.cacheKey ?? ''}`)
               .digest('hex');
             let cached = reactCheckSourceCache.get(checkKey);
             if (!cached) {
