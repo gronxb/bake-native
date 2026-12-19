@@ -366,6 +366,90 @@ test('signal-driver forwards inline CSS env()/calc()/max()/min()/clamp()/var() v
   assert.equal(handle.styles.get(STYLE_KEY.paddingTop).value, 20);
 });
 
+test('signal-driver routes inline CSS logical properties via style attr in declaration order and clears on update', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  const elementFn = (id) => ({ id });
+
+  session.applyBatch(
+    {
+      commands: [
+        {
+          op: 'create',
+          id: 1,
+          type: 'div',
+          props: {
+            dir: 'rtl',
+            style: {
+              paddingLeft: 4,
+              paddingInlineStart: 24,
+              marginBlock: '6px 14px',
+              insetInlineStart: 12,
+              opacity: 0.9,
+            },
+          },
+        },
+        { op: 'insert', id: 1, parent: null },
+      ],
+    },
+    root,
+    elementFn,
+  );
+
+  const handle = session.getHandle(1);
+  assert.ok(handle);
+  assert.equal(handle.attrs.get('dir'), 'rtl');
+  assert.equal(handle.styles.get(STYLE_KEY.opacity).value, 0.9);
+  // Conflicting physical padding/inset keys are delegated to the style attr, not numeric styles
+  assert.equal(handle.styles.has(STYLE_KEY.paddingLeft), false);
+  assert.equal(handle.styles.has(STYLE_KEY.left), false);
+  assert.equal(
+    handle.attrs.get('style'),
+    'padding-left:4px;padding-inline-start:24px;margin-block:6px 14px;inset-inline-start:12px;',
+  );
+
+  // Updating logical value updates the style attribute cleanly
+  session.applyBatch(
+    {
+      commands: [
+        {
+          op: 'update',
+          id: 1,
+          props: {
+            dir: 'rtl',
+            style: { paddingInline: '8px 24px', opacity: 0.9 },
+          },
+        },
+      ],
+    },
+    root,
+    elementFn,
+  );
+  assert.equal(handle.attrs.get('style'), 'padding-inline:8px 24px;');
+
+  // Removing logical props clears the style attribute and restores numeric fast path
+  session.applyBatch(
+    {
+      commands: [
+        {
+          op: 'update',
+          id: 1,
+          props: {
+            dir: 'ltr',
+            style: { paddingLeft: 10, opacity: 0.9 },
+          },
+        },
+      ],
+    },
+    root,
+    elementFn,
+  );
+  assert.equal(handle.attrs.get('dir'), 'ltr');
+  assert.equal(handle.attrs.has('style'), false);
+  assert.equal(handle.styles.get(STYLE_KEY.paddingLeft).value, 10);
+});
+
 test('textarea rows are forwarded on mount and reset when omitted', () => {
   const session = createSignalSession(createMockHost());
   const apply = (...commands) => session.applyBatch({ commands }, { dispatchEvent() {} }, (id) => ({ id }));

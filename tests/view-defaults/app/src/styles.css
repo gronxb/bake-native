@@ -69,3 +69,14 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
 .lh-grid { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
 .lh-box { box-sizing: border-box; width: 156px; padding: 6px; background-color: #f3f4f6; }
 .lh-p { margin: 0; }
+.logical-section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 48px; }
+.lp-group { display: flex; flex-direction: column; align-items: flex-start; width: 220px; background-color: #f3f4f6; }
+.lp-pad-box { display: flex; flex-direction: row; box-sizing: border-box; width: 200px; background-color: #e5e7eb; }
+.lp-phys-left { padding-left: 4px; }
+.lp-bar { flex: 1; height: 20px; }
+.lp-blue { background-color: #2563eb; }
+.lp-indigo { background-color: #4f46e5; }
+.lp-rose { background-color: #e11d48; }
+.lp-amber { background-color: #d97706; }
+.lp-stages { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
+.lp-stage { position: relative; width: 140px; height: 48px; background-color: #f3f4f6; }

@@ -1,6 +1,6 @@
 //! Inline-style and motion-color inheritance overrides for the `bake-css` cascade.
 
-use bake_css::{ComputedStyle as CssComputed, CssDisplay, CssPosition, CssTextAlign};
+use bake_css::{ComputedStyle as CssComputed, CssDirection, CssDisplay, CssPosition, CssTextAlign};
 
 use super::convert::{argb_to_rgba, rgba_to_argb};
 use crate::line_height::inherited_css_line_height_from_inline;
@@ -28,7 +28,8 @@ pub(crate) fn inherit_inline_style(
         };
         if !matches!(
             key,
-            StyleKey::Color
+            StyleKey::Direction
+                | StyleKey::Color
                 | StyleKey::FontSize
                 | StyleKey::FontWeight
                 | StyleKey::FontStyle
@@ -41,6 +42,13 @@ pub(crate) fn inherit_inline_style(
         }
         let o = out.get_or_insert_with(|| css.clone());
         match key {
+            StyleKey::Direction => {
+                o.direction = if inherited.direction == 1 {
+                    CssDirection::Rtl
+                } else {
+                    CssDirection::Ltr
+                };
+            }
             StyleKey::Color => o.color = argb_to_rgba(inherited.color),
             StyleKey::FontSize => o.font_size = f64::from(inherited.font_size),
             StyleKey::FontWeight => o.font_weight = i64::from(inherited.font_weight),

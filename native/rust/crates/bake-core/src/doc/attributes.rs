@@ -327,6 +327,18 @@ impl Doc {
                 mark_dirty(node, DIRTY_STYLE | DIRTY_RESTYLE_SUBTREE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT);
             }
             return;
+        } else if name.eq_ignore_ascii_case("dir") {
+            if value.is_some_and(|s| !s.trim().is_empty()) {
+                self.css.observe_inline_style();
+            }
+            if (*node).set_attr(name, value) {
+                self.layout_state.invalidate();
+                mark_dirty(
+                    node,
+                    DIRTY_STYLE | DIRTY_RESTYLE_SUBTREE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT,
+                );
+            }
+            return;
         } else if name.eq_ignore_ascii_case("style") {
             if value.is_some_and(|s| !s.trim().is_empty()) {
                 self.css.observe_inline_style();

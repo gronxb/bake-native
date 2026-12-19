@@ -256,7 +256,11 @@ impl Doc {
         let node_has_style_attr = (*node)
             .get_attr("style")
             .is_some_and(|s| !s.trim().is_empty());
-        let use_css = !(*node).is_root && (has_css || parent_css.is_some() || node_has_style_attr);
+        let node_has_dir_attr = (*node)
+            .get_attr("dir")
+            .is_some_and(|s| !s.trim().is_empty());
+        let use_css = !(*node).is_root
+            && (has_css || parent_css.is_some() || node_has_style_attr || node_has_dir_attr);
 
         if force_inherit || (dirty & (DIRTY_STYLE | DIRTY_INHERIT)) != 0 {
             let old_computed = (*node).computed;
@@ -342,7 +346,12 @@ impl Doc {
                         }
                         Some(crate::node::GeneratedKind::AnonymousText) => None,
                         None => {
-                            let resolved = self.css.resolve_node_ex(node, parent_css, cx);
+                            let resolved = self.css.resolve_node_with_direction(
+                                node,
+                                parent_css,
+                                parent_inherited.direction == 1,
+                                cx,
+                            );
                             (*node).css_computed = resolved.clone();
                             resolved
                         }

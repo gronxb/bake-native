@@ -14,14 +14,26 @@ function parseInlineStyleText(raw) {
   return parseCssInlineString(raw);
 }
 
+function assignStyleOrder(out, src) {
+  const keys = Object.keys(src);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = src[k];
+    if (v !== undefined) {
+      if (k in out) delete out[k];
+      out[k] = v;
+    }
+  }
+}
+
 function flattenInlineStyle(input, out) {
   if (!input) return;
   if (typeof input === 'string') {
-    Object.assign(out, parseInlineStyleText(input));
+    assignStyleOrder(out, parseInlineStyleText(input));
   } else if (Array.isArray(input)) {
     for (let i = 0; i < input.length; i++) flattenInlineStyle(input[i], out);
   } else if (typeof input === 'object') {
-    Object.assign(out, input);
+    assignStyleOrder(out, input);
   }
 }
 

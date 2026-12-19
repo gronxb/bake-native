@@ -27,14 +27,92 @@ const isNonNegLength = (v) =>
 const isLengthOrAuto = (v) => v === 'auto' || isLength(v);
 const isNonNegLengthOrAuto = (v) => v === 'auto' || isNonNegLength(v);
 
+function splitCssTopLevelSpaces(s) {
+  const parts = [];
+  let start = -1;
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 40) {
+      if (start < 0) start = i;
+      depth++;
+    } else if (c === 41) {
+      if (depth === 0) return null;
+      depth--;
+    } else if (c <= 32 && depth === 0) {
+      if (start >= 0) {
+        parts.push(s.slice(start, i));
+        start = -1;
+      }
+    } else if (start < 0) {
+      start = i;
+    }
+  }
+  if (depth !== 0) return null;
+  if (start >= 0) parts.push(s.slice(start));
+  return parts;
+}
+
+const isMulti = (max, pred) => (v) => {
+  if (pred(v)) return true;
+  if (typeof v !== 'string') return false;
+  const parts = splitCssTopLevelSpaces(v.trim());
+  return parts !== null && parts.length >= 1 && parts.length <= max && parts.every(pred);
+};
+const isOneToTwo = (pred) => isMulti(2, pred);
+const isOneToFour = (pred) => isMulti(4, pred);
+
+const UNSUPPORTED_BORDER_STYLES = new Set(['dashed', 'dotted', 'double', 'groove', 'ridge', 'inset', 'outset']);
+const isBorderWidth = (v) => isNonNegLength(v) || v === 'thin' || v === 'medium' || v === 'thick';
+const isBorderStyle = (v) => v === 'none' || v === 'hidden' || v === 'solid';
+const isBorderColor = (v) => {
+  if (typeof v !== 'string') return false;
+  const trimmed = v.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'none' || lower === 'hidden' || lower === 'solid' || UNSUPPORTED_BORDER_STYLES.has(lower)) {
+    return false;
+  }
+  return CSS_COLOR.test(trimmed);
+};
+const isBorderShorthand = (v) => {
+  if (v === 0) return true;
+  if (typeof v !== 'string') return false;
+  const parts = splitCssTopLevelSpaces(v.trim());
+  if (!parts || parts.length === 0 || parts.length > 3) return false;
+  let hasWidth = false;
+  let hasStyle = false;
+  let hasColor = false;
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    if (UNSUPPORTED_BORDER_STYLES.has(lower)) return false;
+    if (!hasStyle && isBorderStyle(lower)) {
+      hasStyle = true;
+    } else if (!hasWidth && isBorderWidth(lower)) {
+      hasWidth = true;
+    } else if (!hasColor && isBorderColor(part)) {
+      hasColor = true;
+    } else {
+      return false;
+    }
+  }
+  return true;
+};
+
 const INLINE_STYLE_RULES = {
+  direction: (v) => v === 'ltr' || v === 'rtl',
   pointerEvents: (v) => v === 'auto' || v === 'none',
   position: (v) => v === 'static' || v === 'relative' || v === 'absolute' || v === 'fixed' || v === 'sticky',
   top: isLengthOrAuto,
   right: isLengthOrAuto,
   bottom: isLengthOrAuto,
   left: isLengthOrAuto,
-  inset: isLengthOrAuto,
+  inset: isOneToFour(isLengthOrAuto),
+  insetInline: isOneToTwo(isLengthOrAuto),
+  insetInlineStart: isLengthOrAuto,
+  insetInlineEnd: isLengthOrAuto,
+  insetBlock: isOneToTwo(isLengthOrAuto),
+  insetBlockStart: isLengthOrAuto,
+  insetBlockEnd: isLengthOrAuto,
   // Radix ScrollArea's content (radix/scroll-area.js): as wide as what it holds, at least the
   // viewport (the published `display: table` shrink-to-fit width).
   width: (v) => v === 'fit-content' || isNonNegLengthOrAuto(v),
@@ -43,16 +121,74 @@ const INLINE_STYLE_RULES = {
   maxWidth: (v) => v === 'none' || isNonNegLength(v),
   minHeight: isNonNegLengthOrAuto,
   maxHeight: (v) => v === 'none' || isNonNegLength(v),
-  padding: isNonNegLength,
+  inlineSize: (v) => v === 'fit-content' || v === 'min-content' || v === 'max-content' || isNonNegLengthOrAuto(v),
+  blockSize: (v) => v === 'fit-content' || v === 'min-content' || v === 'max-content' || isNonNegLengthOrAuto(v),
+  minInlineSize: (v) => v === 'min-content' || v === 'max-content' || isNonNegLengthOrAuto(v),
+  maxInlineSize: (v) => v === 'none' || v === 'min-content' || v === 'max-content' || isNonNegLength(v),
+  minBlockSize: isNonNegLengthOrAuto,
+  maxBlockSize: (v) => v === 'none' || isNonNegLength(v),
+  padding: isOneToFour(isNonNegLength),
   paddingTop: isNonNegLength,
   paddingRight: isNonNegLength,
   paddingBottom: isNonNegLength,
   paddingLeft: isNonNegLength,
-  margin: isLengthOrAuto,
+  paddingInline: isOneToTwo(isNonNegLength),
+  paddingInlineStart: isNonNegLength,
+  paddingInlineEnd: isNonNegLength,
+  paddingBlock: isOneToTwo(isNonNegLength),
+  paddingBlockStart: isNonNegLength,
+  paddingBlockEnd: isNonNegLength,
+  margin: isOneToFour(isLengthOrAuto),
   marginTop: isLengthOrAuto,
   marginRight: isLengthOrAuto,
   marginBottom: isLengthOrAuto,
   marginLeft: isLengthOrAuto,
+  marginInline: isOneToTwo(isLengthOrAuto),
+  marginInlineStart: isLengthOrAuto,
+  marginInlineEnd: isLengthOrAuto,
+  marginBlock: isOneToTwo(isLengthOrAuto),
+  marginBlockStart: isLengthOrAuto,
+  marginBlockEnd: isLengthOrAuto,
+  borderInline: isBorderShorthand,
+  borderInlineStart: isBorderShorthand,
+  borderInlineEnd: isBorderShorthand,
+  borderInlineWidth: isOneToTwo(isBorderWidth),
+  borderInlineStyle: isOneToTwo(isBorderStyle),
+  borderInlineColor: isOneToTwo(isBorderColor),
+  borderInlineStartWidth: isBorderWidth,
+  borderInlineStartStyle: isBorderStyle,
+  borderInlineStartColor: isBorderColor,
+  borderInlineEndWidth: isBorderWidth,
+  borderInlineEndStyle: isBorderStyle,
+  borderInlineEndColor: isBorderColor,
+  borderBlock: isBorderShorthand,
+  borderBlockStart: isBorderShorthand,
+  borderBlockEnd: isBorderShorthand,
+  borderBlockWidth: isOneToTwo(isBorderWidth),
+  borderBlockStyle: isOneToTwo(isBorderStyle),
+  borderBlockColor: isOneToTwo(isBorderColor),
+  borderBlockStartWidth: isBorderWidth,
+  borderBlockStartStyle: isBorderStyle,
+  borderBlockStartColor: isBorderColor,
+  borderBlockEndWidth: isBorderWidth,
+  borderBlockEndStyle: isBorderStyle,
+  borderBlockEndColor: isBorderColor,
+  borderStartStartRadius: isNonNegLength,
+  borderStartEndRadius: isNonNegLength,
+  borderEndStartRadius: isNonNegLength,
+  borderEndEndRadius: isNonNegLength,
+  scrollMarginInline: isOneToTwo(isLength),
+  scrollMarginInlineStart: isLength,
+  scrollMarginInlineEnd: isLength,
+  scrollMarginBlock: isOneToTwo(isLength),
+  scrollMarginBlockStart: isLength,
+  scrollMarginBlockEnd: isLength,
+  scrollPaddingInline: isOneToTwo(isNonNegLengthOrAuto),
+  scrollPaddingInlineStart: isNonNegLengthOrAuto,
+  scrollPaddingInlineEnd: isNonNegLengthOrAuto,
+  scrollPaddingBlock: isOneToTwo(isNonNegLengthOrAuto),
+  scrollPaddingBlockStart: isNonNegLengthOrAuto,
+  scrollPaddingBlockEnd: isNonNegLengthOrAuto,
   gap: isNonNegLength,
   rowGap: isNonNegLength,
   columnGap: isNonNegLength,

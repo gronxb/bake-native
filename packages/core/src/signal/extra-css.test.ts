@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseCssInlineString as parseCssInlineValidation } from '../css-var-validation.js';
-import { encodeExtraInlineCss, parseCssInlineString } from './style-keys.js';
+import { setStyleOverlay } from '../direct-style.js';
+import { encodeExtraInlineCss, encodePropsStyles, parseCssInlineString, STYLE_KEY } from './style-keys.js';
 import { hasExtraInlineCssProp, styleKey, toCssPropName } from './extra-css.js';
 
 describe('extra-css', () => {
@@ -109,5 +110,55 @@ describe('extra-css', () => {
     };
     expect(parseCssInlineString(css)).toEqual(expected);
     expect(parseCssInlineValidation(css)).toEqual(expected);
+  });
+
+  it('encodes CSS logical properties with numeric px, 2-value shorthands, and exact logical-vs-physical order', () => {
+    expect(hasExtraInlineCssProp('paddingInline', 16)).toBe(true);
+    expect(hasExtraInlineCssProp('marginBlock', '4px 12px')).toBe(true);
+    expect(hasExtraInlineCssProp('insetInlineStart', 0)).toBe(true);
+    expect(hasExtraInlineCssProp('borderStartStartRadius', 10)).toBe(true);
+
+    expect(
+      encodeExtraInlineCss({
+        paddingInline: 16,
+        marginBlock: '4px 12px',
+        insetInlineStart: 12,
+        inlineSize: 200,
+        borderInlineStart: '2px solid #2563eb',
+        borderStartStartRadius: 10,
+      }),
+    ).toBe(
+      'padding-inline:16px;margin-block:4px 12px;inset-inline-start:12px;inline-size:200px;border-inline-start:2px solid #2563eb;border-start-start-radius:10px;',
+    );
+
+    // Logical-vs-physical sibling order is preserved verbatim and omitted from direct numeric STYLE_KEY entries
+    const physThenLog = { paddingLeft: 4, paddingInlineStart: 24, opacity: 0.8 };
+    expect(encodeExtraInlineCss(physThenLog)).toBe('padding-left:4px;padding-inline-start:24px;');
+    const physThenLogMap = encodePropsStyles({ style: physThenLog });
+    expect(physThenLogMap.has(STYLE_KEY.paddingLeft)).toBe(false);
+    expect(physThenLogMap.get(STYLE_KEY.opacity)?.value).toBe(0.8);
+
+    const logThenPhys = { paddingInline: 16, paddingLeft: 4 };
+    expect(encodeExtraInlineCss(logThenPhys)).toBe('padding-inline:16px;padding-left:4px;');
+    expect(encodePropsStyles({ style: logThenPhys }).has(STYLE_KEY.paddingLeft)).toBe(false);
+
+    // Direction on the same element is delegated alongside inline-logical properties
+    const withDir = { direction: 'rtl', paddingInlineStart: 24 };
+    expect(encodeExtraInlineCss(withDir)).toBe('direction:rtl;padding-inline-start:24px;');
+    expect(encodePropsStyles({ style: withDir }).has(STYLE_KEY.direction)).toBe(false);
+
+    // Style arrays preserve override order when repeating a physical key after a logical key
+    const arr = [{ paddingLeft: 4 }, { paddingInlineStart: 24 }, { paddingLeft: 8 }];
+    expect(encodeExtraInlineCss(arr)).toBe('padding-inline-start:24px;padding-left:8px;');
+    expect(encodePropsStyles({ style: arr }).has(STYLE_KEY.paddingLeft)).toBe(false);
+
+    // Frozen style overlays combining physical base + logical override delegate the whole family
+    const base = Object.freeze({ paddingLeft: 4, width: 100 });
+    const derived = Object.freeze({ ...base, paddingInlineStart: 24 });
+    setStyleOverlay(derived, { base, key: 'paddingInlineStart', val: 24 });
+    expect(encodeExtraInlineCss(derived)).toBe('padding-left:4px;padding-inline-start:24px;');
+    const derivedMap = encodePropsStyles({ style: derived });
+    expect(derivedMap.has(STYLE_KEY.paddingLeft)).toBe(false);
+    expect(derivedMap.get(STYLE_KEY.width)?.value).toBe(100);
   });
 });

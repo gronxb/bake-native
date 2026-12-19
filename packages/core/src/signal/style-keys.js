@@ -1,6 +1,7 @@
 import { parseCssInlineString } from '../css-var-validation.js';
 import { getStyleOverlay } from '../direct-style.js';
 import { CSS_FN_RE, encodeExtraInlineCssWithDeps, styleKey } from './extra-css.js';
+import { isDelegatedByLogicalMask, logicalFamilyMask } from './logical-props.js';
 import { COLOR_KEYS, encodeColorEntry, parseColor, tryParseColor } from './style-color.js';
 import { encodeLineHeightEntry } from './style-line-height.js';
 import { encodeTransform as encodeTransformEntries } from './style-transform.js';
@@ -214,7 +215,10 @@ export function flattenStyle(style, out = {}) {
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       const v = style[k];
-      if (v !== undefined) out[k] = v;
+      if (v !== undefined) {
+        if (k in out) delete out[k];
+        out[k] = v;
+      }
     }
   }
   return out;
@@ -318,9 +322,8 @@ function encodeOneStyleObject(obj, map) {
   }
   if (typeof obj !== 'object') return;
   if (Array.isArray(obj)) {
-    for (let i = 0; i < obj.length; i++) {
-      encodeOneStyleObject(obj[i], map);
-    }
+    const flat = flattenStyle(obj, {});
+    encodePlainStyleObject(flat, map);
     return;
   }
   const cachedHit = frozenStyleMapCache.get(obj);
@@ -329,7 +332,7 @@ function encodeOneStyleObject(obj, map) {
     return;
   }
   const overlay = getStyleOverlay(obj);
-  if (overlay) {
+  if (overlay && logicalFamilyMask(obj) === 0) {
     const cached = getFrozenStyleMap(overlay.base);
     for (const [k, v] of cached) map.set(k, v);
     const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);
@@ -428,11 +431,13 @@ function parseFlexShorthand(val, map) {
 }
 
 function encodePlainStyleObject(obj, map) {
+  const logicalMask = logicalFamilyMask(obj);
   const keys = Object.keys(obj);
   for (let i = 0; i < keys.length; i++) {
     const k = styleKey(keys[i]);
     const v = obj[keys[i]];
     if (v === undefined || v === null) continue;
+    if (logicalMask !== 0 && isDelegatedByLogicalMask(k, logicalMask)) continue;
 
     // RN / CSS shorthands
     if (k === 'padding') {

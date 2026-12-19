@@ -40,6 +40,8 @@ export default function App() {
   const [showCurrentColor, setShowCurrentColor] = useState(false);
   const [ccEmerald, setCcEmerald] = useState(false);
   const [showLineHeight, setShowLineHeight] = useState(false);
+  const [showLogical, setShowLogical] = useState(false);
+  const [logicalWide, setLogicalWide] = useState(true);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -188,6 +190,14 @@ export default function App() {
             }}
           >
             Line-height
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowLogical(true);
+            }}
+          >
+            Logical props
           </button>
         </div>
         {showKeepAll && (
@@ -389,6 +399,79 @@ export default function App() {
               </div>
             </div>
             <span data-testid="lh-status">lh:ready</span>
+          </div>
+        )}
+        {showLogical && (
+          <div className="logical-section">
+            <div className="lp-group" dir="ltr" data-testid="lp-ltr-group">
+              <div
+                className="lp-pad-box"
+                data-testid="lp-ltr-pad-box"
+                style={{ paddingInline: '8px 24px', marginBlock: 12 }}
+              >
+                <div className="lp-bar lp-blue" data-testid="lp-ltr-pad-child" />
+              </div>
+              <div
+                className="lp-pad-box lp-phys-left"
+                data-testid="lp-ltr-start-box"
+                style={{ paddingInlineStart: logicalWide ? 28 : 10 }}
+              >
+                <div className="lp-bar lp-indigo" data-testid="lp-ltr-start-child" />
+              </div>
+            </div>
+            <div className="lp-group" dir="rtl" data-testid="lp-rtl-group">
+              <div
+                className="lp-pad-box"
+                data-testid="lp-rtl-pad-box"
+                style={{ paddingInline: '8px 24px', marginBlock: 12 }}
+              >
+                <div className="lp-bar lp-rose" data-testid="lp-rtl-pad-child" />
+              </div>
+              <div
+                className="lp-pad-box lp-phys-left"
+                data-testid="lp-rtl-start-box"
+                style={{ paddingInlineStart: logicalWide ? 28 : 10 }}
+              >
+                <div className="lp-bar lp-amber" data-testid="lp-rtl-start-child" />
+              </div>
+            </div>
+            <div className="lp-stages">
+              <div className="lp-stage" dir="ltr" data-testid="lp-ltr-stage">
+                <div
+                  data-testid="lp-ltr-pin"
+                  style={{
+                    position: 'absolute',
+                    insetInlineStart: logicalWide ? 16 : 44,
+                    insetBlockStart: 10,
+                    inlineSize: 32,
+                    blockSize: 24,
+                    backgroundColor: '#2563eb',
+                  }}
+                />
+              </div>
+              <div className="lp-stage" dir="rtl" data-testid="lp-rtl-stage">
+                <div
+                  data-testid="lp-rtl-pin"
+                  style={{
+                    position: 'absolute',
+                    insetInlineStart: logicalWide ? 16 : 44,
+                    insetBlockStart: 10,
+                    inlineSize: 32,
+                    blockSize: 24,
+                    backgroundColor: '#e11d48',
+                  }}
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setLogicalWide((v) => !v);
+              }}
+            >
+              Toggle logical
+            </button>
+            <span data-testid="lp-status">{logicalWide ? 'lp:wide' : 'lp:narrow'}</span>
           </div>
         )}
       </main>

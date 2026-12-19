@@ -5,6 +5,12 @@
  */
 
 import { checkRuntimeCssVar, parseCssInlineString } from '../css-var-validation.js';
+import {
+  isDelegatedByLogicalMask,
+  isLogicalStyleKey,
+  logicalFamilyMask,
+  serializeDelegatedStyleDecl,
+} from './logical-props.js';
 
 export const CSS_FN_RE =
   /(?:^|[\s,/(+\-*])(?:env|var|calc|max|min|clamp|anchor|anchor-size|color-mix|light-dark|fit-content|minmax|repeat|linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|url)\s*\(|!\s*important\s*$/i;
@@ -83,7 +89,7 @@ export function hasExtraInlineCssProp(k, v) {
   if (v === undefined || v === null || v === '') return false;
   if (k === 'background') return typeof v === 'string';
   if (k === 'display') return isExtraDisplayValue(v);
-  if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k)) return true;
+  if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k) || isLogicalStyleKey(k)) return true;
   return typeof v === 'string' && CSS_FN_RE.test(v);
 }
 
@@ -121,11 +127,16 @@ export function encodeExtraInlineCssWithDeps(style, deps) {
   }
 
   let extraCss = '';
+  const logicalMask = logicalFamilyMask(flat);
   const keys = Object.keys(flat);
   for (let i = 0; i < keys.length; i++) {
     const k = styleKey(keys[i]);
     const v = flat[keys[i]];
     if (v === undefined || v === null || v === '') continue;
+    if (logicalMask !== 0 && isDelegatedByLogicalMask(k, logicalMask)) {
+      extraCss += serializeDelegatedStyleDecl(k, v, toCssPropName);
+      continue;
+    }
     if (k === 'background') {
       if (typeof v === 'string') {
         const lower = v.trim().toLowerCase();
