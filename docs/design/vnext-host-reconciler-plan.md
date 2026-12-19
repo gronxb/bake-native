@@ -52,10 +52,10 @@ Supported properties follow W3C/WHATWG semantics (Chromium reference) with subse
 | 0+1A | `bake-host` (`NativeHostConfig`, `CHostVTable`, `MockHostConfig`, 0-hop oracle) + `bake-services` (`TextMeasureCache`, `PrefetchStore`, `TimerScheduler`, model oracles) | `ceda0583c` | Done |
 | 1B-1 | `bake-core` `Doc<H: NativeHostConfig>`, `Node::doc` type erasure, `TextMeasureCache` integration, core 0-hop/0-layout/`.baked` oracles + all 7 review fixes (0-alloc cache hits, teardown safety, partial vtable fallback) | `15582c3bb`, `0dd941bf8` | Done (607 Rust tests, 9 vNext oracles) |
 | 1B-Oracle | `@tanstack/oracles` 0-gap suite for `packages/core/src/style.js` + 4 defect fixes | `f63dfd06e` | Done |
-| 1B-2 | Remove 20 HTML/IFC/table/fieldset/picker/offset-metrics modules, shrink `tags.rs` to 14 primitives, enforce W3C UA defaults + CSS initial values, keep supported WPT CSS subset & 0-stale xfail | pending | Ready to start |
+| 1B-2 | Remove 20 HTML/IFC/table/fieldset/picker/offset-metrics modules, shrink `tags.rs` to 14 primitives, enforce W3C UA defaults + CSS initial values, keep supported WPT CSS subset & 0-stale xfail | pending | In progress (1B-2A HTML removal Codex 6.3 Astra) |
 | 2A | `bake-host-gpui` `bake-services::PrefetchStore` migration (`prefetch.rs` 1,099 → 360 LOC, ratchet removed) + static `GpuiNativeHost` | `69e50de24` | Done (385 GPUI tests) |
 | 2B | Wire `GpuiNativeHost` into GPUI paint loop + Web DOM adapter (`.bn-view`) | pending | Queued behind 1B-2 |
-| 3A | `bake-host-android` `AndroidHostBridge` (`impl NativeHostConfig`, single `on_commit_end()` Packed JNI flush, direct `ViewRef`, `RecyclerView` `List`) | pending | In progress (Codex 6.3 Astra) |
+| 3A | `bake-host-android` `AndroidHostBridge` (`impl NativeHostConfig`, single `on_commit_end()` Packed JNI flush, direct `ViewRef`, `RecyclerView` `List`) | `45a2aec17`, `91f14ea09` | Done (33/33 Android tests; adversarial review running) |
 | 3B | iOS UIKit (`CHostVTable`, drop `apple_extras`, keep `UICollectionView`) + Android Kotlin thinning (`BakePrefetchStore.kt` removal); Mac mini `4127b76d-0bec-414b-8189-66a29380afa7` | pending | Queued |
 | 4A | `@bake-native/react` RN Tier 1 (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, 0-hop `Animated` → `ViewRef`) + all 8 review fixes | `c5be6ba14`, `9c5198db7` | Done (55/55 + 176 React tests) |
 | 4B | W3C `VIEW_UA_DECLARATIONS` / `VIEW_COMPUTED_DEFAULTS` / `RN_VIEW_COMPAT_DEFAULTS` + RN Tier 1 `rn-compat` classifier + 0-gap oracles (131/131 killed) | `1fd130f72`, `869a95bdb` | Done (0 gaps) |
