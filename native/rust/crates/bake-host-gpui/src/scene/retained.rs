@@ -1,24 +1,43 @@
 //! Paint-order snapshot for the retained desktop host. A snapshot borrows the
 //! payloads until paint finishes, so no string or run array needs to be copied.
 use bake_core::style::{Frame as Bounds, Transform2D as Matrix};
-use bake_host::{Frame, HostNodeKind, ListConfig, Transform2D};
+use bake_host::{Frame, ListConfig, Transform2D};
 
-use super::geometry::{intersect, transform_aabb, world_transform};
+use super::geometry::{transform_aabb, world_transform};
+mod cache;
+pub(crate) use cache::SceneCache;
 use crate::native_host::{GpuiNativeHost, GpuiRetainedView, GpuiTransform, GpuiViewId};
 use crate::virtual_list::GpuiVirtualListState;
 
-#[derive(Debug)]
+/// Geometry is retained by slot ID. Resolve payloads only while borrowing the
+/// host, so growing or recycling its slot table never leaves stale references.
 pub struct SceneTree<'a> {
-    /// Root first, then each attached subtree in stable sibling z-order.
-    pub nodes: Vec<SceneNode<'a>>,
+    pub nodes: &'a [SceneNode],
+    host: &'a GpuiNativeHost,
+    /// Number of placements recomputed for this snapshot.
+    pub visited: usize,
+}
+
+impl<'a> SceneTree<'a> {
+    pub fn view(&self, node: &SceneNode) -> &'a GpuiRetainedView {
+        self.host.view(node.id).expect("attached GPUI slot")
+    }
+
+    pub fn list(&self, node: &SceneNode) -> Option<ListGeometry<'a>> {
+        let view = self.view(node);
+        let state = view.list.as_deref()?;
+        Some(ListGeometry {
+            config: view.list_config?,
+            state,
+            viewport_len: if state.horizontal { view.frame.w } else { view.frame.h },
+            content_size: state.content_extent(view.frame.w, view.frame.h),
+        })
+    }
 }
 
 #[derive(Debug)]
-pub struct SceneNode<'a> {
+pub struct SceneNode {
     pub id: GpuiViewId,
-    /// Local frame, visual, text runs, image, control, sticky constraint,
-    /// handlers and accessibility metadata all live in this slot.
-    pub view: &'a GpuiRetainedView,
     /// Effective local transform (origin in percent) and opacity.
     pub transform: GpuiTransform,
     pub opacity: f32,
@@ -29,7 +48,6 @@ pub struct SceneNode<'a> {
     pub clip: Option<Bounds>,
     pub content_clip: Option<Bounds>,
     pub scroll: (f32, f32),
-    pub list: Option<ListGeometry<'a>>,
     /// Current binding for a recycled child of a List.
     pub row: Option<usize>,
 }
@@ -141,79 +159,13 @@ pub(super) fn translated(world: Matrix, tx: f32, ty: f32) -> Matrix {
 
 /// Snapshot only reachable slots. No commit, layout, callback or document access.
 pub fn build_scene(host: &GpuiNativeHost) -> SceneTree<'_> {
-    let root = GpuiNativeHost::ROOT_ID;
-    let initial = PaintContext::root(Matrix::IDENTITY, None, (0., 0.));
-    let mut pending = vec![(root, initial, None)];
-    let mut nodes: Vec<SceneNode<'_>> = Vec::new();
-    while let Some((id, parent, slot)) = pending.pop() {
-        let view = host.view(id).expect("attached GPUI slot");
-        let mut frame = view.frame;
-        let mut row = None;
-        if let Some((list, index)) = slot {
-            let list: ListGeometry<'_> = list;
-            let Some(pos) = list.state.slot_content_offset(index, list.viewport_len) else {
-                continue;
-            };
-            (frame.x, frame.y) = pos;
-            row = list.state.slot_to_row[index];
-        }
-        let Frame { x, y, w, h } = frame;
-        let placed = parent.place(view, Bounds { x, y, w, h }, None);
-        let Placement { world, bounds, clip, opacity, world_opacity, transform, .. } = placed;
-        let scrollport = matches!(view.kind, HostNodeKind::ScrollView | HostNodeKind::List);
-        let content_clip = if scrollport || view.visual.overflow_clip {
-            Some(clip.map_or(bounds, |c| intersect(c, bounds)))
-        } else {
-            clip
-        };
-        let list = view
-            .list_config
-            .zip(view.list.as_deref())
-            .map(|(config, state)| ListGeometry {
-                config,
-                state,
-                viewport_len: if state.horizontal { frame.w } else { frame.h },
-                content_size: state.content_extent(frame.w, frame.h),
-            });
-        let scroll = view.scroll_offset;
-        nodes.push(SceneNode {
-            id,
-            view,
-            transform,
-            opacity,
-            world: world.into(),
-            bounds,
-            world_opacity,
-            clip,
-            content_clip,
-            scroll,
-            list,
-            row,
-        });
-        if view.children.is_empty() {
-            continue;
-        }
-        let child = parent.children(&placed, scroll, scrollport.then_some((w, h)), content_clip);
-        // Preserve slot indices before sorting. Reverse both insertion and
-        // sort direction because this is a LIFO stack.
-        let start = pending.len();
-        pending.extend(
-            view.children
-                .iter()
-                .enumerate()
-                .rev()
-                .map(|(i, &id)| (id, child, list.map(|l| (l, i)))),
-        );
-        pending[start..]
-            .sort_by_key(|(id, _, _)| std::cmp::Reverse(host.view(*id).unwrap().visual.z_index));
-    }
-    SceneTree { nodes }
+    host.scene.snapshot(host)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_host::{NativeHostConfig, ResolvedVisual, StickyConstraint};
+    use bake_host::{HostNodeKind, NativeHostConfig, ResolvedVisual, StickyConstraint};
 
     #[test]
     fn sibling_z_order_is_stable_and_detached_slots_are_ignored() {
@@ -260,7 +212,7 @@ mod tests {
         host.list_scroll_to(list, 21_000_000., false);
         let scene = build_scene(&host);
         assert_eq!(scene.nodes[1].scroll, (19_999_950., 0.));
-        let geometry = scene.nodes[1].list.unwrap();
+        let geometry = scene.list(&scene.nodes[1]).unwrap();
         assert_eq!(
             geometry.row_frame(999_999),
             Some(Frame::new(30., 0., 20., 32.))

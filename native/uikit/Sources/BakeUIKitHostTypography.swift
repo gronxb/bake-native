@@ -9,8 +9,7 @@ extension BakeUIKitHost {
 
   // MARK: - Styled Text
 
-  /// Measures text in the default UIKit font (with optional `italic` and `font-variant-numeric`),
-  /// caching both full-text and single-line advance results keyed by `fontVariantNumeric`.
+  /// Rust caches layout results, including numeric features and device scale.
   func measureDefaultFontText(
     _ s: String,
     fontSize: Float,
@@ -22,18 +21,6 @@ extension BakeUIKitHost {
   ) -> (Float, Float) {
     let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
     let isBoundedW = maxW.isFinite && maxW >= 0
-    let cacheKey = TextMeasureKey(
-      text: s,
-      sizeBits: fontSize.bitPattern,
-      weight: weight,
-      italic: italic,
-      maxLines: maxLines,
-      maxWBits: isBoundedW ? maxW.bitPattern : 0xFFFF_FFFF,
-      fontVariantNumeric: numericBits
-    )
-    if let cached = textMeasureCache[cacheKey] {
-      return (cached.w, cached.h)
-    }
     let (font, ctAttrs) = bakeCTFontAttrs(
       size: CGFloat(fontSize),
       weight: weight,
@@ -46,31 +33,12 @@ extension BakeUIKitHost {
 
     @MainActor func paragraph(_ p: String, lineBudget: Int) -> (w: CGFloat, lines: Int, wrapped: Bool) {
       if p.isEmpty { return (0, 1, false) }
-      let slKey = SingleLineMeasureKey(
-        text: p,
-        sizeBits: fontSize.bitPattern,
-        weight: weight,
-        italic: italic,
-        fontVariantNumeric: numericBits
-      )
-      var attr: CFAttributedString?
-      let singleW: CGFloat
-      if let cached = singleLineWidthCache[slKey] {
-        singleW = cached
-      } else {
-        let a = CFAttributedStringCreate(nil, p as CFString, ctAttrs)!
-        attr = a
-        let advance = BakeTextMeasure.advance(CTLineCreateWithAttributedString(a))
-        singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
-        if singleLineWidthCache.count >= 4096 {
-          singleLineWidthCache.removeAll(keepingCapacity: true)
-        }
-        singleLineWidthCache[slKey] = singleW
-      }
+      let a = CFAttributedStringCreate(nil, p as CFString, ctAttrs)!
+      let advance = BakeTextMeasure.advance(CTLineCreateWithAttributedString(a))
+      let singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
       guard let limitW, Float(singleW) > limitW else { return (singleW, 1, false) }
       if limitW <= 0.5 { return (0, 1, false) }
       if lineBudget == 1 { return (CGFloat(limitW), 1, false) }
-      let a = attr ?? CFAttributedStringCreate(nil, p as CFString, ctAttrs)!
       let ts = CTTypesetterCreateWithAttributedString(a)
       let total = (p as NSString).length
       var start = 0
@@ -110,13 +78,7 @@ extension BakeUIKitHost {
       if wrapped, let limitW { measuredW = CGFloat(limitW) }
     }
     let clampedH = lineH * CGFloat(max(1, lineCount))
-    let fw = Float(measuredW)
-    let fh = Float(clampedH)
-    if textMeasureCache.count >= 4096 {
-      textMeasureCache.removeAll(keepingCapacity: true)
-    }
-    textMeasureCache[cacheKey] = TextMeasureVal(w: fw, h: fh)
-    return (fw, fh)
+    return (Float(measuredW), Float(clampedH))
   }
 
   func installDocumentHooks(doc: OpaquePointer) {

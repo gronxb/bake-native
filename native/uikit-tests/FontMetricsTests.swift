@@ -88,7 +88,7 @@ final class HostFontMetricsTests: XCTestCase {
     bake_native_node_set_attr(custom, "class", 5, "custom", 6)
     bake_native_node_insert(bake_native_doc_root(doc), row, nil)
     for node in [custom, small] {
-      bake_native_node_set_text(node, "1234", 4)
+      bake_native_node_set_text(node, "11111111", 8)
       bake_native_node_insert(row, node, nil)
     }
     _ = bake_native_doc_commit(doc, 320, 480)
@@ -101,9 +101,12 @@ final class HostFontMetricsTests: XCTestCase {
     XCTAssertEqual(b.h, Float(fallback.normalLineHeight), accuracy: 0.01)
     let leading = fallback.normalLineHeight - fallback.ascent - fallback.descent
     XCTAssertEqual(a.y + 23, b.y + Float(fallback.ascent + floor(leading / 2)), accuracy: 0.01)
-    XCTAssertTrue(root.host.textMeasureCache.keys.contains {
-      $0.text == "1234" && $0.fontVariantNumeric == BakeFontVariantNumeric.tabularNums
-    })
+    // Compare the laid-out width with CoreText for the requested numeric feature.
+    let (tabularWidth, _) = root.host.measureDefaultFontText(
+      "11111111", fontSize: 12, weight: 400, italic: false, maxLines: 1,
+      maxW: .infinity, fontVariantNumeric: BakeFontVariantNumeric.tabularNums
+    )
+    XCTAssertEqual(b.w, tabularWidth, accuracy: 1.0)
   }
 
   func testHostReportsChromiumsMetricsForItsMeasureFont() throws {

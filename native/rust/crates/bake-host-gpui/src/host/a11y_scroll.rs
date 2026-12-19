@@ -173,7 +173,7 @@ mod tests {
         let mut host = page();
         let offsets = |host: &BakeDesktopHost| {
             let tree = crate::scene::retained::build_scene(&host.doc.host);
-            let inner = tree.nodes.iter().find(|n| n.view.kind == bake_host::HostNodeKind::ScrollView).unwrap();
+            let inner = tree.nodes.iter().find(|n| tree.view(n).kind == bake_host::HostNodeKind::ScrollView).unwrap();
             (tree.nodes[0].scroll.1, inner.scroll.1)
         };
         assert!(host.handle_scroll(10., 320., 0., 50.));

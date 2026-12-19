@@ -6,7 +6,6 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
-import android.util.LruCache
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -17,18 +16,7 @@ internal class BakeTextMeasurer(
     private val density: Float,
     textLocale: Locale? = null,
 ) {
-    // Layout revisits labels while resolving their parents' sizes. Key by the
-    // resolved face so a newly loaded font can't reuse the fallback's metrics.
-    private data class MeasureKey(
-        val text: String,
-        val face: Typeface,
-        val size: Float,
-        val lines: Int,
-        val width: Float,
-        val fontVariantNumeric: Int = 0,
-    )
-
-    private val measurements = LruCache<MeasureKey, Long>(256)
+    // Rust caches layout sizes. Reuse the paint needed to shape a miss.
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
         hinting = Paint.HINTING_OFF
         if (textLocale != null) {
@@ -44,13 +32,7 @@ internal class BakeTextMeasurer(
         maxWidthDp: Float,
     ): Long {
         val face = BakeTypefaceCache.getForText(text, weight)
-        // Bound retained text as well as entry count. Long paragraphs go straight to layout.
-        if (text.length > 256) return measureUncached(text, fontSizeDp, face, maxLines, maxWidthDp)
-        val key = MeasureKey(text, face, fontSizeDp, maxLines, maxWidthDp)
-        measurements.get(key)?.let { return it }
-        val result = measureUncached(text, fontSizeDp, face, maxLines, maxWidthDp)
-        measurements.put(key, result)
-        return result
+        return measureFace(text, fontSizeDp, face, maxLines, maxWidthDp)
     }
 
     /**
@@ -119,7 +101,7 @@ internal class BakeTextMeasurer(
         }
     }
 
-    private fun measureUncached(
+    private fun measureFace(
         text: String,
         fontSizeDp: Float,
         face: Typeface,
@@ -204,16 +186,9 @@ internal class BakeTextMeasurer(
         val runs = resolved?.runs
         if (runs == null || runs.size <= 1) {
             val face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
-            if (text.length > 256) {
-                return measureUncached(text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric)
-            }
-            val key = MeasureKey(text, face, fontSizeDp, maxLines, maxWidthDp, fontVariantNumeric)
-            measurements.get(key)?.let { return it }
-            val result = measureUncached(text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric)
-            measurements.put(key, result)
-            return result
+            return measureFace(text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric)
         }
-        return measureMixedRunsUncached(
+        return measureMixedRuns(
             text, runs, resolved.primaryTypeface, fontSizeDp, maxLines, maxWidthDp, fontVariantNumeric,
         )
     }
@@ -230,7 +205,7 @@ internal class BakeTextMeasurer(
         return lineMetrics(resolved.primaryTypeface, fontSizeDp)
     }
 
-    private fun measureMixedRunsUncached(
+    private fun measureMixedRuns(
         text: String,
         runs: List<BakeFontRun>,
         primaryFace: Typeface,

@@ -157,6 +157,7 @@ class BakeTextTypographyTest {
         assertEquals(0L, measurer.measureStyled("", "0123456789", 16f, 400, false, 1, 300f, 0, 0))
 
         // Empty family + fontVariantNumeric != 0 measures via default typeface with OpenType feature applied.
+        val plain = measurer.measure("0123456789", 16f, 400, 1, 300f)
         val packedTnum = measurer.measureStyled(
             "",
             "0123456789",
@@ -169,5 +170,8 @@ class BakeTextTypographyTest {
             FONT_VARIANT_NUMERIC_TABULAR,
         )
         assertTrue("Expected non-zero width for tabular-nums measurement", unpackW(packedTnum) > 0f)
+        val narrow = measurer.measure("0123456789", 16f, 400, 1, 10f)
+        assertTrue(unpackW(narrow) <= 10f)
+        assertEquals(plain, measurer.measure("0123456789", 16f, 400, 1, 300f))
     }
 }

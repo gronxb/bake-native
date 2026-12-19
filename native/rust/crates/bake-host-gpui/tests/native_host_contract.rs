@@ -125,15 +125,15 @@ fn retained_tree_tracks_child_order_payloads_focus_and_release() {
         doc.scroll_to(scroll, 0., 16., true);
         let scene = build_scene(&doc.host);
         let find = |id| scene.nodes.iter().find(|node| node.id == id).unwrap();
-        assert_eq!(find(p).view.a11y.as_ref().unwrap().label, "Settings");
+        assert_eq!(scene.view(find(p)).a11y.as_ref().unwrap().label, "Settings");
         assert_eq!(find(s).scroll, (0., 16.));
-        assert_eq!(find(label).view.sticky.unwrap().inset_top, 2.);
-        assert_eq!(find(avatar).view.image.as_ref().unwrap().src, "avatar.png");
+        assert_eq!(scene.view(find(label)).sticky.unwrap().inset_top, 2.);
+        assert_eq!(scene.view(find(avatar)).image.as_ref().unwrap().src, "avatar.png");
         assert_eq!(find(avatar).clip, Some(find(s).bounds));
-        assert_eq!(find(i).view.control.as_ref().unwrap().value, "Alice");
-        assert!(find(i).view.focused);
-        assert_eq!(find(t).view.control.as_ref().unwrap().checked, 1);
-        assert_eq!(find(c).view.custom.as_ref().unwrap().floats, [2., 5.]);
+        assert_eq!(scene.view(find(i)).control.as_ref().unwrap().value, "Alice");
+        assert!(scene.view(find(i)).focused);
+        assert_eq!(scene.view(find(t)).control.as_ref().unwrap().checked, 1);
+        assert_eq!(scene.view(find(c)).custom.as_ref().unwrap().floats, [2., 5.]);
         assert!(view(&doc, i).focused);
         assert_eq!(view(&doc, s).scroll_to, Some((0., 16., true)));
         doc.insert_node(panel, custom, input);
@@ -191,8 +191,8 @@ fn direct_gpu_writes_are_visible_before_commit_without_layout() {
             let scene = build_scene(&doc.host);
             let node = &scene.nodes[1];
             assert_eq!(node.id, id);
-            assert_eq!(node.view.frame, Frame::new(0., 0., 100., 60.));
-            assert_eq!(node.view.visual.bg_argb, 0xFF123456);
+            assert_eq!(scene.view(node).frame, Frame::new(0., 0., 100., 60.));
+            assert_eq!(scene.view(node).visual.bg_argb, 0xFF123456);
             assert_eq!(node.transform.matrix.tx, tx);
             assert_eq!((node.bounds.x, node.bounds.y, node.bounds.w, node.bounds.h), (tx, 0., 100., 60.));
             assert_eq!(node.opacity, opacity);
@@ -205,7 +205,7 @@ fn direct_gpu_writes_are_visible_before_commit_without_layout() {
                 let record = &frame.records[0];
                 assert_eq!(record.bounds, node.bounds);
                 assert_eq!(record.opacity, node.world_opacity);
-                assert_eq!(record.bg_argb, node.view.visual.bg_argb);
+                assert_eq!(record.bg_argb, scene.view(node).visual.bg_argb);
             }
             assert_eq!(doc.layout_runs, before);
             assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
@@ -234,7 +234,7 @@ fn fixed_box_text_replaces_owned_runs_without_relayout() {
             assert_eq!((label.frame.w, label.frame.h), (120., 30.));
             assert_eq!(label.text_runs.as_ref().unwrap().runs[0].text, value);
             let scene = build_scene(&doc.host);
-            let runs = scene.nodes[1].view.text_runs.as_ref().unwrap();
+            let runs = scene.view(&scene.nodes[1]).text_runs.as_ref().unwrap();
             assert_eq!(runs.runs[0].text, value);
             assert!(std::ptr::eq(runs, label.text_runs.as_ref().unwrap()));
         }
@@ -269,7 +269,7 @@ fn list_config_and_programmatic_scroll_are_retained() {
         let scene = build_scene(&doc.host);
         let node = &scene.nodes[1];
         assert_eq!(node.scroll, (0., 102.));
-        let geometry = node.list.unwrap();
+        let geometry = scene.list(node).unwrap();
         assert_eq!(geometry.config, config);
         assert_eq!(geometry.content_size, (200., 5100.));
         assert_eq!(geometry.row_frame(3), Some(Frame::new(0., 0., 200., 34.)));
@@ -324,3 +324,6 @@ fn warmed_label_reuses_run_and_string_buffers() {
     assert_eq!(label.runs[0].font_size, 16.);
     assert_eq!(label.insets, [16.; 4]);
 }
+
+#[path = "native_host_contract/perf.rs"]
+mod perf;

@@ -102,6 +102,7 @@ pub enum DesktopRequest {
 
 pub struct GpuiNativeHost {
     views: Vec<Option<GpuiRetainedView>>,
+    pub(crate) scene: crate::scene::retained::SceneCache,
     free: Vec<GpuiViewId>,
     dirty_lists: HashSet<GpuiViewId>,
     commits: u64,
@@ -124,6 +125,7 @@ impl GpuiNativeHost {
     pub fn new() -> Self {
         Self {
             views: vec![None, Some(GpuiRetainedView::new(HostNodeKind::Root, 0))],
+            scene: Default::default(),
             free: Vec::new(),
             dirty_lists: HashSet::new(),
             commits: 0,
@@ -162,13 +164,21 @@ impl GpuiNativeHost {
     pub(crate) fn record_scroll(&mut self, node: &bake_core::node::Node) {
         let id = Self::view_from_raw(node.view);
         if let Some(Some(view)) = self.views.get_mut(id.0) {
-            view.scroll_offset = (node.scroll_x, node.scroll_y);
+            let offset = (node.scroll_x, node.scroll_y);
+            if view.scroll_offset != offset {
+                self.scene.invalidate();
+                view.scroll_offset = offset;
+            }
         }
     }
 
     pub(crate) fn list_slot(&mut self, raw: *mut c_void) -> Option<&mut GpuiRetainedView> {
         let view = self.views.get_mut(Self::view_from_raw(raw).0)?.as_mut()?;
-        (view.kind == HostNodeKind::List).then_some(view)
+        if view.kind != HostNodeKind::List {
+            return None;
+        }
+        self.scene.invalidate();
+        Some(view)
     }
 
     fn wake(&self) {
@@ -188,6 +198,12 @@ impl GpuiNativeHost {
     }
 
     fn view_mut(&mut self, id: GpuiViewId) -> &mut GpuiRetainedView {
+        self.scene.invalidate();
+        self.views[id.0].as_mut().expect("live GPUI view")
+    }
+
+    fn gpu_mut(&mut self, id: GpuiViewId) -> &mut GpuiRetainedView {
+        self.scene.mark_direct(id);
         self.views[id.0].as_mut().expect("live GPUI view")
     }
 
@@ -201,6 +217,7 @@ impl GpuiNativeHost {
     /// Wait for attachment to finish before sizing the slot pool.
     fn sync_lists(&mut self) {
         for id in self.dirty_lists.drain() {
+            self.scene.invalidate();
             let Some(view) = &mut self.views[id.0] else {
                 continue;
             };
@@ -264,6 +281,7 @@ impl NativeHostConfig for GpuiNativeHost {
     }
 
     fn create_view(&mut self, kind: HostNodeKind, custom_type: u32) -> Self::View {
+        self.scene.invalidate();
         self.created = self.created.saturating_add(1);
         let state = Some(GpuiRetainedView::new(kind, custom_type));
         if let Some(id) = self.free.pop() {
@@ -283,6 +301,7 @@ impl NativeHostConfig for GpuiNativeHost {
         let Some(old) = self.views.get_mut(view.0).and_then(Option::take) else {
             return;
         };
+        self.scene.invalidate();
         if let Some(parent) = old.parent {
             self.view_mut(parent).children.retain(|&c| c != view);
             self.list_changed(parent);
@@ -334,7 +353,7 @@ impl NativeHostConfig for GpuiNativeHost {
 
     #[inline]
     fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {
-        self.view_mut(view).transform_direct = Some(GpuiTransform {
+        self.gpu_mut(view).transform_direct = Some(GpuiTransform {
             matrix: *t,
             origin_x: ox,
             origin_y: oy,
@@ -343,7 +362,7 @@ impl NativeHostConfig for GpuiNativeHost {
 
     #[inline]
     fn set_opacity_direct(&mut self, view: Self::View, opacity: f32) {
-        self.view_mut(view).opacity_direct = Some(opacity);
+        self.gpu_mut(view).opacity_direct = Some(opacity);
     }
 
     fn set_text(&mut self, view: Self::View, runs: &ResolvedTextRuns) {

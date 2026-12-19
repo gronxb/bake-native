@@ -176,7 +176,7 @@ fn reload_replaces_the_retained_table_and_adopts_the_new_snapshot() {
     assert_eq!(host.views_created_on_adopt, 0);
     let tree = crate::scene::retained::build_scene(&host.doc.host);
     assert_eq!(tree.nodes.len(), 2);
-    assert_eq!(tree.nodes[1].view.text_runs.as_ref().unwrap().runs[0].text, "new");
+    assert_eq!(tree.view(&tree.nodes[1]).text_runs.as_ref().unwrap().runs[0].text, "new");
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn native_list_scroll_recycles_the_same_slots_for_paint_and_hit_testing() {
     assert!(!hit.is_null());
     assert!(std::ptr::eq(
         host.doc.host.retained(unsafe { &*hit }).unwrap(),
-        row.view
+        tree.view(row)
     ));
     let rec = frame
         .records

@@ -18,29 +18,6 @@ final class BakeUIKitHost {
     case error(String)
   }
 
-  struct TextMeasureKey: Hashable {
-    let text: String
-    let sizeBits: UInt32
-    let weight: UInt16
-    let italic: Bool
-    let maxLines: UInt8
-    let maxWBits: UInt32
-    let fontVariantNumeric: UInt8
-  }
-
-  struct TextMeasureVal {
-    let w: Float
-    let h: Float
-  }
-
-  struct SingleLineMeasureKey: Hashable {
-    let text: String
-    let sizeBits: UInt32
-    let weight: UInt16
-    let italic: Bool
-    let fontVariantNumeric: UInt8
-  }
-
   final class WeakViewBox {
     weak var view: UIView?
     init(_ view: UIView) { self.view = view }
@@ -128,17 +105,8 @@ final class BakeUIKitHost {
   var tabBarViewCount: Int = 0
   var headerViewCount: Int = 0
   var fixedViewCount: Int = 0
-  var textMeasureCache: [TextMeasureKey: TextMeasureVal] = [:]
-  var singleLineWidthCache: [SingleLineMeasureKey: CGFloat] = [:]
-  /// Device px per CSS px of the screen the document is drawn on: the text measure rounds to them
-  /// as Chromium does at that scale (BakeTextMeasure). Changing it drops the measured sizes.
-  var textScale: CGFloat = UIScreen.main.scale {
-    didSet {
-      guard textScale != oldValue else { return }
-      textMeasureCache.removeAll()
-      singleLineWidthCache.removeAll()
-    }
-  }
+  /// Device pixels per CSS pixel. Rust keys measured sizes by this scale.
+  var textScale: CGFloat = UIScreen.main.scale
   var timers: [UInt32: Timer] = [:]
   lazy var webSockets = BakeWebSockets { [weak self] in self?.onDispatchHostEvent?("WebSocket", $0) }
   var nextHttpStreamId: UInt32 = 1
