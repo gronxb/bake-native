@@ -18,6 +18,7 @@
   "bin": {
     "bake": "./dist/bake.js"
   },
+  "preferUnplugged": true,
   "files": [
     "android",
     "templates",

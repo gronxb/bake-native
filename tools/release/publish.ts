@@ -242,6 +242,9 @@ for (const { dir, pkg } of packages) {
   checkTarget(published.exports);
   checkTarget(published.bin);
   if (pkg.name === 'bake-native') {
+    // Gradle reads the bundled Maven repository outside Yarn's virtual filesystem.
+    if (published.preferUnplugged !== true)
+      tarIssues.push('bake-native needs preferUnplugged for Gradle to read the Android runtime under Yarn PnP');
     const runtime = `android/com/bakenative/bakenative/${version}/bakenative-${version}`;
     for (const ext of ['aar', 'pom', 'module']) {
       if (!paths.has(`package/${runtime}.${ext}`)) tarIssues.push(`missing Android runtime ${runtime}.${ext}`);
