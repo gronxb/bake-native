@@ -59,20 +59,6 @@ pub(super) fn transform_aabb(w: f32, h: f32, m: Transform2D) -> Frame {
     }
 }
 
-pub(super) fn clamp_radii_local(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
-    if w <= 0.0 || h <= 0.0 {
-        return [0.0; 4];
-    }
-    let cap = w.max(h);
-    let out = r.map(|v| if v.is_finite() { v.clamp(0.0, cap) } else { cap });
-    let fit = |len: f32, sum: f32| if sum > len { len / sum } else { 1.0 };
-    let scale = fit(w, out[0] + out[1])
-        .min(fit(w, out[2] + out[3]))
-        .min(fit(h, out[0] + out[3]))
-        .min(fit(h, out[1] + out[2]));
-    out.map(|v| v * scale)
-}
-
 pub(super) fn composite_argb_over(src: u32, dst: u32) -> u32 {
     let sa = ((src >> 24) & 0xFF) as f32 / 255.0;
     if sa <= 0.0 {
@@ -336,14 +322,6 @@ mod tests {
         assert!((box_.y - 20.0).abs() < 1e-4);
         assert!((box_.w - 10.0).abs() < 1e-4);
         assert!((box_.h - 40.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn clamp_radii_local_scales_proportionally_and_handles_zero_box() {
-        assert_eq!(clamp_radii_local([10.0; 4], 0.0, 20.0), [0.0; 4]);
-        // Sum on width = 120 > 60 -> factor 0.5
-        let clamped = clamp_radii_local([80.0, 40.0, 40.0, 80.0], 60.0, 100.0);
-        assert_eq!(clamped, [40.0, 20.0, 20.0, 40.0]);
     }
 
     #[test]

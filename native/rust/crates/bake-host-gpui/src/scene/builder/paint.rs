@@ -7,10 +7,11 @@ use bake_core::tags::{
     VIEW_KIND_SVG, VIEW_KIND_TABBAR, VIEW_KIND_VIDEO,
 };
 
+use crate::radii::clamp_css_radii;
 use crate::scene::chrome;
 use crate::scene::content::{PaintScale, build_node_content, has_subpixel_transform, paint_effects};
 use crate::scene::geometry::{
-    apply_rounded_clip_to_radius, clamp_radii_local, classify_world_transform, composite_argb_over,
+    apply_rounded_clip_to_radius, classify_world_transform, composite_argb_over,
     intersect, layer_record, resolve_opacity_group,
 };
 use crate::scene::retained::translated;
@@ -183,7 +184,7 @@ pub(super) unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: Vis
         record.content_clip = Some(effective_clip.map_or(padding_box, |c| intersect(c, padding_box)));
         if !record.has_general_transform() && record.radius.iter().any(|&r| r > 0.0) {
             let clamped =
-                clamp_radii_local(record.radius, record.bounds.w.max(0.0), record.bounds.h.max(0.0));
+                clamp_css_radii(record.radius, record.bounds.w.max(0.0), record.bounds.h.max(0.0));
             let inner = if record.border_is_ring {
                 clamped
             } else {

@@ -9,6 +9,9 @@
 //!   at the bottom (`scroll_offset == max_scroll`), older rows stack upward, and scroll anchor
 //!   preservation uses the exact same invariant (`oldRowTop < scroll_offset => scroll_offset += delta`).
 
+mod height_index;
+pub use height_index::HeightIndex;
+
 use std::collections::HashMap;
 
 use bake_core::style_keys::{
@@ -46,146 +49,6 @@ impl GpuiListConfig {
             sticky_to_bottom: (flags & BAKE_LIST_FLAG_STICKY_BOTTOM) != 0,
             align_to_end: (flags & BAKE_LIST_FLAG_ALIGN_END) != 0,
             inverted: (flags & BAKE_LIST_FLAG_INVERTED) != 0,
-        }
-    }
-}
-
-/// Fenwick tree (Binary Indexed Tree) storing per-row height deltas from `default_height`.
-/// Provides O(log N) prefix sums, O(log N) height updates, and O(log^2 N) offset lookup.
-#[derive(Debug, Clone)]
-pub struct HeightIndex {
-    default_height: f32,
-    count: usize,
-    deltas: Vec<f32>,
-    bit: Vec<f32>,
-}
-
-impl HeightIndex {
-    pub fn new(count: usize, default_height: f32) -> Self {
-        let dh = default_height.max(1.0);
-        Self {
-            default_height: dh,
-            count,
-            // Fixed-size lists need no per-row storage.
-            deltas: Vec::new(),
-            bit: Vec::new(),
-        }
-    }
-
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.count
-    }
-
-    #[inline]
-    pub fn row_height(&self, row: usize) -> f32 {
-        let delta = self.deltas.get(row).copied().unwrap_or(0.0);
-        (self.default_height + delta).max(1.0)
-    }
-
-    pub fn prefix_sum(&self, end: usize) -> f32 {
-        let clamped = end.min(self.count);
-        let mut idx = if self.deltas.is_empty() { 0 } else { clamped };
-        let mut sum = 0.0_f64;
-        while idx > 0 {
-            sum += self.bit[idx] as f64;
-            idx &= idx - 1;
-        }
-        ((clamped as f64) * (self.default_height as f64) + sum).max(0.0) as f32
-    }
-
-    #[inline]
-    pub fn total_height(&self) -> f32 {
-        self.prefix_sum(self.count)
-    }
-
-    /// Update row `row`'s measured height. Returns `Some(delta)` if changed by > 0.5px.
-    pub fn set_measured(&mut self, row: usize, height: f32) -> Option<f32> {
-        if row >= self.count || !height.is_finite() {
-            return None;
-        }
-        let next_h = height.max(1.0);
-        let cur_h = self.row_height(row);
-        let diff = next_h - cur_h;
-        if diff.abs() <= 0.5 {
-            return None;
-        }
-        if self.deltas.is_empty() {
-            self.deltas.resize(self.count, 0.0);
-            self.bit.resize(self.count + 1, 0.0);
-        }
-        self.deltas[row] = next_h - self.default_height;
-        self.bit_add(row + 1, diff);
-        Some(diff)
-    }
-
-    /// Shift all measured heights right by `delta` (when items are prepended at index 0),
-    /// filling `0..delta` with `default_height`.
-    pub fn prepend(&mut self, delta: usize) {
-        if delta == 0 || self.count == 0 {
-            return;
-        }
-        self.count += delta;
-        if !self.deltas.is_empty() {
-            self.deltas.splice(..0, std::iter::repeat_n(0.0, delta));
-            self.rebuild_bit();
-        }
-    }
-
-    /// Resize item count / default height. Preserves existing measured heights when `dynamic`
-    /// and `default_height` are unchanged.
-    pub fn resize(&mut self, new_count: usize, new_default_height: f32, dynamic: bool) {
-        let dh = new_default_height.max(1.0);
-        if !dynamic || new_count == 0 || (dh - self.default_height).abs() > 0.01 {
-            *self = Self::new(new_count, dh);
-        } else if self.count != new_count {
-            self.count = new_count;
-            if !self.deltas.is_empty() {
-                self.deltas.resize(new_count, 0.0);
-                self.rebuild_bit();
-            }
-        }
-    }
-
-    /// Largest row index `i` (`0 <= i < count`) with `prefix_sum(i) <= offset` (returns `count`
-    /// if `offset >= total_height()`).
-    pub fn row_at_offset(&self, offset: f32) -> usize {
-        if self.count == 0 || offset <= 0.0 {
-            return 0;
-        }
-        if offset >= self.total_height() {
-            return self.count;
-        }
-        let mut lo = 0usize;
-        let mut hi = self.count;
-        while lo + 1 < hi {
-            let mid = lo + (hi - lo) / 2;
-            if self.prefix_sum(mid) <= offset {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        lo
-    }
-
-    fn bit_add(&mut self, mut idx: usize, delta: f32) {
-        let n = self.count;
-        while idx <= n {
-            self.bit[idx] += delta;
-            idx += idx & idx.wrapping_neg();
-        }
-    }
-
-    fn rebuild_bit(&mut self) {
-        self.bit.clear();
-        self.bit.resize(self.count + 1, 0.0);
-        for i in 1..=self.count {
-            self.bit[i] += self.deltas[i - 1];
-            let parent = i + (i & i.wrapping_neg());
-            if parent <= self.count {
-                self.bit[parent] += self.bit[i];
-            }
         }
     }
 }
@@ -267,20 +130,6 @@ impl GpuiVirtualListState {
             heights: HeightIndex::new(cfg.item_count, item_height),
             initialized_sticky: false,
         }
-    }
-
-    /// Backwards-compatible fixed-height config update without viewport knowledge.
-    pub fn sync_config(&mut self, item_count: usize, item_height: f32, horizontal: bool, pool_size: usize) {
-        let cfg = GpuiListConfig {
-            item_count,
-            item_height,
-            horizontal,
-            dynamic_height: self.dynamic_height,
-            sticky_to_bottom: self.sticky_to_bottom,
-            align_to_end: self.align_to_end,
-            inverted: self.inverted,
-        };
-        let _ = self.sync_config_with_viewport(cfg, pool_size, 0.0);
     }
 
     /// Synchronize config, pool size, and viewport, returning any `(Bind | Unbind)` events.
@@ -544,11 +393,7 @@ impl GpuiVirtualListState {
             let content = self.content_len(viewport_len);
             let dist_bottom_start = (content - (self.scroll_offset + viewport_len)).max(0.0);
             let dist_bottom_end = (content - self.scroll_offset).max(0.0);
-            let first_raw = self.heights.row_at_offset(dist_bottom_start).min(self.item_count);
-            let last_raw = (self.heights.row_at_offset(dist_bottom_end) + 1).min(self.item_count);
-            let start = first_raw.saturating_sub(self.overscan);
-            let end = (last_raw + self.overscan).min(self.item_count);
-            return (start, end);
+            return self.heights.row_window(dist_bottom_start, dist_bottom_end, self.overscan);
         }
         let total = self.total_content_len();
         let top_pad = if self.align_to_end && total < viewport_len {
@@ -558,15 +403,10 @@ impl GpuiVirtualListState {
         };
         let rel_start = (self.scroll_offset - top_pad).max(0.0);
         let rel_end = (self.scroll_offset + viewport_len - top_pad).max(0.0);
-        let first_raw = self.heights.row_at_offset(rel_start).min(self.item_count);
-        let last_raw = if rel_end <= 0.0 {
-            0
-        } else {
-            (self.heights.row_at_offset(rel_end) + 1).min(self.item_count)
-        };
-        let start = first_raw.saturating_sub(self.overscan);
-        let end = (last_raw + self.overscan).min(self.item_count);
-        (start, end)
+        if rel_end <= 0.0 {
+            return (0, self.overscan.min(self.item_count));
+        }
+        self.heights.row_window(rel_start, rel_end, self.overscan)
     }
 
     pub fn rebind_window(&mut self, viewport_len: f32) -> Vec<SlotEvent> {
@@ -649,230 +489,4 @@ impl GpuiVirtualListState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn height_index_prefix_sum_update_and_lookup() {
-        let mut hi = HeightIndex::new(5, 50.0);
-        assert!(hi.deltas.is_empty() && hi.bit.is_empty());
-        assert_eq!(hi.total_height(), 250.0);
-        assert_eq!(hi.prefix_sum(3), 150.0);
-        assert_eq!(hi.row_at_offset(0.0), 0);
-        assert_eq!(hi.row_at_offset(120.0), 2);
-
-        // Update row 1 from 50 -> 120 (+70) and row 3 from 50 -> 30 (-20).
-        assert_eq!(hi.set_measured(1, 120.0), Some(70.0));
-        assert_eq!(hi.set_measured(3, 30.0), Some(-20.0));
-        // Sub-half-pixel jitter is ignored.
-        assert_eq!(hi.set_measured(1, 120.3), None);
-
-        assert_eq!(hi.total_height(), 300.0);
-        assert_eq!(hi.prefix_sum(0), 0.0);
-        assert_eq!(hi.prefix_sum(1), 50.0);
-        assert_eq!(hi.prefix_sum(2), 170.0);
-        assert_eq!(hi.prefix_sum(3), 220.0);
-        assert_eq!(hi.prefix_sum(4), 250.0);
-        assert_eq!(hi.row_at_offset(169.0), 1);
-        assert_eq!(hi.row_at_offset(170.0), 2);
-        assert_eq!(hi.row_at_offset(249.0), 3);
-
-        // Growing count preserves existing measured heights.
-        hi.resize(7, 50.0, true);
-        assert_eq!(hi.total_height(), 400.0);
-        assert_eq!(hi.row_height(1), 120.0);
-        assert_eq!(hi.row_height(3), 30.0);
-        assert_eq!(hi.row_height(6), 50.0);
-
-        hi.resize(0, 50., true);
-        hi.resize(5, 50., true);
-        assert_eq!(hi.total_height(), 250.);
-        assert_eq!(hi.set_measured(4, 60.), Some(10.));
-        assert_eq!(hi.total_height(), 260.);
-    }
-
-    #[test]
-    fn dynamic_height_update_above_viewport_preserves_scroll_anchor() {
-        let cfg = GpuiListConfig {
-            item_count: 20,
-            item_height: 50.0,
-            horizontal: false,
-            dynamic_height: true,
-            sticky_to_bottom: false,
-            align_to_end: false,
-            inverted: false,
-        };
-        let mut vl = GpuiVirtualListState::new_with_config(cfg, 12);
-        vl.scroll_to(300.0, 200.0); // Viewing rows 6..10 (row 6 at content y=300, screen y=0)
-        assert_eq!(vl.row_content_offset(6, 200.0) - vl.scroll_offset, 0.0);
-
-        // Row 2 (above viewport) grows from 50 -> 110 (+60): scroll_offset must shift +60
-        // so row 6 stays at screen y = 0 with zero jump!
-        assert!(vl.update_measured_size(2, 110.0, 200.0));
-        assert_eq!(vl.scroll_offset, 360.0);
-        assert_eq!(vl.row_content_offset(6, 200.0) - vl.scroll_offset, 0.0);
-
-        // Row 8 (below viewport top) grows from 50 -> 90 (+40): scroll_offset stays at 360.
-        assert!(vl.update_measured_size(8, 90.0, 200.0));
-        assert_eq!(vl.scroll_offset, 360.0);
-        assert_eq!(vl.row_content_offset(6, 200.0) - vl.scroll_offset, 0.0);
-    }
-
-    #[test]
-    fn sticky_to_bottom_follows_streaming_append_and_pauses_on_scroll_up() {
-        let mut cfg = GpuiListConfig {
-            item_count: 10,
-            item_height: 50.0,
-            horizontal: false,
-            dynamic_height: true,
-            sticky_to_bottom: true,
-            align_to_end: true,
-            inverted: false,
-        };
-        let mut vl = GpuiVirtualListState::new_with_config(cfg, 12);
-        let _ = vl.sync_config_with_viewport(cfg, 12, 200.0);
-        assert_eq!(vl.scroll_offset, 300.0, "starts pinned at bottom (500 - 200)");
-        assert!(vl.is_pinned_to_bottom);
-
-        // Streaming append (10 -> 12): auto-follows to new max_scroll (600 - 200 = 400).
-        cfg.item_count = 12;
-        let _ = vl.sync_config_with_viewport(cfg, 12, 200.0);
-        assert_eq!(vl.scroll_offset, 400.0);
-        assert!(vl.is_pinned_to_bottom);
-
-        // Last row grows while streaming tokens (50 -> 130, +80): stays pinned at 480.
-        assert!(vl.update_measured_size(11, 130.0, 200.0));
-        assert_eq!(vl.scroll_offset, 480.0);
-
-        // User scrolls up 100px: unpins auto-follow.
-        let (moved, _) = vl.scroll_by_checked(-100.0, 200.0);
-        assert!(moved);
-        assert_eq!(vl.scroll_offset, 380.0);
-        assert!(!vl.is_pinned_to_bottom);
-
-        // Another message appends while user is reading history: scroll stays at 380!
-        cfg.item_count = 13;
-        let _ = vl.sync_config_with_viewport(cfg, 12, 200.0);
-        assert_eq!(vl.scroll_offset, 380.0);
-        assert!(!vl.is_pinned_to_bottom);
-
-        // User scrolls back within 24px of bottom -> re-pins!
-        let ms = vl.max_scroll(200.0);
-        vl.scroll_to(ms - 10.0, 200.0);
-        assert!(vl.is_pinned_to_bottom);
-        cfg.item_count = 14;
-        let _ = vl.sync_config_with_viewport(cfg, 12, 200.0);
-        assert_eq!(vl.scroll_offset, vl.max_scroll(200.0));
-    }
-
-    #[test]
-    fn align_to_end_and_inverted_place_rows_at_bottom_edge() {
-        // Short list with alignToEnd: 2 items of 50px in 300px viewport -> y = 200, 250.
-        let cfg_align = GpuiListConfig {
-            item_count: 2,
-            item_height: 50.0,
-            horizontal: false,
-            dynamic_height: false,
-            sticky_to_bottom: false,
-            align_to_end: true,
-            inverted: false,
-        };
-        let mut vl = GpuiVirtualListState::new_with_config(cfg_align, 4);
-        let _ = vl.sync_config_with_viewport(cfg_align, 4, 300.0);
-        assert_eq!(vl.row_content_offset(0, 300.0), 200.0);
-        assert_eq!(vl.row_content_offset(1, 300.0), 250.0);
-
-        // Inverted short list: row 0 (newest) at bottom [260, 300], row 1 [200, 260].
-        let cfg_inv = GpuiListConfig {
-            item_count: 2,
-            item_height: 50.0,
-            horizontal: false,
-            dynamic_height: true,
-            sticky_to_bottom: true,
-            align_to_end: false,
-            inverted: true,
-        };
-        let mut inv = GpuiVirtualListState::new_with_config(cfg_inv, 4);
-        let _ = inv.sync_config_with_viewport(cfg_inv, 4, 300.0);
-        inv.update_measured_size(0, 40.0, 300.0);
-        inv.update_measured_size(1, 60.0, 300.0);
-        assert_eq!(inv.row_content_offset(0, 300.0), 260.0);
-        assert_eq!(inv.row_content_offset(1, 300.0), 200.0);
-    }
-
-    #[test]
-    fn item_count_zero_unbinds_all_slots_and_scroll_boundary_reports_unmoved() {
-        let mut cfg = GpuiListConfig::from_node_fields(5, 50., false, 0);
-        let mut vl = GpuiVirtualListState::new_with_config(cfg, 4);
-        let (moved_top, _) = vl.scroll_by_checked(-50.0, 200.0);
-        assert!(!moved_top, "already at top boundary");
-
-        cfg.item_count = 0;
-        let events = vl.sync_config_with_viewport(cfg, 4, 200.0);
-        assert_eq!(events.len(), 4);
-        assert!(vl.slot_to_row.iter().all(|r| r.is_none()));
-        assert!(vl.row_to_slot.is_empty());
-    }
-
-    #[test]
-    fn prepend_shifts_heights_and_scroll_to_index_uses_measured_offsets() {
-        // Normal dynamic list: rows [120, 80, 60, 50] -> scroll_to_index(2) = 200!
-        let cfg = GpuiListConfig {
-            item_count: 4,
-            item_height: 50.0,
-            horizontal: false,
-            dynamic_height: true,
-            sticky_to_bottom: false,
-            align_to_end: false,
-            inverted: false,
-        };
-        let mut vl = GpuiVirtualListState::new_with_config(cfg, 4);
-        vl.update_measured_size(0, 120.0, 200.0);
-        vl.update_measured_size(1, 80.0, 200.0);
-        vl.update_measured_size(2, 60.0, 200.0);
-        vl.scroll_to_index(2, 100.0);
-        assert_eq!(vl.scroll_offset, 200.0);
-
-        // Prepend 2 items at index 0 -> old row 0 (120) moves to index 2, scroll shifts +100,
-        // and visible shifted rows emit Bind events so JS updates slot content.
-        let prepend_events = vl.apply_prepend(2, 100.0);
-        assert!(
-            prepend_events.iter().any(|e| matches!(e, SlotEvent::Bind { row_pos: 2, .. })),
-            "prepend must emit Bind for shifted visible row 2: {prepend_events:?}"
-        );
-        assert_eq!(vl.row_height(0), 50.0);
-        assert_eq!(vl.row_height(1), 50.0);
-        assert_eq!(vl.row_height(2), 120.0);
-        assert_eq!(vl.row_height(3), 80.0);
-        assert_eq!(vl.scroll_offset, 300.0);
-
-        // Inverted dynamic list: rows [40, 100, 120, 80], total = 340, vp = 150 -> maxScroll = 190.
-        // Row 1 (h=100): prefixSum(2) = 140 -> rowTop(1) = 340 - 140 = 200.
-        // scroll_to_index(1) bottom-aligns row 1: 200 + 100 - 150 = 150 (matches Web!).
-        let inv_cfg = GpuiListConfig {
-            item_count: 4,
-            item_height: 50.0,
-            horizontal: false,
-            dynamic_height: true,
-            sticky_to_bottom: false,
-            align_to_end: false,
-            inverted: true,
-        };
-        let mut inv = GpuiVirtualListState::new_with_config(inv_cfg, 4);
-        let _ = inv.sync_config_with_viewport(inv_cfg, 4, 150.0);
-        inv.update_measured_size(0, 40.0, 150.0);
-        inv.update_measured_size(1, 100.0, 150.0);
-        inv.update_measured_size(2, 120.0, 150.0);
-        inv.update_measured_size(3, 80.0, 150.0);
-        inv.scroll_to_index(1, 150.0);
-        assert_eq!(inv.scroll_offset, 150.0);
-
-        // Prepend 1 newest item at index 0 while unpinned at scroll_offset = 100:
-        // top-down rowTop(old + 1) is unchanged -> scroll_offset stays at 100!
-        inv.scroll_to(100.0, 150.0);
-        inv.apply_prepend(1, 150.0);
-        assert_eq!(inv.row_height(1), 40.0);
-        assert_eq!(inv.row_height(2), 100.0);
-        assert_eq!(inv.scroll_offset, 100.0);
-    }
-}
+mod tests;

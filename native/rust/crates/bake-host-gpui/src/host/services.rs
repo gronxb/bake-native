@@ -221,7 +221,7 @@ fn handle_http_stream_module(
 ) -> Option<Result<JsiValue, String>> {
     match method {
         "open" => {
-            let mut url = args.first().and_then(|v| v.as_str()).unwrap_or("").to_owned();
+            let url = args.first().and_then(|v| v.as_str()).unwrap_or("").to_owned();
             if url.is_empty() {
                 return Some(Err("HttpStream.open requires a URL".to_owned()));
             }
@@ -231,7 +231,7 @@ fn handle_http_stream_module(
                 .and_then(|v| v.as_str())
                 .unwrap_or("GET")
                 .to_owned();
-            let mut req_headers = opts
+            let req_headers = opts
                 .and_then(|o| o.get("headers"))
                 .map(JsiValue::to_string_pairs)
                 .unwrap_or_default();
@@ -266,11 +266,6 @@ fn handle_http_stream_module(
                     &st.host_handle,
                 ) {
                     return Some(Ok(JsiValue::Number(stream_id as f64)));
-                }
-            }
-            if let Some(ref hook) = st.prepare_request {
-                if !hook(&http_method, &mut url, &mut req_headers) {
-                    return Some(Err("Request cancelled by host".to_owned()));
                 }
             }
             let cancel = Arc::new(AtomicBool::new(false));

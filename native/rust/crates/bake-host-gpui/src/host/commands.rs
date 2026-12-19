@@ -78,6 +78,7 @@ impl BakeDesktopHost {
     }
 
     /// Record that a synchronous main-thread update mutated the scene and the window must repaint.
+    #[cfg(target_os = "macos")]
     pub(crate) fn mark_visual_dirty(&mut self) {
         self.visual_dirty = true;
     }

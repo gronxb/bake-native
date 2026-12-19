@@ -52,13 +52,11 @@ impl BakeDesktopHost {
             active_screen: None,
             active_screen_group: None,
             active_screen_params_json: None,
-            initial_props_json: None,
             views: HashMap::new(),
             synced_images: HashMap::new(),
             bundle_image_sizes: None,
             decoded_image_notified: HashMap::new(),
             media_cache: SharedMediaCache::default(),
-            async_images: true,
             text_edits: HashMap::new(),
             focused_value_on_entry: None,
             a11y_tracker: A11yLiveTracker::default(),
@@ -444,17 +442,12 @@ impl BakeDesktopHost {
                     manifest,
                     resolved.screen.as_deref(),
                     self.active_screen_params_json.as_deref(),
-                    self.initial_props_json.as_deref(),
+                    None,
                     storage_json.as_deref(),
                     allow_http,
                 );
                 if !prefetches.is_empty() {
-                    self.state.prefetch.start_with_hooks(
-                        prefetches,
-                        allow_http,
-                        self.state.prepare_request.clone(),
-                        None,
-                    );
+                    self.state.prefetch.start(prefetches, allow_http);
                 }
             }
         }

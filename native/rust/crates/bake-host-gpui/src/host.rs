@@ -78,13 +78,11 @@ pub struct BakeDesktopHost {
     active_screen: Option<String>,
     active_screen_group: Option<String>,
     active_screen_params_json: Option<String>,
-    initial_props_json: Option<String>,
     pub(crate) views: HashMap<u32, crate::ViewDefinition>,
     synced_images: HashMap<u64, String>,
     bundle_image_sizes: Option<HashMap<String, (f32, f32)>>,
     decoded_image_notified: HashMap<u64, String>,
     media_cache: SharedMediaCache,
-    async_images: bool,
     text_edits: HashMap<u64, TextEditState>,
     focused_value_on_entry: text_commit::CommittedValue,
     a11y_tracker: A11yLiveTracker,
@@ -139,18 +137,6 @@ impl BakeDesktopHost {
     fn live_node(&self, id: u64) -> Option<*mut bake_core::node::Node> {
         let node = unsafe { self.doc.node_by_id(id) };
         (!node.is_null() && unsafe { Self::is_descendant_of(node, self.doc.root) }).then_some(node)
-    }
-
-
-    /// Set optional `initialProps` JSON for Frame-0 `${prop:...}` prefetches and `host.props`.
-    pub fn set_initial_props_json(&mut self, json: Option<String>) {
-        self.initial_props_json = json;
-    }
-
-    /// Set optional request interceptor invoked for BOTH Frame-0 prefetches and runtime
-    /// `HttpStream.open` requests (e.g., injecting live `Authorization` headers).
-    pub fn set_prepare_request(&mut self, hook: Option<crate::prefetch::PrepareRequestHook>) {
-        self.state.prepare_request = hook;
     }
 }
 

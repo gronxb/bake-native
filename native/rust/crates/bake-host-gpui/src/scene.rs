@@ -297,28 +297,6 @@ impl PaintRecord {
             && ((self.transform.a - 1.0).abs() > 1e-4 || (self.transform.d - 1.0).abs() > 1e-4)
     }
 
-    /// Four corners of this record in viewport logical coordinates: `[tl, tr, br, bl]`.
-    pub fn world_corners(&self) -> [(f32, f32); 4] {
-        if self.has_general_transform() {
-            let t = self.transform;
-            let map = |x: f32, y: f32| (t.a * x + t.c * y + t.tx, t.b * x + t.d * y + t.ty);
-            [
-                map(0.0, 0.0),
-                map(self.bounds.w, 0.0),
-                map(self.bounds.w, self.bounds.h),
-                map(0.0, self.bounds.h),
-            ]
-        } else {
-            let b = self.bounds;
-            [
-                (b.x, b.y),
-                (b.x + b.w, b.y),
-                (b.x + b.w, b.y + b.h),
-                (b.x, b.y + b.h),
-            ]
-        }
-    }
-
     /// Axis-aligned bounding box in viewport logical coordinates.
     pub fn world_aabb(&self) -> Frame {
         if !self.has_general_transform() {

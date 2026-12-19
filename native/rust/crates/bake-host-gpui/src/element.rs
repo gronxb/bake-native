@@ -26,7 +26,8 @@ pub use geometry::{
 #[cfg(test)]
 pub(crate) use box_paint::border_insets_for_padding_box;
 use box_paint::paint_with_opacity;
-pub(crate) use geometry::{argb_to_hsla, clamp_css_radii, font_weight_for_gpui_family, snapped_box};
+use crate::radii::clamp_css_radii;
+pub(crate) use geometry::{argb_to_hsla, font_weight_for_gpui_family, snapped_box};
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use geometry::raw_glyph_id;
 

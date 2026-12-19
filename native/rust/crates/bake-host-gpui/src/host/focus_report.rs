@@ -35,6 +35,7 @@ impl<N> Default for FocusReport<N> {
 
 impl<N: Copy + PartialEq> FocusReport<N> {
     /// The node the page was last told has focus.
+    #[cfg(test)]
     pub fn told(&self) -> Option<N> {
         self.told
     }

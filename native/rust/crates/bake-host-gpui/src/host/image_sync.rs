@@ -20,10 +20,6 @@ impl BakeDesktopHost {
         self.media_cache.clone()
     }
 
-    pub fn set_async_images(&mut self, enabled: bool) {
-        self.async_images = enabled;
-    }
-
     pub fn pending_image_decodes(&self) -> usize {
         self.media_cache.pending_count()
     }
@@ -212,8 +208,8 @@ impl BakeDesktopHost {
             }
 
             let inline_svg = src.trim().to_ascii_lowercase().starts_with("data:image/svg+xml");
-            if !self.async_images || inline_svg {
-                match load_source_bytes_ex(&src, self.bundle_dir.as_deref(), !self.async_images)
+            if inline_svg {
+                match load_source_bytes_ex(&src, self.bundle_dir.as_deref(), false)
                     .and_then(|bytes| decode_media_from_bytes(&bytes))
                 {
                     Ok(media) => {

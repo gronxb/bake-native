@@ -12,7 +12,13 @@
 #![allow(unsafe_op_in_unsafe_fn, unexpected_cfgs)]
 
 #[cfg(target_os = "macos")]
+mod actions;
+#[cfg(target_os = "macos")]
 mod bridge;
+#[cfg(target_os = "macos")]
+mod cache;
+#[cfg(target_os = "macos")]
+mod text_element;
 #[cfg(target_os = "macos")]
 mod element;
 mod mapping;

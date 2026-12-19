@@ -1,13 +1,12 @@
 //! Core font-registry types (`FaceRun`, `RasterizedLine`, `FontLineKey`) and pure manifest CSS
 //! extraction helpers.
 
-use bake_text::FontFace;
-
 /// One contiguous run of text assigned to a single resolved `@font-face` rule.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FaceRun<'a> {
     pub text: &'a str,
-    pub face: &'a FontFace,
+    pub face: &'a bake_text::FontFace,
 }
 
 /// Device-pixel rasterized line from CoreText `@font-face` shaping, ready to cache as a GPUI image.

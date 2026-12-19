@@ -27,12 +27,6 @@ pub struct HttpResponse {
     pub body: Vec<u8>,
 }
 
-impl HttpResponse {
-    pub fn body_utf8(&self) -> String {
-        String::from_utf8_lossy(&self.body).into_owned()
-    }
-}
-
 #[derive(Debug, Clone)]
 struct ParsedUrl {
     https: bool,

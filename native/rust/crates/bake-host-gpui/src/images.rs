@@ -223,13 +223,6 @@ impl SvgImageCache {
             .clone()
     }
 
-    pub fn with_base_dir(base_dir: Option<PathBuf>) -> Self {
-        Self {
-            base_dir,
-            ..Default::default()
-        }
-    }
-
     pub fn svg_rasterize_count(&self) -> usize {
         self.svg_rasterize_count
     }
@@ -276,27 +269,6 @@ impl SvgImageCache {
         }
         self.media.insert(src.to_owned(), decoded.clone());
         decoded
-    }
-
-    pub fn get_or_decode_image(&mut self, src: &str) -> Option<(Arc<RenderImage>, u32, u32)> {
-        match self.decode_media(src)? {
-            DecodedMedia::Raster {
-                image,
-                width,
-                height,
-                ..
-            } => Some((image, width, height)),
-            DecodedMedia::Svg {
-                xml,
-                natural_w,
-                natural_h,
-            } => {
-                let pw = (natural_w.round() as u32).max(1);
-                let ph = (natural_h.round() as u32).max(1);
-                let img = self.get_or_rasterize_scaled(&xml, natural_w, natural_h, pw, ph)?;
-                Some((img, pw, ph))
-            }
-        }
     }
 
     /// Resample a straight BGRA8 raster image under a 2D affine transform (rotation/scale/skew)

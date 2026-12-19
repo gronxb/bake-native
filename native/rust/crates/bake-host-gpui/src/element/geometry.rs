@@ -1,6 +1,7 @@
 //! Pure color, geometry, radius clamping, object-fit, baseline alignment, and focus-ring math
 //! for `BakeGpuiRootElement`. Testable directly without a GPUI window.
 
+use crate::radii::clamp_css_radii_xy;
 use bake_core::style::Transform2D;
 use gpui::{Bounds, Corners, FontWeight, GlyphId, Hsla, PathBuilder, Pixels, Point, point, px, rgba, size};
 
@@ -86,42 +87,6 @@ pub(super) fn inset_bounds(b: Bounds<Pixels>, insets: [f32; 4]) -> Bounds<Pixels
     }
 }
 
-pub(crate) fn clamp_css_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
-    if w <= 0.0 || h <= 0.0 {
-        return [0.0; 4];
-    }
-    let cap = w.max(h);
-    let mut out = [
-        if r[0].is_finite() { r[0].clamp(0.0, cap) } else { cap },
-        if r[1].is_finite() { r[1].clamp(0.0, cap) } else { cap },
-        if r[2].is_finite() { r[2].clamp(0.0, cap) } else { cap },
-        if r[3].is_finite() { r[3].clamp(0.0, cap) } else { cap },
-    ];
-    let mut scale = 1.0f32;
-    let top = out[0] + out[1];
-    if top > w {
-        scale = scale.min(w / top);
-    }
-    let bot = out[2] + out[3];
-    if bot > w {
-        scale = scale.min(w / bot);
-    }
-    let left = out[0] + out[3];
-    if left > h {
-        scale = scale.min(h / left);
-    }
-    let right = out[1] + out[2];
-    if right > h {
-        scale = scale.min(h / right);
-    }
-    if scale < 1.0 {
-        for v in &mut out {
-            *v *= scale;
-        }
-    }
-    out
-}
-
 pub(super) fn inset_corners(c: Corners<Pixels>, insets: [f32; 4]) -> Corners<Pixels> {
     let [t, r, b, l] = insets.map(|v| v.max(0.0));
     Corners {
@@ -175,21 +140,6 @@ pub(super) fn map_transformed_pt(origin: Point<Pixels>, t: Transform2D, x: f32, 
     let wx = t.a * x + t.c * y + t.tx;
     let wy = t.b * x + t.d * y + t.ty;
     point(origin.x + px(wx), origin.y + px(wy))
-}
-
-/// Elliptical corner radii (tl, tr, br, bl, each [horizontal, vertical]) scaled down together
-/// until adjacent radii fit each side (CSS Backgrounds 3 §5.5).
-pub(super) fn clamp_css_radii_xy(r: [[f32; 2]; 4], w: f32, h: f32) -> [[f32; 2]; 4] {
-    if w <= 0.0 || h <= 0.0 {
-        return [[0.0; 2]; 4];
-    }
-    let r = r.map(|c| c.map(|v| if v.is_finite() { v.max(0.0) } else { w.max(h) }));
-    let fit = |len: f32, sum: f32| if sum > len { len / sum } else { 1.0 };
-    let scale = fit(w, r[0][0] + r[1][0])
-        .min(fit(w, r[3][0] + r[2][0]))
-        .min(fit(h, r[0][1] + r[3][1]))
-        .min(fit(h, r[1][1] + r[2][1]));
-    r.map(|c| c.map(|v| v * scale))
 }
 
 /// The rounded rect `w` x `h` at local `at` (x, y) of a transformed box, as a path.

@@ -12,7 +12,7 @@ use bake_core::style::Frame;
 use objc::runtime::{BOOL, Class, Object, Sel, YES};
 use objc::{Encode, Encoding, class, msg_send, sel, sel_impl};
 
-use super::element::AxElementCache;
+use super::cache::AxElementCache;
 use super::mapping::{
     AxTextField, announcement_priority, find_focused_key, view_local_y, view_point_y_top_left,
 };

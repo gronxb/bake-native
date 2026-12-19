@@ -73,14 +73,6 @@ impl BakeDesktopHost {
                 rt.set_screen_params(Some(&val));
             }
         }
-        if let Some(ref props_json) = self.initial_props_json {
-            let trimmed = props_json.trim();
-            if !trimmed.is_empty() {
-                let escaped = bake_core::prefetch::encode_json_string(trimmed);
-                let script = format!("globalThis.__bakeInitialProps = JSON.parse(\"{escaped}\");");
-                let _ = rt.eval_bundle(script.as_bytes(), "initial_props.js");
-            }
-        }
         const DESKTOP_BUILTIN_MODULES: &[(&str, &[&str])] = &[
             ("Platform", &["info", "getOS", "delay"]),
             ("Clipboard", &["writeText", "readText", "setString", "getString"]),
