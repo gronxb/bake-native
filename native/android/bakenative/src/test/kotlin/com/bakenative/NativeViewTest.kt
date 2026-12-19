@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.view.ViewGroup
+import com.bakenative.batch.HostNodeKind
 import android.widget.TextView
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -61,14 +62,14 @@ class NativeViewTest {
         val typeId = BakeNativeCustomViewRegistry.typeIdFor("GreetingView")
         BakeNativeCustomViewRegistry.register(GreetingView())
         try {
-            val first = host.createCustomView(9, typeId) as ViewGroup
+            host.batchRegistry.createView(2, HostNodeKind.Custom, typeId)
+            val first = host.resolveView(2) as ViewGroup
             val second = host.createCustomView(9, typeId) as ViewGroup
             val label = first.getChildAt(0) as TextView
             val other = second.getChildAt(0) as TextView
             host.setFrame(first, 10f, 20f, 100f, 30f)
             assertEquals(first.width, label.width)
             assertEquals(first.height, label.height)
-            val id = host.registerView(first)
             host.setHandlers(first, 7L, 1 shl 9)
             host.setHandlers(second, 8L, 1 shl 9)
             host.setCustomPayload(first, typeId, """{"text":"A","scores":[1,2.0],"enabled":false}""")
@@ -84,7 +85,7 @@ class NativeViewTest {
             label.performClick()
             host.setCustomPayload(first, typeId, "{}")
             assertEquals("", label.text.toString())
-            host.unregisterView(id)
+            host.batchRegistry.releaseView(2)
             label.performClick()
             other.performClick()
             assertEquals(listOf(Triple(8L, "select", "B"), Triple(7L, "select", "A"), Triple(8L, "select", "B")), events)

@@ -309,7 +309,6 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (BackdropCaptureSuppression.isHidden(this)) return
         if (width <= 0 || height <= 0) return
         if (layout == null) {
             measure(

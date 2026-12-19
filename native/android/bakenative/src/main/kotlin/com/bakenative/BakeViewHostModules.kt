@@ -19,7 +19,7 @@ import com.bakenative.modules.PromiseHandle
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
-internal fun BakeViewHost.writeStorageScalarImpl(key: String, value: String) {
+internal fun BakeViewHost.writeStorageScalar(key: String, value: String) {
     when (val route = parseStorageKey(key)) {
         is StorageKeyRoute.Kv -> {
             val handler = customModules["KvStorage"] ?: return
@@ -45,7 +45,7 @@ internal fun BakeViewHost.writeStorageScalarImpl(key: String, value: String) {
     }
 }
 
-internal fun BakeViewHost.readStorageScalarImpl(key: String): String? {
+internal fun BakeViewHost.readStorageScalar(key: String): String? {
     return when (val route = parseStorageKey(key)) {
         is StorageKeyRoute.Kv -> {
             val handler = customModules["KvStorage"] ?: return null
@@ -84,7 +84,7 @@ internal fun BakeViewHost.invokeModuleJsiImpl(
     argsObj: Any?,
 ): Array<Any?> {
     val args = (argsObj as? List<*>) ?: emptyList<Any?>()
-    return invokeModuleTyped(reqId, module, method, args)
+    return invokeModuleWithReqId(reqId, module, method, args)
 }
 
 internal fun BakeViewHost.invokeModuleWithReqId(
@@ -92,15 +92,6 @@ internal fun BakeViewHost.invokeModuleWithReqId(
     module: String,
     method: String,
     args: List<Any?> = emptyList(),
-): Array<Any?> {
-    return invokeModuleTyped(reqId, module, method, args)
-}
-
-internal fun BakeViewHost.invokeModuleTyped(
-    reqId: Int,
-    module: String,
-    method: String,
-    args: List<Any?>,
 ): Array<Any?> {
     return try {
         customModules[module]?.let { syncHandler ->

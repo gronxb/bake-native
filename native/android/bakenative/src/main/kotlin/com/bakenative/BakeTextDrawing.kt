@@ -113,7 +113,6 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
 }
 
 internal fun BakeText.drawBakeText(canvas: Canvas) {
-    if (BackdropCaptureSuppression.isHidden(this)) return
     val w = width.toFloat()
     val h = height.toFloat()
     if (w <= 0f || h <= 0f) return
@@ -130,18 +129,7 @@ internal fun BakeText.drawBakeText(canvas: Canvas) {
         -1
     }
     try {
-        val md = maskDrawer?.takeIf { it.isActive }
-        if (md != null) {
-            val maskSave = canvas.saveLayer(0f, 0f, w, h, null)
-            try {
-                drawBakeTextBody(canvas, w, h)
-                md.drawMask(canvas, w, h, density)
-            } finally {
-                canvas.restoreToCount(maskSave)
-            }
-        } else {
-            drawBakeTextBody(canvas, w, h)
-        }
+        drawBakeTextBody(canvas, w, h)
     } finally {
         if (opacityLayer >= 0) canvas.restoreToCount(opacityLayer)
     }

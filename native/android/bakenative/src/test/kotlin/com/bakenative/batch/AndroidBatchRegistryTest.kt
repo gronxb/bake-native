@@ -156,7 +156,7 @@ class AndroidBatchRegistryTest {
         assertFalse(list.hasFixedSize())
         assertEquals(40, list.adapter!!.itemCount)
         assertEquals(150f, list.currentScrollOffsetDp().first, 1f)
-        val row = host.viewsById[1] as BakeView
+        val row = host.resolveView(0x1_00000002L) as BakeView
         host.setOpacityDirect(0x1_00000002L, 0.375f)
         host.setTransformDirect(0x1_00000002L, 1f, 0f, 0f, 1f, 3f, -4f, 50f, 50f)
         assertEquals(0.375f, row.alpha, 0.001f)
@@ -172,8 +172,54 @@ class AndroidBatchRegistryTest {
         assertEquals(2, commits)
         assertEquals(0, root.childCount)
         assertTrue(host.activeLists.isEmpty())
-        assertTrue(host.viewsById[0] is BakeText)
+        assertTrue(host.resolveView(3) is BakeText)
         assertThrows(IllegalArgumentException::class.java) { host.setOpacityDirect(2, 0f) }
+    }
+
+    @Test
+    fun releaseRemovesOnlyTheMatchingFullWidthId() {
+        val registry = host.batchRegistry
+        val high = 0x1_00000002L
+        registry.createView(2, HostNodeKind.View, 0)
+        registry.createView(high, HostNodeKind.Text, 0)
+        val lowView = requireNotNull(host.resolveView(2))
+        val highView = requireNotNull(host.resolveView(high))
+        registry.releaseView(2)
+        assertNull(host.resolveView(2))
+        assertNull(registry.idOf(lowView))
+        assertSame(highView, host.resolveView(high))
+        assertEquals(high, registry.idOf(highView))
+        assertThrows(IllegalArgumentException::class.java) { registry.releaseView(2) }
+    }
+
+    @Test
+    fun reservedVisualFloatsDoNotAffectPaintingOrTheNextFrame() {
+        val floats = FloatArray(22)
+        floats[9] = 1f
+        floats[20] = 8f
+        floats[21] = 16f
+        host.flushCommitBatch(
+            byteArrayOf(1, 6, 5),
+            intArrayOf(2, 0, 0, 0, 2, 0, android.graphics.Color.RED) + IntArray(16) + intArrayOf(2, 0),
+            floats + floatArrayOf(0f, 0f, 30f, 20f), emptyArray(),
+        )
+        val view = host.resolveView(2) as BakeView
+        assertEquals(android.graphics.Color.RED, view.currentBackgroundArgb())
+        assertNull(view.effectsOverlay)
+        assertEquals((30f * host.density).toInt(), view.width)
+        assertEquals((20f * host.density).toInt(), view.height)
+    }
+
+    @Test
+    fun truncatedVisualIsRejectedBeforeViewCreation() {
+        assertThrows(IllegalArgumentException::class.java) {
+            host.flushCommitBatch(
+                byteArrayOf(1, 6), intArrayOf(2, 0, 0, 0, 2, 0) + IntArray(17),
+                FloatArray(21), emptyArray(),
+            )
+        }
+        assertNull(host.resolveView(2))
+        assertEquals(0, host.viewsCreated)
     }
 
     @Test
@@ -313,7 +359,7 @@ class AndroidBatchRegistryTest {
         assertThrows(IllegalArgumentException::class.java) {
             host.flushCommitBatch(byteArrayOf(2, 1), intArrayOf(2, 0), floatArrayOf(), emptyArray())
         }
-        assertTrue(host.viewsById[0] is BakeView)
+        assertTrue(host.resolveView(2) is BakeView)
         assertThrows(IllegalArgumentException::class.java) {
             host.flushCommitBatch(byteArrayOf(15), intArrayOf(2, 0, 1), floatArrayOf(20f), emptyArray())
         }
@@ -333,7 +379,7 @@ class AndroidBatchRegistryTest {
             floatArrayOf(0f, 0f, 0f, 0f, 12f, 0f, 18f, 18f, 1f, 22f),
             arrayOf("🌄", "", "가", "serif", "label", "", "title", "hint"),
         )
-        val text = host.viewsById.single() as BakeText
+        val text = host.resolveView(2) as BakeText
         assertEquals("🌄가", text.textValue)
         assertEquals("title", text.tag)
         assertEquals("hint", text.createAccessibilityNodeInfo().hintText)
@@ -358,7 +404,7 @@ class AndroidBatchRegistryTest {
             ControlKind.TextInput, "5", "value", -1, 0, 0, 1, 0, 1, 5.0, 2.0, 8.0, 0.25,
         )
         registry.setControl(2, patch)
-        val input = host.viewsById[0] as BakeTextInput
+        val input = registry.lookup(2) as BakeTextInput
         assertEquals("5", input.text.toString())
         assertEquals("value", input.hint)
         assertTrue(input.isMultiline)
@@ -368,7 +414,7 @@ class AndroidBatchRegistryTest {
         assertNotNull(input.keyListener)
         registry.createView(3, HostNodeKind.Slider, 0)
         registry.setControl(3, patch.copy(kind = ControlKind.Slider))
-        val slider = (host.viewsById[1] as BakeControlView).getChildAt(0) as SeekBar
+        val slider = (registry.lookup(3) as BakeControlView).getChildAt(0) as SeekBar
         assertEquals(slider.max / 2, slider.progress)
     }
 }

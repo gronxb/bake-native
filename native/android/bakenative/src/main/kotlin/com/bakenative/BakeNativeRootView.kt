@@ -148,8 +148,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var decorOuterScrimSyncPosted: Boolean = false
     internal var isDispatchingDraw: Boolean = false
     internal var lastOverlayBackdropArgb: Int = 0
-    internal var backdropBlurDirty: Boolean = false
-    internal var capturingBackdropBlur: Boolean = false
 
     internal val motionFrameCallback = Choreographer.FrameCallback { onMotionFrameTick(it) }
 

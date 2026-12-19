@@ -43,7 +43,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     }
 
     internal var bgImgDrawer: BakeBackgroundImageDrawer? = null
-    internal var maskDrawer: BakeMaskDrawer? = null
     internal var effectsOverlay: BakeEffectsOverlay? = null
     private var fontFamilies: List<String> = emptyList()
     private var fontFamilyCsv: String = ""
@@ -133,7 +132,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         val ov = effectsOverlay ?: BakeEffectsOverlay().also { effectsOverlay = it }
         ov.update(
             outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
-            widthPx, heightPx, rgba, suppressChildren = false,
+            widthPx, heightPx, rgba,
         )
         if (elevation != 0f) elevation = 0f
         syncEffectsAlpha()
@@ -304,13 +303,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             invalidate()
             (parent as? View)?.invalidate()
         }
-    }
-
-    internal fun clearMask() {
-        val drawer = maskDrawer ?: return
-        drawer.clear()
-        maskDrawer = null
-        invalidate()
     }
 
     internal fun applyBackgroundImage(

@@ -4,7 +4,7 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,7 +82,6 @@ class BackdropBlurTransitionTest {
             1
         }
         root.onMotionFrameTick(16_000_000L)
-        assertFalse(root.backdropBlurDirty)
         val midFrame = render(root)
         val pxMid = midFrame.getPixel(60, 60)
         assertTrue(
@@ -101,7 +100,6 @@ class BackdropBlurTransitionTest {
             0
         }
         root.onMotionFrameTick(250_000_000L)
-        assertFalse(root.backdropBlurDirty)
         val endFrame = render(root)
         val pxEnd = endFrame.getPixel(60, 60)
         assertTrue(
@@ -135,9 +133,7 @@ class BackdropBlurTransitionTest {
         root.pageScrollView.addView(glass)
 
         root.onAfterNativeMutation()
-        assertTrue(root.host.backdropBlurViews.isEmpty())
-        render(root)
-        assertFalse("blur bitmap should stay cleared while target alpha == 0", glass.backdropBlur?.hasBitmap == true)
+        assertEquals(Color.BLUE, render(root).getPixel(60, 60))
 
         root.devState.tickMotionForTest = {
             glass.applyVisual(
@@ -149,8 +145,7 @@ class BackdropBlurTransitionTest {
             1
         }
         root.onMotionFrameTick(100_000_000L)
-        render(root)
-        assertFalse(glass.backdropBlur?.hasBitmap == true)
+        assertEquals(Color.BLUE, render(root).getPixel(60, 60))
 
         root.devState.tickMotionForTest = {
             glass.applyVisual(
@@ -163,7 +158,7 @@ class BackdropBlurTransitionTest {
         }
         root.onMotionFrameTick(300_000_000L)
         val finalBmp = render(root)
-        assertFalse(glass.backdropBlur?.hasBitmap == true)
+        assertEquals(Color.BLUE, finalBmp.getPixel(60, 60))
         val px = finalBmp.getPixel(60, 60)
         assertTrue("expected blue backdrop visible through glass, got #${Integer.toHexString(px)}", Color.blue(px) > 200)
     }

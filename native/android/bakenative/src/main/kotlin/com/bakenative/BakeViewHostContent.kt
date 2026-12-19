@@ -119,12 +119,11 @@ internal fun applyEffectsBitmapImpl(
     widthPx: Int,
     heightPx: Int,
     rgba: ByteBuffer,
-    suppressChildren: Boolean,
 ) {
     when (view) {
         is BakeView -> view.applyEffectsBitmap(
             outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
-            widthPx, heightPx, rgba, suppressChildren,
+            widthPx, heightPx, rgba,
         )
         is BakeText -> view.applyEffectsBitmap(
             outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,

@@ -1,7 +1,7 @@
 //! BakeNative direct Android JNI host bridge (`com.bakenative.BakeNativeRootView` + `BakeViewHost`).
 //!
-//! Connects `bake-core` + `bake-jsi` (Hermes) directly to Android `View`s via cached `JMethodID`s
-//! without a serialized op-stream or shadow tree diff.
+//! Commits use the packed Android batch. Direct overrides, services and
+//! supplemental content use dedicated JNI calls.
 //! All callbacks run on the Android main thread.
 
 #![allow(unsafe_op_in_unsafe_fn)]

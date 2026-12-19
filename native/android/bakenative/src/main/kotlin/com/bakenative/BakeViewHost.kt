@@ -39,8 +39,6 @@ class BakeViewHost(
 
     internal val density: Float = context.resources.displayMetrics.density
     internal val touchSlopPx: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    // The root scroll listener still checks this set. Android never registers blur targets.
-    internal val backdropBlurViews: Set<BakeView> get() = emptySet()
     private val measurer = BakeTextMeasurer(
         density,
         context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },
@@ -105,8 +103,6 @@ class BakeViewHost(
     internal var preventedDownTime = Long.MIN_VALUE
     // The node with pointer handlers last reported under the hovering mouse (0: none).
     internal var hoverPointerNode = 0L
-    internal val viewsById = ArrayList<View?>(128)
-    internal val freeViewIds = ArrayList<Int>(32)
     internal val textRoleContainerMeta = WeakHashMap<View, Boolean>()
 
     @Volatile internal var bundleAssetPrefix: String? = null
@@ -130,10 +126,6 @@ class BakeViewHost(
     internal var tabBarViewCount: Int = 0
     internal var headerViewCount: Int = 0
 
-    internal fun writeStorageScalar(key: String, value: String) = writeStorageScalarImpl(key, value)
-
-    internal fun readStorageScalar(key: String): String? = readStorageScalarImpl(key)
-
     internal var pendingCommit = false
     internal val batchRegistry = AndroidBatchRegistry(this)
     private val batchApplier = BakeCommitBatchApplier(batchRegistry)
@@ -155,12 +147,6 @@ class BakeViewHost(
 
     @JvmName("setOpacityDirect")
     internal fun setOpacityDirect(view: Long, opacity: Float) = batchApplier.setOpacityDirect(view, opacity)
-
-    @JvmName("registerView")
-    internal fun registerView(view: View): Int = registerViewImpl(view)
-
-    @JvmName("unregisterView")
-    internal fun unregisterView(id: Int) = unregisterViewImpl(id)
 
     internal fun handlerBinding(nodePtr: Long): HandlerBinding? = handlerBindings[nodePtr]
 
@@ -303,7 +289,7 @@ class BakeViewHost(
     ) {
         applyEffectsBitmapImpl(
             view, outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
-            widthPx, heightPx, rgba, suppressChildren = false,
+            widthPx, heightPx, rgba,
         )
     }
 
@@ -334,9 +320,6 @@ class BakeViewHost(
         setControlImpl(view, controlKind, value, checked, disabled, numericValue)
     }
 
-    @JvmName("setListFlags")
-    internal fun setListFlags(view: View, flags: Int) = setListFlagsImpl(view, flags)
-
     fun setListConfig(view: View, itemCount: Int, itemHeightDp: Float, horizontal: Boolean) {
         setListConfigImpl(view, itemCount, itemHeightDp, horizontal)
     }
@@ -346,14 +329,6 @@ class BakeViewHost(
 
     @JvmName("applyListScrollToIndex")
     internal fun applyListScrollToIndex(view: View, seq: Int, index: Int, animated: Boolean) = applyListScrollToIndexImpl(view, seq, index, animated)
-
-    internal fun syncDynamicSlotMeasurements() {
-        syncDynamicSlotMeasurementsImpl()
-    }
-
-    internal fun flushPendingListUpdates() {
-        flushPendingListUpdatesImpl()
-    }
 
     fun setScrollTo(view: View, xDp: Float, yDp: Float, animated: Boolean) {
         setScrollToImpl(view, xDp, yDp, animated)
@@ -460,7 +435,7 @@ class BakeViewHost(
     }
 
     fun invokeModule(module: String, method: String, args: List<Any?> = emptyList()): Any? {
-        return unwrapTypedResult(invokeModuleTyped(0, module, method, args), "module error")
+        return unwrapTypedResult(invokeModuleWithReqId(0, module, method, args), "module error")
     }
 
     @Suppress("unused")

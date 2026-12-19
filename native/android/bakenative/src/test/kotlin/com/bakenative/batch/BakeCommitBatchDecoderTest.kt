@@ -75,7 +75,7 @@ class BakeCommitBatchDecoderTest {
                 0xff00_ff00.toInt(), quad, 1, 5f, FloatQuad(6f, 7f, 8f, 9f), -1, ColorQuad(10, 11, 12, 13),
                 2, 0.75f, DecodedShadow(Int.MIN_VALUE, -2f, -1f, 10f, 0.3f, 22f),
                 DecodedGradient(67f, 4, ColorQuad(14, 15, 16, 17), FloatQuad(0f, 0.2f, 0.4f, 0.8f)),
-                true, -43, 0.9f, 3.7f, 3,
+                true, -43, 3,
             )),
             SetSticky(2, DecodedStickyConstraint(15, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 11f, 12f)),
             SetSticky(2, null),

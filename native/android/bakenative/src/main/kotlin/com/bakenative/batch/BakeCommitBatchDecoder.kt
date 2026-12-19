@@ -187,13 +187,14 @@ private class BatchReader(
         val clip = flag()
         val z = int()
         val backgroundClip = byte()
+        // The final two floats are reserved by the shared wire format.
         val p = takeFloats(22)
         sink?.setVisual(view, DecodedVisual(
             bg, quad(p), curve, floats[p + 4], quad(p + 5), border, ColorQuad(top, right, bottom, left),
             style, floats[p + 9],
             DecodedShadow(shadow, floats[p + 10], floats[p + 11], floats[p + 12], floats[p + 13], floats[p + 14]),
             DecodedGradient(floats[p + 15], count, ColorQuad(c0, c1, c2, c3), quad(p + 16)),
-            clip, z, floats[p + 20], floats[p + 21], backgroundClip,
+            clip, z, backgroundClip,
         ))
     }
 

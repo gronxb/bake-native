@@ -331,7 +331,7 @@ internal fun BakeNativeRootView.removeDecorOuterScrim() {
     outer.onOuterBandTap = null
     outer.update(0, 0, 0, 0, 0, onTap = null)
     val parent = outer.parent as? ViewGroup ?: return
-    if (parent.isInLayout || isDispatchingDraw || capturingBackdropBlur) {
+    if (parent.isInLayout || isDispatchingDraw) {
         parent.post {
             if (outer !== decorOuterScrimView && outer.parent === parent) {
                 parent.removeView(outer)
@@ -453,7 +453,7 @@ internal fun BakeNativeRootView.syncDecorOuterScrim(backdropArgb: Int, motionAct
     val needsAttach = outer.parent !== decor
     val needsReorder = !needsAttach && decor.getChildAt(decor.childCount - 1) !== outer
     if (needsAttach || needsReorder) {
-        if (decor.isInLayout || isDispatchingDraw || capturingBackdropBlur) {
+        if (decor.isInLayout || isDispatchingDraw) {
             scheduleDecorOuterScrimSync()
             return
         }

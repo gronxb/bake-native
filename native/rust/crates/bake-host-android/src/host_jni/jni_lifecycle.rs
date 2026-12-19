@@ -156,7 +156,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
         let wake_ctx = (&*wake_box as *const AndroidWakeTarget) as *mut c_void;
         inst.worker_wake_target = Some(wake_box);
         let inst_ptr: *mut AndroidDirectInstance = inst;
-        let jsi_env = build_jsi_env(inst_ptr, wake_ctx, inst._platform_cstr.as_ptr());
+        let jsi_env = build_jsi_env(inst_ptr, wake_ctx, c"android".as_ptr());
         let rt = BakeRuntime::new::<AndroidHost>(&mut *inst.doc, &jsi_env, w_dp, h_dp, dpr);
         if let Some(ref screen) = inst.screen {
             rt.set_screen(Some(screen));

@@ -15,13 +15,7 @@ use jni::{
     objects::{GlobalRef, JObject, JValue},
     signature::ReturnType,
 };
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    ffi::{CString, c_void},
-    rc::Rc,
-    time::Instant,
-};
+use std::{cell::RefCell, collections::HashMap, ffi::c_void, rc::Rc, time::Instant};
 
 pub(crate) type AndroidHost = AndroidHostBridge<JniAndroidSink<AndroidServices>>;
 pub(crate) type AndroidDoc = Doc<AndroidHost>;
@@ -41,7 +35,6 @@ pub(super) struct AndroidWakeTarget {
     pub(super) host_ref: GlobalRef,
 }
 
-#[allow(dead_code)]
 pub(crate) struct AndroidDirectInstance {
     /// Drop order: `runtime` drops first (joining all worker threads and running JS finalizers
     /// into `doc.release_queue`), then `worker_wake_target`, then `doc` while the receiver is still alive.
@@ -53,7 +46,6 @@ pub(crate) struct AndroidDirectInstance {
     pub(crate) services: AndroidServices,
     pub(crate) host_ref: GlobalRef,
     pub(super) start_time: Instant,
-    pub(super) _platform_cstr: CString,
     pub(super) last_commit: CommitStats,
     pub(super) pre_eval_scripts: Vec<(String, String)>,
     #[cfg(feature = "hermes")]
@@ -92,7 +84,6 @@ pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys
         worker_wake_target: None,
         doc: document(sink),
         start_time: Instant::now(),
-        _platform_cstr: CString::new("android").unwrap(),
         last_commit: CommitStats::default(),
         pre_eval_scripts: Vec::new(),
         #[cfg(feature = "hermes")]

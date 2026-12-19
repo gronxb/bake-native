@@ -2,7 +2,7 @@ package com.bakenative
 
 import android.view.View
 
-internal fun BakeViewHost.setListFlagsImpl(view: View, flags: Int) {
+internal fun BakeViewHost.setListFlags(view: View, flags: Int) {
     val list = view as? BakeRecyclerList ?: return
     activeLists.add(list)
     if (deferListSync) {
@@ -56,15 +56,7 @@ internal fun BakeViewHost.applyListScrollToIndexImpl(
     }
 }
 
-internal fun BakeViewHost.syncDynamicSlotMeasurementsImpl() {
-    if (activeLists.isEmpty()) return
-    val snapshot = ArrayList(activeLists)
-    for (list in snapshot) {
-        list.syncDynamicSlotMeasurements()
-    }
-}
-
-internal fun BakeViewHost.flushPendingListUpdatesImpl() {
+internal fun BakeViewHost.flushPendingListUpdates() {
     if (deferListSync || flushingListUpdates) return
     flushingListUpdates = true
     try {

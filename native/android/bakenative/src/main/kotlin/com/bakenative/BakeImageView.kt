@@ -203,7 +203,6 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (BackdropCaptureSuppression.isHidden(this)) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return

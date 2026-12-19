@@ -37,20 +37,22 @@ import com.bakenative.VIEW_KIND_SCROLL
 import com.bakenative.VIEW_KIND_SVG
 import com.bakenative.VIEW_KIND_TEXT
 import com.bakenative.VIEW_KIND_VIEW
+import com.bakenative.flushPendingListUpdates
+import com.bakenative.releaseViewResources
 import com.bakenative.setA11yImpl
+import com.bakenative.setListFlags
 import com.bakenative.setTransformMatrix
 
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
 internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
-    private val slots = LongSparseArray<Int>()
-
+    private val views = LongSparseArray<View>()
     private val ids = java.util.IdentityHashMap<View, Long>()
 
     fun idOf(view: View): Long? = ids[view]
 
     fun lookup(id: Long): View? {
         if (id == 1L) return host.rootViewProvider?.invoke()
-        return slots[id]?.let { host.viewsById[it] }
+        return views[id]
     }
 
     private fun resolve(id: Long) = requireNotNull(lookup(id)) { "Unknown Android view $id" }
@@ -89,8 +91,8 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     fun reset() {
         generation++
         deferredActions.clear()
-        while (slots.size() > 0) {
-            val id = slots.keyAt(slots.size() - 1)
+        while (views.size() > 0) {
+            val id = views.keyAt(views.size() - 1)
             lookup(id)?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
             releaseView(id)
         }
@@ -127,7 +129,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     }
 
     override fun createView(view: Long, kind: HostNodeKind, customType: Int) {
-        require(view != 0L && view != 1L && slots[view] == null) { "Invalid or duplicate Android view $view" }
+        require(view != 0L && view != 1L && views[view] == null) { "Invalid or duplicate Android view $view" }
         val target = when (kind) {
             HostNodeKind.Root, HostNodeKind.View -> host.createView(VIEW_KIND_VIEW)
             HostNodeKind.Text -> host.createView(VIEW_KIND_TEXT)
@@ -160,15 +162,15 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                 else -> host.createCustomView(VIEW_KIND_CUSTOM, customType)
             }
         }
-        slots.put(view, host.registerView(target))
+        views.put(view, target)
         ids[target] = view
     }
 
     override fun releaseView(view: Long) {
-        val slot = requireNotNull(slots[view]) { "Cannot release Android view $view" }
-        ids.remove(resolve(view))
-        slots.remove(view)
-        host.unregisterView(slot)
+        val target = requireNotNull(views[view]) { "Cannot release Android view $view" }
+        ids.remove(target)
+        views.remove(view)
+        host.releaseViewResources(target)
     }
 
     override val lists = object : BakeListAdapter {
@@ -215,7 +217,6 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     override fun setVisual(view: Long, visual: DecodedVisual) {
         val target = resolve(view)
         with(visual) {
-            // Keep the shared wire layout, including the two unused blur slots.
             val (tl, tr, br, bl) = radius
             // Preserve the host painter's packed clip, curve and pass-through bits.
             val style = borderStyle or ((backgroundClip and 1) shl 8) or ((borderCurve and 14) shl 8)

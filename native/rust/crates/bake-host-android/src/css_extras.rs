@@ -17,8 +17,9 @@ use bake_core::tags::{
 };
 use bake_core::text_extras::{
     inherited_font_variant_numeric, inherited_underline_offset, placeholder_color_argb,
+    rgba_to_argb_u32,
 };
-use bake_css::{CssShadow, Rgba};
+use bake_css::CssShadow;
 use jni::JNIEnv;
 use jni::objects::JValue;
 use jni::signature::{Primitive, ReturnType};
@@ -56,14 +57,6 @@ pub(crate) struct CachedTextExtras {
     placeholder_color_argb: Option<u32>,
 }
 
-fn rgba_to_argb_u32(c: Rgba) -> u32 {
-    let a = (c.a.clamp(0.0, 1.0) * 255.0).round() as u32;
-    let r = (c.r.clamp(0.0, 1.0) * 255.0).round() as u32;
-    let g = (c.g.clamp(0.0, 1.0) * 255.0).round() as u32;
-    let b = (c.b.clamp(0.0, 1.0) * 255.0).round() as u32;
-    (a << 24) | (r << 16) | (g << 8) | b
-}
-
 unsafe fn inherited_font_families(node: *const Node) -> String {
     let mut cur = node;
     while !cur.is_null() {
@@ -90,24 +83,21 @@ unsafe fn inherited_font_synthesis(node: *const Node) -> u8 {
     3
 }
 
-unsafe fn inherited_text_shadows(node: *const Node) -> Vec<CssShadow> {
+unsafe fn inherited_text_shadow_spec(node: *const Node) -> String {
     let mut cur = node;
     while !cur.is_null() {
         let n = &*cur;
         if let Some(cs) = n.css_computed.as_deref() {
             if !cs.fx.text_shadow.is_empty() {
-                return cs.fx.text_shadow.clone();
+                return format_text_shadows(&cs.fx.text_shadow);
             }
         }
         cur = n.parent;
     }
-    Vec::new()
+    String::new()
 }
 
 fn format_text_shadows(shadows: &[CssShadow]) -> String {
-    if shadows.is_empty() {
-        return String::new();
-    }
     let mut out = String::new();
     for (idx, s) in shadows.iter().enumerate() {
         if idx > 0 {
@@ -157,7 +147,7 @@ unsafe fn walk_node(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: *mut N
         sync_box_effects(inst, env, node, dpr);
         sync_text_extras(inst, env, node);
         if n.effective_view_kind() == VIEW_KIND_LIST {
-            sync_list_commands_for_view(inst, env, node, n.view);
+            sync_list_commands_for_view(inst, env, n);
         }
     }
 
@@ -270,11 +260,10 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
     let (font_family_csv, font_synthesis, text_shadow_spec, underline_offset) = if is_input {
         (String::new(), 3, String::new(), None)
     } else {
-        let shadows = inherited_text_shadows(node);
         (
             inherited_font_families(node),
             inherited_font_synthesis(node),
-            format_text_shadows(&shadows),
+            inherited_text_shadow_spec(node),
             inherited_underline_offset(node).filter(|v| v.is_finite()),
         )
     };
@@ -388,15 +377,8 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
     }
 }
 
-unsafe fn sync_list_commands_for_view(
-    inst: &AndroidDirectInstance,
-    env: &mut JNIEnv,
-    node: *const Node,
-    view: *mut c_void,
-) {
-    if view.is_null() {
-        return;
-    }
+unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node) {
+    let view = node.view;
     let view_key = view as usize;
     let m = METHODS.get().unwrap();
     if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(node) {

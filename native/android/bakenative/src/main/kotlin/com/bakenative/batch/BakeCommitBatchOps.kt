@@ -61,8 +61,6 @@ internal data class DecodedVisual(
     val gradient: DecodedGradient,
     val overflowClip: Boolean,
     val zIndex: Int,
-    val filterBlur: Float,
-    val backdropBlur: Float,
     val backgroundClip: Int,
 )
 

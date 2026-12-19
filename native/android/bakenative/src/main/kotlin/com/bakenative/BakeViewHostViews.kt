@@ -4,54 +4,35 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 
-internal fun BakeViewHost.registerViewImpl(view: View): Int {
-    return if (freeViewIds.isNotEmpty()) {
-        val recycled = freeViewIds.removeAt(freeViewIds.size - 1)
-        viewsById[recycled] = view
-        recycled
-    } else {
-        val next = viewsById.size
-        viewsById.add(view)
-        next
+internal fun BakeViewHost.releaseViewResources(view: View) {
+    // A detach can be a move. Count live chrome until the slot is retired.
+    if (view is BakeHeaderView) headerViewCount--
+    if (view is BakeTabBarView) tabBarViewCount--
+    if (view is BakeControlView) {
+        view.onPick = null
+        view.dismissPicker()
     }
-}
-
-internal fun BakeViewHost.unregisterViewImpl(id: Int) {
-    if (id >= 0 && id < viewsById.size) {
-        val view = viewsById[id]
-        if (view != null) {
-            // A detach can be a move. Count live chrome until the slot is retired.
-            if (view is BakeHeaderView) headerViewCount--
-            if (view is BakeTabBarView) tabBarViewCount--
-            if (view is BakeControlView) {
-                view.onPick = null
-                view.dismissPicker()
-            }
-            if (view is BakeImageView) view.releaseCallbacks()
-            if (view is BakeScroll) {
-                view.scrollLimit = null
-                view.setScrollDetailHandler(null)
-            }
-            if (view is BakeTextInput) view.setFocusHandlers(null, null)
-            if (view is BakeRecyclerList) {
-                activeLists.remove(view)
-                pendingListSyncs.remove(view)
-                view.onSlotRow = null
-                view.onSlotLayout = null
-                view.onContentSize = null
-                view.onScrollOffset = null
-                view.onScrollEvent = null
-            }
-            listSlotParents.remove(view)
-            BakePointerPassThrough.clear(view)
-            if (view is DefinedView<*>) view.setCustomEventEmitter(null)
-            viewNodePtrs.remove(view)?.let { ptr ->
-                handlerBindings.remove(ptr)
-                nodeViews.remove(ptr and BakeViewHost.NODE_KEY_MASK)
-            }
-        }
-        viewsById[id] = null
-        freeViewIds.add(id)
+    if (view is BakeImageView) view.releaseCallbacks()
+    if (view is BakeScroll) {
+        view.scrollLimit = null
+        view.setScrollDetailHandler(null)
+    }
+    if (view is BakeTextInput) view.setFocusHandlers(null, null)
+    if (view is BakeRecyclerList) {
+        activeLists.remove(view)
+        pendingListSyncs.remove(view)
+        view.onSlotRow = null
+        view.onSlotLayout = null
+        view.onContentSize = null
+        view.onScrollOffset = null
+        view.onScrollEvent = null
+    }
+    listSlotParents.remove(view)
+    BakePointerPassThrough.clear(view)
+    if (view is DefinedView<*>) view.setCustomEventEmitter(null)
+    viewNodePtrs.remove(view)?.let { ptr ->
+        handlerBindings.remove(ptr)
+        nodeViews.remove(ptr and BakeViewHost.NODE_KEY_MASK)
     }
 }
 

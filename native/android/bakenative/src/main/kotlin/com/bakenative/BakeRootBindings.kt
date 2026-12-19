@@ -119,10 +119,6 @@ internal fun BakeNativeRootView.bindViewHost() {
             val h = nativeHandle
             if (h != 0L) nativeSetRootScrollOffset(h, xDp, yDp)
             if (scrimView.visibility == View.VISIBLE) scrimView.invalidate()
-            if (host.backdropBlurViews.isNotEmpty()) {
-                backdropBlurDirty = true
-                invalidate()
-            }
             if (!fitsContent) {
                 val effH = if (hDp > 0f) hDp else if (viewportHDp > 0f) viewportHDp else height.toFloat() / density
                 sendHostEventValue("scroll", linkedMapOf<String, Any?>("y" to yDp.toDouble(), "height" to effH.toDouble()))
@@ -204,7 +200,6 @@ internal fun BakeNativeRootView.jniReset(h: Long) {
 internal fun BakeNativeRootView.jniDispatchHostEvent(h: Long, name: String, payload: Any?) = withDeferredListSync { nativeDispatchHostEvent(h, name, payload) }
 internal fun BakeNativeRootView.jniDrainWorkerEvents(h: Long): Int = withDeferredListSync { nativeDrainWorkerEvents(h) }
 internal fun BakeNativeRootView.jniSetGlobal(h: Long, name: String, value: Any?) = nativeSetGlobal(h, name, value)
-internal fun BakeNativeRootView.jniEvalScript(h: Long, code: String, url: String) = withDeferredListSync { nativeEvalScript(h, code, url) }
 internal fun BakeNativeRootView.jniRootBgArgb(h: Long): Int = nativeRootBgArgb(h)
 internal fun BakeNativeRootView.jniCanvasArgb(h: Long): Int = nativeCanvasArgb(h)
 internal fun BakeNativeRootView.jniRootScrollLocked(h: Long): Boolean = nativeRootScrollLocked(h)
