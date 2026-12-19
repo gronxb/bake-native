@@ -1,3 +1,4 @@
+import { WebSlotBox, WebListBox, WebListSpacer } from './list-web.tsrx';
 import { useState, useEffect, useLayoutEffect, useRef } from 'octane';
 import { octaneStyle } from './style.js';
 import { host } from '@bake-native/core';
@@ -17,6 +18,34 @@ import {
 // Supports both fixed-height rows (`itemHeight`) and dynamic-height chat timelines
 // (`estimatedItemHeight`, `stickyToBottom`, `alignToEnd`, `inverted`, `onScroll`, `ref`).
 const WEB = import.meta.env.BAKE_TARGET === 'web';
+
+function NativeSlotBox(p) @{
+  <bake-container
+    ref={p.ref}
+    data-bake-slot={p['data-bake-slot']}
+    data-bake-recycle={p['data-bake-recycle']}
+    style={p.style}
+  >{p.children}</bake-container>
+}
+const SlotBox = WEB ? WebSlotBox : NativeSlotBox;
+
+function NativeListBox(p) @{
+  <bake-container
+    ref={p.ref}
+    role={p.role}
+    class={p.class}
+    style={p.style}
+    data-bake-virtual={p['data-bake-virtual']}
+    onLayout={p.onLayout}
+  >{p.children}</bake-container>
+}
+const ListBox = WEB ? WebListBox : NativeListBox;
+
+function NativeListSpacer(p) @{
+  <bake-container style={p.style} aria-hidden={p['aria-hidden']}>{p.children}</bake-container>
+}
+const ListSpacer = WEB ? WebListSpacer : NativeListSpacer;
+
 const defaultKey = (item, index) => String(item?.key ?? item?.id ?? index);
 
 function scrollAreaStyle(style) {
@@ -75,7 +104,7 @@ function VirtualSlot(props) @{
   const rowKey = visible ? resolveRowKey(props.keyExtractor, props.data[i], i, props.recycleItems) : null;
   const keyedList = visible && !props.recycleItems ? [rowKey] : null;
   @if (visible) {
-    <div
+    <SlotBox
       data-bake-slot={slot}
       data-bake-recycle={props.recycleViews ? undefined : 'off'}
       style={previous.current.style}
@@ -87,7 +116,7 @@ function VirtualSlot(props) @{
       } @else {
         <>{props.renderItem({ item: props.data[i], index: i })}</>
       }
-    </div>
+    </SlotBox>
   }
 }
 
@@ -117,7 +146,7 @@ function TimelineWebRow(props) @{
     ? { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px' }
     : { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px', height: props.itemHeight + 'px' };
   const keyedList = !props.recycleItems ? [itemKey] : null;
-  <div ref={rowEl} data-bake-slot={index} style={style}>
+  <SlotBox ref={rowEl} data-bake-slot={index} style={style}>
     @if (keyedList) {
       @for (const _k of keyedList; key _k) {
         <>{props.renderItem({ item, index })}</>
@@ -125,7 +154,7 @@ function TimelineWebRow(props) @{
     } @else {
       <>{props.renderItem({ item, index })}</>
     }
-  </div>
+  </SlotBox>
 }
 
 function NativeVirtualSlot(props) @{
@@ -154,7 +183,7 @@ function NativeVirtualSlot(props) @{
   const valid = index >= 0 && index < props.data.length;
   const rowKey = valid ? resolveRowKey(props.keyExtractor, props.data[index], index, props.recycleItems) : null;
   const keyedList = valid && !props.recycleItems ? [rowKey] : null;
-  <div
+  <bake-container
     data-bake-slot={slot}
     data-bake-recycle={props.recycleViews ? undefined : 'off'}
     style={slotStyleRef.current}
@@ -168,7 +197,7 @@ function NativeVirtualSlot(props) @{
         <>{props.renderItem({ item: props.data[index], index })}</>
       }
     }
-  </div>
+  </bake-container>
 }
 
 function NativeSignalSlot(props) @{
@@ -192,7 +221,7 @@ function NativeSignalSlot(props) @{
     };
   }
   const initial = props.positions[slot] ?? slot;
-  <div data-bake-slot={slot} style={slotStyleRef.current}>{props.renderSlot(initial, registerRef.current, slot)}</div>
+  <bake-container data-bake-slot={slot} style={slotStyleRef.current}>{props.renderSlot(initial, registerRef.current, slot)}</bake-container>
 }
 
 // Keep a distinct internal name so the native build checker can identify this component
@@ -550,14 +579,14 @@ export function BakeList(props) @{
       }
     </bake-list>
   } @else if (useTimelineWeb) {
-    <div
+    <ListBox
       ref={el}
       role="list"
       class={className ? 'bake-view ' + className : 'bake-view'}
       style={scrollAreaStyle(style)}
       data-bake-virtual={h + ' ' + n + ' ' + Math.max(initialPool, timelineRows.length) + ' ' + overscan}
     >
-      <div style={{ height: timelineContentH + 'px', width: '1px' }} aria-hidden="true" />
+      <ListSpacer style={{ height: timelineContentH + 'px', width: '1px' }} aria-hidden="true" />
       @for (const row of timelineRows; key row.key) {
         <TimelineWebRow
           index={row.index}
@@ -571,9 +600,9 @@ export function BakeList(props) @{
           onMeasure={onTimelineMeasure}
         />
       }
-    </div>
+    </ListBox>
   } @else {
-    <div
+    <ListBox
       ref={el}
       role="list"
       class={className}
@@ -585,7 +614,7 @@ export function BakeList(props) @{
       }}
     >
       @if (scrollInside) {
-        <div style={{ height: n * h + 'px', width: '1px' }} aria-hidden="true" />
+        <ListSpacer style={{ height: n * h + 'px', width: '1px' }} aria-hidden="true" />
       }
       @for (const slot of slots; key slot) {
         <VirtualSlot
@@ -599,6 +628,6 @@ export function BakeList(props) @{
           renderItem={props.renderItem}
         />
       }
-    </div>
+    </ListBox>
   }
 }

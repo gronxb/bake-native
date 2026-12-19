@@ -129,7 +129,9 @@ test('a View with a ref adds its stacking context; Pressable keeps its defaults 
   );
   const [, [, written], [type, button]] = created(batches[0]);
   assert.deepEqual(written, { style: { isolation: 'isolate', width: 10 } });
-  assert.equal(type, 'button');
+  assert.equal(type, 'bake-container');
+  assert.equal(button.role, 'button');
+  assert.equal(button.accessibilityRole, 'button');
   assert.deepEqual(button.style, {
     boxSizing: 'border-box',
     display: 'flex',
@@ -260,6 +262,7 @@ test('TextInput and Switch bind native DOM events (input, submit, change) and un
           onChange: (e: any) => changes.push(String(e?.target?.value ?? '')),
           onSubmitEditing: (e: any) => submits.push(String(e?.nativeEvent?.text ?? '')),
         }),
+        h(TextInput, { testID: 'notes', multiline: true, numberOfLines: 3 }),
         h(Switch, {
           testID: 'fast-switch',
           value: true,
@@ -272,6 +275,10 @@ test('TextInput and Switch bind native DOM events (input, submit, change) and un
   const commands = batches[0].commands;
   const inputCreate = commands.find((c) => c.op === 'create' && c.props?.['data-testid'] === 'pair-input');
   const switchCreate = commands.find((c) => c.op === 'create' && c.props?.['data-testid'] === 'fast-switch');
+  const notes = commands.find((c) => c.op === 'create' && c.props?.['data-testid'] === 'notes');
+  assert.equal(notes.type, 'bake-textinput');
+  assert.equal(notes.props.multiline, true);
+  assert.equal(notes.props.numberOfLines, 3);
   assert.equal(inputCreate.type, 'bake-textinput');
   assert.equal(inputCreate.props.keyboardType, 'url');
   assert.equal(inputCreate.props.returnKeyType, 'go');

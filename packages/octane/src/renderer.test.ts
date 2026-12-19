@@ -43,10 +43,10 @@ test('a bound translation moves once, then hands its latest position back to the
     export const width$ = scope.signal$(null, 10);
     export const excluded$ = scope.signal$(null, null);
     export function App() @{
-      <div>
-        <div style={{transform: pose$}}/><div style={{width: width$}}/>
-        <div style={globalThis.__bakeNoDirect({transform: excluded$})}/>
-      </div>
+      <bake-container>
+        <bake-container style={{transform: pose$}}/><bake-container style={{width: width$}}/>
+        <bake-container style={globalThis.__bakeNoDirect({transform: excluded$})}/>
+      </bake-container>
     }`;
   const { code } = compile(source, 'translation.tsrx', {
     mode: 'client',
@@ -136,14 +136,14 @@ test('disjoint sibling state updates commit together in one batch', async () => 
       const [val, setVal] = useState(0);
       setters[props.name] = setVal;
       counters[props.name]++;
-      <p>{props.name + ':' + val}</p>
+      <bake-text>{props.name + ':' + val}</bake-text>
     }
     export function App() @{
       counters.parent++;
-      <div>
+      <bake-container>
         <Leaf name="a" />
         <Leaf name="b" />
-      </div>
+      </bake-container>
     }`;
   const { App, counters, setters } = await compileApp(source, 'multi-owner.tsrx');
   const batches = [];
@@ -198,11 +198,11 @@ test('host mutations update text, class, style, and chart via __bn.* without pre
     export const cls$ = scope.signal$(null, 'row');
     export const attr$ = scope.signal$(null, 'open');
     export function App() @{
-      <div class={cls$} data-state={attr$}>
-        <p style={priceStyle$}>{priceText$}</p>
-        <p>{label$} suffix</p>
+      <bake-container class={cls$} data-state={attr$}>
+        <bake-text style={priceStyle$}>{priceText$}</bake-text>
+        <bake-text>{label$} suffix</bake-text>
         <bake-chart points={points$} lineColor={lineColor$} style={SPARK} />
-      </div>
+      </bake-container>
     }`;
   const { code } = compile(source, 'direct-bindings.tsrx', {
     mode: 'client',
@@ -300,11 +300,11 @@ test('neutral driver.mutations contract supports arbitrary single-key style upda
     export function App() @{
       const [tick, setTick] = useState(0);
       controls.rerender = () => setTick((t) => t + 1);
-      <div data-tick={tick}>
-        <div style={{ opacity: opacity$ }} />
-        <div style={{ width: width$ }} />
-        <p>{label$}</p>
-      </div>
+      <bake-container data-tick={tick}>
+        <bake-container style={{ opacity: opacity$ }} />
+        <bake-container style={{ width: width$ }} />
+        <bake-text>{label$}</bake-text>
+      </bake-container>
     }`;
   const { code } = compile(source, 'neutral-direct.tsrx', {
     mode: 'client',
@@ -422,12 +422,12 @@ test('an Octane mount effect opens its content after the baked frame is adopted'
   vi.resetModules();
   installNativeFlags();
   const host = createMockHost();
-  const parent = host.create(TAG_ID.div);
+  const parent = host.create(TAG_ID.View);
   host.insert(host.root(), parent, null);
   vi.stubGlobal('__bn', {
     ...host,
     rect: () => ({ x: 0, y: 0, width: 390, height: 48 }),
-    takeHydrationTree: () => ({ children: [{ kind: parent.kind, h: parent, children: [] }] }),
+    takeHydrationTree: () => ({ children: [{ kind: parent.kind, customType: 0, h: parent, children: [] }] }),
   });
   const frames: FrameRequestCallback[] = [];
   vi.stubGlobal('requestAnimationFrame', (cb) => frames.push(cb));
@@ -444,7 +444,7 @@ test('an Octane mount effect opens its content after the baked frame is adopted'
       close = () => setOpen(false);
       useEffect(() => { setOpen(true); }, []);
       const [height, setHeight] = useState(0);
-      <div onLayout={(event) => setHeight(event.height)}>{open && <span>{'Menu ' + height}</span>}</div>
+      <bake-container onLayout={(event) => setHeight(event.height)}>{open && <bake-text>{'Menu ' + height}</bake-text>}</bake-container>
     }`;
   const menu = await compileApp(source, 'mount.tsrx');
   mount(menu.App);
@@ -471,7 +471,7 @@ test('octaneRenderer forwards onCaughtError when @try/@catch catches a render er
       @try {
         <BrokenChild />
       } @catch (err) {
-        <p>{'Fallback: ' + err.message}</p>
+        <bake-text>{'Fallback: ' + err.message}</bake-text>
       }
     }
   `;

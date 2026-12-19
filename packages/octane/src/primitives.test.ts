@@ -56,8 +56,14 @@ test('React and Octane share the primitive surface with only the React Tier 1 ad
   const octaneTypes = collectExportNames(join(repo, 'packages/octane/src/index.d.ts'));
   assert.deepEqual(octaneTypes, reactTypes, '@bake-native/octane and @bake-native/react type roots must match');
 
-  assert.deepEqual(octaneRuntime.filter((name) => name.endsWith('List')), ['List']);
-  assert.deepEqual(reactRuntime.filter((name) => name.endsWith('List')), ['FlatList', 'List', 'SectionList']);
+  assert.deepEqual(
+    octaneRuntime.filter((name) => name.endsWith('List')),
+    ['List'],
+  );
+  assert.deepEqual(
+    reactRuntime.filter((name) => name.endsWith('List')),
+    ['FlatList', 'List', 'SectionList'],
+  );
 
   for (const name of [
     'View',
@@ -342,9 +348,9 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
       const [count, setCount] = useState(0);
       <bake-container style={{ flexGrow: 1, paddingLeft: 16 }} onParentLayout={(e) => events.push(['layout', e.width])}>
         <bake-scroll style={{ flexGrow: 1 }}>
-          <button type="button" onClick={() => { events.push(['press', count]); setCount(count + 1); }}>
+          <bake-container role="button" onClick={() => { events.push(['press', count]); setCount(count + 1); }}>
             <bake-text>{'Count:' + count}</bake-text>
-          </button>
+          </bake-container>
           <bake-spinner role="progressbar" style={{ width: 20, height: 20 }} />
           <bake-switch value={true} checked={true} />
           <bake-textinput placeholder="Search" />
@@ -379,7 +385,8 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
   const scroll = root.children[0];
   assert.equal(scroll.kind, TAG_ID.ScrollView);
   const [btn, spinner, sw, input, modal] = scroll.children;
-  assert.equal(btn.kind, TAG_ID.button);
+  assert.equal(btn.kind, TAG_ID.View);
+  assert.equal(btn.attrs.get('role'), 'button');
   assert.equal(spinner.kind, TAG_ID.ActivityIndicator);
   assert.equal(sw.kind, TAG_ID.Switch);
   assert.equal(input.kind, TAG_ID.TextInput);
@@ -393,50 +400,64 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
   assert.equal(btn.children[0].text, 'Count:1');
 });
 
+const nativeTargets = ['ios', 'android', 'mac', 'windows'] as const;
+async function buildNativeTemplates(target: string, entries: string[]) {
+  const output = await viteBuild({
+    logLevel: 'silent',
+    define: {
+      'import.meta.env.BAKE_TARGET': JSON.stringify(target),
+    },
+    plugins: [
+      {
+        name: 'compile-tsrx-native',
+        transform(code, id) {
+          if (!id.endsWith('.tsrx')) return null;
+          const compiled = compile(code, id, {
+            mode: 'client',
+            hmr: false,
+            renderer: {
+              id: 'native',
+              target: 'universal',
+              text: 'host',
+              module: 'bake:renderer',
+              capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
+            },
+          });
+          return { code: compiled.code, map: null };
+        },
+      },
+    ],
+    build: {
+      write: false,
+      minify: false,
+      lib: {
+        entry: entries.map((entry) => join(here, entry + '.tsrx')),
+        formats: ['es'],
+      },
+      rollupOptions: {
+        external: [
+          'octane',
+          'bake:renderer',
+          '@bake-native/core',
+          '@bake-native/core/host',
+          '@bake-native/core/ui.css',
+          '@bake-native/screens',
+          './style.js',
+        ],
+      },
+    },
+  });
+  const chunks = Array.isArray(output) ? output : [output];
+  const scripts = chunks.flatMap((o) => ('output' in o ? o.output : [])).filter((item) => item.type === 'chunk');
+  assert.equal(scripts.filter((item) => item.isEntry).length, entries.length);
+  return scripts;
+}
+
 test('Octane List passes native fail-closed checks (including element-scroll-write) across all native targets', async () => {
-  const listPath = join(here, 'list.tsrx');
-  for (const target of ['ios', 'android', 'mac', 'windows'] as const) {
-    const output = await viteBuild({
-      logLevel: 'silent',
-      define: {
-        'import.meta.env.BAKE_TARGET': JSON.stringify(target),
-      },
-      plugins: [
-        {
-          name: 'compile-tsrx-native',
-          transform(code, id) {
-            if (!id.endsWith('.tsrx')) return null;
-            const compiled = compile(code, id, {
-              mode: 'client',
-              hmr: false,
-              renderer: {
-                id: 'native',
-                target: 'universal',
-                text: 'host',
-                module: 'bake:renderer',
-                capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
-              },
-            });
-            return { code: compiled.code, map: null };
-          },
-        },
-      ],
-      build: {
-        write: false,
-        minify: false,
-        lib: {
-          entry: listPath,
-          formats: ['es'],
-          fileName: 'list',
-        },
-        rollupOptions: {
-          external: ['octane', 'bake:renderer', '@bake-native/core', '@bake-native/core/host', './style.js'],
-        },
-      },
-    });
-    const chunks = Array.isArray(output) ? output : [output];
-    const jsChunk = chunks.flatMap((o) => ('output' in o ? o.output : [])).find((item) => item.type === 'chunk');
-    assert.ok(jsChunk && jsChunk.type === 'chunk', `expected JS chunk for ${target}`);
+  for (const target of nativeTargets) {
+    const scripts = await buildNativeTemplates(target, ['list']);
+    assert.equal(scripts.length, 1);
+    const [jsChunk] = scripts;
     const ast = parseAst(jsChunk.code);
     const markup = markupIssues(ast, target, { code: jsChunk.code });
     assert.deepEqual(
@@ -446,5 +467,28 @@ test('Octane List passes native fail-closed checks (including element-scroll-wri
     );
     const globals = globalIssues(ast);
     assert.deepEqual(globals, [], `unexpected global fail-closed issues on ${target}: ${JSON.stringify(globals)}`);
+  }
+});
+
+test('Octane native components only mount supported elements on each target', async () => {
+  for (const target of nativeTargets) {
+    const scripts = await buildNativeTemplates(target, [
+      'components',
+      'keyboard',
+      'screen-stack',
+      'web-view',
+      'ui/header',
+      'ui/css-tab-bar',
+      'ui/slider',
+      'ui/elements',
+    ]);
+    for (const { code } of scripts) {
+      // The compiler distinguishes reachable templates from unused web plans.
+      const { issues } = markupIssues(parseAst(code), target, { code });
+      assert.deepEqual(
+        issues.filter((issue) => issue.id.startsWith('element-')),
+        [],
+      );
+    }
   }
 });

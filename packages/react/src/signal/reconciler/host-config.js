@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { DefaultEventPriority, NoEventPriority } from 'react-reconciler/constants.js';
-import { TAG_ID, TEXT_TAG_SET, resolveTag } from '@bake-native/core/host';
+import { createAdoptionSession, TAG_ID, TEXT_TAG_SET, resolveSignalTag } from '@bake-native/core/host';
 import { NO_CONTEXT, extractTextContent, isFlatTextChildren } from './constants.js';
 import { getDomElement } from './dom-element.js';
 import { unregisterHandlers } from './handlers.js';
@@ -20,6 +20,17 @@ export function createHostConfig({
   flushLayoutListeners,
   scheduleHydrationCommit,
 }) {
+  // React owns traversal and removal. The shared cursor only claims the next sibling.
+  let adoption = null;
+  function claim(instance, tag, customTypeId) {
+    const meta = state.metaByHandle.get(instance);
+    if (!meta) return null;
+    const parent = state.parentOf.get(instance);
+    if (adoption?.tryClaim(parent, tag, customTypeId, null) === instance) return instance;
+    state.hydrationDiagnostics?.recordKindMismatch(tag, meta.kind, customTypeId, meta.customType);
+    return null;
+  }
+
   return {
     supportsMutation: true,
     supportsPersistence: false,
@@ -55,6 +66,7 @@ export function createHostConfig({
       return null;
     },
     resetAfterCommit(containerInfo) {
+      adoption = null;
       if (state.hydrationDiagnostics) {
         if (state.hydrationUnclaimed > 0) {
           state.hydrationDiagnostics.recordUnclaimedNodes(state.hydrationUnclaimed);
@@ -104,22 +116,13 @@ export function createHostConfig({
     },
 
     shouldSetTextContent(type, props) {
-      return TEXT_TAG_SET.has(type) && isFlatTextChildren(props.children);
+      return TAG_ID[type] === TAG_ID.Svg || (TEXT_TAG_SET.has(type) && isFlatTextChildren(props.children));
     },
 
     createInstance(type, props) {
       const bn = getBn();
-      let handle;
-      let tagId;
-      let customType = 0;
-      if ((type === 'Custom' || type === 'bake-custom') && props.customTypeId) {
-        tagId = TAG_ID.Custom;
-        customType = props.customTypeId;
-        handle = bn.createCustom(customType);
-      } else {
-        tagId = resolveTag(type);
-        handle = bn.create(tagId);
-      }
+      const { tag: tagId, customTypeId: customType } = resolveSignalTag(type, props);
+      const handle = tagId === TAG_ID.Custom ? bn.createCustom(customType) : bn.create(tagId);
       const meta = state.getMeta(handle);
       meta.kind = tagId;
       meta.customType = customType;
@@ -130,10 +133,10 @@ export function createHostConfig({
 
     createTextInstance(text) {
       const bn = getBn();
-      const handle = bn.create(TAG_ID.span);
+      const handle = bn.create(TAG_ID.Text);
       const meta = state.getMeta(handle);
-      meta.kind = TAG_ID.span;
-      meta.tagName = 'span';
+      meta.kind = TAG_ID.Text;
+      meta.tagName = 'bake-text';
       state.ensureKey(bn, handle, meta);
       state.hydrationDiagnostics?.recordMissingBakedText(text);
       bn.text(handle, text);
@@ -223,6 +226,7 @@ export function createHostConfig({
       const tree = container._hydrationTree;
       if (!tree) return null;
       container._hydrationTree = null;
+      adoption = createAdoptionSession(getBn(), container.root, tree.children);
       return linkHydrationChildren(state, getBn(), tree.children, container.root);
     },
     getFirstHydratableChild(parentInstance) {
@@ -234,25 +238,11 @@ export function createHostConfig({
       return meta ? meta.nextSibling : null;
     },
     canHydrateInstance(instance, type, props) {
-      const isCustom = (type === 'Custom' || type === 'bake-custom') && props?.customTypeId;
-      const tagId = isCustom ? TAG_ID.Custom : resolveTag(type);
-      const customType = isCustom ? props.customTypeId : 0;
-      const meta = state.metaByHandle.get(instance);
-      if (meta && meta.kind === tagId && (meta.customType || 0) === (customType || 0)) {
-        return instance;
-      }
-      if (meta) {
-        state.hydrationDiagnostics?.recordKindMismatch(tagId, meta.kind, customType, meta.customType || 0);
-      }
-      return null;
+      const { tag, customTypeId } = resolveSignalTag(type, props);
+      return claim(instance, tag, customTypeId);
     },
     canHydrateTextInstance(instance) {
-      const meta = state.metaByHandle.get(instance);
-      if (meta && meta.kind === TAG_ID.span) return instance;
-      if (meta) {
-        state.hydrationDiagnostics?.recordKindMismatch(TAG_ID.span, meta.kind, 0, meta.customType || 0);
-      }
-      return null;
+      return claim(instance, TAG_ID.Text, 0);
     },
     canHydrateSuspenseInstance() {
       return null;
@@ -336,22 +326,16 @@ export function createHostConfig({
     didNotHydrateContainerInstance() {},
     didNotHydrateInstance() {},
     didNotFindHydratableContainerInstance(_container, type, props) {
-      const isCustom = (type === 'Custom' || type === 'bake-custom') && props?.customTypeId;
-      state.hydrationDiagnostics?.recordMissingBakedNode(
-        isCustom ? TAG_ID.Custom : resolveTag(type),
-        isCustom ? props.customTypeId : 0,
-      );
+      const { tag, customTypeId } = resolveSignalTag(type, props);
+      state.hydrationDiagnostics?.recordMissingBakedNode(tag, customTypeId);
     },
     didNotFindHydratableContainerTextInstance(_container, text) {
       state.hydrationDiagnostics?.recordMissingBakedText(text);
     },
     didNotFindHydratableContainerSuspenseInstance() {},
     didNotFindHydratableInstance(_parentType, _parentProps, _parentInstance, type, props) {
-      const isCustom = (type === 'Custom' || type === 'bake-custom') && props?.customTypeId;
-      state.hydrationDiagnostics?.recordMissingBakedNode(
-        isCustom ? TAG_ID.Custom : resolveTag(type),
-        isCustom ? props.customTypeId : 0,
-      );
+      const { tag, customTypeId } = resolveSignalTag(type, props);
+      state.hydrationDiagnostics?.recordMissingBakedNode(tag, customTypeId);
     },
     didNotFindHydratableTextInstance(_parentType, _parentProps, _parentInstance, text) {
       state.hydrationDiagnostics?.recordMissingBakedText(text);

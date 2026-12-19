@@ -2,6 +2,7 @@
 // Targets react@19.3.1 + react-reconciler@0.34.0.
 
 import React from 'react';
+import { DirectHost } from '../host-target.js';
 import Reconciler from 'react-reconciler';
 import {
   ConcurrentRoot,
@@ -19,6 +20,7 @@ import { createRendererState } from './reconciler/state.js';
 export { validateHydrationStrategy };
 
 export function createRenderer(bnOverride) {
+  const withHost = (element) => React.createElement(DirectHost, { value: true }, element);
   const getBn = () => {
     const bn = bnOverride || globalThis.__bn;
     if (!bn) throw new Error('BakeNative: globalThis.__bn is not installed');
@@ -104,7 +106,7 @@ export function createRenderer(bnOverride) {
     );
     return {
       render(element) {
-        reconciler.updateContainerSync(element, fiberRoot, null, null);
+        reconciler.updateContainerSync(withHost(element), fiberRoot, null, null);
         reconciler.flushSyncWork();
       },
       unmount() {
@@ -148,7 +150,7 @@ export function createRenderer(bnOverride) {
     try {
       currentUpdatePriority = DiscreteEventPriority;
       fiberRoot = reconciler.createHydrationContainer(
-        element,
+        withHost(element),
         null,
         containerInfo,
         ConcurrentRoot,
@@ -181,7 +183,7 @@ export function createRenderer(bnOverride) {
     return {
       hydrated: true,
       render(nextElement) {
-        reconciler.updateContainerSync(nextElement, fiberRoot, null, null);
+        reconciler.updateContainerSync(withHost(nextElement), fiberRoot, null, null);
         reconciler.flushSyncWork();
       },
       unmount() {

@@ -11,7 +11,7 @@ import {
   TAG_ID,
   UNIT_UNSET,
   encodePropsStyles,
-  resolveTag,
+  resolveSignalTag,
 } from '@bake-native/core/host';
 export { octaneRenderer } from '../octane-renderer.js';
 
@@ -67,9 +67,10 @@ export function createOctaneSignalAdapter(bnOverride) {
 
   function element(tagName, props = {}, buildChildren) {
     const bn = getBn();
-    const kind = resolveTag(tagName);
-    const claimed = adoption?.tryClaim(parent, kind);
-    const handle = claimed ?? bn.create(kind);
+    const { tag, customTypeId } = resolveSignalTag(tagName, props);
+    // Factories claim in forward order. Insertion anchors are assigned after children return.
+    const claimed = adoption?.tryClaim(parent, tag, customTypeId, null);
+    const handle = claimed ?? (tag === TAG_ID.Custom ? bn.createCustom(customTypeId) : bn.create(tag));
 
     let prevStyleMap = null;
     if (props.style !== undefined) {

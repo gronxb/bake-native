@@ -142,31 +142,55 @@ export function Pressable(props) @{
     cancelLongPress();
     setPressed(false);
   };
-  <button
-    ref={WEB ? elRef : undefined}
-    type="button"
-    class={cls}
-    style={style}
-    id={props.nativeID}
-    data-testid={props.testID}
-    disabled={typeof disabled === 'boolean' ? disabled : undefined}
-    aria-disabled={typeof disabled === 'boolean' ? String(disabled) : mapAriaFlag(state, 'disabled')}
-    aria-label={props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole)}
-    aria-busy={mapAriaFlag(state, 'busy')}
-    aria-checked={mapAriaFlag(state, 'checked')}
-    aria-expanded={mapAriaFlag(state, 'expanded')}
-    aria-selected={mapAriaFlag(state, 'selected')}
-    aria-current={props['aria-current']}
-    onClick={onClick}
-    onKeyDown={isDisabled ? undefined : props.onKeyDown}
-    onPointerDown={onPointerDown}
-    onPointerUp={onPointerUp}
-    onPointerCancel={onPointerCancel}
-    onPointerLeave={onPointerCancel}
-    onParentLayout={WEB ? undefined : wrapNativeLayoutHandler(props.onLayout)}
-  >{resolvedChildren}</button>
+  @if (WEB) {
+    <button
+      ref={elRef}
+      type="button"
+      class={cls}
+      style={style}
+      id={props.nativeID}
+      data-testid={props.testID}
+      disabled={typeof disabled === 'boolean' ? disabled : undefined}
+      aria-disabled={typeof disabled === 'boolean' ? String(disabled) : mapAriaFlag(state, 'disabled')}
+      aria-label={props.accessibilityLabel}
+      aria-description={props.accessibilityHint}
+      role={mapRole(props.accessibilityRole)}
+      aria-busy={mapAriaFlag(state, 'busy')}
+      aria-checked={mapAriaFlag(state, 'checked')}
+      aria-expanded={mapAriaFlag(state, 'expanded')}
+      aria-selected={mapAriaFlag(state, 'selected')}
+      aria-current={props['aria-current']}
+      onClick={onClick}
+      onKeyDown={isDisabled ? undefined : props.onKeyDown}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onPointerLeave={onPointerCancel}
+    >{resolvedChildren}</button>
+  } @else {
+    <bake-container
+      class={cls}
+      style={style}
+      id={props.nativeID}
+      data-testid={props.testID}
+      aria-disabled={typeof disabled === 'boolean' ? String(disabled) : mapAriaFlag(state, 'disabled')}
+      aria-label={props.accessibilityLabel}
+      aria-description={props.accessibilityHint}
+      role={mapRole(props.accessibilityRole ?? 'button')}
+      aria-busy={mapAriaFlag(state, 'busy')}
+      aria-checked={mapAriaFlag(state, 'checked')}
+      aria-expanded={mapAriaFlag(state, 'expanded')}
+      aria-selected={mapAriaFlag(state, 'selected')}
+      aria-current={props['aria-current']}
+      onClick={onClick}
+      onKeyDown={isDisabled ? undefined : props.onKeyDown}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onPointerLeave={onPointerCancel}
+      onParentLayout={wrapNativeLayoutHandler(props.onLayout)}
+    >{resolvedChildren}</bake-container>
+  }
 }
 
 export function TouchableOpacity(props) @{
@@ -279,53 +303,28 @@ export function TextInput(props) @{
       submitOnKey(e, (text) => props.onSubmitEditing({ nativeEvent: { text } }));
     }
     : props.onKeyDown;
-  @if (multiline) {
-    // Native targets have no read-only text field (support list: attribute-readOnly), so only the
-    // web textarea takes readOnly; a native one carrying it would fail every build that has one.
-    @if (WEB) {
-      <textarea
-        class={inputCls}
-        style={style}
-        id={props.nativeID}
-        data-testid={props.testID}
-        aria-label={props.accessibilityLabel}
-        value={props.value}
-        defaultValue={props.defaultValue}
-        placeholder={props.placeholder}
-        disabled={!editable ? true : undefined}
-        maxLength={props.maxLength}
-        autoCapitalize={props.autoCapitalize}
-        autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
-        onInput={onInput}
-        readOnly={props.readOnly ? true : undefined}
-        autoFocus={props.autoFocus ? true : undefined}
-        onKeyDown={props.onKeyDown}
-        onChange={props.onChange}
-        onFocus={props.onFocus}
-        onBlur={props.onBlur}
-      />
-    } @else {
-      <textarea
-        class={inputCls}
-        style={style}
-        id={props.nativeID}
-        data-testid={props.testID}
-        aria-label={props.accessibilityLabel}
-        value={props.value}
-        defaultValue={props.defaultValue}
-        placeholder={props.placeholder}
-        disabled={!editable ? true : undefined}
-        maxLength={props.maxLength}
-        autoCapitalize={props.autoCapitalize}
-        autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
-        onInput={onInput}
-        autoFocus={props.autoFocus ? true : undefined}
-        onKeyDown={props.onKeyDown}
-        onChange={props.onChange}
-        onFocus={props.onFocus}
-        onBlur={props.onBlur}
-      />
-    }
+  @if (WEB && multiline) {
+    <textarea
+      class={inputCls}
+      style={style}
+      id={props.nativeID}
+      data-testid={props.testID}
+      aria-label={props.accessibilityLabel}
+      value={props.value}
+      defaultValue={props.defaultValue}
+      placeholder={props.placeholder}
+      disabled={!editable ? true : undefined}
+      maxLength={props.maxLength}
+      autoCapitalize={props.autoCapitalize}
+      autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
+      onInput={onInput}
+      readOnly={props.readOnly ? true : undefined}
+      autoFocus={props.autoFocus ? true : undefined}
+      onKeyDown={props.onKeyDown}
+      onChange={props.onChange}
+      onFocus={props.onFocus}
+      onBlur={props.onBlur}
+    />
   } @else if (WEB) {
     <input
       type={inputType}
@@ -351,6 +350,7 @@ export function TextInput(props) @{
     />
   } @else {
     <bake-textinput
+      multiline={multiline}
       class={cls}
       style={style}
       id={props.nativeID}
@@ -360,7 +360,7 @@ export function TextInput(props) @{
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
       disabled={!editable ? true : undefined}
-      secureTextEntry={props.secureTextEntry ? true : undefined}
+      secureTextEntry={!multiline && props.secureTextEntry ? true : undefined}
       keyboardType={props.keyboardType}
       returnKeyType={props.returnKeyType}
       autoCapitalize={props.autoCapitalize}

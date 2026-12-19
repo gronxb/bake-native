@@ -1,3 +1,4 @@
+import { Box, SliderTrack } from './bindings.tsrx';
 import { useRef } from 'octane';
 import { sliderKeyValue, snap } from './slider-values.js';
 
@@ -27,7 +28,7 @@ export function CssSlider(props) @{
     const next = snap(min + ((e.pageX - x) / width) * (max - min), min, max, props.step);
     if (next !== value) props.onValueChange?.(next);
   };
-  <div
+  <SliderTrack
     class={cls('bake-ui-slider', props.disabled ? 'bake-ui-disabled' : '')}
     role="slider"
     aria-valuemin={min}
@@ -55,10 +56,10 @@ export function CssSlider(props) @{
       if (!props.disabled && e.buttons) at(e);
     }}
   >
-    <div class="bake-ui-slider-track"></div>
-    <div class="bake-ui-slider-fill" style={{ width: frac * 100 + '%' }}></div>
-    <div class="bake-ui-slider-thumb" style={{ left: frac * 100 + '%' }}></div>
-  </div>
+    <Box class="bake-ui-slider-track"></Box>
+    <Box class="bake-ui-slider-fill" style={{ width: frac * 100 + '%' }}></Box>
+    <Box class="bake-ui-slider-thumb" style={{ left: frac * 100 + '%' }}></Box>
+  </SliderTrack>
 }
 
 const cls = (...names) => names.filter(Boolean).join(' ');

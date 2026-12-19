@@ -307,9 +307,7 @@ export function TextInput(props) @{
   }
 }
 
-// The desktop host draws a SwiftUI tree's nodes as views and presents no SwiftUI sheet, which would
-// sit in the page, always shown: on macOS the sheet is the element version, a <dialog> the host
-// presents as a sheet, as on Windows.
+// On macOS the platform presents the Modal primitive as a sheet.
 export function BottomSheet(props) @{
   @if (!MAC && useContext(InHost)) {
     <swiftui-bottomsheet isPresented={props.isPresented} fitToContents={true}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { encodePropsStyles, STYLE_KEY, TAG_ID, UNIT_POINT, UNIT_UNSET } from '@bake-native/core/host';
+import { CUSTOM_TYPE, encodePropsStyles, STYLE_KEY, TAG_ID, UNIT_POINT, UNIT_UNSET } from '@bake-native/core/host';
 import {
   applyHtmlSizeAttrs,
   applyInitialOrHydratedProps,
@@ -102,21 +102,21 @@ test('syncInputPayload skips non-text inputs and deduplicates unchanged payloads
   const handle = {};
   const meta = state.getMeta(handle);
 
-  syncInputPayload(bn, handle, meta, 'input', { type: 'checkbox' }, true);
+  syncInputPayload(bn, handle, meta, 'bake-switch', {}, true);
   assert.equal(bn.log.length, 0);
 
-  syncInputPayload(bn, handle, meta, 'input', { type: 'range', min: 0, max: 10, value: 4 }, true);
+  syncInputPayload(bn, handle, meta, 'bake-slider', { min: 0, max: 10, value: 4 }, true);
   assert.deepEqual(bn.log, [['customPayload', '{"min":0,"max":10,"value":4}']]);
 
   // Identical payload is not re-sent
-  syncInputPayload(bn, handle, meta, 'input', { type: 'range', min: 0, max: 10, value: 4 }, false);
+  syncInputPayload(bn, handle, meta, 'bake-slider', { min: 0, max: 10, value: 4 }, false);
   assert.equal(bn.log.length, 1);
 
   // Initial defaultValue sets value attr and password sets secureTextEntry attr
   const pwHandle = {};
   const pwMeta = state.getMeta(pwHandle);
   bn.log.length = 0;
-  syncInputPayload(bn, pwHandle, pwMeta, 'input', { type: 'password', defaultValue: 'init' }, true);
+  syncInputPayload(bn, pwHandle, pwMeta, 'bake-textinput', { type: 'password', defaultValue: 'init' }, true);
   assert.deepEqual(bn.log.slice(0, 2), [
     ['attr', 'value', 'init'],
     ['attr', 'secureTextEntry', 'true'],
@@ -128,7 +128,7 @@ test('syncAttributes handles passthrough/data-/aria-, dialog open, Switch value,
   const state = createRendererState();
   const dialog = {};
   const dialogMeta = state.getMeta(dialog);
-  dialogMeta.tagName = 'dialog';
+  dialogMeta.kind = TAG_ID.Modal;
 
   syncAttributes(bn, dialog, dialogMeta, {
     id: 'dlg',
@@ -170,10 +170,10 @@ test('syncAttributes handles passthrough/data-/aria-, dialog open, Switch value,
 
 test('applyHtmlSizeAttrs applies width/height only on img, Image, svg when missing from styleMap', () => {
   const map = new Map();
-  applyHtmlSizeAttrs('div', { width: 100, height: 50 }, map);
+  applyHtmlSizeAttrs('bake-container', { width: 100, height: 50 }, map);
   assert.equal(map.size, 0);
 
-  applyHtmlSizeAttrs('img', { width: 100, height: 50 }, map);
+  applyHtmlSizeAttrs('bake-image', { width: 100, height: 50 }, map);
   assert.deepEqual(map.get(STYLE_KEY.width), { value: 100, unit: UNIT_POINT });
   assert.deepEqual(map.get(STYLE_KEY.height), { value: 50, unit: UNIT_POINT });
 
@@ -189,7 +189,7 @@ test('applyInitialOrHydratedProps and applyUpdatedProps diff styles, className, 
   const state = createRendererState();
 
   const img = {};
-  applyInitialOrHydratedProps(state, bn, img, 'img', {
+  applyInitialOrHydratedProps(state, bn, img, 'bake-image', {
     className: 'hero',
     width: 120,
     src: 'https://a.test/a.png',
@@ -204,7 +204,7 @@ test('applyInitialOrHydratedProps and applyUpdatedProps diff styles, className, 
     state,
     bn,
     img,
-    'img',
+    'bake-image',
     { className: 'hero', width: 120, src: 'https://a.test/a.png', style: { opacity: 0.5 } },
     { src: 'https://a.test/b.png', style: {} },
   );
@@ -214,17 +214,29 @@ test('applyInitialOrHydratedProps and applyUpdatedProps diff styles, className, 
 
   // Chart floats diffing
   const chart = {};
+  Object.assign(state.getMeta(chart), { kind: TAG_ID.Custom, customType: CUSTOM_TYPE.Chart });
   bn.log.length = 0;
-  applyInitialOrHydratedProps(state, bn, chart, 'Chart', { points: [1, 2, 3] });
+  applyInitialOrHydratedProps(state, bn, chart, 'bake-chart', { points: [1, 2, 3] });
   assert.ok(bn.log.some(([op, pts]) => op === 'chart' && pts.length === 3));
   bn.log.length = 0;
-  applyUpdatedProps(state, bn, chart, 'Chart', { points: [1, 2, 3] }, { points: [1, 2, 3] });
+  applyUpdatedProps(state, bn, chart, 'bake-chart', { points: [1, 2, 3] }, { points: [1, 2, 3] });
   assert.equal(
     bn.log.some(([op]) => op === 'chart'),
     false,
   );
-  applyUpdatedProps(state, bn, chart, 'Chart', { points: [1, 2, 3] }, { points: [4, 5] });
+  applyUpdatedProps(state, bn, chart, 'bake-chart', { points: [1, 2, 3] }, { points: [4, 5] });
   assert.ok(bn.log.some(([op, pts]) => op === 'chart' && pts.length === 2));
+
+  // Point data on a different custom view belongs to that view, never the chart host.
+  const other = {};
+  Object.assign(state.getMeta(other), { kind: TAG_ID.Custom, customType: 201 });
+  bn.log.length = 0;
+  applyInitialOrHydratedProps(state, bn, other, 'bake-custom', { points: [1, 2] });
+  applyUpdatedProps(state, bn, other, 'bake-custom', { points: [1, 2] }, { points: [3, 4] });
+  assert.equal(
+    bn.log.some(([op]) => op === 'chart'),
+    false,
+  );
 
   // Modal open/close transitions
   const modal = {};
@@ -242,7 +254,7 @@ test('direct reconciler forwards dir attr, skips HTML width/height overridden by
 
   // `dir` attribute forwards on initial mount, updates dynamically, and clears when removed
   const dirNode = {};
-  applyInitialOrHydratedProps(state, bn, dirNode, 'div', { dir: 'rtl', style: { paddingInlineStart: 24 } });
+  applyInitialOrHydratedProps(state, bn, dirNode, 'bake-container', { dir: 'rtl', style: { paddingInlineStart: 24 } });
   assert.ok(bn.log.some(([op, k, v]) => op === 'attr' && k === 'dir' && v === 'rtl'));
   assert.ok(bn.log.some(([op, k, v]) => op === 'attr' && k === 'style' && v === 'padding-inline-start:24px;'));
 
@@ -251,7 +263,7 @@ test('direct reconciler forwards dir attr, skips HTML width/height overridden by
     state,
     bn,
     dirNode,
-    'div',
+    'bake-container',
     { dir: 'rtl', style: { paddingInlineStart: 24 } },
     { dir: 'ltr', style: { paddingInlineStart: 24 } },
   );
@@ -262,7 +274,7 @@ test('direct reconciler forwards dir attr, skips HTML width/height overridden by
     state,
     bn,
     dirNode,
-    'div',
+    'bake-container',
     { dir: 'ltr', style: { paddingInlineStart: 24 } },
     { style: { paddingInlineStart: 24 } },
   );
@@ -271,7 +283,7 @@ test('direct reconciler forwards dir attr, skips HTML width/height overridden by
   // `<img width={24} height={24} style={{ inlineSize: 48 }} />` does not inject numeric STYLE_KEY.width
   const imgLogical = {};
   bn.log.length = 0;
-  applyInitialOrHydratedProps(state, bn, imgLogical, 'img', {
+  applyInitialOrHydratedProps(state, bn, imgLogical, 'bake-image', {
     width: 24,
     height: 24,
     style: { inlineSize: 48 },
@@ -290,7 +302,7 @@ test('direct reconciler forwards dir attr, skips HTML width/height overridden by
 
   const imgFrozen = {};
   bn.log.length = 0;
-  applyInitialOrHydratedProps(state, bn, imgFrozen, 'img', { width: 32, style: frozenStyle });
+  applyInitialOrHydratedProps(state, bn, imgFrozen, 'bake-image', { width: 32, style: frozenStyle });
   assert.ok(bn.log.some(([op, k, v]) => op === 'style' && k === STYLE_KEY.width && v === 32));
   assert.equal(cachedBefore.has(STYLE_KEY.width), false);
   assert.equal(encodePropsStyles({ style: frozenStyle }).has(STYLE_KEY.width), false);

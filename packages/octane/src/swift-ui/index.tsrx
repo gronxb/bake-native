@@ -628,7 +628,7 @@ export function BakeView(props) @{
     <div class={props.class} style={props.style}>{props.children}</div>
   } @else {
     <swiftui-bakeview>
-      <div class={props.class} style={props.style}>{props.children}</div>
+      <bake-container class={props.class} style={props.style}>{props.children}</bake-container>
     </swiftui-bakeview>
   }
 }

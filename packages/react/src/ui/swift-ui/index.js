@@ -155,7 +155,7 @@ export function BakeView({ children, class: cssClass, className = cssClass, styl
     children: createElement(
       InSwiftHost.Provider,
       { value: false },
-      createElement('div', { className, style }, children),
+      createElement('bake-container', { className, style }, children),
     ),
   });
 }

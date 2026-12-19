@@ -22,7 +22,11 @@ async function check(source: string) {
 }
 
 test('native host event checks follow JSX and createElement prop objects, aliases and nested spreads', async () => {
-  for (const expr of ['<button {...props} />', "createElement('button', props)", '<button {...{...props}} />']) {
+  for (const expr of [
+    '<bake-container {...props} />',
+    "createElement('bake-container', props)",
+    '<bake-container {...{...props}} />',
+  ]) {
     assert.deepEqual(
       await check(`
       const original = { onClick: e => e.target.matches('x') };
@@ -40,7 +44,7 @@ test('last assignment wins per event while other spread handlers remain active',
     const props = {onClick: e => e.target.matches('x'), onPointerUp: e => e.target.closest('a')};
     const other = { ...props, onClick: () => null };
     export function App() {
-      return <button onPointerUp={e => e.target.querySelector('a')} {...other} />;
+      return <bake-container onPointerUp={e => e.target.querySelector('a')} {...other} />;
     }
   `),
     ['closest'],
@@ -48,7 +52,7 @@ test('last assignment wins per event while other spread handlers remain active',
   assert.deepEqual(
     await check(`
     const props = {onClick: e => e.target.matches('x')};
-    export function App() { return <button {...props} onClick={() => null} />; }
+    export function App() { return <bake-container {...props} onClick={() => null} />; }
   `),
     [],
   );
@@ -59,7 +63,7 @@ test('conditional spreads do not hide a handler when one branch leaves it intact
     await check(`
     const safe = {onClick: () => null};
     export function App({enabled}) {
-      return <button onClick={e => e.target.matches('x')} {...(enabled ? safe : {})} />;
+      return <bake-container onClick={e => e.target.matches('x')} {...(enabled ? safe : {})} />;
     }
   `),
     ['matches'],
@@ -73,8 +77,8 @@ test('an optional spread reached through a memo or field may leave the first han
     'obj.override',
   ]) {
     for (const expr of [
-      '<button onClick={bad} {...overlay} />',
-      "createElement('button', {onClick: bad, ...overlay})",
+      '<bake-container onClick={bad} {...overlay} />',
+      "createElement('bake-container', {onClick: bad, ...overlay})",
     ]) {
       assert.deepEqual(
         await check(`

@@ -100,7 +100,7 @@ test('a prop a view does not have is left out', () => {
         alt: 'Cover',
       },
     ],
-    ['button', { style: created(batches[0])[3][1].style, type: 'button' }],
+    ['bake-container', { style: created(batches[0])[3][1].style, role: 'button', accessibilityRole: 'button' }],
   ]);
   assert.deepEqual(events(batches[0]), ['click']);
   assert.equal(ref.current, null, 'only a View takes the ref');

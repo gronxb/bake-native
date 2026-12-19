@@ -160,7 +160,7 @@ test('the web bundle includes both View paths and the other twelve aliases', () 
     <scroll-view><input /><switch /><slider /><spinner /></scroll-view>
     <list data={[]} itemHeight={40} renderItem={() => null} />
     <modal visible={false}><svg><path d="M0 0" /></svg></modal>
-    <webview html="Hello" /><custom customTypeId={42} />
+    <webview html="Hello" /><custom customTypeId={142} />
   </view>`),
   );
   const out = join(root, 'dist');

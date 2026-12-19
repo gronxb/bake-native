@@ -35,7 +35,7 @@ export const HOST_TAGS = {
   SafeAreaView: 'bake-container',
   Text: 'bake-text',
   Image: 'bake-image',
-  Pressable: 'button',
+  Pressable: 'bake-container',
 };
 
 function walk(node: any, visit: any, parent?: any, key?: any) {
@@ -147,6 +147,7 @@ export function hostCallEdits(program) {
       view === 'Pressable' &&
       props.properties.some((p) => {
         const k = name(p);
+        if (k === 'onLongPress') return true;
         if (k === 'style') {
           return (
             p.value.type !== 'ObjectExpression' && p.value.type !== 'ArrayExpression' && p.value.type !== 'Literal'

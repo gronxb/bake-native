@@ -135,16 +135,16 @@ function CssTabBar(p) {
   return h(
     Fragment,
     null,
-    h('div', { className: 'bake-ui-tabbar-space' + suffix }),
+    h(web ? 'div' : 'bake-container', { className: 'bake-ui-tabbar-space' + suffix }),
     h(
-      'nav',
+      web ? 'nav' : 'bake-container',
       { className: 'bake-ui-tabbar' + suffix, role: 'tablist', style: { backgroundColor: p.backgroundColor } },
       (p.tabs ?? []).map((t) => {
         const selected = t.id === p.selected;
         const icon = tabIcon(t);
         const color = selected ? (p.tintColor ?? '#007aff') : (p.inactiveTintColor ?? '#8e8e93');
         return h(
-          'div',
+          web ? 'div' : 'bake-container',
           {
             key: t.id,
             className: 'bake-ui-tab' + (t.disabled ? ' bake-ui-disabled' : ''),
@@ -160,8 +160,10 @@ function CssTabBar(p) {
             { className: 'bake-ui-tab-icon', width: 24, height: 24, viewBox: '0 0 24 24' },
             h('path', { d: (selected ? icon.selectedIconPath : undefined) ?? icon.iconPath ?? '', fill: color }),
           ),
-          labeled && h('span', { className: 'bake-ui-tab-label' }, tabLabel(t)),
-          t.badge != null && t.badge !== '' && h('span', { className: 'bake-ui-badge' }, String(t.badge)),
+          labeled && h(web ? 'span' : 'bake-text', { className: 'bake-ui-tab-label' }, tabLabel(t)),
+          t.badge != null &&
+            t.badge !== '' &&
+            h(web ? 'span' : 'bake-text', { className: 'bake-ui-badge' }, String(t.badge)),
         );
       }),
     ),

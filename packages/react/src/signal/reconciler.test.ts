@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  CUSTOM_TYPE,
   computeHbcIdentity,
   createMockHost,
   encodeBaked,
@@ -76,10 +77,35 @@ test('hydrateRoot adopts baked tree with viewsCreatedOnAdopt === 0 and dispatche
   // Phase 3: Dispatch press event -> updates text directly in place without creating nodes
   const pressNode = bakerBn.root().children[0].children[0];
   const txtNode = pressNode.children[0];
+  assert.equal(pressNode.kind, TAG_ID.View);
+  assert.equal(pressNode.attrs.get('role'), 'button');
   assert.equal(txtNode.text, 'Count: 0');
   assert.equal(live.dispatch(liveBn.key(pressNode), 'press', 0), 1);
   assert.equal(txtNode.text, 'Count: 1');
   assert.equal(liveBn._stats.nodesCreated, 0);
+});
+
+test('a dynamic Pressable uses a View on an injected host and respects disabled updates', () => {
+  const bn = createMockHost();
+  const renderer = createRenderer(bn);
+  const root = renderer.createRoot();
+  let presses = 0;
+  const action = (disabled: boolean) =>
+    React.createElement(Pressable, {
+      disabled,
+      onPress: () => presses++,
+      style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }),
+    });
+  root.render(action(false));
+  const node = bn.root().children[0];
+  assert.equal(node.kind, TAG_ID.View);
+  assert.equal(node.attrs.get('role'), 'button');
+  renderer.dispatch(bn.key(node), 'press', 0);
+  assert.equal(presses, 1);
+  root.render(action(true));
+  assert.equal(bn.root().children[0], node);
+  renderer.dispatch(bn.key(node), 'press', 0);
+  assert.equal(presses, 1);
 });
 
 test('hydrateRoot structural mismatch falls back cleanly via clearContainer', () => {
@@ -91,7 +117,7 @@ test('hydrateRoot structural mismatch falls back cleanly via clearContainer', ()
   const liveBn = createMockHost({ initialTree: bakerBn.root() });
   globalThis.__bn = liveBn;
   const live = createRenderer(liveBn);
-  live.hydrateRoot(React.createElement('div', null, React.createElement('span', null, 'New structure')), {
+  live.hydrateRoot(React.createElement('bake-scroll', null, React.createElement('bake-text', null, 'New structure')), {
     onRecoverableError() {},
   });
 
@@ -99,7 +125,7 @@ test('hydrateRoot structural mismatch falls back cleanly via clearContainer', ()
   assert.ok(liveBn._stats.nodesCreated > 0, 'fresh nodes created after fallback');
 });
 
-test('RN drop-in APIs: StyleSheet, List per-slot onBind/onUnbind, Switch, TextInput, Modal, mixed Web+RN', () => {
+test('RN drop-in APIs: StyleSheet, List per-slot onBind/onUnbind, Switch, TextInput, Modal, mixed primitives and host bindings', () => {
   const bn = createMockHost();
   globalThis.__bn = bn;
   const renderer = createRenderer(bn);
@@ -122,11 +148,11 @@ test('RN drop-in APIs: StyleSheet, List per-slot onBind/onUnbind, Switch, TextIn
     const isActive = true;
     return React.createElement(
       SafeAreaView,
-      { style: [styles.box, isActive && styles.active] },
+      { edges: [], style: [styles.box, isActive && styles.active] },
       React.createElement(
-        'div',
+        'bake-container',
         { className: 'web-card', style: { paddingVertical: 8 } },
-        React.createElement('span', null, 'Mixed Web'),
+        React.createElement('bake-text', null, 'Mixed Web'),
       ),
       React.createElement(TextInput, {
         placeholder: 'Search',
@@ -166,13 +192,13 @@ test('RN drop-in APIs: StyleSheet, List per-slot onBind/onUnbind, Switch, TextIn
   renderer.createRoot().render(React.createElement(Screen));
 
   const root = bn.root().children[0];
-  assert.equal(root.kind, TAG_ID.SafeAreaView);
+  assert.equal(root.kind, TAG_ID.View);
   assert.equal(root.styles.get(STYLE_KEY.paddingLeft).value, 12);
   assert.equal(root.styles.get(STYLE_KEY.backgroundColor).value, 0xff2563eb);
 
-  // Web div child coexists with RN inline style
+  // Primitive child coexists with RN inline style
   const webDiv = root.children[0];
-  assert.equal(webDiv.kind, TAG_ID.div);
+  assert.equal(webDiv.kind, TAG_ID.View);
   assert.equal(webDiv.className, 'web-card');
   assert.equal(webDiv.styles.get(STYLE_KEY.paddingTop).value, 8);
 
@@ -261,7 +287,7 @@ test('reconciler DOM event bubbling, target/currentTarget, JSON keydown, submit,
     const formRef = useRef(null);
     const fieldRef = useRef(null);
     return React.createElement(
-      'form',
+      'bake-container',
       {
         id: 'login-form',
         ref: (el) => {
@@ -302,7 +328,7 @@ test('reconciler DOM event bubbling, target/currentTarget, JSON keydown, submit,
           });
         },
       },
-      React.createElement('input', {
+      React.createElement('bake-textinput', {
         id: 'email-field',
         type: 'email',
         defaultValue: 'init',
@@ -349,8 +375,8 @@ test('reconciler DOM event bubbling, target/currentTarget, JSON keydown, submit,
           });
         },
       }),
-      React.createElement('input', {
-        type: 'checkbox',
+      React.createElement('bake-custom', {
+        customTypeId: CUSTOM_TYPE.Checkbox,
         onChange: (e) => {
           log.push({ at: 'check:change', checked: e.target.checked, currentChecked: e.currentTarget.checked });
         },
@@ -384,7 +410,7 @@ test('reconciler DOM event bubbling, target/currentTarget, JSON keydown, submit,
     sameTarget: true,
     sameCurrent: true,
     type: 'email',
-    tagName: 'INPUT',
+    tagName: 'BAKE-TEXTINPUT',
   });
   assert.deepEqual(log[1], {
     at: 'form:focus',
@@ -394,7 +420,7 @@ test('reconciler DOM event bubbling, target/currentTarget, JSON keydown, submit,
     currentId: 'login-form',
     datasetRole: 'primary',
     attrTestId: 'form',
-    tagName: 'FORM',
+    tagName: 'BAKE-CONTAINER',
   });
   // currentTarget MUST be null after dispatch completes
   assert.equal(capturedPostDispatch[0].currentTarget, null);
@@ -478,7 +504,7 @@ test('reconciler onLayout flushes after commit and chains globalThis.__bnOnViewp
     const layouts = [];
 
     function Stage() {
-      return React.createElement('div', {
+      return React.createElement('bake-container', {
         onLayout: (e: any) =>
           layouts.push({ x: e.x, y: e.y, width: e.width, height: e.height, native: e.nativeEvent.layout }),
       } as any);
@@ -528,7 +554,7 @@ test('reconciler forwards inline CSS env()/calc()/max()/min()/clamp()/var() via 
   const renderer = createRenderer(bn);
 
   function SafeScreen({ inset }) {
-    return React.createElement('div', {
+    return React.createElement('bake-container', {
       style: inset
         ? {
             flex: 1,
@@ -575,24 +601,27 @@ test('reconciler forwards inline CSS env()/calc()/max()/min()/clamp()/var() via 
   assert.equal(divNode.styles.get(STYLE_KEY.color).value, 0xff111111);
 });
 
-test('resizing a textarea updates its row count without replacing the input', () => {
+test('resizing a multiline TextInput updates its row count without replacing the input', () => {
   const bn = createMockHost();
   const root = createRenderer(bn).createRoot();
-  root.render(React.createElement('textarea', { rows: 3 }));
+  root.render(React.createElement('bake-textinput', { multiline: true, rows: 3 }));
   const field = bn.root().children[0];
+  assert.equal(field.kind, TAG_ID.TextInput);
+  assert.equal(field.attrs.get('multiline'), 'true');
+  assert.equal(JSON.parse(field.customPayload).multiline, true);
   assert.equal(field.attrs.get('rows'), '3');
-  root.render(React.createElement('textarea', { rows: 1 }));
+  root.render(React.createElement('bake-textinput', { multiline: true, rows: 1 }));
   assert.equal(field.attrs.get('rows'), '1');
 });
 
-test('controlled text <input value onChange> receives keystrokes on input events without duplicate blur change', () => {
+test('controlled TextInput with onChange receives keystrokes on input events without duplicate blur change', () => {
   const bn = createMockHost();
   const renderer = createRenderer(bn);
   const seen = [];
 
   function CodeForm() {
     const [code, setCode] = React.useState('');
-    return React.createElement('input', {
+    return React.createElement('bake-textinput', {
       value: code,
       placeholder: '000000',
       onChange: (e) => {
@@ -716,15 +745,15 @@ test('hydrateRoot emits diagnostic warning on text/kind/extra-sibling mismatch a
   const bakerKind = createMockHost();
   createRenderer(bakerKind)
     .createRoot()
-    .render(React.createElement('div', null, React.createElement('p', null, 'Same')));
+    .render(React.createElement('bake-container', null, React.createElement('bake-text', null, 'Same')));
   const liveKind = createMockHost({ initialTree: bakerKind.root() });
-  createRenderer(liveKind).hydrateRoot(React.createElement('span', null, 'Same'), {
+  createRenderer(liveKind).hydrateRoot(React.createElement('bake-text', null, 'Same'), {
     onRecoverableError() {},
   });
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Hydration mismatch/i);
-  assert.match(warnings[0], /span/);
-  assert.match(warnings[0], /div/);
+  assert.match(warnings[0], /Text/);
+  assert.match(warnings[0], /View/);
 
   // 4. Extra baked sibling pruned -> warns
   warnings.length = 0;
@@ -746,14 +775,14 @@ test('hydrateRoot emits diagnostic warning on text/kind/extra-sibling mismatch a
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Hydration mismatch/i);
 
-  // 5. Text instance mismatch inside non-text container (<div>Hello</div> vs <div>World</div>)
+  // 5. Text instance mismatch inside non-text container (<bake-container>Hello</bake-container> vs <bake-container>World</bake-container>)
   warnings.length = 0;
   const bakerTextInst = createMockHost();
   createRenderer(bakerTextInst)
     .createRoot()
-    .render(React.createElement('div', null, 'Loading...'));
+    .render(React.createElement('bake-container', null, 'Loading...'));
   const liveTextInst = createMockHost({ initialTree: bakerTextInst.root() });
-  createRenderer(liveTextInst).hydrateRoot(React.createElement('div', null, 'Ready'));
+  createRenderer(liveTextInst).hydrateRoot(React.createElement('bake-container', null, 'Ready'));
   assert.equal(bakerTextInst.root().children[0].children[0].text, 'Ready');
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Loading\.\.\./);
@@ -797,7 +826,7 @@ test('hydrateRoot emits diagnostic warning on text/kind/extra-sibling mismatch a
       View,
       null,
       React.createElement(Text, null, 'First'),
-      React.createElement('button', null, 'Extra'),
+      React.createElement('bake-container', null, 'Extra'),
     ),
     { onRecoverableError() {} },
   );

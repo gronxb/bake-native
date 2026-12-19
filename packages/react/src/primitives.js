@@ -1,3 +1,4 @@
+import { useNativeHost } from './host-target.js';
 import { createContext, createElement, useContext, useEffect, useRef, useState } from 'react';
 import { imageFit, imageSource, safeAreaStyle, viewRefCallback } from '@bake-native/core/host';
 import { checked } from './checked.js';
@@ -271,9 +272,12 @@ function imageHost(props) {
 }
 
 // Without its layout observer, which is a hook on the web.
-function pressableAttributes(props) {
+function pressableAttributes(props, direct = false) {
   const host = attributes(pressable, props);
-  host.type = 'button';
+  if (direct) {
+    host.role ??= 'button';
+    host.accessibilityRole = host.role;
+  } else host.type = 'button';
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   if (typeof disabled === 'boolean') {
@@ -304,7 +308,7 @@ function pressableAttributes(props) {
 }
 
 function pressableHost(props) {
-  const host = pressableAttributes(props);
+  const host = pressableAttributes(props, true);
   if (props.onLayout != null) nativeLayout(host, props.onLayout);
   return host;
 }
@@ -355,12 +359,9 @@ function useWebView(props) {
   return host;
 }
 
-const isDirectBn = () => typeof globalThis.__bn !== 'undefined';
-
 export const View = /* @__PURE__ */ primitive(
   function View(props) {
-    if (native) return createElement(viewTag, viewHost(props));
-    if (isDirectBn()) return createElement('bake-container', viewHost(props));
+    if (useNativeHost()) return createElement('bake-container', viewHost(props));
     return createElement(viewTag, useWebView(props), props.children);
   },
   viewHost,
@@ -368,13 +369,7 @@ export const View = /* @__PURE__ */ primitive(
 );
 
 export const SafeAreaView = /* @__PURE__ */ primitive(function SafeAreaView(props) {
-  if (native) return createElement(viewTag, safeAreaHost(props));
-  if (isDirectBn()) {
-    const { edges, ...viewProps } = props;
-    const host = viewHost(viewProps);
-    if (edges !== undefined) host.style = safeAreaStyle(host.style, edges);
-    return createElement('SafeAreaView', host);
-  }
+  if (useNativeHost()) return createElement('bake-container', safeAreaHost(props));
   const { edges, ...viewProps } = props;
   const host = useWebView(viewProps);
   host.style = safeAreaStyle(host.style, edges);
@@ -384,7 +379,7 @@ export const SafeAreaView = /* @__PURE__ */ primitive(function SafeAreaView(prop
 // Animated variants attach their writer to the same element, preserving inline
 // text nesting and image sizing without exposing refs on the plain primitives.
 function useTextElement(props, writer) {
-  if (native || isDirectBn()) {
+  if (useNativeHost()) {
     const host = textHost(props);
     if (writer) host.ref = viewRefCallback(writer);
     return createElement('bake-text', host);
@@ -422,7 +417,7 @@ export function WritableText({ ref, ...props }) {
 export function WritableImage({ ref, ...props }) {
   const host = imageHost(props);
   host.ref = viewRefCallback(ref);
-  return createElement(native || isDirectBn() ? 'bake-image' : imageTag, host);
+  return createElement(useNativeHost() ? 'bake-image' : imageTag, host);
 }
 
 export const Text = /* @__PURE__ */ primitive(
@@ -434,7 +429,7 @@ export const Text = /* @__PURE__ */ primitive(
 );
 
 export const Image = /* @__PURE__ */ primitive(function Image(props) {
-  return createElement(native || isDirectBn() ? 'bake-image' : imageTag, imageHost(props));
+  return createElement(useNativeHost() ? 'bake-image' : imageTag, imageHost(props));
 }, imageHost);
 
 function PressableDynamic(props) {
@@ -451,7 +446,7 @@ function PressableDynamic(props) {
   const resolvedStyle = typeof props.style === 'function' ? props.style({ pressed }) : props.style;
   const resolvedChildren = typeof props.children === 'function' ? props.children({ pressed }) : props.children;
   const nextProps = { ...props, style: resolvedStyle, children: resolvedChildren };
-  const direct = native || isDirectBn();
+  const direct = useNativeHost();
   const host = direct ? pressableHost(nextProps) : pressableAttributes(nextProps);
   const disabled = host.disabled === true;
   const origClick = host.onClick;
@@ -494,7 +489,7 @@ function PressableDynamic(props) {
   host.onPointerCancel = cancelPointer;
   host.onPointerLeave = cancelPointer;
   if (!direct) useHostLayout(host, props.onLayout);
-  return createElement(isDirectBn() && !native ? 'Pressable' : 'button', host);
+  return createElement(direct ? 'bake-container' : 'button', host);
 }
 
 export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
@@ -505,8 +500,7 @@ export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
   ) {
     return createElement(PressableDynamic, props);
   }
-  if (native) return createElement('button', pressableHost(props));
-  if (isDirectBn()) return createElement('Pressable', pressableHost(props));
+  if (useNativeHost()) return createElement('bake-container', pressableHost(props));
   const host = pressableAttributes(props);
   useHostLayout(host, props.onLayout);
   return createElement('button', host);

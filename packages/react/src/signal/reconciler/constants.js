@@ -27,6 +27,8 @@ export const PASSTHROUGH_ATTRS = [
   'defaultValue',
   'placeholder',
   'rows',
+  'multiline',
+  'numberOfLines',
   'disabled',
   'checked',
   'readOnly',

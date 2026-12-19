@@ -1,3 +1,4 @@
+import { CUSTOM_TYPE } from '@bake-native/core/host';
 import assert from 'node:assert/strict';
 import { onTestFinished, test } from 'vitest';
 import {
@@ -53,7 +54,7 @@ test('the baked commit matches the first live frame before refs, layout and pass
         lifecycle.push('cleanup');
       };
     }, []);
-    return h('div', { ref }, String(count));
+    return h('bake-container', { ref }, String(count));
   }
 
   const first = root.prepare(Screen, {}).batch;
@@ -74,7 +75,7 @@ test('the baked commit matches the first live frame before refs, layout and pass
 test('a boolean on an aria- or data- attribute is sent as its text, as react-dom writes it', () => {
   const { root, batches } = nativeRoot();
   function Screen({ open }) {
-    return h('button', { 'aria-expanded': open, 'data-open': open, disabled: open, hidden: false }, 'Menu');
+    return h('bake-container', { 'aria-expanded': open, 'data-open': open, disabled: open, hidden: false }, 'Menu');
   }
   root.render(Screen, { open: true });
   const props = () => batches.at(-1).commands.find((c) => c.props && 'aria-expanded' in c.props).props;
@@ -105,7 +106,7 @@ test('the optional native commit finishes after batch submission and before Reac
     useLayoutEffect(() => {
       calls.push('layout effect ' + width);
     }, [width]);
-    return h('div', { style: { width } });
+    return h('bake-container', { style: { width } });
   }
   root.prepare(Screen, { width: 10 });
   assert.deepEqual(calls, []);
@@ -129,15 +130,15 @@ test("onChange of a text field, textarea or range is on input, as React DOM's; a
   const on = (name) => (e) => calls.push(name + ':' + e.value);
   function Screen() {
     return h(
-      'main',
+      'bake-container',
       {},
-      h('input', { id: 'text', onChange: on('text') }),
-      h('input', { id: 'search', type: 'search', onInput: on('search-input'), onChange: on('search-change') }),
-      h('textarea', { id: 'area', onChange: on('area') }),
-      h('input', { id: 'range', type: 'range', onChange: on('range') }),
-      h('input', { id: 'box', type: 'checkbox', onChange: on('box') }),
-      h('input', { id: 'radio', type: 'radio', onChange: on('radio') }),
-      h('select', { id: 'pick', onChange: on('pick') }),
+      h('bake-textinput', { id: 'text', onChange: on('text') }),
+      h('bake-textinput', { id: 'search', type: 'search', onInput: on('search-input'), onChange: on('search-change') }),
+      h('bake-textinput', { multiline: true, id: 'area', onChange: on('area') }),
+      h('bake-slider', { id: 'range', onChange: on('range') }),
+      h('bake-custom', { id: 'box', customTypeId: CUSTOM_TYPE.Checkbox, onChange: on('box') }),
+      h('bake-custom', { id: 'radio', customTypeId: CUSTOM_TYPE.Radio, onChange: on('radio') }),
+      h('bake-custom', { customTypeId: CUSTOM_TYPE.Select, id: 'pick', onChange: on('pick') }),
     );
   }
   root.render(Screen, {});
@@ -166,13 +167,21 @@ test('React checkbox and radio bind onClick independently of onChange', () => {
   const calls = [];
   function Screen() {
     return h(
-      'main',
+      'bake-container',
       {},
-      h('input', { id: 'cb-click', type: 'checkbox', onClick: (e) => calls.push('cb:' + e.target.checked) }),
-      h('input', { id: 'radio-click', type: 'radio', onClick: (e) => calls.push('radio:' + e.target.checked) }),
-      h('input', {
+      h('bake-custom', {
+        id: 'cb-click',
+        customTypeId: CUSTOM_TYPE.Checkbox,
+        onClick: (e) => calls.push('cb:' + e.target.checked),
+      }),
+      h('bake-custom', {
+        id: 'radio-click',
+        customTypeId: CUSTOM_TYPE.Radio,
+        onClick: (e) => calls.push('radio:' + e.target.checked),
+      }),
+      h('bake-custom', {
         id: 'cb-both',
-        type: 'checkbox',
+        customTypeId: CUSTOM_TYPE.Checkbox,
         onClick: () => calls.push('both:click'),
         onChange: () => calls.push('both:change'),
       }),
@@ -200,11 +209,11 @@ test('keyed siblings move or insert in order; removed descendants and stale nati
   const calls = [];
   function Screen({ items, label }) {
     return h(
-      'main',
+      'bake-container',
       {},
       items.map((key) =>
         h(
-          'button',
+          'bake-container',
           {
             key,
             id: key,
@@ -244,13 +253,13 @@ test('keyed row rotations keep the same handles and move the shorter block of si
   const rows = Array.from({ length: 1000 }, (_, i) => i);
   function Screen({ rows }) {
     return h(
-      'main',
+      'bake-container',
       {},
-      rows.map((key) => h('input', { key, id: String(key), ref: key === 999 ? ref : null })),
+      rows.map((key) => h('bake-textinput', { key, id: String(key), ref: key === 999 ? ref : null })),
     );
   }
   root.render(Screen, { rows });
-  const initial = batches[0].commands.filter((c) => c.op === 'create' && c.type === 'input');
+  const initial = batches[0].commands.filter((c) => c.op === 'create' && c.type === 'bake-textinput');
   const id = (key) => initial[key].id;
   const order = initial.map((c) => c.id);
 
@@ -289,7 +298,7 @@ test('native deliveries in one propagation scope see the same state and commit o
       seen.push(value);
       setValue((v) => v + 1);
     };
-    return h('div', { onClick: bump }, h('button', { onClick: bump }, String(value)));
+    return h('bake-container', { onClick: bump }, h('bake-container', { onClick: bump }, String(value)));
   }
   root.render(Screen, {});
   const ids = batches[0].commands.filter((c) => c.op === 'event').map((c) => c.listener.id);
@@ -307,17 +316,17 @@ test('Suspense bakes the synchronous fallback and hides and reveals existing con
   const pending = new Promise(() => {});
   function Body({ ready }) {
     if (!ready) use(pending);
-    return h('section', {}, 'Content');
+    return h('bake-container', {}, 'Content');
   }
   function Screen({ ready = false }) {
-    return h(Suspense, { fallback: h('span', {}, 'Loading') }, h(Body, { ready }));
+    return h(Suspense, { fallback: h('bake-text', {}, 'Loading') }, h(Body, { ready }));
   }
   const first = root.prepare(Screen, {}).batch;
   root.render(Screen, {});
   assert.deepEqual(first, batches[0]);
   assert.ok(first.commands.some((c) => c.type === '#text' && c.props.value === 'Loading'));
   root.render(Screen, { ready: true });
-  const content = batches[1].commands.find((c) => c.type === 'section').id;
+  const content = batches[1].commands.find((c) => c.type === 'bake-container').id;
   root.render(Screen, {});
   assert.ok(batches[2].commands.some((c) => c.op === 'visibility' && c.id === content && c.state === 'hidden'));
   root.render(Screen, { ready: true });
@@ -335,10 +344,10 @@ test('an empty, suspended or broken first screen fails without emitting native c
       }, {}),
     /missing bundle data/,
   );
-  const invalidEvent = () => h('button', { onClick: 'invalid' }, 'Save');
+  const invalidEvent = () => h('bake-container', { onClick: 'invalid' }, 'Save');
   assert.throws(() => root.prepare(invalidEvent, {}), /supported event handler for onClick/);
   assert.throws(() => root.render(invalidEvent, {}), /supported event handler for onClick/);
-  assert.throws(() => root.prepare(() => h('section', { title: () => 'text' }), {}), /serializable value/);
+  assert.throws(() => root.prepare(() => h('bake-container', { title: () => 'text' }), {}), /serializable value/);
   assert.deepEqual(batches, []);
 });
 
@@ -409,7 +418,7 @@ test('an update is skipped, sent whole or marked transform-only as the two separ
   for (const other of others)
     for (const style of styles) propsOf.push(() => ({ ...other, style: plain(style) ? { ...(style as any) } : style }));
   const attrs = (props) => Object.fromEntries(Object.entries(props).filter(([, value]) => value !== undefined));
-  const Screen = ({ k, p }) => h('div', { key: k, ...p });
+  const Screen = ({ k, p }) => h('bake-container', { key: k, ...p });
   let k = 0;
   let skipped = 0;
   let marked = 0;
@@ -448,7 +457,7 @@ test('an update is skipped, sent whole or marked transform-only as the two separ
       assert.equal(batches[0].commands[0].props.style, b.style, name);
       assert.equal(calls.length, 1, name);
       const [type, previous, props, changed, onlyTransform] = calls[0];
-      assert.deepEqual([type, previous, changed], ['div', before, undefined], name);
+      assert.deepEqual([type, previous, changed], ['bake-container', before, undefined], name);
       assert.equal(props, batches[0].commands[0].props, name);
       // host-runtime.js marks the update when the value is one `set-transform` carries.
       assert.equal(
@@ -468,7 +477,7 @@ test('an update is skipped, sent whole or marked transform-only as the two separ
 // child, with the same ids and commands as before (`main > p.x > text`, `i > "tail"` after it).
 function textSteps(steps: any, perStep?: any) {
   const { root, batches } = nativeRoot();
-  const Screen = ({ c }) => h('main', {}, h('p', { className: 'x' }, c), h('i', {}, 'tail'));
+  const Screen = ({ c }) => h('bake-container', {}, h('bake-text', { className: 'x' }, c), h('bake-text', {}, 'tail'));
   const out = [];
   for (const c of steps) {
     const before = batches.length;
@@ -497,49 +506,53 @@ function textSteps(steps: any, perStep?: any) {
   return out;
 }
 const firstText = (value) => [
-  'create 1 main',
+  'create 1 bake-container',
   'insert 1 in null',
-  'create 2 p',
+  'create 2 bake-text',
   'insert 2 in 1',
   `create 3 #text ${value}`,
   'insert 3 in 2',
-  'create 4 i',
+  'create 4 bake-text',
   'insert 4 in 1',
   'create 5 #text tail',
   'insert 5 in 4',
 ];
 const noText = [
-  'create 1 main',
+  'create 1 bake-container',
   'insert 1 in null',
-  'create 2 p',
+  'create 2 bake-text',
   'insert 2 in 1',
-  'create 3 i',
+  'create 3 bake-text',
   'insert 3 in 1',
   'create 4 #text tail',
   'insert 4 in 3',
 ];
 
 test('a string child becomes an element and the element a string again', () => {
-  assert.deepEqual(textSteps(['abc', h('b', {}, 'x'), 'def']), [
+  assert.deepEqual(textSteps(['abc', h('bake-text', {}, 'x'), 'def']), [
     firstText('abc'),
-    ['remove 3 from 2', 'destroy 3', 'create 6 b', 'insert 6 in 2', 'create 7 #text x', 'insert 7 in 6'],
+    ['remove 3 from 2', 'destroy 3', 'create 6 bake-text', 'insert 6 in 2', 'create 7 #text x', 'insert 7 in 6'],
     ['remove 6 from 2', 'destroy 7', 'destroy 6', 'create 8 #text def', 'insert 8 in 2'],
   ]);
 });
 
 test('an element child becomes a string and the string elements again', () => {
-  const [first, ...rest] = textSteps([h('b', {}, 'x'), 'abc', [h('b', { key: 1 }, 'y'), h('u', { key: 2 })]]);
-  assert.deepEqual(first.slice(4, 8), ['create 3 b', 'insert 3 in 2', 'create 4 #text x', 'insert 4 in 3']);
+  const [first, ...rest] = textSteps([
+    h('bake-text', {}, 'x'),
+    'abc',
+    [h('bake-text', { key: 1 }, 'y'), h('bake-text', { key: 2 })],
+  ]);
+  assert.deepEqual(first.slice(4, 8), ['create 3 bake-text', 'insert 3 in 2', 'create 4 #text x', 'insert 4 in 3']);
   assert.deepEqual(rest, [
     ['remove 3 from 2', 'destroy 4', 'destroy 3', 'create 7 #text abc', 'insert 7 in 2'],
     [
       'remove 7 from 2',
       'destroy 7',
-      'create 8 b',
+      'create 8 bake-text',
       'insert 8 in 2',
       'create 9 #text y',
       'insert 9 in 8',
-      'create 10 u',
+      'create 10 bake-text',
       'insert 10 in 2',
     ],
   ]);
@@ -583,7 +596,7 @@ test('a conditional string child: null, undefined and false remove the text node
 test('between several children and one string the text node is replaced, as React DOM sets textContent', () => {
   // The removal and the new text node go in one batch: no frame shows the element empty.
   const batchesPerStep = [];
-  assert.deepEqual(textSteps([['a', h('b', { key: 'b' })], 'a', ['a', 'b']], batchesPerStep).slice(1), [
+  assert.deepEqual(textSteps([['a', h('bake-text', { key: 'b' })], 'a', ['a', 'b']], batchesPerStep).slice(1), [
     ['remove 3 from 2', 'destroy 3', 'remove 4 from 2', 'destroy 4', 'create 7 #text a', 'insert 7 in 2'],
     ['remove 7 from 2', 'destroy 7', 'create 8 #text a', 'insert 8 in 2', 'create 9 #text b', 'insert 9 in 2'],
   ]);
@@ -594,7 +607,7 @@ test('props with the same values as before send nothing; a new handler is the on
   const { root, batches } = nativeRoot();
   const calls = [];
   const style = { color: 'red' };
-  const Screen = ({ label, onClick }) => h('button', { className: 'b', style, onClick }, label);
+  const Screen = ({ label, onClick }) => h('bake-container', { className: 'b', style, onClick }, label);
   const first = () => calls.push('first');
   root.render(Screen, { label: 'Go', onClick: first });
   const listener = batches[0].commands.find((c) => c.op === 'event').listener.id;
@@ -625,15 +638,15 @@ test('an unsupported attribute in a runtime spread is dropped and reported once'
   function Screen() {
     const [value, setValue] = useState('initial');
     update = setValue;
-    const props = { 'aria-keyshortcuts': value === 'initial' ? undefined : 'Alt+S', value };
-    return h('input', checkedHost('Screen.tsx:7:15', 'ios', 'input', props));
+    const props = { 'aria-keyshortcuts': value === 'initial' ? undefined : 'Alt+S', id: value };
+    return h('bake-container', checkedHost('Screen.tsx:7:15', 'ios', 'bake-container', props));
   }
   root.render(Screen, {});
   root.runInput(() => update('after spread'));
   root.runInput(() => update('after another render'));
 
   const input = batches.at(-1).commands.find((command) => command.op === 'update');
-  assert.equal(input.props.value, 'after another render');
+  assert.equal(input.props.id, 'after another render');
   assert.ok(!Object.hasOwn(input.props, 'aria-keyshortcuts'));
   assert.equal(reports.length, 1);
   assert.equal(reports[0].kind, 'warning');
@@ -651,7 +664,7 @@ test('strict host mode throws with bakeHostErrors on unsupported runtime spread 
 
   globalThis.__bakeStrictHost = true;
   assert.throws(
-    () => checkedHost('Screen.tsx:12:5', 'ios', 'input', { 'aria-keyshortcuts': 'Alt+S', value: 'x' }),
+    () => checkedHost('Screen.tsx:12:5', 'ios', 'bake-container', { 'aria-keyshortcuts': 'Alt+S', id: 'x' }),
     (err) => {
       assert.ok(err instanceof TypeError);
       assert.ok(Array.isArray(err.bakeHostErrors));
@@ -666,7 +679,7 @@ test('strict host mode throws with bakeHostErrors on unsupported runtime spread 
   globalThis.__bakeStrictHost = false;
   process.env.BAKE_STRICT_HOST = '1';
   assert.throws(
-    () => checkedHost('Screen.tsx:13:5', 'android', 'div', { contentEditable: 'true' }),
+    () => checkedHost('Screen.tsx:13:5', 'android', 'bake-container', { contentEditable: 'true' }),
     (err) => {
       assert.ok(err instanceof TypeError);
       assert.ok(Array.isArray(err.bakeHostErrors));
@@ -840,7 +853,7 @@ test('the host follows external keys, retains an exiting screen and only reports
         mounted.delete(id);
       };
     }, []);
-    return h('div', {}, id);
+    return h('bake-container', {}, id);
   }
   function ExternalApp() {
     const [screens, update] = useState([home]);
@@ -920,7 +933,7 @@ test('prepare() and render() report ErrorBoundary caught render errors via onCau
       return { err };
     }
     render() {
-      return this.state.err ? h('div', {}, `Fallback: ${this.state.err.message}`) : this.props.children;
+      return this.state.err ? h('bake-container', {}, `Fallback: ${this.state.err.message}`) : this.props.children;
     }
   }
 
@@ -942,7 +955,7 @@ test('prepare() and render() report ErrorBoundary caught render errors via onCau
       didCatchCalls.push(`Full:${err.message}`);
     }
     render() {
-      return this.state.err ? h('div', {}, `FullFallback: ${this.state.err.message}`) : this.props.children;
+      return this.state.err ? h('bake-container', {}, `FullFallback: ${this.state.err.message}`) : this.props.children;
     }
   }
 
@@ -951,7 +964,7 @@ test('prepare() and render() report ErrorBoundary caught render errors via onCau
   }
 
   // 1. Clean render triggers no caught errors
-  root.prepare(() => h(DerivedOnlyBoundary, {}, h('div', {}, 'ok')), {});
+  root.prepare(() => h(DerivedOnlyBoundary, {}, h('bake-container', {}, 'ok')), {});
   assert.deepEqual(caught, []);
 
   // 2. getDerivedStateFromError-only boundary during prepare()
@@ -965,7 +978,13 @@ test('prepare() and render() report ErrorBoundary caught render errors via onCau
   // 3. componentDidCatch-only boundary (with sibling content so tree is non-empty) during prepare()
   caught.length = 0;
   root.prepare(
-    () => h('div', {}, h('span', {}, 'header'), h(DidCatchOnlyBoundary, {}, h(BrokenChild, { msg: 'cdc boom' }))),
+    () =>
+      h(
+        'bake-container',
+        {},
+        h('bake-text', {}, 'header'),
+        h(DidCatchOnlyBoundary, {}, h(BrokenChild, { msg: 'cdc boom' })),
+      ),
     {},
   );
   assert.equal(caught.length, 1);

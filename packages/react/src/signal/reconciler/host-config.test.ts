@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { DefaultEventPriority, DiscreteEventPriority, NoEventPriority } from 'react-reconciler/constants.js';
-import { TAG_ID } from '@bake-native/core/host';
+import { CUSTOM_TYPE, TAG_ID } from '@bake-native/core/host';
 import { createHostConfig } from './host-config.js';
 import { createRendererState } from './state.js';
 
@@ -70,14 +70,18 @@ test('createHostConfig priority, text content, creation, mutation, clearContaine
   assert.equal(hc.resolveUpdatePriority(), DiscreteEventPriority);
 
   // shouldSetTextContent
-  assert.equal(hc.shouldSetTextContent('span', { children: 'hello' }), true);
-  assert.equal(hc.shouldSetTextContent('div', { children: 'hello' }), false);
+  assert.equal(hc.shouldSetTextContent('bake-text', { children: 'hello' }), true);
+  assert.equal(hc.shouldSetTextContent('bake-container', { children: 'hello' }), false);
 
   // createInstance (standard & custom) and createTextInstance
-  const view = hc.createInstance('div', {});
-  const custom = hc.createInstance('Custom', { customTypeId: 77 });
+  const view = hc.createInstance('bake-container', {});
+  const custom = hc.createInstance('Custom', { customTypeId: 177 });
   const text = hc.createTextInstance('hi');
-  assert.equal(state.getMeta(custom).customType, 77);
+  assert.equal(text.tagId, TAG_ID.Text);
+  assert.equal(hc.createInstance('bake-header', {}).customType, CUSTOM_TYPE.Header);
+  assert.equal(hc.createInstance('bake-custom', { 'data-bake-custom-type': '180' }).customType, 180);
+  assert.throws(() => hc.createInstance('div', { customTypeId: 180 }), /unsupported element/);
+  assert.equal(state.getMeta(custom).customType, 177);
   assert.equal(state.getMeta(text).text, 'hi');
 
   // Tree operations & parent tracking
@@ -106,7 +110,14 @@ test('createHostConfig priority, text content, creation, mutation, clearContaine
   const hydContainer: any = {
     root,
     _hydrationTree: {
-      children: [{ h: h1, kind: TAG_ID.div, children: [{ h: h2, kind: TAG_ID.span, children: [] }] }],
+      children: [
+        {
+          h: h1,
+          kind: TAG_ID.View,
+          customType: 0,
+          children: [{ h: h2, kind: TAG_ID.Text, customType: 0, children: [] }],
+        },
+      ],
     },
   };
   const first = hc.getFirstHydratableChildWithinContainer(hydContainer);
@@ -114,13 +125,13 @@ test('createHostConfig priority, text content, creation, mutation, clearContaine
   assert.equal(hydContainer._hydrationTree, null);
   assert.equal(hc.getFirstHydratableChild(h1), h2);
   assert.equal(hc.getNextHydratableSibling(h1), null);
-  assert.equal(hc.canHydrateInstance(h1, 'div'), h1);
-  assert.equal(hc.canHydrateInstance(h1, 'span'), null);
+  assert.equal(hc.canHydrateInstance(h1, 'bake-container'), h1);
+  assert.equal(hc.canHydrateInstance(h1, 'bake-text'), null);
   assert.equal(hc.canHydrateTextInstance(h2), h2);
-  assert.equal(hc.describeHydratableInstanceForDevWarnings(h1), `kind(${TAG_ID.div})`);
+  assert.equal(hc.describeHydratableInstanceForDevWarnings(h1), `kind(${TAG_ID.View})`);
 
   hc.hydrateTextInstance(h2, 'adopted');
-  hc.commitHydratedInstance(h1, 'div', { onClick: () => {} });
+  hc.commitHydratedInstance(h1, 'bake-container', { onClick: () => {} });
   assert.equal(hydrationCommits, 2);
   assert.equal(state.hydratedKeys.has(50), true);
 

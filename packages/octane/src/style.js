@@ -42,7 +42,7 @@ function flattenLoose(style, out) {
   }
 }
 
-function keepMark(copy, source) {
+export function keepMark(copy, source) {
   if (source?.[NO_DIRECT] === true) Object.defineProperty(copy, NO_DIRECT, { value: true });
   return copy;
 }

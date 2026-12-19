@@ -1,6 +1,7 @@
 // Prop, attribute, style, media, chart, modal, and input payload synchronization.
 
 import {
+  CUSTOM_TYPE,
   STYLE_KEY,
   TAG_ID,
   TEXT_TAG_SET,
@@ -17,6 +18,7 @@ import {
   resolveImageSource,
   toFloat32Array,
 } from './constants.js';
+import { svgPayload } from './svg.js';
 import { registerHandlers } from './handlers.js';
 
 export function buildRangePayload(props, isInitial) {
@@ -37,6 +39,8 @@ export function buildRangePayload(props, isInitial) {
 export function buildTextInputPayload(props, isInitial, inputType) {
   const secure = Boolean(props.secureTextEntry || inputType === 'password');
   const payload = {};
+  if (props.multiline !== undefined) payload.multiline = Boolean(props.multiline);
+  if (props.numberOfLines !== undefined) payload.numberOfLines = Number(props.numberOfLines);
   if (props.placeholder !== undefined) payload.placeholder = String(props.placeholder);
   if (props.value !== undefined) payload.value = String(props.value);
   else if (isInitial && props.defaultValue !== undefined) payload.value = String(props.defaultValue);
@@ -77,13 +81,7 @@ export function buildTextInputPayload(props, isInitial, inputType) {
 
 export function syncInputPayload(bn, handle, meta, type, props, isInitial) {
   const inputType = String(props.type || '').toLowerCase();
-  const isRange = type === 'input' && inputType === 'range';
-  const isTextLike =
-    type === 'TextInput' ||
-    type === 'bake-textinput' ||
-    type === 'textarea' ||
-    (type === 'input' && inputType !== 'checkbox' && inputType !== 'radio' && inputType !== 'range');
-  if (isRange) {
+  if (TAG_ID[type] === TAG_ID.Slider) {
     const payload = buildRangePayload(props, isInitial);
     const json = JSON.stringify(payload);
     if (json !== meta.customPayload && typeof bn.customPayload === 'function') {
@@ -92,7 +90,7 @@ export function syncInputPayload(bn, handle, meta, type, props, isInitial) {
     }
     return;
   }
-  if (!isTextLike) return;
+  if (TAG_ID[type] !== TAG_ID.TextInput) return;
   if (isInitial && props.value === undefined && props.defaultValue !== undefined && typeof bn.attr === 'function') {
     bn.attr(handle, 'value', String(props.defaultValue));
   }
@@ -122,7 +120,7 @@ export function syncAttributes(bn, handle, meta, props) {
     const prev = meta.attrs.get(k);
     if (next !== prev) {
       const strVal =
-        k === 'open' && meta.tagName === 'dialog' && next === true ? '' : next === true ? 'true' : String(next);
+        k === 'open' && meta.kind === TAG_ID.Modal && next === true ? '' : next === true ? 'true' : String(next);
       if (canAttr) bn.attr(handle, k, strVal);
       meta.attrs.set(k, next);
     }
@@ -148,7 +146,7 @@ const EXTRA_WIDTH_RE = /(?:^|;)\s*(?:width|inline-size)\s*:/i;
 const EXTRA_HEIGHT_RE = /(?:^|;)\s*(?:height|block-size)\s*:/i;
 
 export function applyHtmlSizeAttrs(type, props, styleMap, extraCss = undefined) {
-  if (type !== 'img' && type !== 'Image' && type !== 'svg') return styleMap;
+  if (TAG_ID[type] !== TAG_ID.Image && TAG_ID[type] !== TAG_ID.Svg) return styleMap;
   const extra = extraCss ?? encodeExtraInlineCss(props.style);
   const hasInlineWidth = styleMap.has(STYLE_KEY.width) || (extra.length > 0 && EXTRA_WIDTH_RE.test(extra));
   const hasInlineHeight = styleMap.has(STYLE_KEY.height) || (extra.length > 0 && EXTRA_HEIGHT_RE.test(extra));
@@ -165,7 +163,7 @@ export function applyHtmlSizeAttrs(type, props, styleMap, extraCss = undefined) 
 
 function resolveStyleMapWithHtmlSizeAttrs(type, props, extraCss) {
   const encoded = encodePropsStyles(props);
-  if ((type !== 'img' && type !== 'Image' && type !== 'svg') || (props.width == null && props.height == null)) {
+  if ((TAG_ID[type] !== TAG_ID.Image && TAG_ID[type] !== TAG_ID.Svg) || (props.width == null && props.height == null)) {
     return encoded;
   }
   return applyHtmlSizeAttrs(type, props, new Map(encoded), extraCss);
@@ -215,21 +213,21 @@ export function applyInitialOrHydratedProps(state, bn, handle, type, props) {
   }
 
   const imgSrc = resolveImageSource(props);
-  if ((type === 'Image' || type === 'img') && imgSrc !== null && typeof bn.image === 'function') {
+  if (TAG_ID[type] === TAG_ID.Image && imgSrc !== null && typeof bn.image === 'function') {
     bn.image(handle, imgSrc);
     meta.imageSrc = imgSrc;
   }
 
-  if (
-    (type === 'Chart' || type === 'bake-chart' || type === 'Custom' || type === 'bake-custom') &&
-    props.points != null
-  ) {
+  if (meta.kind === TAG_ID.Custom && meta.customType === CUSTOM_TYPE.Chart && props.points != null) {
     const pts = toFloat32Array(props.points);
     bn.chart(handle, pts);
     meta.floats = pts;
   }
 
-  if (props.customPayload != null && typeof bn.customPayload === 'function') {
+  if (meta.kind === TAG_ID.Svg) {
+    meta.customPayload = svgPayload(props);
+    bn.customPayload(handle, meta.customPayload);
+  } else if (props.customPayload != null && typeof bn.customPayload === 'function') {
     const p = typeof props.customPayload === 'string' ? props.customPayload : JSON.stringify(props.customPayload);
     bn.customPayload(handle, p);
     meta.customPayload = p;
@@ -237,7 +235,7 @@ export function applyInitialOrHydratedProps(state, bn, handle, type, props) {
     syncInputPayload(bn, handle, meta, type, props, true);
   }
 
-  if ((type === 'Modal' || type === 'bake-modal') && props.visible && typeof bn.showModal === 'function') {
+  if (TAG_ID[type] === TAG_ID.Modal && (props.visible || props.open) && typeof bn.showModal === 'function') {
     bn.showModal(handle);
     meta.modalOpen = true;
   }
@@ -300,7 +298,7 @@ export function applyUpdatedProps(state, bn, handle, type, prevProps, nextProps)
     }
   }
 
-  if (type === 'Image' || type === 'img') {
+  if (TAG_ID[type] === TAG_ID.Image) {
     const nextSrc = resolveImageSource(nextProps);
     if (nextSrc !== meta.imageSrc && typeof bn.image === 'function') {
       bn.image(handle, nextSrc || '');
@@ -308,8 +306,12 @@ export function applyUpdatedProps(state, bn, handle, type, prevProps, nextProps)
     }
   }
 
-  if (type === 'Chart' || type === 'bake-chart' || type === 'Custom' || type === 'bake-custom') {
-    if (nextProps.points !== undefined) {
+  if (meta.kind === TAG_ID.Svg) {
+    const xml = svgPayload(nextProps);
+    if (xml !== meta.customPayload) bn.customPayload(handle, xml);
+    meta.customPayload = xml;
+  } else if (meta.kind === TAG_ID.Custom) {
+    if (meta.customType === CUSTOM_TYPE.Chart && nextProps.points !== undefined) {
       const nextPts = nextProps.points != null ? toFloat32Array(nextProps.points) : new Float32Array(0);
       if (!float32Equal(meta.floats, nextPts)) {
         bn.chart(handle, nextPts);
@@ -332,7 +334,7 @@ export function applyUpdatedProps(state, bn, handle, type, prevProps, nextProps)
     syncInputPayload(bn, handle, meta, type, nextProps, false);
   }
 
-  if (type === 'Modal' || type === 'bake-modal') {
+  if (TAG_ID[type] === TAG_ID.Modal) {
     const wantOpen = Boolean(nextProps.visible || nextProps.open);
     if (wantOpen !== meta.modalOpen) {
       if (wantOpen && typeof bn.showModal === 'function') bn.showModal(handle);

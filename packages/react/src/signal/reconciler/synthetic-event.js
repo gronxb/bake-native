@@ -1,6 +1,6 @@
 // Pure event payload parsing, target metadata transitions, ancestor path building, and synthetic event creation.
 
-import { TAG_ID } from '@bake-native/core/host';
+import { CUSTOM_TYPE, TAG_ID } from '@bake-native/core/host';
 import { BUBBLING_EVENTS } from './constants.js';
 
 export function parseEventExtra(extra) {
@@ -25,7 +25,8 @@ export function isCheckboxMeta(targetMeta) {
   return (
     targetMeta != null &&
     (targetMeta.kind === TAG_ID.Switch ||
-      (targetMeta.tagName === 'input' && String(targetMeta.attrs.get('type') || '').toLowerCase() === 'checkbox'))
+      targetMeta.customType === CUSTOM_TYPE.Checkbox ||
+      targetMeta.customType === CUSTOM_TYPE.Radio)
   );
 }
 
