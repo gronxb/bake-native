@@ -180,6 +180,32 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     assert.ok(ids.has('element-scroll-write'));
   });
 
+  test('checks event target and document aliases from host plans with no ref', () => {
+    const ast = parseAst(`
+      const plan = universalPlan('native', {kind:'host', type:'button', bindings:[['onClick', 0]]});
+      universalValue(plan, [e => {
+        e.target.matches('.danger');
+        e.currentTarget.ownerDocument.addEventListener('keydown', fn);
+      }]);
+      universalValue(plan, [handle]);
+      function handle({target: button, currentTarget}) {
+        const {ownerDocument: doc} = currentTarget;
+        doc.activeElement?.closest('dialog');
+        button.addEventListener('madeup', fn);
+        button.getBoundingClientRect();
+      }
+    `);
+    assert.deepEqual(
+      markupIssues(ast, 'ios').issues.map((i) => [i.id, i.subject]),
+      [
+        ['element-ref-member', 'matches'],
+        ['element-ref-member', 'addEventListener'],
+        ['element-ref-member', 'closest'],
+        ['element-ref-event', 'element:madeup'],
+      ],
+    );
+  });
+
   test('checks markup-spread, inline SVG unsupported CSS, and universalFor rowRecordStyles', () => {
     const ast = parseAst(`
       const pSvg = universalPlan('native', {

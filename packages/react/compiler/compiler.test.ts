@@ -56,6 +56,75 @@ async function checkJsx(source: string, filename = 'src/App.tsx') {
 }
 
 describe('react compiler fail-closed checks', () => {
+  test('checks element members on native JSX events even without a ref', async () => {
+    const res = await checkJsx(`
+      function press(event: React.MouseEvent) {
+        const alias = event;
+        const button = alias.currentTarget;
+        const doc = button.ownerDocument;
+        doc.addEventListener('pointerdown', () => {});
+        event.target.matches('button');
+      }
+      const handler = press;
+      export function App() {
+        return <button onClick={handler} onPointerDown={e => {
+          e.currentTarget.ownerDocument.addEventListener('keydown', () => {});
+          (e.target as HTMLElement).matches('.selected');
+        }} />;
+      }
+    `);
+    assert.deepEqual(
+      res.errors.map((e) => [e.id, e.subject]),
+      [
+        ['element-ref-member', 'addEventListener'],
+        ['element-ref-member', 'matches'],
+        ['element-ref-member', 'addEventListener'],
+        ['element-ref-member', 'matches'],
+      ],
+    );
+  });
+
+  test('does not treat unrelated event-shaped parameters or shadowed names as host events', async () => {
+    const res = await checkJsx(`
+      function handle(e) { e.target.matches('ok'); }
+      const Custom = ({onClick}) => null;
+      function Example() { return <Custom onClick={handle} />; }
+      export function App() {
+        const handle = event => {
+          event.currentTarget.ownerDocument.activeElement?.focus();
+          event.target.matches?.('feature');
+          const nested = event => event.currentTarget.ownerDocument.addEventListener('custom', () => {});
+          const item = {target: {matches() {}}};
+          item.target.matches();
+        };
+        return <button onClick={handle} />;
+      }
+    `);
+    assert.deepEqual(res.errors, []);
+  });
+
+  test('checks destructured parameters in memoized handlers and event aliases in host calls', async () => {
+    const res = await checkJsx(`
+      import {createElement, useCallback as memoize} from 'react';
+      export function App() {
+        const tap = memoize(({currentTarget: {ownerDocument: {addEventListener}}}) => {
+          addEventListener('pointerdown', fn);
+        }, []);
+        return createElement('button', {
+          onClick: tap,
+          onPointerDown: event => {
+            const {target: {matches}} = event;
+            event['currentTarget'].ownerDocument['querySelector']('button');
+          }
+        });
+      }
+    `);
+    assert.deepEqual(
+      res.errors.map((e) => e.subject),
+      ['addEventListener', 'matches', 'querySelector'],
+    );
+  });
+
   test('accepts imported and local Context.Provider and Context.Consumer', async () => {
     const res = await checkJsx(`
       import React, { createContext } from 'react';

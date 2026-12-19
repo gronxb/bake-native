@@ -269,6 +269,7 @@ export function markupIssues(
   const views = new Set<string>();
   const viewPlans: [string, string][] = [];
   const hostRefs: any[] = [];
+  const hostHandlers: any[] = [];
   const components = new Map<string, Map<string, number>>();
   const componentProps = new Set<any>();
   const rowMembers = new WeakMap<any, any[]>();
@@ -398,6 +399,7 @@ export function markupIssues(
             handlers.push(k);
             for (const v of values) {
               const handler = v.elements[slot];
+              hostHandlers.push(handler);
               if (handler?.type === 'Identifier' && isSignalHandleInit(inits.get(handler.name))) {
                 out.push({
                   ...issue(
@@ -441,15 +443,20 @@ export function markupIssues(
                   });
                   continue;
                 }
-                for (const p of obj.properties)
-                  if (p.type === 'Property' && !p.computed)
-                    props.push([p.key.name ?? lit(p.key), typeof lit(p.value) === 'string' ? lit(p.value) : null]);
+                for (const p of obj.properties) {
+                  if (p.type !== 'Property' || p.computed) continue;
+                  const name = p.key.name ?? lit(p.key);
+                  if (/^on[A-Z]/.test(name)) hostHandlers.push(p.value);
+                  props.push([name, typeof lit(p.value) === 'string' ? lit(p.value) : null]);
+                }
                 continue;
               }
               const key = lit(k);
               if (typeof key !== 'string') continue;
-              if (/^on[A-Z]/.test(key)) handlers.push(key);
-              else props.push([key, typeof lit(val) === 'string' ? lit(val) : null]);
+              if (/^on[A-Z]/.test(key)) {
+                handlers.push(key);
+                hostHandlers.push(val);
+              } else props.push([key, typeof lit(val) === 'string' ? lit(val) : null]);
               if (key === 'style') addStyle(val);
             }
           }
@@ -506,7 +513,9 @@ export function markupIssues(
   }
   out.push(
     ...(hasScrollWrite ? elementScrollWrites(program, dead, hostRefs) : []),
-    ...(hostRefs.length ? elementRefIssues(program, dead, hostRefs) : []),
+    ...(hostRefs.length || hostHandlers.length
+      ? elementRefIssues(program, dead, hostRefs, undefined, undefined, hostHandlers)
+      : []),
     ...(hasBakeList ? listIssues(program) : []),
     ...octanePrimitiveIssues(program, dead, addStyle),
   );

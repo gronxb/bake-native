@@ -269,6 +269,7 @@ function alternatives(node, scope, seen = new Set(), expandArrays = true) {
     if (isReactModule(api?.module) && ['StyleSheet.flatten', 'StyleSheet.compose'].includes(api.name)) {
       return node.arguments.flatMap(choices);
     }
+    if (api?.module === 'react' && api.name === 'useCallback') return choices(node.arguments[0]);
     if (api?.module === 'react' && api.name === 'useMemo') {
       const fn = node.arguments[0];
       if (fn?.type === 'ArrowFunctionExpression' || fn?.type === 'FunctionExpression') {
@@ -376,7 +377,7 @@ function checkSource(
     result.errors.push({ ...loc(file, source, node.start), id, subject, message });
   const native = target !== 'web',
     apple = target === 'ios' || target === 'mac';
-  const hostRefs: any[] = [];
+  const handles: { refs: any[]; handlers: any[] } = { refs: [], handlers: [] };
   function checkStyle(node, component, at) {
     for (const val of alternatives(node, scope)) {
       if (val?.type === 'Literal' && !val.value) continue;
@@ -607,10 +608,11 @@ function checkSource(
             }
         }
       } else if (intrinsic && key !== 'children') {
-        if (key === 'ref' && value?.type === 'Identifier') hostRefs.push(value);
+        if (key === 'ref' && value?.type === 'Identifier') handles.refs.push(value);
         const prop = key === 'className' ? 'class' : key;
         props.push([prop, typeof v === 'string' ? v : null]);
         if (/^on[A-Z]/.test(key)) {
+          handles.handlers.push(...alternatives(value, scope, new Set(), false));
           handlers.push(key);
           const event = SUPPORT.events.supported[key]?.event;
           if (event) result.events.add(event);
@@ -759,11 +761,9 @@ function checkSource(
       }
     } else checkTag(tag, attrs, n);
   });
-  if (native && hostRefs.length) {
-    for (const i of elementRefIssues(program, new Set(), hostRefs)) {
-      if (live(i.start, i.start + 1)) {
-        result.errors.push({ ...loc(file, source, i.start), id: i.id, subject: i.subject, message: i.message });
-      }
+  if (native && (handles.refs.length || handles.handlers.length)) {
+    for (const i of elementRefIssues(program, new Set(), handles.refs, undefined, undefined, handles.handlers)) {
+      if (live(i.start, i.start + 1)) report(i, i.id, i.message, i.subject);
     }
   }
 }

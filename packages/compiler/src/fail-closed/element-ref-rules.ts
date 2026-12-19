@@ -1,15 +1,9 @@
-// Closed-by-default checks on native element handles (tracked host refs and `document.activeElement`):
+// Closed-by-default checks on native element handles (host refs, event targets and `document.activeElement`):
 // member allow-list, ref `addEventListener` events, and `<canvas>` `getContext()` types.
 import { issue } from '@bake-native/core/host';
 import { lit } from './ast-utils.ts';
-import {
-  buildConstBindings,
-  isFeatureTestPosition,
-  isGlobalThisNode,
-  OBJECT_PROTO_MEMBERS,
-  resolveConstChain,
-  unwrap,
-} from './binding-utils.ts';
+import { isFeatureTestPosition, OBJECT_PROTO_MEMBERS, unwrap } from './binding-utils.ts';
+import { elementOrigin } from './element-origin.ts';
 import { walkLive } from './dead-branches.ts';
 import { freeReferences, staticPropName } from './scope.ts';
 import { SUPPORT } from './support.ts';
@@ -20,6 +14,7 @@ export function elementRefIssues(
   hostRefs: any[],
   scopes?: WeakMap<any, Set<string> | undefined>,
   guardedPaths?: WeakMap<any, Set<string>>,
+  hostHandlers: any[] = [],
 ): any[] {
   const allowedMembers = new Set<string>(SUPPORT.element.members ?? []);
   const allowedEvents = new Set<string>(SUPPORT.element.events ?? []);
@@ -29,49 +24,36 @@ export function elementRefIssues(
   const resolvedGuards = guardedPaths ?? new WeakMap<any, Set<string>>();
   if (!scopes) freeReferences(program, undefined, resolvedScopes, resolvedGuards);
 
-  const bindings = buildConstBindings(program, dead, resolvedScopes);
-  const refsByScope = new Map<Set<string>, Set<string>>();
-  for (const id of hostRefs) {
-    if (id?.type !== 'Identifier') continue;
-    const s = resolvedScopes.get(id);
-    if (!s) continue;
-    if (!refsByScope.has(s)) refsByScope.set(s, new Set());
-    refsByScope.get(s)!.add(id.name);
+  const origin = elementOrigin(program, dead, resolvedScopes, hostRefs, hostHandlers);
+  const out: any[] = [];
+
+  function checkMember(receiver: any, prop: string | undefined, start: number): void {
+    if (!prop || OBJECT_PROTO_MEMBERS.has(prop) || prop === 'then' || prop.startsWith('__')) return;
+    const kind = origin(receiver);
+    if (kind !== 'element' && kind !== 'ownerDocument') return;
+    const owner = kind === 'ownerDocument';
+    if (owner ? prop === 'activeElement' : allowedMembers.has(prop)) return;
+    out.push({
+      ...issue(
+        'element-ref-member',
+        prop,
+        `${owner ? 'element.ownerDocument' : 'element handle'} member \`.${prop}\``,
+        owner ? null : (unsupportedMembers[prop] ?? null),
+        owner
+          ? 'native element.ownerDocument exposes only activeElement'
+          : 'native element handles expose only the documented layout, focus, popover/dialog, media, and ViewRef members (see the support list)',
+        'use JSX props and component state, a supported element API, or branch on import.meta.env.BAKE_TARGET',
+      ),
+      start,
+    });
   }
 
-  const isActiveElementCall = (n: any): boolean => {
-    const u = unwrap(n);
-    if (u?.type !== 'CallExpression') return false;
-    const c = unwrap(u.callee);
-    return (
-      (c?.type === 'MemberExpression' &&
-        !c.computed &&
-        c.property?.name === '__bakeActiveElement' &&
-        isGlobalThisNode(c.object, resolvedScopes, bindings)) ||
-      (c?.type === 'Identifier' && c.name === '__bakeActiveElement' && !resolvedScopes.get(c))
-    );
-  };
-
-  const isElementHandle = (receiver: any): boolean => {
-    const cur = resolveConstChain(receiver, resolvedScopes, bindings);
-    if (!cur) return false;
-    if (isActiveElementCall(cur)) return true;
-    if (cur.type === 'MemberExpression' && staticPropName(cur.property, cur.computed) === 'current') {
-      if (cur.object?.type === 'Identifier') {
-        const s = resolvedScopes.get(cur.object);
-        return Boolean(s && refsByScope.get(s)?.has(cur.object.name));
-      }
-    }
-    return false;
-  };
-
-  const out: any[] = [];
   walkLive(
     program,
     (node, parent) => {
       if (node.type === 'CallExpression') {
         const c = unwrap(node.callee);
-        if (c?.type === 'MemberExpression' && isElementHandle(c.object)) {
+        if (c?.type === 'MemberExpression' && origin(c.object) === 'element') {
           const method = staticPropName(c.property, c.computed);
           if (method === 'addEventListener' || method === 'removeEventListener') {
             const type = lit(node.arguments?.[0]);
@@ -107,49 +89,14 @@ export function elementRefIssues(
         }
       }
 
-      if (node.type === 'MemberExpression' && isElementHandle(node.object)) {
-        const prop = staticPropName(node.property, node.computed);
-        if (!prop || allowedMembers.has(prop) || OBJECT_PROTO_MEMBERS.has(prop)) return;
-        if (prop === 'then' || prop.startsWith('__') || isFeatureTestPosition(node, parent)) return;
-        const hint = unsupportedMembers[prop];
-        out.push({
-          ...issue(
-            'element-ref-member',
-            prop,
-            `element handle member \`.${prop}\``,
-            hint ?? null,
-            'native element handles expose only the documented layout, focus, popover/dialog, media, and ViewRef members (see the support list)',
-            'use JSX props and component state, a supported element API, or branch on import.meta.env.BAKE_TARGET',
-          ),
-          start: node.property.start,
-        });
+      if (node.type === 'MemberExpression' && !isFeatureTestPosition(node, parent)) {
+        checkMember(node.object, staticPropName(node.property, node.computed), node.property.start);
       }
 
-      if (node.type === 'VariableDeclarator' && node.id?.type === 'ObjectPattern' && node.init) {
-        if (!isElementHandle(node.init)) return;
-        for (const p of node.id.properties) {
+      if (node.type === 'ObjectPattern') {
+        for (const p of node.properties) {
           if (p.type !== 'Property' || p.value?.type === 'AssignmentPattern') continue;
-          const prop = staticPropName(p.key, p.computed);
-          if (
-            !prop ||
-            allowedMembers.has(prop) ||
-            OBJECT_PROTO_MEMBERS.has(prop) ||
-            prop === 'then' ||
-            prop.startsWith('__')
-          )
-            continue;
-          const hint = unsupportedMembers[prop];
-          out.push({
-            ...issue(
-              'element-ref-member',
-              prop,
-              `element handle member \`.${prop}\``,
-              hint ?? null,
-              'native element handles expose only the documented layout, focus, popover/dialog, media, and ViewRef members (see the support list)',
-              'use JSX props and component state, a supported element API, or branch on import.meta.env.BAKE_TARGET',
-            ),
-            start: p.key.start,
-          });
+          checkMember(node, staticPropName(p.key, p.computed), p.key.start);
         }
       }
     },
