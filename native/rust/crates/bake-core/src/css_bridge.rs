@@ -39,7 +39,7 @@ pub use element::NodeCssHandle;
 pub use engine::CssEngine;
 pub use scope::{STYLE_SCOPE_ATTR, StyleContext};
 pub(crate) use inherit::{
-    apply_inline_current_color, inherit_inline_style, inherit_motion_color,
-    node_uses_current_color,
+    inherit_inline_style, inherit_motion_color, node_uses_current_color,
+    re_resolve_node_current_color, sync_current_color_on_color_change,
 };
 pub use merge::merge_css_and_inline;

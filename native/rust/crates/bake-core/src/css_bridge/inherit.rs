@@ -105,13 +105,22 @@ fn contains_currentcolor(raw: &str) -> bool {
         .any(|w| w.eq_ignore_ascii_case(b"currentcolor"))
 }
 
+fn is_default_border_color_decl(raw: &str) -> bool {
+    let t = raw.trim();
+    t.eq_ignore_ascii_case("initial") || t.eq_ignore_ascii_case("unset")
+}
+
 fn is_inline_current_color_entry(inline: &StyleSpecified, key: StyleKey) -> bool {
     inline.get(key).is_some_and(|e| e.unit == UNIT_AUTO)
 }
 
+fn is_inline_fixed_color(inline: &StyleSpecified, key: StyleKey) -> bool {
+    inline.get(key).is_some_and(|e| e.unit != UNIT_AUTO)
+}
+
 /// True when `node` has any inline or CSS color property whose resolved value tracks `color`
 /// (`currentColor`), so changing `StyleKey::Color` on `node` must run full style resolution
-/// instead of a text-color-only fast path.
+/// or repaint visuals instead of a text-color-only fast path.
 pub(crate) fn node_uses_current_color(node: &Node) -> bool {
     let inline_uses = node.style.entries.iter().any(|e| {
         e.unit == UNIT_AUTO
@@ -134,27 +143,55 @@ pub(crate) fn node_uses_current_color(node: &Node) -> bool {
         return true;
     }
     if let Some(css) = node.css_computed.as_deref() {
-        if css
-            .declared
-            .get("background-color")
-            .is_some_and(|v| contains_currentcolor(v))
+        if !is_inline_fixed_color(&node.style, StyleKey::BackgroundColor)
+            && css
+                .declared
+                .get("background-color")
+                .is_some_and(|v| contains_currentcolor(v))
         {
             return true;
         }
-        let has_border = css.border_width.top > 0.0
-            || css.border_width.right > 0.0
-            || css.border_width.bottom > 0.0
-            || css.border_width.left > 0.0;
-        for prop in [
-            "border-top-color",
-            "border-right-color",
-            "border-bottom-color",
-            "border-left-color",
-            "outline-color",
+        if !is_inline_fixed_color(&node.style, StyleKey::OutlineColor)
+            && ((css.used_outline_width() > 0.0 && css.fx.outline_color.is_none())
+                || css
+                    .declared
+                    .get("outline-color")
+                    .is_some_and(|v| contains_currentcolor(v)))
+        {
+            return true;
+        }
+        let inline_border_fixed = is_inline_fixed_color(&node.style, StyleKey::BorderColor);
+        for (prop, side_key, bw) in [
+            (
+                "border-top-color",
+                StyleKey::BorderTopColor,
+                node.computed.border_width_top.max(css.border_width.top as f32),
+            ),
+            (
+                "border-right-color",
+                StyleKey::BorderRightColor,
+                node.computed.border_width_right.max(css.border_width.right as f32),
+            ),
+            (
+                "border-bottom-color",
+                StyleKey::BorderBottomColor,
+                node.computed.border_width_bottom.max(css.border_width.bottom as f32),
+            ),
+            (
+                "border-left-color",
+                StyleKey::BorderLeftColor,
+                node.computed.border_width_left.max(css.border_width.left as f32),
+            ),
         ] {
+            let side_fixed = is_inline_fixed_color(&node.style, side_key)
+                || (inline_border_fixed && node.style.get(side_key).is_none());
+            if side_fixed {
+                continue;
+            }
             match css.declared.get(prop) {
                 Some(v) if contains_currentcolor(v) => return true,
-                None if has_border && prop != "outline-color" => return true,
+                Some(v) if bw > 0.0 && is_default_border_color_decl(v) => return true,
+                None if bw > 0.0 => return true,
                 _ => {}
             }
         }
@@ -228,6 +265,7 @@ pub(crate) fn re_resolve_css_current_color(
             }
             match css.declared.get(prop) {
                 None => *dst = current_argb,
+                Some(raw) if is_default_border_color_decl(raw) => *dst = current_argb,
                 Some(raw) if contains_currentcolor(raw) => {
                     if let Some(rgba) =
                         bake_css::parse_color_with_current(raw, current_rgba, css.color_scheme)
@@ -250,6 +288,38 @@ pub(crate) fn re_resolve_css_current_color(
             }
         }
     }
+}
+
+/// Re-resolve both inline and CSS `currentColor` properties on `computed` against
+/// `computed.inherited.color` (used on frame-0 `@keyframes` initial color and motion ticks).
+pub(crate) fn re_resolve_node_current_color(
+    computed: &mut StyleComputed,
+    style: &StyleSpecified,
+    css: Option<&CssComputed>,
+) {
+    apply_inline_current_color(computed, style, computed.inherited.color);
+    if let Some(css) = css {
+        re_resolve_css_current_color(computed, css, style);
+    }
+}
+
+/// Re-resolve `currentColor` properties on `node` after a live `color` transition tick,
+/// `@keyframes` sample, or non-`forwards` restore, returning the dirty bits (`DIRTY_VISUAL`,
+/// `DIRTY_CUSTOM`) needed so hosts repaint updated backgrounds, borders, outlines, and charts.
+pub(crate) fn sync_current_color_on_color_change(node: &mut Node) -> u16 {
+    if !node_uses_current_color(node) {
+        return 0;
+    }
+    re_resolve_node_current_color(
+        &mut node.computed,
+        &node.style,
+        node.css_computed.as_deref(),
+    );
+    let mut dirty = crate::node::DIRTY_VISUAL;
+    if is_inline_current_color_entry(&node.style, StyleKey::LineColor) {
+        dirty |= crate::node::DIRTY_CUSTOM;
+    }
+    dirty
 }
 
 #[cfg(test)]

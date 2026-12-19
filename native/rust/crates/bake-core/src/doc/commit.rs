@@ -494,6 +494,7 @@ impl Doc {
                 }
             }
 
+            let color_before_motion = new_computed.inherited.color;
             // Wire CSS transitions & `@keyframes` animations into MotionEngine
             self.sync_node_motion(
                 node,
@@ -505,7 +506,13 @@ impl Doc {
             );
             if let Some(c) = self.motion.initial_color(node) {
                 new_computed.inherited.color = c;
-                crate::css_bridge::apply_inline_current_color(&mut new_computed, &(*node).style, c);
+            }
+            if new_computed.inherited.color != color_before_motion {
+                crate::css_bridge::re_resolve_node_current_color(
+                    &mut new_computed,
+                    &(*node).style,
+                    (*node).css_computed.as_deref(),
+                );
             }
 
             new_computed.border_width_top = snap_border_width(new_computed.border_width_top, self.dpr);

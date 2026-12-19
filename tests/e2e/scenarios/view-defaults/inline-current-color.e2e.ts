@@ -4,6 +4,7 @@ import { PNG } from 'pngjs';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { isMobile } from '../../support/platform.ts';
 import { PAGE_SWIPE_MS, pageSwipe, scrollPageUntilVisible } from '../../support/scroll.ts';
+import { VIEWPORT } from '../../support/viewport.ts';
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -52,6 +53,8 @@ test(
     await expect(screen.getByText('cc:rose')).toBeVisible();
 
     const pageBox = await box(screen, 'view-defaults-page', unit);
+    const scaleFor = (png: PNG): number =>
+      platform === 'web' ? png.width / VIEWPORT.width : platform === 'android' ? unit : png.width / pageBox.width;
 
     const checkState = async (
       png: PNG,
@@ -63,7 +66,7 @@ test(
       const borderBox = await box(screen, 'cc-border-box', unit);
       const overrideBox = await box(screen, 'cc-override-bg', unit);
 
-      const pxPerCss = png.width / pageBox.width;
+      const pxPerCss = scaleFor(png);
       const centerOf = (b: Box) => sampleRgb(png, (b.x + b.width / 2) * pxPerCss, (b.y + b.height / 2) * pxPerCss);
 
       const inheritedRgb = centerOf(inheritedBox);
@@ -107,7 +110,20 @@ test(
     await screen.getByRole('button', 'Toggle currentColor').tap();
     await expect(screen.getByText('cc:emerald')).toBeVisible();
 
-    const emeraldPng = PNG.sync.read(readFileSync(await app.screenshot('inline-currentcolor-emerald')));
+    // Allow 1-2 GPU presentation frames on mobile before asserting toggled pixels.
+    let emeraldPng = PNG.sync.read(readFileSync(await app.screenshot('inline-currentcolor-emerald')));
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const inheritedBox = await box(screen, 'cc-inherited-bg', unit);
+      const pxPerCss = scaleFor(emeraldPng);
+      const rgb = sampleRgb(
+        emeraldPng,
+        (inheritedBox.x + inheritedBox.width / 2) * pxPerCss,
+        (inheritedBox.y + inheritedBox.height / 2) * pxPerCss,
+      );
+      if (isEmerald(...rgb)) break;
+      await new Promise((r) => setTimeout(r, 80));
+      emeraldPng = PNG.sync.read(readFileSync(await app.screenshot('inline-currentcolor-emerald')));
+    }
     await checkState(emeraldPng, isEmerald, 'emerald (#059669)');
   },
 );
