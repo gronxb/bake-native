@@ -1,5 +1,6 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { tapsAtPoint } from '../../support/platform.ts';
 
 test(
   'a press activates the target and its ancestors until release',
@@ -13,8 +14,13 @@ test(
     // A tap at the center starts outside the new :active box. The original target still
     // receives pointerdown, and its listener observes the smaller frame.
     await expect(screen.getByText('Shrunk width 0')).toBeVisible();
-    const { x, y, width, height } = await screen.getByRole('button', 'Shrink').boundingBox();
-    await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
+    const shrink = screen.getByRole('button', 'Shrink');
+    if (tapsAtPoint(platform)) {
+      const { x, y, width, height } = await shrink.boundingBox();
+      await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
+    } else {
+      await shrink.tap();
+    }
     await expect(screen.getByText('Shrunk width 64')).toBeVisible();
   },
 );
