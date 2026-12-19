@@ -44,6 +44,7 @@ export const EXTRA_CSS_KEYS = new Set([
   'fontVariantNumeric',
   'objectPosition',
   'touchAction',
+  'verticalAlign',
   'transition',
   'transitionProperty',
   'transitionDuration',
@@ -157,7 +158,11 @@ export function encodeExtraInlineCssWithDeps(style, deps) {
       continue;
     }
     if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k)) {
-      if (!k.startsWith('--') || checkRuntimeCssVar(k, v)) extraCss += `${toCssPropName(k)}:${v};`;
+      if (k === 'verticalAlign' && typeof v === 'number') {
+        if (Number.isFinite(v)) extraCss += `vertical-align:${v === 0 ? '0' : `${v}px`};`;
+      } else if (!k.startsWith('--') || checkRuntimeCssVar(k, v)) {
+        extraCss += `${toCssPropName(k)}:${v};`;
+      }
       continue;
     }
     if (typeof v === 'string' && CSS_FN_RE.test(v)) {

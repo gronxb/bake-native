@@ -1,6 +1,6 @@
 //! Inline formatting role classification, baseline calculation, and flex-text alignment helpers.
 
-use bake_css::{ComputedStyle as CssComputed, CssDisplay, CssTextAlign, CssVerticalAlign, Length};
+use bake_css::{ComputedStyle as CssComputed, CssDisplay, CssTextAlign};
 use taffy::prelude::{
     AlignContent, AlignItems, AlignSelf, Display, FlexDirection, FlexWrap, JustifyContent,
     LengthPercentage, LengthPercentageAuto, Size, Style,
@@ -244,7 +244,7 @@ pub(crate) fn flex_text_offset(c: &StyleComputed, free_x: f32, free_y: f32) -> (
 
 /// An inline element (`display: inline`) whose in-flow children are all inline runs, atomic
 /// inlines, or nested inline containers (e.g. `<span>nested <span>smaller</span> back</span>`).
-unsafe fn is_inline_container(node: *const Node) -> bool {
+pub(super) unsafe fn is_inline_container(node: *const Node) -> bool {
     let n = &*node;
     if n.removed
         || n.is_root
@@ -402,50 +402,6 @@ pub(super) fn apply_inline_role(
     }
 }
 
-/// Computes the shifted baseline for CSS `vertical-align` values (`sub`, `super`, `text-top`,
-/// `text-bottom`, `middle`, `<length>`/`<percentage>`) inside an `InlineRole::Paragraph`.
-pub(super) fn vertical_align_baseline_shift(
-    va: CssVerticalAlign,
-    va_length: Length,
-    base_b: f32,
-    box_height: f32,
-    own_line_h: f32,
-    parent_font_size: f32,
-    parent_ascent_descent: Option<(f32, f32)>,
-    dpr: f32,
-) -> f32 {
-    let dpr = dpr.max(1.0);
-    match va {
-        CssVerticalAlign::Sub => {
-            // Blink `InlineBoxState::ComputeShift` runs in zoomed device px:
-            // `-LayoutUnit(parent_font_size * dpr / 5 + 1) / dpr`.
-            let shift = ((parent_font_size * dpr / 5.0 + 1.0) * 64.0).trunc() / (64.0 * dpr);
-            base_b - shift
-        }
-        CssVerticalAlign::Super => {
-            // Blink `InlineBoxState::ComputeShift` runs in zoomed device px:
-            // `+LayoutUnit(parent_font_size * dpr / 3 + 1) / dpr`.
-            let shift = ((parent_font_size * dpr / 3.0 + 1.0) * 64.0).trunc() / (64.0 * dpr);
-            base_b + shift
-        }
-        CssVerticalAlign::TextTop => parent_ascent_descent.map_or(base_b, |(asc, _)| asc),
-        CssVerticalAlign::TextBottom => {
-            parent_ascent_descent.map_or(base_b, |(_, desc)| box_height - desc)
-        }
-        CssVerticalAlign::Middle => box_height * 0.5 + parent_font_size * 0.25,
-        CssVerticalAlign::Length => {
-            let lh = if own_line_h > 0.0 { own_line_h } else { parent_font_size * 1.25 };
-            let delta = match va_length {
-                Length::Px(px) => px as f32,
-                Length::Percent(pct) => (pct as f32 / 100.0) * lh,
-                _ => 0.0,
-            };
-            base_b + delta
-        }
-        _ => base_b,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -543,87 +499,5 @@ mod tests {
         let mut ts_flex = Style::default();
         apply_inline_role(&mut ts_flex, &s_flex, None, InlineRole::None);
         assert_eq!(ts_flex.justify_self, None);
-    }
-
-    #[test]
-    fn vertical_align_baseline_shift_computes_sub_super_and_lengths() {
-        let sub = vertical_align_baseline_shift(
-            CssVerticalAlign::Sub,
-            Length::Auto,
-            14.0,
-            20.0,
-            20.0,
-            15.0,
-            Some((12.0, 4.0)),
-            1.0,
-        );
-        // shift = floor((15/5 + 1)*64)/64 = 4.0 -> 14 - 4 = 10
-        assert!((sub - 10.0).abs() < 1e-4);
-
-        let sup = vertical_align_baseline_shift(
-            CssVerticalAlign::Super,
-            Length::Auto,
-            14.0,
-            20.0,
-            20.0,
-            15.0,
-            Some((12.0, 4.0)),
-            1.0,
-        );
-        // shift = floor((15/3 + 1)*64)/64 = 6.0 -> 14 + 6 = 20
-        assert!((sup - 20.0).abs() < 1e-4);
-
-        assert_eq!(
-            vertical_align_baseline_shift(
-                CssVerticalAlign::TextTop,
-                Length::Auto,
-                14.0,
-                20.0,
-                20.0,
-                16.0,
-                Some((12.0, 4.0)),
-                1.0
-            ),
-            12.0
-        );
-        assert_eq!(
-            vertical_align_baseline_shift(
-                CssVerticalAlign::TextBottom,
-                Length::Auto,
-                14.0,
-                20.0,
-                20.0,
-                16.0,
-                Some((12.0, 4.0)),
-                1.0
-            ),
-            16.0
-        );
-        assert_eq!(
-            vertical_align_baseline_shift(
-                CssVerticalAlign::Middle,
-                Length::Auto,
-                14.0,
-                20.0,
-                20.0,
-                16.0,
-                None,
-                1.0
-            ),
-            14.0
-        );
-        assert_eq!(
-            vertical_align_baseline_shift(
-                CssVerticalAlign::Length,
-                Length::Percent(50.0),
-                14.0,
-                20.0,
-                20.0,
-                16.0,
-                None,
-                1.0
-            ),
-            24.0
-        );
     }
 }

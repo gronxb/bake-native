@@ -80,6 +80,14 @@ pub trait FlexboxItemStyle: CoreStyle {
     fn flex_break_after(&self) -> bool {
         Style::<Self::CustomIdent>::DEFAULT.flex_break_after
     }
+
+    /// BAKE patch 17: whether this item's reported first baseline is already shifted for inline
+    /// `vertical-align` or CSS 2.2 §10.8.1 bottom-margin-edge alignment and must bypass flex
+    /// scroll-container baseline clamping.
+    #[inline(always)]
+    fn bake_unclamped_baseline(&self) -> bool {
+        Style::<Self::CustomIdent>::DEFAULT.bake_unclamped_baseline
+    }
 }
 
 use crate::geometry::AbsoluteAxis;

@@ -375,3 +375,20 @@ resolve them against the exact containing-block basis without breaking `CompactL
 
 **Verification.** `bake-core` `css_bridge::tests_layout::nested_and_mixed_percent_math_layout`,
 `layout::style_map::tests::negated_sum_handles_lengths_percentages_and_math`.
+
+## 17. Post-layout `BaselineHook` and unclamped inline baselines
+
+`src/tree/taffy_tree.rs`: `BaselineHook<'a, NodeContext>` and `TaffyTree::compute_layout_with_hooks`
+invoke an optional post-layout baseline hook at the end of `TaffyView::compute_child_layout`'s
+cache-miss closure for every node (both leaves and containers). `src/style/mod.rs` /
+`src/style/flex.rs` / `src/compute/flexbox.rs`: `Style::bake_unclamped_baseline` (default `false`)
+lets inline-level boxes with shifted `vertical-align` or CSS 2.2 §10.8.1 bottom-margin-edge
+baselines bypass flex scroll-container baseline clamping inside synthetic inline rows.
+
+**Why.** Taffy's `measure_function` only runs on leaf nodes (`has_children == false`), so non-leaf
+atomic inline boxes (such as `<span style="display: inline-block; vertical-align: middle"><svg/></span>`
+or `inline-flex` wrappers containing `<svg>`) never ran `vertical-align` baseline adjustment and
+aligned as `baseline`, and `overflow: hidden | auto` inline boxes had shifted baselines clamped to
+`[0, height]`.
+
+**Verification.** `bake-core` `tests/vertical_align_middle.rs`.

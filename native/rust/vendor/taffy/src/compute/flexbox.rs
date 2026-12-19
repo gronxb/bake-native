@@ -61,6 +61,8 @@ struct FlexItem {
     flex_grow: f32,
     /// Force a flex line break after this item (`<br>` in an inline paragraph).
     break_after: bool,
+    /// BAKE patch 17: preserve unclamped first baseline for CSS `vertical-align`.
+    unclamped_baseline: bool,
     /// Whether the item's used flex basis is definite (rather than derived from the item's content)
     flex_basis_is_definite: bool,
 
@@ -936,6 +938,7 @@ fn generate_anonymous_flex_items(
                 flex_grow: child_style.flex_grow(),
                 flex_shrink: child_style.flex_shrink(),
                 break_after: child_style.flex_break_after(),
+                unclamped_baseline: child_style.bake_unclamped_baseline(),
                 flex_basis_is_definite: false,
                 flex_basis: 0.0,
                 inner_flex_basis: 0.0,
@@ -2305,8 +2308,12 @@ fn calculate_children_base_lines(
                 child.last_baseline = baseline + child.margin.top;
                 continue;
             }
-            let baseline = child_first_baseline(measured_size_and_baselines.baselines.first, height, child.overflow.y)
-                .unwrap_or(height);
+            let baseline = if child.unclamped_baseline {
+                measured_size_and_baselines.baselines.first.unwrap_or(height)
+            } else {
+                child_first_baseline(measured_size_and_baselines.baselines.first, height, child.overflow.y)
+                    .unwrap_or(height)
+            };
 
             child.baseline = baseline + child.margin.top;
         }
@@ -2847,8 +2854,11 @@ fn calculate_flex_item(
         + item.margin.cross_start(direction)
         + cross_relative_inset;
 
-    let inner_baseline =
-        child_first_baseline(layout_output.baselines.first, size.height, item.overflow.y).unwrap_or(size.height);
+    let inner_baseline = if item.unclamped_baseline {
+        layout_output.baselines.first.unwrap_or(size.height)
+    } else {
+        child_first_baseline(layout_output.baselines.first, size.height, item.overflow.y).unwrap_or(size.height)
+    };
     // OCT patch 7: where the item's last baseline is (the container's last baseline).
     let inner_last_baseline =
         child_last_baseline(layout_output.baselines, size.height, item.overflow.y).unwrap_or(size.height);

@@ -114,14 +114,16 @@ impl Doc {
             return;
         }
         if crate::layout::inline_role(node) == crate::layout::InlineRole::Paragraph {
-            if let Some((above, below)) = self.strut_room(node) {
-                if above > 0.0 {
-                    computed_for_layout.padding_top =
-                        add_dim_px(computed_for_layout.padding_top, above);
-                }
-                if below > 0.0 {
-                    computed_for_layout.padding_bottom =
-                        add_dim_px(computed_for_layout.padding_bottom, below);
+            if (*node).computed.height == Dim::Auto {
+                if let Some((above, below)) = self.strut_room(node) {
+                    if above > 0.0 {
+                        computed_for_layout.padding_top =
+                            add_dim_px(computed_for_layout.padding_top, above);
+                    }
+                    if below > 0.0 {
+                        computed_for_layout.padding_bottom =
+                            add_dim_px(computed_for_layout.padding_bottom, below);
+                    }
                 }
             }
             return;
@@ -139,6 +141,7 @@ impl Doc {
     /// line-height (its vertical padding and border take no room in the line).
     pub(super) unsafe fn strut_room(&self, node: *mut Node) -> Option<(f32, f32)> {
         let (sm, sl) = self.line_font(node)?;
+        let parent_fs = (*node).computed.inherited.font_size;
         let strut_up = sm.baseline_in(sl, self.dpr);
         let strut_down = sl - strut_up;
         let (mut up, mut down) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
@@ -150,7 +153,39 @@ impl Doc {
             if !is_in_flow_child(cn) {
                 continue;
             }
-            let (item_up, item_down) = self.inline_item_line_extents(c)?;
+            let (va, va_len) = cn
+                .css_computed
+                .as_deref()
+                .map_or((bake_css::CssVerticalAlign::Baseline, bake_css::Length::Auto), |cs| {
+                    (cs.vertical_align, cs.vertical_align_length)
+                });
+            if matches!(va, bake_css::CssVerticalAlign::Top | bake_css::CssVerticalAlign::Bottom) {
+                continue;
+            }
+            let (base_up, base_down) = self.inline_item_line_extents(c)?;
+            let (item_up, item_down) = if va == bake_css::CssVerticalAlign::Baseline {
+                (base_up, base_down)
+            } else {
+                let mt = dim_px_or_zero(cn.computed.margin_top);
+                let mb = dim_px_or_zero(cn.computed.margin_bottom);
+                let total_h = base_up + base_down;
+                let box_h = (total_h - mt - mb).max(0.0);
+                let own_lh = self.line_font(c).map_or(cn.computed.inherited.line_height, |(_, l)| l);
+                let shifted_border = crate::layout::vertical_align::vertical_align_baseline_shift(
+                    va,
+                    va_len,
+                    base_up - mt,
+                    box_h,
+                    mt,
+                    mb,
+                    own_lh,
+                    parent_fs,
+                    Some((sm.ascent, sm.descent)),
+                    self.dpr,
+                );
+                let shifted_up = shifted_border + mt;
+                (shifted_up, total_h - shifted_up)
+            };
             up = up.max(item_up);
             down = down.max(item_down);
         }

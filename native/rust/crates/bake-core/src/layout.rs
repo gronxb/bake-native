@@ -7,6 +7,7 @@ mod grid;
 mod inline;
 mod measure;
 mod style_map;
+pub(crate) mod vertical_align;
 
 use std::collections::HashMap;
 
@@ -19,9 +20,10 @@ use taffy::prelude::{
 use anonymous_runs::BlockRuns;
 use fieldset::Fieldset;
 use inline::{
-    css_declares_display, inline_block_justify_self, is_atomic_inline, is_inline_grid,
+    css_declares_display, inline_block_justify_self, is_atomic_inline, is_inline_container,
+    is_inline_grid,
 };
-use measure::{apply_leaf_baselines, measure_leaf_node};
+use measure::{apply_leaf_baselines, apply_node_vertical_align, measure_leaf_node};
 use style_map::{cell_content_style, justify_self_to_taffy, to_taffy_style};
 
 use crate::node::Node;
@@ -33,7 +35,7 @@ use crate::tags::{
 };
 
 pub use inline::{inline_role, is_inline_text, line_inline_box, InlineRole};
-pub(crate) use inline::{flex_text_offset, is_inline_replaced};
+pub(crate) use inline::{atomic_inline_label, flex_text_offset, is_inline_replaced};
 pub(crate) use measure::LayoutEnv;
 pub use measure::MeasureWidth;
 
@@ -179,7 +181,15 @@ impl TaffyLayout {
     {
         let env = self.env;
         let html_pickers = self.html_pickers;
-        let _ = self.tree.compute_layout_with_measure_and_inline(
+        let baseline_hook = |_node_id: taffy::NodeId,
+                             node_ctx: Option<&*mut Node>,
+                             style: &Style,
+                             inputs: taffy::LayoutInput,
+                             out: &mut taffy::LayoutOutput| {
+            let node_ptr = node_ctx.copied().unwrap_or(std::ptr::null_mut());
+            apply_node_vertical_align(node_ptr, inputs.parent_size.width, style, env, out);
+        };
+        let _ = self.tree.compute_layout_with_hooks(
             root,
             avail,
             |inputs, _node_id, node_ctx, style| {
@@ -207,6 +217,7 @@ impl TaffyLayout {
                 out
             },
             Some(&crate::table::hook),
+            Some(&baseline_hook),
         );
     }
 
@@ -481,26 +492,32 @@ impl LayoutEngine for TaffyLayout {
                 }
             }
         }
-        // CSS `vertical-align: top | bottom` on children of an inline paragraph maps directly to
-        // line-box cross-start / cross-end alignment. Check the parent's block container display
-        // rather than `inline_role(p)` because `restyle_and_sync_layout` styles children in order
-        // before later siblings have resolved their display; Taffy's `Display::Block` ignores
-        // `align_self` if the parent does not become `InlineRole::Paragraph`, while real CSS
-        // flex/grid containers are excluded.
-        if ts.align_self.is_none() {
-            if let (Some(c), Some(&node_ptr)) = (css, self.tree.get_node_context(id)) {
-                if !node_ptr.is_null() {
-                    // SAFETY: node_ptr and its parent are live while syncing styles.
-                    let in_block_parent = unsafe {
-                        let p = (*node_ptr).parent;
-                        !p.is_null()
-                            && (matches!((*p).computed.display, DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK)
-                                || ((*p).kind == Tag::Text
-                                    && (*p).computed.display == DISPLAY_FLEX
-                                    && !css_declares_display(&*p)))
-                    };
-                    if in_block_parent {
-                        match c.vertical_align {
+        // CSS `vertical-align` on children of an inline paragraph / mixed block container / nested
+        // inline container:
+        // - `top | bottom` maps to line-box cross-start / cross-end alignment (`align_self`).
+        // - Shifted baseline alignments (`middle`, `sub`, `super`, `text-top`, `text-bottom`,
+        //   `<length>`/`<percentage>`) and CSS 2.2 §10.8.1 `overflow != visible` `inline-block`
+        //   baselines set `bake_unclamped_baseline` so Taffy's flex scroll-container clamp never
+        //   truncates the shifted baseline.
+        if let Some(&node_ptr) = self.tree.get_node_context(id) {
+            if !node_ptr.is_null() {
+                // SAFETY: node_ptr and its parent chain are live while syncing styles.
+                let in_inline_parent = unsafe {
+                    let mut p = (*node_ptr).parent;
+                    while !p.is_null() && (*p).computed.display == DISPLAY_CONTENTS {
+                        p = (*p).parent;
+                    }
+                    !p.is_null()
+                        && (matches!((*p).computed.display, DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK)
+                            || is_inline_container(p)
+                            || ((*p).kind == Tag::Text
+                                && (*p).computed.display == DISPLAY_FLEX
+                                && !css_declares_display(&*p)))
+                };
+                if in_inline_parent {
+                    let va = css.map_or(bake_css::CssVerticalAlign::Baseline, |c| c.vertical_align);
+                    if ts.align_self.is_none() {
+                        match va {
                             bake_css::CssVerticalAlign::Top => {
                                 ts.align_self = Some(AlignSelf::FLEX_START)
                             }
@@ -509,6 +526,17 @@ impl LayoutEngine for TaffyLayout {
                             }
                             _ => {}
                         }
+                    }
+                    let has_shifted_va = !matches!(
+                        va,
+                        bake_css::CssVerticalAlign::Baseline
+                            | bake_css::CssVerticalAlign::Top
+                            | bake_css::CssVerticalAlign::Bottom
+                    );
+                    let clipped_iblk = style.display == DISPLAY_INLINE_BLOCK
+                        && (style.overflow_x != 0 || style.overflow_y != 0);
+                    if has_shifted_va || clipped_iblk {
+                        ts.bake_unclamped_baseline = true;
                     }
                 }
             }

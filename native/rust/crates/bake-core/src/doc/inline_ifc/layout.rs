@@ -1,9 +1,18 @@
 //! Token collection and multi-run paragraph IFC layout pass on `Doc`.
 
+use bake_css::{CssVerticalAlign, Length};
+
 use super::super::*;
+use super::metrics::{
+    collect_ifc_subtree_nodes, node_vertical_align, subtree_has_non_empty_text,
+    zero_omitted_ifc_subtree,
+};
 use super::model::{
     align_offset_x, break_tokens_into_lines, build_line_chunks, dim_px, line_extents,
     resolve_physical_align, round_dev, tokenize_normal_text, IfcToken, LineChunk, TokenKind,
+};
+use crate::layout::vertical_align::{
+    resolve_line_vertical, IfcBoxSpec, IfcChunkVSpec, IfcFontRef,
 };
 use crate::node::InlineFragment;
 
@@ -85,21 +94,32 @@ impl Doc {
             let mr = dim_px(n.computed.margin_right);
             let mt = dim_px(n.computed.margin_top);
             let mb = dim_px(n.computed.margin_bottom);
-            let has_text_content = n.text.as_deref().is_some_and(|t| !t.trim().is_empty())
-                || n.children.iter().any(|&c| {
-                    !c.is_null()
-                        && !(*c).removed
-                        && (*c).text.as_deref().is_some_and(|t| !t.trim().is_empty())
-                });
-            let baseline = if has_text_content {
-                let (asc, desc, lh) = self.ifc_font_metrics(node);
+            let is_iblk = n.computed.display == DISPLAY_INLINE_BLOCK;
+            let is_overflow_clipped =
+                n.computed.overflow_x != 0 || n.computed.overflow_y != 0;
+            let bottom_margin_baseline = crate::layout::is_inline_replaced(n)
+                || (is_iblk && is_overflow_clipped)
+                || !subtree_has_non_empty_text(node);
+            let (asc, desc, lh) = self.ifc_font_metrics(node);
+            let baseline = if bottom_margin_baseline {
+                mt + raw.h + mb
+            } else {
                 let bt = n.computed.border_width_top;
                 let pt = dim_px(n.computed.padding_top);
+                let bb = n.computed.border_width_bottom;
+                let pb = dim_px(n.computed.padding_bottom);
                 let above = half_leading_above(lh - (asc + desc), self.dpr.max(1.0));
-                mt + bt + pt + above + asc
-            } else {
-                mt + raw.h + mb
+                let offset = if n.computed.display == DISPLAY_INLINE_FLEX
+                    && crate::layout::atomic_inline_label(n)
+                {
+                    let inner_h = (raw.h - bt - pt - bb - pb).max(0.0);
+                    crate::layout::flex_text_offset(&n.computed, 0.0, inner_h - lh).1
+                } else {
+                    0.0
+                };
+                mt + bt + pt + offset + above + asc
             };
+            let (va, va_len) = node_vertical_align(n);
             let ls_w = pending_space.take().unwrap_or(0.0);
             out.push(IfcToken {
                 kind: TokenKind::Atomic {
@@ -111,6 +131,9 @@ impl Doc {
                     mt,
                     mb,
                     baseline,
+                    own_lh: lh,
+                    va,
+                    va_len,
                 },
                 ancestors: ancestors.clone(),
                 leading_space: ls_w > 0.0,
@@ -153,6 +176,7 @@ impl Doc {
                 return;
             }
             let (asc, desc, lh) = self.ifc_font_metrics(node);
+            let (va, va_len) = node_vertical_align(n);
             let pl = dim_px(n.computed.padding_left) + n.computed.border_width_left;
             let pr = dim_px(n.computed.padding_right) + n.computed.border_width_right;
             let pt = dim_px(n.computed.padding_top) + n.computed.border_width_top;
@@ -187,6 +211,8 @@ impl Doc {
                         pad_bottom: pb,
                         pad_left: if is_first { pl } else { 0.0 },
                         pad_right: if is_last { pr } else { 0.0 },
+                        va,
+                        va_len,
                     },
                     ancestors: ancestors.clone(),
                     leading_space: is_first && first_lead_w > 0.0,
@@ -235,6 +261,14 @@ impl Doc {
         let dpr = self.dpr.max(1.0);
         let (strut_asc, strut_desc, strut_lh) = self.ifc_font_metrics(para);
         let (strut_above, strut_below) = line_extents(strut_asc, strut_desc, strut_lh, dpr);
+        let root_font = IfcFontRef {
+            font_size: (*para).computed.inherited.font_size,
+            ascent: strut_asc,
+            descent: strut_desc,
+            above: strut_above,
+            below: strut_below,
+            line_height: strut_lh,
+        };
 
         let mut tokens: Vec<IfcToken> = Vec::new();
         let mut ancestors: Vec<*mut Node> = Vec::new();
@@ -326,13 +360,48 @@ impl Doc {
                 });
             }
 
-            // 2. Compute line height and baseline from strut + chunks.
-            let mut max_above = strut_above;
-            let mut max_below = strut_below;
+            // 2. Compute line width and resolve CSS 2.2 §10.8.1 vertical alignment for all
+            //    ancestor inline boxes and chunks on this line.
             let mut total_w = 0.0f32;
+            let mut line_ancestors: Vec<*mut Node> = Vec::new();
+            let mut box_specs: Vec<IfcBoxSpec> = Vec::new();
+            let mut chunk_vspecs: Vec<IfcChunkVSpec> = Vec::with_capacity(chunks.len());
+
+            let mut ensure_ancestors = |ancs: &[*mut Node]| -> Option<usize> {
+                let mut parent_box: Option<usize> = None;
+                for &anc in ancs {
+                    let idx = if let Some(pos) = line_ancestors.iter().position(|&a| a == anc) {
+                        pos
+                    } else {
+                        let (a_asc, a_desc, a_lh) = self.ifc_font_metrics(anc);
+                        let (a_above, a_below) = line_extents(a_asc, a_desc, a_lh, dpr);
+                        let (a_va, a_va_len) = node_vertical_align(&*anc);
+                        let pos = line_ancestors.len();
+                        line_ancestors.push(anc);
+                        box_specs.push(IfcBoxSpec {
+                            parent_box,
+                            va: a_va,
+                            va_len: a_va_len,
+                            font: IfcFontRef {
+                                font_size: (*anc).computed.inherited.font_size,
+                                ascent: a_asc,
+                                descent: a_desc,
+                                above: a_above,
+                                below: a_below,
+                                line_height: a_lh,
+                            },
+                        });
+                        pos
+                    };
+                    parent_box = Some(idx);
+                }
+                parent_box
+            };
+
             for ch in &chunks {
                 match ch {
                     LineChunk::TextRun {
+                        ancestors,
                         w,
                         trailing_space_w,
                         lead_space_w,
@@ -341,14 +410,25 @@ impl Doc {
                         asc,
                         desc,
                         lh,
+                        va,
+                        va_len,
                         ..
                     } => {
                         total_w += *lead_space_w + *edge_l + *w + *edge_r + *trailing_space_w;
+                        let parent_box = ensure_ancestors(ancestors);
                         let (ab, bl) = line_extents(*asc, *desc, *lh, dpr);
-                        if ab > max_above { max_above = ab; }
-                        if bl > max_below { max_below = bl; }
+                        chunk_vspecs.push(IfcChunkVSpec {
+                            parent_box,
+                            va: *va,
+                            va_len: *va_len,
+                            above: ab,
+                            below: bl,
+                            own_line_h: *lh,
+                            contributes: true,
+                        });
                     }
                     LineChunk::Atomic {
+                        ancestors,
                         w,
                         h,
                         ml,
@@ -356,28 +436,51 @@ impl Doc {
                         mt,
                         mb,
                         baseline,
+                        own_lh,
+                        va,
+                        va_len,
                         lead_space_w,
                         edge_l,
                         edge_r,
                         ..
                     } => {
                         total_w += *lead_space_w + *edge_l + *ml + *w + *mr + *edge_r;
+                        let parent_box = ensure_ancestors(ancestors);
                         let ab = *baseline;
                         let bl = (*mt + *h + *mb - *baseline).max(0.0);
-                        if ab > max_above { max_above = ab; }
-                        if bl > max_below { max_below = bl; }
+                        chunk_vspecs.push(IfcChunkVSpec {
+                            parent_box,
+                            va: *va,
+                            va_len: *va_len,
+                            above: ab,
+                            below: bl,
+                            own_line_h: *own_lh,
+                            contributes: true,
+                        });
                     }
-                    LineChunk::Break { .. } => {}
+                    LineChunk::Break { .. } => {
+                        chunk_vspecs.push(IfcChunkVSpec {
+                            parent_box: None,
+                            va: CssVerticalAlign::Baseline,
+                            va_len: Length::Auto,
+                            above: 0.0,
+                            below: 0.0,
+                            own_line_h: 0.0,
+                            contributes: false,
+                        });
+                    }
                 }
             }
-            let line_h = round_dev(max_above + max_below, dpr);
-            let line_baseline = cursor_y + max_above;
+            let resolved_v =
+                resolve_line_vertical(cursor_y, root_font, &box_specs, &chunk_vspecs, dpr);
+            let line_h = resolved_v.line_h;
             let align_x = align_offset_x(physical_align, avail_w, total_w);
             let mut x = origin_x + align_x;
             let mut rx = origin_x + align_x + total_w;
 
             // 3. Place each chunk on this line (left-to-right for LTR, right-to-left for RTL).
-            for ch in &chunks {
+            for (ci, ch) in chunks.iter().enumerate() {
+                let chunk_baseline = resolved_v.chunk_baselines[ci];
                 match ch {
                     LineChunk::TextRun {
                         node,
@@ -395,6 +498,7 @@ impl Doc {
                         pad_bottom,
                         pad_left,
                         pad_right,
+                        ..
                     } => {
                         let box_x = if is_rtl {
                             rx -= *lead_space_w + *edge_r + *w;
@@ -409,10 +513,10 @@ impl Doc {
                         };
                         let box_w = *w + *pad_left + *pad_right;
                         let content_h = *asc + *desc;
-                        let box_y = line_baseline - *asc - *pad_top;
+                        let box_y = chunk_baseline - *asc - *pad_top;
                         let box_h = content_h + *pad_top + *pad_bottom;
                         let text_above = half_leading_above(*lh - content_h, dpr);
-                        let frag_y = line_baseline - *asc - text_above;
+                        let frag_y = chunk_baseline - *asc - text_above;
                         let frag_h = *lh;
                         let frag_insets = [
                             frag_y - box_y,
@@ -441,13 +545,16 @@ impl Doc {
                         record_line_idx(&mut node_lines, *node, li_u16);
                         for &anc in ancestors {
                             let an = &*anc;
-                            let (a_asc, a_desc, _) = self.ifc_font_metrics(anc);
+                            let anc_idx = line_ancestors.iter().position(|&a| a == anc).unwrap();
+                            let anc_bl = resolved_v.box_baselines[anc_idx];
+                            let a_asc = box_specs[anc_idx].font.ascent;
+                            let a_desc = box_specs[anc_idx].font.descent;
                             let a_pt =
                                 dim_px(an.computed.padding_top) + an.computed.border_width_top;
                             let a_pb = dim_px(an.computed.padding_bottom)
                                 + an.computed.border_width_bottom;
-                            let ay0 = line_baseline - a_asc - a_pt;
-                            let ay1 = line_baseline + a_desc + a_pb;
+                            let ay0 = anc_bl - a_asc - a_pt;
+                            let ay1 = anc_bl + a_desc + a_pb;
                             record_bound(&mut node_bounds, anc, box_x, ay0, box_x + box_w, ay1);
                             record_line_idx(&mut node_lines, anc, li_u16);
                         }
@@ -477,17 +584,20 @@ impl Doc {
                             x += *w + *mr + *edge_r;
                             pos
                         };
-                        let y = line_baseline - *baseline + *mt;
+                        let y = chunk_baseline - *baseline + *mt;
                         record_bound(&mut node_bounds, *node, ax, y, ax + *w, y + *h);
                         for &anc in ancestors {
                             let an = &*anc;
-                            let (a_asc, a_desc, _) = self.ifc_font_metrics(anc);
+                            let anc_idx = line_ancestors.iter().position(|&a| a == anc).unwrap();
+                            let anc_bl = resolved_v.box_baselines[anc_idx];
+                            let a_asc = box_specs[anc_idx].font.ascent;
+                            let a_desc = box_specs[anc_idx].font.descent;
                             let a_pt =
                                 dim_px(an.computed.padding_top) + an.computed.border_width_top;
                             let a_pb = dim_px(an.computed.padding_bottom)
                                 + an.computed.border_width_bottom;
-                            let ay0 = line_baseline - a_asc - a_pt;
-                            let ay1 = line_baseline + a_desc + a_pb;
+                            let ay0 = anc_bl - a_asc - a_pt;
+                            let ay1 = anc_bl + a_desc + a_pb;
                             record_bound(&mut node_bounds, anc, ax, ay0, ax + *w, ay1);
                             record_line_idx(&mut node_lines, anc, li_u16);
                         }
@@ -498,9 +608,9 @@ impl Doc {
                             &mut node_bounds,
                             *node,
                             bx,
-                            line_baseline - *asc,
+                            chunk_baseline - *asc,
                             bx,
-                            line_baseline + *desc,
+                            chunk_baseline + *desc,
                         );
                     }
                 }
@@ -577,56 +687,5 @@ impl Doc {
             return true;
         }
         false
-    }
-}
-
-unsafe fn collect_ifc_subtree_nodes(container: *mut Node, out: &mut Vec<*mut Node>) {
-    let len = (*container).children.len();
-    for i in 0..len {
-        let c = *(*container).children.as_ptr().add(i);
-        if c.is_null() || (*c).removed || (*c).computed.display == DISPLAY_NONE {
-            continue;
-        }
-        if matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED) {
-            continue;
-        }
-        out.push(c);
-        let cn = &*c;
-        if (is_text_run(cn)
-            || (cn.computed.display == DISPLAY_INLINE && !crate::layout::is_inline_replaced(cn)))
-            && !cn.children.is_empty()
-        {
-            collect_ifc_subtree_nodes(c, out);
-        }
-    }
-}
-
-unsafe fn zero_omitted_ifc_subtree(node: *mut Node) {
-    if node.is_null() || (*node).removed {
-        return;
-    }
-    (*node).ifc_frame = Some(Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 });
-    (*node).inline_line_count = 0;
-    if (*node).effective_view_kind() == VIEW_KIND_TEXT {
-        (*node).inline_fragments = vec![InlineFragment {
-            text: String::new(),
-            x: 0.0,
-            y: 0.0,
-            w: 0.0,
-            h: 0.0,
-            insets: [0.0; 4],
-            line_idx: 0,
-        }];
-    }
-    let len = (*node).children.len();
-    for i in 0..len {
-        let c = *(*node).children.as_ptr().add(i);
-        if !c.is_null()
-            && !(*c).removed
-            && (*c).computed.display != DISPLAY_NONE
-            && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
-        {
-            zero_omitted_ifc_subtree(c);
-        }
     }
 }

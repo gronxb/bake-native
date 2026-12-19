@@ -181,4 +181,16 @@ describe('extra-css', () => {
       'padding-inline-start:calc(10px + 6px);padding-left:8px;border-inline-start-color:rgb(1, 2, 3);',
     );
   });
+
+  it('encodes inline verticalAlign keywords, lengths, percentages, and numeric px offsets', () => {
+    expect(hasExtraInlineCssProp('verticalAlign', 'middle')).toBe(true);
+    expect(hasExtraInlineCssProp('verticalAlign', -2)).toBe(true);
+    expect(encodeExtraInlineCss({ display: 'inline-block', verticalAlign: 'middle' })).toBe('vertical-align:middle;');
+    expect(encodeExtraInlineCss({ verticalAlign: '-2px' })).toBe('vertical-align:-2px;');
+    expect(encodeExtraInlineCss({ verticalAlign: '50%' })).toBe('vertical-align:50%;');
+    expect(encodeExtraInlineCss({ verticalAlign: 4 })).toBe('vertical-align:4px;');
+    expect(encodeExtraInlineCss({ verticalAlign: 0 })).toBe('vertical-align:0;');
+    expect(encodeExtraInlineCss({ verticalAlign: Number.NaN })).toBe('');
+    expect(encodeExtraInlineCss('vertical-align: middle; display: inline-block;')).toBe('vertical-align:middle;');
+  });
 });

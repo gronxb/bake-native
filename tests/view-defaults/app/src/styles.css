@@ -103,3 +103,11 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
 .imo-block { display: block; height: 20px; font-size: 12px; line-height: 20px; background-color: #e5e7eb; }
 .imo-chip { display: inline; font-size: 13px; line-height: 20px; padding: 0 4px; background-color: #dbeafe; }
 .imo-ifx-btn { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 0; font-size: 13px; background-color: #fde68a; }
+.va-section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 48px; }
+.va-wrap-row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
+.va-wrap-p { margin: 0; width: 156px; font-size: 16px; line-height: 24px; background-color: #f3f4f6; }
+.va-single-p { margin: 0; width: 280px; font-size: 16px; line-height: 24px; background-color: #f3f4f6; }
+.va-svg-box { display: inline-block; width: 16px; height: 16px; background-color: #dbeafe; }
+.va-ifx-box { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; background-color: #fef3c7; }
+.va-baseline { vertical-align: baseline; }
+.va-middle { vertical-align: middle; }

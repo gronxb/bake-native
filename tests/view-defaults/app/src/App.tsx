@@ -46,6 +46,7 @@ export default function App() {
   const [gradBottom, setGradBottom] = useState(false);
   const [showInlineMixed, setShowInlineMixed] = useState(false);
   const [imoCentered, setImoCentered] = useState(false);
+  const [showVerticalAlign, setShowVerticalAlign] = useState(false);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -218,6 +219,14 @@ export default function App() {
             }}
           >
             Inline mixed
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowVerticalAlign(true);
+            }}
+          >
+            Vertical-align
           </button>
         </div>
         {showKeepAll && (
@@ -573,6 +582,60 @@ export default function App() {
               Toggle align
             </button>
             <span data-testid="imo-status">{imoCentered ? 'imo:center' : 'imo:left'}</span>
+          </div>
+        )}
+        {showVerticalAlign && (
+          <div className="va-section">
+            <div className="va-wrap-row">
+              <p className="va-wrap-p" data-testid="va-wrap-base-p">
+                Long wrapped sentence across two lines{' '}
+                <span className="va-svg-box va-baseline" data-testid="va-wrap-base-box">
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6" fill="#2563eb" />
+                  </svg>
+                </span>
+              </p>
+              <p className="va-wrap-p" data-testid="va-wrap-mid-p">
+                Long wrapped sentence across two lines{' '}
+                <span className="va-svg-box va-middle" data-testid="va-wrap-mid-box">
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6" fill="#16a34a" />
+                  </svg>
+                </span>
+              </p>
+              <p className="va-wrap-p" data-testid="va-wrap-inline-p">
+                Long wrapped sentence across two lines{' '}
+                <span className="va-svg-box" data-testid="va-wrap-inline-box" style={{ verticalAlign: 'middle' }}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6" fill="#7c3aed" />
+                  </svg>
+                </span>
+              </p>
+            </div>
+            <p className="va-single-p" data-testid="va-svg-single-p">
+              Icon{' '}
+              <span className="va-svg-box va-baseline" data-testid="va-svg-base-box">
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="2" y="2" width="12" height="12" rx="3" fill="#2563eb" />
+                </svg>
+              </span>{' '}
+              <span className="va-svg-box va-middle" data-testid="va-svg-mid-box">
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="2" y="2" width="12" height="12" rx="3" fill="#16a34a" />
+                </svg>
+              </span>{' '}
+              <span className="va-ifx-box va-baseline" data-testid="va-ifx-base-box">
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <circle cx="7" cy="7" r="5" fill="#d97706" />
+                </svg>
+              </span>{' '}
+              <span className="va-ifx-box va-middle" data-testid="va-ifx-mid-box">
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <circle cx="7" cy="7" r="5" fill="#e11d48" />
+                </svg>
+              </span>
+            </p>
+            <span data-testid="va-status">va:ready</span>
           </div>
         )}
       </main>

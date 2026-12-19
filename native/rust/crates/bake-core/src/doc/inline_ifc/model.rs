@@ -1,5 +1,7 @@
 //! Pure IFC token, line-breaking, chunk-merging, alignment, and vertical metric helpers.
 
+use bake_css::{CssVerticalAlign, Length};
+
 use super::super::{half_leading_above, Dim, Node};
 
 /// One indivisible token emitted from an inline subtree prior to line breaking.
@@ -33,6 +35,8 @@ pub(super) enum TokenKind {
         pad_bottom: f32,
         pad_left: f32,
         pad_right: f32,
+        va: CssVerticalAlign,
+        va_len: Length,
     },
     Space,
     Atomic {
@@ -44,6 +48,9 @@ pub(super) enum TokenKind {
         mt: f32,
         mb: f32,
         baseline: f32,
+        own_lh: f32,
+        va: CssVerticalAlign,
+        va_len: Length,
     },
     Break {
         node: *mut Node,
@@ -70,6 +77,8 @@ pub(super) enum LineChunk {
         pad_bottom: f32,
         pad_left: f32,
         pad_right: f32,
+        va: CssVerticalAlign,
+        va_len: Length,
     },
     Atomic {
         node: *mut Node,
@@ -81,6 +90,9 @@ pub(super) enum LineChunk {
         mt: f32,
         mb: f32,
         baseline: f32,
+        own_lh: f32,
+        va: CssVerticalAlign,
+        va_len: Length,
         lead_space_w: f32,
         edge_l: f32,
         edge_r: f32,
@@ -267,6 +279,8 @@ pub(super) fn build_line_chunks(tokens: &[IfcToken], line_indices: &[usize]) -> 
                 pad_bottom,
                 pad_left,
                 pad_right,
+                va,
+                va_len,
                 ..
             } => {
                 let lead = if !is_first_on_line && !prev_space && tok.leading_space {
@@ -318,11 +332,13 @@ pub(super) fn build_line_chunks(tokens: &[IfcToken], line_indices: &[usize]) -> 
                         pad_bottom: *pad_bottom,
                         pad_left: *pad_left,
                         pad_right: *pad_right,
+                        va: *va,
+                        va_len: *va_len,
                     });
                 }
                 prev_space = *trailing_space;
             }
-            TokenKind::Atomic { node, w, h, ml, mr, mt, mb, baseline, .. } => {
+            TokenKind::Atomic { node, w, h, ml, mr, mt, mb, baseline, own_lh, va, va_len, .. } => {
                 let lead = if !is_first_on_line && !prev_space && tok.leading_space {
                     tok.leading_space_w
                 } else {
@@ -338,6 +354,9 @@ pub(super) fn build_line_chunks(tokens: &[IfcToken], line_indices: &[usize]) -> 
                     mt: *mt,
                     mb: *mb,
                     baseline: *baseline,
+                    own_lh: *own_lh,
+                    va: *va,
+                    va_len: *va_len,
                     lead_space_w: lead,
                     edge_l: tok.edge_left,
                     edge_r: tok.edge_right,
@@ -373,6 +392,8 @@ mod tests {
                 pad_bottom: 0.0,
                 pad_left: 0.0,
                 pad_right: 0.0,
+                va: CssVerticalAlign::Baseline,
+                va_len: Length::Auto,
             },
             ancestors: Vec::new(),
             leading_space: false,
