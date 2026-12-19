@@ -1,0 +1,51 @@
+//! Core zero-hop host trait implemented by every BakeNative platform backend and test mock.
+
+use crate::types::{
+    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
+    TextMeasureReq, Transform2D,
+};
+
+/// Direct, zero-serialization host mutation and OS capability contract.
+pub trait NativeHostConfig {
+    type View: Copy + Eq + std::fmt::Debug;
+
+    fn null_view() -> Self::View;
+
+    // -- Tree lifecycle --
+    fn create_view(&mut self, kind: HostNodeKind, custom_type: u32) -> Self::View;
+    fn release_view(&mut self, view: Self::View);
+    fn insert_child(&mut self, parent: Self::View, child: Self::View, index: u32);
+    fn remove_child(&mut self, parent: Self::View, child: Self::View);
+
+    // -- Layout & Visual --
+    fn set_frame(&mut self, view: Self::View, x: f32, y: f32, w: f32, h: f32);
+    fn set_visual(&mut self, view: Self::View, visual: &ResolvedVisual);
+    fn set_transform(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32);
+    fn set_text(&mut self, view: Self::View, runs: &ResolvedTextRuns);
+    fn set_image(&mut self, view: Self::View, img: &ResolvedImage);
+    fn set_control(&mut self, view: Self::View, patch: &ControlPatch);
+    fn set_custom(&mut self, view: Self::View, payload: &CustomPayload);
+    fn set_sticky(&mut self, view: Self::View, sticky: Option<&StickyConstraint>);
+    fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool);
+
+    // -- GPU hotpath --
+    fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32);
+    fn set_opacity_direct(&mut self, view: Self::View, opacity: f32);
+
+    // -- Native recycled list --
+    fn set_list_config(&mut self, view: Self::View, cfg: &ListConfig);
+    fn list_scroll_to(&mut self, view: Self::View, offset: f32, animated: bool);
+
+    // -- Input / A11y / Focus / Commit --
+    fn set_handlers(&mut self, view: Self::View, node_id: NodeId, mask: u32);
+    fn set_a11y(&mut self, view: Self::View, a11y: &ResolvedA11y);
+    fn set_focus(&mut self, view: Self::View, focused: bool);
+    fn on_commit_end(&mut self);
+
+    // -- OS capabilities --
+    fn measure_text(&mut self, req: &TextMeasureReq) -> Size;
+    fn request_frame(&mut self);
+    fn start_http(&mut self, req: &HttpReq);
+    fn invoke_module(&mut self, call: &ModuleCall);
+}

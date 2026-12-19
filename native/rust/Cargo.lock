@@ -490,6 +490,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bake-host"
+version = "0.1.0"
+
+[[package]]
 name = "bake-host-android"
 version = "0.1.0"
 dependencies = [
@@ -538,6 +542,10 @@ dependencies = [
  "bake-core",
  "bake-gpu",
 ]
+
+[[package]]
+name = "bake-services"
+version = "0.1.0"
 
 [[package]]
 name = "bake-svg"
