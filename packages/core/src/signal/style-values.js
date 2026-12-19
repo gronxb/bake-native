@@ -75,6 +75,40 @@ function mulAffine2D(m, a2, b2, c2, d2, e2, f2) {
   m[5] = b1 * e2 + d1 * f2 + f1;
 }
 
+const CSS_NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+
+function parseStrictCssNum(s) {
+  if (!CSS_NUM_RE.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseStrictCssPx(raw) {
+  const s = raw.toLowerCase();
+  if (s.endsWith('px')) return parseStrictCssNum(s.slice(0, -2));
+  const n = parseStrictCssNum(s);
+  return n === 0 ? 0 : null;
+}
+
+function parseStrictCssAngleRad(raw) {
+  const s = raw.toLowerCase();
+  if (s.endsWith('grad')) {
+    const n = parseStrictCssNum(s.slice(0, -4));
+    return n === null ? null : (n * Math.PI) / 200;
+  }
+  if (s.endsWith('turn')) {
+    const n = parseStrictCssNum(s.slice(0, -4));
+    return n === null ? null : n * Math.PI * 2;
+  }
+  if (s.endsWith('rad')) return parseStrictCssNum(s.slice(0, -3));
+  if (s.endsWith('deg')) {
+    const n = parseStrictCssNum(s.slice(0, -3));
+    return n === null ? null : (n * Math.PI) / 180;
+  }
+  const n = parseStrictCssNum(s);
+  return n === 0 ? 0 : null;
+}
+
 function parseAngleRad(val) {
   if (typeof val === 'number') return (val * Math.PI) / 180;
   if (typeof val !== 'string') return 0;
@@ -89,6 +123,74 @@ function parsePxNum(val) {
   if (typeof val === 'number') return val;
   if (typeof val === 'string') return parseFloat(val) || 0;
   return 0;
+}
+
+const CSS_FN_SPEC = {
+  translate: [1, 2, parseStrictCssPx],
+  translate3d: [3, 3, parseStrictCssPx],
+  translatex: [1, 1, parseStrictCssPx],
+  translatey: [1, 1, parseStrictCssPx],
+  scale: [1, 2, parseStrictCssNum],
+  scale3d: [3, 3, parseStrictCssNum],
+  scalex: [1, 1, parseStrictCssNum],
+  scaley: [1, 1, parseStrictCssNum],
+  rotate: [1, 1, parseStrictCssAngleRad],
+  rotatez: [1, 1, parseStrictCssAngleRad],
+  skew: [1, 2, parseStrictCssAngleRad],
+  skewx: [1, 1, parseStrictCssAngleRad],
+  skewy: [1, 1, parseStrictCssAngleRad],
+  matrix: [6, 6, parseStrictCssNum],
+};
+
+function composeCssTransformString(trimmed) {
+  if (!trimmed || trimmed.toLowerCase() === 'none') return [1, 0, 0, 1, 0, 0];
+  const m = [1, 0, 0, 1, 0, 0];
+  const re = /\s*([a-zA-Z0-9]+)\(([^()]*)\)/y;
+  let pos = 0;
+  while (pos < trimmed.length) {
+    re.lastIndex = pos;
+    const match = re.exec(trimmed);
+    if (!match) return null;
+    pos = re.lastIndex;
+    const fn = match[1].toLowerCase();
+    const spec = CSS_FN_SPEC[fn];
+    if (!spec) return null;
+    const args = match[2].split(',').map((s) => s.trim());
+    const [minArgs, maxArgs, parseArg] = spec;
+    if (args.length < minArgs || args.length > maxArgs) return null;
+    const vals = [];
+    for (let i = 0; i < args.length; i++) {
+      const v = parseArg(args[i]);
+      if (v === null) return null;
+      vals.push(v);
+    }
+    if (fn === 'translate' || fn === 'translate3d') {
+      mulAffine2D(m, 1, 0, 0, 1, vals[0], vals.length > 1 ? vals[1] : 0);
+    } else if (fn === 'translatex') {
+      mulAffine2D(m, 1, 0, 0, 1, vals[0], 0);
+    } else if (fn === 'translatey') {
+      mulAffine2D(m, 1, 0, 0, 1, 0, vals[0]);
+    } else if (fn === 'scale' || fn === 'scale3d') {
+      mulAffine2D(m, vals[0], 0, 0, vals.length > 1 ? vals[1] : vals[0], 0, 0);
+    } else if (fn === 'scalex') {
+      mulAffine2D(m, vals[0], 0, 0, 1, 0, 0);
+    } else if (fn === 'scaley') {
+      mulAffine2D(m, 1, 0, 0, vals[0], 0, 0);
+    } else if (fn === 'rotate' || fn === 'rotatez') {
+      const cos = Math.cos(vals[0]);
+      const sin = Math.sin(vals[0]);
+      mulAffine2D(m, cos, sin, -sin, cos, 0, 0);
+    } else if (fn === 'skew') {
+      mulAffine2D(m, 1, vals.length > 1 ? Math.tan(vals[1]) : 0, Math.tan(vals[0]), 1, 0, 0);
+    } else if (fn === 'skewx') {
+      mulAffine2D(m, 1, 0, Math.tan(vals[0]), 1, 0, 0);
+    } else if (fn === 'skewy') {
+      mulAffine2D(m, 1, Math.tan(vals[0]), 0, 1, 0, 0);
+    } else {
+      mulAffine2D(m, vals[0], vals[1], vals[2], vals[3], vals[4], vals[5]);
+    }
+  }
+  return m;
 }
 
 export function composeBakeTransformMatrix(t) {
@@ -118,51 +220,7 @@ export function composeBakeTransformMatrix(t) {
     return m;
   }
   if (typeof t === 'string') {
-    const trimmed = t.trim();
-    if (!trimmed || trimmed === 'none') return [1, 0, 0, 1, 0, 0];
-    const m = [1, 0, 0, 1, 0, 0];
-    const re = /([a-zA-Z0-9]+)\(([^)]*)\)/g;
-    let match;
-    let matched = false;
-    while ((match = re.exec(trimmed)) !== null) {
-      matched = true;
-      const fn = match[1].toLowerCase();
-      const args = match[2].split(',').map((s) => s.trim());
-      if (fn === 'translate' || fn === 'translate3d') {
-        mulAffine2D(m, 1, 0, 0, 1, parsePxNum(args[0]), args[1] !== undefined ? parsePxNum(args[1]) : 0);
-      } else if (fn === 'translatex') {
-        mulAffine2D(m, 1, 0, 0, 1, parsePxNum(args[0]), 0);
-      } else if (fn === 'translatey') {
-        mulAffine2D(m, 1, 0, 0, 1, 0, parsePxNum(args[0]));
-      } else if (fn === 'scale' || fn === 'scale3d') {
-        const sx = Number(args[0]);
-        const sy = args[1] !== undefined ? Number(args[1]) : sx;
-        if (Number.isFinite(sx) && Number.isFinite(sy)) mulAffine2D(m, sx, 0, 0, sy, 0, 0);
-      } else if (fn === 'scalex') {
-        const sx = Number(args[0]);
-        if (Number.isFinite(sx)) mulAffine2D(m, sx, 0, 0, 1, 0, 0);
-      } else if (fn === 'scaley') {
-        const sy = Number(args[0]);
-        if (Number.isFinite(sy)) mulAffine2D(m, 1, 0, 0, sy, 0, 0);
-      } else if (fn === 'rotate' || fn === 'rotatez') {
-        const rad = parseAngleRad(args[0]);
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
-        mulAffine2D(m, cos, sin, -sin, cos, 0, 0);
-      } else if (fn === 'skew') {
-        const ax = parseAngleRad(args[0]);
-        const ay = args[1] !== undefined ? parseAngleRad(args[1]) : 0;
-        mulAffine2D(m, 1, Math.tan(ay), Math.tan(ax), 1, 0, 0);
-      } else if (fn === 'skewx') {
-        mulAffine2D(m, 1, 0, Math.tan(parseAngleRad(args[0])), 1, 0, 0);
-      } else if (fn === 'skewy') {
-        mulAffine2D(m, 1, Math.tan(parseAngleRad(args[0])), 0, 1, 0, 0);
-      } else if (fn === 'matrix' && args.length >= 6) {
-        const vals = args.slice(0, 6).map(Number);
-        if (vals.every(Number.isFinite)) mulAffine2D(m, vals[0], vals[1], vals[2], vals[3], vals[4], vals[5]);
-      }
-    }
-    return matched ? m : null;
+    return composeCssTransformString(t.trim());
   }
   if (Array.isArray(t)) {
     const m = [1, 0, 0, 1, 0, 0];
