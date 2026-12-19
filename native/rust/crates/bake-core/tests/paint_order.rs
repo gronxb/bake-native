@@ -691,7 +691,7 @@ fn z_index_auto_fixed_paints_and_hits_above_following_text_runs_and_nested_block
 }
 
 #[test]
-fn zero_css_text_run_stays_static_while_explicit_text_retains_its_default() {
+fn zero_css_text_is_static_and_only_explicit_text_can_be_positioned() {
     let mut views = Views::default();
     let (mut doc, _root_view) = new_host_doc(&mut views);
     unsafe {
@@ -702,6 +702,9 @@ fn zero_css_text_run_stays_static_while_explicit_text_retains_its_default() {
         assert_eq!((*run).computed.position, bake_core::sticky::POSITION_STATIC);
         assert_eq!(views.parents[&(*run).view], (*wrap).view);
         doc.set_attr(run, "data-bake-text", None);
+        doc.commit(390.0, 844.0);
+        assert_eq!((*run).computed.position, bake_core::sticky::POSITION_STATIC);
+        doc.set_style(run, StyleKey::Position, bake_core::sticky::POSITION_RELATIVE as f64, UNIT_POINT);
         doc.commit(390.0, 844.0);
         assert_eq!((*run).computed.position, bake_core::sticky::POSITION_RELATIVE);
         doc.set_attr(run, "data-bake-text", Some("1"));

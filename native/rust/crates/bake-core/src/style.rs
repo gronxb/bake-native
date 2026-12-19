@@ -533,6 +533,10 @@ impl StyleComputed {
             defs.justify_content
         };
 
+        // Resolve numeric shorthand before applying the CSS initial factors.
+        let flex = num_px(StyleKey::Flex, font_size);
+        let grow = flex.unwrap_or(0.0).max(0.0);
+        let shrink = flex.filter(|f| *f <= 0.0).map_or(1.0, f32::abs);
         StyleComputed {
             display: u8_val(StyleKey::Display, defs.display),
             box_sizing: u8_val(StyleKey::BoxSizing, defs.box_sizing),
@@ -543,9 +547,9 @@ impl StyleComputed {
             min_height: Dim::from_entry(spec.get(StyleKey::MinHeight), Dim::Auto, ctx),
             max_height: Dim::from_entry(spec.get(StyleKey::MaxHeight), Dim::Auto, ctx),
             aspect_ratio: num_px(StyleKey::AspectRatio, font_size),
-            flex: num_px(StyleKey::Flex, font_size),
-            flex_grow: num_px(StyleKey::FlexGrow, font_size),
-            flex_shrink: num_px(StyleKey::FlexShrink, font_size),
+            flex,
+            flex_grow: Some(num_px(StyleKey::FlexGrow, font_size).unwrap_or(grow)),
+            flex_shrink: Some(num_px(StyleKey::FlexShrink, font_size).unwrap_or(shrink)),
             flex_basis: Dim::from_entry(spec.get(StyleKey::FlexBasis), Dim::Auto, ctx),
             flex_direction: u8_val(StyleKey::FlexDirection, defs.flex_direction),
             flex_wrap: u8_val(StyleKey::FlexWrap, 0),
@@ -579,14 +583,7 @@ impl StyleComputed {
                 ctx,
             ),
             margin_left: Dim::from_entry(spec.get(StyleKey::MarginLeft), Dim::Point(0.0), ctx),
-            position: u8_val(
-                StyleKey::Position,
-                if tag.is_rn_primitive() {
-                    crate::sticky::POSITION_RELATIVE
-                } else {
-                    crate::sticky::POSITION_STATIC
-                },
-            ),
+            position: u8_val(StyleKey::Position, crate::sticky::POSITION_STATIC),
             top: Dim::from_entry(spec.get(StyleKey::Top), Dim::Auto, ctx),
             right: Dim::from_entry(spec.get(StyleKey::Right), Dim::Auto, ctx),
             bottom: Dim::from_entry(spec.get(StyleKey::Bottom), Dim::Auto, ctx),

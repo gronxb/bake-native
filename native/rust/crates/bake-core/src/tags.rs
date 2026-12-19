@@ -36,7 +36,7 @@ pub const DISPLAY_CONTENTS: u8 = 7;
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tag {
-    // --- React Native built-ins (RN defaults: display: flex, flexDirection: column, boxSizing: border-box) ---
+    // --- Native primitives with the View UA rule ---
     View = 0,
     Text = 1,
     Pressable = 2,
@@ -219,7 +219,7 @@ pub const TAG_COUNT: u32 = TAG_NAMES_C.len() as u32;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TagDefaults {
     pub display: u8,
-    pub box_sizing: u8,      // 0=content-box (CSS default), 1=border-box (RN default)
+    pub box_sizing: u8,      // 0=content-box (CSS initial), 1=border-box (View UA)
     pub flex_direction: u8,  // 0=row, 1=column
     pub align_items: u8,     // 0=stretch, 1=flex-start, 2=flex-end, 3=center
     pub justify_content: u8, // 0=flex-start, 2=center
@@ -276,21 +276,7 @@ impl Tag {
     }
 
     pub fn is_rn_primitive(self) -> bool {
-        matches!(
-            self,
-            Tag::View
-                | Tag::Text
-                | Tag::Pressable
-                | Tag::ScrollView
-                | Tag::List
-                | Tag::Image
-                | Tag::TextInput
-                | Tag::SafeAreaView
-                | Tag::ActivityIndicator
-                | Tag::Switch
-                | Tag::Modal
-                | Tag::Chart
-        )
+        self.defaults().is_rn_primitive
     }
 
     pub fn host_view_kind(self) -> u32 {
@@ -379,22 +365,6 @@ impl Tag {
     }
 
     pub fn defaults(self) -> TagDefaults {
-        // React Native layout defaults: display: flex, flexDirection: column, boxSizing: border-box.
-        let base_rn = TagDefaults {
-            display: DISPLAY_FLEX,
-            box_sizing: 1, // border-box
-            flex_direction: 1, // column
-            align_items: 0,    // stretch
-            justify_content: 0,
-            margin_top: 0.0,
-            margin_bottom: 0.0,
-            padding_left: 0.0,
-            font_size: None,
-            font_weight: None,
-            font_style_italic: false,
-            text_decoration: 0,
-            is_rn_primitive: true,
-        };
         // Web CSS block defaults: display: block, flexDirection: row (when switched to flex), content-box.
         let base_block = TagDefaults {
             display: DISPLAY_BLOCK,
@@ -424,7 +394,14 @@ impl Tag {
             | Tag::ActivityIndicator
             | Tag::Switch
             | Tag::Modal
-            | Tag::Chart => base_rn,
+            | Tag::Chart => TagDefaults {
+                // The three View UA declarations. All other fields retain CSS initials.
+                display: DISPLAY_FLEX,
+                flex_direction: 1, // column
+                box_sizing: 1, // border-box
+                is_rn_primitive: true,
+                ..base_block
+            },
 
             Tag::Div
             | Tag::Section

@@ -218,25 +218,12 @@ pub(super) fn to_taffy_style(
     };
     ts.aspect_ratio = s.aspect_ratio;
 
-    // RN/CSS `flex` shorthand: flex: N (N > 0) -> grow=N, shrink=1, basis=0 unless overridden
-    if let Some(f) = s.flex {
-        if f > 0.0 {
-            ts.flex_grow = s.flex_grow.unwrap_or(f);
-            ts.flex_shrink = s.flex_shrink.unwrap_or(1.0);
-            ts.flex_basis = match s.flex_basis {
-                Dim::Auto => Dimension::length(0.0),
-                other => to_dim(other),
-            };
-        } else {
-            ts.flex_grow = s.flex_grow.unwrap_or(0.0);
-            ts.flex_shrink = s.flex_shrink.unwrap_or(if f < 0.0 { -f } else { 0.0 });
-            ts.flex_basis = to_dim(s.flex_basis);
-        }
-    } else {
-        ts.flex_grow = s.flex_grow.unwrap_or(0.0);
-        ts.flex_shrink = s.flex_shrink.unwrap_or(1.0);
-        ts.flex_basis = to_dim(s.flex_basis);
-    }
+    ts.flex_grow = s.flex_grow.unwrap_or(0.0);
+    ts.flex_shrink = s.flex_shrink.unwrap_or(1.0);
+    ts.flex_basis = match s.flex_basis {
+        Dim::Auto if s.flex.is_some_and(|f| f > 0.0) => Dimension::length(0.0),
+        other => to_dim(other),
+    };
 
     ts.flex_direction = match s.flex_direction {
         0 => FlexDirection::Row,
@@ -369,7 +356,7 @@ pub(super) fn to_taffy_style(
             POSITION_ABSOLUTE => Position::Absolute,
             POSITION_FIXED => Position::Fixed,
             POSITION_STICKY => Position::Sticky,
-            _ => Position::Relative,
+            _ => Position::Static,
         }
     };
 
@@ -461,8 +448,9 @@ mod tests {
         assert_eq!(full.size.height, Dimension::auto());
 
         // Positive flex shorthand sets basis=0, grow=f, shrink=1
-        let mut flex_s = default_computed();
-        flex_s.flex = Some(2.0);
+        let mut spec = StyleSpecified::default();
+        spec.set(crate::style_keys::StyleKey::Flex, 2.0, crate::style_keys::UNIT_POINT);
+        let flex_s = StyleComputed::resolve(Tag::View, &spec, InheritedStyle::default(), 390.0, 844.0, 16.0);
         let fts = to_taffy_style(&flex_s, None, false, false, 390.0, 844.0);
         assert_eq!(fts.flex_grow, 2.0);
         assert_eq!(fts.flex_shrink, 1.0);
