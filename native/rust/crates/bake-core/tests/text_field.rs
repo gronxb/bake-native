@@ -327,23 +327,19 @@ fn unmeasured_form_controls_take_their_html_sizes_without_overriding_css_or_host
 }
 
 #[test]
-fn date_and_time_editors_reserve_space_for_each_field_and_picker_icon() {
+fn input_type_changes_update_layout_dump_role() {
     unsafe {
         let mut doc = Doc::new(
             HostCallbacks { measure_text: Some(measure), create_view: Some(create_view), ..HostCallbacks::default() },
             std::ptr::null_mut(),
         );
-        doc.layout.html_pickers = true;
         doc.load_stylesheet("div { display:flex; flex-direction:column; align-items:flex-start } input { font-size:20px }");
         let form = field(&mut doc, Tag::Div, "");
         let input = doc.create_node(Tag::Input);
         doc.insert_node(form, input, std::ptr::null_mut());
-        // The mock measures each character at 12px and a line at 25px. Dates can use a six-digit year.
-        for (kind, width) in [("date", 179.), ("time", 142.), ("datetime-local", 305.)] {
+        for kind in ["date", "time", "datetime-local"] {
             doc.set_attr(input, "type", Some(kind));
             doc.commit(390., 844.);
-            let frame = (*input).applied.frame.unwrap();
-            assert_eq!((frame.w, frame.h), (width, 31.), "{kind}");
             let dump = doc.layout_dump_json();
             assert!(dump.contains("\"role\":\"control\""), "expected control role for input[type={kind}]: {dump}");
         }

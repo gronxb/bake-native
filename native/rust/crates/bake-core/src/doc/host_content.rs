@@ -125,12 +125,8 @@ impl<H: NativeHostConfig> Doc<H> {
 
                 // For VIEW_KIND_SVG, pass inherited text `color` ARGB in the u32 3rd arg
                 // so iOS & Android rasterizers receive exact `currentColor` with zero ABI change.
-                // A select whose box is the author's goes with CUSTOM_TYPE_AUTHOR_CONTROL: the
-                // host draws its label as text, not the platform's control.
                 let payload_arg = if vk == VIEW_KIND_SVG {
                     (*node).computed.inherited.color
-                } else if custom.type_id == CUSTOM_TYPE_CONTROL && author_select(&*node) {
-                    CUSTOM_TYPE_AUTHOR_CONTROL
                 } else {
                     custom.type_id
                 };
@@ -183,50 +179,23 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
-        // Text. A select whose box is the author's shows its selected option's label as text.
-        let select_label = if vk == VIEW_KIND_CONTROL {
-            author_select_options(&*node).map(|o| {
-                let value = (*node).control.as_ref().map_or("", |c| c.value.as_str());
-                o.selected_label(value).to_owned()
-            })
-        } else {
-            None
-        };
         let spinner = (*node).kind == Tag::ActivityIndicator;
-        if vk == VIEW_KIND_CONTROL && select_label.is_none() && !spinner {
+        if vk == VIEW_KIND_CONTROL && !spinner {
             (*node).applied.text_meta = None;
             (*node).applied.text_applied = false;
         }
-        if vk == VIEW_KIND_TEXT || select_label.is_some() {
-            let insets = if select_label.is_some() {
-                self.select_label_insets(node)
-            } else {
-                insets
-            };
+        if vk == VIEW_KIND_TEXT {
             let meta = build_applied_text_meta(&*node, insets);
-            let label_dirty = if select_label.is_some() {
-                DIRTY_CUSTOM | DIRTY_CONTROL
-            } else {
-                0
-            };
-            let need_text = (dirty & (DIRTY_TEXT | label_dirty)) != 0
+            let need_text = (dirty & DIRTY_TEXT) != 0
                 || !(*node).applied.text_applied
                 || (*node).applied.text_meta != Some(meta);
             if need_text {
                 if self.host.supports(|h| h.set_text.is_some()) {
-                    let balanced = if select_label.is_none() {
-                        (*node).balanced_text.as_deref()
-                    } else {
-                        None
-                    };
-                    if let Some(bal) = balanced {
+                    if let Some(bal) = (*node).balanced_text.as_deref() {
                         self.host
                             .apply_text(view, bal, text_measure::family(&*node), meta);
                     } else {
-                        let raw = select_label
-                            .as_deref()
-                            .or((*node).text.as_deref())
-                            .unwrap_or("");
+                        let raw = (*node).text.as_deref().unwrap_or("");
                         let s =
                             text_breaks::format_host_display_text(&*node, raw, meta.text_transform);
                         self.host

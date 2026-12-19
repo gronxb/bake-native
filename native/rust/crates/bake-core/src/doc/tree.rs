@@ -172,32 +172,13 @@ impl<H: NativeHostConfig> Doc<H> {
         if move_active {
             self.input.set_active(active);
         }
-        // A part moved out of a collapsed-border table paints its own border again (a table it
-        // moves into gives it the table's lines when it is applied).
-        crate::table::forget_lines(child);
-
-        let append_pos = |parent: *mut Node| {
-            let kids = &(*parent).children;
-            if kids
-                .last()
-                .is_some_and(|&c| (*c).generated == Some(crate::node::GeneratedKind::After))
-            {
-                kids.len() - 1
-            } else {
-                kids.len()
-            }
-        };
-        if !before.is_null() {
-            if let Some(pos) = (*parent).children.iter().position(|&c| c == before) {
-                (*parent).children.insert(pos, child);
-            } else {
-                let pos = append_pos(parent);
-                (*parent).children.insert(pos, child);
-            }
+        let children = &mut (*parent).children;
+        let index = if before.is_null() {
+            children.len()
         } else {
-            let pos = append_pos(parent);
-            (*parent).children.insert(pos, child);
-        }
+            children.iter().position(|&c| c == before).unwrap_or(children.len())
+        };
+        children.insert(index, child);
 
         self.layout_state.invalidate();
         mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);

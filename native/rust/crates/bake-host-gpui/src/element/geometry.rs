@@ -75,7 +75,7 @@ pub(super) fn inset_bounds(b: Bounds<Pixels>, insets: [f32; 4]) -> Bounds<Pixels
     let bw: f32 = b.size.width.into();
     let bh: f32 = b.size.height.into();
     // The text line can extend above and below the inline box. Its vertical
-    // insets include signed half-leading from the core's line_box_frame.
+    // Insets locate the text drawing area within its host frame.
     let t = insets[0];
     let r = insets[1].max(0.0);
     let bot = insets[2];

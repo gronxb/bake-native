@@ -1,41 +1,28 @@
 //! Vendored Taffy 0.16.0 layout engine integration for BakeNative.
 //! Uses `tree.disable_rounding()` for exact logical coordinates plus all 13 local Blink parity patches.
 
-mod anonymous_runs;
-mod fieldset;
+mod flex_text;
 mod grid;
-mod inline;
 mod measure;
 mod style_map;
-pub(crate) mod vertical_align;
-
-use std::collections::HashMap;
 
 use bake_css::ComputedStyle as CssComputed;
 use taffy::prelude::{
-    AlignSelf, AvailableSpace, Dimension, Display, LengthPercentageAuto, Position, Size, Style,
+    AvailableSpace, Dimension, Display, LengthPercentageAuto, Position, Size, Style,
     TaffyTree,
 };
 
-use anonymous_runs::BlockRuns;
-use fieldset::Fieldset;
-use inline::{
-    css_declares_display, inline_block_justify_self, is_atomic_inline, is_inline_container,
-    is_inline_grid, text_ends_with_preserved_newline,
-};
-use measure::{apply_leaf_baselines, apply_node_vertical_align, measure_leaf_node};
-use style_map::{cell_content_style, justify_self_to_taffy, to_taffy_style};
+pub(crate) use flex_text::flex_text_offset;
+use measure::{apply_leaf_baselines, measure_leaf_node};
+use style_map::{justify_self_to_taffy, to_taffy_style};
 
 use crate::node::Node;
-use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style::{Frame, StyleComputed};
 use crate::tags::{
-    Tag, DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE,
+    DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE,
     DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX,
 };
 
-pub use inline::{inline_role, is_inline_text, line_inline_box, InlineRole};
-pub(crate) use inline::{atomic_inline_label, flex_text_offset, is_inline_replaced};
 pub(crate) use measure::LayoutEnv;
 pub use measure::MeasureWidth;
 
@@ -51,7 +38,6 @@ pub trait LayoutEngine {
         css: Option<&CssComputed>,
         is_root: bool,
         is_top_layer: bool,
-        inline: InlineRole,
         w: f32,
         h: f32,
     );
@@ -64,27 +50,9 @@ pub trait LayoutEngine {
 }
 
 pub struct TaffyLayout {
-    /// The host draws HTML pickers in its scene instead of mounting a system picker.
-    pub html_pickers: bool,
     pub(crate) runs: u64,
     tree: TaffyTree<*mut Node>,
     env: LayoutEnv,
-    /// Every `<fieldset>` (by layout id) and how it is split (see [`Fieldset`]).
-    fieldsets: HashMap<LayoutNodeId, Fieldset>,
-    /// A fieldset's anonymous content box -> the fieldset.
-    content_boxes: HashMap<LayoutNodeId, LayoutNodeId>,
-    /// Every `<legend>`'s own style: the rendered legend's applied style is derived from it.
-    legends: HashMap<LayoutNodeId, Style>,
-    /// Every table cell (`<td>`, `<th>`) -> its anonymous content box, which holds the cell's
-    /// children (see [`cell_content_style`]); `content_boxes` maps it back.
-    cells: HashMap<LayoutNodeId, LayoutNodeId>,
-    /// Block containers with active CSS 2.2 §9.2.1.1 anonymous inline-run wrappers (see
-    /// [`anonymous_runs::BlockRuns`]).
-    block_runs: HashMap<LayoutNodeId, BlockRuns>,
-    /// Block containers queued for anonymous inline-run reconciliation in the next `prepare()`.
-    dirty_run_containers: Vec<LayoutNodeId>,
-    /// Collapsible whitespace children currently omitted from Taffy layout -> owning container id.
-    omitted_children: HashMap<LayoutNodeId, LayoutNodeId>,
 }
 
 impl Default for TaffyLayout {
@@ -102,26 +70,12 @@ impl TaffyLayout {
         Self {
             tree,
             env: LayoutEnv::default(),
-            html_pickers: false,
             runs: 0,
-            fieldsets: HashMap::new(),
-            content_boxes: HashMap::new(),
-            legends: HashMap::new(),
-            cells: HashMap::new(),
-            block_runs: HashMap::new(),
-            dirty_run_containers: Vec::new(),
-            omitted_children: HashMap::new(),
         }
     }
 
     pub(crate) fn set_env(&mut self, env: LayoutEnv) {
         self.env = env;
-    }
-
-    fn kind(&self, id: LayoutNodeId) -> Option<Tag> {
-        let ptr = *self.tree.get_node_context(id)?;
-        // SAFETY: a layout node's context is its live document node (or null).
-        (!ptr.is_null()).then(|| unsafe { (*ptr).kind })
     }
 
     pub fn content_height(&self, id: LayoutNodeId) -> f32 {
@@ -182,17 +136,8 @@ impl TaffyLayout {
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
         let env = self.env;
-        let html_pickers = self.html_pickers;
-        let baseline_hook = |_node_id: taffy::NodeId,
-                             node_ctx: Option<&*mut Node>,
-                             style: &Style,
-                             inputs: taffy::LayoutInput,
-                             out: &mut taffy::LayoutOutput| {
-            let node_ptr = node_ctx.copied().unwrap_or(std::ptr::null_mut());
-            apply_node_vertical_align(node_ptr, inputs.parent_size.width, style, env, out);
-        };
         self.runs = self.runs.saturating_add(1);
-        let _ = self.tree.compute_layout_with_hooks(
+        let _ = self.tree.compute_layout_with_measure(
             root,
             avail,
             |inputs, _node_id, node_ctx, style| {
@@ -209,18 +154,14 @@ impl TaffyLayout {
                             known_dims,
                             avail_space,
                             env,
-                            html_pickers,
                             &mut measure,
                         )
                     },
                 );
-                // Text sits on its first line's baseline (with the host's font metrics): a flex or
-                // paragraph row aligns its text runs by it, not by their bottom edges.
+                // Export host font baselines to flex and grid alignment.
                 apply_leaf_baselines(text_ptr, parent_w, style, env, &mut out);
                 out
             },
-            Some(&crate::table::hook),
-            Some(&baseline_hook),
         );
     }
 
@@ -231,7 +172,6 @@ impl TaffyLayout {
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
-        self.prepare();
         let Ok(own) = self.tree.style(id).cloned() else { return 0.0 };
         let mut probe = own.clone();
         probe.size.width = Dimension::auto();
@@ -246,12 +186,6 @@ impl TaffyLayout {
     }
 
     pub fn detach_from_parent(&mut self, id: LayoutNodeId) {
-        if let Some(parent) = self.fieldset_of(id) {
-            let f = self.fieldsets.get_mut(&parent).expect("fieldset_of");
-            f.children.retain(|&c| c != id);
-            f.stale = true;
-        }
-        self.on_child_detached_from_runs(id);
         if let Some(parent) = self.tree.parent(id) {
             let _ = self.tree.remove_child(parent, id);
         }
@@ -283,19 +217,6 @@ impl TaffyLayout {
         let _ = self.tree.remove(wrapper);
     }
 
-    pub fn set_height_override(&mut self, id: LayoutNodeId, height: Option<f32>) {
-        if let Ok(mut style) = self.tree.style(id).cloned() {
-            let next = match height {
-                Some(h) => Dimension::length(h),
-                None => Dimension::auto(),
-            };
-            if style.size.height != next {
-                style.size.height = next;
-                let _ = self.tree.set_style(id, style);
-            }
-        }
-    }
-
     pub fn content_insets(&self, id: LayoutNodeId) -> [f32; 4] {
         match self.tree.layout(id) {
             Ok(l) => [
@@ -311,58 +232,12 @@ impl TaffyLayout {
 
 impl LayoutEngine for TaffyLayout {
     fn create(&mut self, node_ptr: *mut Node) -> LayoutNodeId {
-        let id = self
-            .tree
+        self.tree
             .new_leaf_with_context(Style::default(), node_ptr)
-            .expect("taffy new_leaf_with_context failed");
-        // SAFETY: the document passes its live node.
-        if !node_ptr.is_null() && unsafe { (*node_ptr).kind } == Tag::Fieldset {
-            let content = self
-                .tree
-                .new_leaf_with_context(Style::default(), std::ptr::null_mut())
-                .expect("taffy new_leaf for a fieldset's content box failed");
-            self.content_boxes.insert(content, id);
-            let f = Fieldset {
-                content,
-                style: Style::default(),
-                children: Vec::new(),
-                legend: None,
-                stale: true,
-            };
-            self.fieldsets.insert(id, f);
-        }
-        // SAFETY: as above.
-        if !node_ptr.is_null() && matches!(unsafe { (*node_ptr).kind }, Tag::Td | Tag::Th) {
-            let content = self
-                .tree
-                .new_leaf_with_context(Style::default(), std::ptr::null_mut())
-                .expect("taffy new_leaf for a table cell's content box failed");
-            self.content_boxes.insert(content, id);
-            self.cells.insert(id, content);
-            let _ = self.tree.set_children(id, &[content]);
-        }
-        id
+            .expect("taffy new_leaf_with_context failed")
     }
 
     fn remove(&mut self, id: LayoutNodeId) {
-        if let Some(parent) = self.fieldset_of(id) {
-            let f = self.fieldsets.get_mut(&parent).expect("fieldset_of");
-            f.children.retain(|&c| c != id);
-            f.stale = true;
-        }
-        self.on_child_detached_from_runs(id);
-        self.clear_block_runs(id);
-        if let Some(f) = self.fieldsets.remove(&id) {
-            self.clear_block_runs(f.content);
-            self.content_boxes.remove(&f.content);
-            let _ = self.tree.remove(f.content);
-        }
-        self.legends.remove(&id);
-        if let Some(content) = self.cells.remove(&id) {
-            self.clear_block_runs(content);
-            self.content_boxes.remove(&content);
-            let _ = self.tree.remove(content);
-        }
         let _ = self.tree.remove(id);
     }
 
@@ -373,24 +248,49 @@ impl LayoutEngine for TaffyLayout {
         css: Option<&CssComputed>,
         is_root: bool,
         is_top_layer: bool,
-        inline: InlineRole,
         w: f32,
         h: f32,
     ) {
-        let mut ts = to_taffy_style(style, css, is_root, is_top_layer, inline, w, h);
-        // Reconcile CSS `justify-self` with synthetic inline shrink-to-fit alignment:
-        // - Inside a grid container (walking past `display: contents` wrappers), items are
-        //   blockified, so drop synthetic inline alignment and apply real CSS `justify-self`
-        //   resolved against the grid container's writing direction.
-        // - Outside a grid container, re-resolve physical `left`/`right` against the parent's
-        //   writing direction, and keep synthetic inline shrink-to-fit alignment for in-flow
-        //   inline-level boxes (including inline replaced `<img>`/`<svg>`), which ignore CSS
-        //   `justify-self` per CSS Box Alignment 3 §6.1.1.
+        let mut ts = to_taffy_style(style, css, is_root, is_top_layer, w, h);
+        // Resolve physical alignment against the effective layout parent.
         if let Some(&node_ptr) = self.tree.get_node_context(id) {
             if !node_ptr.is_null() {
                 // SAFETY: node_ptr and its ancestors are live while syncing styles.
                 unsafe {
-                    let mut layout_parent = (*node_ptr).parent;
+                    let node = &*node_ptr;
+                    // A collapsible whitespace run generates no flex/grid item (including
+                    // gaps). Keeping its id attached lets text edits restore the same box.
+                    if crate::doc::is_text_run(node)
+                        && !node.parent.is_null()
+                        && matches!((*node.parent).computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID)
+                        && crate::doc::flex_trimmed_text(node, node.text.as_deref().unwrap_or("")).is_empty()
+                    {
+                        ts.display = Display::None;
+                    }
+                    // Nested Text runs share a baseline. Explicit flex and grid containers
+                    // keep their author-specified layout, including the View UA defaults.
+                    if node.kind == crate::tags::Tag::Text
+                        && !node.children.is_empty()
+                        && matches!(style.display, DISPLAY_BLOCK | DISPLAY_INLINE | DISPLAY_FLEX)
+                        && node.style.get(crate::style_keys::StyleKey::Display).is_none()
+                        && (style.display != DISPLAY_FLEX
+                            || !css.is_some_and(|c| c.declared.contains_key("display")))
+                        && node.children.iter().all(|&child| (*child).kind.is_text_host())
+                    {
+                        ts.display = Display::Flex;
+                        ts.flex_direction = taffy::FlexDirection::Row;
+                        ts.align_items = taffy::AlignItems::BASELINE;
+                        if !matches!(style.inherited.white_space, 1 | 2) {
+                            ts.flex_wrap = taffy::FlexWrap::Wrap;
+                        }
+                    }
+                    if style.display == DISPLAY_INLINE && node.kind.is_text_host()
+                        && style.text_overflow == 1 && style.inherited.white_space == 1
+                    {
+                        ts.max_size.width = LengthPercentageAuto::percent(1.0);
+                        ts.min_size.width = LengthPercentageAuto::length(0.0);
+                    }
+                    let mut layout_parent = node.parent;
                     while !layout_parent.is_null()
                         && (*layout_parent).computed.display == DISPLAY_CONTENTS
                     {
@@ -417,7 +317,6 @@ impl LayoutEngine for TaffyLayout {
                                     (*layout_parent).css_computed.as_deref(),
                                     (*layout_parent).is_root,
                                     false,
-                                    InlineRole::None,
                                     w,
                                     h,
                                 );
@@ -432,181 +331,23 @@ impl LayoutEngine for TaffyLayout {
                             _ => {}
                         }
                     }
-                    if !layout_parent.is_null() && parent_display == DISPLAY_GRID {
+                    if matches!(parent_display, DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK)
+                        && matches!(style.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+                        && ts.position != Position::Absolute
+                    {
+                        // CSS Box Alignment: justify-self does not apply to inline-level boxes.
+                        ts.justify_self = None;
+                    } else if parent_display == DISPLAY_GRID || matches!(style.justify_self, 10 | 11) {
                         ts.justify_self = justify_self_to_taffy(style.justify_self, parent_rtl);
-                    } else {
-                        if matches!(style.justify_self, 10 | 11) {
-                            ts.justify_self =
-                                justify_self_to_taffy(style.justify_self, parent_rtl);
-                        }
-                        if !is_top_layer
-                            && !matches!(style.position, POSITION_ABSOLUTE | POSITION_FIXED)
-                        {
-                            let is_inline_level = inline == InlineRole::Text
-                                || is_atomic_inline(&*node_ptr)
-                                || (inline == InlineRole::Paragraph
-                                    && style.display == DISPLAY_INLINE);
-                            if is_inline_level {
-                                // CSS 2.2 §16.2: an inline-level box's horizontal alignment inside
-                                // its parent block container is governed by the *parent's*
-                                // `text-align` and `direction`, never its own (e.g. `<button>`'s
-                                // UA `text-align: center`).
-                                let (align_style, align_css) = if !layout_parent.is_null() {
-                                    (
-                                        &(*layout_parent).computed,
-                                        (*layout_parent).css_computed.as_deref(),
-                                    )
-                                } else {
-                                    (style, css)
-                                };
-                                ts.justify_self =
-                                    Some(inline_block_justify_self(align_style, align_css));
-                            }
-                        }
-                        // Inside a real block container (not CSS flex/grid), inline-level children
-                        // may sit inside synthetic flex rows (`InlineRole::Paragraph` or anonymous
-                        // inline runs), so flex-item properties (`flex-grow`, `flex-basis`,
-                        // `align-self`, and `flex-shrink` for atomic/nowrap items) must not apply.
-                        let in_real_block = !layout_parent.is_null()
-                            && (matches!(parent_display, DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK)
-                                || ((*layout_parent).kind == Tag::Text
-                                    && parent_display == DISPLAY_FLEX
-                                    && !css_declares_display(&*layout_parent)));
-                        if in_real_block
-                            && !is_top_layer
-                            && !matches!(style.position, POSITION_ABSOLUTE | POSITION_FIXED)
-                        {
-                            ts.flex_grow = 0.0;
-                            ts.flex_basis = Dimension::auto();
-                            ts.align_self = None;
-                            let is_atomic_or_nowrap = matches!(
-                                style.display,
-                                DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX
-                            ) || is_inline_replaced(&*node_ptr)
-                                || is_inline_grid(&*node_ptr)
-                                || (*node_ptr).control.is_some()
-                                || (matches!(style.inherited.white_space, 1 | 2)
-                                    && style.text_overflow == 0);
-                            if is_atomic_or_nowrap {
-                                ts.flex_shrink = 0.0;
-                            }
-                        }
                     }
                 }
             }
         }
-        // CSS `vertical-align` on children of an inline paragraph / mixed block container / nested
-        // inline container:
-        // - `top | bottom` maps to line-box cross-start / cross-end alignment (`align_self`).
-        // - Shifted baseline alignments (`middle`, `sub`, `super`, `text-top`, `text-bottom`,
-        //   `<length>`/`<percentage>`) and CSS 2.2 §10.8.1 `overflow != visible` `inline-block`
-        //   baselines set `bake_unclamped_baseline` so Taffy's flex scroll-container clamp never
-        //   truncates the shifted baseline.
-        if let Some(&node_ptr) = self.tree.get_node_context(id) {
-            if !node_ptr.is_null() {
-                // SAFETY: node_ptr and its parent chain are live while syncing styles.
-                let in_inline_parent = unsafe {
-                    let mut p = (*node_ptr).parent;
-                    while !p.is_null() && (*p).computed.display == DISPLAY_CONTENTS {
-                        p = (*p).parent;
-                    }
-                    !p.is_null()
-                        && (matches!((*p).computed.display, DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK)
-                            || is_inline_container(p)
-                            || ((*p).kind == Tag::Text
-                                && (*p).computed.display == DISPLAY_FLEX
-                                && !css_declares_display(&*p)))
-                };
-                if in_inline_parent {
-                    if inline == InlineRole::Text && unsafe { text_ends_with_preserved_newline(&*node_ptr) } {
-                        ts.flex_break_after = true;
-                    }
-                    let va = css.map_or(bake_css::CssVerticalAlign::Baseline, |c| c.vertical_align);
-                    if ts.align_self.is_none() {
-                        match va {
-                            bake_css::CssVerticalAlign::Top => {
-                                ts.align_self = Some(AlignSelf::FLEX_START)
-                            }
-                            bake_css::CssVerticalAlign::Bottom => {
-                                ts.align_self = Some(AlignSelf::FLEX_END)
-                            }
-                            _ => {}
-                        }
-                    }
-                    let has_shifted_va = !matches!(
-                        va,
-                        bake_css::CssVerticalAlign::Baseline
-                            | bake_css::CssVerticalAlign::Top
-                            | bake_css::CssVerticalAlign::Bottom
-                    );
-                    let clipped_iblk_or_replaced = (style.display == DISPLAY_INLINE_BLOCK
-                        || unsafe { is_inline_replaced(&*node_ptr) })
-                        && (style.overflow_x != 0 || style.overflow_y != 0);
-                    if has_shifted_va || clipped_iblk_or_replaced {
-                        ts.bake_unclamped_baseline = true;
-                    }
-                } else {
-                    // Inside a real flex or grid container, `<br>` is blockified into a regular
-                    // flex/grid item rather than forcing a line break (matching Chromium).
-                    ts.flex_break_after = false;
-                }
-            }
-        }
-        if let Some(&content) = self.cells.get(&id) {
-            let _ = self.tree.set_style(content, cell_content_style(&ts));
-            if ts.display == Display::Block || self.block_runs.contains_key(&content) {
-                self.mark_runs_stale(content);
-            }
-        }
-        // A table resolves its own width (a block parent does not stretch it) and is laid out by
-        // the table algorithm through the inline hook.
-        if self.kind(id) == Some(Tag::Table) {
-            ts.item_is_table = true;
-            ts.bake_inline = true;
-        }
-        // The table hook places its row groups, rows and cells without caching them: dirtying
-        // passes through them to the table (vendored taffy patch 15).
-        if matches!(
-            self.kind(id),
-            Some(Tag::Thead | Tag::Tbody | Tag::Tfoot | Tag::Tr | Tag::Td | Tag::Th)
-        ) {
-            ts.bake_hook_part = true;
-        }
-        if let Some(f) = self.fieldsets.get_mut(&id) {
-            f.style = ts;
-            f.stale = true;
-            return;
-        }
-        if self.kind(id) == Some(Tag::Legend) {
-            self.legends.insert(id, ts.clone());
-            if let Some(parent) = self.fieldset_of(id) {
-                self.fieldsets.get_mut(&parent).expect("fieldset_of").stale = true;
-            }
-        }
-        let is_block = ts.display == Display::Block;
         let _ = self.tree.set_style(id, ts);
-        if is_block || self.block_runs.contains_key(&id) {
-            self.mark_runs_stale(id);
-        }
     }
 
     fn set_children(&mut self, id: LayoutNodeId, children: &[LayoutNodeId]) {
-        if let Some(f) = self.fieldsets.get_mut(&id) {
-            f.children = children.to_vec();
-            f.stale = true;
-            return;
-        }
-        let target = self.cells.get(&id).copied().unwrap_or(id);
-        if let Some(br) = self.block_runs.get_mut(&target) {
-            // Defer anonymous-run teardown until the next `prepare()` (mirroring `Fieldset`) so
-            // post-layout `set_children` calls (such as re-attaching a modal overlay before
-            // `apply_tree()`) preserve `content_boxes` offsets for `TaffyLayout::frame()`.
-            br.children = children.to_vec();
-            self.mark_runs_stale(target);
-            return;
-        }
-        let _ = self.tree.set_children(target, children);
-        self.mark_runs_stale(target);
+        let _ = self.tree.set_children(id, children);
     }
 
     fn mark_dirty(&mut self, id: LayoutNodeId) {
@@ -621,38 +362,17 @@ impl LayoutEngine for TaffyLayout {
             width: AvailableSpace::Definite(w),
             height: AvailableSpace::Definite(h),
         };
-        self.prepare();
         self.compute_in(root, avail, measure);
     }
 
-    /// The box's frame in its document parent's border box (walking past any anonymous content
-    /// boxes such as fieldsets, table cells, or mixed-block inline runs).
     fn frame(&self, id: LayoutNodeId) -> Frame {
-        if self.omitted_children.contains_key(&id) {
-            return Frame::default();
-        }
         match self.tree.layout(id) {
-            Ok(l) => {
-                let mut dx = 0.0f32;
-                let mut dy = 0.0f32;
-                let mut cur = self.tree.parent(id);
-                while let Some(p) = cur {
-                    if !self.content_boxes.contains_key(&p) {
-                        break;
-                    }
-                    if let Ok(c) = self.tree.layout(p) {
-                        dx += c.location.x;
-                        dy += c.location.y;
-                    }
-                    cur = self.tree.parent(p);
-                }
-                Frame {
-                    x: l.location.x + dx,
-                    y: l.location.y + dy,
-                    w: l.size.width,
-                    h: l.size.height,
-                }
-            }
+            Ok(l) => Frame {
+                x: l.location.x,
+                y: l.location.y,
+                w: l.size.width,
+                h: l.size.height,
+            },
             Err(_) => Frame::default(),
         }
     }

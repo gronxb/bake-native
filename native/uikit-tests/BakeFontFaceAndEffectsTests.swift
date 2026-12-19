@@ -280,23 +280,6 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
   }
 
   @MainActor
-  func testBakeTextMultiFragmentClearsUnionBackground() {
-    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 120, height: 40))
-    var vis = bake_applied_visual()
-    vis.opacity = 1
-    vis.bg_argb = 0xFF_FF_EE_AA
-    label.applyVisual(vis)
-    XCTAssertNotEqual(label.backgroundColor, .clear)
-    label.setInlineFragments([
-      BakeInlineFragment(x: 40, y: 0, w: 60, h: 20, insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0, text: "alpha"),
-      BakeInlineFragment(x: 0, y: 20, w: 50, h: 20, insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0, text: "beta"),
-    ])
-    XCTAssertEqual(label.backgroundColor, .clear)
-    label.setInlineFragments([])
-    XCTAssertNotEqual(label.backgroundColor, .clear)
-  }
-
-  @MainActor
   func testBakeTextRoundedPillKeepsDescendersUnclipped() {
     let label = BakeText(frame: CGRect(x: 0, y: 0, width: 72, height: 20))
     var vis = bake_applied_visual()

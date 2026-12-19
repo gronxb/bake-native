@@ -26,7 +26,6 @@ pub(super) fn attach_doc_extras(doc: &mut Doc) {
     doc.present_canvas = Some(cb_present_canvas);
     doc.styled_measure = Some(crate::css_extras::cb_styled_measure_text);
     doc.styled_font_metrics = Some(crate::css_extras::cb_styled_font_metrics);
-    doc.supports_inline_fragments = true;
 }
 
 pub(super) fn build_host_callbacks(inst_ptr: *mut AndroidDirectInstance) -> HostCallbacks {

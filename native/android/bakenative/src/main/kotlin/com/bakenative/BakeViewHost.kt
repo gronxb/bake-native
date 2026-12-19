@@ -450,11 +450,6 @@ class BakeViewHost(
     }
 
     @Suppress("unused")
-    private fun setInlineFragments(view: View, rects: FloatArray?, texts: Array<String>?) {
-        (view as? BakeText)?.setInlineFragments(rects, texts)
-    }
-
-    @Suppress("unused")
     private fun setBackdropBlur(view: View, radiusDp: Float) {
         setBackdropBlurImpl(view, radiusDp)
     }

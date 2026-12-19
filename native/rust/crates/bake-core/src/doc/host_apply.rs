@@ -93,16 +93,8 @@ impl<H: NativeHostConfig> Doc<H> {
             (rf, (0.0, 0.0), (0.0, 0.0), rf)
         } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 {
             let is_top_layer = self.overlays.is_open(node);
-            let mut rel = if let Some(ifc) = (*node).ifc_frame {
-                ifc
-            } else {
-                let raw = self.layout.frame((*node).layout_id);
-                let mut r = taffy_frame_relative_to_parent(node, raw, is_top_layer);
-                if (*node).line_box {
-                    r = self.line_box_frame(node, r);
-                }
-                r
-            };
+            let raw = self.layout.frame((*node).layout_id);
+            let mut rel = taffy_frame_relative_to_parent(node, raw, is_top_layer);
             if !(*node).parent.is_null()
                 && (*(*node).parent).is_root
                 && (*node).computed.position != POSITION_FIXED
@@ -260,36 +252,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 h: my_frame.h,
             }
         };
-
-        // A collapsed-border table: its parts' lines, and what of them each cell paints where it
-        // is now (the table is applied before its parts).
-        if (*node).kind == Tag::Table {
-            for (part, lines) in crate::table::collapsed_sides(node) {
-                if (*part).table_lines != lines {
-                    (*part).table_lines = lines;
-                    if part != node {
-                        mark_dirty(part, DIRTY_VISUAL);
-                    }
-                }
-            }
-        }
-        if let Some(lines) = (*node).table_lines {
-            let (ax, ay) = my_doc_origin;
-            let (sx, sy) = my_snapped_origin;
-            let paint = crate::table::painted(
-                lines,
-                [ax, ay, ax + my_frame.w, ay + my_frame.h],
-                [sx, sy, sx + emit_frame.w, sy + emit_frame.h],
-                self.dpr,
-            );
-            if (*node).table_paint != Some(paint) {
-                (*node).table_paint = Some(paint);
-                dirty |= DIRTY_VISUAL;
-            }
-        } else if (*node).table_paint.is_some() {
-            (*node).table_paint = None;
-            dirty |= DIRTY_VISUAL;
-        }
 
         self.update_balanced_text(node, vk, my_frame, &mut dirty);
 

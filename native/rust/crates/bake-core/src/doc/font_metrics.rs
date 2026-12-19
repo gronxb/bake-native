@@ -239,14 +239,10 @@ impl<H: NativeHostConfig> Doc<H> {
             .0
     }
 
-    /// The content insets of `node`'s text (or image) from its frame: its padding + border, and
-    /// for an inline box of text in a line, the distance to its line boxes ([`Self::line_box_frame`]).
+    /// Padding, border and anonymous flex item placement relative to the host frame.
     pub(super) unsafe fn text_insets(&self, node: *mut Node) -> [f32; 4] {
         let mut insets = self.layout.content_insets((*node).layout_id);
-        if (*node).line_box {
-            insets[0] = (*node).line_box_insets[0];
-            insets[2] = (*node).line_box_insets[1];
-        } else if is_flex_text(&*node) {
+        if is_flex_text(&*node) {
             for (i, item) in insets.iter_mut().zip((*node).text_item_insets) {
                 *i += item;
             }
@@ -299,76 +295,5 @@ impl<H: NativeHostConfig> Doc<H> {
             (ch - ih - y).max(-pad[2]),
             x.max(-pad[3]),
         ]
-    }
-
-    /// Where a select draws its label, as Chromium does: one line (its line height) centered in
-    /// the content box.
-    pub(super) unsafe fn select_label_insets(&mut self, node: *mut Node) -> [f32; 4] {
-        let mut insets = self.layout.content_insets((*node).layout_id);
-        let h = self.layout.frame((*node).layout_id).h;
-        let i = &(*node).computed.inherited;
-        let line_h = match self.line_font(node) {
-            Some((_, line_h)) => line_h,
-            None if i.line_height > 0.0 => i.line_height,
-            None => {
-                self.measure_text_raw("Ag", i.font_size, i.font_weight, 1, f32::INFINITY)
-                    .1
-            }
-        };
-        let content_h = h - insets[0] - insets[2];
-        let extra = ((content_h - line_h) / 2.0).max(0.0);
-        insets[0] += extra;
-        insets[2] = (h - insets[0] - line_h).max(0.0);
-        insets
-    }
-
-    /// An inline box of text in a line (crate::layout::line_inline_box), as Chromium draws it:
-    /// Taffy laid it out as its line boxes (`lines × line-height`, the vertical padding and border
-    /// left out); its rect is its content area (`(lines - 1) × line-height + ascent + descent`) plus
-    /// them, from `floor(half-leading) - padding-top - border-top` below the first line's top.
-    /// Its text insets are set so the hosts still draw each line in its line box.
-    pub(super) unsafe fn line_box_frame(&mut self, node: *mut Node, f: Frame) -> Frame {
-        let c = (*node).computed;
-        // Percentages of padding resolve against the containing block's width (the parent's
-        // content box).
-        let parent = (*node).parent;
-        let pi = self.layout.content_insets((*parent).layout_id);
-        let cb_w = (self.layout.frame((*parent).layout_id).w - pi[1] - pi[3]).max(0.0);
-        let px = |d: Dim| match d {
-            Dim::Point(v) => v,
-            Dim::Percent(p) => cb_w * p / 100.0,
-            Dim::Calc(v, p) => v + cb_w * p / 100.0,
-            Dim::Math(id) => id.eval(f64::from(cb_w)) as f32,
-            Dim::Auto => 0.0,
-        };
-        let ring = c.border_is_ring;
-        let top = px(c.padding_top) + if ring { 0.0 } else { c.border_width_top };
-        let bottom = px(c.padding_bottom) + if ring { 0.0 } else { c.border_width_bottom };
-        let (content_area, line_h) = match self.line_font(node) {
-            Some((m, line_h)) => (m.content_area(), line_h),
-            None => {
-                let fs = c.inherited.font_size;
-                let (_, area) =
-                    self.measure_text_raw("Ag", fs, c.inherited.font_weight, 1, f32::INFINITY);
-                (
-                    area,
-                    if c.inherited.line_height > 0.0 {
-                        c.inherited.line_height
-                    } else {
-                        area
-                    },
-                )
-            }
-        };
-        let lines = (f.h / line_h).round().max(1.0);
-        // Blink floors the leading above the content area to a whole device pixel.
-        let above = half_leading_above(line_h - content_area, self.dpr);
-        (*node).line_box_insets = [top - above, bottom + above - (line_h - content_area)];
-        Frame {
-            x: f.x,
-            y: f.y + above - top,
-            w: f.w,
-            h: (lines - 1.0) * line_h + content_area + top + bottom,
-        }
     }
 }

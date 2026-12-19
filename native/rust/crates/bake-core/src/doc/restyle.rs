@@ -121,39 +121,19 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
                 resolved
             } else {
-                // Full `bake-css` cascade (+ inline `style="..."` attr) + inline numeric override
-                // CSS selectors never match `#text` runs (`is_text_run`: `AnonymousText` or
-                // `data-bake-text`); they always inherit directly from `parent_inherited` without
-                // matching element rules like `bake-text`.
+                // Anonymous text inherits directly without matching element selectors.
                 let css_arc = if is_text_run(&*node) {
                     (*node).css_computed = None;
                     None
                 } else {
-                    match (*node).generated {
-                        Some(
-                            crate::node::GeneratedKind::Before
-                            | crate::node::GeneratedKind::After
-                            | crate::node::GeneratedKind::Marker,
-                        ) => {
-                            let resolved = (*node)
-                                .pending_pseudo_css
-                                .take()
-                                .or_else(|| (*node).css_computed.clone());
-                            (*node).css_computed = resolved.clone();
-                            resolved
-                        }
-                        Some(crate::node::GeneratedKind::AnonymousText) => None,
-                        None => {
-                            let resolved = self.css.resolve_node_with_direction(
-                                node,
-                                parent_css,
-                                parent_inherited.direction == 1,
-                                cx,
-                            );
-                            (*node).css_computed = resolved.clone();
-                            resolved
-                        }
-                    }
+                    let resolved = self.css.resolve_node_with_direction(
+                        node,
+                        parent_css,
+                        parent_inherited.direction == 1,
+                        cx,
+                    );
+                    (*node).css_computed = resolved.clone();
+                    resolved
                 };
                 if let Some(css_ref) = css_arc.as_deref() {
                     merge_css_and_inline(
@@ -367,7 +347,7 @@ impl<H: NativeHostConfig> Doc<H> {
                     (*node).dirty |= DIRTY_LAYOUT;
                     self.layout_state.invalidate();
                 }
-                if parent_align_changed {
+                if parent_align_changed || new_computed.display != old_computed.display {
                     mark_layout_children_dirty(node);
                 }
             } else if css_diff.visual {
@@ -396,7 +376,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
-        let mut dirty_children = ((*node).dirty & DIRTY_CHILDREN) != 0;
+        let dirty_children = ((*node).dirty & DIRTY_CHILDREN) != 0;
 
         let my_inherited = (*node).computed.inherited;
         let my_clamp = line_clamp::node_child_clamp_context(&*node, &(*node).computed, parent_clamp);
@@ -420,12 +400,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             None => None,
         };
-        if let Some(ref base_css) = my_css {
-            if self.sync_pseudos(node, base_css, cx) {
-                dirty_children = true;
-            }
-        }
-        if matches!((*node).kind, Tag::Input | Tag::Textarea) {
+        if matches!((*node).kind, Tag::Input | Tag::Textarea | Tag::TextInput) {
             let next_ph = my_css.as_deref().and_then(|base_css| {
                 let ph = self.css.resolve_pseudo_style(
                     node,
@@ -454,12 +429,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
             }
         }
-        let child_resync_ordinals = dirty_children
-            && ((*node).kind == Tag::Ol
-                || (*node)
-                    .children
-                    .iter()
-                    .any(|&c| !c.is_null() && !(*c).is_generated() && super::list_marker::is_list_item_node(&*c)));
         if (*node).kind == Tag::Svg
             && (force_inherit || dirty & (DIRTY_CUSTOM | DIRTY_STYLE | DIRTY_INHERIT | DIRTY_TEXT) != 0)
         {
@@ -468,13 +437,13 @@ impl<H: NativeHostConfig> Doc<H> {
         let child_len = (*node).children.len();
         for idx in 0..child_len {
             let c = *(*node).children.as_ptr().add(idx);
-            if propagate_inherit || child_resync_ordinals || (*c).dirty != 0 {
+            if propagate_inherit || (*c).dirty != 0 {
                 self.restyle_and_sync_layout(
                     c,
                     my_inherited,
                     my_css.as_ref(),
                     my_clamp,
-                    propagate_inherit || child_resync_ordinals,
+                    propagate_inherit,
                     in_modal,
                     old_in_display_none,
                     new_in_display_none,
@@ -488,7 +457,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
             }
         }
-        self.sync_list_marker_ordinals(node);
 
         self.sync_layout_box(node, dirty_children, eff_w, eff_h);
     }

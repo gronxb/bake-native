@@ -29,7 +29,6 @@ unsafe fn collect_text_ex(
     }
     let n = &*node;
     if n.removed
-        || n.generated == Some(crate::node::GeneratedKind::Marker)
         || (!include_hidden && (n.computed.is_hidden() || n.a11y.hidden))
     {
         return;
@@ -48,16 +47,10 @@ unsafe fn collect_text_ex(
     if n.a11y.label.as_deref().is_some_and(&mut push) {
         return;
     }
-    let has_anon_text = n
-        .children
-        .iter()
-        .any(|&c| (*c).generated == Some(crate::node::GeneratedKind::AnonymousText));
-    if !has_anon_text {
-        if let Some(txt) = n.text.as_deref() {
-            let transformed =
-                crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform);
-            push(&transformed);
-        }
+    if let Some(txt) = n.text.as_deref() {
+        let transformed =
+            crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform);
+        push(&transformed);
     }
     for &c in &n.children {
         collect_text_ex(c, skip, include_hidden, out);

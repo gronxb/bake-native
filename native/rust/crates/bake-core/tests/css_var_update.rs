@@ -6,7 +6,6 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 
 use bake_core::doc::{Doc, HostCallbacks};
-use bake_core::node::GeneratedKind;
 use bake_core::style::{AppliedTextMeta, AppliedVisual};
 use bake_core::tags::Tag;
 
@@ -263,7 +262,7 @@ fn parent_pseudo_state_change_repaints_grandchild_without_layout_invalidation() 
 }
 
 #[test]
-fn parent_custom_property_updates_descendant_pseudos_and_svg() {
+fn parent_custom_property_updates_descendant_svg() {
     let mut log = HostLog::new();
     let mut doc = make_doc(&mut log);
     unsafe {
@@ -271,16 +270,11 @@ fn parent_custom_property_updates_descendant_pseudos_and_svg() {
             "
             .a { --accent: #ff0000; }
             .b { --accent: #00aa55; }
-            .host { width: 80px; height: 30px; }
-            .host::before { content: \"\"; display: block; width: 10px; height: 10px; background-color: var(--accent); }
             .icon { color: var(--accent); }
             ",
         );
         let parent = doc.create_node(Tag::Div);
         doc.set_class_list(parent, "a");
-
-        let pseudo_host = doc.create_node(Tag::Div);
-        doc.set_class_list(pseudo_host, "host");
 
         let svg = doc.create_node(Tag::Svg);
         doc.set_custom_payload(
@@ -288,19 +282,10 @@ fn parent_custom_property_updates_descendant_pseudos_and_svg() {
             r#"<svg width="24" height="24"><path class="icon" fill="currentColor" d="M0 0h24v24H0z"/></svg>"#,
         );
 
-        doc.insert_node(parent, pseudo_host, null_mut());
         doc.insert_node(parent, svg, null_mut());
         doc.insert_node(doc.root, parent, null_mut());
 
         doc.commit(390.0, 844.0);
-        let before = (*pseudo_host)
-            .children
-            .iter()
-            .copied()
-            .find(|&c| (*c).generated == Some(GeneratedKind::Before))
-            .expect("generated ::before node");
-        assert_eq!((*before).computed.background_color, 0xFFFF_0000);
-        assert_eq!(log.last_bg((*before).view), Some(0xFFFF_0000));
         assert!(
             log.last_payload((*svg).view)
                 .unwrap()
@@ -312,8 +297,6 @@ fn parent_custom_property_updates_descendant_pseudos_and_svg() {
 
         doc.set_class_list(parent, "b");
         doc.commit(390.0, 844.0);
-        assert_eq!((*before).computed.background_color, 0xFF00_AA55);
-        assert_eq!(log.last_bg((*before).view), Some(0xFF00_AA55));
         assert!(
             log.last_payload((*svg).view)
                 .unwrap()

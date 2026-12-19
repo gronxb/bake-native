@@ -222,7 +222,7 @@ unsafe fn build_control_content(
     PaintContent::Control {
         kind: ctrl.kind,
         fraction: crate::control_paint::fraction(ctrl, n.get_attr("max")),
-        select_arrow: ctrl.kind == ControlKind::Select && !bake_core::doc::author_select(n),
+        select_arrow: ctrl.kind == ControlKind::Select,
         accent: n
             .css_computed
             .as_ref()

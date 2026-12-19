@@ -146,9 +146,7 @@ pub struct HostCallbacks {
     >,
     /// Optional: the font `measure_text` lays text out in at `font_size` / `weight`: its ascent
     /// and descent (positive, below the baseline), rounded to device px as Blink rounds them, and
-    /// its `line-height: normal`. Returns 1 when it wrote them. With it the core places inline
-    /// text as Chromium does (an inline box's rect is its content area, text sits on its baseline,
-    /// a line includes its block's strut); without it, by the line height alone.
+    /// its `line-height: normal`. Returns 1 when it wrote them. Used for text baselines.
     pub font_metrics: Option<
         unsafe extern "C" fn(
             ctx: *mut c_void,

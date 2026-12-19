@@ -288,7 +288,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 *c = next;
                 changed = true;
                 let is_top_layer = self.overlays.is_open(n);
-                self.layout.set_style((*n).layout_id, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, crate::layout::inline_role(n), vw, vh);
+                self.layout.set_style((*n).layout_id, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, vw, vh);
                 mark_dirty(n, DIRTY_LAYOUT);
             }
         }
@@ -370,7 +370,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             // The probe laid the subtree out; the box itself is laid out again either way.
             let is_top_layer = overlays.is_open(n);
-            layout.set_style(lid, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, crate::layout::inline_role(n), vw, vh);
+            layout.set_style(lid, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, vw, vh);
             if changed {
                 mark_dirty(n, DIRTY_LAYOUT);
             }

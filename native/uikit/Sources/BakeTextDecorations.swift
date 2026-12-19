@@ -19,7 +19,7 @@ extension BakeText {
     // `background-clip: padding-box`: drawn under the text in `draw(_:)` (a subview would cover
     // the text, which the label draws into its own layer).
     paddingBoxInsets = bakePaddingBoxInsets(visual)
-    if paddingBoxInsets != nil || inlineFragments.count > 1 { backgroundColor = .clear }
+    if paddingBoxInsets != nil { backgroundColor = .clear }
     setNeedsDisplay()
     lastCornerRadius = CGFloat(max(visual.radius_tl, max(visual.radius_tr, max(visual.radius_br, visual.radius_bl))))
     let newOverflowClip = visual.overflow_clip != 0
@@ -273,9 +273,7 @@ extension BakeText {
   func drawOverflowText(in ctx: CGContext) {
     ctx.saveGState()
     ctx.translateBy(x: overflowPadLeft, y: overflowPadTop)
-    if !inlineFragments.isEmpty {
-      drawInlineFragments(in: ctx)
-    } else if clampedPrefix != nil {
+    if clampedPrefix != nil {
       _ = drawClampedWithCmapEllipsis(in: bounds, ctx: ctx)
     } else {
       _ = drawCoreText(in: bounds, ctx: ctx)
@@ -334,7 +332,7 @@ extension BakeText {
   }
 
   func syncTextLayerBackground() {
-    guard effectsOverlay == nil, paddingBoxInsets == nil, inlineFragments.count <= 1,
+    guard effectsOverlay == nil, paddingBoxInsets == nil,
           let v = lastVisual, ((v.bg_argb >> 24) & 0xFF) > 0
     else {
       backgroundColor = .clear

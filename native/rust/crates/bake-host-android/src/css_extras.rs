@@ -155,7 +155,6 @@ unsafe fn walk_node(
     if !n.is_root && !n.view.is_null() {
         sync_box_effects(inst, env, node, dpr);
         sync_text_extras(inst, env, node);
-        sync_inline_fragments(inst, env, node);
         sync_backdrop_blur(inst, env, node);
         crate::css_mask::sync_mask(inst, env, node, dpr);
         if n.effective_view_kind() == VIEW_KIND_LIST {
@@ -392,108 +391,6 @@ unsafe fn sync_text_extras(
     } else {
         cache.insert(view_key, next);
     }
-}
-
-unsafe fn sync_inline_fragments(
-    inst: &AndroidDirectInstance,
-    env: &mut JNIEnv,
-    node: *mut Node,
-) {
-    let n = &*node;
-    if n.effective_view_kind() != VIEW_KIND_TEXT {
-        return;
-    }
-    let view_key = n.view as usize;
-    let frags = &n.inline_fragments;
-    {
-        let cache = inst.inline_fragments_cache.borrow();
-        if frags.is_empty() {
-            if !cache.contains_key(&view_key) {
-                return;
-            }
-        } else if cache.get(&view_key) == Some(frags) {
-            return;
-        }
-    }
-
-    let m = METHODS.get().unwrap();
-    let v = JObject::from_raw(view_obj(n.view));
-    if frags.is_empty() {
-        let null_obj = JObject::null();
-        let _ = env.call_method_unchecked(
-            inst.host_ref.as_obj(),
-            m.set_inline_fragments,
-            ReturnType::Primitive(Primitive::Void),
-            &[
-                JValue::Object(&v).as_jni(),
-                JValue::Object(&null_obj).as_jni(),
-                JValue::Object(&null_obj).as_jni(),
-            ],
-        );
-        std::mem::forget(v);
-        inst.inline_fragments_cache.borrow_mut().remove(&view_key);
-        return;
-    }
-
-    let count = frags.len();
-    let mut rects = Vec::with_capacity(count * 8);
-    for f in frags {
-        rects.extend_from_slice(&[
-            f.x,
-            f.y,
-            f.w,
-            f.h,
-            f.insets[0],
-            f.insets[1],
-            f.insets[2],
-            f.insets[3],
-        ]);
-    }
-    let Ok(j_rects) = env.new_float_array(rects.len() as i32) else {
-        std::mem::forget(v);
-        return;
-    };
-    if env.set_float_array_region(&j_rects, 0, &rects).is_err() {
-        let _ = env.delete_local_ref(j_rects);
-        std::mem::forget(v);
-        return;
-    }
-    let Ok(str_cls) = env.find_class("java/lang/String") else {
-        let _ = env.delete_local_ref(j_rects);
-        std::mem::forget(v);
-        return;
-    };
-    let Ok(j_texts) = env.new_object_array(count as i32, &str_cls, JObject::null()) else {
-        let _ = env.delete_local_ref(str_cls);
-        let _ = env.delete_local_ref(j_rects);
-        std::mem::forget(v);
-        return;
-    };
-    for (idx, f) in frags.iter().enumerate() {
-        if let Ok(js) = env.new_string(&f.text) {
-            let _ = env.set_object_array_element(&j_texts, idx as i32, &js);
-            let _ = env.delete_local_ref(js);
-        }
-    }
-    let j_rects_obj: JObject = j_rects.into();
-    let j_texts_obj: JObject = j_texts.into();
-    let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
-        m.set_inline_fragments,
-        ReturnType::Primitive(Primitive::Void),
-        &[
-            JValue::Object(&v).as_jni(),
-            JValue::Object(&j_rects_obj).as_jni(),
-            JValue::Object(&j_texts_obj).as_jni(),
-        ],
-    );
-    let _ = env.delete_local_ref(j_texts_obj);
-    let _ = env.delete_local_ref(str_cls);
-    let _ = env.delete_local_ref(j_rects_obj);
-    std::mem::forget(v);
-    inst.inline_fragments_cache
-        .borrow_mut()
-        .insert(view_key, frags.clone());
 }
 
 unsafe fn sync_backdrop_blur(

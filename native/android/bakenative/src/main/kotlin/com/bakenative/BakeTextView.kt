@@ -56,8 +56,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var resolvedRuns: List<BakeFontRun>? = null
     internal var shadowPaint: TextPaint? = null
     internal var runPaint: TextPaint? = null
-    internal var inlineFragmentRects: FloatArray? = null
-    internal var inlineFragmentTexts: Array<String>? = null
 
     internal var bundleAssetPrefix: String? = null
     internal var bundleDir: File? = null
@@ -100,20 +98,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-    }
-
-    internal fun setInlineFragments(rects: FloatArray?, texts: Array<String>?) {
-        if (rects == null || texts == null || texts.isEmpty() || rects.size < texts.size * 8) {
-            if (inlineFragmentTexts != null) {
-                inlineFragmentRects = null
-                inlineFragmentTexts = null
-                invalidate()
-            }
-            return
-        }
-        inlineFragmentRects = rects
-        inlineFragmentTexts = texts
-        invalidate()
     }
 
     internal var visualOpacity: Float = 1f
@@ -463,8 +447,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     internal fun dumpLineCount(): Int {
         if (textValue.isEmpty()) return 0
-        val frags = inlineFragmentTexts
-        if (frags != null && frags.isNotEmpty()) return frags.size
         val existing = staticLayout
         if (!layoutDirty && existing != null) return existing.lineCount
         val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())

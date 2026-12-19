@@ -117,11 +117,6 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 return ((tw * dpr).ceil() / dpr, lines * line_h);
             }
         }
-        if let Some(c) = &n.control {
-            if let Some(size) = super::picker::measure(n, c.kind, &mut metrics, dpr) {
-                return size;
-            }
-        }
         let resolve_single_line_h = |node: &Node, ptr: *const Node, metrics: &mut Measurement<H>| -> f32 {
             if node.computed.inherited.line_height > 0.0 {
                 return node.computed.inherited.line_height;

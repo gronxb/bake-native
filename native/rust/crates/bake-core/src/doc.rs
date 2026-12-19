@@ -12,26 +12,21 @@ mod font_metrics;
 mod host_apply;
 mod host_content;
 mod host_lift;
-mod inline_ifc;
 mod interaction;
 mod layout_dump;
 mod layout_queries;
 mod layout_pass;
 mod layout_state;
 pub(crate) mod line_clamp;
-pub(crate) mod list_marker;
 mod overlays;
 mod paint;
 #[cfg(test)]
 mod perf;
 mod presentation;
-mod pseudo;
 mod properties;
-mod strut;
 mod stylesheets;
 mod text;
 pub(crate) mod text_breaks;
-mod picker;
 mod text_measure;
 mod measurement;
 mod transitions;
@@ -63,7 +58,7 @@ use crate::a11y::{
 use crate::controls::{ControlKind, ControlState};
 use crate::css_bridge::{extract_background_image, merge_css_and_inline, CssEngine, StyleContext, STYLE_SCOPE_ATTR};
 use crate::custom_view::{
-    CustomViewData, CustomViewRegistry, CustomViewTypeId, CUSTOM_TYPE_AUTHOR_CONTROL, CUSTOM_TYPE_CHART,
+    CustomViewData, CustomViewRegistry, CustomViewTypeId, CUSTOM_TYPE_CHART,
     CUSTOM_TYPE_CONTROL,
     CUSTOM_TYPE_SVG, CUSTOM_TYPE_SWIFTUI, CUSTOM_TYPE_VIDEO,
 };
@@ -145,8 +140,6 @@ pub struct Doc<H: NativeHostConfig = HostCallbacks> {
     labels_dirty: bool,
     pub external_header: bool,
     pub external_tabbar: bool,
-    /// Opt-in flag for hosts that render `Node::inline_fragments` (multi-run CSS IFC).
-    pub supports_inline_fragments: bool,
     pub live_nodes: u32,
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
@@ -198,7 +191,6 @@ impl<H: NativeHostConfig> Doc<H> {
             labels_dirty: false,
             external_header: false,
             external_tabbar: false,
-            supports_inline_fragments: false,
             live_nodes: 0,
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),
@@ -265,20 +257,16 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 /// Whether `n` is a flex container whose content is its own text (one anonymous flex item).
-fn is_flex_text(n: &Node) -> bool {
+pub(crate) fn is_flex_text(n: &Node) -> bool {
     matches!(n.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX)
         && n.text.is_some()
         && n.children.is_empty()
         && n.control.is_none()
-        && !n.line_box
         && n.effective_view_kind() == VIEW_KIND_TEXT
 }
 
 /// The containing block of an absolutely or fixed positioned box (the root when none is nearer).
 pub(crate) unsafe fn containing_block_of(node: *const Node, pos: u8) -> *mut Node {
-    if (*node).generated == Some(crate::node::GeneratedKind::Marker) {
-        return (*node).parent;
-    }
     let mut cur = (*node).parent;
     while !cur.is_null() {
         let c = &*cur;
@@ -334,7 +322,6 @@ unsafe fn taffy_frame_relative_to_parent(
     if node.is_null()
         || (*node).is_root
         || (*node).parent.is_null()
-        || (*node).generated == Some(crate::node::GeneratedKind::Marker)
     {
         return taffy_frame;
     }
@@ -378,13 +365,6 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
         (*node.parent).computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     ) {
-        if node.collapsed_leading_ws {
-            return match node.computed.inherited.white_space {
-                0 | 1 => text.trim_start_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')),
-                4 => text.trim_start_matches(|c: char| matches!(c, ' ' | '\t')),
-                _ => text,
-            };
-        }
         return text;
     }
     match node.computed.inherited.white_space {
@@ -400,30 +380,12 @@ unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
         n.computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     );
-    let skip_child = |c: *mut Node| -> bool {
-        if c.is_null() {
-            return true;
-        }
-        let cn = &*c;
-        if cn.generated == Some(crate::node::GeneratedKind::Marker) {
-            return true;
-        }
-        is_ordered
-            && is_text_run(cn)
-            && flex_trimmed_text(cn, cn.text.as_deref().unwrap_or("")).is_empty()
-    };
     if is_ordered && n.children.iter().any(|&c| (*c).computed.order != 0) {
-        let mut sorted: Vec<*mut Node> =
-            n.children.iter().copied().filter(|&c| !skip_child(c)).collect();
+        let mut sorted = n.children.clone();
         sorted.sort_by_key(|&c| (*c).computed.order);
         sorted.into_iter().map(|c| (*c).layout_id).collect()
     } else {
-        n.children
-            .iter()
-            .copied()
-            .filter(|&c| !skip_child(c))
-            .map(|c| (*c).layout_id)
-            .collect()
+        n.children.iter().map(|&c| (*c).layout_id).collect()
     }
 }
 
@@ -491,9 +453,7 @@ pub(crate) fn json_escape(s: &str, out: &mut String) {
 
 /// A string child of an element (the signal driver's text run, `data-bake-text`), not a `<Text>`.
 pub(crate) fn is_text_run(node: &Node) -> bool {
-    node.kind == Tag::Text
-        && (node.generated == Some(crate::node::GeneratedKind::AnonymousText)
-            || node.get_attr("data-bake-text").is_some())
+    node.kind == Tag::Text && node.get_attr("data-bake-text").is_some()
 }
 
 /// A pointer as the layout dump writes it: the signed 64-bit integer with its bits, so a host reads
@@ -533,19 +493,4 @@ unsafe fn mark_labelable_dirty(n: *mut Node) {
     for &c in &(*n).children {
         mark_labelable_dirty(c);
     }
-}
-
-/// Whether `n` is a `<select>` whose box is the author's (`appearance: none` or author paint):
-/// the core lays it out from its option labels and the host draws its label as text.
-pub fn author_select(n: &Node) -> bool {
-    n.control.as_ref().is_some_and(|c| c.kind == crate::controls::ControlKind::Select && c.measured_size.is_none())
-        && n.css_computed.as_ref().is_some_and(|c| !c.native_appearance)
-}
-
-/// The options of an [`author_select`]; `None` for any other node.
-pub fn author_select_options(n: &Node) -> Option<crate::controls::SelectOptions> {
-    if !author_select(n) {
-        return None;
-    }
-    crate::controls::SelectOptions::parse(n.custom.as_ref()?.payload.as_deref()?)
 }

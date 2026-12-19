@@ -135,18 +135,6 @@ typedef struct bake_frame {
   float h;
 } bake_frame;
 
-typedef struct bake_offset_metrics {
-  float            offset_left;
-  float            offset_top;
-  float            offset_width;
-  float            offset_height;
-  float            client_left;
-  float            client_top;
-  float            client_width;
-  float            client_height;
-  const bake_node *offset_parent;
-} bake_offset_metrics;
-
 typedef struct bake_transform2d {
   float a;
   float b;
@@ -413,8 +401,6 @@ void     bake_node_show_popover_from(bake_node *node, uint8_t light_dismiss, bak
 void     bake_node_show_modal(bake_node *node);
 void     bake_node_hide_overlay(bake_node *node);
 void     bake_node_get_rect(const bake_node *node, bake_frame *out);
-/* CSSOM View offsetLeft/Top/Width/Height, clientLeft/Top/Width/Height, and offsetParent (ignoring CSS transforms and scroll offsets). */
-void     bake_node_get_offset_metrics(const bake_node *node, bake_offset_metrics *out);
 /* scrollWidth / scrollHeight in out->w / out->h; the largest scroll offsets in out->x / out->y. */
 void     bake_node_get_scroll_size(const bake_node *node, bake_frame *out);
 size_t   bake_node_computed_style(const bake_node *node, const char *prop, size_t prop_len,

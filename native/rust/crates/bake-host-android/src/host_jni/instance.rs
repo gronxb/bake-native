@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use bake_core::doc::{CommitStats, Doc};
-use bake_core::node::{InlineFragment, Node};
+use bake_core::node::Node;
 #[cfg(feature = "hermes")]
 use bake_jsi::{BakeRuntime, JsiValue};
 use jni::JNIEnv;
@@ -64,7 +64,6 @@ pub(crate) struct AndroidDirectInstance {
     pub(super) scratch_floats: RefCell<Option<(GlobalRef, usize)>>,
     pub(crate) effects_cache: RefCell<HashMap<usize, crate::css_extras::CachedEffectsKey>>,
     pub(crate) text_extras_cache: RefCell<HashMap<usize, crate::css_extras::CachedTextExtras>>,
-    pub(crate) inline_fragments_cache: RefCell<HashMap<usize, Vec<InlineFragment>>>,
     pub(crate) backdrop_blur_cache: RefCell<HashMap<usize, u32>>,
     pub(crate) mask_cache: RefCell<HashMap<usize, crate::css_mask::CachedMaskKey>>,
     pub(crate) list_flags_cache: RefCell<HashMap<usize, u32>>,
@@ -151,7 +150,6 @@ impl AndroidDirectInstance {
         drop(std::mem::replace(&mut self.doc, fresh));
         self.effects_cache.borrow_mut().clear();
         self.text_extras_cache.borrow_mut().clear();
-        self.inline_fragments_cache.borrow_mut().clear();
         self.backdrop_blur_cache.borrow_mut().clear();
         self.mask_cache.borrow_mut().clear();
         self.list_flags_cache.borrow_mut().clear();

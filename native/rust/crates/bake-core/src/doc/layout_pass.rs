@@ -22,9 +22,6 @@ impl<H: NativeHostConfig> Doc<H> {
             external_tabbar: self.external_tabbar,
         });
 
-        // Reset any previous IFC paragraph height overrides before a fresh layout pass.
-        self.reset_ifc_height_overrides(root);
-
         // CSS anchor positioning: lay out, resolve `anchor()` insets against the laid-out
         // anchor boxes, and lay out again with them (an anchor's box never depends on what is
         // anchored to it, so this settles; bounded for anchors chained through each other).
@@ -98,13 +95,7 @@ impl<H: NativeHostConfig> Doc<H> {
             anchor_passes += 1;
             let containers_changed = self.resolve_container_queries(w, h);
             let anchors_changed = self.resolve_anchor_insets(w, h);
-            if !containers_changed && !anchors_changed {
-                let ifc_heights_changed = self.layout_inline_paragraphs();
-                if !ifc_heights_changed || anchor_passes > 4 {
-                    break;
-                }
-            } else if anchor_passes > 4 {
-                let _ = self.layout_inline_paragraphs();
+            if (!containers_changed && !anchors_changed) || anchor_passes > 4 {
                 break;
             }
         }
@@ -126,7 +117,6 @@ impl<H: NativeHostConfig> Doc<H> {
         for n in items {
             (*n).text_item_insets = Self::text_item_insets(&self.layout, n, &mut measure_node);
         }
-        Self::layout_list_markers(&self.layout, root, &mut measure_node);
         self.layout_runs = self.layout.runs;
     }
 
@@ -137,9 +127,7 @@ impl<H: NativeHostConfig> Doc<H> {
         eff_w: f32,
         eff_h: f32,
     ) {
-        // After the children: whether this box lays out its children as one line of text runs
-        // (InlineRole::Paragraph) depends on their computed display, and flex/grid `order`
-        // depends on each child's computed `order`.
+        // Flex and grid order depends on each child's computed style.
         let children_relaid = (*node)
             .children
             .iter()
@@ -172,24 +160,6 @@ impl<H: NativeHostConfig> Doc<H> {
                     }
                 }
             }
-            // An inline box of text in a line: its vertical padding and border take no room in the
-            // line (apply_tree draws them around its content area).
-            (*node).line_box = crate::layout::line_inline_box(
-                node,
-                self.host.callbacks(),
-                self.styled_font_metrics,
-            );
-            if (*node).line_box {
-                computed_for_layout.padding_top = Dim::Point(0.0);
-                computed_for_layout.padding_bottom = Dim::Point(0.0);
-                computed_for_layout.margin_top = Dim::Point(0.0);
-                computed_for_layout.margin_bottom = Dim::Point(0.0);
-                computed_for_layout.border_width_top = 0.0;
-                computed_for_layout.border_width_bottom = 0.0;
-            }
-            // A line includes its block's strut (CSS 2.2 §10.8.1): a zero-width box in the block's
-            // own font and line-height that its inline boxes align with by baseline.
-            self.apply_strut_room(node, &mut computed_for_layout);
             // A List scrolls its rows inside itself: for layout it is a scroll container along its
             // axis (automatic minimum size 0, its rows don't size it), as the web's List is.
             if (*node).effective_view_kind() == VIEW_KIND_LIST {
@@ -216,7 +186,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).css_computed.as_deref(),
                 (*node).is_root,
                 is_top_layer,
-                crate::layout::inline_role(node),
                 eff_w,
                 eff_h,
             );

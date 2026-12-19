@@ -1,9 +1,8 @@
-//! Per-document diffing caches for Apple CSS extras, backdrop blur, and inline fragments.
+//! Per-document caches for Apple CSS effects, text, backdrop blur, and masks.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
-use bake_core::node::InlineFragment;
 use bake_core::paint_effects::BoxEffectSpec;
 
 use super::mask::CachedMaskKey;
@@ -30,7 +29,6 @@ pub(super) struct DocExtrasCache {
     pub effects: HashMap<usize, CachedEffectsKey>,
     pub text_extras: HashMap<usize, CachedTextExtras>,
     pub backdrop_blurs: HashMap<usize, u32>,
-    pub inline_fragments: HashMap<usize, Vec<InlineFragment>>,
     pub masks: HashMap<usize, CachedMaskKey>,
 }
 

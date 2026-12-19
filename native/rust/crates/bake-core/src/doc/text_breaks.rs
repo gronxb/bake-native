@@ -1,7 +1,7 @@
 //! Pure CSS Text 3 §4.1.3 hard line-break splitting and trailing-break normalization.
 //!
 //! Shared across text measurement (`text_measure`), parity layout dumps (`layout_dump`),
-//! inline break classification (`layout::inline`), and host display text (`host_apply`,
+//! and host display text (`host_apply`,
 //! `properties`, `bake-host-gpui`) so every platform agrees on trailing `\n` / `\r\n` / `\r`
 //! while keeping DOM `Node::text` untouched for `textContent` and accessibility.
 

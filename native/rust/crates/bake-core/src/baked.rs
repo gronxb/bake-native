@@ -480,8 +480,6 @@ pub fn load_baked_with_params(
                 let resolved = substitute_baked_params(p, &params);
                 if item.kind == Tag::Image || item.kind == Tag::Img {
                     doc.set_image_source(node, &resolved);
-                } else if matches!(item.kind, Tag::Td | Tag::Th) {
-                    doc.set_attr(node, "colspan", Some(&resolved));
                 } else {
                     doc.set_custom_payload(node, &resolved);
                 }
@@ -615,15 +613,10 @@ pub fn encode_baked_from_doc(
             push_str(strings, &joined)
         };
 
-        // A table cell's payload is its `colspan` attribute, which lays the table out.
-        let payload_str = if matches!((*node).kind, Tag::Td | Tag::Th) {
-            (*node).get_attr("colspan")
-        } else {
-            (*node)
-                .image_src
-                .as_deref()
-                .or_else(|| (*node).custom.as_ref().and_then(|c| c.payload.as_deref()))
-        };
+        let payload_str = (*node)
+            .image_src
+            .as_deref()
+            .or_else(|| (*node).custom.as_ref().and_then(|c| c.payload.as_deref()));
         let (payload_offset, payload_len) = match payload_str {
             Some(s) => push_str(strings, s),
             None => (0, 0),
@@ -670,26 +663,22 @@ pub fn encode_baked_from_doc(
         }
 
         for &c in &(*node).children {
-            if !(*c).is_generated() {
-                visit(c, my_row, rows, styles, floats, strings, attrs);
-            }
+            visit(c, my_row, rows, styles, floats, strings, attrs);
         }
     }
 
     unsafe {
         if !doc.root.is_null() {
             for &c in &(*doc.root).children {
-                if !(*c).is_generated() {
-                    visit(
-                        c,
-                        NO_PARENT,
-                        &mut rows,
-                        &mut styles,
-                        &mut floats,
-                        &mut strings,
-                        &mut attrs,
-                    );
-                }
+                visit(
+                    c,
+                    NO_PARENT,
+                    &mut rows,
+                    &mut styles,
+                    &mut floats,
+                    &mut strings,
+                    &mut attrs,
+                );
             }
         }
     }

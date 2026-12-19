@@ -1,10 +1,7 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use bake_core::a11y::{collect_descendant_text, compute_applied_a11y, BAKE_A11Y_HIDDEN};
 use bake_core::doc::{Doc, HostCallbacks};
-use bake_core::ffi::{bake_node_first_child, bake_node_next_sibling};
-use bake_core::node::GeneratedKind;
 use bake_core::tags::Tag;
 use bake_core::text_extras::{
     inherited_font_variant_numeric, inherited_underline_offset, placeholder_color_argb,
@@ -51,107 +48,6 @@ fn make_doc() -> Box<Doc> {
 }
 
 #[test]
-fn list_markers_render_outside_without_disturbing_dom_a11y_or_flow() {
-    unsafe {
-        let mut doc = make_doc();
-        doc.set_stylesheet(
-            "lists",
-            r#"
-            .ul-disc { margin: 0 0 0 24px; padding: 0; display: flex; flex-direction: column; gap: 4px; list-style-type: disc; }
-            .ol-num { margin: 0 0 0 32px; padding: 0; list-style-type: decimal; }
-            .ul-none { margin: 0; padding: 0; list-style-type: none; }
-            li { font-size: 16px; line-height: 20px; color: #112233; }
-            "#,
-        );
-
-        let ul = doc.create_node(Tag::Ul);
-        doc.set_class_list(ul, "ul-disc");
-        let li1 = doc.create_node(Tag::Li);
-        let t1 = doc.create_node(Tag::Text);
-        doc.set_text(t1, "Alpha");
-        doc.insert_node(li1, t1, std::ptr::null_mut());
-        let li2 = doc.create_node(Tag::Li);
-        let t2 = doc.create_node(Tag::Text);
-        doc.set_text(t2, "Beta");
-        doc.insert_node(li2, t2, std::ptr::null_mut());
-        doc.insert_node(ul, li1, std::ptr::null_mut());
-        doc.insert_node(ul, li2, std::ptr::null_mut());
-
-        let ol = doc.create_node(Tag::Ol);
-        doc.set_class_list(ol, "ol-num");
-        doc.set_attr(ol, "start", Some("3"));
-        let oli1 = doc.create_node(Tag::Li);
-        doc.set_text(oli1, "Third");
-        let oli2 = doc.create_node(Tag::Li);
-        doc.set_attr(oli2, "value", Some("10"));
-        doc.set_text(oli2, "Tenth");
-        doc.insert_node(ol, oli1, std::ptr::null_mut());
-        doc.insert_node(ol, oli2, std::ptr::null_mut());
-
-        let ul_none = doc.create_node(Tag::Ul);
-        doc.set_class_list(ul_none, "ul-none");
-        let nli = doc.create_node(Tag::Li);
-        doc.set_text(nli, "Hidden marker");
-        doc.insert_node(ul_none, nli, std::ptr::null_mut());
-
-        doc.insert_node(doc.root, ul, std::ptr::null_mut());
-        doc.insert_node(doc.root, ol, std::ptr::null_mut());
-        doc.insert_node(doc.root, ul_none, std::ptr::null_mut());
-        doc.commit(390.0, 844.0);
-
-        // Disc markers are placed outside li's left edge (negative x) and don't leak into FFI DOM walk or a11y.
-        let m1 = (*li1)
-            .children
-            .iter()
-            .copied()
-            .find(|&c| (*c).generated == Some(GeneratedKind::Marker))
-            .expect("li1 marker");
-        assert_eq!((*m1).text.as_deref(), Some("\u{2022}"));
-        let m1_frame = (*m1).applied.frame.expect("marker frame");
-        assert!(m1_frame.x < 0.0, "outside LTR marker must sit left of li: {m1_frame:?}");
-        assert_eq!(m1_frame.y, 0.0);
-        assert_eq!(bake_node_first_child(li1), t1);
-        assert!(bake_node_next_sibling(t1).is_null());
-
-        let mut a11y_text = String::new();
-        collect_descendant_text(li1, &mut a11y_text);
-        assert_eq!(a11y_text, "Alpha");
-
-        // Ordered list honors `start="3"` and `<li value="10">`.
-        let om1 = (*oli1)
-            .children
-            .iter()
-            .copied()
-            .find(|&c| (*c).generated == Some(GeneratedKind::Marker))
-            .expect("oli1 marker");
-        let om2 = (*oli2)
-            .children
-            .iter()
-            .copied()
-            .find(|&c| (*c).generated == Some(GeneratedKind::Marker))
-            .expect("oli2 marker");
-        assert_eq!((*om1).text.as_deref(), Some("3."));
-        assert_eq!((*om2).text.as_deref(), Some("10."));
-
-        // `list-style-type: none` creates no marker.
-        assert!(!(*nli).children.iter().any(|&c| (*c).generated == Some(GeneratedKind::Marker)));
-
-        // Removing the first ordered item renumbers remaining items without explicit value.
-        let oli3 = doc.create_node(Tag::Li);
-        doc.set_text(oli3, "Next");
-        doc.insert_node(ol, oli3, std::ptr::null_mut());
-        doc.commit(390.0, 844.0);
-        let om3 = (*oli3)
-            .children
-            .iter()
-            .copied()
-            .find(|&c| (*c).generated == Some(GeneratedKind::Marker))
-            .expect("oli3 marker");
-        assert_eq!((*om3).text.as_deref(), Some("11."));
-    }
-}
-
-#[test]
 fn placeholder_pseudo_element_resolves_color_opacity_and_currentcolor_mix() {
     unsafe {
         let mut doc = make_doc();
@@ -166,6 +62,9 @@ fn placeholder_pseudo_element_resolves_color_opacity_and_currentcolor_mix() {
 
         let inp1 = doc.create_node(Tag::Input);
         doc.set_attr(inp1, "placeholder", Some("Default mix"));
+        let native = doc.create_node(Tag::TextInput);
+        doc.set_class_list(native, "muted");
+        doc.insert_node(doc.root, native, std::ptr::null_mut());
         let inp2 = doc.create_node(Tag::Input);
         doc.set_class_list(inp2, "muted");
         doc.set_attr(inp2, "placeholder", Some("Muted"));
@@ -181,6 +80,8 @@ fn placeholder_pseudo_element_resolves_color_opacity_and_currentcolor_mix() {
         // Preflight `color-mix(in oklab, currentcolor 50%, transparent)` -> #204060 at 50% alpha (0x80).
         assert_eq!(placeholder_color_argb(inp1), Some(0x8020_4060));
         // Author `.muted::placeholder` -> #8090a0 * opacity 0.5 -> alpha 0x80.
+        assert_eq!(placeholder_color_argb(native), Some(0x8080_90A0));
+        assert!((*native).children.is_empty());
         assert_eq!(placeholder_color_argb(inp2), Some(0x8080_90A0));
         assert_eq!(placeholder_color_argb(ta), Some(0x8080_90A0));
     }
@@ -283,89 +184,23 @@ fn placeholder_custom_property_reset_alone_preserves_native_default_and_opacity_
 }
 
 #[test]
-fn dynamic_updates_propagate_list_style_numeric_and_underline_offset_and_hide_marker_from_a11y() {
+fn dynamic_updates_propagate_numeric_and_underline_offset() {
     unsafe {
         let mut doc = make_doc();
         doc.set_stylesheet(
             "dyn",
             r#"
-            .ul-disc { list-style-type: disc; margin-left: 24px; padding: 0; }
-            .ul-dec { list-style-type: decimal; margin-left: 24px; padding: 0; }
-            .ul-none { list-style-type: none; margin-left: 24px; padding: 0; }
-            .padded-li { padding-left: 20px; border-left: 2px solid #000; font-size: 16px; line-height: 20px; }
             .tnum { font-variant-numeric: tabular-nums; text-underline-offset: 6px; }
-            .hidden { display: none; }
             "#,
         );
-
-        let ul = doc.create_node(Tag::Ul);
-        doc.set_class_list(ul, "ul-disc");
-        let li = doc.create_node(Tag::Li);
-        doc.set_class_list(li, "padded-li");
-        let txt = doc.create_node(Tag::Text);
-        doc.set_text(txt, "Item");
-        doc.insert_node(li, txt, std::ptr::null_mut());
-        doc.insert_node(ul, li, std::ptr::null_mut());
-
-        // `<ol reversed>` with a `display: none` sibling must count only visible list-items on initial pass.
-        let ol = doc.create_node(Tag::Ol);
-        doc.set_attr(ol, "reversed", Some(""));
-        let r1 = doc.create_node(Tag::Li);
-        doc.set_text(r1, "First");
-        let r_hidden = doc.create_node(Tag::Li);
-        doc.set_class_list(r_hidden, "hidden");
-        doc.set_text(r_hidden, "Hidden");
-        let r2 = doc.create_node(Tag::Li);
-        doc.set_text(r2, "Second");
-        doc.insert_node(ol, r1, std::ptr::null_mut());
-        doc.insert_node(ol, r_hidden, std::ptr::null_mut());
-        doc.insert_node(ol, r2, std::ptr::null_mut());
 
         let wrap = doc.create_node(Tag::Div);
         let child_span = doc.create_node(Tag::Span);
         doc.set_text(child_span, "12345");
         doc.insert_node(wrap, child_span, std::ptr::null_mut());
 
-        doc.insert_node(doc.root, ul, std::ptr::null_mut());
-        doc.insert_node(doc.root, ol, std::ptr::null_mut());
         doc.insert_node(doc.root, wrap, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
-
-        // Outside marker sits outside `li`'s border box even when `padding-left: 20px; border-left: 2px`.
-        let marker = (*li)
-            .children
-            .iter()
-            .copied()
-            .find(|&c| (*c).generated == Some(GeneratedKind::Marker))
-            .expect("disc marker");
-        assert_eq!((*marker).text.as_deref(), Some("\u{2022}"));
-        let mf = (*marker).applied.frame.expect("marker frame");
-        assert!(mf.x < 0.0, "outside marker must stay left of border box: {mf:?}");
-        // Native a11y hides `GeneratedKind::Marker` from VoiceOver/TalkBack.
-        let snap = compute_applied_a11y(marker);
-        assert_ne!(snap.flags & BAKE_A11Y_HIDDEN, 0, "marker must be BAKE_A11Y_HIDDEN");
-
-        // `<ol reversed>` skipped `.hidden` sibling on first commit -> counts 2, 1.
-        let rm1 = (*r1).children.iter().copied().find(|&c| (*c).generated == Some(GeneratedKind::Marker)).unwrap();
-        let rm2 = (*r2).children.iter().copied().find(|&c| (*c).generated == Some(GeneratedKind::Marker)).unwrap();
-        assert_eq!((*rm1).text.as_deref(), Some("2."));
-        assert_eq!((*rm2).text.as_deref(), Some("1."));
-
-        // Dynamic `start="5"` on `<ol>` updates ordinals cleanly.
-        doc.set_attr(ol, "start", Some("5"));
-        doc.commit(390.0, 844.0);
-        assert_eq!((*rm1).text.as_deref(), Some("5."));
-        assert_eq!((*rm2).text.as_deref(), Some("4."));
-
-        // Dynamic `list-style-type` toggle on `<ul>` propagates to `<li>` markers.
-        doc.set_class_list(ul, "ul-dec");
-        doc.commit(390.0, 844.0);
-        let marker_dec = (*li).children.iter().copied().find(|&c| (*c).generated == Some(GeneratedKind::Marker)).unwrap();
-        assert_eq!((*marker_dec).text.as_deref(), Some("1."));
-
-        doc.set_class_list(ul, "ul-none");
-        doc.commit(390.0, 844.0);
-        assert!(!(*li).children.iter().any(|&c| (*c).generated == Some(GeneratedKind::Marker)));
 
         // Dynamic `.tnum` toggle on ancestor propagates `font-variant-numeric` & `text-underline-offset` to descendant.
         assert_eq!(inherited_font_variant_numeric(child_span), 0);

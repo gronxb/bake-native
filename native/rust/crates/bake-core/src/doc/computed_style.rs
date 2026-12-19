@@ -1,71 +1,17 @@
 use super::*;
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// Query a resolved CSS computed style property (including `--*` custom properties) for `getComputedStyle`.
-    /// Why the hosts cannot draw `node` as Chromium does, if they cannot (fail closed: the
-    /// signal driver reads it through `computedStyle(node, '-bake-unsupported')` after every
-    /// commit and throws). A `<table>`: what [`crate::table`] does not lay out
-    /// ([`crate::table::unsupported_reason`]). A `<fieldset>`:
-    /// - a border style the hosts draw solid (`groove`, the user-agent `2px groove`, `ridge`,
-    ///   `inset`, `outset`, `double`);
-    /// - a painted box (background, border, box-shadow, outline) under a rendered legend:
-    ///   Chromium paints it from the legend's middle and cuts the top border behind the legend.
+    /// Fail closed for unsupported layout while the legacy tag ABI is still accepted.
     pub unsafe fn unsupported_reason(&self, node: *const Node) -> Option<String> {
         let n = &*node;
-        if n.kind == Tag::Table {
-            return crate::table::unsupported_reason(node);
-        }
-        if n.kind != Tag::Fieldset || n.removed || n.computed.is_hidden() {
+        if n.removed || n.computed.is_hidden() {
             return None;
         }
-        if let Some(css) = n.css_computed.as_deref() {
-            let b = &css.border_style;
-            let w = &css.border_width;
-            for (style, width) in [(&b.top, w.top), (&b.right, w.right), (&b.bottom, w.bottom), (&b.left, w.left)] {
-                let style = style.to_ascii_lowercase();
-                if width > 0.0 && matches!(style.as_str(), "groove" | "ridge" | "inset" | "outset" | "double") {
-                    return Some(format!(
-                        "draws a `{style}` border (the user-agent fieldset border is `2px groove`), which native targets draw solid. Instead: reset the border (Tailwind's preflight does) or set a solid one"
-                    ));
-                }
-            }
+        match n.kind {
+            Tag::Table => Some("uses unsupported table layout".into()),
+            Tag::Fieldset => Some("uses unsupported fieldset layout".into()),
+            _ => None,
         }
-        let rendered_legend = n.children.iter().any(|&c| {
-            (*c).kind == Tag::Legend
-                && !(*c).removed
-                && (*c).computed.display != DISPLAY_NONE
-                && !matches!((*c).computed.position, crate::sticky::POSITION_ABSOLUTE | crate::sticky::POSITION_FIXED)
-        });
-        if !rendered_legend {
-            return None;
-        }
-        let c = &n.computed;
-        let mut painted = Vec::new();
-        if (c.background_color >> 24) != 0 || c.gradient.stop_count > 0
-            || n.css_computed.as_deref().is_some_and(|css| {
-                css.bg.background_image.is_some()
-                    || css.bg.background_gradient.is_some()
-                    || css.bg.background_radial.is_some()
-                    || css.bg.background_conic.is_some()
-            })
-        {
-            painted.push("a background");
-        }
-        if [c.border_width_top, c.border_width_right, c.border_width_bottom, c.border_width_left].iter().any(|&w| w > 0.0) {
-            painted.push(if c.border_is_ring { "a ring" } else { "a border" });
-        }
-        if c.shadow.is_visible() {
-            painted.push("a box-shadow");
-        }
-        if n.css_computed.as_deref().is_some_and(|css| css.used_outline_width() > 0.0) {
-            painted.push("an outline");
-        }
-        (!painted.is_empty()).then(|| {
-            format!(
-                "paints {} under its rendered <legend>: Chromium paints the box from the legend's middle and cuts the top border behind the legend, which native targets do not draw. Instead: paint the box on a wrapper element, or use a heading instead of the <legend>",
-                painted.join(", ")
-            )
-        })
     }
 
     pub unsafe fn computed_style_prop(&self, node: *const Node, prop: &str) -> String {

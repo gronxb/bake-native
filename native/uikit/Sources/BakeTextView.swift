@@ -48,7 +48,6 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var textShadows: [BakeTextShadow] = []
   var fontVariantNumeric: UInt8 = BakeFontVariantNumeric.normal
   var underlineOffset: CGFloat?
-  var inlineFragments: [BakeInlineFragment] = []
   var resolvedFontFamily: String?
 
   override init(frame: CGRect) {
@@ -271,14 +270,6 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if overflowTextView != nil {
       return
     }
-    // Multi-fragment inline boxes draw per-fragment backgrounds and CoreText directly inside
-    // `drawInlineFragments(in:)`, bypassing `UILabel` layout.
-    if !inlineFragments.isEmpty {
-      if let ctx = UIGraphicsGetCurrentContext() {
-        drawInlineFragments(in: ctx)
-      }
-      return
-    }
     // A plain label (or undecorated label handled by CoreText) already shapes and positions
     // its own lines. Avoid asking UILabel to lay out the same text first. Use the full bounds even
     // when only part of the layer is dirty.
@@ -296,10 +287,6 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   override func drawText(in rect: CGRect) {
-    if !inlineFragments.isEmpty, let ctx = UIGraphicsGetCurrentContext() {
-      drawInlineFragments(in: ctx)
-      return
-    }
     if let ctx = UIGraphicsGetCurrentContext(),
        drawClampedWithCmapEllipsis(in: rect, ctx: ctx) || drawCoreText(in: rect, ctx: ctx)
     {
@@ -309,22 +296,6 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     isDrawingText = true
     defer { isDrawingText = false }
     super.drawText(in: box)
-  }
-
-  /// Installs or clears per-line multi-run CSS IFC fragments from `bake-core`.
-  func setInlineFragments(_ fragments: [BakeInlineFragment]) {
-    guard inlineFragments != fragments else { return }
-    let hadMulti = inlineFragments.count > 1
-    inlineFragments = fragments
-    let isMulti = fragments.count > 1
-    if isMulti || hadMulti {
-      // Multi-line wrapped inline boxes paint per-fragment backgrounds in `drawInlineFragments`
-      // instead of filling the union bounding box.
-      syncTextLayerBackground()
-    }
-    updateOverflowTextLayer()
-    overflowTextView?.setNeedsDisplay()
-    setNeedsDisplay()
   }
 
   func applyTextForTesting(

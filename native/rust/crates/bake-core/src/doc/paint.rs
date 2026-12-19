@@ -108,25 +108,7 @@ pub(super) fn build_applied_visual(node: &Node) -> AppliedVisual {
             ..visual
         };
     }
-    // A part of a collapsed-border table paints its share of the table's lines, solid (other
-    // styles fail closed), never its own border.
-    match node.table_paint {
-        Some(p) => {
-            let mask = p
-                .widths
-                .iter()
-                .enumerate()
-                .fold(0u8, |m, (i, &w)| if w > 0.0 { m | (1 << i) } else { m });
-            AppliedVisual {
-                border_width: p.widths.iter().fold(0.0f32, |m, &w| m.max(w)),
-                border_argb: p.color,
-                border_style: mask << 4,
-                border_widths: p.widths,
-                ..visual
-            }
-        }
-        None => visual,
-    }
+    visual
 }
 
 pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedTextMeta {

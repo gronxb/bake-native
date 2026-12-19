@@ -149,12 +149,6 @@ internal fun BakeText.drawBakeText(canvas: Canvas) {
 }
 
 private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
-    val fragRects = inlineFragmentRects
-    val fragTexts = inlineFragmentTexts
-    if (fragRects != null && fragTexts != null && fragTexts.isNotEmpty() && fragRects.size >= fragTexts.size * 8) {
-        drawInlineFragments(canvas, w, h, fragRects, fragTexts)
-        return
-    }
     val ov = effectsOverlay
     val hasEffects = ov != null && ov.isActive
     if (hasEffects) {
@@ -190,58 +184,6 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         drawMultiLineLayout(canvas, w, h, contentW, contentH, runs, hasMixedRuns)
     }
     if (!hasEffects) box.drawBorder(canvas, w, h)
-}
-
-private fun BakeText.drawInlineFragments(
-    canvas: Canvas,
-    w: Float,
-    h: Float,
-    fragRects: FloatArray,
-    fragTexts: Array<String>,
-) {
-    val multiFrag = fragTexts.size > 1
-    val ov = effectsOverlay
-    val hasEffects = ov != null && ov.isActive
-    if (hasEffects) {
-        ov!!.draw(canvas)
-    } else if (!multiFrag) {
-        box.drawShadow(canvas, w, h)
-        box.drawBackground(canvas, w, h)
-        bgImgDrawer?.draw(canvas, box, w, h, density)
-    }
-    val fm = paint.fontMetrics
-    val ascentPx = round(-fm.ascent)
-    val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
-    val lineBoxH = if (lineHeightPx > 0f) lineHeightPx else textH
-    for (idx in fragTexts.indices) {
-        val base = idx * 8
-        val fx = fragRects[base] * density
-        val fy = fragRects[base + 1] * density
-        val fw = fragRects[base + 2] * density
-        val fh = fragRects[base + 3] * density
-        val inTop = fragRects[base + 4] * density
-        val inLeft = fragRects[base + 7] * density
-        if (multiFrag && !hasEffects) {
-            val saveBg = canvas.save()
-            canvas.translate(fx, fy)
-            box.drawBackground(canvas, fw, fh)
-            box.drawBorder(canvas, fw, fh)
-            canvas.restoreToCount(saveBg)
-        }
-        val txt = fragTexts[idx]
-        if (txt.isNotEmpty()) {
-            val baselineY = chromiumBaseline(fy + inTop, lineBoxH, ascentPx, textH)
-            val drawX = fx + inLeft
-            drawTextWithShadows(canvas) { c, p, ox, oy ->
-                c.drawText(txt, drawX + ox, baselineY + oy, p)
-            }
-            if ((lastTextDecoration and 3) != 0) {
-                val segW = paint.getRunAdvance(txt, 0, txt.length, 0, txt.length, false, txt.length)
-                drawTextDecorations(canvas, drawX, segW, baselineY)
-            }
-        }
-    }
-    if (!multiFrag && !hasEffects) box.drawBorder(canvas, w, h)
 }
 
 private fun BakeText.drawDirectSingleLine(

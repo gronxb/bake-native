@@ -217,55 +217,6 @@ class TextOverflowTest {
     }
 
     @Test
-    fun inlineFragmentsRenderPerFragmentBackgroundAndText() {
-        val ctx = RuntimeEnvironment.getApplication()
-        val tv = BakeText(ctx)
-        tv.applyVisual(
-            bgArgb = Color.rgb(255, 240, 180),
-            rTL = 0f,
-            rTR = 0f,
-            rBR = 0f,
-            rBL = 0f,
-            borderWidthPx = 0f,
-            borderArgb = 0,
-            borderStyle = 0,
-            elevationPx = 0f,
-            opacity = 1f,
-            overflowClip = false,
-        )
-        tv.applyText(
-            str = "alpha beta",
-            argb = Color.BLACK,
-            fontSizePx = 14f,
-            weight = 400,
-            maxLines = 0,
-            textAlign = 0,
-            lineHeightPx = 20f,
-        )
-        // Fragment 0 on line 0 at x=60..120, fragment 1 on line 1 at x=0..50; union box is 120x40.
-        // Top-left (10, 10) must remain white (outside both fragments), while (70, 10) and (10, 30)
-        // receive the highlight background and glyph ink.
-        tv.setInlineFragments(
-            floatArrayOf(
-                60f, 0f, 60f, 20f, 0f, 0f, 0f, 0f,
-                0f, 20f, 50f, 20f, 0f, 0f, 0f, 0f,
-            ),
-            arrayOf("alpha", "beta"),
-        )
-        tv.applyFrame(0, 0, 120, 40)
-        val bmp = Bitmap.createBitmap(120, 40, Bitmap.Config.ARGB_8888)
-        bmp.eraseColor(Color.WHITE)
-        tv.draw(Canvas(bmp))
-
-        assertTrue("top-left outside fragment 0 must stay white", bmp.getPixel(10, 10) == Color.WHITE)
-        var line0Ink = 0
-        var line1Ink = 0
-        for (y in 0 until 20) for (x in 60 until 120) if ((bmp.getPixel(x, y) and 0xFF) < 120) line0Ink++
-        for (y in 20 until 40) for (x in 0 until 50) if ((bmp.getPixel(x, y) and 0xFF) < 120) line1Ink++
-        assertTrue("expected glyph ink in both wrapped fragments (line0=$line0Ink, line1=$line1Ink)", line0Ink > 10 && line1Ink > 10)
-    }
-
-    @Test
     fun backdropBlurCapturesUnderlyingViewsOnlyAndClampsToViewport() {
         val ctx = RuntimeEnvironment.getApplication()
         // 1. Capture bounds clamp strictly to the element's border box and viewport (no outward pad).
@@ -416,30 +367,5 @@ class TextOverflowTest {
         assertEquals(Color.rgb(34, 197, 94), bmp.getPixel(2, 44))
         assertEquals(Color.rgb(34, 197, 94), bmp.getPixel(85, 44))
         assertEquals(Color.BLACK, bmp.getPixel(0, 0))
-    }
-
-    @Test
-    fun dumpLineCountReflectsWrappedInlineFragments() {
-        val ctx = RuntimeEnvironment.getApplication()
-        val tv = BakeText(ctx)
-        tv.applyText(
-            str = "commit to",
-            argb = Color.BLACK,
-            fontSizePx = 14f,
-            weight = 400,
-            maxLines = 0,
-            textAlign = 0,
-            lineHeightPx = 20f,
-        )
-        tv.applyFrame(0, 0, 300, 40)
-        assertEquals(1, tv.dumpLineCount())
-        tv.setInlineFragments(
-            floatArrayOf(
-                240f, 0f, 60f, 20f, 0f, 0f, 0f, 0f,
-                0f, 20f, 20f, 20f, 0f, 0f, 0f, 0f,
-            ),
-            arrayOf("commit", "to"),
-        )
-        assertEquals(2, tv.dumpLineCount())
     }
 }
