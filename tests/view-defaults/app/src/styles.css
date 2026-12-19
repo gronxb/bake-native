@@ -66,6 +66,6 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
 .cc-emerald { color: #059669; }
 .cc-bg-override { background-color: #d97706; }
 .line-height-section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 48px; }
-.lh-grid { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
-.lh-box { width: 160px; padding: 6px; background-color: #f3f4f6; }
+.lh-grid { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.lh-box { box-sizing: border-box; width: 156px; padding: 6px; background-color: #f3f4f6; }
 .lh-p { margin: 0; }

@@ -555,22 +555,24 @@ pub fn merge_css_and_inline(
             super::inherit::re_resolve_css_current_color(&mut out, css, inline);
         }
         // Resolve inline `lineHeight` (or recompute inherited CSS unitless `line-height` when
-        // inline `fontSize` changed) against the element's final computed `font_size` and `dpr`.
-        if let Some(lh_entry) = inline.get(StyleKey::LineHeight) {
-            if let Some(css_lh) = inline_entry_to_css_line_height(
+        // inline `fontSize` changed and no valid inline `lineHeight` overrides it) against the
+        // element's final computed `font_size` and `dpr`.
+        let inline_lh = inline.get(StyleKey::LineHeight).and_then(|lh_entry| {
+            inline_entry_to_css_line_height(
                 lh_entry,
                 f64::from(out.inherited.font_size),
                 f64::from(root_font_size),
                 f64::from(viewport_w),
                 f64::from(viewport_h),
-            ) {
-                out.inherited.line_height =
-                    resolve_line_height(css_lh, f64::from(out.inherited.font_size), dpr);
-                out.inherited.line_height_factor_bits = match css_lh {
-                    CssLineHeight::Factor(f) => encode_factor_bits(f),
-                    CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
-                };
-            }
+            )
+        });
+        if let Some(css_lh) = inline_lh {
+            out.inherited.line_height =
+                resolve_line_height(css_lh, f64::from(out.inherited.font_size), dpr);
+            out.inherited.line_height_factor_bits = match css_lh {
+                CssLineHeight::Factor(f) => encode_factor_bits(f),
+                CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
+            };
         } else if inline.get(StyleKey::FontSize).is_some() {
             if let CssLineHeight::Factor(f) = css.line_height {
                 out.inherited.line_height =

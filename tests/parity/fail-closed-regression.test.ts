@@ -63,6 +63,8 @@ test('fail-closed: checked-host validates dynamic inline styles via spread and c
     ['lineHeight', '-10px'],
     ['lineHeight', 'auto'],
     ['lineHeight', '12pt'],
+    ['lineHeight', '1e999'],
+    ['lineHeight', Number.POSITIVE_INFINITY],
     ['lineHeight', Number.NaN],
     ['--radix-bg', 'url(https://example.com/a.png)'],
     ['--bg', 'color-mix(in bogus, red, blue)'],

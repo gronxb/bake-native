@@ -69,6 +69,49 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     }
   });
 
+  test('emits static invalid lineHeight values verbatim so bake-css lint fails closed', () => {
+    const expr = (code: string) => (parseAst(`(${code})`).body[0] as any).expression;
+    // Valid unitless, normal, and explicit length values
+    assert.equal(styleCss(expr('{ lineHeight: 1.5 }')), 'x { line-height: 1.5 }');
+    assert.equal(styleCss(expr('{ lineHeight: "1.5" }')), 'x { line-height: 1.5 }');
+    assert.equal(styleCss(expr('{ lineHeight: "normal" }')), 'x { line-height: normal }');
+    assert.equal(styleCss(expr('{ lineHeight: "24px" }')), 'x { line-height: 24px }');
+    // Invalid static values must never degrade to `initial`
+    for (const [code, expected] of [
+      ['{ lineHeight: -1 }', 'x { line-height: -1 }'],
+      ['{ lineHeight: (-1) }', 'x { line-height: -1 }'],
+      ['{ lineHeight: "-1.5" }', 'x { line-height: -1.5 }'],
+      ['{ lineHeight: "-10px" }', 'x { line-height: -10px }'],
+      ['{ lineHeight: "1.5foo" }', 'x { line-height: 1.5foo }'],
+      ['{ lineHeight: "auto" }', 'x { line-height: auto }'],
+      ['{ lineHeight: "1.5px 2px" }', 'x { line-height: 1.5px 2px }'],
+      ['{ lineHeight: NaN }', 'x { line-height: NaN }'],
+      ['{ lineHeight: Infinity }', 'x { line-height: Infinity }'],
+      ['{ lineHeight: -Infinity }', 'x { line-height: -Infinity }'],
+      ['{ lineHeight: +Infinity }', 'x { line-height: +Infinity }'],
+    ] as const) {
+      assert.equal(styleCss(expr(code)), expected, `unexpected styleCss for ${code}`);
+    }
+    // TS type assertions around invalid values are also unwrapped
+    assert.equal(
+      styleCss({
+        type: 'ObjectExpression',
+        properties: [
+          {
+            type: 'Property',
+            computed: false,
+            key: { type: 'Identifier', name: 'lineHeight' },
+            value: {
+              type: 'TSAsExpression',
+              expression: { type: 'UnaryExpression', operator: '-', argument: { type: 'Literal', value: 1 } },
+            },
+          },
+        ],
+      }),
+      'x { line-height: -1 }',
+    );
+  });
+
   test('extracts rootPropParams from App function declarations', () => {
     const ast = parseAst('function App({ title, count = 0, ...rest }) { return null; }');
     const params = rootPropParams(ast, () => true);

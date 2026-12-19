@@ -68,7 +68,7 @@ const INLINE_STYLE_RULES = {
     if (typeof v === 'number') return Number.isFinite(v) && v >= 0;
     if (typeof v !== 'string') return false;
     const s = v.trim().toLowerCase();
-    return s === 'normal' || CSS_NONNEG_NUMBER.test(s) || CSS_NONNEG_LENGTH.test(s);
+    return s === 'normal' || (CSS_NONNEG_NUMBER.test(s) && Number.isFinite(Number(s))) || CSS_NONNEG_LENGTH.test(s);
   },
   color: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),
   backgroundColor: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),

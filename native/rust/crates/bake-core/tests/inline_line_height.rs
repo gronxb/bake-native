@@ -283,3 +283,23 @@ fn inline_unitless_line_height_matches_dpr_truncation_and_baked_round_trip() {
         assert_eq!((*loaded_reset).computed.inherited.line_height, 0.0);
     }
 }
+
+#[test]
+fn invalid_inline_line_height_falls_back_to_inherited_css_factor_with_inline_font_size() {
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        doc.load_stylesheet("body { font-size: 16px; line-height: 1.5; }");
+
+        let p = doc.create_node(Tag::P);
+        doc.set_style(p, StyleKey::FontSize, 28.0, UNIT_POINT);
+        doc.set_style(p, StyleKey::LineHeight, -1.0, UNIT_FR);
+        doc.insert_node(doc.root, p, std::ptr::null_mut());
+        doc.commit(390.0, 600.0);
+
+        assert!(
+            ((*p).computed.inherited.line_height - 42.0).abs() < 1e-4,
+            "invalid negative inline lineHeight must not block re-evaluating inherited CSS 1.5 factor at inline 28px fontSize, got {}",
+            (*p).computed.inherited.line_height
+        );
+    }
+}
