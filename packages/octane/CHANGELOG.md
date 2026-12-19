@@ -1,5 +1,19 @@
 # @bake-native/octane
 
+## 0.12.1
+
+### Patch Changes
+
+- Updated dependencies [18bc62e]
+- Updated dependencies [18bc62e]
+- Updated dependencies [7d4d90f]
+- Updated dependencies [18bc62e]
+- Updated dependencies [89d5d2d]
+- Updated dependencies [18bc62e]
+- Updated dependencies [f01f2bc]
+  - @bake-native/core@0.12.1
+  - bake-native@0.12.1
+
 ## 0.12.0
 
 ### Minor Changes

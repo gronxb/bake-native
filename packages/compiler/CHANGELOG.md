@@ -1,5 +1,22 @@
 # @bake-native/compiler
 
+## 0.12.1
+
+### Patch Changes
+
+- 18bc62e: Remove element and document listeners registered with an `AbortSignal` when the signal is aborted. Listeners registered independently remain active.
+- 18bc62e: Report unresolved dynamic imports in native app and worker bundles before Hermes compilation. The diagnostic points to the original source when a source map is available.
+- 7d4d90f: Preserve native `@layer`, `@property`, `oklch`/`oklab`/`lab`/`lch`, and `color-mix()` in the CSS compiler instead of rewriting layers with `:not(#_...)` specificity hacks or static color lowering; align runtime inline CSS custom property validation with native CSS Color 4/5 support; enforce CSS Transforms Level 1 whole-list invalidation for CSS transform strings in `composeBakeTransformMatrix`; and wire Grid `justify-items` in native layout.
+- 18bc62e: Reserve `setTransform` and `setOpacity` for `ViewRef`. Native checks now flag both methods on ordinary element refs and event targets.
+- 18bc62e: Report unsupported native element and owner document members used through JSX event targets during `bake check`.
+- 89d5d2d: Match browser layout for grid alignment, mixed inline and block content, line breaks, and vertically aligned icons. Native inline styles now respect currentColor, unitless line heights, and logical spacing. Native views also honor text masks, gradient background sizing, and the paint and tap order of positioned elements over text.
+- Updated dependencies [18bc62e]
+- Updated dependencies [7d4d90f]
+- Updated dependencies [18bc62e]
+- Updated dependencies [89d5d2d]
+- Updated dependencies [18bc62e]
+  - @bake-native/core@0.12.1
+
 ## 0.12.0
 
 ### Minor Changes

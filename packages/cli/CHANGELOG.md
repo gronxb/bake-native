@@ -1,5 +1,25 @@
 # bake-native
 
+## 0.12.1
+
+### Patch Changes
+
+- 18bc62e: Report unresolved dynamic imports in native app and worker bundles before Hermes compilation. The diagnostic points to the original source when a source map is available.
+- 89d5d2d: Match browser layout for grid alignment, mixed inline and block content, line breaks, and vertically aligned icons. Native inline styles now respect currentColor, unitless line heights, and logical spacing. Native views also honor text masks, gradient background sizing, and the paint and tap order of positioned elements over text.
+- 18bc62e: Apply CSS `:active` to pressed elements and their ancestors in native views, dialogs, and sheets. Clear the state when a press ends or is cancelled.
+- f01f2bc: Ask Yarn Plug'n'Play to extract the CLI so Gradle can read its bundled Android runtime.
+- Updated dependencies [18bc62e]
+- Updated dependencies [18bc62e]
+- Updated dependencies [7d4d90f]
+- Updated dependencies [18bc62e]
+- Updated dependencies [18bc62e]
+- Updated dependencies [89d5d2d]
+- Updated dependencies [18bc62e]
+  - @bake-native/core@0.12.1
+  - @bake-native/compiler@0.12.1
+  - @bake-native/codegen@0.12.1
+  - @bake-native/bundler-vite@0.12.1
+
 ## 0.12.0
 
 ### Minor Changes
