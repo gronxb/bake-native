@@ -17,27 +17,42 @@ We will move BakeNative to one zero-hop `NativeHostConfig` trait (`bake-host`) a
 3. Keep `UICollectionView` (iOS) and `RecyclerView` (Android) as first-class `HostNodeKind::List` adapters via `set_list_config` and `list_scroll_to`.
 4. Track every phase and commit in the ledger below so any session can resume directly from this file.
 
-### Lynx/RN reference `<View>`/`<view>` defaults
+### W3C UA declarations and CSS initial values for `<View>`/`<view>`
 
-All five targets (`bake-css`, `style.js`, Web `.bn-view` UA stylesheet) consume one single-source default table without platform or renderer forks:
+All five targets (`bake-css`, `style.js`, Web `.bn-view` UA stylesheet) follow W3C/WHATWG semantics with Chromium as the reference oracle. Only three UA-origin declarations apply to `<View>`/`<view>`; every other property keeps its CSS initial value:
 
-| Property | Default | Fail-closed rule |
+| Property | Value | Origin / rule |
 |---|---|---|
-| `display` / `flex-direction` | `flex` / `column` | `inline`, `block`, `inline-block`, `table*` fail closed |
-| `box-sizing` / `position` / `overflow` | `border-box` / `relative` / `visible` | No margin collapsing; only `ScrollView`/`List` scroll |
-| `align-items` / `align-content` | `stretch` / `flex-start` | Cross-axis stretch (Lynx/RN) |
-| `flex-shrink` / `flex-basis` | `0` / `auto` | Opt into `1` explicitly (e.g. Tailwind `shrink`) |
-| `min-width` / `min-height` | `0` / `0` | No automatic `min-content` floor (Lynx/RN) |
-| Raw text child in `<View>` | Disallowed | Fail closed at build/dev time; wrap text in `<Text>` |
+| `display` / `flex-direction` / `box-sizing` | `flex` / `column` / `border-box` | UA-origin declarations (unsupported `display` like `inline`, `table*` fail closed) |
+| `flex-shrink` / `flex-basis` / `flex-grow` | `1` / `auto` / `0` | W3C CSS initial values (RN `flexShrink: 0` lives only in RN-compat components) |
+| `min-width` / `min-height` | `auto` / `auto` | CSS Flexbox §4.5 automatic minimum size (RN `0` lives only in RN-compat components) |
+| `align-items` / `align-content` / `justify-content` | `normal` / `normal` / `normal` | W3C CSS initial values (`align-items: normal` stretches flex items) |
+| `position` / `overflow` / `z-index` | `static` / `visible` / `auto` | W3C CSS initial values (RN `position: relative` lives only in RN-compat components) |
+| Raw text child in `<View>` | Anonymous flex item | CSS Flexbox §4 (reuses `Text` layout path without general HTML IFC) |
+
+### RN/Lynx-sized W3C CSS subset cutline
+
+Supported properties follow W3C/WHATWG semantics (Chromium reference) with subset WPT & 0-stale `xfail.json`; everything outside fails closed at build time:
+
+| Category | Supported subset | RN / Lynx | W3C specification |
+|---|---|---|---|
+| Box & sizing | `width`/`height`/`min-*`/`max-*`, `margin*`, `padding*`, `border*`, `box-sizing`, `aspect-ratio` | Both | CSS Box Model 3, CSS Sizing 3 |
+| Flexbox | `display: flex \| none`, `flex-*`, `align-*`, `justify-*`, `gap`/`row-gap`/`column-gap`, `order` | Both | CSS Flexbox 1 |
+| Positioning & clip | `position: static \| relative \| absolute \| sticky`, `top`/`right`/`bottom`/`left`, `z-index`, `overflow` | Both | CSS Positioned Layout 3, CSS Overflow 3 |
+| Paint & visual | `color`, `background-color`, `linear-gradient()`, `border-radius`, `box-shadow`, `opacity` | Both | CSS Color 4, Backgrounds 3, Images 3 |
+| Motion & transform | `transform`, `transform-origin`, basic `transition*` & `animation*`/`@keyframes` | Both | CSS Transforms 1, Transitions 1, Animations 1 |
+| Typography (`Text`) | `font-*`, `line-height`, `letter-spacing`, `text-align`, `text-decoration`, `text-overflow`/line-clamp | Both | CSS Fonts 4, Text 3/4, Overflow 3 |
+| Cascade & queries | Custom properties (`--*`, `var()`), simple selectors, `@media`, `:active`/`:focus`/`:disabled` | Lynx / Web | CSS Variables 1, Selectors 4, Media Queries 4 |
+| Out of subset (fail-closed) | Grid, `@container`, `@layer`, complex pseudo-elements, `mask`, `filter`, `table`, `fieldset`, `inline`/`block` | Neither (default) | Fail-closed diagnostics (add on proven demand) |
 
 ### Phase progress ledger
 
 | Phase | Scope | Commit | Status |
 |---|---|---|---|
 | 0+1A | `bake-host` (`NativeHostConfig`, `CHostVTable`, `MockHostConfig`, 0-hop oracle) + `bake-services` (`TextMeasureCache`, `PrefetchStore`, `TimerScheduler`, model oracles) | `ceda0583c` | Done |
-| 1B-1 | `bake-core` `Doc<H: NativeHostConfig>`, `Node::doc` type erasure, `TextMeasureCache` integration, core 0-hop/0-layout/`.baked` oracles | `15582c3bb` | Done |
+| 1B-1 | `bake-core` `Doc<H: NativeHostConfig>`, `Node::doc` type erasure, `TextMeasureCache` integration, core 0-hop/0-layout/`.baked` oracles + all 7 review fixes (0-alloc cache hits, teardown safety, partial vtable fallback) | `15582c3bb`, `0dd941bf8` | Done (607 Rust tests, 9 vNext oracles) |
 | 1B-Oracle | `@tanstack/oracles` 0-gap suite for `packages/core/src/style.js` + 4 defect fixes | `f63dfd06e` | Done |
-| 1B-2 | Remove 20 HTML/IFC/table/fieldset/picker/offset-metrics modules, shrink `tags.rs` to 14 primitives, sync `bake-css/src/support.rs` and `native-support.json`, remove CSS WPT/Chromium diff suites | `c233f4806` (`AGENTS.md`) | Approved (2026-12-19); queued behind 1B-1 review fixes |
+| 1B-2 | Remove 20 HTML/IFC/table/fieldset/picker/offset-metrics modules, shrink `tags.rs` to 14 primitives, enforce W3C UA defaults + CSS initial values, keep supported WPT CSS subset & 0-stale xfail | pending | Ready to start |
 | 2A | `bake-host-gpui` `bake-services::PrefetchStore` migration (`prefetch.rs` 1,099 → 360 LOC, ratchet removed) + static `GpuiNativeHost` | `69e50de24` | Done (385 GPUI tests) |
 | 2B | Wire `GpuiNativeHost` into GPUI paint loop + Web DOM adapter (`.bn-view`) | pending | Queued behind 1B-2 |
 | 3A | `bake-host-android` `AndroidHostBridge` (`impl NativeHostConfig`, single `on_commit_end()` Packed JNI flush, direct `ViewRef`, `RecyclerView` `List`) | pending | In progress (Codex 6.3 Astra) |
