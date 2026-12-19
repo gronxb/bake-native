@@ -206,6 +206,30 @@ test('getDomElement addEventListener/removeEventListener enforces supported even
   assert.equal(state.getMeta(handle).refListeners, null);
 });
 
+test('a signal getter may abort the previous listener without detaching its replacement', () => {
+  const state = createRendererState();
+  const handle = { id: 12 };
+  const bn = { key: () => 12, handlers() {} };
+  const el = getDomElement(handle, { state, getBn: () => bn, scheduleHydrationCommit() {} })!;
+  const dispatch = () =>
+    invokeRefListeners(state.getMeta(handle), false, 'click', { currentTarget: el }, { immediateStopped: false });
+  const first = new AbortController();
+  const second = new AbortController();
+  const hits: string[] = [];
+  el.addEventListener('click', () => hits.push('A'), { signal: first.signal });
+  el.addEventListener('click', () => hits.push('B'), {
+    get signal() {
+      first.abort();
+      return second.signal;
+    },
+  });
+  dispatch();
+  el.addEventListener('click', () => hits.push('C'));
+  second.abort();
+  dispatch();
+  assert.deepEqual(hits, ['B', 'C']);
+});
+
 test('abort during a click releases the mask, skips stale callbacks and cleans up on unmount', () => {
   const state = createRendererState();
   const handle = { id: 11 };

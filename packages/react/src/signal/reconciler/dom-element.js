@@ -292,9 +292,11 @@ export function createDomElement(handle, ctx) {
         err.code = 'E_UNSUPPORTED';
         throw err;
       }
+      // Resolve option getters before selecting a list they might remove.
+      const registration = { once: options?.once, signal: options?.signal };
       const existing = meta.refListeners?.get(key);
       if (existing) {
-        existing.add(fn, options);
+        existing.add(fn, registration);
         return;
       }
       const list = new NativeListenerList(() => {
@@ -302,7 +304,7 @@ export function createDomElement(handle, ctx) {
         if (!meta.refListeners.size) meta.refListeners = null;
         updateRefMask();
       });
-      if (!list.add(fn, options)) return;
+      if (!list.add(fn, registration)) return;
       (meta.refListeners ??= new Map()).set(key, list);
       state.ensureKey(getBn(), handle, meta);
       updateRefMask();

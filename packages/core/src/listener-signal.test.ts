@@ -32,6 +32,25 @@ function handle() {
   return { api, el, dispatch, ops };
 }
 
+test('reading registration options may remove the last listener before adding another', () => {
+  const { el, dispatch } = handle();
+  const first = new AbortController();
+  const second = new AbortController();
+  const hits: string[] = [];
+  el.addEventListener('click', () => hits.push('A'), { signal: first.signal });
+  el.addEventListener('click', () => hits.push('B'), {
+    get signal() {
+      first.abort();
+      return second.signal;
+    },
+  });
+  dispatch();
+  el.addEventListener('click', () => hits.push('C'));
+  second.abort();
+  dispatch();
+  assert.deepEqual(hits, ['B', 'C']);
+});
+
 test('aborted signals never attach a native handler, including when already aborted', () => {
   const { el, dispatch, ops } = handle();
   const controller = new AbortController();

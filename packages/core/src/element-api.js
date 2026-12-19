@@ -131,11 +131,13 @@ export function installElementApi(global, element) {
       if (fn == null) return;
       const capture = typeof options === 'boolean' ? options : !!options?.capture;
       const key = String(type).toLowerCase() + (capture ? 'capture' : '');
+      // An option getter can abort the last listener and remove its list.
+      const registration = { once: options?.once, signal: options?.signal };
       const id = this.id;
       const byKey = refListeners.get(id) ?? new Map();
       const existing = byKey.get(key);
       if (existing) {
-        existing.add(fn, options);
+        existing.add(fn, registration);
         return;
       }
       const list = new NativeListenerList(() => {
@@ -145,7 +147,7 @@ export function installElementApi(global, element) {
           elementCall(6, id, key, 0);
         } catch {}
       });
-      if (!list.add(fn, options)) return;
+      if (!list.add(fn, registration)) return;
       try {
         // The host validates the event name and queues pre-commit registrations.
         elementCall(6, id, key, 1);
