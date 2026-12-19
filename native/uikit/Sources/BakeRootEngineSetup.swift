@@ -270,9 +270,11 @@ extension BakeNativeRootView {
     doc = bake_native_doc_new(&cb, rootPtr)
     bake_native_doc_set_canvas_presenter(doc) { _, view, width, height, rgba in
       guard let view, let rgba else { return }
+      let address = UInt(bitPattern: view)
+      let w = Int(width), h = Int(height)
+      let data = Data(bytes: rgba, count: w * h * 4)
       MainActor.assumeIsolated {
-        let w = Int(width), h = Int(height)
-        let data = Data(bytes: rgba, count: w * h * 4)
+        guard let view = UnsafeMutableRawPointer(bitPattern: address) else { return }
         guard let provider = CGDataProvider(data: data as CFData),
           let image = CGImage(
             width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
@@ -462,12 +464,6 @@ extension BakeNativeRootView {
       syncFixedWrapperBackdropAlpha()
       if fitsContent {
         updateContentHeightIfNeeded()
-      }
-      if BakeBackdropBlurLogic.shouldRefreshBackdropBlursOnMotionTick(
-        activeBlurViewCount: host.backdropBlurViews.allObjects.count,
-        remainingMotionCount: remaining
-      ) {
-        host.refreshBackdropBlurs(in: self)
       }
     }
     if remaining == 0 {

@@ -1,0 +1,226 @@
+use super::*;
+
+thread_local! {
+    static MEASURE_CTX: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static METRICS_CTX: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+unsafe extern "C" fn fake_measure(
+    ctx: *mut c_void,
+    _fam: *const c_char,
+    _fam_len: usize,
+    _text: *const c_char,
+    text_len: usize,
+    font_size: f32,
+    _weight: u16,
+    _italic: u8,
+    _max_lines: u8,
+    _max_w: f32,
+    font_variant_numeric: u8,
+    out_w: *mut f32,
+    out_h: *mut f32,
+) -> bool {
+    MEASURE_CTX.set(ctx as usize);
+    let factor = if (font_variant_numeric & (1 << 3)) != 0 {
+        0.6
+    } else {
+        0.5
+    };
+    *out_w = (text_len as f32) * font_size * factor;
+    *out_h = font_size;
+    true
+}
+
+unsafe extern "C" fn fake_metrics(
+    ctx: *mut c_void,
+    _fam: *const c_char,
+    _fam_len: usize,
+    font_size: f32,
+    _weight: u16,
+    _italic: u8,
+    out_ascent: *mut f32,
+    out_descent: *mut f32,
+    out_normal_line_height: *mut f32,
+) -> bool {
+    METRICS_CTX.set(ctx as usize);
+    *out_ascent = font_size * 0.8;
+    *out_descent = font_size * 0.2;
+    *out_normal_line_height = font_size * 1.2;
+    true
+}
+
+#[test]
+fn layout_passes_service_context_to_both_styled_callbacks() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    let mut mock = bake_host::MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    let mut sentinel = 0u8;
+    let ctx = std::ptr::from_mut(&mut sentinel).cast();
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, fake_measure, fake_metrics);
+        let hooks = state.cast();
+        assert_eq!(
+            measure_styled(hooks, &[], "1234", 10., 400, false, 0, 100., 0, 8),
+            Some((24., 10.))
+        );
+        assert_eq!(
+            measure_styled(hooks, &[], "1234", 10., 400, false, 0, 100., 0, 0),
+            None
+        );
+        assert!(styled_metrics(hooks, &[], 10., 400, false).is_none());
+        let row = bake_native_node_create(doc, Tag::Div as u32);
+        let label = bake_native_node_create(doc, Tag::Span as u32);
+        let small = bake_native_node_create(doc, Tag::Span as u32);
+        (*doc).set_stylesheet(
+            "test",
+            "div { display:flex; align-items:baseline }
+                span { font-family: Probe; font-size:20px; font-variant-numeric:tabular-nums }
+                .small { font-size:10px }",
+        );
+        bake_native_node_set_attr(small, c"class".as_ptr(), 5, c"small".as_ptr(), 5);
+        bake_native_node_insert(bake_native_doc_root(doc), row, std::ptr::null_mut());
+        for n in [label, small] {
+            bake_native_node_set_text(n, c"1234".as_ptr(), 4);
+            bake_native_node_insert(row, n, std::ptr::null_mut());
+        }
+        bake_native_doc_commit(doc, 320., 480.);
+        assert_eq!(MEASURE_CTX.get(), ctx as usize);
+        assert_eq!(METRICS_CTX.get(), ctx as usize);
+        let a = (*doc).node_rect(label);
+        let b = (*doc).node_rect(small);
+        assert_eq!((a.w, b.w), (48., 24.));
+        // The probe reports 0.8em ascent and 0.2em leading, half above.
+        assert_eq!(a.y + 18., b.y + 9.);
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+}
+
+#[derive(Default)]
+struct Events {
+    bitmaps: Vec<(u32, u32, Vec<u8>)>,
+    clears: usize,
+    labels: Vec<(String, String, u8, Option<f32>, Option<u32>)>,
+}
+unsafe extern "C" fn paint(
+    ctx: Ptr,
+    _: Ptr,
+    _: f32,
+    _: f32,
+    _: f32,
+    _: f32,
+    w: u32,
+    h: u32,
+    bytes: *const u8,
+    len: usize,
+) {
+    (*ctx.cast::<Events>())
+        .bitmaps
+        .push((w, h, std::slice::from_raw_parts(bytes, len).to_vec()));
+}
+unsafe extern "C" fn clear(ctx: Ptr, _: Ptr) {
+    (*ctx.cast::<Events>()).clears += 1;
+}
+unsafe extern "C" fn text(
+    ctx: Ptr,
+    _: Ptr,
+    f: Str,
+    len: usize,
+    _: u8,
+    sh: Str,
+    count: usize,
+    bits: u8,
+    offset: f32,
+    color: u32,
+    has: u8,
+) {
+    let read =
+        |p: Str, n| String::from_utf8_lossy(std::slice::from_raw_parts(p.cast(), n)).into_owned();
+    (*ctx.cast::<Events>()).labels.push((
+        read(f, len),
+        read(sh, count),
+        bits,
+        offset.is_finite().then_some(offset),
+        (has != 0).then_some(color),
+    ));
+}
+
+const STYLE: &str = "
+    .strip { width:100px;height:40px;background-color:#f1f5f9;
+        background-image:linear-gradient(90deg,#ff0000,#0000ff);
+        background-size:100% 4px;background-position:top;background-repeat:no-repeat; }
+    .label { font-family:Probe;font-variant-numeric:tabular-nums;text-shadow:2px 3px 4px red;
+        text-underline-offset:3px; }
+    .field { font-variant-numeric:slashed-zero; }
+    .field::placeholder {color:#336699}
+    .outlined {width:40px;height:20px;outline:2px solid blue;box-shadow:0 2px 4px red;}
+";
+
+#[test]
+fn native_paint_tracks_gradient_pixels_typography_and_resets() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    host.with_c_vtable(|table| unsafe {
+        let mut events = Events::default();
+        let ctx = std::ptr::from_mut(&mut events).cast();
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, fake_measure, fake_metrics);
+        assert_eq!(bake_native_style_context(state), ctx);
+        (*doc).load_stylesheet(STYLE);
+        let add = |tag, class: &str| {
+            let n = (*doc).create_node(tag);
+            (*doc).set_class_list(n, class);
+            (*doc).insert_node((*doc).root, n, std::ptr::null_mut());
+            n
+        };
+        let strip = add(Tag::Div, "strip");
+        let label = add(Tag::Span, "label");
+        let field = add(Tag::Input, "field");
+        (*doc).set_text(label, "123");
+        let apply = |scale| bake_native_doc_apply_effects(doc, state, scale, paint, clear, text);
+        bake_native_doc_commit(doc, 390., 844.);
+        apply(1.);
+        apply(1.);
+        assert_eq!(events.bitmaps.len(), 1);
+        let (w, h, bytes) = &events.bitmaps[0];
+        assert_eq!((*w, *h), (100, 40));
+        let px = |x: usize, y: usize| &bytes[(y * 100 + x) * 4..(y * 100 + x + 1) * 4];
+        assert!(px(1, 2)[0] > 230 && px(98, 2)[2] > 230);
+        assert_eq!(px(50, 10), [241, 245, 249, 255]);
+        assert_eq!(
+            events.labels,
+            vec![
+                ("Probe".into(), "2,3,4,4294901760".into(), 8, Some(3.), None),
+                ("".into(), "".into(), 16, None, Some(0xff336699))
+            ]
+        );
+        apply(2.);
+        assert_eq!(events.bitmaps[1].0, 200);
+        (*doc).set_class_list(strip, "outlined");
+        bake_native_doc_commit(doc, 390., 844.);
+        apply(1.);
+        assert!(events.bitmaps[2].0 > 40);
+        for node in [strip, label, field] {
+            (*doc).set_class_list(node, "");
+        }
+        bake_native_doc_commit(doc, 390., 844.);
+        apply(1.);
+        apply(1.);
+        assert_eq!(events.clears, 1);
+        assert_eq!(
+            events.labels[2..],
+            [
+                ("Times".into(), String::new(), 0, None, None),
+                Default::default()
+            ]
+        );
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+}

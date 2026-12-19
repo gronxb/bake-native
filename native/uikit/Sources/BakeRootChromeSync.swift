@@ -385,7 +385,7 @@ extension BakeNativeRootView {
   }
 
   func syncPostCommitChrome() {
-    host.syncCssExtras(doc: doc)
+    host.applyEffects(doc: doc)
     if (pageContentView.superview === pageScrollView) != usesPageScrollView {
       syncPageContainerHierarchy()
     }
@@ -395,7 +395,6 @@ extension BakeNativeRootView {
     syncOverlayBackdrop()
     syncSystemBarsToPageBackground()
     syncHeaderChromeIfNeeded()
-    host.refreshBackdropBlurs(in: self)
     updateMotionLink()
   }
 

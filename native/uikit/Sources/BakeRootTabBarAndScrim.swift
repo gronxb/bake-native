@@ -391,10 +391,6 @@ extension BakeNativeRootView {
 
     applyFixedHoistedFrame(match.view, container.bounds)
     container.sendSubviewToBack(match.view)
-    if let blurLayer = bakeBackdropBlurLayer(of: match.view, create: false) {
-      blurLayer.removeFromSuperlayer()
-      container.layer.insertSublayer(blurLayer, below: match.view.layer)
-    }
 
     for entry in hoistedFixedForegroundViews {
       guard let v = entry.view, v.superview === container else { continue }

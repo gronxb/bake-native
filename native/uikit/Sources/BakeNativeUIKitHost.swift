@@ -2,7 +2,6 @@
 import CBakeNativeRust
 import UIKit
 
-@MainActor
 private func host(_ ptr: UnsafeMutableRawPointer?) -> BakeNativeUIKitHost {
   Unmanaged<BakeNativeUIKitHost>.fromOpaque(ptr!).takeUnretainedValue()
 }
@@ -10,6 +9,30 @@ private func host(_ ptr: UnsafeMutableRawPointer?) -> BakeNativeUIKitHost {
 @MainActor
 private func view(_ ptr: UnsafeMutableRawPointer?) -> UIView? {
   ptr.map { bakeMountedView($0) }
+}
+
+/// Rust borrows these addresses for this synchronous call only. Carry their
+/// integer values across isolation and restore typed access on the main actor.
+private func withMountedView(
+  _ context: UnsafeMutableRawPointer?, _ handle: UnsafeMutableRawPointer?,
+  _ update: @MainActor @Sendable (BakeNativeUIKitHost, UIView) -> Void
+) {
+  let owner = host(context)
+  let address = UInt(bitPattern: handle)
+  MainActor.assumeIsolated {
+    guard let mounted = view(UnsafeMutableRawPointer(bitPattern: address)) else { return }
+    update(owner, mounted)
+  }
+}
+
+private func withPayload<T>(
+  _ context: UnsafeMutableRawPointer?, _ handle: UnsafeMutableRawPointer?, _ payload: UnsafePointer<T>?,
+  _ update: @MainActor @Sendable (BakeNativeUIKitHost, UIView, UnsafePointer<T>?) -> Void
+) {
+  let address = UInt(bitPattern: payload)
+  withMountedView(context, handle) { owner, mounted in
+    owner.applying { update(owner, mounted, UnsafePointer<T>(bitPattern: address)) }
+  }
 }
 
 /// The document owner keeps this adapter and the root alive until bake_native_doc_free
@@ -40,7 +63,7 @@ final class BakeNativeUIKitHost {
   var stickyBindings: [ObjectIdentifier: StickyBinding] = [:]
 
   // UIKit may synchronously report scroll, focus or custom-view events while applying a patch.
-  private func applying(_ work: () -> Void) {
+  fileprivate func applying(_ work: () -> Void) {
     let previous = services?.applyingPatch ?? false
     services?.applyingPatch = true
     defer { services?.applyingPatch = previous }
@@ -51,19 +74,21 @@ final class BakeNativeUIKitHost {
     var table = BakeCHostVTable()
     table.ctx = Unmanaged.passUnretained(self).toOpaque()
     table.create_view = { ctx, kind, customType in
+      let owner = host(ctx)
       let bits = MainActor.assumeIsolated {
-        let created = host(ctx).create(kind: kind, customType: customType)
+        let created = owner.create(kind: kind, customType: customType)
         return UInt(bitPattern: Unmanaged.passRetained(created).toOpaque())
       }
       return UnsafeMutableRawPointer(bitPattern: bits)
     }
     table.release_view = { ctx, ptr in
-      guard let ptr else { return }
+      let owner = host(ctx)
+      let address = UInt(bitPattern: ptr)
       MainActor.assumeIsolated {
-        host(ctx).applying {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: address) else { return }
+        owner.applying {
           let handle = Unmanaged<UIView>.fromOpaque(ptr).takeRetainedValue()
           let released = (handle as? BakeHostLeaf)?.mounted ?? handle
-          let owner = host(ctx)
           owner.services?.released(released)
           owner.sticky(released, nil)
           owner.slots.removeObject(forKey: released)
@@ -72,123 +97,111 @@ final class BakeNativeUIKitHost {
       }
     }
     table.insert_child = { ctx, p, c, index in
-      MainActor.assumeIsolated {
-        host(ctx).applying {
-          guard let parent = view(p), let child = view(c) else { return }
-          host(ctx).insert(child, into: parent, at: Int(index))
+      let childAddress = UInt(bitPattern: c)
+      withMountedView(ctx, p) { owner, parent in
+        owner.applying {
+          guard let child = view(UnsafeMutableRawPointer(bitPattern: childAddress)) else { return }
+          owner.insert(child, into: parent, at: Int(index))
         }
       }
     }
     table.remove_child = { ctx, p, c in
-      MainActor.assumeIsolated {
-        host(ctx).applying {
-          guard let parent = view(p), let child = view(c) else { return }
-          host(ctx).remove(child, from: parent)
+      let childAddress = UInt(bitPattern: c)
+      withMountedView(ctx, p) { owner, parent in
+        owner.applying {
+          guard let child = view(UnsafeMutableRawPointer(bitPattern: childAddress)) else { return }
+          owner.remove(child, from: parent)
         }
       }
     }
     table.set_frame = { ctx, ptr, x, y, w, h in
-      MainActor.assumeIsolated {
-        host(ctx).applying {
-          guard let v = view(ptr) else { return }
+      withMountedView(ctx, ptr) { owner, v in
+        owner.applying {
           let rect = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(max(0, w)), height: CGFloat(max(0, h)))
-          host(ctx).applyFrame(v, rect)
+          owner.applyFrame(v, rect)
         }
       }
     }
     table.set_visual = { ctx, ptr, visual in
-      MainActor.assumeIsolated {
-        host(ctx).applying {
-          guard let v = view(ptr), let visual else { return }
-          let style = BakeHostPayloads.visual(visual.pointee)
-          if let leaf = v as? BakeHostLeaf {
-            leaf.visual = style
-            leaf.directOpacity = nil
-          }
-          if let framed = v as? BakeFramedView { framed.applyVisual(style) }
-          else { applyCommonVisual(v, style) }
+      withPayload(ctx, ptr, visual) { _, v, visual in
+        guard let visual else { return }
+        let style = BakeHostPayloads.visual(visual.pointee)
+        if let leaf = v as? BakeHostLeaf {
+          leaf.visual = style
+          leaf.directOpacity = nil
         }
+        if let framed = v as? BakeFramedView { framed.applyVisual(style) }
+        else { applyCommonVisual(v, style) }
       }
     }
-    table.set_transform = { @MainActor _, ptr, transform, ox, oy in
-      guard let v = view(ptr), let transform else { return }
-      BakeNativeUIKitHost.transform(v, transform.pointee, ox, oy)
+    table.set_transform = { ctx, ptr, transform, ox, oy in
+      guard let matrix = transform?.pointee else { return }
+      withMountedView(ctx, ptr) { _, v in BakeNativeUIKitHost.transform(v, matrix, ox, oy) }
     }
-    table.set_transform_direct = { @MainActor _, ptr, transform, ox, oy in
-      guard let v = view(ptr), let transform else { return }
-      BakeNativeUIKitHost.withoutAnimations {
-        BakeNativeUIKitHost.transform(v, transform.pointee, ox, oy)
+    table.set_transform_direct = { ctx, ptr, transform, ox, oy in
+      guard let matrix = transform?.pointee else { return }
+      withMountedView(ctx, ptr) { _, v in
+        BakeNativeUIKitHost.withoutAnimations { BakeNativeUIKitHost.transform(v, matrix, ox, oy) }
       }
     }
-    table.set_opacity_direct = { @MainActor _, ptr, opacity in
-      guard let v = view(ptr) else { return }
-      BakeNativeUIKitHost.withoutAnimations {
-        if let box = v as? BakeView {
-          (box as? BakeHostLeaf)?.directOpacity = opacity
-          box.applyDirectOpacity(opacity)
-        } else {
-          v.layer.opacity = opacity
-          if bakeHasSuperlayerDecorations(v) { bakeLayoutOuterRing(of: v) }
+    table.set_opacity_direct = { ctx, ptr, opacity in
+      withMountedView(ctx, ptr) { _, v in
+        BakeNativeUIKitHost.withoutAnimations {
+          if let box = v as? BakeView {
+            (box as? BakeHostLeaf)?.directOpacity = opacity
+            box.applyDirectOpacity(opacity)
+          } else {
+            v.layer.opacity = opacity
+            if bakeHasSuperlayerDecorations(v) { bakeLayoutOuterRing(of: v) }
+          }
         }
       }
     }
     table.set_text = { ctx, ptr, runs in
-      MainActor.assumeIsolated {
-        host(ctx).applying {
-          guard let v = view(ptr), let runs else { return }
-          BakeHostText.apply(runs.pointee, to: v)
-        }
+      withPayload(ctx, ptr, runs) { _, v, runs in
+        guard let runs else { return }
+        BakeHostText.apply(runs.pointee, to: v)
       }
     }
     table.set_image = { ctx, ptr, image in
-      MainActor.assumeIsolated {
-        host(ctx).applying {
-          guard let v = view(ptr) as? BakeImageView, let img = image?.pointee else { return }
-          v.applySource(BakeHostPayloads.string(img.src_ptr, img.src_len), spec: BakeHostPayloads.image(img))
-        }
+      withPayload(ctx, ptr, image) { _, v, image in
+        guard let v = v as? BakeImageView, let img = image?.pointee else { return }
+        v.applySource(BakeHostPayloads.string(img.src_ptr, img.src_len), spec: BakeHostPayloads.image(img))
       }
     }
     table.set_control = { ctx, ptr, patch in
-      MainActor.assumeIsolated {
-        host(ctx).applying {
-          guard let v = view(ptr), let patch else { return }
-          if let control = v as? BakeControlContainer, let services = host(ctx).services,
-             UInt32(patch.pointee.kind) != BAKE_HOST_CONTROL_ACTIVITY_INDICATOR {
-            if let kind = host(ctx).controlSubtypes.object(forKey: control)?.uint8Value {
-              let p = patch.pointee
-              control.applyControl(kind: kind, value: BakeHostPayloads.string(p.value_ptr, p.value_len),
-                                   checked: p.checked != 0, disabled: p.disabled != 0, numericValue: p.numeric_value)
-            } else {
-              services.queueControl(control, patch: patch.pointee)
-            }
-          } else if let leaf = v as? BakeHostLeaf, let services = host(ctx).services {
-            let kind = patch.pointee.multiline != 0 ? BAKE_VIEW_KIND_TEXTAREA : BAKE_VIEW_KIND_INPUT
-            BakeNativeUIKitHost.control(leaf.mount(kind, using: services), patch.pointee)
-          } else { BakeNativeUIKitHost.control(v, patch.pointee) }
-        }
+      withPayload(ctx, ptr, patch) { owner, v, patch in
+        guard let patch else { return }
+        if let control = v as? BakeControlContainer, let services = owner.services,
+           UInt32(patch.pointee.kind) != BAKE_HOST_CONTROL_ACTIVITY_INDICATOR {
+          if let kind = owner.controlSubtypes.object(forKey: control)?.uint8Value {
+            let p = patch.pointee
+            control.applyControl(kind: kind, value: BakeHostPayloads.string(p.value_ptr, p.value_len),
+                                 checked: p.checked != 0, disabled: p.disabled != 0, numericValue: p.numeric_value)
+          } else {
+            services.queueControl(control, patch: patch.pointee)
+          }
+        } else if let leaf = v as? BakeHostLeaf, let services = owner.services {
+          let kind = patch.pointee.multiline != 0 ? BAKE_VIEW_KIND_TEXTAREA : BAKE_VIEW_KIND_INPUT
+          BakeNativeUIKitHost.control(leaf.mount(kind, using: services), patch.pointee)
+        } else { BakeNativeUIKitHost.control(v, patch.pointee) }
       }
     }
     table.set_custom = { ctx, ptr, payload in
-      MainActor.assumeIsolated {
-        host(ctx).applying {
-          guard let v = view(ptr), let payload else { return }
-          host(ctx).applyPayload(payload.pointee, to: v)
-        }
+      withPayload(ctx, ptr, payload) { owner, v, payload in
+        guard let payload else { return }
+        owner.applyPayload(payload.pointee, to: v)
       }
     }
     table.set_sticky = { ctx, ptr, constraint in
-      MainActor.assumeIsolated {
-        host(ctx).applying {
-          guard let v = view(ptr) else { return }
-          if let services = host(ctx).services { services.setSticky(view: v, constraint: constraint?.pointee) }
-          else { host(ctx).sticky(v, constraint?.pointee) }
-        }
+      withPayload(ctx, ptr, constraint) { owner, v, constraint in
+        if let services = owner.services { services.setSticky(view: v, constraint: constraint?.pointee) }
+        else { owner.sticky(v, constraint?.pointee) }
       }
     }
     table.set_scroll_to = { ctx, ptr, x, y, animated in
-      MainActor.assumeIsolated {
-        guard let v = view(ptr) else { return }
-        if let services = host(ctx).services {
+      withMountedView(ctx, ptr) { owner, v in
+        if let services = owner.services {
           services.scroll(v, x: x, y: y, animated: animated)
           return
         }
@@ -202,9 +215,10 @@ final class BakeNativeUIKitHost {
       }
     }
     table.set_list_config = { ctx, ptr, config in
-      MainActor.assumeIsolated {
-        guard let list = view(ptr) as? BakeCollectionList, let cfg = config?.pointee else { return }
-        if let services = host(ctx).services {
+      guard let cfg = config?.pointee else { return }
+      withMountedView(ctx, ptr) { owner, v in
+        guard let list = v as? BakeCollectionList else { return }
+        if let services = owner.services {
           services.pendingListConfigs[ObjectIdentifier(list)] = BakeUIKitHost.PendingListConfig(
             box: BakeUIKitHost.WeakListBox(list), itemCount: Int(cfg.item_count),
             itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags
@@ -216,9 +230,9 @@ final class BakeNativeUIKitHost {
       }
     }
     table.list_scroll_to = { ctx, ptr, offset, animated in
-      MainActor.assumeIsolated {
-        guard let list = view(ptr) as? BakeCollectionList else { return }
-        let services = host(ctx).services
+      withMountedView(ctx, ptr) { owner, v in
+        guard let list = v as? BakeCollectionList else { return }
+        let services = owner.services
         let horizontal = services?.pendingListConfigs[ObjectIdentifier(list)]?.horizontal ?? list.isHorizontal
         let point = BakeHostPayloads.listOffset(offset, horizontal: horizontal)
         if let services {
@@ -229,38 +243,34 @@ final class BakeNativeUIKitHost {
       }
     }
     table.set_handlers = { ctx, ptr, id, mask in
-      MainActor.assumeIsolated {
-        guard let v = view(ptr) else { return }
-        if let services = host(ctx).services {
+      withMountedView(ctx, ptr) { owner, v in
+        if let services = owner.services {
           services.pendingBindings[ObjectIdentifier(v)] = (BakeUIKitHost.WeakViewBox(v), id, mask)
         } else {
-          host(ctx).bind(v, id: id, mask: mask)
+          owner.bind(v, id: id, mask: mask)
         }
       }
     }
     table.set_a11y = { ctx, ptr, props in
-      MainActor.assumeIsolated {
-        host(ctx).applying {
-          guard let v = view(ptr), let props = props?.pointee else { return }
-          guard let services = host(ctx).services else {
-            BakeNativeUIKitHost.accessibility(v, props)
-            return
-          }
-          let descriptor = BakeHostPayloads.accessibility(props)
-          let hint = BakeHostPayloads.string(props.hint_ptr, props.hint_len)
-          if let leaf = v as? BakeHostLeaf {
-            leaf.pendingA11y = (descriptor, hint.isEmpty ? nil : hint)
-          } else {
-            services.applyA11y(view: v, descriptor: descriptor, hint: hint.isEmpty ? nil : hint)
-          }
+      withPayload(ctx, ptr, props) { owner, v, props in
+        guard let props = props?.pointee else { return }
+        guard let services = owner.services else {
+          BakeNativeUIKitHost.accessibility(v, props)
+          return
+        }
+        let descriptor = BakeHostPayloads.accessibility(props)
+        let hint = BakeHostPayloads.string(props.hint_ptr, props.hint_len)
+        if let leaf = v as? BakeHostLeaf {
+          leaf.pendingA11y = (descriptor, hint.isEmpty ? nil : hint)
+        } else {
+          services.applyA11y(view: v, descriptor: descriptor, hint: hint.isEmpty ? nil : hint)
         }
       }
     }
     table.set_focus = { ctx, ptr, focused in
-      MainActor.assumeIsolated {
-        guard let v = view(ptr) else { return }
+      withMountedView(ctx, ptr) { owner, v in
         let target = (v as? BakeHostInput)?.editor ?? v
-        if let services = host(ctx).services {
+        if let services = owner.services {
           if services.docPtr == nil { services.setFocus(target, focused: focused) }
           else {
             services.enqueueCommand { [weak services, weak target] in
@@ -274,8 +284,8 @@ final class BakeNativeUIKitHost {
       }
     }
     table.on_commit_end = { ctx in
+      let owner = host(ctx)
       MainActor.assumeIsolated {
-        let owner = host(ctx)
         for list in owner.lists.allObjects where list.isDynamicHeight {
           list.syncDynamicSlotMeasurements()
         }
@@ -283,10 +293,11 @@ final class BakeNativeUIKitHost {
       }
     }
     table.measure_text = { ctx, req in
-      MainActor.assumeIsolated {
-        guard let req else { return BakeHostSize() }
-        let r = req.pointee
-        if let services = host(ctx).services, r.font_family_len == 0, r.line_height == 0, r.letter_spacing == 0 {
+      let owner = host(ctx)
+      let address = UInt(bitPattern: req)
+      return MainActor.assumeIsolated {
+        guard let r = UnsafePointer<BakeTextMeasureReq>(bitPattern: address)?.pointee else { return BakeHostSize() }
+        if let services = owner.services, r.font_family_len == 0, r.line_height == 0, r.letter_spacing == 0 {
           let (w, h) = services.measureDefaultFontText(
             BakeHostPayloads.string(r.text_ptr, r.text_len), fontSize: r.font_size, weight: r.weight,
             italic: r.italic != 0, maxLines: r.max_lines, maxW: r.max_width, fontVariantNumeric: 0
@@ -297,17 +308,20 @@ final class BakeNativeUIKitHost {
       }
     }
     table.request_frame = { ctx in
-      MainActor.assumeIsolated { host(ctx).requestFrame?() }
+      let owner = host(ctx)
+      MainActor.assumeIsolated { owner.requestFrame?() }
     }
     table.start_http = { ctx, req in
-      MainActor.assumeIsolated {
-        if let req { host(ctx).startHTTP?(BakeHostPayloads.HTTP(req.pointee)) }
-      }
+      guard let req else { return }
+      let owner = host(ctx)
+      let payload = BakeHostPayloads.HTTP(req.pointee)
+      MainActor.assumeIsolated { owner.startHTTP?(payload) }
     }
     table.invoke_module = { ctx, call in
-      MainActor.assumeIsolated {
-        if let call { host(ctx).invokeModule?(BakeHostPayloads.Module(call.pointee)) }
-      }
+      guard let call else { return }
+      let owner = host(ctx)
+      let payload = BakeHostPayloads.Module(call.pointee)
+      MainActor.assumeIsolated { owner.invokeModule?(payload) }
     }
     return table
   }

@@ -114,8 +114,7 @@ final class BakeUIKitHost {
   var pendingMotionEnds: [(HandlerBinding, String, Double, String)] = []
   var pendingCommands: [() -> Void] = []
   var commandFlushScheduled = false
-  let backdropBlurViews = NSHashTable<UIView>.weakObjects()
-  var isRefreshingBackdropBlurs = false
+  var styleContext: OpaquePointer?
   var bundleDirectory: URL? {
     didSet {
       // Update any image/video views already created before bundleDirectory was assigned
@@ -319,6 +318,26 @@ final class BakeUIKitHost {
 
   // MARK: - JSI Environment
 
+  private nonisolated static func performCall(
+    args: OpaquePointer?, output: UnsafeMutablePointer<OpaquePointer?>?,
+    error: UnsafeMutablePointer<CChar>?, capacity: Int,
+    invoke: @MainActor @Sendable ([Any]) -> ModuleCallResult
+  ) -> Int32 {
+    let address = UInt(bitPattern: args)
+    let wantsOutput = output != nil
+    let result = MainActor.assumeIsolated { () -> (Int32, UInt, String?) in
+      let values = BakeJsiValueCodec.toSwift(OpaquePointer(bitPattern: address)) as? [Any] ?? []
+      switch invoke(values) {
+      case .sync(let value): return (1, wantsOutput ? UInt(bitPattern: BakeJsiValueCodec.toRaw(value)) : 0, nil)
+      case .asyncPending: return (2, 0, nil)
+      case .error(let message): return (-1, 0, message)
+      }
+    }
+    if result.0 == 1 { output?.pointee = OpaquePointer(bitPattern: result.1) }
+    if let message = result.2 { BakeCStringWriter.writeCString(message, to: error, cap: capacity) }
+    return result.0
+  }
+
   func makeJsiEnv() -> bake_jsi_env_c {
     let ctx = Unmanaged.passUnretained(self).toOpaque()
     var env = bake_jsi_env_c()
@@ -327,131 +346,94 @@ final class BakeUIKitHost {
 
     env.schedule_timeout = { ctx, id, delayMs, repeatFlag in
       guard let ctx else { return }
-      MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        host.scheduleTimeout(id: id, delayMs: delayMs, repeats: repeatFlag != 0)
-      }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      MainActor.assumeIsolated { host.scheduleTimeout(id: id, delayMs: delayMs, repeats: repeatFlag != 0) }
     }
 
     env.cancel_timeout = { ctx, id in
       guard let ctx else { return }
-      MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        host.cancelTimeout(id: id)
-      }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      MainActor.assumeIsolated { host.cancelTimeout(id: id) }
     }
 
     env.request_raf = { ctx, id in
       guard let ctx else { return }
-      MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        host.requestRaf(id: id)
-      }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      MainActor.assumeIsolated { host.requestRaf(id: id) }
     }
 
     env.cancel_raf = { ctx, id in
       guard let ctx else { return }
-      MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        host.cancelRaf(id: id)
-      }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      MainActor.assumeIsolated { host.cancelRaf(id: id) }
     }
 
     env.now_ms = { ctx in
       guard let ctx else { return 0 }
-      return MainActor.assumeIsolated {
-        Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue().nowMs()
-      }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      return MainActor.assumeIsolated { host.nowMs() }
     }
 
     env.console_log = { ctx, level, msg in
       guard let ctx, let msg else { return }
-      MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        let text = String(cString: msg)
-        host.onLog?(level, text)
-      }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let text = String(cString: msg)
+      MainActor.assumeIsolated { host.onLog?(level, text) }
     }
 
     env.on_commit = { ctx, stats in
       guard let ctx else { return }
-      MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        host.onCommit?(stats)
-      }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      MainActor.assumeIsolated { host.onCommit?(stats) }
     }
 
     env.invoke_module = { ctx, reqId, modName, methName, argsVal, outResult, errBuf, errCap in
       guard let ctx, let modName, let methName else { return -1 }
-      return MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        let m = String(cString: modName)
-        let f = String(cString: methName)
-        let args = (BakeJsiValueCodec.toSwift(argsVal) as? [Any]) ?? []
-        switch host.invokeModule(reqId: reqId, module: m, method: f, args: args) {
-        case .sync(let value):
-          outResult?.pointee = BakeJsiValueCodec.toRaw(value)
-          return 1
-        case .asyncPending:
-          return 2
-        case .error(let msg):
-          BakeCStringWriter.writeCString(msg, to: errBuf, cap: errCap)
-          return -1
-        }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let module = String(cString: modName)
+      let method = String(cString: methName)
+      return BakeUIKitHost.performCall(args: argsVal, output: outResult, error: errBuf, capacity: errCap) { args in
+        host.invokeModule(reqId: reqId, module: module, method: method, args: args)
       }
     }
 
     env.invoke_view_command = { ctx, _, nodeKey, viewName, cmdName, argsVal, outResult, errBuf, errCap in
       guard let ctx, let cmdName else { return -1 }
-      return MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        let vName = viewName.map { String(cString: $0) } ?? ""
-        let cName = String(cString: cmdName)
-        let args = (BakeJsiValueCodec.toSwift(argsVal) as? [Any]) ?? []
-        switch host.invokeViewCommandTyped(nodeKey: nodeKey, viewName: vName, command: cName, args: args) {
-        case .sync(let value):
-          outResult?.pointee = BakeJsiValueCodec.toRaw(value)
-          return 1
-        case .asyncPending:
-          return 2
-        case .error(let msg):
-          BakeCStringWriter.writeCString(msg, to: errBuf, cap: errCap)
-          return -1
-        }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let name = viewName.map { String(cString: $0) } ?? ""
+      let command = String(cString: cmdName)
+      return BakeUIKitHost.performCall(args: argsVal, output: outResult, error: errBuf, capacity: errCap) { args in
+        host.invokeViewCommandTyped(nodeKey: nodeKey, viewName: name, command: command, args: args)
       }
     }
 
     env.set_screen_group = { ctx, groupPtr in
       guard let ctx else { return }
-      MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        let grp = groupPtr.map { String(cString: $0).trimmingCharacters(in: .whitespacesAndNewlines) }
-        host.onSetScreenGroup?((grp?.isEmpty ?? true) ? nil : grp)
-      }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let grp = groupPtr.map { String(cString: $0).trimmingCharacters(in: .whitespacesAndNewlines) }
+      MainActor.assumeIsolated { host.onSetScreenGroup?((grp?.isEmpty ?? true) ? nil : grp) }
     }
 
     env.load_chunk = { ctx, chunkIdPtr, outPtr, outLen, outRelease, outReleaseCtx, errBuf, errCap in
       guard let ctx, let chunkIdPtr, let outPtr, let outLen, let outRelease, let outReleaseCtx else {
         return -1
       }
-      return MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        let chunkId = String(cString: chunkIdPtr)
-        guard let loader = host.onLoadChunk, let data = loader(chunkId), !data.isEmpty else {
-          BakeCStringWriter.writeCString("chunk not found: \(chunkId)", to: errBuf, cap: errCap)
-          return -1
-        }
-        let nsData = data as NSData
-        let retained = Unmanaged.passRetained(nsData)
-        outPtr.pointee = nsData.bytes.assumingMemoryBound(to: UInt8.self)
-        outLen.pointee = nsData.length
-        outReleaseCtx.pointee = retained.toOpaque()
-        outRelease.pointee = { releaseCtx, _, _ in
-          guard let releaseCtx else { return }
-          Unmanaged<NSData>.fromOpaque(releaseCtx).release()
-        }
-        return 1
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let chunkId = String(cString: chunkIdPtr)
+      let chunk = MainActor.assumeIsolated { host.onLoadChunk?(chunkId) }
+      guard let chunk, !chunk.isEmpty else {
+        BakeCStringWriter.writeCString("chunk not found: \(chunkId)", to: errBuf, cap: errCap)
+        return -1
       }
+      let data = chunk as NSData
+      outPtr.pointee = data.bytes.assumingMemoryBound(to: UInt8.self)
+      outLen.pointee = data.length
+      outReleaseCtx.pointee = Unmanaged.passRetained(data).toOpaque()
+      outRelease.pointee = { releaseCtx, _, _ in
+        guard let releaseCtx else { return }
+        Unmanaged<NSData>.fromOpaque(releaseCtx).release()
+      }
+      return 1
     }
 
     env.wake_main = { ctx in
@@ -468,13 +450,14 @@ final class BakeUIKitHost {
 
     env.fetch_start = { ctx, reqId, urlPtr, methodPtr, headersVal, bodyPtr in
       guard let ctx, let urlPtr else { return }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let urlStr = String(cString: urlPtr)
+      let method = methodPtr.map { String(cString: $0) } ?? "GET"
+      let headers = UInt(bitPattern: headersVal)
+      let body = bodyPtr.map { String(cString: $0) } ?? ""
       MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        let urlStr = String(cString: urlPtr)
-        let method = methodPtr.map { String(cString: $0) } ?? "GET"
-        let headersDict = (BakeJsiValueCodec.toSwift(headersVal) as? [String: Any]) ?? [:]
-        let body = bodyPtr.map { String(cString: $0) } ?? ""
-        host.startFetch(reqId: reqId, urlString: urlStr, method: method, headers: headersDict, body: body)
+        let values = BakeJsiValueCodec.toSwift(OpaquePointer(bitPattern: headers)) as? [String: Any] ?? [:]
+        host.startFetch(reqId: reqId, urlString: urlStr, method: method, headers: values, body: body)
       }
     }
 

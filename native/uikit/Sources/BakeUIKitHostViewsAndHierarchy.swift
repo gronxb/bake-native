@@ -8,7 +8,6 @@ extension BakeUIKitHost {
     viewsCreated += 1
     switch kind {
     case BAKE_VIEW_KIND_TEXT: return BakeText()
-    case BAKE_VIEW_KIND_SCROLL: return BakeScrollView()
     case BAKE_VIEW_KIND_LIST:
       let list = BakeCollectionList()
       trackedLists.add(list)
@@ -71,7 +70,6 @@ extension BakeUIKitHost {
     case BAKE_VIEW_KIND_TABBAR:
       tabBarViewCount += 1
       return BakeTabBarView()
-    case BAKE_VIEW_KIND_MODAL: return BakeModalView()
     case BAKE_VIEW_KIND_VIDEO:
       let vv = BakeVideoView()
       vv.bundleDirectory = bundleDirectory

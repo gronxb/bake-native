@@ -530,11 +530,12 @@ public final class BakeNativeRootView: UIView {
     if let d = doc {
       doc = nil
       host.docPtr = nil
-      bake_native_doc_release_extras(d)
       _ = bake_native_doc_drain_release_queue(d)
       withExtendedLifetime((host.nativeHost, pageContentView)) {
         bake_native_doc_free(d)
       }
+      bake_native_style_free(host.styleContext)
+      host.styleContext = nil
       host.pendingCommands.removeAll()
       host.pendingBindings.removeAll()
       host.pendingChrome.removeAll()

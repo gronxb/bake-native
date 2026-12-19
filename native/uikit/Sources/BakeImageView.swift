@@ -220,9 +220,6 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
         cornerMaskLayer: cornerMaskLayer,
         borderOverlayLayer: borderOverlayLayer
       )
-      if cornerMaskLayer != nil, bakeAuxState(for: self, create: false)?.maskState != nil {
-        bakeLayoutMaskLayer(of: self, forceRedraw: true)
-      }
     }
 
     let layout = BakeViewImageContentLayout.compute(

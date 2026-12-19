@@ -5,7 +5,7 @@ use bake_core::{doc::NativeDoc, node::Node};
 use std::ffi::c_char;
 use std::ffi::c_void;
 
-use super::ops::c_str_slice;
+use super::c_str_slice;
 
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without

@@ -64,7 +64,6 @@ enum BakeHostPayloads {
     result.gradient = v.gradient
     result.overflow_clip = v.overflow_clip ? 1 : 0
     result.z_index = v.z_index
-    result.filter_blur = v.filter_blur
     result.background_clip = v.background_clip
     return result
   }

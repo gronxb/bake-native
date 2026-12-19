@@ -45,41 +45,12 @@ extension BakeText {
       borderOverlayLayer: &borderOverlayLayer
     )
 
-    if visual.gradient.stop_count >= 2 {
-      let stopCount = min(Int(visual.gradient.stop_count), 4)
-      let rawColors = [
-        visual.gradient.colors.0,
-        visual.gradient.colors.1,
-        visual.gradient.colors.2,
-        visual.gradient.colors.3,
-      ]
-      let rawStops = [
-        visual.gradient.stops.0,
-        visual.gradient.stops.1,
-        visual.gradient.stops.2,
-        visual.gradient.stops.3,
-      ]
-      let gl = gradientLayer ?? {
-        let g = CAGradientLayer()
-        layer.insertSublayer(g, at: 0)
-        gradientLayer = g
-        return g
-      }()
-      gl.colors = (0..<stopCount).map { bakeColor(rawColors[$0]).cgColor }
-      gl.locations = (0..<stopCount).map { NSNumber(value: rawStops[$0]) }
-      let pts = bakeGradientPoints(angleDeg: visual.gradient.angle_deg)
-      gl.startPoint = pts.start
-      gl.endPoint = pts.end
-      layoutGradient(gl)
-    } else if let gl = gradientLayer {
-      gl.removeFromSuperlayer()
-      gradientLayer = nil
-    }
+    gradientLayer = bakeGradientLayer(for: visual, on: self, reusing: gradientLayer, z: 0)
 
     updateCornerGeometry()
     updateDecorationLayers()
     syncLineBreakMode()
-    if effectsOverlay != nil {
+    if hasEffectsOverlay {
       suppressNativeBoxPaintForEffects()
     } else {
       syncTextLayerBackground()
@@ -96,38 +67,22 @@ extension BakeText {
     heightPx: Int,
     rgba: UnsafePointer<UInt8>,
     rgbaLen: Int,
-    scale: CGFloat,
-    suppressChildren: Bool
+    scale: CGFloat
   ) {
-    let ov = effectsOverlay ?? {
-      let v = BakeEffectsOverlayView(frame: .zero)
-      v.layer.zPosition = -1001
-      insertSubview(v, at: 0)
-      effectsOverlay = v
-      return v
-    }()
-    guard ov.updateBitmap(
-      padLeft: padLeft,
-      padTop: padTop,
-      padRight: padRight,
-      padBottom: padBottom,
-      widthPx: widthPx,
-      heightPx: heightPx,
-      rgba: rgba,
-      rgbaLen: rgbaLen,
-      scale: scale,
-      suppressChildren: suppressChildren
-    ) else { return }
-    ov.syncFrame(in: bounds)
-    sendSubviewToBack(ov)
+    effectsOverlay = BakeEffectsOverlayView.install(
+      on: self, replacing: effectsOverlay, clips: lastOverflowClip,
+      padLeft: padLeft, padTop: padTop, padRight: padRight, padBottom: padBottom,
+      widthPx: widthPx, heightPx: heightPx, rgba: rgba, rgbaLen: rgbaLen, scale: scale
+    )
+    guard hasEffectsOverlay else { return }
     suppressNativeBoxPaintForEffects()
     updateOverflowTextLayer()
   }
 
   func clearEffectsBitmap() {
-    bakeAuxState(for: self, create: false)?.suppressCornerMaskForEffects = false
-    guard let ov = effectsOverlay else { return }
-    ov.removeFromSuperview()
+    let cleared = bakeClearSuperlayerEffectsBitmap(of: self)
+    guard cleared || effectsOverlay != nil else { return }
+    effectsOverlay?.removeFromSuperview()
     effectsOverlay = nil
     if let v = lastVisual {
       lastVisual = nil
@@ -148,53 +103,19 @@ extension BakeText {
       sub.isHidden = true
     }
     bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
-    let suppressCorner = if let ov = effectsOverlay,
-       (ov.padLeft > 0 || ov.padTop > 0 || ov.padRight > 0 || ov.padBottom > 0)
-    {
-      true
-    } else {
-      false
-    }
+    let suppressCorner = !lastOverflowClip && effectsOverlay?.hasOutsets == true
     if suppressCorner {
       clipsToBounds = false
     }
-    bakeAuxState(for: self, create: suppressCorner)?.suppressCornerMaskForEffects = suppressCorner
-    bakeApplyLayerMaskOwner(on: self)
+    if let cornerMaskLayer { layer.mask = suppressCorner ? nil : cornerMaskLayer }
   }
 
   func applyBackgroundImage(url: String, spec: bake_bg_image_spec, bundleDirectory: URL?) {
-    let changedUrl = bgImageUrl != url
-    let changedSpec = !bakeBgSpecsEqual(bgSpec, spec)
-    bgImageUrl = url
-    bgSpec = spec
-    guard changedUrl || changedSpec else { return }
-
-    if !changedUrl, let bgv = bgImageView {
-      bgv.spec = spec
-      bgv.setNeedsDisplay()
-      return
-    }
-
-    let scale = max(1.0, window?.screen.scale ?? UIScreen.main.scale)
-    BakeView.loadBackgroundImage(url: url, bundleDirectory: bundleDirectory, scale: scale, taskSlot: &bgImageTask) { [weak self] decoded in
-      guard let self, self.bgImageUrl == url else { return }
-      self.bgDecoded = decoded
-      if let decoded {
-        let bgv = self.bgImageView ?? {
-          let v = BakeBgImageLayerView(frame: self.bounds)
-          self.insertSubview(v, at: 0)
-          self.bgImageView = v
-          return v
-        }()
-        bgv.decoded = decoded
-        bgv.spec = self.bgSpec
-        bgv.borderInsets = bakeBgOriginInsets(self.lastVisual)
-        bgv.frame = self.bounds
-        bgv.setNeedsDisplay()
-      } else {
-        self.bgImageView?.removeFromSuperview()
-        self.bgImageView = nil
-      }
+    let image = backgroundImage ?? BakeBackgroundImage()
+    backgroundImage = image
+    image.apply(to: self, url: url, spec: spec, bundleDirectory: bundleDirectory, zPosition: 0) { [weak self] in
+      guard let self else { return }
+      self.backgroundImage?.view?.borderInsets = bakeBgOriginInsets(self.lastVisual)
       self.updateCornerGeometry()
     }
   }
@@ -210,7 +131,7 @@ extension BakeText {
       ov.syncFrame(in: bounds)
       sendSubviewToBack(ov)
     }
-    if let bgv = bgImageView {
+    if let bgv = backgroundImage?.view {
       bgv.frame = bounds
       bgv.borderInsets = bakeBgOriginInsets(lastVisual)
       bgv.setNeedsDisplay()
@@ -311,7 +232,7 @@ extension BakeText {
     // Keep `clipsToBounds == false` when a uniform `border-radius` pill has `overflow: visible`:
     // `CALayer.cornerRadius` rounds `layer.backgroundColor` without masking subviews, so
     // `BakeOverflowTextView` can still paint hanging descenders (e.g. 'g' in a 20px pill) unclipped.
-    clipsToBounds = lastOverflowClip || cornerMaskLayer != nil || bgDecoded != nil || (visual?.gradient.stop_count ?? 0) >= 2
+    clipsToBounds = lastOverflowClip || cornerMaskLayer != nil || backgroundImage?.view != nil || (visual?.gradient.stop_count ?? 0) >= 2
     syncTextLayerBackground()
     if let visual {
       bakeLayoutShapeBorder(
@@ -325,14 +246,11 @@ extension BakeText {
         cornerMaskLayer: cornerMaskLayer,
         borderOverlayLayer: borderOverlayLayer
       )
-      if cornerMaskLayer != nil, bakeAuxState(for: self, create: false)?.maskState != nil {
-        bakeLayoutMaskLayer(of: self, forceRedraw: true)
-      }
     }
   }
 
   func syncTextLayerBackground() {
-    guard effectsOverlay == nil, paddingBoxInsets == nil,
+    guard !hasEffectsOverlay, paddingBoxInsets == nil,
           let v = lastVisual, ((v.bg_argb >> 24) & 0xFF) > 0
     else {
       backgroundColor = .clear

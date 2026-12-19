@@ -215,6 +215,87 @@ typedef void (*BakeNativeMotionEnd)(void *, bake_node *, uint8_t, const uint8_t 
 typedef void (*BakeNativeBackgroundImage)(void *, void *, const uint8_t *, size_t, const bake_bg_image_spec *);
 void bake_native_doc_set_hooks(BakeNativeDoc *, void *ctx, BakeNativeFontMetrics,
                               BakeNativeMotionEnd, BakeNativeBackgroundImage);
+#ifdef __APPLE__
+/// Host-installed styled text measurement callback receiving CSS `font-family` CSV, `italic`,
+/// and `font-variant-numeric` bitmask (bit 0=`lnum`, bit 1=`onum`, bit 2=`pnum`, bit 3=`tnum`, bit 4=`zero`).
+/// Returns true when a custom face or numeric variant handled the measurement; false falls back to `bake_host.measure_text`.
+typedef bool (*BakeNativeStyledMeasure)(
+    void *ctx,
+    const char *families_csv,
+    size_t families_len,
+    const char *text,
+    size_t text_len,
+    float font_size,
+    uint16_t weight,
+    uint8_t italic,
+    uint8_t max_lines,
+    float max_w,
+    uint8_t font_variant_numeric,
+    float *out_w,
+    float *out_h);
+
+/// Host-installed styled font metrics callback receiving CSS `font-family` CSV + `italic`.
+/// Returns true when a custom face handled the metrics; false falls back to `bake_host.font_metrics`.
+typedef bool (*BakeNativeStyledMetrics)(
+    void *ctx,
+    const char *families_csv,
+    size_t families_len,
+    float font_size,
+    uint16_t weight,
+    uint8_t italic,
+    float *out_ascent,
+    float *out_descent,
+    float *out_normal_line_height);
+
+/// Called for each view whose CSS paint effects / complex gradients changed since the last sync.
+/// `rgba` is `width * height * 4` bytes of premultiplied RGBA8 (valid only during the callback).
+/// `pad_*` are outsets in CSS points (exact device-pixel multiples).
+typedef void (*BakeNativePaint)(
+    void *ctx,
+    void *view,
+    float pad_left,
+    float pad_top,
+    float pad_right,
+    float pad_bottom,
+    uint32_t width,
+    uint32_t height,
+    const uint8_t *rgba,
+    size_t rgba_len);
+
+/// Called when a view no longer needs an effects bitmap.
+typedef void (*BakeNativeClearPaint)(void *ctx, void *view);
+
+/// Called for each text/control/input/textarea view whose `font-family`, `font-synthesis`,
+/// `text-shadow`, `font-variant-numeric`, `text-underline-offset`, or `::placeholder` color
+/// changed since the last sync.
+/// `underline_offset_px` is `NAN` when `auto`, or finite CSS px otherwise.
+/// `placeholder_color_argb` is packed `0xAARRGGBB` when `has_placeholder_color != 0`.
+typedef void (*BakeNativeTypography)(
+    void *ctx,
+    void *view,
+    const char *families_csv,
+    size_t families_len,
+    uint8_t font_synthesis,
+    const char *text_shadow_spec,
+    size_t text_shadow_len,
+    uint8_t font_variant_numeric,
+    float underline_offset_px,
+    uint32_t placeholder_color_argb,
+    uint8_t has_placeholder_color);
+
+/* Own one style context per document. Install after set_hooks. Ordinary hooks
+ * receive the style handle and recover their original context with style_context.
+ * Styled measurement and paint callbacks receive the original context directly.
+ * Free the handle after the document. */
+typedef struct BakeNativeStyle BakeNativeStyle;
+BakeNativeStyle *bake_native_doc_set_styled_text_hooks(
+    BakeNativeDoc *, BakeNativeStyledMeasure, BakeNativeStyledMetrics);
+void *bake_native_style_context(const BakeNativeStyle *);
+void bake_native_style_free(BakeNativeStyle *);
+void bake_native_doc_apply_effects(const BakeNativeDoc *, BakeNativeStyle *, float dpr,
+                                   BakeNativePaint, BakeNativeClearPaint, BakeNativeTypography);
+#endif
+
 void bake_native_doc_invalidate_font_metrics(BakeNativeDoc *);
 void bake_native_node_set_transform_direct(BakeNativeDoc *, bake_node *, const BakeTransform2D *,
                                           float ox, float oy);

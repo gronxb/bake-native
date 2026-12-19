@@ -26,11 +26,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   private var isDrawingText: Bool = false
   private var hasAppliedLineHeight: Bool = false
   var gradientLayer: CAGradientLayer?
-  var bgImageView: BakeBgImageLayerView?
-  var bgDecoded: BakeDecodedImage?
-  var bgImageUrl: String = ""
-  var bgSpec = bake_bg_image_spec()
-  var bgImageTask: URLSessionDataTask?
+  var backgroundImage: BakeBackgroundImage?
   private var lastLayoutSize: CGSize = CGSize(width: -1, height: -1)
   /// `background-clip: padding-box` with a border: the padding box's insets.
   var paddingBoxInsets: UIEdgeInsets?
@@ -42,7 +38,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var overflowPadBottom: CGFloat = 0
   var resolvedTextColor: UIColor = .label
   var effectsOverlay: BakeEffectsOverlayView?
-  var hasEffectsOverlay: Bool { effectsOverlay != nil }
+  var hasEffectsOverlay: Bool { effectsOverlay != nil || bakeAuxState(for: self, create: false)?.effectsHostLayer != nil }
   var customFontFamilyCSV: String = ""
   var fontSynthesis: UInt8 = bakeFontSynthesisAll
   var textShadows: [BakeTextShadow] = []

@@ -317,11 +317,6 @@ internal final class BakeViewAuxState {
   var effectsHostLayer: CALayer?
   var effectsImageLayer: CALayer?
   var effectsHostRect: CGRect = .zero
-  var backdropBlurRadius: CGFloat = 0
-  var backdropBlurLayer: CALayer?
-  weak var cornerMaskLayer: CAShapeLayer?
-  var suppressCornerMaskForEffects: Bool = false
-  var maskState: BakeMaskState?
   var hasNegativeZContentSubview: Bool = false
 }
 

@@ -126,9 +126,6 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
       suppressNativeBoxPaintForEffects()
       bakeLayoutEffectsHostLayer(of: self)
     }
-    if bakeAuxState(for: self, create: false)?.backdropBlurLayer != nil {
-      bakeLayoutBackdropBlurLayer(of: self)
-    }
   }
 
   func applyEffectsBitmap(
@@ -140,12 +137,10 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     heightPx: Int,
     rgba: UnsafePointer<UInt8>,
     rgbaLen: Int,
-    scale: CGFloat,
-    suppressChildren: Bool
+    scale: CGFloat
   ) {
     _ = padRight
     _ = padBottom
-    _ = suppressChildren
     guard bakeApplySuperlayerEffectsBitmap(
       to: self,
       padLeft: padLeft,

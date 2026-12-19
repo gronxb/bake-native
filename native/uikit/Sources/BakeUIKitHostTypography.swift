@@ -7,7 +7,7 @@ import UIKit
 
 extension BakeUIKitHost {
 
-  // MARK: - Styled Text & CSS Extras
+  // MARK: - Styled Text
 
   /// Measures text in the default UIKit font (with optional `italic` and `font-variant-numeric`),
   /// caching both full-text and single-line advance results keyed by `fontVariantNumeric`.
@@ -121,110 +121,71 @@ extension BakeUIKitHost {
 
   func installDocumentHooks(doc: OpaquePointer) {
     let metrics: BakeNativeFontMetrics = { ctx, size, weight, ascent, descent, height in
-      MainActor.assumeIsolated {
-        guard let ctx, let ascent, let descent, let height else { return 0 }
-        let services = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      guard let host = BakeUIKitHost.documentHost(ctx), let ascent, let descent, let height else { return 0 }
+      let m = MainActor.assumeIsolated {
         let font = bakeFont(size: CGFloat(size), weight: weight)
-        let m = BakeTextMeasure.metrics(font as CTFont, scale: Double(services.textScale))
-        ascent.pointee = Float(m.ascent)
-        descent.pointee = Float(m.descent)
-        height.pointee = Float(m.normalLineHeight)
-        return 1
+        return BakeTextMeasure.metrics(font as CTFont, scale: Double(host.textScale))
       }
+      ascent.pointee = Float(m.ascent)
+      descent.pointee = Float(m.descent)
+      height.pointee = Float(m.normalLineHeight)
+      return 1
     }
     let motion: BakeNativeMotionEnd = { ctx, node, animation, name, count, elapsed in
+      guard let host = BakeUIKitHost.documentHost(ctx), let node else { return }
+      let address = UInt(bitPattern: node)
+      let property = BakeHostPayloads.string(name, count)
       MainActor.assumeIsolated {
-        guard let ctx, let node else { return }
-        let services = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        guard let binding = services.handlerBinding(node) else { return }
+        guard let node = OpaquePointer(bitPattern: address), let binding = host.handlerBinding(node) else { return }
         let event = animation != 0 ? "animationend" : "transitionend"
-        services.pendingMotionEnds.append((binding, event, elapsed, BakeHostPayloads.string(name, count)))
+        host.pendingMotionEnds.append((binding, event, elapsed, property))
       }
     }
     bake_native_doc_set_hooks(doc, Unmanaged.passUnretained(self).toOpaque(), metrics, motion, Self.backgroundImageHook)
-    installStyledTextCallbacks(doc: doc)
-  }
 
-  private func installStyledTextCallbacks(doc: OpaquePointer) {
-    let measureCb: bake_apple_styled_measure_fn = { ctx, famPtr, famLen, textPtr, textLen, fontSize, weight, italic, maxLines, maxW, fontVariantNumeric, outW, outH in
-      MainActor.assumeIsolated {
-        let famCSV = BakeCStringWriter.decodeUTF8(famPtr, length: famLen)
-        let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
-        guard !famCSV.isEmpty || numericBits != 0 else { return false }
-        let text = BakeCStringWriter.decodeUTF8(textPtr, length: textLen)
-        let host = ctx.map { Unmanaged<BakeUIKitHost>.fromOpaque($0).takeUnretainedValue() }
-        let scale = Double(host?.textScale ?? UIScreen.main.scale)
-        let fallback = bakeFont(
-          size: CGFloat(fontSize),
-          weight: weight,
-          italic: italic != 0,
-          fontVariantNumeric: numericBits
-        ) as CTFont
-        if !famCSV.isEmpty,
-           let (w, h) = BakeFontFaceRegistry.shared.measureStyledText(
-             familiesCSV: famCSV,
-             text: text,
-             fontSize: CGFloat(fontSize),
-             weight: weight,
-             italic: italic != 0,
-             maxLines: Int(maxLines),
-             maxW: maxW,
-             scale: scale,
-             defaultFamily: BakeFontRegistry.defaultFamily,
-             fallbackFont: fallback,
-             fontVariantNumeric: numericBits
-           ) {
-          outW?.pointee = w
-          outH?.pointee = h
-          return true
-        }
-        if numericBits != 0, let host {
-          let (w, h) = host.measureDefaultFontText(
-            text,
-            fontSize: fontSize,
-            weight: weight,
-            italic: italic != 0,
-            maxLines: maxLines,
-            maxW: maxW,
-            fontVariantNumeric: numericBits
-          )
-          outW?.pointee = w
-          outH?.pointee = h
-          return true
-        }
-        return false
-      }
-    }
-
-    let metricsCb: bake_apple_styled_metrics_fn = { ctx, famPtr, famLen, fontSize, weight, italic, outAscent, outDescent, outNormalLH in
-      MainActor.assumeIsolated {
-        guard let famPtr, famLen > 0, let outAscent, let outDescent, let outNormalLH else { return false }
-        let famCSV = BakeCStringWriter.decodeUTF8(famPtr, length: famLen)
-        guard BakeFontFaceRegistry.shared.hasCustomMatch(
-          familiesCSV: famCSV,
+    let measure: BakeNativeStyledMeasure = { ctx, family, count, bytes, len, size, weight, italic, lines, width, numeric, w, h in
+      guard let ctx, let w, let h else { return false }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      let text = BakeCStringWriter.decodeUTF8(bytes, length: len)
+      let bits = numeric & BakeFontVariantNumeric.supportedMask
+      let result = MainActor.assumeIsolated { () -> (Float, Float)? in
+        if !names.isEmpty, let measured = BakeFontFaceRegistry.shared.measureStyledText(
+          familiesCSV: names, text: text, fontSize: CGFloat(size), weight: weight,
+          italic: italic != 0, maxLines: Int(lines), maxW: width, scale: Double(host.textScale),
           defaultFamily: BakeFontRegistry.defaultFamily,
-          text: nil
-        ) else { return false }
-        let host = ctx.map { Unmanaged<BakeUIKitHost>.fromOpaque($0).takeUnretainedValue() }
-        let scale = Double(host?.textScale ?? UIScreen.main.scale)
-        let fallback = bakeFont(size: CGFloat(fontSize), weight: weight, italic: italic != 0) as CTFont
-        guard let first = BakeFontFaceRegistry.shared.firstAvailableFont(
-          familiesCSV: famCSV,
-          size: CGFloat(fontSize),
-          weight: weight,
-          italic: italic != 0,
-          synthesis: 0,
-          fallbackFont: fallback
-        ) else { return false }
-        let m = BakeTextMeasure.metrics(first.font, scale: scale)
-        outAscent.pointee = Float(m.ascent)
-        outDescent.pointee = Float(m.descent)
-        outNormalLH.pointee = Float(m.normalLineHeight)
-        return true
+          fallbackFont: bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0, fontVariantNumeric: bits) as CTFont,
+          fontVariantNumeric: bits
+        ) { return measured }
+        guard bits != 0 else { return nil }
+        return host.measureDefaultFontText(
+          text, fontSize: size, weight: weight, italic: italic != 0,
+          maxLines: lines, maxW: width, fontVariantNumeric: bits
+        )
       }
+      guard let result else { return false }
+      (w.pointee, h.pointee) = result
+      return true
     }
-
-    bake_native_doc_install_styled_text(doc, measureCb, metricsCb)
+    let styledMetrics: BakeNativeStyledMetrics = { ctx, family, count, size, weight, italic, ascent, descent, height in
+      guard let ctx, let ascent, let descent, let height else { return false }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      let result = MainActor.assumeIsolated { () -> (Float, Float, Float)? in
+        let registry = BakeFontFaceRegistry.shared
+        guard registry.hasCustomMatch(familiesCSV: names, defaultFamily: BakeFontRegistry.defaultFamily, text: nil),
+              let first = registry.firstAvailableFont(
+                familiesCSV: names, size: CGFloat(size), weight: weight, italic: italic != 0, synthesis: 0,
+                fallbackFont: bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0) as CTFont
+              ) else { return nil }
+        let m = BakeTextMeasure.metrics(first.font, scale: Double(host.textScale))
+        return (Float(m.ascent), Float(m.descent), Float(m.normalLineHeight))
+      }
+      guard let result else { return false }
+      (ascent.pointee, descent.pointee, height.pointee) = result
+      return true
+    }
+    styleContext = bake_native_doc_set_styled_text_hooks(doc, measure, styledMetrics)
   }
 }
 #endif

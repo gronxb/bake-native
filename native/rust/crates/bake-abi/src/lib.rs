@@ -15,8 +15,5 @@ pub use bake_text;
 /// The Apple hosts' SVG C ABI (`bake_svg.h`).
 #[cfg(any(target_vendor = "apple", test))]
 pub mod svg;
-/// The Apple hosts' private CSS paint effects & styled text C ABI (`bake_apple_extras.h`).
-#[cfg(any(target_vendor = "apple", test))]
-pub mod apple_extras;
 pub mod native_host;
 pub mod prefetch;
