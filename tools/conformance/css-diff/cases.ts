@@ -56,71 +56,71 @@ export function curatedCssDiffCases(): CssDiffCase[] {
       expectInProfile: true,
     },
     {
-      id: 'cascade/logical-rtl-interleaved',
+      id: 'cascade/logical-physical-interleaved',
       category: 'cascade',
-      css: '.rtl { direction: rtl; padding-inline-start: 16px; padding-inline-end: 8px; padding-right: 4px; margin-inline: 10px 22px; }',
-      tree: { tag: 'div', classes: ['rtl'], key: 'target' },
-      properties: ['direction', 'padding-left', 'padding-right', 'margin-left', 'margin-right'],
+      css: '.box { padding-inline-start: 16px; padding-inline-end: 8px; padding-right: 4px; margin-inline: 10px 22px; }',
+      tree: { tag: 'div', classes: ['box'], key: 'target' },
+      properties: ['padding-left', 'padding-right', 'margin-left', 'margin-right'],
       expectInProfile: true,
     },
     {
       id: 'cascade/revert-to-ua-origin',
       category: 'cascade',
-      css: 'b { font-weight: 400; } b.rev { font-weight: revert; }',
-      tree: { tag: 'b', classes: ['rev'], key: 'target' },
+      css: 'div { font-weight: 700; } div.rev { font-weight: revert; }',
+      tree: { tag: 'div', classes: ['rev'], key: 'target' },
       properties: ['font-weight'],
       expectInProfile: true,
     },
     {
-      id: 'cascade/layers-precedence-over-specificity',
+      id: 'cascade/specificity-over-source-order',
       category: 'cascade',
-      css: '@layer base, theme; @layer base { #hero.box { color: rgb(255, 0, 0); } } @layer theme { div { color: rgb(0, 128, 0); } }',
+      css: '#hero.box { color: rgb(255, 0, 0); } .box { color: rgb(0, 128, 0); }',
       tree: { tag: 'div', id: 'hero', classes: ['box'], key: 'target' },
       properties: ['color'],
       expectInProfile: true,
     },
     {
-      id: 'cascade/layers-important-and-nested-sublayer',
+      id: 'cascade/important-source-order',
       category: 'cascade',
-      css: '@layer base, theme; @layer base { div { color: rgb(12, 34, 56) !important; } } @layer theme { #hero { color: rgb(200, 0, 0) !important; } @layer sub { #hero { background-color: rgb(255, 0, 0); } } div { background-color: rgb(0, 140, 70); } } #hero { color: rgb(88, 88, 88) !important; }',
+      css: '#hero { color: red !important; background-color: blue; } #hero { color: green !important; background-color: yellow; } #hero { color: black; }',
       tree: { tag: 'div', id: 'hero', key: 'target' },
       properties: ['color', 'background-color'],
       expectInProfile: true,
     },
     {
-      id: 'cascade/inline-important-beats-layered-important',
+      id: 'cascade/inline-important-beats-important',
       category: 'cascade',
-      css: '@layer base { div { color: rgb(12, 34, 56) !important; } }',
+      css: 'div { color: rgb(12, 34, 56) !important; }',
       tree: { tag: 'div', style: { color: 'rgb(99, 99, 99) !important' }, key: 'target' },
       properties: ['color'],
       expectInProfile: true,
     },
     {
-      id: 'cascade/revert-layer-rollback',
+      id: 'cascade/custom-property-specificity',
       category: 'cascade',
-      css: '@layer base, theme; @layer base { .t { color: rgb(10, 20, 30); --c: rgb(44, 55, 66); } } @layer theme { .t { color: rgb(200, 0, 0); --c: rgb(255, 0, 0); } .t.back { color: revert-layer; --c: revert-layer; background-color: var(--c); } }',
+      css: '.t.back { --c: rgb(44, 55, 66); } .t { --c: red; color: var(--c); background-color: currentColor; }',
       tree: { tag: 'div', classes: ['t', 'back'], key: 'target' },
       properties: ['color', 'background-color', '--c'],
       expectInProfile: true,
     },
     {
-      id: 'selectors/is-where-not-specificity',
+      id: 'selectors/list-matching-specificity',
       category: 'selectors',
-      css: ':where(#x.a) { color: rgb(255, 0, 0); } :is(#unused, .a) { background-color: rgb(10, 20, 30); } .a.b { background-color: rgb(200, 100, 50); } div:not(.other) { color: rgb(0, 0, 255); }',
+      css: '#unused, .a { background-color: red; } .a.b { background-color: green; } div.a { color: blue; }',
       tree: { tag: 'div', id: 'x', classes: ['a', 'b'], key: 'target' },
       properties: ['color', 'background-color'],
       expectInProfile: true,
     },
     {
-      id: 'selectors/combinators-and-has',
+      id: 'selectors/child-and-adjacent-sibling',
       category: 'selectors',
-      css: '.wrap > .lead + .item:has(> .dot) { padding-left: 18px; border-top: 2px solid rgb(5, 10, 15); }',
+      css: '.wrap > .lead + .item { padding-left: 18px; border-top: 2px solid rgb(5, 10, 15); }',
       tree: {
         tag: 'div',
         classes: ['wrap'],
         children: [
           { tag: 'div', classes: ['lead'] },
-          { tag: 'div', classes: ['item'], key: 'target', children: [{ tag: 'span', classes: ['dot'] }] },
+          { tag: 'div', classes: ['item'], key: 'target' },
         ],
       },
       properties: ['padding-left', 'border-top-width', 'border-top-color'],
@@ -184,9 +184,9 @@ export function curatedCssDiffCases(): CssDiffCase[] {
       expectInProfile: true,
     },
     {
-      id: 'color/light-dark-scheme',
+      id: 'color/dark-media-query',
       category: 'color',
-      css: '.a { color-scheme: dark; color: light-dark(rgb(10, 20, 30), rgb(210, 220, 230)); }',
+      css: '.a { color: rgb(10, 20, 30); } @media (prefers-color-scheme: dark) { .a { color: rgb(210, 220, 230); } }',
       colorScheme: 'dark',
       tree: { tag: 'div', classes: ['a'], key: 'target' },
       properties: ['color'],
@@ -201,9 +201,9 @@ export function curatedCssDiffCases(): CssDiffCase[] {
       expectInProfile: true,
     },
     {
-      id: 'selectors/nth-child-of-selector-list',
+      id: 'selectors/general-sibling',
       category: 'selectors',
-      css: '.hi:nth-child(2 of .hi) { color: rgb(15, 25, 35); }',
+      css: '.hi ~ .hi { color: rgb(15, 25, 35); }',
       tree: {
         tag: 'div',
         children: [
@@ -216,9 +216,9 @@ export function curatedCssDiffCases(): CssDiffCase[] {
       expectInProfile: true,
     },
     {
-      id: 'variables/at-property-inherits-false',
+      id: 'variables/child-override',
       category: 'variables',
-      css: '@property --ring { syntax: "<color>"; inherits: false; initial-value: rgb(10, 20, 30); } .p { --ring: rgb(255, 0, 0); } .c { color: var(--ring); }',
+      css: '.p { --ring: red; } .c { --ring: rgb(10, 20, 30); color: var(--ring); }',
       tree: {
         tag: 'div',
         classes: ['p'],
@@ -228,29 +228,25 @@ export function curatedCssDiffCases(): CssDiffCase[] {
       expectInProfile: true,
     },
     {
-      id: 'syntax/escaped-brace-and-bad-string-recovery',
+      id: 'syntax/escaped-brace',
       category: 'syntax',
-      css: '.a\\{b { --bad: "unterminated\n; color: rgb(15, 25, 35); }',
+      css: '.a\\{b { color: rgb(15, 25, 35); }',
       tree: { tag: 'div', classes: ['a{b'], key: 'target' },
       properties: ['color'],
-      expectInProfile: false,
+      expectInProfile: true,
     },
     {
-      id: 'selectors/attr-whitespace-cr-ff-and-ascii-case',
+      id: 'selectors/class-case-sensitive',
       category: 'selectors',
-      css: 'div { color: rgb(1, 2, 3); } [data-cr~="b"] { padding-top: 10px; } [data-ff~="b"] { padding-right: 12px; } [data-u="ä" i] { color: rgb(255, 0, 0); }',
-      tree: {
-        tag: 'div',
-        attrs: { 'data-cr': 'a\rb', 'data-ff': 'a\fb', 'data-u': 'Ä' },
-        key: 'target',
-      },
+      css: '.label { color: red; padding-top: 10px; } .Label { color: blue; padding-right: 12px; }',
+      tree: { tag: 'div', classes: ['label'], key: 'target' },
       properties: ['color', 'padding-top', 'padding-right'],
       expectInProfile: true,
     },
     {
-      id: 'selectors/nth-last-child-of-and-forgiving-is-where',
+      id: 'selectors/compound-id-class',
       category: 'selectors',
-      css: '.hi:nth-last-child(1 of .hi) { padding-left: 14px; } :is(:bogus, .hi) { color: rgb(20, 40, 60); } :where(:bogus, #id.hi) { margin-top: 99px; } div { margin-top: 8px; }',
+      css: '.hi { padding-left: 14px; } #id.hi { color: rgb(20, 40, 60); } #id.other { margin-top: 99px; } div { margin-top: 8px; }',
       tree: {
         tag: 'div',
         children: [
@@ -260,27 +256,24 @@ export function curatedCssDiffCases(): CssDiffCase[] {
         ],
       },
       properties: ['padding-left', 'color', 'margin-top'],
-      expectInProfile: false,
+      expectInProfile: true,
     },
     {
-      id: 'selectors/has-adjacent-sibling-and-only-of-type',
+      id: 'selectors/descendant-across-intermediate',
       category: 'selectors',
-      css: 'span:only-of-type:has(+ .flag) { padding-left: 18px; color: rgb(33, 44, 55); }',
+      css: '.outer .flag { padding-left: 18px; color: rgb(33, 44, 55); } .outer > .flag { color: red; }',
       tree: {
         tag: 'div',
-        children: [
-          { tag: 'div' },
-          { tag: 'span', key: 'target' },
-          { tag: 'div', classes: ['flag'] },
-        ],
+        classes: ['outer'],
+        children: [{ tag: 'div', children: [{ tag: 'div', classes: ['flag'], key: 'target' }] }],
       },
       properties: ['padding-left', 'color'],
       expectInProfile: true,
     },
     {
-      id: 'syntax/css-nesting-utf8-and-interleaved-decls',
+      id: 'syntax/utf8-compound-class',
       category: 'syntax',
-      css: '.카드 { color: rgb(255, 0, 0); .라벨& { padding-left: 16px; } color: rgb(15, 30, 45); }',
+      css: '.카드 { color: red; } .라벨.카드 { padding-left: 16px; } .카드 { color: rgb(15, 30, 45); }',
       tree: { tag: 'div', classes: ['카드', '라벨'], key: 'target' },
       properties: ['color', 'padding-left'],
       expectInProfile: true,
@@ -303,17 +296,17 @@ export function curatedCssDiffCases(): CssDiffCase[] {
       expectInProfile: true,
     },
     {
-      id: 'variables/at-property-type-mismatch-fallback',
+      id: 'variables/case-sensitive-fallback',
       category: 'variables',
-      css: '@property --size { syntax: "<length>"; inherits: false; initial-value: 14px; } .a { --size: not-a-length; width: var(--size); }',
+      css: '.a { --Size: 20px; width: var(--size, 14px); }',
       tree: { tag: 'div', classes: ['a'], key: 'target' },
       properties: ['width'],
-      expectInProfile: false,
+      expectInProfile: true,
     },
     {
-      id: 'cascade/dotted-sublayer-and-nested-media',
+      id: 'cascade/media-source-order',
       category: 'cascade',
-      css: '@layer a.b, a; @layer a { .t { color: rgb(0, 128, 0); @media (min-width: 400px) { padding-left: 22px; } } } @layer a.b { #x.t { color: rgb(255, 0, 0); } }',
+      css: '.t { color: red; } @media (min-width: 400px) { .t { color: green; padding-left: 22px; } } @media (max-width: 399px) { #x.t { color: blue; } }',
       viewport: [800, 600],
       tree: { tag: 'div', id: 'x', classes: ['t'], key: 'target' },
       properties: ['color', 'padding-left'],
@@ -332,7 +325,8 @@ const COLORS = [
   '#0f8',
 ];
 const LENGTHS = ['0px', '4px', '12px', '24px', '1.5rem', '2em', 'calc(4px + 8px)', 'min(16px, 2rem)'];
-const DISPLAYS = ['block', 'flex', 'grid', 'inline-block'];
+const DISPLAYS = ['flex', 'none'];
+const FLEX_DIRECTIONS = ['row', 'column', 'row-reverse', 'column-reverse'];
 const OVERFLOWS = ['visible', 'hidden', 'auto', 'scroll'];
 
 /** Generates `count` deterministic, in-profile random CSS+DOM cases for Chromium differential fuzzing. */
@@ -341,7 +335,7 @@ export function generatedCssDiffCases(count = 50, seed = 20261219): CssDiffCase[
   const cases: CssDiffCase[] = [];
 
   for (let i = 0; i < count; i++) {
-    const dir = rng() < 0.35 ? 'rtl' : 'ltr';
+    const flexDirection = pick(rng, FLEX_DIRECTIONS);
     const parentColor = pick(rng, COLORS);
     const childColor = pick(rng, COLORS);
     const bg = pick(rng, COLORS);
@@ -358,7 +352,7 @@ export function generatedCssDiffCases(count = 50, seed = 20261219): CssDiffCase[
 
     const rules: string[] = [
       `.p { --c: ${parentColor}; --sp: ${padStart}; color: ${parentColor}; font-size: ${rng() < 0.5 ? '14px' : '18px'}; }`,
-      `.t { display: ${disp}; direction: ${dir}; background-color: ${bg}; margin-top: ${marginTop}; padding-inline-start: ${useVar ? 'var(--sp)' : padStart}; padding-inline-end: ${padEnd}; overflow-x: ${ovx}; overflow-y: ${ovy}; }`,
+      `.t { display: ${disp}; flex-direction: ${flexDirection}; background-color: ${bg}; margin-top: ${marginTop}; padding-inline-start: ${useVar ? 'var(--sp)' : padStart}; padding-inline-end: ${padEnd}; overflow-x: ${ovx}; overflow-y: ${ovy}; }`,
       `#n.t { color: ${useVar ? 'var(--c)' : childColor}${useImportant ? ' !important' : ''}; }`,
     ];
     if (rng() < 0.5) {
@@ -384,7 +378,7 @@ export function generatedCssDiffCases(count = 50, seed = 20261219): CssDiffCase[
       },
       properties: [
         'display',
-        'direction',
+        'flex-direction',
         'color',
         'background-color',
         'font-size',

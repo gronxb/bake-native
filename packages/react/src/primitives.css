@@ -1,17 +1,33 @@
-/* Bake loads these zero-specificity defaults before app CSS. Keep View layout in
-   sync with VIEW_UA_DECLARATIONS. The react-native alias supplies its own styles. */
-:where(bake-container, .bake-view, .bn-view) {
-  display: flex; flex-direction: column; box-sizing: border-box;
-  border-style: solid; border-width: 0;
+/* Native View layout comes from the engine's UA sheet. Keep text defaults
+   below app classes in specificity and let nested runs inherit typography. */
+@supports (-bake-native: true) {
+  bake-textinput {
+    box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid;
+  }
+  bake-text {
+    box-sizing: border-box; font-family: system-ui; font-size: 0.875rem;
+    white-space: pre-wrap; border-width: 0; border-style: solid;
+  }
+  bake-text bake-text {
+    box-sizing: initial; font-family: inherit; font-size: inherit;
+    white-space: inherit; border-width: initial; border-style: initial;
+  }
 }
-/* A Text inside a Text is an inline run with no defaults of its own. */
-:where(bake-text:not(bake-text bake-text), .bake-text) {
-  display: block; box-sizing: border-box;
-  font-family: system-ui; font-size: 0.875rem; white-space: pre-wrap; border-width: 0; border-style: solid;
-}
-:where(bake-textinput, .bake-textinput) {
-  box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid;
-}
-:where(.bake-view[data-bake-virtual])::after {
-  content: ""; display: block; width: 1px; height: var(--bake-virtual-height, 0px); flex-shrink: 0;
+
+@supports not (-bake-native: true) {
+  /* The web List reserves its scroll range without inserting a child. */
+  :where(.bake-view[data-bake-virtual])::after {
+    content: ""; display: block; width: 1px; height: var(--bake-virtual-height, 0px); flex-shrink: 0;
+  }
+  /* Keep View in sync with VIEW_UA_DECLARATIONS. */
+  :where(bake-container, .bake-view, .bn-view) {
+    display: flex; flex-direction: column; box-sizing: border-box;
+  }
+  :where(bake-text:not(bake-text bake-text), .bake-text) {
+    display: block; box-sizing: border-box;
+    font-family: system-ui; font-size: 0.875rem; white-space: pre-wrap; border-width: 0; border-style: solid;
+  }
+  :where(bake-textinput, .bake-textinput) {
+    box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid;
+  }
 }
