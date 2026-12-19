@@ -109,6 +109,11 @@ fn background_shorthand_with_gradient_size_position_and_repeat() {
         ".a { background: linear-gradient(red, blue) #ff0000 #00ff00 no-repeat }",
         ".a { background: linear-gradient(red, blue) bottom no-repeat / 100% 4px }",
         ".a { background: linear-gradient(red, blue) bottom / 100% no-repeat 4px }",
+        ".a { background: linear-gradient(90deg, red, blue) bottom / 100% 4px no-repeat, #f1f5f9 }",
+        ".a { background: linear-gradient(red, blue) fixed, #fff }",
+        ".a { background: none, linear-gradient(red, blue) }",
+        ".a { background: red, blue }",
+        ".a { background: url(a.png) fixed, #fff }",
     ] {
         assert!(!lint(bad).is_empty(), "expected lint to reject `{bad}` fail-closed");
     }

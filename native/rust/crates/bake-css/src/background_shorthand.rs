@@ -227,9 +227,11 @@ pub(crate) fn expand_background(longs: &[Prop], value: &str) -> Option<Vec<(Prop
     let mut images: Vec<String> = Vec::new();
     for (i, layer) in layers.iter().enumerate() {
         let mut layer_color = false;
+        let mut layer_image = false;
         for tok in text::components(layer) {
             let lt = text::lower(&tok);
             if is_image_token(&lt) {
+                layer_image = true;
                 images.push(tok);
             } else if i == layers.len() - 1 && colors::parse(&tok).is_some() {
                 if layer_color {
@@ -239,8 +241,11 @@ pub(crate) fn expand_background(longs: &[Prop], value: &str) -> Option<Vec<(Prop
                 color = tok;
             }
         }
+        if !layer_image {
+            images.push("none".to_owned());
+        }
     }
-    let image = if images.is_empty() { "none".to_owned() } else { images.join(", ") };
+    let image = images.join(", ");
     Some(
         longs
             .iter()
