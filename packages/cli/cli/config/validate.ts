@@ -38,10 +38,11 @@ import {
 
 /** The keys bake.config.ts has, for messages. */
 const KEYS =
-  'renderer, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
+  'renderer, reactNativeCompat, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'renderer',
+  'reactNativeCompat',
   'vite',
   'targets',
   'app',
@@ -136,6 +137,11 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
   if (viteError) fail(locate(text, 'vite'), viteError);
   if (config.renderer !== undefined && config.renderer !== 'react' && config.renderer !== 'octane')
     fail(locate(text, 'renderer'), `renderer must be 'react' or 'octane', received ${JSON.stringify(config.renderer)}`);
+  if (config.reactNativeCompat !== undefined && typeof config.reactNativeCompat !== 'boolean')
+    fail(
+      locate(text, 'reactNativeCompat'),
+      `reactNativeCompat must be a boolean, received ${JSON.stringify(config.reactNativeCompat)}`,
+    );
   if (config.renderer === 'react' && config.compiler !== undefined)
     fail(
       locate(text, 'compiler'),
