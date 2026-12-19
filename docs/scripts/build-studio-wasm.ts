@@ -12,18 +12,24 @@ const repoDir = join(docsDir, '..');
 // Dynamic runtime import keeps untyped JS files under packages/core/src/signal out of docs's strict TS graph.
 const bakedFormatUrl = pathToFileURL(join(repoDir, 'packages', 'core', 'src', 'signal', 'baked-format.js')).href;
 const styleKeysUrl = pathToFileURL(join(repoDir, 'packages', 'core', 'src', 'signal', 'style-keys.js')).href;
-const { BAKED_MAGIC, encodeBaked } = (await import(bakedFormatUrl)) as {
+const { BAKED_MAGIC, BAKED_VERSION, HEADER_SIZE, NODE_ROW_SIZE, encodeBaked } = (await import(bakedFormatUrl)) as {
   BAKED_MAGIC: number;
+  BAKED_VERSION: number;
+  HEADER_SIZE: number;
+  NODE_ROW_SIZE: number;
   encodeBaked: (
     rootNode: unknown,
     options?: { cssSource?: string; flags?: number; hbcIdentity?: bigint; refWidth?: number; refHeight?: number },
   ) => Uint8Array;
 };
-const { KIND_TABLE_VERSION, STYLE_KEY_NAMES, STYLE_SCHEMA_VERSION, TAG_NAMES } = (await import(styleKeysUrl)) as {
+const { CUSTOM_TYPE, KIND_TABLE_VERSION, STYLE_KEY, STYLE_SCHEMA_VERSION, resolveSignalTag } = (await import(
+  styleKeysUrl
+)) as {
+  CUSTOM_TYPE: { Header: number; SwiftUi: number };
   KIND_TABLE_VERSION: number;
-  STYLE_KEY_NAMES: string[];
+  STYLE_KEY: Record<string, number>;
   STYLE_SCHEMA_VERSION: number;
-  TAG_NAMES: string[];
+  resolveSignalTag: (tag: string, props: NodeSpec) => { tag: number; customTypeId: number };
 };
 const rustDir = join(repoDir, 'native', 'rust');
 const outDir = join(docsDir, 'public', 'studio');
@@ -136,16 +142,15 @@ function buildWasm() {
 // 2. Generate deterministic built-in sample `.baked` files
 // ---------------------------------------------------------------------------
 
-const TAG = Object.fromEntries(TAG_NAMES.map((name, idx) => [name, idx])) as Record<string, number>;
-const KEY_MAP = Object.fromEntries(STYLE_KEY_NAMES.map((name, idx) => [name, idx])) as Record<string, number>;
 const keyId = (name: string): number => {
-  const id = KEY_MAP[name];
+  const id = STYLE_KEY[name];
   if (id === undefined) throw new Error(`Unknown BakeNative style key: ${name}`);
   return id;
 };
 
 interface NodeSpec {
   tag: string;
+  customTypeId?: number;
   className?: string;
   text?: string;
   customPayload?: string;
@@ -156,18 +161,10 @@ interface NodeSpec {
   children?: NodeSpec[];
 }
 
-function toMockNode(spec: NodeSpec): any {
-  return {
-    kind: TAG[spec.tag] ?? 0,
-    className: spec.className ?? '',
-    text: spec.text ?? '',
-    customPayload: spec.customPayload ?? '',
-    imageSrc: spec.imageSrc ?? '',
-    floats: spec.floats ?? [],
-    handlers: spec.handlers ?? 0,
-    styles: spec.styles ?? [],
-    children: (spec.children ?? []).map(toMockNode),
-  };
+function toMockNode(spec: NodeSpec): unknown {
+  const { tag, children, ...props } = spec;
+  const { tag: kind, customTypeId } = resolveSignalTag(tag, spec);
+  return { ...props, kind, customTypeId, children: children?.map(toMockNode) };
 }
 
 const PARAM_START = '\u001Ebn:param:';
@@ -201,7 +198,6 @@ function buildProductDetailSample(): Uint8Array {
 }
 body { margin: 0; background-color: var(--bg); color: var(--ink); }
 * { box-sizing: border-box; }
-p { margin: 0; }
 .screen { display: flex; flex-direction: column; height: 100vh; background-color: var(--bg); }
 .content { display: flex; flex-direction: column; gap: 16px; padding: 16px 18px 36px 18px; }
 .hero {
@@ -252,11 +248,12 @@ p { margin: 0; }
   const root = {
     children: [
       toMockNode({
-        tag: 'div',
+        tag: 'View',
         className: 'screen',
         children: [
           {
-            tag: 'NativeHeader',
+            tag: 'Custom',
+            customTypeId: CUSTOM_TYPE.Header,
             handlers: 1,
             customPayload: JSON.stringify({
               title: 'Product Detail',
@@ -269,34 +266,34 @@ p { margin: 0; }
             styles: [[keyId('flex'), 1, 0]],
             children: [
               {
-                tag: 'div',
+                tag: 'View',
                 className: 'content',
                 children: [
-                  { tag: 'img', className: 'hero', imageSrc: imageTok },
-                  { tag: 'p', className: 'title', text: titleTok },
-                  { tag: 'div', className: 'skel-price' },
+                  { tag: 'Image', className: 'hero', imageSrc: imageTok },
+                  { tag: 'Text', className: 'title', text: titleTok },
+                  { tag: 'View', className: 'skel-price' },
                   {
-                    tag: 'Pressable',
+                    tag: 'View',
                     className: 'cta',
                     handlers: 1,
                     children: [{ tag: 'Text', className: 'cta-label', text: 'Add to Bag' }],
                   },
                   {
-                    tag: 'div',
+                    tag: 'View',
                     className: 'card',
                     children: [
-                      { tag: 'div', className: 'skel-line' },
-                      { tag: 'div', className: 'skel-line-md' },
-                      { tag: 'div', className: 'skel-line-sm' },
+                      { tag: 'View', className: 'skel-line' },
+                      { tag: 'View', className: 'skel-line-md' },
+                      { tag: 'View', className: 'skel-line-sm' },
                     ],
                   },
                   {
-                    tag: 'div',
+                    tag: 'View',
                     className: 'card',
                     children: [
-                      { tag: 'div', className: 'skel-block' },
-                      { tag: 'div', className: 'skel-line' },
-                      { tag: 'div', className: 'skel-line-sm' },
+                      { tag: 'View', className: 'skel-block' },
+                      { tag: 'View', className: 'skel-line' },
+                      { tag: 'View', className: 'skel-line-sm' },
                     ],
                   },
                 ],
@@ -541,7 +538,8 @@ function buildSwiftUiSample(): Uint8Array {
   const root = {
     children: [
       toMockNode({
-        tag: 'SwiftUi',
+        tag: 'Custom',
+        customTypeId: CUSTOM_TYPE.SwiftUi,
         customPayload: JSON.stringify(hostTree),
         styles: [
           [keyId('width'), 100, 1],
@@ -549,7 +547,8 @@ function buildSwiftUiSample(): Uint8Array {
         ],
       }),
       toMockNode({
-        tag: 'SwiftUi',
+        tag: 'Custom',
+        customTypeId: CUSTOM_TYPE.SwiftUi,
         customPayload: JSON.stringify(preferencesSheet),
         styles: [
           [keyId('width'), 0, 0],
@@ -562,47 +561,17 @@ function buildSwiftUiSample(): Uint8Array {
   return encodeBaked(root, { cssSource: '', hbcIdentity: 0x5357494654554931n, refWidth: 393, refHeight: 852 });
 }
 
-interface ParsedBakedHeader {
-  version: number;
-  nodeCount: number;
-  styleSchema: number;
-  kindTable: number;
-  maxKind: number;
-}
-
-function parseBakedHeader(buf: Buffer): ParsedBakedHeader | null {
-  if (buf.byteLength < 80) return null;
-  if (buf.readUInt32LE(0) !== BAKED_MAGIC) return null;
-  const version = buf.readUInt16LE(4);
-  const nodeCount = buf.readUInt32LE(8);
-  const styleSchema = buf.readUInt16LE(12);
-  const kindTable = buf.readUInt16LE(14);
-  const nodesOffset = buf.readUInt32LE(32);
-  if (nodesOffset < 80 || nodesOffset + nodeCount * 48 > buf.byteLength) return null;
-  let maxKind = -1;
-  for (let i = 0; i < nodeCount; i++) {
-    const k = buf[nodesOffset + i * 48]!;
-    if (k > maxKind) maxKind = k;
-  }
-  return { version, nodeCount, styleSchema, kindTable, maxKind };
-}
-
 function isStrictCurrentBaked(buf: Buffer): boolean {
-  const h = parseBakedHeader(buf);
-  return h !== null && h.version === 2 && h.styleSchema === STYLE_SCHEMA_VERSION && h.kindTable === KIND_TABLE_VERSION;
-}
-
-/** Upgrade an append-only v2 kind-table buffer to v3 when every node kind is < 70 (Tag::Legend = 70). */
-function normalizeCurrentBaked(buf: Buffer): Buffer | null {
-  const h = parseBakedHeader(buf);
-  if (!h || h.version !== 2 || h.styleSchema !== STYLE_SCHEMA_VERSION) return null;
-  if (h.kindTable === KIND_TABLE_VERSION) return buf;
-  if (h.kindTable === 2 && KIND_TABLE_VERSION === 3 && h.maxKind < 70) {
-    const out = Buffer.from(buf);
-    out.writeUInt16LE(KIND_TABLE_VERSION, 14);
-    return out;
-  }
-  return null;
+  if (buf.byteLength < HEADER_SIZE || buf.readUInt32LE(0) !== BAKED_MAGIC) return false;
+  const nodesOffset = buf.readUInt32LE(32);
+  const nodeCount = buf.readUInt32LE(8);
+  return (
+    buf.readUInt16LE(4) === BAKED_VERSION &&
+    buf.readUInt16LE(12) === STYLE_SCHEMA_VERSION &&
+    buf.readUInt16LE(14) === KIND_TABLE_VERSION &&
+    nodesOffset >= HEADER_SIZE &&
+    nodesOffset + nodeCount * NODE_ROW_SIZE <= buf.byteLength
+  );
 }
 
 function copyRealNorrowSample(): { bytes: number } {
@@ -618,52 +587,25 @@ function copyRealNorrowSample(): { bytes: number } {
     join(repoDir, 'benchmarks', 'ios-device', 'BenchAssets', 'octane-norrow'),
   ];
 
-  // Prefer a candidate whose frame.baked already strictly matches the current schema & kind table.
-  const strictSrcDir = candidates.find((d) => {
-    const f = join(d, 'frame.baked');
-    return existsSync(f) && isStrictCurrentBaked(readFileSync(f));
-  });
-
-  // Never overwrite an already-valid committed vN sample with a stale dist/ build from an older version.
-  const existingValid = existsSync(bakedOut) && isStrictCurrentBaked(readFileSync(bakedOut));
-  const srcDir =
-    strictSrcDir ?? (existingValid ? undefined : candidates.find((d) => existsSync(join(d, 'frame.baked'))));
-
-  if (srcDir) {
-    const raw = readFileSync(join(srcDir, 'frame.baked'));
-    const normalized = normalizeCurrentBaked(raw);
-    if (!normalized) {
-      const h = parseBakedHeader(raw);
-      throw new Error(
-        `Norrow frame.baked at ${srcDir} is incompatible (got styleSchema=${h?.styleSchema}, kindTable=${h?.kindTable}; expected styleSchema=${STYLE_SCHEMA_VERSION}, kindTable=${KIND_TABLE_VERSION}). Rebuild examples/norrow.`,
-      );
-    }
-    writeFileSync(bakedOut, normalized);
-    const srcAssets = join(srcDir, 'assets');
-    if (existsSync(srcAssets)) {
-      for (const file of readdirSync(srcAssets)) {
-        if (/\.(jpg|jpeg|png|webp|svg)$/i.test(file)) {
-          copyFileSync(join(srcAssets, file), join(norrowAssetsOut, file));
-        }
+  // Kind indices changed in v4. Only copy a matching frame, or reuse the current checked-in sample.
+  for (const dir of [...candidates, norrowOutDir]) {
+    const frame = join(dir, 'frame.baked');
+    if (!existsSync(frame)) continue;
+    const data = readFileSync(frame);
+    if (!isStrictCurrentBaked(data)) continue;
+    if (dir === norrowOutDir) return { bytes: data.byteLength };
+    writeFileSync(bakedOut, data);
+    const assets = join(dir, 'assets');
+    for (const file of existsSync(assets) ? readdirSync(assets) : []) {
+      if (/\.(jpg|jpeg|png|webp|svg)$/i.test(file)) {
+        copyFileSync(join(assets, file), join(norrowAssetsOut, file));
       }
     }
-  } else if (existsSync(bakedOut)) {
-    const raw = readFileSync(bakedOut);
-    const normalized = normalizeCurrentBaked(raw);
-    if (!normalized) {
-      const h = parseBakedHeader(raw);
-      throw new Error(
-        `Committed ${bakedOut} is incompatible (got styleSchema=${h?.styleSchema}, kindTable=${h?.kindTable}; expected styleSchema=${STYLE_SCHEMA_VERSION}, kindTable=${KIND_TABLE_VERSION}). Rebuild examples/norrow.`,
-      );
-    }
-    if (normalized !== raw) writeFileSync(bakedOut, normalized);
-  } else {
-    throw new Error(
-      'Real Norrow frame.baked not found. Build examples/norrow or keep docs/public/studio/samples/norrow/frame.baked.',
-    );
+    return { bytes: data.byteLength };
   }
-
-  return { bytes: readFileSync(bakedOut).byteLength };
+  throw new Error(
+    `No compatible Norrow frame.baked (styleSchema=${STYLE_SCHEMA_VERSION}, kindTable=${KIND_TABLE_VERSION}). Rebuild examples/norrow.`,
+  );
 }
 
 async function verifySamplesWithWasm(manifest: Array<{ id: string; url: string; bytes: number }>): Promise<void> {
@@ -729,10 +671,9 @@ async function verifySamplesWithWasm(manifest: Array<{ id: string; url: string; 
       const rel = item.url.replace(/^\/studio\//, '');
       const full = join(outDir, rel);
       const buf = readFileSync(full);
-      const hdr = parseBakedHeader(buf);
-      if (!hdr || hdr.styleSchema !== STYLE_SCHEMA_VERSION || hdr.kindTable !== KIND_TABLE_VERSION) {
+      if (!isStrictCurrentBaked(buf)) {
         throw new Error(
-          `studio wasm verify: sample "${item.id}" header mismatch (got styleSchema=${hdr?.styleSchema}, kindTable=${hdr?.kindTable}; expected ${STYLE_SCHEMA_VERSION}/${KIND_TABLE_VERSION})`,
+          `studio wasm verify: sample "${item.id}" requires format=${BAKED_VERSION}, styleSchema=${STYLE_SCHEMA_VERSION}, kindTable=${KIND_TABLE_VERSION}`,
         );
       }
       const ptr = exp.wasm_alloc(buf.byteLength);
@@ -786,16 +727,7 @@ function writeSamples() {
   rmSync(join(samplesDir, 'market-ticker.baked'), { force: true });
 
   const norrow = copyRealNorrowSample();
-  const generated: Array<{
-    id: string;
-    name: string;
-    subtitle: string;
-    file: string;
-    assetsBaseUrl?: string;
-    defaultPreset?: string;
-    exampleQueries?: Array<{ label: string; params: Record<string, string> }>;
-    data: Uint8Array;
-  }> = [
+  const generated = [
     {
       id: 'product-detail',
       name: 'Product Detail',
@@ -844,14 +776,13 @@ function writeSamples() {
       defaultPreset: 'iphone-16',
       bytes: norrow.bytes,
     },
-    ...generated.map(({ id, name, subtitle, file, assetsBaseUrl, defaultPreset, exampleQueries, data }) => ({
+    ...generated.map(({ id, name, subtitle, file, defaultPreset, exampleQueries, data }) => ({
       id,
       name,
       subtitle,
       url: `/studio/samples/${file}`,
-      ...(assetsBaseUrl ? { assetsBaseUrl } : {}),
-      ...(defaultPreset ? { defaultPreset } : {}),
-      ...(exampleQueries ? { exampleQueries } : {}),
+      defaultPreset,
+      exampleQueries,
       bytes: data.byteLength,
     })),
   ];

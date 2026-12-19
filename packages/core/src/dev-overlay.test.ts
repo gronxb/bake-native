@@ -227,7 +227,7 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
         if (cls) rules.set(cls, (rules.get(cls) ?? '') + body);
       }
     }
-    const buttons = walkNodes(bn._root).filter((n) => n.kind === 53);
+    const buttons = walkNodes(bn._root).filter((n) => n.attrs?.get?.('role') === 'button');
     const labels = buttons.map((b) => walkNodes(b).map((n) => n.text).join('').trim());
     for (const label of ['src/App.tsx:2:3', 'Show 1 internal frame', 'Reload', 'Dismiss']) {
       assert.ok(labels.includes(label), `the modal has a "${label}" button`);

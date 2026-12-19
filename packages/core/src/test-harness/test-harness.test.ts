@@ -17,13 +17,13 @@ afterEach(harness.cleanup);
 test('queries handle RegExp, exact: false, aria-labelledby, getAllBy*, queryBy* ambiguity, and hidden nodes', () => {
   const view = harness.render(
     h(
-      'main',
-      null,
-      h('h2', { id: 'section-title' }, 'Payment Methods'),
-      h('section', { role: 'region', 'aria-labelledby': 'section-title' }, h('span', null, 'Visa **** 4242')),
-      h('button', null, 'Add card'),
-      h('button', null, 'Add bank'),
-      h('div', { hidden: true }, h('button', null, 'Hidden action')),
+      'View',
+      { role: 'main' },
+      h('Text', { id: 'section-title', role: 'heading' }, 'Payment Methods'),
+      h('View', { role: 'region', 'aria-labelledby': 'section-title' }, h('Text', null, 'Visa **** 4242')),
+      h('View', { role: 'button' }, h('Text', null, 'Add card')),
+      h('View', { role: 'button' }, h('Text', null, 'Add bank')),
+      h('View', { hidden: true }, h('View', { role: 'button' }, h('Text', null, 'Hidden action'))),
     ),
   );
 
@@ -52,7 +52,7 @@ test('fireEvent supports keyDown, scroll, layout geometry updates, and rejects u
   function InteractiveBox() {
     const [count, setCount] = useState(0);
     return h(
-      'div',
+      'View',
       {
         'data-testid': 'box',
         onKeyDown: (e: any) => keys.push(String(e.key ?? '')),
@@ -96,10 +96,10 @@ test('focus is exclusive, controlled switches reject unapplied toggles, and clea
   // 2. Focus moves exclusively between inputs and controlled Switch keeps prop value when handler ignores change.
   const view = harness.render(
     h(
-      'div',
+      'View',
       null,
-      h('input', { 'data-testid': 'a' }),
-      h('input', { 'data-testid': 'b' }),
+      h('TextInput', { 'data-testid': 'a' }),
+      h('TextInput', { 'data-testid': 'b' }),
       h('Switch', { 'data-testid': 'sw', value: false, onChange: () => {} }),
     ),
     { platform: 'android' },
@@ -118,7 +118,7 @@ test('focus is exclusive, controlled switches reject unapplied toggles, and clea
   assert.equal(sw.checked, false);
 
   // 3. Nested render + LIFO cleanup restores original globals and deletes __bakeHostListeners.
-  harness.render(h('div', null, 'second'), { platform: 'ios' });
+  harness.render(h('View', null, 'second'), { platform: 'ios' });
   harness.cleanup();
   assert.equal((globalThis as any).__bnPlatform, prevPlat);
   assert.equal((globalThis as any).__bakeHostListeners, undefined);
