@@ -188,7 +188,7 @@ fn paint_record(
             } => {
                 if rec.css_background.mask.is_active() {
                     if !text.is_empty() {
-                        crate::mask::paint_masked_text_content(
+                        crate::mask_text::paint_masked_text_content(
                             rec,
                             origin,
                             content_bounds,

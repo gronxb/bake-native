@@ -12,22 +12,20 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use bake_core::paint_effects::{
-    BoxEffectSpec, MAX_MASK_BITMAP_DIM, MaskedBgImageLayer, apply_mask_to_premul_rgba_with_offset,
-    bg_gradient_fingerprint, compute_mask_tile_layout, effects_outsets_for_spec,
-    mask_alpha_from_premul_rgba, mask_alpha_from_straight_rgba, mask_gradient_fingerprint,
-    mask_layout_spec, raster_bgra_to_alpha_mask, raster_mask_gradient_straight_rgba,
+    BoxEffectSpec, MAX_MASK_BITMAP_DIM, MaskedBgImageLayer, bg_gradient_fingerprint,
+    compute_mask_tile_layout, effects_outsets_for_spec, mask_alpha_from_premul_rgba,
+    mask_alpha_from_straight_rgba, mask_gradient_fingerprint, mask_layout_spec,
+    raster_bgra_to_alpha_mask, raster_mask_gradient_straight_rgba,
     raster_masked_box_effects_premul_rgba, tile_alpha_mask,
 };
 use bake_core::style::AppliedBgImageSpec;
 use bake_css::CssMaskStyle;
-use gpui::{App, Bounds, Corners, Pixels, Point, RenderImage, Window, point, px, size};
+use gpui::{App, Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
 use smallvec::smallvec;
 
-use crate::backdrop::{BackdropCanvas, composite_record_text};
 use crate::element::{paint_with_opacity, subpixel_rounded};
-use crate::fonts::AppFontRegistry;
 use crate::images::{DecodedMedia, SvgImageCache, straight_bgra};
-use crate::scene::{PaintContent, PaintRecord};
+use crate::scene::PaintRecord;
 
 const MAX_MASK_CACHE_ENTRIES: usize = 256;
 
@@ -112,7 +110,7 @@ impl MaskCache {
     }
 }
 
-fn hash_mask_alpha_key(
+pub(crate) fn hash_mask_alpha_key(
     pw: u32,
     ph: u32,
     scale: f32,
@@ -421,168 +419,6 @@ pub(crate) fn paint_masked_box_surface(
     }
 }
 
-fn hash_masked_text_key(
-    alpha_key: u64,
-    rec: &PaintRecord,
-    default_font: Option<&str>,
-    single_face_font: bool,
-    ellipsis_cmap_glyph: Option<u32>,
-) -> u64 {
-    let mut h = DefaultHasher::new();
-    0x5445_5854_4D41_534Bu64.hash(&mut h);
-    alpha_key.hash(&mut h);
-    rec.opacity.to_bits().hash(&mut h);
-    rec.bg_argb.hash(&mut h);
-    rec.opacity_group_has_ancestor_bg.hash(&mut h);
-    if let Some(g) = rec.opacity_group {
-        g.backdrop_argb.hash(&mut h);
-        g.group_opacity.to_bits().hash(&mut h);
-        g.inner_opacity.to_bits().hash(&mut h);
-    }
-    default_font.hash(&mut h);
-    single_face_font.hash(&mut h);
-    ellipsis_cmap_glyph.hash(&mut h);
-    if let PaintContent::Text {
-        text,
-        color_argb,
-        font_size,
-        font_family,
-        font_weight,
-        font_synthesis_weight,
-        font_synthesis_style,
-        smoothing,
-        italic,
-        line_height,
-        text_align,
-        max_lines,
-        ellipsis,
-        preserve_spaces,
-        nowrap,
-        word_break,
-        rtl,
-        text_decoration,
-        font_variant_numeric,
-        letter_spacing,
-        insets,
-        ..
-    } = &rec.content
-    {
-        text.hash(&mut h);
-        color_argb.hash(&mut h);
-        font_size.to_bits().hash(&mut h);
-        font_family.as_slice().hash(&mut h);
-        font_weight.hash(&mut h);
-        font_synthesis_weight.hash(&mut h);
-        font_synthesis_style.hash(&mut h);
-        (*smoothing as u8).hash(&mut h);
-        italic.hash(&mut h);
-        line_height.to_bits().hash(&mut h);
-        text_align.hash(&mut h);
-        max_lines.hash(&mut h);
-        ellipsis.hash(&mut h);
-        preserve_spaces.hash(&mut h);
-        nowrap.hash(&mut h);
-        word_break.hash(&mut h);
-        rtl.hash(&mut h);
-        text_decoration.hash(&mut h);
-        font_variant_numeric.hash(&mut h);
-        letter_spacing.to_bits().hash(&mut h);
-        for v in insets {
-            v.to_bits().hash(&mut h);
-        }
-    }
-    h.finish()
-}
-
-/// Paints text content of a `PaintContent::Text` node (such as a text-bearing `<span>`) modulated
-/// by its active CSS `mask-image` alpha mask so glyphs outside the mask are clipped cleanly.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_masked_text_content(
-    rec: &PaintRecord,
-    origin: Point<Pixels>,
-    content_bounds: Bounds<Pixels>,
-    box_bounds: Bounds<Pixels>,
-    default_font: Option<&str>,
-    single_face_font: bool,
-    ellipsis_cmap_glyph: Option<u32>,
-    app_fonts: &Rc<RefCell<AppFontRegistry>>,
-    svg_cache: &Rc<RefCell<SvgImageCache>>,
-    window: &mut Window,
-) {
-    let fx_src = if rec.subpixel_transform { content_bounds } else { box_bounds };
-    let bw: f32 = fx_src.size.width.into();
-    let bh: f32 = fx_src.size.height.into();
-    if !(bw > 0.5 && bh > 0.5) {
-        return;
-    }
-    let scale = window.scale_factor().max(1.0);
-    let pw = ((bw * scale).round().max(1.0) as u32).min(MAX_MASK_BITMAP_DIM);
-    let ph = ((bh * scale).round().max(1.0) as u32).min(MAX_MASK_BITMAP_DIM);
-    let mask = &rec.css_background.mask;
-    let layout_spec = mask_layout_spec(mask);
-
-    let media = if mask.has_gradient() {
-        None
-    } else {
-        let Some(url) = mask.url() else { return };
-        match svg_cache
-            .borrow_mut()
-            .media_for_paint(&url, || window.request_animation_frame())
-        {
-            Some(decoded) => Some(decoded),
-            None => return,
-        }
-    };
-
-    let alpha_key = hash_mask_alpha_key(pw, ph, scale, mask, &layout_spec);
-    let alpha_mask = {
-        let mut cache = svg_cache.borrow_mut();
-        cache.masks.get_or_insert_alpha(alpha_key, || {
-            build_alpha_mask(bw, bh, pw, ph, scale, mask, &layout_spec, media.as_ref())
-        })
-    };
-    let Some(alpha_mask) = alpha_mask else { return };
-
-    let text_key = hash_masked_text_key(
-        alpha_key,
-        rec,
-        default_font,
-        single_face_font,
-        ellipsis_cmap_glyph,
-    );
-    let cached = svg_cache.borrow_mut().masks.get_cached_image(text_key);
-    let image = if let Some(hit) = cached {
-        Some(hit)
-    } else {
-        let x0 = (rec.bounds.x * scale).round() as i32;
-        let y0 = (rec.bounds.y * scale).round() as i32;
-        let mut canvas = BackdropCanvas::new(x0, y0, pw, ph, 0);
-        let scissor = canvas.full_scissor();
-        composite_record_text(
-            &mut canvas,
-            rec,
-            origin,
-            scale,
-            scissor,
-            default_font,
-            single_face_font,
-            ellipsis_cmap_glyph,
-            app_fonts,
-            svg_cache,
-            window,
-        );
-        apply_mask_to_premul_rgba_with_offset(&mut canvas.rgba, pw, ph, 0, 0, pw, ph, &alpha_mask);
-        let bgra = straight_bgra(canvas.rgba);
-        image::RgbaImage::from_raw(pw, ph, bgra).map(|pixels| {
-            let img = Arc::new(RenderImage::new(smallvec![image::Frame::new(pixels)]));
-            svg_cache.borrow_mut().masks.insert_image(text_key, img, window)
-        })
-    };
-    if let Some(img) = image {
-        let _ = window.paint_image(fx_src, Corners::all(px(0.0)), img, 0, false);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -687,56 +523,5 @@ mod tests {
         let mut px = [0xEB, 0x63, 0x25, 0xFF];
         apply_mask_to_straight_bgra(&mut px, &[0]);
         assert_eq!(px, [0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn span_scene_record_carries_active_mask_and_clips_text_canvas() {
-        use bake_core::doc::{Doc, HostCallbacks};
-        use bake_core::tags::{Tag, VIEW_KIND_TEXT};
-        use crate::scene::build_scene_frame;
-
-        unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
-            let span = doc.create_node(Tag::Span);
-            doc.set_attr(
-                span,
-                "style",
-                Some(
-                    "display: inline-block; width: 48px; height: 48px; background-color: #2563eb; color: #ffffff; mask-image: url(\"data:image/svg+xml,%3Csvg/%3E\"); mask-size: contain; mask-position: center; mask-repeat: no-repeat;",
-                ),
-            );
-            doc.set_text(span, "HI");
-            doc.insert_node(doc.root, span, std::ptr::null_mut());
-            doc.commit(200.0, 200.0);
-
-            assert_eq!((*span).effective_view_kind(), VIEW_KIND_TEXT);
-            let scene = build_scene_frame(&doc, &HashMap::new(), &HashMap::new());
-            let rec = scene
-                .records
-                .iter()
-                .find(|r| r.tag == Tag::Span)
-                .expect("span paint record");
-            assert!(rec.css_background.mask.is_active());
-            assert!(matches!(&rec.content, PaintContent::Text { text, .. } if text == "HI"));
-
-            // Masking a premultiplied text canvas clears pixels outside the circle mask while keeping center ink.
-            let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="black"/></svg>"#;
-            let media = DecodedMedia::Svg { xml: svg.to_owned(), natural_w: 24.0, natural_h: 24.0 };
-            let alpha = build_alpha_mask(
-                48.0,
-                48.0,
-                48,
-                48,
-                1.0,
-                &rec.css_background.mask,
-                &mask_layout_spec(&rec.css_background.mask),
-                Some(&media),
-            )
-            .unwrap();
-            let mut text_canvas = BackdropCanvas::new(0, 0, 48, 48, 0xFFFF_FFFF);
-            apply_mask_to_premul_rgba_with_offset(&mut text_canvas.rgba, 48, 48, 0, 0, 48, 48, &alpha);
-            assert_eq!(text_canvas.rgba[3], 0);
-            assert_eq!(text_canvas.rgba[(24 * 48 + 24) * 4 + 3], 255);
-        }
     }
 }

@@ -35,7 +35,7 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.mask-section { display: flex; flex-direction: row; align-items: center; gap: 12px; padding-bottom: 48px; }
+.mask-section { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 48px; }
 .mask-stage { padding: 12px; background-color: #ffffff; }
 .mask-span-icon {
   display: inline-block;

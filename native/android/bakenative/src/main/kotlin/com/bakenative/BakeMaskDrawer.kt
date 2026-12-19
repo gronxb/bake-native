@@ -15,7 +15,7 @@ import java.net.URL
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
-/** CSS `mask-image` loader and PorterDuff `DST_IN` compositor for `BakeView`. */
+/** CSS `mask-image` loader and PorterDuff `DST_IN` compositor for `BakeView` and `BakeText`. */
 internal class BakeMaskDrawer {
     private companion object {
         const val MAX_MASK_BITMAP_DIM = 4096
