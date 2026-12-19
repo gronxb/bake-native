@@ -434,8 +434,17 @@ fn grid() {
         ]
     );
     assert_eq!(
+        sh("grid-template-columns: repeat(auto-fill, 100px) 50px").grid.grid_template_columns,
+        vec![G::RepeatAutoFill(vec![G::Length(px(100.0))]), G::Length(px(50.0))]
+    );
+    assert_eq!(
+        sh("grid-template-columns: 100px fit-content(50%)").grid.grid_template_columns,
+        vec![G::Length(px(100.0)), G::FitContent(pct(50.0))]
+    );
+    // CSS Grid 1 §7.2.3.2: intrinsic tracks cannot be combined with auto-fill/auto-fit.
+    assert_eq!(
         sh("grid-template-columns: repeat(auto-fill, 100px) fit-content(50%)").grid.grid_template_columns,
-        vec![G::RepeatAutoFill(vec![G::Length(px(100.0))]), G::FitContent(pct(50.0))]
+        vec![]
     );
     let gt = sh("grid-template: auto 1fr / 1fr 2fr");
     assert!(gt.grid.grid_template_rows == vec![G::Auto, G::Fr(1.0)] && gt.grid.grid_template_columns == vec![G::Fr(1.0), G::Fr(2.0)]);

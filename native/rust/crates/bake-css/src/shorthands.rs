@@ -215,6 +215,10 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(Prop, String)>> {
     if c.is_empty() {
         return None;
     }
+    // CSS-wide keywords are only valid as the entire shorthand value (already handled above).
+    if c.len() > 1 && c.iter().any(|x| properties::wide(&text::lower(x)).is_some()) {
+        return None;
+    }
     let has = |s: &str| c.iter().any(|x| x == s);
 
     match name {
@@ -339,13 +343,15 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(Prop, String)>> {
             let mut nums: Vec<String> = Vec::new();
             let mut basis: Option<String> = None;
             for x in &c {
-                if text::number(x).is_some()
+                let is_num = text::number(x).is_some()
+                    || (crate::lengths::parse_number(x).is_some() && !text::lower(x).ends_with('%'));
+                if is_num
                     && (basis.is_none() || nums.is_empty())
                     && nums.len() < 2
                     && !(x == "0" && nums.len() == 2)
                 {
                     nums.push(x.clone());
-                } else if basis.is_none() {
+                } else if basis.is_none() && !(crate::lengths::parse_number(x).is_some() && x != "0") {
                     basis = Some(x.clone());
                 } else {
                     return None;
@@ -360,19 +366,19 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(Prop, String)>> {
             Some(zip(longs, vec![grow, shrink, b]))
         }
         "flex-flow" => {
-            let mut dir = "row".to_owned();
-            let mut wrap = "nowrap".to_owned();
+            let mut dir: Option<String> = None;
+            let mut wrap: Option<String> = None;
             for x in &c {
                 let lx = text::lower(x);
-                if CssFlexDirection::from_keyword(&lx).is_some() {
-                    dir = lx;
-                } else if CssFlexWrap::from_keyword(&lx).is_some() {
-                    wrap = lx;
+                if dir.is_none() && CssFlexDirection::from_keyword(&lx).is_some() {
+                    dir = Some(lx);
+                } else if wrap.is_none() && CssFlexWrap::from_keyword(&lx).is_some() {
+                    wrap = Some(lx);
                 } else {
                     return None;
                 }
             }
-            Some(zip(longs, vec![dir, wrap]))
+            Some(zip(longs, vec![dir.unwrap_or_else(|| "row".into()), wrap.unwrap_or_else(|| "nowrap".into())]))
         }
         "grid-template" => {
             if t == "none" {
@@ -413,7 +419,7 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(Prop, String)>> {
             };
             Some(zip(longs, vec![parts[0].clone(), at(1, 0), at(2, 0), at(3, 1)]))
         }
-        "font" => font(&c),
+        "font" => crate::shorthands_font::expand_font(&c),
         // `<container-name> [ / <container-type> ]?` (CSS Containment 3).
         "container" => {
             let parts = split(&c, "/");
@@ -446,16 +452,7 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(Prop, String)>> {
             let on = |k: &str| if words.iter().any(|w| w == k) { "auto" } else { "none" }.to_owned();
             Some(zip(longs, vec![on("weight"), on("style")]))
         }
-        "text-decoration" | "-webkit-text-decoration" => {
-            let mut lines: Vec<String> = Vec::new();
-            for x in &c {
-                let lx = text::lower(x);
-                if ["underline", "overline", "line-through", "blink"].contains(&lx.as_str()) {
-                    lines.push(lx);
-                }
-            }
-            Some(zip(longs, vec![if lines.is_empty() { "none".to_owned() } else { lines.join(" ") }]))
-        }
+        "text-decoration" | "-webkit-text-decoration" => crate::shorthands_font::expand_text_decoration(longs, &c),
         "list-style" => {
             let mut ty: Option<String> = None;
             let mut saw_none = false;
@@ -517,7 +514,13 @@ fn bracket_names(s: &str) -> Option<Vec<String>> {
 /// longhand is validated when it is parsed.
 fn grid_template_areas_form(c: &[String]) -> Option<Vec<String>> {
     let (rows, columns) = match c.iter().position(|x| x == "/") {
-        Some(i) => (&c[..i], c[i + 1..].join(" ")),
+        Some(i) => {
+            let cols = c[i + 1..].join(" ");
+            if text::lower(&cols) == "none" {
+                return None;
+            }
+            (&c[..i], cols)
+        }
         None => (c, "none".to_owned()),
     };
     if columns.is_empty() || text::lower(&columns).contains("repeat(auto") {
@@ -544,7 +547,8 @@ fn grid_template_areas_form(c: &[String]) -> Option<Vec<String>> {
         i += 1;
         match rows.get(i) {
             Some(x) if !x.starts_with('[') && !is_string(x) => {
-                if text::lower(x).starts_with("repeat(") {
+                let lx = text::lower(x);
+                if lx == "none" || lx.starts_with("repeat(") {
                     return None;
                 }
                 tracks.push(x.clone());
@@ -596,75 +600,4 @@ fn border_side(c: &[String]) -> Option<(String, String, String)> {
         s.unwrap_or_else(|| "none".into()),
         col.unwrap_or_else(|| "currentcolor".into()),
     ))
-}
-
-const SYSTEM_FONTS: [&str; 9] = [
-    "caption", "icon", "menu", "message-box", "small-caption", "status-bar", "-webkit-small-control",
-    "-webkit-control", "-webkit-mini-control",
-];
-
-fn font(c: &[String]) -> Option<Vec<(Prop, String)>> {
-    let longs: &[Prop] = &[P::FontStyle, P::FontWeight, P::FontSize, P::LineHeight, P::FontFamily];
-    if c.len() == 1 {
-        let l = text::lower(&c[0]);
-        if SYSTEM_FONTS.contains(&l.as_str()) || l.starts_with("-apple-system-") {
-            let size = if l == "-webkit-small-control" { "11px" } else { "13px" };
-            return Some(zip(
-                longs,
-                vec!["normal".into(), "normal".into(), size.into(), "normal".into(), "system-ui".into()],
-            ));
-        }
-    }
-    let mut style = "normal".to_owned();
-    let mut weight = "normal".to_owned();
-    let mut i = 0;
-    let mut pre = 0;
-    while i < c.len() && pre < 4 {
-        let l = text::lower(&c[i]);
-        if l == "normal" || l == "small-caps" || l.ends_with("condensed") || l.ends_with("expanded") {
-            i += 1;
-            pre += 1;
-            continue;
-        }
-        if l == "italic" || l == "oblique" {
-            style = l;
-            i += 1;
-            pre += 1;
-            continue;
-        }
-        if l == "bold" || l == "bolder" || l == "lighter" {
-            weight = l;
-            i += 1;
-            pre += 1;
-            continue;
-        }
-        if let Some(n) = text::number(&l)
-            && n >= 1.0
-            && n <= 1000.0
-        {
-            weight = l;
-            i += 1;
-            pre += 1;
-            continue;
-        }
-        break;
-    }
-    if !(i < c.len() && properties::font_size(&c[i]).is_some()) {
-        return None;
-    }
-    let size = c[i].clone();
-    i += 1;
-    let mut lh = "normal".to_owned();
-    if i < c.len() && c[i] == "/" {
-        if i + 1 >= c.len() {
-            return None;
-        }
-        lh = c[i + 1].clone();
-        i += 2;
-    }
-    if i >= c.len() {
-        return None;
-    }
-    let family = c[i..].join(" ").replace(" , ", ", ");
-    Some(zip(longs, vec![style, weight, size, lh, family]))
 }

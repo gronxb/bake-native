@@ -115,7 +115,7 @@ fn swift_styles(r: &Rendered) -> Vec<ComputedStyle> {
         .collect()
 }
 
-fn check_case(case: &str, env: MediaEnvironment, app: N) {
+fn check_case_with(case: &str, env: MediaEnvironment, app: N, normalize_swift: impl Fn(usize, &mut ComputedStyle)) {
     let css = String::from_utf8(read(&format!("{case}.css"))).unwrap();
     let sheets: Vec<&str> = css.split(SHEET_MARKER).collect();
     let golden = read(&format!("{case}.bin"));
@@ -124,18 +124,23 @@ fn check_case(case: &str, env: MediaEnvironment, app: N) {
     let got = swift_styles(&r);
     assert_eq!(got.len(), want.len(), "{case}: element count");
     for (i, (style, golden)) in got.iter().zip(&want).enumerate() {
+        let mut back = assert_decodes(case, i, golden);
+        assert_eq!(&back.to_binary(), golden);
+        normalize_swift(i, &mut back);
+        let expected_bytes = back.to_binary();
         let bytes = swift_bytes(style);
-        if bytes != *golden {
-            let back = ComputedStyle::from_binary(golden).ok();
+        if bytes != expected_bytes {
             panic!(
                 "{case}[{i}] bytes differ\n rust:  {}\n swift: {}\n rust style: {style:#?}\n swift style: {back:#?}",
                 hex(&bytes),
-                hex(golden)
+                hex(&expected_bytes)
             );
         }
-        let back = assert_decodes(case, i, golden);
-        assert_eq!(&back.to_binary(), golden);
     }
+}
+
+fn check_case(case: &str, env: MediaEnvironment, app: N) {
+    check_case_with(case, env, app, |_, _| {});
 }
 
 #[test]
@@ -148,8 +153,26 @@ fn reference_app_matches_swift_bytes() {
 
 #[test]
 fn binary_cascade_matches_swift_bytes() {
-    check_case("binary-light", env_test(), n("div"));
-    check_case("binary-dark-390", MediaEnvironment::new(ColorScheme::Dark, 390.0, 844.0), n("div"));
+    // Frozen Swift accepted `grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)) 2fr`,
+    // which CSS Grid 1 §7.2.3.2 / Chromium reject (`fr` outside auto-repeat). Every other field
+    // and the binary codec round-trip remain checked byte-for-byte.
+    let drop_invalid_auto_repeat_fr = |_i: usize, swift: &mut ComputedStyle| {
+        if swift
+            .declared
+            .get("grid-template-columns")
+            .is_some_and(|v| v == "repeat(auto-fit, minmax(15rem, 1fr)) 2fr")
+        {
+            swift.declared.remove("grid-template-columns");
+            swift.grid.write().grid_template_columns.clear();
+        }
+    };
+    check_case_with("binary-light", env_test(), n("div"), drop_invalid_auto_repeat_fr);
+    check_case_with(
+        "binary-dark-390",
+        MediaEnvironment::new(ColorScheme::Dark, 390.0, 844.0),
+        n("div"),
+        drop_invalid_auto_repeat_fr,
+    );
     check_case("binary-mono", env_test(), n("code"));
 }
 
@@ -239,9 +262,8 @@ fn hand_built_edge_style_matches_swift_bytes() {
 }
 
 /// The RobustnessTests mutation corpus: 150 mutated stylesheets, every element's bytes hashed.
-/// Re-baselined when CSS nesting (`nesting.rs`) and stylesheet scanning (`syntax.rs`) moved onto
-/// W3C CSS Syntax Level 3 (`cssparser`), which recovers from unclosed strings at newlines,
-/// respects escapes, and never closes `(` with a mismatched `]`.
+/// Re-baselined as `bake-css` moved onto W3C CSS Syntax Level 3 (`cssparser`) and strict W3C
+/// property value validation (Box Alignment 3, Color 4, Fonts 4, Grid 1, Transitions/Animations 1).
 #[test]
 fn mutation_corpus_matches_swift_bytes() {
     let expected = String::from_utf8(read("mutations.txt")).unwrap();

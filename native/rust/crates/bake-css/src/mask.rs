@@ -112,6 +112,7 @@ pub(crate) fn expand_mask_shorthand(value: &str) -> Option<(String, String, Stri
 
     let mut image: Option<String> = None;
     let mut pos: Vec<String> = Vec::new();
+    let mut pos_done = false;
     let mut size: Vec<String> = Vec::new();
     let mut repeat: Vec<String> = Vec::new();
     let mut mode: Option<String> = None;
@@ -123,6 +124,7 @@ pub(crate) fn expand_mask_shorthand(value: &str) -> Option<(String, String, Stri
             if pos.is_empty() || after_slash || !size.is_empty() {
                 return None;
             }
+            pos_done = true;
             after_slash = true;
             continue;
         }
@@ -135,6 +137,9 @@ pub(crate) fn expand_mask_shorthand(value: &str) -> Option<(String, String, Stri
             if image.is_some() || (after_slash && size.is_empty()) {
                 return None;
             }
+            if !pos.is_empty() {
+                pos_done = true;
+            }
             after_slash = false;
             image = Some(if lt == "none" { "none".to_owned() } else { tok });
             continue;
@@ -142,6 +147,9 @@ pub(crate) fn expand_mask_shorthand(value: &str) -> Option<(String, String, Stri
         if matches!(lt.as_str(), "alpha" | "luminance" | "match-source") {
             if mode.is_some() || (after_slash && size.is_empty()) {
                 return None;
+            }
+            if !pos.is_empty() {
+                pos_done = true;
             }
             after_slash = false;
             mode = Some(lt);
@@ -153,6 +161,9 @@ pub(crate) fn expand_mask_shorthand(value: &str) -> Option<(String, String, Stri
         ) {
             if after_slash && size.is_empty() {
                 return None;
+            }
+            if !pos.is_empty() {
+                pos_done = true;
             }
             after_slash = false;
             repeat.push(lt);
@@ -167,7 +178,7 @@ pub(crate) fn expand_mask_shorthand(value: &str) -> Option<(String, String, Stri
             }
             return None;
         }
-        if is_pos_kw || is_len {
+        if !pos_done && (is_pos_kw || is_len) {
             pos.push(tok);
             continue;
         }

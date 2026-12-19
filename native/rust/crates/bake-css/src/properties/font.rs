@@ -1,5 +1,7 @@
 //! Font property parsers (`font-family`, `font-size`, `font-weight`) and keyword scaling.
 
+use cssparser::{Parser, Token};
+
 use crate::lengths::{self, NON_NEG, parse_number};
 use crate::text;
 
@@ -41,22 +43,68 @@ fn font_size_keyword(t: &str) -> Option<f64> {
     })
 }
 
+fn is_generic_family(lower: &str) -> bool {
+    matches!(
+        lower,
+        "serif"
+            | "sans-serif"
+            | "cursive"
+            | "fantasy"
+            | "monospace"
+            | "system-ui"
+            | "ui-serif"
+            | "ui-sans-serif"
+            | "ui-monospace"
+            | "ui-rounded"
+            | "math"
+            | "emoji"
+            | "fangsong"
+    )
+}
+
+fn is_forbidden_family_ident(lower: &str) -> bool {
+    matches!(lower, "initial" | "inherit" | "unset" | "revert" | "revert-layer" | "revert-rule" | "default")
+}
+
 pub(crate) fn font_family(value: &str) -> Option<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     for part in text::split_top_level(value, b',') {
         if part.is_empty() {
             return None;
         }
-        if part.starts_with('"') || part.starts_with('\'') {
-            out.push(text::unquote(&part));
-        } else {
-            let words: Vec<String> = text::components_ex(&part, false).iter().map(|w| text::unescape(w)).collect();
-            if words.is_empty()
-                || !words.iter().all(|w| !w.contains('(') && !w.chars().next().map(|c| c.is_numeric()).unwrap_or(true))
-            {
-                return None;
+        let mut parser = Parser::new(&part);
+        let first = parser.next().ok()?;
+        match first {
+            Token::QuotedString(s) => {
+                let s = s.as_ref().to_owned();
+                if !parser.is_exhausted() {
+                    return None;
+                }
+                out.push(s);
             }
-            out.push(words.join(" "));
+            Token::Ident(first_id) => {
+                let first_str = first_id.as_ref().to_owned();
+                let first_lower = first_str.to_ascii_lowercase();
+                if is_generic_family(&first_lower) {
+                    if !parser.is_exhausted() {
+                        return None;
+                    }
+                    out.push(first_str);
+                    continue;
+                }
+                let mut words = vec![first_str];
+                while !parser.is_exhausted() {
+                    match parser.next().ok()? {
+                        Token::Ident(id) => words.push(id.as_ref().to_owned()),
+                        _ => return None,
+                    }
+                }
+                if words.len() == 1 && is_forbidden_family_ident(&first_lower) {
+                    return None;
+                }
+                out.push(words.join(" "));
+            }
+            _ => return None,
         }
     }
     if out.is_empty() { None } else { Some(out) }

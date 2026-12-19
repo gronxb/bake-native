@@ -52,8 +52,26 @@ fn line_names(c: &str) -> Option<Vec<String>> {
     text::split_spaces(inner).iter().map(|w| grid_ident(w)).collect()
 }
 
+fn is_fixed_track_size(t: &TrackSpec) -> bool {
+    match t {
+        TrackSpec::Len(_) => true,
+        TrackSpec::Minmax(a, b) => matches!(a.as_ref(), TrackSpec::Len(_)) || matches!(b.as_ref(), TrackSpec::Len(_)),
+        _ => false,
+    }
+}
+
+fn all_fixed_track_sizes(tracks: &[TrackSpec]) -> bool {
+    tracks.iter().all(|t| match t {
+        TrackSpec::LineNames(_) => true,
+        TrackSpec::RepeatCount(_, inner) => all_fixed_track_sizes(inner),
+        TrackSpec::RepeatAutoFill(inner) | TrackSpec::RepeatAutoFit(inner) => all_fixed_track_sizes(inner),
+        other => is_fixed_track_size(other),
+    })
+}
+
 pub(crate) fn grid_track_list(value: &str) -> Option<Vec<TrackSpec>> {
     let mut out: Vec<TrackSpec> = Vec::new();
+    let mut auto_repeat_count = 0usize;
     for c in text::components_ex(value, false) {
         if c.starts_with('[') {
             // Two adjacent `[...]` do not parse (as in browsers).
@@ -79,8 +97,14 @@ pub(crate) fn grid_track_list(value: &str) -> Option<Vec<TrackSpec>> {
                 return None;
             }
             match text::lowercased(&parts[0]).as_str() {
-                "auto-fill" => out.push(TrackSpec::RepeatAutoFill(inner)),
-                "auto-fit" => out.push(TrackSpec::RepeatAutoFit(inner)),
+                "auto-fill" => {
+                    auto_repeat_count += 1;
+                    out.push(TrackSpec::RepeatAutoFill(inner));
+                }
+                "auto-fit" => {
+                    auto_repeat_count += 1;
+                    out.push(TrackSpec::RepeatAutoFit(inner));
+                }
                 _ => {
                     let n = parse_int(&parts[0])?;
                     if n <= 0 {
@@ -93,7 +117,15 @@ pub(crate) fn grid_track_list(value: &str) -> Option<Vec<TrackSpec>> {
         }
         out.push(grid_track(&c)?);
     }
-    if out.iter().all(|t| matches!(t, TrackSpec::LineNames(_))) { None } else { Some(out) }
+    if out.iter().all(|t| matches!(t, TrackSpec::LineNames(_))) {
+        return None;
+    }
+    // CSS Grid 1 §7.2.3.2 (<auto-track-list>): at most one auto-fill/auto-fit repeat, and
+    // every track in an auto-repeat list (both inside and outside repeat()) must be <fixed-size>.
+    if auto_repeat_count > 1 || (auto_repeat_count == 1 && !all_fixed_track_sizes(&out)) {
+        return None;
+    }
+    Some(out)
 }
 
 /// `grid-template-areas: "a a b" ". c c"`: every row a string of the same number of
@@ -173,7 +205,7 @@ pub(crate) fn grid_areas(value: &str) -> Option<CssGridAreas> {
     Some(CssGridAreas { rows: rows.len() as u16, columns: rows[0].len() as u16, areas })
 }
 
-fn grid_track(raw: &str) -> Option<TrackSpec> {
+fn grid_track_breadth(raw: &str, allow_flex: bool) -> Option<TrackSpec> {
     let t = text::lower(raw);
     match t.as_str() {
         "auto" => return Some(TrackSpec::Auto),
@@ -181,26 +213,32 @@ fn grid_track(raw: &str) -> Option<TrackSpec> {
         "max-content" => return Some(TrackSpec::MaxContent),
         _ => {}
     }
-    if let Some((v, u)) = text::dimension(&t)
+    if allow_flex
+        && let Some((v, u)) = text::dimension(&t)
         && u == "fr"
     {
         return if v >= 0.0 { Some(TrackSpec::Fr(v)) } else { None };
     }
+    lengths::spec(raw, NON_NEG).map(TrackSpec::Len)
+}
+
+fn grid_track(raw: &str) -> Option<TrackSpec> {
     if let Some((name, args)) = text::function(raw) {
         if name == "minmax" {
             let p = text::split_top_level(args, b',');
             if p.len() != 2 {
                 return None;
             }
-            let a = grid_track(&p[0])?;
-            let b = grid_track(&p[1])?;
+            // CSS Grid 1 §7.2.1: minmax(<inflexible-breadth>, <track-breadth>)
+            let a = grid_track_breadth(&p[0], false)?;
+            let b = grid_track_breadth(&p[1], true)?;
             return Some(TrackSpec::Minmax(Box::new(a), Box::new(b)));
         }
         if name == "fit-content" {
             return lengths::spec(args, NON_NEG).map(TrackSpec::FitContent);
         }
     }
-    lengths::spec(raw, NON_NEG).map(TrackSpec::Len)
+    grid_track_breadth(raw, true)
 }
 
 /// `grid-row-start` etc.: `auto | <custom-ident> | [<integer> && <custom-ident>?] |

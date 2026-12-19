@@ -1,7 +1,9 @@
 //! Longhand properties, specified values and their parsers (port of `Values/Properties.swift`).
 
+mod align;
 mod font;
 mod grid;
+mod misc;
 mod numeric;
 mod parse;
 mod prop;

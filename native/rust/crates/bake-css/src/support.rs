@@ -322,7 +322,7 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
             _ => return None,
         },
         P::AlignItems | P::AlignSelf | P::AlignContent | P::JustifyContent | P::JustifyItems | P::JustifySelf
-            if words.len() > 1 && words[0] == "legacy" =>
+            if words.len() > 1 && words.contains(&"legacy") =>
         {
             "css-align-value"
         }
