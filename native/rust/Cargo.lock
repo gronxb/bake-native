@@ -501,7 +501,9 @@ version = "0.1.0"
 dependencies = [
  "bake-core",
  "bake-css",
+ "bake-host",
  "bake-jsi",
+ "bake-services",
  "bake-svg",
  "jni 0.21.1",
 ]

@@ -1,0 +1,355 @@
+//! The Phase 3A Android contract covers the bridge and packed codec at the sink
+//! boundary. The zero-hop host rules in AGENTS.md govern the four histories.
+//!
+//!     doc.commit(320., 480.)                 // one ordered batch for changed views
+//!     doc.set_transform_direct(node, t)      // immediate, like direct opacity
+//!     doc.set_text(fixed, "changed")         // only text at the next commit
+//!     load_baked(&mut doc, &bytes, Some(7))  // full tree at the first commit
+//!
+//! For every nonempty commit the decoded mutations must match the unbatched
+//! host calls exactly, including calls made before the tree walk. A list must
+//! already be mounted to scroll, so reconfigure a live list while mounting a
+//! second one. For every direct write to a mounted static leaf, the sink must
+//! observe the new value before commit with no batch or layout. For every
+//! fixed-box text change, exactly one text write crosses the boundary without
+//! layout. For every successful snapshot mount, the first batch contains the
+//! full hierarchy and content.
+//!
+//! Compare the same inputs on the independent, synchronous MockHostConfig and
+//! check the requested effects separately so two empty traces cannot agree.
+//! These tests stop at AndroidFlushSink. Kotlin view application is separate.
+#![allow(unsafe_op_in_unsafe_fn)]
+use bake_core::{
+    baked::{encode_baked_from_doc, load_baked},
+    doc::Doc,
+    node::Node,
+    style::Transform2D,
+    style_keys::{HANDLER_PRESS, StyleKey, UNIT_POINT},
+    tags::Tag,
+};
+use bake_host::{
+    HostCall as Op, HostNodeKind, ListConfig, MockHostConfig, MockViewId, NativeHostConfig,
+};
+use bakenative::vnext::{
+    AndroidHostBridge, AndroidViewId, RecordingAndroidSink, decode_packed_batch,
+};
+
+type Android = AndroidHostBridge<RecordingAndroidSink>;
+
+fn android() -> Box<Doc<Android>> {
+    Doc::new_with_host(
+        Android::new(RecordingAndroidSink::default()),
+        AndroidViewId::ROOT,
+    )
+}
+
+fn reference() -> Box<Doc<MockHostConfig>> {
+    Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID)
+}
+
+unsafe fn append<H: NativeHostConfig>(doc: &mut Doc<H>, parent: *mut Node, kind: Tag) -> *mut Node {
+    let node = doc.create_baked_node(kind);
+    doc.insert_node(parent, node, std::ptr::null_mut());
+    node
+}
+
+// The unbatched host observes each borrowed payload synchronously. Exclude
+// measurement (a synchronous query) and the commit boundary itself.
+fn compare_commit(actual: &mut Doc<Android>, model: &mut Doc<MockHostConfig>) -> Vec<Op> {
+    assert!(actual.host.sink.batches.is_empty(), "early flush");
+    unsafe {
+        model.commit(320., 480.);
+        actual.commit(320., 480.);
+    }
+    let mut expected = std::mem::take(&mut model.host.calls);
+    assert_eq!(expected.pop(), Some(Op::OnCommitEnd));
+    expected.retain(|op| !matches!(op, Op::MeasureText { .. }));
+    let batches = std::mem::take(&mut actual.host.sink.batches);
+    assert_eq!(batches.len(), 1);
+    let decoded = decode_packed_batch(&batches[0]);
+    assert_eq!(decoded, expected);
+    assert_eq!(actual.layout_runs, model.layout_runs);
+    actual.host.on_commit_end();
+    assert!(actual.host.sink.batches.is_empty(), "empty commit flushed");
+    decoded
+}
+
+unsafe fn mount_list<H: NativeHostConfig>(doc: &mut Doc<H>) -> *mut Node {
+    let list = append(doc, doc.root, Tag::List);
+    doc.set_style(list, StyleKey::Height, 60., UNIT_POINT);
+    doc.set_list_config(
+        list,
+        &ListConfig {
+            item_count: 20,
+            item_height: 16.,
+            ..Default::default()
+        },
+    );
+    list
+}
+
+unsafe fn populate<H: NativeHostConfig>(
+    doc: &mut Doc<H>,
+    list: *mut Node,
+    cfg: ListConfig,
+    title: &str,
+) -> (*mut Node, *mut Node, *mut Node) {
+    doc.list_scroll_to(list, 35.5, cfg.horizontal != 0);
+    doc.set_list_config(list, &cfg);
+    let panel = append(doc, doc.root, Tag::View);
+    doc.set_handlers(panel, HANDLER_PRESS);
+    doc.set_attr(panel, "aria-label", Some(title));
+    doc.set_style(panel, StyleKey::TranslateX, 3.25, UNIT_POINT);
+    let scroll = append(doc, panel, Tag::ScrollView);
+    doc.set_style(scroll, StyleKey::Height, 50., UNIT_POINT);
+    let label = append(doc, scroll, Tag::Text);
+    doc.set_style(label, StyleKey::Position, 3., UNIT_POINT);
+    doc.set_style(label, StyleKey::Top, 4., UNIT_POINT);
+    doc.set_text(label, title);
+    let image = append(doc, scroll, Tag::Image);
+    doc.set_style(image, StyleKey::Height, 240., UNIT_POINT);
+    doc.set_style(image, StyleKey::FlexShrink, 0., UNIT_POINT);
+    doc.set_image_source(image, "photo.png");
+    let other = append(doc, panel, Tag::List);
+    doc.set_list_config(other, &cfg);
+    let input = append(doc, panel, Tag::TextInput);
+    doc.set_attr(input, "value", Some(title));
+    doc.set_attr(input, "placeholder", Some("write"));
+    let toggle = append(doc, panel, Tag::Switch);
+    doc.set_attr(toggle, "checked", Some("true"));
+    let custom = append(doc, panel, Tag::Custom);
+    doc.set_custom_type(custom, 501);
+    doc.set_custom_payload(custom, title);
+    doc.set_custom_floats(custom, &[-1.25, 0., 42.]);
+    (scroll, input, custom)
+}
+
+unsafe fn interact<H: NativeHostConfig>(
+    doc: &mut Doc<H>,
+    (scroll, input, custom): (*mut Node, *mut Node, *mut Node),
+) {
+    doc.focus_node(input, true);
+    doc.scroll_to(scroll, 0., 20., true);
+    doc.remove_node((*custom).parent, custom);
+}
+
+#[test]
+fn single_flush_reconstructs_all_mutations_in_order() {
+    for (horizontal, title) in [(0, "Header"), (1, "서울 🌄")] {
+        unsafe {
+            let (mut a, mut m) = (android(), reference());
+            let (list, base) = (mount_list(&mut a), mount_list(&mut m));
+            compare_commit(&mut a, &mut m);
+            let cfg = ListConfig {
+                item_count: 128,
+                item_height: 23.5,
+                horizontal,
+                flags: 1,
+            };
+            let live = populate(&mut a, list, cfg, title);
+            let original = populate(&mut m, base, cfg, title);
+            let ops = compare_commit(&mut a, &mut m);
+            use HostNodeKind::*;
+            for kind in [
+                View, Text, Image, ScrollView, List, TextInput, Switch, Custom,
+            ] {
+                assert!(
+                    ops.iter()
+                        .any(|op| matches!(op, Op::CreateView {kind: k, ..} if *k == kind)),
+                    "{kind:?}"
+                );
+            }
+            macro_rules! saw {
+                ($ops:expr, $p:pat $(if $guard:expr)?) => {
+                    assert!($ops.iter().any(|op| matches!(op, $p $(if $guard)?)), "{}", stringify!($p))
+                };
+            }
+            saw!(ops, Op::ListScrollTo {view: MockViewId(2), offset: 35.5, animated} if *animated == (horizontal != 0));
+            saw!(ops, Op::SetListConfig {view: MockViewId(2), cfg: value} if *value == cfg);
+            saw!(
+                ops,
+                Op::SetSticky {
+                    sticky: Some(_),
+                    ..
+                }
+            );
+            saw!(ops, Op::SetText {runs, ..} if runs.runs[0].text == title);
+            saw!(ops, Op::SetImage {image, ..} if image.src == "photo.png");
+            saw!(ops, Op::SetControl {patch, ..} if patch.value == title && patch.placeholder == "write");
+            saw!(ops, Op::SetControl {patch, ..} if patch.checked == 1);
+            saw!(ops, Op::SetCustom {payload, ..} if payload.utf8 == title && payload.floats == [-1.25, 0., 42.]);
+            saw!(
+                ops,
+                Op::SetHandlers {
+                    mask: HANDLER_PRESS,
+                    ..
+                }
+            );
+            saw!(ops, Op::SetA11y {a11y, ..} if a11y.label == title);
+            saw!(ops, Op::SetTransform {transform, ..} if transform.tx == 3.25);
+            saw!(ops, Op::SetFrame { .. });
+            saw!(ops, Op::SetVisual { .. });
+            interact(&mut a, live);
+            interact(&mut m, original);
+            let changes = compare_commit(&mut a, &mut m);
+            saw!(changes, Op::SetFocus { focused: true, .. });
+            saw!(
+                changes,
+                Op::SetScrollTo {
+                    y: 20.,
+                    animated: true,
+                    ..
+                }
+            );
+            saw!(changes, Op::RemoveChild { .. });
+            saw!(changes, Op::ReleaseView { .. });
+
+            // No dirty tree remains. Imperative writes still need a commit
+            // boundary, and none should force layout or flush prematurely.
+            let before = a.layout_runs;
+            a.list_scroll_to(list, 0., false);
+            a.focus_node(std::ptr::null_mut(), false);
+            a.scroll_to(live.0, 0., 0., false);
+            assert!(a.host.has_pending_commit());
+            assert!(a.host.sink.batches.is_empty());
+            a.commit(320., 480.);
+            assert_eq!(a.layout_runs, before);
+            assert!(!a.host.has_pending_commit());
+            assert_eq!(a.host.sink.batches.len(), 1);
+            let pending = decode_packed_batch(&a.host.sink.batches[0]);
+            assert!(
+                matches!(
+                    &pending[..],
+                    [
+                        Op::ListScrollTo {
+                            view: MockViewId(2),
+                            offset: 0.,
+                            animated: false
+                        },
+                        Op::SetFocus { focused: false, .. },
+                        Op::SetScrollTo {
+                            x: 0.,
+                            y: 0.,
+                            animated: false,
+                            ..
+                        },
+                    ]
+                ),
+                "{pending:?}"
+            );
+        }
+    }
+}
+
+unsafe fn fixed_text(doc: &mut Doc<Android>) -> *mut Node {
+    let node = append(doc, doc.root, Tag::Text);
+    doc.set_style(node, StyleKey::Width, 100., UNIT_POINT);
+    doc.set_style(node, StyleKey::Height, 28., UNIT_POINT);
+    doc.set_style(node, StyleKey::Position, 4., UNIT_POINT);
+    doc.set_text(node, "initial");
+    doc.commit(320., 480.);
+    assert_eq!(doc.host.sink.batches.len(), 1);
+    doc.host.sink.batches.clear();
+    node
+}
+
+#[test]
+fn direct_view_ref_writes_are_immediate_and_never_replayed() {
+    unsafe {
+        let mut doc = android();
+        let node = fixed_text(&mut doc);
+        let before = doc.layout_runs;
+        for opacity in [0.25, 1., 0., 0.7] {
+            let t = Transform2D {
+                tx: 1. + opacity,
+                ty: -3.,
+                ..Default::default()
+            };
+            assert!(doc.set_transform_direct(node, t));
+            assert_eq!(
+                doc.host.sink.transforms,
+                [(AndroidViewId(2), t.into(), 50., 50.)]
+            );
+            doc.set_opacity_direct(node, opacity);
+            assert_eq!(doc.host.sink.opacities, [(AndroidViewId(2), opacity)]);
+            assert!(!doc.host.has_pending_commit());
+            assert_eq!(doc.layout_runs, before);
+            doc.host.sink.transforms.clear();
+            doc.host.sink.opacities.clear();
+            doc.commit(320., 480.);
+            doc.host.on_commit_end();
+            assert_eq!(doc.layout_runs, before);
+            assert!(doc.host.sink.batches.is_empty());
+            assert!(doc.host.sink.transforms.is_empty() && doc.host.sink.opacities.is_empty());
+        }
+    }
+}
+
+#[test]
+fn fixed_text_updates_only_text_without_layout() {
+    unsafe {
+        let mut doc = android();
+        let node = fixed_text(&mut doc);
+        let before = doc.layout_runs;
+        for text in ["short", "wide ".repeat(64).as_str(), "", "한글\0🌄"] {
+            doc.set_text(node, text);
+            assert!(doc.host.sink.batches.is_empty());
+            assert!(doc.host.has_pending_commit());
+            doc.commit(320., 480.);
+            assert!(!doc.host.has_pending_commit());
+            assert_eq!(doc.layout_runs, before);
+            let batches = std::mem::take(&mut doc.host.sink.batches);
+            assert_eq!(batches.len(), 1);
+            let ops = decode_packed_batch(&batches[0]);
+            assert!(
+                matches!(&ops[..], [Op::SetText {view: MockViewId(2), runs}] if runs.runs.len() == 1 && runs.runs[0].text == text),
+                "{ops:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn first_frame_mounts_the_complete_binary_snapshot() {
+    for count in [1, 3, 12] {
+        unsafe {
+            let mut source = reference();
+            let root = source.root;
+            let panel = append(&mut source, root, Tag::View);
+            let titles: Vec<_> = (0..count).map(|i| format!("row {i} 🌄")).collect();
+            for title in &titles {
+                let label = append(&mut source, panel, Tag::Text);
+                source.set_text(label, title);
+            }
+            let bytes = encode_baked_from_doc(&source, "", 0, 7, 320., 480.);
+            let (mut a, mut m) = (android(), reference());
+            load_baked(&mut a, &bytes, Some(7)).unwrap();
+            load_baked(&mut m, &bytes, Some(7)).unwrap();
+            let ops = compare_commit(&mut a, &mut m);
+            let links: Vec<_> = ops
+                .iter()
+                .filter_map(|op| match op {
+                    Op::InsertChild {
+                        parent,
+                        child,
+                        index,
+                    } => Some((parent.0, child.0, *index)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(links.len(), count + 1);
+            assert!(links.contains(&(1, 2, 0)));
+            for i in 0..count {
+                assert!(links.contains(&(2, i + 3, i as u32)));
+            }
+            let text: Vec<_> = ops
+                .iter()
+                .filter_map(|op| match op {
+                    Op::SetText { runs, .. } => Some(&runs.runs[0].text),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(text, titles.iter().collect::<Vec<_>>());
+        }
+    }
+}

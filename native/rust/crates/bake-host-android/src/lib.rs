@@ -8,6 +8,7 @@ mod css_extras;
 mod css_mask;
 /// BakeNative direct JNI host bridge (`bake-core` + `bake-jsi` -> `com.bakenative.BakeNativeRootView`).
 pub mod host_jni;
+pub mod vnext;
 
 #[cfg(all(feature = "hermes", target_os = "android"))]
 mod intl;

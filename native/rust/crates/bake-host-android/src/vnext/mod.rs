@@ -1,0 +1,13 @@
+//! Android's commit-scoped transport for NativeHostConfig. The platform owns
+//! the root view (ID 1) and maps all other IDs to views during batch replay.
+pub mod batch;
+pub mod bridge;
+mod decode;
+mod recording;
+
+pub use batch::{DecodedBatchOp, PackedCommitBatch, decode_packed_batch};
+pub use bridge::{AndroidFlushSink, AndroidHostBridge, AndroidViewId};
+pub use recording::RecordingAndroidSink;
+
+#[cfg(test)]
+mod tests;
