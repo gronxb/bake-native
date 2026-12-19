@@ -253,14 +253,21 @@ impl StyleResolver {
             }
         }
 
-        // Custom properties.
+        // Custom properties (including CSS Properties & Values `@property` inheritance/initial-value).
+        let has_reg = !self.registered_properties.is_empty();
         let custom: Arc<HashMap<String, String>> = match parent {
-            Some(p) if customs.is_empty() => p.custom_properties.clone(),
+            Some(p) if customs.is_empty() && !has_reg => p.custom_properties.clone(),
             _ => {
                 let mut c: HashMap<String, String> =
                     parent.map(|p| (*p.custom_properties).clone()).unwrap_or_default();
+                if has_reg {
+                    crate::registered_props::prepare_inherited_customs(&self.registered_properties, &mut c);
+                }
                 if !customs.is_empty() {
                     resolve_custom_properties(&customs, &mut c);
+                    if has_reg {
+                        crate::registered_props::restore_registered_initials(&self.registered_properties, &customs, &mut c);
+                    }
                 }
                 Arc::new(c)
             }

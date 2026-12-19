@@ -447,6 +447,7 @@ impl<'a> Linter<'a> {
                             }
                         }
                     }
+                    "property" => {}
                     _ => self.report(DiagnosticKind::AtRule, "css-at-rule", i, format!("@{name}")),
                 }
                 i = next;
@@ -645,9 +646,6 @@ impl<'a> Linter<'a> {
                 match name.as_str() {
                     "is" | "where" | "matches" | "any" if selectors::parse_list(&args, false).is_none() => {
                         self.report(DiagnosticKind::Selector, "css-forgiving-selector", start, format!(":{name}({args})"));
-                    }
-                    n if n.starts_with("nth-") && text::lower(&args).contains(" of ") => {
-                        self.report(DiagnosticKind::Selector, "css-nth-of", start, format!(":{name}({args})"));
                     }
                     "dir" if !matches!(text::lower(text::trim(&args)).as_str(), "ltr" | "rtl") => {
                         self.report(DiagnosticKind::Selector, "css-pseudo-never", start, format!(":dir({args})"));

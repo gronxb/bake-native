@@ -66,6 +66,9 @@ pub(crate) fn strip_comments(s: &str) -> String {
 
 /// Splits on `sep` at nesting depth 0 (outside (), [], {} and strings). Pieces are trimmed.
 pub(crate) fn split_top_level(s: &str, sep: u8) -> Vec<String> {
+    if sep == b';' || sep == b',' {
+        return crate::syntax::split_top_level(s, sep);
+    }
     let mut parts: Vec<String> = Vec::new();
     let mut depth: i32 = 0;
     let mut quote: u8 = 0;

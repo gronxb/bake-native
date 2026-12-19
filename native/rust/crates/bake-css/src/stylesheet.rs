@@ -7,8 +7,10 @@ use crate::font_face::FontFaceRule;
 use crate::layers::{LayerPath, LayerSegment, parse_layer_name, parse_layer_statement};
 use crate::lint;
 use crate::motion::KeyframesRule;
+use crate::registered_props::{RegisteredProperty, parse_property_rule};
 use crate::selectors::{self, ComplexSelector};
 use crate::shorthands::{self, Declaration};
+use crate::syntax;
 use crate::text;
 use crate::user_agent::USER_AGENT_CSS;
 
@@ -39,6 +41,8 @@ pub struct StyleSheet {
     pub(crate) keyframes: Vec<KeyframesRule>,
     /// First-seen `@layer` paths declared by statements and blocks in this sheet.
     pub(crate) layer_order: Vec<LayerPath>,
+    /// Valid `@property` registrations in source order.
+    pub(crate) registered_properties: Vec<RegisteredProperty>,
     /// The valid `@font-face` rules, in source order (invalid ones are lint errors).
     pub font_faces: Vec<FontFaceRule>,
 }
@@ -57,6 +61,7 @@ impl StyleSheet {
             rules,
             keyframes: parser.keyframes,
             layer_order: parser.layer_order,
+            registered_properties: parser.registered_properties,
             font_faces: parser.font_faces,
         }
     }
@@ -90,12 +95,21 @@ pub(crate) struct CssParser<'a> {
     pub keyframes: Vec<KeyframesRule>,
     pub font_faces: Vec<FontFaceRule>,
     pub layer_order: Vec<LayerPath>,
+    pub registered_properties: Vec<RegisteredProperty>,
     anon_layers: usize,
 }
 
 impl<'a> CssParser<'a> {
     pub fn new(b: &'a [u8]) -> Self {
-        CssParser { b, i: 0, keyframes: Vec::new(), font_faces: Vec::new(), layer_order: Vec::new(), anon_layers: 0 }
+        CssParser {
+            b,
+            i: 0,
+            keyframes: Vec::new(),
+            font_faces: Vec::new(),
+            layer_order: Vec::new(),
+            registered_properties: Vec::new(),
+            anon_layers: 0,
+        }
     }
 
     fn parse_stylesheet(&mut self) -> Vec<StyleRule> {
@@ -131,67 +145,12 @@ impl<'a> CssParser<'a> {
 
     /// Scans forward to the first `{` or `;` (or `}`) at depth 0 (or `end`); returns its index.
     pub fn scan_prelude(&self, start: usize, end: usize) -> usize {
-        let b = self.b;
-        let mut j = start;
-        let mut depth = 0i32;
-        let mut quote: u8 = 0;
-        while j < end {
-            let c = b[j];
-            if quote != 0 {
-                if c == b'\\' {
-                    j += 2;
-                    continue;
-                }
-                if c == quote {
-                    quote = 0;
-                }
-            } else {
-                match c {
-                    b'"' | b'\'' => quote = c,
-                    b'(' | b'[' => depth += 1,
-                    b')' | b']' => depth = (depth - 1).max(0),
-                    b'{' | b';' | b'}' => {
-                        if depth == 0 {
-                            return j;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            j += 1;
-        }
-        end
+        syntax::scan_prelude(self.b, start, end)
     }
 
     /// Given the index of `{`, returns the index of its matching `}` (or `end`).
     pub fn matching_brace(&self, open: usize, end: usize) -> usize {
-        let b = self.b;
-        let mut j = open + 1;
-        let mut depth = 1i32;
-        let mut quote: u8 = 0;
-        while j < end {
-            let c = b[j];
-            if quote != 0 {
-                if c == b'\\' {
-                    j += 2;
-                    continue;
-                }
-                if c == quote {
-                    quote = 0;
-                }
-            } else if c == b'"' || c == b'\'' {
-                quote = c;
-            } else if c == b'{' {
-                depth += 1;
-            } else if c == b'}' {
-                depth -= 1;
-                if depth == 0 {
-                    return j;
-                }
-            }
-            j += 1;
-        }
-        end
+        syntax::matching_brace(self.b, open, end)
     }
 
     fn bytes_eq(&self, start: usize, end: usize, lit: &[u8]) -> bool {
@@ -292,7 +251,12 @@ impl<'a> CssParser<'a> {
                             self.font_faces.push(face);
                         }
                     }
-                    _ => {} // @page, @property, @scope, ...
+                    "property" => {
+                        if let Some(rp) = parse_property_rule(&condition, &self.str(prelude_end + 1, close)) {
+                            self.registered_properties.push(rp);
+                        }
+                    }
+                    _ => {} // @page, @scope, ...
                 }
                 self.i = end.min(close + 1);
                 continue;
@@ -447,10 +411,7 @@ fn keyframes(raw: &str, body: &str) -> Option<KeyframesRule> {
 /// Parses a declaration block body (also used for `style=""` attribute text).
 pub(crate) fn parse_declarations(body: &str) -> Vec<Declaration> {
     let mut out: Vec<Declaration> = Vec::new();
-    for item in text::split_top_level(body, b';') {
-        if item.is_empty() || item.contains('{') {
-            continue;
-        }
+    for item in syntax::split_declarations(body) {
         let Some(colon) = item.find(':') else { continue };
         let name = text::trim(&item[..colon]);
         if name.is_empty() || name.contains(' ') {

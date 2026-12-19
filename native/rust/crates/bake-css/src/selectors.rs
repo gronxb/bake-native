@@ -2,6 +2,7 @@
 
 use crate::element::El;
 use crate::layers::Specificity;
+use crate::selectors_nth::{matches_nth_index, parse_nth, split_nth_of};
 use crate::text;
 use crate::types::{CssElement, ElementState};
 
@@ -37,7 +38,7 @@ pub(crate) struct AttrSelector {
 #[derive(Clone, Debug)]
 pub(crate) enum PseudoClass {
     Root,
-    NthChild { a: i64, b: i64, from_end: bool, of_type: bool },
+    NthChild { a: i64, b: i64, from_end: bool, of_type: bool, of: Option<Vec<ComplexSelector>> },
     Not(Vec<ComplexSelector>),
     Is(Vec<ComplexSelector>),
     /// `:has(<relative-selector-list>)`: some element reached from this one through the leading
@@ -506,15 +507,27 @@ fn pseudo_class(n: &str, args: Option<&str>) -> Option<(PseudoClass, Specificity
                 Some((PseudoClass::Is(list), Specificity::ZERO))
             }
             "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" => {
-                let expr = match args.find(" of ") {
-                    Some(r) => &args[..r],
-                    None => args,
-                };
+                let of_type = n.ends_with("of-type");
+                let (expr, of_raw) = split_nth_of(args);
+                if of_type && of_raw.is_some() {
+                    return None;
+                }
                 let (a, b) = parse_nth(expr)?;
-                Some((
-                    PseudoClass::NthChild { a, b, from_end: n.contains("last"), of_type: n.ends_with("of-type") },
-                    Specificity(0, 1, 0),
-                ))
+                let mut sp = Specificity(0, 1, 0);
+                let of = match of_raw {
+                    Some(s) => {
+                        let list = parse_list(s, false)?;
+                        if has_pseudo_element(&list) {
+                            return None;
+                        }
+                        if let Some(m) = list.iter().map(|c| c.specificity).max() {
+                            sp += m;
+                        }
+                        Some(list)
+                    }
+                    None => None,
+                };
+                Some((PseudoClass::NthChild { a, b, from_end: n.contains("last"), of_type, of }, sp))
             }
             "dir" => match text::lowercased(text::trim(args)).as_ref() {
                 "ltr" => Some((PseudoClass::Dir(false), Specificity(0, 1, 0))),
@@ -532,7 +545,7 @@ fn pseudo_class(n: &str, args: Option<&str>) -> Option<(PseudoClass, Specificity
             _ => None,
         };
     }
-    let nth = |from_end: bool, of_type: bool| PseudoClass::NthChild { a: 0, b: 1, from_end, of_type };
+    let nth = |from_end: bool, of_type: bool| PseudoClass::NthChild { a: 0, b: 1, from_end, of_type, of: None };
     let cls = Specificity(0, 1, 0);
     Some(match n {
         "root" | "scope" => (PseudoClass::Root, cls),
@@ -605,42 +618,12 @@ fn has_pseudo_element(list: &[ComplexSelector]) -> bool {
 fn only_child_helper(of_type: bool) -> ComplexSelector {
     let c = Compound {
         pseudos: vec![
-            PseudoClass::NthChild { a: 0, b: 1, from_end: false, of_type },
-            PseudoClass::NthChild { a: 0, b: 1, from_end: true, of_type },
+            PseudoClass::NthChild { a: 0, b: 1, from_end: false, of_type, of: None },
+            PseudoClass::NthChild { a: 0, b: 1, from_end: true, of_type, of: None },
         ],
         ..Compound::default()
     };
     ComplexSelector { compounds: vec![c], combinators: vec![], specificity: Specificity::ZERO }
-}
-
-fn strip_plus(s: &str) -> &str {
-    s.strip_prefix('+').unwrap_or(s)
-}
-
-fn parse_nth(raw: &str) -> Option<(i64, i64)> {
-    let s = text::lowercased(raw).replace(' ', "");
-    if s == "odd" {
-        return Some((2, 1));
-    }
-    if s == "even" {
-        return Some((2, 0));
-    }
-    if let Some(n) = text::parse_int(strip_plus(&s)) {
-        return Some((0, n));
-    }
-    let n_idx = s.find('n')?;
-    let a_part = &s[..n_idx];
-    let b_part = &s[n_idx + 1..];
-    let a = match a_part {
-        "" | "+" => 1,
-        "-" => -1,
-        _ => text::parse_int(strip_plus(a_part))?,
-    };
-    let mut b = 0;
-    if !b_part.is_empty() {
-        b = text::parse_int(strip_plus(b_part))?;
-    }
-    Some((a, b))
 }
 
 // MARK: - Matching
@@ -757,24 +740,29 @@ const FORM_TAGS: [&str; 7] = ["button", "input", "select", "textarea", "option",
 fn matches_pseudo<E: CssElement>(p: &PseudoClass, el: &El<E>) -> bool {
     match p {
         PseudoClass::Root => el.parent().is_none(),
-        PseudoClass::NthChild { a, b, from_end, of_type } => {
+        PseudoClass::NthChild { a, b, from_end, of_type, of } => {
             if el.parent().is_none() {
+                return false;
+            }
+            if let Some(list) = of
+                && !list.iter().any(|sel| matches(sel, el))
+            {
                 return false;
             }
             let mut n: i64 = 1;
             let mut cur = if *from_end { el.next_sibling() } else { el.previous_sibling() };
             let tag = el.tag();
             while let Some(s) = cur {
-                if !*of_type || s.tag() == tag {
+                let count = match of {
+                    Some(list) => list.iter().any(|sel| matches(sel, &s)),
+                    None => !*of_type || s.tag() == tag,
+                };
+                if count {
                     n += 1;
                 }
                 cur = if *from_end { s.next_sibling() } else { s.previous_sibling() };
             }
-            if *a == 0 {
-                return n == *b;
-            }
-            let diff = n - b;
-            diff % a == 0 && diff / a >= 0
+            matches_nth_index(*a, *b, n)
         }
         PseudoClass::Not(list) => !list.iter().any(|s| matches(s, el)),
         PseudoClass::Is(list) => list.iter().any(|s| matches(s, el)),

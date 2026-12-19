@@ -15,6 +15,14 @@ pub(crate) enum ColorSpec {
     CurrentColorAlpha(f64),
     System(String),
     LightDark(Box<ColorSpec>, Box<ColorSpec>),
+    Mix {
+        space: crate::colors_modern::MixSpace,
+        c1: Box<ColorSpec>,
+        p1: f64,
+        c2: Box<ColorSpec>,
+        p2: f64,
+    },
+    Relative(Box<crate::colors_modern::RelativeColorSpec>),
 }
 
 impl ColorSpec {
@@ -33,6 +41,10 @@ impl ColorSpec {
             ColorSpec::LightDark(l, d) => {
                 if scheme == ColorScheme::Dark { d.resolve(current, scheme) } else { l.resolve(current, scheme) }
             }
+            ColorSpec::Mix { space, c1, p1, c2, p2 } => {
+                crate::colors_modern::mix_rgba(*space, c1.resolve(current, scheme), *p1, c2.resolve(current, scheme), *p2)
+            }
+            ColorSpec::Relative(spec) => crate::colors_modern::eval_relative(spec, current, scheme).unwrap_or(current),
         }
     }
 }
@@ -194,9 +206,14 @@ pub(crate) fn parse(raw: &str) -> Option<ColorSpec> {
     }
     let (name, args) = text::function(&t)?;
     match name.as_str() {
-        "rgb" | "rgba" => rgb_function(args).map(ColorSpec::Rgba),
-        "hsl" | "hsla" => hsl_function(args).map(ColorSpec::Rgba),
+        "rgb" | "rgba" => crate::colors_modern::parse_relative_color(&name, args)
+            .or_else(|| rgb_function(args).map(ColorSpec::Rgba)),
+        "hsl" | "hsla" => crate::colors_modern::parse_relative_color(&name, args)
+            .or_else(|| hsl_function(args).map(ColorSpec::Rgba)),
         "hwb" => hwb_function(args).map(ColorSpec::Rgba),
+        "oklch" | "oklab" => crate::colors_modern::parse_relative_color(&name, args)
+            .or_else(|| crate::colors_modern::parse_css4_color(&t).map(ColorSpec::Rgba)),
+        "lab" | "lch" => crate::colors_modern::parse_css4_color(&t).map(ColorSpec::Rgba),
         "light-dark" => {
             let parts = text::split_top_level(args, b',');
             if parts.len() != 2 {
@@ -206,7 +223,7 @@ pub(crate) fn parse(raw: &str) -> Option<ColorSpec> {
             let d = parse(&parts[1])?;
             Some(ColorSpec::LightDark(Box::new(l), Box::new(d)))
         }
-        "color-mix" => crate::colors_mix::parse_currentcolor_transparent_mix(args).map(ColorSpec::CurrentColorAlpha),
+        "color-mix" => crate::colors_modern::parse_color_mix(args),
         "color" => {
             // color(srgb r g b / a)
             let (mut comps, alpha) = split_modern(args);

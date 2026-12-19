@@ -1,48 +1,5 @@
 {
   "$comment": "Expected WPT CSS conformance gaps for bake-css. Any unlisted failure fails CI; any listed entry that now passes fails CI (stale xfail).",
   "format": 1,
-  "entries": [
-    {
-      "spec": "css-syntax-3",
-      "suite": "css-syntax",
-      "test": "unclosed string at newline terminates as bad-string and recovers next declaration (CSS Syntax 3 §4.3.5)",
-      "phase": "phase-3",
-      "reason": "Hand-rolled byte scanner in stylesheet.rs does not terminate quoted strings on unescaped newlines per CSS Syntax 3 §4.3.5 (fixed by cssparser migration)"
-    },
-    {
-      "spec": "css-syntax-3",
-      "suite": "css-syntax",
-      "test": "escaped brace inside selector does not open declaration block (CSS Syntax 3 §4.3.7)",
-      "phase": "phase-3",
-      "reason": "CssParser::scan_prelude ignores backslash escapes outside strings so \\{ prematurely ends the selector prelude (fixed by cssparser migration)"
-    },
-    {
-      "spec": "selectors-4",
-      "suite": "css-selectors",
-      "test": ":nth-child(2 of .hi) filters counted siblings (Selectors 4 §14.3.1)",
-      "phase": "phase-3",
-      "reason": "selectors.rs does not yet implement the `of S` selector list filter on :nth-child() (blocked by css-nth-of lint rule)"
-    },
-    {
-      "spec": "css-color-4",
-      "suite": "css-color",
-      "test": "color-mix() in srgb mixes two colors",
-      "phase": "phase-3",
-      "reason": "color-mix() with two concrete colors is currently lowered statically in packages/compiler/src/css/lower.ts rather than resolved at runtime in bake-css"
-    },
-    {
-      "spec": "css-color-4",
-      "suite": "css-color",
-      "test": "oklch() literal resolves at runtime (CSS Color 4 §9.3)",
-      "phase": "phase-3",
-      "reason": "oklch() is currently lowered at build time in packages/compiler/src/css/lower.ts; runtime Color 4 moves into bake-css via cssparser-color"
-    },
-    {
-      "spec": "css-color-4",
-      "suite": "css-color",
-      "test": "relative color syntax rgb(from ...) resolves at runtime (CSS Color 5 §3)",
-      "phase": "phase-3",
-      "reason": "CSS Color 5 relative color syntax is not yet implemented in bake-css (planned with cssparser-color in Phase 3)"
-    }
-  ]
+  "entries": []
 }

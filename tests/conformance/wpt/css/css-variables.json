@@ -70,6 +70,27 @@
       },
       "inProfile": true,
       "expect": { "width": "32px" }
+    },
+    {
+      "name": "@property with inherits: false blocks inheritance and uses initial-value on child",
+      "css": "@property --ring { syntax: \"<color>\"; inherits: false; initial-value: rgb(10, 20, 30); } .p { --ring: rgb(255, 0, 0); } .c { color: var(--ring); }",
+      "tree": {
+        "tag": "div",
+        "classes": ["p"],
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(10, 20, 30)" }
+    },
+    {
+      "name": "@property with inherits: true provides initial-value and allows inheritance",
+      "css": "@property --brand { syntax: \"<color>\"; inherits: true; initial-value: rgb(30, 60, 90); } .c { color: var(--brand); }",
+      "tree": {
+        "tag": "div",
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(30, 60, 90)" }
     }
   ]
 }

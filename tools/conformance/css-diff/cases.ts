@@ -192,6 +192,49 @@ export function curatedCssDiffCases(): CssDiffCase[] {
       properties: ['color'],
       expectInProfile: true,
     },
+    {
+      id: 'color/css4-oklch-oklab-colormix-relative',
+      category: 'color',
+      css: '.a { color: oklch(0.627955 0.257683 29.233885); background-color: color-mix(in srgb, rgb(255, 0, 0) 50%, rgb(0, 0, 255) 50%); border-top: 2px solid rgb(from rgb(100, 150, 200) r g b / 0.5); }',
+      tree: { tag: 'div', classes: ['a'], key: 'target' },
+      properties: ['color', 'background-color', 'border-top-color'],
+      expectInProfile: true,
+    },
+    {
+      id: 'selectors/nth-child-of-selector-list',
+      category: 'selectors',
+      css: '.hi:nth-child(2 of .hi) { color: rgb(15, 25, 35); }',
+      tree: {
+        tag: 'div',
+        children: [
+          { tag: 'div', classes: ['hi'] },
+          { tag: 'div' },
+          { tag: 'div', classes: ['hi'], key: 'target' },
+        ],
+      },
+      properties: ['color'],
+      expectInProfile: true,
+    },
+    {
+      id: 'variables/at-property-inherits-false',
+      category: 'variables',
+      css: '@property --ring { syntax: "<color>"; inherits: false; initial-value: rgb(10, 20, 30); } .p { --ring: rgb(255, 0, 0); } .c { color: var(--ring); }',
+      tree: {
+        tag: 'div',
+        classes: ['p'],
+        children: [{ tag: 'div', classes: ['c'], key: 'target' }],
+      },
+      properties: ['color'],
+      expectInProfile: true,
+    },
+    {
+      id: 'syntax/escaped-brace-and-bad-string-recovery',
+      category: 'syntax',
+      css: '.a\\{b { --bad: "unterminated\n; color: rgb(15, 25, 35); }',
+      tree: { tag: 'div', classes: ['a{b'], key: 'target' },
+      properties: ['color'],
+      expectInProfile: false,
+    },
   ];
 }
 

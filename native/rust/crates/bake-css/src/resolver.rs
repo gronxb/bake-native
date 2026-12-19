@@ -20,6 +20,7 @@ use crate::layers::{LayerTree, Specificity, UNLAYERED, scope_path_to_sheet};
 use crate::media;
 use crate::motion::KeyframesRule;
 use crate::properties::{Prop, Spec};
+use crate::registered_props::RegisteredProperty;
 use crate::selectors::{self, ComplexSelector, PseudoElement};
 use crate::shorthands::Declaration;
 use crate::stylesheet::{self, Origin, StyleSheet};
@@ -122,6 +123,8 @@ pub struct StyleResolver {
     decls: Vec<Declaration>,
     /// `@keyframes` by name (a later sheet's rule wins).
     keyframes: FxHashMap<String, KeyframesRule>,
+    /// `@property` definitions by `--name` (a later valid registration wins).
+    registered_properties: FxHashMap<String, RegisteredProperty>,
     /// Parallel to `decls`: true for user-agent declarations.
     decl_user_agent: Vec<bool>,
     by_id: FxHashMap<String, Vec<Entry>>,
@@ -184,6 +187,7 @@ impl StyleResolver {
             rules: Vec::new(),
             decls: Vec::new(),
             keyframes: FxHashMap::default(),
+            registered_properties: FxHashMap::default(),
             decl_user_agent: Vec::new(),
             by_id: FxHashMap::default(),
             by_class: FxHashMap::default(),
@@ -223,6 +227,11 @@ impl StyleResolver {
         }
         let layer_ranks = layer_tree.ranks();
         for (sheet_idx, sheet) in all.iter().enumerate() {
+            if sheet.origin == Origin::Author {
+                for rp in &sheet.registered_properties {
+                    r.registered_properties.insert(rp.name.clone(), rp.clone());
+                }
+            }
             for k in &sheet.keyframes {
                 r.keyframes.insert(k.name.clone(), k.clone());
             }

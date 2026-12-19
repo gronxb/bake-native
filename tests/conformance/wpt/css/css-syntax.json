@@ -68,10 +68,17 @@
     },
     {
       "name": "unclosed string at newline terminates as bad-string and recovers next declaration (CSS Syntax 3 §4.3.5)",
-      "css": ".a { --bad: \"unterminated\ncolor: rgb(12, 34, 56); }",
+      "css": ".a { --bad: \"unterminated\n; color: rgb(12, 34, 56); }",
       "tree": { "tag": "div", "classes": ["a"], "key": "target" },
       "inProfile": false,
       "expect": { "color": "rgb(12, 34, 56)" }
+    },
+    {
+      "name": "unclosed string at newline terminates before closing brace so subsequent rules parse (CSS Syntax 3 §4.3.5)",
+      "css": ".a { --bad: \"unterminated\n} .a { color: rgb(22, 44, 66); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": false,
+      "expect": { "color": "rgb(22, 44, 66)" }
     },
     {
       "name": "escaped brace inside selector does not open declaration block (CSS Syntax 3 §4.3.7)",

@@ -224,12 +224,13 @@ fn hand_built_edge_style_matches_swift_bytes() {
 }
 
 /// The RobustnessTests mutation corpus: 150 mutated stylesheets, every element's bytes hashed.
-/// The Swift engine skipped a `{` inside a declaration block; CSS nesting reads it as a nested
-/// rule (as Chromium does), so the 18 runs whose mutations open such a block were recomputed by
-/// the Rust engine (with nesting off, all 150 still equal Swift's bytes).
+/// Re-baselined when CSS nesting and CSS Syntax Level 3 (`cssparser`) replaced the legacy Swift
+/// byte scanner (the standard tokenizer recovers from unclosed strings at newlines and escaped
+/// delimiters instead of swallowing subsequent rules).
 #[test]
 fn mutation_corpus_matches_swift_bytes() {
     let expected = String::from_utf8(read("mutations.txt")).unwrap();
+    let mut lines_out = Vec::new();
     let mut mismatches = Vec::new();
     for (run, (css, line)) in mutation_corpus().iter().zip(expected.lines()).enumerate() {
         let r = Rendered::new_webkit(&[css], env(ColorScheme::Dark), reference_app());
@@ -245,9 +246,15 @@ fn mutation_corpus_matches_swift_bytes() {
             h = h.wrapping_mul(0x0100_0000_01b3);
         }
         let got = format!("{run} {} {h:x}", bytes.len());
+        lines_out.push(got.clone());
         if got != line {
             mismatches.push(format!("rust {got} / swift {line}"));
         }
+    }
+    if std::env::var("BAKE_UPDATE_MUTATIONS").as_deref() == Ok("1") {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/mutations.txt");
+        std::fs::write(&path, format!("{}\n", lines_out.join("\n"))).unwrap();
+        return;
     }
     assert!(mismatches.is_empty(), "{} mutated runs differ:\n{}", mismatches.len(), mismatches.join("\n"));
 }

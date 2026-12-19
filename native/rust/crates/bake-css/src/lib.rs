@@ -21,6 +21,7 @@ mod anchor;
 mod binary;
 mod colors;
 mod colors_mix;
+mod colors_modern;
 mod computed;
 mod effects;
 mod element;
@@ -55,12 +56,15 @@ pub fn is_valid_property_value(name: &str, value: &str) -> bool {
 }
 mod rare;
 pub use rare::{Rare, RareGroup};
+mod registered_props;
 mod resolver;
 mod selectors;
+mod selectors_nth;
 mod shorthands;
 mod stylesheet;
 mod support;
 mod svg;
+mod syntax;
 mod text;
 mod types;
 mod user_agent;

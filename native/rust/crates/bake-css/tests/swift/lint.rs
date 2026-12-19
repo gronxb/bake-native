@@ -163,7 +163,6 @@ fn approximations_are_errors() {
         (".a { transition: width 1s }", "css-transition-property"),
         ("@keyframes k { from { width: 0 } }", "css-keyframes-property"),
         (".a:where(.b, :bogus) { color: red }", "css-forgiving-selector"),
-        (":nth-child(2 of .b) { color: red }", "css-nth-of"),
         (":host-context(.b) { color: red }", "css-pseudo-never"),
         (":dir(auto) { color: red }", "css-pseudo-never"),
         (".a { unicode-bidi: plaintext }", "css-unicode-bidi"),
@@ -416,10 +415,11 @@ fn typography_placeholder_and_list_style_positive_and_fail_closed() {
         ["css-filter-function"]
     );
 
-    // Supported ::placeholder + Tailwind preflight color-mix(in oklab, currentcolor 50%, transparent).
+    // Supported ::placeholder + CSS Color 5 color-mix() (currentcolor + transparent or concrete color).
     assert!(lint("::placeholder { opacity: 1; color: color-mix(in oklab, currentcolor 50%, transparent); }").is_empty());
+    assert!(lint("::placeholder { color: color-mix(in oklab, currentcolor 50%, red); }").is_empty());
     assert!(lint("input::placeholder, textarea::placeholder { color: #64748b; opacity: 0.8; }").is_empty());
-    assert_eq!(ids("::placeholder { color: color-mix(in oklab, currentcolor 50%, red); }"), ["css-value"]);
+    assert_eq!(ids("::placeholder { color: color-mix(in bogus, currentcolor 50%, red); }"), ["css-value"]);
     assert_eq!(ids("input::placeholder { font-size: 12px; }"), ["css-placeholder-property"]);
 
     // Supported list-style-type values.

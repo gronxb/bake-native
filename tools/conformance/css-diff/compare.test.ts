@@ -11,6 +11,8 @@ import {
 describe('css-diff pure comparator & manifest audit', () => {
   test('cssValuesMatch tolerates 1/255 color rounding and 0.05px length rounding', () => {
     expect(cssValuesMatch('color', 'rgb(128, 0, 128)', 'rgb(127, 0, 128)')).toBe(true);
+    expect(cssValuesMatch('color', 'color(srgb 0.5 0 0.5)', 'rgb(128, 0, 128)')).toBe(true);
+    expect(cssValuesMatch('color', 'oklch(0.627955 0.257683 29.2339)', 'rgb(255, 0, 0)')).toBe(true);
     expect(cssValuesMatch('color', 'rgb(128, 0, 128)', 'rgb(125, 0, 128)')).toBe(false);
     expect(cssValuesMatch('background-color', 'rgba(0, 0, 0, 0)', 'rgba(255, 255, 255, 0)')).toBe(true);
     expect(cssValuesMatch('padding-left', '16.02px', '16px')).toBe(true);

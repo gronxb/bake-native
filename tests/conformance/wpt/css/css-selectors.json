@@ -113,7 +113,7 @@
           { "tag": "div", "classes": ["hi"], "key": "target" }
         ]
       },
-      "inProfile": false,
+      "inProfile": true,
       "expect": { "color": "rgb(1, 2, 3)" }
     }
   ]

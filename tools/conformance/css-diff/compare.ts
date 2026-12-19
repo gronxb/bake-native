@@ -16,18 +16,61 @@ interface ParsedRgba {
 }
 
 const RGBA_RE = /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/;
+const COLOR_SRGB_RE = /^color\(srgb\s+([+-]?[0-9.]+)\s+([+-]?[0-9.]+)\s+([+-]?[0-9.]+)(?:\s*\/\s*([+-]?[0-9.]+))?\)$/;
+const OKLCH_RE = /^oklch\(\s*([+-]?[0-9.]+)\s+([+-]?[0-9.]+)\s+([+-]?[0-9.]+)(?:\s*\/\s*([+-]?[0-9.]+))?\s*\)$/;
 const PX_RE = /^(-?[0-9]+(?:\.[0-9]+)?)px$/;
 const NUM_RE = /^-?[0-9]+(?:\.[0-9]+)?$/;
 
-export function parseCssRgba(value: string): ParsedRgba | null {
-  const m = RGBA_RE.exec(value.trim());
-  if (!m) return null;
+function linearToSrgb(c: number): number {
+  return Math.abs(c) <= 0.0031308 ? c * 12.92 : Math.sign(c) * (1.055 * Math.abs(c) ** (1 / 2.4) - 0.055);
+}
+
+function oklchToRgba(l: number, c: number, hDeg: number, a: number): ParsedRgba {
+  const rad = (hDeg * Math.PI) / 180;
+  const oa = c * Math.cos(rad);
+  const ob = c * Math.sin(rad);
+  const l_ = l + 0.3963377774 * oa + 0.2158037573 * ob;
+  const m_ = l - 0.1055613458 * oa - 0.0638541728 * ob;
+  const s_ = l - 0.0894841775 * oa - 1.291485548 * ob;
+  const ll = l_ ** 3;
+  const mm = m_ ** 3;
+  const ss = s_ ** 3;
+  const r = linearToSrgb(4.0767416621 * ll - 3.3077115913 * mm + 0.2309699292 * ss);
+  const g = linearToSrgb(-1.2684380046 * ll + 2.6097574011 * mm - 0.3413193965 * ss);
+  const b = linearToSrgb(-0.0041960863 * ll - 0.7034186147 * mm + 1.707614701 * ss);
   return {
-    r: Number(m[1]),
-    g: Number(m[2]),
-    b: Number(m[3]),
-    a: m[4] === undefined ? 1 : Number(m[4]),
+    r: Math.max(0, Math.min(1, r)) * 255,
+    g: Math.max(0, Math.min(1, g)) * 255,
+    b: Math.max(0, Math.min(1, b)) * 255,
+    a,
   };
+}
+
+export function parseCssRgba(value: string): ParsedRgba | null {
+  const s = value.trim();
+  const m = RGBA_RE.exec(s);
+  if (m) {
+    return {
+      r: Number(m[1]),
+      g: Number(m[2]),
+      b: Number(m[3]),
+      a: m[4] === undefined ? 1 : Number(m[4]),
+    };
+  }
+  const srgb = COLOR_SRGB_RE.exec(s);
+  if (srgb) {
+    return {
+      r: Math.max(0, Math.min(1, Number(srgb[1]))) * 255,
+      g: Math.max(0, Math.min(1, Number(srgb[2]))) * 255,
+      b: Math.max(0, Math.min(1, Number(srgb[3]))) * 255,
+      a: srgb[4] === undefined ? 1 : Number(srgb[4]),
+    };
+  }
+  const ok = OKLCH_RE.exec(s);
+  if (ok) {
+    return oklchToRgba(Number(ok[1]), Number(ok[2]), Number(ok[3]), ok[4] === undefined ? 1 : Number(ok[4]));
+  }
+  return null;
 }
 
 /**
