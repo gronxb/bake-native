@@ -3,12 +3,102 @@
 use super::borrowed;
 use bake_core::{
     baked::{BakedError, load_baked_with_params},
-    doc::CommitStats,
+    doc::{CommitStats, HostCallbacks, VNextDoc},
+    node::Node,
+    style::AppliedBgImageSpec,
     style_keys::StyleKey,
     tags::Tag,
 };
-use bake_core::{doc::VNextDoc, node::Node};
-use std::ffi::c_char;
+use std::ffi::{c_char, c_void};
+
+type FontMetrics = unsafe extern "C" fn(*mut c_void, f32, u16, *mut f32, *mut f32, *mut f32) -> u8;
+type MotionEnd = unsafe extern "C" fn(*mut c_void, *mut Node, u8, *const u8, usize, f64);
+type BackgroundImage =
+    unsafe extern "C" fn(*mut c_void, *mut c_void, *const u8, usize, *const AppliedBgImageSpec);
+
+/// Install the context shared by styled text, baseline metrics and lifecycle hooks.
+/// The native vtable keeps its own context for ordinary shaping and view operations.
+/// # Safety
+/// Pass a live document or null. Serialize on its thread. Keep callbacks and ctx
+/// alive through replacement or free. Callbacks must not unwind, retain borrowed
+/// slices or reenter the document. Queue motion events until the tick returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_vnext_doc_set_hooks(
+    doc: *mut VNextDoc,
+    ctx: *mut c_void,
+    font_metrics: Option<FontMetrics>,
+    on_motion_end: Option<MotionEnd>,
+    set_background_image: Option<BackgroundImage>,
+) {
+    if let Some(doc) = doc.as_mut() {
+        doc.set_hooks(HostCallbacks {
+            ctx,
+            font_metrics,
+            on_motion_end,
+            set_background_image,
+            ..Default::default()
+        });
+    }
+}
+
+/// # Safety
+/// Pass a live vNext node or null and readable UTF-8 for len bytes.
+/// Serialize on the document thread without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_vnext_node_set_text(
+    node: *mut Node,
+    text: *const c_char,
+    len: usize,
+) {
+    if !node.is_null()
+        && !(*node).doc.is_null()
+        && let Some(value) = c_str_slice(text, len)
+    {
+        (*(*node).doc.cast::<VNextDoc>()).set_text(node, value);
+    }
+}
+
+/// # Safety
+/// Pass a live vNext node or null, serialized without reentry. Name and value
+/// must be readable UTF-8 for the given lengths. A null value clears the attribute.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_vnext_node_set_attr(
+    node: *mut Node,
+    name: *const c_char,
+    name_len: usize,
+    value: *const c_char,
+    len: usize,
+) {
+    if node.is_null() || (*node).doc.is_null() {
+        return;
+    }
+    let Some(name) = c_str_slice(name, name_len) else {
+        return;
+    };
+    let value = if value.is_null() {
+        None
+    } else {
+        let Some(text) = c_str_slice(value, len) else {
+            return;
+        };
+        Some(text)
+    };
+    (*(*node).doc.cast::<VNextDoc>()).set_attr(node, name, value);
+}
+
+/// # Safety
+/// Pass a live vNext parent and its child or null, serialized without reentry.
+/// Do not use borrowed handles after removal.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_vnext_node_remove(parent: *mut Node, child: *mut Node) {
+    if !parent.is_null()
+        && !child.is_null()
+        && !(*parent).doc.is_null()
+        && (*child).parent == parent
+    {
+        (*(*parent).doc.cast::<VNextDoc>()).remove_node(parent, child);
+    }
+}
 
 pub(super) unsafe fn c_str_slice<'a>(ptr: *const c_char, len: usize) -> Option<&'a str> {
     std::str::from_utf8(borrowed(ptr.cast(), len)?).ok()

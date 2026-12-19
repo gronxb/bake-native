@@ -137,6 +137,12 @@ extension BakeNativeRootView {
   }
 
   func handleKeyboardFrameChange(kbScreenRect: CGRect, duration: Double, curve: UInt = 7) {
+    if host.applyingPatch {
+      host.enqueueCommand { [weak self] in
+        self?.handleKeyboardFrameChange(kbScreenRect: kbScreenRect, duration: duration, curve: curve)
+      }
+      return
+    }
     let kbInSelf = convert(kbScreenRect, from: nil)
     let refMaxY = bounds.height > 0 ? bounds.maxY : viewportSize.height
     let overlap = BakeKeyboardAvoidanceLogic.computeOverlap(
@@ -230,6 +236,10 @@ extension BakeNativeRootView {
   }
 
   func handleKeyboardWillHide() {
+    if host.applyingPatch {
+      host.enqueueCommand { [weak self] in self?.handleKeyboardWillHide() }
+      return
+    }
     let duration = keyboardAnimation.0
     keyboardOverlap = 0
     overlayKeyboardPan = 0

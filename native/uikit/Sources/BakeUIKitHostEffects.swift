@@ -6,6 +6,21 @@ import Foundation
 import UIKit
 
 extension BakeUIKitHost {
+  static let backgroundImageHook: BakeVNextBackgroundImage = { ctx, ptr, bytes, count, spec in
+    MainActor.assumeIsolated {
+      guard let ctx, let ptr else { return }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let view = bakeMountedView(ptr)
+      let url = BakeVNextPayloads.string(bytes, count)
+      let style = spec?.pointee ?? bake_bg_image_spec()
+      if let box = view as? BakeView {
+        box.applyBackgroundImage(url: url, spec: style, bundleDirectory: host.bundleDirectory)
+      } else if let text = view as? BakeText {
+        text.applyBackgroundImage(url: url, spec: style, bundleDirectory: host.bundleDirectory)
+      }
+    }
+  }
+
   /// Syncs cached CSS paint effects (`box-shadow`, `outline`, `radial`/`conic` gradient, `filter`,
   /// `background-clip: padding-box`) and text extras (`font-family`, `font-synthesis`, `text-shadow`)
   /// from `bake-core` to mounted UIKit views after a commit.

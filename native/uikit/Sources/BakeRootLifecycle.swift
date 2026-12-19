@@ -36,8 +36,10 @@ extension BakeNativeRootView {
       NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
         let field = note.object as? UIView
         MainActor.assumeIsolated {
-          guard let self, let field, field.isDescendant(of: self) else { return }
-          self.avoidKeyboard(for: field)
+          self?.host.afterPatch { [weak self, weak field] in
+            guard let self, let field, field.isDescendant(of: self) else { return }
+            self.avoidKeyboard(for: field)
+          }
         }
       }
     }

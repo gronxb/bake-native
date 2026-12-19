@@ -131,6 +131,25 @@ extension BakeNativeRootView {
     }
   }
 
+  func currentSheetController() -> BakeSheetViewController {
+    if let presentedSheetVC { return presentedSheetVC }
+    let vc = BakeSheetViewController()
+    observeActivePress(in: vc.view, surface: .sheet)
+    vc.onUserDismiss = { [weak self, weak vc] in
+      guard let self, let vc, self.presentedSheetVC === vc else { return }
+      let sheetView = self.hoistedSheetView
+      sheetView?.isHidden = true
+      self.presentedSheetVC = nil
+      self.restoreHoistedSheet()
+      if let sheetView, let node = self.host.findNode(for: sheetView) {
+        self.host.onDispatchEvent?(node, "dismiss", 0, nil)
+      }
+      self.schedulePostCommitChromeSync()
+    }
+    presentedSheetVC = vc
+    return vc
+  }
+
   func syncOpenSheet(doc: OpaquePointer) {
     guard let sheetPtr = bake_vnext_doc_open_sheet_view(doc), window != nil else {
       teardownOpenSheet(animated: UIView.areAnimationsEnabled)
@@ -142,22 +161,7 @@ extension BakeNativeRootView {
       ? sheetView.bakeLayoutFrame
       : sheetView.frame
 
-    let sheetVC = presentedSheetVC ?? {
-      let vc = BakeSheetViewController()
-      observeActivePress(in: vc.view, surface: .sheet)
-      vc.onUserDismiss = { [weak self, weak sheetView] in
-        guard let self else { return }
-        sheetView?.isHidden = true
-        self.presentedSheetVC = nil
-        self.restoreHoistedSheet()
-        if let sheetView, let node = self.host.findNode(for: sheetView) {
-          self.host.onDispatchEvent?(node, "dismiss", 0, nil)
-        }
-        self.schedulePostCommitChromeSync()
-      }
-      presentedSheetVC = vc
-      return vc
-    }()
+    let sheetVC = currentSheetController()
 
     if hoistedSheetView !== sheetView {
       restoreHoistedSheet()

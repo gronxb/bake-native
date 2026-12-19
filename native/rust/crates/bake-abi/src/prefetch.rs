@@ -377,6 +377,20 @@ pub unsafe extern "C" fn bake_prefetch_store_on_error(store: *mut Store, id: u64
 
 /// # Safety
 /// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
+/// The abort callback runs synchronously for each unfinished discarded transport.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_prefetch_store_discard_unclaimed(store: *mut Store) {
+    let Some(store) = store.as_mut() else { return };
+    let ids = store.inner.discard_unclaimed();
+    if let Some(abort) = store.callbacks.abort {
+        for id in ids {
+            abort(store.callbacks.ctx, id);
+        }
+    }
+}
+
+/// # Safety
+/// Use a live store or null. Serialize without reentry and keep callbacks and context alive through free.
 /// Run before free. Abort and error callbacks may run synchronously.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_prefetch_store_invalidate_all(store: *mut Store) {

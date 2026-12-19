@@ -5,6 +5,21 @@ import UIKit
 extension BakeVNextUIKitHost {
   func create(kind: BakeHostNodeKind, customType: UInt32) -> UIView {
     if let services {
+      if UInt32(kind) == BAKE_HOST_CUSTOM || UInt32(kind) == BAKE_HOST_SWITCH {
+        switch customType {
+        case BAKE_CUSTOM_TYPE_HEADER: return services.createView(kind: BAKE_VIEW_KIND_HEADER)
+        case BAKE_CUSTOM_TYPE_TABBAR: return services.createView(kind: BAKE_VIEW_KIND_TABBAR)
+        case BAKE_CUSTOM_TYPE_DATE, BAKE_CUSTOM_TYPE_TIME, BAKE_CUSTOM_TYPE_DATETIME, BAKE_CUSTOM_TYPE_COLOR:
+          services.viewsCreated += 1
+          return BakeVNextPicker.create(customType)
+        default: break
+        }
+        if let subtype = Self.controlSubtype(customType) {
+          let control = services.createView(kind: BAKE_VIEW_KIND_CONTROL)
+          controlSubtypes.setObject(NSNumber(value: subtype), forKey: control)
+          return control
+        }
+      }
       switch UInt32(kind) {
       case BAKE_HOST_TEXT_INPUT: return BakeVNextLeaf()
       case BAKE_HOST_VIEW where customType == BAKE_CUSTOM_TYPE_CONTROL:
@@ -65,6 +80,19 @@ extension BakeVNextUIKitHost {
       default: return BakeView()
       }
     default: return BakeView()
+    }
+  }
+
+  // ControlKind codes from bake-core/controls.rs. The broad switch patch
+  // alone cannot distinguish a toggle from a checkbox or radio.
+  private static func controlSubtype(_ type: UInt32) -> UInt8? {
+    switch type {
+    case BAKE_CUSTOM_TYPE_CHECKBOX: return 2
+    case BAKE_CUSTOM_TYPE_RADIO: return 12
+    case BAKE_CUSTOM_TYPE_SELECT: return 4
+    case BAKE_CUSTOM_TYPE_PROGRESS: return 5
+    case BAKE_CUSTOM_TYPE_METER: return 7
+    default: return nil
     }
   }
 
@@ -158,6 +186,7 @@ extension BakeVNextUIKitHost {
   }
 
   static func transform(_ v: UIView, _ t: BakeTransform2D, _ ox: Float, _ oy: Float) {
+    (v as? BakeVNextLeaf)?.pendingTransform = (t, ox, oy)
     if let box = v as? BakeView {
       box.applyDirectTransform(t, ox: CGFloat(ox), oy: CGFloat(oy))
       return

@@ -193,8 +193,129 @@ fn feedback_matches_only_a_live_list_and_its_slot() {
         assert_eq!((*list).list_content_extent, Some((320., 990.)));
         assert_eq!((*slot).list_slot_row(), Some(3));
         assert_eq!(bake_core::node::list_slot_offset(slot), (9., 100.));
-        bake_vnext_doc_set_list_slot_layout(doc, list, (*slot).view, -1, 0., 0.);
+        let next = append(doc, Tag::List);
+        bake_vnext_node_insert(next, slot, null_mut());
+        // A late report from the first recycler must not restore its row or offset.
+        bake_vnext_doc_set_list_slot_layout(doc, list, (*slot).view, 3, 9., 100.);
+        assert_eq!(
+            (*slot).list_slot_binding,
+            bake_core::node::ListSlotBinding::Default
+        );
+        bake_vnext_doc_set_list_slot_layout(doc, next, (*slot).view, -1, 0., 0.);
         assert!(bake_core::node::is_list_slot_unbound(slot));
+        bake_vnext_doc_free(doc);
+    });
+}
+
+#[test]
+fn document_hooks_share_services_context_and_copy_completions_before_removal() {
+    use bake_core::style::AppliedBgImageSpec;
+    #[derive(Default)]
+    struct Log {
+        images: Vec<(usize, String, bool)>,
+        ended: Vec<(*mut Node, u8, String, f64)>,
+        fonts: usize,
+    }
+    unsafe extern "C" fn metrics(
+        ctx: *mut c_void,
+        _: f32,
+        _: u16,
+        a: *mut f32,
+        d: *mut f32,
+        h: *mut f32,
+    ) -> u8 {
+        (*ctx.cast::<Log>()).fonts += 1;
+        (*a, *d, *h) = (12., 4., 16.);
+        1
+    }
+    unsafe extern "C" fn image(
+        ctx: *mut c_void,
+        view: *mut c_void,
+        p: *const u8,
+        len: usize,
+        spec: *const AppliedBgImageSpec,
+    ) {
+        (*ctx.cast::<Log>()).images.push((
+            view as usize,
+            String::from_utf8_lossy(borrowed(p, len).unwrap()).into_owned(),
+            !spec.is_null(),
+        ));
+    }
+    unsafe extern "C" fn end(
+        ctx: *mut c_void,
+        node: *mut Node,
+        animation: u8,
+        p: *const u8,
+        len: usize,
+        ms: f64,
+    ) {
+        (*ctx.cast::<Log>()).ended.push((
+            node,
+            animation,
+            String::from_utf8_lossy(borrowed(p, len).unwrap()).into_owned(),
+            ms,
+        ));
+    }
+    let mut log = Log::default();
+    let mut mock = MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_vnext_doc_new(table, root);
+        bake_vnext_doc_set_hooks(
+            doc,
+            std::ptr::from_mut(&mut log).cast(),
+            Some(metrics),
+            Some(end),
+            Some(image),
+        );
+        assert_eq!((*doc).font_metrics(16., 400).unwrap().ascent, 12.);
+        assert_eq!(log.fonts, 1);
+        let view = append(doc, Tag::Div);
+        let text = append(doc, Tag::Text);
+        bake_vnext_node_set_text(text, c"123".as_ptr(), 3);
+        let css = "@keyframes fade { from { opacity:1 } to { opacity:0 } }
+            div { transition:opacity 100ms linear }
+            bake-text { animation:fade 200ms linear forwards }
+            div, bake-text { background-image:url(first.png) }";
+        (*doc).set_stylesheet("test", css);
+        (*doc).set_style(view, StyleKey::Opacity, 0.25, UNIT_POINT);
+        bake_vnext_doc_commit(doc, 320., 480.);
+        (*doc).set_style(view, StyleKey::Opacity, 0.75, UNIT_POINT);
+        bake_vnext_doc_commit(doc, 320., 480.);
+        bake_vnext_doc_tick_motion(doc, 0.);
+        bake_vnext_doc_tick_motion(doc, 250.);
+        assert_eq!(log.ended.len(), 2);
+        assert!(
+            log.ended.contains(&(view, 0, "opacity".into(), 100.)),
+            "{:?}",
+            log.ended
+        );
+        assert!(
+            log.ended.contains(&(text, 1, "fade".into(), 200.)),
+            "{:?}",
+            log.ended
+        );
+        (*doc).set_stylesheet("test", &css.replace("first.png", "second.png"));
+        bake_vnext_doc_commit(doc, 320., 480.);
+        (*doc).set_stylesheet("test", "");
+        bake_vnext_doc_commit(doc, 320., 480.);
+        for n in [view, text] {
+            let images: Vec<_> = log
+                .images
+                .iter()
+                .filter(|e| e.0 == (*n).view as usize)
+                .map(|e| (e.1.as_str(), e.2))
+                .collect();
+            assert_eq!(
+                images,
+                [("first.png", true), ("second.png", true), ("", false)]
+            );
+        }
+        for (node, ..) in log.ended.drain(..) {
+            bake_vnext_node_remove(bake_vnext_doc_root(doc), node);
+        }
+        bake_vnext_doc_commit(doc, 320., 480.);
+        assert!(bake_vnext_node_first_child(bake_vnext_doc_root(doc)).is_null());
         bake_vnext_doc_free(doc);
     });
 }

@@ -21,7 +21,11 @@ extension BakeA11yTraitFlags {
 
 extension BakeUIKitHost {
   func applyA11y(view: UIView, props: bake_a11y_props) {
-    let descriptor = BakeA11yDescriptor(props: props)
+    applyA11y(view: view, descriptor: BakeA11yDescriptor(props: props))
+  }
+
+  func applyA11y(view: UIView, descriptor: BakeA11yDescriptor, hint: String? = nil) {
+    view.accessibilityHint = hint
 
     view.accessibilityIdentifier = descriptor.hostViewIdentifier(
       isControlContainer: view is BakeControlContainer
@@ -37,12 +41,18 @@ extension BakeUIKitHost {
     // Native text inputs keep UIKit's native traits and value for XCUITest (`toHaveValue`).
     if let input = view as? BakeTextInput {
       input.applyA11yLabel(descriptor.label)
-      input.a11yError = bakeFieldErrorMessage(findNode(for: view))
+      resolveFieldError(afterBinding: input)
       return
     }
     if let ta = view as? BakeTextArea {
       ta.applyA11yLabel(descriptor.label)
-      ta.a11yError = bakeFieldErrorMessage(findNode(for: view))
+      resolveFieldError(afterBinding: ta)
+      return
+    }
+
+    if view is UIDatePicker || view is UIColorWell {
+      view.accessibilityLabel = descriptor.label
+      if let parent = view.superview { Self.openHeading(parent) }
       return
     }
 
@@ -75,6 +85,26 @@ extension BakeUIKitHost {
     // A heading that became a leaf before this button was made one would hide it.
     if descriptor.shouldOpenParentHeading(isAccessibilityElement: isLeafRole), let heading = view.superview {
       Self.openHeading(heading)
+    }
+  }
+
+  // A field without listeners has no handler binding. In that case verify the
+  // mounted handle itself, including on the initial commit before setHandlers runs.
+  private func resolveFieldError(afterBinding view: UIView) {
+    guard docPtr != nil else { return }
+    let key = ObjectIdentifier(view)
+    let pendingID = pendingBindings[key]?.1
+    let binding = pendingID == nil ? viewToNode[key].flatMap { handlerBinding($0) } : nil
+    enqueueCommand { [weak self, weak view] in
+      guard let self, let view, let doc = self.docPtr else { return }
+      if let binding, self.handlerBinding(binding.node) !== binding { return }
+      let node: OpaquePointer?
+      if let pendingID { node = bake_vnext_doc_node_by_id(doc, UInt64(pendingID)) }
+      else { node = self.findNode(for: view) }
+      guard let node, let ptr = bake_vnext_node_view(node), bakeMountedView(ptr) === view else { return }
+      let error = bakeFieldErrorMessage(node)
+      (view as? BakeTextInput)?.a11yError = error
+      (view as? BakeTextArea)?.a11yError = error
     }
   }
 

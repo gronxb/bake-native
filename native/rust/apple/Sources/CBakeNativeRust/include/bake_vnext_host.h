@@ -208,6 +208,13 @@ bake_commit_stats bake_vnext_doc_commit(BakeVNextDoc *, float w, float h);
 int32_t bake_vnext_doc_load_baked(BakeVNextDoc *, const uint8_t *, size_t);
 void bake_vnext_doc_set_environment(BakeVNextDoc *, uint8_t dark, float dpr, uint8_t rtl,
                                     const char *locale, size_t locale_len);
+/* Separate from BakeCHostVTable.ctx. Keep ctx and callbacks live through replacement
+ * or free. Copy borrowed inputs and dispatch motion events only after tick returns. */
+typedef uint8_t (*BakeVNextFontMetrics)(void *, float, uint16_t, float *, float *, float *);
+typedef void (*BakeVNextMotionEnd)(void *, bake_node *, uint8_t, const uint8_t *, size_t, double);
+typedef void (*BakeVNextBackgroundImage)(void *, void *, const uint8_t *, size_t, const bake_bg_image_spec *);
+void bake_vnext_doc_set_hooks(BakeVNextDoc *, void *ctx, BakeVNextFontMetrics,
+                              BakeVNextMotionEnd, BakeVNextBackgroundImage);
 void bake_vnext_doc_invalidate_font_metrics(BakeVNextDoc *);
 void bake_vnext_node_set_transform_direct(BakeVNextDoc *, bake_node *, const BakeTransform2D *,
                                           float ox, float oy);
@@ -242,6 +249,10 @@ uint8_t  bake_vnext_doc_dismiss_top_overlay(BakeVNextDoc *doc);
 bake_node *bake_vnext_node_create(BakeVNextDoc *doc, uint32_t kind);
 void     bake_vnext_node_set_style(bake_node *node, uint16_t key, double value, uint8_t unit);
 void     bake_vnext_node_set_intrinsic_size(bake_node *node, float w, float h);
+void     bake_vnext_node_set_text(bake_node *node, const char *text, size_t len);
+void     bake_vnext_node_set_attr(bake_node *node, const char *name, size_t name_len,
+                                  const char *value, size_t value_len);
+void     bake_vnext_node_remove(bake_node *parent, bake_node *child);
 void     bake_vnext_node_set_handlers(bake_node *node, uint32_t mask);
 void     bake_vnext_node_hide_overlay(bake_node *node);
 void     bake_vnext_node_insert(bake_node *parent, bake_node *child, bake_node *before);
@@ -336,6 +347,8 @@ void bake_prefetch_store_on_head(BakePrefetchStoreHandle *, uint64_t, const Bake
 void bake_prefetch_store_on_chunk(BakePrefetchStoreHandle *, uint64_t, const uint8_t *, size_t);
 void bake_prefetch_store_on_complete(BakePrefetchStoreHandle *, uint64_t);
 void bake_prefetch_store_on_error(BakePrefetchStoreHandle *, uint64_t, BakePrefetchBytes);
+/* Drops completed buffers and calls abort only for unfinished unclaimed requests. */
+void bake_prefetch_store_discard_unclaimed(BakePrefetchStoreHandle *);
 void bake_prefetch_store_invalidate_all(BakePrefetchStoreHandle *);
 
 #ifdef __cplusplus

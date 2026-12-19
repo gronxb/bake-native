@@ -34,6 +34,7 @@ final class BakeVNextUIKitHost {
   var startHTTP: ((BakeVNextPayloads.HTTP) -> Void)?
   var invokeModule: ((BakeVNextPayloads.Module) -> Void)?
   var bundleDirectory: URL?
+  let controlSubtypes = NSMapTable<UIView, NSNumber>.weakToStrongObjects()
   let slots = NSMapTable<UIView, BakeCollectionList>.weakToWeakObjects()
   let lists = NSHashTable<BakeCollectionList>.weakObjects()
   var stickyBindings: [ObjectIdentifier: StickyBinding] = [:]
@@ -100,7 +101,10 @@ final class BakeVNextUIKitHost {
         host(ctx).applying {
           guard let v = view(ptr), let visual else { return }
           let style = BakeVNextPayloads.visual(visual.pointee)
-          (v as? BakeVNextLeaf)?.visual = style
+          if let leaf = v as? BakeVNextLeaf {
+            leaf.visual = style
+            leaf.directOpacity = nil
+          }
           if let framed = v as? BakeFramedView { framed.applyVisual(style) }
           else { applyCommonVisual(v, style) }
         }
@@ -120,6 +124,7 @@ final class BakeVNextUIKitHost {
       guard let v = view(ptr) else { return }
       BakeVNextUIKitHost.withoutAnimations {
         if let box = v as? BakeView {
+          (box as? BakeVNextLeaf)?.directOpacity = opacity
           box.applyDirectOpacity(opacity)
         } else {
           v.layer.opacity = opacity
@@ -149,7 +154,13 @@ final class BakeVNextUIKitHost {
           guard let v = view(ptr), let patch else { return }
           if let control = v as? BakeControlContainer, let services = host(ctx).services,
              UInt32(patch.pointee.kind) != BAKE_HOST_CONTROL_ACTIVITY_INDICATOR {
-            services.queueControl(control, patch: patch.pointee)
+            if let kind = host(ctx).controlSubtypes.object(forKey: control)?.uint8Value {
+              let p = patch.pointee
+              control.applyControl(kind: kind, value: BakeVNextPayloads.string(p.value_ptr, p.value_len),
+                                   checked: p.checked != 0, disabled: p.disabled != 0, numericValue: p.numeric_value)
+            } else {
+              services.queueControl(control, patch: patch.pointee)
+            }
           } else if let leaf = v as? BakeVNextLeaf, let services = host(ctx).services {
             let kind = patch.pointee.multiline != 0 ? BAKE_VIEW_KIND_TEXTAREA : BAKE_VIEW_KIND_INPUT
             BakeVNextUIKitHost.control(leaf.mount(kind, using: services), patch.pointee)
@@ -227,10 +238,22 @@ final class BakeVNextUIKitHost {
         }
       }
     }
-    table.set_a11y = { _, ptr, props in
+    table.set_a11y = { ctx, ptr, props in
       MainActor.assumeIsolated {
-        guard let v = view(ptr), let props else { return }
-        BakeVNextUIKitHost.accessibility(v, props.pointee)
+        host(ctx).applying {
+          guard let v = view(ptr), let props = props?.pointee else { return }
+          guard let services = host(ctx).services else {
+            BakeVNextUIKitHost.accessibility(v, props)
+            return
+          }
+          let descriptor = BakeVNextPayloads.accessibility(props)
+          let hint = BakeVNextPayloads.string(props.hint_ptr, props.hint_len)
+          if let leaf = v as? BakeVNextLeaf {
+            leaf.pendingA11y = (descriptor, hint.isEmpty ? nil : hint)
+          } else {
+            services.applyA11y(view: v, descriptor: descriptor, hint: hint.isEmpty ? nil : hint)
+          }
+        }
       }
     }
     table.set_focus = { ctx, ptr, focused in

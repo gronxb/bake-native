@@ -162,14 +162,16 @@ final class BakePrefetchStore {
   var onClaimed: ((Int) -> Void)?
   var onPersistStorage: ((String, String) -> Void)?
   var tasks: [UInt64: Task<Void, Never>] = [:]
-  private var attachedTasks: Set<UInt64> = []
   private var graceExpired = false
   private lazy var bridge: BakePrefetchBridge = {
     let bridge = BakePrefetchBridge { [weak self] event in self?.enqueueEvent(event) }
     bridge.onAbort { [weak self] id in self?.tasks.removeValue(forKey: id)?.cancel() }
     return bridge
   }()
-  private var abortedStreamIds: Set<UInt32> = []
+  // Claim callbacks enqueue replay synchronously, even when there is no transport.
+  // An identity per claim also prevents old queued events reaching a reused ID.
+  private final class Delivery: Sendable {}
+  private var deliveries: [UInt32: Delivery] = [:]
   private var generation: UInt64 = 0
   private var graceWorkItem: DispatchWorkItem?
   private(set) var startedCount: Int = 0
@@ -355,17 +357,14 @@ final class BakePrefetchStore {
   func finishEntry(_ entry: UInt64, error: String?, aborted: Bool) {
     guard tasks.removeValue(forKey: entry) != nil else { return }
     bridge.finish(entry, error: error, aborted: aborted)
-    attachedTasks.remove(entry)
-    if graceExpired && attachedTasks.isEmpty { bridge.invalidate() }
   }
 
   private func enqueueEvent(_ event: OutgoingEvent) {
-    let expectedGen = generation
     let sid = event.streamId
+    guard let delivery = deliveries[sid] else { return }
     DispatchQueue.main.async { [weak self] in
       MainActor.assumeIsolated {
-        guard let self, self.generation == expectedGen else { return }
-        if self.abortedStreamIds.contains(sid) { return }
+        guard let self, self.deliveries[sid] === delivery else { return }
         switch event {
         case .open(let streamId, let head):
           self.dispatchEvent("HttpStream.open", [
@@ -380,12 +379,14 @@ final class BakePrefetchStore {
           let chunk: Any = binary ? data : String(decoding: data, as: UTF8.self)
           self.dispatchEvent("HttpStream.chunk", ["id": Int(streamId), "chunk": chunk])
         case .done(let streamId, let status, let aborted):
+          self.deliveries.removeValue(forKey: sid)
           self.dispatchEvent("HttpStream.done", [
             "id": Int(streamId),
             "status": status,
             "aborted": aborted,
           ])
         case .error(let streamId, let error, let aborted):
+          self.deliveries.removeValue(forKey: sid)
           self.dispatchEvent("HttpStream.error", [
             "id": Int(streamId),
             "error": error,
@@ -410,23 +411,23 @@ final class BakePrefetchStore {
     guard let canon = Self.canonicalizeUrl(url, allowHttp: true) else { return false }
     let normCreds = (credentials == "include" || credentials == "omit") ? credentials : "same-origin"
     let normBody = (body?.isEmpty == false) ? body : nil
-    guard !graceExpired, let task = bridge.claim(stream: streamId, method: upper, url: canon,
-        credentials: normCreds, body: normBody, headers: Self.normalizeHeaders(headers), binary: binary)
-    else { return false }
-    if task != 0 { attachedTasks.insert(task) }
-    abortedStreamIds.remove(streamId)
+    guard !graceExpired, deliveries[streamId] == nil else { return false }
+    deliveries[streamId] = Delivery()
+    guard bridge.claim(stream: streamId, method: upper, url: canon,
+        credentials: normCreds, body: normBody, headers: Self.normalizeHeaders(headers), binary: binary) != nil
+    else {
+      deliveries.removeValue(forKey: streamId)
+      return false
+    }
     claimedCount += 1
     onClaimed?(claimedCount)
     return true
   }
 
   func abort(streamId: UInt32) -> Bool {
+    guard deliveries.removeValue(forKey: streamId) != nil else { return false }
     let id = bridge.cancel(streamId)
-    guard id != 0 else { return false }
-    abortedStreamIds.insert(streamId)
-    tasks.removeValue(forKey: id)?.cancel()
-    attachedTasks.remove(id)
-    if graceExpired && attachedTasks.isEmpty { bridge.invalidate() }
+    if id != 0 { tasks.removeValue(forKey: id)?.cancel() }
     return true
   }
 
@@ -434,12 +435,11 @@ final class BakePrefetchStore {
     bridge.invalidate()
     for task in tasks.values { task.cancel() }
     tasks.removeAll()
-    attachedTasks.removeAll()
     graceExpired = false
     generation &+= 1
     graceWorkItem?.cancel()
     graceWorkItem = nil
-    abortedStreamIds.removeAll()
+    deliveries.removeAll()
     startedCount = 0
     claimedCount = 0
   }
@@ -457,11 +457,7 @@ final class BakePrefetchStore {
       MainActor.assumeIsolated {
         guard let self, self.generation == expectedGen else { return }
         self.graceExpired = true
-        for id in Array(self.tasks.keys) where !self.attachedTasks.contains(id) {
-          self.tasks.removeValue(forKey: id)?.cancel()
-          self.bridge.finish(id, error: nil, aborted: true)
-        }
-        if self.attachedTasks.isEmpty { self.bridge.invalidate() }
+        self.bridge.discardUnclaimed()
       }
     }
     graceWorkItem = item

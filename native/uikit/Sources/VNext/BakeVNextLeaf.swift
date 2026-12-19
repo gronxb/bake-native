@@ -3,14 +3,16 @@ import CBakeNativeRust
 import UIKit
 
 /// A stable retained handle for kinds whose concrete UIKit class is selected after create_view.
-/// Editors resolve on their first control patch. Header and tab bar nodes share a view kind and
-/// payload type, so their identity is read from the document once the commit returns.
+/// Editors resolve on their first control patch. Older hosts may also defer chrome.
 @MainActor
 final class BakeVNextLeaf: BakeView {
   var mounted: UIView?
   var visual: bake_applied_visual?
   var textStyle: bake_text_meta?
   var payload: String?
+  var pendingTransform: (BakeTransform2D, Float, Float)?
+  var directOpacity: Float?
+  var pendingA11y: (BakeA11yDescriptor, String?)?
 
   func mount(_ kind: UInt32, using host: BakeUIKitHost) -> UIView {
     if let mounted { return mounted }
@@ -18,12 +20,20 @@ final class BakeVNextLeaf: BakeView {
     mounted = target
     host.applyFrame(target, bakeLayoutFrame)
     if let visual { (target as? BakeFramedView)?.applyVisual(visual) }
+    if let directOpacity { target.layer.opacity = directOpacity }
+    if let (matrix, ox, oy) = pendingTransform {
+      BakeVNextUIKitHost.transform(target, matrix, ox, oy)
+    }
     if let textStyle {
       (target as? BakeTextInput)?.applyTextStyle(textStyle)
       (target as? BakeTextArea)?.applyTextStyle(textStyle)
     }
     if let payload { Self.apply(payload, to: target) }
+    if let (descriptor, hint) = pendingA11y {
+      host.applyA11y(view: target, descriptor: descriptor, hint: hint)
+    }
     self.payload = nil
+    pendingA11y = nil
     if let parent = superview {
       parent.insertSubview(target, belowSubview: self)
       removeFromSuperview()

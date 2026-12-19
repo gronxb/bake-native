@@ -151,8 +151,8 @@ extension BakeUIKitHost {
     if docPtr == nil { apply() } else { enqueueCommand(apply) }
   }
 
-  // Switch and custom patches omit the HTML control subtype. Copy the borrowed value now,
-  // then recover the subtype after binding the mounted view and leaving the Rust commit.
+  // Generic controls without a creation subtype need a document lookup after commit.
+  // Copy the borrowed value before leaving the patch callback.
   func queueControl(_ control: BakeControlContainer, patch: BakeControlPatch) {
     let value = BakeVNextPayloads.string(patch.value_ptr, patch.value_len)
     let disabled = patch.disabled != 0
@@ -196,7 +196,8 @@ extension BakeUIKitHost {
       let view = bakeMountedView(ptr)
       guard view === original || (original as? BakeVNextLeaf)?.mounted === view else { continue }
       setHandlers(view: view, node: node, mask: mask)
-      if view is BakeVNextInput || view is UISwitch || view is BakeVNextSlider {
+      if view is BakeVNextInput || view is UISwitch || view is BakeVNextSlider
+          || view is UIDatePicker || view is UIColorWell {
         nativeHost.bind(view, id: id, mask: mask)
       }
     }

@@ -150,6 +150,29 @@ fn replay_then_attach_forward_cancel_and_invalidate() {
         let canceled = bake_prefetch_store_start(store, &request);
         assert_eq!(bake_prefetch_store_claim(store, &request, 4), 2);
         assert_eq!(bake_prefetch_store_cancel_stream(store, 4), canceled);
+        let attached = bake_prefetch_store_start(store, &request);
+        assert_eq!(bake_prefetch_store_claim(store, &request, 6), 2);
+        let completed = bake_prefetch_store_start(store, &request);
+        bake_prefetch_store_on_head(store, completed, &response);
+        bake_prefetch_store_on_chunk(store, completed, b"unused".as_ptr(), 6);
+        bake_prefetch_store_on_complete(store, completed);
+        let unused = bake_prefetch_store_start(
+            store,
+            &Request {
+                canonical_url: "https://example.org/unused".into(),
+                method: "GET".into(),
+                ..Default::default()
+            },
+        );
+        assert_ne!(unused, 0);
+        bake_prefetch_store_discard_unclaimed(store);
+        bake_prefetch_store_discard_unclaimed(store);
+        assert_eq!(log.aborted, [unused]);
+        assert_eq!(bake_prefetch_store_claim(store, &request, 7), 0);
+        bake_prefetch_store_on_head(store, attached, &response);
+        bake_prefetch_store_on_complete(store, attached);
+        assert_eq!(log.events.last(), Some(&(6, b"end".to_vec())));
+        log.aborted.clear();
         let pending = bake_prefetch_store_start(store, &request);
         assert_eq!(bake_prefetch_store_claim(store, &request, 5), 2);
         bake_prefetch_store_invalidate_all(store);

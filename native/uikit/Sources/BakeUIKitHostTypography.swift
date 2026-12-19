@@ -119,10 +119,33 @@ extension BakeUIKitHost {
     return (fw, fh)
   }
 
-  /// Installs private Apple styled-text measurement and font-metrics callbacks (`@font-face` and
-  /// `font-variant-numeric`).
-  func installStyledTextCallbacks(doc: OpaquePointer?) {
-    guard let doc else { return }
+  func installDocumentHooks(doc: OpaquePointer) {
+    let metrics: BakeVNextFontMetrics = { ctx, size, weight, ascent, descent, height in
+      MainActor.assumeIsolated {
+        guard let ctx, let ascent, let descent, let height else { return 0 }
+        let services = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+        let font = bakeFont(size: CGFloat(size), weight: weight)
+        let m = BakeTextMeasure.metrics(font as CTFont, scale: Double(services.textScale))
+        ascent.pointee = Float(m.ascent)
+        descent.pointee = Float(m.descent)
+        height.pointee = Float(m.normalLineHeight)
+        return 1
+      }
+    }
+    let motion: BakeVNextMotionEnd = { ctx, node, animation, name, count, elapsed in
+      MainActor.assumeIsolated {
+        guard let ctx, let node else { return }
+        let services = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+        guard let binding = services.handlerBinding(node) else { return }
+        let event = animation != 0 ? "animationend" : "transitionend"
+        services.pendingMotionEnds.append((binding, event, elapsed, BakeVNextPayloads.string(name, count)))
+      }
+    }
+    bake_vnext_doc_set_hooks(doc, Unmanaged.passUnretained(self).toOpaque(), metrics, motion, Self.backgroundImageHook)
+    installStyledTextCallbacks(doc: doc)
+  }
+
+  private func installStyledTextCallbacks(doc: OpaquePointer) {
     let measureCb: bake_apple_styled_measure_fn = { ctx, famPtr, famLen, textPtr, textLen, fontSize, weight, italic, maxLines, maxW, fontVariantNumeric, outW, outH in
       MainActor.assumeIsolated {
         let famCSV = BakeCStringWriter.decodeUTF8(famPtr, length: famLen)

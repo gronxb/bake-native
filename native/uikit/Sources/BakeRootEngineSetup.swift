@@ -286,7 +286,7 @@ extension BakeNativeRootView {
     }
     if let doc {
       bake_vnext_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
-      host.installStyledTextCallbacks(doc: doc)
+      host.installDocumentHooks(doc: doc)
     }
     host.docPtr = doc
     syncEnvironment()
@@ -367,6 +367,10 @@ extension BakeNativeRootView {
   }
 
   func sendHostEventValue(_ name: String, payload: Any?) {
+    if host.applyingPatch {
+      host.enqueueCommand { [weak self] in self?.sendHostEventValue(name, payload: payload) }
+      return
+    }
     guard let rt = runtime else {
       pendingHostEvents.append((name, payload))
       return
@@ -453,6 +457,7 @@ extension BakeNativeRootView {
     CATransaction.setDisableActions(true)
     do {
       defer { CATransaction.commit() }
+      host.flushBindings()
       remaining = bake_vnext_doc_tick_motion(d, nowMs)
       syncFixedWrapperBackdropAlpha()
       if fitsContent {
@@ -469,6 +474,13 @@ extension BakeNativeRootView {
       motionDisplayLink?.invalidate()
       motionDisplayLink = nil
       schedulePostCommitChromeSync()
+    }
+    // Rust has released its mutable borrow. A listener can remove its own view,
+    // invalidate another binding or start a new animation during dispatch.
+    let ended = host.pendingMotionEnds
+    host.pendingMotionEnds.removeAll(keepingCapacity: true)
+    for (binding, type, elapsed, name) in ended where host.handlerBinding(binding.node) === binding {
+      host.onDispatchEvent?(binding.node, type, elapsed, name)
     }
     return remaining
   }

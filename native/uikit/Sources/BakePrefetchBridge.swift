@@ -178,6 +178,8 @@ final class BakePrefetchBridge {
     return bake_prefetch_store_cancel_stream(store, stream)
   }
 
+  func discardUnclaimed() { bake_prefetch_store_discard_unclaimed(store) }
+
   func invalidate() { bake_prefetch_store_invalidate_all(store) }
 }
 #endif

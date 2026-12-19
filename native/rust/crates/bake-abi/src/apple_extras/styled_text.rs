@@ -127,8 +127,13 @@ mod tests {
     use super::*;
     use bake_host::CHostVTable;
 
+    thread_local! {
+        static MEASURE_CTX: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        static METRICS_CTX: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
     unsafe extern "C" fn fake_measure(
-        _ctx: *mut c_void,
+        ctx: *mut c_void,
         _fam: *const c_char,
         _fam_len: usize,
         _text: *const c_char,
@@ -142,6 +147,7 @@ mod tests {
         out_w: *mut f32,
         out_h: *mut f32,
     ) -> bool {
+        MEASURE_CTX.set(ctx as usize);
         let factor = if (font_variant_numeric & (1 << 3)) != 0 {
             0.6
         } else {
@@ -153,7 +159,7 @@ mod tests {
     }
 
     unsafe extern "C" fn fake_metrics(
-        _ctx: *mut c_void,
+        ctx: *mut c_void,
         _fam: *const c_char,
         _fam_len: usize,
         font_size: f32,
@@ -163,10 +169,50 @@ mod tests {
         out_descent: *mut f32,
         out_normal_line_height: *mut f32,
     ) -> bool {
+        METRICS_CTX.set(ctx as usize);
         *out_ascent = font_size * 0.8;
         *out_descent = font_size * 0.2;
         *out_normal_line_height = font_size * 1.2;
         true
+    }
+
+    #[test]
+    fn layout_passes_service_context_to_both_styled_callbacks() {
+        use crate::vnext_host::*;
+        use bake_core::tags::Tag;
+        let mut mock = bake_host::MockHostConfig::new();
+        let root = mock.root_view().0 as *mut c_void;
+        let mut sentinel = 0u8;
+        let ctx = std::ptr::from_mut(&mut sentinel).cast();
+        mock.with_c_vtable(|table| unsafe {
+            let doc = bake_vnext_doc_new(table, root);
+            bake_vnext_doc_set_hooks(doc, ctx, None, None, None);
+            install_styled_text(doc, Some(fake_measure), Some(fake_metrics));
+            let row = bake_vnext_node_create(doc, Tag::Div as u32);
+            let label = bake_vnext_node_create(doc, Tag::Span as u32);
+            let small = bake_vnext_node_create(doc, Tag::Span as u32);
+            (*doc).set_stylesheet(
+                "test",
+                "div { display:flex; align-items:baseline }
+                span { font-family: Probe; font-size:20px; font-variant-numeric:tabular-nums }
+                .small { font-size:10px }",
+            );
+            bake_vnext_node_set_attr(small, c"class".as_ptr(), 5, c"small".as_ptr(), 5);
+            bake_vnext_node_insert(bake_vnext_doc_root(doc), row, std::ptr::null_mut());
+            for n in [label, small] {
+                bake_vnext_node_set_text(n, c"1234".as_ptr(), 4);
+                bake_vnext_node_insert(row, n, std::ptr::null_mut());
+            }
+            bake_vnext_doc_commit(doc, 320., 480.);
+            assert_eq!(MEASURE_CTX.get(), ctx as usize);
+            assert_eq!(METRICS_CTX.get(), ctx as usize);
+            let a = (*doc).node_rect(label);
+            let b = (*doc).node_rect(small);
+            assert_eq!((a.w, b.w), (48., 24.));
+            // The probe reports 0.8em ascent and 0.2em leading, half above.
+            assert_eq!(a.y + 18., b.y + 9.);
+            bake_vnext_doc_free(doc);
+        });
     }
 
     #[test]

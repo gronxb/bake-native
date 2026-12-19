@@ -318,6 +318,279 @@ final class BakeVNextUIKitHostTests: XCTestCase {
   }
 
   @MainActor
+  private func setA11y(_ table: BakeCHostVTable, _ ptr: UnsafeMutableRawPointer, role: UInt8) {
+    Array("Name".utf8).withUnsafeBufferPointer { label in
+      Array("field-id".utf8).withUnsafeBufferPointer { identifier in
+        var props = BakeResolvedA11y()
+        props.role = role
+        props.label_ptr = label.baseAddress
+        props.label_len = label.count
+        props.test_id_ptr = identifier.baseAddress
+        props.test_id_len = identifier.count
+        table.set_a11y?(table.ctx, ptr, &props)
+      }
+    }
+  }
+
+  @MainActor
+  func testFirstPatchKeepsEditorAndChromeState() throws {
+    let host = BakeUIKitHost()
+    defer { withExtendedLifetime(host) {} }
+    let table = host.nativeHost.makeVTable()
+    for subtype: UInt32 in [0, BAKE_CUSTOM_TYPE_HEADER, BAKE_CUSTOM_TYPE_TABBAR] {
+      let kind = subtype == 0 ? BAKE_HOST_TEXT_INPUT : BAKE_HOST_CUSTOM
+      let ptr = try XCTUnwrap(table.create_view?(table.ctx, UInt8(kind), subtype) ?? nil)
+      defer { table.release_view?(table.ctx, ptr) }
+      if subtype == BAKE_CUSTOM_TYPE_HEADER { XCTAssertTrue(bakeMountedView(ptr) is BakeHeaderView) }
+      if subtype == BAKE_CUSTOM_TYPE_TABBAR { XCTAssertTrue(bakeMountedView(ptr) is BakeTabBarView) }
+      table.set_frame?(table.ctx, ptr, 10, 20, 120, 80)
+      var visual = BakeResolvedVisual()
+      visual.opacity = 0.8
+      table.set_visual?(table.ctx, ptr, &visual)
+      var matrix = BakeTransform2D(a: 2, b: 0, c: 0, d: 3, tx: 4, ty: 5)
+      table.set_transform?(table.ctx, ptr, &matrix, 25, 75)
+      table.set_opacity_direct?(table.ctx, ptr, 0.4)
+      setA11y(table, ptr, role: 6)
+      if subtype == 0 {
+        var patch = BakeControlPatch()
+        table.set_control?(table.ctx, ptr, &patch)
+      }
+      let view = bakeMountedView(ptr)
+      XCTAssertEqual(view.layer.anchorPoint, CGPoint(x: 0.25, y: 0.75))
+      XCTAssertEqual(view.layer.transform.m11, 2)
+      XCTAssertEqual(view.layer.transform.m42, 5)
+      XCTAssertEqual(view.layer.opacity, 0.4)
+      XCTAssertEqual(view.accessibilityIdentifier, "field-id")
+    }
+  }
+
+  @MainActor
+  func testFirstDocumentCommitTransformsConcreteEditorsAndChrome() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    bake_vnext_doc_set_external_chrome(doc, 0, 0)
+    var matrix = BakeTransform2D(a: 2, b: 0, c: 0, d: 3, tx: 4, ty: 5)
+    let nodes = try [UInt32(6), 55, 66, 67].map { tag in
+      let node = try XCTUnwrap(bake_vnext_node_create(doc, tag))
+      bake_vnext_node_insert(bake_vnext_doc_root(doc), node, nil)
+      bake_vnext_node_set_transform_direct(doc, node, &matrix, 25, 75)
+      return node
+    }
+    _ = bake_vnext_doc_commit(doc, 320, 480)
+    let views = try nodes.map { bakeMountedView(try XCTUnwrap(bake_vnext_node_view($0))) }
+    XCTAssertTrue(views[0] is BakeTextInput)
+    XCTAssertTrue(views[1] is BakeTextArea)
+    XCTAssertTrue(views[2] is BakeHeaderView)
+    XCTAssertTrue(views[3] is BakeTabBarView)
+    for view in views {
+      XCTAssertEqual(view.layer.anchorPoint, CGPoint(x: 0.25, y: 0.75))
+      XCTAssertEqual(view.layer.transform.m11, 2)
+      XCTAssertEqual(view.layer.transform.m42, 5)
+    }
+  }
+
+  @MainActor
+  func testNativeControlsAndHeadingKeepAccessibleChildren() throws {
+    let host = BakeUIKitHost()
+    defer { withExtendedLifetime(host) {} }
+    let table = host.nativeHost.makeVTable()
+    for subtype in BAKE_CUSTOM_TYPE_CHECKBOX...BAKE_CUSTOM_TYPE_METER {
+      let kind = subtype <= BAKE_CUSTOM_TYPE_RADIO ? BAKE_HOST_SWITCH : BAKE_HOST_CUSTOM
+      let ptr = try XCTUnwrap(table.create_view?(table.ctx, UInt8(kind), subtype) ?? nil)
+      defer { table.release_view?(table.ctx, ptr) }
+      let control = try XCTUnwrap(bakeMountedView(ptr) as? BakeControlContainer)
+      var patch = BakeControlPatch()
+      patch.checked = 1
+      table.set_control?(table.ctx, ptr, &patch)
+      setA11y(table, ptr, role: 7)
+      if subtype <= BAKE_CUSTOM_TYPE_RADIO {
+        XCTAssertEqual(control.accessibilityIdentifier, "field-id")
+        XCTAssertEqual(control.accessibilityLabel, "Name")
+      } else {
+        XCTAssertNil(control.accessibilityIdentifier)
+        XCTAssertTrue(control.subviews.contains { $0.accessibilityIdentifier == "field-id" })
+      }
+    }
+    let heading = BakeView(), button = BakeView()
+    heading.addSubview(button)
+    setA11y(table, Unmanaged.passUnretained(heading).toOpaque(), role: 4)
+    XCTAssertTrue(heading.isAccessibilityElement)
+    setA11y(table, Unmanaged.passUnretained(button).toOpaque(), role: 1)
+    XCTAssertFalse(heading.isAccessibilityElement)
+    XCTAssertNil(heading.accessibilityLabel)
+    XCTAssertTrue(button.isAccessibilityElement)
+  }
+
+  @MainActor
+  func testPickerSubtypesUseNativeControlsAndKeepTheirValues() throws {
+    let host = BakeUIKitHost()
+    defer { withExtendedLifetime(host) {} }
+    let table = host.nativeHost.makeVTable()
+    for (subtype, value) in [(BAKE_CUSTOM_TYPE_DATE, "2026-03-08"), (BAKE_CUSTOM_TYPE_TIME, "02:30"),
+                             (BAKE_CUSTOM_TYPE_DATETIME, "2026-03-08T02:30"), (BAKE_CUSTOM_TYPE_COLOR, "#11aabb")] {
+      let ptr = try XCTUnwrap(table.create_view?(table.ctx, UInt8(BAKE_HOST_CUSTOM), subtype) ?? nil)
+      defer { table.release_view?(table.ctx, ptr) }
+      let control = try XCTUnwrap(bakeMountedView(ptr) as? UIControl)
+      Array(value.utf8).withUnsafeBufferPointer { bytes in
+        var patch = BakeControlPatch()
+        patch.value_ptr = bytes.baseAddress
+        patch.value_len = bytes.count
+        table.set_control?(table.ctx, ptr, &patch)
+      }
+      setA11y(table, ptr, role: 57)
+      XCTAssertEqual(control.accessibilityIdentifier, "field-id")
+      XCTAssertEqual(BakeVNextPicker.value(control), value)
+      var events: [String] = []
+      host.nativeHost.onEvent = { _, name, _, payload in
+        XCTAssertEqual(payload as? String, value)
+        events.append(name)
+      }
+      host.nativeHost.bind(control, id: 1, mask: UInt32(BAKE_HANDLER_INPUT | BAKE_HANDLER_CHANGE))
+      control.sendActions(for: .valueChanged)
+      XCTAssertEqual(events, ["input", "change"])
+    }
+  }
+
+  @MainActor
+  func testFieldErrorsResolveAfterCommitAndRespectBindingIdentity() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    let parent = try XCTUnwrap(bake_vnext_doc_root(doc))
+    let error = try XCTUnwrap(bake_vnext_node_create(doc, 1))
+    bake_vnext_node_set_text(error, "Required", 8)
+    bake_vnext_node_set_attr(error, "id", 2, "err", 3)
+    bake_vnext_node_insert(parent, error, nil)
+    for tag: UInt32 in [6, 55] { // TextInput, textarea
+      let node = try XCTUnwrap(bake_vnext_node_create(doc, tag))
+      bake_vnext_node_set_handlers(node, 1)
+      bake_vnext_node_set_attr(node, "aria-label", 10, "Name", 4)
+      bake_vnext_node_set_attr(node, "aria-invalid", 12, "true", 4)
+      bake_vnext_node_set_attr(node, "aria-errormessage", 17, "err", 3)
+      bake_vnext_node_insert(parent, node, nil)
+      _ = bake_vnext_doc_commit(doc, 320, 480)
+      let view = bakeMountedView(try XCTUnwrap(bake_vnext_node_view(node)))
+      func message() -> String? {
+        (view as? BakeTextInput)?.a11yError ?? (view as? BakeTextArea)?.a11yError
+      }
+      XCTAssertNil(message())
+      root.host.flushPendingListUpdates()
+      XCTAssertEqual(message(), "Required")
+      bake_vnext_node_set_attr(node, "placeholder", 11, "New", 3)
+      bake_vnext_node_set_attr(node, "aria-invalid", 12, "false", 5)
+      _ = bake_vnext_doc_commit(doc, 320, 480)
+      XCTAssertEqual(view.accessibilityLabel, "Name")
+      let binding = try XCTUnwrap(root.host.handlerBinding(node))
+      root.host.handlerBindings[node] = BakeUIKitHost.HandlerBinding(node)
+      root.host.flushPendingListUpdates()
+      XCTAssertEqual(message(), "Required")
+      root.host.handlerBindings[node] = binding
+      bake_vnext_node_remove(parent, node)
+    }
+  }
+
+  @MainActor
+  func testMotionListenersCanRemoveTheirOwnNodes() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    let parent = try XCTUnwrap(bake_vnext_doc_root(doc))
+    let box = try XCTUnwrap(bake_vnext_node_create(doc, 11))
+    let text = try XCTUnwrap(bake_vnext_node_create(doc, 1))
+    bake_vnext_node_set_text(text, "123", 3)
+    let css = """
+      @keyframes fade { from { opacity:1 } to { opacity:0 } }
+      div { transition:opacity 100ms linear }
+      bake-text { animation:fade 200ms linear forwards }
+      """
+    XCTAssertEqual(bake_vnext_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    bake_vnext_node_set_handlers(box, UInt32(BAKE_HANDLER_TRANSITION))
+    bake_vnext_node_set_handlers(text, UInt32(BAKE_HANDLER_ANIMATION))
+    for node in [box, text] { bake_vnext_node_insert(parent, node, nil) }
+    bake_vnext_node_set_style(box, 51, 0.25, UInt8(BAKE_UNIT_POINT))
+    _ = bake_vnext_doc_commit(doc, 320, 480)
+    bake_vnext_node_set_style(box, 51, 0.75, UInt8(BAKE_UNIT_POINT))
+    _ = bake_vnext_doc_commit(doc, 320, 480)
+    var events: [String] = []
+    root.host.onDispatchEvent = { node, type, ms, name in
+      events.append(type + "-" + String(Int(ms)) + "-" + (name as? String ?? ""))
+      bake_vnext_node_remove(parent, node)
+      _ = bake_vnext_doc_commit(doc, 320, 480)
+    }
+    root.handleMotionTick(nowMs: 0)
+    XCTAssertTrue(events.isEmpty)
+    root.handleMotionTick(nowMs: 250)
+    XCTAssertEqual(events.sorted(), ["animationend-200-fade", "transitionend-100-opacity"])
+    XCTAssertNil(bake_vnext_node_first_child(parent))
+  }
+
+  @MainActor
+  func testCSSBackgroundImagesInstallReplaceAndClear() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    let nodes = try [UInt32(11), 1].map { tag in
+      try XCTUnwrap(bake_vnext_node_create(doc, tag))
+    }
+    bake_vnext_node_set_text(nodes[1], "123", 3)
+    for node in nodes { bake_vnext_node_insert(bake_vnext_doc_root(doc), node, nil) }
+    var old: [BakeDecodedImage] = []
+    for width in [1, 2, 0] {
+      var css = ""
+      if width != 0 {
+        let size = CGSize(width: CGFloat(width), height: 1)
+        let data = UIGraphicsImageRenderer(size: size).pngData { ctx in
+          ctx.fill(CGRect(origin: .zero, size: size))
+        }
+        css = "div, bake-text { background-image:url('data:image/png;base64," + data.base64EncodedString() + "') }"
+      }
+      XCTAssertEqual(bake_vnext_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+      _ = bake_vnext_doc_commit(doc, 320, 480)
+      for (index, node) in nodes.enumerated() {
+        let view = bakeMountedView(try XCTUnwrap(bake_vnext_node_view(node)))
+        let layers = view.subviews.compactMap { $0 as? BakeBgImageLayerView }
+        XCTAssertEqual(layers.count, width == 0 ? 0 : 1)
+        if width == 0 { continue }
+        let image = try XCTUnwrap(layers.first?.decoded)
+        if width == 1 { old.append(image) }
+        else { XCTAssertFalse(image === old[index]) }
+      }
+    }
+  }
+
+  @MainActor
+  func testReusedSheetDismissesCurrentViewAndIgnoresStaleController() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    let node = try XCTUnwrap(bake_vnext_node_create(doc, 0))
+    bake_vnext_node_insert(bake_vnext_doc_root(doc), node, nil)
+    _ = bake_vnext_doc_commit(doc, 320, 480)
+    let current = bakeMountedView(try XCTUnwrap(bake_vnext_node_view(node)))
+    let original = UIView()
+    root.hoistedSheetView = original
+    let vc = root.currentSheetController()
+    root.hoistedSheetView = current
+    XCTAssertTrue(root.currentSheetController() === vc)
+    var dismissed: [OpaquePointer] = []
+    root.host.onDispatchEvent = { target, type, _, _ in
+      XCTAssertEqual(type, "dismiss")
+      dismissed.append(target)
+    }
+    vc.onUserDismiss?()
+    XCTAssertFalse(original.isHidden)
+    XCTAssertTrue(current.isHidden)
+    XCTAssertEqual(dismissed, [node])
+    let next = root.currentSheetController()
+    root.hoistedSheetView = original
+    vc.onUserDismiss?()
+    XCTAssertTrue(root.presentedSheetVC === next)
+    XCTAssertFalse(original.isHidden)
+    XCTAssertEqual(dismissed, [node])
+  }
+
+  @MainActor
   func testDocumentUsesCopiedCallbacksAndBorrowsRoot() throws {
     let owner = BakeVNextUIKitHost()
     let root = UIView()
