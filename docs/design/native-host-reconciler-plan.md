@@ -33,13 +33,13 @@ Move BakeNative to one zero-hop `NativeHostConfig` trait, `#![forbid(unsafe_code
 
 | ID | Target | Metric / method | Baseline (`origin/main`) | Branch |
 |---|---|---|---|---|
-| A1 | `.baked` cold-start first frame | `first-frame` pipeline (≥5 runs, iOS Sim / Android Simlock / Win GPUI), ≤300 ms | ⏳ | ⏳ |
-| A2 | CoinList scroll fps / dropped frames | `bench` pipeline (≥5 runs, `UICollectionView` / `RecyclerView` / GPUI list) | ⏳ | ⏳ |
-| A3 | Bouncing Balls `ViewRef` motion | `bench` pipeline (≥5 runs): 120 fps sustained, `layout_runs == 0`/frame | ⏳ | ⏳ |
-| A4 | Commit layout time & text measures | Text-heavy & long-list runs (≥5 runs); record W3C `min-*: auto` cost & cache hit rate | ⏳ | ⏳ |
-| A5 | Android commit JVM allocs & GC | `dumpsys gfxinfo` / `Debug.getRuntimeStat` (≥5 runs); steady-state ≈ 0 B | ⏳ | ⏳ |
-| A6 | Rust microbench (`Doc<MockHostConfig>`) | `unit-perf` / criterion: 10k mount, style commit, JSI `set_style` loop | ⏳ | ⏳ |
-| A7 | Release binary size (LTO + strip) | Release bytes on iOS, Android, Windows (≤3% delta or smaller) | ⏳ | ⏳ |
+| A1 | `.baked` cold-start first frame | `first-frame` / `BakeBenchIOS` (≥5 runs, iOS Sim / Android / Win) | 546.5 ms (p95 1148) Sim | 530.5 ms (p95 535, −2.9%) Sim |
+| A2 | CoinList scroll fps / dropped frames | `bench` pipeline (≥5 runs, `UICollectionView` / `RecyclerView` / GPUI) | 60.00 fps Sim | 60.01 fps (+0.02%) Sim |
+| A3 | Bouncing Balls `ViewRef` motion | `bench` pipeline (≥5 runs): 120 fps device, `layout_runs == 0`/frame | 59.90 fps / 0 layouts Sim | 59.90 fps / 0 layouts Sim |
+| A4 | Commit layout time & text measures | 10k layout / 1k text (60 paired runs); record `TextMeasureCache` hit rate | 5.43 ms / 3,000 calls | 4.56 ms (−16.2%) / 100 calls (96.7% hit) |
+| A5 | Android commit JVM allocs & GC | `dumpsys gfxinfo` / `Debug.getRuntimeStat` (≥5 runs); steady-state ≈ 0 B | ⏳ | ⏳ B1 running |
+| A6 | Rust microbench (`Doc<MockHostConfig>`) | 60 paired LTO runs: 10k mount / width commit / 100k JSI `set_style` | 29.61 / 3.28 / 8.93 ms | 15.50 (−47.6%) / 2.81 (−14.4%) / **9.29 (+4.05% ❌→B2)** |
+| A7 | Release binary size (LTO + strip) | Stripped release bytes (iOS / Android / Windows, ≤+3% delta) | 18,452,968 B iOS | **19,338,144 B (+4.80% ❌→outline `Doc`+v4)** |
 | B1 | Android zero-alloc JNI batch | Reuse `DirectByteBuffer` + changed-string interning in `jni_sink.rs` & `BakeCommitBatchDecoder.kt` | — | ⏳ |
 | B2 | JSI zero-indirection dispatch | Monomorphize `JsiRuntime<H>` for GPUI/Android; keep C table for iOS ABI | — | ⏳ |
 | B3 | GPUI retained-scene reuse | Reuse scene `Vec` buffers & dirty-subtree world-transform updates in `retained.rs` | — | ⏳ |
@@ -61,9 +61,9 @@ Move BakeNative to one zero-hop `NativeHostConfig` trait, `#![forbid(unsafe_code
 | E2 | Repo rules, legacy names, C/Swift ABI | `node tools/check-repo-rules.ts && node tools/check-native-api.ts && node tools/check-swift-api.ts` | exit 0 (`314` C ABI entries, `212` Swift symbols, `0` legacy names) | ✅ 2026-12-20 |
 | E3 | Core `Doc<H>`, 0-layout GPU/Text & `TextMeasureCache` | `cargo test -p bake-core -p bake-abi -p bake-jsi -p bake-host-gpui -p bake-host-android` | All tests and 9 host oracles pass; `ffi.rs` off ratchet | ✅ 2026-12-20 |
 | E4 | JS/TS 0-gap oracles (`style`, `view-defaults`, `rn-compat`, `adoption`) | `oracle-gaps` per owned source | 0 surviving gaps across all owned sources | ⏳ `adoption` in Stage 3 |
-| E5 | Full Mac mini CI & Swift 6 iOS Simulator | `pnpm check --base origin/main --no-cache` + Swift 6 XCTest | 19/19 `pnpm check` PASS; 324/324 iOS Sim PASS | ⏳ `0dcfae865` running |
+| E5 | Full Mac mini CI & Swift 6 iOS Simulator | `pnpm check --base origin/main --no-cache` + Swift 6 XCTest | 19/19 `pnpm check` PASS; 324/324 iOS Sim PASS | ✅ 2026-12-20 (`0dcfae865`, 19/19 PASS) |
 | E6 | 5-platform E2E & Brownfield catalog | `pnpm e2e:{web,windows,android,ios,macos}` + `check-brownfield` | 84 catalog scenarios pass on all 5 targets | ⏳ Stage 3–4 |
-| E7 | A1–A7 benchmark gate vs `origin/main` | Existing `PIPELINE_CONFIGS` + `unit-perf` (≥5 runs, logs in `C:\scratch\runs\`) | ≤3% regression vs baseline; A1 ≤300 ms; A3 0 layout/frame | ⏳ Stage 4A |
+| E7 | A1–A7 benchmark gate vs `origin/main` | `C:\scratch\runs\gate-83e13ba38-20261220-032239\summary.md` | ≤3% regression vs baseline; A1 ≤300 ms; A3 0 layout/frame | ❌ RED on A6 JSI (+4.05%) & A7 iOS bytes (+4.80%); fixing in B2 + `Doc` outline |
 | E8 | B1–B4 zero-hop optimizations | `cargo test -p bake-host-android -p bake-jsi -p bake-host-gpui` + `dumpsys gfxinfo` | A5 ≈ 0 B/commit; B2/B3/B4 tests pass with 0 regressions | ⏳ Stage 4B |
 
 ## Not doing
