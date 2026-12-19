@@ -57,7 +57,7 @@ export function Toaster({ children }: Part) {
     <>
       {children}
       {notice && (
-        <div role="status" className="fixed inset-x-5 top-5 z-50 rounded-xl bg-primary p-4 text-white shadow-lg">
+        <div role="status" className="absolute inset-x-5 top-5 z-50 rounded-xl bg-primary p-4 text-white shadow-lg">
           <p className="font-semibold">{notice.title}</p>
           <p>{notice.description}</p>
           <button className="absolute right-3 top-3 p-2" onClick={() => show(undefined)}>

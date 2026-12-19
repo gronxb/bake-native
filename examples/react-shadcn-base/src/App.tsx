@@ -28,7 +28,7 @@ export default function App() {
   if (gallery) return <Gallery close={() => showGallery(false)} />;
   const nav = { page, project, navigate, open };
   return (
-    <div className="flex w-full">
+    <div className="relative flex min-h-screen w-full flex-row">
       {wide && <Rail {...nav} />}
       <div className="min-w-0 flex-1">
         <header

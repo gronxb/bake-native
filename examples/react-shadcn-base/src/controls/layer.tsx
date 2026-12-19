@@ -44,7 +44,7 @@ export function Content({ children, className, 'aria-label': label }: Part) {
       open
       aria-label={label}
       onClose={() => layer.set(false)}
-      className="fixed inset-0 m-auto max-h-[90vh] w-[90%] max-w-sm overflow-y-auto rounded-2xl border bg-card p-0 text-foreground shadow-xl"
+      className="absolute inset-0 m-auto max-h-[90vh] w-[90%] max-w-sm overflow-y-auto rounded-2xl border bg-card p-0 text-foreground shadow-xl"
     >
       <div className={cn('flex flex-col gap-3 p-5', className)}>{children}</div>
     </dialog>
@@ -94,7 +94,7 @@ export function DrawerContent({ children }: Part) {
   return (
     <dialog
       open
-      className="fixed inset-x-0 bottom-0 top-auto m-0 w-full rounded-t-2xl bg-card p-5"
+      className="absolute inset-x-0 bottom-0 top-auto m-0 w-full rounded-t-2xl bg-card p-5"
       onClose={() => layer.set(false)}
     >
       {children}
@@ -111,13 +111,13 @@ export function SheetContent({ children, side = 'right' }: Part & { side?: 'left
     </div>
   );
   const className = cn(
-    'fixed inset-y-0 m-0 h-full w-4/5 overflow-y-auto bg-card p-5',
+    'absolute inset-y-0 m-0 h-full w-4/5 overflow-y-auto bg-card p-5',
     side === 'left' ? 'left-0 right-auto' : 'right-0 left-auto',
   );
   if (import.meta.env.BAKE_TARGET === 'windows' || import.meta.env.BAKE_TARGET === 'mac') {
     return (
       <div
-        className="fixed inset-0 z-50 bg-black/30"
+        className="absolute inset-0 z-50 bg-black/30"
         role="dialog"
         aria-modal="true"
         onClick={(e) => {

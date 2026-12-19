@@ -1,7 +1,9 @@
-@import "tailwindcss" source(none);
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
-@source not inline("table table-cell table-row table-caption transform border-dashed data-[state=idle]:border-dashed group-data-[state=uploading]/attachment:shimmer group-data-[state=processing]/attachment:shimmer running data-[status=running]:*:data-[slot=trace-title]:shimmer scroll-fade-x");
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+
+/* These names occur in identifiers and element names, not utility classes. */
+@source not inline("table transform filter running");
 
 /* The native compiler only needs the variants used by the studio. Browser-only utilities ship in collection/styles.css. */
 @source "./components/ui/button-variants.ts";
@@ -12,8 +14,8 @@
 @source "./controls";
 @source "./collection";
 @source "./gallery";
-@source "./components/ui/{alert,aspect-ratio,attachment,breadcrumb,empty,field,input-group,input,item,kbd,label,native-select,pagination,skeleton,spinner,table,textarea,trace}.tsx";
-@source "./components/ui/{card,badge,button,separator,button-group,message,marker}.tsx";
+@source "./components/ui/{alert,aspect-ratio,attachment,breadcrumb,empty,field,input-group,item,kbd,label,native-select,skeleton,spinner,textarea,trace}.tsx";
+@source "./components/ui/{card,badge,separator,button-group,message,marker}.tsx";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -131,12 +133,20 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
-    }
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--border);
+  }
+
+  /* Match Tailwind's row direction on hosts where views default to columns. */
+  .flex {
+    flex-direction: row;
+  }
+
   body {
-    @apply bg-background text-foreground;
-    }
-  html {
-    @apply font-sans;
-    }
+    @apply bg-background text-foreground font-sans;
+  }
 }
