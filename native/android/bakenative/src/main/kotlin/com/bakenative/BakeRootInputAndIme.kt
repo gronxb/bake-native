@@ -492,6 +492,7 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
     // A press no element with pointer handlers sent reaches the page root's node (the
     // document's pointerdown listeners), after the elements had it.
     host.routePagePointerDown(ev)
+    if (activated) activePress.flushDown()
     if (ev.actionMasked == MotionEvent.ACTION_UP) {
         val prevFocused = imeState.tapDownFocusedEdit
         val wasTap = imeState.tapOutsideTracker.consumeWasTap()

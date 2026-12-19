@@ -292,14 +292,21 @@ impl<B: CssBackend> CssEngine<B> {
         Some((index, std::mem::take(&mut self.relational_keys_stale)))
     }
 
-    /// Skip touch hit testing on pages whose selectors cannot observe a press.
-    pub(crate) fn tests_active(&self) -> bool {
-        let scoped = self.scopes.iter().flat_map(|s| [&s.window, &s.modal]);
-        [&self.window, &self.modal]
-            .into_iter()
-            .chain(scoped)
-            .flatten()
-            .any(|b| b.resolver.invalidation().tests_state(ElementState::ACTIVE))
+    /// Do not claim a native touch merely because the UA sheet styles active links.
+    pub(crate) unsafe fn tests_active(&self, mut node: *const Node) -> bool {
+        while !node.is_null() {
+            let cx = StyleContext {
+                modal: unsafe { (*node).element_state.contains(ElementState::MODAL) },
+                scope: unsafe { self.scope_of(node) },
+            };
+            if let Some((resolver, _)) = self.pick(cx)
+                && resolver.invalidation().may_test_active(super::NodeCssHandle(node))
+            {
+                return true;
+            }
+            node = unsafe { (*node).parent };
+        }
+        false
     }
 
     /// True when any active stylesheet rule is inside an `@container` block.

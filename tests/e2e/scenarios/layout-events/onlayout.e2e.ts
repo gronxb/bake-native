@@ -9,6 +9,13 @@ test(
     await expect(screen.getByText('Press widths 0/0')).toBeVisible();
     await screen.getByRole('button', 'Probe active').tap();
     await expect(screen.getByText('Press widths 208/144')).toBeVisible();
+    await expect(screen.getByText('Pointer up width 144')).toBeVisible();
+    // A tap at the center starts outside the new :active box. The original target still
+    // receives pointerdown, and its listener observes the smaller frame.
+    await expect(screen.getByText('Shrunk width 0')).toBeVisible();
+    const { x, y, width, height } = await screen.getByRole('button', 'Shrink').boundingBox();
+    await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
+    await expect(screen.getByText('Shrunk width 64')).toBeVisible();
   },
 );
 

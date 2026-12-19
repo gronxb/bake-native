@@ -5,6 +5,23 @@ use bake_css::ElementState;
 use std::ptr::null_mut;
 
 #[test]
+fn a_touch_that_matches_neither_an_author_rule_nor_the_ua_link_rule_is_not_claimed() {
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks::default(), null_mut());
+        doc.load_stylesheet("div { width: 100px; height: 60px } .other:active { color: red }");
+        let target = doc.create_node(Tag::Div);
+        let root = doc.root;
+        doc.insert_node(root, target, null_mut());
+        doc.commit(320.0, 640.0);
+        let f = doc.node_rect(target);
+        assert_eq!(doc.hit_test(f.x + 1.0, f.y + 1.0), target);
+        assert!(!doc.set_touch_active(f.x + 1.0, f.y + 1.0, true));
+        assert!(doc.input.active.is_null());
+        assert!(!doc.set_touch_active(0.0, 0.0, false));
+    }
+}
+
+#[test]
 fn touch_activates_the_hit_and_ancestors_without_handlers_and_releases_outside() {
     unsafe {
         let mut doc = Doc::new(HostCallbacks::default(), null_mut());

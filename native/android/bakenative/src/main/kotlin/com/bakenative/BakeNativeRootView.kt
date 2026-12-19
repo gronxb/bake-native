@@ -151,14 +151,15 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     internal val devState = RootDevState()
     internal val imeState = RootImeState(tapTouchSlopPx)
-    internal val activePress = BakeActivePress(tapTouchSlopPx) { x, y, down ->
+    internal val activePress = BakeActivePress(tapTouchSlopPx, commit = {
         val h = nativeHandle
-        val changed = h != 0L && nativeSetTouchActive(h, x, y, down)
-        if (changed) {
+        if (h != 0L) {
             jniCommit(h, viewportWDp, viewportHDp, density)
             onAfterNativeMutation()
         }
-        changed
+    }) { x, y, down ->
+        val h = nativeHandle
+        h != 0L && nativeSetTouchActive(h, x, y, down)
     }
     internal val modalState = ModalOverlayState()
     internal val sheetState = SheetOverlayState()
@@ -405,6 +406,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         scrimView.translationZ = 1000f * density
         addView(scrimView)
         host.onDispatchEventFlags = { nodePtr, type, payload, extra ->
+            if (type == "pointerdown") activePress.flushDown()
             val h = nativeHandle
             if (h != 0L) {
                 if (!hermesStarted) {

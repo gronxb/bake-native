@@ -6,17 +6,28 @@ package com.bakenative
  */
 internal class BakeActivePress(
     slopPx: Int,
+    private val commit: () -> Unit,
     private val update: (xDp: Float, yDp: Float, down: Boolean) -> Boolean,
 ) {
     private val drag = BakeTapOutsideTracker(slopPx)
     private var primary: Int? = null
+    private var pending = false
 
     fun down(id: Int, rawX: Float, rawY: Float, xDp: Float, yDp: Float): Boolean {
         clear()
         if (!update(xDp, yDp, true)) return false
         primary = id
+        pending = true
         drag.onDown(rawX, rawY)
         return true
+    }
+
+    // Allow Android to choose the original target before :active can resize or hide it.
+    // Flush before its pointerdown listener, or after native dispatch for CSS-only presses.
+    fun flushDown() {
+        if (!pending) return
+        pending = false
+        commit()
     }
 
     fun move(rawX: Float, rawY: Float) {
@@ -30,6 +41,7 @@ internal class BakeActivePress(
     fun clear() {
         if (primary == null) return
         primary = null
-        update(0f, 0f, false)
+        pending = false
+        if (update(0f, 0f, false)) commit()
     }
 }

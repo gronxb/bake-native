@@ -9,20 +9,24 @@ class BakeActivePressTest {
     @Test
     fun primaryDownAndReleaseOnlyWithoutAHandler() {
         val calls = mutableListOf<Triple<Float, Float, Boolean>>()
-        val press = BakeActivePress(8) { x, y, down -> calls.add(Triple(x, y, down)) }
+        var commits = 0
+        val press = BakeActivePress(8, { commits++ }) { x, y, down -> calls.add(Triple(x, y, down)) }
         assertTrue(press.down(5, 24f, 40f, 12f, 20f))
+        press.flushDown()
+        assertEquals(1, commits)
         press.move(30f, 46f)
         press.up(6)
         assertEquals(listOf(Triple(12f, 20f, true)), calls)
         press.up(5)
         press.clear()
+        assertEquals(2, commits)
         assertEquals(listOf(Triple(12f, 20f, true), Triple(0f, 0f, false)), calls)
     }
 
     @Test
     fun aDragOrCancelClearsOnceAndAnUnmatchedDownDoesNotKeepInput() {
         val sequence = mutableListOf<Boolean>()
-        val press = BakeActivePress(8) { x, _, down ->
+        val press = BakeActivePress(8, {}) { x, _, down ->
             sequence.add(down)
             x >= 0f
         }
@@ -37,5 +41,23 @@ class BakeActivePressTest {
         assertFalse(press.down(3, 10f, 10f, -5f, 5f))
         press.up(3)
         assertEquals(listOf(true, false, true, false, true), sequence)
+    }
+
+    @Test
+    fun shrinkingAButtonCannotChangeTheOriginalDownTarget() {
+        var width = 144f
+        var active = false
+        val press = BakeActivePress(8, { width = if (active) 48f else 144f }) { _, _, down ->
+            active = down
+            true
+        }
+        val x = 100f
+        assertTrue(press.down(0, x, 8f, x, 8f))
+        assertTrue(x < width) // Native dispatch picks the button.
+        press.flushDown()
+        assertEquals(48f, width) // The pointerdown listener sees the new size.
+        press.flushDown()
+        press.clear()
+        assertEquals(144f, width)
     }
 }

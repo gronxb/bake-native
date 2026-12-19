@@ -59,9 +59,7 @@ extension BakeNativeRootView {
       self.lightDismissOpenAtStart = self.doc.flatMap { bake_doc_light_dismiss_target($0, nil) }
     }
     addGestureRecognizer(lightDismissTap)
-    addGestureRecognizer(BakeActivePressGesture { [weak self] point in
-      self?.updateActivePress(at: point)
-    })
+    addGestureRecognizer(activePressGesture)
 
     // A hovering pointer (iPad trackpad or mouse, Mac Catalyst): the node under it, for the
     // boundary events. A touch has no hover; the renderer enters and leaves around its press.

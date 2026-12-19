@@ -39,6 +39,12 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish() }
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish() }
 
+  /// A descendant recognizer can run before this observer on release or scroll takeover.
+  /// Clear only the original contact, so a second finger cannot release the first.
+  func releaseIfPrimary(_ touch: UITouch) {
+    if primary == ObjectIdentifier(touch) { clear() }
+  }
+
   private func finish() {
     clear()
     if state == .possible { state = .failed }
