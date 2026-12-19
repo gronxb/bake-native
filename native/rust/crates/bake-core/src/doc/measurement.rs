@@ -149,8 +149,8 @@ impl<H: NativeHostConfig> Doc<H> {
         Measurement {
             hooks: self.hooks,
             host: &mut self.host,
-            cache: &mut self.text_cache,
-            dpr: self.dpr,
+            cache: &mut self.core.text_cache,
+            dpr: self.core.dpr,
         }
     }
 

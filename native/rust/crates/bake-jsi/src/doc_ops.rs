@@ -1,8 +1,8 @@
-//! Synchronous document operations for Hermes. Only the context is erased. Each table
-//! dispatches directly into one concrete Doc<H> on the document thread.
+//! Hermes calls the offset-zero DocCore directly. The table only dispatches work
+//! requiring a concrete host, including immediate updates to already mounted views.
 
 use crate::{BakeJsiRuntimeRaw, JsiEnvC};
-use bake_core::doc::{CommitStats, Doc};
+use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate};
 use bake_core::node::Node;
 use bake_core::style::Transform2D;
 use bake_core::style_keys::StyleKey;
@@ -33,64 +33,36 @@ type Ctx = *mut c_void;
 /// access without reentry, and supply valid, aligned borrowed buffers for each call.
 #[repr(C)]
 pub struct JsiDocOps {
-    pub init_viewport: unsafe extern "C" fn(Ctx, f32, f32),
-    pub is_live: unsafe extern "C" fn(Ctx, *mut Node) -> u8,
-    pub root: unsafe extern "C" fn(Ctx) -> *mut Node,
-    pub font_scale: unsafe extern "C" fn(Ctx) -> f32,
-    pub create: unsafe extern "C" fn(Ctx, u8) -> *mut Node,
-    pub create_custom: unsafe extern "C" fn(Ctx, u32) -> *mut Node,
-    pub register_custom: unsafe extern "C" fn(Ctx, *const u8, usize) -> u32,
-    pub stylesheet: unsafe extern "C" fn(Ctx, *const u8, usize, *const u8, usize) -> i32,
     pub commit_current: unsafe extern "C" fn(Ctx, *mut CommitStats) -> u8,
-    pub measure_font_text:
-        unsafe extern "C" fn(Ctx, *const u8, usize, u8, *const u8, usize, f32, u16, *mut f32),
-    pub set_style: unsafe extern "C" fn(Ctx, *mut Node, u16, f64, u8),
     pub try_translate: unsafe extern "C" fn(Ctx, *mut Node, f64, f64) -> u8,
     pub transform_direct: unsafe extern "C" fn(Ctx, *mut Node, *const Transform2D) -> u8,
     pub opacity_direct: unsafe extern "C" fn(Ctx, *mut Node, f32),
     pub set_string: unsafe extern "C" fn(Ctx, *mut Node, u8, *const u8, usize),
-    pub set_custom_floats: unsafe extern "C" fn(Ctx, *mut Node, *const f32, usize) -> u8,
-    pub set_attr: unsafe extern "C" fn(Ctx, *mut Node, *const u8, usize, *const u8, usize, u8),
-    pub set_handlers: unsafe extern "C" fn(Ctx, *mut Node, u32),
-    pub insert: unsafe extern "C" fn(Ctx, *mut Node, *mut Node, *mut Node),
-    pub remove: unsafe extern "C" fn(Ctx, *mut Node, *mut Node),
-    pub clear: unsafe extern "C" fn(Ctx, *mut Node),
-    pub geometry: unsafe extern "C" fn(Ctx, *mut Node, u8, *mut f32),
-    pub computed_style:
-        unsafe extern "C" fn(Ctx, *mut Node, *const u8, usize, *mut u8, usize) -> usize,
     pub focus: unsafe extern "C" fn(Ctx, *mut Node, u8, u8),
     pub scroll_to: unsafe extern "C" fn(Ctx, *mut Node, f32, f32, u8),
-    pub overlay: unsafe extern "C" fn(Ctx, *mut Node, u8, u8, *mut Node),
+    pub publish_background: unsafe extern "C" fn(Ctx, *mut Node),
+    pub publish_custom_floats: unsafe extern "C" fn(Ctx, *mut Node),
+    pub reparent: unsafe extern "C" fn(Ctx, *mut Node, *mut Node, *mut Node),
+    pub remove_child: unsafe extern "C" fn(Ctx, *mut Node, *mut Node),
+    pub clear_children: unsafe extern "C" fn(Ctx, *mut Node),
+    pub hide_overlay: unsafe extern "C" fn(Ctx, *mut Node),
 }
 
 pub const fn ops_for<H: NativeHostConfig>() -> &'static JsiDocOps {
     &JsiDocOps {
-        init_viewport: init_viewport::<H>,
-        is_live: is_live::<H>,
-        root: root::<H>,
-        font_scale: font_scale::<H>,
-        create: create::<H>,
-        create_custom: create_custom::<H>,
-        register_custom: register_custom::<H>,
-        stylesheet: stylesheet::<H>,
         commit_current: commit_current::<H>,
-        measure_font_text: measure_font_text::<H>,
-        set_style: set_style::<H>,
         try_translate: try_translate::<H>,
         transform_direct: transform_direct::<H>,
         opacity_direct: opacity_direct::<H>,
         set_string: set_string::<H>,
-        set_custom_floats: set_custom_floats::<H>,
-        set_attr: set_attr::<H>,
-        set_handlers: set_handlers::<H>,
-        insert: insert::<H>,
-        remove: remove::<H>,
-        clear: clear::<H>,
-        geometry: geometry::<H>,
-        computed_style: computed_style::<H>,
         focus: focus::<H>,
         scroll_to: scroll_to::<H>,
-        overlay: overlay::<H>,
+        publish_background: publish_background::<H>,
+        publish_custom_floats: publish_custom_floats::<H>,
+        reparent: reparent::<H>,
+        remove_child: remove_child::<H>,
+        clear_children: clear_children::<H>,
+        hide_overlay: hide_overlay::<H>,
     }
 }
 
@@ -130,8 +102,13 @@ unsafe fn utf8<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     std::str::from_utf8(std::slice::from_raw_parts(ptr, len)).ok()
 }
 
-unsafe fn live<H: NativeHostConfig>(doc: &Doc<H>, node: *mut Node) -> bool {
+unsafe fn live(doc: &DocCore, node: *mut Node) -> bool {
     !node.is_null() && doc.owns_node(node) && !(*node).removed
+}
+
+unsafe fn core_owner<'a>(ctx: Ctx, node: *mut Node) -> Option<&'a mut DocCore> {
+    let doc = ctx.cast::<DocCore>().as_mut()?;
+    live(doc, node).then_some(doc)
 }
 
 unsafe fn owner<'a, H: NativeHostConfig>(ctx: Ctx, node: *mut Node) -> Option<&'a mut Doc<H>> {
@@ -139,8 +116,9 @@ unsafe fn owner<'a, H: NativeHostConfig>(ctx: Ctx, node: *mut Node) -> Option<&'
     live(doc, node).then_some(doc)
 }
 
-unsafe extern "C" fn init_viewport<H: NativeHostConfig>(ctx: Ctx, w: f32, h: f32) {
-    if let Some(doc) = ctx.cast::<Doc<H>>().as_mut()
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_init_viewport(ctx: Ctx, w: f32, h: f32) {
+    if let Some(doc) = ctx.cast::<DocCore>().as_mut()
         && doc.viewport_w == 0.
         && doc.viewport_h == 0.
         && w.is_finite()
@@ -153,41 +131,50 @@ unsafe extern "C" fn init_viewport<H: NativeHostConfig>(ctx: Ctx, w: f32, h: f32
     }
 }
 
-unsafe extern "C" fn is_live<H: NativeHostConfig>(ctx: Ctx, node: *mut Node) -> u8 {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_is_live(ctx: Ctx, node: *mut Node) -> u8 {
     u8::from(
-        ctx.cast::<Doc<H>>()
+        ctx.cast::<DocCore>()
             .as_ref()
             .is_some_and(|doc| live(doc, node)),
     )
 }
 
-unsafe extern "C" fn root<H: NativeHostConfig>(ctx: Ctx) -> *mut Node {
-    ctx.cast::<Doc<H>>().as_ref().map_or(null_mut(), |d| d.root)
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_root(ctx: Ctx) -> *mut Node {
+    ctx.cast::<DocCore>()
+        .as_ref()
+        .map_or(null_mut(), |d| d.root)
 }
 
-unsafe extern "C" fn font_scale<H: NativeHostConfig>(ctx: Ctx) -> f32 {
-    ctx.cast::<Doc<H>>().as_ref().map_or(1., |d| d.font_scale)
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_font_scale(ctx: Ctx) -> f32 {
+    ctx.cast::<DocCore>().as_ref().map_or(1., |d| d.font_scale)
 }
 
-unsafe extern "C" fn create<H: NativeHostConfig>(ctx: Ctx, kind: u8) -> *mut Node {
-    let (Some(doc), Some(tag)) = (ctx.cast::<Doc<H>>().as_mut(), Tag::from_u32(kind.into())) else {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_create(ctx: Ctx, kind: u8) -> *mut Node {
+    let (Some(doc), Some(tag)) = (ctx.cast::<DocCore>().as_mut(), Tag::from_u32(kind.into()))
+    else {
         return null_mut();
     };
     doc.create_node(tag)
 }
 
-unsafe extern "C" fn create_custom<H: NativeHostConfig>(ctx: Ctx, id: u32) -> *mut Node {
-    ctx.cast::<Doc<H>>()
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_create_custom(ctx: Ctx, id: u32) -> *mut Node {
+    ctx.cast::<DocCore>()
         .as_mut()
         .map_or(null_mut(), |d| d.create_custom_node(id))
 }
 
-unsafe extern "C" fn register_custom<H: NativeHostConfig>(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_register_custom(
     ctx: Ctx,
     name: *const u8,
     len: usize,
 ) -> u32 {
-    let Some(doc) = ctx.cast::<Doc<H>>().as_mut() else {
+    let Some(doc) = ctx.cast::<DocCore>().as_mut() else {
         return 0;
     };
     utf8(name, len)
@@ -195,14 +182,15 @@ unsafe extern "C" fn register_custom<H: NativeHostConfig>(
         .map_or(0, |s| doc.register_custom_view(s))
 }
 
-unsafe extern "C" fn stylesheet<H: NativeHostConfig>(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_stylesheet(
     ctx: Ctx,
     key: *const u8,
     key_len: usize,
     css: *const u8,
     len: usize,
 ) -> i32 {
-    let Some(doc) = ctx.cast::<Doc<H>>().as_mut() else {
+    let Some(doc) = ctx.cast::<DocCore>().as_mut() else {
         return 1;
     };
     let (Some(key), Some(css)) = (utf8(key, key_len), utf8(css, len)) else {
@@ -227,7 +215,8 @@ unsafe extern "C" fn commit_current<H: NativeHostConfig>(ctx: Ctx, out: *mut Com
     u8::from(!doc.motion.is_empty())
 }
 
-unsafe extern "C" fn measure_font_text<H: NativeHostConfig>(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_measure_font_text(
     ctx: Ctx,
     families: *const u8,
     families_len: usize,
@@ -238,7 +227,7 @@ unsafe extern "C" fn measure_font_text<H: NativeHostConfig>(
     weight: u16,
     out: *mut f32,
 ) {
-    let (Some(doc), Some(out)) = (ctx.cast::<Doc<H>>().as_mut(), out.as_mut()) else {
+    let (Some(doc), Some(out)) = (ctx.cast::<DocCore>().as_mut(), out.as_mut()) else {
         return;
     };
     *out = doc.measure_font_text(
@@ -250,16 +239,27 @@ unsafe extern "C" fn measure_font_text<H: NativeHostConfig>(
     );
 }
 
-unsafe extern "C" fn set_style<H: NativeHostConfig>(
+/// Returns one when a live view needs an immediate background update.
+///
+/// # Safety
+/// The runtime must own ctx and keep the node handle alive through the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_set_style(
     ctx: Ctx,
     node: *mut Node,
     key: u16,
     value: f64,
     unit: u8,
-) {
-    if let (Some(doc), Some(key)) = (owner::<H>(ctx, node), StyleKey::from_u16(key)) {
-        doc.set_style(node, key, value, unit);
+) -> u8 {
+    // A BakeNodeState retains this allocation through the call. Unlike arbitrary
+    // pointers passed to is_live, it can be checked without a registry lookup.
+    if node.is_null() || (*node).doc != ctx {
+        return 0;
     }
+    let (Some(doc), Some(key)) = (ctx.cast::<DocCore>().as_mut(), StyleKey::from_u16(key)) else {
+        return 0;
+    };
+    u8::from(doc.update_style(node, key, value, unit))
 }
 
 unsafe extern "C" fn try_translate<H: NativeHostConfig>(
@@ -307,13 +307,14 @@ unsafe extern "C" fn set_string<H: NativeHostConfig>(
     }
 }
 
-unsafe extern "C" fn set_custom_floats<H: NativeHostConfig>(
-    ctx: Ctx,
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_set_custom_floats(
+    handle: JsiDocHandle,
     node: *mut Node,
     ptr: *const f32,
     len: usize,
 ) -> u8 {
-    let Some(doc) = owner::<H>(ctx, node) else {
+    let Some(doc) = core_owner(handle.ctx, node) else {
         return 0;
     };
     let data = if len == 0 {
@@ -323,10 +324,18 @@ unsafe extern "C" fn set_custom_floats<H: NativeHostConfig>(
     } else {
         std::slice::from_raw_parts(ptr, len)
     };
-    u8::from(doc.set_custom_floats(node, data))
+    match doc.update_custom_floats(node, data) {
+        FloatUpdate::Deferred => 0,
+        FloatUpdate::Unchanged => 1,
+        FloatUpdate::Publish => {
+            ((*handle.ops).publish_custom_floats)(handle.ctx, node);
+            1
+        }
+    }
 }
 
-unsafe extern "C" fn set_attr<H: NativeHostConfig>(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_set_attr(
     ctx: Ctx,
     node: *mut Node,
     name: *const u8,
@@ -335,7 +344,7 @@ unsafe extern "C" fn set_attr<H: NativeHostConfig>(
     value_len: usize,
     is_null: u8,
 ) {
-    let Some(doc) = owner::<H>(ctx, node) else {
+    let Some(doc) = core_owner(ctx, node) else {
         return;
     };
     let Some(key) = utf8(name, name_len).filter(|s| !s.is_empty()) else {
@@ -352,19 +361,21 @@ unsafe extern "C" fn set_attr<H: NativeHostConfig>(
     doc.set_attr(node, key, value);
 }
 
-unsafe extern "C" fn set_handlers<H: NativeHostConfig>(ctx: Ctx, node: *mut Node, mask: u32) {
-    if let Some(doc) = owner::<H>(ctx, node) {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_set_handlers(ctx: Ctx, node: *mut Node, mask: u32) {
+    if let Some(doc) = core_owner(ctx, node) {
         doc.set_handlers(node, mask);
     }
 }
 
-unsafe extern "C" fn insert<H: NativeHostConfig>(
-    ctx: Ctx,
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_insert(
+    handle: JsiDocHandle,
     parent: *mut Node,
     child: *mut Node,
     before: *mut Node,
 ) {
-    let Some(doc) = owner::<H>(ctx, parent) else {
+    let Some(doc) = core_owner(handle.ctx, parent) else {
         return;
     };
     if !live(doc, child)
@@ -384,25 +395,36 @@ unsafe extern "C" fn insert<H: NativeHostConfig>(
             ancestor = (*ancestor).parent;
         }
     }
-    doc.insert_node(parent, child, before);
+    if (*child).parent.is_null() {
+        doc.link_child(parent, child, before);
+    } else {
+        ((*handle.ops).reparent)(handle.ctx, parent, child, before);
+    }
 }
 
-unsafe extern "C" fn remove<H: NativeHostConfig>(ctx: Ctx, parent: *mut Node, child: *mut Node) {
-    if let Some(doc) = owner::<H>(ctx, parent)
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_remove(
+    handle: JsiDocHandle,
+    parent: *mut Node,
+    child: *mut Node,
+) {
+    if let Some(doc) = core_owner(handle.ctx, parent)
         && live(doc, child)
         && (*child).parent == parent
     {
-        doc.remove_node(parent, child);
+        ((*handle.ops).remove_child)(handle.ctx, parent, child);
     }
 }
 
-unsafe extern "C" fn clear<H: NativeHostConfig>(ctx: Ctx, parent: *mut Node) {
-    if let Some(doc) = owner::<H>(ctx, parent) {
-        doc.clear_children(parent);
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_clear(handle: JsiDocHandle, parent: *mut Node) {
+    if core_owner(handle.ctx, parent).is_some() {
+        ((*handle.ops).clear_children)(handle.ctx, parent);
     }
 }
 
-unsafe extern "C" fn geometry<H: NativeHostConfig>(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_geometry(
     ctx: Ctx,
     node: *mut Node,
     query: u8,
@@ -411,7 +433,7 @@ unsafe extern "C" fn geometry<H: NativeHostConfig>(
     if out.is_null() {
         return;
     }
-    let Some(doc) = owner::<H>(ctx, node) else {
+    let Some(doc) = core_owner(ctx, node) else {
         return;
     };
     let values = match query {
@@ -428,7 +450,8 @@ unsafe extern "C" fn geometry<H: NativeHostConfig>(
     out.cast::<[f32; 4]>().write(values);
 }
 
-unsafe extern "C" fn computed_style<H: NativeHostConfig>(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_computed_style(
     ctx: Ctx,
     node: *mut Node,
     prop: *const u8,
@@ -436,7 +459,7 @@ unsafe extern "C" fn computed_style<H: NativeHostConfig>(
     buf: *mut u8,
     cap: usize,
 ) -> usize {
-    let value = match (owner::<H>(ctx, node), utf8(prop, len)) {
+    let value = match (core_owner(ctx, node), utf8(prop, len)) {
         (Some(doc), Some(key)) => doc.computed_style_prop(node, key),
         _ => String::new(),
     };
@@ -479,14 +502,15 @@ unsafe extern "C" fn scroll_to<H: NativeHostConfig>(
     }
 }
 
-unsafe extern "C" fn overlay<H: NativeHostConfig>(
-    ctx: Ctx,
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_overlay(
+    handle: JsiDocHandle,
     node: *mut Node,
     action: u8,
     light_dismiss: u8,
     source: *mut Node,
 ) {
-    let Some(doc) = owner::<H>(ctx, node) else {
+    let Some(doc) = core_owner(handle.ctx, node) else {
         return;
     };
     if !doc.is_connected(node) || (!source.is_null() && !doc.is_connected(source)) {
@@ -495,7 +519,40 @@ unsafe extern "C" fn overlay<H: NativeHostConfig>(
     match action {
         0 => doc.show_popover_from(node, light_dismiss != 0, source),
         1 => doc.show_modal(node),
-        2 => doc.hide_overlay(node),
+        2 => ((*handle.ops).hide_overlay)(handle.ctx, node),
         _ => {}
     }
+}
+
+unsafe extern "C" fn publish_background<H: NativeHostConfig>(ctx: Ctx, node: *mut Node) {
+    (*ctx.cast::<Doc<H>>()).publish_background(node);
+}
+
+unsafe extern "C" fn publish_custom_floats<H: NativeHostConfig>(ctx: Ctx, node: *mut Node) {
+    (*ctx.cast::<Doc<H>>()).publish_custom_floats(node);
+}
+
+unsafe extern "C" fn reparent<H: NativeHostConfig>(
+    ctx: Ctx,
+    parent: *mut Node,
+    child: *mut Node,
+    before: *mut Node,
+) {
+    (*ctx.cast::<Doc<H>>()).insert_node(parent, child, before);
+}
+
+unsafe extern "C" fn remove_child<H: NativeHostConfig>(
+    ctx: Ctx,
+    parent: *mut Node,
+    child: *mut Node,
+) {
+    (*ctx.cast::<Doc<H>>()).remove_node(parent, child);
+}
+
+unsafe extern "C" fn clear_children<H: NativeHostConfig>(ctx: Ctx, node: *mut Node) {
+    (*ctx.cast::<Doc<H>>()).clear_children(node);
+}
+
+unsafe extern "C" fn hide_overlay<H: NativeHostConfig>(ctx: Ctx, node: *mut Node) {
+    (*ctx.cast::<Doc<H>>()).hide_overlay(node);
 }

@@ -7,7 +7,7 @@ fn align4(n: usize) -> usize {
 
 /// Binary `.baked` writer (used by pre-baking tools and Rust<->JS byte-identity cross-check tests).
 pub fn encode_baked_from_doc(
-    doc: &Doc<impl bake_host::NativeHostConfig>,
+    doc: &DocCore,
     css_source: &str,
     flags: u16,
     hbc_identity: u64,

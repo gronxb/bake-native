@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     unsafe fn sticky_scrollport(&self, mut parent: *mut Node) -> ((f32, f32), [f32; 4]) {
         while !parent.is_null() && !(*parent).is_root {
             let n = &*parent;
@@ -12,7 +12,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         ((self.viewport_w, self.viewport_h), [0.0; 4])
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn apply_tree(
         &mut self,
         node: *mut Node,

@@ -348,8 +348,8 @@ pub unsafe extern "C" fn bake_native_doc_set_canvas_presenter(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_set_viewport(doc: *mut NativeDoc, w: f32, h: f32) {
     if !doc.is_null() {
-        (*doc).viewport_w = w;
-        (*doc).viewport_h = h;
+        (*doc).core.viewport_w = w;
+        (*doc).core.viewport_h = h;
     }
 }
 
@@ -390,8 +390,8 @@ pub unsafe extern "C" fn bake_native_doc_commit_current(
     if doc.is_null() {
         return;
     }
-    let w = (*doc).viewport_w;
-    let h = (*doc).viewport_h;
+    let w = (*doc).core.viewport_w;
+    let h = (*doc).core.viewport_h;
     let stats = (*doc).commit(w, h);
     if !out.is_null() {
         *out = stats;
@@ -467,7 +467,7 @@ pub unsafe extern "C" fn bake_native_doc_tick_motion(doc: *mut NativeDoc, now_ms
     }
     let d = &mut *doc;
     let _ = d.tick_motion_and_flush(now_ms);
-    (*doc).motion.active_count()
+    (*doc).core.motion.active_count()
 }
 
 /// # Safety

@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     /// A box's layout (border) box in viewport coordinates, from the Taffy frames and the scroll
     /// offsets of what contains it; transforms and sticky offsets are not applied (CSS Anchor
     /// Positioning uses the anchor's layout box).
@@ -300,7 +300,7 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Chromium does. Taffy's min and max sizes take only lengths.
     pub(super) unsafe fn resolve_intrinsic_limits<F>(layout: &mut TaffyLayout, root: *mut Node, overlays: &OverlayStack, vw: f32, vh: f32, measure: &mut F)
     where
-        F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
+        F: FnMut(*mut Node, MeasureWidth) -> (f32, f32) + ?Sized,
     {
         let keyword = |css: &CssComputed, prop: &str| {
             let v = css.declared.get(prop)?.trim();

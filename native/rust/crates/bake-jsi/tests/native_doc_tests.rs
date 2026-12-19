@@ -4,6 +4,7 @@ use bake_core::doc::{CommitStats, Doc, HostCallbacks};
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
+use bake_jsi::doc_ops;
 use bake_jsi::{BakeRuntime, JsiDocHandle, JsiEnvC, bake_jsi_runtime_free, bake_jsi_runtime_new};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
@@ -38,6 +39,11 @@ fn eval(rt: &BakeRuntime, source: &str) {
 }
 
 fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
+    assert_eq!(std::mem::offset_of!(Doc<H>, core), 0);
+    assert_eq!(
+        JsiDocHandle::new(doc).ctx,
+        std::ptr::from_mut(&mut doc.core).cast()
+    );
     load_baked(doc, &snapshot(), Some(42)).unwrap();
     unsafe {
         doc.set_font_scale(1.25);
@@ -279,11 +285,13 @@ fn creation_rejects_reserved_root_and_out_of_table_ids() {
     let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
     let handle = JsiDocHandle::new(&mut *doc);
     unsafe {
-        let ops = &*handle.ops;
         for id in [13, 14, 65, 255] {
-            assert!((ops.create)(handle.ctx, id).is_null());
+            assert!(doc_ops::bake_jsi_core_create(handle.ctx, id).is_null());
         }
-        let canvas = (ops.create_custom)(handle.ctx, bake_core::custom_view::CUSTOM_TYPE_CANVAS);
+        let canvas = doc_ops::bake_jsi_core_create_custom(
+            handle.ctx,
+            bake_core::custom_view::CUSTOM_TYPE_CANVAS,
+        );
         assert_eq!((*canvas).kind, Tag::Custom);
         assert_eq!((*canvas).custom_type_id(), 6);
         Doc::release_node_async(canvas);
@@ -298,26 +306,26 @@ fn reject_foreign_nodes_including_secondary_arguments() {
     let handle = JsiDocHandle::new(&mut *doc);
     unsafe {
         let ops = &*handle.ops;
-        let node = (ops.create)(handle.ctx, Tag::View as u8);
-        assert_eq!((ops.is_live)(handle.ctx, foreign.root), 0);
-        assert_eq!((ops.is_live)(handle.ctx, node), 1);
-        (ops.set_handlers)(handle.ctx, foreign.root, 7);
-        (ops.insert)(handle.ctx, doc.root, foreign.root, null_mut());
-        (ops.insert)(handle.ctx, doc.root, node, foreign.root);
-        (ops.overlay)(handle.ctx, node, 0, 1, foreign.root);
+        let node = doc_ops::bake_jsi_core_create(handle.ctx, Tag::View as u8);
+        assert_eq!(doc_ops::bake_jsi_core_is_live(handle.ctx, foreign.root), 0);
+        assert_eq!(doc_ops::bake_jsi_core_is_live(handle.ctx, node), 1);
+        doc_ops::bake_jsi_core_set_handlers(handle.ctx, foreign.root, 7);
+        doc_ops::bake_jsi_core_insert(handle, doc.root, foreign.root, null_mut());
+        doc_ops::bake_jsi_core_insert(handle, doc.root, node, foreign.root);
+        doc_ops::bake_jsi_core_overlay(handle, node, 0, 1, foreign.root);
         assert!(!doc.overlays.is_open(node));
         assert!((*doc.root).children.is_empty());
         assert!((*node).parent.is_null());
         assert_eq!((*foreign.root).handlers, 0);
         assert_eq!((ops.try_translate)(handle.ctx, null_mut(), 1., 1.), 0);
-        (ops.insert)(handle.ctx, doc.root, node, null_mut());
-        (ops.overlay)(handle.ctx, node, 0, 1, foreign.root);
+        doc_ops::bake_jsi_core_insert(handle, doc.root, node, null_mut());
+        doc_ops::bake_jsi_core_overlay(handle, node, 0, 1, foreign.root);
         assert!(!doc.overlays.is_open(node));
-        (ops.remove)(handle.ctx, doc.root, node);
-        assert_eq!((ops.is_live)(handle.ctx, node), 0);
+        doc_ops::bake_jsi_core_remove(handle, doc.root, node);
+        assert_eq!(doc_ops::bake_jsi_core_is_live(handle.ctx, node), 0);
         Doc::release_node_async(node);
         assert_eq!(doc.drain_release_queue(), 1);
-        assert_eq!((ops.is_live)(handle.ctx, node), 0);
+        assert_eq!(doc_ops::bake_jsi_core_is_live(handle.ctx, node), 0);
     }
 }
 
@@ -332,6 +340,72 @@ fn collect_until(rt: &BakeRuntime, doc: &mut Doc<MockHostConfig>, count: u32) {
 
 fn runtime(doc: &mut Doc<MockHostConfig>) -> BakeRuntime {
     unsafe { BakeRuntime::new(doc, &Default::default(), 320., 480., 1.) }
+}
+
+#[test]
+fn repeated_style_writes_keep_handles_weak_and_publish_live_backgrounds() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        &format!(
+            r#"
+        var b = __bn, n = b.create(0), root = b.root(), bg = {}, unit = {};
+        b.insert(root, n);
+        b.style(n, bg, 0xff123456, unit);
+        b.commit();
+    "#,
+            StyleKey::BackgroundColor as u16,
+            UNIT_POINT
+        ),
+    );
+    let layouts = doc.layout_runs;
+    doc.host.calls.clear();
+    eval(
+        &rt,
+        r#"
+        b.style(n, bg, 0xff111111, unit);
+        b.style(n, bg, 0xff222222, unit);
+        b.style(n, bg, 0xff222222, unit);
+        b.style(undefined, bg, 0xff333333, unit);
+    "#,
+    );
+    assert_eq!(doc.layout_runs, layouts);
+    let colors: Vec<_> = doc
+        .host
+        .calls
+        .iter()
+        .filter_map(|call| match call {
+            HostCall::SetVisual { visual, .. } => Some(visual.bg_argb),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(colors, [0xff111111, 0xff222222]);
+    eval(
+        &rt,
+        r#"
+        b.remove(root, n);
+        b.style(n, bg, 0xff444444, unit);
+        n = null;
+    "#,
+    );
+    collect_until(&rt, &mut doc, 1);
+    eval(
+        &rt,
+        r#"
+        b.style({}, bg, 0xff555555, unit);
+        var a = b.create(0), z = b.create(0);
+        b.style(a, bg, 1, unit); b.style(a, bg, 2, unit); b.style(a, bg, 3, unit);
+        b.style(z, bg, 4, unit);
+        b.insert(root, a); b.insert(root, z);
+    "#,
+    );
+    let children = unsafe { &(*doc.root).children };
+    assert_eq!(children.len(), 2);
+    for (&node, expected) in children.iter().zip([3., 4.]) {
+        let value = unsafe { (*node).style.get(StyleKey::BackgroundColor).unwrap().value };
+        assert_eq!(value, expected);
+    }
 }
 
 #[test]

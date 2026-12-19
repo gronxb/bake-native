@@ -34,7 +34,7 @@ void JsiBridge::ensureBakedIndex() {
   baked_index_built_ = true;
   baked_nodes_.clear();
   baked_key_to_idx_.clear();
-  bake_node *root = doc_.ops->root(doc_.ctx);
+  bake_node *root = bake_jsi_core_root(doc_.ctx);
   if (!root) return;
   // Walk baked tree in exact `.baked` row (DFS pre-order) order so indices match baked row indices 1:1.
   std::vector<bake_node *> stack;
@@ -73,7 +73,7 @@ jsi::Object JsiBridge::retainNodeHandle(bake_node *node) {
 
 jsi::Object JsiBridge::getOrCreateRootHandle() {
   if (!root_handle_) {
-    bake_node *root = doc_.ops->root(doc_.ctx);
+    bake_node *root = bake_jsi_core_root(doc_.ctx);
     root_handle_ = std::make_unique<jsi::Object>(makeNodeHandle(root, true));
   }
   return jsi::Value(rt_, *root_handle_).getObject(rt_);
@@ -110,7 +110,7 @@ void JsiBridge::updateViewport(float viewport_w, float viewport_h, float dpr) {
   vp.setProperty(rt_, "width", static_cast<double>(viewport_w));
   vp.setProperty(rt_, "height", static_cast<double>(viewport_h));
   vp.setProperty(rt_, "scale", static_cast<double>(dpr));
-  float font_scale = doc_.ops->font_scale(doc_.ctx);
+  float font_scale = bake_jsi_core_font_scale(doc_.ctx);
   vp.setProperty(rt_, "fontScale", static_cast<double>(font_scale));
   rt_.global().setProperty(rt_, "__bnViewport", std::move(vp));
 }
@@ -214,7 +214,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             }
             double kind = args[0].getNumber();
             bake_node *node = kind >= 0 && kind <= UINT8_MAX
-                ? doc_.ops->create(doc_.ctx, static_cast<uint8_t>(kind)) : nullptr;
+                ? bake_jsi_core_create(doc_.ctx, static_cast<uint8_t>(kind)) : nullptr;
             if (!node) {
               throw jsi::JSError(rt, "__bn.create: invalid kind");
             }
@@ -233,7 +233,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
               throw jsi::JSError(rt, "__bn.createCustom(typeId): expected numeric typeId");
             }
             uint32_t tid = static_cast<uint32_t>(args[0].getNumber());
-            bake_node *node = doc_.ops->create_custom(doc_.ctx, tid);
+            bake_node *node = bake_jsi_core_create_custom(doc_.ctx, tid);
             if (!node) {
               throw jsi::JSError(rt, "__bn.createCustom: failed");
             }
@@ -250,7 +250,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           [this](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
             if (count < 1 || !args[0].isString()) return jsi::Value(0);
             std::string name = args[0].getString(rt).utf8(rt);
-            uint32_t id = doc_.ops->register_custom(doc_.ctx, detail::utf8Bytes(name), name.size());
+            uint32_t id = bake_jsi_core_register_custom(doc_.ctx, detail::utf8Bytes(name), name.size());
             return jsi::Value(static_cast<double>(id));
           }));
 
@@ -263,7 +263,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           0,
           [this](jsi::Runtime &, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
             if (hydration_taken_) return jsi::Value(false);
-            bake_node *root = doc_.ops->root(doc_.ctx);
+            bake_node *root = bake_jsi_core_root(doc_.ctx);
             return jsi::Value(root != nullptr && bake_node_first_child(root) != nullptr);
           }));
 
@@ -311,7 +311,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             hydration_taken_ = true;
             baked_nodes_.clear();
             baked_key_to_idx_.clear();
-            bake_node *root = doc_.ops->root(doc_.ctx);
+            bake_node *root = bake_jsi_core_root(doc_.ctx);
             bake_node *first = bake_node_first_child(root);
             if (first == nullptr) return jsi::Value::null();
 

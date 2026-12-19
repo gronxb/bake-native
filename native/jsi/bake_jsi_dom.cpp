@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,6 +28,27 @@ static bool bufferIndex(const jsi::Value &value, size_t limit, size_t &out) {
   return true;
 }
 
+// Adjacent style writes usually share a handle. Promote it only on the second
+// write so a walk over distinct nodes creates no weak handles. An expired weak
+// object cannot match a JS object, even if the allocator reused a node address.
+class StyleTarget {
+  std::optional<jsi::WeakObject> handle_;
+  bake_node *last_ = nullptr;
+
+public:
+  bake_node *resolve(jsi::Runtime &rt, const jsi::Value &value) {
+    if (!value.isObject()) return nullptr;
+    if (handle_) {
+      if (jsi::Value::strictEquals(rt, value, handle_->lock(rt))) return last_;
+      handle_.reset();
+    }
+    auto *node = unwrapNode(rt, value);
+    if (node && node == last_) handle_.emplace(rt, value.getObject(rt));
+    last_ = node;
+    return node;
+  }
+};
+
 void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext ctx) {
   auto bind = [&](const char *name, unsigned arity, jsi::HostFunctionType fn) {
     auto id = jsi::PropNameID::forAscii(rt, name);
@@ -34,14 +56,16 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
   };
 
   bind("style", 4,
-      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+      [doc = ctx.doc, target = std::make_shared<StyleTarget>()](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count < 4) return jsi::Value::undefined();
-        bake_node *node = unwrapNode(rt, args[0]);
+        bake_node *node = target->resolve(rt, args[0]);
         if (!node) return jsi::Value::undefined();
         uint16_t key = static_cast<uint16_t>(args[1].getNumber());
         double value = args[2].getNumber();
         uint8_t unit = static_cast<uint8_t>(args[3].getNumber());
-        doc.ops->set_style(doc.ctx, node, key, value, unit);
+        if (bake_jsi_core_set_style(doc.ctx, node, key, value, unit)) {
+          doc.ops->publish_background(doc.ctx, node);
+        }
         return jsi::Value::undefined();
       });
 
@@ -183,7 +207,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
           !bufferIndex(length, (ab.size(rt) - byte_off) / sizeof(float), elem_len))
         return jsi::Value(false);
       auto ptr = elem_len ? reinterpret_cast<const float *>(ab.data(rt) + byte_off) : nullptr;
-      return jsi::Value(doc.ops->set_custom_floats(doc.ctx, node, ptr, elem_len) != 0);
+      return jsi::Value(bake_jsi_core_set_custom_floats(doc, node, ptr, elem_len) != 0);
     }
     if (typed.isArray(rt)) {
       jsi::Array arr = typed.asArray(rt);
@@ -192,7 +216,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
       for (size_t i = 0; i < n; ++i) {
         tmp[i] = static_cast<float>(arr.getValueAtIndex(rt, i).getNumber());
       }
-      uint8_t applied = doc.ops->set_custom_floats(doc.ctx, node, tmp.data(), tmp.size());
+      uint8_t applied = bake_jsi_core_set_custom_floats(doc, node, tmp.data(), tmp.size());
       return jsi::Value(applied != 0);
     }
     return jsi::Value(false);
@@ -207,10 +231,10 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         if (!node) return jsi::Value::undefined();
         std::string name = args[1].getString(rt).utf8(rt);
         if (count < 3 || args[2].isNull() || args[2].isUndefined()) {
-          doc.ops->set_attr(doc.ctx, node, utf8Bytes(name), name.size(), nullptr, 0, 1);
+          bake_jsi_core_set_attr(doc.ctx, node, utf8Bytes(name), name.size(), nullptr, 0, 1);
         } else {
           std::string val = args[2].isString() ? args[2].getString(rt).utf8(rt) : valueToLogString(rt, args[2]);
-          doc.ops->set_attr(doc.ctx, node, utf8Bytes(name), name.size(), utf8Bytes(val), val.size(), 0);
+          bake_jsi_core_set_attr(doc.ctx, node, utf8Bytes(name), name.size(), utf8Bytes(val), val.size(), 0);
         }
         return jsi::Value::undefined();
       });
@@ -222,7 +246,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         if (count < 1 || !args[0].isString()) return jsi::Value(false);
         std::string css = args[0].getString(rt).utf8(rt);
         std::string key = count > 1 && args[1].isString() ? args[1].getString(rt).utf8(rt) : std::string();
-        int rc = doc.ops->stylesheet(doc.ctx, utf8Bytes(key), key.size(), utf8Bytes(css), css.size());
+        int rc = bake_jsi_core_stylesheet(doc.ctx, utf8Bytes(key), key.size(), utf8Bytes(css), css.size());
         return jsi::Value(rc == 0);
       });
 
@@ -232,7 +256,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         bake_node *node = unwrapNode(rt, args[0]);
         if (!node) return jsi::Value::undefined();
         uint32_t mask = static_cast<uint32_t>(args[1].getNumber());
-        doc.ops->set_handlers(doc.ctx, node, mask);
+        bake_jsi_core_set_handlers(doc.ctx, node, mask);
         return jsi::Value::undefined();
       });
 
@@ -244,7 +268,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         bake_node *before = (count >= 3 && !args[2].isNull() && !args[2].isUndefined())
                                 ? unwrapNode(rt, args[2])
                                 : nullptr;
-        if (parent && child) doc.ops->insert(doc.ctx, parent, child, before);
+        if (parent && child) bake_jsi_core_insert(doc, parent, child, before);
         return jsi::Value::undefined();
       });
 
@@ -253,7 +277,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         if (count < 2) return jsi::Value::undefined();
         bake_node *parent = unwrapNode(rt, args[0]);
         bake_node *child = unwrapNode(rt, args[1]);
-        if (parent && child) doc.ops->remove(doc.ctx, parent, child);
+        if (parent && child) bake_jsi_core_remove(doc, parent, child);
         return jsi::Value::undefined();
       });
 
@@ -261,7 +285,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count < 1) return jsi::Value::undefined();
         bake_node *parent = unwrapNode(rt, args[0]);
-        if (parent) doc.ops->clear(doc.ctx, parent);
+        if (parent) bake_jsi_core_clear(doc, parent);
         return jsi::Value::undefined();
       });
 
@@ -292,7 +316,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         float f[4]{};
         if (count >= 1) {
           if (bake_node *node = unwrapNode(rt, args[0])) {
-            doc.ops->geometry(doc.ctx, node, JSI_RECT, f);
+            bake_jsi_core_geometry(doc.ctx, node, JSI_RECT, f);
           }
         }
         jsi::Object o(rt);
@@ -308,7 +332,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         float f[4]{};
         if (count >= 1) {
           if (bake_node *node = unwrapNode(rt, args[0])) {
-            doc.ops->geometry(doc.ctx, node, JSI_SCROLL_SIZE, f);
+            bake_jsi_core_geometry(doc.ctx, node, JSI_SCROLL_SIZE, f);
           }
         }
         jsi::Object o(rt);
@@ -328,7 +352,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         }
         std::string prop = args[1].getString(rt).utf8(rt);
         uint8_t stack_buf[512];
-        size_t need = doc.ops->computed_style(doc.ctx, node, utf8Bytes(prop), prop.size(), stack_buf, sizeof(stack_buf));
+        size_t need = bake_jsi_core_computed_style(doc.ctx, node, utf8Bytes(prop), prop.size(), stack_buf, sizeof(stack_buf));
         if (need == 0) {
           return jsi::String::createFromUtf8(rt, "");
         }
@@ -336,7 +360,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
           return jsi::String::createFromUtf8(rt, stack_buf, need);
         }
         std::vector<uint8_t> big(need + 1);
-        doc.ops->computed_style(doc.ctx, node, utf8Bytes(prop), prop.size(), big.data(), big.size());
+        bake_jsi_core_computed_style(doc.ctx, node, utf8Bytes(prop), prop.size(), big.data(), big.size());
         return jsi::String::createFromUtf8(rt, big.data(), need);
       });
 
@@ -379,7 +403,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
             uint8_t ld = (count >= 2 && args[1].isBool() && !args[1].getBool()) ? 0 : 1;
             // The third argument, the node that showed the popover (`{ source }`), if any.
             bake_node *source = count >= 3 ? unwrapNode(rt, args[2]) : nullptr;
-            doc.ops->overlay(doc.ctx, node, JSI_POPOVER, ld, source);
+            bake_jsi_core_overlay(doc, node, JSI_POPOVER, ld, source);
           }
         }
         return jsi::Value::undefined();
@@ -388,7 +412,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
   bind("showModal", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) doc.ops->overlay(doc.ctx, node, JSI_MODAL, 0, nullptr);
+          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_MODAL, 0, nullptr);
         }
         return jsi::Value::undefined();
       });
@@ -396,7 +420,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
   bind("hideOverlay", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) doc.ops->overlay(doc.ctx, node, JSI_HIDE, 0, nullptr);
+          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_HIDE, 0, nullptr);
         }
         return jsi::Value::undefined();
       });

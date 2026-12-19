@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
-use crate::doc::Doc;
+use crate::doc::DocCore;
 use crate::node::Node;
 use crate::screen::parse_screen_params_json;
 use crate::style_keys::{StyleKey, STYLE_KEY_COUNT, STYLE_SCHEMA_VERSION, UNIT_MAX, UNIT_UNSET};
@@ -209,7 +209,7 @@ struct ParsedNode<'a> {
 }
 
 pub fn load_baked(
-    doc: &mut Doc<impl bake_host::NativeHostConfig>,
+    doc: &mut DocCore,
     bytes: &[u8],
     expected_hbc_identity: Option<u64>,
 ) -> Result<BakedHeader, BakedError> {
@@ -217,7 +217,7 @@ pub fn load_baked(
 }
 
 pub fn load_baked_with_params(
-    doc: &mut Doc<impl bake_host::NativeHostConfig>,
+    doc: &mut DocCore,
     bytes: &[u8],
     expected_hbc_identity: Option<u64>,
     params_str: Option<&str>,
@@ -454,7 +454,7 @@ pub fn load_baked_with_params(
         parsed[node_idx].attrs.push((name, val));
     }
 
-    // Phase 2: Build nodes through the exact same setters JSI uses.
+    // Phase 2: Fresh nodes have no views, so no update can require a host call.
     unsafe {
         if let Some(css) = css_str {
             doc.load_stylesheet(css);
@@ -471,14 +471,14 @@ pub fn load_baked_with_params(
                 doc.set_class_list(node, &resolved);
             }
             for &(key, val, unit) in &item.styles {
-                doc.set_style(node, key, val, unit);
+                doc.update_style(node, key, val, unit);
             }
             if let Some(t) = item.text {
                 let resolved = substitute_baked_params(t, &params);
-                doc.set_text(node, &resolved);
+                doc.update_text(node, &resolved);
             }
             if !item.floats.is_empty() {
-                doc.set_custom_floats(node, &item.floats);
+                doc.update_custom_floats(node, &item.floats);
             }
             if let Some(p) = item.payload {
                 let resolved = substitute_baked_params(p, &params);
@@ -500,7 +500,7 @@ pub fn load_baked_with_params(
             } else {
                 created[item.parent as usize]
             };
-            doc.insert_node(parent_ptr, node, std::ptr::null_mut());
+            doc.link_child(parent_ptr, node, std::ptr::null_mut());
             created.push(node);
         }
     }

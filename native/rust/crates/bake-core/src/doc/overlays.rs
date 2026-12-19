@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     pub fn modal_viewport(&self) -> Option<(f32, f32)> {
         self.overlays.modal_viewport().map(|vp| vp.size)
     }
@@ -78,8 +78,6 @@ impl<H: NativeHostConfig> Doc<H> {
         false
     }
 
-    /// Measure intrinsic content height of the document's root tree (for Brownfield `fitsContent`).
-
     pub unsafe fn show_popover(&mut self, node: *mut Node, light_dismiss: bool) {
         self.show_popover_from(node, light_dismiss, std::ptr::null_mut());
     }
@@ -111,7 +109,9 @@ impl<H: NativeHostConfig> Doc<H> {
         (*node).element_state = (*node).element_state.union(bake_css::ElementState::MODAL);
         self.mark_subtree_dirty_for_modal(node);
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn hide_overlay(&mut self, node: *mut Node) {
         if node.is_null() {
             return;
@@ -158,7 +158,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         action
     }
+}
 
+impl DocCore {
     /// Resolved document root / `body` / `html` background color (ARGB, or 0 if transparent/unset).
     pub unsafe fn root_bg_argb(&self) -> u32 {
         if !self.root.is_null() {
@@ -288,7 +290,9 @@ impl<H: NativeHostConfig> Doc<H> {
             false
         })
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     /// Dismiss the top open overlay if it is light-dismissable or modal. Returns `true` if dismissed.
     pub unsafe fn dismiss_top_overlay(&mut self) -> bool {
         let Some(top) = self.overlays.entries.last().copied() else {

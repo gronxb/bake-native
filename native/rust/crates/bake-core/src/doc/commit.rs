@@ -2,15 +2,8 @@ use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
-impl<H: NativeHostConfig> Doc<H> {
-    pub unsafe fn commit(&mut self, w: f32, h: f32) -> CommitStats {
-        self.viewport_w = w;
-        self.viewport_h = h;
-
-        // 1. Drain release queue
-        self.drain_release_queue();
-
-        let mut stats = CommitStats::default();
+impl DocCore {
+    unsafe fn prepare_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) -> bool {
         if self.layout_state.viewport_changed(w, h) {
             self.layout_state.invalidate();
             (*self.root).dirty |= DIRTY_LAYOUT;
@@ -18,10 +11,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.mark_all_dirty();
             }
         } else if !self.layout_dirty() && (*self.root).dirty == 0 {
-            if self.host.has_pending_commit() {
-                self.host.on_commit_end();
-            }
-            return stats;
+            return false;
         }
 
         self.css.ensure_resolver();
@@ -56,20 +46,40 @@ impl<H: NativeHostConfig> Doc<H> {
             None,
             w,
             h,
-            &mut stats,
+            stats,
         );
         // After the restyle, which can show or hide a label.
         if self.labels_dirty {
             self.labels_dirty = false;
             mark_labelable_dirty(self.root);
         }
+        true
+    }
+}
+
+impl<H: NativeHostConfig> Doc<H> {
+    pub unsafe fn commit(&mut self, w: f32, h: f32) -> CommitStats {
+        self.viewport_w = w;
+        self.viewport_h = h;
+
+        // 1. Drain release queue
+        self.drain_release_queue();
+
+        let mut stats = CommitStats::default();
+        if !self.prepare_commit(w, h, &mut stats) {
+            if self.host.has_pending_commit() {
+                self.host.on_commit_end();
+            }
+            return stats;
+        }
+        let root = self.root;
 
         // 3. Run Taffy 0.16.0 layout ONLY if layout_dirty or viewport changed
         //    (fixed-box `<Text>` updates skip this completely -> layout_ms = 0.0).
         if self.layout_dirty() {
             #[cfg(not(target_arch = "wasm32"))]
             let t0 = Instant::now();
-            self.run_layout(w, h);
+            self.core.run_layout(&mut self.host, w, h);
             #[cfg(not(target_arch = "wasm32"))]
             {
                 stats.layout_ms = t0.elapsed().as_secs_f64() * 1000.0;

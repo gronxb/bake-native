@@ -137,14 +137,14 @@ impl DocHooks {
     }
 }
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     /// The host's metrics for the font at `font_size` / `weight` ([`DocHooks::font_metrics`]).
     pub fn font_metrics(&self, font_size: f32, weight: u16) -> Option<HostFontMetrics> {
         self.hooks.query_font_metrics(font_size, weight)
     }
 
     /// `node`'s font metrics and the height of its line boxes (its `line-height`, or the
-    /// font's `normal`). Consults [`Doc::styled_font_metrics`] with the node's CSS `font-family`
+    /// font's `normal`). Consults [`DocCore::styled_font_metrics`] with the node's CSS `font-family`
     /// list before falling back to [`DocHooks::font_metrics`].
     ///
     /// # Safety

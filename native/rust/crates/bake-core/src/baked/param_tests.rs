@@ -1,4 +1,5 @@
 use super::*;
+use crate::doc::Doc;
 use bake_host::MockHostConfig;
 
 #[test]

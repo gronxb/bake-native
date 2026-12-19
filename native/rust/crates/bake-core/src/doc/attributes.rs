@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     pub unsafe fn set_attr(&mut self, node: *mut Node, name: &str, value: Option<&str>) {
         if node.is_null() || (*node).removed {
             return;

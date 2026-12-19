@@ -390,7 +390,7 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
     jsi_env.wake_main = rt->env_c.wake_main ? c_wake_main : nullptr;
 
     rt->bridge = std::make_unique<bake::JsiBridge>(*rt->hermes, doc, jsi_env);
-    doc.ops->init_viewport(doc.ctx, viewport_w, viewport_h);
+    bake_jsi_core_init_viewport(doc.ctx, viewport_w, viewport_h);
     rt->bridge->install(viewport_w, viewport_h, dpr);
     return rt.release();
   } catch (const std::exception &e) {

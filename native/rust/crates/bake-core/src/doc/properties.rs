@@ -9,7 +9,7 @@ impl StyleComputed {
     }
 }
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     /// Resolve the complete generational ID emitted by bind_handlers, including the root.
     ///
     /// # Safety
@@ -66,11 +66,13 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
+    /// Returns true when the caller must immediately publish the new background.
+    ///
     /// # Safety
     /// A non-null node must be live and owned by this exclusively accessed document.
-    pub unsafe fn set_style(&mut self, node: *mut Node, key: StyleKey, value: f64, unit: u8) {
+    pub unsafe fn update_style(&mut self, node: *mut Node, key: StyleKey, value: f64, unit: u8) -> bool {
         if node.is_null() || (*node).removed {
-            return;
+            return false;
         }
         let changed = (*node).style.set(key, value, unit);
         if !changed {
@@ -82,7 +84,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).direct_opacity = None;
                 mark_dirty(node, DIRTY_STYLE | DIRTY_VISUAL);
             }
-            return;
+            return false;
         }
         // Direct color-only fast path for live `<Text>` nodes: update computed color without
         // forcing DIRTY_STYLE so an immediately following `set_text` can push both color and text
@@ -100,7 +102,7 @@ impl<H: NativeHostConfig> Doc<H> {
         {
             (*node).computed.inherited.color = value as u32;
             mark_dirty(node, DIRTY_TEXT);
-            return;
+            return false;
         }
         // Direct lineColor fast path for live `<Chart>` nodes: update computed line_color without
         // DIRTY_STYLE so `set_custom_floats` can flush points + new color directly in one host call.
@@ -112,7 +114,7 @@ impl<H: NativeHostConfig> Doc<H> {
         {
             (*node).computed.line_color = value as u32;
             mark_dirty(node, DIRTY_CUSTOM);
-            return;
+            return false;
         }
         // Direct background-color fast path for live views (e.g. avatar/badge recycling in lists):
         // update computed.background_color + push AppliedVisual directly with zero DIRTY_STYLE or tree commit.
@@ -129,12 +131,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 && vis.bg_argb != next_bg
             {
                 vis.bg_argb = next_bg;
-                if self.host.supports(|h| h.set_visual.is_some()) {
-                    self.host.set_visual(H::view_from_raw((*node).view), &vis.into());
-                }
                 (*node).applied.visual = Some(vis);
+                return true;
             }
-            return;
+            return false;
         }
         let mut bits = DIRTY_STYLE;
         if key.is_layout_relevant() {
@@ -159,6 +159,27 @@ impl<H: NativeHostConfig> Doc<H> {
             bits |= DIRTY_CUSTOM;
         }
         mark_dirty(node, bits);
+        false
+    }
+}
+
+impl<H: NativeHostConfig> Doc<H> {
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
+    pub unsafe fn set_style(&mut self, node: *mut Node, key: StyleKey, value: f64, unit: u8) {
+        if self.update_style(node, key, value, unit) {
+            self.publish_background(node);
+        }
+    }
+
+    /// # Safety
+    /// Call only for a live node that requested a background update.
+    pub unsafe fn publish_background(&mut self, node: *mut Node) {
+        if self.host.supports(|h| h.set_visual.is_some())
+            && let Some(vis) = (*node).applied.visual
+        {
+            self.host.set_visual(H::view_from_raw((*node).view), &vis.into());
+        }
     }
 
     /// Move an existing inline translation without changing who owns the transform.
@@ -319,11 +340,57 @@ impl<H: NativeHostConfig> Doc<H> {
     /// # Safety
     /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_text(&mut self, node: *mut Node, text: &str) {
+        if self.update_text(node, text) && self.host.supports(|h| h.set_text.is_some())
+            && let Some(meta) = (*node).applied.text_meta
+        {
+            let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
+            self.host.apply_text((*node).view, &s, text_measure::family(&*node), meta);
+        }
+    }
+
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
+    pub unsafe fn set_custom_floats(&mut self, node: *mut Node, data: &[f32]) -> bool {
+        match self.update_custom_floats(node, data) {
+            FloatUpdate::Deferred => false,
+            FloatUpdate::Unchanged => true,
+            FloatUpdate::Publish => {
+                self.publish_custom_floats(node);
+                true
+            }
+        }
+    }
+
+    /// # Safety
+    /// Call only on the live node that requested a float update.
+    pub unsafe fn publish_custom_floats(&mut self, node: *mut Node) {
+        if self.host.supports(|h| h.set_custom_floats.is_some())
+            && let Some(c) = &(*node).custom
+        {
+            let text = if self.host.legacy().is_some() {
+                None
+            } else {
+                c.styled_svg.as_deref().or(c.payload.as_deref())
+            };
+            let payload = host_values::custom(c.type_id, text, c.floats.as_deref(), (*node).computed.line_color);
+            self.host.set_custom(H::view_from_raw((*node).view), &payload);
+        }
+    }
+}
+
+pub enum FloatUpdate {
+    Deferred,
+    Unchanged,
+    Publish,
+}
+
+impl DocCore {
+    pub(crate) unsafe fn update_text(&mut self, node: *mut Node, text: &str) -> bool {
         if node.is_null() || (*node).removed {
-            return;
+            return false;
         }
         if (*node).text.as_deref() == Some(text) {
-            return;
+            return false;
         }
         (*node).text = Some(text.into());
         // Fixed-box `<Text>` layout skip: when width is explicit point/percent and height is explicit
@@ -365,12 +432,8 @@ impl<H: NativeHostConfig> Doc<H> {
         {
             meta.argb = (*node).computed.inherited.color;
             (*node).applied.text_meta = Some(meta);
-            if self.host.supports(|h| h.set_text.is_some()) {
-                let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
-                self.host.apply_text((*node).view, &s, text_measure::family(&*node), meta);
-            }
             (*node).dirty &= !DIRTY_TEXT;
-            return;
+            return true;
         }
         if fixed_box {
             mark_dirty(node, DIRTY_TEXT | DIRTY_A11Y);
@@ -379,20 +442,21 @@ impl<H: NativeHostConfig> Doc<H> {
             self.layout_state.invalidate();
             mark_dirty(node, DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_A11Y);
         }
+        false
     }
 
     /// # Safety
     /// A non-null node must be live and owned by this exclusively accessed document.
-    pub unsafe fn set_custom_floats(&mut self, node: *mut Node, data: &[f32]) -> bool {
+    pub unsafe fn update_custom_floats(&mut self, node: *mut Node, data: &[f32]) -> FloatUpdate {
         if node.is_null() || (*node).removed {
-            return false;
+            return FloatUpdate::Deferred;
         }
         let c = (*node).custom.get_or_insert_with(|| CustomViewData {
             type_id: CUSTOM_TYPE_CHART,
             ..Default::default()
         });
         if c.floats.as_deref() == Some(data) {
-            return true;
+            return FloatUpdate::Unchanged;
         }
         c.floats = Some(data.into());
         if !(*node).is_root
@@ -400,22 +464,13 @@ impl<H: NativeHostConfig> Doc<H> {
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
         {
             let color = (*node).computed.line_color;
-            if self.host.supports(|h| h.set_custom_floats.is_some()) {
-                let text = if self.host.legacy().is_some() {
-                    None
-                } else {
-                    c.styled_svg.as_deref().or(c.payload.as_deref())
-                };
-                let payload = host_values::custom(c.type_id, text, Some(data), color);
-                self.host.set_custom(H::view_from_raw((*node).view), &payload);
-            }
             (*node).applied.chart_color = Some(color);
             (*node).applied.custom_floats_applied = true;
             (*node).dirty &= !DIRTY_CUSTOM;
-            return true;
+            return FloatUpdate::Publish;
         }
         mark_dirty(node, DIRTY_CUSTOM);
-        false
+        FloatUpdate::Deferred
     }
 
     /// # Safety

@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     /// Notify the document after a font loads or the host changes its default family.
     ///
     /// # Safety

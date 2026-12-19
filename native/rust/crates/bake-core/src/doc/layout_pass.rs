@@ -1,18 +1,9 @@
 //! Run the layout passes with disjoint borrows of Taffy and the host measurer.
 use super::*;
-impl<H: NativeHostConfig> Doc<H> {
-    pub(super) unsafe fn run_layout(&mut self, w: f32, h: f32) {
-        let root = self.root;
-        let dpr = if self.dpr > 0.0 && self.dpr.is_finite() {
-            self.dpr
-        } else {
-            1.0
-        };
-        let root_lid = (*root).layout_id;
+impl DocCore {
+    pub(super) unsafe fn run_layout(&mut self, host: &mut impl NativeHostConfig, w: f32, h: f32) {
+        let dpr = if self.dpr > 0.0 && self.dpr.is_finite() { self.dpr } else { 1.0 };
         let text_items = std::cell::RefCell::new(Vec::new());
-
-        let styled = self.styled_measure;
-        let fonts = self.styled_font_metrics;
         self.layout.set_env(crate::layout::LayoutEnv {
             hooks: self.hooks,
             styled_font_metrics: self.styled_font_metrics,
@@ -21,105 +12,91 @@ impl<H: NativeHostConfig> Doc<H> {
             external_tabbar: self.external_tabbar,
         });
 
-        // CSS anchor positioning: lay out, resolve `anchor()` insets against the laid-out
-        // anchor boxes, and lay out again with them (an anchor's box never depends on what is
-        // anchored to it, so this settles; bounded for anchors chained through each other).
-        {
-            let mut measure_node = text_measure::measurer(
-                measurement::Measurement {
-                    hooks: self.hooks,
-                    host: &mut self.host,
-                    cache: &mut self.text_cache,
-                    dpr,
-                },
-                styled,
-                fonts,
-                &text_items,
-            );
-            Self::resolve_intrinsic_limits(
-                &mut self.layout,
-                root,
-                &self.overlays,
-                w,
-                h,
-                &mut measure_node,
-            );
-        }
-        let mut anchor_passes = 0;
-        loop {
-            let viewport = self.modal_viewport();
+        // Release the cache borrow between passes so queries can restyle the document.
+        for pass in 0..5 {
             {
-                let mut measure_node = text_measure::measurer(
+                let mut measure = text_measure::measurer(
                     measurement::Measurement {
                         hooks: self.hooks,
-                        host: &mut self.host,
+                        host,
                         cache: &mut self.text_cache,
                         dpr,
                     },
-                    styled,
-                    fonts,
+                    self.styled_measure,
+                    self.styled_font_metrics,
                     &text_items,
                 );
-                if let Some((mw, mh)) = viewport {
-                    let modal_nodes: Vec<*mut Node> = self
-                        .overlays
-                        .entries
-                        .iter()
-                        .filter(|e| e.is_modal && !e.node.is_null() && !(*e.node).removed)
-                        .map(|e| e.node)
-                        .collect();
-                    if modal_nodes.is_empty() {
-                        self.layout.compute(root_lid, w, h, &mut measure_node);
-                    } else {
-                        let mut modal_parents: Vec<*mut Node> = Vec::new();
-                        for &m in &modal_nodes {
-                            let p = (*m).parent;
-                            if !p.is_null() && !(*p).removed && !modal_parents.contains(&p) {
-                                modal_parents.push(p);
-                            }
-                            self.layout.detach_from_parent((*m).layout_id);
-                        }
-                        self.layout.compute(root_lid, w, h, &mut measure_node);
-                        for &m in &modal_nodes {
-                            self.layout
-                                .compute_overlay((*m).layout_id, mw, mh, &mut measure_node);
-                        }
-                        for p in modal_parents {
-                            let child_lids = ordered_child_lids(p);
-                            self.layout.set_children((*p).layout_id, &child_lids);
-                        }
-                    }
-                } else {
-                    self.layout.compute(root_lid, w, h, &mut measure_node);
-                }
+                Self::layout_pass(
+                    &mut self.layout, self.root, &self.overlays, w, h, pass == 0, &mut measure,
+                );
             }
-            anchor_passes += 1;
             let containers_changed = self.resolve_container_queries(w, h);
             let anchors_changed = self.resolve_anchor_insets(w, h);
-            if (!containers_changed && !anchors_changed) || anchor_passes > 4 {
+            if !containers_changed && !anchors_changed {
                 break;
             }
         }
-        // Place the text of each flex container Taffy measured (a cached one keeps its box: its
-        // size and text are unchanged).
+
+        // Place the text of each measured flex container once.
         let mut items = std::mem::take(&mut *text_items.borrow_mut());
         items.sort_unstable();
         items.dedup();
-        let mut measure_node = text_measure::measurer(
-            measurement::Measurement {
-                hooks: self.hooks,
-                host: &mut self.host,
-                cache: &mut self.text_cache,
-                dpr,
-            },
-            styled,
-            fonts,
+        let mut measure = text_measure::measurer(
+            measurement::Measurement { hooks: self.hooks, host, cache: &mut self.text_cache, dpr },
+            self.styled_measure,
+            self.styled_font_metrics,
             &text_items,
         );
         for n in items {
-            (*n).text_item_insets = Self::text_item_insets(&self.layout, n, &mut measure_node);
+            (*n).text_item_insets = Self::text_item_insets(&self.layout, n, &mut measure);
         }
         self.layout_runs = self.layout.runs;
+    }
+
+    // Keep the entire Taffy solver independent of H. Only a leaf requesting an
+    // intrinsic measurement calls the borrowed measurer. It still owns the concrete
+    // host borrow and calls NativeHostConfig statically on cache misses.
+    #[inline(never)]
+    unsafe fn layout_pass(
+        layout: &mut TaffyLayout,
+        root: *mut Node,
+        overlays: &OverlayStack,
+        w: f32,
+        h: f32,
+        first: bool,
+        measure: &mut dyn FnMut(*mut Node, MeasureWidth) -> (f32, f32),
+    ) {
+        if first {
+            Self::resolve_intrinsic_limits(layout, root, overlays, w, h, measure);
+        }
+        let root_id = (*root).layout_id;
+        let Some(viewport) = overlays.modal_viewport() else {
+            layout.compute(root_id, w, h, measure);
+            return;
+        };
+
+        let mut modals = Vec::new();
+        let mut parents = Vec::new();
+        for entry in &overlays.entries {
+            let node = entry.node;
+            if !entry.is_modal || node.is_null() || (*node).removed {
+                continue;
+            }
+            modals.push(node);
+            let parent = (*node).parent;
+            if !parent.is_null() && !(*parent).removed && !parents.contains(&parent) {
+                parents.push(parent);
+            }
+            layout.detach_from_parent((*node).layout_id);
+        }
+        layout.compute(root_id, w, h, &mut *measure);
+        let (mw, mh) = viewport.size;
+        for node in modals {
+            layout.compute_overlay((*node).layout_id, mw, mh, &mut *measure);
+        }
+        for parent in parents {
+            layout.set_children((*parent).layout_id, &ordered_child_lids(parent));
+        }
     }
 
     pub(super) unsafe fn sync_layout_box(

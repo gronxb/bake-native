@@ -1634,7 +1634,7 @@ fn touch_action_images_text_insets_and_view_lookup() {
         assert!(doc.view_by_id("missing").is_null());
 
         let before_scroll = doc.node_rect(pill);
-        doc.set_scroll_offset(doc.root, 0.0, 50.0);
+        doc.core.set_scroll_offset(doc.core.root, 0.0, 50.0);
         let after_scroll = doc.node_rect(pill);
         assert!((after_scroll.y - (before_scroll.y - 50.0)).abs() < 0.01);
     }
@@ -1699,7 +1699,7 @@ fn anchor_container_children_and_scrolled_fixed_hit_test() {
         // Viewport-fixed button hit-tests at fixed screen coords even when doc.root is scrolled down
         let btn_rect = doc.node_rect(fixed_btn);
         assert_eq!(doc.hit_test(btn_rect.x + 20.0, btn_rect.y + 20.0), fixed_btn);
-        doc.set_scroll_offset(doc.root, 0.0, 420.0);
+        doc.core.set_scroll_offset(doc.core.root, 0.0, 420.0);
         let btn_rect_scrolled = doc.node_rect(fixed_btn);
         assert!((btn_rect_scrolled.y - btn_rect.y).abs() < 0.01);
         assert_eq!(
@@ -1756,7 +1756,7 @@ fn a11y_frames_inside_a_scrolled_box_follow_its_scroll_offset_and_its_scroll_siz
         assert_eq!(after.y, 30.0 + 150.0 - 120.0, "the frame moves with the box's scroll");
         assert_eq!(after.y, doc.node_rect(items[3]).y, "as its client rect does");
         // The page's own scroll is the hosts' (frames stay in page coordinates).
-        doc.set_scroll_offset(doc.root, 0.0, 10.0);
+        doc.core.set_scroll_offset(doc.core.root, 0.0, 10.0);
         let paged = find(&doc.a11y_snapshot().unwrap(), "Item 3").expect("item 3");
         assert_eq!(paged.y, after.y);
     }
@@ -2514,10 +2514,10 @@ fn root_handlers_reach_the_root_view() {
         doc.insert_node(doc.root, view, std::ptr::null_mut());
         doc.commit(320.0, 480.0);
         assert!(root_handlers(&doc).is_empty(), "no handlers: no call");
-        doc.set_handlers(doc.root, bake_core::style_keys::HANDLER_POINTER);
+        doc.core.set_handlers(doc.core.root, bake_core::style_keys::HANDLER_POINTER);
         doc.commit(320.0, 480.0);
         doc.commit(320.0, 480.0);
-        doc.set_handlers(doc.root, 0);
+        doc.core.set_handlers(doc.core.root, 0);
         doc.commit(320.0, 480.0);
         assert_eq!(
             root_handlers(&doc),

@@ -30,7 +30,7 @@ fn frames_are_where_the_window_shows_a_node_after_the_page_scrolls() {
         "the button is below the 300px gap: {unscrolled}"
     );
 
-    unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 120.0) };
+    unsafe { host.doc.core.set_scroll_offset(host.doc.core.root, 0.0, 120.0) };
     assert_eq!(top(&host), unscrolled - 120.0);
 }
 
@@ -60,14 +60,14 @@ fn a_node_the_window_does_not_show_is_offscreen_until_the_page_scrolls_to_it() {
     };
     assert!(save(&host).offscreen, "below the fold: {:?}", save(&host).frame);
 
-    unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 1200.0) };
+    unsafe { host.doc.core.set_scroll_offset(host.doc.core.root, 0.0, 1200.0) };
     assert!(
         !save(&host).offscreen,
         "scrolled into the window: {:?}",
         save(&host).frame
     );
 
-    unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 2600.0) };
+    unsafe { host.doc.core.set_scroll_offset(host.doc.core.root, 0.0, 2600.0) };
     assert!(save(&host).offscreen, "scrolled past: {:?}", save(&host).frame);
 }
 
@@ -136,7 +136,7 @@ fn the_page_scrolls_when_it_is_taller_than_the_window_and_no_other_way() {
     };
     assert_eq!(tree.frame, window);
     let mut tall = tall;
-    unsafe { tall.doc.set_scroll_offset(tall.doc.root, 0.0, 500.0) };
+    unsafe { tall.doc.core.set_scroll_offset(tall.doc.core.root, 0.0, 500.0) };
     assert_eq!(tall.a11y_tree().expect("scrolled tree").frame, window);
     assert!(
         !tree.find_by_test_id("box").expect("the box").scrolls_y,

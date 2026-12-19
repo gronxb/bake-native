@@ -375,7 +375,7 @@ mod host_tests {
     #[test]
     fn a_fixed_trigger_over_a_scrolled_page_takes_the_click() {
         let mut host = host_with_page();
-        unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 600.0) };
+        unsafe { host.doc.core.set_scroll_offset(host.doc.core.root, 0.0, 600.0) };
         host.commit_current();
         let mut seen = host.logs().len();
         press(&mut host, 6);
@@ -400,7 +400,8 @@ mod host_tests {
     #[test]
     fn a_click_that_closes_a_popover_still_reaches_what_is_under_it() {
         let mut host = host_with_page();
-        unsafe { host.doc.show_popover(node(&host, 7), true) };
+        let popover = node(&host, 7);
+        unsafe { host.doc.show_popover(popover, true) };
         host.commit_current();
         let mut seen = host.logs().len();
         press(&mut host, 2);

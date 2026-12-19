@@ -305,7 +305,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetRo
         return;
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    inst.doc.set_scroll_offset(inst.doc.root, x_dp, y_dp);
+    let root = inst.doc.root;
+    inst.doc.set_scroll_offset(root, x_dp, y_dp);
 }
 
 #[unsafe(no_mangle)]

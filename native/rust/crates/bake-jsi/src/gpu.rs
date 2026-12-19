@@ -49,7 +49,7 @@ unsafe extern "C" fn bake_gpu_run(
     match (*gpu).run(std::slice::from_raw_parts(json, size), bytes) {
         Ok(None) => 0,
         Ok(Some(frame)) => {
-            if ((*doc.ops).is_live)(doc.ctx, node) == 0
+            if crate::doc_ops::bake_jsi_core_is_live(doc.ctx, node) == 0
                 || (*node).kind != Tag::Custom
                 || (*node).custom_type_id() != CUSTOM_TYPE_CANVAS
             {

@@ -64,14 +64,14 @@ pub unsafe extern "C" fn bake_doc_root(doc: *mut Doc) -> *mut Node {
     if doc.is_null() {
         return std::ptr::null_mut();
     }
-    (*doc).root
+    (*doc).core.root
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_doc_set_viewport(doc: *mut Doc, w: f32, h: f32) {
     if !doc.is_null() {
-        (*doc).viewport_w = w;
-        (*doc).viewport_h = h;
+        (*doc).core.viewport_w = w;
+        (*doc).core.viewport_h = h;
     }
 }
 
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn bake_doc_font_scale(doc: *const Doc) -> f32 {
     if doc.is_null() {
         return 1.0;
     }
-    (*doc).font_scale
+    (*doc).core.font_scale
 }
 
 #[unsafe(no_mangle)]
@@ -160,8 +160,8 @@ pub unsafe extern "C" fn bake_doc_commit_current(doc: *mut Doc, out: *mut Commit
     if doc.is_null() {
         return;
     }
-    let w = (*doc).viewport_w;
-    let h = (*doc).viewport_h;
+    let w = (*doc).core.viewport_w;
+    let h = (*doc).core.viewport_h;
     let stats = (*doc).commit(w, h);
     if !out.is_null() {
         *out = stats;
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn bake_doc_live_node_count(doc: *const Doc) -> u32 {
     if doc.is_null() {
         return 0;
     }
-    (*doc).live_nodes
+    (*doc).core.live_nodes
 }
 
 #[unsafe(no_mangle)]
@@ -265,7 +265,7 @@ pub unsafe extern "C" fn bake_doc_tick_motion(doc: *mut Doc, now_ms: f64) -> u32
     }
     let d = &mut *doc;
     let _ = d.tick_motion_and_flush(now_ms);
-    (*doc).motion.active_count()
+    (*doc).core.motion.active_count()
 }
 
 #[unsafe(no_mangle)]

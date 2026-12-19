@@ -222,8 +222,7 @@ void installMeasureText(jsi::Runtime &rt, JsiDocHandle doc) {
             // In the font's own families, as the core lays the text out (Canvas measures with
             // the font the page draws with).
             float out_w = 0.0f;
-            doc.ops->measure_font_text(
-                doc.ctx,
+            bake_jsi_core_measure_font_text(doc.ctx,
                 utf8Bytes(parsed.families),
                 parsed.families.size(),
                 parsed.italic ? 1 : 0,

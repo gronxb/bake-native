@@ -59,7 +59,7 @@ fn direct_writes_and_list_scroll_reach_the_native_view_without_layout() {
             (*view).computed.transform_origin_pct(320., 640.),
             (31., 72.)
         );
-        let layouts = (*doc).layout_runs;
+        let layouts = (*doc).core.layout_runs;
         let t = Transform2D {
             a: 2.,
             tx: 17.,
@@ -71,7 +71,7 @@ fn direct_writes_and_list_scroll_reach_the_native_view_without_layout() {
         bake_native_node_list_scroll_to(doc, list, 45., 1);
         bake_native_node_list_scroll_to(doc, view, 90., 0);
         assert_eq!(bake_native_doc_commit(doc, 320., 640.).layout_ms, 0.);
-        assert_eq!((*doc).layout_runs, layouts);
+        assert_eq!((*doc).core.layout_runs, layouts);
         bake_native_doc_free(doc);
     });
     assert_eq!(mock.direct_gpu_calls, 3);
@@ -354,15 +354,15 @@ fn binary_snapshot_mounts_and_font_invalidation_remeasures() {
         );
         bake_native_doc_set_environment(doc, 1, 3., 1, c"ar-EG".as_ptr(), 5);
         bake_native_doc_set_environment(doc, 0, 1., 0, [255u8].as_ptr().cast(), 1);
-        assert!((*doc).dark_mode && (*doc).rtl);
-        assert_eq!((*doc).dpr, 3.);
-        assert_eq!((*doc).locale, "ar-EG");
+        assert!((*doc).core.dark_mode && (*doc).core.rtl);
+        assert_eq!((*doc).core.dpr, 3.);
+        assert_eq!((*doc).core.locale, "ar-EG");
         bake_native_doc_commit(doc, 320., 480.);
-        let layouts = (*doc).layout_runs;
+        let layouts = (*doc).core.layout_runs;
         bake_native_doc_invalidate_font_metrics(doc);
         assert!((*doc).layout_dirty());
         bake_native_doc_commit(doc, 320., 480.);
-        assert_eq!((*doc).layout_runs, layouts + 1);
+        assert_eq!((*doc).core.layout_runs, layouts + 1);
         bake_native_doc_free(doc);
     });
     assert!(mock.calls.iter().any(|c| matches!(
@@ -449,7 +449,7 @@ fn checked_snapshot_rejects_mismatched_identity_before_substituting_parameters()
         bake_native_doc_commit_current(doc, null_mut());
         bake_native_doc_set_scroll_offset(doc, root, 0., 15.);
         assert_eq!((*root).scroll_y, 15.);
-        assert_eq!((*doc).viewport_w, 360.);
+        assert_eq!((*doc).core.viewport_w, 360.);
         assert_eq!(bake_native_doc_has_modal(doc), 0);
         for json in [
             bake_native_doc_a11y_json(doc),

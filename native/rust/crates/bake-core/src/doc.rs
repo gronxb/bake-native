@@ -24,6 +24,7 @@ mod paint;
 mod perf;
 mod presentation;
 mod properties;
+pub use properties::FloatUpdate;
 mod stylesheets;
 mod text;
 pub(crate) mod text_breaks;
@@ -116,9 +117,31 @@ pub(crate) type ReleaseQueue = Arc<Mutex<PendingReleases>>;
 
 pub type NativeDoc = Doc<bake_host::CHostVTable>;
 
+/// The JSI context and node back-pointers address both the document and its
+/// first field. Keep the core at offset zero for every host, including ZSTs.
+#[repr(C)]
 pub struct Doc<H: NativeHostConfig = HostCallbacks> {
-    pub present_canvas: Option<CanvasPresenter>,
+    pub core: DocCore,
     pub host: H,
+}
+
+impl<H: NativeHostConfig> std::ops::Deref for Doc<H> {
+    type Target = DocCore;
+
+    fn deref(&self) -> &DocCore {
+        &self.core
+    }
+}
+
+impl<H: NativeHostConfig> std::ops::DerefMut for Doc<H> {
+    fn deref_mut(&mut self) -> &mut DocCore {
+        &mut self.core
+    }
+}
+
+/// Tree state and operations shared by all native hosts.
+pub struct DocCore {
+    pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
     pub layout_runs: u64,
@@ -173,11 +196,20 @@ impl Doc {
 
 impl<H: NativeHostConfig> Doc<H> {
     pub fn new_with_host(host: H, root_view: H::View) -> Box<Self> {
-        let mut doc = Box::new(Self {
+        let hooks = host.legacy().map(DocHooks::from).unwrap_or_default();
+        let mut doc = Box::new(Self { core: DocCore::new(hooks), host });
+        let owner = std::ptr::from_mut(&mut *doc).cast();
+        doc.init_root(owner, H::view_to_raw(root_view));
+        doc
+    }
+}
+
+impl DocCore {
+    fn new(hooks: DocHooks) -> Self {
+        Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
             layout_runs: 0,
-            hooks: host.legacy().map(DocHooks::from).unwrap_or_default(),
-            host,
+            hooks,
             styled_measure: None,
             styled_font_metrics: None,
             present_canvas: None,
@@ -205,16 +237,17 @@ impl<H: NativeHostConfig> Doc<H> {
             motion: MotionEngine::default(),
             nodes: Default::default(),
             release_queue: ReleaseQueue::default(),
-        });
-        let doc_ptr = std::ptr::from_mut(&mut *doc).cast();
-        let layout_id = doc.layout.create(std::ptr::null_mut());
-        let mut root_node = Box::new(Node::new(doc_ptr, doc.release_queue.clone(), Tag::Root, true, layout_id, 1, true));
-        root_node.view = H::view_to_raw(root_view);
+        }
+    }
+
+    fn init_root(&mut self, doc_ptr: *mut c_void, root_view: *mut c_void) {
+        let layout_id = self.layout.create(std::ptr::null_mut());
+        let mut root_node = Box::new(Node::new(doc_ptr, self.release_queue.clone(), Tag::Root, true, layout_id, 1, true));
+        root_node.view = root_view;
         root_node.view_attached = true;
         let root_ptr = Box::into_raw(root_node);
-        doc.root = root_ptr;
-        doc.live_nodes = 1;
-        doc
+        self.root = root_ptr;
+        self.live_nodes = 1;
     }
 
     /// Install document callbacks without changing native view or event dispatch.
@@ -229,7 +262,7 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Invalidate results that may depend on the hooks before editing them.
     ///
     /// # Safety
-    /// The updated hooks must satisfy the same lifetime rules as [`Doc::set_hooks`].
+    /// The updated hooks must satisfy the same lifetime rules as [`DocCore::set_hooks`].
     pub unsafe fn hooks_mut(&mut self) -> &mut DocHooks {
         self.invalidate_font_metrics();
         for &node in &self.nodes {

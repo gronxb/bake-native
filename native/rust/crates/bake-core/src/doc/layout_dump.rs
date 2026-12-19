@@ -39,7 +39,7 @@ fn layout_dump_tag_and_role(node: &Node) -> (&'static str, &'static str) {
     }
 }
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     /// Deterministic parity5 layout dump JSON matching `tests/e2e/parity5/compare.mjs`.
     /// How many lines `n`'s own text takes at border-box width `w`: the host's text measure at the
     /// content-box width, in units of one line of the same font (not the box height, which
@@ -144,7 +144,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let mut first = true;
 
         unsafe fn walk(
-            doc: &Doc<impl NativeHostConfig>,
+            doc: &DocCore,
             children: &[*mut Node],
             origin: (f32, f32),
             accumulated_scroll: (f32, f32),

@@ -15,7 +15,7 @@ pub unsafe extern "C" fn bake_native_doc_live_node_count(doc: *const NativeDoc) 
     if doc.is_null() {
         return 0;
     }
-    (*doc).live_nodes
+    (*doc).core.live_nodes
 }
 
 /// # Safety

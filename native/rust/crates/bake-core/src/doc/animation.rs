@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     pub unsafe fn start_transition(&mut self, tr: ActiveTransition) {
         self.motion.start_transition(tr);
     }
@@ -34,7 +34,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         completions
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     /// Advance active transitions and `@keyframes` animations to `now_ms`, pushing
     /// compositor/visual/text updates directly to touched views when no layout is dirty
     /// (bypassing a full `commit(w, h)`), falling back to `commit` only when needed.

@@ -1,15 +1,15 @@
 use super::*;
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     /// Apply all list settings through the same style path as declarative updates.
     pub unsafe fn set_list_config(&mut self, list: *mut Node, cfg: &bake_host::ListConfig) {
         if list.is_null() || (*list).removed || (*list).kind != Tag::List {
             return;
         }
-        self.set_style(list, StyleKey::ListItemCount, cfg.item_count.into(), UNIT_POINT);
-        self.set_style(list, StyleKey::ListItemHeight, cfg.item_height.into(), UNIT_POINT);
-        self.set_style(list, StyleKey::ListHorizontal, cfg.horizontal.into(), UNIT_POINT);
-        self.set_style(list, StyleKey::ListFlags, cfg.flags.into(), UNIT_POINT);
+        self.update_style(list, StyleKey::ListItemCount, cfg.item_count.into(), UNIT_POINT);
+        self.update_style(list, StyleKey::ListItemHeight, cfg.item_height.into(), UNIT_POINT);
+        self.update_style(list, StyleKey::ListHorizontal, cfg.horizontal.into(), UNIT_POINT);
+        self.update_style(list, StyleKey::ListFlags, cfg.flags.into(), UNIT_POINT);
     }
 
     /// The row a virtualized `<List>`'s slot shows, as the host's recycler bound it (`None` marks
@@ -66,7 +66,9 @@ impl<H: NativeHostConfig> Doc<H> {
         (*node).scroll_y = y;
         self.layout_state.on_scroll();
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn scroll_to(&mut self, node: *mut Node, x: f32, y: f32, animated: bool) {
         if node.is_null() || (*node).removed {
             return;
@@ -97,7 +99,9 @@ impl<H: NativeHostConfig> Doc<H> {
             self.host.list_scroll_to(H::view_from_raw((*node).view), offset, animated);
         }
     }
+}
 
+impl DocCore {
     pub unsafe fn hit_test(&self, x: f32, y: f32) -> *mut Node {
         hit_test(self.root, &self.overlays, x, y)
     }
@@ -197,7 +201,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         self.layout.scroll_metrics(n.layout_id)
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn focus_node(&mut self, node: *mut Node, visible: bool) -> (*mut Node, *mut Node) {
         let (old, new) = self.input.set_focus(node, visible);
         if old != new {
@@ -213,7 +219,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
     pub unsafe fn focus_next(&mut self, reverse: bool) -> *mut Node {
         let prev = self.input.focused;
-        let next = move_focus_next(self.root, &self.overlays, &mut self.input, reverse);
+        let next = move_focus_next(self.root, &self.core.overlays, &mut self.core.input, reverse);
         if prev != next {
             if !prev.is_null() && !(*prev).removed && !(*prev).view.is_null() {
                 self.host.set_focus(H::view_from_raw((*prev).view), false);
@@ -224,7 +230,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         next
     }
+}
 
+impl DocCore {
     pub unsafe fn a11y_snapshot(&self) -> Option<AxNodeSnapshot> {
         build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)
     }

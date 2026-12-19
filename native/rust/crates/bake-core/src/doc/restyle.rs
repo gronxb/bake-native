@@ -2,7 +2,7 @@
 use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
     #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn restyle_and_sync_layout(
         &mut self,

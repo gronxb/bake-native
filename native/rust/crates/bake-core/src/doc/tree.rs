@@ -1,6 +1,40 @@
 use super::*;
 
-impl<H: NativeHostConfig> Doc<H> {
+impl DocCore {
+    unsafe fn clear_node_references(&mut self, node: *mut Node) {
+        self.overlays.remove_node(node);
+        self.input.clear_node(node);
+        self.motion.remove_node(node);
+    }
+
+    /// Link a new child or finish a move after detaching its old view.
+    ///
+    /// # Safety
+    /// All nodes must belong to this document. The child must be unlinked
+    /// and must not be an ancestor of the parent.
+    pub unsafe fn link_child(&mut self, parent: *mut Node, child: *mut Node, before: *mut Node) {
+        if !(*child).attached_to_tree {
+            (*child).refs.fetch_add(1, Ordering::Relaxed);
+            (*child).attached_to_tree = true;
+        }
+        (*child).parent = parent;
+        let children = &mut (*parent).children;
+        let index = if before.is_null() {
+            children.len()
+        } else {
+            children.iter().position(|&c| c == before).unwrap_or(children.len())
+        };
+        children.insert(index, child);
+
+        self.layout_state.invalidate();
+        mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);
+        mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
+        if touches_label(parent, child, false) {
+            mark_dirty(parent, DIRTY_A11Y);
+            self.labels_dirty = true;
+        }
+    }
+
     /// Create a new JS-owned node. Root is reserved for the document and returns null.
     pub unsafe fn create_node(&mut self, kind: Tag) -> *mut Node {
         self.create_node_internal(kind, 1, false)
@@ -27,7 +61,8 @@ impl<H: NativeHostConfig> Doc<H> {
         if kind == Tag::Root {
             return std::ptr::null_mut();
         }
-        let doc_ptr = std::ptr::from_mut(self).cast();
+        // Preserve the whole document pointer for host-emitting legacy node APIs.
+        let doc_ptr = (*self.root).doc;
         let placeholder_id = self.layout.create(std::ptr::null_mut());
         let mut node = Box::new(Node::new(
             doc_ptr,
@@ -58,7 +93,9 @@ impl<H: NativeHostConfig> Doc<H> {
         self.layout_state.invalidate();
         ptr
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn detach_view(&mut self, node: *mut Node) -> u32 {
         let n = &mut *node;
         if !n.view_attached {
@@ -102,28 +139,9 @@ impl<H: NativeHostConfig> Doc<H> {
             mark_dirty(old_parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
         }
 
-        if !(*child).attached_to_tree {
-            (*child).refs.fetch_add(1, Ordering::Relaxed);
-            (*child).attached_to_tree = true;
-        }
-        (*child).parent = parent;
+        self.link_child(parent, child, before);
         if move_active {
             self.input.set_active(active);
-        }
-        let children = &mut (*parent).children;
-        let index = if before.is_null() {
-            children.len()
-        } else {
-            children.iter().position(|&c| c == before).unwrap_or(children.len())
-        };
-        children.insert(index, child);
-
-        self.layout_state.invalidate();
-        mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);
-        mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
-        if touches_label(parent, child, false) {
-            mark_dirty(parent, DIRTY_A11Y);
-            self.labels_dirty = true;
         }
     }
 
@@ -232,12 +250,6 @@ impl<H: NativeHostConfig> Doc<H> {
         freed
     }
 
-    unsafe fn clear_node_references(&mut self, node: *mut Node) {
-        self.overlays.remove_node(node);
-        self.input.clear_node(node);
-        self.motion.remove_node(node);
-    }
-
     unsafe fn free_node_main_thread(&mut self, node: *mut Node) {
         // Never-mounted handles reach the release queue without a tree detach.
         if !(*node).removed {
@@ -302,6 +314,36 @@ impl<H: NativeHostConfig> Drop for Doc<H> {
             for ReleasePtr(node) in pending {
                 drop(Box::from_raw(node));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fresh_nodes_need_no_host_until_commit() {
+        let mut doc = Doc::new_with_host(bake_host::MockHostConfig::new(), bake_host::MockHostConfig::ROOT_ID);
+        let owner = std::ptr::from_mut(&mut *doc).cast();
+        let core = &mut doc.core;
+        unsafe {
+            let root = core.root;
+            let node = core.create_custom_node(CUSTOM_TYPE_CHART);
+            assert_eq!((*root).doc, owner);
+            assert_eq!((*node).doc, owner);
+            assert!(!core.update_style(node, StyleKey::BackgroundColor, 1., UNIT_POINT));
+            assert!(matches!(core.update_custom_floats(node, &[3., 5.]), FloatUpdate::Deferred));
+            assert!(!core.is_connected(node));
+            core.link_child(root, node, std::ptr::null_mut());
+            assert!(core.is_connected(node));
+            assert!(doc.host.calls.is_empty());
+            Doc::release_node_async(node);
+            doc.commit(320., 480.);
+            assert!(!(*node).view.is_null());
+            assert!(doc.host.calls.iter().any(|call| matches!(
+                call, bake_host::HostCall::SetCustom { payload, .. } if payload.floats == [3., 5.]
+            )));
         }
     }
 }

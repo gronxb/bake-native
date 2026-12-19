@@ -176,14 +176,14 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
         let add = |tag, class: &str| {
             let n = (*doc).create_node(tag);
             (*doc).set_class_list(n, class);
-            (*doc).insert_node((*doc).root, n, std::ptr::null_mut());
+            (*doc).insert_node((*doc).core.root, n, std::ptr::null_mut());
             n
         };
         let strip = add(Tag::View, "strip");
         let label = add(Tag::Text, "label");
         let field = add(Tag::TextInput, "field");
         (*doc).set_text(label, "123");
-        let apply = |scale| {
+        let apply = move |scale| {
             bake_native_doc_apply_effects(doc, state, scale, Some(paint), Some(clear), Some(text))
         };
         bake_native_doc_commit(doc, 390., 844.);
@@ -238,16 +238,16 @@ fn null_callbacks_and_null_style_context_are_ignored_safely() {
         let doc = bake_native_doc_new(table, root);
         let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
         assert!(!state.is_null());
-        assert!((*doc).styled_measure.is_none());
-        assert!((*doc).styled_font_metrics.is_none());
+        assert!((*doc).core.styled_measure.is_none());
+        assert!((*doc).core.styled_font_metrics.is_none());
         (*doc).load_stylesheet(STYLE);
         let strip = (*doc).create_node(Tag::View);
         (*doc).set_class_list(strip, "strip");
-        (*doc).insert_node((*doc).root, strip, std::ptr::null_mut());
+        (*doc).insert_node((*doc).core.root, strip, std::ptr::null_mut());
         let label = (*doc).create_node(Tag::Text);
         (*doc).set_class_list(label, "label");
         (*doc).set_text(label, "123");
-        (*doc).insert_node((*doc).root, label, std::ptr::null_mut());
+        (*doc).insert_node((*doc).core.root, label, std::ptr::null_mut());
         bake_native_doc_commit(doc, 390., 844.);
         bake_native_doc_apply_effects(doc, state, 1., None, None, None);
         bake_native_doc_free(doc);
