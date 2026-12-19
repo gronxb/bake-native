@@ -48,7 +48,7 @@ fn paints_nothing(v: &AppliedVisual) -> bool {
 
 const CSS: &str = r#"
     body { margin: 0; font-size: 16px; color: #111111; }
-    .popover { position: fixed; left: 0; top: 0; width: 200px; padding: 8px; visibility: hidden;
+    .popover { box-sizing:content-box; position: fixed; left: 0; top: 0; width: 200px; padding: 8px; visibility: hidden;
                background: rgb(255, 255, 255); border: 1px solid rgb(229, 229, 229);
                box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); }
     .popover.placed { visibility: visible; left: 16px; top: 140px; }
@@ -63,18 +63,18 @@ fn a_hidden_box_paints_nothing_until_it_is_visible() {
         doc.hooks_mut().measure_text = Some(measure);
         doc.load_stylesheet(CSS);
         let root = doc.root;
-        let pop = doc.create_node(Tag::Div);
+        let pop = doc.create_node(Tag::View);
         doc.set_class_list(pop, "popover");
-        let title = doc.create_node(Tag::P);
+        let title = doc.create_node(Tag::Text);
         doc.set_class_list(title, "title");
         doc.set_text(title, "Placement: …");
         doc.insert_node(pop, title, std::ptr::null_mut());
-        let shown = doc.create_node(Tag::Div);
+        let shown = doc.create_node(Tag::View);
         doc.set_class_list(shown, "shown");
         doc.insert_node(pop, shown, std::ptr::null_mut());
         // A field the platform draws (UITextField, EditText) has nothing of its own the core
         // could leave unpainted: the whole view is not drawn.
-        let input = doc.create_node(Tag::Input);
+        let input = doc.create_node(Tag::TextInput);
         doc.insert_node(pop, input, std::ptr::null_mut());
         doc.insert_node(root, pop, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -112,18 +112,18 @@ fn display_none_subtree_creates_zero_host_views_until_shown() {
         doc.hooks_mut().measure_text = Some(measure);
         doc.load_stylesheet(".hide { display: none; } .show { display: block; width: 100px; height: 20px; }");
         let root = doc.root;
-        let first = doc.create_node(Tag::Div);
+        let first = doc.create_node(Tag::View);
         doc.set_class_list(first, "show");
         doc.insert_node(root, first, std::ptr::null_mut());
 
-        let hidden = doc.create_node(Tag::Div);
+        let hidden = doc.create_node(Tag::View);
         doc.set_class_list(hidden, "hide");
-        let child = doc.create_node(Tag::Span);
+        let child = doc.create_node(Tag::Text);
         doc.set_text(child, "Hidden option");
         doc.insert_node(hidden, child, std::ptr::null_mut());
         doc.insert_node(root, hidden, std::ptr::null_mut());
 
-        let last = doc.create_node(Tag::Div);
+        let last = doc.create_node(Tag::View);
         doc.set_class_list(last, "show");
         doc.insert_node(root, last, std::ptr::null_mut());
 
@@ -165,11 +165,11 @@ fn top_layer_popover_paints_above_author_z_index() {
             "#,
         );
         let root = doc.root;
-        let panel = doc.create_node(Tag::Section);
+        let panel = doc.create_node(Tag::View);
         doc.set_class_list(panel, "panel");
         doc.insert_node(root, panel, std::ptr::null_mut());
 
-        let pop = doc.create_node(Tag::Div);
+        let pop = doc.create_node(Tag::View);
         doc.set_attr(pop, "popover", Some("auto"));
         doc.set_class_list(pop, "pop");
         doc.insert_node(root, pop, std::ptr::null_mut());

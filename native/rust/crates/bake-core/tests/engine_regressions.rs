@@ -27,7 +27,7 @@ fn forwards_fade_out_animation_retains_zero_opacity_across_restyle_and_relayout(
         "#,
         );
         let root = doc.root;
-        let node = doc.create_node(Tag::Div);
+        let node = doc.create_node(Tag::View);
         doc.set_attr(node, "class", Some("box gone"));
         doc.insert_node(root, node, std::ptr::null_mut());
         doc.commit(320.0, 640.0);
@@ -68,7 +68,7 @@ fn setting_same_control_value_still_flushes_set_control_to_host() {
 
     unsafe {
         let root = doc.root;
-        let input = doc.create_node(Tag::Input);
+        let input = doc.create_node(Tag::TextInput);
         doc.set_attr(input, "value", Some("100"));
         doc.insert_node(root, input, std::ptr::null_mut());
         doc.commit(320.0, 640.0);
@@ -101,17 +101,17 @@ fn pre_line_hard_newlines_measure_multi_line_height() {
         "#,
         );
         let root = doc.root;
-        let single = doc.create_node(Tag::P);
+        let single = doc.create_node(Tag::Text);
         doc.set_attr(single, "class", Some("t"));
         doc.set_text(single, "Hello");
         doc.insert_node(root, single, std::ptr::null_mut());
 
-        let two = doc.create_node(Tag::P);
+        let two = doc.create_node(Tag::Text);
         doc.set_attr(two, "class", Some("t"));
         doc.set_text(two, "Hello\nWorld");
         doc.insert_node(root, two, std::ptr::null_mut());
 
-        let cr = doc.create_node(Tag::P);
+        let cr = doc.create_node(Tag::Text);
         doc.set_attr(cr, "class", Some("t"));
         doc.set_text(cr, "Hello\rWorld");
         doc.insert_node(root, cr, std::ptr::null_mut());
@@ -143,7 +143,7 @@ fn forwards_transform_animation_sets_has_transform_survives_percent_base_and_cle
         "#,
         );
         let root = doc.root;
-        let node = doc.create_node(Tag::Div);
+        let node = doc.create_node(Tag::View);
         doc.set_attr(node, "class", Some("card slide"));
         doc.insert_node(root, node, std::ptr::null_mut());
         doc.commit(320.0, 640.0);

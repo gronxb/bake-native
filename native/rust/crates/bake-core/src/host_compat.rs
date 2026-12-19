@@ -150,7 +150,12 @@ impl NativeHostConfig for HostCallbacks {
         Some(self)
     }
     fn create_view(&mut self, kind: HostNodeKind, custom_type: u32) -> Self::View {
-        self.create_legacy(host_values::view_kind(kind), custom_type)
+        let vk = if kind == HostNodeKind::Custom {
+            host_values::legacy_custom_kind(custom_type)
+        } else {
+            host_values::view_kind(kind)
+        };
+        self.create_legacy(vk, custom_type)
     }
     fn release_view(&mut self, view: Self::View) {
         if let Some(f) = self.release_view {

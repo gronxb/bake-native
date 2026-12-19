@@ -400,7 +400,7 @@ mod tests {
 
     fn default_computed() -> StyleComputed {
         StyleComputed::resolve(
-            Tag::Div,
+            Tag::View,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,

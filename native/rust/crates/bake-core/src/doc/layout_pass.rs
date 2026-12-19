@@ -149,7 +149,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if ((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid {
             let mut computed_for_layout = (*node).computed;
             if computed_for_layout.aspect_ratio.is_none() {
-                let nat = if matches!((*node).kind, Tag::Img | Tag::Image) {
+                let nat = if (*node).kind == Tag::Image {
                     (*node).image_natural_size
                 } else if (*node).kind == Tag::Svg {
                     (*node).custom.as_ref().and_then(|c| c.intrinsic_size)

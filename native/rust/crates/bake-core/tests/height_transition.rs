@@ -55,11 +55,11 @@ fn css_class_height_transition_interpolates_frame_and_sibling_and_fires_transiti
              .after { width: 300px; height: 20px; }",
         );
 
-        let col = doc.create_node(Tag::Div);
+        let col = doc.create_node(Tag::View);
         doc.set_class_list(col, "col");
-        let panel = doc.create_node(Tag::Div);
+        let panel = doc.create_node(Tag::View);
         doc.set_class_list(panel, "panel");
-        let after = doc.create_node(Tag::Div);
+        let after = doc.create_node(Tag::View);
         doc.set_class_list(after, "after");
 
         doc.insert_node(col, panel, std::ptr::null_mut());
@@ -149,7 +149,7 @@ fn inline_style_height_transition_works_with_and_without_stylesheet() {
     let mut doc = unsafe { new_doc(&mut state) };
     unsafe {
         // Zero stylesheets loaded on Doc: inline `style` attr carries `transition` and numeric StyleKey::Height
-        let box_node = doc.create_node(Tag::Div);
+        let box_node = doc.create_node(Tag::View);
         doc.set_attr(box_node, "style", Some("transition: height 200ms linear;"));
         doc.set_style(box_node, StyleKey::Width, 200.0, UNIT_POINT);
         doc.set_style(box_node, StyleKey::Height, 0.0, UNIT_POINT);
@@ -192,7 +192,7 @@ fn height_transition_retargeting_mid_flight_reverses_from_current_height() {
              .panel.accent { border-width: 2px; }",
         );
 
-        let panel = doc.create_node(Tag::Div);
+        let panel = doc.create_node(Tag::View);
         doc.set_class_list(panel, "panel");
         doc.insert_node(doc.root, panel, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -245,7 +245,7 @@ fn height_transition_supports_percent_and_mixed_px_percent() {
     let mut doc = unsafe { new_doc(&mut state) };
     unsafe {
         doc.load_stylesheet(
-            ".parent { width: 200px; height: 200px; }
+            ".parent { display:block; width: 200px; height: 200px; }
              .parent.tall { height: 400px; }
              .pct { width: 100px; height: 25%; transition: height 200ms linear; }
              .pct.expanded { height: 75%; }
@@ -253,11 +253,11 @@ fn height_transition_supports_percent_and_mixed_px_percent() {
              .mix.half { height: 50%; }",
         );
 
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_class_list(parent, "parent");
-        let pct = doc.create_node(Tag::Div);
+        let pct = doc.create_node(Tag::View);
         doc.set_class_list(pct, "pct");
-        let mix = doc.create_node(Tag::Div);
+        let mix = doc.create_node(Tag::View);
         doc.set_class_list(mix, "mix");
         doc.insert_node(parent, pct, std::ptr::null_mut());
         doc.insert_node(parent, mix, std::ptr::null_mut());
@@ -321,15 +321,15 @@ fn transition_all_animates_height_and_delay_and_edge_cases_behave_per_spec() {
              .override-all-zero.big { height: 120px; }",
         );
 
-        let allbox = doc.create_node(Tag::Div);
+        let allbox = doc.create_node(Tag::View);
         doc.set_class_list(allbox, "allbox");
-        let hidden = doc.create_node(Tag::Div);
+        let hidden = doc.create_node(Tag::View);
         doc.set_class_list(hidden, "hidden-start");
-        let autobox = doc.create_node(Tag::Div);
+        let autobox = doc.create_node(Tag::View);
         doc.set_class_list(autobox, "auto-box");
-        let override_zero = doc.create_node(Tag::Div);
+        let override_zero = doc.create_node(Tag::View);
         doc.set_class_list(override_zero, "override-zero");
-        let override_all_zero = doc.create_node(Tag::Div);
+        let override_all_zero = doc.create_node(Tag::View);
         doc.set_class_list(override_all_zero, "override-all-zero");
 
         doc.insert_node(doc.root, allbox, std::ptr::null_mut());
@@ -412,7 +412,7 @@ fn inline_height_transition_starts_when_added_on_commit_and_cancels_on_removal_o
     let mut doc = unsafe { new_doc(&mut state) };
     unsafe {
         // Initial mount without stylesheet or `style` attr (`css_computed == None`)
-        let box_node = doc.create_node(Tag::Div);
+        let box_node = doc.create_node(Tag::View);
         doc.set_style(box_node, StyleKey::Width, 200.0, UNIT_POINT);
         doc.set_style(box_node, StyleKey::Height, 40.0, UNIT_POINT);
         doc.insert_node(doc.root, box_node, std::ptr::null_mut());

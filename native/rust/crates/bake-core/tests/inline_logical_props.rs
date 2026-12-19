@@ -27,32 +27,32 @@ fn inline_padding_and_margin_logical_props_in_ltr_and_rtl() {
         );
 
         // LTR container with padding-inline: 8px 24px and margin-block: 6px 14px
-        let ltr_wrap = doc.create_node(Tag::Div);
+        let ltr_wrap = doc.create_node(Tag::View);
         doc.set_attr(ltr_wrap, "dir", Some("ltr"));
-        let ltr_box = doc.create_node(Tag::Div);
+        let ltr_box = doc.create_node(Tag::View);
         doc.set_class_list(ltr_box, "box");
         doc.set_attr(
             ltr_box,
             "style",
             Some("padding-inline:8px 24px;padding-block:4px 12px;margin-block:6px 14px;"),
         );
-        let ltr_inner = doc.create_node(Tag::Div);
+        let ltr_inner = doc.create_node(Tag::View);
         doc.set_class_list(ltr_inner, "inner");
         doc.insert_node(ltr_box, ltr_inner, std::ptr::null_mut());
         doc.insert_node(ltr_wrap, ltr_box, std::ptr::null_mut());
         doc.insert_node(doc.root, ltr_wrap, std::ptr::null_mut());
 
         // RTL container with the exact same inline logical declarations
-        let rtl_wrap = doc.create_node(Tag::Div);
+        let rtl_wrap = doc.create_node(Tag::View);
         doc.set_attr(rtl_wrap, "dir", Some("rtl"));
-        let rtl_box = doc.create_node(Tag::Div);
+        let rtl_box = doc.create_node(Tag::View);
         doc.set_class_list(rtl_box, "box");
         doc.set_attr(
             rtl_box,
             "style",
             Some("padding-inline:8px 24px;padding-block:4px 12px;margin-block:6px 14px;"),
         );
-        let rtl_inner = doc.create_node(Tag::Div);
+        let rtl_inner = doc.create_node(Tag::View);
         doc.set_class_list(rtl_inner, "inner");
         doc.insert_node(rtl_box, rtl_inner, std::ptr::null_mut());
         doc.insert_node(rtl_wrap, rtl_box, std::ptr::null_mut());
@@ -95,10 +95,11 @@ fn inline_inset_border_radius_and_sizing_logical_props_in_ltr_and_rtl() {
         doc.load_stylesheet(".stage { position: relative; width: 200px; height: 100px; }");
 
         let build_case = |doc: &mut Doc, dir: &str| {
-            let stage = doc.create_node(Tag::Div);
+            let stage = doc.create_node(Tag::View);
             doc.set_class_list(stage, "stage");
             doc.set_attr(stage, "dir", Some(dir));
-            let pin = doc.create_node(Tag::Div);
+            let pin = doc.create_node(Tag::View);
+            doc.set_style(pin, StyleKey::BoxSizing, 0.0, UNIT_POINT);
             doc.set_style(pin, StyleKey::Position, 1.0, UNIT_POINT); // absolute
             doc.set_attr(
                 pin,
@@ -159,25 +160,25 @@ fn inline_logical_vs_physical_declaration_order_and_stylesheet_override() {
         doc.load_stylesheet(".box { padding-left: 4px; }");
 
         // 1. Logical before physical -> physical wins on shared edge (LTR: left=4, right=16)
-        let a = doc.create_node(Tag::Div);
+        let a = doc.create_node(Tag::View);
         doc.set_attr(a, "style", Some("padding-inline:16px;padding-left:4px;"));
         doc.insert_node(doc.root, a, std::ptr::null_mut());
 
         // 2. Physical before logical -> logical wins on shared edge (LTR: left=16, right=16)
-        let b = doc.create_node(Tag::Div);
+        let b = doc.create_node(Tag::View);
         doc.set_attr(b, "style", Some("padding-left:4px;padding-inline:16px;"));
         doc.insert_node(doc.root, b, std::ptr::null_mut());
 
         // 3. Inline logical overrides stylesheet physical `.box { padding-left: 4px }` in LTR
-        let c = doc.create_node(Tag::Div);
+        let c = doc.create_node(Tag::View);
         doc.set_class_list(c, "box");
         doc.set_attr(c, "style", Some("padding-inline-start:24px;"));
         doc.insert_node(doc.root, c, std::ptr::null_mut());
 
         // 4. In RTL, inline `padding-inline-start: 24px` sets right=24 while keeping `.box` left=4
-        let rtl_host = doc.create_node(Tag::Div);
+        let rtl_host = doc.create_node(Tag::View);
         doc.set_attr(rtl_host, "dir", Some("rtl"));
-        let d = doc.create_node(Tag::Div);
+        let d = doc.create_node(Tag::View);
         doc.set_class_list(d, "box");
         doc.set_attr(d, "style", Some("padding-inline-start:24px;"));
         doc.insert_node(rtl_host, d, std::ptr::null_mut());
@@ -206,16 +207,16 @@ fn inline_logical_props_respect_inline_direction_on_parent_and_self_and_dynamic_
         doc.load_stylesheet(".card { box-sizing: border-box; width: 180px; }");
 
         // Ancestor sets inline `StyleKey::Direction = rtl` -> child inherits RTL for logical padding
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_style(parent, StyleKey::Direction, 1.0, UNIT_POINT);
-        let child = doc.create_node(Tag::Div);
+        let child = doc.create_node(Tag::View);
         doc.set_class_list(child, "card");
         doc.set_attr(child, "style", Some("padding-inline-start:24px;"));
         doc.insert_node(parent, child, std::ptr::null_mut());
         doc.insert_node(doc.root, parent, std::ptr::null_mut());
 
         // Same element sets `StyleKey::Direction = rtl` AND `style="padding-inline-start:20px;"`
-        let self_rtl = doc.create_node(Tag::Div);
+        let self_rtl = doc.create_node(Tag::View);
         doc.set_style(self_rtl, StyleKey::Direction, 1.0, UNIT_POINT);
         doc.set_attr(self_rtl, "style", Some("padding-inline-start:20px;"));
         doc.insert_node(doc.root, self_rtl, std::ptr::null_mut());
@@ -253,7 +254,7 @@ fn stylesheet_logical_prop_respects_inline_direction_on_same_element_without_sty
         let mut doc = mock_doc();
         doc.load_stylesheet(".ps-6 { padding-inline-start: 24px; }");
 
-        let node = doc.create_node(Tag::Div);
+        let node = doc.create_node(Tag::View);
         doc.set_class_list(node, "ps-6");
         doc.set_style(node, StyleKey::Direction, 1.0, UNIT_POINT); // inline direction: rtl (no style attr)
         doc.insert_node(doc.root, node, std::ptr::null_mut());
@@ -276,7 +277,7 @@ fn inline_logical_props_work_in_zero_stylesheet_doc_and_baked_roundtrip() {
         // Zero-stylesheet document!
         let mut doc = mock_doc();
 
-        let ltr_node = doc.create_node(Tag::Div);
+        let ltr_node = doc.create_node(Tag::View);
         doc.set_attr(
             ltr_node,
             "style",
@@ -285,17 +286,17 @@ fn inline_logical_props_work_in_zero_stylesheet_doc_and_baked_roundtrip() {
         doc.insert_node(doc.root, ltr_node, std::ptr::null_mut());
 
         // `dir="rtl"` container in a zero-stylesheet doc
-        let rtl_wrap = doc.create_node(Tag::Div);
+        let rtl_wrap = doc.create_node(Tag::View);
         doc.set_attr(rtl_wrap, "dir", Some("rtl"));
-        let rtl_node = doc.create_node(Tag::Div);
+        let rtl_node = doc.create_node(Tag::View);
         doc.set_attr(rtl_node, "style", Some("padding-inline-start:22px;"));
         doc.insert_node(rtl_wrap, rtl_node, std::ptr::null_mut());
         doc.insert_node(doc.root, rtl_wrap, std::ptr::null_mut());
 
         // Inline `StyleKey::Direction = rtl` parent in a zero-stylesheet doc
-        let inline_rtl_wrap = doc.create_node(Tag::Div);
+        let inline_rtl_wrap = doc.create_node(Tag::View);
         doc.set_style(inline_rtl_wrap, StyleKey::Direction, 1.0, UNIT_POINT);
-        let inline_rtl_child = doc.create_node(Tag::Div);
+        let inline_rtl_child = doc.create_node(Tag::View);
         doc.set_attr(inline_rtl_child, "style", Some("inset-inline-start:14px;"));
         doc.insert_node(inline_rtl_wrap, inline_rtl_child, std::ptr::null_mut());
         doc.insert_node(doc.root, inline_rtl_wrap, std::ptr::null_mut());
@@ -349,7 +350,7 @@ fn inline_logical_props_work_in_zero_stylesheet_doc_and_baked_roundtrip() {
         // Document-level `doc.rtl = true` flips top-level inline logical props even without stylesheets
         let mut rtl_doc = mock_doc();
         rtl_doc.rtl = true;
-        let top_node = rtl_doc.create_node(Tag::Div);
+        let top_node = rtl_doc.create_node(Tag::View);
         rtl_doc.set_attr(top_node, "style", Some("padding-inline:6px 18px;"));
         rtl_doc.insert_node(rtl_doc.root, top_node, std::ptr::null_mut());
         rtl_doc.commit(360.0, 400.0);

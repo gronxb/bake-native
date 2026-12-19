@@ -37,9 +37,9 @@ fn parent_class_toggle_repaints_child_var_background() {
             .box { width: 100px; height: 40px; background-color: var(--bg); }
             ",
         );
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_class_list(parent, "theme-red");
-        let child = doc.create_node(Tag::Div);
+        let child = doc.create_node(Tag::View);
         doc.set_class_list(child, "box");
         doc.insert_node(parent, child, null_mut());
         doc.insert_node(doc.root, parent, null_mut());
@@ -69,10 +69,10 @@ fn parent_inline_style_updates_grandchild_visual_and_layout() {
             .target { width: var(--w, 80px); height: 40px; background-color: var(--bg, #123456); }
             ",
         );
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_attr(parent, "style", Some("--bg: #ff0000; --w: 100px;"));
-        let middle = doc.create_node(Tag::Div);
-        let grandchild = doc.create_node(Tag::Div);
+        let middle = doc.create_node(Tag::View);
+        let grandchild = doc.create_node(Tag::View);
         doc.set_class_list(grandchild, "target");
         doc.insert_node(middle, grandchild, null_mut());
         doc.insert_node(parent, middle, null_mut());
@@ -103,9 +103,9 @@ fn removing_parent_custom_property_restores_var_fallback_with_and_without_styles
                 .swatch { width: 60px; height: 60px; background-color: var(--bg, #123456); }
                 ",
             );
-            let parent = doc.create_node(Tag::Div);
+            let parent = doc.create_node(Tag::View);
             doc.set_class_list(parent, "themed");
-            let child = doc.create_node(Tag::Div);
+            let child = doc.create_node(Tag::View);
             doc.set_class_list(child, "swatch");
             doc.insert_node(parent, child, null_mut());
             doc.insert_node(doc.root, parent, null_mut());
@@ -125,10 +125,10 @@ fn removing_parent_custom_property_restores_var_fallback_with_and_without_styles
     {
         let mut doc = mock_doc();
         unsafe {
-            let parent = doc.create_node(Tag::Div);
+            let parent = doc.create_node(Tag::View);
             doc.set_attr(parent, "style", Some("--bg: #ff0000;"));
-            let middle = doc.create_node(Tag::Div);
-            let child = doc.create_node(Tag::Div);
+            let middle = doc.create_node(Tag::View);
+            let child = doc.create_node(Tag::View);
             doc.set_attr(
                 child,
                 "style",
@@ -161,10 +161,10 @@ fn parent_pseudo_state_change_repaints_grandchild_without_layout_invalidation() 
             .badge { width: 50px; height: 50px; background-color: var(--bg); }
             ",
         );
-        let card = doc.create_node(Tag::Div);
+        let card = doc.create_node(Tag::View);
         doc.set_class_list(card, "card");
-        let middle = doc.create_node(Tag::Div);
-        let badge = doc.create_node(Tag::Div);
+        let middle = doc.create_node(Tag::View);
+        let badge = doc.create_node(Tag::View);
         doc.set_class_list(badge, "badge");
         doc.insert_node(middle, badge, null_mut());
         doc.insert_node(card, middle, null_mut());
@@ -197,7 +197,7 @@ fn parent_custom_property_updates_descendant_svg() {
             .icon { color: var(--accent); }
             ",
         );
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_class_list(parent, "a");
 
         let svg = doc.create_node(Tag::Svg);
@@ -241,12 +241,12 @@ fn unchanged_custom_properties_do_not_restyle_clean_subtree() {
             .child { width: 40px; height: 40px; background-color: var(--bg); }
             ",
         );
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_class_list(parent, "parent");
-        let mid = doc.create_node(Tag::Div);
-        let leaf1 = doc.create_node(Tag::Div);
+        let mid = doc.create_node(Tag::View);
+        let leaf1 = doc.create_node(Tag::View);
         doc.set_class_list(leaf1, "child");
-        let leaf2 = doc.create_node(Tag::Div);
+        let leaf2 = doc.create_node(Tag::View);
         doc.set_class_list(leaf2, "child");
         doc.insert_node(mid, leaf1, null_mut());
         doc.insert_node(mid, leaf2, null_mut());
@@ -277,9 +277,9 @@ fn parent_custom_property_font_family_update_retexts_descendant() {
             .label { font-family: var(--font); font-size: 16px; }
             ",
         );
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_class_list(parent, "sans");
-        let label = doc.create_node(Tag::P);
+        let label = doc.create_node(Tag::Text);
         doc.set_class_list(label, "label");
         doc.set_text(label, "Hello");
         doc.insert_node(parent, label, null_mut());

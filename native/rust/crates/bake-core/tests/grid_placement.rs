@@ -20,10 +20,10 @@ fn grid_areas_and_lines_place_out_of_order_children_across_updates() {
                .head { grid-area: head }
                .note { grid-column: mid / right; grid-row: note }"#,
         );
-        let grid = doc.create_node(Tag::Div);
+        let grid = doc.create_node(Tag::View);
         doc.insert_node(doc.root, grid, std::ptr::null_mut());
         let [foot, side, head, note] = ["foot", "side", "head", "note"].map(|class| {
-            let item = doc.create_node(Tag::Div);
+            let item = doc.create_node(Tag::View);
             doc.set_class_list(item, class);
             doc.insert_node(grid, item, std::ptr::null_mut());
             item
@@ -57,10 +57,10 @@ fn named_lines_inside_repeated_tracks_and_after_them_keep_their_indices() {
              .board { display: grid; grid-template-columns: 40px repeat(2, [cell] 30px 20px) [tail] 15px }
              .second { grid-column: cell 2 / tail; height: 10px }",
         );
-        let grid = doc.create_node(Tag::Div);
+        let grid = doc.create_node(Tag::View);
         doc.set_class_list(grid, "board");
         doc.insert_node(doc.root, grid, std::ptr::null_mut());
-        let item = doc.create_node(Tag::Div);
+        let item = doc.create_node(Tag::View);
         doc.set_class_list(item, "second");
         doc.insert_node(grid, item, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -111,31 +111,31 @@ fn grid_item_justify_self_aligns_in_ltr_rtl_inline_and_contents() {
         // 1. LTR grid: start, center, end, auto-width stretch, place-self, inline-flex auto vs end,
         //    and inline StyleKey::JustifySelf override.
         let root = doc.root;
-        let grid = add(&mut doc, root, Tag::Div, "grid");
-        let n_start = add(&mut doc, grid, Tag::Div, "box js-start");
-        let n_center = add(&mut doc, grid, Tag::Div, "box js-center");
-        let n_end = add(&mut doc, grid, Tag::Div, "box js-end");
-        let n_stretch = add(&mut doc, grid, Tag::Div, "js-stretch");
-        let n_normal = add(&mut doc, grid, Tag::Div, "box js-normal");
-        let n_ps = add(&mut doc, grid, Tag::Div, "box ps-end");
-        let n_ifx_auto = add(&mut doc, grid, Tag::Span, "ifx");
-        let n_ifx_end = add(&mut doc, grid, Tag::Span, "ifx-end");
-        let n_inline_override = add(&mut doc, grid, Tag::Div, "box js-start");
+        let grid = add(&mut doc, root, Tag::View, "grid");
+        let n_start = add(&mut doc, grid, Tag::View, "box js-start");
+        let n_center = add(&mut doc, grid, Tag::View, "box js-center");
+        let n_end = add(&mut doc, grid, Tag::View, "box js-end");
+        let n_stretch = add(&mut doc, grid, Tag::View, "js-stretch");
+        let n_normal = add(&mut doc, grid, Tag::View, "box js-normal");
+        let n_ps = add(&mut doc, grid, Tag::View, "box ps-end");
+        let n_ifx_auto = add(&mut doc, grid, Tag::Text, "ifx");
+        let n_ifx_end = add(&mut doc, grid, Tag::Text, "ifx-end");
+        let n_inline_override = add(&mut doc, grid, Tag::View, "box js-start");
         doc.set_style(n_inline_override, StyleKey::JustifySelf, 3.0, UNIT_POINT); // end
 
         // 2. RTL grid: logical start/end flip, physical left/right stay physical,
         //    and self-start/self-end resolve against the item's own LTR direction.
-        let rtl_grid = add(&mut doc, root, Tag::Div, "grid rtl");
-        let r_start = add(&mut doc, rtl_grid, Tag::Div, "box js-start");
-        let r_end = add(&mut doc, rtl_grid, Tag::Div, "box js-end");
-        let r_left = add(&mut doc, rtl_grid, Tag::Div, "box js-left");
-        let r_right = add(&mut doc, rtl_grid, Tag::Div, "box js-right");
-        let r_self_start = add(&mut doc, rtl_grid, Tag::Div, "box js-self-start");
-        let r_self_end = add(&mut doc, rtl_grid, Tag::Div, "box js-self-end");
+        let rtl_grid = add(&mut doc, root, Tag::View, "grid rtl");
+        let r_start = add(&mut doc, rtl_grid, Tag::View, "box js-start");
+        let r_end = add(&mut doc, rtl_grid, Tag::View, "box js-end");
+        let r_left = add(&mut doc, rtl_grid, Tag::View, "box js-left");
+        let r_right = add(&mut doc, rtl_grid, Tag::View, "box js-right");
+        let r_self_start = add(&mut doc, rtl_grid, Tag::View, "box js-self-start");
+        let r_self_end = add(&mut doc, rtl_grid, Tag::View, "box js-self-end");
 
         // 3. Flex container: justify-self is ignored per CSS Flexbox spec.
-        let flex = add(&mut doc, root, Tag::Div, "flex-row");
-        let flex_item = add(&mut doc, flex, Tag::Div, "box js-end");
+        let flex = add(&mut doc, root, Tag::View, "flex-row");
+        let flex_item = add(&mut doc, flex, Tag::View, "box js-end");
 
         doc.commit(390.0, 844.0);
 
@@ -167,16 +167,16 @@ fn grid_item_justify_self_aligns_in_ltr_rtl_inline_and_contents() {
         assert_eq!(rect(n_end)[0], 0.0, "dynamic toggle center -> auto");
 
         // Auto-width grid item with justify-self: end shrinks to its content and aligns to cell end.
-        let auto_end = add(&mut doc, grid, Tag::Div, "js-end");
-        let inner = add(&mut doc, auto_end, Tag::Div, "box");
+        let auto_end = add(&mut doc, grid, Tag::View, "js-end");
+        let inner = add(&mut doc, auto_end, Tag::View, "box");
         let _ = inner;
         doc.commit(390.0, 844.0);
         assert_eq!([rect(auto_end)[0], rect(auto_end)[2]], [240.0, 60.0], "auto-width justify-self: end");
 
         // Block container: inline-block child ignores CSS justify-self and obeys text-align.
-        let blk = add(&mut doc, root, Tag::Div, "");
+        let blk = add(&mut doc, root, Tag::View, "");
         doc.set_attr(blk, "style", Some("display: block; width: 300px; text-align: left"));
-        let ib = add(&mut doc, blk, Tag::Div, "");
+        let ib = add(&mut doc, blk, Tag::View, "");
         doc.set_attr(ib, "style", Some("display: inline-block; width: 60px; height: 20px; justify-self: end"));
         doc.commit(390.0, 844.0);
         assert_eq!(rect(ib)[0], 0.0, "inline-block in block container ignores justify-self");

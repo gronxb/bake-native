@@ -1,12 +1,12 @@
 use super::*;
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// Create a new JS-owned node (`refs = 1`, `attached_to_tree = false`).
+    /// Create a new JS-owned node. Root is reserved for the document and returns null.
     pub unsafe fn create_node(&mut self, kind: Tag) -> *mut Node {
         self.create_node_internal(kind, 1, false)
     }
 
-    /// Create a baked tree-owned node (`refs = 1`, `attached_to_tree = true`).
+    /// Create a baked tree-owned node. Root is reserved for the document and returns null.
     pub unsafe fn create_baked_node(&mut self, kind: Tag) -> *mut Node {
         self.create_node_internal(kind, 1, true)
     }
@@ -24,6 +24,9 @@ impl<H: NativeHostConfig> Doc<H> {
         initial_refs: u32,
         attached_to_tree: bool,
     ) -> *mut Node {
+        if kind == Tag::Root {
+            return std::ptr::null_mut();
+        }
         let doc_ptr = std::ptr::from_mut(self).cast();
         let placeholder_id = self.layout.create(std::ptr::null_mut());
         let mut node = Box::new(Node::new(
@@ -35,84 +38,16 @@ impl<H: NativeHostConfig> Doc<H> {
             initial_refs,
             attached_to_tree,
         ));
-        // Auto-initialize built-in CustomView types & controls based on Tag
-        match kind {
-            Tag::Canvas => {
-                node.custom = Some(CustomViewData {
-                    type_id: crate::custom_view::CUSTOM_TYPE_CANVAS,
-                    ..Default::default()
-                });
-            }
-            Tag::Chart => {
-                node.custom = Some(CustomViewData {
-                    type_id: CUSTOM_TYPE_CHART,
-                    ..Default::default()
-                });
-            }
-            Tag::Video => {
-                node.custom = Some(CustomViewData {
-                    type_id: CUSTOM_TYPE_VIDEO,
-                    ..Default::default()
-                });
-            }
-            Tag::Svg => {
-                node.custom = Some(CustomViewData {
-                    type_id: CUSTOM_TYPE_SVG,
-                    ..Default::default()
-                });
-            }
-            Tag::SwiftUi => {
-                node.custom = Some(CustomViewData {
-                    type_id: CUSTOM_TYPE_SWIFTUI,
-                    ..Default::default()
-                });
-            }
-            Tag::Switch => {
-                node.control = Some(ControlState {
-                    kind: ControlKind::Toggle,
-                    ..Default::default()
-                });
-            }
-            Tag::ActivityIndicator => {
-                node.control = Some(ControlState {
-                    kind: ControlKind::Spinner,
-                    ..Default::default()
-                });
-            }
-            Tag::Progress => {
-                node.control = Some(ControlState {
-                    kind: ControlKind::Progress,
-                    max: 1.0,
-                    ..Default::default()
-                });
-            }
-            Tag::Meter => {
-                node.control = Some(ControlState {
-                    kind: ControlKind::Meter,
-                    max: 1.0,
-                    ..Default::default()
-                });
-            }
-            Tag::Select => {
-                node.control = Some(ControlState {
-                    kind: ControlKind::Select,
-                    ..Default::default()
-                });
-            }
-            Tag::TextInput | Tag::Input => {
-                node.control = Some(ControlState {
-                    kind: ControlKind::TextInput,
-                    ..Default::default()
-                });
-            }
-            Tag::Textarea => {
-                node.control = Some(ControlState {
-                    kind: ControlKind::TextArea,
-                    multiline: true,
-                    ..Default::default()
-                });
-            }
-            _ => {}
+        let control = match kind {
+            Tag::Switch => Some(ControlKind::Toggle),
+            Tag::Slider => Some(ControlKind::Slider),
+            Tag::ActivityIndicator => Some(ControlKind::Spinner),
+            Tag::TextInput => Some(ControlKind::TextInput),
+            _ => None,
+        };
+        node.control = control.map(|kind| ControlState { kind, ..Default::default() });
+        if kind == Tag::Svg {
+            node.custom = Some(CustomViewData { type_id: CUSTOM_TYPE_SVG, ..Default::default() });
         }
 
         let ptr = Box::into_raw(node);

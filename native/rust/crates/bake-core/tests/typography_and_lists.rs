@@ -57,15 +57,16 @@ fn placeholder_pseudo_element_resolves_color_opacity_and_currentcolor_mix() {
             "#,
         );
 
-        let inp1 = doc.create_node(Tag::Input);
+        let inp1 = doc.create_node(Tag::TextInput);
         doc.set_attr(inp1, "placeholder", Some("Default mix"));
         let native = doc.create_node(Tag::TextInput);
         doc.set_class_list(native, "muted");
         doc.insert_node(doc.root, native, std::ptr::null_mut());
-        let inp2 = doc.create_node(Tag::Input);
+        let inp2 = doc.create_node(Tag::TextInput);
         doc.set_class_list(inp2, "muted");
         doc.set_attr(inp2, "placeholder", Some("Muted"));
-        let ta = doc.create_node(Tag::Textarea);
+        let ta = doc.create_node(Tag::TextInput);
+        doc.set_attr(ta, "multiline", Some("true"));
         doc.set_class_list(ta, "muted");
         doc.set_attr(ta, "placeholder", Some("Area"));
 
@@ -123,12 +124,12 @@ fn underline_offset_and_font_variant_numeric_inherit_and_forward_to_styled_measu
             "#,
         );
 
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_class_list(parent, "parent");
-        let child = doc.create_node(Tag::Span);
+        let child = doc.create_node(Tag::Text);
         doc.set_class_list(child, "child");
         doc.set_text(child, "12345");
-        let explicit = doc.create_node(Tag::Span);
+        let explicit = doc.create_node(Tag::Text);
         doc.set_class_list(explicit, "explicit");
         doc.set_text(explicit, "67890");
 
@@ -164,9 +165,9 @@ fn placeholder_custom_property_reset_alone_preserves_native_default_and_opacity_
             .op-only::placeholder { opacity: 0.5; }
             "#,
         );
-        let plain = doc.create_node(Tag::Input);
+        let plain = doc.create_node(Tag::TextInput);
         doc.set_attr(plain, "placeholder", Some("Plain"));
-        let op_only = doc.create_node(Tag::Input);
+        let op_only = doc.create_node(Tag::TextInput);
         doc.set_class_list(op_only, "op-only");
         doc.set_attr(op_only, "placeholder", Some("Half"));
         doc.insert_node(doc.root, plain, std::ptr::null_mut());
@@ -191,8 +192,8 @@ fn dynamic_updates_propagate_numeric_and_underline_offset() {
             "#,
         );
 
-        let wrap = doc.create_node(Tag::Div);
-        let child_span = doc.create_node(Tag::Span);
+        let wrap = doc.create_node(Tag::View);
+        let child_span = doc.create_node(Tag::Text);
         doc.set_text(child_span, "12345");
         doc.insert_node(wrap, child_span, std::ptr::null_mut());
 
@@ -245,15 +246,15 @@ fn text_run_leaf_remeasures_when_fixed_box_ancestor_toggles_tabular_nums_and_inp
             "#,
         );
 
-        let container = doc.create_node(Tag::Div);
+        let container = doc.create_node(Tag::View);
         doc.set_class_list(container, "box");
         let run = doc.create_node(Tag::Text);
         doc.set_attr(run, "data-bake-text", Some("1"));
         doc.set_text(run, "11111");
         doc.insert_node(container, run, std::ptr::null_mut());
 
-        let form = doc.create_node(Tag::Div);
-        let inp = doc.create_node(Tag::Input);
+        let form = doc.create_node(Tag::View);
+        let inp = doc.create_node(Tag::TextInput);
         doc.insert_node(form, inp, std::ptr::null_mut());
 
         doc.insert_node(doc.root, container, std::ptr::null_mut());
@@ -295,7 +296,7 @@ fn word_break_keep_all_preserves_cjk_words_in_min_content_flex_and_grid() {
         );
 
         let make_text_div = |doc: &mut Doc, cls: &str, text: &str| {
-            let el = doc.create_node(Tag::Div);
+            let el = doc.create_node(Tag::View);
             doc.set_class_list(el, cls);
             let t = doc.create_node(Tag::Text);
             doc.set_text(t, text);
@@ -308,12 +309,12 @@ fn word_break_keep_all_preserves_cjk_words_in_min_content_flex_and_grid() {
         let keep_bw = make_text_div(&mut doc, "base min-keep-break-word", "안녕하세요 세계");
         let keep_any = make_text_div(&mut doc, "base min-keep-anywhere", "안녕하세요 세계");
 
-        let flex_row = doc.create_node(Tag::Div);
+        let flex_row = doc.create_node(Tag::View);
         doc.set_class_list(flex_row, "base narrow-flex");
         let flex_item = make_text_div(&mut doc, "flex-keep", "안녕하세요 세계");
         doc.insert_node(flex_row, flex_item, std::ptr::null_mut());
 
-        let grid = doc.create_node(Tag::Div);
+        let grid = doc.create_node(Tag::View);
         doc.set_class_list(grid, "base grid-min");
         let grid_cell = make_text_div(&mut doc, "grid-keep", "안녕하세요 세계");
         let grid_rest = make_text_div(&mut doc, "", "rest");

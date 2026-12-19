@@ -46,13 +46,13 @@ fn a_null_doc_has_no_tree() {
 fn the_tree_names_a_modal_dialog_and_the_focused_element() {
     unsafe {
         let mut doc = mock_doc();
-        doc.load_stylesheet("div, h2, p, button { display: block; width: 200px; height: 20px; }");
+        doc.load_stylesheet("bake-container { display: block; width: 200px; height: 20px; } [role=heading] { margin:19.92px 0 } [role=paragraph] { margin:16px 0 }");
         let root = doc.root;
-        el(&mut doc, root, Tag::Button, &[], Some("Edit \"summary\""));
+        el(&mut doc, root, Tag::View, &[("role", "button")], Some("Edit \"summary\""));
         let dialog = el(
             &mut doc,
             root,
-            Tag::Div,
+            Tag::View,
             &[
                 ("role", "dialog"),
                 ("aria-modal", "true"),
@@ -64,18 +64,18 @@ fn the_tree_names_a_modal_dialog_and_the_focused_element() {
         el(
             &mut doc,
             dialog,
-            Tag::H2,
-            &[("id", "t")],
+            Tag::View,
+            &[("role", "heading"), ("aria-level", "2"), ("id", "t")],
             Some("Pause weekly summary?"),
         );
         el(
             &mut doc,
             dialog,
-            Tag::P,
-            &[("id", "d")],
+            Tag::View,
+            &[("role", "paragraph"), ("id", "d")],
             Some("Change when we send you an account summary."),
         );
-        let cancel = el(&mut doc, dialog, Tag::Button, &[], Some("Cancel"));
+        let cancel = el(&mut doc, dialog, Tag::View, &[("role", "button")], Some("Cancel"));
         doc.commit(390.0, 844.0);
         doc.focus_node(cancel, true);
 
@@ -105,13 +105,13 @@ fn the_tree_names_a_modal_dialog_and_the_focused_element() {
 fn an_elements_own_text_is_a_text_child() {
     unsafe {
         let mut doc = mock_doc();
-        doc.load_stylesheet("p, span, div { display: block; width: 200px; height: 20px; }");
+        doc.load_stylesheet("bake-container, bake-text { display: block; width: 200px; height: 20px; } [role=paragraph] { margin:16px 0 }");
         let root = doc.root;
-        let p = el(&mut doc, root, Tag::P, &[], None);
+        let p = el(&mut doc, root, Tag::View, &[("role", "paragraph")], None);
         doc.set_text(p, "Weekly summary");
-        let status = el(&mut doc, root, Tag::Span, &[("role", "status")], None);
+        let status = el(&mut doc, root, Tag::Text, &[("role", "status")], None);
         doc.set_text(status, "Enabled");
-        let named = el(&mut doc, root, Tag::Div, &[("aria-label", "Card")], None);
+        let named = el(&mut doc, root, Tag::View, &[("aria-label", "Card")], None);
         doc.set_text(named, "Body");
         doc.commit(390.0, 844.0);
 
@@ -139,18 +139,18 @@ fn grid_row_computes_name_from_contents_while_table_row_stays_empty() {
         let root = doc.root;
 
         // Grid row: name from contents
-        let grid = el(&mut doc, root, Tag::Div, &[("role", "grid"), ("aria-label", "Cal")], None);
-        let grow = el(&mut doc, grid, Tag::Div, &[("role", "row")], None);
-        let cell1 = el(&mut doc, grow, Tag::Div, &[("role", "gridcell")], None);
-        let _b1 = el(&mut doc, cell1, Tag::Button, &[("aria-label", "Sun 1")], Some("1"));
-        let cell2 = el(&mut doc, grow, Tag::Div, &[("role", "gridcell")], None);
-        let _b2 = el(&mut doc, cell2, Tag::Button, &[("aria-label", "Mon 2")], Some("2"));
+        let grid = el(&mut doc, root, Tag::View, &[("role", "grid"), ("aria-label", "Cal")], None);
+        let grow = el(&mut doc, grid, Tag::View, &[("role", "row")], None);
+        let cell1 = el(&mut doc, grow, Tag::View, &[("role", "gridcell")], None);
+        let _b1 = el(&mut doc, cell1, Tag::View, &[("role", "button"), ("aria-label", "Sun 1")], Some("1"));
+        let cell2 = el(&mut doc, grow, Tag::View, &[("role", "gridcell")], None);
+        let _b2 = el(&mut doc, cell2, Tag::View, &[("role", "button"), ("aria-label", "Mon 2")], Some("2"));
 
         // Table row: stays empty name
-        let tbl = el(&mut doc, root, Tag::Table, &[], None);
-        let tbody = el(&mut doc, tbl, Tag::Tbody, &[], None);
-        let trow = el(&mut doc, tbody, Tag::Tr, &[], None);
-        let _td = el(&mut doc, trow, Tag::Td, &[], Some("INV001"));
+        let tbl = el(&mut doc, root, Tag::View, &[("role", "table")], None);
+        let tbody = el(&mut doc, tbl, Tag::View, &[], None);
+        let trow = el(&mut doc, tbody, Tag::View, &[("role", "row")], None);
+        let _td = el(&mut doc, trow, Tag::View, &[("role", "cell")], Some("INV001"));
 
         doc.commit(390.0, 844.0);
         let json = a11y_json(&doc);
@@ -165,63 +165,61 @@ fn grid_row_computes_name_from_contents_while_table_row_stays_empty() {
     }
 }
 
-/// W3C HTML-AAM & SVG-AAM parity with Chromium CDP AXTree:
-/// - Unnamed `<section>` is `generic`; named `<section>` (aria-label / aria-labelledby / title) or
-///   explicit `role="region"` is `region`.
-/// - Decorative `<img alt="">` is `generic`; `<img alt="Logo">` and `<img>` without `alt` are `img`.
-/// - Visible `<svg>` is `img`; `<svg aria-hidden="true">` is omitted.
-/// - `<p>` with `display: block` is `paragraph`; `<p>` with `display: flex` is `generic`.
-/// - `<details>` is `group`, `<summary>` is `button` with `expanded` reflecting `open`.
-/// - `<input type="date|time|datetime-local|color">` map to `date`/`time`/`datetime`/`color`.
-/// - `<bake-header>` (`Tag::NativeHeader`) is `generic` while HTML `<header>` is `banner`.
+/// Explicit ARIA roles on views, native form controls, and image alternatives
+/// produce the same accessibility tree as the corresponding Chromium fixtures.
 #[test]
-fn html_aam_section_img_svg_paragraph_details_and_native_inputs_match_chromium() {
+fn explicit_roles_and_primitive_semantics_match_chromium() {
     unsafe {
         let mut doc = mock_doc();
-        doc.load_stylesheet(
-            "section, div, header, p, details, summary { display: block; }
-             .flex-p { display: flex; }",
-        );
+        doc.load_stylesheet("bake-container { display: block; } .flex-p { display: flex; }");
         let root = doc.root;
 
         // 1. Sections
-        let unnamed_sec = el(&mut doc, root, Tag::Section, &[("id", "sec-unnamed")], None);
+        let unnamed_sec = el(&mut doc, root, Tag::View, &[("id", "sec-unnamed")], None);
         let _ = unnamed_sec;
-        let named_sec = el(&mut doc, root, Tag::Section, &[("id", "sec-named"), ("aria-label", "Winter edit")], None);
+        let named_sec = el(&mut doc, root, Tag::View, &[("role", "region"), ("id", "sec-named"), ("aria-label", "Winter edit")], None);
         let _ = named_sec;
-        let labelled_h = el(&mut doc, root, Tag::H3, &[("id", "sec-h")], Some("Popular"));
+        let labelled_h = el(&mut doc, root, Tag::View, &[("role", "heading"), ("aria-level", "3"), ("id", "sec-h")], Some("Popular"));
         let _ = labelled_h;
-        let labelled_sec = el(&mut doc, root, Tag::Section, &[("id", "sec-by"), ("aria-labelledby", "sec-h")], None);
+        let labelled_sec = el(&mut doc, root, Tag::View, &[("role", "region"), ("id", "sec-by"), ("aria-labelledby", "sec-h")], None);
         let _ = labelled_sec;
-        let explicit_sec = el(&mut doc, root, Tag::Section, &[("id", "sec-explicit"), ("role", "region")], None);
+        let explicit_sec = el(&mut doc, root, Tag::View, &[("role", "region"), ("id", "sec-explicit")], None);
         let _ = explicit_sec;
 
         // 2. Decorative vs meaningful images & SVGs
-        let _img_empty = el(&mut doc, root, Tag::Img, &[("id", "img-empty"), ("alt", "")], None);
-        let _img_named = el(&mut doc, root, Tag::Img, &[("id", "img-named"), ("alt", "Mug")], None);
-        let _img_no_alt = el(&mut doc, root, Tag::Img, &[("id", "img-no-alt")], None);
+        let _img_empty = el(&mut doc, root, Tag::Image, &[("id", "img-empty"), ("alt", "")], None);
+        let _img_named = el(&mut doc, root, Tag::Image, &[("id", "img-named"), ("alt", "Mug")], None);
+        let _img_no_alt = el(&mut doc, root, Tag::Image, &[("id", "img-no-alt")], None);
         let _svg_vis = el(&mut doc, root, Tag::Svg, &[("id", "svg-vis")], None);
         let _svg_hidden = el(&mut doc, root, Tag::Svg, &[("id", "svg-hidden"), ("aria-hidden", "true")], None);
 
         // 3. Block vs flex <p>
-        let _p_block = el(&mut doc, root, Tag::P, &[("id", "p-block")], Some("Title"));
-        let _p_flex = el(&mut doc, root, Tag::P, &[("id", "p-flex"), ("class", "flex-p")], Some("$17"));
+        let _p_block = el(&mut doc, root, Tag::View, &[("role", "paragraph"), ("id", "p-block")], Some("Title"));
+        let _p_flex = el(&mut doc, root, Tag::View, &[("id", "p-flex"), ("class", "flex-p")], Some("$17"));
 
-        // 4. <details> + <summary> (closed & open)
-        let det_closed = el(&mut doc, root, Tag::Details, &[("id", "det-closed")], None);
-        let _sum_closed = el(&mut doc, det_closed, Tag::Summary, &[("id", "sum-closed")], Some("FAQ 1"));
-        let det_open = el(&mut doc, root, Tag::Details, &[("id", "det-open"), ("open", "")], None);
-        let _sum_open = el(&mut doc, det_open, Tag::Summary, &[("id", "sum-open")], Some("FAQ 2"));
+        // 4. Grouped disclosure buttons (collapsed and expanded)
+        let det_closed = el(&mut doc, root, Tag::View, &[("role", "group"), ("id", "det-closed")], None);
+        let _sum_closed = el(&mut doc, det_closed, Tag::View, &[("role", "button"), ("aria-expanded", "false"), ("id", "sum-closed")], Some("FAQ 1"));
+        let det_open = el(&mut doc, root, Tag::View, &[("role", "group"), ("id", "det-open")], None);
+        let _sum_open = el(&mut doc, det_open, Tag::View, &[("role", "button"), ("aria-expanded", "true"), ("id", "sum-open")], Some("FAQ 2"));
 
-        // 5. Specialized <input> controls
-        let _in_date = el(&mut doc, root, Tag::Input, &[("id", "in-date"), ("type", "date"), ("aria-label", "Day")], None);
-        let _in_time = el(&mut doc, root, Tag::Input, &[("id", "in-time"), ("type", "time"), ("aria-label", "Time")], None);
-        let _in_dt = el(&mut doc, root, Tag::Input, &[("id", "in-dt"), ("type", "datetime-local"), ("aria-label", "When")], None);
-        let _in_color = el(&mut doc, root, Tag::Input, &[("id", "in-color"), ("type", "color"), ("aria-label", "Accent")], None);
-
-        // 6. NativeHeader vs HTML <header>
-        let _native_hdr = el(&mut doc, root, Tag::NativeHeader, &[("id", "nhdr")], None);
-        let _html_hdr = el(&mut doc, root, Tag::Header, &[("id", "hhdr")], None);
+        // 5. Specialized controls and native chrome use reserved custom types.
+        use bake_core::custom_view::*;
+        for (id, kind, label) in [
+            ("in-date", CUSTOM_TYPE_DATE, "Day"),
+            ("in-time", CUSTOM_TYPE_TIME, "Time"),
+            ("in-dt", CUSTOM_TYPE_DATETIME, "When"),
+            ("in-color", CUSTOM_TYPE_COLOR, "Accent"),
+        ] {
+            let node = doc.create_custom_node(kind);
+            doc.set_attr(node, "id", Some(id));
+            doc.set_attr(node, "aria-label", Some(label));
+            doc.insert_node(root, node, std::ptr::null_mut());
+        }
+        let header = doc.create_custom_node(CUSTOM_TYPE_HEADER);
+        doc.set_attr(header, "id", Some("nhdr"));
+        doc.insert_node(root, header, std::ptr::null_mut());
+        let _html_hdr = el(&mut doc, root, Tag::View, &[("role", "banner"), ("id", "hhdr")], None);
 
         doc.commit(390.0, 844.0);
         let json = a11y_json(&doc);
@@ -286,12 +284,12 @@ fn an_invalid_fields_error_message_is_its_description() {
         let field = el(
             &mut doc,
             root,
-            Tag::Input,
+            Tag::TextInput,
             &[("aria-label", "Username"), ("aria-describedby", "h"), ("aria-errormessage", "e")],
             None,
         );
-        el(&mut doc, root, Tag::P, &[("id", "h")], Some("Your public name."));
-        el(&mut doc, root, Tag::P, &[("id", "e")], Some("Username must be at least 2 characters."));
+        el(&mut doc, root, Tag::View, &[("role", "paragraph"), ("id", "h")], Some("Your public name."));
+        el(&mut doc, root, Tag::View, &[("role", "paragraph"), ("id", "e")], Some("Username must be at least 2 characters."));
         doc.commit(390.0, 844.0);
         let json = a11y_json(&doc);
         assert!(json.contains("\"name\":\"Username\",\"description\":\"Your public name.\","), "{json}");

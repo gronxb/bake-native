@@ -131,9 +131,6 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
             }
             (fs * 1.25).ceil()
         };
-        if n.kind == Tag::Br {
-            return (0.0, resolve_single_line_h(n, node_ptr, &mut metrics));
-        }
         let raw_text = n.text.as_deref().unwrap_or("");
         let transformed =
             apply_text_transform(raw_text, n.computed.inherited.text_transform);

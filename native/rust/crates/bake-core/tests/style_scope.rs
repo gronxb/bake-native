@@ -27,7 +27,7 @@ struct Tree {
 
 unsafe fn div(doc: &mut Doc, parent: *mut Node, class: &str) -> *mut Node {
     unsafe {
-        let n = doc.create_node(Tag::Div);
+        let n = doc.create_node(Tag::View);
         doc.set_class_list(n, class);
         doc.insert_node(parent, n, std::ptr::null_mut());
         n

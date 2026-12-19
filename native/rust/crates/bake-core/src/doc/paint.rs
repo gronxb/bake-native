@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn text_run_propagates_clipping_and_text_decoration_from_parent() {
         let mut parent = StyleComputed::resolve(
-            Tag::S,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
@@ -220,6 +220,7 @@ mod tests {
         );
         parent.overflow_x = 1;
         parent.text_overflow = 1;
+        parent.text_decoration = 2;
         parent.number_of_lines = 2;
 
         let mut child = StyleComputed::resolve(
@@ -240,7 +241,7 @@ mod tests {
     #[test]
     fn text_metrics_differ_detects_line_clamp_and_font_metric_changes() {
         let base = StyleComputed::resolve(
-            Tag::Span,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
@@ -259,16 +260,17 @@ mod tests {
 
     #[test]
     fn non_atomic_text_decoration_propagates_and_stops_at_atomic_boxes() {
-        let parent = StyleComputed::resolve(
-            Tag::S,
+        let mut parent = StyleComputed::resolve(
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
             844.0,
             16.0,
         );
+        parent.text_decoration = 2;
         let mut inline_child = StyleComputed::resolve(
-            Tag::Span,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
@@ -279,7 +281,7 @@ mod tests {
         assert_eq!(inline_child.text_decoration, 2);
 
         let mut inline_block = StyleComputed::resolve(
-            Tag::Span,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
@@ -291,7 +293,7 @@ mod tests {
         assert_eq!(inline_block.text_decoration, 0);
 
         let mut abs_child = StyleComputed::resolve(
-            Tag::Span,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,

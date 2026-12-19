@@ -70,7 +70,7 @@ fn descendant_path_css_class_and_ancestor_selector_fill() {
     let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(":root { --brand: #2563eb; } .parent .icon-blue { fill: var(--brand); }");
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_class_list(parent, "parent");
         let svg = doc.create_node(Tag::Svg);
         doc.set_custom_payload(
@@ -106,7 +106,7 @@ fn presentation_attr_fill_var_on_root_svg_and_descendant() {
     {
         let mut doc = mock_doc();
         unsafe {
-            let parent = doc.create_node(Tag::Div);
+            let parent = doc.create_node(Tag::View);
             doc.set_attr(parent, "style", Some("--brand: #10b981;"));
             let svg = doc.create_node(Tag::Svg);
             doc.set_custom_payload(
@@ -307,7 +307,7 @@ fn precedence_css_overrides_presentation_and_child_overrides_inherited_root() {
         let mut doc = mock_doc();
         unsafe {
             doc.load_stylesheet(".icon-blue { fill: #2563eb; }");
-            let parent = doc.create_node(Tag::Div);
+            let parent = doc.create_node(Tag::View);
             doc.set_class_list(parent, "icon-blue");
             let svg = doc.create_node(Tag::Svg);
             doc.set_custom_payload(svg, r#"<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#);
@@ -321,7 +321,7 @@ fn precedence_css_overrides_presentation_and_child_overrides_inherited_root() {
         let mut doc = mock_doc();
         unsafe {
             doc.load_stylesheet(".icon-blue { fill: #2563eb; }");
-            let parent = doc.create_node(Tag::Div);
+            let parent = doc.create_node(Tag::View);
             doc.set_class_list(parent, "icon-blue");
             let svg = doc.create_node(Tag::Svg);
             doc.set_custom_payload(
@@ -342,7 +342,7 @@ fn dynamic_updates_parent_css_var_and_svg_class_re_rasterize() {
     {
         let mut doc = mock_doc();
         unsafe {
-            let parent = doc.create_node(Tag::Div);
+            let parent = doc.create_node(Tag::View);
             doc.set_attr(parent, "style", Some("--brand: #2563eb;"));
             let svg = doc.create_node(Tag::Svg);
             doc.set_custom_payload(
@@ -414,7 +414,7 @@ fn modern_css_color_in_var_resolves_for_svg() {
                 ":root { --tint-half: color-mix(in oklab, currentColor 50%, transparent); }
                  .red-text { color: #ff0000; }",
             );
-            let parent = doc.create_node(Tag::Div);
+            let parent = doc.create_node(Tag::View);
             doc.set_class_list(parent, "red-text");
             let svg = doc.create_node(Tag::Svg);
             doc.set_custom_payload(
@@ -433,9 +433,9 @@ fn modern_css_color_in_var_resolves_for_svg() {
 fn non_direct_ancestor_css_var_update_and_removal_flush_to_host() {
     let mut doc = mock_doc();
     unsafe {
-        let grandparent = doc.create_node(Tag::Div);
+        let grandparent = doc.create_node(Tag::View);
         doc.set_attr(grandparent, "style", Some("--brand: #2563eb;"));
-        let wrapper = doc.create_node(Tag::Div);
+        let wrapper = doc.create_node(Tag::View);
         let svg = doc.create_node(Tag::Svg);
         doc.set_custom_payload(
             svg,

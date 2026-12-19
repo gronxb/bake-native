@@ -77,16 +77,6 @@ unsafe extern "C" fn font_metrics_fixed(
     1
 }
 
-unsafe fn new_doc(css: &str) -> Box<Doc> {
-    let mut doc = mock_doc();
-    unsafe {
-        doc.hooks_mut().measure_text = Some(measure_fixed);
-        doc.hooks_mut().font_metrics = Some(font_metrics_fixed);
-        doc.set_stylesheet("test", css);
-    }
-    doc
-}
-
 unsafe fn el(doc: &mut Doc, parent: *mut Node, kind: Tag, class: &str) -> *mut Node {
     unsafe {
         let n = doc.create_node(kind);
@@ -95,41 +85,6 @@ unsafe fn el(doc: &mut Doc, parent: *mut Node, kind: Tag, class: &str) -> *mut N
         }
         doc.insert_node(parent, n, std::ptr::null_mut());
         n
-    }
-}
-
-unsafe fn frame_h(n: *mut Node) -> f32 {
-    unsafe { (*n).applied.frame.expect("node frame").h }
-}
-
-const BASE_CSS: &str = "
-body { margin: 0; font-size: 16px; line-height: 24px; }
-.p { margin: 0; width: 200px; font-size: 16px; line-height: 24px; }
-.pw { white-space: pre-wrap; }
-.pl { white-space: pre-line; }
-.pre { white-space: pre; }
-.nw { white-space: nowrap; }
-.blk { height: 24px; }
-.fx { display: flex; font-size: 16px; line-height: 24px; }
-";
-
-#[test]
-fn br_in_flex_container_is_blockified() {
-    unsafe {
-        let mut doc = new_doc(BASE_CSS);
-        let root = doc.root;
-
-        // <br> inside display: flex is a blockified flex item, NOT a line break -> 1 line (24px)
-        let fx = el(&mut doc, root, Tag::Div, "fx");
-        let s1 = el(&mut doc, fx, Tag::Span, "");
-        doc.set_text(s1, "A");
-        el(&mut doc, fx, Tag::Br, "");
-        let s2 = el(&mut doc, fx, Tag::Span, "");
-        doc.set_text(s2, "B");
-
-        doc.commit(390.0, 2000.0);
-
-        assert_eq!(frame_h(fx), 24.0, "<br> inside display: flex must not break line");
     }
 }
 
@@ -148,19 +103,19 @@ fn host_display_text_and_layout_dump_strip_trailing_preserved_newlines() {
         );
 
         let root = doc.root;
-        let pw1 = el(&mut doc, root, Tag::P, "p pw");
+        let pw1 = el(&mut doc, root, Tag::Text, "p pw");
         doc.set_attr(pw1, "id", Some("pw1"));
         doc.set_text(pw1, "Hello\n");
 
-        let pw2 = el(&mut doc, root, Tag::P, "p pw");
+        let pw2 = el(&mut doc, root, Tag::Text, "p pw");
         doc.set_attr(pw2, "id", Some("pw2"));
         doc.set_text(pw2, "Hello\n\n");
 
-        let pl1 = el(&mut doc, root, Tag::P, "p pl");
+        let pl1 = el(&mut doc, root, Tag::Text, "p pl");
         doc.set_attr(pl1, "id", Some("pl1"));
         doc.set_text(pl1, "Hello\n   ");
 
-        let pl2 = el(&mut doc, root, Tag::P, "p pl");
+        let pl2 = el(&mut doc, root, Tag::Text, "p pl");
         doc.set_attr(pl2, "id", Some("pl2"));
         doc.set_text(pl2, "Hello\n\n");
 

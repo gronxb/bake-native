@@ -82,7 +82,10 @@ unsafe extern "C" fn measure(
 unsafe fn doc_with(css: &str) -> Box<Doc> {
     let mut doc = mock_doc();
     doc.hooks_mut().measure_text = Some(measure);
-    doc.load_stylesheet(css);
+    doc.load_stylesheet(&format!(
+        ":where(bake-container) {{ display:block; flex-direction:row; box-sizing:content-box }}
+         :where(bake-text) {{ display:inline; flex-direction:row; box-sizing:content-box }} {css}"
+    ));
     doc
 }
 
@@ -139,13 +142,13 @@ fn fractional_line_heights_place_the_next_button_like_chromium() {
             );
             doc.dpr = dpr;
             let root = doc.root;
-            let order = el(&mut doc, root, Tag::Div, "order");
-            text(&mut doc, order, Tag::P, "title", "Order #4821");
-            text(&mut doc, order, Tag::P, "detail", "3 items");
-            let button = el(&mut doc, order, Tag::Div, "action");
-            let label = text(&mut doc, button, Tag::Span, "", "Track live");
-            let fixed = text(&mut doc, order, Tag::P, "fixed", "Past orders");
-            let total = text(&mut doc, order, Tag::P, "total", "$214");
+            let order = el(&mut doc, root, Tag::View, "order");
+            text(&mut doc, order, Tag::Text, "title", "Order #4821");
+            text(&mut doc, order, Tag::Text, "detail", "3 items");
+            let button = el(&mut doc, order, Tag::View, "action");
+            let label = text(&mut doc, button, Tag::Text, "", "Track live");
+            let fixed = text(&mut doc, order, Tag::Text, "fixed", "Past orders");
+            let total = text(&mut doc, order, Tag::Text, "total", "$214");
             doc.commit(390.0, 844.0);
             let units = f64::from(dpr) * 64.0;
             let title_h = ((f64::from(17.0f32 * 1.4f32) * units).trunc() / units) as f32;
@@ -161,7 +164,9 @@ fn fractional_line_heights_place_the_next_button_like_chromium() {
 #[test]
 fn view_raw_text_is_an_anonymous_flex_item_only_while_visible() {
     unsafe {
-        let mut doc = doc_with(".row { flex-direction: row; gap: 8px; font-size: 16px; } .box { width: 10px; height: 10px; }");
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
+        doc.load_stylesheet(".row { flex-direction: row; gap: 8px; font-size: 16px; } .box { width: 10px; height: 10px; }");
         let root = doc.root;
         let row = el(&mut doc, root, Tag::View, "row");
         let run = text(&mut doc, row, Tag::Text, "", " x ");
@@ -187,11 +192,11 @@ fn nested_rn_text_is_one_line() {
         let root = doc.root;
         let card = el(&mut doc, root, Tag::View, "");
         let outer = el(&mut doc, card, Tag::Text, "outer");
-        text(&mut doc, outer, Tag::Span, "", "Outer bold");
-        text(&mut doc, outer, Tag::Span, "", " ");
+        text(&mut doc, outer, Tag::Text, "", "Outer bold");
+        text(&mut doc, outer, Tag::Text, "", " ");
         let accent = text(&mut doc, outer, Tag::Text, "accent", "accent");
-        text(&mut doc, outer, Tag::Span, "", " ");
-        let tail = text(&mut doc, outer, Tag::Span, "", "tail");
+        text(&mut doc, outer, Tag::Text, "", " ");
+        let tail = text(&mut doc, outer, Tag::Text, "", "tail");
         doc.commit(1280.0, 800.0);
         let o = rect_in(outer, card);
         assert_rect([o[0], o[1], o[2], o[3]], [0.0, 0.0, 1280.0, 20.0]);
@@ -212,8 +217,8 @@ fn a_centered_short_text_in_a_tall_box_is_one_line() {
              .fallback { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; font-size: 14px; line-height: 20px; }",
         );
         let root = doc.root;
-        let avatar = el(&mut doc, root, Tag::Span, "avatar");
-        let fallback = text(&mut doc, avatar, Tag::Span, "fallback", "CN");
+        let avatar = el(&mut doc, root, Tag::Text, "avatar");
+        let fallback = text(&mut doc, avatar, Tag::Text, "fallback", "CN");
         doc.commit(400.0, 400.0);
         assert_rect(rect_in(fallback, avatar), [0.0, 0.0, 32.0, 32.0]);
         let dump = doc.layout_dump_json();
@@ -251,7 +256,7 @@ fn the_text_of_a_flex_container_is_placed_by_its_alignment() {
             ("box around", [2.0, 9.6, 14.0, 9.6]),
             ("box", [2.0, 17.2, 14.0, 2.0]),
         ];
-        let nodes: Vec<_> = cases.iter().map(|(c, _)| text(&mut doc, root, Tag::Span, c, "CN")).collect();
+        let nodes: Vec<_> = cases.iter().map(|(c, _)| text(&mut doc, root, Tag::Text, c, "CN")).collect();
         doc.commit(400.0, 400.0);
         for ((class, want), n) in cases.iter().zip(nodes) {
             let m = (*n).applied.text_meta.expect("text applied");
@@ -274,8 +279,8 @@ fn a_shrink_to_fit_text_snapped_narrower_is_one_line() {
              .p { margin: 0; font-size: 14px; line-height: 20px; }",
         );
         let root = doc.root;
-        let col = el(&mut doc, root, Tag::Div, "col");
-        let p = text(&mut doc, col, Tag::P, "p", "Nothing picked");
+        let col = el(&mut doc, root, Tag::View, "col");
+        let p = text(&mut doc, col, Tag::Text, "p", "Nothing picked");
         doc.commit(390.0, 400.0);
         assert_rect(rect_in(p, col), [0.0, 0.0, 99.015625, 20.0]);
         let dump = doc.layout_dump_json();
@@ -289,11 +294,11 @@ fn a_shrink_to_fit_text_snapped_narrower_is_one_line() {
 fn a_fixed_height_button_counts_wrapped_lines_at_its_content_width() {
     unsafe {
         let mut doc = doc_with(
-            "button { box-sizing: border-box; height: 72px; padding: 4px 10px; font-size: 15px; } \
+            "bake-container { box-sizing: border-box; height: 72px; padding: 4px 10px; font-size: 15px; } \
              .narrow { width: 130px; } .wide { width: 160px; }",
         );
         let root = doc.root;
-        let button = text(&mut doc, root, Tag::Button, "narrow", "Two line label");
+        let button = text(&mut doc, root, Tag::View, "narrow", "Two line label");
         for (class, lines) in [("narrow", 2), ("wide", 1), ("narrow", 2)] {
             doc.set_class_list(button, class);
             doc.commit(390.0, 400.0);
@@ -355,7 +360,7 @@ fn html_element_with_only_text_run_children_dumps_as_text_role() {
     unsafe {
         let mut doc = doc_with(".title { font-size: 16px; line-height: 22px; }");
         let root = doc.root;
-        let div = el(&mut doc, root, Tag::Div, "title");
+        let div = el(&mut doc, root, Tag::View, "title");
         let run = doc.create_node(Tag::Text);
         doc.set_attr(run, "data-bake-text", Some("1"));
         doc.set_text(run, "Notifications");
@@ -365,7 +370,7 @@ fn html_element_with_only_text_run_children_dumps_as_text_role() {
         let dump = doc.layout_dump_json();
         let at = dump.find("\"path\":\"0\",").expect("div at path 0");
         let node = &dump[at..at + dump[at..].find('}').unwrap()];
-        assert!(node.contains("\"tag\":\"div\""), "{node}");
+        assert!(node.contains("\"tag\":\"bake-container\""), "{node}");
         assert!(node.contains("\"role\":\"text\""), "expected role=text, got {node}");
         assert!(node.contains("\"text\":\"Notifications\""), "{node}");
         assert!(node.contains("\"lines\":1"), "expected lines=1, got {node}");
@@ -415,7 +420,7 @@ fn a_text_input_is_one_line_of_its_font_tall() {
             "input { border: 1px solid #7f7f7f52; padding: 4px 8px; font-size: 14px; line-height: normal; width: 240px; }",
         );
         let root = doc.root;
-        let input = doc.create_node(Tag::Input);
+        let input = doc.create_node(Tag::TextInput);
         doc.insert_node(root, input, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
         let f = (*input).applied.frame.unwrap();
@@ -456,7 +461,10 @@ unsafe fn doc_with_metrics(css: &str) -> Box<Doc> {
     let mut doc = mock_doc();
     doc.hooks_mut().measure_text = Some(measure);
     doc.hooks_mut().font_metrics = Some(font_metrics);
-    doc.load_stylesheet(css);
+    doc.load_stylesheet(&format!(
+        ":where(bake-container) {{ display:block; flex-direction:row; box-sizing:content-box }}
+         :where(bake-text) {{ display:inline; flex-direction:row; box-sizing:content-box }} {css}"
+    ));
     doc
 }
 
@@ -470,13 +478,13 @@ fn text_run_leaf_element_has_text_role_in_layout_dump() {
     unsafe {
         let mut doc = doc_with(".title { font-size: 16px; line-height: 22px; }");
         let root = doc.root;
-        let card = el(&mut doc, root, Tag::Div, "");
-        let title = el(&mut doc, card, Tag::Div, "title");
+        let card = el(&mut doc, root, Tag::View, "");
+        let title = el(&mut doc, card, Tag::View, "title");
         let run = doc.create_node(Tag::Text);
         doc.set_attr(run, "data-bake-text", Some("1"));
         doc.set_text(run, "Notifications");
         doc.insert_node(title, run, std::ptr::null_mut());
-        let empty = el(&mut doc, card, Tag::Div, "");
+        let empty = el(&mut doc, card, Tag::View, "");
         let _ = empty;
 
         doc.commit(390.0, 844.0);
@@ -491,12 +499,12 @@ fn text_run_leaf_element_has_text_role_in_layout_dump() {
         );
         // Parent card has element children, so it stays a box.
         assert!(
-            dump.contains("\"path\":\"0\",\"tag\":\"div\",\"role\":\"box\""),
+            dump.contains("\"path\":\"0\",\"tag\":\"bake-container\",\"role\":\"box\""),
             "expected container div to stay role \"box\", got: {dump}"
         );
         // Empty sibling div has no text, so it stays a box.
         assert!(
-            dump.contains("\"path\":\"0/1\",\"tag\":\"div\",\"role\":\"box\""),
+            dump.contains("\"path\":\"0/1\",\"tag\":\"bake-container\",\"role\":\"box\""),
             "expected empty div to stay role \"box\", got: {dump}"
         );
     }
@@ -554,8 +562,8 @@ fn empty_flex_span_lays_out_as_zero_height() {
              .ind { position: absolute; right: 8px; display: flex; align-items: center; justify-content: center; }",
         );
         let root = doc.root;
-        let row = el(&mut doc, root, Tag::Div, "row");
-        let ind = el(&mut doc, row, Tag::Span, "ind");
+        let row = el(&mut doc, root, Tag::View, "row");
+        let ind = el(&mut doc, row, Tag::Text, "ind");
         doc.commit(390.0, 400.0);
         assert_rect(rect_in(ind, row), [192.0, 14.0, 0.0, 0.0]);
     }
@@ -572,7 +580,7 @@ fn explicit_border_and_spread_ring_both_preserved() {
             ".field { width: 170px; height: 32px; border: 1px solid #a1a1a1; box-shadow: 0 0 0 3px rgba(161, 161, 161, 0.5); }",
         );
         let root = doc.root;
-        let field = el(&mut doc, root, Tag::Input, "field");
+        let field = el(&mut doc, root, Tag::TextInput, "field");
         doc.commit(390.0, 400.0);
         assert_eq!((*field).computed.border_width_top, 1.0);
         assert_eq!((*field).computed.ring_width, 3.0);
@@ -592,12 +600,12 @@ fn mixed_flex_container_emits_anonymous_text_run_in_layout_dump() {
              .kbd { margin-left: auto; font-size: 12px; }",
         );
         let root = doc.root;
-        let item = el(&mut doc, root, Tag::Div, "item");
+        let item = el(&mut doc, root, Tag::View, "item");
         let run = doc.create_node(Tag::Text);
         doc.set_attr(run, "data-bake-text", Some("1"));
         doc.set_text(run, "Profile");
         doc.insert_node(item, run, std::ptr::null_mut());
-        let kbd = el(&mut doc, item, Tag::Span, "kbd");
+        let kbd = el(&mut doc, item, Tag::Text, "kbd");
         doc.set_text(kbd, "Shift+P");
         doc.commit(390.0, 400.0);
 
@@ -626,21 +634,21 @@ fn flex_text_run_trims_trailing_space_and_skips_whitespace_only() {
         );
         let root = doc.root;
         // Reference button without trailing space
-        let btn_clean = el(&mut doc, root, Tag::Button, "btn");
+        let btn_clean = el(&mut doc, root, Tag::View, "btn");
         let t_clean = el(&mut doc, btn_clean, Tag::Text, "");
         doc.set_attr(t_clean, "data-bake-text", Some("1"));
         doc.set_text(t_clean, "Getting started");
-        let _i_clean = el(&mut doc, btn_clean, Tag::Div, "ico");
+        let _i_clean = el(&mut doc, btn_clean, Tag::View, "ico");
 
         // Button with trailing space on text run + whitespace-only text run sibling
-        let btn_ws = el(&mut doc, root, Tag::Button, "btn");
+        let btn_ws = el(&mut doc, root, Tag::View, "btn");
         let t_ws = el(&mut doc, btn_ws, Tag::Text, "");
         doc.set_attr(t_ws, "data-bake-text", Some("1"));
         doc.set_text(t_ws, "Getting started ");
         let t_only = el(&mut doc, btn_ws, Tag::Text, "");
         doc.set_attr(t_only, "data-bake-text", Some("1"));
         doc.set_text(t_only, "   ");
-        let _i_ws = el(&mut doc, btn_ws, Tag::Div, "ico");
+        let _i_ws = el(&mut doc, btn_ws, Tag::View, "ico");
 
         doc.commit(390.0, 844.0);
         let f_clean = (*btn_clean).applied.frame.expect("clean frame");
@@ -664,9 +672,9 @@ fn layout_dump_line_count_accounts_for_letter_spacing_and_sr_only_clip() {
              .sr { display: block; width: 1px; height: 1px; overflow: hidden; font-size: 14px; line-height: 20px; }",
         );
         let root = doc.root;
-        let tight = el(&mut doc, root, Tag::Div, "tight");
+        let tight = el(&mut doc, root, Tag::View, "tight");
         doc.set_text(tight, "No Projects Yet");
-        let sr = el(&mut doc, root, Tag::Span, "sr");
+        let sr = el(&mut doc, root, Tag::Text, "sr");
         doc.set_text(sr, "More pages");
         doc.commit(390.0, 844.0);
         let dump = doc.layout_dump_json();
@@ -696,7 +704,7 @@ fn flex_text_center_overflows_content_into_padding_like_chromium() {
              padding: 2px 8px; align-items: center; justify-content: center; font-size: 12px; line-height: 16px; }",
         );
         let root = doc.root;
-        let badge = text(&mut doc, root, Tag::Span, "badge", "Default");
+        let badge = text(&mut doc, root, Tag::Text, "badge", "Default");
         doc.commit(390.0, 844.0);
         let m = (*badge).applied.text_meta.expect("text applied");
         assert!(
@@ -715,13 +723,13 @@ fn flex_last_baseline_aligns_a_single_line_with_the_last_wrapped_line() {
             "body { margin: 0 }
              .row { display: flex; font-size: 16px; line-height: 24px; align-items: baseline }
              .last { align-items: last baseline }
-             .each > span { align-self: last baseline }
+             .each > bake-text { align-self: last baseline }
              .wrap { width: 52px }",
         );
         let root = doc.root;
-        let row = el(&mut doc, root, Tag::Div, "row");
-        let wrap = text(&mut doc, row, Tag::Span, "wrap", "aaaa aaaa");
-        let label = text(&mut doc, row, Tag::Span, "label", "bb");
+        let row = el(&mut doc, root, Tag::View, "row");
+        let wrap = text(&mut doc, row, Tag::Text, "wrap", "aaaa aaaa");
+        let label = text(&mut doc, row, Tag::Text, "label", "bb");
         for (class, offset) in [("row", 0.0), ("row last", 24.0), ("row each", 24.0), ("row", 0.0)] {
             doc.set_class_list(row, class);
             doc.commit(390.0, 844.0);
@@ -744,11 +752,11 @@ fn flex_text_advances_round_each_run_before_placing_the_next_item() {
              .unit { font-size: 14px }",
         );
         let root = doc.root;
-        let row = el(&mut doc, root, Tag::Div, "row");
-        text(&mut doc, row, Tag::Span, "chip", "Total");
-        text(&mut doc, row, Tag::Span, "amount", "$128");
-        let unit = text(&mut doc, row, Tag::Span, "unit", "per month");
-        let badge = el(&mut doc, row, Tag::Div, "");
+        let row = el(&mut doc, root, Tag::View, "row");
+        text(&mut doc, row, Tag::Text, "chip", "Total");
+        text(&mut doc, row, Tag::Text, "amount", "$128");
+        let unit = text(&mut doc, row, Tag::Text, "unit", "per month");
+        let badge = el(&mut doc, row, Tag::View, "");
         for (scale, width, x) in [(1.0, 68.78125, 205.5), (2.0, 68.7734375, 205.4921875)] {
             doc.set_environment(false, scale, false, "en");
             doc.commit(390.0, 844.0);
@@ -770,10 +778,10 @@ fn padded_text_block_in_flex_column_wraps_at_content_width() {
              .p { padding-left: 20px; font-size: 14px; line-height: 20px }",
         );
         let root = doc.root;
-        let col = el(&mut doc, root, Tag::Div, "col");
+        let col = el(&mut doc, root, Tag::View, "col");
         // In FixedBackend metrics (14px -> ~7px/char): 13 chars (~91px) fits in 100px (1 line)
         // but overflows the 80px content box (2 lines = 40px).
-        let p = text(&mut doc, col, Tag::P, "p", "alpha beta gm");
+        let p = text(&mut doc, col, Tag::Text, "p", "alpha beta gm");
         doc.commit(390.0, 844.0);
         let r = rect_in(p, col);
         assert_eq!(r[2], 100.0, "border-box width stays stretched to 100px");
@@ -789,7 +797,7 @@ fn clipping_div_propagates_text_overflow_ellipsis_and_clamps_nowrap_text_run() {
              .title { width: 100px; font-size: 15px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }",
         );
         let root = doc.root;
-        let div = el(&mut doc, root, Tag::Div, "title");
+        let div = el(&mut doc, root, Tag::View, "title");
         let run = text(&mut doc, div, Tag::Text, "", "A product name that is far too long for its card");
         doc.set_attr(run, "data-bake-text", Some("1"));
 
@@ -821,39 +829,39 @@ fn explicit_width_and_block_or_flex_and_blockified_children_preserve_sizing() {
         let root = doc.root;
 
         // Explicit widths on inline-flex / inline-block inside block container
-        let b1 = el(&mut doc, root, Tag::Div, "box");
-        let ifx_w = el(&mut doc, b1, Tag::Span, "ifx-w");
-        let i1 = el(&mut doc, ifx_w, Tag::Img, "");
+        let b1 = el(&mut doc, root, Tag::View, "box");
+        let ifx_w = el(&mut doc, b1, Tag::Text, "ifx-w");
+        let i1 = el(&mut doc, ifx_w, Tag::Image, "");
         doc.set_attr(i1, "width", Some("20"));
         doc.set_attr(i1, "height", Some("20"));
 
-        let b2 = el(&mut doc, root, Tag::Div, "box");
-        let iblk_w = el(&mut doc, b2, Tag::Div, "iblk-w");
-        let i2 = el(&mut doc, iblk_w, Tag::Img, "");
+        let b2 = el(&mut doc, root, Tag::View, "box");
+        let iblk_w = el(&mut doc, b2, Tag::View, "iblk-w");
+        let i2 = el(&mut doc, iblk_w, Tag::Image, "");
         doc.set_attr(i2, "width", Some("20"));
         doc.set_attr(i2, "height", Some("20"));
 
         // Plain block & flex still stretch to 300px
-        let b3 = el(&mut doc, root, Tag::Div, "box");
-        let blk = el(&mut doc, b3, Tag::Div, "blk");
-        let i3 = el(&mut doc, blk, Tag::Img, "");
+        let b3 = el(&mut doc, root, Tag::View, "box");
+        let blk = el(&mut doc, b3, Tag::View, "blk");
+        let i3 = el(&mut doc, blk, Tag::Image, "");
         doc.set_attr(i3, "width", Some("20"));
         doc.set_attr(i3, "height", Some("20"));
-        let flx = el(&mut doc, b3, Tag::Div, "flx");
-        let i4 = el(&mut doc, flx, Tag::Img, "");
+        let flx = el(&mut doc, b3, Tag::View, "flx");
+        let i4 = el(&mut doc, flx, Tag::Image, "");
         doc.set_attr(i4, "width", Some("20"));
         doc.set_attr(i4, "height", Some("20"));
 
         // Blockification: inline-flex inside flex-column or grid still stretches to 300px
-        let col = el(&mut doc, root, Tag::Div, "col");
-        let col_ifx = el(&mut doc, col, Tag::Span, "ifx");
-        let i5 = el(&mut doc, col_ifx, Tag::Img, "");
+        let col = el(&mut doc, root, Tag::View, "col");
+        let col_ifx = el(&mut doc, col, Tag::Text, "ifx");
+        let i5 = el(&mut doc, col_ifx, Tag::Image, "");
         doc.set_attr(i5, "width", Some("20"));
         doc.set_attr(i5, "height", Some("20"));
 
-        let grd = el(&mut doc, root, Tag::Div, "grd");
-        let grd_ifx = el(&mut doc, grd, Tag::Span, "ifx");
-        let i6 = el(&mut doc, grd_ifx, Tag::Img, "");
+        let grd = el(&mut doc, root, Tag::View, "grd");
+        let grd_ifx = el(&mut doc, grd, Tag::Text, "ifx");
+        let i6 = el(&mut doc, grd_ifx, Tag::Image, "");
         doc.set_attr(i6, "width", Some("20"));
         doc.set_attr(i6, "height", Some("20"));
 
@@ -869,48 +877,32 @@ fn explicit_width_and_block_or_flex_and_blockified_children_preserve_sizing() {
 }
 
 #[test]
-fn s_strike_and_del_resolve_line_through() {
+fn text_line_through_applies_to_leaves_and_nested_runs() {
     unsafe {
         let mut doc = doc_with(
-            "p { margin: 0; width: 320px; font-size: 16px; line-height: 20px; }",
+            ".strike { text-decoration: line-through }",
         );
         let root = doc.root;
-        let p = el(&mut doc, root, Tag::P, "");
-        let s_node = text(&mut doc, p, Tag::S, "", "$10");
-        let strike_node = text(&mut doc, p, Tag::Strike, "", "$20");
-        let del_node = text(&mut doc, p, Tag::Del, "", "$30");
+        let p = el(&mut doc, root, Tag::Text, "");
+        let s_node = text(&mut doc, p, Tag::Text, "", "$10");
+        doc.set_attr(s_node, "style", Some("text-decoration:line-through"));
+        let strike_node = text(&mut doc, p, Tag::Text, "strike", "$20");
+        let del_node = text(&mut doc, p, Tag::Text, "", "$30");
+        doc.set_style(del_node, bake_core::style_keys::StyleKey::TextDecoration, 2.0, 0);
 
-        // Mixed children inside `<s>`: anonymous `#text` run and nested `<b>` both keep line-through.
-        let mixed_p = el(&mut doc, root, Tag::P, "");
-        let mixed_s = el(&mut doc, mixed_p, Tag::S, "");
+        // Both the anonymous run and nested Text inherit the decoration.
+        let mixed_p = el(&mut doc, root, Tag::Text, "");
+        let mixed_s = el(&mut doc, mixed_p, Tag::Text, "strike");
         let mixed_run = text(&mut doc, mixed_s, Tag::Text, "", "old ");
         doc.set_attr(mixed_run, "data-bake-text", Some("1"));
-        let mixed_b = text(&mut doc, mixed_s, Tag::B, "", "price");
+        let mixed_b = text(&mut doc, mixed_s, Tag::Text, "", "price");
 
         doc.commit(390.0, 844.0);
 
-        for (tag, node, expected_name) in [
-            (Tag::S, s_node, "s"),
-            (Tag::Strike, strike_node, "strike"),
-            (Tag::Del, del_node, "del"),
-        ] {
-            assert_eq!(tag.css_tag_name(), expected_name);
-            assert!(tag.is_text_host(), "{expected_name} must be a text host");
-            assert_eq!(
-                (*node).computed.text_decoration & 2,
-                2,
-                "UA stylesheet must apply line-through to <{expected_name}>"
-            );
-            assert_eq!(
-                (*node).computed.display,
-                bake_core::tags::DISPLAY_INLINE,
-                "<{expected_name}> must be display: inline"
-            );
-            assert_eq!(
-                bake_core::a11y::AxRole::from_node(&*node),
-                bake_core::a11y::AxRole::Text,
-                "leaf <{expected_name}> must have Text accessibility role"
-            );
+        for node in [s_node, strike_node, del_node] {
+            assert_eq!((*node).computed.text_decoration & 2, 2);
+            assert_eq!((*node).computed.display, bake_core::tags::DISPLAY_INLINE);
+            assert_eq!(bake_core::a11y::AxRole::from_node(&*node), bake_core::a11y::AxRole::Text);
         }
 
         assert_eq!((*mixed_s).computed.text_decoration & 2, 2);
@@ -930,20 +922,6 @@ fn s_strike_and_del_resolve_line_through() {
             "container <s> with children must have Generic accessibility role"
         );
 
-        // Zero-CSS fast path also applies line-through default.
-        let mut plain = mock_doc();
-        let plain_root = plain.root;
-        for tag in [Tag::S, Tag::Strike, Tag::Del] {
-            let n = plain.create_node(tag);
-            plain.set_text(n, "x");
-            plain.insert_node(plain_root, n, std::ptr::null_mut());
-            plain.commit(390.0, 844.0);
-            assert_eq!(
-                (*n).computed.text_decoration & 2,
-                2,
-                "zero-CSS fast path must apply line-through to {tag:?}"
-            );
-        }
     }
 }
 
@@ -953,29 +931,29 @@ fn inline_text_decoration_overrides_and_propagates_across_css_and_zero_css_desce
     use bake_core::tags::DISPLAY_INLINE_BLOCK;
 
     unsafe {
-        // 1. CSS-enabled doc: `<s style="text-decoration: none">plain</s>` clears UA line-through.
-        let mut doc = doc_with("p { margin: 0; font-size: 16px; }");
+        // 1. CSS-enabled doc: `<s style="text-decoration: none">plain</s>` clears stylesheet line-through.
+        let mut doc = doc_with(".strike { text-decoration:line-through; }");
         let root = doc.root;
-        let p = el(&mut doc, root, Tag::P, "");
+        let p = el(&mut doc, root, Tag::Text, "");
 
-        let css_clear = text(&mut doc, p, Tag::S, "", "plain");
+        let css_clear = text(&mut doc, p, Tag::Text, "strike", "plain");
         doc.set_attr(css_clear, "style", Some("text-decoration: none"));
 
         // 2. CSS-enabled doc: numeric `StyleKey::TextDecoration = 0` on `<s>` clears both
         //    anonymous `#text` run and nested `<span>` descendant.
-        let num_clear_s = el(&mut doc, p, Tag::S, "");
+        let num_clear_s = el(&mut doc, p, Tag::Text, "strike");
         doc.set_style(num_clear_s, StyleKey::TextDecoration, 0.0, UNIT_POINT);
         let num_clear_run = text(&mut doc, num_clear_s, Tag::Text, "", "outer ");
         doc.set_attr(num_clear_run, "data-bake-text", Some("1"));
-        let num_clear_span = text(&mut doc, num_clear_s, Tag::Span, "", "inner");
+        let num_clear_span = text(&mut doc, num_clear_s, Tag::Text, "", "inner");
 
         // 3. CSS-enabled doc: numeric `StyleKey::TextDecoration = 2` on `<span>` propagates
         //    to both anonymous `#text` run and nested `<b>` descendant.
-        let num_strike_span = el(&mut doc, p, Tag::Span, "");
+        let num_strike_span = el(&mut doc, p, Tag::Text, "");
         doc.set_style(num_strike_span, StyleKey::TextDecoration, 2.0, UNIT_POINT);
         let num_strike_run = text(&mut doc, num_strike_span, Tag::Text, "", "outer ");
         doc.set_attr(num_strike_run, "data-bake-text", Some("1"));
-        let num_strike_b = text(&mut doc, num_strike_span, Tag::B, "", "inner");
+        let num_strike_b = text(&mut doc, num_strike_span, Tag::Text, "", "inner");
 
         doc.commit(390.0, 844.0);
 
@@ -989,7 +967,7 @@ fn inline_text_decoration_overrides_and_propagates_across_css_and_zero_css_desce
         assert_eq!(
             (*num_clear_span).computed.text_decoration,
             0,
-            "nested <span> under <s style={{textDecoration: 'none'}}> must not inherit UA line-through"
+            "nested <span> under <s style={{textDecoration: 'none'}}> must not inherit stylesheet line-through"
         );
         assert_eq!((*num_strike_span).computed.text_decoration & 2, 2);
         assert_eq!(
@@ -1010,19 +988,21 @@ fn inline_text_decoration_overrides_and_propagates_across_css_and_zero_css_desce
         let mut plain = mock_doc();
         let plain_root = plain.root;
 
-        let s_plain = el(&mut plain, plain_root, Tag::S, "");
+        let s_plain = el(&mut plain, plain_root, Tag::Text, "");
+        plain.set_style(s_plain, StyleKey::TextDecoration, 2.0, UNIT_POINT);
         let run_plain = text(&mut plain, s_plain, Tag::Text, "", "outer ");
         plain.set_attr(run_plain, "data-bake-text", Some("1"));
-        let span_plain = text(&mut plain, s_plain, Tag::Span, "", "inner");
+        let span_plain = text(&mut plain, s_plain, Tag::Text, "", "inner");
 
-        let s_cleared = el(&mut plain, plain_root, Tag::S, "");
+        let s_cleared = el(&mut plain, plain_root, Tag::Text, "");
         plain.set_style(s_cleared, StyleKey::TextDecoration, 0.0, UNIT_POINT);
         let run_cleared = text(&mut plain, s_cleared, Tag::Text, "", "outer ");
         plain.set_attr(run_cleared, "data-bake-text", Some("1"));
-        let span_cleared = text(&mut plain, s_cleared, Tag::Span, "", "inner");
+        let span_cleared = text(&mut plain, s_cleared, Tag::Text, "", "inner");
 
-        let s_atomic = el(&mut plain, plain_root, Tag::S, "");
-        let span_atomic = text(&mut plain, s_atomic, Tag::Span, "", "atomic");
+        let s_atomic = el(&mut plain, plain_root, Tag::Text, "");
+        plain.set_style(s_atomic, StyleKey::TextDecoration, 2.0, UNIT_POINT);
+        let span_atomic = text(&mut plain, s_atomic, Tag::Text, "", "atomic");
         plain.set_style(
             span_atomic,
             StyleKey::Display,
@@ -1122,8 +1102,8 @@ fn styled_font_metrics_drive_line_font_and_baseline() {
         );
 
         let root = doc.root;
-        let p_times = el(&mut doc, root, Tag::P, "line");
-        let p_fallback = el(&mut doc, root, Tag::P, "fallback");
+        let p_times = el(&mut doc, root, Tag::Text, "line");
+        let p_fallback = el(&mut doc, root, Tag::Text, "fallback");
         doc.commit(390.0, 844.0);
 
         let (tm, tl) = doc.line_font(p_times).expect("times line_font");

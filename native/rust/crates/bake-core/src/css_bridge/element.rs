@@ -17,6 +17,10 @@ impl CssElement for NodeCssHandle {
             let n = &*self.0;
             if n.kind == Tag::Text && n.get_attr("data-bake-text").is_some() {
                 "#text"
+            } else if n.is_custom(crate::custom_view::CUSTOM_TYPE_HEADER) {
+                "bake-header"
+            } else if n.is_custom(crate::custom_view::CUSTOM_TYPE_TABBAR) {
+                "bake-tabbar"
             } else {
                 n.kind.css_tag_name()
             }
@@ -49,6 +53,9 @@ impl CssElement for NodeCssHandle {
                 // `type` it matches checkbox rules, not a text field's.
                 None if n.kind == Tag::Switch && name.eq_ignore_ascii_case("type") => {
                     Some(Cow::Borrowed("checkbox"))
+                }
+                None if n.kind == Tag::Slider && name.eq_ignore_ascii_case("type") => {
+                    Some(Cow::Borrowed("range"))
                 }
                 None => None,
             }

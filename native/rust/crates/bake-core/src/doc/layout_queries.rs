@@ -321,14 +321,10 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             if let Some(css) = (*n).css_computed.as_deref() {
                 let (min, mut max) = (keyword(css, "min-width"), keyword(css, "max-width"));
-                // A button with `width: auto` in a block container is as wide as its content, up
-                // to the container (Blink `LayoutBox::AutowidthShouldFitContent`): its max-content
-                // width is the limit its stretch stops at. A flex or grid item stretches as any.
                 let parent = (*n).parent;
                 if max.is_none()
-                    && ((*n).kind == Tag::Button
-                        || ((*n).computed.field_sizing_content
-                            && matches!((*n).kind, Tag::Input | Tag::TextInput | Tag::Textarea)))
+                    && (*n).computed.field_sizing_content
+                    && (*n).kind == Tag::TextInput
                     && (*n).computed.width == Dim::Auto
                     && !matches!((*n).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
                     && !css.declared.contains_key("max-width")

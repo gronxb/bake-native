@@ -10,70 +10,32 @@ fn format_argb_hex(argb: u32) -> String {
 }
 
 fn layout_dump_tag_and_role(node: &Node) -> (&'static str, &'static str) {
+    use crate::custom_view::*;
     match node.kind {
-        Tag::View | Tag::Pressable | Tag::ScrollView | Tag::SafeAreaView => ("bake-container", "box"),
-        // A List is a plain <div> on the web (packages/react/src/list.js), not a View's div.bake-view.
+        Tag::Root | Tag::View | Tag::ScrollView => ("bake-container", "box"),
         Tag::List => ("div", "box"),
         Tag::Text => ("bake-text", "text"),
         Tag::Image => ("img", "image"),
-        Tag::Img => ("img", "image"),
         Tag::Svg => ("svg", "svg"),
-        Tag::Video => ("video", "nativeView"),
-        Tag::Canvas => ("canvas", "nativeView"),
-        Tag::TextInput => ("input", "input"),
-        Tag::Textarea => ("textarea", "input"),
-        Tag::Input => {
-            let ty = node.get_attr("type").unwrap_or("text");
-            if matches!(
-                ty,
-                "checkbox" | "radio" | "range" | "switch" | "toggle" | "date" | "time" | "datetime-local" | "color"
-            ) {
-                ("input", "control")
-            } else {
-                ("input", "input")
-            }
-        }
-        Tag::Switch => ("input", "control"),
-        Tag::ActivityIndicator | Tag::Select | Tag::Progress | Tag::Meter => {
-            (
-                crate::tags::TAG_NAMES_C[node.kind as usize]
-                    .to_str()
-                    .unwrap_or("div"),
-                "control",
-            )
-        }
-        Tag::Button => ("button", "styledButton"),
-        Tag::NativeHeader => ("bake-header", "header"),
-        Tag::NativeTabBar => ("bake-tabbar", "header"),
-        Tag::SwiftUi => ("swiftui-host", "swiftUI"),
-        Tag::Modal | Tag::Dialog => ("dialog", "sheet"),
-        Tag::Custom => ("bake-custom", "nativeView"),
-        Tag::Chart => ("bake-chart", "nativeView"),
-        Tag::Portal => ("div", "box"),
-        other => {
-            let has_element_child = node.children.iter().any(|&c| {
-                !c.is_null() && unsafe { !(*c).removed && !is_text_run(&*c) }
-            });
-            let has_text_run = node.children.iter().any(|&c| {
-                !c.is_null()
-                    && unsafe {
-                        !(*c).removed
-                            && is_text_run(&*c)
-                            && (*c).text.as_deref().is_some_and(|s| !s.is_empty())
-                    }
-            });
-            let role = if !has_element_child && (node.text.is_some() || has_text_run) {
-                "text"
-            } else {
-                "box"
-            };
-            (
-                crate::tags::TAG_NAMES_C[other as usize]
-                    .to_str()
-                    .unwrap_or("div"),
-                role,
-            )
-        }
+        Tag::TextInput => match node.effective_view_kind() {
+            VIEW_KIND_CONTROL => ("input", "control"),
+            VIEW_KIND_TEXTAREA => ("textarea", "input"),
+            _ => ("input", "input"),
+        },
+        Tag::Switch | Tag::Slider => ("input", "control"),
+        Tag::ActivityIndicator => ("ActivityIndicator", "control"),
+        Tag::Modal => ("dialog", "sheet"),
+        Tag::WebView => ("bake-webview", "nativeView"),
+        Tag::Custom => match node.custom_type_id() {
+            CUSTOM_TYPE_VIDEO => ("video", "nativeView"),
+            CUSTOM_TYPE_CANVAS => ("canvas", "nativeView"),
+            CUSTOM_TYPE_HEADER => ("bake-header", "header"),
+            CUSTOM_TYPE_TABBAR => ("bake-tabbar", "header"),
+            CUSTOM_TYPE_SWIFTUI => ("swiftui-host", "swiftUI"),
+            CUSTOM_TYPE_CHART => ("bake-chart", "nativeView"),
+            CUSTOM_TYPE_CHECKBOX..=CUSTOM_TYPE_COLOR => ("input", "control"),
+            _ => ("bake-custom", "nativeView"),
+        },
     }
 }
 
@@ -283,11 +245,17 @@ impl<H: NativeHostConfig> Doc<H> {
                 if y + h > *doc_h {
                     *doc_h = y + h;
                 }
-                let (tag, role) = if anon_text {
+                let (tag, mut role) = if anon_text {
                     ("#text", "text")
                 } else {
                     layout_dump_tag_and_role(n)
                 };
+                let has_elements = n.children.iter().any(|&c| !c.is_null() && !(*c).removed && !is_text_run(&*c));
+                if n.kind == Tag::View && !has_elements && (n.text.is_some() || n.children.iter().any(|&c| {
+                    !c.is_null() && !(*c).removed && (*c).text.as_deref().is_some_and(|t| !t.is_empty())
+                })) {
+                    role = "text";
+                }
                 let is_leaf_role = matches!(
                     role,
                     "text" | "styledButton" | "button" | "svg" | "input" | "flow"
@@ -295,7 +263,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 );
                 // As the web dump: an element with element children has no text of its own; a
                 // `<Text>` (a span on the web) is an element, so it is never folded into its parent.
-                let has_elements = n.children.iter().any(|&c| !c.is_null() && !(*c).removed && !is_text_run(&*c));
                 let fold_children = is_leaf_role && role != "text";
                 let has_tf = (ancestor_transformed && !popover)
                     || n.direct_transform.is_some_and(|t| !t.is_identity())

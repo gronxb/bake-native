@@ -153,7 +153,7 @@ mod tests {
 
     fn style_with(display: u8) -> StyleComputed {
         let mut s = StyleComputed::resolve(
-            Tag::Span,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,

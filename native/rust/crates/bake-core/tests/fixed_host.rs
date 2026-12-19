@@ -24,8 +24,8 @@ fn fixed_view_escapes_overflow_but_respects_a_transform_and_its_wrappers_lifetim
          .hidden { display: none }
          .fab { position: fixed; right: 16px; bottom: 16px; width: 48px; height: 48px }",
         );
-        let list = doc.create_node(Tag::Div);
-        let button = doc.create_node(Tag::Div);
+        let list = doc.create_node(Tag::View);
+        let button = doc.create_node(Tag::View);
         doc.set_class_list(list, "list");
         doc.set_class_list(button, "fab");
         doc.insert_node(list, button, null_mut());
@@ -68,8 +68,8 @@ fn opening_a_popover_escapes_its_clipped_stacking_context_for_paint_and_input() 
              .menu { inset: auto; top: 60px; left: 10px; width: 100px; height: 50px;
                      margin: 0; padding: 0; border: 0 }",
         );
-        let clip = doc.create_node(Tag::Div);
-        let menu = doc.create_node(Tag::Div);
+        let clip = doc.create_node(Tag::View);
+        let menu = doc.create_node(Tag::View);
         doc.set_class_list(clip, "clip");
         doc.set_class_list(menu, "menu");
         doc.set_attr(menu, "popover", Some("manual"));
@@ -110,9 +110,9 @@ fn pure_3d_identity_transforms_establish_fixed_containing_block() {
              .none { transform: none }
              .child { position: fixed; top: 0; left: 0; width: 60px; height: 24px }",
         );
-        let spacer = doc.create_node(Tag::Div);
-        let container = doc.create_node(Tag::Div);
-        let child = doc.create_node(Tag::Div);
+        let spacer = doc.create_node(Tag::View);
+        let container = doc.create_node(Tag::View);
+        let child = doc.create_node(Tag::View);
         doc.set_class_list(spacer, "spacer");
         doc.set_class_list(container, "box tz");
         doc.set_class_list(child, "child");

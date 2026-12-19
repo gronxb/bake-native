@@ -30,7 +30,7 @@ fn sticky(doc: &Doc, target: *mut c_void) -> Option<bool> {
 }
 
 unsafe fn div(doc: &mut Doc, parent: *mut Node, class: &str) -> *mut Node {
-    let n = doc.create_node(Tag::Div);
+    let n = doc.create_node(Tag::View);
     if !class.is_empty() {
         doc.set_class_list(n, class);
     }
@@ -286,10 +286,11 @@ fn interactive_button_wrapper_retains_zero_level_relative_child() {
              .label { position: relative; width: 80px; height: 20px }",
         );
         let root = doc.root; let container = div(&mut doc, root, "box");
-        let btn = doc.create_node(Tag::Button);
+        let btn = doc.create_node(Tag::View);
+        doc.set_attr(btn, "role", Some("button"));
         doc.set_class_list(btn, "btn");
         doc.insert_node(container, btn, null_mut());
-        let label = doc.create_node(Tag::Span);
+        let label = doc.create_node(Tag::Text);
         doc.set_class_list(label, "label");
         doc.insert_node(btn, label, null_mut());
         doc.commit(390.0, 844.0);
@@ -528,17 +529,18 @@ fn z_index_auto_absolute_paints_and_hits_above_following_text_runs_and_blocks() 
         let under_div = div(&mut doc, stage, "under");
         let under_div_text = text_run(&mut doc, under_div, "Under div text");
         // 2) A `<p>` containing mixed `#text` + `<span>`
-        let under_p = doc.create_node(Tag::P);
+        let under_p = doc.create_node(Tag::Text);
         doc.set_class_list(under_p, "p-under");
         doc.insert_node(stage, under_p, null_mut());
         let under_p_text = text_run(&mut doc, under_p, "Under p ");
-        let under_span = doc.create_node(Tag::Span);
+        let under_span = doc.create_node(Tag::Text);
         doc.set_text(under_span, "span");
         doc.insert_node(under_p, under_span, null_mut());
         // 3) A direct `#text` sibling of `abs`
         let direct_text = text_run(&mut doc, stage, "Direct sibling text");
         // 4) A normal-flow `<button>` containing `#text`
-        let under_btn = doc.create_node(Tag::Button);
+        let under_btn = doc.create_node(Tag::View);
+        doc.set_attr(under_btn, "role", Some("button"));
         doc.set_class_list(under_btn, "btn-under");
         doc.insert_node(stage, under_btn, null_mut());
         let under_btn_text = text_run(&mut doc, under_btn, "Under button");

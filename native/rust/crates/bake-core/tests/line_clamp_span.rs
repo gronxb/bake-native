@@ -83,6 +83,7 @@ unsafe fn text_run(doc: &mut Doc, parent: *mut Node, s: &str) -> *mut Node {
 }
 
 const BASE_CSS: &str = "
+bake-text { display:inline } bake-container { display:block }
 body { margin: 0; font-size: 16px; line-height: 20px; }
 .box { width: 100px; line-height: 20px; }
 .clamp1 {
@@ -124,22 +125,22 @@ fn single_span_inside_line_clamp_block_clamps_height_and_meta() {
         let root = doc.root;
         let long = "alpha beta gamma delta epsilon zeta eta theta"; // 45 chars = 450px -> 5 lines at 100px
 
-        let div_plain = el(&mut doc, root, Tag::Div, "box clamp2");
+        let div_plain = el(&mut doc, root, Tag::View, "box clamp2");
         let run = text_run(&mut doc, div_plain, long);
 
-        let div_span = el(&mut doc, root, Tag::Div, "box clamp2");
-        let span = text_el(&mut doc, div_span, Tag::Span, "", long);
+        let div_span = el(&mut doc, root, Tag::View, "box clamp2");
+        let span = text_el(&mut doc, div_span, Tag::Text, "", long);
 
-        let div_inline = el(&mut doc, root, Tag::Div, "box");
+        let div_inline = el(&mut doc, root, Tag::View, "box");
         doc.set_attr(
             div_inline,
             "style",
             Some("display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;"),
         );
-        let span_inline = text_el(&mut doc, div_inline, Tag::Span, "", long);
+        let span_inline = text_el(&mut doc, div_inline, Tag::Text, "", long);
 
-        let div_unclamped = el(&mut doc, root, Tag::Div, "box");
-        let _span_unclamped = text_el(&mut doc, div_unclamped, Tag::Span, "", long);
+        let div_unclamped = el(&mut doc, root, Tag::View, "box");
+        let _span_unclamped = text_el(&mut doc, div_unclamped, Tag::Text, "", long);
 
         doc.commit(390.0, 844.0);
 
@@ -171,14 +172,14 @@ fn nested_inline_tags_propagate_line_clamp_through_multiple_levels() {
         let long = "one two three four five six seven eight nine ten";
 
         // <div><span><strong><em>long</em></strong></span></div>
-        let div1 = el(&mut doc, root, Tag::Div, "box clamp2");
-        let s1 = el(&mut doc, div1, Tag::Span, "");
-        let st1 = el(&mut doc, s1, Tag::Strong, "");
-        let em1 = text_el(&mut doc, st1, Tag::Em, "", long);
+        let div1 = el(&mut doc, root, Tag::View, "box clamp2");
+        let s1 = el(&mut doc, div1, Tag::Text, "");
+        let st1 = el(&mut doc, s1, Tag::Text, "");
+        let em1 = text_el(&mut doc, st1, Tag::Text, "", long);
 
         // <div><span><data-bake-text>long</data-bake-text></span></div>
-        let div2 = el(&mut doc, root, Tag::Div, "box clamp2");
-        let s2 = el(&mut doc, div2, Tag::Span, "");
+        let div2 = el(&mut doc, root, Tag::View, "box clamp2");
+        let s2 = el(&mut doc, div2, Tag::Text, "");
         let run2 = text_run(&mut doc, s2, long);
 
         doc.commit(390.0, 844.0);
@@ -212,8 +213,8 @@ fn dynamic_line_clamp_toggle_updates_span_height() {
         let root = doc.root;
         let long = "alpha beta gamma delta epsilon zeta eta theta";
 
-        let div_single = el(&mut doc, root, Tag::Div, "box clamp2");
-        let span = text_el(&mut doc, div_single, Tag::Span, "", long);
+        let div_single = el(&mut doc, root, Tag::View, "box clamp2");
+        let span = text_el(&mut doc, div_single, Tag::Text, "", long);
 
         doc.commit(390.0, 844.0);
         assert!(((*div_single).applied.frame.unwrap().h - 40.0).abs() < 0.5);
@@ -251,19 +252,19 @@ fn nested_blocks_atomic_inlines_and_line_clamp_none_do_not_inherit_clamp() {
         let root = doc.root;
         let long = "alpha beta gamma delta epsilon zeta";
 
-        let div_blk = el(&mut doc, root, Tag::Div, "box clamp2");
-        let inner_blk = el(&mut doc, div_blk, Tag::Div, "inner-block");
-        let span_in_blk = text_el(&mut doc, inner_blk, Tag::Span, "", long);
+        let div_blk = el(&mut doc, root, Tag::View, "box clamp2");
+        let inner_blk = el(&mut doc, div_blk, Tag::View, "inner-block");
+        let span_in_blk = text_el(&mut doc, inner_blk, Tag::Text, "", long);
 
-        let div_flex = el(&mut doc, root, Tag::Div, "box clamp2");
-        let inner_flex = el(&mut doc, div_flex, Tag::Div, "inner-flex");
-        let span_in_flex = text_el(&mut doc, inner_flex, Tag::Span, "", long);
+        let div_flex = el(&mut doc, root, Tag::View, "box clamp2");
+        let inner_flex = el(&mut doc, div_flex, Tag::View, "inner-flex");
+        let span_in_flex = text_el(&mut doc, inner_flex, Tag::Text, "", long);
 
-        let div_none = el(&mut doc, root, Tag::Div, "box clamp2");
-        let span_none = text_el(&mut doc, div_none, Tag::Span, "no-clamp", long);
+        let div_none = el(&mut doc, root, Tag::View, "box clamp2");
+        let span_none = text_el(&mut doc, div_none, Tag::Text, "no-clamp", long);
 
-        let div_atomic = el(&mut doc, root, Tag::Div, "box clamp2");
-        let badge = text_el(&mut doc, div_atomic, Tag::Span, "badge", long);
+        let div_atomic = el(&mut doc, root, Tag::View, "box clamp2");
+        let badge = text_el(&mut doc, div_atomic, Tag::Text, "badge", long);
 
         doc.commit(390.0, 844.0);
 
@@ -280,9 +281,9 @@ fn truncate_ellipsis_propagates_through_nested_inline_spans() {
         let mut doc = make_doc(BASE_CSS);
         let root = doc.root;
 
-        let div = el(&mut doc, root, Tag::Div, "truncate");
-        let span = el(&mut doc, div, Tag::Span, "");
-        let b = text_el(&mut doc, span, Tag::B, "", "A very long single line label inside nested inline tags");
+        let div = el(&mut doc, root, Tag::View, "truncate");
+        let span = el(&mut doc, div, Tag::Text, "");
+        let b = text_el(&mut doc, span, Tag::Text, "", "A very long single line label inside nested inline tags");
 
         doc.commit(390.0, 844.0);
 

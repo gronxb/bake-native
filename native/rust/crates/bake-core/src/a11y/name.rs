@@ -100,19 +100,10 @@ pub(super) unsafe fn find_node_by_id(cur: *const Node, id: &str) -> *const Node 
     std::ptr::null()
 }
 
-/// HTML's labelable elements, the ones a `<label>` names: button, input other than
-/// type=hidden, meter, output, progress, select and textarea (and the core's own controls).
-/// Not an element with a widget role: Chromium names `<div role=checkbox>` from no label.
+/// Native controls and press targets can receive a label.
 pub fn is_labelable(n: &Node) -> bool {
-    match n.kind {
-        Tag::Button | Tag::Textarea | Tag::TextInput | Tag::Select | Tag::Meter | Tag::Progress => {
-            true
-        }
-        Tag::Input => !n
-            .get_attr("type")
-            .is_some_and(|t| t.eq_ignore_ascii_case("hidden")),
-        _ => n.control.is_some(),
-    }
+    (n.control.is_some() || n.handlers & crate::style_keys::HANDLER_PRESS != 0 && !names_another(n))
+        && !n.get_attr("type").is_some_and(|t| t.eq_ignore_ascii_case("hidden"))
 }
 
 fn label_for(n: &Node) -> Option<&str> {
@@ -151,34 +142,19 @@ pub unsafe fn labelled_control(label: *const Node) -> *const Node {
     }
 }
 
-/// Whether `n` names another element: a `<label>` its control, a `<legend>` its fieldset, a
-/// `<caption>` its table.
+/// A text label explicitly targets an id or wraps a control with a press handler.
 pub fn names_another(n: &Node) -> bool {
-    matches!(n.kind, Tag::Label | Tag::Legend | Tag::Caption)
+    label_for(n).is_some()
+        || n.kind == Tag::Text && n.handlers & crate::style_keys::HANDLER_PRESS != 0
+            && n.a11y.role_override.is_none() && !n.children.is_empty()
 }
 
-/// Whether another element can name `n` ([`label_element_name`]).
 pub fn named_by_another(n: &Node) -> bool {
-    matches!(n.kind, Tag::Fieldset | Tag::Table) || is_labelable(n)
+    is_labelable(n)
 }
 
-/// The text of every `<label>` that labels `node`, in tree order, without `node`'s own subtree
-/// (Chromium's name from `relatedElement`); for a `<fieldset>`, the text of its first `<legend>`
-/// child (HTML-AAM; empty while that legend is hidden); for a `<table>`, the text of its first
-/// `<caption>` child. Empty for any other element.
 pub(super) unsafe fn label_element_name(node: *const Node) -> String {
     let mut out = String::new();
-    let names = match (*node).kind {
-        Tag::Fieldset => Some(Tag::Legend),
-        Tag::Table => Some(Tag::Caption),
-        _ => None,
-    };
-    if let Some(kind) = names {
-        if let Some(&first) = (*node).children.iter().find(|&&c| (*c).kind == kind) {
-            collect_descendant_text(first, &mut out);
-        }
-        return out;
-    }
     if !is_labelable(&*node) {
         return out;
     }
@@ -200,7 +176,7 @@ pub(super) unsafe fn label_element_name(node: *const Node) -> String {
         // Only a wrapping label can label an element without an id.
         let mut cur = (*node).parent as *const Node;
         while !cur.is_null() {
-            if (*cur).kind == Tag::Label {
+            if names_another(&*cur) {
                 labels.push(cur);
             }
             cur = (*cur).parent;
@@ -223,7 +199,7 @@ unsafe fn collect_labels(cur: *const Node, out: &mut Vec<*const Node>) {
     if cur.is_null() || (*cur).removed || (*cur).computed.is_hidden() {
         return;
     }
-    if (*cur).kind == Tag::Label {
+    if names_another(&*cur) {
         out.push(cur);
     }
     for &c in &(*cur).children {
@@ -264,48 +240,12 @@ pub(super) unsafe fn resolve_labelled_by(node: *const Node) -> String {
     out
 }
 
-/// W3C HTML-AAM (`el-section`): `<section>` maps to `region` only when given an accessible name
-/// (`aria-label`, `aria-labelledby`, or non-empty `title`), or an explicit `role="region"`.
-unsafe fn has_section_accessible_name(node: *const Node) -> bool {
-    let n = &*node;
-    if n.a11y.label.as_deref().is_some_and(|s| !s.trim().is_empty()) {
-        return true;
-    }
-    if !resolve_labelled_by(node).trim().is_empty() {
-        return true;
-    }
-    n.get_attr("title").is_some_and(|s| !s.trim().is_empty())
-}
-
-/// Resolve a node's effective ARIA role, accounting for tree-dependent HTML-AAM rules
-/// (such as unnamed `<section>` demoting from `region` to `generic`).
 pub unsafe fn effective_role(node: *const Node) -> AxRole {
-    let n = &*node;
-    let role = AxRole::from_node(n);
-    if n.a11y.role_override.is_none()
-        && n.kind == Tag::Section
-        && role == AxRole::Region
-        && !has_section_accessible_name(node)
-    {
-        return AxRole::Generic;
-    }
-    role
+    AxRole::from_node(&*node)
 }
 
-/// W3C HTML-AAM: `<summary>` exposes `expanded` matching its parent `<details>` `open` attribute
-/// unless explicitly overridden by `aria-expanded`.
 pub(super) unsafe fn effective_expanded(node: *const Node) -> Option<bool> {
-    let n = &*node;
-    if n.a11y.expanded.is_some() {
-        return n.a11y.expanded;
-    }
-    if n.kind == Tag::Summary && !n.parent.is_null() && (*n.parent).kind == Tag::Details {
-        let open = (*n.parent)
-            .get_attr("open")
-            .is_some_and(|v| !v.eq_ignore_ascii_case("false"));
-        return Some(open);
-    }
-    None
+    (*node).a11y.expanded
 }
 
 #[cfg(test)]
@@ -316,7 +256,7 @@ mod tests {
     fn labelability_and_naming_predicates() {
         unsafe {
             let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
-            let input = doc.create_node(Tag::Input);
+            let input = doc.create_node(Tag::TextInput);
             assert!(is_labelable(&*input));
             assert!(named_by_another(&*input));
 
@@ -324,56 +264,49 @@ mod tests {
             assert!(!is_labelable(&*input));
             assert!(!named_by_another(&*input));
 
-            let div = doc.create_node(Tag::Div);
+            let div = doc.create_node(Tag::View);
             assert!(!is_labelable(&*div));
             assert!(!names_another(&*div));
 
-            let label = doc.create_node(Tag::Label);
-            let legend = doc.create_node(Tag::Legend);
-            let caption = doc.create_node(Tag::Caption);
+            let label = doc.create_node(Tag::Text);
+            doc.set_attr(label, "for", Some("field"));
             assert!(names_another(&*label));
-            assert!(names_another(&*legend));
-            assert!(names_another(&*caption));
-
-            let fieldset = doc.create_node(Tag::Fieldset);
-            let table = doc.create_node(Tag::Table);
-            assert!(named_by_another(&*fieldset));
-            assert!(named_by_another(&*table));
         }
     }
 
     #[test]
-    fn unnamed_section_demotes_to_generic_while_named_section_is_region() {
+    fn region_requires_explicit_role() {
         unsafe {
             let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
-            let sec = doc.create_node(Tag::Section);
+            let sec = doc.create_node(Tag::View);
             doc.insert_node(doc.root, sec, std::ptr::null_mut());
             assert_eq!(effective_role(sec), AxRole::Generic);
 
-            doc.set_attr(sec, "title", Some("Details"));
+            doc.set_attr(sec, "role", Some("region"));
             assert_eq!(effective_role(sec), AxRole::Region);
 
-            doc.set_attr(sec, "title", Some("   "));
+            doc.set_attr(sec, "role", None);
             assert_eq!(effective_role(sec), AxRole::Generic);
 
             doc.set_attr(sec, "aria-label", Some("Settings"));
+            doc.set_attr(sec, "role", Some("region"));
             assert_eq!(effective_role(sec), AxRole::Region);
         }
     }
 
     #[test]
-    fn summary_inherits_expanded_state_from_details_unless_overridden() {
+    fn expanded_state_follows_aria_attribute() {
         unsafe {
             let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
-            let details = doc.create_node(Tag::Details);
-            let summary = doc.create_node(Tag::Summary);
+            let details = doc.create_node(Tag::View);
+            let summary = doc.create_node(Tag::View);
             doc.insert_node(doc.root, details, std::ptr::null_mut());
             doc.insert_node(details, summary, std::ptr::null_mut());
 
-            assert_eq!(effective_expanded(summary), Some(false));
-            doc.set_attr(details, "open", Some(""));
+            assert_eq!(effective_expanded(summary), None);
+            doc.set_attr(summary, "aria-expanded", Some("true"));
             assert_eq!(effective_expanded(summary), Some(true));
-            doc.set_attr(details, "open", Some("false"));
+            doc.set_attr(summary, "aria-expanded", Some("false"));
             assert_eq!(effective_expanded(summary), Some(false));
             doc.set_attr(summary, "aria-expanded", Some("true"));
             assert_eq!(effective_expanded(summary), Some(true));

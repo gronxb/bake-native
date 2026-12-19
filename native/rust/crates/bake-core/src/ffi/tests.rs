@@ -42,8 +42,9 @@ fn c_host_preserves_platform_kinds_custom_ids_and_node_pointers() {
         assert!(bake_doc_new(null(), null_mut()).is_null());
         let doc = bake_doc_new(&host, std::ptr::dangling_mut());
         let root = bake_doc_root(doc);
-        for tag in [Tag::NativeHeader, Tag::NativeTabBar, Tag::Video] {
-            let node = bake_node_create(doc, tag as u32);
+        use crate::custom_view::*;
+        for id in [CUSTOM_TYPE_HEADER, CUSTOM_TYPE_TABBAR, CUSTOM_TYPE_VIDEO] {
+            let node = bake_node_create_custom(doc, id);
             bake_node_insert(root, node, null_mut());
             bake_node_release_async(node);
         }

@@ -55,7 +55,14 @@ impl<H: NativeHostConfig> Doc<H> {
         let data = (*node).custom.get_or_insert_with(CustomViewData::default);
         if data.type_id != type_id {
             data.type_id = type_id;
-            mark_dirty(node, DIRTY_CUSTOM);
+            if (*node).kind == Tag::Custom {
+                (*node).control = ControlState::for_custom_type(type_id);
+                self.layout.mark_dirty((*node).layout_id);
+                self.layout_state.invalidate();
+                mark_dirty(node, DIRTY_INITIAL);
+            } else {
+                mark_dirty(node, DIRTY_CUSTOM);
+            }
         }
     }
 
@@ -334,18 +341,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.labels_dirty = true;
             }
             if ((*anc).handlers & HANDLER_PRESS) != 0
-                || matches!(
-                    (*anc).kind,
-                    Tag::Button
-                        | Tag::Pressable
-                        | Tag::A
-                        | Tag::H1
-                        | Tag::H2
-                        | Tag::H3
-                        | Tag::H4
-                        | Tag::H5
-                        | Tag::H6
-                )
+                || (*anc).a11y.role_override.is_some()
             {
                 mark_dirty(anc, DIRTY_A11Y);
                 marked_a11y_anc = true;
@@ -430,9 +426,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let default_tid = match (*node).kind {
             Tag::Svg => CUSTOM_TYPE_SVG,
-            Tag::Video => CUSTOM_TYPE_VIDEO,
-            Tag::SwiftUi => CUSTOM_TYPE_SWIFTUI,
-            Tag::Chart => CUSTOM_TYPE_CHART,
+            Tag::WebView | Tag::Custom => 0,
             _ => CUSTOM_TYPE_CONTROL,
         };
         let c = (*node).custom.get_or_insert_with(|| CustomViewData {
@@ -461,7 +455,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
             }
         }
-        if matches!((*node).kind, Tag::NativeHeader | Tag::NativeTabBar | Tag::Select) {
+        if (*node).is_chrome() || (*node).is_custom(crate::custom_view::CUSTOM_TYPE_SELECT) {
             self.layout.mark_dirty((*node).layout_id);
             self.layout_state.invalidate();
             mark_dirty(node, DIRTY_CUSTOM | DIRTY_STYLE | DIRTY_LAYOUT);
@@ -476,7 +470,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if node.is_null() || (*node).removed {
             return;
         }
-        if (*node).kind == Tag::Image || (*node).kind == Tag::Img {
+        if (*node).kind == Tag::Image {
             if (*node).image_natural_size == Some((w, h)) {
                 return;
             }

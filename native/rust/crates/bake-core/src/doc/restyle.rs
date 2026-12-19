@@ -32,7 +32,6 @@ impl<H: NativeHostConfig> Doc<H> {
         let in_modal = in_modal || self.overlays.is_modal(node);
         let modal = if in_modal { self.overlays.modal_viewport() } else { None };
         let (eff_w, eff_h) = modal.map_or((w, h), |vp| vp.size);
-        let eff_safe_insets = modal.map_or(self.safe_insets, |vp| vp.insets);
         let use_modal_css = modal.is_some();
         // A style scope's root inherits nothing from outside it (`css_bridge::scope`).
         let scope_root = self.css.scope_root(node);
@@ -174,7 +173,7 @@ impl<H: NativeHostConfig> Doc<H> {
             // HTML/SVG presentational `width` / `height` attributes act as zero-specificity
             // fallback hints so CSS rules (e.g. `.size-4`, `[&_svg:not([class*='size-'])]:size-4`)
             // and inline styles always take precedence over `<svg width="24" height="24">`.
-            if matches!((*node).kind, Tag::Svg | Tag::Canvas | Tag::Img | Tag::Image) {
+            if (matches!((*node).kind, Tag::Svg | Tag::Image) || (*node).is_custom(crate::custom_view::CUSTOM_TYPE_CANVAS)) {
                 // An explicit CSS auto also wins over the corresponding HTML hint.
                 let specified = |key, name: &str| {
                     (*node).style.get(key).is_some()
@@ -182,7 +181,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 };
                 if new_computed.width == Dim::Auto && !specified(StyleKey::Width, "width") {
                     let raw = (*node).get_attr("width").or_else(|| {
-                        if (*node).kind == Tag::Canvas { return Some("300"); }
+                        if (*node).is_custom(crate::custom_view::CUSTOM_TYPE_CANVAS) { return Some("300"); }
                         if (*node).kind == Tag::Svg {
                             (*node)
                                 .custom
@@ -199,7 +198,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
                 if new_computed.height == Dim::Auto && !specified(StyleKey::Height, "height") {
                     let raw = (*node).get_attr("height").or_else(|| {
-                        if (*node).kind == Tag::Canvas { return Some("150"); }
+                        if (*node).is_custom(crate::custom_view::CUSTOM_TYPE_CANVAS) { return Some("150"); }
                         if (*node).kind == Tag::Svg {
                             (*node)
                                 .custom
@@ -216,32 +215,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
             }
 
-            // RC-14: Apply safe-area insets to `Tag::SafeAreaView` (not `doc.root`)
-            if (*node).kind == Tag::SafeAreaView {
-                self.layout_state.observe_safe_area_view();
-                let edges = (*node).get_attr("edges");
-                let edge_on = |name: &str| match edges {
-                    None | Some("") => true,
-                    Some(e) => e.split(',').any(|p| p.trim().eq_ignore_ascii_case(name)),
-                };
-                let [st, sr, sb, sl] = eff_safe_insets;
-                if edge_on("top") && (*node).style.get(StyleKey::PaddingTop).is_none() && new_computed.padding_top == Dim::Point(0.0) {
-                    new_computed.padding_top = Dim::Point(st);
-                }
-                if edge_on("right") && (*node).style.get(StyleKey::PaddingRight).is_none() && new_computed.padding_right == Dim::Point(0.0) {
-                    new_computed.padding_right = Dim::Point(sr);
-                }
-                if edge_on("bottom") && (*node).style.get(StyleKey::PaddingBottom).is_none() && new_computed.padding_bottom == Dim::Point(0.0) {
-                    new_computed.padding_bottom = Dim::Point(sb);
-                }
-                if edge_on("left") && (*node).style.get(StyleKey::PaddingLeft).is_none() && new_computed.padding_left == Dim::Point(0.0) {
-                    new_computed.padding_left = Dim::Point(sl);
-                }
-            }
-
             // RC-7: Never let UA/controls.css `display: none` hide NativeHeader / NativeTabBar
             // unless their payload JSON explicitly sets `"hidden":true`.
-            if matches!((*node).kind, Tag::NativeHeader | Tag::NativeTabBar)
+            if (*node).is_chrome()
                 && new_computed.display == DISPLAY_NONE
             {
                 let payload = (*node)
@@ -401,7 +377,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             None => None,
         };
-        if matches!((*node).kind, Tag::Input | Tag::Textarea | Tag::TextInput) {
+        if (*node).kind == Tag::TextInput {
             let next_ph = my_css.as_deref().and_then(|base_css| {
                 let ph = self.css.resolve_pseudo_style(
                     node,

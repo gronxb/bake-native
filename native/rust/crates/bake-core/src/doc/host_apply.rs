@@ -60,7 +60,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // navigation/tab chrome visibility on iOS/Android.
         if !(*node).is_root
             && (*node).computed.display == DISPLAY_NONE
-            && !matches!((*node).kind, Tag::NativeHeader | Tag::NativeTabBar)
+            && !(*node).is_chrome()
         {
             (*node).applied.frame = Some(Frame {
                 x: 0.0,
@@ -140,7 +140,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
-        let args = host_values::view_args(vk, (*node).control.as_ref(), (*node).custom_type_id());
+        let args = host_values::view_args((*node).kind, vk, (*node).control.as_ref(), (*node).custom_type_id());
         let mut recreated_view = false;
         if !(*node).is_root
             && !(*node).view.is_null()

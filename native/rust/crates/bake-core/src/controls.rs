@@ -311,3 +311,26 @@ impl Json<'_> {
         }
     }
 }
+
+impl ControlState {
+    pub(crate) fn for_custom_type(id: u32) -> Option<Self> {
+        use crate::custom_view::*;
+        let kind = match id {
+            CUSTOM_TYPE_CHECKBOX => ControlKind::Checkbox,
+            CUSTOM_TYPE_RADIO => ControlKind::Radio,
+            CUSTOM_TYPE_SELECT => ControlKind::Select,
+            CUSTOM_TYPE_PROGRESS => ControlKind::Progress,
+            CUSTOM_TYPE_METER => ControlKind::Meter,
+            CUSTOM_TYPE_DATE => ControlKind::Date,
+            CUSTOM_TYPE_TIME => ControlKind::Time,
+            CUSTOM_TYPE_DATETIME => ControlKind::DateTime,
+            CUSTOM_TYPE_COLOR => ControlKind::Color,
+            _ => return None,
+        };
+        let mut state = Self { kind, ..Default::default() };
+        if matches!(kind, ControlKind::Meter | ControlKind::Progress) {
+            state.max = 1.0;
+        }
+        Some(state)
+    }
+}

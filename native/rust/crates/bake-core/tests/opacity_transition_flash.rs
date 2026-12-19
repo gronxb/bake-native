@@ -30,7 +30,7 @@ fn display_none_to_semi_transparent_never_starts_opaque_transition() {
             .panel.shown { display: block; opacity: 0.5; }
             "#,
         );
-        let panel = doc.create_node(Tag::Div);
+        let panel = doc.create_node(Tag::View);
         doc.set_class_list(panel, "panel");
         doc.insert_node(doc.root, panel, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -60,9 +60,9 @@ fn ancestor_display_none_to_visible_semi_transparent_child_never_flashes_opaque(
             .wrap.open .scrim { opacity: 0.4; }
             "#,
         );
-        let wrap = doc.create_node(Tag::Div);
+        let wrap = doc.create_node(Tag::View);
         doc.set_class_list(wrap, "wrap");
-        let scrim = doc.create_node(Tag::Div);
+        let scrim = doc.create_node(Tag::View);
         doc.set_class_list(scrim, "scrim");
         doc.insert_node(wrap, scrim, std::ptr::null_mut());
         doc.insert_node(doc.root, wrap, std::ptr::null_mut());
@@ -88,7 +88,7 @@ fn newly_mounted_semi_transparent_element_never_starts_transition_on_mount() {
             .ghost { width: 80px; height: 80px; background: #dc2626; opacity: 0.5; transition: opacity 250ms linear; }
             "#,
         );
-        let ghost = doc.create_node(Tag::Div);
+        let ghost = doc.create_node(Tag::View);
         doc.set_class_list(ghost, "ghost");
         doc.insert_node(doc.root, ghost, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -112,7 +112,7 @@ fn semi_transparent_opacity_transitions_trace_every_host_call_without_opaque_fla
             .a8 { opacity: 0.8; }
             "#,
         );
-        let node = doc.create_node(Tag::Div);
+        let node = doc.create_node(Tag::View);
         doc.set_class_list(node, "box a0");
         doc.insert_node(doc.root, node, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -175,7 +175,7 @@ fn hiding_mid_transition_cancels_and_re_showing_snaps_without_opaque_flash() {
             .card.reappear { opacity: 0.4; }
             "#,
         );
-        let card = doc.create_node(Tag::Div);
+        let card = doc.create_node(Tag::View);
         doc.set_class_list(card, "card");
         doc.insert_node(doc.root, card, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -217,7 +217,7 @@ fn non_forwards_keyframes_completion_preserves_inline_semi_transparent_opacity()
             .banner { width: 80px; height: 40px; background: #dc2626; animation: fadeIn 100ms linear 1; }
             "#,
         );
-        let banner = doc.create_node(Tag::Div);
+        let banner = doc.create_node(Tag::View);
         doc.set_class_list(banner, "banner");
         doc.set_style(banner, StyleKey::Opacity, 0.5, UNIT_POINT);
         doc.insert_node(doc.root, banner, std::ptr::null_mut());
@@ -255,7 +255,7 @@ fn single_ended_keyframes_interpolates_toward_inline_base_opacity() {
             .chip { width: 60px; height: 30px; background: #dc2626; animation: reveal 100ms linear 1; }
             "#,
         );
-        let chip = doc.create_node(Tag::Div);
+        let chip = doc.create_node(Tag::View);
         doc.set_class_list(chip, "chip");
         doc.set_style(chip, StyleKey::Opacity, 0.5, UNIT_POINT);
         doc.insert_node(doc.root, chip, std::ptr::null_mut());

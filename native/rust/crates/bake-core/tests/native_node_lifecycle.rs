@@ -86,31 +86,18 @@ fn native_view_creation_preserves_control_and_chrome_identity() {
         let root = doc.root;
         use bake_core::custom_view::*;
         let mut nodes = vec![];
-        for (tag, id) in [
-            (Tag::NativeHeader, CUSTOM_TYPE_HEADER),
-            (Tag::NativeTabBar, CUSTOM_TYPE_TABBAR),
-            (Tag::Select, CUSTOM_TYPE_SELECT),
-            (Tag::Progress, CUSTOM_TYPE_PROGRESS),
-            (Tag::Meter, CUSTOM_TYPE_METER),
+        for id in [
+            CUSTOM_TYPE_HEADER, CUSTOM_TYPE_TABBAR, CUSTOM_TYPE_SELECT, CUSTOM_TYPE_PROGRESS,
+            CUSTOM_TYPE_METER, CUSTOM_TYPE_DATE, CUSTOM_TYPE_TIME, CUSTOM_TYPE_DATETIME, CUSTOM_TYPE_COLOR,
         ] {
-            let node = append(&mut doc, root, tag);
+            let node = doc.create_custom_node(id);
+            doc.insert_node(root, node, std::ptr::null_mut());
             doc.set_custom_payload(node, "{}");
             nodes.push((node, id));
         }
-        for (ty, id) in [
-            ("date", CUSTOM_TYPE_DATE),
-            ("time", CUSTOM_TYPE_TIME),
-            ("datetime-local", CUSTOM_TYPE_DATETIME),
-            ("color", CUSTOM_TYPE_COLOR),
-        ] {
-            let node = append(&mut doc, root, Tag::Input);
-            doc.set_attr(node, "type", Some(ty));
-            nodes.push((node, id));
-        }
-        let slider = append(&mut doc, root, Tag::Input);
-        doc.set_attr(slider, "type", Some("range"));
-        let choice = append(&mut doc, root, Tag::Input);
-        doc.set_attr(choice, "type", Some("checkbox"));
+        let slider = append(&mut doc, root, Tag::Slider);
+        let choice = doc.create_custom_node(CUSTOM_TYPE_CHECKBOX);
+        doc.insert_node(root, choice, std::ptr::null_mut());
         doc.commit(320., 480.);
         let state = |n: *mut Node| &doc.host.views[&MockHostConfig::view_from_raw((*n).view)];
         let mut ids = std::collections::HashSet::new();
@@ -124,7 +111,7 @@ fn native_view_creation_preserves_control_and_chrome_identity() {
         assert_eq!(state(choice).kind, HostNodeKind::Switch);
         let checkbox = state(choice).custom_type;
         assert_eq!(checkbox, CUSTOM_TYPE_CHECKBOX);
-        doc.set_attr(choice, "type", Some("radio"));
+        doc.set_custom_type(choice, CUSTOM_TYPE_RADIO);
         doc.commit(320., 480.);
         let radio = &doc.host.views[&MockHostConfig::view_from_raw((*choice).view)];
         assert_eq!(radio.kind, HostNodeKind::Switch);

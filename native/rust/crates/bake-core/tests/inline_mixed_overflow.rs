@@ -46,10 +46,10 @@ fn display_contents_inside_flex_row_parent_lays_out_children_horizontally() {
              .item { width: 40px; height: 20px; }",
         );
         let root = doc.root;
-        let row = el(&mut doc, root, Tag::Div, "flex-row");
-        let wrap = el(&mut doc, row, Tag::Div, "contents");
-        let a = el(&mut doc, wrap, Tag::Div, "item");
-        let b = el(&mut doc, wrap, Tag::Div, "item");
+        let row = el(&mut doc, root, Tag::View, "flex-row");
+        let wrap = el(&mut doc, row, Tag::View, "contents");
+        let a = el(&mut doc, wrap, Tag::View, "item");
+        let b = el(&mut doc, wrap, Tag::View, "item");
 
         doc.commit(390.0, 844.0);
         let ra = rect_in(a, row);

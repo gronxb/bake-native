@@ -22,9 +22,10 @@ fn button_transition_all_propagates_color_change_to_text_and_svg_children() {
              .btn-primary { color: #fafafa; }",
         );
 
-        let page = doc.create_node(Tag::Div);
+        let page = doc.create_node(Tag::View);
         doc.set_class_list(page, "page");
-        let btn = doc.create_node(Tag::Button);
+        let btn = doc.create_node(Tag::View);
+        doc.set_attr(btn, "role", Some("button"));
         doc.set_class_list(btn, "btn btn-primary");
         let svg = doc.create_node(Tag::Svg);
         doc.set_custom_payload(
@@ -87,9 +88,10 @@ fn dark_class_toggle_propagates_inherited_color_through_transitioning_button() {
              .btn { color: inherit; transition: all 150ms linear; }",
         );
 
-        let shell = doc.create_node(Tag::Div);
+        let shell = doc.create_node(Tag::View);
         doc.set_class_list(shell, "shell");
-        let btn = doc.create_node(Tag::Button);
+        let btn = doc.create_node(Tag::View);
+        doc.set_attr(btn, "role", Some("button"));
         doc.set_class_list(btn, "btn");
         let svg = doc.create_node(Tag::Svg);
         doc.set_custom_payload(
@@ -139,7 +141,7 @@ fn keyframes_color_animation_propagates_to_children_and_restores_without_forward
              .box { color: #1c1917; animation: flash 100ms linear; }",
         );
 
-        let container = doc.create_node(Tag::Div);
+        let container = doc.create_node(Tag::View);
         doc.set_class_list(container, "box");
         let svg = doc.create_node(Tag::Svg);
         doc.set_custom_payload(
@@ -193,11 +195,12 @@ fn nested_css_element_and_direct_svg_and_nested_transitions_converge() {
              .direct-svg.alt { color: #0f766e; }",
         );
 
-        let wrap = doc.create_node(Tag::Div);
+        let wrap = doc.create_node(Tag::View);
         doc.set_class_list(wrap, "wrap");
-        let btn = doc.create_node(Tag::Button);
+        let btn = doc.create_node(Tag::View);
+        doc.set_attr(btn, "role", Some("button"));
         doc.set_class_list(btn, "btn");
-        let inner = doc.create_node(Tag::Span);
+        let inner = doc.create_node(Tag::Text);
         doc.set_class_list(inner, "inner");
         let text = doc.create_node(Tag::Text);
         doc.set_attr(text, "data-bake-text", Some("1"));
@@ -251,7 +254,7 @@ fn keyframes_color_plateau_differing_from_base_css_propagates_on_frame_zero_and_
              .box { color: #1c1917; animation: hold 100ms linear; }",
         );
 
-        let container = doc.create_node(Tag::Div);
+        let container = doc.create_node(Tag::View);
         doc.set_class_list(container, "box");
         let svg = doc.create_node(Tag::Svg);
         doc.set_custom_payload(

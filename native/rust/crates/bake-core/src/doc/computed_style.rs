@@ -1,25 +1,9 @@
 use super::*;
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// Fail closed for unsupported layout while the legacy tag ABI is still accepted.
-    pub unsafe fn unsupported_reason(&self, node: *const Node) -> Option<String> {
-        let n = &*node;
-        if n.removed || n.computed.is_hidden() {
-            return None;
-        }
-        match n.kind {
-            Tag::Table => Some("uses unsupported table layout".into()),
-            Tag::Fieldset => Some("uses unsupported fieldset layout".into()),
-            _ => None,
-        }
-    }
-
     pub unsafe fn computed_style_prop(&self, node: *const Node, prop: &str) -> String {
-        if node.is_null() || prop.is_empty() {
+        if node.is_null() || prop.is_empty() || prop == "-bake-unsupported" {
             return String::new();
-        }
-        if prop == "-bake-unsupported" {
-            return self.unsupported_reason(node).unwrap_or_default();
         }
         let n = &*node;
         if prop.starts_with("--") {

@@ -4,12 +4,11 @@ pub(super) struct LayoutState {
     last_size: (f32, f32),
     dirty: bool,
     has_anchored: bool,
-    has_safe_area_view: bool,
 }
 
 impl LayoutState {
     pub(super) fn new() -> Self {
-        Self { last_size: (-1.0, -1.0), dirty: true, has_anchored: false, has_safe_area_view: false }
+        Self { last_size: (-1.0, -1.0), dirty: true, has_anchored: false }
     }
 
     pub(super) fn invalidate(&mut self) {
@@ -32,14 +31,6 @@ impl LayoutState {
     pub(super) fn finish(&mut self, w: f32, h: f32) {
         self.last_size = (w, h);
         self.dirty = false;
-    }
-
-    pub(super) fn observe_safe_area_view(&mut self) {
-        self.has_safe_area_view = true;
-    }
-
-    pub(super) fn has_safe_area_view(&self) -> bool {
-        self.has_safe_area_view
     }
 
     pub(super) fn set_has_anchored(&mut self, anchored: bool) {

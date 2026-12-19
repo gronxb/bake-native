@@ -153,7 +153,7 @@ where
         return Size { width: kw, height: kh };
     }
 
-    if node.kind == Tag::NativeHeader {
+    if node.is_custom(crate::custom_view::CUSTOM_TYPE_HEADER) {
         let payload = node.custom.as_ref().and_then(|c| c.payload.as_deref()).unwrap_or("");
         let h = native_header_height(payload, env.external_header);
         let avail_w = match avail_space.width {
@@ -166,7 +166,7 @@ where
         };
     }
 
-    if node.kind == Tag::NativeTabBar {
+    if node.is_custom(crate::custom_view::CUSTOM_TYPE_TABBAR) {
         let payload = node.custom.as_ref().and_then(|c| c.payload.as_deref()).unwrap_or("");
         let h = native_tab_bar_height(payload, env.external_tabbar);
         let avail_w = match avail_space.width {
@@ -230,7 +230,8 @@ where
         .or_else(|| node.custom.as_ref().and_then(|c| c.intrinsic_size))
     {
         let is_replaced_media = node.image_natural_size.is_some()
-            || matches!(node.kind, Tag::Img | Tag::Image | Tag::Svg | Tag::Video);
+            || matches!(node.kind, Tag::Image | Tag::Svg)
+            || node.is_custom(crate::custom_view::CUSTOM_TYPE_VIDEO);
         return resolve_replaced_media_size(
             iw,
             ih,
@@ -242,14 +243,14 @@ where
         );
     }
 
-    if node.kind == Tag::Video {
+    if node.is_custom(crate::custom_view::CUSTOM_TYPE_VIDEO) {
         return Size {
             width: known_dims.width.unwrap_or(300.0),
             height: known_dims.height.unwrap_or(150.0),
         };
     }
 
-    // Leaf container elements with direct own text (e.g. `Tag::Div` populated via `doc.set_text`)
+    // Leaf container elements with direct own text (e.g. `Tag::View` populated via `doc.set_text`)
     // must measure that text so shrink-to-fit inline-block/inline-flex boxes do not collapse to 0px.
     let has_own_text = matches!(node.effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_SCROLL)
         && node.children.is_empty()

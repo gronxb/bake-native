@@ -54,12 +54,8 @@ impl<H: NativeHostConfig> Doc<H> {
 
     pub unsafe fn set_root_insets(&mut self, top: f32, right: f32, bottom: f32, left: f32) {
         let next = [top, right, bottom, left];
-        let insets_changed = (0..4).any(|i| (self.safe_insets[i] - next[i]).abs() > 0.01);
         self.safe_insets = next;
-        // RC-14: Expose safe-area insets to CSS `env(safe-area-inset-*)` and `Tag::SafeAreaView`,
-        // NEVER stamp padding onto `self.root` (which would double-inset apps using env() or SafeAreaView).
-        let css_changed = self.css.set_safe_area(top, right, bottom, left);
-        if (insets_changed && self.layout_state.has_safe_area_view()) || css_changed {
+        if self.css.set_safe_area(top, right, bottom, left) {
             self.mark_all_dirty();
         }
     }

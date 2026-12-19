@@ -39,7 +39,7 @@ unsafe fn switch_and_checkbox(author_css: &str) -> (Look, Look) {
         n
     };
     let sw = make(Tag::Switch, None);
-    let cb = make(Tag::Input, Some("checkbox"));
+    let cb = make(Tag::TextInput, Some("checkbox"));
     doc.commit(390.0, 844.0);
     (look(sw), look(cb))
 }

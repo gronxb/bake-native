@@ -14,20 +14,8 @@ use std::io::Read;
 
 fn tag_from_name(name: &str) -> Tag {
     match name {
-        "span" => Tag::Span,
-        "p" => Tag::P,
-        "section" => Tag::Section,
-        "article" => Tag::Article,
-        "header" => Tag::Header,
-        "footer" => Tag::Footer,
-        "main" => Tag::Main,
-        "nav" => Tag::Nav,
-        "aside" => Tag::Aside,
-        "ul" => Tag::Ul,
-        "ol" => Tag::Ol,
-        "li" => Tag::Li,
-        "button" => Tag::Button,
-        _ => Tag::Div,
+        "div" => Tag::View,
+        _ => panic!("unsupported layout fixture tag: {name}"),
     }
 }
 
@@ -85,7 +73,10 @@ fn main() {
         let dump = unsafe {
             let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
             doc.dpr = 1.0;
-            doc.load_stylesheet(css);
+            // Fixtures describe regular block boxes. Keep their initial CSS local to the harness.
+            doc.load_stylesheet(&format!(
+                ":where(bake-container) {{ display:block; flex-direction:row; box-sizing:content-box }} {css}"
+            ));
             let root = doc.root;
             if let Some(tree) = c.get("tree") {
                 build_node(&mut doc, root, tree, "0", &mut key_paths);

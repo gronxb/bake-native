@@ -145,7 +145,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if n.is_null() || (*n).removed {
                 return;
             }
-            if matches!((*n).kind, Tag::NativeHeader | Tag::NativeTabBar) {
+            if (*n).is_chrome() {
                 layout.mark_dirty((*n).layout_id);
                 state.invalidate();
                 mark_dirty(n, DIRTY_LAYOUT | DIRTY_CUSTOM);

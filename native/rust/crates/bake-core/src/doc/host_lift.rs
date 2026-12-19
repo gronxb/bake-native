@@ -94,7 +94,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 continue;
             }
             if ((*c).computed.display == DISPLAY_NONE
-                && !matches!((*c).kind, Tag::NativeHeader | Tag::NativeTabBar))
+                && !(*c).is_chrome())
                 || (*c).view.is_null()
             {
                 continue;

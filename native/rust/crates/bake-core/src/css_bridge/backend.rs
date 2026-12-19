@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn custom_mock_backend_plugs_into_css_engine() {
         let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-        let node = unsafe { doc.create_node(Tag::Div) };
+        let node = unsafe { doc.create_node(Tag::View) };
         let mut engine = CssEngine::<MockBackend>::with_backend();
         assert_eq!(engine.backend_name(), "mock");
         assert!(engine.add_stylesheet(".card { opacity: 0.5; }"));
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn bake_css_backend_resolves_through_trait() {
         let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-        let node = unsafe { doc.create_node(Tag::Div) };
+        let node = unsafe { doc.create_node(Tag::View) };
         unsafe { doc.set_class_list(node, "box") };
 
         let mut engine = CssEngine::<BakeCssBackend>::with_backend();

@@ -197,22 +197,15 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
-    /// `::backdrop` ARGB color of a top-layer `node`: the author/UA `::backdrop` rule, else
-    /// nothing. Only an HTML `<dialog>` gets Chromium's UA `dialog:modal::backdrop`
-    /// (`rgba(0,0,0,0.1)`), through the UA stylesheet or, with no stylesheet loaded, this
-    /// fallback; an RN `<Modal>` draws no backdrop, like React Native and the web build.
-    pub unsafe fn backdrop_argb(&self, node: *mut Node, is_modal: bool) -> u32 {
+    /// Modals have a transparent backdrop unless explicitly styled.
+    pub unsafe fn backdrop_argb(&self, node: *mut Node, _is_modal: bool) -> u32 {
         if node.is_null() || (*node).removed {
             return 0;
         }
         if let Some(bg) = self.css.resolve_pseudo_bg_argb(node, bake_css::PseudoElement::Backdrop) {
             return bg;
         }
-        if is_modal && (*node).kind == Tag::Dialog {
-            0x1A00_0000
-        } else {
-            0
-        }
+        0
     }
 
     /// True if any modal overlay is currently open in the top layer.
@@ -255,7 +248,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 return;
             }
             let node = &*n;
-            if node.kind == Tag::Dialog
+            if node.kind == Tag::Modal
                 && node.get_attr("open").is_some()
                 && !node.element_state.contains(bake_css::ElementState::MODAL)
                 && !node.view.is_null()

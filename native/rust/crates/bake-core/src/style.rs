@@ -8,130 +8,13 @@ use crate::line_height::{
 };
 use crate::style_keys::{
     StyleKey, HANDLER_TOUCH_ACTION_NONE, HANDLER_TOUCH_ACTION_PAN_X,
-    HANDLER_TOUCH_ACTION_PAN_Y, UNIT_AUTO, UNIT_DEG, UNIT_EM, UNIT_FR, UNIT_PERCENT, UNIT_POINT,
-    UNIT_RAD, UNIT_REM, UNIT_UNSET, UNIT_VH, UNIT_VW,
+    HANDLER_TOUCH_ACTION_PAN_Y, UNIT_AUTO, UNIT_DEG, UNIT_EM, UNIT_PERCENT, UNIT_POINT,
+    UNIT_RAD, UNIT_REM, UNIT_VH, UNIT_VW,
 };
-use crate::tags::{DISPLAY_BLOCK, DISPLAY_INLINE_BLOCK, Tag};
+use crate::tags::Tag;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StyleEntry {
-    pub key: u16,
-    pub unit: u8,
-    pub value: f64,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct StyleSpecified {
-    /// Sorted by `key` ascending for O(log n) lookup and deterministic `.baked` encoding.
-    pub entries: Vec<StyleEntry>,
-}
-
-impl StyleSpecified {
-    pub fn get(&self, key: StyleKey) -> Option<StyleEntry> {
-        let k = key as u16;
-        self.entries
-            .binary_search_by_key(&k, |e| e.key)
-            .ok()
-            .map(|idx| self.entries[idx])
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    /// Returns `true` if the specified value actually changed.
-    pub fn set(&mut self, key: StyleKey, value: f64, unit: u8) -> bool {
-        let k = key as u16;
-        match self.entries.binary_search_by_key(&k, |e| e.key) {
-            Ok(idx) => {
-                if unit == UNIT_UNSET {
-                    self.entries.remove(idx);
-                    true
-                } else {
-                    let cur = self.entries[idx];
-                    if cur.unit == unit && cur.value.to_bits() == value.to_bits() {
-                        false
-                    } else {
-                        self.entries[idx] = StyleEntry { key: k, unit, value };
-                        true
-                    }
-                }
-            }
-            Err(idx) => {
-                if unit == UNIT_UNSET {
-                    false
-                } else {
-                    self.entries.insert(idx, StyleEntry { key: k, unit, value });
-                    true
-                }
-            }
-        }
-    }
-
-    /// Merge `overlay` on top of `self` (keys in `overlay` win).
-    pub fn merged_with(&self, overlay: &StyleSpecified) -> StyleSpecified {
-        if self.entries.is_empty() {
-            return overlay.clone();
-        }
-        if overlay.entries.is_empty() {
-            return self.clone();
-        }
-        let mut out = self.clone();
-        for e in &overlay.entries {
-            if let Some(k) = StyleKey::from_u16(e.key) {
-                out.set(k, e.value, e.unit);
-            }
-        }
-        out
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Dim {
-    Auto,
-    Point(f32),
-    Percent(f32),
-    Calc(f32, f32), // Mixed CSS `calc(px + percent%)`, where `percent` is in 0..100 units.
-    Math(bake_css::MathId),
-}
-
-impl Dim {
-    pub fn from_entry(entry: Option<StyleEntry>, default: Dim, ctx: ResolveCtx) -> Dim {
-        match entry {
-            None => default,
-            Some(e) => match e.unit {
-                UNIT_POINT => Dim::Point(e.value as f32),
-                UNIT_PERCENT => Dim::Percent(e.value as f32),
-                UNIT_AUTO => Dim::Auto,
-                UNIT_VW => Dim::Point((e.value as f32) * ctx.viewport_w * 0.01),
-                UNIT_VH => Dim::Point((e.value as f32) * ctx.viewport_h * 0.01),
-                UNIT_EM => Dim::Point((e.value as f32) * ctx.font_size),
-                UNIT_REM => Dim::Point((e.value as f32) * ctx.root_font_size),
-                UNIT_FR => Dim::Point(e.value as f32),
-                _ => default,
-            },
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ResolveCtx {
-    pub viewport_w: f32,
-    pub viewport_h: f32,
-    pub root_font_size: f32,
-    pub font_size: f32,
-}
-
-impl Default for ResolveCtx {
-    fn default() -> Self {
-        Self {
-            viewport_w: 0.0,
-            viewport_h: 0.0,
-            root_font_size: 16.0,
-            font_size: 16.0,
-        }
-    }
-}
+mod specified;
+pub use specified::{Dim, ResolveCtx, StyleEntry, StyleSpecified};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InheritedStyle {
@@ -395,15 +278,7 @@ impl StyleComputed {
             spec.get(k).map(|e| if e.unit == UNIT_AUTO { current } else { e.value as u32 }).unwrap_or(def)
         };
 
-        let root_scale = root_font_size / 16.0;
         let font_size = num_px(StyleKey::FontSize, parent_inherited.font_size)
-            .or_else(|| {
-                if tag == Tag::Small {
-                    Some(parent_inherited.font_size * (13.333 / 16.0))
-                } else {
-                    defs.font_size.map(|sz| sz * root_scale)
-                }
-            })
             .unwrap_or(parent_inherited.font_size);
 
         let ctx = ResolveCtx {
@@ -430,11 +305,10 @@ impl StyleComputed {
             font_size,
             font_weight: num_px(StyleKey::FontWeight, font_size)
                 .map(|v| v as u16)
-                .or(defs.font_weight)
                 .unwrap_or(parent_inherited.font_weight),
             font_style: u8_val(
                 StyleKey::FontStyle,
-                if defs.font_style_italic { 1 } else { parent_inherited.font_style },
+                parent_inherited.font_style,
             ),
             line_height,
             line_height_factor_bits,
@@ -517,22 +391,6 @@ impl StyleComputed {
             elevation,
         };
 
-        let button_intrinsic_center = tag == Tag::Button
-            && match spec.get(StyleKey::Display).map(|e| e.value as u8) {
-                Some(d) => matches!(d, DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK),
-                None => true,
-            };
-        let default_align_items = if tag == Tag::Button && !button_intrinsic_center {
-            0
-        } else {
-            defs.align_items
-        };
-        let default_justify_content = if tag == Tag::Button && !button_intrinsic_center {
-            0
-        } else {
-            defs.justify_content
-        };
-
         // Resolve numeric shorthand before applying the CSS initial factors.
         let flex = num_px(StyleKey::Flex, font_size);
         let grow = flex.unwrap_or(0.0).max(0.0);
@@ -553,10 +411,10 @@ impl StyleComputed {
             flex_basis: Dim::from_entry(spec.get(StyleKey::FlexBasis), Dim::Auto, ctx),
             flex_direction: u8_val(StyleKey::FlexDirection, defs.flex_direction),
             flex_wrap: u8_val(StyleKey::FlexWrap, 0),
-            align_items: u8_val(StyleKey::AlignItems, default_align_items),
+            align_items: u8_val(StyleKey::AlignItems, 0),
             align_self: u8_val(StyleKey::AlignSelf, 0),
             align_content: u8_val(StyleKey::AlignContent, 0),
-            justify_content: u8_val(StyleKey::JustifyContent, default_justify_content),
+            justify_content: u8_val(StyleKey::JustifyContent, 0),
             justify_items: u8_val(StyleKey::JustifyItems, 0),
             justify_self: u8_val(StyleKey::JustifySelf, 0),
             gap: num_px(StyleKey::Gap, font_size),
@@ -568,18 +426,18 @@ impl StyleComputed {
             padding_bottom: Dim::from_entry(spec.get(StyleKey::PaddingBottom), Dim::Point(0.0), ctx),
             padding_left: Dim::from_entry(
                 spec.get(StyleKey::PaddingLeft),
-                Dim::Point(defs.padding_left),
+                Dim::Point(0.0),
                 ctx,
             ),
             margin_top: Dim::from_entry(
                 spec.get(StyleKey::MarginTop),
-                Dim::Point(defs.margin_top * root_scale),
+                Dim::Point(0.0),
                 ctx,
             ),
             margin_right: Dim::from_entry(spec.get(StyleKey::MarginRight), Dim::Point(0.0), ctx),
             margin_bottom: Dim::from_entry(
                 spec.get(StyleKey::MarginBottom),
-                Dim::Point(defs.margin_bottom * root_scale),
+                Dim::Point(0.0),
                 ctx,
             ),
             margin_left: Dim::from_entry(spec.get(StyleKey::MarginLeft), Dim::Point(0.0), ctx),
@@ -628,7 +486,7 @@ impl StyleComputed {
             backdrop_blur: num_px(StyleKey::BackdropBlur, font_size).unwrap_or(0.0),
             appearance_auto: true,
             field_sizing_content: false,
-            object_fit: u8_val(StyleKey::ObjectFit, if tag == Tag::Img { 2 } else { 0 }),
+            object_fit: u8_val(StyleKey::ObjectFit, 0),
             object_pos_x_pct: 0.5,
             object_pos_x_px: 0.0,
             object_pos_y_pct: 0.5,
@@ -641,7 +499,7 @@ impl StyleComputed {
             transform_origin_px_x: 0.0,
             transform_origin_px_y: 0.0,
             inherited,
-            text_decoration: u8_val(StyleKey::TextDecoration, defs.text_decoration),
+            text_decoration: u8_val(StyleKey::TextDecoration, 0),
             text_overflow: u8_val(StyleKey::TextOverflow, 0),
             number_of_lines: num_px(StyleKey::NumberOfLines, font_size)
                 .map(|v| v.max(0.0) as u8)

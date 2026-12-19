@@ -20,9 +20,9 @@ fn inline_background_current_color_inherits_css_class_and_updates_dynamically() 
             ".rose { color: #e11d48; } .emerald { color: #059669; } .bg-blue { background-color: #2563eb; }",
         );
 
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_class_list(parent, "rose");
-        let child = doc.create_node(Tag::Div);
+        let child = doc.create_node(Tag::View);
         doc.set_class_list(child, "bg-blue");
         doc.set_style(child, StyleKey::Width, 48.0, UNIT_POINT);
         doc.set_style(child, StyleKey::Height, 48.0, UNIT_POINT);
@@ -60,22 +60,22 @@ fn inline_background_current_color_with_own_inline_color_and_css_class_color() {
         doc.load_stylesheet(".rose { color: #e11d48; } .emerald { color: #059669; }");
 
         // Own CSS class color + inline backgroundColor: currentColor
-        let css_colored = doc.create_node(Tag::Div);
+        let css_colored = doc.create_node(Tag::View);
         doc.set_class_list(css_colored, "rose");
         doc.set_style(css_colored, StyleKey::BackgroundColor, 0.0, UNIT_AUTO);
         doc.insert_node(doc.root, css_colored, std::ptr::null_mut());
 
         // Own inline color + inline backgroundColor: currentColor (beating CSS class color)
-        let inline_colored = doc.create_node(Tag::Div);
+        let inline_colored = doc.create_node(Tag::View);
         doc.set_class_list(inline_colored, "rose");
         doc.set_style(inline_colored, StyleKey::Color, BLUE as f64, UNIT_POINT);
         doc.set_style(inline_colored, StyleKey::BackgroundColor, 0.0, UNIT_AUTO);
         doc.insert_node(doc.root, inline_colored, std::ptr::null_mut());
 
         // Inline `color: currentColor` inherits from parent (overriding own `.rose` class!)
-        let parent = doc.create_node(Tag::Div);
+        let parent = doc.create_node(Tag::View);
         doc.set_class_list(parent, "emerald");
-        let inherit_self = doc.create_node(Tag::Div);
+        let inherit_self = doc.create_node(Tag::View);
         doc.set_class_list(inherit_self, "rose");
         doc.set_style(inherit_self, StyleKey::Color, 0.0, UNIT_AUTO);
         doc.set_style(inherit_self, StyleKey::BackgroundColor, 0.0, UNIT_AUTO);
@@ -158,12 +158,12 @@ fn css_current_color_and_default_border_color_track_inline_color_override() {
             ".bg-cc { background-color: currentColor; border: 2px solid; } .mixed { background-color: color-mix(in oklab, currentcolor 50%, transparent); }",
         );
 
-        let a = doc.create_node(Tag::Div);
+        let a = doc.create_node(Tag::View);
         doc.set_class_list(a, "bg-cc");
         doc.set_style(a, StyleKey::Color, ROSE as f64, UNIT_POINT);
         doc.insert_node(doc.root, a, std::ptr::null_mut());
 
-        let b = doc.create_node(Tag::Div);
+        let b = doc.create_node(Tag::View);
         doc.set_class_list(b, "mixed");
         doc.set_style(b, StyleKey::Color, EMERALD as f64, UNIT_POINT);
         doc.insert_node(doc.root, b, std::ptr::null_mut());
@@ -209,9 +209,9 @@ fn leaf_text_with_inline_background_current_color_updates_when_own_color_changes
 fn baked_round_trip_preserves_inline_current_color() {
     unsafe {
         let mut src = mock_doc();
-        let parent = src.create_node(Tag::Div);
+        let parent = src.create_node(Tag::View);
         src.set_style(parent, StyleKey::Color, ROSE as f64, UNIT_POINT);
-        let child = src.create_node(Tag::Div);
+        let child = src.create_node(Tag::View);
         src.set_style(child, StyleKey::BackgroundColor, 0.0, UNIT_AUTO);
         src.set_style(child, StyleKey::BorderColor, 0.0, UNIT_AUTO);
         src.insert_node(parent, child, std::ptr::null_mut());
@@ -239,14 +239,14 @@ fn keyframes_color_animation_updates_and_restores_inline_and_css_current_color()
              .css-cc { background-color: currentColor; }",
         );
 
-        let inline_box = doc.create_node(Tag::Div);
+        let inline_box = doc.create_node(Tag::View);
         doc.set_class_list(inline_box, "anim");
         doc.set_style(inline_box, StyleKey::BackgroundColor, 0.0, UNIT_AUTO);
         doc.set_style(inline_box, StyleKey::BorderWidth, 2.0, UNIT_POINT);
         doc.set_style(inline_box, StyleKey::BorderColor, 0.0, UNIT_AUTO);
         doc.insert_node(doc.root, inline_box, std::ptr::null_mut());
 
-        let css_box = doc.create_node(Tag::Div);
+        let css_box = doc.create_node(Tag::View);
         doc.set_class_list(css_box, "anim css-cc");
         doc.insert_node(doc.root, css_box, std::ptr::null_mut());
 
@@ -309,7 +309,7 @@ fn css_color_transition_updates_inline_current_color_on_frame_zero_mid_and_end()
             ".tr { transition: color 200ms linear; } .a { color: #ff0000; } .b { color: #0000ff; }",
         );
 
-        let node = doc.create_node(Tag::Div);
+        let node = doc.create_node(Tag::View);
         doc.set_class_list(node, "tr a");
         doc.set_style(node, StyleKey::BackgroundColor, 0.0, UNIT_AUTO);
         doc.insert_node(doc.root, node, std::ptr::null_mut());

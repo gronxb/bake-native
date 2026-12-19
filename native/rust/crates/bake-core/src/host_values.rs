@@ -28,7 +28,7 @@ pub fn kind(vk: u32, ctrl: Option<&ControlState>) -> Kind {
 
 /// ControlPatch has a fixed set of broad kinds. Keep the subtype in the
 /// creation arguments, independent of optional custom payloads sent later.
-pub fn view_args(vk: u32, ctrl: Option<&ControlState>, custom: u32) -> (Kind, u32) {
+pub fn view_args(tag: Tag, vk: u32, ctrl: Option<&ControlState>, custom: u32) -> (Kind, u32) {
     use crate::custom_view::*;
     let id = match vk {
         VIEW_KIND_HEADER => CUSTOM_TYPE_HEADER,
@@ -47,7 +47,25 @@ pub fn view_args(vk: u32, ctrl: Option<&ControlState>, custom: u32) -> (Kind, u3
         },
         _ => custom,
     };
-    (kind(vk, ctrl), id)
+    // The callback vocabulary has no distinct WebView or Root codes.
+    match tag {
+        Tag::WebView => (Kind::WebView, custom),
+        Tag::Root => (Kind::Root, 0),
+        _ => (kind(vk, ctrl), id),
+    }
+}
+
+/// Chrome, video and controls have dedicated callback codes even when the
+/// native host uses a custom type discriminator.
+pub fn legacy_custom_kind(id: u32) -> u32 {
+    use crate::custom_view::*;
+    match id {
+        CUSTOM_TYPE_HEADER => VIEW_KIND_HEADER,
+        CUSTOM_TYPE_TABBAR => VIEW_KIND_TABBAR,
+        CUSTOM_TYPE_VIDEO => VIEW_KIND_VIDEO,
+        CUSTOM_TYPE_CHECKBOX..=CUSTOM_TYPE_COLOR => VIEW_KIND_CONTROL,
+        _ => VIEW_KIND_CUSTOM,
+    }
 }
 
 pub fn view_kind(k: Kind) -> u32 {
@@ -258,7 +276,41 @@ mod tests {
     }
 
     #[test]
-    fn primitive_kind_codes_round_trip() {
+    fn tag_codes_match_native_kinds_and_preserve_precise_creation_arguments() {
+        let mut doc = crate::doc::Doc::new_with_host(host::MockHostConfig::default(), host::MockHostConfig::ROOT_ID);
+        assert_eq!(TAG_COUNT, 14);
+        for (raw, expected) in [
+            Kind::View, Kind::Text, Kind::Image, Kind::ScrollView, Kind::List, Kind::TextInput,
+            Kind::Switch, Kind::Slider, Kind::ActivityIndicator, Kind::Modal, Kind::Svg,
+            Kind::WebView, Kind::Custom, Kind::Root,
+        ].into_iter().enumerate() {
+            assert_eq!(raw, expected as usize);
+            let name = format!("{expected:?}");
+            let tag = Tag::from_u32(raw as u32).unwrap();
+            assert_eq!(Tag::from_name(&name), Some(tag));
+            unsafe {
+                let ptr = if tag == Tag::Root {
+                    assert!(doc.create_node(tag).is_null());
+                    doc.root
+                } else {
+                    doc.create_node(tag)
+                };
+                assert_eq!((*ptr).kind, tag);
+                if tag == Tag::Text {
+                    doc.set_text(ptr, "label");
+                }
+                let n = &*ptr;
+                let args = view_args(n.kind, n.effective_view_kind(), n.control.as_ref(), n.custom_type_id());
+                assert_eq!(args.0, expected);
+            }
+        }
+        assert!(Tag::from_u32(14).is_none());
+        assert!(Tag::from_u32(u32::MAX).is_none());
+        assert!(Tag::from_name("div").is_none());
+    }
+
+    #[test]
+    fn legacy_kind_codes_round_trip() {
         for k in [
             Kind::View,
             Kind::Text,

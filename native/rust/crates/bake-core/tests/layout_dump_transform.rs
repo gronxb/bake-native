@@ -22,7 +22,7 @@ fn rect(dump: &str, path: &str) -> [f32; 4] {
 }
 
 unsafe fn div(doc: &mut Doc, parent: *mut Node, class: &str) -> *mut Node {
-    let n = doc.create_node(Tag::Div);
+    let n = doc.create_node(Tag::View);
     doc.set_class_list(n, class);
     doc.insert_node(parent, n, std::ptr::null_mut());
     n
@@ -135,7 +135,7 @@ fn inner_scroll_moves_content_but_keeps_its_footer_and_viewport_fixed_button_pin
         let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
-             .list { height: 200px; overflow-y: auto }
+             .list { display:block; height: 200px; overflow-y: auto }
              .rows { height: 600px }
              .footer { position: sticky; bottom: 0; height: 30px }
              .fixed { position: fixed; left: 20px; top: 40px; width: 50px; height: 50px }",
@@ -168,7 +168,7 @@ fn sticky_insets_use_scrollport_content_size_not_container_height() {
         let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 }
-             .list { box-sizing: border-box; height: 200px; overflow-y: auto;
+             .list { display:block; box-sizing: border-box; height: 200px; overflow-y: auto;
                      padding: 10px 12px; border: 2px solid black }
              .rows { height: 900px }
              .header { position: sticky; top: 10%; height: 30px }

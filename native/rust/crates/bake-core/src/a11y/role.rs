@@ -261,7 +261,7 @@ impl AxRole {
         }
         // W3C HTML-AAM: `<img alt="">` (explicitly empty `alt`, no author name, no explicit role,
         // and not focusable) is decorative (`presentation` / `generic`).
-        if matches!(node.kind, Tag::Img | Tag::Image)
+        if node.kind == Tag::Image
             && node.get_attr("alt") == Some("")
             && node.a11y.label.as_deref().is_none_or(|s| s.is_empty())
             && node.a11y.labelled_by.is_none()
@@ -269,33 +269,10 @@ impl AxRole {
         {
             return Self::Generic;
         }
-        // Blink AXNodeObject::NativeRoleIgnoringAria(): `<p>` exposes role `paragraph` only when
-        // laid out as a block-flow container (`block` / `inline-block`); `display: flex`, `grid`,
-        // `inline-flex`, `inline`, etc. demote it to `generic`.
-        if node.kind == Tag::P
-            && !matches!(
-                node.computed.display,
-                crate::tags::DISPLAY_BLOCK | crate::tags::DISPLAY_INLINE_BLOCK
-            )
-        {
-            return Self::Generic;
+        if node.is_custom(crate::custom_view::CUSTOM_TYPE_TABBAR) {
+            return Self::TabList;
         }
-        if matches!(
-            node.kind,
-            Tag::Text
-                | Tag::Span
-                | Tag::Label
-                | Tag::Strong
-                | Tag::B
-                | Tag::Em
-                | Tag::Code
-                | Tag::Pre
-                | Tag::Small
-                | Tag::S
-                | Tag::Strike
-                | Tag::Del
-        ) && !node.children.is_empty()
-        {
+        if node.kind == Tag::Text && !node.children.is_empty() {
             return Self::Generic;
         }
         Self::from_tag(node.kind)
@@ -303,49 +280,14 @@ impl AxRole {
 
     pub fn from_tag(tag: Tag) -> Self {
         match tag {
-            Tag::Button | Tag::Pressable => Self::Button,
-            Tag::A => Self::Link,
-            Tag::P => Self::Paragraph,
-            Tag::Text
-            | Tag::Span
-            | Tag::Label
-            | Tag::Strong
-            | Tag::B
-            | Tag::Em
-            | Tag::Code
-            | Tag::Small
-            | Tag::S
-            | Tag::Strike
-            | Tag::Del => Self::Text,
-            Tag::H1 | Tag::H2 | Tag::H3 | Tag::H4 | Tag::H5 | Tag::H6 => Self::Heading,
-            Tag::Image | Tag::Img | Tag::Svg => Self::Image,
-            Tag::TextInput | Tag::Input | Tag::Textarea => Self::TextField,
+            Tag::Text => Self::Text,
+            Tag::Image | Tag::Svg => Self::Image,
+            Tag::TextInput => Self::TextField,
             Tag::Switch => Self::Switch,
-            Tag::Select => Self::ComboBox,
-            Tag::Option => Self::Option,
-            Tag::Progress | Tag::ActivityIndicator => Self::ProgressIndicator,
-            Tag::Meter => Self::Meter,
-            Tag::List | Tag::Ul | Tag::Ol => Self::List,
-            Tag::Li => Self::ListItem,
-            Tag::Modal | Tag::Dialog => Self::Dialog,
-            Tag::Details => Self::Group,
-            Tag::Summary => Self::Button,
-            Tag::Nav => Self::Navigation,
-            Tag::Main => Self::Main,
-            Tag::Header => Self::Banner,
-            Tag::Footer => Self::ContentInfo,
-            Tag::Section => Self::Region,
-            Tag::Aside => Self::Complementary,
-            Tag::Article => Self::Article,
-            Tag::Form => Self::Form,
-            Tag::Fieldset => Self::Group,
-            Tag::Figure => Self::Figure,
-            Tag::Hr => Self::Separator,
-            Tag::NativeTabBar => Self::TabList,
-            Tag::Table => Self::Table,
-            Tag::Tr => Self::Row,
-            Tag::Th => Self::ColumnHeader,
-            Tag::Td => Self::Cell,
+            Tag::Slider => Self::Slider,
+            Tag::ActivityIndicator => Self::ProgressIndicator,
+            Tag::List => Self::List,
+            Tag::Modal => Self::Dialog,
             Tag::ScrollView => Self::ScrollView,
             _ => Self::Generic,
         }
@@ -389,19 +331,6 @@ pub(super) fn role_name_from_author_only(role: AxRole) -> bool {
             | AxRole::RadioGroup
             | AxRole::ScrollView
     )
-}
-
-/// Implicit HTML heading level for `<h1>`..`<h6>`, or `0` for all other tags.
-pub(super) fn heading_level_for_tag(tag: Tag) -> u8 {
-    match tag {
-        Tag::H1 => 1,
-        Tag::H2 => 2,
-        Tag::H3 => 3,
-        Tag::H4 => 4,
-        Tag::H5 => 5,
-        Tag::H6 => 6,
-        _ => 0,
-    }
 }
 
 #[cfg(test)]
@@ -500,9 +429,6 @@ mod tests {
 
     #[test]
     fn heading_levels_and_author_only_roles() {
-        assert_eq!(heading_level_for_tag(Tag::H1), 1);
-        assert_eq!(heading_level_for_tag(Tag::H6), 6);
-        assert_eq!(heading_level_for_tag(Tag::Div), 0);
 
         assert!(role_name_from_author_only(AxRole::Paragraph));
         assert!(role_name_from_author_only(AxRole::Region));
@@ -513,14 +439,9 @@ mod tests {
     }
 
     #[test]
-    fn tag_role_mapping_covers_landmarks_and_widgets() {
-        assert_eq!(AxRole::from_tag(Tag::Button), AxRole::Button);
-        assert_eq!(AxRole::from_tag(Tag::Summary), AxRole::Button);
-        assert_eq!(AxRole::from_tag(Tag::Details), AxRole::Group);
-        assert_eq!(AxRole::from_tag(Tag::Nav), AxRole::Navigation);
-        assert_eq!(AxRole::from_tag(Tag::Header), AxRole::Banner);
-        assert_eq!(AxRole::from_tag(Tag::Footer), AxRole::ContentInfo);
-        assert_eq!(AxRole::from_tag(Tag::Hr), AxRole::Separator);
-        assert_eq!(AxRole::from_tag(Tag::Div), AxRole::Generic);
+    fn primitive_roles() {
+        assert_eq!(AxRole::from_tag(Tag::Slider), AxRole::Slider);
+        assert_eq!(AxRole::from_tag(Tag::Modal), AxRole::Dialog);
+        assert_eq!(AxRole::from_tag(Tag::View), AxRole::Generic);
     }
 }

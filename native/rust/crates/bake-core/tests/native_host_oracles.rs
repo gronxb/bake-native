@@ -68,8 +68,7 @@ unsafe fn edits<H: NativeHostConfig>(doc: &mut Doc<H>, stage: usize) {
         doc.set_attr(input, "value", Some("Hello"));
         let toggle = append(doc, panel, Tag::Switch);
         doc.set_attr(toggle, "checked", Some("true"));
-        let slider = append(doc, panel, Tag::Input);
-        doc.set_attr(slider, "type", Some("range"));
+        let slider = append(doc, panel, Tag::Slider);
         doc.set_attr(slider, "value", Some("42"));
         let custom = append(doc, panel, Tag::Custom);
         doc.set_custom_type(custom, 500);
@@ -86,7 +85,9 @@ unsafe fn edits<H: NativeHostConfig>(doc: &mut Doc<H>, stage: usize) {
         } else {
             doc.remove_node(panel, children[2]);
             doc.set_handlers(panel, 0);
-            doc.set_attr(children[5], "type", Some("checkbox"));
+            doc.remove_node(panel, children[5]);
+            let choice = append(doc, panel, Tag::Switch);
+            doc.set_attr(choice, "checked", Some("true"));
         }
     }
     doc.commit(360., 720.);

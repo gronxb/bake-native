@@ -19,7 +19,7 @@ impl<H: NativeHostConfig> Doc<H> {
             self.set_class_list(node, value.unwrap_or(""));
             return;
         }
-        if (*node).kind == Tag::Label && (name.eq_ignore_ascii_case("for") || name.eq_ignore_ascii_case("htmlFor")) {
+        if name.eq_ignore_ascii_case("for") || name.eq_ignore_ascii_case("htmlFor") {
             self.labels_dirty = true;
         }
         if name.eq_ignore_ascii_case("tabindex") {
@@ -78,7 +78,7 @@ impl<H: NativeHostConfig> Doc<H> {
             || name.eq_ignore_ascii_case("accessibilitylabel")
         {
             let next: Option<Box<str>> = value.map(|s| s.into()).or_else(|| {
-                if matches!((*node).kind, Tag::Img | Tag::Image) {
+                if (*node).kind == Tag::Image {
                     (*node)
                         .get_attr("alt")
                         .filter(|s| !s.is_empty())
@@ -92,7 +92,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 mark_dirty(node, DIRTY_A11Y);
             }
         } else if name.eq_ignore_ascii_case("alt")
-            && matches!((*node).kind, Tag::Img | Tag::Image)
+            && (*node).kind == Tag::Image
         {
             let has_explicit_aria = (*node).get_attr("aria-label").is_some()
                 || (*node).get_attr("accessibilitylabel").is_some();
@@ -292,12 +292,26 @@ impl<H: NativeHostConfig> Doc<H> {
                 ctrl.step = value.and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.0);
                 mark_dirty(node, DIRTY_CONTROL);
             }
-        } else if name.eq_ignore_ascii_case("type") && (*node).kind == Tag::Input {
-            let kind = ControlKind::from_input_type(value.unwrap_or("text"));
+        } else if (*node).kind == Tag::TextInput
+            && (name.eq_ignore_ascii_case("multiline") || name.eq_ignore_ascii_case("type"))
+        {
+            // Both attributes can be replayed in either order from a snapshot.
+            let multiline = if name.eq_ignore_ascii_case("multiline") {
+                matches!(value, Some("true" | "1"))
+            } else {
+                (*node).control.as_ref().is_some_and(|c| c.multiline)
+            };
+            let ty = if name.eq_ignore_ascii_case("type") { value } else { (*node).get_attr("type") };
+            let kind = if multiline { ControlKind::TextArea } else { ControlKind::from_input_type(ty.unwrap_or("text")) };
+            let secure = ty == Some("password");
             let ctrl = (*node).control.get_or_insert_with(ControlState::default);
+            ctrl.multiline = multiline;
             ctrl.kind = kind;
-            ctrl.secure = value == Some("password");
+            if name.eq_ignore_ascii_case("type") {
+                ctrl.secure = secure;
+            }
             mark_dirty(node, DIRTY_CONTROL | DIRTY_LAYOUT | DIRTY_A11Y);
+            self.layout.mark_dirty((*node).layout_id);
             self.layout_state.invalidate();
         } else if name.eq_ignore_ascii_case("securetextentry") {
             let sec = matches!(value, Some("true") | Some("1"));
@@ -309,14 +323,6 @@ impl<H: NativeHostConfig> Doc<H> {
             let ctrl = (*node).control.get_or_insert_with(ControlState::default);
             ctrl.max_length = ml;
             mark_dirty(node, DIRTY_CONTROL);
-        } else if name.eq_ignore_ascii_case("title") && (*node).kind == Tag::Section {
-            mark_dirty(node, DIRTY_A11Y);
-        } else if name.eq_ignore_ascii_case("open") && (*node).kind == Tag::Details {
-            for &c in &(*node).children {
-                if !c.is_null() && (*c).kind == Tag::Summary {
-                    mark_dirty(c, DIRTY_A11Y);
-                }
-            }
         } else if name.eq_ignore_ascii_case(STYLE_SCOPE_ATTR) {
             // A style scope (`css_bridge::scope`): the subtree restyles against its sheet alone.
             if let Some(key) = value.filter(|k| !k.is_empty()) {
@@ -355,7 +361,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
         if (*node).set_attr(name, value) {
             if !self.css.is_empty()
-                || (matches!((*node).kind, Tag::Svg | Tag::Canvas | Tag::Img | Tag::Image)
+                || ((matches!((*node).kind, Tag::Svg | Tag::Image) || (*node).is_custom(crate::custom_view::CUSTOM_TYPE_CANVAS))
                     && (name.eq_ignore_ascii_case("width") || name.eq_ignore_ascii_case("height")))
                 || ((*node).kind == Tag::Text && name.eq_ignore_ascii_case("data-bake-text"))
             {
@@ -372,7 +378,13 @@ impl<H: NativeHostConfig> Doc<H> {
         if (*node).handlers == mask {
             return;
         }
+        let press_changed = ((*node).handlers ^ mask) & HANDLER_PRESS != 0;
         (*node).handlers = mask;
-        mark_dirty(node, DIRTY_HANDLERS);
+        if press_changed {
+            self.labels_dirty = true;
+            mark_dirty(node, DIRTY_HANDLERS | DIRTY_A11Y);
+        } else {
+            mark_dirty(node, DIRTY_HANDLERS);
+        }
     }
 }

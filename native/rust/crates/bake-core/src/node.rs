@@ -238,10 +238,25 @@ impl Node {
         self.custom.as_ref().map(|c| c.type_id).unwrap_or(0)
     }
 
+    pub(crate) fn is_custom(&self, id: u32) -> bool {
+        self.kind == Tag::Custom && self.custom_type_id() == id
+    }
+
+    pub(crate) fn is_chrome(&self) -> bool {
+        use crate::custom_view::{CUSTOM_TYPE_HEADER, CUSTOM_TYPE_TABBAR};
+        self.kind == Tag::Custom && matches!(self.custom_type_id(), CUSTOM_TYPE_HEADER | CUSTOM_TYPE_TABBAR)
+    }
+
     /// Resolved host view kind taking `<input type="...">` control kinds and CSS `overflow: auto|scroll`
     /// into account (RC-5, RC-7, RC-11).
     pub fn effective_view_kind(&self) -> u32 {
-        if self.kind == Tag::Input
+        if self.kind == Tag::Custom {
+            return crate::host_values::legacy_custom_kind(self.custom_type_id());
+        }
+        if self.kind == Tag::TextInput && self.control.as_ref().is_some_and(|c| c.multiline) {
+            return crate::tags::VIEW_KIND_TEXTAREA;
+        }
+        if self.kind == Tag::TextInput
             && let Some(ctrl) = &self.control
             && matches!(
                 ctrl.kind,

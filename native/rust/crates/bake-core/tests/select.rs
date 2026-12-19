@@ -57,9 +57,9 @@ unsafe fn select_in_wrapper_at(
     doc.hooks_mut().measure_text = Some(measure);
     doc.set_environment(false, dpr, false, "en");
     doc.load_stylesheet(css);
-    let wrap = doc.create_node(Tag::Div);
+    let wrap = doc.create_node(Tag::View);
     doc.set_class_list(wrap, "w");
-    let sel = doc.create_node(Tag::Select);
+    let sel = doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_SELECT);
     doc.set_class_list(sel, class);
     let options: Vec<String> = labels
         .iter()
@@ -83,7 +83,7 @@ unsafe fn select_in_wrapper_at(
 const CSS: &str = r#"
     body { margin: 0; font-size: 16px; }
     .w { position: relative; width: fit-content; }
-    .native { font-size: 14px; }
+    .native { border:1px solid; font-size: 14px; }
 "#;
 
 fn size(n: *mut Node) -> (f32, f32) {

@@ -5,7 +5,7 @@ use super::name::{
     is_grid_row,
     label_element_name, resolve_labelled_by, root_of,
 };
-use super::role::{heading_level_for_tag, role_name_from_author_only, AxRole, TriState};
+use super::role::{role_name_from_author_only, AxRole, TriState};
 use super::text_value::plain_child_text_value;
 use super::{
     AppliedA11y, BAKE_A11Y_CHECKABLE, BAKE_A11Y_CHECKED, BAKE_A11Y_CLICKABLE, BAKE_A11Y_DISABLED,
@@ -18,12 +18,9 @@ use crate::style::Frame;
 use crate::style_keys::HANDLER_PRESS;
 use crate::tags::Tag;
 
-fn resolve_heading_level(n: &Node) -> u8 {
-    if n.a11y.heading_level > 0 {
-        n.a11y.heading_level
-    } else {
-        heading_level_for_tag(n.kind)
-    }
+unsafe fn has_own_press(n: &Node) -> bool {
+    n.handlers & HANDLER_PRESS != 0
+        && (!super::names_another(n) || super::labelled_control(n).is_null())
 }
 
 fn control_checked_state(n: &Node) -> Option<bool> {
@@ -79,7 +76,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
     }
     let n = &*node;
     let role = effective_role(node);
-    let heading_level = resolve_heading_level(n);
+    let heading_level = n.a11y.heading_level;
     let checked = n
         .a11y
         .checked
@@ -91,7 +88,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
         .or_else(|| control_checked_state(n));
     // A label forwards a press to its control. Exposing it as another button would
     // turn the wrapper into an accessibility leaf and hide the control's checked state.
-    let clickable = (n.kind != Tag::Label && (n.handlers & HANDLER_PRESS) != 0)
+    let clickable = has_own_press(n)
         || is_clickable_role(role);
     let is_heading = role == AxRole::Heading || heading_level > 0;
     let mut flags = 0u32;
@@ -116,7 +113,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
             flags |= BAKE_A11Y_EXPANDED;
         }
     }
-    if n.a11y.modal || matches!(n.kind, Tag::Modal | Tag::Dialog) {
+    if n.a11y.modal || n.kind == Tag::Modal {
         flags |= BAKE_A11Y_MODAL;
     }
     if clickable {
@@ -247,7 +244,7 @@ pub unsafe fn build_a11y_snapshot(
         h: f.h,
     };
     let role = effective_role(node);
-    let heading_level = resolve_heading_level(n);
+    let heading_level = n.a11y.heading_level;
 
     let label = if let Some(lbl) = n.a11y.label.as_deref() {
         lbl.to_owned()
@@ -266,7 +263,7 @@ pub unsafe fn build_a11y_snapshot(
             if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
                 crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform)
                     .into_owned()
-            } else if (n.kind != Tag::Label && (n.handlers & HANDLER_PRESS) != 0)
+            } else if has_own_press(n)
                 || is_snapshot_content_named_role(role)
                 || is_grid_row(node, role)
             {
@@ -397,7 +394,7 @@ pub unsafe fn build_a11y_snapshot(
         focused: node == focused_node,
         focusable: crate::events::is_focusable(node),
         selected: n.a11y.selected,
-        modal: n.a11y.modal || matches!(n.kind, Tag::Modal | Tag::Dialog),
+        modal: n.a11y.modal || n.kind == Tag::Modal,
         busy: n.a11y.busy,
         invalid: n.a11y.invalid,
         required: n.a11y.required,
@@ -423,7 +420,8 @@ mod tests {
     fn toggle_buttons_expose_pressed_state_to_native_hosts() {
         unsafe {
             let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
-            let button = doc.create_node(Tag::Button);
+            let button = doc.create_node(Tag::View);
+            doc.set_attr(button, "role", Some("button"));
             doc.insert_node(doc.root, button, std::ptr::null_mut());
             let mask = BAKE_A11Y_CHECKABLE | BAKE_A11Y_CHECKED;
             for (pressed, expected) in [
@@ -438,13 +436,28 @@ mod tests {
     }
 
     #[test]
+    fn a_pressable_text_with_nested_text_keeps_its_own_action() {
+        unsafe {
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
+            let text = doc.create_node(Tag::Text);
+            let run = doc.create_node(Tag::Text);
+            doc.set_text(run, "Details");
+            doc.set_handlers(text, HANDLER_PRESS);
+            doc.insert_node(text, run, std::ptr::null_mut());
+            doc.insert_node(doc.root, text, std::ptr::null_mut());
+            assert_ne!(compute_applied_a11y(text).flags & BAKE_A11Y_CLICKABLE, 0);
+        }
+    }
+
+    #[test]
     fn pressing_a_label_does_not_turn_it_into_a_button_that_hides_its_checkbox() {
         unsafe {
             let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
-            let label = doc.create_node(Tag::Label);
+            let label = doc.create_node(Tag::Text);
             doc.set_handlers(label, HANDLER_PRESS);
             doc.insert_node(doc.root, label, std::ptr::null_mut());
-            let button = doc.create_node(Tag::Button);
+            let button = doc.create_node(Tag::View);
+            doc.set_handlers(button, HANDLER_PRESS);
             doc.set_attr(button, "role", Some("checkbox"));
             doc.insert_node(label, button, std::ptr::null_mut());
             let caption = doc.create_node(Tag::Text);
@@ -464,11 +477,13 @@ mod tests {
         unsafe {
             let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             doc.load_stylesheet(".cap { text-transform: capitalize; }");
-            let label = doc.create_node(crate::tags::Tag::Label);
+            let label = doc.create_node(crate::tags::Tag::Text);
+            doc.set_handlers(label, HANDLER_PRESS);
             doc.set_class_list(label, "cap");
             doc.insert_node(doc.root, label, std::ptr::null_mut());
 
-            let radio = doc.create_node(crate::tags::Tag::Button);
+            let radio = doc.create_node(crate::tags::Tag::View);
+            doc.set_handlers(radio, HANDLER_PRESS);
             doc.set_attr(radio, "role", Some("radio"));
             doc.insert_node(label, radio, std::ptr::null_mut());
 
@@ -487,23 +502,26 @@ mod tests {
         unsafe {
             let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             // 1. aria-labelledby referencing an aria-hidden="true" heading (cmdk CommandGroup pattern)
-            let hidden_head = doc.create_node(crate::tags::Tag::Div);
+            let hidden_head = doc.create_node(crate::tags::Tag::View);
             doc.set_attr(hidden_head, "id", Some("grp-heading"));
             doc.set_attr(hidden_head, "aria-hidden", Some("true"));
             doc.set_text(hidden_head, "Suggestions");
             doc.insert_node(doc.root, hidden_head, std::ptr::null_mut());
 
-            let grp = doc.create_node(crate::tags::Tag::Div);
+            let grp = doc.create_node(crate::tags::Tag::View);
             doc.set_attr(grp, "role", Some("group"));
             doc.set_attr(grp, "aria-labelledby", Some("grp-heading"));
             doc.insert_node(doc.root, grp, std::ptr::null_mut());
 
             // 2. <h3> with empty own text wrapping a <button> (Radix AccordionHeader pattern)
-            let h3 = doc.create_node(crate::tags::Tag::H3);
+            let h3 = doc.create_node(crate::tags::Tag::Text);
+            doc.set_attr(h3, "role", Some("heading"));
+            doc.set_attr(h3, "aria-level", Some("3"));
             doc.set_text(h3, "");
             doc.insert_node(doc.root, h3, std::ptr::null_mut());
 
-            let btn = doc.create_node(crate::tags::Tag::Button);
+            let btn = doc.create_node(crate::tags::Tag::View);
+            doc.set_attr(btn, "role", Some("button"));
             let txt = doc.create_node(crate::tags::Tag::Text);
             doc.set_text(txt, "What are your shipping options?");
             doc.insert_node(btn, txt, std::ptr::null_mut());
@@ -522,9 +540,10 @@ mod tests {
             );
 
             // 3. role="gridcell" computes accessible name from contents (Calendar day cell)
-            let cell = doc.create_node(crate::tags::Tag::Div);
+            let cell = doc.create_node(crate::tags::Tag::View);
             doc.set_attr(cell, "role", Some("gridcell"));
-            let cell_btn = doc.create_node(crate::tags::Tag::Button);
+            let cell_btn = doc.create_node(crate::tags::Tag::View);
+            doc.set_attr(cell_btn, "role", Some("button"));
             doc.set_attr(cell_btn, "aria-label", Some("Saturday, December 12th, 2026"));
             doc.insert_node(cell, cell_btn, std::ptr::null_mut());
             doc.insert_node(doc.root, cell, std::ptr::null_mut());
@@ -547,15 +566,15 @@ mod tests {
                  .wrap { position: absolute; left: 75%; top: 0; width: 12px; height: 12px; transform: translateX(-75%); }
                  .thumb { width: 12px; height: 12px; }",
             );
-            let track = doc.create_node(crate::tags::Tag::Div);
+            let track = doc.create_node(crate::tags::Tag::View);
             doc.set_class_list(track, "track");
             doc.insert_node(doc.root, track, std::ptr::null_mut());
 
-            let wrap = doc.create_node(crate::tags::Tag::Span);
+            let wrap = doc.create_node(crate::tags::Tag::Text);
             doc.set_class_list(wrap, "wrap");
             doc.insert_node(track, wrap, std::ptr::null_mut());
 
-            let thumb = doc.create_node(crate::tags::Tag::Span);
+            let thumb = doc.create_node(crate::tags::Tag::Text);
             doc.set_class_list(thumb, "thumb");
             doc.set_attr(thumb, "role", Some("slider"));
             doc.set_attr(thumb, "aria-label", Some("Maximum"));
@@ -591,7 +610,7 @@ mod tests {
         unsafe {
             let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             // Dynamic Octane / React JSX: <div role="status"> with child Tag::Text matches own text.
-            let status = doc.create_node(Tag::Div);
+            let status = doc.create_node(Tag::View);
             doc.set_attr(status, "role", Some("status"));
             let status_txt = doc.create_node(Tag::Text);
             doc.set_text(status_txt, "Ready");
@@ -599,26 +618,26 @@ mod tests {
             doc.insert_node(doc.root, status, std::ptr::null_mut());
 
             // Static own text on <div role="status"> for 1:1 parity check.
-            let static_status = doc.create_node(Tag::Div);
+            let static_status = doc.create_node(Tag::View);
             doc.set_attr(static_status, "role", Some("status"));
             doc.set_text(static_status, "Ready");
             doc.insert_node(doc.root, static_status, std::ptr::null_mut());
 
             // alert, log, note, and paragraph with child Tag::Text and nested <span> wrappers.
-            let alert = doc.create_node(Tag::Div);
+            let alert = doc.create_node(Tag::View);
             doc.set_attr(alert, "role", Some("alert"));
-            let alert_span = doc.create_node(Tag::Span);
+            let alert_span = doc.create_node(Tag::Text);
             let alert_txt = doc.create_node(Tag::Text);
             doc.set_text(alert_txt, "Connection lost");
             doc.insert_node(alert_span, alert_txt, std::ptr::null_mut());
             doc.insert_node(alert, alert_span, std::ptr::null_mut());
             doc.insert_node(doc.root, alert, std::ptr::null_mut());
 
-            let log = doc.create_node(Tag::Div);
+            let log = doc.create_node(Tag::View);
             doc.set_attr(log, "role", Some("log"));
-            let log_span1 = doc.create_node(Tag::Span);
+            let log_span1 = doc.create_node(Tag::Text);
             doc.set_text(log_span1, "Step 1");
-            let log_span2 = doc.create_node(Tag::Span);
+            let log_span2 = doc.create_node(Tag::Text);
             let log_txt2 = doc.create_node(Tag::Text);
             doc.set_text(log_txt2, "of 3");
             doc.insert_node(log_span2, log_txt2, std::ptr::null_mut());
@@ -626,15 +645,16 @@ mod tests {
             doc.insert_node(log, log_span2, std::ptr::null_mut());
             doc.insert_node(doc.root, log, std::ptr::null_mut());
 
-            let paragraph = doc.create_node(Tag::P);
-            let p_span = doc.create_node(Tag::Span);
+            let paragraph = doc.create_node(Tag::Text);
+            doc.set_attr(paragraph, "role", Some("paragraph"));
+            let p_span = doc.create_node(Tag::Text);
             let p_txt = doc.create_node(Tag::Text);
             doc.set_text(p_txt, "Sprint 08");
             doc.insert_node(p_span, p_txt, std::ptr::null_mut());
             doc.insert_node(paragraph, p_span, std::ptr::null_mut());
             doc.insert_node(doc.root, paragraph, std::ptr::null_mut());
 
-            let note = doc.create_node(Tag::Div);
+            let note = doc.create_node(Tag::View);
             doc.set_attr(note, "role", Some("note"));
             let note_txt = doc.create_node(Tag::Text);
             doc.set_text(note_txt, "Saved locally");
@@ -675,11 +695,12 @@ mod tests {
         unsafe {
             let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
             // Interactive <button> child inside role="status" must NOT be flattened into value.
-            let status_with_btn = doc.create_node(Tag::Div);
+            let status_with_btn = doc.create_node(Tag::View);
             doc.set_attr(status_with_btn, "role", Some("status"));
             let saved_txt = doc.create_node(Tag::Text);
             doc.set_text(saved_txt, "Saved");
-            let undo_btn = doc.create_node(Tag::Button);
+            let undo_btn = doc.create_node(Tag::View);
+            doc.set_attr(undo_btn, "role", Some("button"));
             let undo_txt = doc.create_node(Tag::Text);
             doc.set_text(undo_txt, "Undo");
             doc.insert_node(undo_btn, undo_txt, std::ptr::null_mut());
@@ -688,7 +709,7 @@ mod tests {
             doc.insert_node(doc.root, status_with_btn, std::ptr::null_mut());
 
             // Explicit aria-label and explicit aria-valuetext must be preserved.
-            let labeled = doc.create_node(Tag::Div);
+            let labeled = doc.create_node(Tag::View);
             doc.set_attr(labeled, "role", Some("status"));
             doc.set_attr(labeled, "aria-label", Some("Progress"));
             let labeled_txt = doc.create_node(Tag::Text);
@@ -696,7 +717,7 @@ mod tests {
             doc.insert_node(labeled, labeled_txt, std::ptr::null_mut());
             doc.insert_node(doc.root, labeled, std::ptr::null_mut());
 
-            let explicit_val = doc.create_node(Tag::Div);
+            let explicit_val = doc.create_node(Tag::View);
             doc.set_attr(explicit_val, "role", Some("status"));
             doc.set_attr(explicit_val, "aria-valuetext", Some("Custom value"));
             let ev_txt = doc.create_node(Tag::Text);

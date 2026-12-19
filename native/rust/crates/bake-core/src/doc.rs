@@ -64,7 +64,7 @@ use crate::css_bridge::{extract_background_image, merge_css_and_inline, CssEngin
 use crate::custom_view::{
     CustomViewData, CustomViewRegistry, CustomViewTypeId, CUSTOM_TYPE_CHART,
     CUSTOM_TYPE_CONTROL,
-    CUSTOM_TYPE_SVG, CUSTOM_TYPE_SWIFTUI, CUSTOM_TYPE_VIDEO,
+    CUSTOM_TYPE_SVG,
 };
 use crate::events::{bounding_client_rect, hit_test, move_focus_next, InputState};
 use crate::layout::{LayoutEngine, LayoutNodeId, MeasureWidth, TaffyLayout};
@@ -208,7 +208,7 @@ impl<H: NativeHostConfig> Doc<H> {
         });
         let doc_ptr = std::ptr::from_mut(&mut *doc).cast();
         let layout_id = doc.layout.create(std::ptr::null_mut());
-        let mut root_node = Box::new(Node::new(doc_ptr, doc.release_queue.clone(), Tag::View, true, layout_id, 1, true));
+        let mut root_node = Box::new(Node::new(doc_ptr, doc.release_queue.clone(), Tag::Root, true, layout_id, 1, true));
         root_node.view = H::view_to_raw(root_view);
         root_node.view_attached = true;
         let root_ptr = Box::into_raw(root_node);
