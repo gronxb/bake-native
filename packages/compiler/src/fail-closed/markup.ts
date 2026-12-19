@@ -12,6 +12,7 @@ import {
   walkAst,
 } from './ast-utils.ts';
 import { deadBranches, walkLive } from './dead-branches.ts';
+import type { HostProp, HostProps } from './host-handler-props.ts';
 import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
 import { freeReferences } from './scope.ts';
@@ -269,7 +270,7 @@ export function markupIssues(
   const views = new Set<string>();
   const viewPlans: [string, string][] = [];
   const hostRefs: any[] = [];
-  const hostHandlers: any[] = [];
+  const hostHandlers: HostProps[] = [];
   const components = new Map<string, Map<string, number>>();
   const componentProps = new Set<any>();
   const rowMembers = new WeakMap<any, any[]>();
@@ -393,13 +394,18 @@ export function markupIssues(
           typeof v === 'string' ? v : null,
         ]);
         const handlers: string[] = [];
+        const eventProps = new Map<any, HostProp[]>();
+        function record(v: any, prop: HostProp): void {
+          if (!eventProps.has(v)) eventProps.set(v, []);
+          eventProps.get(v)!.push(prop);
+        }
         for (const [k, slot] of h.bindings ?? []) {
           if (k === 'ref') hostRefs.push(...values.map((v) => v.elements[slot]));
           if (/^on[A-Z]/.test(k)) {
             handlers.push(k);
             for (const v of values) {
               const handler = v.elements[slot];
-              hostHandlers.push(handler);
+              record(v, { name: k, value: handler });
               if (handler?.type === 'Identifier' && isSignalHandleInit(inits.get(handler.name))) {
                 out.push({
                   ...issue(
@@ -428,6 +434,7 @@ export function markupIssues(
             for (const e of call.arguments[0].elements) {
               const [op, k, val] = e.elements;
               if (lit(op) === 'spread') {
+                record(v, { value: val });
                 const obj = val?.type === 'ObjectExpression' ? val : null;
                 if (!obj) {
                   out.push({
@@ -446,7 +453,6 @@ export function markupIssues(
                 for (const p of obj.properties) {
                   if (p.type !== 'Property' || p.computed) continue;
                   const name = p.key.name ?? lit(p.key);
-                  if (/^on[A-Z]/.test(name)) hostHandlers.push(p.value);
                   props.push([name, typeof lit(p.value) === 'string' ? lit(p.value) : null]);
                 }
                 continue;
@@ -455,12 +461,13 @@ export function markupIssues(
               if (typeof key !== 'string') continue;
               if (/^on[A-Z]/.test(key)) {
                 handlers.push(key);
-                hostHandlers.push(val);
+                record(v, { name: key, value: val });
               } else props.push([key, typeof lit(val) === 'string' ? lit(val) : null]);
               if (key === 'style') addStyle(val);
             }
           }
         }
+        for (const attrs of eventProps.values()) hostHandlers.push({ attrs });
         const typeProp = node.properties.find((p: any) => (p.key.name ?? p.key.value) === 'type');
         const at = values[0]?.start ?? typeProp?.start ?? node.start;
         const seen = new Set<string>();

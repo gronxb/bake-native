@@ -612,7 +612,6 @@ function checkSource(
         const prop = key === 'className' ? 'class' : key;
         props.push([prop, typeof v === 'string' ? v : null]);
         if (/^on[A-Z]/.test(key)) {
-          handles.handlers.push(...alternatives(value, scope, new Set(), false));
           handlers.push(key);
           const event = SUPPORT.events.supported[key]?.event;
           if (event) result.events.add(event);
@@ -621,6 +620,8 @@ function checkSource(
       if (key === 'style' && (primitive || (intrinsic && native))) checkStyle(value, primitive ? name : null, at);
     }
     if (intrinsic) {
+      if (handlers.length || attributes.some((a) => !a.name))
+        handles.handlers.push({ attrs: attributes, expand: (value) => alternatives(value, index, new Set(), false) });
       if (VIEW_ELEMENTS.has(name)) result.views.add(name);
       for (const i of checkElement(name, props, handlers, target)) {
         const at = attributes.find((a) => a.name === i.subject)?.node ?? tagNode;
@@ -762,9 +763,8 @@ function checkSource(
     } else checkTag(tag, attrs, n);
   });
   if (native && (handles.refs.length || handles.handlers.length)) {
-    for (const i of elementRefIssues(program, new Set(), handles.refs, undefined, undefined, handles.handlers)) {
+    for (const i of elementRefIssues(program, new Set(), handles.refs, undefined, undefined, handles.handlers))
       if (live(i.start, i.start + 1)) report(i, i.id, i.message, i.subject);
-    }
   }
 }
 

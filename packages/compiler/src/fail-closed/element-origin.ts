@@ -3,6 +3,7 @@
 import { FUNCTION_TYPES } from './ast-utils.ts';
 import { buildConstBindings, isGlobalThisNode, resolveConstChain, unwrap } from './binding-utils.ts';
 import { walkLive } from './dead-branches.ts';
+import { hostHandlers, type HostProps } from './host-handler-props.ts';
 import { staticPropName } from './scope.ts';
 
 type Origin = 'ref' | 'event' | 'element' | 'ownerDocument' | undefined;
@@ -20,7 +21,7 @@ export function elementOrigin(
   dead: Set<any>,
   scopes: WeakMap<any, Set<string> | undefined>,
   refs: any[],
-  handlers: any[],
+  props: HostProps[],
 ): (node: any) => Origin {
   const bindings = buildConstBindings(program, dead, scopes);
   const origins = new Map<Set<string>, Map<string, () => Origin>>();
@@ -106,6 +107,8 @@ export function elementOrigin(
       checkHandler(fn.right);
     }
   }
-  for (const handler of handlers) checkHandler(handler);
+  for (const group of props)
+    for (const handler of hostHandlers(group, (node) => resolveConstChain(node, scopes, bindings)))
+      checkHandler(handler);
   return origin;
 }
