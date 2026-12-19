@@ -196,6 +196,21 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     );
   });
 
+  test('checks callback refs in host bindings and spread props', () => {
+    const ast = parseAst(`
+      const bySlot = universalPlan('native', {kind:'host', type:'div', bindings:[['ref', 0]]});
+      const byProps = universalPlan('native', {kind:'host', type:'div', propsSlot:0});
+      function bind(el) { el?.setOpacity(0.5); }
+      universalValue(bySlot, [bind]);
+      universalValue(byProps, [props([['spread', null, {ref: n => n?.setTransform(3, 5)}]])]);
+      universalValue(byProps, [props([['set', 'ref', n => n?.setOpacity(0.5)]])]);
+    `);
+    assert.deepEqual(
+      markupIssues(ast, 'ios').issues.map((i) => i.subject),
+      ['setOpacity', 'setTransform', 'setOpacity'],
+    );
+  });
+
   test('checks event target and document aliases from host plans with no ref', () => {
     const ast = parseAst(`
       const plan = universalPlan('native', {kind:'host', type:'button', bindings:[['onClick', 0]]});

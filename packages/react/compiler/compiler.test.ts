@@ -56,6 +56,49 @@ async function checkJsx(source: string, filename = 'src/App.tsx') {
 }
 
 describe('react compiler fail-closed checks', () => {
+  test('checks intrinsic callback refs and object refs passed through props', async () => {
+    const res = await checkJsx(`
+      import { createElement, useCallback, useRef } from 'react';
+      function bind(el) { el?.setOpacity(0.5); }
+      export function App() {
+        const box = useRef(null);
+        const props = {ref: box};
+        const move = useCallback(node => node?.setTransform(3, 4), []);
+        return <>
+          <div ref={el => el?.setTransform(2, 3)} />
+          <div ref={bind} />
+          <div {...props} onClick={() => box.current?.setTransform(2, 3)} />
+          {createElement('div', { ...{ref: move} })}
+        </>;
+      }
+    `);
+    assert.deepEqual(res.errors.map((e) => e.subject).sort(), [
+      'setOpacity',
+      'setTransform',
+      'setTransform',
+      'setTransform',
+    ]);
+  });
+
+  test('keeps callback and object refs on View when intrinsic props replace them', async () => {
+    const res = await checkJsx(`
+      import { View } from '@bake-native/react';
+      import { useRef } from 'react';
+      export function App() {
+        const ball = useRef(null);
+        const write = el => el?.setTransform(2, 3);
+        const binds = {ref: write};
+        ball.current?.setOpacity(0.5);
+        return <>
+          <View ref={ball} /><View ref={write} />
+          <div ref={ball} {...{ref: null}} />
+          <div {...binds} ref={el => el?.focus()} />
+        </>;
+      }
+    `);
+    assert.deepEqual(res.errors, []);
+  });
+
   test('reserves transform and opacity writers for View refs', async () => {
     const res = await checkJsx(`
       import { View } from '@bake-native/react';

@@ -270,7 +270,7 @@ export function markupIssues(
   const views = new Set<string>();
   const viewPlans: [string, string][] = [];
   const hostRefs: any[] = [];
-  const hostHandlers: HostProps[] = [];
+  const hostBindings: HostProps[] = [];
   const components = new Map<string, Map<string, number>>();
   const componentProps = new Set<any>();
   const rowMembers = new WeakMap<any, any[]>();
@@ -394,13 +394,18 @@ export function markupIssues(
           typeof v === 'string' ? v : null,
         ]);
         const handlers: string[] = [];
-        const eventProps = new Map<any, HostProp[]>();
+        const bindingProps = new Map<any, HostProp[]>();
         function record(v: any, prop: HostProp): void {
-          if (!eventProps.has(v)) eventProps.set(v, []);
-          eventProps.get(v)!.push(prop);
+          if (!bindingProps.has(v)) bindingProps.set(v, []);
+          bindingProps.get(v)!.push(prop);
         }
         for (const [k, slot] of h.bindings ?? []) {
-          if (k === 'ref') hostRefs.push(...values.map((v) => v.elements[slot]));
+          if (k === 'ref') {
+            for (const v of values) {
+              hostRefs.push(v.elements[slot]);
+              record(v, { name: k, value: v.elements[slot] });
+            }
+          }
           if (/^on[A-Z]/.test(k)) {
             handlers.push(k);
             for (const v of values) {
@@ -462,12 +467,15 @@ export function markupIssues(
               if (/^on[A-Z]/.test(key)) {
                 handlers.push(key);
                 record(v, { name: key, value: val });
-              } else props.push([key, typeof lit(val) === 'string' ? lit(val) : null]);
+              } else {
+                if (key === 'ref') record(v, { name: key, value: val });
+                props.push([key, typeof lit(val) === 'string' ? lit(val) : null]);
+              }
               if (key === 'style') addStyle(val);
             }
           }
         }
-        for (const attrs of eventProps.values()) hostHandlers.push({ attrs });
+        for (const attrs of bindingProps.values()) hostBindings.push({ attrs });
         const typeProp = node.properties.find((p: any) => (p.key.name ?? p.key.value) === 'type');
         const at = values[0]?.start ?? typeProp?.start ?? node.start;
         const seen = new Set<string>();
@@ -520,9 +528,7 @@ export function markupIssues(
   }
   out.push(
     ...(hasScrollWrite ? elementScrollWrites(program, dead, hostRefs) : []),
-    ...(hostRefs.length || hostHandlers.length
-      ? elementRefIssues(program, dead, hostRefs, undefined, undefined, hostHandlers)
-      : []),
+    ...(hostBindings.length ? elementRefIssues(program, dead, [], undefined, undefined, hostBindings) : []),
     ...(hasBakeList ? listIssues(program) : []),
     ...octanePrimitiveIssues(program, dead, addStyle),
   );

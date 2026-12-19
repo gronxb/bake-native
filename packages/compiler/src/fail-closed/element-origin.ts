@@ -3,7 +3,7 @@
 import { FUNCTION_TYPES } from './ast-utils.ts';
 import { buildConstBindings, isGlobalThisNode, resolveConstChain, unwrap } from './binding-utils.ts';
 import { walkLive } from './dead-branches.ts';
-import { hostHandlers, type HostProps } from './host-handler-props.ts';
+import { hostBindings, type HostProps } from './host-handler-props.ts';
 import { staticPropName } from './scope.ts';
 
 type Origin = 'ref' | 'event' | 'element' | 'ownerDocument' | undefined;
@@ -93,22 +93,32 @@ export function elementOrigin(
     },
     dead,
   );
-  const seen = new Set<any>();
-  function checkHandler(expr: any): void {
-    const fn = resolveConstChain(expr, scopes, bindings);
-    if (!fn || seen.has(fn)) return;
-    seen.add(fn);
-    if (FUNCTION_TYPES.has(fn.type)) bind(fn.params[0], () => 'event');
-    else if (fn.type === 'ConditionalExpression') {
-      checkHandler(fn.consequent);
-      checkHandler(fn.alternate);
-    } else if (fn.type === 'LogicalExpression') {
-      if (fn.operator !== '&&') checkHandler(fn.left);
-      checkHandler(fn.right);
+  const seen = { element: new Set<any>(), event: new Set<any>() };
+  function checkBinding(expr: any, kind: 'element' | 'event', expand: HostProps['expand']): void {
+    const value = unwrap(expr);
+    if (!value || seen[kind].has(value)) return;
+    seen[kind].add(value);
+    const follow = (child: any) => checkBinding(child, kind, expand);
+    if (value.type === 'Identifier') {
+      // Retain ref object identities before resolving aliases to useRef() or an object literal.
+      if (kind === 'element') bind(value, () => 'ref');
+      const scope = scopes.get(value);
+      if (scope) follow(bindings.get(scope)?.get(value.name));
+    } else if (FUNCTION_TYPES.has(value.type)) bind(value.params[0], () => kind);
+    else if (value.type === 'ConditionalExpression') {
+      follow(value.consequent);
+      follow(value.alternate);
+    } else if (value.type === 'LogicalExpression') {
+      if (value.operator !== '&&') follow(value.left);
+      follow(value.right);
+    } else if (expand && (value.type === 'CallExpression' || value.type === 'MemberExpression')) {
+      for (const choice of expand(value)) follow(choice);
     }
   }
-  for (const group of props)
-    for (const handler of hostHandlers(group, (node) => resolveConstChain(node, scopes, bindings)))
-      checkHandler(handler);
+  for (const group of props) {
+    const effective = hostBindings(group, (node) => resolveConstChain(node, scopes, bindings));
+    for (const [name, entry] of effective)
+      for (const value of entry.values) checkBinding(value, name === 'ref' ? 'element' : 'event', group.expand);
+  }
   return origin;
 }

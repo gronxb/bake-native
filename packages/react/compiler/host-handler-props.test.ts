@@ -5,7 +5,7 @@ import { reactChecks } from './compiler.ts';
 async function check(source: string) {
   const checks = reactChecks(process.cwd(), 'android');
   // One line, every source column live, as in the identity transform before tree shaking.
-  const code = "import {createElement} from 'react';" + source.replaceAll('\n', ' ');
+  const code = "import {createElement, useMemo} from 'react';" + source.replaceAll('\n', ' ');
   const map = {
     version: 3,
     sources: ['src/App.tsx'],
@@ -64,4 +64,31 @@ test('conditional spreads do not hide a handler when one branch leaves it intact
   `),
     ['matches'],
   );
+});
+
+test('an optional spread reached through a memo or field may leave the first handler live', async () => {
+  for (const overlay of [
+    'useMemo(() => enabled && other, [enabled])',
+    'useMemo(() => { if (enabled) return other }, [enabled])',
+    'obj.override',
+  ]) {
+    for (const expr of [
+      '<button onClick={bad} {...overlay} />',
+      "createElement('button', {onClick: bad, ...overlay})",
+    ]) {
+      assert.deepEqual(
+        await check(`
+          const bad = e => e.target.matches('x');
+          const other = { onClick: () => null };
+          export function App({enabled}) {
+            const obj = { override: enabled && other };
+            const overlay = ${overlay};
+            return ${expr};
+          }
+        `),
+        ['matches'],
+        overlay,
+      );
+    }
+  }
 });
