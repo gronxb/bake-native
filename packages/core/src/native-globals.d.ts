@@ -330,8 +330,8 @@ interface BakeDocumentPointerEvent { readonly type: 'pointerdown'; readonly targ
 interface BakeDocument {
   readonly visibilityState: 'visible' | 'hidden';
   readonly hidden: boolean;
-  addEventListener(type: 'visibilitychange', listener: (event: BakeVisibilityChangeEvent) => void, options?: boolean | { capture?: boolean; once?: boolean }): void;
-  addEventListener(type: 'pointerdown', listener: (event: BakeDocumentPointerEvent) => void, options?: boolean | { capture?: boolean; once?: boolean }): void;
+  addEventListener(type: 'visibilitychange', listener: (event: BakeVisibilityChangeEvent) => void, options?: boolean | BakeEventListenerOptions): void;
+  addEventListener(type: 'pointerdown', listener: (event: BakeDocumentPointerEvent) => void, options?: boolean | BakeEventListenerOptions): void;
   removeEventListener(type: 'visibilitychange', listener: (event: BakeVisibilityChangeEvent) => void, options?: boolean | { capture?: boolean }): void;
   removeEventListener(type: 'pointerdown', listener: (event: BakeDocumentPointerEvent) => void, options?: boolean | { capture?: boolean }): void;
 }
@@ -339,7 +339,7 @@ interface BakeDocument {
 // Element handles (a native element's ref, an event's target): synchronous reads of the core's
 // layout and focus (host-runtime.js). getComputedStyle answers the listed properties only.
 interface BakeRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly top: number; readonly left: number; readonly right: number; readonly bottom: number }
-interface BakeEventListenerOptions { capture?: boolean; once?: boolean }
+interface BakeEventListenerOptions { capture?: boolean; once?: boolean; signal?: AbortSignal }
 interface BakeElement {
   readonly id: number;
   getBoundingClientRect(): BakeRect; getClientRects(): BakeRect[];

@@ -333,6 +333,7 @@ export function freeReferences(
       case 'FunctionDeclaration':
       case 'FunctionExpression':
       case 'ArrowFunctionExpression':
+        if (node.type === 'FunctionDeclaration' && node.id) bindingScopes?.set(node.id, scopeOf(node.id.name));
         visitFunction(node);
         return;
       case 'ClassDeclaration':

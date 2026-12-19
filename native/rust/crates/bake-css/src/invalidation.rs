@@ -14,8 +14,9 @@
 
 use std::collections::HashSet;
 
-use crate::selectors::{Combinator, ComplexSelector, Compound, PseudoClass};
-use crate::types::ElementState;
+use crate::element::El;
+use crate::selectors::{Combinator, ComplexSelector, Compound, PseudoClass, matches_compound};
+use crate::types::{CssElement, ElementState};
 
 /// Which compound features of active selectors reach beyond their subject element.
 #[derive(Clone, Debug, Default)]
@@ -40,6 +41,8 @@ pub struct InvalidationIndex {
     /// Interaction states some selector tests anywhere: a state change nothing tests
     /// restyles nothing (hovering a page without `:hover` rules costs no style pass).
     pub states: ElementState,
+    /// Static keys of compounds testing `:active`, including nested selector arguments.
+    active_keys: Vec<Compound>,
     /// Interaction states tested in a non-subject position (`.card:hover .title`).
     pub relational_states: ElementState,
     /// Some selector has `:has()`: a change to an element can change the match of its
@@ -134,8 +137,29 @@ impl InvalidationIndex {
                             self.add(inner);
                         }
                     }
-                    PseudoClass::State(s) => self.states = self.states.union(*s),
-                    PseudoClass::NthChild { .. } => self.add_structural(c),
+                    PseudoClass::State(s) => {
+                        self.states = self.states.union(*s);
+                        if s.contains(ElementState::ACTIVE) {
+                            // Keep the same static predicates as the matcher (including the UA
+                            // link's href check). Dynamic conditions can change during the press.
+                            let mut key = c.clone();
+                            key.pseudos.retain(|p| matches!(p, PseudoClass::AnyLink));
+                            self.active_keys.push(key);
+                        }
+                    }
+                    PseudoClass::NthChild { of, .. } => {
+                        self.add_structural(c);
+                        if let Some(list) = of {
+                            // A sibling entering or leaving the filtered list changes ordinals.
+                            self.siblings = true;
+                            for inner in list {
+                                for ic in &inner.compounds {
+                                    self.add_relational(ic);
+                                }
+                                self.add(inner);
+                            }
+                        }
+                    }
                     // Directionality comes from the nearest ancestor's `dir`: a change there
                     // restyles the subtree.
                     PseudoClass::Dir(_) => {
@@ -236,6 +260,12 @@ impl InvalidationIndex {
     /// Whether a change of these interaction states can change any element's style.
     pub fn tests_state(&self, s: ElementState) -> bool {
         self.states.intersects(s)
+    }
+
+    /// Conservative invalidation filter only. The full selector still decides the cascade.
+    pub fn may_test_active<E: CssElement>(&self, element: E) -> bool {
+        let el = El::Host(element);
+        self.active_keys.iter().any(|key| matches_compound(key, &el))
     }
 
     /// Whether a child with this tag / id / classes can match a positional compound: then a

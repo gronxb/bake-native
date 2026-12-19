@@ -7,6 +7,8 @@
 // host-runtime.js installs this only in bundles that name an element API (`bake build`:
 // __BAKE_ELEMENT_API__, fail-closed.ts usesElementApi): the rest pay nothing for it.
 
+import { NativeListenerList } from './native-listeners.js';
+
 /** Installs getComputedStyle and document.activeElement's backing on `global`; `element(id)` is
  *  the runtime's handle cache. Returns the handles' prototype and the addEventListener table. */
 export function installElementApi(global, element) {
@@ -56,9 +58,14 @@ export function installElementApi(global, element) {
     if (!set) return;
     for (const fn of [...set]) {
       if (event.__immediate) break;
-      if (typeof fn === 'function') fn.call(event.currentTarget, event);
-      else fn.handleEvent(event);
+      fn.call(event.currentTarget, event);
     }
+  }
+  function destroyRefListeners(id) {
+    const byKey = refListeners.get(id);
+    if (!byKey) return;
+    for (const list of byKey.values()) list.clear();
+    refListeners.delete(id);
   }
   // CSSOM View: offset*, client* and scrollWidth / scrollHeight are integers (`long`, rounded), as
   // the web reports them; getBoundingClientRect and scrollLeft / scrollTop keep the layout's
@@ -124,47 +131,37 @@ export function installElementApi(global, element) {
       if (fn == null) return;
       const capture = typeof options === 'boolean' ? options : !!options?.capture;
       const key = String(type).toLowerCase() + (capture ? 'capture' : '');
-      let byKey = refListeners.get(this.id);
-      let set = byKey?.get(key);
-      if (!set) {
-        // The core checks the event name (E_UNSUPPORTED for one it does not deliver) before the
-        // table takes anything. Before the first commit (a mount effect of the first render) it
-        // queues the registration behind the batch that creates the element.
-        elementCall(6, this.id, key, 1);
-        if (!byKey) refListeners.set(this.id, (byKey = new Map()));
-        byKey.set(key, (set = new Set()));
+      // An option getter can abort the last listener and remove its list.
+      const registration = { once: options?.once, signal: options?.signal };
+      const id = this.id;
+      const byKey = refListeners.get(id) ?? new Map();
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.add(fn, registration);
+        return;
       }
-      if (options?.once) {
-        const self = this;
-        const once = function (event) {
-          self.removeEventListener(type, once, options);
-          return typeof fn === 'function' ? fn.call(this, event) : fn.handleEvent(event);
-        };
-        once.__bakeOnceOf = fn;
-        set.add(once);
-      } else {
-        set.add(fn);
+      const list = new NativeListenerList(() => {
+        byKey.delete(key);
+        if (byKey.size === 0) refListeners.delete(id);
+        try {
+          elementCall(6, id, key, 0);
+        } catch {}
+      });
+      if (!list.add(fn, registration)) return;
+      try {
+        // The host validates the event name and queues pre-commit registrations.
+        elementCall(6, id, key, 1);
+      } catch (error) {
+        list.clear();
+        throw error;
       }
+      byKey.set(key, list);
+      refListeners.set(id, byKey);
     },
     removeEventListener(type, fn, options) {
       const capture = typeof options === 'boolean' ? options : !!options?.capture;
       const key = String(type).toLowerCase() + (capture ? 'capture' : '');
-      const byKey = refListeners.get(this.id);
-      const set = byKey?.get(key);
-      if (!set) return;
-      if (!set.delete(fn))
-        for (const f of set)
-          if (f.__bakeOnceOf === fn) {
-            set.delete(f);
-            break;
-          }
-      if (set.size === 0) {
-        byKey.delete(key);
-        if (byKey.size === 0) refListeners.delete(this.id);
-        try {
-          elementCall(6, this.id, key, 0);
-        } catch {}
-      }
+      refListeners.get(this.id)?.get(key)?.remove(fn);
     },
     get ownerDocument() {
       return nativeDocument;
@@ -210,5 +207,5 @@ export function installElementApi(global, element) {
     );
   };
 
-  return { proto: elementProto, refListeners, runRefListeners };
+  return { proto: elementProto, refListeners, runRefListeners, destroyRefListeners };
 }

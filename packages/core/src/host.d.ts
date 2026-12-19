@@ -1,3 +1,12 @@
+type NativeCallback<E> = ((event: E) => void) | { handleEvent(event: E): void };
+export declare class NativeListenerList<E = unknown> {
+  constructor(onEmpty?: () => void);
+  readonly size: number;
+  add(fn: NativeCallback<E>, options?: boolean | { once?: boolean; signal?: AbortSignal }, capture?: boolean): boolean;
+  remove(fn: NativeCallback<E>, capture?: boolean): void;
+  clear(): void;
+  [Symbol.iterator](): IterableIterator<((event: E) => void) & { capture: boolean }>;
+}
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
 export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
 export { resolveScreen, routeFrameFile, type BakeResolveScreenOptions, type BakeScreenResolution } from './screen.js';

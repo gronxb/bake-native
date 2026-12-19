@@ -11,13 +11,27 @@ type Theme = (typeof THEMES)[number];
 export default function App() {
   const button = useRef<HTMLButtonElement>(null);
   const [taps, setTaps] = useState(0);
+  const [linked, setLinked] = useState(0);
   const [theme, setTheme] = useState<Theme>('red');
   const [wide, setWide] = useState(false);
   useEffect(() => {
     const el = button.current!;
+    const controller = new AbortController();
     const onClick = () => setTaps((n) => n + 1);
     el.addEventListener('click', onClick);
-    return () => el.removeEventListener('click', onClick);
+    // The second listener ends on the first click. The independent listener stays live.
+    el.addEventListener(
+      'click',
+      () => {
+        setLinked((n) => n + 1);
+        controller.abort();
+      },
+      { signal: controller.signal },
+    );
+    return () => {
+      controller.abort();
+      el.removeEventListener('click', onClick);
+    };
   }, []);
   const nextTheme = () => setTheme((cur) => THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
   const hostClass = theme === 'fallback' ? 'var-host' : `var-host var-${theme}`;
@@ -32,6 +46,7 @@ export default function App() {
         Count a tap
       </button>
       <p className="count">{`Ref listener taps: ${taps}`}</p>
+      <p className="count">{`Signal listener taps: ${linked} of ${taps}`}</p>
       <div className={hostClass} style={hostStyle} data-testid="css-var-parent">
         <div className="var-actions">
           <button type="button" className="var-btn" onClick={nextTheme}>

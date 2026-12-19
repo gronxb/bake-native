@@ -41,6 +41,7 @@ export {
   REACT_DOM_UNSUPPORTED_SUBPATHS,
   reactDomImportIssues,
   reactDomSubpathIssue,
+  unresolvedImportIssues,
 } from './imports.ts';
 export { constNumber, LIST_RULES, listIssues } from './list.ts';
 export { markupIssues, rootPropParams } from './markup.ts';

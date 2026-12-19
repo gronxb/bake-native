@@ -3,7 +3,24 @@
 // - Unsupported `react-dom` subpaths and named exports beyond packages/react/src/dom.js
 import { parseSync } from '@tsrx/oxc/parser';
 import { issue } from '@bake-native/core/host';
+import { walkAst } from './ast-utils.ts';
+import { lookupFailClosedRule } from './rules.ts';
 import { SUPPORT } from './support.ts';
+
+/** Check the emitted native chunk only. Resolved lazy imports are already chunk loads.
+ * Hermes parses even unreachable expressions that survived tree shaking. */
+export function unresolvedImportIssues(program: any) {
+  const findings: { start: number; id: string; subject: string; message: string }[] = [];
+  walkAst(program, (node) => {
+    if (node.type !== 'ImportExpression') return;
+    const rule = lookupFailClosedRule('unresolved-import');
+    findings.push({
+      start: node.start,
+      ...issue(rule.id, 'import()', 'an unresolved `import()`', null, rule.why, rule.fix),
+    });
+  });
+  return findings;
+}
 
 export const NODE_BUILTINS: Set<string> = /* @__PURE__ */ new Set<string>(SUPPORT.imports?.nodeBuiltins ?? []);
 

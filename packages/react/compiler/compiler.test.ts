@@ -56,6 +56,142 @@ async function checkJsx(source: string, filename = 'src/App.tsx') {
 }
 
 describe('react compiler fail-closed checks', () => {
+  test('checks intrinsic callback refs and object refs passed through props', async () => {
+    const res = await checkJsx(`
+      import { createElement, useCallback, useRef } from 'react';
+      function bind(el) { el?.setOpacity(0.5); }
+      export function App() {
+        const box = useRef(null);
+        const props = {ref: box};
+        const move = useCallback(node => node?.setTransform(3, 4), []);
+        return <>
+          <div ref={el => el?.setTransform(2, 3)} />
+          <div ref={bind} />
+          <div {...props} onClick={() => box.current?.setTransform(2, 3)} />
+          {createElement('div', { ...{ref: move} })}
+        </>;
+      }
+    `);
+    assert.deepEqual(res.errors.map((e) => e.subject).sort(), [
+      'setOpacity',
+      'setTransform',
+      'setTransform',
+      'setTransform',
+    ]);
+  });
+
+  test('keeps callback and object refs on View when intrinsic props replace them', async () => {
+    const res = await checkJsx(`
+      import { View } from '@bake-native/react';
+      import { useRef } from 'react';
+      export function App() {
+        const ball = useRef(null);
+        const write = el => el?.setTransform(2, 3);
+        const binds = {ref: write};
+        ball.current?.setOpacity(0.5);
+        return <>
+          <View ref={ball} /><View ref={write} />
+          <div ref={ball} {...{ref: null}} />
+          <div {...binds} ref={el => el?.focus()} />
+        </>;
+      }
+    `);
+    assert.deepEqual(res.errors, []);
+  });
+
+  test('reserves transform and opacity writers for View refs', async () => {
+    const res = await checkJsx(`
+      import { View } from '@bake-native/react';
+      import { useRef } from 'react';
+      export function App() {
+        const box = useRef(null), ball = useRef(null);
+        function move() {
+          ball.current?.setOpacity(0.5);
+          ball.current?.setTransform(1, 2);
+          box.current?.setTransform(1, 2);
+          box.current?.setOpacity(0.5);
+        }
+        return <div ref={box} onClick={move}><View ref={ball} /></div>;
+      }
+    `);
+    assert.deepEqual(
+      res.errors.map((e) => [e.id, e.subject]),
+      [
+        ['element-ref-member', 'setTransform'],
+        ['element-ref-member', 'setOpacity'],
+      ],
+    );
+  });
+
+  test('checks element members on native JSX events even without a ref', async () => {
+    const res = await checkJsx(`
+      function press(event: React.MouseEvent) {
+        const alias = event;
+        const button = alias.currentTarget;
+        const doc = button.ownerDocument;
+        doc.addEventListener('pointerdown', () => {});
+        event.target.matches('button');
+      }
+      const handler = press;
+      export function App() {
+        return <button onClick={handler} onPointerDown={e => {
+          e.currentTarget.ownerDocument.addEventListener('keydown', () => {});
+          (e.target as HTMLElement).matches('.selected');
+        }} />;
+      }
+    `);
+    assert.deepEqual(
+      res.errors.map((e) => [e.id, e.subject]),
+      [
+        ['element-ref-member', 'addEventListener'],
+        ['element-ref-member', 'matches'],
+        ['element-ref-member', 'addEventListener'],
+        ['element-ref-member', 'matches'],
+      ],
+    );
+  });
+
+  test('does not treat unrelated event-shaped parameters or shadowed names as host events', async () => {
+    const res = await checkJsx(`
+      function handle(e) { e.target.matches('ok'); }
+      const Custom = ({onClick}) => null;
+      function Example() { return <Custom onClick={handle} />; }
+      export function App() {
+        const handle = event => {
+          event.currentTarget.ownerDocument.activeElement?.focus();
+          event.target.matches?.('feature');
+          const nested = event => event.currentTarget.ownerDocument.addEventListener('custom', () => {});
+          const item = {target: {matches() {}}};
+          item.target.matches();
+        };
+        return <button onClick={handle} />;
+      }
+    `);
+    assert.deepEqual(res.errors, []);
+  });
+
+  test('checks destructured parameters in memoized handlers and event aliases in host calls', async () => {
+    const res = await checkJsx(`
+      import {createElement, useCallback as memoize} from 'react';
+      export function App() {
+        const tap = memoize(({currentTarget: {ownerDocument: {addEventListener}}}) => {
+          addEventListener('pointerdown', fn);
+        }, []);
+        return createElement('button', {
+          onClick: tap,
+          onPointerDown: event => {
+            const {target: {matches}} = event;
+            event['currentTarget'].ownerDocument['querySelector']('button');
+          }
+        });
+      }
+    `);
+    assert.deepEqual(
+      res.errors.map((e) => e.subject),
+      ['addEventListener', 'matches', 'querySelector'],
+    );
+  });
+
   test('accepts imported and local Context.Provider and Context.Consumer', async () => {
     const res = await checkJsx(`
       import React, { createContext } from 'react';

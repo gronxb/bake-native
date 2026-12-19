@@ -21,6 +21,7 @@ extension BakeNativeRootView {
       return (container, scrim)
     }
     let container = BakeOverlayContainerView()
+    observeActivePress(in: container, surface: .page)
     container.backgroundColor = .clear
     container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     container.accessibilityViewIsModal = true
@@ -389,6 +390,7 @@ extension BakeNativeRootView {
 
     let sheetVC = presentedSheetVC ?? {
       let vc = BakeSheetViewController()
+      observeActivePress(in: vc.view, surface: .sheet)
       vc.onUserDismiss = { [weak self, weak sheetView] in
         guard let self else { return }
         sheetView?.isHidden = true
@@ -460,6 +462,7 @@ extension BakeNativeRootView {
           self?.dispatchCloseRequest()
         }
         presentedModalVC = vc
+        observeActivePress(in: vc.view, surface: .modal)
         return vc
       }()
       modalVC.loadViewIfNeeded()

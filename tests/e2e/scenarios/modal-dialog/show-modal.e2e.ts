@@ -44,6 +44,23 @@ async function readSheetFrame(screen: Fixtures['screen']): Promise<Frame> {
 }
 
 test(
+  'pressing a button activates its presented dialog and releases it before pointerup',
+  { tags: scenarioTags('modal-dialog') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    for (const kind of ['full', 'sheet']) {
+      await screen.getByRole('button', kind === 'full' ? 'Open full modal' : 'Open sheet').tap();
+      const label = `Measure ${kind}`;
+      await expect(screen.getByText(`${label} heights 0/0`)).toBeVisible();
+      await screen.getByRole('button', label).tap();
+      await expect(screen.getByText(`${label} heights 44/34`)).toBeVisible();
+      await screen.getByRole('button', `Close ${kind}`).tap();
+      await expect(screen.getByText(`${label} heights 44/34`)).toBeHidden();
+    }
+  },
+);
+
+test(
   'showModal() covers the full viewport and close() records returnValue',
   { tags: scenarioTags('modal-dialog') },
   async ({ app, device, platform, screen }: Fixtures) => {

@@ -66,6 +66,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScreenParams();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize();
     fn Java_com_bakenative_BakeNativeRootView_nativeSettlePromise();
     fn Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate();
@@ -135,6 +136,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeSetScreenParams", c"(JLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSetScreenParams),
             (c"nativeSetScrollOffset", c"(JFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset),
             (c"nativeSetStylesheet", c"(JLjava/lang/String;Ljava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet),
+            (c"nativeSetTouchActive", c"(JFFI)Z", Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive),
             (c"nativeSetViewIntrinsicSize", c"(JLandroid/view/View;FF)V", Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize),
             (c"nativeSettlePromise", c"(JJZLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSettlePromise),
             (c"nativeStartHermesAndHydrate", c"(J[BFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate),

@@ -353,6 +353,7 @@ extension BakeNativeRootView {
   private func ensureFixedOverlayContainer(in hostContainer: UIView) -> UIView {
     let container = fixedOverlayContainer ?? {
       let v = BakePassThroughContainerView()
+      observeActivePress(in: v, surface: .page)
       v.backgroundColor = .clear
       v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       let dismissKb = BakeDismissKeyboardTapGesture { [weak v] _ in

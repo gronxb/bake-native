@@ -151,6 +151,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     internal val devState = RootDevState()
     internal val imeState = RootImeState(tapTouchSlopPx)
+    internal val activePress = BakeActivePress(tapTouchSlopPx, commit = {
+        val h = nativeHandle
+        if (h != 0L) {
+            jniCommit(h, viewportWDp, viewportHDp, density)
+            onAfterNativeMutation()
+        }
+    }) { x, y, surface ->
+        val h = nativeHandle
+        h != 0L && nativeSetTouchActive(h, x, y, surface?.code ?: 0)
+    }
     internal val modalState = ModalOverlayState()
     internal val sheetState = SheetOverlayState()
     internal var decorOuterScrimView: BakeDecorOuterScrimView? = null
@@ -396,6 +406,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         scrimView.translationZ = 1000f * density
         addView(scrimView)
         host.onDispatchEventFlags = { nodePtr, type, payload, extra ->
+            if (type == "pointerdown") activePress.flushDown()
             val h = nativeHandle
             if (h != 0L) {
                 if (!hermesStarted) {
@@ -725,6 +736,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private external fun nativeClearModalViewport(handle: Long)
     private external fun nativeDismissTopOverlay(handle: Long): Boolean
     private external fun nativeLightDismissAt(handle: Long, xDp: Float, yDp: Float): Boolean
+    private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, surface: Int): Boolean
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
     private external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)

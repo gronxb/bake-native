@@ -190,7 +190,7 @@ fn match_from<E: CssElement>(sel: &ComplexSelector, idx: usize, el: &El<E>) -> b
     }
 }
 
-fn matches_compound<E: CssElement>(c: &Compound, el: &El<E>) -> bool {
+pub(crate) fn matches_compound<E: CssElement>(c: &Compound, el: &El<E>) -> bool {
     if c.never_matches {
         return false;
     }

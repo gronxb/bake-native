@@ -16,6 +16,21 @@ use super::instance::AndroidDirectInstance;
 use super::jsi_bridge::jobject_to_jsi_value;
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive(
+    _env: JNIEnv<'_>,
+    _thiz: JClass<'_>,
+    handle: jlong,
+    x: f32,
+    y: f32,
+    surface: jint,
+) -> jboolean {
+    let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
+        return JNI_FALSE;
+    };
+    u8::from(inst.doc.set_host_touch_active(x, y, surface as u8))
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput<'local>(
     mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,

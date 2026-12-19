@@ -252,23 +252,27 @@ function reference(node, scope, seen = new Set()) {
 
 // Follow static style objects, their conditional/array composition and StyleSheet.create keys.
 // Dynamic leaf values are legal: native hosts can update a value of a known supported property.
-function alternatives(node, scope, seen = new Set(), expandArrays = true) {
+function alternatives(node, scope, seen = new Set(), expandArrays = true, includeAbsent = false) {
   const { values } = scope.at(node);
   if (!node || seen.has(node)) return [null];
   const next = new Set(seen).add(node);
-  const choices = (child) => alternatives(child, scope, next, expandArrays);
+  const choices = (child) => alternatives(child, scope, next, expandArrays, includeAbsent);
   if (['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression'].includes(node.type))
     return choices(node.expression);
   if (node.type === 'Identifier' && values.has(node.name)) return choices(values.get(node.name));
   if (node.type === 'ConditionalExpression') return [...choices(node.consequent), ...choices(node.alternate)];
-  if (node.type === 'LogicalExpression')
-    return node.operator === '&&' ? choices(node.right) : [...choices(node.left), ...choices(node.right)];
+  if (node.type === 'LogicalExpression') {
+    // A falsy spread preserves earlier handlers, even when reached through a field or hook.
+    if (node.operator === '&&') return includeAbsent ? [null, ...choices(node.right)] : choices(node.right);
+    return [...choices(node.left), ...choices(node.right)];
+  }
   if (expandArrays && node.type === 'ArrayExpression') return node.elements.flatMap(choices);
   if (node.type === 'CallExpression') {
     const api = reference(node.callee, scope);
     if (isReactModule(api?.module) && ['StyleSheet.flatten', 'StyleSheet.compose'].includes(api.name)) {
       return node.arguments.flatMap(choices);
     }
+    if (api?.module === 'react' && api.name === 'useCallback') return choices(node.arguments[0]);
     if (api?.module === 'react' && api.name === 'useMemo') {
       const fn = node.arguments[0];
       if (fn?.type === 'ArrowFunctionExpression' || fn?.type === 'FunctionExpression') {
@@ -280,15 +284,7 @@ function alternatives(node, scope, seen = new Set(), expandArrays = true) {
             returns.push(cur);
             return;
           }
-          if (
-            cur.type === 'FunctionDeclaration' ||
-            cur.type === 'FunctionExpression' ||
-            cur.type === 'ArrowFunctionExpression' ||
-            cur.type === 'ClassDeclaration' ||
-            cur.type === 'ClassExpression'
-          ) {
-            return;
-          }
+          if (/^(ArrowFunctionExpression|(Function|Class)(Declaration|Expression))$/.test(cur.type)) return;
           for (const child of Object.values<any>(cur)) {
             if (Array.isArray(child)) {
               for (const item of child) collectReturns(item);
@@ -298,9 +294,8 @@ function alternatives(node, scope, seen = new Set(), expandArrays = true) {
           }
         };
         collectReturns(fn.body);
-        if (returns.length > 0) {
-          return returns.flatMap((r) => (r.argument ? choices(r.argument) : [null]));
-        }
+        if (includeAbsent && fn.body.body.at(-1)?.type !== 'ReturnStatement') returns.push({ argument: null });
+        if (returns.length) return returns.flatMap((r) => (r.argument ? choices(r.argument) : [null]));
       }
     }
   }
@@ -376,7 +371,7 @@ function checkSource(
     result.errors.push({ ...loc(file, source, node.start), id, subject, message });
   const native = target !== 'web',
     apple = target === 'ios' || target === 'mac';
-  const hostRefs: any[] = [];
+  const hostProps: any[] = [];
   function checkStyle(node, component, at) {
     for (const val of alternatives(node, scope)) {
       if (val?.type === 'Literal' && !val.value) continue;
@@ -607,7 +602,6 @@ function checkSource(
             }
         }
       } else if (intrinsic && key !== 'children') {
-        if (key === 'ref' && value?.type === 'Identifier') hostRefs.push(value);
         const prop = key === 'className' ? 'class' : key;
         props.push([prop, typeof v === 'string' ? v : null]);
         if (/^on[A-Z]/.test(key)) {
@@ -619,6 +613,11 @@ function checkSource(
       if (key === 'style' && (primitive || (intrinsic && native))) checkStyle(value, primitive ? name : null, at);
     }
     if (intrinsic) {
+      if (handlers.length || attributes.some((a) => !a.name || a.name === 'ref'))
+        hostProps.push({
+          attrs: attributes,
+          expand: (value) => alternatives(value, index, new Set(), false, true),
+        });
       if (VIEW_ELEMENTS.has(name)) result.views.add(name);
       for (const i of checkElement(name, props, handlers, target)) {
         const at = attributes.find((a) => a.name === i.subject)?.node ?? tagNode;
@@ -759,12 +758,9 @@ function checkSource(
       }
     } else checkTag(tag, attrs, n);
   });
-  if (native && hostRefs.length) {
-    for (const i of elementRefIssues(program, new Set(), hostRefs)) {
-      if (live(i.start, i.start + 1)) {
-        result.errors.push({ ...loc(file, source, i.start), id: i.id, subject: i.subject, message: i.message });
-      }
-    }
+  if (native && hostProps.length) {
+    for (const i of elementRefIssues(program, new Set(), [], undefined, undefined, hostProps))
+      if (live(i.start, i.start + 1)) report(i, i.id, i.message, i.subject);
   }
 }
 

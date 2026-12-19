@@ -145,6 +145,15 @@ impl Doc {
             return;
         }
         let old_parent = (*child).parent;
+        // A move of the pressed subtree changes the :active ancestors. Drop the old chain
+        // before unlinking and rebuild it against the new parent below.
+        let active = self.input.active;
+        let move_active = old_parent != parent
+            && !active.is_null()
+            && (*child).element_state.contains(bake_css::ElementState::ACTIVE);
+        if move_active {
+            self.input.set_active(std::ptr::null_mut());
+        }
         if !old_parent.is_null() {
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
                 (*old_parent).children.remove(pos);
@@ -159,6 +168,9 @@ impl Doc {
             (*child).attached_to_tree = true;
         }
         (*child).parent = parent;
+        if move_active {
+            self.input.set_active(active);
+        }
         // A part moved out of a collapsed-border table paints its own border again (a table it
         // moves into gives it the table's lines when it is applied).
         crate::table::forget_lines(child);

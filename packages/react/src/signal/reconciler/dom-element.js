@@ -1,6 +1,6 @@
 // Public DOM-like element wrapper exposed to refs and synthetic event targets.
 
-import { composeBakeTransformMatrix } from '@bake-native/core/host';
+import { composeBakeTransformMatrix, NativeListenerList } from '@bake-native/core/host';
 import { REF_EVENT_MASK } from './constants.js';
 import { computeRefListenerMask } from './handlers.js';
 
@@ -80,6 +80,15 @@ export function normalizeRefListenerKey(type, options) {
 export function createDomElement(handle, ctx) {
   const { state, getBn, scheduleHydrationCommit } = ctx;
   const meta = state.getMeta(handle);
+  function updateRefMask() {
+    const bn = getBn();
+    const nextMask = (meta.propHandlerMask || 0) | computeRefListenerMask(meta);
+    if (nextMask !== meta.handlerMask) {
+      bn.handlers(handle, nextMask);
+      meta.handlerMask = nextMask;
+      scheduleHydrationCommit(bn);
+    }
+  }
   const el = {
     handle,
     nodeType: 1,
@@ -283,55 +292,27 @@ export function createDomElement(handle, ctx) {
         err.code = 'E_UNSUPPORTED';
         throw err;
       }
-      if (!meta.refListeners) meta.refListeners = new Map();
-      let set = meta.refListeners.get(key);
-      if (!set) {
-        set = new Set();
-        meta.refListeners.set(key, set);
+      // Resolve option getters before selecting a list they might remove.
+      const registration = { once: options?.once, signal: options?.signal };
+      const existing = meta.refListeners?.get(key);
+      if (existing) {
+        existing.add(fn, registration);
+        return;
       }
-      if (options?.once) {
-        const once = function (event) {
-          el.removeEventListener(type, once, options);
-          return typeof fn === 'function' ? fn.call(this, event) : fn.handleEvent(event);
-        };
-        once.__bakeOnceOf = fn;
-        set.add(once);
-      } else {
-        set.add(fn);
-      }
-      const bn = getBn();
-      state.ensureKey(bn, handle, meta);
-      const nextMask = (meta.propHandlerMask || 0) | computeRefListenerMask(meta);
-      if (nextMask !== meta.handlerMask) {
-        bn.handlers(handle, nextMask);
-        meta.handlerMask = nextMask;
-        scheduleHydrationCommit(bn);
-      }
+      const list = new NativeListenerList(() => {
+        meta.refListeners.delete(key);
+        if (!meta.refListeners.size) meta.refListeners = null;
+        updateRefMask();
+      });
+      if (!list.add(fn, registration)) return;
+      (meta.refListeners ??= new Map()).set(key, list);
+      state.ensureKey(getBn(), handle, meta);
+      updateRefMask();
     },
     removeEventListener(type, fn, options) {
       if (!meta.refListeners) return;
       const { key } = normalizeRefListenerKey(type, options);
-      const set = meta.refListeners.get(key);
-      if (!set) return;
-      if (!set.delete(fn)) {
-        for (const f of set) {
-          if (f.__bakeOnceOf === fn) {
-            set.delete(f);
-            break;
-          }
-        }
-      }
-      if (set.size === 0) {
-        meta.refListeners.delete(key);
-        if (meta.refListeners.size === 0) meta.refListeners = null;
-        const bn = getBn();
-        const nextMask = (meta.propHandlerMask || 0) | computeRefListenerMask(meta);
-        if (nextMask !== meta.handlerMask) {
-          bn.handlers(handle, nextMask);
-          meta.handlerMask = nextMask;
-          scheduleHydrationCommit(bn);
-        }
-      }
+      meta.refListeners.get(key)?.remove(fn);
     },
   };
   return el;
