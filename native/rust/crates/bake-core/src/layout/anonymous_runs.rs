@@ -204,7 +204,9 @@ impl TaffyLayout {
     pub(super) fn clear_block_runs(&mut self, target: LayoutNodeId) -> Option<Vec<LayoutNodeId>> {
         let br = self.block_runs.remove(&target)?;
         for oid in br.omitted {
-            self.omitted_children.remove(&oid);
+            if self.omitted_children.get(&oid) == Some(&target) {
+                self.omitted_children.remove(&oid);
+            }
         }
         for anon in br.anon_boxes {
             let _ = self.tree.set_children(anon, &[]);
@@ -217,7 +219,9 @@ impl TaffyLayout {
     /// Keep `BlockRuns` synchronized whenever a child is detached or removed:
     /// (a) child inside an anonymous inline-run box,
     /// (b) direct child of a `block_runs` owner (block sibling, solo inline, out-of-flow modal),
-    /// (c) omitted collapsible whitespace child (`tree.parent(child)` is `None`).
+    /// (c) omitted collapsible whitespace child (`omitted_children`),
+    /// (d) deferred-reattach child (e.g. an open modal whose `tree.parent(child)` is `None`
+    ///     while still recorded in its DOM parent's `BlockRuns::children`, mirroring `fieldset_of`).
     pub(super) fn on_child_detached_from_runs(&mut self, child: LayoutNodeId) {
         if let Some(owner) = self.omitted_children.remove(&child) {
             if let Some(br) = self.block_runs.get_mut(&owner) {
@@ -227,19 +231,44 @@ impl TaffyLayout {
             }
             return;
         }
-        let Some(parent) = self.tree.parent(child) else {
-            return;
-        };
-        let owner = if self.block_runs.contains_key(&parent) {
-            parent
-        } else if let Some(&mapped) = self.content_boxes.get(&parent) {
-            mapped
-        } else {
-            return;
-        };
-        if let Some(br) = self.block_runs.get_mut(&owner) {
-            br.children.retain(|&c| c != child);
-            self.mark_runs_stale(owner);
+        if let Some(parent) = self.tree.parent(child) {
+            let owner = if self.block_runs.contains_key(&parent) {
+                Some(parent)
+            } else {
+                self.content_boxes.get(&parent).copied()
+            };
+            if let Some(owner) = owner {
+                if let Some(br) = self.block_runs.get_mut(&owner) {
+                    br.children.retain(|&c| c != child);
+                    self.mark_runs_stale(owner);
+                    return;
+                }
+            }
+        }
+        // Fallback for deferred-reattach children (e.g. modal detached after `set_children`
+        // recorded it in `br.children` without re-attaching it to `self.tree` yet).
+        if let Some(&cptr) = self.tree.get_node_context(child) {
+            if !cptr.is_null() {
+                // SAFETY: a live node's parent is live or null.
+                let dom_parent = unsafe { (*cptr).parent };
+                if !dom_parent.is_null() {
+                    let parent_lid = unsafe { (*dom_parent).layout_id };
+                    let candidates = [
+                        Some(parent_lid),
+                        self.cells.get(&parent_lid).copied(),
+                        self.fieldsets.get(&parent_lid).map(|f| f.content),
+                    ];
+                    for cand in candidates.into_iter().flatten() {
+                        if let Some(br) = self.block_runs.get_mut(&cand) {
+                            if br.children.contains(&child) {
+                                br.children.retain(|&c| c != child);
+                                self.mark_runs_stale(cand);
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

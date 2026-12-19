@@ -389,6 +389,35 @@ impl LayoutEngine for TaffyLayout {
                     } else {
                         DISPLAY_BLOCK
                     };
+                    // Taffy has no `Display::Contents`: mirror the effective layout parent's
+                    // formatting model so children inside `display: contents` honor `justify_self`
+                    // under block parents and flex row/wrap/gap under flex parents.
+                    if style.display == DISPLAY_CONTENTS && !layout_parent.is_null() {
+                        match parent_display {
+                            DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK => {
+                                ts.display = Display::Block;
+                            }
+                            DISPLAY_FLEX | DISPLAY_INLINE_FLEX => {
+                                let parent_ts = to_taffy_style(
+                                    &(*layout_parent).computed,
+                                    (*layout_parent).css_computed.as_deref(),
+                                    (*layout_parent).is_root,
+                                    false,
+                                    InlineRole::None,
+                                    w,
+                                    h,
+                                );
+                                ts.display = Display::Flex;
+                                ts.flex_direction = parent_ts.flex_direction;
+                                ts.flex_wrap = parent_ts.flex_wrap;
+                                ts.align_items = parent_ts.align_items;
+                                ts.align_content = parent_ts.align_content;
+                                ts.justify_content = parent_ts.justify_content;
+                                ts.gap = parent_ts.gap;
+                            }
+                            _ => {}
+                        }
+                    }
                     if !layout_parent.is_null() && parent_display == DISPLAY_GRID {
                         ts.justify_self = justify_self_to_taffy(style.justify_self, parent_rtl);
                     } else {

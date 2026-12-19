@@ -437,7 +437,7 @@ fn mixed_block_modal_parent_preserves_inline_run_offset_under_modal_viewport() {
              .box { display: block; width: 320px; padding: 8px; box-sizing: border-box; }
              .blk { display: block; height: 40px; }
              .btn { display: inline-flex; align-items: center; width: 60px; height: 24px; border: 0; padding: 0; }
-             .full-modal { position: fixed; inset: 0; margin: 0; border: 0; padding: 0; width: auto; height: auto; max-width: none; max-height: none; }",
+             .full-modal { position: fixed; inset: 0; margin: 0; border: 0; padding: 0; width: 390px; height: 1200px; max-width: none; max-height: none; }",
         );
         let doc_ptr: *mut Doc = &mut *doc;
         let root = doc.root;
@@ -466,11 +466,17 @@ fn mixed_block_modal_parent_preserves_inline_run_offset_under_modal_viewport() {
             (mf.x - 0.0).abs() < 0.5
                 && (mf.y - 0.0).abs() < 0.5
                 && (mf.w - 390.0).abs() < 0.5
-                && (mf.h - 844.0).abs() < 0.5,
-            "open modal must still lay out against modal viewport (390x844), got {mf:?}"
+                && (mf.h - 1200.0).abs() < 0.5,
+            "open modal must still lay out against modal viewport (390x1200), got {mf:?}"
+        );
+        let content_h_1 = doc.content_height();
+        assert!(
+            content_h_1 < 800.0,
+            "commit #1 page content_height must not be polluted by detached 1200px modal: {content_h_1}"
         );
 
-        // Second commit after mutating inline text must remain stable.
+        // Second commit after mutating inline text must keep inline run at y>=48 AND must NOT
+        // re-attach the detached 1200px modal into the page tree.
         doc.set_text(s1, "Gamma");
         doc.commit(390.0, 700.0);
         let r_s1_2 = rect_in(s1, bx);
@@ -478,6 +484,11 @@ fn mixed_block_modal_parent_preserves_inline_run_offset_under_modal_viewport() {
         assert!(
             r_s1_2[1] >= 48.0 - 0.5 && r_btn_2[1] >= 48.0 - 0.5 && r_btn_2[0] > r_s1_2[0],
             "subsequent commit with open modal must keep inline run at y>=48: s1={r_s1_2:?} btn={r_btn_2:?}"
+        );
+        let content_h_2 = doc.content_height();
+        assert!(
+            content_h_2 < 800.0,
+            "commit #2 page content_height must not be polluted by detached 1200px modal: {content_h_2}"
         );
     }
 }
@@ -644,6 +655,37 @@ fn dynamic_rtl_start_left_and_display_contents_propagate_parent_text_align() {
             (rect_in(contents_btn, parent)[0] - 240.0).abs() < 0.5,
             "dynamic parent-right through display:contents aligns right (x=240): {:?}",
             rect_in(contents_btn, parent)
+        );
+    }
+}
+
+/// Regression: `display: contents` inside a `display: flex` (row) parent must preserve horizontal
+/// flex-row layout (and gap) instead of stacking children vertically like a block box.
+#[test]
+fn display_contents_inside_flex_row_parent_lays_out_children_horizontally() {
+    unsafe {
+        let mut doc = doc_with(
+            "body { margin: 0 }
+             .flex-row { display: flex; flex-direction: row; gap: 8px; width: 300px; }
+             .contents { display: contents; }
+             .item { width: 40px; height: 20px; }",
+        );
+        let root = doc.root;
+        let row = el(&mut doc, root, Tag::Div, "flex-row");
+        let wrap = el(&mut doc, row, Tag::Div, "contents");
+        let a = el(&mut doc, wrap, Tag::Div, "item");
+        let b = el(&mut doc, wrap, Tag::Div, "item");
+
+        doc.commit(390.0, 844.0);
+        let ra = rect_in(a, row);
+        let rb = rect_in(b, row);
+        assert!(
+            (ra[0] - 0.0).abs() < 0.5 && (rb[0] - 48.0).abs() < 0.5,
+            "display:contents children inside flex row (gap: 8px) must sit side-by-side at x=0 and x=48: a={ra:?} b={rb:?}"
+        );
+        assert!(
+            (ra[1] - rb[1]).abs() < 0.5,
+            "display:contents children inside flex row must share the same y: a={ra:?} b={rb:?}"
         );
     }
 }
