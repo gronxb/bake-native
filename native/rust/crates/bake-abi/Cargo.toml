@@ -14,6 +14,8 @@ hermes = ["dep:bake-jsi"]
 
 [dependencies]
 bake-core = { path = "../bake-core" }
+bake-host = { path = "../bake-host" }
+bake-services = { path = "../bake-services" }
 bake-jsi = { path = "../bake-jsi", optional = true }
 # Linked so the static library exports the bake_text_* C ABI a platform text backend installs
 # itself with (one copy of TextSystem for the engine and the backend).

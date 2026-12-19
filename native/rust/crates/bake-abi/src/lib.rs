@@ -18,3 +18,5 @@ pub mod svg;
 /// The Apple hosts' private CSS paint effects & styled text C ABI (`bake_apple_extras.h`).
 #[cfg(any(target_vendor = "apple", test))]
 pub mod apple_extras;
+pub mod vnext_host;
+pub mod prefetch;

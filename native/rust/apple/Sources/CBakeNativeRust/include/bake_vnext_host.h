@@ -1,0 +1,262 @@
+#ifndef BAKE_VNEXT_HOST_H
+#define BAKE_VNEXT_HOST_H
+
+#include "bake_core.h"
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Mirrors bake-host. Payload pointers and their nested slices are borrowed only
+ * during the callback. Strings are UTF-8, with byte lengths and no terminator. */
+typedef uint8_t BakeHostNodeKind;
+#define BAKE_HOST_VIEW 0u
+#define BAKE_HOST_TEXT 1u
+#define BAKE_HOST_IMAGE 2u
+#define BAKE_HOST_SCROLL_VIEW 3u
+#define BAKE_HOST_LIST 4u
+#define BAKE_HOST_TEXT_INPUT 5u
+#define BAKE_HOST_SWITCH 6u
+#define BAKE_HOST_SLIDER 7u
+#define BAKE_HOST_ACTIVITY_INDICATOR 8u
+#define BAKE_HOST_MODAL 9u
+#define BAKE_HOST_SVG 10u
+#define BAKE_HOST_WEB_VIEW 11u
+#define BAKE_HOST_CUSTOM 12u
+#define BAKE_HOST_ROOT 13u
+
+typedef bake_transform2d BakeTransform2D;
+typedef bake_shadow_spec BakeShadowSpec;
+typedef bake_gradient_spec BakeGradientSpec;
+typedef bake_sticky_constraint BakeStickyConstraint;
+
+typedef struct BakeHostSize {
+  float width, height;
+} BakeHostSize;
+
+typedef struct BakeResolvedVisual {
+  uint32_t bg_argb;
+  float radius[4];
+  uint8_t border_curve;
+  float border_width, border_widths[4];
+  uint32_t border_argb, border_colors[4];
+  uint8_t border_style;
+  float opacity;
+  BakeShadowSpec shadow;
+  BakeGradientSpec gradient;
+  bool overflow_clip;
+  int32_t z_index;
+  float filter_blur, backdrop_blur;
+  uint8_t background_clip;
+} BakeResolvedVisual;
+
+typedef struct BakeResolvedTextRun {
+  const uint8_t *text_ptr;
+  size_t text_len;
+  const uint8_t *font_family_ptr;
+  size_t font_family_len;
+  uint32_t argb;
+  float font_size;
+  uint16_t weight;
+  uint8_t italic, text_decoration;
+  float letter_spacing, line_height;
+} BakeResolvedTextRun;
+
+typedef struct BakeResolvedTextRuns {
+  const BakeResolvedTextRun *runs_ptr;
+  size_t runs_len;
+  uint8_t max_lines, text_align, text_overflow, direction, text_transform;
+  float insets[4];
+} BakeResolvedTextRuns;
+
+typedef struct BakeResolvedImage {
+  const uint8_t *src_ptr;
+  size_t src_len;
+  uint8_t object_fit;
+  float pos_x_pct, pos_x_px, pos_y_pct, pos_y_px;
+  float insets[4];
+} BakeResolvedImage;
+
+typedef uint8_t BakeControlKind;
+#define BAKE_HOST_CONTROL_NONE 0u
+#define BAKE_HOST_CONTROL_TEXT_INPUT 1u
+#define BAKE_HOST_CONTROL_SWITCH 2u
+#define BAKE_HOST_CONTROL_SLIDER 3u
+#define BAKE_HOST_CONTROL_ACTIVITY_INDICATOR 4u
+#define BAKE_HOST_CONTROL_MODAL 5u
+
+typedef struct BakeControlPatch {
+  BakeControlKind kind;
+  const uint8_t *value_ptr;
+  size_t value_len;
+  const uint8_t *placeholder_ptr;
+  size_t placeholder_len;
+  uint32_t placeholder_argb;
+  uint8_t checked, disabled, read_only, secure, multiline;
+  double numeric_value, min, max, step;
+} BakeControlPatch;
+
+typedef struct BakeCustomPayload {
+  uint32_t custom_type_id;
+  const uint8_t *utf8_ptr;
+  size_t utf8_len;
+  const float *floats_ptr;
+  size_t floats_len;
+  uint32_t accent_argb;
+} BakeCustomPayload;
+
+typedef struct BakeListConfig {
+  uint32_t item_count;
+  float item_height;
+  uint8_t horizontal;
+  uint32_t flags;
+} BakeListConfig;
+
+typedef struct BakeResolvedA11y {
+  uint8_t role, heading_level;
+  uint32_t flags;
+  const uint8_t *label_ptr;
+  size_t label_len;
+  const uint8_t *value_ptr;
+  size_t value_len;
+  const uint8_t *test_id_ptr;
+  size_t test_id_len;
+  const uint8_t *hint_ptr;
+  size_t hint_len;
+} BakeResolvedA11y;
+
+typedef struct BakeTextMeasureReq {
+  const uint8_t *text_ptr;
+  size_t text_len;
+  const uint8_t *font_family_ptr;
+  size_t font_family_len;
+  float font_size;
+  uint16_t weight;
+  uint8_t italic, max_lines;
+  float max_width, letter_spacing, line_height;
+} BakeTextMeasureReq;
+
+typedef struct BakeHttpReq {
+  uint64_t request_id;
+  const uint8_t *method_ptr;
+  size_t method_len;
+  const uint8_t *url_ptr;
+  size_t url_len;
+  const uint8_t *headers_json_ptr;
+  size_t headers_json_len;
+  const uint8_t *body_ptr;
+  size_t body_len;
+  uint32_t timeout_ms;
+  uint8_t allow_http;
+} BakeHttpReq;
+
+typedef struct BakeModuleCall {
+  uint64_t call_id;
+  const uint8_t *module_ptr;
+  size_t module_len;
+  const uint8_t *method_ptr;
+  size_t method_len;
+  const uint8_t *args_json_ptr;
+  size_t args_json_len;
+} BakeModuleCall;
+
+typedef struct BakeCHostVTable {
+  void *ctx;
+  void *(*create_view)(void *, BakeHostNodeKind, uint32_t custom_type);
+  void (*release_view)(void *, void *);
+  void (*insert_child)(void *, void *parent, void *child, uint32_t index);
+  void (*remove_child)(void *, void *parent, void *child);
+  void (*set_frame)(void *, void *, float x, float y, float w, float h);
+  void (*set_visual)(void *, void *, const BakeResolvedVisual *);
+  void (*set_transform)(void *, void *, const BakeTransform2D *, float ox, float oy);
+  void (*set_text)(void *, void *, const BakeResolvedTextRuns *);
+  void (*set_image)(void *, void *, const BakeResolvedImage *);
+  void (*set_control)(void *, void *, const BakeControlPatch *);
+  void (*set_custom)(void *, void *, const BakeCustomPayload *);
+  void (*set_sticky)(void *, void *, const BakeStickyConstraint *); /* NULL clears */
+  void (*set_scroll_to)(void *, void *, float x, float y, uint8_t animated);
+  void (*set_transform_direct)(void *, void *, const BakeTransform2D *, float ox, float oy);
+  void (*set_opacity_direct)(void *, void *, float opacity);
+  void (*set_list_config)(void *, void *, const BakeListConfig *);
+  void (*list_scroll_to)(void *, void *, float offset, uint8_t animated);
+  void (*set_handlers)(void *, void *, uintptr_t node_id, uint32_t mask);
+  void (*set_a11y)(void *, void *, const BakeResolvedA11y *);
+  void (*set_focus)(void *, void *, uint8_t focused);
+  void (*on_commit_end)(void *);
+  BakeHostSize (*measure_text)(void *, const BakeTextMeasureReq *);
+  void (*request_frame)(void *);
+  void (*start_http)(void *, const BakeHttpReq *);
+  void (*invoke_module)(void *, const BakeModuleCall *);
+} BakeCHostVTable;
+
+/* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed
+ * root view alive through free. Use nodes only with their owning vNext doc,
+ * never with legacy bake_node_* functions. Origins are percentages. */
+typedef struct BakeVNextDoc BakeVNextDoc;
+BakeVNextDoc *bake_vnext_doc_new(const BakeCHostVTable *, void *root_view);
+void bake_vnext_doc_free(BakeVNextDoc *);
+bake_node *bake_vnext_doc_root(BakeVNextDoc *);
+bake_commit_stats bake_vnext_doc_commit(BakeVNextDoc *, float w, float h);
+int32_t bake_vnext_doc_load_baked(BakeVNextDoc *, const uint8_t *, size_t);
+void bake_vnext_doc_set_environment(BakeVNextDoc *, uint8_t dark, float dpr, uint8_t rtl,
+                                    const char *locale, size_t locale_len);
+void bake_vnext_doc_invalidate_font_metrics(BakeVNextDoc *);
+void bake_vnext_node_set_transform_direct(BakeVNextDoc *, bake_node *, const BakeTransform2D *,
+                                          float ox, float oy);
+void bake_vnext_node_set_opacity_direct(BakeVNextDoc *, bake_node *, float opacity);
+void bake_vnext_node_list_scroll_to(BakeVNextDoc *, bake_node *, float offset, uint8_t animated);
+
+/* The store copies all inputs. Callbacks are synchronous, non-reentrant, and
+ * borrow their data until return. Serialize access and invalidate before free
+ * to abort active transports and notify attached streams. */
+typedef struct BakePrefetchStoreHandle BakePrefetchStoreHandle;
+typedef struct BakePrefetchBytes {
+  const uint8_t *ptr;
+  size_t len;
+} BakePrefetchBytes;
+typedef struct BakePrefetchHeader {
+  BakePrefetchBytes name, value;
+} BakePrefetchHeader;
+typedef struct BakePrefetchHeaders {
+  const BakePrefetchHeader *ptr;
+  size_t len;
+} BakePrefetchHeaders;
+typedef struct BakePrefetchRequest {
+  BakePrefetchBytes method, canonical_url, credentials, body;
+  BakePrefetchHeaders declared, injected, refreshed;
+  uint64_t ttl_ms;
+} BakePrefetchRequest;
+typedef struct BakePrefetchHead {
+  int32_t status;
+  BakePrefetchHeaders headers;
+  BakePrefetchBytes final_url;
+  uint8_t redirected;
+} BakePrefetchHead;
+typedef struct BakePrefetchCallbacks {
+  void *ctx;
+  void (*head)(void *, uint32_t stream, const BakePrefetchHead *);
+  void (*chunk)(void *, uint32_t stream, BakePrefetchBytes);
+  void (*end)(void *, uint32_t stream);
+  void (*error)(void *, uint32_t stream, BakePrefetchBytes);
+  void (*abort)(void *, uint64_t id);
+} BakePrefetchCallbacks;
+
+BakePrefetchStoreHandle *bake_prefetch_store_new(const BakePrefetchCallbacks *);
+void bake_prefetch_store_free(BakePrefetchStoreHandle *);
+/* Returns a transport ID or zero for invalid input. */
+uint64_t bake_prefetch_store_start(BakePrefetchStoreHandle *, const BakePrefetchRequest *);
+/* 0 miss, 1 replayed, 2 attached. Supply the requesting stream's headers in declared. */
+uint8_t bake_prefetch_store_claim(BakePrefetchStoreHandle *, const BakePrefetchRequest *, uint32_t stream);
+/* Returns the transport ID to cancel, or zero. */
+uint64_t bake_prefetch_store_cancel_stream(BakePrefetchStoreHandle *, uint32_t stream);
+void bake_prefetch_store_on_head(BakePrefetchStoreHandle *, uint64_t, const BakePrefetchHead *);
+void bake_prefetch_store_on_chunk(BakePrefetchStoreHandle *, uint64_t, const uint8_t *, size_t);
+void bake_prefetch_store_on_complete(BakePrefetchStoreHandle *, uint64_t);
+void bake_prefetch_store_on_error(BakePrefetchStoreHandle *, uint64_t, BakePrefetchBytes);
+void bake_prefetch_store_invalidate_all(BakePrefetchStoreHandle *);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
