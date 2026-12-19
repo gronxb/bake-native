@@ -251,7 +251,7 @@ impl Doc {
                 meta.argb = (*node).computed.inherited.color;
                 (*node).applied.text_meta = Some(meta);
                 if let Some(f) = self.host.set_text {
-                    let s = apply_text_transform(text, meta.text_transform);
+                    let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
                     f(self.host.ctx, (*node).view, s.as_ptr(), s.len(), &meta);
                 }
                 (*node).dirty &= !DIRTY_TEXT;

@@ -322,8 +322,11 @@ pub(super) unsafe fn collect_ifc_subtree_nodes(container: *mut Node, out: &mut V
     }
 }
 
-pub(super) unsafe fn zero_omitted_ifc_subtree(node: *mut Node) {
-    if node.is_null() || (*node).removed {
+pub(super) unsafe fn zero_omitted_ifc_subtree(
+    node: *mut Node,
+    placed: &std::collections::HashMap<*mut Node, (f32, f32, f32, f32)>,
+) {
+    if node.is_null() || (*node).removed || placed.contains_key(&node) {
         return;
     }
     (*node).ifc_frame = Some(Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 });
@@ -347,7 +350,7 @@ pub(super) unsafe fn zero_omitted_ifc_subtree(node: *mut Node) {
             && (*c).computed.display != DISPLAY_NONE
             && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
         {
-            zero_omitted_ifc_subtree(c);
+            zero_omitted_ifc_subtree(c, placed);
         }
     }
 }

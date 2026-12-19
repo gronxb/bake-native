@@ -1,57 +1,6 @@
+use super::text_breaks::{split_hard_breaks, strip_trailing_hard_breaks_for_ws};
 use super::*;
 use std::cell::RefCell;
-
-/// Splits text into hard-break paragraphs on `\r\n`, `\n`, or standalone `\r`,
-/// honoring CSS Text 3 §4.1.3 trailing-break semantics (`"a\n"` -> 1 line, `"a\n\n"` -> 2 lines).
-fn split_hard_breaks(s: &str) -> impl Iterator<Item = &str> {
-    let mut rest = Some(s);
-    std::iter::from_fn(move || {
-        let cur = rest?;
-        if let Some(pos) = cur.find(['\n', '\r']) {
-            let line = &cur[..pos];
-            let next_start =
-                if cur.as_bytes()[pos] == b'\r' && cur.as_bytes().get(pos + 1) == Some(&b'\n') {
-                    pos + 2
-                } else {
-                    pos + 1
-                };
-            rest = if next_start < cur.len() { Some(&cur[next_start..]) } else { None };
-            Some(line)
-        } else {
-            rest = None;
-            Some(cur)
-        }
-    })
-}
-
-/// Strips trailing hard line breaks (`\r\n`, `\n`, or `\r`) from `s`, returning
-/// `(prefix_without_trailing_breaks, trailing_break_count)`.
-///
-/// CSS Text 3 §4.1.3 / Blink: a forced line break terminates its current line and opens a
-/// pending next line that is NOT materialized at the end of a block unless followed by more
-/// content or another break. Separating trailing breaks ensures every host text measurer
-/// (`bake-text`, GPUI, Android `StaticLayout`, iOS `CoreText`, and the fallback) agrees on
-/// `"Hello\n"` = 1 line, `"Hello\n\n"` = 2 lines, and `"\n"` = 1 line.
-pub(crate) fn strip_trailing_hard_breaks(s: &str) -> (&str, usize) {
-    let bytes = s.as_bytes();
-    let mut end = bytes.len();
-    let mut count = 0usize;
-    while end > 0 {
-        if bytes[end - 1] == b'\n' {
-            end -= 1;
-            if end > 0 && bytes[end - 1] == b'\r' {
-                end -= 1;
-            }
-            count += 1;
-        } else if bytes[end - 1] == b'\r' {
-            end -= 1;
-            count += 1;
-        } else {
-            break;
-        }
-    }
-    (&s[..end], count)
-}
 
 pub(super) fn node_font_families(n: &Node) -> &[String] {
     if let Some(cs) = &n.css_computed {
@@ -228,11 +177,7 @@ pub(super) unsafe fn measurer(
         let nowrap = ws == 1;
         let pre = ws == 2;
         let max_lines = if nowrap { 1 } else { n.computed.number_of_lines };
-        let (text, trailing_breaks) = if matches!(ws, 2 | 3 | 4) {
-            strip_trailing_hard_breaks(text)
-        } else {
-            (text, 0)
-        };
+        let (text, trailing_breaks) = strip_trailing_hard_breaks_for_ws(text, ws);
         if text.is_empty() && trailing_breaks > 0 {
             let line_h = resolve_single_line_h(n, node_ptr, &mut single_line_cache);
             let lines = if max_lines > 0 {
@@ -716,32 +661,5 @@ impl Doc {
             w: f.w,
             h: (lines - 1.0) * line_h + content_area + top + bottom,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn strip_trailing_hard_breaks_and_split_match_css_text_3() {
-        assert_eq!(strip_trailing_hard_breaks(""), ("", 0));
-        assert_eq!(strip_trailing_hard_breaks("Hello"), ("Hello", 0));
-        assert_eq!(strip_trailing_hard_breaks("a\nb"), ("a\nb", 0));
-        assert_eq!(strip_trailing_hard_breaks("Hello\n"), ("Hello", 1));
-        assert_eq!(strip_trailing_hard_breaks("Hello\n\n"), ("Hello", 2));
-        assert_eq!(strip_trailing_hard_breaks("Hello\r\n\r\n"), ("Hello", 2));
-        assert_eq!(strip_trailing_hard_breaks("Hello\r"), ("Hello", 1));
-        assert_eq!(strip_trailing_hard_breaks("\n"), ("", 1));
-        assert_eq!(strip_trailing_hard_breaks("\n\n"), ("", 2));
-
-        let split = |s| split_hard_breaks(s).collect::<Vec<_>>();
-        assert_eq!(split("Hello"), vec!["Hello"]);
-        assert_eq!(split("Hello\n"), vec!["Hello"]);
-        assert_eq!(split("Hello\n\n"), vec!["Hello", ""]);
-        assert_eq!(split("a\nb\nc"), vec!["a", "b", "c"]);
-        assert_eq!(split("a\r\nb\rc"), vec!["a", "b", "c"]);
-        assert_eq!(split("\n"), vec![""]);
-        assert_eq!(split("\n\n"), vec!["", ""]);
     }
 }

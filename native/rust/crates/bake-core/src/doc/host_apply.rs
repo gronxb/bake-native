@@ -528,17 +528,7 @@ impl Doc {
                             f(self.host.ctx, view, bal.as_ptr(), bal.len(), &meta);
                         } else {
                             let raw = select_label.as_deref().or((*node).text.as_deref()).unwrap_or("");
-                            let s = apply_text_transform(raw, meta.text_transform);
-                            let s = expand_tabs(
-                                s.as_ref(),
-                                (*node).computed.inherited.white_space,
-                                (*node).computed.inherited.tab_size,
-                            );
-                            let s = flex_trimmed_text(&*node, s.as_ref());
-                            let s = apply_word_break_opportunities(
-                                s,
-                                (*node).computed.inherited.word_break,
-                            );
+                            let s = text_breaks::format_host_display_text(&*node, raw, meta.text_transform);
                             f(self.host.ctx, view, s.as_ptr(), s.len(), &meta);
                         }
                         stats.host_calls += 1;

@@ -83,7 +83,9 @@ unsafe fn build_text_content(
         let raw_text = n.text.as_deref().unwrap_or("");
         let tt_mode = meta.map_or(n.computed.inherited.text_transform, |m| m.text_transform);
         let tt = apply_text_transform(raw_text, tt_mode);
-        bake_core::doc::flex_trimmed_text(n, tt.as_ref()).to_owned()
+        let trimmed = bake_core::doc::flex_trimmed_text(n, tt.as_ref());
+        bake_core::doc::strip_display_trailing_hard_break(trimmed, n.computed.inherited.white_space)
+            .to_owned()
     };
     let font_size = meta.map_or(n.computed.inherited.font_size, |m| m.font_size) * font_scale;
     let line_height = meta.map_or(n.computed.inherited.line_height, |m| m.line_height) * scale_y;
@@ -353,4 +355,62 @@ pub(super) unsafe fn has_subpixel_transform(node: *const Node, dpr: f32) -> bool
         cur = (*cur).parent;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_core::doc::HostCallbacks;
+
+    #[test]
+    fn build_text_content_strips_trailing_preserved_newline_without_mutating_dom() {
+        unsafe {
+            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            doc.set_stylesheet(
+                "test",
+                ".pw { white-space: pre-wrap; } .pl { white-space: pre-line; }",
+            );
+            let root = doc.root;
+
+            let pw1 = doc.create_node(Tag::P);
+            doc.set_attr(pw1, "class", Some("pw"));
+            doc.set_text(pw1, "Hello\n");
+            doc.insert_node(root, pw1, std::ptr::null_mut());
+
+            let pw2 = doc.create_node(Tag::P);
+            doc.set_attr(pw2, "class", Some("pw"));
+            doc.set_text(pw2, "Hello\n\n");
+            doc.insert_node(root, pw2, std::ptr::null_mut());
+
+            let pl1 = doc.create_node(Tag::P);
+            doc.set_attr(pl1, "class", Some("pl"));
+            doc.set_text(pl1, "Hello\n   ");
+            doc.insert_node(root, pl1, std::ptr::null_mut());
+
+            doc.commit(320.0, 480.0);
+
+            let PaintContent::Text { text: t_pw1, .. } =
+                build_text_content(&doc, &*pw1, 1.0, 1.0, 1.0, 0)
+            else {
+                panic!("expected Text");
+            };
+            let PaintContent::Text { text: t_pw2, .. } =
+                build_text_content(&doc, &*pw2, 1.0, 1.0, 1.0, 0)
+            else {
+                panic!("expected Text");
+            };
+            let PaintContent::Text { text: t_pl1, .. } =
+                build_text_content(&doc, &*pl1, 1.0, 1.0, 1.0, 0)
+            else {
+                panic!("expected Text");
+            };
+
+            assert_eq!(t_pw1, "Hello");
+            assert_eq!(t_pw2, "Hello\n");
+            assert_eq!(t_pl1, "Hello");
+            assert_eq!((*pw1).text.as_deref(), Some("Hello\n"));
+            assert_eq!((*pw2).text.as_deref(), Some("Hello\n\n"));
+            assert_eq!((*pl1).text.as_deref(), Some("Hello\n   "));
+        }
+    }
 }

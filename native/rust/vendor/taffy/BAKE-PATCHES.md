@@ -392,3 +392,28 @@ aligned as `baseline`, and `overflow: hidden | auto` inline boxes had shifted ba
 `[0, height]`.
 
 **Verification.** `bake-core` `tests/vertical_align_middle.rs`.
+
+## 18. Forced line breaks (`Style::flex_break_after`) in inline flex rows
+
+`src/style/mod.rs` / `src/style/flex.rs`: `Style::flex_break_after` (default `false`) and
+`FlexboxItemStyle::flex_break_after`. `src/compute/flexbox.rs`:
+
+- `split_forced_flex_lines` splits flex items into lines after each item with `break_after: true`.
+  `collect_flex_lines` calls it for `!constants.is_wrap` when any item sets `break_after`, for
+  indefinite main size, and for `AvailableSpace::MaxContent`.
+- Under `AvailableSpace::Definite` and `AvailableSpace::MinContent`, a zero-width forced break
+  (`child.break_after && child.hypothetical_outer_size.main <= 0.0`) stays on the current line to
+  terminate it rather than soft-wrapping onto a fresh empty line when the preceding item filled or
+  exceeded the available width.
+- Single-line cross-size shortcuts in `determine_hypothetical_cross_size` and `calculate_cross_size`
+  gate on `!constants.is_wrap && flex_lines.len() == 1` (`is_single_line`) so `!constants.is_wrap`
+  containers split into multiple lines by forced breaks (`white-space: pre` / `nowrap` + `<br>`)
+  with explicit `height` or `min-height` lay out subsequent lines directly below line 0 instead of
+  stretching line 0 to the container's height.
+
+**Why.** `bake-core` maps inline paragraphs and anonymous inline runs onto Taffy flex rows. `<br>`
+and preserved trailing newlines in `pre` / `pre-wrap` / `pre-line` must force a line break without
+wrapping a zero-width `<br>` onto an extra blank line after wrapped text, and without stretching
+line 0 across explicit/min heights under `white-space: pre` / `nowrap`.
+
+**Verification.** `bake-core` `tests/br_line_breaks.rs`, `tests/inline_text.rs`.

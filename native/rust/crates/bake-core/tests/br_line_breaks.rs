@@ -456,3 +456,184 @@ fn br_in_mixed_block_inline_and_flex_containers_and_dynamic_mutations() {
         assert_eq!(frame_h(dyn_pw), 24.0, "pre-wrap reverted to Hello<br>");
     }
 }
+
+#[test]
+fn pre_and_nowrap_with_br_and_explicit_or_min_height_do_not_stretch_line_zero() {
+    unsafe {
+        let mut doc = new_doc(
+            "body { margin: 0; font-size: 16px; line-height: 24px; }
+             .p { margin: 0; width: 200px; font-size: 16px; line-height: 24px; }
+             .pre { white-space: pre; }
+             .nw { white-space: nowrap; }
+             .h100 { height: 100px; }
+             .mh100 { min-height: 100px; }",
+            true,
+        );
+        let root = doc.root;
+
+        let mut cases = Vec::new();
+        for cls in ["p pre h100", "p pre mh100", "p nw h100", "p nw mh100"] {
+            let p = el(&mut doc, root, Tag::P, cls);
+            let a = text_run(&mut doc, p, "LineA");
+            el(&mut doc, p, Tag::Br, "");
+            let b = text_run(&mut doc, p, "LineB");
+            cases.push((cls, p, a, b));
+        }
+
+        doc.commit(390.0, 1200.0);
+
+        for (cls, p, a, b) in cases {
+            let pf = (*p).applied.frame.expect("p frame");
+            let af = (*a).applied.frame.expect("a frame");
+            let bf = (*b).applied.frame.expect("b frame");
+            assert_eq!(pf.h, 100.0, "{cls}: container keeps 100px height");
+            assert!(
+                ((bf.y - af.y) - 24.0).abs() < 0.5,
+                "{cls}: line 1 must sit directly 1 line (24px) below line 0, not stretched to 100px: a={af:?}, b={bf:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn trailing_whitespace_span_after_br_is_zeroed_in_unclamped_ifc() {
+    unsafe {
+        let mut doc = new_doc(
+            "body { margin: 0; font-size: 16px; line-height: 24px; }
+             .p { margin: 0; width: 200px; font-size: 16px; line-height: 24px; }
+             .red { background: red; }",
+            true,
+        );
+        let root = doc.root;
+
+        let p = el(&mut doc, root, Tag::P, "p");
+        text_run(&mut doc, p, "Hello");
+        el(&mut doc, p, Tag::Br, "");
+        let red_span = el(&mut doc, p, Tag::Span, "red");
+        let ws = text_run(&mut doc, red_span, "   ");
+
+        doc.commit(390.0, 800.0);
+
+        assert_eq!(frame_h(p), 24.0, "<p>Hello<br /><span class=red>   </span></p> must be 1 line");
+        let span_frame = (*red_span).applied.frame.expect("span frame");
+        assert_eq!(
+            (span_frame.w, span_frame.h),
+            (0.0, 0.0),
+            "omitted trailing whitespace span must be zeroed to 0x0, got {span_frame:?}"
+        );
+        let ws_frame = (*ws).applied.frame.expect("ws frame");
+        assert_eq!(
+            (ws_frame.w, ws_frame.h),
+            (0.0, 0.0),
+            "omitted trailing whitespace text node must be zeroed to 0x0, got {ws_frame:?}"
+        );
+    }
+}
+
+#[test]
+fn host_display_text_and_layout_dump_strip_trailing_preserved_newlines() {
+    use std::collections::HashMap;
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CaptureCtx {
+        next_view: AtomicUsize,
+        texts: std::sync::Mutex<HashMap<usize, String>>,
+    }
+
+    unsafe extern "C" fn capture_create_view(ctx: *mut c_void, _kind: u32) -> *mut c_void {
+        let c = unsafe { &*(ctx as *const CaptureCtx) };
+        c.next_view.fetch_add(1, Ordering::Relaxed) as *mut c_void
+    }
+
+    unsafe extern "C" fn capture_set_text(
+        ctx: *mut c_void,
+        view: *mut c_void,
+        utf8: *const u8,
+        len: usize,
+        _meta: *const bake_core::style::AppliedTextMeta,
+    ) {
+        let c = unsafe { &*(ctx as *const CaptureCtx) };
+        let s = if utf8.is_null() || len == 0 {
+            String::new()
+        } else {
+            let bytes = unsafe { std::slice::from_raw_parts(utf8, len) };
+            String::from_utf8_lossy(bytes).into_owned()
+        };
+        c.texts.lock().unwrap().insert(view as usize, s);
+    }
+
+    unsafe {
+        let cap = Box::new(CaptureCtx {
+            next_view: AtomicUsize::new(1),
+            texts: std::sync::Mutex::new(HashMap::new()),
+        });
+        let cap_ptr = &*cap as *const CaptureCtx as *mut c_void;
+        let mut doc = Doc::new(
+            HostCallbacks {
+                ctx: cap_ptr,
+                measure_text: Some(measure_fixed),
+                font_metrics: Some(font_metrics_fixed),
+                create_view: Some(capture_create_view),
+                set_text: Some(capture_set_text),
+                ..HostCallbacks::default()
+            },
+            std::ptr::null_mut(),
+        );
+        doc.supports_inline_fragments = true;
+        doc.set_stylesheet(
+            "test",
+            "body { margin: 0; font-size: 16px; line-height: 24px; }
+             .p { margin: 0; width: 200px; font-size: 16px; line-height: 24px; }
+             .pw { white-space: pre-wrap; }
+             .pl { white-space: pre-line; }",
+        );
+
+        let root = doc.root;
+        let pw1 = el(&mut doc, root, Tag::P, "p pw");
+        doc.set_attr(pw1, "id", Some("pw1"));
+        doc.set_text(pw1, "Hello\n");
+
+        let pw2 = el(&mut doc, root, Tag::P, "p pw");
+        doc.set_attr(pw2, "id", Some("pw2"));
+        doc.set_text(pw2, "Hello\n\n");
+
+        let pl1 = el(&mut doc, root, Tag::P, "p pl");
+        doc.set_attr(pl1, "id", Some("pl1"));
+        doc.set_text(pl1, "Hello\n   ");
+
+        let pl2 = el(&mut doc, root, Tag::P, "p pl");
+        doc.set_attr(pl2, "id", Some("pl2"));
+        doc.set_text(pl2, "Hello\n\n");
+
+        doc.commit(390.0, 800.0);
+
+        // DOM node.text stays untouched for textContent / a11y
+        assert_eq!((*pw1).text.as_deref(), Some("Hello\n"));
+        assert_eq!((*pw2).text.as_deref(), Some("Hello\n\n"));
+        assert_eq!((*pl1).text.as_deref(), Some("Hello\n   "));
+        assert_eq!((*pl2).text.as_deref(), Some("Hello\n\n"));
+
+        // Host display text strips one trailing hard break (and pre-line tail spaces/tabs)
+        let texts = cap.texts.lock().unwrap();
+        assert_eq!(texts.get(&((*pw1).view as usize)).map(String::as_str), Some("Hello"));
+        assert_eq!(texts.get(&((*pw2).view as usize)).map(String::as_str), Some("Hello\n"));
+        assert_eq!(texts.get(&((*pl1).view as usize)).map(String::as_str), Some("Hello"));
+        assert_eq!(texts.get(&((*pl2).view as usize)).map(String::as_str), Some("Hello\n"));
+
+        // Layout dump line counts match text_measure (1, 2, 1, 2)
+        let dump = doc.layout_dump_json();
+        let lines_for_path = |path: &str| -> u32 {
+            let needle = format!("\"path\":\"{path}\"");
+            let pos = dump.find(&needle).unwrap_or_else(|| panic!("missing path {path} in {dump}"));
+            let slice = &dump[pos..];
+            let lp = slice.find("\"lines\":").expect("lines field") + "\"lines\":".len();
+            let digits: String = slice[lp..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            digits.parse().expect("parse lines")
+        };
+        assert_eq!(lines_for_path("0"), 1, "layout_dump pre-wrap Hello\\n");
+        assert_eq!(lines_for_path("1"), 2, "layout_dump pre-wrap Hello\\n\\n");
+        assert_eq!(lines_for_path("2"), 1, "layout_dump pre-line Hello\\n   ");
+        assert_eq!(lines_for_path("3"), 2, "layout_dump pre-line Hello\\n\\n");
+    }
+}

@@ -664,13 +664,11 @@ impl Doc {
         for (n, ls) in node_lines {
             (*n).inline_line_count = ls.len() as u16;
         }
-        if clamped {
-            let mut visited: Vec<*mut Node> = Vec::new();
-            collect_ifc_subtree_nodes(para, &mut visited);
-            for n in visited {
-                if !node_bounds.contains_key(&n) {
-                    zero_omitted_ifc_subtree(n);
-                }
+        let mut visited: Vec<*mut Node> = Vec::new();
+        collect_ifc_subtree_nodes(para, &mut visited);
+        for n in visited {
+            if !node_bounds.contains_key(&n) {
+                zero_omitted_ifc_subtree(n, &node_bounds);
             }
         }
 
