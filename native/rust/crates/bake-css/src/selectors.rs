@@ -1,6 +1,8 @@
 //! Selector parsing and matching (port of `Selectors/Selectors.swift`).
 
 use crate::element::El;
+use crate::layers::Specificity;
+use crate::selectors_nth::{matches_nth_index, parse_nth, split_nth_of};
 use crate::text;
 use crate::types::{CssElement, ElementState};
 
@@ -36,7 +38,7 @@ pub(crate) struct AttrSelector {
 #[derive(Clone, Debug)]
 pub(crate) enum PseudoClass {
     Root,
-    NthChild { a: i64, b: i64, from_end: bool, of_type: bool },
+    NthChild { a: i64, b: i64, from_end: bool, of_type: bool, of: Option<Vec<ComplexSelector>> },
     Not(Vec<ComplexSelector>),
     Is(Vec<ComplexSelector>),
     /// `:has(<relative-selector-list>)`: some element reached from this one through the leading
@@ -119,18 +121,13 @@ pub(crate) struct ComplexSelector {
     /// Left to right. `combinators[i]` sits between `compounds[i]` and `compounds[i+1]`.
     pub compounds: Vec<Compound>,
     pub combinators: Vec<Combinator>,
-    pub specificity: i64,
+    pub specificity: Specificity,
 }
 
 impl ComplexSelector {
     pub fn subject(&self) -> &Compound {
         &self.compounds[self.compounds.len() - 1]
     }
-}
-
-#[inline(always)]
-fn spec(a: i64, b: i64, c: i64) -> i64 {
-    a * 1_000_000 + b * 1_000 + c
 }
 
 // MARK: - Parsing
@@ -152,7 +149,7 @@ fn parse_complex(s: &str) -> Option<ComplexSelector> {
     let mut p = Scanner { chars: s.chars().collect(), i: 0 };
     let mut compounds: Vec<Compound> = Vec::new();
     let mut combinators: Vec<Combinator> = Vec::new();
-    let (mut sa, mut sb, mut sc) = (0i64, 0i64, 0i64);
+    let mut specificity = Specificity::ZERO;
     p.skip_ws();
     if p.at_end() {
         return None;
@@ -184,16 +181,14 @@ fn parse_complex(s: &str) -> Option<ComplexSelector> {
         if compounds.last().is_some_and(|c: &Compound| c.pseudo_element.is_some()) {
             return None;
         }
-        let (comp, a, b, c) = parse_compound(&mut p)?;
+        let (comp, sp) = parse_compound(&mut p)?;
         compounds.push(comp);
-        sa += a;
-        sb += b;
-        sc += c;
+        specificity += sp;
     }
     if compounds.is_empty() || combinators.len() != compounds.len() - 1 {
         return None;
     }
-    Some(ComplexSelector { compounds, combinators, specificity: spec(sa, sb, sc) })
+    Some(ComplexSelector { compounds, combinators, specificity })
 }
 
 struct Scanner {
@@ -282,9 +277,9 @@ impl Scanner {
     }
 }
 
-fn parse_compound(p: &mut Scanner) -> Option<(Compound, i64, i64, i64)> {
+fn parse_compound(p: &mut Scanner) -> Option<(Compound, Specificity)> {
     let mut comp = Compound::default();
-    let (mut a, mut b, mut c) = (0i64, 0i64, 0i64);
+    let (mut a, mut b, mut c) = (0u32, 0u32, 0u32);
     let mut any = false;
     if !p.at_end() {
         if p.peek() == '*' {
@@ -384,10 +379,10 @@ fn parse_compound(p: &mut Scanner) -> Option<(Compound, i64, i64, i64)> {
                     p.i += 1;
                     args = Some(p.paren_content()?);
                 }
-                let (pc, xa, xb, xc) = pseudo_class(&n, args.as_deref())?;
-                a += xa;
-                b += xb;
-                c += xc;
+                let (pc, sp) = pseudo_class(&n, args.as_deref())?;
+                a = a.saturating_add(sp.0);
+                b = b.saturating_add(sp.1);
+                c = c.saturating_add(sp.2);
                 match pc {
                     PseudoClass::Never => comp.never_matches = true,
                     PseudoClass::Always => {}
@@ -398,7 +393,7 @@ fn parse_compound(p: &mut Scanner) -> Option<(Compound, i64, i64, i64)> {
         }
         any = true;
     }
-    if any { Some((comp, a, b, c)) } else { None }
+    if any { Some((comp, Specificity(a, b, c))) } else { None }
 }
 
 fn parse_attr(p: &mut Scanner) -> Option<AttrSelector> {
@@ -482,12 +477,8 @@ pub(crate) const NEVER_PSEUDOS: &[&str] = &[
 pub(crate) const LEGACY_PSEUDO_ELEMENTS: &[&str] =
     &["before", "after", "first-line", "first-letter", "marker", "selection"];
 
-fn split_spec(s: i64) -> (i64, i64, i64) {
-    (s / 1_000_000, (s / 1000) % 1000, s % 1000)
-}
-
 /// Returns the pseudo-class with its specificity contribution.
-fn pseudo_class(n: &str, args: Option<&str>) -> Option<(PseudoClass, i64, i64, i64)> {
+fn pseudo_class(n: &str, args: Option<&str>) -> Option<(PseudoClass, Specificity)> {
     if let Some(args) = args {
         return match n {
             "not" => {
@@ -495,85 +486,93 @@ fn pseudo_class(n: &str, args: Option<&str>) -> Option<(PseudoClass, i64, i64, i
                 if has_pseudo_element(&list) {
                     return None;
                 }
-                let s = list.iter().map(|c| c.specificity).max().unwrap_or(0);
-                let (a, b, c) = split_spec(s);
-                Some((PseudoClass::Not(list), a, b, c))
+                let s = list.iter().map(|c| c.specificity).max().unwrap_or(Specificity::ZERO);
+                Some((PseudoClass::Not(list), s))
             }
             "is" | "matches" | "-webkit-any" | "any" => {
                 let mut list = parse_list(args, true).unwrap_or_default();
                 list.retain(|s| !has_pseudo_element(std::slice::from_ref(s)));
                 if list.is_empty() {
-                    return Some((PseudoClass::Never, 0, 0, 0));
+                    return Some((PseudoClass::Never, Specificity::ZERO));
                 }
-                let s = list.iter().map(|c| c.specificity).max().unwrap_or(0);
-                let (a, b, c) = split_spec(s);
-                Some((PseudoClass::Is(list), a, b, c))
+                let s = list.iter().map(|c| c.specificity).max().unwrap_or(Specificity::ZERO);
+                Some((PseudoClass::Is(list), s))
             }
             "where" => {
                 let mut list = parse_list(args, true).unwrap_or_default();
                 list.retain(|s| !has_pseudo_element(std::slice::from_ref(s)));
                 if list.is_empty() {
-                    return Some((PseudoClass::Never, 0, 0, 0));
+                    return Some((PseudoClass::Never, Specificity::ZERO));
                 }
-                Some((PseudoClass::Is(list), 0, 0, 0))
+                Some((PseudoClass::Is(list), Specificity::ZERO))
             }
             "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" => {
-                let expr = match args.find(" of ") {
-                    Some(r) => &args[..r],
-                    None => args,
-                };
+                let of_type = n.ends_with("of-type");
+                let (expr, of_raw) = split_nth_of(args);
+                if of_type && of_raw.is_some() {
+                    return None;
+                }
                 let (a, b) = parse_nth(expr)?;
-                Some((
-                    PseudoClass::NthChild { a, b, from_end: n.contains("last"), of_type: n.ends_with("of-type") },
-                    0,
-                    1,
-                    0,
-                ))
+                let mut sp = Specificity(0, 1, 0);
+                let of = match of_raw {
+                    Some(s) => {
+                        let list = parse_list(s, false)?;
+                        if has_pseudo_element(&list) {
+                            return None;
+                        }
+                        if let Some(m) = list.iter().map(|c| c.specificity).max() {
+                            sp += m;
+                        }
+                        Some(list)
+                    }
+                    None => None,
+                };
+                Some((PseudoClass::NthChild { a, b, from_end: n.contains("last"), of_type, of }, sp))
             }
             "dir" => match text::lowercased(text::trim(args)).as_ref() {
-                "ltr" => Some((PseudoClass::Dir(false), 0, 1, 0)),
-                "rtl" => Some((PseudoClass::Dir(true), 0, 1, 0)),
-                _ => Some((PseudoClass::Never, 0, 1, 0)),
+                "ltr" => Some((PseudoClass::Dir(false), Specificity(0, 1, 0))),
+                "rtl" => Some((PseudoClass::Dir(true), Specificity(0, 1, 0))),
+                _ => Some((PseudoClass::Never, Specificity(0, 1, 0))),
             },
             "has" => {
                 let list = parse_relative_list(args)?;
-                let s = list.iter().map(|(_, c)| c.specificity).max().unwrap_or(0);
-                let (a, b, c) = split_spec(s);
-                Some((PseudoClass::Has(list), a, b, c))
+                let s = list.iter().map(|(_, c)| c.specificity).max().unwrap_or(Specificity::ZERO);
+                Some((PseudoClass::Has(list), s))
             }
             "lang" | "host" | "host-context" | "state" | "current" | "past" | "future" => {
-                Some((PseudoClass::Never, 0, 1, 0))
+                Some((PseudoClass::Never, Specificity(0, 1, 0)))
             }
             _ => None,
         };
     }
-    let nth = |from_end: bool, of_type: bool| PseudoClass::NthChild { a: 0, b: 1, from_end, of_type };
+    let nth = |from_end: bool, of_type: bool| PseudoClass::NthChild { a: 0, b: 1, from_end, of_type, of: None };
+    let cls = Specificity(0, 1, 0);
     Some(match n {
-        "root" | "scope" => (PseudoClass::Root, 0, 1, 0),
-        "first-child" => (nth(false, false), 0, 1, 0),
-        "last-child" => (nth(true, false), 0, 1, 0),
-        "first-of-type" => (nth(false, true), 0, 1, 0),
-        "last-of-type" => (nth(true, true), 0, 1, 0),
-        "only-child" => (PseudoClass::Is(vec![only_child_helper(false)]), 0, 1, 0),
-        "only-of-type" => (PseudoClass::Is(vec![only_child_helper(true)]), 0, 1, 0),
-        "any-link" | "link" | "-webkit-any-link" => (PseudoClass::AnyLink, 0, 1, 0),
-        "checked" => (PseudoClass::Checked, 0, 1, 0),
-        "disabled" => (PseudoClass::Disabled, 0, 1, 0),
-        "enabled" => (PseudoClass::Enabled, 0, 1, 0),
-        "defined" => (PseudoClass::Always, 0, 1, 0),
-        "hover" => (PseudoClass::State(ElementState::HOVER), 0, 1, 0),
-        "active" => (PseudoClass::State(ElementState::ACTIVE), 0, 1, 0),
-        "focus" => (PseudoClass::State(ElementState::FOCUS), 0, 1, 0),
-        "focus-visible" => (PseudoClass::State(ElementState::FOCUS_VISIBLE), 0, 1, 0),
-        "popover-open" => (PseudoClass::State(ElementState::POPOVER_OPEN), 0, 1, 0),
-        "modal" => (PseudoClass::State(ElementState::MODAL), 0, 1, 0),
-        "focus-within" => (PseudoClass::State(ElementState::FOCUS_WITHIN), 0, 1, 0),
+        "root" | "scope" => (PseudoClass::Root, cls),
+        "first-child" => (nth(false, false), cls),
+        "last-child" => (nth(true, false), cls),
+        "first-of-type" => (nth(false, true), cls),
+        "last-of-type" => (nth(true, true), cls),
+        "only-child" => (PseudoClass::Is(vec![only_child_helper(false)]), cls),
+        "only-of-type" => (PseudoClass::Is(vec![only_child_helper(true)]), cls),
+        "any-link" | "link" | "-webkit-any-link" => (PseudoClass::AnyLink, cls),
+        "checked" => (PseudoClass::Checked, cls),
+        "disabled" => (PseudoClass::Disabled, cls),
+        "enabled" => (PseudoClass::Enabled, cls),
+        "defined" => (PseudoClass::Always, cls),
+        "hover" => (PseudoClass::State(ElementState::HOVER), cls),
+        "active" => (PseudoClass::State(ElementState::ACTIVE), cls),
+        "focus" => (PseudoClass::State(ElementState::FOCUS), cls),
+        "focus-visible" => (PseudoClass::State(ElementState::FOCUS_VISIBLE), cls),
+        "popover-open" => (PseudoClass::State(ElementState::POPOVER_OPEN), cls),
+        "modal" => (PseudoClass::State(ElementState::MODAL), cls),
+        "focus-within" => (PseudoClass::State(ElementState::FOCUS_WITHIN), cls),
         _ => {
             if LEGACY_PSEUDO_ELEMENTS.contains(&n) {
-                return Some((PseudoClass::Never, 0, 0, 1));
+                return Some((PseudoClass::Never, Specificity(0, 0, 1)));
             }
             if NEVER_PSEUDOS.contains(&n) || n.starts_with("-webkit-") {
-                return Some((PseudoClass::Never, 0, 1, 0));
+                return Some((PseudoClass::Never, cls));
             }
             return None;
         }
@@ -619,42 +618,12 @@ fn has_pseudo_element(list: &[ComplexSelector]) -> bool {
 fn only_child_helper(of_type: bool) -> ComplexSelector {
     let c = Compound {
         pseudos: vec![
-            PseudoClass::NthChild { a: 0, b: 1, from_end: false, of_type },
-            PseudoClass::NthChild { a: 0, b: 1, from_end: true, of_type },
+            PseudoClass::NthChild { a: 0, b: 1, from_end: false, of_type, of: None },
+            PseudoClass::NthChild { a: 0, b: 1, from_end: true, of_type, of: None },
         ],
         ..Compound::default()
     };
-    ComplexSelector { compounds: vec![c], combinators: vec![], specificity: 0 }
-}
-
-fn strip_plus(s: &str) -> &str {
-    s.strip_prefix('+').unwrap_or(s)
-}
-
-fn parse_nth(raw: &str) -> Option<(i64, i64)> {
-    let s = text::lowercased(raw).replace(' ', "");
-    if s == "odd" {
-        return Some((2, 1));
-    }
-    if s == "even" {
-        return Some((2, 0));
-    }
-    if let Some(n) = text::parse_int(strip_plus(&s)) {
-        return Some((0, n));
-    }
-    let n_idx = s.find('n')?;
-    let a_part = &s[..n_idx];
-    let b_part = &s[n_idx + 1..];
-    let a = match a_part {
-        "" | "+" => 1,
-        "-" => -1,
-        _ => text::parse_int(strip_plus(a_part))?,
-    };
-    let mut b = 0;
-    if !b_part.is_empty() {
-        b = text::parse_int(strip_plus(b_part))?;
-    }
-    Some((a, b))
+    ComplexSelector { compounds: vec![c], combinators: vec![], specificity: Specificity::ZERO }
 }
 
 // MARK: - Matching
@@ -771,24 +740,29 @@ const FORM_TAGS: [&str; 7] = ["button", "input", "select", "textarea", "option",
 fn matches_pseudo<E: CssElement>(p: &PseudoClass, el: &El<E>) -> bool {
     match p {
         PseudoClass::Root => el.parent().is_none(),
-        PseudoClass::NthChild { a, b, from_end, of_type } => {
+        PseudoClass::NthChild { a, b, from_end, of_type, of } => {
             if el.parent().is_none() {
+                return false;
+            }
+            if let Some(list) = of
+                && !list.iter().any(|sel| matches(sel, el))
+            {
                 return false;
             }
             let mut n: i64 = 1;
             let mut cur = if *from_end { el.next_sibling() } else { el.previous_sibling() };
             let tag = el.tag();
             while let Some(s) = cur {
-                if !*of_type || s.tag() == tag {
+                let count = match of {
+                    Some(list) => list.iter().any(|sel| matches(sel, &s)),
+                    None => !*of_type || s.tag() == tag,
+                };
+                if count {
                     n += 1;
                 }
                 cur = if *from_end { s.next_sibling() } else { s.previous_sibling() };
             }
-            if *a == 0 {
-                return n == *b;
-            }
-            let diff = n - b;
-            diff % a == 0 && diff / a >= 0
+            matches_nth_index(*a, *b, n)
         }
         PseudoClass::Not(list) => !list.iter().any(|s| matches(s, el)),
         PseudoClass::Is(list) => list.iter().any(|s| matches(s, el)),

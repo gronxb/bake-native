@@ -1,0 +1,120 @@
+{
+  "$comment": "W3C Selectors Level 3/4 conformance cases for bake-css.",
+  "spec": "selectors-4",
+  "suite": "css-selectors",
+  "cases": [
+    {
+      "name": "ID selector beats multiple class selectors",
+      "css": ".a.b.c.d { color: rgb(255, 0, 0); } #x { color: rgb(0, 128, 0); }",
+      "tree": { "tag": "div", "id": "x", "classes": ["a", "b", "c", "d"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
+      "name": ":where() contributes zero specificity",
+      "css": ":where(#x.a) { color: rgb(255, 0, 0); } div { color: rgb(0, 0, 255); }",
+      "tree": { "tag": "div", "id": "x", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 0, 255)" }
+    },
+    {
+      "name": ":is() takes highest specificity of its argument list",
+      "css": ":is(#unused, .a) { color: rgb(0, 128, 0); } .a.b.c { color: rgb(255, 0, 0); }",
+      "tree": { "tag": "div", "classes": ["a", "b", "c"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
+      "name": ":not() takes highest specificity of its selector list",
+      "css": "div:not(#nope, .other) { color: rgb(0, 128, 0); } .a.b { color: rgb(255, 0, 0); }",
+      "tree": { "tag": "div", "classes": ["a", "b"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
+      "name": "child, adjacent sibling, and general sibling combinators",
+      "css": ".p > .a + .b ~ .c { color: rgb(12, 34, 56); }",
+      "tree": {
+        "tag": "div",
+        "classes": ["p"],
+        "children": [
+          { "tag": "div", "classes": ["a"] },
+          { "tag": "div", "classes": ["b"] },
+          { "tag": "div", "classes": ["mid"] },
+          { "tag": "div", "classes": ["c"], "key": "target" }
+        ]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(12, 34, 56)" }
+    },
+    {
+      "name": "attribute operators ~=, |=, ^=, $=, *= and case-insensitive i",
+      "css": "[data-w~=\"bar\"][data-l|=\"en\"][data-p^=\"pre\"][data-s$=\"suf\"][data-m*=\"mid\"][data-ci=\"hello\" i] { color: rgb(5, 10, 15); }",
+      "tree": {
+        "tag": "div",
+        "attrs": {
+          "data-w": "foo bar baz",
+          "data-l": "en-US",
+          "data-p": "prefix",
+          "data-s": "mysuf",
+          "data-m": "xmidy",
+          "data-ci": "HeLLo"
+        },
+        "key": "target"
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(5, 10, 15)" }
+    },
+    {
+      "name": ":nth-child(2n+1) and :nth-of-type(2) match correct siblings",
+      "css": "span:nth-child(2n+1):nth-of-type(2) { color: rgb(20, 40, 60); }",
+      "tree": {
+        "tag": "div",
+        "children": [
+          { "tag": "span" },
+          { "tag": "div" },
+          { "tag": "span", "key": "target" }
+        ]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(20, 40, 60)" }
+    },
+    {
+      "name": ":has(> .badge) matches parent based on child",
+      "css": ".card:has(> .badge) { padding-left: 16px; }",
+      "tree": {
+        "tag": "div",
+        "classes": ["card"],
+        "key": "target",
+        "children": [{ "tag": "span", "classes": ["badge"] }]
+      },
+      "inProfile": true,
+      "expect": { "padding-left": "16px" }
+    },
+    {
+      "name": ":dir(rtl) matches element inside dir=rtl ancestor",
+      "css": ".item:dir(rtl) { color: rgb(70, 80, 90); }",
+      "tree": {
+        "tag": "div",
+        "attrs": { "dir": "rtl" },
+        "children": [{ "tag": "div", "classes": ["item"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(70, 80, 90)" }
+    },
+    {
+      "name": ":nth-child(2 of .hi) filters counted siblings (Selectors 4 §14.3.1)",
+      "css": ".hi:nth-child(2 of .hi) { color: rgb(1, 2, 3); }",
+      "tree": {
+        "tag": "div",
+        "children": [
+          { "tag": "div", "classes": ["hi"] },
+          { "tag": "div" },
+          { "tag": "div", "classes": ["hi"], "key": "target" }
+        ]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(1, 2, 3)" }
+    }
+  ]
+}

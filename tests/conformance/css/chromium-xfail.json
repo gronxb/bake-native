@@ -1,0 +1,11 @@
+{
+  "$comment": "Expected Chromium vs bake-css differential mismatches. Any unlisted mismatch fails CI; any listed entry that now passes fails CI (stale xfail).",
+  "format": 1,
+  "entries": [
+    {
+      "id": "values/overflow-clip-paired-with-scroll",
+      "phase": "phase-4",
+      "reason": "bake-css normalizes clip+scroll to hidden per CSS Overflow 3 §3.1 text, whereas Blink getComputedStyle currently preserves clip"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "$comment": "Expected WPT CSS conformance gaps for bake-css. Any unlisted failure fails CI; any listed entry that now passes fails CI (stale xfail).",
+  "format": 1,
+  "entries": []
+}

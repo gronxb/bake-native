@@ -1,0 +1,57 @@
+{
+  "$comment": "W3C CSS Color Module Level 3/4 conformance cases for bake-css.",
+  "spec": "css-color-4",
+  "suite": "css-color",
+  "cases": [
+    {
+      "name": "hex 3, 4, 6, 8 digit notations",
+      "css": ".a { color: #0f8; background-color: #11223380; }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 255, 136)", "background-color": "rgba(17, 34, 51, 0.502)" }
+    },
+    {
+      "name": "modern space-separated rgb() and hsl() with slash alpha",
+      "css": ".a { color: rgb(255 128 0 / 50%); background-color: hsl(120 100% 50% / 1); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgba(255, 128, 0, 0.5)", "background-color": "rgb(0, 255, 0)" }
+    },
+    {
+      "name": "currentColor resolves against element own color",
+      "css": ".a { color: rgb(30, 60, 90); border-top: 2px solid currentColor; }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "border-top-color": "rgb(30, 60, 90)" }
+    },
+    {
+      "name": "light-dark() responds to color-scheme",
+      "css": ".a { color-scheme: dark; color: light-dark(rgb(10, 10, 10), rgb(240, 240, 240)); }",
+      "colorScheme": "dark",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(240, 240, 240)" }
+    },
+    {
+      "name": "color-mix() in srgb mixes two colors",
+      "css": ".a { color: color-mix(in srgb, rgb(255, 0, 0) 50%, rgb(0, 0, 255) 50%); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(128, 0, 128)" }
+    },
+    {
+      "name": "oklch() literal resolves at runtime (CSS Color 4 §9.3)",
+      "css": ".a { color: oklch(0.627955 0.257683 29.233885); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(255, 0, 0)" }
+    },
+    {
+      "name": "relative color syntax rgb(from ...) resolves at runtime (CSS Color 5 §3)",
+      "css": ".a { color: rgb(from rgb(100, 150, 200) r g b / 0.5); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgba(100, 150, 200, 0.5)" }
+    }
+  ]
+}

@@ -45,7 +45,7 @@ jobs:
             packages/cli/test/fail-closed-support-sync.test.ts \
             packages/compiler/test \
             tests/parity/fail-closed-regression.test.ts \
-            tools/conformance/manifest.test.ts \
+            tools/conformance \
             tools/globals-audit.test.ts \
             tools/globals-audit/surface-audit.test.ts
 
@@ -55,5 +55,5 @@ jobs:
       - name: Property-based oracle suites (all 6 oracles)
         run: pnpm exec vitest run --config vitest.oracle.config.ts
 
-      - name: Rust CSS fail-closed & approximation checks (zero-dep bake-css)
+      - name: Rust CSS fail-closed, approximation & WPT CSS conformance checks
         run: cargo test --manifest-path native/rust/Cargo.toml --locked -p bake-css

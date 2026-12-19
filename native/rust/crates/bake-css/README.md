@@ -4,7 +4,7 @@ The CSS engine of the Rust core (it began as a port of the Swift `BakeNativeCSS`
 removed): the cascade (Chromium's UA stylesheet, `src/user_agent.rs`; selectors and specificity, inheritance, custom
 properties, media queries), the typed computed values, transforms, transitions and `@keyframes`
 (opacity, transform, background-color), and `StyleBinary`, the `ComputedStyle` encoding embedded in
-baked `.baked` snapshots. It has no dependencies and no `unsafe` (`#![forbid(unsafe_code)]`). `StyleResolver` is `!Send` and keeps lazy caches.
+baked `.baked` snapshots. It has no `unsafe` (`#![forbid(unsafe_code)]`) and aims for zero dependencies by default, accepting only canonical standard-spec crates when warranted (see `AGENTS.md` "Web & CSS standards"). `StyleResolver` is `!Send` and keeps lazy caches.
 
 ## What native supports
 

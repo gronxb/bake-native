@@ -1,0 +1,152 @@
+{
+  "$comment": "W3C CSS Cascading and Inheritance Level 3/4/5 conformance cases for bake-css.",
+  "spec": "css-cascade-5",
+  "suite": "css-cascade",
+  "cases": [
+    {
+      "name": "source order tie-break for equal specificity",
+      "css": ".a { color: rgb(255, 0, 0); } .b { color: rgb(0, 0, 255); }",
+      "tree": { "tag": "div", "classes": ["a", "b"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 0, 255)" }
+    },
+    {
+      "name": "author !important beats higher specificity normal author rule",
+      "css": "#id.a.b { color: rgb(255, 0, 0); } div { color: rgb(0, 128, 0) !important; }",
+      "tree": { "tag": "div", "id": "id", "classes": ["a", "b"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
+      "name": "inline style beats author ID selector but loses to author !important",
+      "css": "#box { width: 100px; height: 100px !important; }",
+      "tree": { "tag": "div", "id": "box", "style": { "width": "50px", "height": "50px" }, "key": "target" },
+      "inProfile": true,
+      "expect": { "width": "50px", "height": "100px" }
+    },
+    {
+      "name": "inline !important beats author !important",
+      "css": "#box { width: 100px !important; }",
+      "tree": { "tag": "div", "id": "box", "style": { "width": "40px !important" }, "key": "target" },
+      "inProfile": true,
+      "expect": { "width": "40px" }
+    },
+    {
+      "name": "shorthand resets omitted longhands to initial",
+      "css": ".a { margin-top: 20px; margin: 4px 8px; }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "margin-top": "4px", "margin-right": "8px", "margin-bottom": "4px", "margin-left": "8px" }
+    },
+    {
+      "name": "longhand after shorthand overrides only that side",
+      "css": ".a { padding: 10px; padding-left: 24px; }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "padding-top": "10px", "padding-right": "10px", "padding-bottom": "10px", "padding-left": "24px" }
+    },
+    {
+      "name": "CSS-wide initial resets inherited property to initial value",
+      "css": ".p { color: rgb(255, 0, 0); } .c { color: initial; }",
+      "tree": {
+        "tag": "div",
+        "classes": ["p"],
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 0, 0)" }
+    },
+    {
+      "name": "CSS-wide inherit copies non-inherited property from parent",
+      "css": ".p { padding-left: 18px; } .c { padding-left: inherit; }",
+      "tree": {
+        "tag": "div",
+        "classes": ["p"],
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "padding-left": "18px" }
+    },
+    {
+      "name": "CSS-wide unset inherits for inherited props and resets for non-inherited props",
+      "css": ".p { color: rgb(0, 100, 200); padding-top: 12px; } .c { color: rgb(255, 0, 0); color: unset; padding-top: 20px; padding-top: unset; }",
+      "tree": {
+        "tag": "div",
+        "classes": ["p"],
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 100, 200)", "padding-top": "0px" }
+    },
+    {
+      "name": "logical and physical declarations follow cascade order in RTL",
+      "css": ".rtl { direction: rtl; padding-inline-start: 20px; padding-right: 6px; }",
+      "tree": { "tag": "div", "classes": ["rtl"], "key": "target" },
+      "inProfile": true,
+      "expect": { "padding-right": "6px", "padding-left": "0px" }
+    },
+    {
+      "name": "revert rolls back author declaration to UA origin (CSS Cascade 4 §7.3.2)",
+      "css": "b { font-weight: 400; } b.r { font-weight: revert; }",
+      "tree": { "tag": "b", "classes": ["r"], "key": "target" },
+      "inProfile": true,
+      "expect": { "font-weight": "700" }
+    },
+    {
+      "name": "cascade layers: later layer beats earlier layer regardless of selector specificity (CSS Cascade 5 §6.4)",
+      "css": "@layer base, theme; @layer base { #hero.box { color: rgb(255, 0, 0); } } @layer theme { div { color: rgb(0, 128, 0); } }",
+      "tree": { "tag": "div", "id": "hero", "classes": ["box"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
+      "name": "cascade layers: unlayered rule beats layered rule with higher specificity (CSS Cascade 5 §6.4)",
+      "css": "@layer theme { #hero.box { color: rgb(255, 0, 0); } } div { color: rgb(0, 0, 255); }",
+      "tree": { "tag": "div", "id": "hero", "classes": ["box"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 0, 255)" }
+    },
+    {
+      "name": "cascade layers: !important reverses layer precedence (CSS Cascade 5 §6.4)",
+      "css": "@layer base, theme; @layer base { div { color: rgb(255, 0, 0) !important; } } @layer theme { #hero { color: rgb(0, 0, 255) !important; } }",
+      "tree": { "tag": "div", "id": "hero", "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(255, 0, 0)" }
+    },
+    {
+      "name": "cascade layers: inline !important beats layered !important (CSS Cascade 5 §6.1)",
+      "css": "@layer base { div { color: rgb(12, 34, 56) !important; } }",
+      "tree": { "tag": "div", "style": { "color": "rgb(200, 0, 0) !important" }, "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(200, 0, 0)" }
+    },
+    {
+      "name": "cascade layers: nested sublayers rank before parent layer direct rules (CSS Cascade 5 §6.4.2)",
+      "css": "@layer outer { @layer inner { #x.a { color: rgb(255, 0, 0); } } div { color: rgb(0, 128, 0); } }",
+      "tree": { "tag": "div", "id": "x", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
+      "name": "cascade layers: anonymous layers stay distinct in source order",
+      "css": "@layer { #x { color: rgb(255, 0, 0); } } @layer { div { color: rgb(0, 90, 180); } }",
+      "tree": { "tag": "div", "id": "x", "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 90, 180)" }
+    },
+    {
+      "name": "revert-layer rolls back to previous cascade layer (CSS Cascade 5 §7.3.3)",
+      "css": "@layer base, theme; @layer base { .a { color: rgb(10, 20, 30); } } @layer theme { .a { color: rgb(200, 0, 0); } .a.back { color: revert-layer; } }",
+      "tree": { "tag": "div", "classes": ["a", "back"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(10, 20, 30)" }
+    },
+    {
+      "name": "revert-layer on custom property rolls back to earlier cascade layer",
+      "css": "@layer base, theme; @layer base { .a { --c: rgb(11, 22, 33); } } @layer theme { .a { --c: rgb(200, 0, 0); } .a.back { --c: revert-layer; color: var(--c); } }",
+      "tree": { "tag": "div", "classes": ["a", "back"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(11, 22, 33)", "--c": "rgb(11, 22, 33)" }
+    }
+  ]
+}

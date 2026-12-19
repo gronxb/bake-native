@@ -256,7 +256,7 @@ impl StyleResolver {
     }
 
     pub(super) fn apply_wide(&self, p: Prop, w: Wide, s: &mut ComputedStyle, parent: &ComputedStyle) {
-        let inherit = w == Wide::Inherit || (w == Wide::Unset && p.inherited());
+        let inherit = w == Wide::Inherit || (matches!(w, Wide::Unset | Wide::Revert | Wide::RevertLayer) && p.inherited());
         if inherit && !p.inherited() {
             self.read_parent_box.set(true);
         }

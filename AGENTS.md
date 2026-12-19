@@ -71,6 +71,16 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 - When porting an app (e.g. `examples/codex-relay`) or authoring UI components in BakeNative, use BakeNative's own primitives (`@bake-native/react` / `@bake-native/octane`, standard HTML/ARIA elements, Tailwind CSS, registry modules, and generic native views like `BakeCameraView` / `BakeWebView`) or libraries that run cleanly on standard primitives without core stand-ins.
 - Add to BakeNative core only **general-purpose, vendor-neutral capabilities** (layout/CSS/rendering parity, native host views, standard web/JS/TS tooling like `tsconfig.json` `paths`, or shared primitive capabilities) exposed by real app needs.
 
+## Web & CSS standards (strict subset, standard-itself dependencies)
+
+- **Strict subset, never a fork.** Native targets do not need to implement every CSS or Web feature, but everything allowed past fail-closed lint (`native/rust/crates/bake-css/src/support.rs` and `packages/core/src/native-support.json`) must match the W3C/WHATWG standard (with Chromium as the reference oracle). Unsupported sub-features must fail closed rather than silently approximate.
+- **Zero-deps by default; standard-itself dependencies are acceptable.** Keep runtime packages and Rust core crates dependency-minimal and free of third-party framework or UI library shims. An external dependency is acceptable only when **the dependency itself is a canonical implementation of an open web/computing standard** (e.g. WHATWG URL `url`, CSS layout `taffy`, W3C CSS Syntax `cssparser`, CSS Color 4 `cssparser-color`, Selectors 4 `selectors`) where hand-rolling risks spec drift. Every adopted standard crate must:
+  1. Map directly to a named W3C, WHATWG, or Unicode standard (never a framework, bundler, or UI library).
+  2. Cross-compile cleanly across iOS, Android, macOS, Windows, and `bake-wasm`.
+  3. Keep release binary size impact acceptable (measured under LTO + strip) and satisfy license notices (`tools/release/third-party.ts`).
+- **Prefer engine semantics over compiler lowering hacks.** Avoid build-time CSS rewrites that approximate cascade or runtime semantics (such as selector specificity boosting for `@layer` or static-only `color-mix()`/`@property` expansion) when the spec can be implemented directly in `bake-css`.
+- **Verify against standards, not legacy snapshots alone.** CSS parser, cascade, and value changes must be verified against WPT conformance suites (`tests/conformance/wpt/`) and/or Chromium differential checks, tracking known temporary gaps explicitly in conformance `xfail.json` manifests (zero stale entries allowed).
+
 <!-- BEGIN @tanstack/oracles (template 4) -->
 
 ## Oracle tests

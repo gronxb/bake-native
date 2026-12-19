@@ -4,10 +4,13 @@ use std::sync::{Arc, OnceLock};
 
 use crate::nesting;
 use crate::font_face::FontFaceRule;
+use crate::layers::{LayerPath, LayerSegment, parse_layer_name, parse_layer_statement};
 use crate::lint;
 use crate::motion::KeyframesRule;
+use crate::registered_props::{RegisteredProperty, parse_property_rule};
 use crate::selectors::{self, ComplexSelector};
 use crate::shorthands::{self, Declaration};
+use crate::syntax;
 use crate::text;
 use crate::user_agent::USER_AGENT_CSS;
 
@@ -19,6 +22,8 @@ pub(crate) struct StyleRule {
     pub media: Vec<String>,
     /// Enclosing `@container` queries; all must match an ancestor query container.
     pub containers: Vec<crate::media::ContainerQuery>,
+    /// Enclosing `@layer` path, or `None` for unlayered rules.
+    pub layer: Option<LayerPath>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +39,10 @@ pub struct StyleSheet {
     pub origin: Origin,
     pub(crate) rules: Vec<StyleRule>,
     pub(crate) keyframes: Vec<KeyframesRule>,
+    /// First-seen `@layer` paths declared by statements and blocks in this sheet.
+    pub(crate) layer_order: Vec<LayerPath>,
+    /// Valid `@property` registrations in source order.
+    pub(crate) registered_properties: Vec<RegisteredProperty>,
     /// The valid `@font-face` rules, in source order (invalid ones are lint errors).
     pub font_faces: Vec<FontFaceRule>,
 }
@@ -47,7 +56,14 @@ impl StyleSheet {
         let stripped = text::strip_comments(css);
         let mut parser = CssParser::new(stripped.as_bytes());
         let rules = parser.parse_stylesheet();
-        StyleSheet { origin, rules, keyframes: parser.keyframes, font_faces: parser.font_faces }
+        StyleSheet {
+            origin,
+            rules,
+            keyframes: parser.keyframes,
+            layer_order: parser.layer_order,
+            registered_properties: parser.registered_properties,
+            font_faces: parser.font_faces,
+        }
     }
 
     /// Number of style rules that survived parsing (debugging/tests).
@@ -78,18 +94,43 @@ pub(crate) struct CssParser<'a> {
     pub i: usize,
     pub keyframes: Vec<KeyframesRule>,
     pub font_faces: Vec<FontFaceRule>,
+    pub layer_order: Vec<LayerPath>,
+    pub registered_properties: Vec<RegisteredProperty>,
+    anon_layers: usize,
 }
 
 impl<'a> CssParser<'a> {
     pub fn new(b: &'a [u8]) -> Self {
-        CssParser { b, i: 0, keyframes: Vec::new(), font_faces: Vec::new() }
+        CssParser {
+            b,
+            i: 0,
+            keyframes: Vec::new(),
+            font_faces: Vec::new(),
+            layer_order: Vec::new(),
+            registered_properties: Vec::new(),
+            anon_layers: 0,
+        }
     }
 
     fn parse_stylesheet(&mut self) -> Vec<StyleRule> {
         let mut out = Vec::new();
         let end = self.b.len();
-        self.parse_rules(end, &[], &[], &mut out);
+        self.parse_rules(end, &[], &[], &[], &mut out);
         out
+    }
+
+    fn extend_layer(&mut self, parent: &[LayerSegment], raw_name: &str) -> Option<LayerPath> {
+        let mut path = parent.to_vec();
+        if text::trim(raw_name).is_empty() {
+            let id = self.anon_layers;
+            self.anon_layers += 1;
+            path.push(LayerSegment::Anon(0, id));
+        } else {
+            let segs = parse_layer_name(raw_name)?;
+            path.extend(segs.into_iter().map(LayerSegment::Named));
+        }
+        self.layer_order.push(path.clone());
+        Some(path)
     }
 
     pub fn str(&self, start: usize, end: usize) -> String {
@@ -104,67 +145,12 @@ impl<'a> CssParser<'a> {
 
     /// Scans forward to the first `{` or `;` (or `}`) at depth 0 (or `end`); returns its index.
     pub fn scan_prelude(&self, start: usize, end: usize) -> usize {
-        let b = self.b;
-        let mut j = start;
-        let mut depth = 0i32;
-        let mut quote: u8 = 0;
-        while j < end {
-            let c = b[j];
-            if quote != 0 {
-                if c == b'\\' {
-                    j += 2;
-                    continue;
-                }
-                if c == quote {
-                    quote = 0;
-                }
-            } else {
-                match c {
-                    b'"' | b'\'' => quote = c,
-                    b'(' | b'[' => depth += 1,
-                    b')' | b']' => depth = (depth - 1).max(0),
-                    b'{' | b';' | b'}' => {
-                        if depth == 0 {
-                            return j;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            j += 1;
-        }
-        end
+        syntax::scan_prelude(self.b, start, end)
     }
 
     /// Given the index of `{`, returns the index of its matching `}` (or `end`).
     pub fn matching_brace(&self, open: usize, end: usize) -> usize {
-        let b = self.b;
-        let mut j = open + 1;
-        let mut depth = 1i32;
-        let mut quote: u8 = 0;
-        while j < end {
-            let c = b[j];
-            if quote != 0 {
-                if c == b'\\' {
-                    j += 2;
-                    continue;
-                }
-                if c == quote {
-                    quote = 0;
-                }
-            } else if c == b'"' || c == b'\'' {
-                quote = c;
-            } else if c == b'{' {
-                depth += 1;
-            } else if c == b'}' {
-                depth -= 1;
-                if depth == 0 {
-                    return j;
-                }
-            }
-            j += 1;
-        }
-        end
+        syntax::matching_brace(self.b, open, end)
     }
 
     fn bytes_eq(&self, start: usize, end: usize, lit: &[u8]) -> bool {
@@ -172,7 +158,14 @@ impl<'a> CssParser<'a> {
         end <= self.b.len() && end >= start && &self.b[start..end] == lit
     }
 
-    fn parse_rules(&mut self, end: usize, media: &[String], containers: &[crate::media::ContainerQuery], out: &mut Vec<StyleRule>) {
+    fn parse_rules(
+        &mut self,
+        end: usize,
+        media: &[String],
+        containers: &[crate::media::ContainerQuery],
+        layer: &[LayerSegment],
+        out: &mut Vec<StyleRule>,
+    ) {
         loop {
             self.skip_ws();
             if self.i >= end {
@@ -209,7 +202,14 @@ impl<'a> CssParser<'a> {
                 let name = text::lower(&self.str(i + 1, name_end));
                 let condition = text::trim(&self.str(name_end, prelude_end)).to_owned();
                 if prelude_end >= end || b[prelude_end] != b'{' {
-                    self.i = end.min(prelude_end + 1); // statement at-rule (@import, @charset, ...)
+                    if name == "layer" {
+                        for segs in parse_layer_statement(&condition) {
+                            let mut path = layer.to_vec();
+                            path.extend(segs.into_iter().map(LayerSegment::Named));
+                            self.layer_order.push(path);
+                        }
+                    }
+                    self.i = end.min(prelude_end + 1); // statement at-rule (@import, @charset, @layer a, b;, ...)
                     continue;
                 }
                 let close = self.matching_brace(prelude_end, end);
@@ -218,14 +218,20 @@ impl<'a> CssParser<'a> {
                         self.i = prelude_end + 1;
                         let mut m = media.to_vec();
                         m.push(condition);
-                        self.parse_rules(close, &m, containers, out);
+                        self.parse_rules(close, &m, containers, layer, out);
                     }
                     "container" => {
                         if let Some(cq) = crate::media::parse_container_prelude(&condition) {
                             self.i = prelude_end + 1;
                             let mut c = containers.to_vec();
                             c.push(cq);
-                            self.parse_rules(close, media, &c, out);
+                            self.parse_rules(close, media, &c, layer, out);
+                        }
+                    }
+                    "layer" => {
+                        if let Some(next_layer) = self.extend_layer(layer, &condition) {
+                            self.i = prelude_end + 1;
+                            self.parse_rules(close, media, containers, &next_layer, out);
                         }
                     }
                     "keyframes" | "-webkit-keyframes" => {
@@ -233,11 +239,11 @@ impl<'a> CssParser<'a> {
                             self.keyframes.push(rule);
                         }
                     }
-                    "supports" | "layer" | "-webkit-supports" | "document" | "-moz-document" | "starting-style" => {
+                    "supports" | "-webkit-supports" | "document" | "-moz-document" | "starting-style" => {
                         // `@supports not (-bake-native: true)` holds web-only rules.
                         if name != "starting-style" && !(name == "supports" && lint::native_gate(&condition) == Some(false)) {
                             self.i = prelude_end + 1;
-                            self.parse_rules(close, media, containers, out);
+                            self.parse_rules(close, media, containers, layer, out);
                         }
                     }
                     "font-face" => {
@@ -245,7 +251,12 @@ impl<'a> CssParser<'a> {
                             self.font_faces.push(face);
                         }
                     }
-                    _ => {} // @page, @property, @scope, ...
+                    "property" => {
+                        if let Some(rp) = parse_property_rule(&condition, &self.str(prelude_end + 1, close)) {
+                            self.registered_properties.push(rp);
+                        }
+                    }
+                    _ => {} // @page, @scope, ...
                 }
                 self.i = end.min(close + 1);
                 continue;
@@ -257,7 +268,7 @@ impl<'a> CssParser<'a> {
             }
             let close = self.matching_brace(prelude_end, end);
             let prelude = self.str(i, prelude_end);
-            self.style_rule(text::trim(&prelude), prelude_end + 1, close, media, containers, out);
+            self.style_rule(text::trim(&prelude), prelude_end + 1, close, media, containers, layer, out);
             self.i = end.min(close + 1);
         }
     }
@@ -266,19 +277,27 @@ impl<'a> CssParser<'a> {
     /// lowered ([`crate::nesting`]): each run of declarations is a rule of its own, in order,
     /// nested style rules get the resolved selector, nested `@media` / `@container` add their conditions.
     fn style_rule(
-        &self,
+        &mut self,
         selector: &str,
         start: usize,
         end: usize,
         media: &[String],
         containers: &[crate::media::ContainerQuery],
+        layer: &[LayerSegment],
         out: &mut Vec<StyleRule>,
     ) {
         let Some(selectors) = selectors::parse_list(selector, false) else { return };
+        let rule_layer = if layer.is_empty() { None } else { Some(layer.to_vec()) };
         if !nesting::has_nested_rule(self.b, start, end) {
             let decls = parse_declarations(&self.str(start, end));
             if !decls.is_empty() {
-                out.push(StyleRule { selectors, declarations: decls, media: media.to_vec(), containers: containers.to_vec() });
+                out.push(StyleRule {
+                    selectors,
+                    declarations: decls,
+                    media: media.to_vec(),
+                    containers: containers.to_vec(),
+                    layer: rule_layer,
+                });
             }
             return;
         }
@@ -291,6 +310,7 @@ impl<'a> CssParser<'a> {
                     declarations: decls,
                     media: media.to_vec(),
                     containers: containers.to_vec(),
+                    layer: rule_layer.clone(),
                 });
             }
             run.clear();
@@ -313,22 +333,27 @@ impl<'a> CssParser<'a> {
                             "media" => {
                                 let mut m = media.to_vec();
                                 m.push(condition);
-                                self.style_rule(selector, body.0, body.1, &m, containers, out);
+                                self.style_rule(selector, body.0, body.1, &m, containers, layer, out);
                             }
                             "container" => {
                                 if let Some(cq) = crate::media::parse_container_prelude(&condition) {
                                     let mut c = containers.to_vec();
                                     c.push(cq);
-                                    self.style_rule(selector, body.0, body.1, media, &c, out);
+                                    self.style_rule(selector, body.0, body.1, media, &c, layer, out);
                                 }
                             }
-                            "supports" | "layer" if !(name == "supports" && lint::native_gate(&condition) == Some(false)) => {
-                                self.style_rule(selector, body.0, body.1, media, containers, out);
+                            "layer" => {
+                                if let Some(next_layer) = self.extend_layer(layer, &condition) {
+                                    self.style_rule(selector, body.0, body.1, media, containers, &next_layer, out);
+                                }
+                            }
+                            "supports" if lint::native_gate(&condition) != Some(false) => {
+                                self.style_rule(selector, body.0, body.1, media, containers, layer, out);
                             }
                             _ => {} // @starting-style, ...: skipped as at top level
                         }
                     } else {
-                        self.style_rule(&nesting::nest_selector(selector, p), body.0, body.1, media, containers, out);
+                        self.style_rule(&nesting::nest_selector(selector, p), body.0, body.1, media, containers, layer, out);
                     }
                 }
             }
@@ -386,10 +411,7 @@ fn keyframes(raw: &str, body: &str) -> Option<KeyframesRule> {
 /// Parses a declaration block body (also used for `style=""` attribute text).
 pub(crate) fn parse_declarations(body: &str) -> Vec<Declaration> {
     let mut out: Vec<Declaration> = Vec::new();
-    for item in text::split_top_level(body, b';') {
-        if item.is_empty() || item.contains('{') {
-            continue;
-        }
+    for item in syntax::split_declarations(body) {
         let Some(colon) = item.find(':') else { continue };
         let name = text::trim(&item[..colon]);
         if name.is_empty() || name.contains(' ') {

@@ -1,0 +1,96 @@
+{
+  "$comment": "W3C CSS Custom Properties for Cascading Variables Level 1 conformance cases for bake-css.",
+  "spec": "css-variables-1",
+  "suite": "css-variables",
+  "cases": [
+    {
+      "name": "custom property inherits from ancestor and substitutes into standard property",
+      "css": ".p { --accent: rgb(10, 20, 30); } .c { color: var(--accent); }",
+      "tree": {
+        "tag": "div",
+        "classes": ["p"],
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(10, 20, 30)", "--accent": "rgb(10, 20, 30)" }
+    },
+    {
+      "name": "nested fallback chain resolves when outer variables are unset",
+      "css": ".a { --c: 24px; width: var(--a, var(--b, var(--c))); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "width": "24px" }
+    },
+    {
+      "name": "cyclic custom properties become invalid at computed-value time (IACVT)",
+      "css": ".p { color: rgb(0, 128, 0); } .c { --a: var(--b); --b: var(--a); color: rgb(255, 0, 0); color: var(--a); }",
+      "tree": {
+        "tag": "div",
+        "classes": ["p"],
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
+      "name": "invalid at computed-value time resets non-inherited property to initial (not earlier cascaded value)",
+      "css": ".a { --bad: not-a-length; width: 100px; width: var(--bad); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": false,
+      "expect": { "width": "auto" }
+    },
+    {
+      "name": "custom property names are case-sensitive",
+      "css": ".a { --Color: rgb(255, 0, 0); --color: rgb(0, 0, 255); color: var(--color); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 0, 255)" }
+    },
+    {
+      "name": "adjacent var() calls remain separate tokens in shorthand",
+      "css": ".a { --v: 8px; --h: 16px; padding: var(--v)var(--h); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "padding-top": "8px", "padding-right": "16px", "padding-bottom": "8px", "padding-left": "16px" }
+    },
+    {
+      "name": "var() inside calc() substitutes before math evaluation",
+      "css": ".a { --gap: 10px; margin-left: calc(var(--gap) * 2 + 4px); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "margin-left": "24px" }
+    },
+    {
+      "name": "custom property set to initial unsets inherited value and triggers fallback",
+      "css": ".p { --w: 80px; } .c { --w: initial; width: var(--w, 32px); }",
+      "tree": {
+        "tag": "div",
+        "classes": ["p"],
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "width": "32px" }
+    },
+    {
+      "name": "@property with inherits: false blocks inheritance and uses initial-value on child",
+      "css": "@property --ring { syntax: \"<color>\"; inherits: false; initial-value: rgb(10, 20, 30); } .p { --ring: rgb(255, 0, 0); } .c { color: var(--ring); }",
+      "tree": {
+        "tag": "div",
+        "classes": ["p"],
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(10, 20, 30)" }
+    },
+    {
+      "name": "@property with inherits: true provides initial-value and allows inheritance",
+      "css": "@property --brand { syntax: \"<color>\"; inherits: true; initial-value: rgb(30, 60, 90); } .c { color: var(--brand); }",
+      "tree": {
+        "tag": "div",
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(30, 60, 90)" }
+    }
+  ]
+}

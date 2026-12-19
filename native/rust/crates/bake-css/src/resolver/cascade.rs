@@ -7,6 +7,7 @@ use crate::computed::ComputedStyle;
 use crate::element::El;
 use crate::fxhash::FxHashMap;
 use crate::inline;
+use crate::layers::UNLAYERED;
 use crate::lengths::LenCtx;
 use crate::properties::{self, Prop, Spec, Wide};
 use crate::shorthands::{self, DeclValue, Declaration};
@@ -23,11 +24,16 @@ struct Cascade<'a> {
     slots: Vec<i64>,
     /// The slots hold inline-logical declarations at their rtl side.
     flipped: bool,
+    matched: &'a [Match],
+    layered_important: &'a [Match],
+    hints_count: usize,
     local: &'a [Declaration],
     declared: HashMap<String, String>,
     /// Raw pending shorthand value -> expansion (after var substitution).
     pending_local: FxHashMap<String, (&'static str, Expansion)>,
 }
+
+const HINT_LAYER: u32 = u32::MAX - 1;
 
 const TEXT_INPUT_TYPES: [&str; 8] = ["", "text", "search", "email", "url", "tel", "password", "number"];
 const FORM_CONTROL_TYPES: [&str; 6] = ["checkbox", "range", "date", "time", "datetime-local", "color"];
@@ -151,7 +157,7 @@ impl StyleResolver {
         // Slot value: >= 0 index into `decls`; < 0 is -(i + 1) into `local` (hints + inline).
         let mut slots = vec![EMPTY; Prop::COUNT];
         // Ordered (first-declared first) so custom-property resolution is deterministic.
-        let mut customs: Vec<(String, String)> = Vec::new();
+        let mut custom_stack: Vec<(String, bool, u32, String)> = Vec::new();
         let mut local: Vec<Declaration> = Vec::new();
         if !pseudo {
             inline::presentation_hints(el, &mut local);
@@ -159,15 +165,27 @@ impl StyleResolver {
         let hints_count = local.len();
         local.extend(inline.iter().cloned());
 
-        fn set_custom(customs: &mut Vec<(String, String)>, k: &str, v: &str) {
-            if let Some(e) = customs.iter_mut().find(|(n, _)| n == k) {
-                e.1 = v.to_owned();
-            } else {
-                customs.push((k.to_owned(), v.to_owned()));
+        fn set_custom(stack: &mut Vec<(String, bool, u32, String)>, k: &str, v: &str, is_ua: bool, layer: u32) {
+            match text::lower(text::trim(v)).as_str() {
+                "revert" => stack.retain(|(n, ua, _, _)| n != k || *ua != is_ua),
+                "revert-layer" => stack.retain(|(n, ua, lr, _)| n != k || *ua != is_ua || *lr != layer),
+                _ => stack.push((k.to_owned(), is_ua, layer, v.to_owned())),
             }
         }
+        // Layered author `!important` rules apply in reverse layer order (CSS Cascade 5 §6.4).
+        let mut layered_important: Vec<Match> =
+            matched.iter().copied().filter(|m| !m.user_agent && m.layer_rank != UNLAYERED).collect();
+        layered_important.sort_by(|a, b| {
+            b.layer_rank.cmp(&a.layer_rank).then(a.specificity.cmp(&b.specificity)).then(a.rule.cmp(&b.rule))
+        });
+
         // `flip`: inline-logical declarations set their rtl side (`Prop::flipped_inline`).
-        let apply_rule = |slots: &mut Vec<i64>, customs: &mut Vec<(String, String)>, r: &ActiveRule, important: bool, flip: bool| {
+        let apply_rule = |slots: &mut Vec<i64>,
+                          customs: &mut Vec<(String, bool, u32, String)>,
+                          r: &ActiveRule,
+                          is_ua: bool,
+                          important: bool,
+                          flip: bool| {
             for i in r.start..r.end {
                 let d = &self.decls[i];
                 if d.important == important {
@@ -175,58 +193,81 @@ impl StyleResolver {
                         let p = if flip && d.inline_logical { p.flipped_inline() } else { p };
                         slots[p.idx()] = i as i64;
                     } else if let Some(c) = &d.custom {
-                        set_custom(customs, c, &d.custom_value);
+                        set_custom(customs, c, &d.custom_value, is_ua, r.layer_rank);
                     }
                 }
             }
         };
-        let apply_local =
-            |slots: &mut Vec<i64>, customs: &mut Vec<(String, String)>, start: usize, end: usize, important: bool, flip: bool| {
-                for (i, d) in local.iter().enumerate().take(end).skip(start) {
-                    if d.important == important {
-                        if let Some(p) = d.prop {
-                            let p = if flip && d.inline_logical { p.flipped_inline() } else { p };
-                            slots[p.idx()] = -(i as i64 + 1);
-                        } else if let Some(c) = &d.custom {
-                            set_custom(customs, c, &d.custom_value);
-                        }
+        let apply_local = |slots: &mut Vec<i64>,
+                           customs: &mut Vec<(String, bool, u32, String)>,
+                           start: usize,
+                           end: usize,
+                           layer: u32,
+                           important: bool,
+                           flip: bool| {
+            for (i, d) in local.iter().enumerate().take(end).skip(start) {
+                if d.important == important {
+                    if let Some(p) = d.prop {
+                        let p = if flip && d.inline_logical { p.flipped_inline() } else { p };
+                        slots[p.idx()] = -(i as i64 + 1);
+                    } else if let Some(c) = &d.custom {
+                        set_custom(customs, c, &d.custom_value, false, layer);
                     }
                 }
-            };
+            }
+        };
         let local_count = local.len();
-        let fill = |slots: &mut Vec<i64>, customs: &mut Vec<(String, String)>, flip: bool| {
+        let fill = |slots: &mut Vec<i64>, customs: &mut Vec<(String, bool, u32, String)>, flip: bool| {
             for m in matched.iter().filter(|m| m.user_agent) {
-                apply_rule(slots, customs, &self.rules[m.rule], false, flip);
+                apply_rule(slots, customs, &self.rules[m.rule], true, false, flip);
             }
             if hints_count > 0 {
-                apply_local(slots, customs, 0, hints_count, false, flip);
+                apply_local(slots, customs, 0, hints_count, HINT_LAYER, false, flip);
             }
             for m in matched.iter().filter(|m| !m.user_agent) {
-                apply_rule(slots, customs, &self.rules[m.rule], false, flip);
+                apply_rule(slots, customs, &self.rules[m.rule], false, false, flip);
             }
             if !inline.is_empty() {
-                apply_local(slots, customs, hints_count, local_count, false, flip);
+                apply_local(slots, customs, hints_count, local_count, UNLAYERED, false, flip);
             }
-            for m in matched.iter().filter(|m| !m.user_agent) {
-                apply_rule(slots, customs, &self.rules[m.rule], true, flip);
+            for m in matched.iter().filter(|m| !m.user_agent && m.layer_rank == UNLAYERED) {
+                apply_rule(slots, customs, &self.rules[m.rule], false, true, flip);
+            }
+            for m in &layered_important {
+                apply_rule(slots, customs, &self.rules[m.rule], false, true, flip);
             }
             if !inline.is_empty() {
-                apply_local(slots, customs, hints_count, local_count, true, flip);
+                apply_local(slots, customs, hints_count, local_count, UNLAYERED, true, flip);
             }
             for m in matched.iter().filter(|m| m.user_agent) {
-                apply_rule(slots, customs, &self.rules[m.rule], true, flip);
+                apply_rule(slots, customs, &self.rules[m.rule], true, true, flip);
             }
         };
-        fill(&mut slots, &mut customs, false);
+        fill(&mut slots, &mut custom_stack, false);
+        let mut customs: Vec<(String, String)> = Vec::new();
+        for (k, _, _, v) in custom_stack {
+            if let Some(e) = customs.iter_mut().find(|(n, _)| n == &k) {
+                e.1 = v;
+            } else {
+                customs.push((k, v));
+            }
+        }
 
-        // Custom properties.
+        // Custom properties (including CSS Properties & Values `@property` inheritance/initial-value).
+        let has_reg = !self.registered_properties.is_empty();
         let custom: Arc<HashMap<String, String>> = match parent {
-            Some(p) if customs.is_empty() => p.custom_properties.clone(),
+            Some(p) if customs.is_empty() && !has_reg => p.custom_properties.clone(),
             _ => {
                 let mut c: HashMap<String, String> =
                     parent.map(|p| (*p.custom_properties).clone()).unwrap_or_default();
+                if has_reg {
+                    crate::registered_props::prepare_inherited_customs(&self.registered_properties, &mut c);
+                }
                 if !customs.is_empty() {
                     resolve_custom_properties(&customs, &mut c);
+                    if has_reg {
+                        crate::registered_props::restore_registered_initials(&self.registered_properties, &customs, &mut c);
+                    }
                 }
                 Arc::new(c)
             }
@@ -241,7 +282,16 @@ impl StyleResolver {
         let is_root = parent.is_none();
         let rem_base = if is_root { self.environment.root_font_size } else { self.html_style().font_size };
 
-        let mut cx = Cascade { slots, flipped: false, local: &local, declared: HashMap::new(), pending_local: FxHashMap::default() };
+        let mut cx = Cascade {
+            slots,
+            flipped: false,
+            matched: &matched,
+            layered_important: &layered_important,
+            hints_count,
+            local: &local,
+            declared: HashMap::new(),
+            pending_local: FxHashMap::default(),
+        };
 
         // `direction` first: which physical side an inline-logical declaration sets depends on
         // the element's own direction (css-logical-1), so in an rtl element the slots are
@@ -366,28 +416,24 @@ impl StyleResolver {
         substitute_env(&v, &self.environment.safe_area)
     }
 
-    fn spec_for(&self, cx: &mut Cascade<'_>, p: Prop, custom: &HashMap<String, String>) -> Option<Spec> {
-        let idx = cx.slots[p.idx()];
-        if idx == EMPTY {
-            return None;
-        }
+    fn eval_slot(
+        &self,
+        cx: &mut Cascade<'_>,
+        idx: i64,
+        p: Prop,
+        custom: &HashMap<String, String>,
+    ) -> (Option<Spec>, Option<String>) {
         let decl = if idx >= 0 { &self.decls[idx as usize] } else { &cx.local[(-idx - 1) as usize] };
         // The longhand a flipped inline-logical shorthand expanded it as (its ltr side).
         let expanded_as = if cx.flipped && decl.inline_logical { p.flipped_inline() } else { p };
-        let dv = &decl.value;
-        match dv {
-            DeclValue::Spec(sp, raw) => {
-                cx.declared.insert(p.name().to_owned(), raw.clone());
-                Some(sp.clone())
-            }
+        match &decl.value {
+            DeclValue::Spec(sp, raw) => (Some(sp.clone()), Some(raw.clone())),
             DeclValue::Unresolved(raw) => {
                 let Some(sub) = self.substitute_value(raw, custom) else {
-                    cx.declared.insert(p.name().to_owned(), "unset".to_owned());
-                    return Some(Spec::Wide(Wide::Unset));
+                    return (Some(Spec::Wide(Wide::Unset)), Some("unset".to_owned()));
                 };
                 let sp = self.parse_cached(p, &sub);
-                cx.declared.insert(p.name().to_owned(), sub);
-                Some(sp.unwrap_or(Spec::Wide(Wide::Unset)))
+                (Some(sp.unwrap_or(Spec::Wide(Wide::Unset))), Some(sub))
             }
             DeclValue::Pending { shorthand, raw } => {
                 let fresh = match cx.pending_local.get(raw) {
@@ -406,20 +452,113 @@ impl StyleResolver {
                     // A `background` without a url() layer leaves its position / size /
                     // repeat out (shorthands.rs): their initial values, not a declaration.
                     if matches!(p, Prop::BackgroundPosition | Prop::BackgroundSize | Prop::BackgroundRepeat) {
-                        return None;
+                        return (None, None);
                     }
                     // An invalid `background` resets the clip, which is not kept as a declaration
                     // (as `border-box` is not: see `declared` below).
                     if p == Prop::BackgroundClip {
-                        return Some(Spec::Wide(Wide::Unset));
+                        return (Some(Spec::Wide(Wide::Unset)), None);
                     }
-                    cx.declared.insert(p.name().to_owned(), "unset".to_owned());
-                    return Some(Spec::Wide(Wide::Unset));
+                    return (Some(Spec::Wide(Wide::Unset)), Some("unset".to_owned()));
                 };
-                cx.declared.insert(p.name().to_owned(), v.clone());
-                Some(sp.clone().unwrap_or(Spec::Wide(Wide::Unset)))
+                (Some(sp.clone().unwrap_or(Spec::Wide(Wide::Unset))), Some(v.clone()))
             }
         }
+    }
+
+    /// Replays declarations for one property `p` in exact cascade order to resolve CSS Cascade 5
+    /// `revert` (origin rollback) and `revert-layer` (layer rollback), including chained reverts.
+    fn resolve_revert(&self, cx: &mut Cascade<'_>, p: Prop, custom: &HashMap<String, String>) -> Option<Spec> {
+        let mut stack: Vec<(i64, bool, u32)> = Vec::new();
+        let flip = cx.flipped;
+        let push_rule = |stack: &mut Vec<(i64, bool, u32)>, r: &ActiveRule, is_ua: bool, important: bool| {
+            for i in r.start..r.end {
+                let d = &self.decls[i];
+                if d.important == important
+                    && let Some(dp) = d.prop
+                {
+                    let eff = if flip && d.inline_logical { dp.flipped_inline() } else { dp };
+                    if eff == p {
+                        stack.push((i as i64, is_ua, r.layer_rank));
+                    }
+                }
+            }
+        };
+        let push_local = |stack: &mut Vec<(i64, bool, u32)>, start: usize, end: usize, layer: u32, important: bool| {
+            for (i, d) in cx.local.iter().enumerate().take(end).skip(start) {
+                if d.important == important
+                    && let Some(dp) = d.prop
+                {
+                    let eff = if flip && d.inline_logical { dp.flipped_inline() } else { dp };
+                    if eff == p {
+                        stack.push((-(i as i64 + 1), false, layer));
+                    }
+                }
+            }
+        };
+
+        let local_len = cx.local.len();
+        for m in cx.matched.iter().filter(|m| m.user_agent) {
+            push_rule(&mut stack, &self.rules[m.rule], true, false);
+        }
+        if cx.hints_count > 0 {
+            push_local(&mut stack, 0, cx.hints_count, HINT_LAYER, false);
+        }
+        for m in cx.matched.iter().filter(|m| !m.user_agent) {
+            push_rule(&mut stack, &self.rules[m.rule], false, false);
+        }
+        if cx.hints_count < local_len {
+            push_local(&mut stack, cx.hints_count, local_len, UNLAYERED, false);
+        }
+        for m in cx.matched.iter().filter(|m| !m.user_agent && m.layer_rank == UNLAYERED) {
+            push_rule(&mut stack, &self.rules[m.rule], false, true);
+        }
+        for m in cx.layered_important {
+            push_rule(&mut stack, &self.rules[m.rule], false, true);
+        }
+        if cx.hints_count < local_len {
+            push_local(&mut stack, cx.hints_count, local_len, UNLAYERED, true);
+        }
+        for m in cx.matched.iter().filter(|m| m.user_agent) {
+            push_rule(&mut stack, &self.rules[m.rule], true, true);
+        }
+
+        while let Some((slot_idx, is_ua, layer_rank)) = stack.pop() {
+            let (sp, raw) = self.eval_slot(cx, slot_idx, p, custom);
+            match sp {
+                Some(Spec::Wide(Wide::Revert)) => {
+                    stack.retain(|&(_, ua, _)| ua != is_ua);
+                }
+                Some(Spec::Wide(Wide::RevertLayer)) => {
+                    stack.retain(|&(_, ua, lr)| ua != is_ua || lr != layer_rank);
+                }
+                other => {
+                    cx.slots[p.idx()] = slot_idx;
+                    if let Some(r) = raw {
+                        cx.declared.insert(p.name().to_owned(), r);
+                    }
+                    return other;
+                }
+            }
+        }
+        cx.slots[p.idx()] = EMPTY;
+        cx.declared.insert(p.name().to_owned(), "unset".to_owned());
+        Some(Spec::Wide(Wide::Unset))
+    }
+
+    fn spec_for(&self, cx: &mut Cascade<'_>, p: Prop, custom: &HashMap<String, String>) -> Option<Spec> {
+        let idx = cx.slots[p.idx()];
+        if idx == EMPTY {
+            return None;
+        }
+        let (sp, raw) = self.eval_slot(cx, idx, p, custom);
+        if matches!(sp, Some(Spec::Wide(Wide::Revert | Wide::RevertLayer))) {
+            return self.resolve_revert(cx, p, custom);
+        }
+        if let Some(r) = raw {
+            cx.declared.insert(p.name().to_owned(), r);
+        }
+        sp
     }
 
     fn parse_cached(&self, p: Prop, value: &str) -> Option<Spec> {
