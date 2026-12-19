@@ -57,7 +57,7 @@ export function makeCoins(n = 5000) {
     }
     series[47] = price;
     const hue = Math.floor(rnd() * 360);
-    coins.push({ id: i, name, ticker, price, change, series, color: iconColor(hue), tick: 0, up: true });
+    coins.push({ id: i, name, ticker, price, change, series, hue, color: iconColor(hue), tick: 0, up: true });
   }
   return coins;
 }

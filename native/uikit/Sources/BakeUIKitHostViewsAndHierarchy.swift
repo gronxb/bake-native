@@ -359,6 +359,9 @@ extension BakeUIKitHost {
       ))
       return
     }
+    if child.bakeIsHoistedOverlay {
+      child.bakeIsFixedPosition = false
+    }
     child.bakeIsHoistedOverlay = false
     child.bakeHoistedOriginOffset = nil
     if let superview = child.superview {
