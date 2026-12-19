@@ -442,7 +442,7 @@ fn has_balanced_delimiters(value: &str) -> bool {
             continue;
         }
         if c == b'\\' {
-            if i + 1 >= b.len() {
+            if i + 1 >= b.len() || matches!(b[i + 1], b'\n' | b'\r' | 0x0c) {
                 return false;
             }
             i += 2;

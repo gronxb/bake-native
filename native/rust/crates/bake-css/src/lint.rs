@@ -14,10 +14,11 @@ use std::collections::BTreeSet;
 
 use crate::lint_custom_prop::{self, bad_env, blank_comments};
 pub use crate::lint_custom_prop::{Vars, collect_vars};
+use crate::lint_vars::substitutions;
 use crate::motion;
 use crate::nesting;
 use crate::properties::{self, Prop};
-use crate::selectors::{self, LEGACY_PSEUDO_ELEMENTS, NEVER_PSEUDOS};
+use crate::selectors::{self, SelectorLintIssue};
 use crate::resolver;
 use crate::shorthands;
 use crate::stylesheet::CssParser;
@@ -120,193 +121,17 @@ fn lint_with_refs(
     l.out
 }
 
-/// `value` with every `var()` replaced, once per combination of declared values (and fallbacks).
-/// Empty when a `var()` has neither: a value set at run time (inline style) is not checked.
-///
-/// Sequential sibling `var()` calls (e.g. Tailwind's 5-slot `font-variant-numeric`) do not consume
-/// nesting depth; only recursive expansion of a custom property's own value increments `nest_depth`.
-/// When the cartesian product exceeds 64 combinations, every slot's distinct candidates are still
-/// swept individually with default/fallback values in the other slots so no unsupported value can
-/// fail open behind the cap.
-fn substitutions(value: &str, vars: &Vars, nest_depth: u32) -> Vec<String> {
-    let mut active = Vec::new();
-    substitutions_inner(value, vars, nest_depth, &mut active)
-}
-
-fn substitutions_inner(value: &str, vars: &Vars, nest_depth: u32, active: &mut Vec<String>) -> Vec<String> {
-    const MAX_NEST_DEPTH: u32 = 8;
-    const MAX_CARTESIAN: usize = 64;
-
-    if nest_depth > MAX_NEST_DEPTH {
-        return Vec::new();
-    }
-
-    // Split `value` into literal spans and top-level `var(...)` slots.
-    let mut literals: Vec<&str> = Vec::new();
-    let mut slots: Vec<(String, Option<String>)> = Vec::new();
-    let mut cursor = 0usize;
-    let b = value.as_bytes();
-    while cursor < b.len() {
-        let lower_rest = text::lower(&value[cursor..]);
-        let Some(rel) = lower_rest.find("var(") else { break };
-        let at = cursor + rel;
-        let Some(close) = text::matching_paren(b, at + 3) else { return Vec::new() };
-        literals.push(&value[cursor..at]);
-        let args = &value[at + 4..close];
-        let parts = text::split_top_level(args, b',');
-        let name = text::trim(parts.first().map(String::as_str).unwrap_or("")).to_owned();
-        let fallback = args.find(',').map(|c| text::trim(&args[c + 1..]).to_owned());
-        slots.push((name, fallback));
-        cursor = close + 1;
-    }
-    if slots.is_empty() {
-        return vec![value.to_owned()];
-    }
-    literals.push(&value[cursor..]);
-
-    // Expand each slot's declared values + fallback independently.
-    let mut slot_values: Vec<Vec<String>> = Vec::with_capacity(slots.len());
-    let mut slot_defaults: Vec<String> = Vec::with_capacity(slots.len());
-    for (name, fallback) in slots {
-        let mut expanded: Vec<String> = Vec::new();
-        let push_unique = |list: &mut Vec<String>, s: String| {
-            if !list.contains(&s) {
-                list.push(s);
-            }
-        };
-        if !active.iter().any(|a| a == &name) {
-            if let Some(decls) = vars.get(&name) {
-                active.push(name.clone());
-                for d in decls {
-                    for r in substitutions_inner(d, vars, nest_depth + 1, active) {
-                        push_unique(&mut expanded, r);
-                    }
-                }
-                active.pop();
-            }
-        }
-        let mut default_val: Option<String> = None;
-        if let Some(fb) = fallback {
-            for r in substitutions_inner(&fb, vars, nest_depth + 1, active) {
-                if default_val.is_none() {
-                    default_val = Some(r.clone());
-                }
-                push_unique(&mut expanded, r);
-            }
-        }
-        if expanded.is_empty() {
-            return Vec::new();
-        }
-        let def = default_val.unwrap_or_else(|| expanded[0].clone());
-        slot_defaults.push(def);
-        slot_values.push(expanded);
-    }
-
-    // CSS Variables Level 1: adjacent `var()` calls (e.g. minified `var(--a)var(--b)`)
-    // remain separate tokens and must not glue into a single identifier/dimension.
-    fn push_piece(out: &mut String, piece: &str) {
-        if piece.is_empty() {
-            return;
-        }
-        if let (Some(&prev), Some(&next)) = (out.as_bytes().last(), piece.as_bytes().first())
-            && !prev.is_ascii_whitespace()
-            && !matches!(prev, b'(' | b'[' | b',' | b'/' | b':' | b';')
-            && !next.is_ascii_whitespace()
-            && !matches!(next, b')' | b']' | b',' | b'/' | b':' | b';')
-        {
-            out.push(' ');
-        }
-        out.push_str(piece);
-    }
-
-    let build = |chosen: &[&str]| -> String {
-        let mut s = String::new();
-        for (i, c) in chosen.iter().enumerate() {
-            push_piece(&mut s, literals[i]);
-            push_piece(&mut s, c);
-        }
-        push_piece(&mut s, literals[chosen.len()]);
-        s
-    };
-
-    let mut total: usize = 1;
-    for sv in &slot_values {
-        total = total.saturating_mul(sv.len());
-    }
-
-    let mut out: Vec<String> = Vec::new();
-    let mut chosen: Vec<&str> = Vec::with_capacity(slot_values.len());
-    fn emit_cartesian<'a>(
-        idx: usize,
-        slot_values: &'a [Vec<String>],
-        chosen: &mut Vec<&'a str>,
-        build: &dyn Fn(&[&str]) -> String,
-        out: &mut Vec<String>,
-        limit: usize,
-    ) {
-        if out.len() >= limit {
-            return;
-        }
-        if idx == slot_values.len() {
-            let s = build(chosen);
-            if !out.contains(&s) {
-                out.push(s);
-            }
-            return;
-        }
-        for v in &slot_values[idx] {
-            chosen.push(v.as_str());
-            emit_cartesian(idx + 1, slot_values, chosen, build, out, limit);
-            chosen.pop();
-            if out.len() >= limit {
-                return;
-            }
-        }
-    }
-    emit_cartesian(0, &slot_values, &mut chosen, &build, &mut out, MAX_CARTESIAN);
-
-    // If the cartesian product overflowed MAX_CARTESIAN, sweep every candidate of every slot
-    // against defaults for all other slots so no unsupported value in any slot can hide past the cap.
-    if total > MAX_CARTESIAN {
-        let base: Vec<&str> = slot_defaults.iter().map(String::as_str).collect();
-        for (slot_idx, sv) in slot_values.iter().enumerate() {
-            let mut row = base.clone();
-            for v in sv {
-                row[slot_idx] = v.as_str();
-                let s = build(&row);
-                if !out.contains(&s) {
-                    out.push(s);
-                }
-            }
-        }
-    }
-    out
-}
-
 /// A `filter` value in `@keyframes` (its `var()`s not substituted yet) names a filter function
-/// native does not draw.
+/// native does not draw. Uses `cssparser` function tokenization (no manual backward byte scan).
 fn keyframe_filter_unsupported(value: &str) -> bool {
     const OK: [&str; 27] = [
         "blur", "brightness", "contrast", "grayscale", "opacity", "saturate", "drop-shadow", "var", "calc", "min", "max",
         "clamp", "env", "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark",
         "round", "abs",
     ];
-    let v = text::lower(value);
-    let b = v.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'(' {
-            let mut j = i;
-            while j > 0 && (b[j - 1].is_ascii_alphanumeric() || b[j - 1] == b'-' || b[j - 1] == b'_') {
-                j -= 1;
-            }
-            if j < i && !OK.contains(&&v[j..i]) {
-                return true;
-            }
-        }
-        i += 1;
-    }
-    false
+    crate::syntax::collect_function_names(value)
+        .iter()
+        .any(|name| !OK.contains(&name.as_str()))
 }
 
 /// `@supports` conditions that gate on the native host. None: any other condition.
@@ -543,12 +368,7 @@ impl<'a> Linter<'a> {
                 return;
             }
             let close = parser.matching_brace(pe, end);
-            let mut j = pe + 1;
-            while j < close {
-                let mut k = j;
-                while k < close && b[k] != b';' {
-                    k += 1;
-                }
+            for (j, k) in crate::syntax::split_declaration_spans(b, pe + 1, close) {
                 let at = self.first_non_ws(j, k);
                 let item = self.str(at, k);
                 if let Some(colon) = item.find(':') {
@@ -561,96 +381,36 @@ impl<'a> Linter<'a> {
                         self.report(DiagnosticKind::Value, "css-env", at, format!("{call} (in @keyframes `{}`)", text::trim(&item)));
                     }
                 }
-                j = k + 1;
             }
             i = close + 1;
         }
     }
 
     /// Checks a selector list `text` (a nested rule's resolved against its parent), reported at
-    /// `start`.
+    /// `start`. Uses the `selectors 0.44` AST directly (no hand-rolled char scanning).
     fn selector_text(&mut self, text: &str, start: usize) {
-        let text = text.to_owned();
-        if selectors::parse_list(&text, false).is_none() {
-            self.report(DiagnosticKind::Selector, "css-selector", start, format!("the selector `{text}`"));
-            return;
-        }
-        // Parsed, but parts of it can never match on native, or would be dropped.
-        let s: Vec<char> = text.chars().collect();
-        let mut k = 0;
-        while k < s.len() {
-            // An escaped character is part of a name (`.\:has\(x`, a Tailwind class), not syntax.
-            if s[k] == '\\' {
-                k += 2;
-                continue;
-            }
-            if s[k] != ':' {
-                k += 1;
-                continue;
-            }
-            let element = k + 1 < s.len() && s[k + 1] == ':';
-            let mut j = k + if element { 2 } else { 1 };
-            let mut name = String::new();
-            while j < s.len() && (s[j].is_alphanumeric() || s[j] == '-' || s[j] == '_') {
-                name.push(s[j]);
-                j += 1;
-            }
-            let name = text::lowercased(&name);
-            k = j;
-            // Functional arguments (balanced parentheses).
-            let args = if j < s.len() && s[j] == '(' {
-                let mut depth = 0;
-                let mut e = j;
-                while e < s.len() {
-                    if s[e] == '\\' {
-                        e += 2;
-                        continue;
-                    }
-                    if s[e] == '(' {
-                        depth += 1;
-                    } else if s[e] == ')' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    e += 1;
+        let issues = selectors::lint_selector_ast(text);
+        for issue in issues {
+            match issue {
+                SelectorLintIssue::InvalidSelector => {
+                    self.report(DiagnosticKind::Selector, "css-selector", start, format!("the selector `{text}`"));
                 }
-                Some(s[j + 1..e.min(s.len())].iter().collect::<String>())
-            } else {
-                None
-            };
-            if (element || LEGACY_PSEUDO_ELEMENTS.contains(&name.as_str())) && selectors::PseudoElement::from_name(&name).is_some() {
-                // Generated content (`::before` / `::after`).
-            } else if element || LEGACY_PSEUDO_ELEMENTS.contains(&name.as_str()) {
-                self.report(DiagnosticKind::Selector, "css-pseudo-element", start, format!("the pseudo-element ::{name}"));
-            } else if crate::support::INTERACTION_PSEUDOS.contains(&name.as_str()) {
-                // Matched by the core on hosts that feed it raw input; never on a generated
-                // box (`::before:hover`: it has no interaction state of its own).
-                let compound = compound_start(&s[..k]);
-                let on_generated = s[compound..k].windows(2).any(|w| w == [':', ':']);
-                if on_generated || self.target.is_some_and(|t| !crate::support::INPUT_TARGETS.contains(&t)) {
-                    self.report(DiagnosticKind::Selector, "css-interaction-pseudo", start, format!(":{name}"));
+                SelectorLintIssue::PseudoElement(name) => {
+                    self.report(DiagnosticKind::Selector, "css-pseudo-element", start, format!("the pseudo-element ::{name}"));
                 }
-            } else if name == "has" && {
-                // `:has()` on html / body / `:root` / `#root`: the native document chain has no
-                // children to search, so it would never match.
-                let head: String = s[compound_start(&s[..k])..k].iter().collect::<String>().to_ascii_lowercase();
-                let tag_end = head.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(head.len());
-                matches!(&head[..tag_end], "html" | "body") || head.contains(":root") || head.contains("#root")
-            } {
-                self.report(DiagnosticKind::Selector, "css-pseudo-never", start, format!(":has() on the document element"));
-            } else if NEVER_PSEUDOS.contains(&name.as_str()) || name.starts_with("-webkit-") || name == "host-context" {
-                self.report(DiagnosticKind::Selector, "css-pseudo-never", start, format!(":{name}"));
-            } else if let Some(args) = args {
-                match name.as_str() {
-                    "is" | "where" | "matches" | "any" if selectors::parse_list(&args, false).is_none() => {
-                        self.report(DiagnosticKind::Selector, "css-forgiving-selector", start, format!(":{name}({args})"));
+                SelectorLintIssue::InteractionPseudo { name, on_generated } => {
+                    if on_generated || self.target.is_some_and(|t| !crate::support::INPUT_TARGETS.contains(&t)) {
+                        self.report(DiagnosticKind::Selector, "css-interaction-pseudo", start, format!(":{name}"));
                     }
-                    "dir" if !matches!(text::lower(text::trim(&args)).as_str(), "ltr" | "rtl") => {
-                        self.report(DiagnosticKind::Selector, "css-pseudo-never", start, format!(":dir({args})"));
-                    }
-                    _ => {}
+                }
+                SelectorLintIssue::HasOnDocumentElement => {
+                    self.report(DiagnosticKind::Selector, "css-pseudo-never", start, ":has() on the document element".to_owned());
+                }
+                SelectorLintIssue::PseudoNever(desc) => {
+                    self.report(DiagnosticKind::Selector, "css-pseudo-never", start, desc);
+                }
+                SelectorLintIssue::ForgivingInvalid(desc) => {
+                    self.report(DiagnosticKind::Selector, "css-forgiving-selector", start, desc);
                 }
             }
         }
@@ -708,37 +468,8 @@ impl<'a> Linter<'a> {
     }
 
     fn declaration_items(&mut self, start: usize, end: usize) {
-        let b = self.b;
-        let mut i = start;
-        let mut item_start = start;
-        let mut depth = 0i32;
-        let mut quote: u8 = 0;
-        while i <= end {
-            let c = if i < end { b[i] } else { b';' };
-            if quote != 0 {
-                if c == b'\\' {
-                    i += 2;
-                    continue;
-                }
-                if c == quote {
-                    quote = 0;
-                }
-            } else {
-                match c {
-                    b'"' | b'\'' => quote = c,
-                    b'(' | b'[' | b'{' => depth += 1,
-                    b')' | b']' | b'}' => depth = (depth - 1).max(0),
-                    b';' if depth == 0 => {
-                        self.declaration(item_start, i);
-                        item_start = i + 1;
-                    }
-                    _ => {}
-                }
-            }
-            i += 1;
-        }
-        if item_start < end {
-            self.declaration(item_start, end);
+        for (s, e) in crate::syntax::split_declaration_spans(self.b, start, end) {
+            self.declaration(s, e);
         }
     }
 
@@ -999,22 +730,4 @@ pub fn lint_cli_min_sdk(input: &str, target: Option<&str>, android_min_sdk: u32)
         }
     }
     Json::Arr(out).encode().map_err(|_| "non-finite number".to_owned())
-}
-
-/// Where the compound selector that ends at the end of `s` starts: after the last combinator,
-/// comma or open parenthesis that is not escaped (`.\:has\(x\)` is one class name).
-fn compound_start(s: &[char]) -> usize {
-    let mut start = 0;
-    let mut i = 0;
-    while i < s.len() {
-        if s[i] == '\\' {
-            i += 2;
-            continue;
-        }
-        if " >+~,(".contains(s[i]) {
-            start = i + 1;
-        }
-        i += 1;
-    }
-    start
 }

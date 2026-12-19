@@ -264,9 +264,23 @@ impl StyleResolver {
                     crate::registered_props::prepare_inherited_customs(&self.registered_properties, &mut c);
                 }
                 if !customs.is_empty() {
+                    let reg_fallbacks: Vec<(String, Option<String>)> = if has_reg {
+                        customs
+                            .iter()
+                            .filter(|(k, _)| self.registered_properties.contains_key(k))
+                            .map(|(k, _)| (k.clone(), c.get(k).cloned()))
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                     resolve_custom_properties(&customs, &mut c);
                     if has_reg {
                         crate::registered_props::restore_registered_initials(&self.registered_properties, &customs, &mut c);
+                        crate::registered_props::validate_registered_customs(
+                            &self.registered_properties,
+                            &reg_fallbacks,
+                            &mut c,
+                        );
                     }
                 }
                 Arc::new(c)

@@ -14,10 +14,6 @@ use crate::text;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Specificity(pub u32, pub u32, pub u32);
 
-impl Specificity {
-    pub const ZERO: Specificity = Specificity(0, 0, 0);
-}
-
 impl AddAssign for Specificity {
     #[inline]
     fn add_assign(&mut self, rhs: Self) {

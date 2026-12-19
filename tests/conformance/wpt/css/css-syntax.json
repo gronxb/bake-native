@@ -86,6 +86,31 @@
       "tree": { "tag": "div", "classes": ["a{b"], "key": "target" },
       "inProfile": true,
       "expect": { "color": "rgb(15, 25, 35)" }
+    },
+    {
+      "name": "nested CSS rule with & and escaped & class preserves UTF-8 and specificity",
+      "css": ".카드 { color: rgb(10, 20, 30); .라벨& { padding-left: 12px; } & > .\\&item { padding-top: 6px; } }",
+      "tree": {
+        "tag": "div",
+        "classes": ["카드", "라벨"],
+        "key": "target"
+      },
+      "inProfile": true,
+      "expect": { "color": "rgb(10, 20, 30)", "padding-left": "12px" }
+    },
+    {
+      "name": "nested declarations interleaved around nested rules preserve cascade order",
+      "css": ".card { color: rgb(255, 0, 0); > .child { padding-left: 4px; } color: rgb(20, 40, 60); }",
+      "tree": { "tag": "div", "classes": ["card"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(20, 40, 60)" }
+    },
+    {
+      "name": "unclosed function inside block does not close on stray ] per CSS Syntax 3",
+      "css": ".a { color: rgb(1, 2, 3); --bad: foo(1]; color: rgb(255, 0, 0); ); padding-left: 10px; }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": false,
+      "expect": { "color": "rgb(1, 2, 3)", "padding-left": "10px" }
     }
   ]
 }

@@ -224,9 +224,9 @@ fn hand_built_edge_style_matches_swift_bytes() {
 }
 
 /// The RobustnessTests mutation corpus: 150 mutated stylesheets, every element's bytes hashed.
-/// Re-baselined when CSS nesting and CSS Syntax Level 3 (`cssparser`) replaced the legacy Swift
-/// byte scanner (the standard tokenizer recovers from unclosed strings at newlines and escaped
-/// delimiters instead of swallowing subsequent rules).
+/// Re-baselined when CSS nesting (`nesting.rs`) and stylesheet scanning (`syntax.rs`) moved onto
+/// W3C CSS Syntax Level 3 (`cssparser`), which recovers from unclosed strings at newlines,
+/// respects escapes, and never closes `(` with a mismatched `]`.
 #[test]
 fn mutation_corpus_matches_swift_bytes() {
     let expected = String::from_utf8(read("mutations.txt")).unwrap();

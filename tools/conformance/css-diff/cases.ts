@@ -235,6 +235,90 @@ export function curatedCssDiffCases(): CssDiffCase[] {
       properties: ['color'],
       expectInProfile: false,
     },
+    {
+      id: 'selectors/attr-whitespace-cr-ff-and-ascii-case',
+      category: 'selectors',
+      css: 'div { color: rgb(1, 2, 3); } [data-cr~="b"] { padding-top: 10px; } [data-ff~="b"] { padding-right: 12px; } [data-u="ä" i] { color: rgb(255, 0, 0); }',
+      tree: {
+        tag: 'div',
+        attrs: { 'data-cr': 'a\rb', 'data-ff': 'a\fb', 'data-u': 'Ä' },
+        key: 'target',
+      },
+      properties: ['color', 'padding-top', 'padding-right'],
+      expectInProfile: true,
+    },
+    {
+      id: 'selectors/nth-last-child-of-and-forgiving-is-where',
+      category: 'selectors',
+      css: '.hi:nth-last-child(1 of .hi) { padding-left: 14px; } :is(:bogus, .hi) { color: rgb(20, 40, 60); } :where(:bogus, #id.hi) { margin-top: 99px; } div { margin-top: 8px; }',
+      tree: {
+        tag: 'div',
+        children: [
+          { tag: 'div', classes: ['hi'] },
+          { tag: 'div', id: 'id', classes: ['hi'], key: 'target' },
+          { tag: 'div' },
+        ],
+      },
+      properties: ['padding-left', 'color', 'margin-top'],
+      expectInProfile: false,
+    },
+    {
+      id: 'selectors/has-adjacent-sibling-and-only-of-type',
+      category: 'selectors',
+      css: 'span:only-of-type:has(+ .flag) { padding-left: 18px; color: rgb(33, 44, 55); }',
+      tree: {
+        tag: 'div',
+        children: [
+          { tag: 'div' },
+          { tag: 'span', key: 'target' },
+          { tag: 'div', classes: ['flag'] },
+        ],
+      },
+      properties: ['padding-left', 'color'],
+      expectInProfile: true,
+    },
+    {
+      id: 'syntax/css-nesting-utf8-and-interleaved-decls',
+      category: 'syntax',
+      css: '.카드 { color: rgb(255, 0, 0); .라벨& { padding-left: 16px; } color: rgb(15, 30, 45); }',
+      tree: { tag: 'div', classes: ['카드', '라벨'], key: 'target' },
+      properties: ['color', 'padding-left'],
+      expectInProfile: true,
+    },
+    {
+      id: 'color/hwb-oklab-lab-and-dynamic-colormix',
+      category: 'color',
+      css: '.a { --c: rgb(0, 0, 255); color: hwb(120 0% 0%); background-color: color-mix(in srgb, var(--c) 50%, rgb(255, 0, 0)); border-top: 2px solid oklab(0.5 0 0); }',
+      tree: { tag: 'div', classes: ['a'], key: 'target' },
+      properties: ['color', 'background-color', 'border-top-color'],
+      expectInProfile: true,
+    },
+    {
+      id: 'values/vmin-vmax-and-nested-min-max-calc',
+      category: 'values',
+      css: '.a { width: 10vmin; height: 10vmax; padding-left: calc(max(10px, 20px) + min(30px, 12px) / 2); }',
+      viewport: [800, 600],
+      tree: { tag: 'div', classes: ['a'], key: 'target' },
+      properties: ['width', 'height', 'padding-left'],
+      expectInProfile: true,
+    },
+    {
+      id: 'variables/at-property-type-mismatch-fallback',
+      category: 'variables',
+      css: '@property --size { syntax: "<length>"; inherits: false; initial-value: 14px; } .a { --size: not-a-length; width: var(--size); }',
+      tree: { tag: 'div', classes: ['a'], key: 'target' },
+      properties: ['width'],
+      expectInProfile: false,
+    },
+    {
+      id: 'cascade/dotted-sublayer-and-nested-media',
+      category: 'cascade',
+      css: '@layer a.b, a; @layer a { .t { color: rgb(0, 128, 0); @media (min-width: 400px) { padding-left: 22px; } } } @layer a.b { #x.t { color: rgb(255, 0, 0); } }',
+      viewport: [800, 600],
+      tree: { tag: 'div', id: 'x', classes: ['t'], key: 'target' },
+      properties: ['color', 'padding-left'],
+      expectInProfile: true,
+    },
   ];
 }
 
@@ -252,7 +336,7 @@ const DISPLAYS = ['block', 'flex', 'grid', 'inline-block'];
 const OVERFLOWS = ['visible', 'hidden', 'auto', 'scroll'];
 
 /** Generates `count` deterministic, in-profile random CSS+DOM cases for Chromium differential fuzzing. */
-export function generatedCssDiffCases(count = 30, seed = 20261219): CssDiffCase[] {
+export function generatedCssDiffCases(count = 50, seed = 20261219): CssDiffCase[] {
   const rng = mulberry32(seed);
   const cases: CssDiffCase[] = [];
 

@@ -52,6 +52,27 @@
       "tree": { "tag": "div", "classes": ["a"], "key": "target" },
       "inProfile": true,
       "expect": { "color": "rgba(100, 150, 200, 0.5)" }
+    },
+    {
+      "name": "hwb() resolves per CSS Color 4 §8",
+      "css": ".a { color: hwb(120 0% 0%); background-color: hwb(240 20% 20% / 50%); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 255, 0)", "background-color": "rgba(51, 51, 204, 0.5)" }
+    },
+    {
+      "name": "oklab() and lab() literals resolve per CSS Color 4 §9",
+      "css": ".a { color: oklab(0.5 0 0); background-color: lab(50% 0 0); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(99, 99, 99)", "background-color": "rgb(119, 119, 119)" }
+    },
+    {
+      "name": "color-mix() with var() resolves dynamically after substitution",
+      "css": ".a { --c: rgb(0, 0, 255); color: color-mix(in srgb, var(--c) 50%, rgb(255, 0, 0)); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(128, 0, 128)" }
     }
   ]
 }

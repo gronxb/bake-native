@@ -175,6 +175,73 @@ pub(crate) fn split_declarations(s: &str) -> Vec<&str> {
     parts
 }
 
+/// Splits `b[start..end]` on top-level `;` per CSS Syntax Level 3, returning exact `(s, e)` byte
+/// spans within `b` so diagnostics keep exact source line/column offsets.
+pub(crate) fn split_declaration_spans(b: &[u8], start: usize, end: usize) -> Vec<(usize, usize)> {
+    let end = end.min(b.len());
+    if start >= end {
+        return Vec::new();
+    }
+    let Ok(slice) = std::str::from_utf8(&b[start..end]) else {
+        return vec![(start, end)];
+    };
+    let mut parser = Parser::new(slice);
+    let mut spans = Vec::new();
+    let mut item_start = 0usize;
+    loop {
+        let pos = parser.position().byte_index();
+        let Ok(tok) = parser.next_including_whitespace_and_comments() else {
+            break;
+        };
+        match tok {
+            Token::Semicolon => {
+                spans.push((start + item_start, start + pos));
+                item_start = parser.position().byte_index();
+            }
+            Token::ParenthesisBlock
+            | Token::SquareBracketBlock
+            | Token::CurlyBracketBlock
+            | Token::Function(_) => {
+                skip_nested_block(&mut parser);
+            }
+            _ => {}
+        }
+    }
+    if item_start < slice.len() {
+        spans.push((start + item_start, end));
+    }
+    spans
+}
+
+/// Collects every CSS function name (`fn(...)`, lowercased) appearing anywhere inside `value`
+/// using CSS Syntax Level 3 tokenization (ignoring strings, comments, and escaped characters).
+pub(crate) fn collect_function_names(value: &str) -> Vec<String> {
+    fn walk(parser: &mut Parser<'_>, out: &mut Vec<String>) {
+        while let Ok(tok) = parser.next_including_whitespace_and_comments() {
+            match tok {
+                Token::Function(name) => {
+                    out.push(name.to_ascii_lowercase());
+                    let _ = parser.parse_nested_block::<_, (), ()>(|nested| {
+                        walk(nested, out);
+                        Ok(())
+                    });
+                }
+                Token::ParenthesisBlock | Token::SquareBracketBlock | Token::CurlyBracketBlock => {
+                    let _ = parser.parse_nested_block::<_, (), ()>(|nested| {
+                        walk(nested, out);
+                        Ok(())
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut parser = Parser::new(value);
+    let mut out = Vec::new();
+    walk(&mut parser, &mut out);
+    out
+}
+
 fn fallback_scan_prelude(b: &[u8], start: usize, end: usize) -> usize {
     let mut j = start;
     let mut depth = 0i32;
@@ -268,5 +335,22 @@ mod tests {
     #[test]
     fn quoted_brace_inside_custom_property_is_valid_declaration() {
         assert_eq!(split_declarations("--label: \"a { b }\"; .nested { color: red; }"), vec!["--label: \"a { b }\""]);
+    }
+
+    #[test]
+    fn split_declaration_spans_preserves_offsets_across_strings_and_functions() {
+        let src = b"content: \"a;b\"; filter: drop-shadow(0 0 2px rgb(1, 2, 3)); color: red";
+        let spans = split_declaration_spans(src, 0, src.len());
+        let texts: Vec<&str> = spans.iter().map(|&(s, e)| std::str::from_utf8(&src[s..e]).unwrap().trim()).collect();
+        assert_eq!(
+            texts,
+            vec!["content: \"a;b\"", "filter: drop-shadow(0 0 2px rgb(1, 2, 3))", "color: red"]
+        );
+    }
+
+    #[test]
+    fn collect_function_names_ignores_strings_and_recurses_nested_calls() {
+        let fns = collect_function_names("blur(calc(2px + var(--r))) drop-shadow(0 0 4px rgb(0 0 0)) \"sepia(1)\"");
+        assert_eq!(fns, vec!["blur", "calc", "var", "drop-shadow", "rgb"]);
     }
 }
