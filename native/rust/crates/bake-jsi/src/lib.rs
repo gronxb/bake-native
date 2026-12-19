@@ -2,12 +2,18 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+pub mod doc_ops;
 mod gpu;
+
+pub use doc_ops::{
+    JsiDocHandle, JsiDocOps, bake_jsi_runtime_new, bake_jsi_runtime_new_with_ops, ops_for,
+};
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 use bake_core::doc::{CommitStats, Doc};
 use bake_core::node::Node;
+use bake_host::NativeHostConfig;
 
 #[repr(C)]
 pub struct BakeJsiRuntimeRaw {
@@ -426,13 +432,6 @@ unsafe extern "C" {
     );
     pub fn bake_jsi_value_free(v: *mut BakeJsiValueRaw);
 
-    pub fn bake_jsi_runtime_new(
-        doc: *mut c_void,
-        env: *const JsiEnvC,
-        viewport_w: f32,
-        viewport_h: f32,
-        dpr: f32,
-    ) -> *mut BakeJsiRuntimeRaw;
     pub fn bake_jsi_runtime_free(rt: *mut BakeJsiRuntimeRaw);
     pub fn bake_jsi_update_viewport(rt: *mut BakeJsiRuntimeRaw, w: f32, h: f32, dpr: f32);
     pub fn bake_jsi_set_font_scale(rt: *mut BakeJsiRuntimeRaw, font_scale: f32);
@@ -505,15 +504,16 @@ impl BakeRuntime {
     /// Creates a new Hermes runtime and installs `__bn.*` + Web/RN globals against `doc`.
     ///
     /// # Safety
-    /// `doc` and any `env.ctx` pointers must remain valid until this `BakeRuntime` is dropped.
-    pub unsafe fn new(
-        doc: *mut Doc,
+    /// Keep the document and callback contexts live and at stable addresses through drop.
+    /// Serialize runtime and document access on the document thread without reentry.
+    pub unsafe fn new<H: NativeHostConfig>(
+        doc: *mut Doc<H>,
         env: &JsiEnvC,
         viewport_w: f32,
         viewport_h: f32,
         dpr: f32,
     ) -> Self {
-        let raw = bake_jsi_runtime_new(doc as *mut c_void, env as *const JsiEnvC, viewport_w, viewport_h, dpr);
+        let raw = bake_jsi_runtime_new_with_ops(JsiDocHandle::new(doc), env, viewport_w, viewport_h, dpr);
         assert!(!raw.is_null(), "bake_jsi_runtime_new returned null");
         Self { raw }
     }

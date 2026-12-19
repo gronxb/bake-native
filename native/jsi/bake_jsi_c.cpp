@@ -61,6 +61,20 @@ void reportUncaught(bake_jsi_runtime *rt, const char *what) {
   msg += (what && what[0]) ? what : "exception";
   rt->env_c.console_log(rt->env_c.ctx, 2, msg.c_str());
 }
+
+// Void C entry points report uncaught JS exceptions through the host console.
+template <class Fn>
+void withBridge(bake_jsi_runtime *rt, Fn call) {
+  if (!rt || !rt->bridge) return;
+  try {
+    call(*rt->bridge);
+  } catch (const std::exception &e) {
+    reportUncaught(rt, e.what());
+  } catch (...) {
+    reportUncaught(rt, nullptr);
+  }
+}
+
 void c_on_commit(void *ctx, const bake_commit_stats &stats) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
   if (r->env_c.on_commit) r->env_c.on_commit(r->env_c.ctx, stats);
@@ -347,9 +361,9 @@ void bake_jsi_value_free(bake_jsi_value *v) {
   delete v;
 }
 
-bake_jsi_runtime *bake_jsi_runtime_new(bake_doc *doc, const bake_jsi_env_c *env,
-                                   float viewport_w, float viewport_h, float dpr) {
-  if (!doc) return nullptr;
+bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi_env_c *env,
+                                                float viewport_w, float viewport_h, float dpr) {
+  if (!doc.ctx || !doc.ops) return nullptr;
   auto *rt = new bake_jsi_runtime();
   if (env) {
     rt->env_c = *env;
@@ -414,14 +428,8 @@ void bake_jsi_set_screen_params(bake_jsi_runtime *rt, const bake_jsi_value *para
 }
 
 void bake_jsi_set_global(bake_jsi_runtime *rt, const char *name, const bake_jsi_value *value) {
-  if (!rt || !rt->bridge || !name) return;
-  try {
-    rt->bridge->setGlobal(name, value);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  if (!name) return;
+  withBridge(rt, [&](auto &bridge) { bridge.setGlobal(name, value); });
 }
 
 int bake_jsi_eval_bundle(bake_jsi_runtime *rt, const uint8_t *bytes, size_t len,
@@ -454,14 +462,7 @@ int bake_jsi_dispatch_event(bake_jsi_runtime *rt, bake_node *node, const char *t
 }
 
 void bake_jsi_dispatch_host_event(bake_jsi_runtime *rt, const char *name, const bake_jsi_value *payload) {
-  if (!rt || !rt->bridge) return;
-  try {
-    rt->bridge->dispatchHostEvent(name, payload);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  withBridge(rt, [&](auto &bridge) { bridge.dispatchHostEvent(name, payload); });
 }
 
 int bake_jsi_dispatch_stream_chunk(bake_jsi_runtime *rt, uint32_t stream_id, const uint8_t *bytes, size_t len) {
@@ -478,49 +479,21 @@ int bake_jsi_dispatch_stream_chunk(bake_jsi_runtime *rt, uint32_t stream_id, con
 }
 
 void bake_jsi_fire_timer(bake_jsi_runtime *rt, uint32_t id) {
-  if (!rt || !rt->bridge) return;
-  try {
-    rt->bridge->fireTimer(id);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  withBridge(rt, [&](auto &bridge) { bridge.fireTimer(id); });
 }
 
 void bake_jsi_fire_raf(bake_jsi_runtime *rt, uint32_t id, double timestamp_ms) {
-  if (!rt || !rt->bridge) return;
-  try {
-    rt->bridge->fireRaf(id, timestamp_ms);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  withBridge(rt, [&](auto &bridge) { bridge.fireRaf(id, timestamp_ms); });
 }
 
 void bake_jsi_settle_fetch(bake_jsi_runtime *rt, uint32_t req_id, int status,
                          const bake_jsi_value *headers, const char *body_utf8, const char *error_utf8) {
-  if (!rt || !rt->bridge) return;
-  try {
-    rt->bridge->settleFetch(req_id, status, headers, body_utf8, error_utf8);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  withBridge(rt, [&](auto &bridge) { bridge.settleFetch(req_id, status, headers, body_utf8, error_utf8); });
 }
 
 void bake_jsi_settle_promise(bake_jsi_runtime *rt, uint32_t req_id, uint8_t ok,
                              const bake_jsi_value *value, const char *error_utf8) {
-  if (!rt || !rt->bridge) return;
-  try {
-    rt->bridge->settlePromise(req_id, ok != 0, value, error_utf8);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  withBridge(rt, [&](auto &bridge) { bridge.settlePromise(req_id, ok != 0, value, error_utf8); });
 }
 
 size_t bake_jsi_drain_worker_events(bake_jsi_runtime *rt) {

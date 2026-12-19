@@ -2,6 +2,7 @@
 #define BAKE_VNEXT_HOST_H
 
 #include "bake_core.h"
+#include "bake_jsi_c.h"
 #include <stdbool.h>
 
 #ifdef __cplusplus
@@ -196,6 +197,9 @@ typedef struct BakeCHostVTable {
 typedef struct BakeVNextDoc BakeVNextDoc;
 BakeVNextDoc *bake_vnext_doc_new(const BakeCHostVTable *, void *root_view);
 void bake_vnext_doc_free(BakeVNextDoc *);
+/* Available with the hermes feature. Free the runtime before freeing its document. */
+bake_jsi_runtime *bake_vnext_jsi_runtime_new(BakeVNextDoc *, const bake_jsi_env_c *,
+                                            float viewport_w, float viewport_h, float dpr);
 bake_node *bake_vnext_doc_root(BakeVNextDoc *);
 /* Use the full generational ID supplied to set_handlers. The result is borrowed
  * until removal or doc_free. Unknown and expired IDs return NULL. */

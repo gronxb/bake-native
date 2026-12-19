@@ -11,6 +11,21 @@ use bake_host::{CHostVTable, Transform2D};
 use std::ffi::{c_char, c_void};
 use std::ptr::null_mut;
 
+#[cfg(feature = "hermes")]
+use bake_jsi::{BakeJsiRuntimeRaw, JsiDocHandle, JsiEnvC, bake_jsi_runtime_new_with_ops};
+
+/// # Safety
+/// Pass a live vNext document or null and a readable environment or null. Serialize
+/// calls on the document thread. Keep the document and callback contexts alive
+/// until bake_jsi_runtime_free returns. Callbacks must not unwind or reenter.
+#[cfg(feature = "hermes")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_vnext_jsi_runtime_new(
+    doc: *mut VNextDoc, env: *const JsiEnvC, w: f32, h: f32, dpr: f32,
+) -> *mut BakeJsiRuntimeRaw {
+    bake_jsi_runtime_new_with_ops(JsiDocHandle::new(doc), env, w, h, dpr)
+}
+
 /// # Safety
 /// A non-null table must be aligned and readable. Keep callbacks, context and root valid
 /// through doc_free. Serialize calls on the document thread. Callbacks must not unwind,

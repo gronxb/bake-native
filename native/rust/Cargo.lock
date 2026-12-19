@@ -549,6 +549,7 @@ version = "0.2.0"
 dependencies = [
  "bake-core",
  "bake-gpu",
+ "bake-host",
 ]
 
 [[package]]

@@ -13,7 +13,7 @@
 #include <jsi/jsi.h>
 
 #include "bake_core.h"
-#include "bake_jsi_c.h"
+#include "bake_jsi_doc.h"
 #include "bake_worker.h"
 
 struct bake_jsi_value {
@@ -76,7 +76,7 @@ struct JsiEnv {
 
 class JsiBridge {
 public:
-  JsiBridge(facebook::jsi::Runtime &rt, bake_doc *doc, JsiEnv env);
+  JsiBridge(facebook::jsi::Runtime &rt, JsiDocHandle doc, JsiEnv env);
   ~JsiBridge();
 
   JsiBridge(const JsiBridge &) = delete;
@@ -138,7 +138,7 @@ private:
   void ensureBakedIndex();
 
   facebook::jsi::Runtime &rt_;
-  bake_doc *doc_;
+  JsiDocHandle doc_;
   JsiEnv env_;
   bool hydration_taken_ = false;
   bool baked_index_built_ = false;
