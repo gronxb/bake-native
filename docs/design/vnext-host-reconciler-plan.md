@@ -57,8 +57,9 @@ Supported properties follow W3C/WHATWG semantics (Chromium reference) with subse
 | 2B | Wire `GpuiNativeHost` into GPUI paint loop + Web DOM adapter (`.bn-view`) | pending | Queued behind 1B-2 |
 | 3A | `bake-host-android` `AndroidHostBridge` (`impl NativeHostConfig`, single `on_commit_end()` Packed JNI flush, direct `ViewRef`, `RecyclerView` `List`) | pending | In progress (Codex 6.3 Astra) |
 | 3B | iOS UIKit (`CHostVTable`, drop `apple_extras`, keep `UICollectionView`) + Android Kotlin thinning (`BakePrefetchStore.kt` removal); Mac mini `4127b76d-0bec-414b-8189-66a29380afa7` | pending | Queued |
-| 4A | `@bake-native/react` RN Tier 1 (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, 0-hop `Animated` → `ViewRef`) | `c5be6ba14` | Done (176/176 React tests; adversarial review running) |
-| 4B | Single-source Lynx/RN `VIEW_DEFAULTS` + Web `.bn-view` + RN Tier 1 `reactNativeCompat` fail-closed + 0-gap oracles + Octane sync | pending | In progress (Codex 6.3 Astra) |
+| 4A | `@bake-native/react` RN Tier 1 (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, 0-hop `Animated` → `ViewRef`) + all 8 review fixes | `c5be6ba14`, `9c5198db7` | Done (55/55 + 176 React tests) |
+| 4B | W3C `VIEW_UA_DECLARATIONS` / `VIEW_COMPUTED_DEFAULTS` / `RN_VIEW_COMPAT_DEFAULTS` + RN Tier 1 `rn-compat` classifier + 0-gap oracles (131/131 killed) | `1fd130f72`, `869a95bdb` | Done (0 gaps) |
+| 4C | Wire `reactNativeCompat: true` Vite bundler alias & fail-closed import diagnostics + Octane sync | pending | In progress (Codex 6.3 Astra) |
 | 5 | Delete transitional `HostCallbacks` compat layer, prune ratchet entries, run 5-platform checks & benchmarks | pending | Queued |
 
 ## Alternatives
