@@ -383,8 +383,13 @@ impl Doc {
 
             // Propagate non-inherited clipping, line-clamp, and text-decoration onto inline descendants.
             line_clamp::apply_node_parent_clamp(&*node, &mut new_computed, parent_clamp);
-            if is_text_run(&*node) && !(*node).parent.is_null() {
-                paint::propagate_text_run_non_inherited(&(*(*node).parent).computed, &mut new_computed);
+            if is_text_run(&*node) {
+                // Anonymous `#text` runs reuse `Tag::Text` for host text views, but per CSS 2.2
+                // they are non-positioned inline text nodes — never RN `position: relative` boxes.
+                new_computed.position = POSITION_STATIC;
+                if !(*node).parent.is_null() {
+                    paint::propagate_text_run_non_inherited(&(*(*node).parent).computed, &mut new_computed);
+                }
             } else if !use_css && !(*node).parent.is_null() {
                 paint::propagate_non_atomic_text_decoration(&(*(*node).parent).computed, &mut new_computed);
             }

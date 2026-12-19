@@ -12,6 +12,60 @@ function ContextEcho() {
   );
 }
 
+function PositionedOrder() {
+  const [poAbsClicks, setPoAbsClicks] = useState(0);
+  const [poFixedClicks, setPoFixedClicks] = useState(0);
+  const [poUnderClicks, setPoUnderClicks] = useState(0);
+
+  return (
+    <main className="page" data-testid="view-defaults-page">
+      <div className="po-fixed-wrapper">
+        <button
+          type="button"
+          className="po-fixed-overlay"
+          data-testid="po-fixed-overlay"
+          aria-label="Fixed overlay"
+          onClick={() => {
+            setPoFixedClicks((c) => c + 1);
+          }}
+        />
+        <div
+          className="po-under-block po-fixed-under"
+          data-testid="po-fixed-under"
+          onClick={() => {
+            setPoUnderClicks((c) => c + 1);
+          }}
+        >
+          {'Fixed underlay text\nSecond line'}
+          <span>!</span>
+        </div>
+      </div>
+      <div className="po-abs-stage" data-testid="po-abs-stage">
+        <button
+          type="button"
+          className="po-abs-overlay"
+          data-testid="po-abs-overlay"
+          aria-label="Absolute overlay"
+          onClick={() => {
+            setPoAbsClicks((c) => c + 1);
+          }}
+        />
+        <div
+          className="po-under-block po-abs-under"
+          data-testid="po-abs-under"
+          onClick={() => {
+            setPoUnderClicks((c) => c + 1);
+          }}
+        >
+          {'Absolute underlay text\nSecond line'}
+          <span>!</span>
+        </div>
+      </div>
+      <span data-testid="po-status">{`po:abs=${poAbsClicks},fixed=${poFixedClicks},under=${poUnderClicks}`}</span>
+    </main>
+  );
+}
+
 const CLAMP_PART_A = 'First sentence wraps across multiple lines ';
 const CLAMP_PART_B = 'inside the narrow container box so two-line clamping clearly truncates the overflow.';
 const CLAMP_SAMPLE = CLAMP_PART_A + CLAMP_PART_B;
@@ -49,6 +103,8 @@ export default function App() {
   const [imoCentered, setImoCentered] = useState(false);
   const [showVerticalAlign, setShowVerticalAlign] = useState(false);
   const [showLineBreaks, setShowLineBreaks] = useState(false);
+  const [showPositionedOrder, setShowPositionedOrder] = useState(false);
+  if (showPositionedOrder) return <PositionedOrder />;
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -237,6 +293,14 @@ export default function App() {
             }}
           >
             Line breaks
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowPositionedOrder(true);
+            }}
+          >
+            Positioned order
           </button>
         </div>
         {showKeepAll && (

@@ -373,6 +373,7 @@ impl Doc {
             } else if !self.css.is_empty()
                 || (matches!((*node).kind, Tag::Svg | Tag::Canvas | Tag::Img | Tag::Image)
                     && (name.eq_ignore_ascii_case("width") || name.eq_ignore_ascii_case("height")))
+                || ((*node).kind == Tag::Text && name.eq_ignore_ascii_case("data-bake-text"))
                 || spans
             {
                 self.layout_state.invalidate();
