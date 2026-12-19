@@ -1,8 +1,10 @@
 //! The Phase 3A Android contract covers the bridge and packed codec at the sink
-//! boundary. The zero-hop host rules in AGENTS.md govern the four histories.
+//! boundary. The zero-hop host rules in AGENTS.md govern these histories.
 //!
 //!     doc.commit(320., 480.)                 // one ordered batch for changed views
 //!     doc.set_transform_direct(node, t)      // immediate, like direct opacity
+//!     doc.tick_motion_and_flush(50.)         // frame delivered before return
+//!     drop(doc)                              // detach and release delivered
 //!     doc.set_text(fixed, "changed")         // only text at the next commit
 //!     load_baked(&mut doc, &bytes, Some(7))  // full tree at the first commit
 //!
@@ -13,7 +15,8 @@
 //! observe the new value before commit with no batch or layout. For every
 //! fixed-box text change, exactly one text write crosses the boundary without
 //! layout. For every successful snapshot mount, the first batch contains the
-//! full hierarchy and content.
+//! full hierarchy and content. Every direct write must follow creation of its
+//! target. Every motion frame and teardown must drain its pending mutations.
 //!
 //! Compare the same inputs on the independent, synchronous MockHostConfig and
 //! check the requested effects separately so two empty traces cannot agree.
@@ -22,6 +25,7 @@
 use bake_core::{
     baked::{encode_baked_from_doc, load_baked},
     doc::Doc,
+    motion::{ActiveTransition, Easing, MotionProp},
     node::Node,
     style::Transform2D,
     style_keys::{HANDLER_PRESS, StyleKey, UNIT_POINT},
@@ -29,9 +33,11 @@ use bake_core::{
 };
 use bake_host::{
     HostCall as Op, HostNodeKind, ListConfig, MockHostConfig, MockViewId, NativeHostConfig,
+    Transform2D as HostTransform,
 };
 use bakenative::vnext::{
-    AndroidHostBridge, AndroidViewId, RecordingAndroidSink, decode_packed_batch,
+    AndroidFlushSink, AndroidHostBridge, AndroidViewId, PackedCommitBatch, RecordingAndroidSink,
+    SinkEvent, decode_packed_batch,
 };
 
 type Android = AndroidHostBridge<RecordingAndroidSink>;
@@ -251,6 +257,188 @@ unsafe fn fixed_text(doc: &mut Doc<Android>) -> *mut Node {
     assert_eq!(doc.host.sink.batches.len(), 1);
     doc.host.sink.batches.clear();
     node
+}
+
+#[test]
+fn consecutive_motion_frames_finish_before_the_next_direct_write() {
+    unsafe {
+        let mut doc = android();
+        let node = fixed_text(&mut doc);
+        let before = doc.layout_runs;
+        doc.host.sink.events.clear();
+        doc.start_transition(ActiveTransition {
+            node,
+            prop: MotionProp::TranslateX,
+            prop_name: "transform".into(),
+            start_ms: 0.,
+            duration_ms: 100.,
+            delay_ms: 0.,
+            easing: Easing::Linear,
+            from: 0.,
+            to: 32.,
+            from_color: 0,
+            to_color: 0,
+            is_animation: false,
+            animation_name: String::new(),
+        });
+        for (time, tx) in [(25., 8_f32), (50., 16.), (75., 24.), (100., 32.)] {
+            assert!(doc.tick_motion_and_flush(time));
+            assert!(!doc.host.has_pending_commit(), "unflushed frame at {time}");
+            assert_eq!(doc.layout_runs, before);
+            let events = std::mem::take(&mut doc.host.sink.events);
+            let [SinkEvent::Flush(batch)] = events.as_slice() else {
+                panic!("{events:?}")
+            };
+            let ops = decode_packed_batch(batch);
+            assert!(
+                matches!(&ops[..], [Op::SetTransform {view: MockViewId(2), transform, ..}]
+                if transform.tx.to_bits() == tx.to_bits()),
+                "{ops:?}"
+            );
+        }
+        let t = Transform2D {
+            tx: -7.,
+            ..Default::default()
+        };
+        assert!(doc.set_transform_direct(node, t));
+        doc.host.on_commit_end();
+        assert_eq!(
+            doc.host.sink.events,
+            [SinkEvent::DirectTransform(
+                AndroidViewId(2),
+                t.into(),
+                50.,
+                50.
+            )]
+        );
+    }
+}
+
+struct Capture<'a>(&'a mut Vec<Vec<Op>>);
+
+impl AndroidFlushSink for Capture<'_> {
+    fn flush_batch(&mut self, batch: &PackedCommitBatch) {
+        self.0.push(decode_packed_batch(batch));
+    }
+    fn set_transform_direct(&mut self, _: AndroidViewId, _: &HostTransform, _: f32, _: f32) {
+        unreachable!()
+    }
+    fn set_opacity_direct(&mut self, _: AndroidViewId, _: f32) {
+        unreachable!()
+    }
+    fn measure_text(&mut self, _: &bake_host::TextMeasureReq) -> bake_host::Size {
+        unreachable!()
+    }
+    fn request_frame(&mut self) {
+        unreachable!()
+    }
+    fn start_http(&mut self, _: &bake_host::HttpReq) {
+        unreachable!()
+    }
+    fn invoke_module(&mut self, _: &bake_host::ModuleCall) {
+        unreachable!()
+    }
+}
+
+#[test]
+fn document_drop_delivers_detach_and_release_once() {
+    for count in [1, 3] {
+        let mut batches = vec![];
+        let host = AndroidHostBridge::new(Capture(&mut batches));
+        let mut doc = Doc::new_with_host(host, AndroidViewId::ROOT);
+        let root = doc.root;
+        unsafe {
+            for _ in 0..count {
+                append(&mut doc, root, Tag::View);
+            }
+            doc.commit(320., 480.);
+        }
+        drop(doc);
+        assert_eq!(batches.len(), 2);
+        let mut expected = Vec::new();
+        let parent = MockViewId(1);
+        for child in (2..2 + count).map(MockViewId) {
+            expected.push(Op::RemoveChild { parent, child });
+            expected.push(Op::ReleaseView { view: child });
+        }
+        assert_eq!(batches[1], expected);
+    }
+}
+
+#[test]
+fn bridge_drop_delivers_only_outstanding_mutations() {
+    for committed in [false, true] {
+        let mut batches = vec![];
+        let mut host = AndroidHostBridge::new(Capture(&mut batches));
+        host.set_focus(AndroidViewId::ROOT, true);
+        if committed {
+            host.on_commit_end();
+        }
+        drop(host);
+        assert_eq!(
+            batches,
+            [vec![Op::SetFocus {
+                view: MockViewId(1),
+                focused: true
+            }]]
+        );
+    }
+}
+
+#[test]
+fn direct_writes_wait_only_for_creation_of_their_target() {
+    use SinkEvent::*;
+    for opacity_first in [false, true] {
+        let mut host = Android::new(RecordingAndroidSink::default());
+        let mounted = host.create_view(HostNodeKind::View, 0);
+        host.on_commit_end();
+        host.sink.events.clear();
+        let first = host.create_view(HostNodeKind::Text, 0);
+        let last = host.create_view(HostNodeKind::Image, 0);
+        let t = HostTransform {
+            tx: 12.,
+            ..Default::default()
+        };
+        host.set_opacity_direct(mounted, 0.1);
+        host.set_transform_direct(mounted, &t, 1., 2.);
+        assert!(host.has_pending_commit());
+        if opacity_first {
+            host.set_opacity_direct(first, 0.3);
+            host.set_transform_direct(last, &t, 3., 4.);
+        } else {
+            host.set_transform_direct(last, &t, 3., 4.);
+            host.set_opacity_direct(first, 0.3);
+        }
+        assert!(!host.has_pending_commit());
+        host.set_focus(first, true);
+        host.set_opacity_direct(last, 0.5);
+        host.on_commit_end();
+        let mut writes = [DirectOpacity(first, 0.3), DirectTransform(last, t, 3., 4.)];
+        if !opacity_first {
+            writes.reverse();
+        }
+        let [a, b] = writes;
+        assert_eq!(
+            host.sink.events,
+            [
+                DirectOpacity(mounted, 0.1),
+                DirectTransform(mounted, t, 1., 2.),
+                Flush(PackedCommitBatch {
+                    ops: vec![1, 1],
+                    ints: vec![3, 0, 1, 0, 4, 0, 2, 0],
+                    ..Default::default()
+                }),
+                a,
+                b,
+                DirectOpacity(last, 0.5),
+                Flush(PackedCommitBatch {
+                    ops: vec![18],
+                    ints: vec![3, 0, 1],
+                    ..Default::default()
+                }),
+            ]
+        );
+    }
 }
 
 #[test]

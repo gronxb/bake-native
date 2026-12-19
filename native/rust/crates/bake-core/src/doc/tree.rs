@@ -341,6 +341,9 @@ impl<H: NativeHostConfig> Drop for Doc<H> {
             for node in detached {
                 self.detach_subtree(node);
             }
+            if self.host.has_pending_commit() {
+                self.host.on_commit_end();
+            }
 
             // Serialize the last drain with finalizers. A final release either
             // reached this batch or sees a closed queue and reclaims its own node.

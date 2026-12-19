@@ -1,5 +1,5 @@
-//! Host callbacks write primitive lanes directly. Only commit end hands
-//! those lanes to the platform. Direct GPU overrides never touch them.
+//! Host callbacks write primitive lanes directly. A direct GPU override
+//! bypasses the lanes, but its target must be created on the platform first.
 use super::batch::{PackedCommitBatch, tag};
 use bake_host::{
     ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
@@ -35,6 +35,7 @@ pub struct AndroidHostBridge<F: AndroidFlushSink, C: Clock = MonotonicClock> {
     pub prefetch: PrefetchStore<C>,
     pub timers: TimerScheduler<u64>,
     batch: PackedCommitBatch,
+    first_unflushed_id: usize,
     next_id: usize,
 }
 
@@ -46,13 +47,29 @@ impl<F: AndroidFlushSink> AndroidHostBridge<F> {
 
 impl<F: AndroidFlushSink, C: Clock> AndroidHostBridge<F, C> {
     pub fn with_clock(sink: F, clock: C) -> Self {
+        let next_id = AndroidViewId::ROOT.0 + 1;
         Self {
             sink,
             prefetch: PrefetchStore::new(clock),
             timers: TimerScheduler::new(),
             batch: PackedCommitBatch::default(),
-            next_id: AndroidViewId::ROOT.0 + 1,
+            first_unflushed_id: next_id,
+            next_id,
         }
+    }
+
+    fn flush_creation_if_pending(&mut self, view: AndroidViewId) {
+        // IDs are consecutive and never reused. Only the suffix allocated
+        // since the last flush can have a CreateView in this batch.
+        if (self.first_unflushed_id..self.next_id).contains(&view.0) {
+            self.on_commit_end();
+        }
+    }
+}
+
+impl<F: AndroidFlushSink, C: Clock> Drop for AndroidHostBridge<F, C> {
+    fn drop(&mut self) {
+        self.on_commit_end();
     }
 }
 
@@ -142,10 +159,12 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     }
 
     fn set_transform_direct(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32) {
+        self.flush_creation_if_pending(view);
         self.sink.set_transform_direct(view, t, ox, oy);
     }
 
     fn set_opacity_direct(&mut self, view: AndroidViewId, opacity: f32) {
+        self.flush_creation_if_pending(view);
         self.sink.set_opacity_direct(view, opacity);
     }
 
@@ -186,8 +205,12 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
 
     fn on_commit_end(&mut self) {
         if self.has_pending_commit() {
-            self.sink.flush_batch(&self.batch);
-            self.batch.clear();
+            // A panicking sink must not replay a partial flush during Drop.
+            let mut batch = std::mem::take(&mut self.batch);
+            self.sink.flush_batch(&batch);
+            batch.clear();
+            self.batch = batch;
+            self.first_unflushed_id = self.next_id;
         }
     }
 

@@ -152,6 +152,9 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
+        if self.host.has_pending_commit() {
+            self.host.on_commit_end();
+        }
         fast_flushed
     }
 }

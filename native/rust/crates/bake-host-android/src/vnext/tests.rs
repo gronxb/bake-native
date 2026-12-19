@@ -1,6 +1,9 @@
 use super::*;
 use bake_host::*;
-use bake_services::{Clock, FakeClock};
+use bake_services::{
+    ClaimResult, Clock, FakeClock, FiredTimer, PrefetchEvent, PrefetchRequestMeta, ResponseHead,
+    StreamId,
+};
 
 type Bridge = AndroidHostBridge<RecordingAndroidSink>;
 
@@ -86,7 +89,7 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
     host.set_text(view, &ResolvedTextRuns::default());
     host.set_image(
         view,
-        &ResolvedImage::from_str(&name, 2, 0.25, 3., 0.75, -5., [4., 3., 2., 1.]),
+        &ResolvedImage::from_str(&name, 2, 0.25, 6., 0.75, -5., [4., 3., 2., 1.]),
     );
     host.set_control(
         view,
@@ -153,15 +156,15 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
                 color_argb: 0x8000_0000,
                 offset_x: -2.,
                 offset_y: -1.,
-                radius: 3.,
-                opacity: 0.2,
+                radius: 10.,
+                opacity: 0.3,
                 elevation: 22.,
             },
             gradient: GradientSpec {
                 angle_deg: 67.,
                 stop_count: 4,
                 colors: [14, 15, 16, 17],
-                stops: [0., 0.2, 0.4, 1.],
+                stops: [0., 0.2, 0.4, 0.8],
             },
             overflow_clip: true,
             z_index: -43,
@@ -205,6 +208,167 @@ fn write_payloads<H: NativeHostConfig>(host: &mut H, view: H::View) {
 }
 
 #[test]
+fn wire_layout_for_tree_and_view_mutations() {
+    // Together with the list and handler fixture, pin all 18 numeric tags and
+    // operands independently of both the tag constants and the Rust decoder.
+    let mut host = Bridge::new(RecordingAndroidSink::default());
+    let root = AndroidViewId::ROOT;
+    let view = host.create_view(HostNodeKind::Custom, 501);
+    host.insert_child(root, view, 7);
+    host.set_frame(view, 11., 12., 13., 14.);
+    write_payloads(&mut host, view);
+    host.set_scroll_to(view, 15., 16., true);
+    host.set_focus(view, false);
+    host.remove_child(root, view);
+    host.release_view(view);
+    host.on_commit_end();
+    let batch = &host.sink.batches[0];
+    assert_eq!(
+        batch.ops,
+        [1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 6, 12, 12, 7, 13, 18, 4, 2]
+    );
+    let ints = [
+        &[2, 0, 12, 501][..],      // create
+        &[1, 0, 2, 0, 7],          // insert
+        &[2, 0],                   // frame
+        &[2, 0, 2, 4, 3, 2, 1, 0], // text
+        &[
+            0xff00_0102u32 as i32,
+            700,
+            1,
+            2,
+            0x80ee_aa22u32 as i32,
+            500,
+            0,
+            1,
+        ],
+        &[2, 0, 0, 0, 0, 0, 0, 0],                        // empty text
+        &[2, 0, 2],                                       // image
+        &[2, 0, 3, 0xff00_0080u32 as i32, 1, 0, 1, 0, 1], // control
+        &[
+            1,
+            0x3ff0_0000,
+            -1,
+            -0x10_0001,
+            -1,
+            0x7fef_ffff,
+            0,
+            0x10_0000,
+        ],
+        &[2, 0, -1, 0xaa00_ffffu32 as i32, 3], // custom
+        &[2, 0, 0, 0, 0],                      // empty custom
+        &[2, 0, 12, 3, i32::MIN + 1],          // accessibility
+        &[2, 0, 0xff00_ff00u32 as i32, 1, -1, 10, 11, 12, 13, 2], // visual
+        &[i32::MIN, 4, 14, 15, 16, 17, 1, -43, 3],
+        &[2, 0, 1, 15, 2, 0, 0], // set and clear sticky
+        &[2, 0],                 // transform
+        &[2, 0, 1, 2, 0, 0],     // scroll and focus
+        &[1, 0, 2, 0, 2, 0],     // remove and release
+    ]
+    .concat();
+    assert_eq!(batch.ints, ints);
+    let floats = [
+        &[11., 12., 13., 14.][..],                          // frame
+        &[1., 2., 3., 4., 18.5, -0.25, 24., 12., 0.5, 15.], // text
+        &[0.; 4],
+        &[0.25, 6., 0.75, -5., 4., 3., 2., 1.],      // image
+        &[f32::MIN, 2., f32::MAX],                   // custom
+        &[1., 2., 3., 4., 5., 6., 7., 8., 9., 0.75], // visual
+        &[-2., -1., 10., 0.3, 22., 67., 0., 0.2, 0.4, 0.8, 0.9, 3.7],
+        &[1., 2., 3., 4., 5., 6., 7., 8., 9., 10., 11., 12.], // sticky
+        &[1., 2., 3., 4., 5., 6., 7., 8.],                    // transform
+        &[15., 16.],                                          // scroll
+    ]
+    .concat();
+    assert_float_bits(&batch.floats, &floats);
+    let name = "한글\0🌄";
+    assert_eq!(
+        batch.strings,
+        [
+            name, "serif", "Example", "", name, name, "Example", name, "", name, "42", "id",
+            "Example"
+        ]
+    );
+}
+
+fn assert_float_bits(actual: &[f32], expected: &[f32]) {
+    let bits = |values: &[f32]| values.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(actual), bits(expected));
+}
+
+#[test]
+fn exceptional_float_bits_survive_both_wire_representations() {
+    let mut host = Bridge::new(RecordingAndroidSink::default());
+    let view = AndroidViewId::ROOT;
+    let mut narrow = [
+        0.,
+        -0.,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::from_bits(0x7fc0_1234),
+        f32::from_bits(0xffc5_6789),
+    ];
+    let mut wide = [
+        0.,
+        -0.,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::from_bits(0x7ff8_0123_4567_89ab),
+        f64::from_bits(0xfffa_bcde_f012_3456),
+    ];
+    for i in 0..narrow.len() {
+        host.set_frame(view, narrow[0], narrow[1], narrow[2], narrow[3]);
+        let flags = [1, 2, 4, 8, 16].map(|bit| u8::from((1 << i) == bit));
+        host.set_control(
+            view,
+            &ControlPatch {
+                checked: flags[0],
+                disabled: flags[1],
+                read_only: flags[2],
+                secure: flags[3],
+                multiline: flags[4],
+                numeric_value: wide[0],
+                min: wide[1],
+                max: wide[2],
+                step: wide[3],
+                ..Default::default()
+            },
+        );
+        host.on_commit_end();
+        let batch = &host.sink.batches[i];
+        assert_float_bits(&batch.floats, &narrow[..4]);
+        assert_eq!(&batch.ints[6..11], &flags.map(i32::from));
+        for (words, number) in batch.ints[11..].chunks_exact(2).zip(wide) {
+            let [lo, hi] = [words[0].to_le_bytes(), words[1].to_le_bytes()];
+            assert_eq!([lo, hi].concat(), number.to_le_bytes());
+        }
+        let decoded = decode_packed_batch(batch);
+        let [
+            HostCall::SetFrame { frame, .. },
+            HostCall::SetControl { patch, .. },
+        ] = &decoded[..]
+        else {
+            panic!("{decoded:?}")
+        };
+        assert_float_bits(&[frame.x, frame.y, frame.w, frame.h], &narrow[..4]);
+        assert_eq!(
+            [
+                patch.checked,
+                patch.disabled,
+                patch.read_only,
+                patch.secure,
+                patch.multiline
+            ],
+            flags
+        );
+        let values = [patch.numeric_value, patch.min, patch.max, patch.step];
+        assert_eq!(values.map(f64::to_bits), wide.map(f64::to_bits)[..4]);
+        narrow.rotate_left(1);
+        wide.rotate_left(1);
+    }
+}
+
+#[test]
 fn borrowed_payloads_survive_until_replay_and_lanes_reset_together() {
     let mut host = Bridge::new(RecordingAndroidSink::default());
     let mut reference = MockHostConfig::new();
@@ -233,9 +397,19 @@ fn synchronous_calls_leave_pending_mutations_alone() {
     let clock = FakeClock::new(100);
     let mut host = AndroidHostBridge::with_clock(RecordingAndroidSink::default(), &clock);
     let now = host.prefetch.clock().now_ms();
-    host.timers.set_timeout(now, 7, 99);
+    let cancelled = host.timers.set_timeout(now, 5, 98);
+    let id = host.timers.set_timeout(now, 7, 99);
+    assert!(host.timers.clear_timer(cancelled));
     assert!(host.timers.tick(clock.advance_ms(6)).is_empty());
-    assert_eq!(host.timers.tick(clock.advance_ms(1))[0].payload, 99);
+    assert_eq!(
+        host.timers.tick(clock.advance_ms(1)),
+        [FiredTimer {
+            id,
+            payload: 99,
+            is_interval: false
+        }]
+    );
+    assert_eq!(host.timers.pending_timer_count(), 0);
     let root = AndroidViewId::ROOT;
     host.set_focus(root, true);
     let t = Transform2D {
@@ -263,6 +437,60 @@ fn synchronous_calls_leave_pending_mutations_alone() {
     assert!(host.sink.batches.is_empty());
     host.on_commit_end();
     assert_eq!(host.sink.batches[0].ops, [18]);
+    assert_eq!(
+        host.sink.events,
+        [
+            SinkEvent::DirectTransform(root, t, 0.25, 0.75),
+            SinkEvent::DirectOpacity(root, 0.5),
+            SinkEvent::MeasureText,
+            SinkEvent::RequestFrame,
+            SinkEvent::StartHttp(12),
+            SinkEvent::InvokeModule(34),
+            SinkEvent::Flush(host.sink.batches[0].clone()),
+        ]
+    );
+}
+
+#[test]
+fn completed_prefetch_replays_once_without_flushing_views() {
+    let mut host =
+        AndroidHostBridge::with_clock(RecordingAndroidSink::default(), FakeClock::new(0));
+    host.set_focus(AndroidViewId::ROOT, true);
+    let url = "https://example.org/data";
+    let id = host.prefetch.start(PrefetchRequestMeta {
+        method: "GET".into(),
+        canonical_url: url.into(),
+        credentials: "omit".into(),
+        declared_headers: vec![],
+        host_injected_headers: vec![],
+        refreshed_headers: vec![],
+        body: None,
+        ttl_ms: 1000,
+    });
+    let head = ResponseHead {
+        status: 200,
+        final_url: url.into(),
+        redirected: false,
+        headers: vec![],
+    };
+    assert_eq!(host.prefetch.on_head(id, head.clone()), None);
+    assert_eq!(host.prefetch.on_chunk(id, vec![1, 2]), None);
+    assert_eq!(host.prefetch.on_chunk(id, vec![3]), None);
+    assert_eq!(host.prefetch.on_complete(id), None);
+    let mut claim = |stream| {
+        host.prefetch
+            .claim("GET", url, "omit", &[], None, StreamId(stream))
+    };
+    use PrefetchEvent::*;
+    assert_eq!(
+        claim(1),
+        ClaimResult::HitCompleted {
+            events: vec![Head(head), Chunk(vec![1, 2]), Chunk(vec![3]), End],
+        }
+    );
+    assert_eq!(claim(2), ClaimResult::Miss);
+    assert!(host.has_pending_commit());
+    assert!(host.sink.events.is_empty());
 }
 
 #[test]

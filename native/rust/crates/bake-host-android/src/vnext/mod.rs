@@ -7,7 +7,7 @@ mod recording;
 
 pub use batch::{DecodedBatchOp, PackedCommitBatch, decode_packed_batch};
 pub use bridge::{AndroidFlushSink, AndroidHostBridge, AndroidViewId};
-pub use recording::RecordingAndroidSink;
+pub use recording::{RecordingAndroidSink, SinkEvent};
 
 #[cfg(test)]
 mod tests;
