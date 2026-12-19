@@ -1,0 +1,3 @@
+.measure-row { display: flex; flex-direction: row; width: 240px; }
+.measure-button { display: flex; flex-direction: row; box-sizing: border-box; align-items: center; border: 5px solid red; background-color: #111827; color: white; }
+.measure-label { display: block; width: 100%; }

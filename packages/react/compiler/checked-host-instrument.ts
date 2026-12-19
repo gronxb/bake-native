@@ -1,7 +1,7 @@
 import MagicString from 'magic-string';
 
 export interface CheckedHostEdit {
-  method: 'spread' | 'element' | 'clone';
+  method: 'spread' | 'element' | 'clone' | 'style' | 'shorthandStyle';
   node: any;
   tag?: string;
 }
@@ -41,6 +41,12 @@ export function instrumentCheckedHost(
   const siteFile = file.replace(/^.*\/node_modules\//, '');
   for (const { method, node, tag } of edits) {
     const at = loc(siteFile, code, node.start);
+    if (method === 'style' || method === 'shorthandStyle') {
+      const site = JSON.stringify(`${at.file}:${at.line}:${at.column}`);
+      const key = method === 'shorthandStyle' ? 'style: ' : '';
+      output.appendLeft(node.start, `${key}${checker}.style(${site}, ${tag}, (`).prependRight(node.end, '))');
+      continue;
+    }
     const optional = method !== 'spread' && isOptionalCall(node);
     const helper =
       method === 'spread'

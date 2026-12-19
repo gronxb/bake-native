@@ -1,4 +1,5 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { ForwardedStyleProbe } from './ForwardedStyleProbe';
 
 // A listener added with `ref.current.addEventListener` in a mount effect, as React DOM code does
 // it. React runs the first render's mount effects in the same JS entry as the render, before the
@@ -61,6 +62,7 @@ export default function App() {
         </div>
         <p className="var-status">{`Theme: ${theme}, width: ${wide ? '160px' : '80px'}`}</p>
       </div>
+      <ForwardedStyleProbe />
     </div>
   );
 }

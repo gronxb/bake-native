@@ -7,6 +7,7 @@
 // alternative. Otherwise on device, unsupported attributes from spread props are reported once
 // and omitted so the rest of the element can render.
 import { checkElement, validateInlineCssVarValue, valueChecked } from '@bake-native/core/host';
+import { isComputedLength, isTransition } from './forwarded-style.js';
 
 // Strict, value-validated dynamic inline style allowlist: ONLY CSS properties and values that
 // `bake-core` actually implements across all 5 platforms are permitted through spread/cloneElement.
@@ -23,9 +24,12 @@ const CSS_COLOR =
   /^(?:transparent|currentcolor|inherit|#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|color-mix)\([^()]*(?:\([^()]*\)[^()]*)*\)|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*[^)]+)?\)|[a-z]{3,20})$/i;
 const CSS_VAR_MAX_LEN = 256;
 
-const isLength = (v) => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && CSS_LENGTH.test(v));
+const isLength = (v) =>
+  (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && CSS_LENGTH.test(v)) || isComputedLength(v);
 const isNonNegLength = (v) =>
-  (typeof v === 'number' && Number.isFinite(v) && v >= 0) || (typeof v === 'string' && CSS_NONNEG_LENGTH.test(v));
+  (typeof v === 'number' && Number.isFinite(v) && v >= 0) ||
+  (typeof v === 'string' && CSS_NONNEG_LENGTH.test(v)) ||
+  isComputedLength(v, true);
 const isLengthNoPct = (v) =>
   (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && CSS_LENGTH_NO_PCT.test(v));
 const isNonNegLengthNoPct = (v) =>
@@ -124,6 +128,11 @@ const isBorderShorthand = (v) => {
 };
 
 const INLINE_STYLE_RULES = {
+  flex: (v) => typeof v === 'number' && Number.isFinite(Math.fround(v)) && v >= 0,
+  border: (v) => v === 0 || v === '0' || v === 'none',
+  appearance: (v, tag) => v === 'auto' || (v === 'none' && tag !== 'select'),
+  touchAction: (v) => v === 'none' || v === 'auto',
+  transition: isTransition,
   direction: (v) => v === 'ltr' || v === 'rtl',
   pointerEvents: (v) => v === 'auto' || v === 'none',
   position: (v) => v === 'static' || v === 'relative' || v === 'absolute' || v === 'fixed' || v === 'sticky',
@@ -286,13 +295,19 @@ function checkStyle(at, tag, style) {
         `the inline style \`${name}: ${value}\` reaches <${tag}> through props bake build cannot read, and ${reason}.`,
       );
     }
-    const rule = INLINE_STYLE_RULES[name];
-    if (rule && rule(value)) continue;
+    const rule = Object.hasOwn(INLINE_STYLE_RULES, name) && INLINE_STYLE_RULES[name];
+    if (rule && rule(value, tag)) continue;
     fail(
       at,
       `the inline style \`${name}: ${value}\` reaches <${tag}> through props bake build cannot read, and is not in the supported dynamic inline style allowlist. Instead: a class, or write a supported style on the element itself.`,
     );
   }
+}
+
+/** A style expression whose object is known only when the host is rendered. */
+export function style(at, tag, value) {
+  if (value != null) checkStyle(at, tag, value);
+  return value;
 }
 
 function check(at, target, tag, props, dropAttributes = false) {

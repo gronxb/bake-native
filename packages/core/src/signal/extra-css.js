@@ -17,6 +17,8 @@ export const CSS_FN_RE =
 
 export const EXTRA_CSS_KEYS = new Set([
   'accentColor',
+  'appearance',
+  'border',
   'backgroundImage',
   'backgroundSize',
   'backgroundPosition',

@@ -253,8 +253,8 @@ export function isLogicalStyleKey(k) {
 }
 
 /**
- * Compute a zero-allocation bitmask of CSS logical property families present with non-empty values
- * in `obj`. Returns `0` when no logical properties are present.
+ * Compute the families that must be serialized as CSS in declaration order. A physical border
+ * shorthand also resets every side, so its longhands cannot travel as separate numeric styles.
  */
 export function logicalFamilyMask(obj) {
   if (!obj || typeof obj !== 'object') return 0;
@@ -264,7 +264,8 @@ export function logicalFamilyMask(obj) {
     const rawKey = keys[i];
     const v = obj[rawKey];
     if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) continue;
-    const bit = LOGICAL_PROP_MASK[normalizeStyleKey(rawKey)];
+    const key = normalizeStyleKey(rawKey);
+    const bit = key === 'border' ? FAMILY_BORDER : LOGICAL_PROP_MASK[key];
     if (bit !== undefined) mask |= bit;
   }
   return mask;

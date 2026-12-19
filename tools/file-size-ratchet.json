@@ -48,7 +48,7 @@
   "packages/core/src/web-performance.js": 892,
   "packages/core/src/web-url.js": 2325,
   "packages/octane/compiler/aot-check.ts": 1781,
-  "packages/react/compiler/compiler.ts": 1011,
+  "packages/react/compiler/compiler.ts": 861,
   "packages/testing/src/index.ts": 1054,
   "packages/testing/src/providers.ts": 832,
   "tools/build-hermes/intl/PlatformIntlBake.cpp": 2521,

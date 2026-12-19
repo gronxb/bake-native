@@ -14,8 +14,6 @@ import {
   elementRefIssues,
   lineStartsOf,
   parseSync,
-  patternNames,
-  styleCss,
   SUPPORT,
   UI_COMPONENTS,
   UI_SWIFT_STYLE_KEYS,
@@ -25,7 +23,10 @@ import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
 export { hostCalls } from './host-calls.ts';
+import { checkInlineStyle } from './check-inline-style.ts';
 import { checkReactList } from './react-list-check.ts';
+import { bindings, componentValue, functionOrClass, isReactModule, namespaceScope, reference } from './jsx-bindings.ts';
+import { exportsOf, namespaceLookup } from './namespace-exports.ts';
 import { createReactDomStubs } from './react-dom-stubs.ts';
 import { instrumentCheckedHost } from './checked-host-instrument.ts';
 export * from '../src/primitives.contract.js';
@@ -98,74 +99,6 @@ function loc(file, source, offset) {
   return { file, line: prefix.split('\n').length, column: offset - prefix.lastIndexOf('\n') };
 }
 
-// Imports and constants resolve where the expression is declared. A prop, destructured
-// parameter or local mutable binding shadows an outer constant even before its first use.
-function bindings(program: any) {
-  const frames = new WeakMap();
-  const frame = (parent) => ({ parent, names: new Map(), resolved: null });
-  const root = frame(null);
-  function scan(node, local, fn) {
-    if (!node?.type) return;
-    const functionNode = ['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration'].includes(node.type);
-    if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration') {
-      if (node.id) local.names.set(node.id.name, { value: node });
-    }
-    if (functionNode) {
-      local = fn = frame(local);
-      if (node.id) local.names.set(node.id.name, { value: node });
-      for (const param of node.params) for (const name of patternNames(param)) local.names.set(name, { param: true });
-    } else if (
-      ['BlockStatement', 'CatchClause', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'SwitchStatement'].includes(
-        node.type,
-      )
-    ) {
-      local = frame(local);
-      if (node.param) for (const name of patternNames(node.param)) local.names.set(name, null);
-    }
-    frames.set(node, local);
-    if (node.type === 'ImportDeclaration') {
-      for (const spec of node.specifiers)
-        local.names.set(spec.local.name, {
-          imported: {
-            module: node.source.value,
-            name: nameOf(spec.imported) ?? '*',
-            defaultImport: spec.type === 'ImportDefaultSpecifier',
-          },
-        });
-    }
-    if (node.type === 'VariableDeclaration') {
-      const defined = node.kind === 'var' ? fn : local;
-      for (const d of node.declarations)
-        for (const name of patternNames(d.id)) {
-          defined.names.set(name, node.kind === 'const' && d.id.type === 'Identifier' ? { value: d.init } : null);
-        }
-    }
-    for (const child of Object.values<any>(node)) {
-      if (Array.isArray(child)) for (const n of child) scan(n, local, fn);
-      else if (child?.type) scan(child, local, fn);
-    }
-  }
-  scan(program, root, root);
-  function resolveFrame(f) {
-    if (f.resolved) return f.resolved;
-    const parent = f.parent && resolveFrame(f.parent);
-    const values = new Map(parent?.values),
-      imports = new Map(parent?.imports),
-      params = new Set(parent?.params);
-    for (const [name, decl] of f.names) {
-      if (decl?.value) values.set(name, decl.value);
-      else values.delete(name);
-      if (decl?.imported) imports.set(name, decl.imported);
-      else imports.delete(name);
-      if (decl?.param) params.add(name);
-      else params.delete(name);
-    }
-    f.resolved = { values, imports, params, at: (node) => resolveFrame(frames.get(node) ?? f) };
-    return f.resolved;
-  }
-  return resolveFrame(root);
-}
-
 export function reactRootParams(file, rel = 'src/App.tsx') {
   const source = readFileSync(file, 'utf8'),
     { program } = parseSync(file, source);
@@ -210,46 +143,6 @@ export function reactRootParams(file, rel = 'src/App.tsx') {
   return { params: { keys }, at, location: at(root?.start ?? 0) };
 }
 
-const isReactModule = (mod?: string) => mod === '@bake-native/react';
-
-function reference(node, scope, seen = new Set()) {
-  if (!node || seen.has(node)) return;
-  seen.add(node);
-  const here = scope.at(node);
-  if (node.type === 'Identifier' || node.type === 'JSXIdentifier') {
-    return here.imports.get(node.name) ?? reference(here.values.get(node.name), here, seen);
-  }
-  if (
-    node.type === 'CallExpression' &&
-    node.callee.name === 'require' &&
-    typeof node.arguments[0]?.value === 'string'
-  ) {
-    return { module: node.arguments[0].value, name: '*' };
-  }
-  if (node.type === 'SequenceExpression') return reference(node.expressions.at(-1), here, seen);
-  if (node.type === 'MemberExpression' || node.type === 'JSXMemberExpression') {
-    const owner = reference(node.object, here, seen);
-    const key = nameOf(node.property);
-    if (owner?.name === '*') return { module: owner.module, name: key === 'default' ? '*' : key };
-    if (
-      owner?.module === '@bake-native/react/ui' &&
-      owner.name === 'Picker' &&
-      (!node.computed || node.property.type === 'Literal') &&
-      key === 'Item'
-    )
-      return { module: owner.module, name: 'Picker.Item' };
-    if (
-      owner?.module === '@bake-native/react/ui/swift-ui' &&
-      owner.name === 'ContextMenu' &&
-      (!node.computed || node.property.type === 'Literal') &&
-      (key === 'Trigger' || key === 'Items' || key === 'Preview')
-    )
-      return { module: owner.module, name: `ContextMenu${key}` };
-    if (isReactModule(owner?.module) && owner.name === 'StyleSheet')
-      return { module: owner.module, name: `StyleSheet.${key}` };
-  }
-}
-
 // Follow static style objects, their conditional/array composition and StyleSheet.create keys.
 // Dynamic leaf values are legal: native hosts can update a value of a known supported property.
 function alternatives(node, scope, seen = new Set(), expandArrays = true, includeAbsent = false) {
@@ -284,7 +177,7 @@ function alternatives(node, scope, seen = new Set(), expandArrays = true, includ
             returns.push(cur);
             return;
           }
-          if (/^(ArrowFunctionExpression|(Function|Class)(Declaration|Expression))$/.test(cur.type)) return;
+          if (functionOrClass(cur)) return;
           for (const child of Object.values<any>(cur)) {
             if (Array.isArray(child)) {
               for (const item of child) collectReturns(item);
@@ -334,6 +227,16 @@ function literal(node) {
   }
 }
 
+function readExports(file: string) {
+  if (!/\.[cm]?[jt]sx?$/.test(file) || !existsSync(file)) return;
+  const { program } = parseSync(file, readFileSync(file, 'utf8'));
+  const scope = bindings(program);
+  return exportsOf(program, (value) => {
+    const choices = alternatives(value, scope, new Set(), false, true);
+    return choices.length > 0 && choices.every((choice) => componentValue(choice, scope));
+  });
+}
+
 const viewBoxProps = new Set([
   'ref',
   'className',
@@ -355,8 +258,9 @@ function checkSource(
   adapterUI: any,
   importedView?: any,
   instrument?: any,
+  prepared?: Awaited<ReturnType<typeof namespaceScope>>,
 ) {
-  const { program } = parseSync(file, source);
+  const { program } = prepared ?? parseSync(file, source);
   if (adapterUI) {
     walk(program, (n) => {
       if (n.type !== 'Property' || !live(n.key.start, n.key.end)) return;
@@ -365,74 +269,26 @@ function checkSource(
     });
     return;
   }
-  const index = bindings(program);
+  const index = prepared?.index ?? bindings(program);
   let scope = index;
   const report = (node: any, id: any, message: any, subject?: any) =>
     result.errors.push({ ...loc(file, source, node.start), id, subject, message });
   const native = target !== 'web',
     apple = target === 'ios' || target === 'mac';
   const hostProps: any[] = [];
-  function checkStyle(node, component, at) {
-    for (const val of alternatives(node, scope)) {
-      if (val?.type === 'Literal' && !val.value) continue;
-      if (val?.type === 'Identifier' && val.name === 'undefined') continue;
-      if (
-        component !== null &&
-        ((val?.type === 'Identifier' && scope.at(val).params.has(val.name)) ||
-          (val?.type === 'MemberExpression' &&
-            !val.computed &&
-            val.object?.type === 'Identifier' &&
-            scope.at(val).params.has(val.object.name) &&
-            nameOf(val.property) === 'style'))
-      )
-        continue;
-      if (val?.type === 'MemberExpression') {
-        const ref = reference(val, scope);
-        if (
-          isReactModule(ref?.module) &&
-          (ref.name === 'StyleSheet.absoluteFill' || ref.name === 'StyleSheet.absoluteFillObject')
-        )
-          continue;
-      }
-      if (
-        component === 'Pressable' &&
-        (val?.type === 'ArrowFunctionExpression' || val?.type === 'FunctionExpression')
-      ) {
-        if (val.body && val.body.type !== 'BlockStatement') checkStyle(val.body, component, at);
-        continue;
-      }
-      if (val?.type !== 'ObjectExpression') {
-        report(
-          at,
-          'react-style',
-          'Use an inline style object with explicit keys or a local StyleSheet.create entry so the build can check each native property.',
-        );
-        continue;
-      }
-      for (const p of val.properties) {
-        if (p.type === 'SpreadElement') {
-          checkStyle(p.argument, component, p);
-          continue;
-        }
-        if (p.type !== 'Property' || typeof propName(p) !== 'string') {
-          report(p, 'react-style', 'Write explicit style properties so the build can check every native style.');
-          continue;
-        }
-        if (component !== null) {
-          for (const branch of alternatives(p.value, scope)) {
-            try {
-              contract.validateStyleProperty(propName(p), literal(branch), component);
-            } catch (e) {
-              report(p, 'react-style', e.message, propName(p));
-            }
-          }
-        }
-      }
-      if (component === null) {
-        const css = styleCss(val, (expr) => alternatives(expr, scope, new Set(), false));
-        if (css) result.styles.push({ ...loc(file, source, val.start), css });
-      }
-    }
+  function checkStyle(node, component, at, tag?: string) {
+    checkInlineStyle(node, component, at, {
+      scope,
+      alternatives,
+      reference,
+      literal,
+      propName,
+      report,
+      addCss: (value, css) => result.styles.push({ ...loc(file, source, value.start), css }),
+      onDynamic: tag
+        ? (expr, prop) => instrument?.(prop.shorthand ? 'shorthandStyle' : 'style', expr, JSON.stringify(tag))
+        : undefined,
+    });
   }
 
   function host(tagNode, attributes, use = tagNode, call?: any) {
@@ -610,7 +466,8 @@ function checkSource(
           if (event) result.events.add(event);
         }
       }
-      if (key === 'style' && (primitive || (intrinsic && native))) checkStyle(value, primitive ? name : null, at);
+      if (key === 'style' && (primitive || (intrinsic && native)))
+        checkStyle(value, primitive ? name : null, at, intrinsic ? name : undefined);
     }
     if (intrinsic) {
       if (handlers.length || attributes.some((a) => !a.name || a.name === 'ref'))
@@ -638,20 +495,7 @@ function checkSource(
         continue;
       }
       if (native && tag.type !== 'Literal' && !reference(tag, scope)) {
-        if (
-          [
-            'FunctionExpression',
-            'FunctionDeclaration',
-            'ArrowFunctionExpression',
-            'ClassExpression',
-            'ClassDeclaration',
-          ].includes(tag.type)
-        )
-          continue;
-        const factory = tag.type === 'CallExpression' && reference(tag.callee, scope);
-        if (isReactModule(factory?.module) && factory.name === 'defineCustomView') continue;
-        if (factory?.module === 'react' && ['memo', 'forwardRef', 'lazy', 'createContext'].includes(factory.name))
-          continue;
+        if (componentValue(tag, scope)) continue;
         if (
           (tag.type === 'MemberExpression' || tag.type === 'JSXMemberExpression') &&
           ['Provider', 'Consumer'].includes(nameOf(tag.property))
@@ -861,7 +705,10 @@ export function reactChecks(root, target, catalog = []) {
           target === 'web' ||
           view ||
           !/\.[cm]?[jt]sx?$/.test(path) ||
-          !(/cloneElement|createElement|jsx/.test(code) || (isJsxFile && code.includes('...')))
+          !(
+            /cloneElement|createElement|jsx/.test(code) ||
+            (isJsxFile && (code.includes('...') || code.includes('style')))
+          )
         )
           return;
         if (ownModule(path) || /\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(path)) return;
@@ -890,6 +737,10 @@ export function reactChecks(root, target, catalog = []) {
       result.views.clear();
       result.viewLocations.clear();
       const imports = await viewImports(this, wrappers);
+      const lookup = namespaceLookup(
+        async (specifier, from) => (await this.resolve?.(specifier, from))?.id,
+        readExports,
+      );
       const nativeOnlyOnWeb = new Set<any>();
       const chunks = Object.values<any>(bundle).filter((chunk) => chunk.type === 'chunk');
       result.errors.push(...reactDomStubs.survivingFindings(chunks));
@@ -951,15 +802,14 @@ export function reactChecks(root, target, catalog = []) {
           } else {
             const relFile = relative(root, path).replaceAll('\\', '/');
             const viewImportsMap = imports.get(normalized);
+            // Export changes need not affect the JSX source or its mapping.
             const checkKey = createHash('sha256')
-              .update(
-                `${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${
-                  viewImportsMap ? [...viewImportsMap.entries()].map(([k, v]) => `${k}:${v}`).join(',') : ''
-                }`,
-              )
+              .update(`${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}`)
               .digest('hex');
-            let cached = reactCheckSourceCache.get(checkKey);
+            let cached = viewImportsMap ? undefined : reactCheckSourceCache.get(checkKey);
             if (!cached) {
+              const prepared =
+                target !== 'web' && !adapterUI ? await namespaceScope(normalized, source, lookup) : undefined;
               const local = {
                 errors: [] as any[],
                 styles: [] as any[],
@@ -967,7 +817,7 @@ export function reactChecks(root, target, catalog = []) {
                 events: new Set<string>(),
                 viewLocations: new Map<string, any>(),
               };
-              checkSource(source, relFile, target, live, local, adapterUI, viewImportsMap);
+              checkSource(source, relFile, target, live, local, adapterUI, viewImportsMap, undefined, prepared);
               cached = {
                 errors: local.errors,
                 styles: local.styles,
@@ -976,7 +826,7 @@ export function reactChecks(root, target, catalog = []) {
                 viewLocations: [...local.viewLocations.entries()],
               };
               if (reactCheckSourceCache.size >= 4000) reactCheckSourceCache.clear();
-              reactCheckSourceCache.set(checkKey, cached);
+              if (!viewImportsMap && !prepared?.dependsOnExports) reactCheckSourceCache.set(checkKey, cached);
             }
             for (const e of cached.errors) result.errors.push(e);
             for (const s of cached.styles) result.styles.push(s);
