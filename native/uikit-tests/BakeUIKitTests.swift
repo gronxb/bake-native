@@ -845,9 +845,9 @@ final class BakeUIKitTests: XCTestCase {
     root.loadBundle(at: tmp, initialSize: CGSize(width: 390, height: 1), deferHermes: false)
 
     XCTAssertEqual(root.bundleDirectory, tmp)
-    // CSS content-box: 144px content height + 2px top border + 2px bottom border = 148px
-    XCTAssertEqual(reportedHeight, 148, accuracy: 1.0)
-    XCTAssertEqual(root.intrinsicContentSize.height, 148, accuracy: 1.0)
+    // View UA border-box: 144px border-box height includes the 2px top and bottom borders.
+    XCTAssertEqual(reportedHeight, 144, accuracy: 1.0)
+    XCTAssertEqual(root.intrinsicContentSize.height, 144, accuracy: 1.0)
     XCTAssertNotNil(root.pageContentViewForTesting.subviews.first?.layer.mask, "Per-corner borderRadius should attach a CAShapeLayer mask")
     root.destroy()
   }
