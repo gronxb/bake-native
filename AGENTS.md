@@ -75,7 +75,7 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 
 - **No op-stream buffers or shadow-tree diffs.** Hermes JSI mutates `bake_node*` directly with 14-bit dirty masks. `bake-core` drives native hosts through the single `bake-host::NativeHostConfig` contract (`Doc<H: NativeHostConfig>` static dispatch for Rust hosts such as GPUI and `MockHostConfig`; 0-hop `CHostVTable` C function pointers on iOS; 0-hop vtable with single `on_commit_end()` JNI batch flush on Android).
 - **Preserve every 0-hop fast path.** `ViewRef` GPU overrides (`set_transform_direct` / `set_opacity_direct`) bypass layout and reconciliation; fixed-box `<Text>` updates skip layout completely; `.baked` first-screen snapshots load directly into `NativeHostConfig`; and `HostNodeKind::List` keeps native `UICollectionView` (iOS) / `RecyclerView` (Android) recycling first-class via `set_list_config` and `list_scroll_to`.
-- **Single layout default.** `<View>` and `<view>` share one default: `display: flex; flex-direction: column; box-sizing: border-box`.
+- **Single layout default (Lynx/RN Yoga reference).** `<View>` and `<view>` share one core-owned UA default across all five targets and renderers: `display: flex`, `flex-direction: column`, `box-sizing: border-box`, `align-items: stretch`, `align-content: flex-start`, `flex-shrink: 0`, `flex-basis: auto`, `min-width: 0`, `min-height: 0`, `position: relative`, `overflow: visible`, with no margin collapsing. `display: inline | block | inline-block | table*` and raw text directly inside `<View>` fail closed (wrap text in `<Text>`).
 
 ## Primitive & CSS subset standards (strict subset, standard-itself dependencies)
 

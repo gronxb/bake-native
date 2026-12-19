@@ -17,6 +17,19 @@ We will move BakeNative to one zero-hop `NativeHostConfig` trait (`bake-host`) a
 3. Keep `UICollectionView` (iOS) and `RecyclerView` (Android) as first-class `HostNodeKind::List` adapters via `set_list_config` and `list_scroll_to`.
 4. Track every phase and commit in the ledger below so any session can resume directly from this file.
 
+### Lynx/RN reference `<View>`/`<view>` defaults
+
+All five targets (`bake-css`, `style.js`, Web `.bn-view` UA stylesheet) consume one single-source default table without platform or renderer forks:
+
+| Property | Default | Fail-closed rule |
+|---|---|---|
+| `display` / `flex-direction` | `flex` / `column` | `inline`, `block`, `inline-block`, `table*` fail closed |
+| `box-sizing` / `position` / `overflow` | `border-box` / `relative` / `visible` | No margin collapsing; only `ScrollView`/`List` scroll |
+| `align-items` / `align-content` | `stretch` / `flex-start` | Cross-axis stretch (Lynx/RN) |
+| `flex-shrink` / `flex-basis` | `0` / `auto` | Opt into `1` explicitly (e.g. Tailwind `shrink`) |
+| `min-width` / `min-height` | `0` / `0` | No automatic `min-content` floor (Lynx/RN) |
+| Raw text child in `<View>` | Disallowed | Fail closed at build/dev time; wrap text in `<Text>` |
+
 ### Phase progress ledger
 
 | Phase | Scope | Commit | Status |
