@@ -138,7 +138,11 @@ impl Tag {
 
     pub fn defaults(self) -> TagDefaults {
         TagDefaults {
-            display: DISPLAY_FLEX,
+            display: if self == Tag::Text {
+                DISPLAY_BLOCK
+            } else {
+                DISPLAY_FLEX
+            },
             box_sizing: 1,
             flex_direction: 1,
         }

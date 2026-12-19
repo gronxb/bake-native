@@ -82,8 +82,10 @@ jsi::Object JsiBridge::getOrCreateRootHandle() {
 jsi::Object JsiBridge::buildHydrationSubtree(bake_node *node) {
   jsi::Object entry(rt_);
   entry.setProperty(rt_, "h", retainNodeHandle(node));
-  entry.setProperty(rt_, "kind", static_cast<double>(bake_node_kind(node)));
-  entry.setProperty(rt_, "customType", static_cast<double>(bake_node_custom_type(node)));
+  uint32_t kind = bake_node_kind(node);
+  entry.setProperty(rt_, "kind", static_cast<double>(kind));
+  uint32_t custom_type = (kind == 12 /* Tag::Custom */) ? bake_node_custom_type(node) : 0;
+  entry.setProperty(rt_, "customType", static_cast<double>(custom_type));
   size_t text_len = 0;
   const char *text_ptr = bake_node_get_text(node, &text_len);
   if (text_ptr != nullptr && text_len > 0) {
