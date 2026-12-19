@@ -21,3 +21,40 @@ internal fun actionBarOverlap(showing: Boolean, statusBarTop: Int, barHeight: In
  */
 internal fun expectedActionBarOverlap(showing: Boolean, statusBarTop: Int, insetsTop: Int): Int =
     if (!showing) 0 else maxOf(0, statusBarTop - insetsTop)
+
+/**
+ * Top padding [ExampleActivity]'s content container needs once laid out so it starts immediately
+ * below whichever reaches lower in window coordinates: the system bar / cutout inset ([insetsTop])
+ * or a shown action bar whose bottom edge in window coordinates is [barBottom].
+ *
+ * - On Android 11–14, `action_bar_container` starts below the status bar (`barTop = statusBarTop`),
+ *   so `barBottom = statusBarTop + barHeight`.
+ * - On Android 15+ edge-to-edge, `action_bar_container` starts at `y = 0` and already includes the
+ *   status-bar height inside `barHeight` (`barTop = 0`, `barBottom = barHeight`).
+ *
+ * Measuring [barBottom] directly (`barTop + barHeight`) avoids adding `statusBarTop` twice.
+ */
+internal fun containerTopPadding(
+    showing: Boolean,
+    barBottom: Int,
+    viewTop: Int,
+    insetsTop: Int,
+): Int {
+    val obscuredBottom = if (showing) maxOf(insetsTop, barBottom) else insetsTop
+    return maxOf(0, obscuredBottom - viewTop)
+}
+
+/**
+ * Top padding [ExampleActivity]'s content container expects before its first layout, before
+ * `viewTop` and `action_bar_container` bounds are measured.
+ */
+internal fun expectedContainerTopPadding(
+    showing: Boolean,
+    statusBarTop: Int,
+    insetsTop: Int,
+    sdkInt: Int,
+): Int {
+    if (!showing) return insetsTop
+    if (sdkInt >= 35) return insetsTop
+    return maxOf(insetsTop, expectedActionBarOverlap(showing = true, statusBarTop = statusBarTop, insetsTop = insetsTop))
+}
