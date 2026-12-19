@@ -1,0 +1,204 @@
+#if canImport(UIKit)
+import CBakeNativeRust
+import Foundation
+import QuartzCore
+import UIKit
+
+extension BakeNativeRootView {
+  func registerEngineNotificationObservers() {
+    keyboardChangeObserver = NotificationCenter.default.addObserver(
+      forName: UIResponder.keyboardWillChangeFrameNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      let kbRect = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+      let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+      let curve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.uintValue ?? 7
+      MainActor.assumeIsolated {
+        guard let kbRect else { return }
+        self?.handleKeyboardFrameChange(kbScreenRect: kbRect, duration: duration, curve: curve)
+      }
+    }
+    keyboardShowObserver = NotificationCenter.default.addObserver(
+      forName: UIResponder.keyboardWillShowNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      let kbRect = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+      let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+      let curve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.uintValue ?? 7
+      MainActor.assumeIsolated {
+        guard let kbRect else { return }
+        self?.handleKeyboardFrameChange(kbScreenRect: kbRect, duration: duration, curve: curve)
+      }
+    }
+    editingBeganObservers = [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification].map { name in
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+        let field = note.object as? UIView
+        MainActor.assumeIsolated {
+          guard let self, let field, field.isDescendant(of: self) else { return }
+          self.avoidKeyboard(for: field)
+        }
+      }
+    }
+    keyboardHideObserver = NotificationCenter.default.addObserver(
+      forName: UIResponder.keyboardWillHideNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.handleKeyboardWillHide()
+      }
+    }
+
+    let appBgObs = NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.sendVisibility("hidden")
+      }
+    }
+    let appFgObs = NotificationCenter.default.addObserver(
+      forName: UIApplication.willEnterForegroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.sendVisibility("visible")
+      }
+    }
+    let sceneBgObs = NotificationCenter.default.addObserver(
+      forName: UIScene.didEnterBackgroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      let noteObjId = (note.object as? NSObject).map(ObjectIdentifier.init)
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        if let myScene = self.window?.windowScene,
+           let noteObjId,
+           ObjectIdentifier(myScene) != noteObjId
+        {
+          return
+        }
+        self.sendVisibility("hidden")
+      }
+    }
+    let sceneFgObs = NotificationCenter.default.addObserver(
+      forName: UIScene.willEnterForegroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      let noteObjId = (note.object as? NSObject).map(ObjectIdentifier.init)
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        if let myScene = self.window?.windowScene,
+           let noteObjId,
+           ObjectIdentifier(myScene) != noteObjId
+        {
+          return
+        }
+        self.sendVisibility("visible")
+      }
+    }
+    let appResignObs = NotificationCenter.default.addObserver(
+      forName: UIApplication.willResignActiveNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.sendHostEventValue("__bakeAppState", payload: "inactive")
+      }
+    }
+    let appActiveObs = NotificationCenter.default.addObserver(
+      forName: UIApplication.didBecomeActiveNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.sendHostEventValue("__bakeAppState", payload: "active")
+      }
+    }
+    visibilityObservers = [appBgObs, appFgObs, sceneBgObs, sceneFgObs, appResignObs, appActiveObs]
+  }
+
+  #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
+  /// Empties this root for another bundle: the mounted document ends (`releaseDocument`) and an
+  /// empty one starts on the same views. The root's observers and its window stay.
+  func resetDocument() {
+    screenStack?.removeTabs()
+    endEditing(true)
+    uncaughtErrors.removeAll()
+    uncaughtErrorPanel?.removeFromSuperview()
+    uncaughtErrorPanel = nil
+    releaseDocument()
+    hermesStarted = false
+    cssAutoLoaded = false
+    pendingBundle = nil
+    pendingHostEvents.removeAll()
+    pendingPreHermesEvents.removeAll()
+    metrics = BakeNativeMetrics()
+    measuredContentHeight = 0
+    lastVisualViewportSent = nil
+    hoverPointerNode = nil
+    lastDispatchedScrollX = -.greatestFiniteMagnitude
+    lastDispatchedScrollY = -.greatestFiniteMagnitude
+    devShown = nil
+    let inset = pageScrollView.adjustedContentInset
+    pageScrollView.setContentOffset(CGPoint(x: -inset.left, y: -inset.top), animated: false)
+    // The new document has been told nothing yet: the environment and the safe area go again.
+    lastEnvDark = nil
+    lastEnvScale = 0
+    lastEnvRtl = 255
+    lastEnvFontScale = 0
+    createDocument()
+    if hasExplicitSafeAreaInsets, let doc {
+      let insets = lastReportedCssSafeInsets
+      bake_vnext_doc_set_root_insets(doc, Float(insets.top), Float(insets.right), Float(insets.bottom), Float(insets.left))
+    } else {
+      lastReportedCssSafeInsets = .zero
+    }
+  }
+  #endif
+
+  public func destroy() {
+    screenStack?.removeTabs()
+    pendingMount = nil
+    #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
+    devClient?.close()
+    devClient = nil
+    #endif
+    restoreNavigationChrome(animated: false)
+    keyboardLink?.invalidate()
+    keyboardLink = nil
+    keyboardMotion.removeFromSuperview()
+    if let obs = keyboardChangeObserver {
+      NotificationCenter.default.removeObserver(obs)
+      keyboardChangeObserver = nil
+    }
+    if let obs = keyboardShowObserver {
+      NotificationCenter.default.removeObserver(obs)
+      keyboardShowObserver = nil
+    }
+    if let obs = keyboardHideObserver {
+      NotificationCenter.default.removeObserver(obs)
+      keyboardHideObserver = nil
+    }
+    for obs in editingBeganObservers {
+      NotificationCenter.default.removeObserver(obs)
+    }
+    editingBeganObservers.removeAll()
+    for obs in visibilityObservers {
+      NotificationCenter.default.removeObserver(obs)
+    }
+    visibilityObservers.removeAll()
+    if let token = linkingToken {
+      BakeNativeLinking.unsubscribe(token)
+      linkingToken = nil
+    }
+    releaseDocument()
+  }
+}
+#endif

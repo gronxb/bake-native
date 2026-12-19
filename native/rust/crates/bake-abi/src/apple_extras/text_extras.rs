@@ -10,8 +10,8 @@ use bake_core::tags::{VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_TEXT, VIEW_K
 use bake_core::text_extras as core_text_extras;
 use bake_css::{CssShadow, Rgba};
 
-use super::cache::CachedTextExtras;
 use super::BakeAppleTextExtrasCb;
+use super::cache::CachedTextExtras;
 
 pub(super) fn rgba_to_argb_u32(c: Rgba) -> u32 {
     let a = (c.a.clamp(0.0, 1.0) * 255.0).round() as u32;
@@ -214,9 +214,33 @@ mod tests {
 
     #[test]
     fn converts_rgba_with_clamping_and_rounding() {
-        assert_eq!(rgba_to_argb_u32(Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }), 0xFFFF_0000);
-        assert_eq!(rgba_to_argb_u32(Rgba { r: -0.5, g: 2.0, b: 0.0, a: 0.5 }), 0x8000_FF00);
-        assert_eq!(rgba_to_argb_u32(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }), 0x0000_0000);
+        assert_eq!(
+            rgba_to_argb_u32(Rgba {
+                r: 1.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0
+            }),
+            0xFFFF_0000
+        );
+        assert_eq!(
+            rgba_to_argb_u32(Rgba {
+                r: -0.5,
+                g: 2.0,
+                b: 0.0,
+                a: 0.5
+            }),
+            0x8000_FF00
+        );
+        assert_eq!(
+            rgba_to_argb_u32(Rgba {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0
+            }),
+            0x0000_0000
+        );
     }
 
     #[test]
@@ -229,7 +253,12 @@ mod tests {
                 y: 3.5,
                 blur: 4.0,
                 spread: 0.0,
-                color: Rgba { r: 1.0, g: 0.0, b: 0.0, a: 0.5 },
+                color: Rgba {
+                    r: 1.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.5,
+                },
             },
             CssShadow {
                 inset: false,
@@ -237,7 +266,12 @@ mod tests {
                 y: 0.0,
                 blur: 0.0,
                 spread: 0.0,
-                color: Rgba { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
+                color: Rgba {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 1.0,
+                    a: 1.0,
+                },
             },
         ];
         assert_eq!(
@@ -256,10 +290,31 @@ mod tests {
         assert!(is_default_text_extras("", 3, "", 0, None, None));
         assert!(!is_default_text_extras("Inter", 3, "", 0, None, None));
         assert!(!is_default_text_extras("", 1, "", 0, None, None));
-        assert!(!is_default_text_extras("", 3, "1.000,1.000,0.000,4278190080", 0, None, None));
+        assert!(!is_default_text_extras(
+            "",
+            3,
+            "1.000,1.000,0.000,4278190080",
+            0,
+            None,
+            None
+        ));
         assert!(!is_default_text_extras("", 3, "", 1 << 3, None, None));
-        assert!(!is_default_text_extras("", 3, "", 0, Some(4.0f32.to_bits()), None));
-        assert!(!is_default_text_extras("", 3, "", 0, None, Some(0xFF88_8888)));
+        assert!(!is_default_text_extras(
+            "",
+            3,
+            "",
+            0,
+            Some(4.0f32.to_bits()),
+            None
+        ));
+        assert!(!is_default_text_extras(
+            "",
+            3,
+            "",
+            0,
+            None,
+            Some(0xFF88_8888)
+        ));
 
         assert_eq!(encode_underline_offset_bits(None), None);
         assert_eq!(encode_underline_offset_bits(Some(f32::NAN)), None);
@@ -276,10 +331,15 @@ mod tests {
 
     #[test]
     fn sync_forwards_inherited_and_direct_font_variant_numeric_for_input_and_textarea() {
-        use bake_core::doc::{Doc, HostCallbacks};
+        use bake_core::doc::VNextDoc;
         use bake_core::tags::Tag;
+        use bake_host::CHostVTable;
 
-        unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
+        unsafe extern "C" fn create_view(
+            _ctx: *mut c_void,
+            _kind: bake_host::HostNodeKind,
+            _custom: u32,
+        ) -> *mut c_void {
             Box::into_raw(Box::new(0u8)) as *mut c_void
         }
         unsafe extern "C" fn release_view(_ctx: *mut c_void, view: *mut c_void) {
@@ -310,11 +370,11 @@ mod tests {
             seen.events.push((view as usize, fvn, ph));
         }
 
-        let mut host = HostCallbacks::default();
+        let mut host = CHostVTable::default();
         host.create_view = Some(create_view);
         host.release_view = Some(release_view);
         let root_sentinel = Box::into_raw(Box::new(0u8)) as *mut c_void;
-        let mut doc = Doc::new(host, root_sentinel);
+        let mut doc = VNextDoc::new_with_host(host, root_sentinel);
         unsafe {
             doc.load_stylesheet(
                 ".wrap { font-variant-numeric: tabular-nums; } \
@@ -365,10 +425,7 @@ mod tests {
             doc.commit(390.0, 844.0);
             sync_text_extras(&mut cache, ctx, inp, Some(on_text));
             sync_text_extras(&mut cache, ctx, ta, Some(on_text));
-            assert_eq!(
-                seen.events[2..],
-                [(inp_view, 0, None), (ta_view, 0, None)]
-            );
+            assert_eq!(seen.events[2..], [(inp_view, 0, None), (ta_view, 0, None)]);
             assert!(cache.is_empty());
 
             drop(doc);

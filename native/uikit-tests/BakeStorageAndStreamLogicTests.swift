@@ -298,6 +298,7 @@ final class BakeStorageAndStreamLogicTests: XCTestCase {
   func testViewCommandSpecParsingAndAlertSpecDeduplication() {
     XCTAssertNil(BakeViewCommandSpec.decodeNodePointerBits(0))
     XCTAssertNil(BakeViewCommandSpec.decodeNodePointerBits(-1))
+    XCTAssertNil(BakeViewCommandSpec.decodeNodePointerBits(1.5))
     XCTAssertNil(BakeViewCommandSpec.decodeNodePointerBits(.nan))
     XCTAssertNil(BakeViewCommandSpec.decodeNodePointerBits(.infinity))
     XCTAssertEqual(BakeViewCommandSpec.decodeNodePointerBits(4096), 4096)

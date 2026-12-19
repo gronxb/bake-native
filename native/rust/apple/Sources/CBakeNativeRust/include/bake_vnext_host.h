@@ -221,6 +221,68 @@ void bake_vnext_doc_set_list_content_size(BakeVNextDoc *, bake_node *list, float
 void bake_vnext_doc_set_list_slot_layout(BakeVNextDoc *, bake_node *list, void *slot_view,
                                          int32_t row, float x, float y);
 
+/* Use only nodes borrowed from this document. Free returned strings with bake_core_string_free. */
+void bake_vnext_doc_set_canvas_presenter(BakeVNextDoc *doc, void (*present)(void *, void *, uint32_t, uint32_t, const uint8_t *));
+int      bake_vnext_doc_load_baked_with_params(BakeVNextDoc *doc, const uint8_t *bytes, size_t len,
+                                                 uint64_t expected_hbc_identity,
+                                                 const char *params_utf8, size_t params_len);
+void     bake_vnext_doc_set_viewport(BakeVNextDoc *doc, float w, float h);
+void     bake_vnext_doc_set_root_insets(BakeVNextDoc *doc, float top, float right, float bottom, float left);
+void     bake_vnext_doc_set_font_scale(BakeVNextDoc *doc, float font_scale);
+void     bake_vnext_doc_commit_current(BakeVNextDoc *doc, bake_commit_stats *out);
+uint32_t bake_vnext_doc_drain_release_queue(BakeVNextDoc *doc);
+void     bake_vnext_doc_set_external_chrome(BakeVNextDoc *doc, uint8_t external_header, uint8_t external_tabbar);
+int      bake_vnext_doc_set_stylesheet(BakeVNextDoc *doc, const char *key, size_t key_len,
+                                 const char *css, size_t css_len);
+uint8_t bake_vnext_doc_set_touch_active(BakeVNextDoc *doc, float x, float y, uint8_t surface);
+uint32_t bake_vnext_doc_tick_motion(BakeVNextDoc *doc, double now_ms);
+void     bake_vnext_doc_set_modal_viewport(BakeVNextDoc *doc, float w, float h, float top, float right, float bottom, float left);
+void     bake_vnext_doc_clear_modal_viewport(BakeVNextDoc *doc);
+uint8_t  bake_vnext_doc_dismiss_top_overlay(BakeVNextDoc *doc);
+bake_node *bake_vnext_node_create(BakeVNextDoc *doc, uint32_t kind);
+void     bake_vnext_node_set_style(bake_node *node, uint16_t key, double value, uint8_t unit);
+void     bake_vnext_node_set_intrinsic_size(bake_node *node, float w, float h);
+void     bake_vnext_node_set_handlers(bake_node *node, uint32_t mask);
+void     bake_vnext_node_hide_overlay(bake_node *node);
+void     bake_vnext_node_insert(bake_node *parent, bake_node *child, bake_node *before);
+uint32_t bake_vnext_doc_live_node_count(const BakeVNextDoc *doc);
+void    *bake_vnext_doc_view_by_id(const BakeVNextDoc *doc, const char *id_utf8, size_t id_len);
+bake_node *bake_vnext_doc_hit_test(const BakeVNextDoc *doc, float x, float y);
+uint8_t  bake_vnext_doc_has_active_motion(const BakeVNextDoc *doc);
+uint32_t bake_vnext_doc_root_bg_argb(const BakeVNextDoc *doc);
+uint8_t  bake_vnext_doc_root_scroll_locked(const BakeVNextDoc *doc);
+uint32_t bake_vnext_doc_overlay_backdrop_argb(const BakeVNextDoc *doc);
+void    *bake_vnext_doc_top_overlay_view(const BakeVNextDoc *doc);
+uint8_t  bake_vnext_doc_has_modal(const BakeVNextDoc *doc);
+void    *bake_vnext_doc_top_modal_view(const BakeVNextDoc *doc);
+uint8_t  bake_vnext_doc_top_overlay_is_modal(const BakeVNextDoc *doc);
+bake_node *bake_vnext_doc_light_dismiss_target(const BakeVNextDoc *doc, const bake_node *hit);
+void    *bake_vnext_doc_open_sheet_view(const BakeVNextDoc *doc);
+float    bake_vnext_node_content_height(const BakeVNextDoc *doc);
+uint32_t bake_vnext_node_list_flags(const bake_node *node);
+void     bake_vnext_node_get_rect(const bake_node *node, bake_frame *out);
+void     bake_vnext_node_get_scroll_size(const bake_node *node, bake_frame *out);
+char       *bake_vnext_doc_layout_dump_json(BakeVNextDoc *doc);
+char       *bake_vnext_doc_a11y_json(const BakeVNextDoc *doc);
+char       *bake_vnext_node_a11y_error_message(const bake_node *node);
+uint8_t bake_vnext_node_control_kind(const bake_node *node);
+uint32_t bake_vnext_node_view_kind(const bake_node *node);
+void    *bake_vnext_node_view(const bake_node *node);
+bake_node *bake_vnext_node_first_child(const bake_node *node);
+bake_node *bake_vnext_node_next_sibling(const bake_node *node);
+
+/// Returns the mounted host `UIView *` for a `node_ptr` reported in `bake_vnext_doc_layout_dump_json`.
+void *bake_vnext_doc_node_view(const BakeVNextDoc *doc, uintptr_t node_ptr);
+
+/// Reads optional `<bake-list>` prepend and scroll-to-index command attributes.
+void bake_vnext_node_list_commands(
+    const bake_node *list,
+    uint32_t *out_prepend_seq,
+    uint32_t *out_prepend_delta,
+    uint32_t *out_scroll_seq,
+    uint32_t *out_scroll_index,
+    uint8_t *out_scroll_animated);
+
 /* The store copies all inputs. Callbacks are synchronous, non-reentrant, and
  * borrow their data until return. Serialize access and invalidate before free
  * to abort active transports and notify attached streams. */
@@ -265,6 +327,9 @@ uint8_t bake_prefetch_store_set_refreshed_headers(BakePrefetchStoreHandle *, uin
                                                  const BakePrefetchHeader *, size_t);
 /* 0 miss, 1 replayed, 2 attached. Supply the requesting stream's headers in declared. */
 uint8_t bake_prefetch_store_claim(BakePrefetchStoreHandle *, const BakePrefetchRequest *, uint32_t stream);
+/* Same result, and sets transport to the attached task ID or zero. */
+uint8_t bake_prefetch_store_claim_transport(BakePrefetchStoreHandle *, const BakePrefetchRequest *,
+                                            uint32_t stream, uint64_t *transport);
 /* Returns the transport ID to cancel, or zero. */
 uint64_t bake_prefetch_store_cancel_stream(BakePrefetchStoreHandle *, uint32_t stream);
 void bake_prefetch_store_on_head(BakePrefetchStoreHandle *, uint64_t, const BakePrefetchHead *);

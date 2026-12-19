@@ -1,4 +1,4 @@
-//! Cached CSS `mask-image` diffing and emission for Apple hosts (`bake_apple_doc_sync_masks`).
+//! Cached CSS `mask-image` diffing and emission for Apple hosts (`bake_vnext_doc_sync_masks`).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
@@ -10,7 +10,9 @@ use bake_core::paint_effects::{
     raster_mask_gradient_straight_rgba,
 };
 use bake_core::style::AppliedBgImageSpec;
-use bake_core::tags::{DISPLAY_NONE, VIEW_KIND_INPUT, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
+use bake_core::tags::{
+    DISPLAY_NONE, VIEW_KIND_INPUT, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
+};
 
 use super::cache::{DocExtrasCache, prune_stale_keys};
 use super::{BakeAppleMaskCb, BakeAppleMaskSpec};
@@ -72,15 +74,14 @@ unsafe fn walk_masks(
 
         if let Some(spec) = extracted {
             let css_mask = &n.css_computed.as_deref().unwrap().bg.mask;
-            let frame = n.applied.snapped_frame.or(n.applied.frame).unwrap_or_default();
+            let frame = n
+                .applied
+                .snapped_frame
+                .or(n.applied.frame)
+                .unwrap_or_default();
             let (grad_dims, grad_key) = if spec.has_gradient && frame.w > 0.0 && frame.h > 0.0 {
-                let tile = compute_mask_tile_layout(
-                    frame.w,
-                    frame.h,
-                    frame.w,
-                    frame.h,
-                    &spec.layout,
-                );
+                let tile =
+                    compute_mask_tile_layout(frame.w, frame.h, frame.w, frame.h, &spec.layout);
                 let (gw, gh) = match tile {
                     Some(t) => (
                         ((t.draw_w * dpr).round().max(1.0) as u32).min(MAX_MASK_BITMAP_DIM),
@@ -106,9 +107,8 @@ unsafe fn walk_masks(
             };
 
             if cache.get(&view_key) != Some(&key) {
-                let grad_rgba = grad_dims.map(|(gw, gh)| {
-                    raster_mask_gradient_straight_rgba(css_mask, gw, gh, dpr)
-                });
+                let grad_rgba = grad_dims
+                    .map(|(gw, gh)| raster_mask_gradient_straight_rgba(css_mask, gw, gh, dpr));
                 let (gw, gh, gptr, glen) = match (&grad_dims, &grad_rgba) {
                     (Some((w, h)), Some(buf)) => (*w, *h, buf.as_ptr(), buf.len()),
                     _ => (0, 0, std::ptr::null(), 0),
@@ -156,11 +156,16 @@ unsafe fn walk_masks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::apple_extras::{bake_apple_doc_release_extras, bake_apple_doc_sync_masks};
-    use bake_core::doc::{Doc, HostCallbacks};
+    use crate::apple_extras::{bake_vnext_doc_release_extras, bake_vnext_doc_sync_masks};
+    use bake_core::doc::VNextDoc as Doc;
     use bake_core::tags::Tag;
+    use bake_host::CHostVTable;
 
-    unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
+    unsafe extern "C" fn create_view(
+        _ctx: *mut c_void,
+        _kind: bake_host::HostNodeKind,
+        _custom: u32,
+    ) -> *mut c_void {
         Box::into_raw(Box::new(1u8)) as *mut c_void
     }
 
@@ -202,11 +207,11 @@ mod tests {
         }
 
         unsafe {
-            let mut host = HostCallbacks::default();
+            let mut host = CHostVTable::default();
             host.create_view = Some(create_view);
             host.release_view = Some(release_view);
             let root_sentinel = Box::into_raw(Box::new(0u8)) as *mut c_void;
-            let mut doc = Doc::new(host, root_sentinel);
+            let mut doc = Doc::new_with_host(host, root_sentinel);
             doc.dpr = 2.0;
             let icon = doc.create_node(Tag::Div);
             doc.set_attr(
@@ -219,17 +224,20 @@ mod tests {
 
             let mut seen = Seen::default();
             let doc_ptr: *const Doc = &*doc;
-            bake_apple_doc_sync_masks(
+            bake_vnext_doc_sync_masks(
                 doc_ptr,
                 (&mut seen as *mut Seen) as *mut c_void,
                 2.0,
                 Some(on_mask),
             );
-            assert_eq!(seen.urls, vec![Some("data:image/svg+xml,%3Csvg/%3E".into())]);
+            assert_eq!(
+                seen.urls,
+                vec![Some("data:image/svg+xml,%3Csvg/%3E".into())]
+            );
             assert_eq!(seen.modes, vec![0]);
 
             // Second sync with unchanged mask hits cache (no duplicate callback).
-            bake_apple_doc_sync_masks(
+            bake_vnext_doc_sync_masks(
                 doc_ptr,
                 (&mut seen as *mut Seen) as *mut c_void,
                 2.0,
@@ -244,14 +252,14 @@ mod tests {
                 Some("width: 24px; height: 24px; background-color: #2563eb; mask-image: none;"),
             );
             doc.commit(200.0, 200.0);
-            bake_apple_doc_sync_masks(
+            bake_vnext_doc_sync_masks(
                 doc_ptr,
                 (&mut seen as *mut Seen) as *mut c_void,
                 2.0,
                 Some(on_mask),
             );
             assert_eq!(seen.urls.last(), Some(&None));
-            bake_apple_doc_release_extras(doc_ptr);
+            bake_vnext_doc_release_extras(doc_ptr);
             drop(doc);
             drop(Box::from_raw(root_sentinel as *mut u8));
         }
@@ -287,11 +295,11 @@ mod tests {
         }
 
         unsafe {
-            let mut host = HostCallbacks::default();
+            let mut host = CHostVTable::default();
             host.create_view = Some(create_view);
             host.release_view = Some(release_view);
             let root_sentinel = Box::into_raw(Box::new(0u8)) as *mut c_void;
-            let mut doc = Doc::new(host, root_sentinel);
+            let mut doc = Doc::new_with_host(host, root_sentinel);
             doc.dpr = 2.0;
 
             let icon = doc.create_node(Tag::Span);
@@ -321,7 +329,7 @@ mod tests {
 
             let mut seen = Seen::default();
             let doc_ptr: *const Doc = &*doc;
-            bake_apple_doc_sync_masks(
+            bake_vnext_doc_sync_masks(
                 doc_ptr,
                 (&mut seen as *mut Seen) as *mut c_void,
                 2.0,
@@ -330,8 +338,14 @@ mod tests {
             assert_eq!(
                 seen.events,
                 vec![
-                    ((*icon).view as usize, Some("data:image/svg+xml,%3Csvg/%3E".into())),
-                    ((*labeled).view as usize, Some("data:image/svg+xml,%3Csvg/%3E".into())),
+                    (
+                        (*icon).view as usize,
+                        Some("data:image/svg+xml,%3Csvg/%3E".into())
+                    ),
+                    (
+                        (*labeled).view as usize,
+                        Some("data:image/svg+xml,%3Csvg/%3E".into())
+                    ),
                 ]
             );
 
@@ -342,14 +356,14 @@ mod tests {
                 Some("display: inline-block; width: 24px; height: 24px; background-color: #2563eb; mask-image: none;"),
             );
             doc.commit(200.0, 200.0);
-            bake_apple_doc_sync_masks(
+            bake_vnext_doc_sync_masks(
                 doc_ptr,
                 (&mut seen as *mut Seen) as *mut c_void,
                 2.0,
                 Some(on_mask),
             );
             assert_eq!(seen.events.last(), Some(&((*icon).view as usize, None)));
-            bake_apple_doc_release_extras(doc_ptr);
+            bake_vnext_doc_release_extras(doc_ptr);
             drop(doc);
             drop(Box::from_raw(root_sentinel as *mut u8));
         }

@@ -297,6 +297,27 @@ final class BakeVNextUIKitHostTests: XCTestCase {
   }
 
   @MainActor
+  func testLiveHostResolvesEditorsWithoutChangingTheRetainedHandle() throws {
+    let services = BakeUIKitHost()
+    defer { withExtendedLifetime(services) {} }
+    let table = services.nativeHost.makeVTable()
+    for multiline: UInt8 in [0, 1] {
+      let ptr = try XCTUnwrap(table.create_view?(table.ctx, UInt8(BAKE_HOST_TEXT_INPUT), 0) ?? nil)
+      defer { table.release_view?(table.ctx, ptr) }
+      table.set_frame?(table.ctx, ptr, 10, 20, 120, 80)
+      var patch = BakeControlPatch()
+      patch.multiline = multiline
+      table.set_control?(table.ctx, ptr, &patch)
+      let editor = bakeMountedView(ptr)
+      XCTAssertEqual(editor is BakeTextArea, multiline == 1)
+      XCTAssertEqual(editor is BakeTextInput, multiline == 0)
+      XCTAssertEqual(editor.bakeLayoutFrame, CGRect(x: 10, y: 20, width: 120, height: 80))
+      table.set_control?(table.ctx, ptr, &patch)
+      XCTAssertTrue(bakeMountedView(ptr) === editor)
+    }
+  }
+
+  @MainActor
   func testDocumentUsesCopiedCallbacksAndBorrowsRoot() throws {
     let owner = BakeVNextUIKitHost()
     let root = UIView()

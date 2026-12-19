@@ -343,7 +343,7 @@ internal func bakeSyncHostMasksAndBackdrop(
     guard let ctx, let viewPtr else { return }
     MainActor.assumeIsolated {
       let h = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-      let v = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
+      let v = bakeMountedView(viewPtr)
       let r = CGFloat(radiusPt)
       bakeSetBackdropBlurRadius(r, on: v)
       if r > 0 {
@@ -357,7 +357,7 @@ internal func bakeSyncHostMasksAndBackdrop(
     guard let ctx, let viewPtr else { return }
     MainActor.assumeIsolated {
       let h = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-      let v = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
+      let v = bakeMountedView(viewPtr)
       if let specPtr {
         bakeApplyMask(spec: specPtr.pointee, bundleDirectory: h.bundleDirectory, on: v)
       } else {
@@ -365,7 +365,7 @@ internal func bakeSyncHostMasksAndBackdrop(
       }
     }
   }
-  bake_apple_doc_sync_backdrop_blur(doc, ctx, onBackdropBlur)
-  bake_apple_doc_sync_masks(doc, ctx, dpr, onMask)
+  bake_vnext_doc_sync_backdrop_blur(doc, ctx, onBackdropBlur)
+  bake_vnext_doc_sync_masks(doc, ctx, dpr, onMask)
 }
 #endif

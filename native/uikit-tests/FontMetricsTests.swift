@@ -3,7 +3,7 @@ import CoreText
 import Foundation
 import XCTest
 
-/// The font metrics the UIKit host gives the core (`bake_host.font_metrics`) against Chromium.
+/// The font metrics the UIKit host gives the core (`BakeCHostVTable.measure_text`) against Chromium.
 /// Expected values are what Chromium 1255 on macOS reports for Bake Parity Sans
 /// (tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf), launched as parity5 launches it
 /// (`--force-device-scale-factor=<scale>`, tests/e2e/parity5/web.ts): a span's content area split
@@ -48,8 +48,9 @@ final class FontMetricsTests: XCTestCase {
 
 #if canImport(UIKit)
 import UIKit
+import CBakeNativeRust
 
-/// The host's `font_metrics` callback reports the font `measure_text` lays text out in.
+/// The host measures a line with the default font metrics at the current screen scale.
 @MainActor
 final class HostFontMetricsTests: XCTestCase {
   override func setUp() async throws {
@@ -64,19 +65,23 @@ final class HostFontMetricsTests: XCTestCase {
 
   func testHostReportsChromiumsMetricsForItsMeasureFont() throws {
     let host = BakeUIKitHost()
-    let cb = host.makeHostCallbacks()
-    let fontMetrics = try XCTUnwrap(cb.font_metrics, "the UIKit host reports no font metrics")
+    let cb = host.nativeHost.makeVTable()
+    defer { withExtendedLifetime(host) {} }
+    let measure = try XCTUnwrap(cb.measure_text)
     for scale in [1.0, 3.0] {
       host.textScale = CGFloat(scale)
       for (s, size, a, d, n) in FontMetricsTests.chromium where s == scale {
-        var asc: Float = 0, desc: Float = 0, line: Float = 0
-        XCTAssertEqual(fontMetrics(cb.ctx, size, 400, &asc, &desc, &line), 1)
+        let metrics = BakeTextMeasure.metrics(bakeFont(size: CGFloat(size), weight: 400) as CTFont, scale: scale)
+        let (asc, desc, line) = (metrics.ascent, metrics.descent, Float(metrics.normalLineHeight))
         XCTAssertEqual(Double(asc), a, accuracy: 0.001, "\(size)px @\(scale)x ascent")
         XCTAssertEqual(Double(desc), d, accuracy: 0.001, "\(size)px @\(scale)x descent")
         XCTAssertEqual(Double(line), n, accuracy: 0.001, "\(size)px @\(scale)x line-height: normal")
         // The line measure_text gives one line of text in the same font.
-        var w: Float = 0, h: Float = 0
-        cb.measure_text?(cb.ctx, nil, 0, size, 400, 0, .infinity, &w, &h)
+        var req = BakeTextMeasureReq()
+        req.font_size = size
+        req.weight = 400
+        req.max_width = .infinity
+        let h = measure(cb.ctx, &req).height
         XCTAssertEqual(h, line, "\(size)px @\(scale)x measure_text line")
       }
     }

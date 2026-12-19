@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import Foundation
+import CBakeNativeRust
 
 /// Immutable Frame-0 prefetch descriptor handed to optional Brownfield `onPreparePrefetch` hooks.
 public struct BakePrefetchDescriptor: Sendable {
@@ -9,26 +10,9 @@ public struct BakePrefetchDescriptor: Sendable {
   public let ttlMs: Int
 }
 
-private struct TokenRefreshMapping: Sendable {
-  let jsonPath: String
-  let header: String
-  let valueTemplate: String
-  let storageKey: String?
-}
-
-private struct TokenRefreshConfig: Sendable {
-  let url: String
-  let method: String
-  let headers: [String: String]
-  let body: String?
-  let when: String
-  let onFailure: String
-  let mappings: [TokenRefreshMapping]
-}
-
 /// Thread-safe redirect delegate enforcing `allowHttp`, cross-origin credential & sensitive-header
 /// stripping, `credentials: "same-origin"` cookie isolation, and `301`/`302`/`303` POST->GET conversion.
-private final class BakePrefetchRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class BakePrefetchRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   private let allowHttp: Bool
   private let credentials: String
   private let sensitiveHeaders: Set<String>
@@ -138,15 +122,9 @@ private final class BakePrefetchRedirectDelegate: NSObject, URLSessionTaskDelega
   }
 }
 
-/// Modular Frame-0 HTTP prefetch store for UIKit (`BakeNativeRootView` / `BakeUIKitHost`).
-///
-/// Fires validated `bake-core::prefetch` requests on detached background tasks before Hermes
-/// starts, supports cold-start `tokenRefresh` (`on401` / `always`) and `onPrepareRequest`,
-/// buffers up to 2 MiB per entry on `@MainActor`, and hands off `completed` or `inFlight`
-/// responses to `HttpStream.open` via generation-gated `DispatchQueue.main.async`.
+/// UIKit owns transport tasks. Rust owns matching, TTL, buffering, replay and attachment.
 @MainActor
 final class BakePrefetchStore {
-  static let maxBufferBytes = 2 * 1024 * 1024
   static let maxBodyBytes = 64 * 1024
 
   nonisolated private static let transportHeaders: Set<String> = [
@@ -164,7 +142,7 @@ final class BakePrefetchStore {
     let redirected: Bool
   }
 
-  private enum OutgoingEvent: Sendable {
+  enum OutgoingEvent: Sendable {
     case open(streamId: UInt32, head: HeadInfo)
     case chunk(streamId: UInt32, data: Data, binary: Bool)
     case done(streamId: UInt32, status: Int, aborted: Bool)
@@ -178,55 +156,19 @@ final class BakePrefetchStore {
     }
   }
 
-  private enum Phase {
-    case inFlight
-    case completed(ContinuousClock.Instant)
-    case discarded
-  }
-
-  private final class Entry {
-    let method: String
-    let canonicalUrl: String
-    let credentials: String
-    let declaredHeaders: [String: String]
-    let hostInjectedHeaders: [String: String]
-    var refreshedHeaders: [String: String] = [:]
-    let body: String?
-    let ttlDuration: Duration
-    var phase: Phase = .inFlight
-    var head: HeadInfo?
-    var chunks: [Data] = []
-    var bufferedBytes: Int = 0
-    var attachedStreamId: UInt32?
-    var attachedBinary: Bool = true
-    var task: Task<Void, Never>?
-
-    init(
-      method: String,
-      canonicalUrl: String,
-      credentials: String,
-      declaredHeaders: [String: String],
-      hostInjectedHeaders: [String: String],
-      body: String?,
-      ttlDuration: Duration
-    ) {
-      self.method = method
-      self.canonicalUrl = canonicalUrl
-      self.credentials = credentials
-      self.declaredHeaders = declaredHeaders
-      self.hostInjectedHeaders = hostInjectedHeaders
-      self.body = body
-      self.ttlDuration = ttlDuration
-    }
-  }
-
   private var ownedSession: URLSession?
   private let injectedSession: URLSession?
   private let dispatchEvent: (String, [String: Any]) -> Void
   var onClaimed: ((Int) -> Void)?
   var onPersistStorage: ((String, String) -> Void)?
-  private var unclaimed: [Entry] = []
-  private var claimed: [UInt32: Entry] = [:]
+  var tasks: [UInt64: Task<Void, Never>] = [:]
+  private var attachedTasks: Set<UInt64> = []
+  private var graceExpired = false
+  private lazy var bridge: BakePrefetchBridge = {
+    let bridge = BakePrefetchBridge { [weak self] event in self?.enqueueEvent(event) }
+    bridge.onAbort { [weak self] id in self?.tasks.removeValue(forKey: id)?.cancel() }
+    return bridge
+  }()
   private var abortedStreamIds: Set<UInt32> = []
   private var generation: UInt64 = 0
   private var graceWorkItem: DispatchWorkItem?
@@ -238,7 +180,7 @@ final class BakePrefetchStore {
     self.dispatchEvent = dispatchEvent
   }
 
-  private func activeSession() -> URLSession {
+  func activeSession() -> URLSession {
     if let injectedSession { return injectedSession }
     if let ownedSession { return ownedSession }
     let cfg = URLSessionConfiguration.default
@@ -289,37 +231,6 @@ final class BakePrefetchStore {
       out[lk] = v.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     return out
-  }
-
-  private static func parseTokenRefresh(_ raw: Any?) -> TokenRefreshConfig? {
-    guard let dict = raw as? [String: Any],
-          let url = dict["url"] as? String, !url.isEmpty,
-          let rawMappings = dict["mappings"] as? [[String: Any]], !rawMappings.isEmpty
-    else { return nil }
-    let method = (dict["method"] as? String ?? "POST").uppercased()
-    let headers = (dict["headers"] as? [String: String]) ?? [:]
-    let body = (dict["body"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-    let when = (dict["when"] as? String) ?? "on401"
-    let onFailure = (dict["onFailure"] as? String) ?? "useStoredHeaders"
-    var mappings: [TokenRefreshMapping] = []
-    for m in rawMappings {
-      guard let jp = m["jsonPath"] as? String, !jp.isEmpty,
-            let hdr = m["header"] as? String, !hdr.isEmpty
-      else { continue }
-      let tpl = (m["valueTemplate"] as? String) ?? "{{value}}"
-      let sk = (m["storageKey"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-      mappings.append(TokenRefreshMapping(jsonPath: jp, header: hdr.lowercased(), valueTemplate: tpl, storageKey: sk))
-    }
-    guard !mappings.isEmpty else { return nil }
-    return TokenRefreshConfig(
-      url: url,
-      method: method,
-      headers: headers,
-      body: body,
-      when: when,
-      onFailure: onFailure,
-      mappings: mappings
-    )
   }
 
   func startFromResolvedJson(
@@ -406,16 +317,11 @@ final class BakePrefetchStore {
       }
       let normalizedDeclared = Self.normalizeHeaders(finalHeaders, ignoredKeys: Set(hostInjectedHeaders.keys))
 
-      let entry = Entry(
-        method: finalMethod,
-        canonicalUrl: canon,
-        credentials: credentials,
-        declaredHeaders: normalizedDeclared,
-        hostInjectedHeaders: hostInjectedHeaders,
-        body: finalBody,
-        ttlDuration: .milliseconds(ttlMs)
-      )
-      unclaimed.append(entry)
+      let entry = bridge.start(method: finalMethod, url: canon, credentials: credentials,
+                               body: finalBody, declared: normalizedDeclared,
+                               injected: hostInjectedHeaders, ttl: ttlMs)
+      guard entry != 0 else { continue }
+      graceExpired = false
       startedCount += 1
       launchEntry(
         entry,
@@ -429,244 +335,28 @@ final class BakePrefetchStore {
     }
   }
 
-  nonisolated private static func extractJsonDotPath(_ data: Data, path: String) -> String? {
-    guard let obj = try? JSONSerialization.jsonObject(with: data) else { return nil }
-    var cur: Any? = obj
-    for part in path.split(separator: ".").map(String.init) {
-      guard let dict = cur as? [String: Any] else { return nil }
-      cur = dict[part]
-    }
-    let str: String?
-    if let s = cur as? String {
-      str = s
-    } else if let n = cur as? NSNumber {
-      str = n.stringValue
-    } else {
-      str = nil
-    }
-    guard let val = str, !val.isEmpty, !val.contains("\r"), !val.contains("\n"), !val.contains("\0") else {
-      return nil
-    }
-    return val
+  func applyRefreshedHeaders(_ entry: UInt64, headers: [String: String], persisted: [(String, String)]) {
+    guard tasks[entry] != nil, bridge.refresh(entry, headers: Self.normalizeHeaders(headers)) else { return }
+    for (key, value) in persisted { onPersistStorage?(key, value) }
   }
 
-  nonisolated private static func executeTokenRefresh(
-    _ config: TokenRefreshConfig,
-    session: URLSession,
-    allowHttp: Bool
-  ) async -> (headers: [String: String], persisted: [(String, String)])? {
-    guard let url = URL(string: config.url),
-          Self.canonicalizeUrl(config.url, allowHttp: allowHttp) != nil
-    else { return nil }
-    var req = URLRequest(url: url)
-    req.httpMethod = config.method
-    req.httpShouldHandleCookies = false
-    for (k, v) in config.headers {
-      req.setValue(v, forHTTPHeaderField: k)
-    }
-    if let body = config.body, config.method == "POST" {
-      req.httpBody = Data(body.utf8)
-    }
-    let delegate = BakePrefetchRedirectDelegate(allowHttp: allowHttp, credentials: "omit", sensitiveHeaders: [])
-    do {
-      let (data, response) = try await session.data(for: req, delegate: delegate)
-      guard !delegate.blockedRedirect,
-            let http = response as? HTTPURLResponse,
-            (200..<300).contains(http.statusCode),
-            data.count <= 64 * 1024
-      else { return nil }
-      var mappedHeaders: [String: String] = [:]
-      var persisted: [(String, String)] = []
-      for m in config.mappings {
-        guard let rawVal = Self.extractJsonDotPath(data, path: m.jsonPath) else { return nil }
-        let formatted = m.valueTemplate.contains("{{value}}")
-          ? m.valueTemplate.replacingOccurrences(of: "{{value}}", with: rawVal)
-          : (m.valueTemplate.isEmpty ? rawVal : m.valueTemplate)
-        guard !formatted.isEmpty, !formatted.contains("\r"), !formatted.contains("\n"), !formatted.contains("\0")
-        else { return nil }
-        mappedHeaders[m.header] = formatted
-        if let sk = m.storageKey {
-          persisted.append((sk, rawVal))
-        }
-      }
-      return mappedHeaders.isEmpty ? nil : (mappedHeaders, persisted)
-    } catch {
-      return nil
-    }
+  func recordHead(_ entry: UInt64, head: HeadInfo) -> Bool {
+    guard tasks[entry] != nil else { return false }
+    bridge.head(entry, head)
+    return tasks[entry] != nil
   }
 
-  private func applyRefreshedHeaders(
-    _ entry: Entry?,
-    headers: [String: String],
-    persisted: [(String, String)]
-  ) {
-    for (k, v) in persisted {
-      onPersistStorage?(k, v)
-    }
-    if let entry {
-      entry.refreshedHeaders = Self.normalizeHeaders(headers)
-    }
+  func recordChunk(_ entry: UInt64, data: Data) -> Bool {
+    guard tasks[entry] != nil else { return false }
+    bridge.chunk(entry, data)
+    return tasks[entry] != nil
   }
 
-  private func launchEntry(
-    _ entry: Entry,
-    request: URLRequest,
-    initialUrl: String,
-    allowHttp: Bool,
-    credentials: String,
-    sensitiveHeaders: Set<String>,
-    tokenRefresh: TokenRefreshConfig?
-  ) {
-    let sess = activeSession()
-    let entryRef = UncheckedEntryRef(entry)
-    entry.task = Task.detached(priority: .userInitiated) { [weak self] in
-      var currentReq = request
-      var statusCode = 200
-
-      // Pre-flight refresh (`when: "always"`).
-      if let tr = tokenRefresh, tr.when == "always" {
-        if let refreshed = await Self.executeTokenRefresh(tr, session: sess, allowHttp: allowHttp) {
-          for (hk, hv) in refreshed.headers {
-            currentReq.setValue(hv, forHTTPHeaderField: hk)
-          }
-          await self?.applyRefreshedHeaders(entryRef.value, headers: refreshed.headers, persisted: refreshed.persisted)
-        } else if tr.onFailure == "skip" {
-          await self?.finishEntry(entryRef.value, status: 0, error: "Token refresh failed", aborted: false)
-          return
-        }
-      }
-
-      var attempt = 0
-      while true {
-        let redirectDelegate = BakePrefetchRedirectDelegate(
-          allowHttp: allowHttp,
-          credentials: credentials,
-          sensitiveHeaders: sensitiveHeaders
-        )
-        do {
-          let (bytes, response) = try await sess.bytes(for: currentReq, delegate: redirectDelegate)
-          if Task.isCancelled || redirectDelegate.blockedRedirect {
-            await self?.finishEntry(entryRef.value, status: statusCode, error: nil, aborted: true)
-            return
-          }
-          statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
-          if statusCode == 401, attempt == 0, let tr = tokenRefresh, tr.when == "on401" {
-            if let refreshed = await Self.executeTokenRefresh(tr, session: sess, allowHttp: allowHttp) {
-              for (hk, hv) in refreshed.headers {
-                currentReq.setValue(hv, forHTTPHeaderField: hk)
-              }
-              await self?.applyRefreshedHeaders(entryRef.value, headers: refreshed.headers, persisted: refreshed.persisted)
-              attempt += 1
-              continue
-            }
-          }
-          let headers = Self.serializeResponseHeaders(response)
-          let finalUrl = response.url?.absoluteString ?? initialUrl
-          let head = HeadInfo(
-            status: statusCode,
-            headers: headers,
-            finalUrl: finalUrl,
-            redirected: redirectDelegate.wasRedirected
-          )
-          let shouldContinue = await self?.recordHead(entryRef.value, head: head) ?? false
-          if !shouldContinue { return }
-
-          var buffer: [UInt8] = []
-          buffer.reserveCapacity(4096)
-          for try await byte in bytes {
-            if Task.isCancelled { break }
-            buffer.append(byte)
-            let flushNow = buffer.count >= 16_384 || (byte == 0x0A && buffer.count >= 128)
-            if flushNow {
-              let chunk = Data(buffer)
-              buffer.removeAll(keepingCapacity: true)
-              let ok = await self?.recordChunk(entryRef.value, data: chunk) ?? false
-              if !ok { return }
-            }
-          }
-          if !buffer.isEmpty && !Task.isCancelled {
-            let chunk = Data(buffer)
-            let ok = await self?.recordChunk(entryRef.value, data: chunk) ?? false
-            if !ok { return }
-          }
-          await self?.finishEntry(entryRef.value, status: statusCode, error: nil, aborted: Task.isCancelled)
-          return
-        } catch {
-          let cancelled = Task.isCancelled || redirectDelegate.blockedRedirect
-            || (error as NSError).code == NSURLErrorCancelled
-          await self?.finishEntry(
-            entryRef.value,
-            status: statusCode,
-            error: error.localizedDescription,
-            aborted: cancelled
-          )
-          return
-        }
-      }
-    }
-  }
-
-  private struct UncheckedEntryRef: @unchecked Sendable {
-    weak var value: Entry?
-    init(_ value: Entry) { self.value = value }
-  }
-
-  private func recordHead(_ entry: Entry?, head: HeadInfo) -> Bool {
-    guard let entry, case .inFlight = entry.phase else { return false }
-    if entry.attachedStreamId == nil && !(200..<300).contains(head.status) {
-      entry.task?.cancel()
-      entry.chunks.removeAll()
-      entry.phase = .discarded
-      unclaimed.removeAll { $0 === entry }
-      return false
-    }
-    entry.head = head
-    if let sid = entry.attachedStreamId {
-      enqueueEvent(.open(streamId: sid, head: head))
-    }
-    return true
-  }
-
-  private func recordChunk(_ entry: Entry?, data: Data) -> Bool {
-    guard let entry, case .inFlight = entry.phase else { return false }
-    if let sid = entry.attachedStreamId {
-      enqueueEvent(.chunk(streamId: sid, data: data, binary: entry.attachedBinary))
-      return true
-    }
-    if entry.bufferedBytes + data.count > Self.maxBufferBytes {
-      entry.task?.cancel()
-      entry.chunks.removeAll()
-      entry.phase = .discarded
-      unclaimed.removeAll { $0 === entry }
-      return false
-    }
-    entry.bufferedBytes += data.count
-    entry.chunks.append(data)
-    return true
-  }
-
-  private func finishEntry(_ entry: Entry?, status: Int, error: String?, aborted: Bool) {
-    guard let entry, case .inFlight = entry.phase else { return }
-    if let sid = entry.attachedStreamId {
-      entry.phase = .discarded
-      entry.chunks.removeAll()
-      claimed.removeValue(forKey: sid)
-      if aborted {
-        enqueueEvent(.error(streamId: sid, error: error ?? "The operation was aborted.", aborted: true))
-      } else if let error {
-        enqueueEvent(.error(streamId: sid, error: error, aborted: false))
-      } else {
-        enqueueEvent(.done(streamId: sid, status: status, aborted: false))
-      }
-      return
-    }
-    if error == nil && !aborted && entry.head != nil && (200..<300).contains(status) {
-      entry.phase = .completed(.now)
-    } else {
-      entry.chunks.removeAll()
-      entry.phase = .discarded
-      unclaimed.removeAll { $0 === entry }
-    }
+  func finishEntry(_ entry: UInt64, error: String?, aborted: Bool) {
+    guard tasks.removeValue(forKey: entry) != nil else { return }
+    bridge.finish(entry, error: error, aborted: aborted)
+    attachedTasks.remove(entry)
+    if graceExpired && attachedTasks.isEmpty { bridge.invalidate() }
   }
 
   private func enqueueEvent(_ event: OutgoingEvent) {
@@ -706,32 +396,6 @@ final class BakePrefetchStore {
     }
   }
 
-  private static func headersMatch(
-    entry: Entry,
-    requestedHeaders: [String: String]
-  ) -> Bool {
-    let normReqAll = Self.normalizeHeaders(requestedHeaders)
-    for (k, injectedVal) in entry.hostInjectedHeaders {
-      if let jsVal = normReqAll[k], jsVal != injectedVal {
-        return false
-      }
-    }
-    let normReqWithoutInjected = normReqAll.filter { !entry.hostInjectedHeaders.keys.contains($0.key) }
-    if entry.declaredHeaders == normReqWithoutInjected {
-      return true
-    }
-    if !entry.refreshedHeaders.isEmpty {
-      var withRefreshed = entry.declaredHeaders
-      for (k, v) in entry.refreshedHeaders {
-        withRefreshed[k] = v
-      }
-      if withRefreshed == normReqWithoutInjected {
-        return true
-      }
-    }
-    return false
-  }
-
   func claim(
     streamId: UInt32,
     method: String,
@@ -746,89 +410,38 @@ final class BakePrefetchStore {
     guard let canon = Self.canonicalizeUrl(url, allowHttp: true) else { return false }
     let normCreds = (credentials == "include" || credentials == "omit") ? credentials : "same-origin"
     let normBody = (body?.isEmpty == false) ? body : nil
-
-    unclaimed.removeAll { if case .discarded = $0.phase { return true } else { return false } }
-    guard let idx = unclaimed.firstIndex(where: { e in
-      if case .discarded = e.phase { return false }
-      return e.method == upper &&
-        e.canonicalUrl == canon &&
-        e.credentials == normCreds &&
-        e.body == normBody &&
-        Self.headersMatch(entry: e, requestedHeaders: headers)
-    }) else {
-      return false
-    }
-    let entry = unclaimed.remove(at: idx)
-
-    switch entry.phase {
-    case .completed(let completedAt):
-      if completedAt.duration(to: .now) > entry.ttlDuration {
-        entry.phase = .discarded
-        entry.chunks.removeAll()
-        return false
-      }
-      guard let head = entry.head else {
-        entry.phase = .discarded
-        return false
-      }
-      let drained = entry.chunks
-      entry.chunks.removeAll()
-      entry.phase = .discarded
-      claimedCount += 1
-      onClaimed?(claimedCount)
-      enqueueEvent(.open(streamId: streamId, head: head))
-      for chunk in drained where !chunk.isEmpty {
-        enqueueEvent(.chunk(streamId: streamId, data: chunk, binary: binary))
-      }
-      enqueueEvent(.done(streamId: streamId, status: head.status, aborted: false))
-      return true
-
-    case .inFlight:
-      entry.attachedStreamId = streamId
-      entry.attachedBinary = binary
-      claimed[streamId] = entry
-      claimedCount += 1
-      onClaimed?(claimedCount)
-      if let head = entry.head {
-        enqueueEvent(.open(streamId: streamId, head: head))
-      }
-      for chunk in entry.chunks where !chunk.isEmpty {
-        enqueueEvent(.chunk(streamId: streamId, data: chunk, binary: binary))
-      }
-      entry.chunks.removeAll()
-      return true
-
-    case .discarded:
-      return false
-    }
+    guard !graceExpired, let task = bridge.claim(stream: streamId, method: upper, url: canon,
+        credentials: normCreds, body: normBody, headers: Self.normalizeHeaders(headers), binary: binary)
+    else { return false }
+    if task != 0 { attachedTasks.insert(task) }
+    abortedStreamIds.remove(streamId)
+    claimedCount += 1
+    onClaimed?(claimedCount)
+    return true
   }
 
   func abort(streamId: UInt32) -> Bool {
-    guard let entry = claimed.removeValue(forKey: streamId) else { return false }
+    let id = bridge.cancel(streamId)
+    guard id != 0 else { return false }
     abortedStreamIds.insert(streamId)
-    entry.task?.cancel()
+    tasks.removeValue(forKey: id)?.cancel()
+    attachedTasks.remove(id)
+    if graceExpired && attachedTasks.isEmpty { bridge.invalidate() }
     return true
   }
 
   func cancelAll() {
+    bridge.invalidate()
+    for task in tasks.values { task.cancel() }
+    tasks.removeAll()
+    attachedTasks.removeAll()
+    graceExpired = false
     generation &+= 1
     graceWorkItem?.cancel()
     graceWorkItem = nil
     abortedStreamIds.removeAll()
     startedCount = 0
     claimedCount = 0
-    for e in unclaimed {
-      e.task?.cancel()
-      e.chunks.removeAll()
-      e.phase = .discarded
-    }
-    unclaimed.removeAll()
-    for e in claimed.values {
-      e.task?.cancel()
-      e.chunks.removeAll()
-      e.phase = .discarded
-    }
-    claimed.removeAll()
   }
 
   func shutdown() {
@@ -843,25 +456,17 @@ final class BakePrefetchStore {
     let item = DispatchWorkItem { [weak self] in
       MainActor.assumeIsolated {
         guard let self, self.generation == expectedGen else { return }
-        for e in self.unclaimed {
-          e.task?.cancel()
-          e.chunks.removeAll()
-          e.phase = .discarded
+        self.graceExpired = true
+        for id in Array(self.tasks.keys) where !self.attachedTasks.contains(id) {
+          self.tasks.removeValue(forKey: id)?.cancel()
+          self.bridge.finish(id, error: nil, aborted: true)
         }
-        self.unclaimed.removeAll()
+        if self.attachedTasks.isEmpty { self.bridge.invalidate() }
       }
     }
     graceWorkItem = item
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
   }
 
-  nonisolated private static func serializeResponseHeaders(_ response: URLResponse) -> [String: String] {
-    var out: [String: String] = [:]
-    guard let http = response as? HTTPURLResponse else { return out }
-    for (k, v) in http.allHeaderFields {
-      out[String(describing: k).lowercased()] = String(describing: v)
-    }
-    return out
-  }
 }
 #endif

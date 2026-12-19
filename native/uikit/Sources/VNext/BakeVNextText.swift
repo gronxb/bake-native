@@ -67,6 +67,30 @@ final class BakeVNextText: BakeView {
       (view as? BakeVNextText)?.label.attributedText = nil
       return
     }
+    if view is BakeVNextLeaf || view is BakeText || view is BakeTextInput || view is BakeTextArea || view is BakeControlContainer {
+      let run = ptr.pointee
+      var meta = bake_text_meta()
+      meta.argb = run.argb
+      meta.font_size = run.font_size
+      meta.weight = run.weight
+      meta.italic = run.italic
+      meta.text_decoration = run.text_decoration
+      meta.letter_spacing = run.letter_spacing
+      meta.line_height = run.line_height
+      meta.max_lines = runs.max_lines
+      meta.text_align = runs.text_align
+      meta.text_overflow = runs.text_overflow
+      meta.direction = runs.direction
+      meta.text_transform = runs.text_transform
+      (meta.inset_top, meta.inset_right, meta.inset_bottom, meta.inset_left) = runs.insets
+      if let leaf = view as? BakeVNextLeaf { leaf.textStyle = meta }
+      else if let field = view as? BakeTextInput { field.applyTextStyle(meta) }
+      else if let area = view as? BakeTextArea { area.applyTextStyle(meta) }
+      else if let label = (view as? BakeControlContainer)?.authorLabel ?? view as? BakeText {
+        label.applyText(BakeVNextPayloads.string(run.text_ptr, run.text_len), meta: meta)
+      } else { (view as? BakeControlContainer)?.applySpinnerColor(meta.argb) }
+      return
+    }
     let padding = UIEdgeInsets(top: CGFloat(runs.insets.0), left: CGFloat(runs.insets.3),
                                bottom: CGFloat(runs.insets.2), right: CGFloat(runs.insets.1))
     if let input = view as? BakeVNextInput {

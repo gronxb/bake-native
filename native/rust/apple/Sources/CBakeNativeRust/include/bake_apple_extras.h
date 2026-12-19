@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "bake_core.h"
+#include "bake_vnext_host.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -84,8 +84,8 @@ typedef void (*bake_apple_text_extras_cb)(
     uint8_t has_placeholder_color);
 
 /// Installs Apple styled text callbacks on `doc` (`Doc::styled_measure` and `Doc::styled_font_metrics`).
-void bake_apple_doc_install_styled_text(
-    bake_doc *doc,
+void bake_vnext_doc_install_styled_text(
+    BakeVNextDoc *doc,
     bake_apple_styled_measure_fn measure_fn,
     bake_apple_styled_metrics_fn metrics_fn);
 
@@ -125,8 +125,8 @@ typedef void (*bake_apple_mask_cb)(
     const bake_apple_mask_spec *spec);
 
 /// Walks `doc` after a commit and emits cached CSS paint effect bitmaps and text extras.
-void bake_apple_doc_sync_css_extras(
-    const bake_doc *doc,
+void bake_vnext_doc_sync_css_extras(
+    const BakeVNextDoc *doc,
     void *ctx,
     float dpr,
     bake_apple_effects_cb on_effects,
@@ -134,32 +134,20 @@ void bake_apple_doc_sync_css_extras(
     bake_apple_text_extras_cb on_text_extras);
 
 /// Walks `doc` after a commit and emits cached CSS `backdrop-filter: blur(...)` radii.
-void bake_apple_doc_sync_backdrop_blur(
-    const bake_doc *doc,
+void bake_vnext_doc_sync_backdrop_blur(
+    const BakeVNextDoc *doc,
     void *ctx,
     bake_apple_backdrop_blur_cb on_backdrop_blur);
 
 /// Walks `doc` after a commit and emits cached CSS `mask-image` specs.
-void bake_apple_doc_sync_masks(
-    const bake_doc *doc,
+void bake_vnext_doc_sync_masks(
+    const BakeVNextDoc *doc,
     void *ctx,
     float dpr,
     bake_apple_mask_cb on_mask);
 
 /// Releases per-document CSS extras caches when `doc` is destroyed or reset.
-void bake_apple_doc_release_extras(const bake_doc *doc);
-
-/// Returns the mounted host `UIView *` for a `node_ptr` reported in `bake_doc_layout_dump_json`.
-void *bake_apple_doc_node_view(const bake_doc *doc, uintptr_t node_ptr);
-
-/// Reads optional `<bake-list>` prepend and scroll-to-index command attributes.
-void bake_apple_node_list_commands(
-    const bake_node *list,
-    uint32_t *out_prepend_seq,
-    uint32_t *out_prepend_delta,
-    uint32_t *out_scroll_seq,
-    uint32_t *out_scroll_index,
-    uint8_t *out_scroll_animated);
+void bake_vnext_doc_release_extras(const BakeVNextDoc *doc);
 
 #ifdef __cplusplus
 }

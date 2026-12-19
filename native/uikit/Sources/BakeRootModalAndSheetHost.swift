@@ -69,13 +69,13 @@ extension BakeNativeRootView {
 
   private func handleScrimTap() {
     guard let doc else { return }
-    guard bake_doc_top_overlay_is_modal(doc) == 0 else { return }
-    let topPtr = bake_doc_top_overlay_view(doc)
+    guard bake_vnext_doc_top_overlay_is_modal(doc) == 0 else { return }
+    let topPtr = bake_vnext_doc_top_overlay_view(doc)
     let topNode: OpaquePointer? = topPtr.flatMap { ptr in
       let v = Unmanaged<UIView>.fromOpaque(ptr).takeUnretainedValue()
       return host.findNode(for: v)
     }
-    if bake_doc_dismiss_top_overlay(doc) != 0 {
+    if bake_vnext_doc_dismiss_top_overlay(doc) != 0 {
       overlayDismissed(doc: doc, node: topNode)
     }
   }
@@ -85,15 +85,15 @@ extension BakeNativeRootView {
   func lightDismiss(at point: CGPoint) {
     let openAtStart = lightDismissOpenAtStart
     lightDismissOpenAtStart = nil
-    guard let doc, bake_doc_top_overlay_view(doc) != nil, bake_doc_top_overlay_is_modal(doc) == 0 else { return }
+    guard let doc, bake_vnext_doc_top_overlay_view(doc) != nil, bake_vnext_doc_top_overlay_is_modal(doc) == 0 else { return }
     let view = hitTest(point, with: nil)
     // A press on the scrim is the scrim's (handleScrimTap).
     if let view, let container = overlayContainerView, view.isDescendant(of: container) { return }
     BakeLightDismiss(
       node: { [host] in host.findNode(for: $0) },
-      target: { bake_doc_light_dismiss_target(doc, $0) },
+      target: { bake_vnext_doc_light_dismiss_target(doc, $0) },
       dismiss: { [weak self] popover in
-        bake_node_hide_overlay(popover)
+        bake_vnext_node_hide_overlay(popover)
         self?.overlayDismissed(doc: doc, node: popover)
       }
     ).press(on: view, openAtStart: openAtStart)
@@ -106,11 +106,11 @@ extension BakeNativeRootView {
       host.onDispatchEvent?(node, "dismiss", 0, nil)
     }
     var stats = bake_commit_stats()
-    bake_doc_commit_current(doc, &stats)
+    bake_vnext_doc_commit_current(doc, &stats)
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
-    if !fitsContent && bake_doc_has_modal(doc) == 0 {
+    if !fitsContent && bake_vnext_doc_has_modal(doc) == 0 {
       syncOpenSheet(doc: doc)
     }
     schedulePostCommitChromeSync()
@@ -149,7 +149,7 @@ extension BakeNativeRootView {
     overlayContainerView?.removeFromSuperview()
   }
 
-  // MARK: - Modal Overlay & Sheet Lifecycle
+  // MARK: - Modal Overlay Lifecycle
 
   private func applyModalViewportAndCommit(size: CGSize, insets: UIEdgeInsets) {
     guard let doc, size.width > 0, size.height > 0 else { return }
@@ -160,7 +160,7 @@ extension BakeNativeRootView {
     modalViewportActive = true
     lastModalViewportSize = size
     lastModalSafeInsets = insets
-    bake_doc_set_modal_viewport(
+    bake_vnext_doc_set_modal_viewport(
       doc,
       Float(size.width),
       Float(size.height),
@@ -170,7 +170,7 @@ extension BakeNativeRootView {
       Float(insets.left)
     )
     var stats = bake_commit_stats()
-    bake_doc_commit_current(doc, &stats)
+    bake_vnext_doc_commit_current(doc, &stats)
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
@@ -238,7 +238,7 @@ extension BakeNativeRootView {
       lastModalViewportSize = .zero
       lastModalSafeInsets = .zero
       if let doc {
-        bake_doc_clear_modal_viewport(doc)
+        bake_vnext_doc_clear_modal_viewport(doc)
       }
     }
     if let vc = presentedModalVC {
@@ -251,203 +251,13 @@ extension BakeNativeRootView {
     }
   }
 
-  private func restoreHoistedSheetView(
-    _ v: UIView?,
-    originalParent: UIView?,
-    originalIndex: Int
-  ) {
-    guard let v else { return }
-    // If the view was re-hoisted into a newly active sheet presentation, leave it alone.
-    if hoistedSheetView === v { return }
-    v.bakeIsHoistedOverlay = false
-    v.bakeHoistedOriginOffset = nil
-    if let origParent = originalParent, v.superview !== origParent {
-      v.removeFromSuperview()
-      if doc == nil || host.findNode(for: v) != nil {
-        let idx = max(0, min(originalIndex, origParent.subviews.count))
-        origParent.insertSubview(v, at: idx)
-        let rawFrame = v.bakeLayoutFrame
-        if let framed = v as? BakeFramedView {
-          framed.applyFrame(rawFrame)
-        } else {
-          bakeApplyFrame(v, rawFrame)
-        }
-      }
-    }
-  }
-
-  private func restoreHoistedSheet() {
-    let v = hoistedSheetView
-    let origParent = hoistedSheetOriginalParent
-    let origIndex = hoistedSheetOriginalIndex
-    hoistedSheetView = nil
-    hoistedSheetOriginalParent = nil
-    hoistedSheetOriginalIndex = 0
-    restoreHoistedSheetView(v, originalParent: origParent, originalIndex: origIndex)
-  }
-
-  private func completePendingSheetDismiss(
-    vc: BakeSheetViewController,
-    sheetView: UIView?,
-    origParent: UIView?,
-    origIndex: Int
-  ) {
-    if pendingSheetDismiss?.vc === vc {
-      pendingSheetDismiss = nil
-    }
-    if let sheetView, let sv = sheetView.superview, !sv.isDescendant(of: vc.view) {
-      return
-    }
-    sheetView?.isHidden = true
-    restoreHoistedSheetView(sheetView, originalParent: origParent, originalIndex: origIndex)
-  }
-
-  func teardownOpenSheet(animated: Bool = UIView.areAnimationsEnabled) {
-    guard let vc = presentedSheetVC else {
-      if !animated, let pending = pendingSheetDismiss {
-        pendingSheetDismiss = nil
-        restoreHoistedSheetView(
-          pending.view,
-          originalParent: pending.originalParent,
-          originalIndex: pending.originalIndex
-        )
-      }
-      restoreHoistedSheet()
-      return
-    }
-
-    presentedSheetVC = nil
-    vc.onUserDismiss = nil
-    let sheetView = hoistedSheetView
-    let origParent = hoistedSheetOriginalParent
-    let origIndex = hoistedSheetOriginalIndex
-    hoistedSheetView = nil
-    hoistedSheetOriginalParent = nil
-    hoistedSheetOriginalIndex = 0
-
-    if animated && vc.presentingViewController != nil {
-      if vc.freezeForDismiss() {
-        // Restore the live view right away (hidden until next open) while the native sheet
-        // slides down smoothly showing the exact frozen open content.
-        sheetView?.isHidden = true
-        restoreHoistedSheetView(sheetView, originalParent: origParent, originalIndex: origIndex)
-        if !vc.isBeingDismissed {
-          vc.dismiss(animated: true)
-        }
-        return
-      }
-      pendingSheetDismiss = PendingSheetDismiss(
-        vc: vc,
-        view: sheetView,
-        originalParent: origParent,
-        originalIndex: origIndex
-      )
-      if !vc.isBeingDismissed {
-        vc.dismiss(animated: true) { [weak self] in
-          self?.completePendingSheetDismiss(
-            vc: vc,
-            sheetView: sheetView,
-            origParent: origParent,
-            origIndex: origIndex
-          )
-        }
-      } else if let tc = vc.transitionCoordinator {
-        tc.animate(alongsideTransition: nil) { [weak self] _ in
-          self?.completePendingSheetDismiss(
-            vc: vc,
-            sheetView: sheetView,
-            origParent: origParent,
-            origIndex: origIndex
-          )
-        }
-      } else {
-        completePendingSheetDismiss(
-          vc: vc,
-          sheetView: sheetView,
-          origParent: origParent,
-          origIndex: origIndex
-        )
-      }
-    } else {
-      sheetView?.isHidden = true
-      restoreHoistedSheetView(sheetView, originalParent: origParent, originalIndex: origIndex)
-      if vc.presentingViewController != nil && !vc.isBeingDismissed {
-        vc.dismiss(animated: false)
-      }
-    }
-  }
-
-  func syncOpenSheet(doc: OpaquePointer) {
-    guard let sheetPtr = bake_doc_open_sheet_view(doc), window != nil else {
-      teardownOpenSheet(animated: UIView.areAnimationsEnabled)
-      return
-    }
-    let sheetView = Unmanaged<UIView>.fromOpaque(sheetPtr).takeUnretainedValue()
-    sheetView.isHidden = false
-    let rawFrame = (sheetView.bakeLayoutFrame.width > 0 || sheetView.bakeLayoutFrame.height > 0)
-      ? sheetView.bakeLayoutFrame
-      : sheetView.frame
-
-    let sheetVC = presentedSheetVC ?? {
-      let vc = BakeSheetViewController()
-      observeActivePress(in: vc.view, surface: .sheet)
-      vc.onUserDismiss = { [weak self, weak sheetView] in
-        guard let self else { return }
-        sheetView?.isHidden = true
-        self.presentedSheetVC = nil
-        self.restoreHoistedSheet()
-        if let sheetView, let node = self.host.findNode(for: sheetView) {
-          self.host.onDispatchEvent?(node, "dismiss", 0, nil)
-        }
-        self.schedulePostCommitChromeSync()
-      }
-      presentedSheetVC = vc
-      return vc
-    }()
-
-    if hoistedSheetView !== sheetView {
-      restoreHoistedSheet()
-      if let pending = pendingSheetDismiss, pending.view === sheetView {
-        hoistedSheetOriginalParent = pending.originalParent
-        hoistedSheetOriginalIndex = pending.originalIndex
-        pendingSheetDismiss = nil
-      } else {
-        hoistedSheetOriginalParent = sheetView.superview
-        hoistedSheetOriginalIndex = sheetView.superview?.subviews.firstIndex(of: sheetView) ?? 0
-      }
-      hoistedSheetView = sheetView
-      sheetView.bakeIsHoistedOverlay = true
-    }
-
-    sheetVC.attach(view: sheetView, frame: rawFrame)
-
-    if sheetVC.presentingViewController == nil && !sheetVC.isBeingPresented,
-       let topVC = BakeResourceLoader.topViewController(from: self),
-       topVC !== sheetVC
-    {
-      if topVC.isBeingDismissed {
-        if let tc = topVC.transitionCoordinator {
-          tc.animate(alongsideTransition: nil) { [weak self, weak sheetVC] _ in
-            guard let self, let sheetVC, self.presentedSheetVC === sheetVC,
-                  sheetVC.presentingViewController == nil, !sheetVC.isBeingPresented,
-                  let nextTop = BakeResourceLoader.topViewController(from: self),
-                  nextTop !== sheetVC, !nextTop.isBeingDismissed else { return }
-            nextTop.present(sheetVC, animated: UIView.areAnimationsEnabled)
-          }
-        }
-      } else {
-        topVC.present(sheetVC, animated: UIView.areAnimationsEnabled)
-      }
-    }
-  }
-
   func syncOverlayBackdrop() {
     guard !fitsContent, let doc else { return }
 
-    // 1. Full-screen `.overFullScreen` modal for `dialog.showModal()` (`bake_doc_has_modal(doc) != 0`)
-    let hasModal = bake_doc_has_modal(doc) != 0
-    if hasModal, let modalPtr = bake_doc_top_modal_view(doc), window != nil {
-      if bake_doc_open_sheet_view(doc) == nil {
+    // 1. Full-screen `.overFullScreen` modal for `dialog.showModal()` (`bake_vnext_doc_has_modal(doc) != 0`)
+    let hasModal = bake_vnext_doc_has_modal(doc) != 0
+    if hasModal, let modalPtr = bake_vnext_doc_top_modal_view(doc), window != nil {
+      if bake_vnext_doc_open_sheet_view(doc) == nil {
         teardownOpenSheet(animated: false)
       }
       teardownFixedOverlay()
@@ -479,7 +289,7 @@ extension BakeNativeRootView {
         applyModalViewportAndCommit(size: refSize, insets: refInsets)
       }
 
-      let backdropArgb = bake_doc_overlay_backdrop_argb(doc)
+      let backdropArgb = bake_vnext_doc_overlay_backdrop_argb(doc)
       modalVC.scrimView.backgroundColor = bakeColor(backdropArgb)
       modalVC.scrimView.isHidden = false
 
@@ -517,14 +327,14 @@ extension BakeNativeRootView {
       syncOpenSheet(doc: doc)
     }
 
-    // 3. Non-modal top-layer popover (`bake_doc_top_overlay_view(doc) != nil && bake_doc_top_overlay_is_modal(doc) == 0`)
-    let topPtr = bake_doc_top_overlay_view(doc)
-    let topIsModal = bake_doc_top_overlay_is_modal(doc) != 0
+    // 3. Non-modal top-layer popover (`bake_vnext_doc_top_overlay_view(doc) != nil && bake_vnext_doc_top_overlay_is_modal(doc) == 0`)
+    let topPtr = bake_vnext_doc_top_overlay_view(doc)
+    let topIsModal = bake_vnext_doc_top_overlay_is_modal(doc) != 0
     if topIsModal {
       teardownOverlayBackdrop()
       return
     }
-    let backdropArgb = bake_doc_overlay_backdrop_argb(doc)
+    let backdropArgb = bake_vnext_doc_overlay_backdrop_argb(doc)
     let backdropAlpha = (backdropArgb >> 24) & 0xFF
 
     guard let topPtr, window != nil else {

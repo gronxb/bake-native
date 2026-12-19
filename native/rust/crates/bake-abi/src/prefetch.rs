@@ -109,6 +109,15 @@ pub struct Store {
 }
 
 impl Store {
+    // A non-2xx unclaimed head or an over-cap chunk discards the entry synchronously.
+    unsafe fn abort_if_discarded(&self, id: u64, before: u32) {
+        if self.inner.stats().discarded != before {
+            if let Some(abort) = self.callbacks.abort {
+                abort(self.callbacks.ctx, id);
+            }
+        }
+    }
+
     unsafe fn send(&self, event: Option<(StreamId, PrefetchEvent)>) {
         let Some((StreamId(id), event)) = event else {
             return;
@@ -236,6 +245,22 @@ pub unsafe extern "C" fn bake_prefetch_store_claim(
     request: *const Request,
     stream: u32,
 ) -> u8 {
+    bake_prefetch_store_claim_transport(store, request, stream, std::ptr::null_mut())
+}
+
+/// As claim, also identify the live HTTP task to keep through grace cleanup.
+/// # Safety
+/// As for bake_prefetch_store_claim. A non-null output must be writable and exclusive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_prefetch_store_claim_transport(
+    store: *mut Store,
+    request: *const Request,
+    stream: u32,
+    transport: *mut u64,
+) -> u8 {
+    if let Some(out) = transport.as_mut() {
+        *out = 0;
+    }
     let Some(store) = store.as_mut() else {
         return 0;
     };
@@ -254,8 +279,14 @@ pub unsafe extern "C" fn bake_prefetch_store_claim(
         ClaimResult::Miss => return 0,
         ClaimResult::HitCompleted { events } => (1, events),
         ClaimResult::HitInFlight {
-            buffered_events, ..
-        } => (2, buffered_events),
+            buffered_events,
+            prefetch_id,
+        } => {
+            if let Some(out) = transport.as_mut() {
+                *out = prefetch_id.0;
+            }
+            (2, buffered_events)
+        }
     };
     for event in events {
         store.send(Some((id, event)));
@@ -288,6 +319,7 @@ pub unsafe extern "C" fn bake_prefetch_store_on_head(
     let (Some(headers), Some(final_url)) = (h.headers.pairs(), h.final_url.string()) else {
         return;
     };
+    let discarded = store.inner.stats().discarded;
     let event = store.inner.on_head(
         PrefetchId(id),
         ResponseHead {
@@ -298,6 +330,7 @@ pub unsafe extern "C" fn bake_prefetch_store_on_head(
         },
     );
     store.send(event);
+    store.abort_if_discarded(id, discarded);
 }
 
 /// # Safety
@@ -313,8 +346,10 @@ pub unsafe extern "C" fn bake_prefetch_store_on_chunk(
     let (Some(store), Some(bytes)) = (store.as_mut(), borrowed(ptr, len)) else {
         return;
     };
+    let discarded = store.inner.stats().discarded;
     let event = store.inner.on_chunk(PrefetchId(id), bytes.to_vec());
     store.send(event);
+    store.abort_if_discarded(id, discarded);
 }
 
 /// # Safety
@@ -358,160 +393,5 @@ pub unsafe extern "C" fn bake_prefetch_store_invalidate_all(store: *mut Store) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(Default)]
-    struct Log {
-        events: Vec<(u32, Vec<u8>)>,
-        aborted: Vec<u64>,
-    }
-
-    unsafe extern "C" fn data(ctx: *mut c_void, id: u32, bytes: Bytes) {
-        (*ctx.cast::<Log>())
-            .events
-            .push((id, borrowed(bytes.ptr, bytes.len).unwrap().to_vec()));
-    }
-    unsafe extern "C" fn head(ctx: *mut c_void, id: u32, h: *const Head) {
-        data(ctx, id, (*h).final_url);
-    }
-    unsafe extern "C" fn end(ctx: *mut c_void, id: u32) {
-        data(ctx, id, "end".into());
-    }
-    unsafe extern "C" fn abort(ctx: *mut c_void, id: u64) {
-        (*ctx.cast::<Log>()).aborted.push(id);
-    }
-
-    #[test]
-    fn refresh_after_start_copies_bytes_and_teardown_drains_callbacks_once() {
-        let mut log = Log::default();
-        unsafe {
-            let store = bake_prefetch_store_new(&Callbacks {
-                ctx: std::ptr::from_mut(&mut log).cast(),
-                abort: Some(abort),
-                error: Some(data),
-                chunk: Some(data),
-                ..Callbacks::default()
-            });
-            let mut request = Request {
-                method: "GET".into(),
-                canonical_url: "https://example.org/".into(),
-                ttl_ms: 60000,
-                ..Request::default()
-            };
-            let id = bake_prefetch_store_start(store, &request);
-            let header = Header {
-                name: "X-Version".into(),
-                value: "new".into(),
-            };
-            request.declared = Headers {
-                ptr: &header,
-                len: 1,
-            };
-            assert_eq!(bake_prefetch_store_claim(store, &request, 7), 0);
-            assert_eq!(
-                bake_prefetch_store_set_refreshed_headers(store, id, std::ptr::null(), 0),
-                1
-            );
-            {
-                let owned = String::from("new");
-                let updated = Header {
-                    name: "x-version".into(),
-                    value: owned.as_str().into(),
-                };
-                assert_eq!(
-                    bake_prefetch_store_set_refreshed_headers(store, id, &updated, 1),
-                    1
-                );
-            }
-            let bad = Bytes {
-                ptr: [255u8].as_ptr(),
-                len: 1,
-            };
-            let malformed = Header {
-                name: header.name,
-                value: bad,
-            };
-            assert_eq!(
-                bake_prefetch_store_set_refreshed_headers(store, id, &malformed, 1),
-                0
-            );
-            request.declared.ptr = &malformed;
-            assert_eq!(bake_prefetch_store_start(store, &request), 0);
-            request.declared.ptr = &header;
-            assert_eq!(
-                bake_prefetch_store_set_refreshed_headers(store, id, &header, usize::MAX),
-                0
-            );
-            assert_eq!(bake_prefetch_store_claim(store, &request, 7), 2);
-            bake_prefetch_store_on_chunk(store, id, bad.ptr, usize::MAX);
-            bake_prefetch_store_invalidate_all(store);
-            bake_prefetch_store_invalidate_all(store);
-            bake_prefetch_store_on_complete(store, id);
-            assert_eq!(
-                bake_prefetch_store_set_refreshed_headers(store, id, &header, 1),
-                0
-            );
-            bake_prefetch_store_free(store);
-        }
-        assert_eq!(log.aborted.len(), 1);
-        assert_eq!(log.events, [(7, b"invalidated".to_vec())]);
-    }
-
-    #[test]
-    fn replay_then_attach_forward_cancel_and_invalidate() {
-        let mut log = Log::default();
-        let callbacks = Callbacks {
-            ctx: std::ptr::from_mut(&mut log).cast(),
-            head: Some(head),
-            chunk: Some(data),
-            end: Some(end),
-            error: Some(data),
-            abort: Some(abort),
-        };
-        let request = Request {
-            method: "GET".into(),
-            canonical_url: "https://example.org/".into(),
-            ttl_ms: 60000,
-            ..Request::default()
-        };
-        let response = Head {
-            status: 200,
-            headers: Headers::default(),
-            final_url: request.canonical_url,
-            redirected: 0,
-        };
-        unsafe {
-            let store = bake_prefetch_store_new(&callbacks);
-            let id = bake_prefetch_store_start(store, &request);
-            assert_ne!(id, 0);
-            bake_prefetch_store_on_head(store, id, &response);
-            bake_prefetch_store_on_chunk(store, id, [255, 0, 1].as_ptr(), 3);
-            bake_prefetch_store_on_complete(store, id);
-            assert!(log.events.is_empty());
-            assert_eq!(bake_prefetch_store_claim(store, &request, 1), 1);
-            assert_eq!(bake_prefetch_store_claim(store, &request, 2), 0);
-            assert_eq!(
-                log.events,
-                [
-                    (1, b"https://example.org/".to_vec()),
-                    (1, vec![255, 0, 1]),
-                    (1, b"end".to_vec())
-                ]
-            );
-            let live = bake_prefetch_store_start(store, &request);
-            assert_eq!(bake_prefetch_store_claim(store, &request, 3), 2);
-            bake_prefetch_store_on_error(store, live, "offline".into());
-            assert_eq!(log.events.last(), Some(&(3, b"offline".to_vec())));
-            let canceled = bake_prefetch_store_start(store, &request);
-            assert_eq!(bake_prefetch_store_claim(store, &request, 4), 2);
-            assert_eq!(bake_prefetch_store_cancel_stream(store, 4), canceled);
-            let pending = bake_prefetch_store_start(store, &request);
-            assert_eq!(bake_prefetch_store_claim(store, &request, 5), 2);
-            bake_prefetch_store_invalidate_all(store);
-            assert_eq!(log.aborted, [pending]);
-            assert_eq!(log.events.last(), Some(&(5, b"invalidated".to_vec())));
-            bake_prefetch_store_free(store);
-        }
-    }
-}
+#[path = "prefetch_tests.rs"]
+mod tests;

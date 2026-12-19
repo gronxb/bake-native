@@ -9,13 +9,19 @@ private func host(_ ptr: UnsafeMutableRawPointer?) -> BakeVNextUIKitHost {
 
 @MainActor
 private func view(_ ptr: UnsafeMutableRawPointer?) -> UIView? {
-  ptr.map { Unmanaged<UIView>.fromOpaque($0).takeUnretainedValue() }
+  ptr.map { bakeMountedView($0) }
 }
 
 /// The document owner keeps this adapter and the root alive until bake_vnext_doc_free
 /// returns. All calls run on the main thread. Node IDs are generational IDs, never pointers.
 @MainActor
 final class BakeVNextUIKitHost {
+  weak var services: BakeUIKitHost?
+
+  init(services: BakeUIKitHost? = nil) {
+    self.services = services
+  }
+
   typealias Event = @MainActor (UInt, String, Double, Any?) -> Void
   // The owner must enqueue any work that reenters the document until after
   // the current Rust call returns, including programmatic scroll notifications.
@@ -32,6 +38,14 @@ final class BakeVNextUIKitHost {
   let lists = NSHashTable<BakeCollectionList>.weakObjects()
   var stickyBindings: [ObjectIdentifier: StickyBinding] = [:]
 
+  // UIKit may synchronously report scroll, focus or custom-view events while applying a patch.
+  private func applying(_ work: () -> Void) {
+    let previous = services?.applyingPatch ?? false
+    services?.applyingPatch = true
+    defer { services?.applyingPatch = previous }
+    work()
+  }
+
   func makeVTable() -> BakeCHostVTable {
     var table = BakeCHostVTable()
     table.ctx = Unmanaged.passUnretained(self).toOpaque()
@@ -45,38 +59,51 @@ final class BakeVNextUIKitHost {
     table.release_view = { ctx, ptr in
       guard let ptr else { return }
       MainActor.assumeIsolated {
-        let released = Unmanaged<UIView>.fromOpaque(ptr).takeRetainedValue()
-        let owner = host(ctx)
-        owner.sticky(released, nil)
-        owner.slots.removeObject(forKey: released)
-        if let list = released as? BakeCollectionList { owner.lists.remove(list) }
+        host(ctx).applying {
+          let handle = Unmanaged<UIView>.fromOpaque(ptr).takeRetainedValue()
+          let released = (handle as? BakeVNextLeaf)?.mounted ?? handle
+          let owner = host(ctx)
+          owner.services?.released(released)
+          owner.sticky(released, nil)
+          owner.slots.removeObject(forKey: released)
+          if let list = released as? BakeCollectionList { owner.lists.remove(list) }
+        }
       }
     }
     table.insert_child = { ctx, p, c, index in
       MainActor.assumeIsolated {
-        guard let parent = view(p), let child = view(c) else { return }
-        host(ctx).insert(child, into: parent, at: Int(index))
+        host(ctx).applying {
+          guard let parent = view(p), let child = view(c) else { return }
+          host(ctx).insert(child, into: parent, at: Int(index))
+        }
       }
     }
     table.remove_child = { ctx, p, c in
       MainActor.assumeIsolated {
-        guard let parent = view(p), let child = view(c) else { return }
-        host(ctx).remove(child, from: parent)
+        host(ctx).applying {
+          guard let parent = view(p), let child = view(c) else { return }
+          host(ctx).remove(child, from: parent)
+        }
       }
     }
     table.set_frame = { ctx, ptr, x, y, w, h in
       MainActor.assumeIsolated {
-        guard let v = view(ptr) else { return }
-        let rect = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(max(0, w)), height: CGFloat(max(0, h)))
-        host(ctx).applyFrame(v, rect)
+        host(ctx).applying {
+          guard let v = view(ptr) else { return }
+          let rect = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(max(0, w)), height: CGFloat(max(0, h)))
+          host(ctx).applyFrame(v, rect)
+        }
       }
     }
-    table.set_visual = { _, ptr, visual in
+    table.set_visual = { ctx, ptr, visual in
       MainActor.assumeIsolated {
-        guard let v = view(ptr), let visual else { return }
-        let style = BakeVNextPayloads.visual(visual.pointee)
-        if let framed = v as? BakeFramedView { framed.applyVisual(style) }
-        else { applyCommonVisual(v, style) }
+        host(ctx).applying {
+          guard let v = view(ptr), let visual else { return }
+          let style = BakeVNextPayloads.visual(visual.pointee)
+          (v as? BakeVNextLeaf)?.visual = style
+          if let framed = v as? BakeFramedView { framed.applyVisual(style) }
+          else { applyCommonVisual(v, style) }
+        }
       }
     }
     table.set_transform = { @MainActor _, ptr, transform, ox, oy in
@@ -100,39 +127,60 @@ final class BakeVNextUIKitHost {
         }
       }
     }
-    table.set_text = { _, ptr, runs in
+    table.set_text = { ctx, ptr, runs in
       MainActor.assumeIsolated {
-        guard let v = view(ptr), let runs else { return }
-        BakeVNextText.apply(runs.pointee, to: v)
+        host(ctx).applying {
+          guard let v = view(ptr), let runs else { return }
+          BakeVNextText.apply(runs.pointee, to: v)
+        }
       }
     }
-    table.set_image = { _, ptr, image in
+    table.set_image = { ctx, ptr, image in
       MainActor.assumeIsolated {
-        guard let v = view(ptr) as? BakeImageView, let img = image?.pointee else { return }
-        v.applySource(BakeVNextPayloads.string(img.src_ptr, img.src_len), spec: BakeVNextPayloads.image(img))
+        host(ctx).applying {
+          guard let v = view(ptr) as? BakeImageView, let img = image?.pointee else { return }
+          v.applySource(BakeVNextPayloads.string(img.src_ptr, img.src_len), spec: BakeVNextPayloads.image(img))
+        }
       }
     }
-    table.set_control = { _, ptr, patch in
+    table.set_control = { ctx, ptr, patch in
       MainActor.assumeIsolated {
-        guard let v = view(ptr), let patch else { return }
-        BakeVNextUIKitHost.control(v, patch.pointee)
+        host(ctx).applying {
+          guard let v = view(ptr), let patch else { return }
+          if let control = v as? BakeControlContainer, let services = host(ctx).services,
+             UInt32(patch.pointee.kind) != BAKE_HOST_CONTROL_ACTIVITY_INDICATOR {
+            services.queueControl(control, patch: patch.pointee)
+          } else if let leaf = v as? BakeVNextLeaf, let services = host(ctx).services {
+            let kind = patch.pointee.multiline != 0 ? BAKE_VIEW_KIND_TEXTAREA : BAKE_VIEW_KIND_INPUT
+            BakeVNextUIKitHost.control(leaf.mount(kind, using: services), patch.pointee)
+          } else { BakeVNextUIKitHost.control(v, patch.pointee) }
+        }
       }
     }
-    table.set_custom = { _, ptr, payload in
+    table.set_custom = { ctx, ptr, payload in
       MainActor.assumeIsolated {
-        guard let v = view(ptr), let payload else { return }
-        BakeVNextUIKitHost.custom(v, payload.pointee)
+        host(ctx).applying {
+          guard let v = view(ptr), let payload else { return }
+          host(ctx).applyPayload(payload.pointee, to: v)
+        }
       }
     }
     table.set_sticky = { ctx, ptr, constraint in
       MainActor.assumeIsolated {
-        guard let v = view(ptr) else { return }
-        host(ctx).sticky(v, constraint?.pointee)
+        host(ctx).applying {
+          guard let v = view(ptr) else { return }
+          if let services = host(ctx).services { services.setSticky(view: v, constraint: constraint?.pointee) }
+          else { host(ctx).sticky(v, constraint?.pointee) }
+        }
       }
     }
-    table.set_scroll_to = { _, ptr, x, y, animated in
+    table.set_scroll_to = { ctx, ptr, x, y, animated in
       MainActor.assumeIsolated {
         guard let v = view(ptr) else { return }
+        if let services = host(ctx).services {
+          services.scroll(v, x: x, y: y, animated: animated)
+          return
+        }
         let target = CGPoint(x: CGFloat(x), y: CGFloat(y))
         if let list = v as? BakeCollectionList {
           list.scrollToProgrammatic(target, animated: animated != 0)
@@ -142,24 +190,41 @@ final class BakeVNextUIKitHost {
         }
       }
     }
-    table.set_list_config = { _, ptr, config in
+    table.set_list_config = { ctx, ptr, config in
       MainActor.assumeIsolated {
         guard let list = view(ptr) as? BakeCollectionList, let cfg = config?.pointee else { return }
+        if let services = host(ctx).services {
+          services.pendingListConfigs[ObjectIdentifier(list)] = BakeUIKitHost.PendingListConfig(
+            box: BakeUIKitHost.WeakListBox(list), itemCount: Int(cfg.item_count),
+            itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags
+          )
+          return
+        }
         list.setListConfig(itemCount: Int(cfg.item_count), itemHeight: CGFloat(cfg.item_height),
                            horizontal: cfg.horizontal != 0, flags: BakeListFlags(rawValue: cfg.flags))
       }
     }
-    table.list_scroll_to = { _, ptr, offset, animated in
+    table.list_scroll_to = { ctx, ptr, offset, animated in
       MainActor.assumeIsolated {
         guard let list = view(ptr) as? BakeCollectionList else { return }
-        let point = BakeVNextPayloads.listOffset(offset, horizontal: list.isHorizontal)
+        let services = host(ctx).services
+        let horizontal = services?.pendingListConfigs[ObjectIdentifier(list)]?.horizontal ?? list.isHorizontal
+        let point = BakeVNextPayloads.listOffset(offset, horizontal: horizontal)
+        if let services {
+          services.scroll(list, x: Float(point.x), y: Float(point.y), animated: animated)
+          return
+        }
         list.scrollToProgrammatic(point, animated: animated != 0)
       }
     }
     table.set_handlers = { ctx, ptr, id, mask in
       MainActor.assumeIsolated {
         guard let v = view(ptr) else { return }
-        host(ctx).bind(v, id: id, mask: mask)
+        if let services = host(ctx).services {
+          services.pendingBindings[ObjectIdentifier(v)] = (BakeUIKitHost.WeakViewBox(v), id, mask)
+        } else {
+          host(ctx).bind(v, id: id, mask: mask)
+        }
       }
     }
     table.set_a11y = { _, ptr, props in
@@ -168,10 +233,19 @@ final class BakeVNextUIKitHost {
         BakeVNextUIKitHost.accessibility(v, props.pointee)
       }
     }
-    table.set_focus = { _, ptr, focused in
+    table.set_focus = { ctx, ptr, focused in
       MainActor.assumeIsolated {
         guard let v = view(ptr) else { return }
         let target = (v as? BakeVNextInput)?.editor ?? v
+        if let services = host(ctx).services {
+          if services.docPtr == nil { services.setFocus(target, focused: focused) }
+          else {
+            services.enqueueCommand { [weak services, weak target] in
+              if let target { services?.setFocus(target, focused: focused) }
+            }
+          }
+          return
+        }
         if focused != 0 { target.becomeFirstResponder() }
         else { target.resignFirstResponder() }
       }
@@ -185,10 +259,18 @@ final class BakeVNextUIKitHost {
         owner.onCommitEnd?()
       }
     }
-    table.measure_text = { _, req in
+    table.measure_text = { ctx, req in
       MainActor.assumeIsolated {
         guard let req else { return BakeHostSize() }
-        return BakeVNextText.measure(req.pointee)
+        let r = req.pointee
+        if let services = host(ctx).services, r.font_family_len == 0, r.line_height == 0, r.letter_spacing == 0 {
+          let (w, h) = services.measureDefaultFontText(
+            BakeVNextPayloads.string(r.text_ptr, r.text_len), fontSize: r.font_size, weight: r.weight,
+            italic: r.italic != 0, maxLines: r.max_lines, maxW: r.max_width, fontVariantNumeric: 0
+          )
+          return BakeHostSize(width: w, height: h)
+        }
+        return BakeVNextText.measure(r)
       }
     }
     table.request_frame = { ctx in

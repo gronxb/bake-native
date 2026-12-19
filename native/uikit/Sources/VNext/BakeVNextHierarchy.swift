@@ -4,6 +4,26 @@ import UIKit
 
 extension BakeVNextUIKitHost {
   func create(kind: BakeHostNodeKind, customType: UInt32) -> UIView {
+    if let services {
+      switch UInt32(kind) {
+      case BAKE_HOST_TEXT_INPUT: return BakeVNextLeaf()
+      case BAKE_HOST_VIEW where customType == BAKE_CUSTOM_TYPE_CONTROL:
+        let leaf = BakeVNextLeaf()
+        services.pendingChrome.append(BakeUIKitHost.WeakViewBox(leaf))
+        return leaf
+      case BAKE_HOST_LIST: return services.createView(kind: BAKE_VIEW_KIND_LIST)
+      case BAKE_HOST_TEXT: return services.createView(kind: BAKE_VIEW_KIND_TEXT)
+      case BAKE_HOST_IMAGE: return services.createView(kind: BAKE_VIEW_KIND_IMAGE)
+      case BAKE_HOST_ACTIVITY_INDICATOR, BAKE_HOST_SWITCH, BAKE_HOST_SLIDER:
+        return services.createView(kind: BAKE_VIEW_KIND_CONTROL)
+      case BAKE_HOST_CUSTOM:
+        if customType == 0 || customType == BAKE_CUSTOM_TYPE_CONTROL || customType == BAKE_CUSTOM_TYPE_AUTHOR_CONTROL {
+          return services.createView(kind: BAKE_VIEW_KIND_CONTROL)
+        }
+        return services.createCustomView(kind: BAKE_VIEW_KIND_CUSTOM, customTypeId: customType)
+      default: services.viewsCreated += 1
+      }
+    }
     switch UInt32(kind) {
     case BAKE_HOST_TEXT: return BakeVNextText()
     case BAKE_HOST_IMAGE:
@@ -50,6 +70,7 @@ extension BakeVNextUIKitHost {
 
   func insert(_ child: UIView, into parent: UIView, at index: Int) {
     defer { refreshSticky(in: child) }
+    if let services { services.insertChild(parent: parent, child: child, index: index); return }
     if let list = parent as? BakeCollectionList {
       slots.setObject(list, forKey: child)
       list.registerSlot(child, at: index)
@@ -67,6 +88,7 @@ extension BakeVNextUIKitHost {
   }
 
   func remove(_ child: UIView, from parent: UIView) {
+    if let services { services.removeChild(parent: parent, child: child); return }
     defer { refreshSticky(in: child) }
     if let list = parent as? BakeCollectionList {
       slots.removeObject(forKey: child)
@@ -78,6 +100,7 @@ extension BakeVNextUIKitHost {
   }
 
   func applyFrame(_ v: UIView, _ rect: CGRect) {
+    if let services { services.applyFrame(v, rect); return }
     v.bakeLayoutFrame = rect
     let list = slots.object(forKey: v)
     let frame = list == nil ? rect : CGRect(origin: .zero, size: rect.size)
@@ -157,6 +180,29 @@ extension BakeVNextUIKitHost {
     bakeLayoutOuterRing(of: v)
   }
 
+  func applyPayload(_ payload: BakeCustomPayload, to view: UIView) {
+    let value = BakeVNextPayloads.string(payload.utf8_ptr, payload.utf8_len)
+    if value == "bake-portal-root" {
+      view.isHidden = true
+      view.isUserInteractionEnabled = false
+      view.accessibilityElementsHidden = true
+      services?.portalRootView = view
+    } else if value.hasPrefix("bake-portal:") {
+      let parts = value.dropFirst("bake-portal:".count).split(separator: ":")
+      if parts.count == 2, let host = Int(parts[0]), let portal = Int(parts[1]) {
+        services?.registerPortalView(view, hostId: host, portalId: portal)
+      }
+    } else if let leaf = view as? BakeVNextLeaf {
+      leaf.payload = value
+    } else if view is BakeHeaderView || view is BakeTabBarView || view is BakeTextInput || view is BakeTextArea {
+      BakeVNextLeaf.apply(value, to: view)
+    } else if let control = view as? BakeControlContainer {
+      control.applyPayload(value, authorAppearance: payload.custom_type_id == BAKE_CUSTOM_TYPE_AUTHOR_CONTROL)
+    } else {
+      Self.custom(view, payload)
+    }
+  }
+
   static func custom(_ v: UIView, _ payload: BakeCustomPayload) {
     let value = BakeVNextPayloads.string(payload.utf8_ptr, payload.utf8_len)
     switch v {
@@ -178,7 +224,7 @@ extension BakeVNextUIKitHost {
     target.accessibilityViewIsModal = descriptor.accessibilityViewIsModal
     target.accessibilityContainerType = descriptor.containerKind == .semanticGroup ? .semanticGroup : .none
     let context = BakeA11yViewContext(
-      isTextView: v is BakeVNextText, hasSubviews: !v.subviews.isEmpty,
+      isTextView: v is BakeVNextText || v is BakeText, hasSubviews: !v.subviews.isEmpty,
       hasAccessibleButtonChild: v.subviews.contains { $0.isAccessibilityElement && $0.accessibilityTraits.contains(.button) }
     )
     let leaf = descriptor.isAccessibilityElement(in: context)

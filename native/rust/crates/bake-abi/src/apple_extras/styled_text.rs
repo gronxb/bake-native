@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::os::raw::c_char;
 use std::sync::{OnceLock, RwLock};
 
-use bake_core::doc::{Doc, HostFontMetrics};
+use bake_core::doc::{HostFontMetrics, VNextDoc as Doc};
 
 use super::{BakeAppleStyledMeasureFn, BakeAppleStyledMetricsFn};
 
@@ -125,7 +125,7 @@ pub(super) unsafe fn install_styled_text(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_core::doc::HostCallbacks;
+    use bake_host::CHostVTable;
 
     unsafe extern "C" fn fake_measure(
         _ctx: *mut c_void,
@@ -142,7 +142,11 @@ mod tests {
         out_w: *mut f32,
         out_h: *mut f32,
     ) -> bool {
-        let factor = if (font_variant_numeric & (1 << 3)) != 0 { 0.6 } else { 0.5 };
+        let factor = if (font_variant_numeric & (1 << 3)) != 0 {
+            0.6
+        } else {
+            0.5
+        };
         *out_w = (text_len as f32) * font_size * factor;
         *out_h = font_size;
         true
@@ -167,7 +171,7 @@ mod tests {
 
     #[test]
     fn installs_and_invokes_styled_text_trampolines_and_guards_empty_inputs() {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(CHostVTable::default(), std::ptr::null_mut());
         let mut sentinel = 0u8;
         let ctx = (&mut sentinel as *mut u8) as *mut c_void;
         let fams = vec!["Inter".to_owned(), "sans-serif".to_owned()];
@@ -200,12 +204,25 @@ mod tests {
 
             // Empty families with non-zero font_variant_numeric must still invoke measure_fn.
             assert_eq!(
-                apple_styled_measure_trampoline(ctx, &[], "1234", 10.0, 400, false, 0, 100.0, 0, 1 << 3),
+                apple_styled_measure_trampoline(
+                    ctx,
+                    &[],
+                    "1234",
+                    10.0,
+                    400,
+                    false,
+                    0,
+                    100.0,
+                    0,
+                    1 << 3
+                ),
                 Some((24.0, 10.0))
             );
 
             assert_eq!(
-                apple_styled_measure_trampoline(ctx, &fams, "abcd", 16.0, 400, false, 0, 100.0, 0, 0),
+                apple_styled_measure_trampoline(
+                    ctx, &fams, "abcd", 16.0, 400, false, 0, 100.0, 0, 0
+                ),
                 Some((32.0, 16.0))
             );
             let m = apple_styled_metrics_trampoline(ctx, &fams, 20.0, 700, true).unwrap();

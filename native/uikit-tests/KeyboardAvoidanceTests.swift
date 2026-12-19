@@ -70,7 +70,8 @@ final class KeyboardAvoidanceTests: XCTestCase {
     let zip = field(root, y: 400)
     let notes = field(root, y: 480)
     let host = BakeUIKitHost()
-    let callbacks = host.makeHostCallbacks()
+    let callbacks = host.nativeHost.makeVTable()
+    defer { withExtendedLifetime(host) {} }
     let focus = try XCTUnwrap(callbacks.set_focus)
     let zipPtr = Unmanaged.passUnretained(zip).toOpaque()
     let notesPtr = Unmanaged.passUnretained(notes).toOpaque()
@@ -87,7 +88,8 @@ final class KeyboardAvoidanceTests: XCTestCase {
 
   func testReopeningKeyboardScrollsIntoNewPaddingBeforeTheNextLayoutPass() throws {
     let host = BakeUIKitHost()
-    let callbacks = host.makeHostCallbacks()
+    let callbacks = host.nativeHost.makeVTable()
+    defer { withExtendedLifetime(host) {} }
     let scrollTo = try XCTUnwrap(callbacks.set_scroll_to)
     let scroll = BakeScrollView(frame: screen)
     let content = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 990))

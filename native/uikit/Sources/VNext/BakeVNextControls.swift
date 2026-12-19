@@ -120,7 +120,18 @@ extension BakeVNextUIKitHost {
   static func control(_ v: UIView, _ patch: BakeControlPatch) {
     (v as? UIControl)?.isEnabled = patch.disabled == 0 && patch.read_only == 0
     switch v {
+    case let field as BakeTextInput:
+      field.applyControl(value: BakeVNextPayloads.string(patch.value_ptr, patch.value_len),
+                         disabled: patch.disabled != 0,
+                         placeholderText: BakeVNextPayloads.string(patch.placeholder_ptr, patch.placeholder_len),
+                         secure: patch.secure != 0)
+    case let area as BakeTextArea:
+      area.applyControl(value: BakeVNextPayloads.string(patch.value_ptr, patch.value_len), disabled: patch.disabled != 0)
     case let input as BakeVNextInput: input.update(patch)
+    case let container as BakeControlContainer:
+      if UInt32(patch.kind) == BAKE_HOST_CONTROL_ACTIVITY_INDICATOR {
+        container.applyControl(kind: 6, value: "", checked: false, disabled: patch.disabled != 0, numericValue: 0)
+      }
     case let toggle as UISwitch: toggle.setOn(patch.checked != 0, animated: false)
     case let slider as BakeVNextSlider:
       slider.minimumValue = Float(patch.min)

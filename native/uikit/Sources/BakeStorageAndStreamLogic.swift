@@ -260,7 +260,7 @@ struct BakeHttpStreamRequest: Equatable, Sendable {
 
 // MARK: - Event Flags & Handler Bitmask Decoding
 
-/// Decoded `BAKE_HANDLER_*` bitmask flags from `bake_host.set_handlers`.
+/// Decoded `BAKE_HANDLER_*` bitmask flags from `BakeCHostVTable.set_handlers`.
 struct BakeHandlerMaskFlags: Equatable, Sendable {
   let rawMask: UInt32
   let touchActionMask: UInt32
@@ -343,7 +343,7 @@ enum BakeViewCommandSpec: Equatable, Sendable {
   case unknown(viewName: String, command: String)
 
   static func decodeNodePointerBits(_ nodeKey: Double) -> UInt? {
-    guard nodeKey.isFinite, nodeKey > 0, nodeKey < Double(UInt.max) else { return nil }
+    guard nodeKey.isFinite, nodeKey > 0, nodeKey.rounded() == nodeKey, nodeKey < Double(UInt.max) else { return nil }
     let bits = UInt(nodeKey)
     return bits == 0 ? nil : bits
   }
