@@ -205,21 +205,21 @@
     var leaf = createEl(bn, 'Text', 1, '', text);
     if (typeof bn.attr === 'function') bn.attr(leaf, 'data-bake-text', '1');
     if (!className) return leaf;
-    var wrap = createEl(bn, 'div', 11, className);
+    var wrap = createEl(bn, 'View', 0, className);
     append(bn, wrap, leaf);
     return wrap;
   }
 
   function createButton(bn, className, label) {
-    // Tag::Button has VIEW_KIND_VIEW in bake-core, so its label must be a child Tag::Text node.
-    var btn = createEl(bn, 'button', 53, className);
+    var btn = createEl(bn, 'View', 0, className);
+    if (typeof bn.attr === 'function') bn.attr(btn, 'role', 'button');
     var leaf = createTextBlock(bn, '', label);
     append(bn, btn, leaf);
     return { btn: btn, leaf: leaf };
   }
 
   function createInlineSpan(bn, className, text) {
-    var span = createEl(bn, 'span', 37, className);
+    var span = createEl(bn, 'Text', 1, className);
     var leaf = createEl(bn, 'Text', 1, '', text);
     if (typeof bn.attr === 'function') bn.attr(leaf, 'data-bake-text', '1');
     append(bn, span, leaf);
@@ -246,7 +246,7 @@
   }
 
   function appendCodeLine(bn, parent, row, padWidth, sharedIndent, highlightColumn) {
-    var lineEl = createEl(bn, 'div', 11, row.highlight ? 'bake-err-codeline-hl' : 'bake-err-codeline');
+    var lineEl = createEl(bn, 'View', 0, row.highlight ? 'bake-err-codeline-hl' : 'bake-err-codeline');
     var numStr = String(row.line);
     while (numStr.length < padWidth) numStr = ' ' + numStr;
     var gutter = numStr + '  ';
@@ -498,18 +498,18 @@
     var active = items[selectedIndex];
     var meta = categoryMeta(active.category || (singleItem ? payload.category : undefined), payload.kind);
 
-    var dialog = createEl(bn, 'dialog', 29, 'bake-err-dialog');
+    var dialog = createEl(bn, 'Modal', 9, 'bake-err-dialog');
     // A style scope: only OVERLAY_CSS styles the modal and it inherits nothing from the app, so
     // the app's CSS (a Preflight reset, a page font) cannot change it. Older hosts ignore this.
     if (typeof bn.attr === 'function') bn.attr(dialog, 'data-bake-style-scope', SHEET_KEY);
-    var card = append(bn, dialog, createEl(bn, 'div', 11, 'bake-err-card'));
+    var card = append(bn, dialog, createEl(bn, 'View', 0, 'bake-err-card'));
 
     // What kind of error, its rule, and whether the app behind survived, on one quiet line.
-    var topbar = append(bn, card, createEl(bn, 'div', 11, 'bake-err-topbar'));
+    var topbar = append(bn, card, createEl(bn, 'View', 0, 'bake-err-topbar'));
     append(bn, topbar, createTextBlock(bn, meta.kindClass, meta.label));
     var ruleId = active.ruleId || (singleItem ? payload.ruleId : undefined);
     if (ruleId) append(bn, topbar, createTextBlock(bn, 'bake-err-rule', String(ruleId)));
-    append(bn, topbar, createEl(bn, 'div', 11, 'bake-err-spacer'));
+    append(bn, topbar, createEl(bn, 'View', 0, 'bake-err-spacer'));
     append(
       bn,
       topbar,
@@ -518,7 +518,7 @@
         : createTextBlock(bn, 'bake-err-state', 'App state kept'),
     );
 
-    var head = append(bn, card, createEl(bn, 'div', 11, 'bake-err-head'));
+    var head = append(bn, card, createEl(bn, 'View', 0, 'bake-err-head'));
     var titleText = active.title || (singleItem ? payload.title || payload.message : '') || 'Unexpected Error';
     append(bn, head, createTextBlock(bn, 'bake-err-title', titleText));
     var msgText = String((singleItem ? active.message || payload.message : active.message) || '');
@@ -529,7 +529,7 @@
 
     // One tab per error when a build reports several.
     if (items.length > 1) {
-      var tabs = append(bn, card, createEl(bn, 'div', 11, 'bake-err-tabs'));
+      var tabs = append(bn, card, createEl(bn, 'View', 0, 'bake-err-tabs'));
       for (var t = 0; t < items.length; t++) {
         var it = items[t];
         var tabLabel = shortFileName(it.file || it.ruleId || 'error') + (it.line ? ':' + it.line : '');
@@ -541,20 +541,21 @@
     }
 
     var scroll = append(bn, card, createEl(bn, 'ScrollView', 3, 'bake-err-scroll'));
-    var body = append(bn, scroll, createEl(bn, 'div', 11, 'bake-err-body'));
+    var body = append(bn, scroll, createEl(bn, 'View', 0, 'bake-err-body'));
 
     // The file (press it to open the editor) above the highlighted code.
     var cf = active.codeFrame || (singleItem ? payload.codeFrame : null);
     if (cf && Array.isArray(cf.lines) && cf.lines.length) {
-      var source = append(bn, body, createEl(bn, 'div', 11, 'bake-err-source'));
-      var fileBtn = createEl(bn, 'button', 53, 'bake-err-codefile-btn');
+      var source = append(bn, body, createEl(bn, 'View', 0, 'bake-err-source'));
+      var fileBtn = createEl(bn, 'View', 0, 'bake-err-codefile-btn');
+      if (typeof bn.attr === 'function') bn.attr(fileBtn, 'role', 'button');
       append(bn, fileBtn, createTextBlock(bn, 'bake-err-codefile', cf.file + ':' + cf.line + ':' + cf.column));
       append(bn, source, fileBtn);
       openFileTarget = { file: cf.file, line: cf.line, column: cf.column };
       if (typeof bn.handlers === 'function') bn.handlers(fileBtn, HANDLER_PRESS);
       if (typeof bn.key === 'function') openFileKey = bn.key(fileBtn);
 
-      var box = append(bn, source, createEl(bn, 'div', 11, 'bake-err-codebox'));
+      var box = append(bn, source, createEl(bn, 'View', 0, 'bake-err-codebox'));
       var lastLineNum = cf.lines[cf.lines.length - 1] ? cf.lines[cf.lines.length - 1].line : cf.line;
       var padWidth = String(lastLineNum).length;
       var indent = computeSharedIndent(cf.lines);
@@ -566,7 +567,7 @@
     // Only when the compiler or a fail-closed check supplied one.
     var hintText = active.hint || (items.length === 1 ? payload.hint : '');
     if (hintText) {
-      var hintBox = append(bn, body, createEl(bn, 'div', 11, 'bake-err-hint'));
+      var hintBox = append(bn, body, createEl(bn, 'View', 0, 'bake-err-hint'));
       append(bn, hintBox, createInlineSpan(bn, 'bake-err-hint-label', 'Hint: '));
       append(bn, hintBox, createInlineSpan(bn, 'bake-err-hint-text', String(hintText)));
     }
@@ -574,9 +575,9 @@
     // Source-mapped stack: the app's frames, with the rest folded away.
     var frames = Array.isArray(payload.frames) ? payload.frames : [];
     if (frames.length && (payload.kind !== 'build' || items.length === 1)) {
-      var stack = append(bn, body, createEl(bn, 'div', 11, 'bake-err-stack'));
+      var stack = append(bn, body, createEl(bn, 'View', 0, 'bake-err-stack'));
       append(bn, stack, createTextBlock(bn, 'bake-err-section', 'Stack'));
-      var framesBox = append(bn, stack, createEl(bn, 'div', 11, 'bake-err-frames'));
+      var framesBox = append(bn, stack, createEl(bn, 'View', 0, 'bake-err-frames'));
       var appFrames = [];
       var otherFrames = [];
       for (var j = 0; j < frames.length; j++) {
@@ -588,7 +589,7 @@
       if (appFrames.length && showInternalFrames) shown = shown.concat(otherFrames.slice(0, 10));
       for (var v = 0; v < shown.length; v++) {
         var f = shown[v];
-        var fBox = append(bn, framesBox, createEl(bn, 'div', 11, 'bake-err-frame'));
+        var fBox = append(bn, framesBox, createEl(bn, 'View', 0, 'bake-err-frame'));
         append(bn, fBox, createTextBlock(bn, f.isApp ? 'bake-err-fn-app' : 'bake-err-fn', f.functionName || '<anonymous>'));
         append(bn, fBox, createTextBlock(bn, 'bake-err-loc', f.file + ':' + f.line + ':' + f.column));
       }
@@ -602,12 +603,12 @@
         if (typeof bn.key === 'function') toggleFramesKey = bn.key(toggleBtn);
       }
     } else if (payload.rawStack) {
-      var raw = append(bn, body, createEl(bn, 'div', 11, 'bake-err-stack'));
+      var raw = append(bn, body, createEl(bn, 'View', 0, 'bake-err-stack'));
       append(bn, raw, createTextBlock(bn, 'bake-err-section', 'Stack'));
       append(bn, raw, createTextBlock(bn, 'bake-err-rawstack', String(payload.rawStack).slice(0, 2000)));
     }
 
-    var dock = append(bn, card, createEl(bn, 'div', 11, 'bake-err-dock'));
+    var dock = append(bn, card, createEl(bn, 'View', 0, 'bake-err-dock'));
     var copyAi = createButton(bn, 'bake-err-btn', COPY_LABEL);
     var reload = createButton(bn, 'bake-err-btn-sep', 'Reload');
     var dismiss = createButton(bn, 'bake-err-btn-sep', 'Dismiss');
