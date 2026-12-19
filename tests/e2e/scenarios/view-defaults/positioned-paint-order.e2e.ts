@@ -96,9 +96,12 @@ test(
       expect(stats.overlay / stats.total, `${id} solid interior`).toBeGreaterThan(0.95);
       expect(stats.underlay, `${id} exposed text or background`).toBe(0);
 
-      // Tap the first line of the underlying text, away from the gap between lines.
+      // Tap the center of a 24px text line, even when the flow and viewport origins differ.
       if (tapsAtPoint(platform)) {
-        await screen.tapAt({ x: (left + width / 4) * unit, y: (top + height / 4) * unit });
+        const lineCenter = back.y + (id === 'fixed' ? 36 : 12);
+        expect(lineCenter).toBeGreaterThan(top);
+        expect(lineCenter).toBeLessThan(top + height);
+        await screen.tapAt({ x: (left + width / 4) * unit, y: lineCenter * unit });
       } else {
         await overlay.tap();
       }
