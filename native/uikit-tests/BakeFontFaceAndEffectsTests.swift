@@ -74,25 +74,11 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
   }
 
   @MainActor
-  func testHasCustomMatchRespectsDefaultFamilyAndNonAsciiFallback() {
+  func testHasCustomMatchRespectsDefaultFamilyAndNonAsciiFallback() throws {
     let reg = BakeFontFaceRegistry()
-    reg.registerRules([
-      BakeFontFaceRule(
-        family: "Bake Parity Sans", familyLower: "bake parity sans",
-        weightMin: 1, weightMax: 1000, italic: false,
-        unicodeRanges: [], fileURL: nil, isVariable: true, order: 0
-      ),
-      BakeFontFaceRule(
-        family: "Bake Parity Hebrew", familyLower: "bake parity hebrew",
-        weightMin: 400, weightMax: 400, italic: false,
-        unicodeRanges: [], fileURL: nil, isVariable: false, order: 1
-      ),
-      BakeFontFaceRule(
-        family: "Bake Face", familyLower: "bake face",
-        weightMin: 400, weightMax: 400, italic: false,
-        unicodeRanges: [], fileURL: nil, isVariable: false, order: 2
-      ),
-    ])
+    try loadFontManifest([
+      ("Bake Parity Sans", "1 1000"), ("Bake Parity Hebrew", "400"), ("Bake Face", "400"),
+    ], into: reg)
     XCTAssertFalse(reg.hasCustomMatch(familiesCSV: "Bake Parity Sans, sans-serif", defaultFamily: "Bake Parity Sans", text: "Hello"))
     XCTAssertFalse(reg.hasCustomMatch(familiesCSV: "Bake Parity Sans, Bake Parity Hebrew", defaultFamily: "Bake Parity Sans", text: "ASCII only"))
     XCTAssertTrue(reg.hasCustomMatch(familiesCSV: "Bake Parity Sans, Bake Parity Hebrew", defaultFamily: "Bake Parity Sans", text: "שלום"))
@@ -170,9 +156,12 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
         scale: 1
       )
     }
-    XCTAssertNotNil(bakeAuxSuperlayerDecorations(of: input).first)
+    let effects = bakeAuxState(for: input, create: false)?.effectsHostLayer
+    XCTAssertNotNil(effects)
+    XCTAssertTrue(effects?.superlayer === container.layer)
     input.clearEffectsBitmap()
-    XCTAssertTrue(bakeAuxSuperlayerDecorations(of: input).isEmpty)
+    XCTAssertNil(effects?.superlayer)
+    XCTAssertFalse(bakeHasSuperlayerDecorations(input))
   }
 
   @MainActor

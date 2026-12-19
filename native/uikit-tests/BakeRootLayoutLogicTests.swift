@@ -13,7 +13,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     let far = BakeRootInsets(top: 59.6, left: 0, bottom: 34, right: 0)
 
     XCTAssertTrue(BakeRootInsets.insetsEqual(a, near))
-    XCTAssertTrue(a.isEqual(to: near))
+    XCTAssertTrue(BakeRootInsets.insetsEqual(a, near))
     XCTAssertFalse(BakeRootInsets.insetsEqual(a, far))
     XCTAssertTrue(BakeRootInsets.insetsEqual(a, far, tolerance: 1.0))
   }

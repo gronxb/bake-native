@@ -244,7 +244,6 @@ internal struct BakeListMetrics: Sendable {
   var inverted: Bool { flags.contains(.inverted) }
 
   var viewportExtent: CGFloat { horizontal ? viewportWidth : viewportHeight }
-  var crossViewportExtent: CGFloat { horizontal ? viewportHeight : viewportWidth }
 
   var totalExtent: CGFloat { heights.totalExtent }
 

@@ -186,13 +186,9 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     let key = ObjectIdentifier(view)
     if let constraint {
       stickyEntries[key] = StickyEntry(view: view, constraint: constraint)
-      view.bakeIsFixedPosition = (constraint.edge_mask & 16) != 0
-      view.bakeHasStickyConstraint = constraint.edge_mask != 0
       bakeApplyZPosition(max(view.layer.zPosition, 10), to: view)
     } else {
       stickyEntries.removeValue(forKey: key)
-      view.bakeIsFixedPosition = false
-      view.bakeHasStickyConstraint = false
       view.bakeStickyOffset = .zero
     }
     applyStickyOffsets()

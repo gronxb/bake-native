@@ -50,11 +50,6 @@ enum BakeHitTestLogic {
     return LayerOrder(nonNegative: nonNeg, negative: neg)
   }
 
-  static func orderFrontToBack(zPositions: [CGFloat]) -> [Int] {
-    let order = partitionFrontToBack(zPositions: zPositions)
-    return order.nonNegative + order.negative
-  }
-
   struct SubviewOrderItem: Equatable, Sendable {
     let zPosition: CGFloat
     let isDecoration: Bool

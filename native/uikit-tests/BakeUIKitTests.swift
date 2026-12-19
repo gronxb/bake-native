@@ -233,7 +233,7 @@ final class BakeUIKitTests: XCTestCase {
       logs.contains("adopted=1 layoutMs=0.0000 hostCalls=0"),
       "Fixed-box Text update must skip Taffy layout and the commit, logs=\(logs)"
     )
-    let label = root.pageContentViewForTesting.subviews.first?.subviews.first as? UILabel
+    let label = root.pageContentView.subviews.first?.subviews.first as? UILabel
     XCTAssertEqual(label?.text, "Updated iOS!")
     root.destroy()
   }
@@ -352,7 +352,7 @@ final class BakeUIKitTests: XCTestCase {
     root.onJsLog = { _, msg in logs.append(msg) }
     root.loadBundle(baked: baked, bundle: bundle, initialSize: root.bounds.size, deferHermes: true)
     XCTAssertTrue(root.metrics.bakedLoaded)
-    let page = root.pageContentViewForTesting
+    let page = root.pageContentView
     let button = try XCTUnwrap(page.subviews.first as? BakeView)
     XCTAssertTrue(button.accessibilityActivate())
     XCTAssertEqual(root.metrics.viewsCreatedOnAdopt, 1)
@@ -568,7 +568,7 @@ final class BakeUIKitTests: XCTestCase {
       RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
     XCTAssertTrue(logs.contains("mod:ios|\"iosVal\"|true") || logs.contains("mod:ios|iosVal|true"), "logs=\(logs)")
-    XCTAssertEqual(root.pageContentViewForTesting.subviews.first?.accessibilityIdentifier, "bn-custom-video")
+    XCTAssertEqual(root.pageContentView.subviews.first?.accessibilityIdentifier, "bn-custom-video")
     root.destroy()
   }
 
@@ -689,7 +689,7 @@ final class BakeUIKitTests: XCTestCase {
     XCTAssertEqual(root.metrics.lastLayoutMs, 0.0, accuracy: 0.0001)
 
     // Scroll the UICollectionView through 200 rows and measure wall time
-    let list = root.pageContentViewForTesting.subviews.first?.subviews.last as? BakeCollectionList
+    let list = root.pageContentView.subviews.first?.subviews.last as? BakeCollectionList
     XCTAssertNotNil(list, "expected BakeCollectionList in hierarchy")
     let tScroll0 = CFAbsoluteTimeGetCurrent()
     if let list {
@@ -744,7 +744,7 @@ final class BakeUIKitTests: XCTestCase {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: CGSize(width: 390, height: 844), deferHermes: false)
 
-    guard let box = root.pageContentViewForTesting.subviews.first else {
+    guard let box = root.pageContentView.subviews.first else {
       XCTFail("Expected child view")
       root.destroy()
       return
@@ -848,7 +848,7 @@ final class BakeUIKitTests: XCTestCase {
     // View UA border-box: 144px border-box height includes the 2px top and bottom borders.
     XCTAssertEqual(reportedHeight, 144, accuracy: 1.0)
     XCTAssertEqual(root.intrinsicContentSize.height, 144, accuracy: 1.0)
-    XCTAssertNotNil(root.pageContentViewForTesting.subviews.first?.layer.mask, "Per-corner borderRadius should attach a CAShapeLayer mask")
+    XCTAssertNotNil(root.pageContentView.subviews.first?.layer.mask, "Per-corner borderRadius should attach a CAShapeLayer mask")
     root.destroy()
   }
 
@@ -865,11 +865,11 @@ final class BakeUIKitTests: XCTestCase {
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
     root.layoutIfNeeded()
     let bar = try XCTUnwrap(root.subviews.first { $0 is BakeTabBarView })
-    XCTAssertEqual(root.viewportSizeForTesting.height, bar.frame.minY, accuracy: 0.5)
+    XCTAssertEqual(root.viewportSize.height, bar.frame.minY, accuracy: 0.5)
     root.ignoresSafeArea = true
     root.layoutIfNeeded()
-    XCTAssertEqual(root.viewportSizeForTesting.height, root.bounds.height, accuracy: 0.5)
-    XCTAssertEqual(root.pageScrollViewForTesting.contentInset.bottom, 0, accuracy: 0.5)
+    XCTAssertEqual(root.viewportSize.height, root.bounds.height, accuracy: 0.5)
+    XCTAssertEqual(root.pageScrollView.contentInset.bottom, 0, accuracy: 0.5)
     XCTAssertEqual(bar.frame.maxY, root.bounds.maxY, accuracy: 0.5)
   }
 
@@ -899,19 +899,19 @@ final class BakeUIKitTests: XCTestCase {
     let bar = try XCTUnwrap(root.subviews.first { $0 is BakeTabBarView })
     let expectedBottom = root.safeAreaInsets.bottom
     XCTAssertGreaterThanOrEqual(expectedBottom, 34.0)
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, 0, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.bottom, 0, accuracy: 0.5)
 
     // Hiding the pinned tab bar expands the viewport to the bottom edge, so CSS must clear the home indicator again.
     bar.isHidden = true
     root.simulateCommitForTesting()
     root.layoutIfNeeded()
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, expectedBottom, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.bottom, expectedBottom, accuracy: 0.5)
 
     // Showing the tab bar again hands bottom clearance back to the native tab bar.
     bar.isHidden = false
     root.simulateCommitForTesting()
     root.layoutIfNeeded()
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, 0, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.bottom, 0, accuracy: 0.5)
   }
 
   @MainActor
@@ -964,7 +964,7 @@ final class BakeUIKitTests: XCTestCase {
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: CGSize(width: 390, height: 844), deferHermes: false)
 
     // The tab bar is pinned chrome on the root view; the other five stay in page order.
-    let content = root.pageContentViewForTesting.subviews
+    let content = root.pageContentView.subviews
     XCTAssertEqual(content.count, 5)
     XCTAssertTrue(root.subviews.contains { $0 is BakeTabBarView }, "Tab bar should be pinned to the root view")
     XCTAssertTrue(content.count > 1 && content[1] is UITextView, "Textarea should create UITextView")
@@ -1387,7 +1387,7 @@ final class BakeUIKitTests: XCTestCase {
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
 
     let sv = try XCTUnwrap(
-      findDescendants(in: root.pageContentViewForTesting, matching: { $0 is BakeScrollView }).first as? BakeScrollView
+      findDescendants(in: root.pageContentView, matching: { $0 is BakeScrollView }).first as? BakeScrollView
     )
     sv.layoutIfNeeded()
     sv.setContentOffset(CGPoint(x: 0, y: 180), animated: false)
@@ -1432,7 +1432,7 @@ final class BakeUIKitTests: XCTestCase {
     defer { root.destroy() }
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
 
-    let page = root.pageContentViewForTesting
+    let page = root.pageContentView
     let hitBehind = page.hitTest(CGPoint(x: 40, y: 40), with: nil)
     XCTAssertEqual(hitBehind?.accessibilityIdentifier, "behind")
     let hitInner = page.hitTest(CGPoint(x: 150, y: 150), with: nil)

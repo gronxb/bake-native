@@ -197,15 +197,6 @@ func bakeHasSuperlayerDecorations(_ view: UIView) -> Bool {
   return state.outerRingLayer != nil || state.effectsHostLayer != nil
 }
 
-@MainActor
-func bakeAuxSuperlayerDecorations(of view: UIView) -> [CALayer] {
-  guard let state = bakeAuxState(for: view, create: false) else { return [] }
-  var out: [CALayer] = []
-  if let l = state.effectsHostLayer { out.append(l) }
-  if let l = state.outerRingLayer, l.superlayer !== view.layer { out.append(l) }
-  return out
-}
-
 /// Shows or removes `view`'s `BakeBorderRing` and returns whether it shows one.
 @MainActor
 @discardableResult

@@ -6,24 +6,7 @@ import UIKit
 /// Rust owns line breaking hints, casing, and the measurement cache. Both paths
 /// here resolve the same family, weight, and italic face before UIKit shapes glyphs.
 @MainActor
-final class BakeHostText: BakeView {
-  private let label = UILabel()
-  private var insets = UIEdgeInsets.zero
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    label.isAccessibilityElement = false
-    addSubview(label)
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError() }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    label.frame = bounds.inset(by: insets)
-  }
-
+enum BakeHostText {
   private static func font(_ ptr: UnsafePointer<UInt8>?, _ len: Int, _ size: Float,
                            _ weight: UInt16, _ italic: UInt8) -> UIFont {
     let fallback = bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0)
@@ -34,12 +17,8 @@ final class BakeHostText: BakeView {
     return face.font as UIFont
   }
 
-  private static func attributes(_ font: UIFont, _ spacing: Float, _ height: Float,
-                                 alignment: NSTextAlignment = .natural,
-                                 direction: NSWritingDirection = .natural) -> [NSAttributedString.Key: Any] {
+  private static func attributes(_ font: UIFont, _ spacing: Float, _ height: Float) -> [NSAttributedString.Key: Any] {
     let paragraph = NSMutableParagraphStyle()
-    paragraph.alignment = alignment
-    paragraph.baseWritingDirection = direction
     if height > 0 {
       paragraph.minimumLineHeight = CGFloat(height)
       paragraph.maximumLineHeight = CGFloat(height)
@@ -63,10 +42,7 @@ final class BakeHostText: BakeView {
   }
 
   static func apply(_ runs: BakeResolvedTextRuns, to view: UIView) {
-    guard let ptr = runs.runs_ptr, runs.runs_len > 0 else {
-      (view as? BakeHostText)?.label.attributedText = nil
-      return
-    }
+    guard let ptr = runs.runs_ptr, runs.runs_len > 0 else { return }
     if view is BakeHostLeaf || view is BakeText || view is BakeTextInput || view is BakeTextArea || view is BakeControlContainer {
       let run = ptr.pointee
       var meta = bake_text_meta()
@@ -91,43 +67,10 @@ final class BakeHostText: BakeView {
       } else { (view as? BakeControlContainer)?.applySpinnerColor(meta.argb) }
       return
     }
-    let padding = UIEdgeInsets(top: CGFloat(runs.insets.0), left: CGFloat(runs.insets.3),
-                               bottom: CGFloat(runs.insets.2), right: CGFloat(runs.insets.1))
-    if let input = view as? BakeHostInput {
-      let run = ptr.pointee
-      input.font = font(run.font_family_ptr, run.font_family_len, run.font_size, run.weight, run.italic)
-      input.color = bakeColor(run.argb)
-      input.alignment = BakeTextLayoutLogic.fieldAlignment(
-        textAlign: runs.text_align, direction: runs.direction
-      ).nsTextAlignment
-      input.insets = padding
-      return
-    }
     if let spinner = view as? UIActivityIndicatorView {
       spinner.color = bakeColor(ptr.pointee.argb)
       return
     }
-    guard let box = view as? BakeHostText else { return }
-    let alignment = BakeTextLayoutLogic.labelAlignment(
-      textAlign: runs.text_align, direction: runs.direction
-    ).nsTextAlignment
-    let output = NSMutableAttributedString(string: "")
-    for run in UnsafeBufferPointer(start: ptr, count: runs.runs_len) {
-      let face = font(run.font_family_ptr, run.font_family_len, run.font_size, run.weight, run.italic)
-      var attrs = attributes(face, run.letter_spacing, run.line_height, alignment: alignment,
-                             direction: runs.direction == 1 ? .rightToLeft : .leftToRight)
-      attrs[.foregroundColor] = bakeColor(run.argb)
-      if run.text_decoration & 1 != 0 { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-      if run.text_decoration & 2 != 0 { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-      output.append(NSAttributedString(
-        string: BakeHostPayloads.string(run.text_ptr, run.text_len), attributes: attrs
-      ))
-    }
-    box.insets = padding
-    box.label.numberOfLines = Int(runs.max_lines)
-    box.label.lineBreakMode = runs.text_overflow == 1 ? .byTruncatingTail : .byWordWrapping
-    box.label.attributedText = output
-    box.setNeedsLayout()
   }
 }
 #endif

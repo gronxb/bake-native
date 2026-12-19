@@ -459,12 +459,5 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     }
     return super.accessibilityActivate()
   }
-
-  func applyVisualZIndexForTesting(_ zIndex: Int32) {
-    var v = bake_applied_visual()
-    v.opacity = 1.0
-    v.z_index = zIndex
-    applyVisual(v)
-  }
 }
 #endif

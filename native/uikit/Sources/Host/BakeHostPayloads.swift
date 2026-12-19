@@ -8,38 +8,9 @@ enum BakeHostPayloads {
     return String(decoding: UnsafeBufferPointer(start: ptr, count: count), as: UTF8.self)
   }
 
-  struct HTTP: Sendable {
-    let id: UInt64
-    let method: String
-    let url: String
-    let headersJSON: String
-    let body: Data
-    let timeoutMilliseconds: UInt32
-    let allowHTTP: Bool
-
-    init(_ req: BakeHttpReq) {
-      id = req.request_id
-      method = BakeHostPayloads.string(req.method_ptr, req.method_len)
-      url = BakeHostPayloads.string(req.url_ptr, req.url_len)
-      headersJSON = BakeHostPayloads.string(req.headers_json_ptr, req.headers_json_len)
-      body = req.body_ptr.map { Data(bytes: $0, count: req.body_len) } ?? Data()
-      timeoutMilliseconds = req.timeout_ms
-      allowHTTP = req.allow_http != 0
-    }
-  }
-
-  struct Module: Sendable {
-    let id: UInt64
-    let module: String
-    let method: String
-    let argumentsJSON: String
-
-    init(_ call: BakeModuleCall) {
-      id = call.call_id
-      module = BakeHostPayloads.string(call.module_ptr, call.module_len)
-      method = BakeHostPayloads.string(call.method_ptr, call.method_len)
-      argumentsJSON = BakeHostPayloads.string(call.args_json_ptr, call.args_json_len)
-    }
+  static func data(_ ptr: UnsafePointer<UInt8>?, _ count: Int) -> Data {
+    guard let ptr, count > 0 else { return Data() }
+    return Data(bytes: ptr, count: count)
   }
 
   static func accessibility(_ a: BakeResolvedA11y) -> BakeA11yDescriptor {

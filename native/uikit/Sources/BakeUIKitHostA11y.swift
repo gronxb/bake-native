@@ -20,9 +20,6 @@ extension BakeA11yTraitFlags {
 }
 
 extension BakeUIKitHost {
-  func applyA11y(view: UIView, props: bake_a11y_props) {
-    applyA11y(view: view, descriptor: BakeA11yDescriptor(props: props))
-  }
 
   func applyA11y(view: UIView, descriptor: BakeA11yDescriptor, hint: String? = nil) {
     view.accessibilityHint = hint

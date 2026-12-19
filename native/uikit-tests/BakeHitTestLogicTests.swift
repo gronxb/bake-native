@@ -11,14 +11,14 @@ final class BakeHitTestLogicTests: XCTestCase {
     let order = BakeHitTestLogic.partitionFrontToBack(zPositions: [0, -1, 2, 0, -5])
     XCTAssertEqual(order.nonNegative, [2, 3, 0])
     XCTAssertEqual(order.negative, [1, 4])
-    XCTAssertEqual(BakeHitTestLogic.orderFrontToBack(zPositions: [0, -1, 2, 0, -5]), [2, 3, 0, 1, 4])
+    XCTAssertEqual(order.nonNegative + order.negative, [2, 3, 0, 1, 4])
   }
 
   func testPartitionFrontToBackBreaksEqualNegativeZTiesInReverseDomOrder() {
     let order = BakeHitTestLogic.partitionFrontToBack(zPositions: [-1, -2, -1])
     XCTAssertEqual(order.nonNegative, [])
     XCTAssertEqual(order.negative, [2, 0, 1])
-    XCTAssertEqual(BakeHitTestLogic.orderFrontToBack(zPositions: [-1, -2, -1]), [2, 0, 1])
+    XCTAssertEqual(order.nonNegative + order.negative, [2, 0, 1])
   }
 
   func testReorderNegativeZContentSubviewsReturnsNilWhenNoReorderingNeeded() {

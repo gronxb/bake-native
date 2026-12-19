@@ -39,9 +39,9 @@ private func withPayload<T>(
 /// returns. All calls run on the main thread. Node IDs are generational IDs, never pointers.
 @MainActor
 final class BakeNativeUIKitHost {
-  weak var services: BakeUIKitHost?
+  unowned let services: BakeUIKitHost
 
-  init(services: BakeUIKitHost? = nil) {
+  init(services: BakeUIKitHost) {
     self.services = services
   }
 
@@ -49,24 +49,13 @@ final class BakeNativeUIKitHost {
   // The owner must enqueue any work that reenters the document until after
   // the current Rust call returns, including programmatic scroll notifications.
   var onEvent: Event?
-  var onScrollOffset: ((UInt, CGPoint) -> Void)?
-  var onListContentSize: ((UInt, CGSize) -> Void)?
-  var onSlotLayout: ((UInt, UIView, Int, CGPoint) -> Void)?
-  var onCommitEnd: (() -> Void)?
-  var requestFrame: (() -> Void)?
-  var startHTTP: ((BakeHostPayloads.HTTP) -> Void)?
-  var invokeModule: ((BakeHostPayloads.Module) -> Void)?
-  var bundleDirectory: URL?
   let controlSubtypes = NSMapTable<UIView, NSNumber>.weakToStrongObjects()
-  let slots = NSMapTable<UIView, BakeCollectionList>.weakToWeakObjects()
-  let lists = NSHashTable<BakeCollectionList>.weakObjects()
-  var stickyBindings: [ObjectIdentifier: StickyBinding] = [:]
 
   // UIKit may synchronously report scroll, focus or custom-view events while applying a patch.
   fileprivate func applying(_ work: () -> Void) {
-    let previous = services?.applyingPatch ?? false
-    services?.applyingPatch = true
-    defer { services?.applyingPatch = previous }
+    let previous = services.applyingPatch
+    services.applyingPatch = true
+    defer { services.applyingPatch = previous }
     work()
   }
 
@@ -89,10 +78,7 @@ final class BakeNativeUIKitHost {
         owner.applying {
           let handle = Unmanaged<UIView>.fromOpaque(ptr).takeRetainedValue()
           let released = (handle as? BakeHostLeaf)?.mounted ?? handle
-          owner.services?.released(released)
-          owner.sticky(released, nil)
-          owner.slots.removeObject(forKey: released)
-          if let list = released as? BakeCollectionList { owner.lists.remove(list) }
+          owner.services.released(released)
         }
       }
     }
@@ -101,7 +87,7 @@ final class BakeNativeUIKitHost {
       withMountedView(ctx, p) { owner, parent in
         owner.applying {
           guard let child = view(UnsafeMutableRawPointer(bitPattern: childAddress)) else { return }
-          owner.insert(child, into: parent, at: Int(index))
+          owner.services.insertChild(parent: parent, child: child, index: Int(index))
         }
       }
     }
@@ -110,7 +96,7 @@ final class BakeNativeUIKitHost {
       withMountedView(ctx, p) { owner, parent in
         owner.applying {
           guard let child = view(UnsafeMutableRawPointer(bitPattern: childAddress)) else { return }
-          owner.remove(child, from: parent)
+          owner.services.removeChild(parent: parent, child: child)
         }
       }
     }
@@ -118,7 +104,7 @@ final class BakeNativeUIKitHost {
       withMountedView(ctx, ptr) { owner, v in
         owner.applying {
           let rect = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(max(0, w)), height: CGFloat(max(0, h)))
-          owner.applyFrame(v, rect)
+          owner.services.applyFrame(v, rect)
         }
       }
     }
@@ -183,101 +169,60 @@ final class BakeNativeUIKitHost {
     }
     table.set_sticky = { ctx, ptr, constraint in
       withPayload(ctx, ptr, constraint) { owner, v, constraint in
-        if let services = owner.services { services.setSticky(view: v, constraint: constraint?.pointee) }
-        else { owner.sticky(v, constraint?.pointee) }
+        owner.services.setSticky(view: v, constraint: constraint?.pointee)
       }
     }
     table.set_scroll_to = { ctx, ptr, x, y, animated in
       withMountedView(ctx, ptr) { owner, v in
-        if let services = owner.services {
-          services.scroll(v, x: x, y: y, animated: animated)
-          return
-        }
-        let target = CGPoint(x: CGFloat(x), y: CGFloat(y))
-        if let list = v as? BakeCollectionList {
-          list.scrollToProgrammatic(target, animated: animated != 0)
-        } else if let scroll = (v as? UIScrollView) ?? (v.superview as? UIScrollView) {
-          (scroll as? BakeScrollView)?.updateContentSizeIfNeeded()
-          scroll.setContentOffset(target, animated: animated != 0)
-        }
+        owner.services.scroll(v, x: x, y: y, animated: animated)
       }
     }
     table.set_list_config = { ctx, ptr, config in
       guard let cfg = config?.pointee else { return }
       withMountedView(ctx, ptr) { owner, v in
         guard let list = v as? BakeCollectionList else { return }
-        if let services = owner.services {
-          services.pendingListConfigs[ObjectIdentifier(list)] = BakeUIKitHost.PendingListConfig(
-            box: BakeUIKitHost.WeakListBox(list), itemCount: Int(cfg.item_count),
-            itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags
-          )
-          return
-        }
-        list.setListConfig(itemCount: Int(cfg.item_count), itemHeight: CGFloat(cfg.item_height),
-                           horizontal: cfg.horizontal != 0, flags: BakeListFlags(rawValue: cfg.flags))
+        owner.services.pendingListConfigs[ObjectIdentifier(list)] = BakeUIKitHost.PendingListConfig(
+          box: BakeUIKitHost.WeakListBox(list), itemCount: Int(cfg.item_count),
+          itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags
+        )
       }
     }
     table.list_scroll_to = { ctx, ptr, offset, animated in
       withMountedView(ctx, ptr) { owner, v in
         guard let list = v as? BakeCollectionList else { return }
         let services = owner.services
-        let horizontal = services?.pendingListConfigs[ObjectIdentifier(list)]?.horizontal ?? list.isHorizontal
+        let horizontal = services.pendingListConfigs[ObjectIdentifier(list)]?.horizontal ?? list.isHorizontal
         let point = BakeHostPayloads.listOffset(offset, horizontal: horizontal)
-        if let services {
-          services.scroll(list, x: Float(point.x), y: Float(point.y), animated: animated)
-          return
-        }
-        list.scrollToProgrammatic(point, animated: animated != 0)
+        services.scroll(list, x: Float(point.x), y: Float(point.y), animated: animated)
       }
     }
     table.set_handlers = { ctx, ptr, id, mask in
       withMountedView(ctx, ptr) { owner, v in
-        if let services = owner.services {
-          services.pendingBindings[ObjectIdentifier(v)] = (BakeUIKitHost.WeakViewBox(v), id, mask)
-        } else {
-          owner.bind(v, id: id, mask: mask)
-        }
+        owner.services.pendingBindings[ObjectIdentifier(v)] = (BakeUIKitHost.WeakViewBox(v), id, mask)
       }
     }
     table.set_a11y = { ctx, ptr, props in
       withPayload(ctx, ptr, props) { owner, v, props in
         guard let props = props?.pointee else { return }
-        guard let services = owner.services else {
-          BakeNativeUIKitHost.accessibility(v, props)
-          return
-        }
         let descriptor = BakeHostPayloads.accessibility(props)
         let hint = BakeHostPayloads.string(props.hint_ptr, props.hint_len)
         if let leaf = v as? BakeHostLeaf {
           leaf.pendingA11y = (descriptor, hint.isEmpty ? nil : hint)
         } else {
-          services.applyA11y(view: v, descriptor: descriptor, hint: hint.isEmpty ? nil : hint)
+          owner.services.applyA11y(view: v, descriptor: descriptor, hint: hint.isEmpty ? nil : hint)
         }
       }
     }
     table.set_focus = { ctx, ptr, focused in
       withMountedView(ctx, ptr) { owner, v in
-        let target = (v as? BakeHostInput)?.editor ?? v
-        if let services = owner.services {
-          if services.docPtr == nil { services.setFocus(target, focused: focused) }
-          else {
-            services.enqueueCommand { [weak services, weak target] in
-              if let target { services?.setFocus(target, focused: focused) }
-            }
+        let services = owner.services
+        if services.docPtr == nil {
+          services.setFocus(v, focused: focused)
+        } else {
+          services.enqueueCommand { [weak services, weak v] in
+            if let v { services?.setFocus(v, focused: focused) }
           }
-          return
         }
-        if focused != 0 { target.becomeFirstResponder() }
-        else { target.resignFirstResponder() }
-      }
-    }
-    table.on_commit_end = { ctx in
-      let owner = host(ctx)
-      MainActor.assumeIsolated {
-        for list in owner.lists.allObjects where list.isDynamicHeight {
-          list.syncDynamicSlotMeasurements()
-        }
-        owner.onCommitEnd?()
       }
     }
     table.measure_text = { ctx, req in
@@ -285,8 +230,8 @@ final class BakeNativeUIKitHost {
       let address = UInt(bitPattern: req)
       return MainActor.assumeIsolated {
         guard let r = UnsafePointer<BakeTextMeasureReq>(bitPattern: address)?.pointee else { return BakeHostSize() }
-        if let services = owner.services, r.font_family_len == 0, r.line_height == 0, r.letter_spacing == 0 {
-          let (w, h) = services.measureDefaultFontText(
+        if r.font_family_len == 0, r.line_height == 0, r.letter_spacing == 0 {
+          let (w, h) = owner.services.measureDefaultFontText(
             BakeHostPayloads.string(r.text_ptr, r.text_len), fontSize: r.font_size, weight: r.weight,
             italic: r.italic != 0, maxLines: r.max_lines, maxW: r.max_width, fontVariantNumeric: 0
           )
@@ -295,22 +240,7 @@ final class BakeNativeUIKitHost {
         return BakeHostText.measure(r)
       }
     }
-    table.request_frame = { ctx in
-      let owner = host(ctx)
-      MainActor.assumeIsolated { owner.requestFrame?() }
-    }
-    table.start_http = { ctx, req in
-      guard let req else { return }
-      let owner = host(ctx)
-      let payload = BakeHostPayloads.HTTP(req.pointee)
-      MainActor.assumeIsolated { owner.startHTTP?(payload) }
-    }
-    table.invoke_module = { ctx, call in
-      guard let call else { return }
-      let owner = host(ctx)
-      let payload = BakeHostPayloads.Module(call.pointee)
-      MainActor.assumeIsolated { owner.invokeModule?(payload) }
-    }
+    // Leave on_commit_end nil. List measurements and bindings flush after Rust returns.
     return table
   }
 }

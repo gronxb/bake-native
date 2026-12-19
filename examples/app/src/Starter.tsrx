@@ -63,7 +63,7 @@ export function Starter() @{
         } @else {
           @for (const link of LINKS; key link.href) {
             <View accessibilityRole="listitem" class="link-item">
-              <View class="link">
+              <View accessibilityRole="link" class="link">
                 <Text class="link-title">{link.title as string}</Text>
                 <Text class="link-body">{link.body as string}</Text>
               </View>

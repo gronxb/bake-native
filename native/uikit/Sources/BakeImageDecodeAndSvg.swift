@@ -425,12 +425,6 @@ final class BakeChartView: UIView, BakeFramedView {
     applyCommonVisual(self, visual)
   }
 
-  func applyChart(points: [Float], colorArgb: UInt32) {
-    points.withUnsafeBufferPointer { buf in
-      applyChart(pointer: buf.baseAddress, count: buf.count, colorArgb: colorArgb)
-    }
-  }
-
   func applyChart(pointer: UnsafePointer<Float>?, count: Int, colorArgb: UInt32) {
     if !hasColor || lastColorArgb != colorArgb {
       hasColor = true

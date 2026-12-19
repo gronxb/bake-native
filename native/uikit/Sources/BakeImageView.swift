@@ -245,23 +245,6 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
     }
   }
 
-  func applySource(_ src: String, objectFit: UInt8) {
-    applySource(
-      src,
-      spec: bake_image_spec(
-        object_fit: objectFit,
-        pos_x_pct: 0.5,
-        pos_x_px: 0,
-        pos_y_pct: 0.5,
-        pos_y_px: 0,
-        inset_top: 0,
-        inset_right: 0,
-        inset_bottom: 0,
-        inset_left: 0
-      )
-    )
-  }
-
   func applySource(_ src: String, spec: bake_image_spec) {
     let changed = sourceUri != src
     sourceUri = src

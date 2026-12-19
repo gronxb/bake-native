@@ -78,9 +78,6 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     set { super.accessibilityHint = newValue }
   }
 
-  var effectivePlaceholderColor: UIColor { placeholderLabel.textColor }
-  var effectivePlaceholderFont: UIFont? { placeholderLabel.font }
-
   func applyPlaceholderColor(_ argb: UInt32?) {
     guard placeholderColorArgb != argb else { return }
     placeholderColorArgb = argb

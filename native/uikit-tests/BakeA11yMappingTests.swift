@@ -212,34 +212,28 @@ final class BakeA11yMappingTests: XCTestCase {
     labelBytes.withUnsafeBufferPointer { lBuf in
       valueBytes.withUnsafeBufferPointer { vBuf in
         idBytes.withUnsafeBufferPointer { iBuf in
-          lBuf.baseAddress!.withMemoryRebound(to: CChar.self, capacity: lBuf.count) { lPtr in
-            vBuf.baseAddress!.withMemoryRebound(to: CChar.self, capacity: vBuf.count) { vPtr in
-              iBuf.baseAddress!.withMemoryRebound(to: CChar.self, capacity: iBuf.count) { iPtr in
-                var props = bake_a11y_props()
-                props.role = 1
-                props.heading_level = 2
-                props.flags = UInt32(BAKE_A11Y_CLICKABLE | BAKE_A11Y_DISABLED)
-                props.label = lPtr
-                props.label_len = lBuf.count
-                props.value = vPtr
-                props.value_len = vBuf.count
-                props.test_id = iPtr
-                props.test_id_len = iBuf.count
+          var props = BakeResolvedA11y()
+          props.role = 1
+          props.heading_level = 2
+          props.flags = UInt32(BAKE_A11Y_CLICKABLE | BAKE_A11Y_DISABLED)
+          props.label_ptr = lBuf.baseAddress
+          props.label_len = lBuf.count
+          props.value_ptr = vBuf.baseAddress
+          props.value_len = vBuf.count
+          props.test_id_ptr = iBuf.baseAddress
+          props.test_id_len = iBuf.count
 
-                let desc = BakeA11yDescriptor(props: props)
-                XCTAssertEqual(desc.label, "저장하기")
-                XCTAssertEqual(desc.value, "50%")
-                XCTAssertEqual(desc.identifier, "save-btn")
-                XCTAssertEqual(desc.headingLevel, 2)
-                XCTAssertEqual(desc.traits, [.button, .notEnabled])
-              }
-            }
-          }
+          let desc = BakeHostPayloads.accessibility(props)
+          XCTAssertEqual(desc.label, "저장하기")
+          XCTAssertEqual(desc.value, "50%")
+          XCTAssertEqual(desc.identifier, "save-btn")
+          XCTAssertEqual(desc.headingLevel, 2)
+          XCTAssertEqual(desc.traits, [.button, .notEnabled])
         }
       }
     }
 
-    let empty = BakeA11yDescriptor(props: bake_a11y_props())
+    let empty = BakeHostPayloads.accessibility(BakeResolvedA11y())
     XCTAssertNil(empty.label)
     XCTAssertNil(empty.value)
     XCTAssertNil(empty.identifier)

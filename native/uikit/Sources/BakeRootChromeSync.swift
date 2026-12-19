@@ -203,11 +203,7 @@ extension BakeNativeRootView {
     syncHeaderChrome()
   }
 
-  func syncHeaderChromeForTesting() {
-    syncHeaderChrome()
-  }
-
-  private func syncHeaderChrome() {
+  func syncHeaderChrome() {
     if screenStack?.hostsTabs == true { return }
     guard !fitsContent, !isContainerMounted, !chromeSyncSuspended else { return }
     guard let vc = hostViewController() else { return }

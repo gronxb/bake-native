@@ -1,7 +1,7 @@
 import CBakeNativeRust
 import Foundation
 
-/// Platform-independent accessibility trait bitmask produced from `bake_a11y_props`.
+/// Platform-independent accessibility trait bitmask produced from `BakeResolvedA11y`.
 /// Translated to `UIAccessibilityTraits` by `BakeUIKitHostA11y` on UIKit hosts.
 struct BakeA11yTraitFlags: OptionSet, Hashable, Sendable {
   let rawValue: UInt32
@@ -40,7 +40,7 @@ struct BakeA11yViewContext: Equatable, Sendable {
   }
 }
 
-/// Decoded, value-typed accessibility input mirrored from `bake_a11y_props`.
+/// Decoded, value-typed accessibility input mirrored from `BakeResolvedA11y`.
 struct BakeA11yPropsInput: Equatable, Sendable {
   var role: UInt8
   var headingLevel: UInt8
@@ -64,18 +64,9 @@ struct BakeA11yPropsInput: Equatable, Sendable {
     self.value = value
     self.testId = testId
   }
-
-  init(props: bake_a11y_props) {
-    self.role = props.role
-    self.headingLevel = props.heading_level
-    self.flags = props.flags
-    self.label = BakeCStringWriter.decodeUTF8(props.label, length: props.label_len)
-    self.value = BakeCStringWriter.decodeUTF8(props.value, length: props.value_len)
-    self.testId = BakeCStringWriter.decodeUTF8(props.test_id, length: props.test_id_len)
-  }
 }
 
-/// Platform-independent accessibility mapping derived from `bake_a11y_props`.
+/// Platform-independent accessibility mapping derived from `BakeResolvedA11y`.
 struct BakeA11yDescriptor: Equatable, Sendable {
   let role: UInt8
   let headingLevel: UInt8
@@ -95,10 +86,6 @@ struct BakeA11yDescriptor: Equatable, Sendable {
   let hasExpanded: Bool
   let isHeading: Bool
   let isCheckable: Bool
-
-  init(props: bake_a11y_props) {
-    self.init(input: BakeA11yPropsInput(props: props))
-  }
 
   init(input: BakeA11yPropsInput) {
     let flags = input.flags

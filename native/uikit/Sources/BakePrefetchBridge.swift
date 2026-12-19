@@ -76,7 +76,7 @@ private final class PrefetchDelivery {
       MainActor.assumeIsolated {
         guard let ptr = bytes.ptr else { return }
         let delivery = PrefetchDelivery.from(ctx)
-        delivery.send(.chunk(streamId: stream, data: Data(bytes: ptr, count: bytes.len),
+        delivery.send(.chunk(streamId: stream, data: BakeHostPayloads.data(ptr, bytes.len),
                              binary: delivery.binary[stream] ?? true))
       }
     }

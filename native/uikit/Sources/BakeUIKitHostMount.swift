@@ -13,7 +13,7 @@ extension BakeUIKitHost {
     }
     (v as? BakeScrollView)?.nodePtr = nil
     let key = ObjectIdentifier(v)
-    pendingSticky.removeValue(forKey: key)
+    if stickyPlacements[key] != nil { setSticky(view: v, constraint: nil) }
     if let sui = portalHosts.removeValue(forKey: key)?.host {
       sui.removePortalChild(v)
     }
@@ -39,10 +39,6 @@ extension BakeUIKitHost {
       tabBarViewCount = max(0, tabBarViewCount - 1)
     } else if v is BakeHeaderView {
       headerViewCount = max(0, headerViewCount - 1)
-    }
-    if v.bakeIsFixedPosition {
-      v.bakeIsFixedPosition = false
-      fixedViewCount = max(0, fixedViewCount - 1)
     }
   }
 
@@ -195,8 +191,7 @@ extension BakeUIKitHost {
       let view = bakeMountedView(ptr)
       guard view === original || (original as? BakeHostLeaf)?.mounted === view else { continue }
       setHandlers(view: view, node: node, mask: mask)
-      if view is BakeHostInput || view is UISwitch || view is BakeHostSlider
-          || view is UIDatePicker || view is UIColorWell {
+      if view is UISwitch || view is UIDatePicker || view is UIColorWell {
         nativeHost.bind(view, id: id, mask: mask)
       }
     }

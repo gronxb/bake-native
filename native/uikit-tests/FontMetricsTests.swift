@@ -3,6 +3,24 @@ import CoreText
 import Foundation
 import XCTest
 
+extension XCTestCase {
+  /// Exercise the same manifest reader as a packaged app.
+  @MainActor
+  func loadFontManifest(_ families: [(String, String)], into registry: BakeFontFaceRegistry) throws {
+    let files = FileManager.default
+    let dir = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: dir, withIntermediateDirectories: true)
+    addTeardownBlock { try FileManager.default.removeItem(at: dir) }
+    try files.copyItem(at: FontMetricsTests.fontURL, to: dir.appendingPathComponent("face.ttf"))
+    let entries: [[String: Any]] = families.map { family, weight in
+      ["family": family, "weight": weight, "sources": [["url": "face.ttf"]]]
+    }
+    let manifest = try JSONSerialization.data(withJSONObject: ["fonts": entries])
+    try manifest.write(to: dir.appendingPathComponent("manifest.json"))
+    registry.registerManifest(in: dir)
+  }
+}
+
 /// The font metrics the UIKit host gives the core (`BakeCHostVTable.measure_text`) against Chromium.
 /// Expected values are what Chromium 1255 on macOS reports for Bake Parity Sans
 /// (tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf), launched as parity5 launches it
@@ -66,11 +84,8 @@ final class HostFontMetricsTests: XCTestCase {
   func testNativeLayoutAlignsCustomAndDefaultBaselinesAndMeasuresTabularDigits() throws {
     BakeFontRegistry.setDefaultFamily(nil)
     let registry = BakeFontFaceRegistry.shared
-    registry.registerRules([BakeFontFaceRule(
-      family: "Probe", familyLower: "probe", weightMin: 400, weightMax: 400, italic: false,
-      unicodeRanges: [], fileURL: FontMetricsTests.fontURL, isVariable: false, order: 0
-    )])
-    defer { registry.registerRules([]) }
+    try loadFontManifest([("Probe", "400")], into: registry)
+    defer { registry.registerManifest(in: nil) }
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.doc)

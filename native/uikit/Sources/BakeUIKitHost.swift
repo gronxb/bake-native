@@ -153,7 +153,11 @@ final class BakeUIKitHost {
   var onLoadChunk: ((String) -> Data?)?
   var onDrainWorkerEvents: (() -> Void)?
   private var moduleConstants: [String: [String: Any]] = [:]
-  var pendingSticky: [ObjectIdentifier: bake_sticky_constraint] = [:]
+  struct StickyPlacement {
+    let constraint: bake_sticky_constraint
+    weak var scroll: BakeScrollView?
+  }
+  var stickyPlacements: [ObjectIdentifier: StickyPlacement] = [:]
   var viewToNode: [ObjectIdentifier: OpaquePointer] = [:]
   var portalHosts: [ObjectIdentifier: WeakSwiftUIHost] = [:]
   var portalMetaByView: [ObjectIdentifier: (hostId: Int, portalId: Int)] = [:]

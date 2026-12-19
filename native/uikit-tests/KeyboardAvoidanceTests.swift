@@ -25,15 +25,15 @@ final class KeyboardAvoidanceTests: XCTestCase {
     root.frame = vc.view.bounds
     root.layoutIfNeeded()
     XCTAssertEqual(root.frame, screen)
-    let sv = root.pageScrollViewForTesting
-    root.pageContentViewForTesting.frame = CGRect(x: 0, y: 0, width: sv.bounds.width, height: contentHeight)
+    let sv = root.pageScrollView
+    root.pageContentView.frame = CGRect(x: 0, y: 0, width: sv.bounds.width, height: contentHeight)
     sv.contentSize = CGSize(width: sv.bounds.width, height: contentHeight)
     return (window, root)
   }
 
   private func field(_ root: BakeNativeRootView, y: CGFloat, in parent: UIView? = nil) -> BakeTextInput {
     let tf = BakeTextInput(frame: CGRect(x: 16, y: y, width: 358, height: 40))
-    (parent ?? root.pageContentViewForTesting).addSubview(tf)
+    (parent ?? root.pageContentView).addSubview(tf)
     return tf
   }
 
@@ -58,7 +58,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
     }
     let (window, root) = makeRoot(contentHeight: 900)
     defer { window.isHidden = true }
-    let parent = root.pageContentViewForTesting
+    let parent = root.pageContentView
     let field = Field(frame: CGRect(x: 0, y: 0, width: 150, height: 44))
     parent.addSubview(field)
     XCTAssertTrue(field.becomeFirstResponder())
@@ -186,12 +186,12 @@ final class KeyboardAvoidanceTests: XCTestCase {
   func testFieldInAFixedBottomBoxStaysAttachedAboveTheKeyboard() throws {
     let (window, root) = makeRoot(contentHeight: 844)
     _ = window
-    let viewportH = root.pageScrollViewForTesting.bounds.height
-    root.pageContentViewForTesting.frame.size.height = viewportH
-    root.pageScrollViewForTesting.contentSize.height = viewportH
+    let viewportH = root.pageScrollView.bounds.height
+    root.pageContentView.frame.size.height = viewportH
+    root.pageScrollView.contentSize.height = viewportH
     let composer = UIView(frame: CGRect(x: 0, y: viewportH - 90, width: 390, height: 90))
     composer.bakeIsFixedPosition = true
-    root.pageContentViewForTesting.addSubview(composer)
+    root.pageContentView.addSubview(composer)
     let tf = field(root, y: 12, in: composer)
     XCTAssertTrue(tf.becomeFirstResponder())
     postKeyboard(keyboard)
@@ -298,12 +298,12 @@ final class KeyboardAvoidanceTests: XCTestCase {
   func testKeyboardModuleManualModeSuppressesHostAutoPan() throws {
     let (window, root) = makeRoot(contentHeight: 844)
     _ = window
-    let viewportH = root.pageScrollViewForTesting.bounds.height
-    root.pageContentViewForTesting.frame.size.height = viewportH
-    root.pageScrollViewForTesting.contentSize.height = viewportH
+    let viewportH = root.pageScrollView.bounds.height
+    root.pageContentView.frame.size.height = viewportH
+    root.pageScrollView.contentSize.height = viewportH
     let composer = UIView(frame: CGRect(x: 0, y: viewportH - 90, width: 390, height: 90))
     composer.bakeIsFixedPosition = true
-    root.pageContentViewForTesting.addSubview(composer)
+    root.pageContentView.addSubview(composer)
     let tf = field(root, y: 12, in: composer)
 
     XCTAssertEqual(root.invokeKeyboardModuleForTesting("setAvoidanceMode", args: ["manual"]) as? Bool, true)

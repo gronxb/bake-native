@@ -56,7 +56,7 @@ final class StickyAndTextTests: XCTestCase {
 
   func testPageExposesAndHitsAPopoverOutsideItsEmptyAnchor() {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-    let page = root.pageContentViewForTesting
+    let page = root.pageContentView
     page.frame = root.bounds
     let anchor = BakeView(frame: CGRect(x: 16, y: 52, width: 358, height: 0))
     anchor.layer.zPosition = 1
@@ -153,8 +153,7 @@ final class StickyAndTextTests: XCTestCase {
     host.insertChild(parent: wrapper, child: stickyHeader, index: 0)
     host.insertChild(parent: wrapper, child: innerScroll, index: 1)
 
-    // Pre-scroll pageScrollView before attaching the subtree; flushPendingSticky must
-    // immediately apply the current scroll offset upon attachment.
+    // Attaching a subtree to a scrolled page must apply the current offset immediately.
     pageScrollView.contentOffset = CGPoint(x: 0, y: 250)
     host.insertChild(parent: pageContentView, child: wrapper, index: 0)
 
@@ -164,8 +163,11 @@ final class StickyAndTextTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(stickyHeader.layer.zPosition, 10)
 
     // Subsequent visual update with z_index == 0 must not reset zPosition below 10.
-    fixedFooter.applyVisualZIndexForTesting(0)
-    stickyHeader.applyVisualZIndexForTesting(0)
+    var visual = bake_applied_visual()
+    visual.opacity = 1
+    visual.z_index = 0
+    fixedFooter.applyVisual(visual)
+    stickyHeader.applyVisual(visual)
     XCTAssertGreaterThanOrEqual(fixedFooter.layer.zPosition, 10)
     XCTAssertGreaterThanOrEqual(stickyHeader.layer.zPosition, 10)
 
@@ -281,7 +283,7 @@ final class StickyAndTextTests: XCTestCase {
     container.addSubview(scrim)
 
     let detected = try XCTUnwrap(
-      root.findFixedFullViewportScrimColor(in: container),
+      root.findFixedFullViewportScrim(in: container)?.color,
       "Expected bg-black/10 (alpha 0.10) fixed full-viewport scrim to be detected"
     )
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -290,11 +292,11 @@ final class StickyAndTextTests: XCTestCase {
 
     // Alpha below 0.05 floor must be ignored.
     scrim.backgroundColor = UIColor(red: 0, green: 0, blue: 0, alpha: 0.02)
-    XCTAssertNil(root.findFixedFullViewportScrimColor(in: container))
+    XCTAssertNil(root.findFixedFullViewportScrim(in: container)?.color)
 
     // Opaque alpha above 0.95 ceiling must be ignored.
     scrim.backgroundColor = UIColor(red: 0, green: 0, blue: 0, alpha: 1.0)
-    XCTAssertNil(root.findFixedFullViewportScrimColor(in: container))
+    XCTAssertNil(root.findFixedFullViewportScrim(in: container)?.color)
 
     root.destroy()
   }
@@ -436,7 +438,7 @@ final class StickyAndTextTests: XCTestCase {
     root.layoutIfNeeded()
 
     let baseSafe = root.safeAreaInsets
-    let baseWidth = root.pageScrollViewForTesting.frame.width
+    let baseWidth = root.pageScrollView.frame.width
 
     // Simulate iPhone Duo right v-bar (44pt) + bottom home indicator (34pt).
     vc.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 44)
@@ -453,37 +455,37 @@ final class StickyAndTextTests: XCTestCase {
     // indicator). CSS env(safe-area-inset-*) is zero on the sides the host insets, and the bottom
     // inset is the home indicator's, so env(safe-area-inset-bottom) / <SafeAreaView> clear it.
     XCTAssertFalse(root.ignoresSafeArea)
-    XCTAssertEqual(root.pageScrollViewForTesting.frame.width, baseWidth - 44, accuracy: 0.5)
-    XCTAssertEqual(root.pageScrollViewForTesting.frame.height, root.bounds.height - appliedSafe.top, accuracy: 0.5)
-    XCTAssertEqual(root.pageScrollViewForTesting.frame.maxY, root.bounds.height, accuracy: 0.5)
-    XCTAssertEqual(root.viewportSizeForTesting.width, root.bounds.width - appliedSafe.left - appliedSafe.right, accuracy: 0.5)
-    XCTAssertEqual(root.viewportSizeForTesting.height, root.bounds.height - appliedSafe.top, accuracy: 0.5)
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.top, 0, accuracy: 0.5)
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.right, 0, accuracy: 0.5)
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, appliedSafe.bottom, accuracy: 0.5)
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.left, 0, accuracy: 0.5)
+    XCTAssertEqual(root.pageScrollView.frame.width, baseWidth - 44, accuracy: 0.5)
+    XCTAssertEqual(root.pageScrollView.frame.height, root.bounds.height - appliedSafe.top, accuracy: 0.5)
+    XCTAssertEqual(root.pageScrollView.frame.maxY, root.bounds.height, accuracy: 0.5)
+    XCTAssertEqual(root.viewportSize.width, root.bounds.width - appliedSafe.left - appliedSafe.right, accuracy: 0.5)
+    XCTAssertEqual(root.viewportSize.height, root.bounds.height - appliedSafe.top, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.top, 0, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.right, 0, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.bottom, appliedSafe.bottom, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.left, 0, accuracy: 0.5)
 
     // Opt-in edge-to-edge (`ignoresSafeArea == true`): expands to full bounds and pushes
     // safe-area insets to CSS env(safe-area-inset-*).
     root.ignoresSafeArea = true
     root.layoutIfNeeded()
 
-    XCTAssertEqual(root.pageScrollViewForTesting.frame.width, root.bounds.width, accuracy: 0.5)
-    XCTAssertEqual(root.pageScrollViewForTesting.frame.height, root.bounds.height, accuracy: 0.5)
-    XCTAssertEqual(root.viewportSizeForTesting.width, root.bounds.width, accuracy: 0.5)
-    XCTAssertEqual(root.viewportSizeForTesting.height, root.bounds.height, accuracy: 0.5)
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.right, appliedSafe.right, accuracy: 0.5)
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, appliedSafe.bottom, accuracy: 0.5)
-    XCTAssertGreaterThanOrEqual(root.lastReportedCssSafeInsetsForTesting.right, 44.0)
-    XCTAssertGreaterThanOrEqual(root.lastReportedCssSafeInsetsForTesting.bottom, 34.0)
+    XCTAssertEqual(root.pageScrollView.frame.width, root.bounds.width, accuracy: 0.5)
+    XCTAssertEqual(root.pageScrollView.frame.height, root.bounds.height, accuracy: 0.5)
+    XCTAssertEqual(root.viewportSize.width, root.bounds.width, accuracy: 0.5)
+    XCTAssertEqual(root.viewportSize.height, root.bounds.height, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.right, appliedSafe.right, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.bottom, appliedSafe.bottom, accuracy: 0.5)
+    XCTAssertGreaterThanOrEqual(root.lastReportedCssSafeInsets.right, 44.0)
+    XCTAssertGreaterThanOrEqual(root.lastReportedCssSafeInsets.bottom, 34.0)
 
     // Toggling back restores safe-area framing on the sides; the bottom stays full bleed.
     root.ignoresSafeArea = false
     root.layoutIfNeeded()
-    XCTAssertEqual(root.pageScrollViewForTesting.frame.width, baseWidth - 44, accuracy: 0.5)
-    XCTAssertEqual(root.pageScrollViewForTesting.frame.maxY, root.bounds.height, accuracy: 0.5)
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.right, 0, accuracy: 0.5)
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, appliedSafe.bottom, accuracy: 0.5)
+    XCTAssertEqual(root.pageScrollView.frame.width, baseWidth - 44, accuracy: 0.5)
+    XCTAssertEqual(root.pageScrollView.frame.maxY, root.bounds.height, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.right, 0, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.bottom, appliedSafe.bottom, accuracy: 0.5)
 
     root.destroy()
   }
@@ -508,13 +510,13 @@ final class StickyAndTextTests: XCTestCase {
 
     let header = BakeHeaderView(frame: CGRect(x: 0, y: 0, width: 390, height: 0))
     header.applyPayload(#"{"title":"Safe area","hidden":true}"#)
-    root.pageContentViewForTesting.addSubview(header)
-    root.syncHeaderChromeForTesting()
+    root.pageContentView.addSubview(header)
+    root.syncHeaderChrome()
     nav.view.layoutIfNeeded()
     root.layoutIfNeeded()
 
     XCTAssertTrue(nav.isNavigationBarHidden)
-    let sv = root.pageScrollViewForTesting
+    let sv = root.pageScrollView
     XCTAssertEqual(sv.frame.minY, 0, accuracy: 0.5)
     XCTAssertEqual(sv.adjustedContentInset.top, 0, accuracy: 0.5, "env(safe-area-inset-top) is the page's only top inset")
     XCTAssertEqual(sv.adjustedContentInset.bottom, 0, accuracy: 0.5, "env(safe-area-inset-bottom) is the page's only bottom inset")
@@ -523,7 +525,7 @@ final class StickyAndTextTests: XCTestCase {
     // top is adjusted for it), and the bottom is still the page's own.
     root.ignoresSafeArea = false
     header.applyPayload(#"{"title":"Safe area","hidden":false}"#)
-    root.syncHeaderChromeForTesting()
+    root.syncHeaderChrome()
     nav.view.layoutIfNeeded()
     root.layoutIfNeeded()
     XCTAssertFalse(nav.isNavigationBarHidden)
@@ -567,18 +569,18 @@ final class StickyAndTextTests: XCTestCase {
 
     // Mount a full-viewport dark page background (#0b0e14) inside pageContentView.
     let darkColor = UIColor(red: 11.0 / 255.0, green: 14.0 / 255.0, blue: 20.0 / 255.0, alpha: 1.0)
-    XCTAssertGreaterThan(root.viewportSizeForTesting.width, 0)
-    XCTAssertGreaterThan(root.viewportSizeForTesting.height, 0)
-    let darkPage = UIView(frame: CGRect(origin: .zero, size: root.viewportSizeForTesting))
+    XCTAssertGreaterThan(root.viewportSize.width, 0)
+    XCTAssertGreaterThan(root.viewportSize.height, 0)
+    let darkPage = UIView(frame: CGRect(origin: .zero, size: root.viewportSize))
     darkPage.backgroundColor = darkColor
-    root.pageContentViewForTesting.addSubview(darkPage)
+    root.pageContentView.addSubview(darkPage)
 
     // 1. Default (`syncsHostSystemChrome == false`): full-screen dark page sets per-VC
     // `overrideUserInterfaceStyle = .dark`, transparent `scrollEdgeAppearance`, and default
     // translucent `standardAppearance` / `compactAppearance` (never an opaque flat rectangle).
     // Catalog VC, shared nav bar tint, and host view background remain completely untouched.
     XCTAssertFalse(root.syncsHostSystemChrome)
-    root.syncSystemBarsForTesting()
+    root.syncSystemBarsToPageBackground()
 
     XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .dark)
     XCTAssertEqual(catalogVC.overrideUserInterfaceStyle, .unspecified)
@@ -606,7 +608,7 @@ final class StickyAndTextTests: XCTestCase {
     // appearances restore cleanly to the host's saved values.
     let screenFrame = root.frame
     root.frame = CGRect(x: 0, y: screenFrame.midY, width: screenFrame.width, height: screenFrame.height / 2)
-    root.syncSystemBarsForTesting()
+    root.syncSystemBarsToPageBackground()
     XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .unspecified)
     XCTAssertNil(screenVC.navigationItem.standardAppearance)
     XCTAssertNil(screenVC.navigationItem.scrollEdgeAppearance)
@@ -616,7 +618,7 @@ final class StickyAndTextTests: XCTestCase {
     // Expanding back to full-screen restores dark chrome.
     root.frame = screenFrame
     root.layoutIfNeeded()
-    root.syncSystemBarsForTesting()
+    root.syncSystemBarsToPageBackground()
     XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .dark)
     XCTAssertNotNil(screenVC.navigationItem.standardAppearance)
     XCTAssertNotNil(screenVC.navigationItem.scrollEdgeAppearance)
@@ -626,7 +628,7 @@ final class StickyAndTextTests: XCTestCase {
 
     // Switching back to a non-dark (light) page restores overrideUserInterfaceStyle and bar appearances.
     darkPage.backgroundColor = .white
-    root.syncSystemBarsForTesting()
+    root.syncSystemBarsToPageBackground()
     XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .unspecified)
     XCTAssertNil(screenVC.navigationItem.standardAppearance)
     XCTAssertNil(screenVC.navigationItem.scrollEdgeAppearance)
@@ -637,7 +639,7 @@ final class StickyAndTextTests: XCTestCase {
     // nav tint and host view background sync as opted in, bar stays transparent/translucent,
     // and restoreNavigationChrome restores everything & suspends further chrome sync on commits.
     darkPage.backgroundColor = darkColor
-    root.syncSystemBarsForTesting()
+    root.syncSystemBarsToPageBackground()
     XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .dark)
 
     root.syncsHostSystemChrome = true
@@ -660,7 +662,7 @@ final class StickyAndTextTests: XCTestCase {
 
     // Subsequent commit (e.g. 100ms timer tick mid-pop) must NOT re-apply chrome.
     root.simulateCommitForTesting()
-    root.syncSystemBarsForTesting()
+    root.syncSystemBarsToPageBackground()
     XCTAssertEqual(nav.navigationBar.tintColor, initialTint)
     XCTAssertNil(screenVC.navigationItem.standardAppearance)
     XCTAssertNil(screenVC.navigationItem.scrollEdgeAppearance)
@@ -784,7 +786,7 @@ final class StickyAndTextTests: XCTestCase {
     XCTAssertEqual(root.backgroundColor, darkColor, "rootView paints frame-0 .baked background edge-to-edge")
     XCTAssertEqual(root.frame.minY, 0, accuracy: 0.5)
     XCTAssertEqual(
-      root.pageScrollViewForTesting.frame.minY,
+      root.pageScrollView.frame.minY,
       root.safeAreaInsets.top,
       accuracy: 0.5,
       "Page content stays inset below the navigation bar"
@@ -821,8 +823,8 @@ final class StickyAndTextTests: XCTestCase {
     // transparent scrollEdge + default translucent standard/compact appearances.
     let header = BakeHeaderView(frame: CGRect(x: 0, y: 0, width: 390, height: 0))
     header.applyPayload(#"{"title":"Market Showcase"}"#)
-    root.pageContentViewForTesting.addSubview(header)
-    root.syncHeaderChromeForTesting()
+    root.pageContentView.addSubview(header)
+    root.syncHeaderChrome()
 
     let hdrEdge = try XCTUnwrap(screenVC.navigationItem.scrollEdgeAppearance)
     XCTAssertNil(hdrEdge.backgroundColor)
@@ -838,25 +840,25 @@ final class StickyAndTextTests: XCTestCase {
 
     // Explicit <Header backgroundColor="#112233" /> is still honored.
     header.applyPayload(##"{"title":"Market Showcase","backgroundColor":"#112233"}"##)
-    root.syncHeaderChromeForTesting()
+    root.syncHeaderChrome()
     let explicitBg = UIColor(red: 0x11 / 255.0, green: 0x22 / 255.0, blue: 0x33 / 255.0, alpha: 1.0)
     XCTAssertEqual(screenVC.navigationItem.standardAppearance?.backgroundColor, explicitBg)
     XCTAssertEqual(screenVC.navigationItem.scrollEdgeAppearance?.backgroundColor, explicitBg)
 
     // Explicit <Header transparent /> is still honored.
     header.applyPayload(#"{"title":"Market Showcase","transparent":true}"#)
-    root.syncHeaderChromeForTesting()
+    root.syncHeaderChrome()
     XCTAssertNil(screenVC.navigationItem.standardAppearance?.backgroundColor)
     XCTAssertNil(screenVC.navigationItem.standardAppearance?.backgroundEffect)
 
     // Explicit <Header hidden /> is still honored.
     header.applyPayload(#"{"title":"Market Showcase","hidden":true}"#)
-    root.syncHeaderChromeForTesting()
+    root.syncHeaderChrome()
     XCTAssertTrue(nav.isNavigationBarHidden)
 
     // Unmount <Header> -> restores nav visibility and dark page bar appearances.
     header.removeFromSuperview()
-    root.syncHeaderChromeForTesting()
+    root.syncHeaderChrome()
     XCTAssertFalse(nav.isNavigationBarHidden)
 
     // Detaching rootView from screenVC.view restores saved overrideUserInterfaceStyle (.light)

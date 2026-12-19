@@ -87,7 +87,7 @@ final class BakePrefetchBridgeTests: XCTestCase {
     defer { session.invalidateAndCancel() }
     var events: [String] = []
     let store = BakePrefetchStore(session: session) { name, _ in events.append(name) }
-    defer { store.shutdown() }
+    defer { store.cancelAll() }
     let url = "https://example.org/"
     func replay() throws {
       store.startFromResolvedJson(#"[{"url":"https://example.org/","credentials":"omit"}]"#)
@@ -107,6 +107,19 @@ final class BakePrefetchBridgeTests: XCTestCase {
     wait(for: [drained], timeout: 1)
     XCTAssertEqual(events, ["HttpStream.open", "HttpStream.chunk", "HttpStream.done"])
     XCTAssertFalse(store.abort(streamId: 7))
+  }
+
+  func testCancelAllStopsOutstandingTransport() throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [HeldPrefetchRequest.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    let store = BakePrefetchStore(session: session) { _, _ in XCTFail("Unexpected delivery") }
+    store.startFromResolvedJson(#"[{"url":"https://example.org/","credentials":"omit"}]"#)
+    let task = try XCTUnwrap(store.tasks.values.first)
+    store.cancelAll()
+    XCTAssertTrue(task.isCancelled)
+    XCTAssertTrue(store.tasks.isEmpty)
   }
 
   func testAttachedTaskAndRejectedResponseUseTransportIDs() {

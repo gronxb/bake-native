@@ -105,7 +105,7 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
       portalViews.append(view)
     }
     if let portalId {
-      bindPortal(id: portalId, view: view, remeasure: true)
+      bindPortal(id: portalId, view: view)
       return
     }
     let key = ObjectIdentifier(view)
@@ -130,11 +130,7 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
     measureAndReportIntrinsicSize(for: model.root)
   }
 
-  func registerPortalId(_ id: Int, for view: UIView) {
-    bindPortal(id: id, view: view, remeasure: true)
-  }
-
-  private func bindPortal(id: Int, view: UIView, remeasure: Bool) {
+  private func bindPortal(id: Int, view: UIView) {
     let key = ObjectIdentifier(view)
     if let oldId = portalIdByView[key], oldId != id {
       if portalById[oldId] === view {
@@ -161,9 +157,7 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
     }
     if bindingChanged || sizeChanged {
       model.portalChanged(id)
-      if remeasure {
-        measureAndReportIntrinsicSize(for: model.root)
-      }
+      measureAndReportIntrinsicSize(for: model.root)
     }
   }
 

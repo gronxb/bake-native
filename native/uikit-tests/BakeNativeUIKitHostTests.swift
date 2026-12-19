@@ -25,6 +25,9 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     XCTAssertEqual(MemoryLayout<BakeHttpReq>.stride, 80)
     XCTAssertEqual(MemoryLayout<BakeModuleCall>.stride, 56)
     XCTAssertEqual(MemoryLayout<BakeCHostVTable>.stride, 208)
+    XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.request_frame), 184)
+    XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.start_http), 192)
+    XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.invoke_module), 200)
     XCTAssertEqual(MemoryLayout<BakePrefetchRequest>.stride, 120)
     XCTAssertEqual(MemoryLayout<BakePrefetchHead>.stride, 48)
     XCTAssertEqual(MemoryLayout<BakePrefetchCallbacks>.stride, 48)
@@ -38,7 +41,8 @@ final class BakeNativeUIKitHostTests: XCTestCase {
       req.body_ptr = buffer.baseAddress
       req.body_len = buffer.count
       req.timeout_ms = 500
-      return BakeHostPayloads.HTTP(req)
+      return (body: BakeHostPayloads.data(req.body_ptr, req.body_len), id: req.request_id,
+              timeoutMilliseconds: req.timeout_ms, allowHTTP: req.allow_http != 0)
     }
     bytes[2] = 0
     XCTAssertEqual(request.body, Data([255, 0, 42]))
@@ -50,7 +54,8 @@ final class BakeNativeUIKitHostTests: XCTestCase {
       var call = BakeModuleCall()
       call.module_ptr = buffer.baseAddress
       call.module_len = buffer.count
-      return BakeHostPayloads.Module(call)
+      return (module: BakeHostPayloads.string(call.module_ptr, call.module_len),
+              method: BakeHostPayloads.string(call.method_ptr, call.method_len))
     }
     XCTAssertEqual(module.module, name)
     XCTAssertEqual(module.method, "")
@@ -98,11 +103,13 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   #if canImport(UIKit)
   @MainActor
   func testDeclarativeOpacityRestoresBoxAndClippedOuterRing() throws {
-    let owner = BakeNativeUIKitHost()
+    let services = BakeUIKitHost()
+    defer { withExtendedLifetime(services) {} }
+    let owner = services.nativeHost
     let parent = UIView()
     let box = BakeView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
     parent.addSubview(box)
-    defer { withExtendedLifetime((parent, owner)) {} }
+    defer { withExtendedLifetime(parent) {} }
     let table = owner.makeVTable()
     let ptr = Unmanaged.passUnretained(box).toOpaque()
     var visual = BakeResolvedVisual()
@@ -124,8 +131,9 @@ final class BakeNativeUIKitHostTests: XCTestCase {
 
   @MainActor
   func testDirectWritesAddNoAnimationsInsideUIKitAnimation() {
-    let owner = BakeNativeUIKitHost()
-    defer { withExtendedLifetime(owner) {} }
+    let services = BakeUIKitHost()
+    defer { withExtendedLifetime(services) {} }
+    let owner = services.nativeHost
     let table = owner.makeVTable()
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
     window.isHidden = false
@@ -152,7 +160,9 @@ final class BakeNativeUIKitHostTests: XCTestCase {
 
   @MainActor
   func testSwitchInputOnlyAndOrderedInputChange() {
-    let owner = BakeNativeUIKitHost()
+    let services = BakeUIKitHost()
+    defer { withExtendedLifetime(services) {} }
+    let owner = services.nativeHost
     let toggle = UISwitch()
     let input = UInt32(BAKE_HANDLER_INPUT)
     let change = UInt32(BAKE_HANDLER_CHANGE)
@@ -174,18 +184,47 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   }
 
   @MainActor
-  func testSliderCommitsOncePerEndAndRebindingRemovesOldActions() {
-    let owner = BakeNativeUIKitHost()
-    let slider = BakeHostSlider()
-    slider.maximumValue = 10
-    slider.step = 2
+  private func mount(_ tag: UInt32, in root: BakeNativeRootView, mask: UInt32) throws
+    -> (node: OpaquePointer, handle: UnsafeMutableRawPointer, id: UInt) {
+    let doc = try XCTUnwrap(root.doc)
+    let node = try XCTUnwrap(bake_native_node_create(doc, tag))
+    bake_native_node_set_handlers(node, mask)
+    bake_native_node_insert(bake_native_doc_root(doc), node, nil)
+    _ = bake_native_doc_commit(doc, 320, 480)
+    let handle = try XCTUnwrap(bake_native_node_view(node))
+    let key = ObjectIdentifier(bakeMountedView(handle))
+    let id = try XCTUnwrap(root.host.pendingBindings[key]?.1)
+    XCTAssertEqual(bake_native_doc_node_by_id(doc, UInt64(id)), node)
+    root.host.flushPendingListUpdates()
+    return (node, handle, id)
+  }
+
+  @MainActor
+  func testSliderCommitsOncePerEndAndRebindingRemovesOldActions() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
     let input = UInt32(BAKE_HANDLER_INPUT)
     let change = UInt32(BAKE_HANDLER_CHANGE)
+    let mounted = try mount(7, in: root, mask: input | change)
+    let table = root.host.nativeHost.makeVTable()
+    let control = try XCTUnwrap(bakeMountedView(mounted.handle) as? BakeControlContainer)
+    control.applyPayload(#"{"min":0,"max":10,"step":2}"#)
+    var patch = BakeControlPatch()
+    patch.kind = UInt8(BAKE_HOST_CONTROL_SLIDER)
+    table.set_control?(table.ctx, mounted.handle, &patch)
+    let slider = try XCTUnwrap(control.subviews.compactMap { $0 as? UISlider }.first)
+    func bind(_ mask: UInt32) {
+      table.set_handlers?(table.ctx, mounted.handle, mounted.id, mask)
+      root.host.flushBindings()
+    }
     var events: [String] = []
-    owner.onEvent = { _, name, value, _ in events.append("\(name) \(Int(value))") }
+    root.host.onDispatchEvent = { node, name, value, _ in
+      XCTAssertEqual(node, mounted.node)
+      events.append("\(name) \(Int(value))")
+    }
     let endings: [UIControl.Event] = [.touchUpInside, .touchUpOutside, .touchCancel]
     for end in endings {
-      owner.bind(slider, id: 9, mask: input | change)
+      bind(input | change)
       events.removeAll()
       slider.value = 3.8
       slider.sendActions(for: .valueChanged)
@@ -195,7 +234,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
       slider.sendActions(for: end)
       XCTAssertEqual(events, ["input 4", "input 6", "change 6"])
     }
-    owner.bind(slider, id: 9, mask: input)
+    bind(input)
     events.removeAll()
     slider.sendActions(for: .valueChanged)
     for end in endings { slider.sendActions(for: end) }
@@ -204,7 +243,8 @@ final class BakeNativeUIKitHostTests: XCTestCase {
 
   @MainActor
   func testStickySubtreeMovesBetweenScrollOwnersAndClears() {
-    let owner = BakeNativeUIKitHost()
+    let services = BakeUIKitHost()
+    defer { withExtendedLifetime(services) {} }
     let outer = BakeScrollView()
     let inner = BakeScrollView()
     let other = BakeScrollView()
@@ -220,38 +260,42 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     top.limit_h = 900
     var pin = BakeStickyConstraint()
     pin.edge_mask = 16
-    owner.sticky(sticky, top)
-    owner.sticky(fixed, pin)
-    owner.insert(sticky, into: wrapper, at: 0)
-    owner.insert(fixed, into: wrapper, at: 1)
+    services.setSticky(view: sticky, constraint: top)
+    services.setSticky(view: fixed, constraint: pin)
+    XCTAssertEqual(services.fixedViewCount, 1)
+    services.insertChild(parent: wrapper, child: sticky, index: 0)
+    services.insertChild(parent: wrapper, child: fixed, index: 1)
     inner.contentOffset.y = 30
     outer.contentOffset.y = 60
     other.contentOffset.y = 90
-    owner.insert(wrapper, into: inner, at: 0)
-    owner.insert(inner, into: outer, at: 0)
+    services.insertChild(parent: inner, child: wrapper, index: 0)
+    services.insertChild(parent: outer, child: inner, index: 0)
     XCTAssertEqual(sticky.bakeStickyOffset.y, 30)
     XCTAssertEqual(fixed.bakeStickyOffset.y, 60)
     inner.applyStickyOffsets()
     XCTAssertEqual(fixed.bakeStickyOffset.y, 60)
-    owner.remove(wrapper, from: inner)
+    services.removeChild(parent: inner, child: wrapper)
     XCTAssertEqual(sticky.bakeStickyOffset, .zero)
     XCTAssertEqual(fixed.bakeStickyOffset, .zero)
-    owner.insert(wrapper, into: other, at: 0)
+    services.insertChild(parent: other, child: wrapper, index: 0)
     outer.applyStickyOffsets()
     inner.applyStickyOffsets()
     XCTAssertEqual(sticky.bakeStickyOffset.y, 90)
     XCTAssertEqual(fixed.bakeStickyOffset.y, 90)
-    owner.insert(wrapper, into: inner, at: 0)
+    services.insertChild(parent: inner, child: wrapper, index: 0)
     other.applyStickyOffsets()
     XCTAssertEqual(sticky.bakeStickyOffset.y, 30)
     XCTAssertEqual(fixed.bakeStickyOffset.y, 60)
-    owner.sticky(fixed, top)
+    XCTAssertEqual(services.fixedViewCount, 1)
+    services.setSticky(view: fixed, constraint: top)
+    XCTAssertEqual(services.fixedViewCount, 0)
     outer.applyStickyOffsets()
     XCTAssertEqual(fixed.bakeStickyOffset.y, 30)
-    owner.sticky(sticky, nil)
-    owner.sticky(fixed, nil)
-    owner.insert(wrapper, into: other, at: 0)
+    services.setSticky(view: sticky, constraint: nil)
+    services.setSticky(view: fixed, constraint: nil)
+    services.insertChild(parent: other, child: wrapper, index: 0)
     inner.applyStickyOffsets()
+    XCTAssertTrue(services.stickyPlacements.isEmpty)
     XCTAssertFalse(sticky.bakeHasStickyConstraint)
     XCTAssertEqual(sticky.bakeStickyOffset, .zero)
     XCTAssertEqual(fixed.bakeStickyOffset, .zero)
@@ -259,18 +303,20 @@ final class BakeNativeUIKitHostTests: XCTestCase {
 
   @MainActor
   func testListRecyclesSlotsAndDirectUpdatesReachLayer() throws {
-    let owner = BakeNativeUIKitHost()
-    defer { withExtendedLifetime(owner) {} }
-    let table = owner.makeVTable()
-    let listPtr = try XCTUnwrap(table.create_view?(table.ctx, UInt8(BAKE_HOST_LIST), 0) ?? nil)
-    defer { table.release_view?(table.ctx, listPtr) }
-    let list = try XCTUnwrap(Unmanaged<UIView>.fromOpaque(listPtr).takeUnretainedValue() as? BakeCollectionList)
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let mounted = try mount(4, in: root, mask: UInt32(BAKE_HANDLER_SCROLL))
+    let table = root.host.nativeHost.makeVTable()
+    let listPtr = mounted.handle
+    let list = try XCTUnwrap(bakeMountedView(listPtr) as? BakeCollectionList)
     var lastOffset: CGPoint?
-    owner.onScrollOffset = { id, offset in
-      XCTAssertEqual(id, 123)
+    let feedback = try XCTUnwrap(list.onScrollOffset)
+    list.onScrollOffset = { [weak host = root.host] view, offset in
+      XCTAssertEqual(host?.findNode(for: view), mounted.node)
+      feedback(view, offset)
       lastOffset = offset
     }
-    table.set_handlers?(table.ctx, listPtr, 123, 0)
+    table.set_handlers?(table.ctx, listPtr, mounted.id, 0)
     let slot = try XCTUnwrap(table.create_view?(table.ctx, UInt8(BAKE_HOST_VIEW), 0) ?? nil)
     defer { table.release_view?(table.ctx, slot) }
     table.set_frame?(table.ctx, listPtr, 0, 0, 200, 80)
@@ -278,12 +324,14 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     table.set_list_config?(table.ctx, listPtr, &config)
     table.insert_child?(table.ctx, listPtr, slot, 0)
     XCTAssertEqual(list.registeredSlotCount, 1)
-    XCTAssertTrue(list.isHorizontal)
     table.list_scroll_to?(table.ctx, listPtr, 75, 0)
+    XCTAssertTrue(root.host.flushPendingListUpdates())
+    XCTAssertTrue(list.isHorizontal)
     XCTAssertEqual(lastOffset, CGPoint(x: 75, y: 0))
     XCTAssertEqual(list.contentOffset.x, 75, accuracy: 0.01)
     table.remove_child?(table.ctx, listPtr, slot)
     XCTAssertEqual(list.registeredSlotCount, 0)
+    XCTAssertTrue(root.host.flushPendingListUpdates())
     let v = Unmanaged<UIView>.fromOpaque(slot).takeUnretainedValue()
     table.set_frame?(table.ctx, slot, 10, 20, 50, 60)
     var transform = BakeTransform2D(a: 2, b: 0, c: 0, d: 3, tx: 11, ty: 7)
@@ -604,20 +652,27 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     XCTAssertEqual(dismissed, [node])
   }
 
+  @MainActor private static var commits = 0
+
   @MainActor
   func testDocumentUsesCopiedCallbacksAndBorrowsRoot() throws {
-    let owner = BakeNativeUIKitHost()
+    let services = BakeUIKitHost()
     let root = UIView()
-    defer { withExtendedLifetime((owner, root)) {} }
-    var commits = 0
-    owner.onCommitEnd = { commits += 1 }
-    var table = owner.makeVTable()
+    defer { withExtendedLifetime((services, root)) {} }
+    var table = services.nativeHost.makeVTable()
+    XCTAssertNil(table.request_frame)
+    XCTAssertNil(table.start_http)
+    XCTAssertNil(table.invoke_module)
+    Self.commits = 0
+    table.on_commit_end = { _ in
+      MainActor.assumeIsolated { BakeNativeUIKitHostTests.commits += 1 }
+    }
     let doc = try XCTUnwrap(bake_native_doc_new(&table, Unmanaged.passUnretained(root).toOpaque()))
     defer { bake_native_doc_free(doc) }
     table.on_commit_end = nil
     XCTAssertNotNil(bake_native_doc_root(doc))
     _ = bake_native_doc_commit(doc, 320, 480)
-    XCTAssertEqual(commits, 1)
+    XCTAssertEqual(Self.commits, 1)
     XCTAssertEqual(bake_native_doc_commit(doc, 320, 480).nodes_visited, 0)
   }
   #endif

@@ -294,24 +294,6 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     super.drawText(in: box)
   }
 
-  func applyTextForTesting(
-    _ str: String,
-    fontSize: Float,
-    lineHeight: Float,
-    insets: UIEdgeInsets = .zero
-  ) {
-    var meta = bake_text_meta()
-    meta.argb = 0xFF00_0000
-    meta.font_size = fontSize
-    meta.weight = 400
-    meta.line_height = lineHeight
-    meta.inset_top = Float(insets.top)
-    meta.inset_right = Float(insets.right)
-    meta.inset_bottom = Float(insets.bottom)
-    meta.inset_left = Float(insets.left)
-    applyText(str, meta: meta)
-  }
-
   func syncLineBreakMode() {
     if lastEllipsis {
       lineBreakMode = .byTruncatingTail

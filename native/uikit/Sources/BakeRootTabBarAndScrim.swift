@@ -141,7 +141,7 @@ extension BakeNativeRootView {
     return (effectiveColor, baseColor)
   }
 
-  private func findFixedFullViewportScrim(
+  func findFixedFullViewportScrim(
     in container: UIView,
     depth: Int = 0
   ) -> (view: UIView, color: UIColor, baseColor: UIColor)? {
@@ -186,10 +186,6 @@ extension BakeNativeRootView {
       }
     }
     return nil
-  }
-
-  func findFixedFullViewportScrimColor(in container: UIView, depth: Int = 0) -> UIColor? {
-    findFixedFullViewportScrim(in: container, depth: depth)?.color
   }
 
   private func ensureFixedOverlayContainer(in hostContainer: UIView) -> UIView {

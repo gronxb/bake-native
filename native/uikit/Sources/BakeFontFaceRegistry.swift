@@ -170,8 +170,6 @@ final class BakeFontFaceRegistry {
   private var glyphCoverageCache: [String: Bool] = [:]
   private var registeredBundlePath: String?
 
-  var hasDeclaredFaces: Bool { !rulesByFamily.isEmpty }
-
   /// Resets and parses `manifest.json#fonts` from `bundleDirectory`.
   func registerManifest(in bundleDirectory: URL?) {
     let path = bundleDirectory?.standardizedFileURL.path
@@ -190,16 +188,6 @@ final class BakeFontFaceRegistry {
     else { return }
 
     registerEntries(entries, bundleDirectory: bundleDirectory)
-  }
-
-  /// Registers rules directly (also used by unit tests).
-  func registerRules(_ rules: [BakeFontFaceRule]) {
-    rulesByFamily.removeAll(keepingCapacity: true)
-    ctFontCache.removeAll(keepingCapacity: true)
-    glyphCoverageCache.removeAll(keepingCapacity: true)
-    for r in rules {
-      rulesByFamily[r.familyLower, default: []].append(r)
-    }
   }
 
   private func registerEntries(_ entries: [ManifestFontEntry], bundleDirectory: URL) {

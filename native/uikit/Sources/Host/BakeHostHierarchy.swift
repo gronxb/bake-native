@@ -4,79 +4,39 @@ import UIKit
 
 extension BakeNativeUIKitHost {
   func create(kind: BakeHostNodeKind, customType: UInt32) -> UIView {
-    if let services {
-      if UInt32(kind) == BAKE_HOST_CUSTOM || UInt32(kind) == BAKE_HOST_SWITCH {
-        switch customType {
-        case BAKE_CUSTOM_TYPE_DATE, BAKE_CUSTOM_TYPE_TIME, BAKE_CUSTOM_TYPE_DATETIME, BAKE_CUSTOM_TYPE_COLOR:
-          services.viewsCreated += 1
-          return BakeHostPicker.create(customType)
-        default: break
-        }
-        if let subtype = Self.controlSubtype(customType) {
-          let control = services.createView(kind: BAKE_VIEW_KIND_CONTROL)
-          controlSubtypes.setObject(NSNumber(value: subtype), forKey: control)
-          return control
-        }
+    if UInt32(kind) == BAKE_HOST_CUSTOM || UInt32(kind) == BAKE_HOST_SWITCH {
+      switch customType {
+      case BAKE_CUSTOM_TYPE_DATE, BAKE_CUSTOM_TYPE_TIME, BAKE_CUSTOM_TYPE_DATETIME, BAKE_CUSTOM_TYPE_COLOR:
+        services.viewsCreated += 1
+        return BakeHostPicker.create(customType)
+      default: break
       }
-      switch UInt32(kind) {
-      case BAKE_HOST_TEXT_INPUT: return BakeHostLeaf()
-      case BAKE_HOST_WEB_VIEW:
-        return services.createCustomView(kind: BAKE_VIEW_KIND_CUSTOM, customTypeId: BakeWebView.customTypeId)
-      case BAKE_HOST_LIST: return services.createView(kind: BAKE_VIEW_KIND_LIST)
-      case BAKE_HOST_TEXT: return services.createView(kind: BAKE_VIEW_KIND_TEXT)
-      case BAKE_HOST_IMAGE: return services.createView(kind: BAKE_VIEW_KIND_IMAGE)
-      case BAKE_HOST_ACTIVITY_INDICATOR, BAKE_HOST_SWITCH, BAKE_HOST_SLIDER:
-        return services.createView(kind: BAKE_VIEW_KIND_CONTROL)
-      case BAKE_HOST_CUSTOM:
-        if customType == 0 || customType == BAKE_CUSTOM_TYPE_CONTROL || customType == BAKE_CUSTOM_TYPE_AUTHOR_CONTROL {
-          return services.createView(kind: BAKE_VIEW_KIND_CONTROL)
-        }
-        return services.createCustomView(kind: BAKE_VIEW_KIND_CUSTOM, customTypeId: customType)
-      default: services.viewsCreated += 1
+      if let subtype = Self.controlSubtype(customType) {
+        let control = services.createView(kind: BAKE_VIEW_KIND_CONTROL)
+        controlSubtypes.setObject(NSNumber(value: subtype), forKey: control)
+        return control
       }
     }
     switch UInt32(kind) {
-    case BAKE_HOST_TEXT: return BakeHostText()
-    case BAKE_HOST_IMAGE:
-      let image = BakeImageView()
-      image.bundleDirectory = bundleDirectory
-      return image
+    case BAKE_HOST_TEXT_INPUT: return BakeHostLeaf()
+    case BAKE_HOST_WEB_VIEW:
+      return services.createCustomView(kind: BAKE_VIEW_KIND_CUSTOM, customTypeId: BakeWebView.customTypeId)
+    case BAKE_HOST_LIST: return services.createView(kind: BAKE_VIEW_KIND_LIST)
+    case BAKE_HOST_TEXT: return services.createView(kind: BAKE_VIEW_KIND_TEXT)
+    case BAKE_HOST_IMAGE: return services.createView(kind: BAKE_VIEW_KIND_IMAGE)
+    case BAKE_HOST_ACTIVITY_INDICATOR, BAKE_HOST_SWITCH, BAKE_HOST_SLIDER:
+      return services.createView(kind: BAKE_VIEW_KIND_CONTROL)
+    case BAKE_HOST_CUSTOM:
+      if customType == 0 || customType == BAKE_CUSTOM_TYPE_CONTROL || customType == BAKE_CUSTOM_TYPE_AUTHOR_CONTROL {
+        return services.createView(kind: BAKE_VIEW_KIND_CONTROL)
+      }
+      return services.createCustomView(kind: BAKE_VIEW_KIND_CUSTOM, customTypeId: customType)
+    default: services.viewsCreated += 1
+    }
+    switch UInt32(kind) {
     case BAKE_HOST_SCROLL_VIEW: return BakeScrollView()
-    case BAKE_HOST_LIST:
-      let list = BakeCollectionList()
-      lists.add(list)
-      return list
-    case BAKE_HOST_TEXT_INPUT: return BakeHostInput()
-    case BAKE_HOST_SWITCH: return UISwitch()
-    case BAKE_HOST_SLIDER: return BakeHostSlider()
-    case BAKE_HOST_ACTIVITY_INDICATOR:
-      let indicator = UIActivityIndicatorView(style: .medium)
-      indicator.startAnimating()
-      return indicator
     case BAKE_HOST_MODAL: return BakeModalView()
     case BAKE_HOST_SVG: return BakeSvgView()
-    case BAKE_HOST_WEB_VIEW: return BakeWebView()
-    case BAKE_HOST_CUSTOM:
-      if let registered = BakeNativeCustomViewRegistry.shared.create(typeId: customType) {
-        return registered
-      }
-      switch customType {
-      case BAKE_CUSTOM_TYPE_HEADER: return BakeHeaderView()
-      case BAKE_CUSTOM_TYPE_TABBAR: return BakeTabBarView()
-      case BAKE_CUSTOM_TYPE_CHART: return BakeChartView()
-      case BAKE_CUSTOM_TYPE_SVG: return BakeSvgView()
-      case BAKE_CUSTOM_TYPE_SWIFTUI: return BakeSwiftUIHostView()
-      case BAKE_CUSTOM_TYPE_CANVAS: return UIImageView()
-      case BAKE_CUSTOM_TYPE_VIDEO:
-        let video = BakeVideoView()
-        video.bundleDirectory = bundleDirectory
-        return video
-      case BakeWebView.customTypeId, BakeNativeCustomViewRegistry.typeId(for: "WebView"):
-        return BakeWebView()
-      case BakeCameraView.customTypeId, BakeNativeCustomViewRegistry.typeId(for: "CameraView"):
-        return BakeCameraView()
-      default: return BakeView()
-      }
     default: return BakeView()
     }
   }
@@ -92,88 +52,6 @@ extension BakeNativeUIKitHost {
     case BAKE_CUSTOM_TYPE_METER: return 7
     default: return nil
     }
-  }
-
-  func insert(_ child: UIView, into parent: UIView, at index: Int) {
-    defer { refreshSticky(in: child) }
-    if let services { services.insertChild(parent: parent, child: child, index: index); return }
-    if let list = parent as? BakeCollectionList {
-      slots.setObject(list, forKey: child)
-      list.registerSlot(child, at: index)
-      return
-    }
-    let container = (parent as? BakeNativeChildContainer)?.contentView(forChildAt: index) ?? parent
-    let position = container === parent ? index : 0
-    let siblings = container.subviews.lazy.filter { $0 !== child && !($0 is BakeDecorationView) }
-    if let before = siblings.dropFirst(position).first {
-      container.insertSubview(child, belowSubview: before)
-    } else {
-      container.addSubview(child)
-    }
-    (container as? BakeScrollView)?.markContentSizeDirty()
-  }
-
-  func remove(_ child: UIView, from parent: UIView) {
-    if let services { services.removeChild(parent: parent, child: child); return }
-    defer { refreshSticky(in: child) }
-    if let list = parent as? BakeCollectionList {
-      slots.removeObject(forKey: child)
-      list.unregisterSlot(child)
-      return
-    }
-    child.removeFromSuperview()
-    (parent as? BakeScrollView)?.markContentSizeDirty()
-  }
-
-  func applyFrame(_ v: UIView, _ rect: CGRect) {
-    if let services { services.applyFrame(v, rect); return }
-    v.bakeLayoutFrame = rect
-    let list = slots.object(forKey: v)
-    let frame = list == nil ? rect : CGRect(origin: .zero, size: rect.size)
-    if let framed = v as? BakeFramedView { framed.applyFrame(frame) }
-    else { bakeApplyFrame(v, frame) }
-    (v.superview as? BakeScrollView)?.markContentSizeDirty()
-    list?.onSlotMeasuredExtent(v, size: rect.size)
-  }
-
-  struct StickyBinding {
-    let constraint: BakeStickyConstraint
-    weak var owner: BakeScrollView?
-  }
-
-  // A subtree move can change the outermost scroll view even when the nearest
-  // one stays put. Retain the constraint while waiting for a new ancestor.
-  private func refreshSticky(in v: UIView) {
-    guard !stickyBindings.isEmpty else { return }
-    if let binding = stickyBindings[ObjectIdentifier(v)] {
-      sticky(v, binding.constraint)
-    }
-    for child in v.subviews { refreshSticky(in: child) }
-  }
-
-  func sticky(_ v: UIView, _ constraint: BakeStickyConstraint?) {
-    let key = ObjectIdentifier(v)
-    let old = stickyBindings[key]?.owner
-    guard let constraint, constraint.edge_mask != 0 else {
-      stickyBindings.removeValue(forKey: key)
-      old?.setSticky(view: v, constraint: nil)
-      return
-    }
-    let fixed = BakeEventFlagDecoder.isFixedPosition(edgeMask: constraint.edge_mask)
-    var ancestor = v.superview
-    var nearest: BakeScrollView?
-    var outermost: BakeScrollView?
-    while let parent = ancestor {
-      if let scroll = parent as? BakeScrollView {
-        nearest = nearest ?? scroll
-        outermost = scroll
-      }
-      ancestor = parent.superview
-    }
-    let next = fixed ? outermost : nearest
-    if old !== next { old?.setSticky(view: v, constraint: nil) }
-    stickyBindings[key] = StickyBinding(constraint: constraint, owner: next)
-    next?.setSticky(view: v, constraint: constraint)
   }
 
   static func withoutAnimations(_ update: () -> Void) {
@@ -213,11 +91,11 @@ extension BakeNativeUIKitHost {
       view.isHidden = true
       view.isUserInteractionEnabled = false
       view.accessibilityElementsHidden = true
-      services?.portalRootView = view
+      services.portalRootView = view
     } else if value.hasPrefix("bake-portal:") {
       let parts = value.dropFirst("bake-portal:".count).split(separator: ":")
       if parts.count == 2, let host = Int(parts[0]), let portal = Int(parts[1]) {
-        services?.registerPortalView(view, hostId: host, portalId: portal)
+        services.registerPortalView(view, hostId: host, portalId: portal)
       }
     } else if let leaf = view as? BakeHostLeaf {
       leaf.payload = value
@@ -240,28 +118,6 @@ extension BakeNativeUIKitHost {
     case let swiftUI as BakeSwiftUIHostView: swiftUI.applyPayload(value)
     case let custom as BakeNativeCustomView: custom.applyCustomPayload(value)
     default: break
-    }
-  }
-
-  static func accessibility(_ v: UIView, _ props: BakeResolvedA11y) {
-    let descriptor = BakeHostPayloads.accessibility(props)
-    let target = (v as? BakeHostInput)?.editor ?? v
-    target.accessibilityIdentifier = descriptor.identifier
-    target.accessibilityElementsHidden = descriptor.accessibilityElementsHidden
-    target.accessibilityViewIsModal = descriptor.accessibilityViewIsModal
-    target.accessibilityContainerType = descriptor.containerKind == .semanticGroup ? .semanticGroup : .none
-    let context = BakeA11yViewContext(
-      isTextView: v is BakeHostText || v is BakeText, hasSubviews: !v.subviews.isEmpty,
-      hasAccessibleButtonChild: v.subviews.contains { $0.isAccessibilityElement && $0.accessibilityTraits.contains(.button) }
-    )
-    let leaf = descriptor.isAccessibilityElement(in: context)
-    target.isAccessibilityElement = leaf
-    target.accessibilityLabel = descriptor.resolvedLabel(isAccessibilityElement: leaf)
-    let hint = BakeHostPayloads.string(props.hint_ptr, props.hint_len)
-    target.accessibilityHint = hint.isEmpty ? nil : hint
-    if !(target is UIControl || target is UITextView) {
-      target.accessibilityTraits = descriptor.traits.uiAccessibilityTraits
-      target.accessibilityValue = descriptor.value
     }
   }
 }

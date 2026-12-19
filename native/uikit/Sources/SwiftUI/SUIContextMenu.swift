@@ -14,7 +14,6 @@ package struct SUIContextMenuSlots: Equatable, Sendable {
   }
 
   package var hasItems: Bool { !items.isEmpty }
-  package var hasPreview: Bool { preview != nil }
 
   package static func hasContent(_ node: SUINode) -> Bool {
     !node.children.isEmpty || !node.text.isEmpty

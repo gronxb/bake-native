@@ -25,104 +25,73 @@ extension BakeText {
         defaultFamily: BakeFontRegistry.defaultFamily,
         text: rawText.isEmpty ? nil : rawText
       )
-    let hasEffects = effectsOverlay != nil
-    let shadowPad = BakeTextLayoutLogic.shadowOverflowPadding(shadows: textShadows)
-    let padLeft = shadowPad.left
-    var padTop = shadowPad.top
-    let padRight = shadowPad.right
-    var padBottom = shadowPad.bottom
+    let padding = BakeTextOverflowPadding.forShadows(
+      textShadows, clamped: clampedPrefix != nil, hasEffects: effectsOverlay != nil,
+      requiresCoreText: hasCustomFace || needsCoreTextTypography
+    )
+    guard !clipsToBounds else { return padding }
 
-    if !clipsToBounds {
-      let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
-      let activeCTFont: CTFont = hasCustomFace
-        ? (BakeFontFaceRegistry.shared.firstAvailableFont(
-            familiesCSV: customFontFamilyCSV,
-            size: CGFloat(meta.font_size),
-            weight: meta.weight,
-            italic: meta.italic != 0,
-            synthesis: fontSynthesis,
-            fallbackFont: f as CTFont,
-            fontVariantNumeric: fontVariantNumeric
-          )?.font ?? (f as CTFont))
-        : (f as CTFont)
-      let m = BakeTextMeasure.metrics(activeCTFont, scale: scale)
-      let (firstBaselineY, lineH) = blinkFirstLineBaselineY(ctFont: activeCTFont, meta: meta, scale: scale)
-      let availW = max(0, bounds.width - contentInsets.left - contentInsets.right)
-      let isSingle: Bool
-      if rawText.utf8.contains(0x0A) {
-        isSingle = false
-      } else if lastMaxLines == 1 {
-        isSingle = true
-      } else {
-        var probeAttrs: [NSAttributedString.Key: Any] = [.font: activeCTFont]
-        if meta.direction == 1 {
-          let ps = NSMutableParagraphStyle()
-          ps.baseWritingDirection = .rightToLeft
-          probeAttrs[.paragraphStyle] = ps
-        }
-        let probeLine = CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: probeAttrs))
-        let rawW = CGFloat(CTLineGetTypographicBounds(probeLine, nil, nil, nil))
-        let hasTracking = abs(meta.letter_spacing) > 0.01
-        let probeW = hasTracking ? max(0, rawW + CGFloat(CTLineGetGlyphCount(probeLine)) * CGFloat(meta.letter_spacing)) : rawW
-        isSingle = BakeTextLayoutLogic.isSingleLineFit(
-          hasNewline: false,
-          maxLines: lastMaxLines,
-          lineWidth: probeW,
-          availWidth: availW,
-          availHeight: bounds.height,
-          lineHeight: lineH
-        )
-      }
-      if isSingle {
-        var topEdge = firstBaselineY - CGFloat(m.ascent) - 1.0
-        var bottomEdge = firstBaselineY + CGFloat(m.descent) + 2.0
-        if (meta.text_decoration & 1) != 0 {
-          let ul = BakeTextTypography.computeUnderlineRect(
-            baselineY: firstBaselineY,
-            fontSize: CGFloat(meta.font_size),
-            explicitOffset: underlineOffset
-          )
-          topEdge = min(topEdge, ul.top - 1.0)
-          bottomEdge = max(bottomEdge, ul.bottom + 1.0)
-        }
-        if topEdge < 0 { padTop = max(padTop, ceil(-topEdge)) }
-        if bottomEdge > bounds.height { padBottom = max(padBottom, ceil(bottomEdge - bounds.height)) }
-      } else if (meta.text_decoration & 1) != 0 {
-        let ulFirst = BakeTextTypography.computeUnderlineRect(
-          baselineY: firstBaselineY,
-          fontSize: CGFloat(meta.font_size),
-          explicitOffset: underlineOffset
-        )
-        let topEdge = ulFirst.top - 1.0
-        if topEdge < 0 {
-          padTop = max(padTop, ceil(-topEdge))
-        }
-        let ul = BakeTextTypography.computeUnderlineRect(
-          baselineY: 0,
-          fontSize: CGFloat(meta.font_size),
-          explicitOffset: underlineOffset
-        )
-        let extraBelowBaseline = ul.bottom + 1.0
-        let lineClearance = min(CGFloat(m.descent), max(0, CGFloat(lineH) - (firstBaselineY - contentInsets.top)))
-        let clearance = lineClearance + contentInsets.bottom
-        if extraBelowBaseline > clearance {
-          padBottom = max(padBottom, ceil(extraBelowBaseline - clearance))
-        }
-      }
-    }
-
-    let forceOverlay: Bool
-    if clampedPrefix != nil {
-      forceOverlay = hasEffects
+    let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
+    let activeCTFont: CTFont = hasCustomFace
+      ? (BakeFontFaceRegistry.shared.firstAvailableFont(
+          familiesCSV: customFontFamilyCSV,
+          size: CGFloat(meta.font_size),
+          weight: meta.weight,
+          italic: meta.italic != 0,
+          synthesis: fontSynthesis,
+          fallbackFont: f as CTFont,
+          fontVariantNumeric: fontVariantNumeric
+        )?.font ?? (f as CTFont))
+      : (f as CTFont)
+    let m = BakeTextMeasure.metrics(activeCTFont, scale: scale)
+    let (firstBaselineY, lineH) = blinkFirstLineBaselineY(ctFont: activeCTFont, meta: meta, scale: scale)
+    let availW = max(0, bounds.width - contentInsets.left - contentInsets.right)
+    let isSingle: Bool
+    if rawText.utf8.contains(0x0A) {
+      isSingle = false
+    } else if lastMaxLines == 1 {
+      isSingle = true
     } else {
-      forceOverlay = hasEffects || !textShadows.isEmpty || hasCustomFace || needsCoreTextTypography
+      var probeAttrs: [NSAttributedString.Key: Any] = [.font: activeCTFont]
+      if meta.direction == 1 {
+        let ps = NSMutableParagraphStyle()
+        ps.baseWritingDirection = .rightToLeft
+        probeAttrs[.paragraphStyle] = ps
+      }
+      let probeLine = CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: probeAttrs))
+      let rawW = CGFloat(CTLineGetTypographicBounds(probeLine, nil, nil, nil))
+      let hasTracking = abs(meta.letter_spacing) > 0.01
+      let probeW = hasTracking ? max(0, rawW + CGFloat(CTLineGetGlyphCount(probeLine)) * CGFloat(meta.letter_spacing)) : rawW
+      isSingle = BakeTextLayoutLogic.isSingleLineFit(
+        hasNewline: false,
+        maxLines: lastMaxLines,
+        lineWidth: probeW,
+        availWidth: availW,
+        availHeight: bounds.height,
+        lineHeight: lineH
+      )
     }
+    let underline = (meta.text_decoration & 1) != 0 ? BakeTextTypography.computeUnderlineRect(
+      baselineY: firstBaselineY, fontSize: CGFloat(meta.font_size), explicitOffset: underlineOffset
+    ) : nil
+    if isSingle {
+      return padding.includingLine(boundsHeight: bounds.height, baseline: firstBaselineY,
+                                   ascent: m.ascent, descent: m.descent, underline: underline)
+    }
+    guard let underline else { return padding }
+    let topEdge = underline.top - 1
+    let ul = BakeTextTypography.computeUnderlineRect(
+      baselineY: 0, fontSize: CGFloat(meta.font_size), explicitOffset: underlineOffset
+    )
+    let extraBelowBaseline = ul.bottom + 1
+    let lineClearance = min(CGFloat(m.descent), max(0, CGFloat(lineH) - (firstBaselineY - contentInsets.top)))
+    let clearance = lineClearance + contentInsets.bottom
     return BakeTextOverflowPadding(
-      left: padLeft,
-      top: padTop,
-      right: padRight,
-      bottom: padBottom,
-      forceOverlay: forceOverlay
+      left: padding.left,
+      top: topEdge < 0 ? max(padding.top, ceil(-topEdge)) : padding.top,
+      right: padding.right,
+      bottom: extraBelowBaseline > clearance ? max(padding.bottom, ceil(extraBelowBaseline - clearance)) : padding.bottom,
+      forceOverlay: padding.forceOverlay
     )
   }
 

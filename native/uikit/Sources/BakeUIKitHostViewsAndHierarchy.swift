@@ -320,6 +320,7 @@ extension BakeUIKitHost {
       if !(child is BakeDecorationView) && (child.layer.zPosition < 0 || parent.bakeHasNegativeZContentSubview) {
         bakeSyncNegativeZSubviewOrder(in: parent)
       }
+      updateStickyOwners(in: child)
     }
     if !(parent is BakeText) && parent.accessibilityTraits == .staticText && parent.isAccessibilityElement {
       parent.isAccessibilityElement = false
@@ -329,13 +330,6 @@ extension BakeUIKitHost {
     }
     if let sv = findScrollView(for: child, isFixed: false) {
       sv.markContentSizeDirty()
-    }
-    if !pendingSticky.isEmpty {
-      var touched: [ObjectIdentifier: BakeScrollView] = [:]
-      flushPendingSticky(in: child, touchedScrollViews: &touched)
-      for sv in touched.values {
-        sv.applyStickyOffsets()
-      }
     }
     if let sui = portalHosts[ObjectIdentifier(parent)]?.host {
       sui.portalContentDidLayout(parent)
@@ -365,25 +359,13 @@ extension BakeUIKitHost {
       ))
       return
     }
-    let wasFixed = child.bakeIsFixedPosition
-    if let sv = findScrollView(for: child, isFixed: wasFixed) {
-      sv.setSticky(view: child, constraint: nil)
-    } else if let sv = findScrollView(for: parent, isFixed: wasFixed) {
-      sv.setSticky(view: child, constraint: nil)
-    }
-    if wasFixed {
-      child.bakeIsFixedPosition = false
-      fixedViewCount = max(0, fixedViewCount - 1)
-    }
-    child.bakeHasStickyConstraint = false
     child.bakeIsHoistedOverlay = false
     child.bakeHoistedOriginOffset = nil
-    child.bakeStickyOffset = .zero
-    pendingSticky.removeValue(forKey: ObjectIdentifier(child))
     if let superview = child.superview {
       bakeNoteRemovingSubview(child, from: superview)
     }
     child.removeFromSuperview()
+    updateStickyOwners(in: child)
     if let sui = portalHosts[ObjectIdentifier(parent)]?.host {
       sui.portalContentDidLayout(parent)
     }
@@ -407,84 +389,35 @@ extension BakeUIKitHost {
     return isFixed ? (reachedRoot ? outermost : nil) : outermost
   }
 
-  private func flushPendingSticky(in view: UIView, touchedScrollViews: inout [ObjectIdentifier: BakeScrollView]) {
-    guard !pendingSticky.isEmpty else { return }
-    let key = ObjectIdentifier(view)
-    if let pending = pendingSticky[key] {
-      let isFixed = BakeEventFlagDecoder.isFixedPosition(edgeMask: pending.edge_mask)
-      if let sv = findScrollView(for: view, isFixed: isFixed) {
-        pendingSticky.removeValue(forKey: key)
-        sv.setSticky(view: view, constraint: pending)
-        touchedScrollViews[ObjectIdentifier(sv)] = sv
-      }
+  // A move may change a fixed descendant's outermost scroll view even when
+  // its nearest scroller stays put. Keep the constraint through detachment.
+  private func updateStickyOwners(in view: UIView) {
+    guard !stickyPlacements.isEmpty else { return }
+    if let placement = stickyPlacements[ObjectIdentifier(view)] {
+      setSticky(view: view, constraint: placement.constraint)
     }
-    if pendingSticky.isEmpty { return }
-    for sub in view.subviews {
-      flushPendingSticky(in: sub, touchedScrollViews: &touchedScrollViews)
-      if pendingSticky.isEmpty { return }
-    }
+    for child in view.subviews { updateStickyOwners(in: child) }
   }
 
   func setSticky(view: UIView, constraint: bake_sticky_constraint?) {
+    let key = ObjectIdentifier(view)
+    let previous = stickyPlacements[key]?.scroll
     let wasFixed = view.bakeIsFixedPosition
-    let isNowFixed = constraint.map { BakeEventFlagDecoder.isFixedPosition(edgeMask: $0.edge_mask) } ?? false
-    let hasSticky = constraint.map { BakeEventFlagDecoder.hasStickyConstraint(edgeMask: $0.edge_mask) } ?? false
-    let targetSv: BakeScrollView? = constraint != nil ? findScrollView(for: view, isFixed: isNowFixed) : nil
-    if (constraint == nil || wasFixed != isNowFixed),
-       let prevSv = findScrollView(for: view, isFixed: wasFixed),
-       prevSv !== targetSv
-    {
-      prevSv.setSticky(view: view, constraint: nil)
-    }
-    if wasFixed != isNowFixed {
-      fixedViewCount = max(0, fixedViewCount + (isNowFixed ? 1 : -1))
-    }
-    view.bakeIsFixedPosition = isNowFixed
-    view.bakeHasStickyConstraint = hasSticky
-    if let constraint {
-      if let sv = targetSv {
-        pendingSticky.removeValue(forKey: ObjectIdentifier(view))
-        sv.setSticky(view: view, constraint: constraint)
-      } else {
-        pendingSticky[ObjectIdentifier(view)] = constraint
-      }
+    let mask = constraint?.edge_mask ?? 0
+    let fixed = BakeEventFlagDecoder.isFixedPosition(edgeMask: mask)
+    let active = BakeEventFlagDecoder.hasStickyConstraint(edgeMask: mask)
+    let scroll = active ? findScrollView(for: view, isFixed: fixed) : nil
+    if previous !== scroll { previous?.setSticky(view: view, constraint: nil) }
+    if wasFixed != fixed { fixedViewCount = max(0, fixedViewCount + (fixed ? 1 : -1)) }
+    view.bakeIsFixedPosition = fixed
+    view.bakeHasStickyConstraint = active
+    if active, let constraint {
+      stickyPlacements[key] = StickyPlacement(constraint: constraint, scroll: scroll)
+      scroll?.setSticky(view: view, constraint: constraint)
     } else {
-      pendingSticky.removeValue(forKey: ObjectIdentifier(view))
+      stickyPlacements.removeValue(forKey: key)
       view.bakeStickyOffset = .zero
     }
-  }
-
-  func setStickyForTesting(
-    view: UIView,
-    edgeMask: UInt32,
-    insetTop: Float = 0,
-    insetRight: Float = 0,
-    insetBottom: Float = 0,
-    insetLeft: Float = 0,
-    flowX: Float = 0,
-    flowY: Float = 0,
-    flowW: Float = 0,
-    flowH: Float = 0,
-    limitX: Float = 0,
-    limitY: Float = 0,
-    limitW: Float = 0,
-    limitH: Float = 0
-  ) {
-    var c = bake_sticky_constraint()
-    c.edge_mask = edgeMask
-    c.inset_top = insetTop
-    c.inset_right = insetRight
-    c.inset_bottom = insetBottom
-    c.inset_left = insetLeft
-    c.flow_x = flowX
-    c.flow_y = flowY
-    c.flow_w = flowW
-    c.flow_h = flowH
-    c.limit_x = limitX
-    c.limit_y = limitY
-    c.limit_w = limitW
-    c.limit_h = limitH
-    setSticky(view: view, constraint: edgeMask == 0 ? nil : c)
   }
 }
 #endif

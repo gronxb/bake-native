@@ -444,12 +444,6 @@ final class BakePrefetchStore {
     claimedCount = 0
   }
 
-  func shutdown() {
-    cancelAll()
-    ownedSession?.invalidateAndCancel()
-    ownedSession = nil
-  }
-
   func scheduleGraceCleanup(after seconds: TimeInterval = 3.0) {
     graceWorkItem?.cancel()
     let expectedGen = generation
@@ -463,6 +457,5 @@ final class BakePrefetchStore {
     graceWorkItem = item
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
   }
-
 }
 #endif

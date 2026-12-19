@@ -14,7 +14,6 @@
   "native/rust/crates/bake-svg/src/boxes.rs": 990,
   "native/rust/crates/bake-text-windows/src/backend.rs": 837,
   "native/rust/crates/bake-text/src/inline.rs": 913,
-  "native/uikit/Sources/SwiftUI/SUIView.swift": 865,
   "packages/cli/cli/desktop-app.ts": 1142,
   "packages/cli/src/baked-inspect.ts": 898,
   "packages/cli/src/baked-inspector-page.ts": 1195,

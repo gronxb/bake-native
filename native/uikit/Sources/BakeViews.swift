@@ -140,9 +140,6 @@ func bakeColor(_ argb: UInt32) -> UIColor {
 private var bakeFontCache: [UInt64: UIFont] = [:]
 
 @MainActor
-private var bakeFontAttrsCache: [UInt64: [NSAttributedString.Key: Any]] = [:]
-
-@MainActor
 private var bakeCTFontAttrsCache: [UInt64: CFDictionary] = [:]
 
 @MainActor
@@ -163,7 +160,6 @@ enum BakeFontRegistry {
 
   private static func invalidateCaches() {
     bakeFontCache.removeAll(keepingCapacity: true)
-    bakeFontAttrsCache.removeAll(keepingCapacity: true)
     bakeCTFontAttrsCache.removeAll(keepingCapacity: true)
   }
 }
@@ -233,28 +229,6 @@ func bakeFont(
   }
   bakeFontCache[key] = resolved
   return resolved
-}
-
-@MainActor
-@inline(__always)
-func bakeFontAttrs(
-  size: CGFloat,
-  weight: UInt16,
-  italic: Bool = false,
-  fontVariantNumeric: UInt8 = 0
-) -> (UIFont, [NSAttributedString.Key: Any]) {
-  let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
-  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
-  let font = bakeFont(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
-  if let attrs = bakeFontAttrsCache[key] {
-    return (font, attrs)
-  }
-  let attrs: [NSAttributedString.Key: Any] = [.font: font]
-  if bakeFontAttrsCache.count >= 512 {
-    bakeFontAttrsCache.removeAll(keepingCapacity: true)
-  }
-  bakeFontAttrsCache[key] = attrs
-  return (font, attrs)
 }
 
 @MainActor
