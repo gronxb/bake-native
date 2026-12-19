@@ -158,7 +158,7 @@ extension BakeNativeRootView {
     createDocument()
     if hasExplicitSafeAreaInsets, let doc {
       let insets = lastReportedCssSafeInsets
-      bake_vnext_doc_set_root_insets(doc, Float(insets.top), Float(insets.right), Float(insets.bottom), Float(insets.left))
+      bake_native_doc_set_root_insets(doc, Float(insets.top), Float(insets.right), Float(insets.bottom), Float(insets.left))
     } else {
       lastReportedCssSafeInsets = .zero
     }

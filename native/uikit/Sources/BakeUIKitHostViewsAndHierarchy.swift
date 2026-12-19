@@ -176,17 +176,17 @@ extension BakeUIKitHost {
     if let cached = viewToNode[key] {
       return cached
     }
-    guard !applyingPatch, let doc = docPtr, let root = bake_vnext_doc_root(doc) else { return nil }
+    guard !applyingPatch, let doc = docPtr, let root = bake_native_doc_root(doc) else { return nil }
     var stack: [OpaquePointer] = [root]
     while let node = stack.popLast() {
-      if let ptr = bake_vnext_node_view(node), bakeMountedView(ptr) === view {
+      if let ptr = bake_native_node_view(node), bakeMountedView(ptr) === view {
         viewToNode[key] = node
         return node
       }
-      var child = bake_vnext_node_first_child(node)
+      var child = bake_native_node_first_child(node)
       while let c = child {
         stack.append(c)
-        child = bake_vnext_node_next_sibling(c)
+        child = bake_native_node_next_sibling(c)
       }
     }
     return nil
@@ -252,7 +252,7 @@ extension BakeUIKitHost {
   }
 
   /// Applies queued intrinsic-size and portal-width updates onto their Rust nodes.
-  /// Called synchronously after `bake_vnext_doc_commit` returns (outside Rust's mutable borrow) so
+  /// Called synchronously after `bake_native_doc_commit` returns (outside Rust's mutable borrow) so
   /// SwiftUI hosts and `<BakeView>` portals settle on frame 1 without an async layout jump.
   func flushPendingLayoutUpdates() -> Bool {
     guard !pendingIntrinsicSizes.isEmpty || !pendingPortalWidths.isEmpty else { return false }
@@ -263,13 +263,13 @@ extension BakeUIKitHost {
     var applied = false
     for (_, entry) in intrinsics {
       guard let view = entry.box.view, let node = findNode(for: view) else { continue }
-      bake_vnext_node_set_intrinsic_size(node, Float(entry.size.width), Float(entry.size.height))
+      bake_native_node_set_intrinsic_size(node, Float(entry.size.width), Float(entry.size.height))
       applied = true
     }
     if let key = Self.widthStyleKey {
       for (_, entry) in widths {
         guard let view = entry.box.view, let node = findNode(for: view) else { continue }
-        bake_vnext_node_set_style(node, key, Double(entry.width), UInt8(BAKE_UNIT_POINT))
+        bake_native_node_set_style(node, key, Double(entry.width), UInt8(BAKE_UNIT_POINT))
         applied = true
       }
     }

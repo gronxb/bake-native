@@ -154,13 +154,13 @@ extension BakeUIKitHost {
   // Generic controls without a creation subtype need a document lookup after commit.
   // Copy the borrowed value before leaving the patch callback.
   func queueControl(_ control: BakeControlContainer, patch: BakeControlPatch) {
-    let value = BakeVNextPayloads.string(patch.value_ptr, patch.value_len)
+    let value = BakeHostPayloads.string(patch.value_ptr, patch.value_len)
     let disabled = patch.disabled != 0
     let checked = patch.checked != 0
     let numeric = patch.numeric_value
     enqueueCommand { [weak self, weak control] in
       guard let self, let control, let node = self.findNode(for: control) else { return }
-      let kind = bake_vnext_node_control_kind(node)
+      let kind = bake_native_node_control_kind(node)
       guard kind != 0 else { return }
       control.applyControl(kind: kind, value: value, checked: checked, disabled: disabled, numericValue: numeric)
     }
@@ -191,12 +191,12 @@ extension BakeUIKitHost {
     pendingBindings.removeAll(keepingCapacity: true)
     guard let doc = docPtr else { return }
     for (_, (box, id, mask)) in bindings {
-      guard let original = box.view, let node = bake_vnext_doc_node_by_id(doc, UInt64(id)),
-            let ptr = bake_vnext_node_view(node) else { continue }
+      guard let original = box.view, let node = bake_native_doc_node_by_id(doc, UInt64(id)),
+            let ptr = bake_native_node_view(node) else { continue }
       let view = bakeMountedView(ptr)
-      guard view === original || (original as? BakeVNextLeaf)?.mounted === view else { continue }
+      guard view === original || (original as? BakeHostLeaf)?.mounted === view else { continue }
       setHandlers(view: view, node: node, mask: mask)
-      if view is BakeVNextInput || view is UISwitch || view is BakeVNextSlider
+      if view is BakeHostInput || view is UISwitch || view is BakeHostSlider
           || view is UIDatePicker || view is UIColorWell {
         nativeHost.bind(view, id: id, mask: mask)
       }

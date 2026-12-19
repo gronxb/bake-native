@@ -63,7 +63,7 @@ final class HostFontMetricsTests: XCTestCase {
     BakeFontRegistry.setDefaultFamily(nil)
   }
 
-  func testVNextLayoutAlignsCustomAndDefaultBaselinesAndMeasuresTabularDigits() throws {
+  func testNativeLayoutAlignsCustomAndDefaultBaselinesAndMeasuresTabularDigits() throws {
     BakeFontRegistry.setDefaultFamily(nil)
     let registry = BakeFontFaceRegistry.shared
     registry.registerRules([BakeFontFaceRule(
@@ -75,26 +75,26 @@ final class HostFontMetricsTests: XCTestCase {
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.doc)
     root.host.textScale = 1
-    bake_vnext_doc_set_environment(doc, 0, 1, 0, "en", 2)
+    bake_native_doc_set_environment(doc, 0, 1, 0, "en", 2)
     let css = """
       div { display:flex; align-items:baseline }
       span { font-family:MissingProbe; font-size:12px; font-variant-numeric:tabular-nums }
       .custom { font-family:Probe; font-size:20px }
       """
-    XCTAssertEqual(bake_vnext_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
-    let row = try XCTUnwrap(bake_vnext_node_create(doc, 11))
-    let custom = try XCTUnwrap(bake_vnext_node_create(doc, 37))
-    let small = try XCTUnwrap(bake_vnext_node_create(doc, 37))
-    bake_vnext_node_set_attr(custom, "class", 5, "custom", 6)
-    bake_vnext_node_insert(bake_vnext_doc_root(doc), row, nil)
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    let row = try XCTUnwrap(bake_native_node_create(doc, 11))
+    let custom = try XCTUnwrap(bake_native_node_create(doc, 37))
+    let small = try XCTUnwrap(bake_native_node_create(doc, 37))
+    bake_native_node_set_attr(custom, "class", 5, "custom", 6)
+    bake_native_node_insert(bake_native_doc_root(doc), row, nil)
     for node in [custom, small] {
-      bake_vnext_node_set_text(node, "1234", 4)
-      bake_vnext_node_insert(row, node, nil)
+      bake_native_node_set_text(node, "1234", 4)
+      bake_native_node_insert(row, node, nil)
     }
-    _ = bake_vnext_doc_commit(doc, 320, 480)
+    _ = bake_native_doc_commit(doc, 320, 480)
     var a = bake_frame(), b = bake_frame()
-    bake_vnext_node_get_rect(custom, &a)
-    bake_vnext_node_get_rect(small, &b)
+    bake_native_node_get_rect(custom, &a)
+    bake_native_node_get_rect(small, &b)
     // Chromium at 1x, from the same reference measurements as testMetricsMatchChromium.
     XCTAssertEqual(a.h, 29, accuracy: 0.01)
     let fallback = BakeTextMeasure.metrics(bakeFont(size: 12, weight: 400) as CTFont, scale: 1)

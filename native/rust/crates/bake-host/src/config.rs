@@ -22,7 +22,7 @@ pub trait NativeHostConfig {
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
     fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;
 
-    /// Transitional access to optional callbacks outside the vNext ABI.
+    /// Transitional access to optional callbacks outside the native ABI.
     fn legacy_callbacks(&self) -> Option<&dyn std::any::Any> {
         None
     }

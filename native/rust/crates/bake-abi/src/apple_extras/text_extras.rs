@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn sync_forwards_inherited_and_direct_font_variant_numeric_for_input_and_textarea() {
-        use bake_core::doc::VNextDoc;
+        use bake_core::doc::NativeDoc;
         use bake_core::tags::Tag;
         use bake_host::CHostVTable;
 
@@ -374,7 +374,7 @@ mod tests {
         host.create_view = Some(create_view);
         host.release_view = Some(release_view);
         let root_sentinel = Box::into_raw(Box::new(0u8)) as *mut c_void;
-        let mut doc = VNextDoc::new_with_host(host, root_sentinel);
+        let mut doc = NativeDoc::new_with_host(host, root_sentinel);
         unsafe {
             doc.load_stylesheet(
                 ".wrap { font-variant-numeric: tabular-nums; } \

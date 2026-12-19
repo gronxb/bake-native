@@ -77,7 +77,7 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
 }
 
 extension BakeNativeRootView {
-  /// Coordinate spaces of bake_vnext_doc_set_touch_active. Zero ends the contact.
+  /// Coordinate spaces of bake_native_doc_set_touch_active. Zero ends the contact.
   enum PressSurface: UInt8 { case page = 1, modal = 2, sheet = 3 }
 
   func observeActivePress(in container: UIView, surface: PressSurface) {
@@ -111,8 +111,8 @@ extension BakeNativeRootView {
 
   private func updateActivePress(at point: CGPoint, surface: UInt8) {
     guard let doc else { return }
-    guard bake_vnext_doc_set_touch_active(doc, Float(point.x), Float(point.y), surface) != 0 else { return }
-    bake_vnext_doc_commit_current(doc, nil)
+    guard bake_native_doc_set_touch_active(doc, Float(point.x), Float(point.y), surface) != 0 else { return }
+    bake_native_doc_commit_current(doc, nil)
     settlePendingLayoutUpdates(doc: doc)
     updateMotionLink()
     schedulePostCommitChromeSync()

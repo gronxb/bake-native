@@ -3,7 +3,7 @@ import { NativeModuleRegistry } from '@bake-native/octane';
 
 // Standard form controls. The browser draws its own control on web; iOS and macOS draw the
 // system control (UISwitch / NSSwitch, UISlider / NSSlider, a pop-up menu, date pickers, a
-// color well). `accent-color` tints them on every target.
+// color well). `accent-color` tints browser controls. Native controls use the system tint.
 // Every initial value is a constant: the first screen is baked at build time.
 const SIZES = [
   { value: 's', label: 'Small' },
@@ -31,6 +31,8 @@ export function Controls() @{
   const [day, setDay] = useState('2026-12-24');
   const [time, setTime] = useState('09:30');
   const [accent, setAccent] = useState('#ff415a');
+  const [renderingOpen, setRenderingOpen] = useState(false);
+  const [startupOpen, setStartupOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [rating, setRating] = useState(4);
   const [notes, setNotes] = useState('');
@@ -58,6 +60,7 @@ export function Controls() @{
       }
       .setting {
         display: flex;
+        flex-direction: row;
         align-items: center;
         justify-content: space-between;
         gap: var(--space-2);
@@ -95,6 +98,7 @@ export function Controls() @{
       }
       .setting-row {
         display: flex;
+        flex-direction: row;
         align-items: center;
         justify-content: space-between;
       }
@@ -124,6 +128,7 @@ export function Controls() @{
       }
       .faq-q {
         display: flex;
+        flex-direction: row;
         justify-content: space-between;
         gap: var(--space-2);
         font-size: var(--text-md);
@@ -136,14 +141,10 @@ export function Controls() @{
         font-size: var(--text-sm);
         line-height: 20px;
       }
-      .chev-open {
-        display: none;
-      }
-      details[open] > summary .chev-open {
-        display: inline;
-      }
-      details[open] > summary .chev-closed {
-        display: none;
+      @supports not (-bake-native: true) {
+        .controls-demo {
+          accent-color: var(--control-accent);
+        }
       }
       .sheet-title {
         margin: 0 0 var(--space-half);
@@ -159,6 +160,7 @@ export function Controls() @{
       }
       .sheet-row {
         display: flex;
+        flex-direction: row;
         align-items: center;
         justify-content: space-between;
         gap: var(--space-2);
@@ -166,9 +168,10 @@ export function Controls() @{
       }
       .sheet-actions {
         display: flex;
+        flex-direction: row;
         gap: var(--space-1);
       }
-      .sheet-actions .btn {
+      .sheet-action {
         flex: 1;
       }
       .value {
@@ -178,7 +181,7 @@ export function Controls() @{
         line-height: 20px;
       }
     </style>
-    <main class="demo" style={{ 'accent-color': accent }}>
+    <main class="demo controls-demo" style={{ '--control-accent': accent }}>
       <div class="demo-heading">
         <h2 class="demo-title">Controls</h2>
         <p class="demo-sub">
@@ -316,19 +319,29 @@ export function Controls() @{
       <section class="section">
         <p class="eyebrow">Disclosure</p>
         <div class="card">
-          <details class="faq faq-first">
-            <summary class="faq-q">
+          <details class="faq faq-first" open={renderingOpen}>
+            <summary
+              class="faq-q"
+              onClick={(e) => {
+                e.preventDefault();
+                setRenderingOpen(!renderingOpen);
+              }}
+            >
               <span>What draws these controls?</span>
-              <span class="chev-closed">+</span>
-              <span class="chev-open">−</span>
+              <span>{renderingOpen ? '−' : '+'}</span>
             </summary>
             <p class="faq-a">On iOS and macOS, SwiftUI. In your browser, the browser. The markup is the same.</p>
           </details>
-          <details class="faq">
-            <summary class="faq-q">
+          <details class="faq" open={startupOpen}>
+            <summary
+              class="faq-q"
+              onClick={(e) => {
+                e.preventDefault();
+                setStartupOpen(!startupOpen);
+              }}
+            >
               <span>Does the first screen wait for JavaScript?</span>
-              <span class="chev-closed">+</span>
-              <span class="chev-open">−</span>
+              <span>{startupOpen ? '−' : '+'}</span>
             </summary>
             <p class="faq-a">No. It is baked at build time and drawn before Hermes starts.</p>
           </details>
@@ -360,8 +373,8 @@ export function Controls() @{
           />
         </div>
         <div class="sheet-actions">
-          <button class="btn" onClick={() => setSheet(false)}>Close</button>
-          <button class="btn btn-primary" onClick={() => setSheet(false)}>Done</button>
+          <button class="btn sheet-action" onClick={() => setSheet(false)}>Close</button>
+          <button class="btn btn-primary sheet-action" onClick={() => setSheet(false)}>Done</button>
         </div>
       </dialog>
     </main>

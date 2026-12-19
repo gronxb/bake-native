@@ -1,0 +1,357 @@
+#ifndef BAKE_NATIVE_HOST_H
+#define BAKE_NATIVE_HOST_H
+
+#include "bake_core.h"
+#include "bake_jsi_c.h"
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Mirrors bake-host. Payload pointers and their nested slices are borrowed only
+ * during the callback. Strings are UTF-8, with byte lengths and no terminator. */
+typedef uint8_t BakeHostNodeKind;
+#define BAKE_HOST_VIEW 0u
+#define BAKE_HOST_TEXT 1u
+#define BAKE_HOST_IMAGE 2u
+#define BAKE_HOST_SCROLL_VIEW 3u
+#define BAKE_HOST_LIST 4u
+#define BAKE_HOST_TEXT_INPUT 5u
+#define BAKE_HOST_SWITCH 6u
+#define BAKE_HOST_SLIDER 7u
+#define BAKE_HOST_ACTIVITY_INDICATOR 8u
+#define BAKE_HOST_MODAL 9u
+#define BAKE_HOST_SVG 10u
+#define BAKE_HOST_WEB_VIEW 11u
+#define BAKE_HOST_CUSTOM 12u
+#define BAKE_HOST_ROOT 13u
+
+typedef bake_transform2d BakeTransform2D;
+typedef bake_shadow_spec BakeShadowSpec;
+typedef bake_gradient_spec BakeGradientSpec;
+typedef bake_sticky_constraint BakeStickyConstraint;
+
+typedef struct BakeHostSize {
+  float width, height;
+} BakeHostSize;
+
+typedef struct BakeResolvedVisual {
+  uint32_t bg_argb;
+  float radius[4];
+  uint8_t border_curve;
+  float border_width, border_widths[4];
+  uint32_t border_argb, border_colors[4];
+  uint8_t border_style;
+  float opacity;
+  BakeShadowSpec shadow;
+  BakeGradientSpec gradient;
+  bool overflow_clip;
+  int32_t z_index;
+  float filter_blur, backdrop_blur;
+  uint8_t background_clip;
+} BakeResolvedVisual;
+
+typedef struct BakeResolvedTextRun {
+  const uint8_t *text_ptr;
+  size_t text_len;
+  const uint8_t *font_family_ptr;
+  size_t font_family_len;
+  uint32_t argb;
+  float font_size;
+  uint16_t weight;
+  uint8_t italic, text_decoration;
+  float letter_spacing, line_height;
+} BakeResolvedTextRun;
+
+typedef struct BakeResolvedTextRuns {
+  const BakeResolvedTextRun *runs_ptr;
+  size_t runs_len;
+  uint8_t max_lines, text_align, text_overflow, direction, text_transform;
+  float insets[4];
+} BakeResolvedTextRuns;
+
+typedef struct BakeResolvedImage {
+  const uint8_t *src_ptr;
+  size_t src_len;
+  uint8_t object_fit;
+  float pos_x_pct, pos_x_px, pos_y_pct, pos_y_px;
+  float insets[4];
+} BakeResolvedImage;
+
+typedef uint8_t BakeControlKind;
+#define BAKE_HOST_CONTROL_NONE 0u
+#define BAKE_HOST_CONTROL_TEXT_INPUT 1u
+#define BAKE_HOST_CONTROL_SWITCH 2u
+#define BAKE_HOST_CONTROL_SLIDER 3u
+#define BAKE_HOST_CONTROL_ACTIVITY_INDICATOR 4u
+#define BAKE_HOST_CONTROL_MODAL 5u
+
+typedef struct BakeControlPatch {
+  BakeControlKind kind;
+  const uint8_t *value_ptr;
+  size_t value_len;
+  const uint8_t *placeholder_ptr;
+  size_t placeholder_len;
+  uint32_t placeholder_argb;
+  uint8_t checked, disabled, read_only, secure, multiline;
+  double numeric_value, min, max, step;
+} BakeControlPatch;
+
+typedef struct BakeCustomPayload {
+  uint32_t custom_type_id;
+  const uint8_t *utf8_ptr;
+  size_t utf8_len;
+  const float *floats_ptr;
+  size_t floats_len;
+  uint32_t accent_argb;
+} BakeCustomPayload;
+
+typedef struct BakeListConfig {
+  uint32_t item_count;
+  float item_height;
+  uint8_t horizontal;
+  uint32_t flags;
+} BakeListConfig;
+
+typedef struct BakeResolvedA11y {
+  uint8_t role, heading_level;
+  uint32_t flags;
+  const uint8_t *label_ptr;
+  size_t label_len;
+  const uint8_t *value_ptr;
+  size_t value_len;
+  const uint8_t *test_id_ptr;
+  size_t test_id_len;
+  const uint8_t *hint_ptr;
+  size_t hint_len;
+} BakeResolvedA11y;
+
+typedef struct BakeTextMeasureReq {
+  const uint8_t *text_ptr;
+  size_t text_len;
+  const uint8_t *font_family_ptr;
+  size_t font_family_len;
+  float font_size;
+  uint16_t weight;
+  uint8_t italic, max_lines;
+  float max_width, letter_spacing, line_height;
+} BakeTextMeasureReq;
+
+typedef struct BakeHttpReq {
+  uint64_t request_id;
+  const uint8_t *method_ptr;
+  size_t method_len;
+  const uint8_t *url_ptr;
+  size_t url_len;
+  const uint8_t *headers_json_ptr;
+  size_t headers_json_len;
+  const uint8_t *body_ptr;
+  size_t body_len;
+  uint32_t timeout_ms;
+  uint8_t allow_http;
+} BakeHttpReq;
+
+typedef struct BakeModuleCall {
+  uint64_t call_id;
+  const uint8_t *module_ptr;
+  size_t module_len;
+  const uint8_t *method_ptr;
+  size_t method_len;
+  const uint8_t *args_json_ptr;
+  size_t args_json_len;
+} BakeModuleCall;
+
+typedef struct BakeCHostVTable {
+  void *ctx;
+  void *(*create_view)(void *, BakeHostNodeKind, uint32_t custom_type);
+  void (*release_view)(void *, void *);
+  void (*insert_child)(void *, void *parent, void *child, uint32_t index);
+  void (*remove_child)(void *, void *parent, void *child);
+  void (*set_frame)(void *, void *, float x, float y, float w, float h);
+  void (*set_visual)(void *, void *, const BakeResolvedVisual *);
+  void (*set_transform)(void *, void *, const BakeTransform2D *, float ox, float oy);
+  void (*set_text)(void *, void *, const BakeResolvedTextRuns *);
+  void (*set_image)(void *, void *, const BakeResolvedImage *);
+  void (*set_control)(void *, void *, const BakeControlPatch *);
+  void (*set_custom)(void *, void *, const BakeCustomPayload *);
+  void (*set_sticky)(void *, void *, const BakeStickyConstraint *); /* NULL clears */
+  void (*set_scroll_to)(void *, void *, float x, float y, uint8_t animated);
+  void (*set_transform_direct)(void *, void *, const BakeTransform2D *, float ox, float oy);
+  void (*set_opacity_direct)(void *, void *, float opacity);
+  void (*set_list_config)(void *, void *, const BakeListConfig *);
+  void (*list_scroll_to)(void *, void *, float offset, uint8_t animated);
+  void (*set_handlers)(void *, void *, uintptr_t node_id, uint32_t mask);
+  void (*set_a11y)(void *, void *, const BakeResolvedA11y *);
+  void (*set_focus)(void *, void *, uint8_t focused);
+  void (*on_commit_end)(void *);
+  BakeHostSize (*measure_text)(void *, const BakeTextMeasureReq *);
+  void (*request_frame)(void *);
+  void (*start_http)(void *, const BakeHttpReq *);
+  void (*invoke_module)(void *, const BakeModuleCall *);
+} BakeCHostVTable;
+
+/* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed
+ * root view alive through free. Use nodes only with their owning native doc,
+ * never with legacy bake_node_* functions. Origins are percentages. */
+typedef struct BakeNativeDoc BakeNativeDoc;
+BakeNativeDoc *bake_native_doc_new(const BakeCHostVTable *, void *root_view);
+void bake_native_doc_free(BakeNativeDoc *);
+/* Available with the hermes feature. Free the runtime before freeing its document. */
+bake_jsi_runtime *bake_native_jsi_runtime_new(BakeNativeDoc *, const bake_jsi_env_c *,
+                                            float viewport_w, float viewport_h, float dpr);
+bake_node *bake_native_doc_root(BakeNativeDoc *);
+/* Use the full generational ID supplied to set_handlers. The result is borrowed
+ * until removal or doc_free. Unknown and expired IDs return NULL. */
+bake_node *bake_native_doc_node_by_id(BakeNativeDoc *, uint64_t id);
+bake_commit_stats bake_native_doc_commit(BakeNativeDoc *, float w, float h);
+int32_t bake_native_doc_load_baked(BakeNativeDoc *, const uint8_t *, size_t);
+void bake_native_doc_set_environment(BakeNativeDoc *, uint8_t dark, float dpr, uint8_t rtl,
+                                    const char *locale, size_t locale_len);
+/* Separate from BakeCHostVTable.ctx. Keep ctx and callbacks live through replacement
+ * or free. Copy borrowed inputs and dispatch motion events only after tick returns. */
+typedef uint8_t (*BakeNativeFontMetrics)(void *, float, uint16_t, float *, float *, float *);
+typedef void (*BakeNativeMotionEnd)(void *, bake_node *, uint8_t, const uint8_t *, size_t, double);
+typedef void (*BakeNativeBackgroundImage)(void *, void *, const uint8_t *, size_t, const bake_bg_image_spec *);
+void bake_native_doc_set_hooks(BakeNativeDoc *, void *ctx, BakeNativeFontMetrics,
+                              BakeNativeMotionEnd, BakeNativeBackgroundImage);
+void bake_native_doc_invalidate_font_metrics(BakeNativeDoc *);
+void bake_native_node_set_transform_direct(BakeNativeDoc *, bake_node *, const BakeTransform2D *,
+                                          float ox, float oy);
+void bake_native_node_set_opacity_direct(BakeNativeDoc *, bake_node *, float opacity);
+void bake_native_node_list_scroll_to(BakeNativeDoc *, bake_node *, float offset, uint8_t animated);
+/* Enqueue feedback until the current Rust call returns. Viewport dimensions
+ * come from layout. Report the offset and virtual content extent separately. */
+void bake_native_doc_set_scroll_offset(BakeNativeDoc *, bake_node *, float x, float y);
+void bake_native_doc_set_list_content_size(BakeNativeDoc *, bake_node *list, float width, float height);
+/* slot_view is the native child view handle. A negative row unbinds it. */
+void bake_native_doc_set_list_slot_layout(BakeNativeDoc *, bake_node *list, void *slot_view,
+                                         int32_t row, float x, float y);
+
+/* Use only nodes borrowed from this document. Free returned strings with bake_core_string_free. */
+void bake_native_doc_set_canvas_presenter(BakeNativeDoc *doc, void (*present)(void *, void *, uint32_t, uint32_t, const uint8_t *));
+int      bake_native_doc_load_baked_with_params(BakeNativeDoc *doc, const uint8_t *bytes, size_t len,
+                                                 uint64_t expected_hbc_identity,
+                                                 const char *params_utf8, size_t params_len);
+void     bake_native_doc_set_viewport(BakeNativeDoc *doc, float w, float h);
+void     bake_native_doc_set_root_insets(BakeNativeDoc *doc, float top, float right, float bottom, float left);
+void     bake_native_doc_set_font_scale(BakeNativeDoc *doc, float font_scale);
+void     bake_native_doc_commit_current(BakeNativeDoc *doc, bake_commit_stats *out);
+uint32_t bake_native_doc_drain_release_queue(BakeNativeDoc *doc);
+void     bake_native_doc_set_external_chrome(BakeNativeDoc *doc, uint8_t external_header, uint8_t external_tabbar);
+int      bake_native_doc_set_stylesheet(BakeNativeDoc *doc, const char *key, size_t key_len,
+                                 const char *css, size_t css_len);
+uint8_t bake_native_doc_set_touch_active(BakeNativeDoc *doc, float x, float y, uint8_t surface);
+uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
+void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
+void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);
+uint8_t  bake_native_doc_dismiss_top_overlay(BakeNativeDoc *doc);
+bake_node *bake_native_node_create(BakeNativeDoc *doc, uint32_t kind);
+void     bake_native_node_set_style(bake_node *node, uint16_t key, double value, uint8_t unit);
+void     bake_native_node_set_intrinsic_size(bake_node *node, float w, float h);
+void     bake_native_node_set_text(bake_node *node, const char *text, size_t len);
+void     bake_native_node_set_attr(bake_node *node, const char *name, size_t name_len,
+                                  const char *value, size_t value_len);
+void     bake_native_node_remove(bake_node *parent, bake_node *child);
+void     bake_native_node_set_handlers(bake_node *node, uint32_t mask);
+void     bake_native_node_hide_overlay(bake_node *node);
+void     bake_native_node_insert(bake_node *parent, bake_node *child, bake_node *before);
+uint32_t bake_native_doc_live_node_count(const BakeNativeDoc *doc);
+void    *bake_native_doc_view_by_id(const BakeNativeDoc *doc, const char *id_utf8, size_t id_len);
+bake_node *bake_native_doc_hit_test(const BakeNativeDoc *doc, float x, float y);
+uint8_t  bake_native_doc_has_active_motion(const BakeNativeDoc *doc);
+uint32_t bake_native_doc_root_bg_argb(const BakeNativeDoc *doc);
+uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
+uint32_t bake_native_doc_overlay_backdrop_argb(const BakeNativeDoc *doc);
+void    *bake_native_doc_top_overlay_view(const BakeNativeDoc *doc);
+uint8_t  bake_native_doc_has_modal(const BakeNativeDoc *doc);
+void    *bake_native_doc_top_modal_view(const BakeNativeDoc *doc);
+uint8_t  bake_native_doc_top_overlay_is_modal(const BakeNativeDoc *doc);
+bake_node *bake_native_doc_light_dismiss_target(const BakeNativeDoc *doc, const bake_node *hit);
+void    *bake_native_doc_open_sheet_view(const BakeNativeDoc *doc);
+float    bake_native_node_content_height(const BakeNativeDoc *doc);
+uint32_t bake_native_node_list_flags(const bake_node *node);
+void     bake_native_node_get_rect(const bake_node *node, bake_frame *out);
+void     bake_native_node_get_scroll_size(const bake_node *node, bake_frame *out);
+char       *bake_native_doc_layout_dump_json(BakeNativeDoc *doc);
+char       *bake_native_doc_a11y_json(const BakeNativeDoc *doc);
+char       *bake_native_node_a11y_error_message(const bake_node *node);
+uint8_t bake_native_node_control_kind(const bake_node *node);
+uint32_t bake_native_node_view_kind(const bake_node *node);
+void    *bake_native_node_view(const bake_node *node);
+bake_node *bake_native_node_first_child(const bake_node *node);
+bake_node *bake_native_node_next_sibling(const bake_node *node);
+
+/// Returns the mounted host `UIView *` for a `node_ptr` reported in `bake_native_doc_layout_dump_json`.
+void *bake_native_doc_node_view(const BakeNativeDoc *doc, uintptr_t node_ptr);
+
+/// Reads optional `<bake-list>` prepend and scroll-to-index command attributes.
+void bake_native_node_list_commands(
+    const bake_node *list,
+    uint32_t *out_prepend_seq,
+    uint32_t *out_prepend_delta,
+    uint32_t *out_scroll_seq,
+    uint32_t *out_scroll_index,
+    uint8_t *out_scroll_animated);
+
+/* The store copies all inputs. Callbacks are synchronous, non-reentrant, and
+ * borrow their data until return. Serialize access and invalidate before free
+ * to abort active transports and notify attached streams. */
+typedef struct BakePrefetchStoreHandle BakePrefetchStoreHandle;
+typedef struct BakePrefetchBytes {
+  const uint8_t *ptr;
+  size_t len;
+} BakePrefetchBytes;
+typedef struct BakePrefetchHeader {
+  BakePrefetchBytes name, value;
+} BakePrefetchHeader;
+typedef struct BakePrefetchHeaders {
+  const BakePrefetchHeader *ptr;
+  size_t len;
+} BakePrefetchHeaders;
+typedef struct BakePrefetchRequest {
+  BakePrefetchBytes method, canonical_url, credentials, body;
+  BakePrefetchHeaders declared, injected, refreshed;
+  uint64_t ttl_ms;
+} BakePrefetchRequest;
+typedef struct BakePrefetchHead {
+  int32_t status;
+  BakePrefetchHeaders headers;
+  BakePrefetchBytes final_url;
+  uint8_t redirected;
+} BakePrefetchHead;
+typedef struct BakePrefetchCallbacks {
+  void *ctx;
+  void (*head)(void *, uint32_t stream, const BakePrefetchHead *);
+  void (*chunk)(void *, uint32_t stream, BakePrefetchBytes);
+  void (*end)(void *, uint32_t stream);
+  void (*error)(void *, uint32_t stream, BakePrefetchBytes);
+  void (*abort)(void *, uint64_t id);
+} BakePrefetchCallbacks;
+
+BakePrefetchStoreHandle *bake_prefetch_store_new(const BakePrefetchCallbacks *);
+void bake_prefetch_store_free(BakePrefetchStoreHandle *);
+/* Returns a transport ID or zero for invalid input. */
+uint64_t bake_prefetch_store_start(BakePrefetchStoreHandle *, const BakePrefetchRequest *);
+/* Returns 1 if the transport accepted the replacement headers, otherwise 0. */
+uint8_t bake_prefetch_store_set_refreshed_headers(BakePrefetchStoreHandle *, uint64_t transport_id,
+                                                 const BakePrefetchHeader *, size_t);
+/* 0 miss, 1 replayed, 2 attached. Supply the requesting stream's headers in declared. */
+uint8_t bake_prefetch_store_claim(BakePrefetchStoreHandle *, const BakePrefetchRequest *, uint32_t stream);
+/* Same result, and sets transport to the attached task ID or zero. */
+uint8_t bake_prefetch_store_claim_transport(BakePrefetchStoreHandle *, const BakePrefetchRequest *,
+                                            uint32_t stream, uint64_t *transport);
+/* Returns the transport ID to cancel, or zero. */
+uint64_t bake_prefetch_store_cancel_stream(BakePrefetchStoreHandle *, uint32_t stream);
+void bake_prefetch_store_on_head(BakePrefetchStoreHandle *, uint64_t, const BakePrefetchHead *);
+void bake_prefetch_store_on_chunk(BakePrefetchStoreHandle *, uint64_t, const uint8_t *, size_t);
+void bake_prefetch_store_on_complete(BakePrefetchStoreHandle *, uint64_t);
+void bake_prefetch_store_on_error(BakePrefetchStoreHandle *, uint64_t, BakePrefetchBytes);
+/* Drops completed buffers and calls abort only for unfinished unclaimed requests. */
+void bake_prefetch_store_discard_unclaimed(BakePrefetchStoreHandle *);
+void bake_prefetch_store_invalidate_all(BakePrefetchStoreHandle *);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

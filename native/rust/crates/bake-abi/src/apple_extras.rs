@@ -16,7 +16,7 @@ mod text_extras;
 use std::ffi::c_void;
 use std::os::raw::c_char;
 
-use bake_core::doc::VNextDoc as Doc;
+use bake_core::doc::NativeDoc as Doc;
 
 use cache::{doc_caches, release_doc_cache};
 use effects::{resolve_effective_dpr, sync_backdrop_blur, walk_css_extras};
@@ -112,10 +112,10 @@ pub type BakeAppleMaskCb =
     unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, spec: *const BakeAppleMaskSpec);
 
 /// # Safety
-/// Use a live vNext document and its borrowed nodes or null, serialized without
+/// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_vnext_doc_install_styled_text(
+pub unsafe extern "C" fn bake_native_doc_install_styled_text(
     doc: *mut Doc,
     measure_fn: Option<BakeAppleStyledMeasureFn>,
     metrics_fn: Option<BakeAppleStyledMetricsFn>,
@@ -124,10 +124,10 @@ pub unsafe extern "C" fn bake_vnext_doc_install_styled_text(
 }
 
 /// # Safety
-/// Use a live vNext document and its borrowed nodes or null, serialized without
+/// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_vnext_doc_sync_css_extras(
+pub unsafe extern "C" fn bake_native_doc_sync_css_extras(
     doc: *const Doc,
     ctx: *mut c_void,
     dpr: f32,
@@ -158,10 +158,10 @@ pub unsafe extern "C" fn bake_vnext_doc_sync_css_extras(
 }
 
 /// # Safety
-/// Use a live vNext document and its borrowed nodes or null, serialized without
+/// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_vnext_doc_sync_backdrop_blur(
+pub unsafe extern "C" fn bake_native_doc_sync_backdrop_blur(
     doc: *const Doc,
     ctx: *mut c_void,
     on_backdrop_blur: Option<BakeAppleBackdropBlurCb>,
@@ -180,10 +180,10 @@ pub unsafe extern "C" fn bake_vnext_doc_sync_backdrop_blur(
 }
 
 /// # Safety
-/// Use a live vNext document and its borrowed nodes or null, serialized without
+/// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_vnext_doc_sync_masks(
+pub unsafe extern "C" fn bake_native_doc_sync_masks(
     doc: *const Doc,
     ctx: *mut c_void,
     dpr: f32,
@@ -204,10 +204,10 @@ pub unsafe extern "C" fn bake_vnext_doc_sync_masks(
 }
 
 /// # Safety
-/// Use a live vNext document and its borrowed nodes or null, serialized without
+/// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_vnext_doc_release_extras(doc: *const Doc) {
+pub unsafe extern "C" fn bake_native_doc_release_extras(doc: *const Doc) {
     if doc.is_null() {
         return;
     }

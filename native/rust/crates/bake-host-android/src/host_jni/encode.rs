@@ -266,7 +266,7 @@ pub(super) fn format_jsi_call_error(val: JsiValue, fallback_err: &[u8]) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vnext::{AndroidHostBridge, AndroidViewId, RecordingAndroidSink};
+    use crate::batch::{AndroidHostBridge, AndroidViewId, RecordingAndroidSink};
     use bake_core::doc::Doc;
 
     use bake_core::tags::Tag;

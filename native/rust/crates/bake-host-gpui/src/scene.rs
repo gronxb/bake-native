@@ -11,7 +11,7 @@ mod builder;
 mod chrome;
 mod content;
 mod geometry;
-pub mod vnext_scene;
+pub mod retained;
 
 use bake_core::controls::ControlKind;
 use bake_core::style::{AppliedBgImageSpec, Frame, GradientSpec, ShadowSpec, Transform2D};

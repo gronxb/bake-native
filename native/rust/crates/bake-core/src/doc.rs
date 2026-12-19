@@ -114,7 +114,7 @@ pub(crate) struct PendingReleases {
 
 pub(crate) type ReleaseQueue = Arc<Mutex<PendingReleases>>;
 
-pub type VNextDoc = Doc<bake_host::CHostVTable>;
+pub type NativeDoc = Doc<bake_host::CHostVTable>;
 
 pub struct Doc<H: NativeHostConfig = HostCallbacks> {
     pub present_canvas: Option<CanvasPresenter>,

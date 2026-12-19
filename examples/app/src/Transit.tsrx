@@ -131,19 +131,36 @@ export function Transit() @{
         line-height: 28px;
         text-align: right;
       }
-      .controls {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+      .controls,
+      .stations {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
         gap: var(--space-1);
       }
-      .stations {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
-        gap: var(--space-1);
+      .control-group {
+        flex: 1 1 14rem;
+      }
+      @supports not (-bake-native: true) {
+        .controls {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+        }
+        .stations {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+        }
+        .station {
+          display: block;
+          width: 100%;
+          cursor: pointer;
+        }
+        .list {
+          list-style: none;
+        }
       }
       .station {
-        display: block;
-        width: 100%;
+        flex: 1 1 6.5rem;
         padding: 6px var(--space-1);
         border: 1px solid var(--border);
         border-radius: var(--radius-md);
@@ -153,7 +170,6 @@ export function Transit() @{
         font-weight: 500;
         line-height: 20px;
         text-align: center;
-        cursor: pointer;
       }
       .station-on {
         border-color: var(--accent);
@@ -168,12 +184,14 @@ export function Transit() @{
       }
       .hero-top {
         display: flex;
+        flex-direction: row;
         align-items: center;
         justify-content: space-between;
         gap: var(--space-2);
       }
       .count {
         display: flex;
+        flex-direction: row;
         align-items: flex-end;
         gap: 6px;
       }
@@ -199,13 +217,14 @@ export function Transit() @{
         line-height: 24px;
       }
       .facts {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        display: flex;
+        flex-direction: row;
         gap: var(--space-2);
         padding-top: var(--space-2);
         border-top: 1px solid var(--border);
       }
       .fact {
+        flex: 1;
         display: flex;
         flex-direction: column;
         gap: 2px;
@@ -220,11 +239,10 @@ export function Transit() @{
         overflow: hidden;
         margin: 0;
         padding: 0;
-        list-style: none;
       }
       .dep {
-        display: grid;
-        grid-template-columns: 4rem minmax(0, 1fr) 4.5rem 4rem;
+        display: flex;
+        flex-direction: row;
         align-items: center;
         gap: var(--space-1);
         padding: 12px var(--space-2) 12px 13px;
@@ -242,24 +260,30 @@ export function Transit() @{
         opacity: 0.45;
       }
       .dep-time {
+        flex: 0 0 4rem;
         margin: 0;
         font-size: var(--text-md);
         font-weight: 600;
         line-height: 24px;
       }
-      .dep-next .dep-time {
+      .dep-time-next {
         color: var(--accent-text);
       }
       .dep-train {
+        flex: 1;
+        min-width: 0;
         margin: 0;
         color: var(--text-secondary);
         font-size: var(--text-sm);
         line-height: 20px;
       }
       .dep-badge {
+        flex: 0 0 4.5rem;
+        flex-direction: row;
         display: flex;
       }
       .dep-ride {
+        flex: 0 0 4rem;
         margin: 0;
         color: var(--text-secondary);
         font-size: var(--text-sm);
@@ -286,14 +310,14 @@ export function Transit() @{
       </div>
 
       <div class="controls">
-        <div class="segmented seg-2">
+        <div class="segmented control-group">
           @for (const d of DIRECTIONS; key d.id) {
             <button class={d.id === dir ? 'segment segment-on' : 'segment'} onClick={() => setDir(d.id)}>
               {d.label as string}
             </button>
           }
         </div>
-        <div class="segmented seg-2">
+        <div class="segmented control-group">
           @for (const d of DAYS; key d.id) {
             <button class={d.id === day ? 'segment segment-on' : 'segment'} onClick={() => setDay(d.id)}>
               {d.label as string}
@@ -391,7 +415,7 @@ export function Transit() @{
                   (next && d.id === next.id ? ' dep-next' : '')
                 }
               >
-                <p class="dep-time">{hhmm(d.minute) as string}</p>
+                <p class={next && d.id === next.id ? 'dep-time dep-time-next' : 'dep-time'}>{hhmm(d.minute) as string}</p>
                 <p class="dep-train">
                   {'Train ' + d.number}
                 </p>

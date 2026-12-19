@@ -84,8 +84,31 @@ fn display_gate_checks_aliases_and_substitutions() {
 }
 
 #[test]
+fn layers_registrations_and_outlines_use_the_native_profile() {
+    check(
+        r#"
+        @layer theme, utilities;
+        @layer theme {
+            @property --ring { syntax: "<length>"; inherits: false; initial-value: 2px }
+        }
+        @layer utilities {
+            .ring:focus { outline: var(--ring) solid blue; outline-offset: -1px }
+            @layer { .other { outline-color: red; outline-width: 1px; outline-style: dashed } }
+        }
+        .a { @layer theme { outline: none } }
+        "#,
+        &[],
+    );
+    check("@layer base { .a { display: grid } }", &["css-display"]);
+    check(".a { @layer base { filter: blur(2px) } }", &["css-filter-function"]);
+    check("@property --x { syntax: '<length>'; inherits: false }", &["css-at-rule"]);
+    check(".a { @property --x { syntax: '*'; inherits: false } }", &["css-at-rule"]);
+    check(".a { outline-unknown: var(--x) }", &["css-property"]);
+}
+
+#[test]
 fn unsupported_at_rules_fail_at_every_depth_except_the_web_gate() {
-    for rule in ["@layer theme;", "@layer theme {}", "@container (width > 1px) {}", "@property --x { syntax: '*'; inherits: false }"] {
+    for rule in ["@scope (.a) {}", "@container (width > 1px) {}", "@unknown theme;"] {
         check(rule, &["css-at-rule"]);
         check(&format!("@media (width > 10px) {{ {rule} }}"), &["css-at-rule"]);
         check(&format!(".a {{ {rule} }}"), &["css-at-rule"]);

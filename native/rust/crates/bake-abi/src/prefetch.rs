@@ -1,7 +1,7 @@
 //! Single-threaded prefetch bridge. Buffers are borrowed only for the duration of
 //! each call. Callbacks run synchronously and must not reenter or free the store.
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::vnext_host::borrowed;
+use crate::native_host::borrowed;
 use bake_services::{
     ClaimResult, MonotonicClock, PrefetchEvent, PrefetchId, PrefetchRequestMeta, PrefetchStore,
     ResponseHead, StreamId,

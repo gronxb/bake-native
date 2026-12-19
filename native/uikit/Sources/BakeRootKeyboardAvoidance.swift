@@ -174,7 +174,7 @@ extension BakeNativeRootView {
   func avoidKeyboard(for field: UIView) {
     let hasTopOverlay = hoistedOverlayView != nil
       || hoistedModalView != nil
-      || (doc != nil && bake_vnext_doc_top_overlay_view(doc!) != nil)
+      || (doc != nil && bake_native_doc_top_overlay_view(doc!) != nil)
     guard BakeKeyboardAvoidanceLogic.shouldAvoid(
       mode: keyboardAvoidanceMode,
       hasKeyboardRect: keyboardScreenRect != nil,

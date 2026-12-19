@@ -1,4 +1,4 @@
-//! Zero-OS-dependency host abstraction, zero-hop C ABI vtable, and mock host for BakeNative vNext.
+//! Zero-OS-dependency host abstraction, zero-hop C ABI vtable, and mock host for BakeNative.
 
 pub mod c_vtable;
 pub mod config;

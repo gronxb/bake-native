@@ -304,7 +304,7 @@ public final class BakeNativeRootView: UIView {
   public var fitsContent: Bool = false {
     didSet {
       if let doc {
-        bake_vnext_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
+        bake_native_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
       }
       if fitsContent {
         backgroundColor = .clear
@@ -438,8 +438,8 @@ public final class BakeNativeRootView: UIView {
           pageScrollView.isScrollEnabled = false
         }
       } else {
-        let locked = bake_vnext_doc_root_scroll_locked(doc) != 0
-        let h = CGFloat(bake_vnext_node_content_height(doc))
+        let locked = bake_native_doc_root_scroll_locked(doc) != 0
+        let h = CGFloat(bake_native_node_content_height(doc))
         let safeFrame = effectiveSafeFrame()
         let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
         let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
@@ -493,7 +493,7 @@ public final class BakeNativeRootView: UIView {
     let raw = utf8.withUnsafeBufferPointer { buf -> UnsafeMutableRawPointer? in
       guard let base = buf.baseAddress else { return nil }
       return base.withMemoryRebound(to: CChar.self, capacity: buf.count) { cPtr in
-        bake_vnext_doc_view_by_id(doc, cPtr, buf.count)
+        bake_native_doc_view_by_id(doc, cPtr, buf.count)
       }
     }
     guard let raw else { return nil }
@@ -530,10 +530,10 @@ public final class BakeNativeRootView: UIView {
     if let d = doc {
       doc = nil
       host.docPtr = nil
-      bake_vnext_doc_release_extras(d)
-      _ = bake_vnext_doc_drain_release_queue(d)
+      bake_native_doc_release_extras(d)
+      _ = bake_native_doc_drain_release_queue(d)
       withExtendedLifetime((host.nativeHost, pageContentView)) {
-        bake_vnext_doc_free(d)
+        bake_native_doc_free(d)
       }
       host.pendingCommands.removeAll()
       host.pendingBindings.removeAll()

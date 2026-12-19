@@ -151,7 +151,7 @@ extension BakeNativeRootView {
   }
 
   func syncOpenSheet(doc: OpaquePointer) {
-    guard let sheetPtr = bake_vnext_doc_open_sheet_view(doc), window != nil else {
+    guard let sheetPtr = bake_native_doc_open_sheet_view(doc), window != nil else {
       teardownOpenSheet(animated: UIView.areAnimationsEnabled)
       return
     }

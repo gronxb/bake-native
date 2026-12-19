@@ -7,9 +7,9 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewConfiguration
-import com.bakenative.vnext.AndroidBatchRegistry
-import com.bakenative.vnext.BakeCommitBatchApplier
-import com.bakenative.vnext.DecodedTransform2D
+import com.bakenative.batch.AndroidBatchRegistry
+import com.bakenative.batch.BakeCommitBatchApplier
+import com.bakenative.batch.DecodedTransform2D
 import java.io.File
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer

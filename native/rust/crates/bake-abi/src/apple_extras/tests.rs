@@ -1,5 +1,5 @@
 use super::*;
-use crate::vnext_host::bake_vnext_doc_node_view;
+use crate::native_host::bake_native_doc_node_view;
 use bake_core::tags::Tag;
 use bake_host::CHostVTable;
 
@@ -92,7 +92,7 @@ fn sync_emits_effects_and_text_extras_and_caches_subsequent_commits() {
 
         let mut seen = Seen::default();
         let doc_ptr: *const Doc = &*doc;
-        bake_vnext_doc_sync_css_extras(
+        bake_native_doc_sync_css_extras(
             doc_ptr,
             (&mut seen as *mut Seen) as *mut c_void,
             2.0,
@@ -108,7 +108,7 @@ fn sync_emits_effects_and_text_extras_and_caches_subsequent_commits() {
         assert!(seen.last_shadow.starts_with("1.000,2.000,3.000,"));
 
         // Second sync without style changes must hit cache (0 additional calls).
-        bake_vnext_doc_sync_css_extras(
+        bake_native_doc_sync_css_extras(
             doc_ptr,
             (&mut seen as *mut Seen) as *mut c_void,
             2.0,
@@ -119,7 +119,7 @@ fn sync_emits_effects_and_text_extras_and_caches_subsequent_commits() {
         assert_eq!(seen.effects_calls, 1);
         assert_eq!(seen.text_calls, 1);
 
-        bake_vnext_doc_release_extras(doc_ptr);
+        bake_native_doc_release_extras(doc_ptr);
         drop(doc);
         drop(Box::from_raw(root_sentinel as *mut u8));
     }
@@ -175,22 +175,22 @@ fn sync_backdrop_blur_and_input_effects_emit_and_cache() {
         let mut seen = Seen::default();
         let doc_ptr: *const Doc = &*doc;
         let ctx = (&mut seen as *mut Seen) as *mut c_void;
-        bake_vnext_doc_sync_css_extras(doc_ptr, ctx, 2.0, Some(on_fx), None, None);
-        bake_vnext_doc_sync_backdrop_blur(doc_ptr, ctx, Some(on_blur));
+        bake_native_doc_sync_css_extras(doc_ptr, ctx, 2.0, Some(on_fx), None, None);
+        bake_native_doc_sync_backdrop_blur(doc_ptr, ctx, Some(on_blur));
         assert_eq!(seen.input_fx_calls, 1);
         assert_eq!(seen.blurs, vec![4.0]);
 
         // Unchanged commit hits cache.
-        bake_vnext_doc_sync_backdrop_blur(doc_ptr, ctx, Some(on_blur));
+        bake_native_doc_sync_backdrop_blur(doc_ptr, ctx, Some(on_blur));
         assert_eq!(seen.blurs, vec![4.0]);
 
         // Clearing backdrop-filter emits 0.0 once.
         doc.set_class_list(scrim, "scrim clear");
         doc.commit(390.0, 844.0);
-        bake_vnext_doc_sync_backdrop_blur(doc_ptr, ctx, Some(on_blur));
+        bake_native_doc_sync_backdrop_blur(doc_ptr, ctx, Some(on_blur));
         assert_eq!(seen.blurs, vec![4.0, 0.0]);
 
-        bake_vnext_doc_release_extras(doc_ptr);
+        bake_native_doc_release_extras(doc_ptr);
         drop(doc);
         drop(Box::from_raw(root_sentinel as *mut u8));
     }
@@ -239,14 +239,14 @@ fn sync_ua_focus_ring_emits_and_caches() {
         let mut seen = Seen::default();
         let doc_ptr: *const Doc = &*doc;
         let ctx = (&mut seen as *mut Seen) as *mut c_void;
-        bake_vnext_doc_sync_css_extras(doc_ptr, ctx, 2.0, Some(on_fx), None, None);
+        bake_native_doc_sync_css_extras(doc_ptr, ctx, 2.0, Some(on_fx), None, None);
 
         assert_eq!(seen.fx_calls, 1);
 
-        bake_vnext_doc_sync_css_extras(doc_ptr, ctx, 2.0, Some(on_fx), None, None);
+        bake_native_doc_sync_css_extras(doc_ptr, ctx, 2.0, Some(on_fx), None, None);
         assert_eq!(seen.fx_calls, 1);
 
-        bake_vnext_doc_release_extras(doc_ptr);
+        bake_native_doc_release_extras(doc_ptr);
         drop(doc);
         drop(Box::from_raw(root_sentinel as *mut u8));
     }
@@ -260,19 +260,19 @@ fn resolves_live_node_view_and_guards_null_pointers() {
     let root_sentinel = Box::into_raw(Box::new(0u8)) as *mut c_void;
     let mut doc = Doc::new_with_host(host, root_sentinel);
     unsafe {
-        assert!(bake_vnext_doc_node_view(std::ptr::null(), 1).is_null());
-        assert!(bake_vnext_doc_node_view(&*doc, 0).is_null());
+        assert!(bake_native_doc_node_view(std::ptr::null(), 1).is_null());
+        assert!(bake_native_doc_node_view(&*doc, 0).is_null());
 
         let child = doc.create_node(Tag::Div);
         doc.insert_node(doc.root, child, std::ptr::null_mut());
         doc.commit(200.0, 200.0);
 
-        let view = bake_vnext_doc_node_view(&*doc, child as usize);
+        let view = bake_native_doc_node_view(&*doc, child as usize);
         assert!(!view.is_null());
         assert_eq!(view, (*child).view);
 
         // Missing pointer returns null.
-        assert!(bake_vnext_doc_node_view(&*doc, 0x1234).is_null());
+        assert!(bake_native_doc_node_view(&*doc, 0x1234).is_null());
 
         drop(doc);
         drop(Box::from_raw(root_sentinel as *mut u8));
@@ -342,7 +342,7 @@ fn sync_forwards_underline_offset_font_variant_numeric_and_placeholder_color() {
         let mut seen = Seen::default();
         let doc_ptr: *const Doc = &*doc;
         let ctx = (&mut seen as *mut Seen) as *mut c_void;
-        bake_vnext_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
+        bake_native_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
 
         assert_eq!(seen.events.len(), 3);
         let txt_view = (*txt).view as usize;
@@ -377,22 +377,22 @@ fn sync_forwards_underline_offset_font_variant_numeric_and_placeholder_color() {
         assert_eq!(ta_ev.3, Some(0xFF00_FF00));
 
         // Second sync without changes hits cache.
-        bake_vnext_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
+        bake_native_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
         assert_eq!(seen.events.len(), 3);
 
         // Clearing text extras and placeholder emits reset callbacks once, then caches default.
         doc.set_class_list(txt, "nums reset");
         doc.set_class_list(inp, "");
         doc.commit(390.0, 844.0);
-        bake_vnext_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
+        bake_native_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
         assert_eq!(seen.events.len(), 5);
         assert!(seen.events[3..].contains(&(txt_view, 0, None, None)));
         assert!(seen.events[3..].contains(&(inp_view, 0, None, None)));
 
-        bake_vnext_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
+        bake_native_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
         assert_eq!(seen.events.len(), 5);
 
-        bake_vnext_doc_release_extras(doc_ptr);
+        bake_native_doc_release_extras(doc_ptr);
         drop(doc);
         drop(Box::from_raw(root_sentinel as *mut u8));
     }

@@ -21,7 +21,7 @@ pub mod ffi;
 pub mod ffi_node_inspect;
 mod host_compat;
 mod host_values;
-pub use doc::VNextDoc;
+pub use doc::NativeDoc;
 pub mod layout;
 pub(crate) mod line_height;
 pub mod motion;

@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::os::raw::c_char;
 use std::sync::{OnceLock, RwLock};
 
-use bake_core::doc::{HostFontMetrics, VNextDoc as Doc};
+use bake_core::doc::{HostFontMetrics, NativeDoc as Doc};
 
 use super::{BakeAppleStyledMeasureFn, BakeAppleStyledMetricsFn};
 
@@ -178,32 +178,32 @@ mod tests {
 
     #[test]
     fn layout_passes_service_context_to_both_styled_callbacks() {
-        use crate::vnext_host::*;
+        use crate::native_host::*;
         use bake_core::tags::Tag;
         let mut mock = bake_host::MockHostConfig::new();
         let root = mock.root_view().0 as *mut c_void;
         let mut sentinel = 0u8;
         let ctx = std::ptr::from_mut(&mut sentinel).cast();
         mock.with_c_vtable(|table| unsafe {
-            let doc = bake_vnext_doc_new(table, root);
-            bake_vnext_doc_set_hooks(doc, ctx, None, None, None);
+            let doc = bake_native_doc_new(table, root);
+            bake_native_doc_set_hooks(doc, ctx, None, None, None);
             install_styled_text(doc, Some(fake_measure), Some(fake_metrics));
-            let row = bake_vnext_node_create(doc, Tag::Div as u32);
-            let label = bake_vnext_node_create(doc, Tag::Span as u32);
-            let small = bake_vnext_node_create(doc, Tag::Span as u32);
+            let row = bake_native_node_create(doc, Tag::Div as u32);
+            let label = bake_native_node_create(doc, Tag::Span as u32);
+            let small = bake_native_node_create(doc, Tag::Span as u32);
             (*doc).set_stylesheet(
                 "test",
                 "div { display:flex; align-items:baseline }
                 span { font-family: Probe; font-size:20px; font-variant-numeric:tabular-nums }
                 .small { font-size:10px }",
             );
-            bake_vnext_node_set_attr(small, c"class".as_ptr(), 5, c"small".as_ptr(), 5);
-            bake_vnext_node_insert(bake_vnext_doc_root(doc), row, std::ptr::null_mut());
+            bake_native_node_set_attr(small, c"class".as_ptr(), 5, c"small".as_ptr(), 5);
+            bake_native_node_insert(bake_native_doc_root(doc), row, std::ptr::null_mut());
             for n in [label, small] {
-                bake_vnext_node_set_text(n, c"1234".as_ptr(), 4);
-                bake_vnext_node_insert(row, n, std::ptr::null_mut());
+                bake_native_node_set_text(n, c"1234".as_ptr(), 4);
+                bake_native_node_insert(row, n, std::ptr::null_mut());
             }
-            bake_vnext_doc_commit(doc, 320., 480.);
+            bake_native_doc_commit(doc, 320., 480.);
             assert_eq!(MEASURE_CTX.get(), ctx as usize);
             assert_eq!(METRICS_CTX.get(), ctx as usize);
             let a = (*doc).node_rect(label);
@@ -211,7 +211,7 @@ mod tests {
             assert_eq!((a.w, b.w), (48., 24.));
             // The probe reports 0.8em ascent and 0.2em leading, half above.
             assert_eq!(a.y + 18., b.y + 9.);
-            bake_vnext_doc_free(doc);
+            bake_native_doc_free(doc);
         });
     }
 

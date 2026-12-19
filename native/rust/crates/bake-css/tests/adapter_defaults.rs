@@ -29,7 +29,7 @@ fn a_view_has_the_standard_box_defaults() {
     assert_eq!(view.min_width, Length::Auto);
     assert_eq!(view.min_height, Length::Auto);
     assert_eq!(view.border_width, edges(0.0, 0.0, 0.0, 0.0));
-    assert_eq!(view.border_style.top, "solid");
+    assert_eq!(view.border_style.top, "none");
     assert_eq!(view.color, rgb(255.0, 0.0, 0.0));
 }
 
@@ -85,7 +85,9 @@ fn class_and_id_rules_win_over_view_defaults_and_unset_properties_keep_them() {
     assert_eq!(r.key("important").flex_direction, CssFlexDirection::Row);
     assert_eq!(r.key("inline").flex_direction, CssFlexDirection::Column);
     assert_eq!(r.key("inline").min_width, px(12.0));
-    assert_eq!(r.key("inline").border_width, edges(1.0, 1.0, 1.0, 1.0));
+    // A width alone leaves the initial border style in effect.
+    assert_eq!(r.key("inline").border_style.top, "none");
+    assert_eq!(r.key("inline").border_width, edges(0.0, 0.0, 0.0, 0.0));
     assert_eq!(r.key("free").flex_wrap, keyword(CssFlexWrap::from_keyword, "wrap"));
     assert_eq!(r.key("free").flex_direction, CssFlexDirection::Column);
     assert_eq!(r.key("free").position, CssPosition::Static);

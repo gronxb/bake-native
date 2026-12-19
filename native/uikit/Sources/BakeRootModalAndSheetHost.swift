@@ -69,13 +69,13 @@ extension BakeNativeRootView {
 
   private func handleScrimTap() {
     guard let doc else { return }
-    guard bake_vnext_doc_top_overlay_is_modal(doc) == 0 else { return }
-    let topPtr = bake_vnext_doc_top_overlay_view(doc)
+    guard bake_native_doc_top_overlay_is_modal(doc) == 0 else { return }
+    let topPtr = bake_native_doc_top_overlay_view(doc)
     let topNode: OpaquePointer? = topPtr.flatMap { ptr in
       let v = Unmanaged<UIView>.fromOpaque(ptr).takeUnretainedValue()
       return host.findNode(for: v)
     }
-    if bake_vnext_doc_dismiss_top_overlay(doc) != 0 {
+    if bake_native_doc_dismiss_top_overlay(doc) != 0 {
       overlayDismissed(doc: doc, node: topNode)
     }
   }
@@ -85,15 +85,15 @@ extension BakeNativeRootView {
   func lightDismiss(at point: CGPoint) {
     let openAtStart = lightDismissOpenAtStart
     lightDismissOpenAtStart = nil
-    guard let doc, bake_vnext_doc_top_overlay_view(doc) != nil, bake_vnext_doc_top_overlay_is_modal(doc) == 0 else { return }
+    guard let doc, bake_native_doc_top_overlay_view(doc) != nil, bake_native_doc_top_overlay_is_modal(doc) == 0 else { return }
     let view = hitTest(point, with: nil)
     // A press on the scrim is the scrim's (handleScrimTap).
     if let view, let container = overlayContainerView, view.isDescendant(of: container) { return }
     BakeLightDismiss(
       node: { [host] in host.findNode(for: $0) },
-      target: { bake_vnext_doc_light_dismiss_target(doc, $0) },
+      target: { bake_native_doc_light_dismiss_target(doc, $0) },
       dismiss: { [weak self] popover in
-        bake_vnext_node_hide_overlay(popover)
+        bake_native_node_hide_overlay(popover)
         self?.overlayDismissed(doc: doc, node: popover)
       }
     ).press(on: view, openAtStart: openAtStart)
@@ -106,11 +106,11 @@ extension BakeNativeRootView {
       host.onDispatchEvent?(node, "dismiss", 0, nil)
     }
     var stats = bake_commit_stats()
-    bake_vnext_doc_commit_current(doc, &stats)
+    bake_native_doc_commit_current(doc, &stats)
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
-    if !fitsContent && bake_vnext_doc_has_modal(doc) == 0 {
+    if !fitsContent && bake_native_doc_has_modal(doc) == 0 {
       syncOpenSheet(doc: doc)
     }
     schedulePostCommitChromeSync()
@@ -160,7 +160,7 @@ extension BakeNativeRootView {
     modalViewportActive = true
     lastModalViewportSize = size
     lastModalSafeInsets = insets
-    bake_vnext_doc_set_modal_viewport(
+    bake_native_doc_set_modal_viewport(
       doc,
       Float(size.width),
       Float(size.height),
@@ -170,7 +170,7 @@ extension BakeNativeRootView {
       Float(insets.left)
     )
     var stats = bake_commit_stats()
-    bake_vnext_doc_commit_current(doc, &stats)
+    bake_native_doc_commit_current(doc, &stats)
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
@@ -238,7 +238,7 @@ extension BakeNativeRootView {
       lastModalViewportSize = .zero
       lastModalSafeInsets = .zero
       if let doc {
-        bake_vnext_doc_clear_modal_viewport(doc)
+        bake_native_doc_clear_modal_viewport(doc)
       }
     }
     if let vc = presentedModalVC {
@@ -254,10 +254,10 @@ extension BakeNativeRootView {
   func syncOverlayBackdrop() {
     guard !fitsContent, let doc else { return }
 
-    // 1. Full-screen `.overFullScreen` modal for `dialog.showModal()` (`bake_vnext_doc_has_modal(doc) != 0`)
-    let hasModal = bake_vnext_doc_has_modal(doc) != 0
-    if hasModal, let modalPtr = bake_vnext_doc_top_modal_view(doc), window != nil {
-      if bake_vnext_doc_open_sheet_view(doc) == nil {
+    // 1. Full-screen `.overFullScreen` modal for `dialog.showModal()` (`bake_native_doc_has_modal(doc) != 0`)
+    let hasModal = bake_native_doc_has_modal(doc) != 0
+    if hasModal, let modalPtr = bake_native_doc_top_modal_view(doc), window != nil {
+      if bake_native_doc_open_sheet_view(doc) == nil {
         teardownOpenSheet(animated: false)
       }
       teardownFixedOverlay()
@@ -289,7 +289,7 @@ extension BakeNativeRootView {
         applyModalViewportAndCommit(size: refSize, insets: refInsets)
       }
 
-      let backdropArgb = bake_vnext_doc_overlay_backdrop_argb(doc)
+      let backdropArgb = bake_native_doc_overlay_backdrop_argb(doc)
       modalVC.scrimView.backgroundColor = bakeColor(backdropArgb)
       modalVC.scrimView.isHidden = false
 
@@ -327,14 +327,14 @@ extension BakeNativeRootView {
       syncOpenSheet(doc: doc)
     }
 
-    // 3. Non-modal top-layer popover (`bake_vnext_doc_top_overlay_view(doc) != nil && bake_vnext_doc_top_overlay_is_modal(doc) == 0`)
-    let topPtr = bake_vnext_doc_top_overlay_view(doc)
-    let topIsModal = bake_vnext_doc_top_overlay_is_modal(doc) != 0
+    // 3. Non-modal top-layer popover (`bake_native_doc_top_overlay_view(doc) != nil && bake_native_doc_top_overlay_is_modal(doc) == 0`)
+    let topPtr = bake_native_doc_top_overlay_view(doc)
+    let topIsModal = bake_native_doc_top_overlay_is_modal(doc) != 0
     if topIsModal {
       teardownOverlayBackdrop()
       return
     }
-    let backdropArgb = bake_vnext_doc_overlay_backdrop_argb(doc)
+    let backdropArgb = bake_native_doc_overlay_backdrop_argb(doc)
     let backdropAlpha = (backdropArgb >> 24) & 0xFF
 
     guard let topPtr, window != nil else {

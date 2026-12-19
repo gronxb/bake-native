@@ -6,11 +6,11 @@ import Foundation
 import UIKit
 
 extension BakeUIKitHost {
-  static let backgroundImageHook: BakeVNextBackgroundImage = { ctx, ptr, bytes, count, spec in
+  static let backgroundImageHook: BakeNativeBackgroundImage = { ctx, ptr, bytes, count, spec in
     guard let ctx, let ptr else { return }
     let ctxBits = UInt(bitPattern: ctx)
     let ptrBits = UInt(bitPattern: ptr)
-    let url = BakeVNextPayloads.string(bytes, count)
+    let url = BakeHostPayloads.string(bytes, count)
     let style = spec?.pointee ?? bake_bg_image_spec()
     MainActor.assumeIsolated {
       guard let ctxPtr = UnsafeMutableRawPointer(bitPattern: ctxBits),
@@ -135,7 +135,7 @@ extension BakeUIKitHost {
       }
     }
 
-    bake_vnext_doc_sync_css_extras(doc, ctx, dpr, onEffects, onClearEffects, onTextExtras)
+    bake_native_doc_sync_css_extras(doc, ctx, dpr, onEffects, onClearEffects, onTextExtras)
     bakeSyncHostMasksAndBackdrop(host: self, doc: doc, ctx: ctx, dpr: dpr)
   }
 

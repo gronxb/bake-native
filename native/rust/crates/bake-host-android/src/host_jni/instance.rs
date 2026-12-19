@@ -1,6 +1,6 @@
 //! Per-root document, worker wake target, and UI thread JNI receiver.
 use super::methods::METHODS;
-use crate::vnext::{
+use crate::batch::{
     AndroidHostBridge, AndroidViewId, JniAndroidSink,
     services::{self, AndroidServices},
 };

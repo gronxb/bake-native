@@ -99,9 +99,9 @@ extension BakeUIKitHost {
       guard let self, let view, let doc = self.docPtr else { return }
       if let binding, self.handlerBinding(binding.node) !== binding { return }
       let node: OpaquePointer?
-      if let pendingID { node = bake_vnext_doc_node_by_id(doc, UInt64(pendingID)) }
+      if let pendingID { node = bake_native_doc_node_by_id(doc, UInt64(pendingID)) }
       else { node = self.findNode(for: view) }
-      guard let node, let ptr = bake_vnext_node_view(node), bakeMountedView(ptr) === view else { return }
+      guard let node, let ptr = bake_native_node_view(node), bakeMountedView(ptr) === view else { return }
       let error = bakeFieldErrorMessage(node)
       (view as? BakeTextInput)?.a11yError = error
       (view as? BakeTextArea)?.a11yError = error

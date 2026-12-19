@@ -8,7 +8,7 @@ use super::encode::{
     is_valid_intrinsic_size, rasterize_svg_image, rasterize_svg_viewport, select_scroll_limit,
 };
 use super::instance::AndroidHost;
-use crate::vnext::AndroidViewId;
+use crate::batch::AndroidViewId;
 use bake_core::node::Node;
 use bake_host::NativeHostConfig;
 

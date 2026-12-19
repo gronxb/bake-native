@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 
-use bake_core::doc::VNextDoc as Doc;
+use bake_core::doc::NativeDoc as Doc;
 use bake_core::node::Node;
 use bake_core::paint_effects::{
     BoxEffectSpec, EffectChildBox, effects_outsets_for_spec, needs_effects_or_complex_gradient,

@@ -103,11 +103,14 @@ export function Stats() @{
   <>
     <style>
       .kpis {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
         gap: var(--space-1);
       }
       .kpi {
+        flex: 1 1 calc(50% - 4px);
+        min-width: 0;
         display: flex;
         flex-direction: column;
         gap: var(--space-1);
@@ -115,6 +118,7 @@ export function Stats() @{
       }
       .value {
         display: flex;
+        flex-direction: row;
         align-items: flex-end;
         gap: 2px;
       }
@@ -155,6 +159,7 @@ export function Stats() @{
       }
       .readout {
         display: flex;
+        flex-direction: row;
         align-items: flex-end;
         justify-content: space-between;
         gap: var(--space-2);
@@ -175,8 +180,18 @@ export function Stats() @{
         position: relative;
         border-bottom: 1px solid var(--border-strong);
       }
+      @supports not (-bake-native: true) {
+        .bars {
+          display: block;
+        }
+        .hit {
+          cursor: pointer;
+        }
+        .table {
+          list-style: none;
+        }
+      }
       .bars {
-        display: block;
         width: 100%;
         height: auto;
         color: var(--chart-bar);
@@ -195,19 +210,16 @@ export function Stats() @{
         left: 0;
         right: 0;
         bottom: 0;
-        display: grid;
       }
-      .cols-7 {
-        grid-template-columns: repeat(7, 1fr);
-      }
-      .cols-30 {
-        grid-template-columns: repeat(30, 1fr);
-      }
-      .hit {
-        cursor: pointer;
-      }
+      .hits,
       .ticks {
-        display: grid;
+        display: flex;
+        flex-direction: row;
+      }
+      .hit,
+      .tick {
+        flex: 1;
+        min-width: 0;
       }
       .tick {
         margin: 0;
@@ -217,10 +229,11 @@ export function Stats() @{
         text-align: center;
       }
       .tick-lead {
-        grid-column: span 2;
+        flex: 2;
       }
       .tick-week {
-        grid-column: span 7;
+        flex: 7;
+        min-width: 0;
         margin: 0;
         color: var(--text-tertiary);
         font-size: var(--text-xs);
@@ -229,11 +242,10 @@ export function Stats() @{
       .table {
         margin: 0;
         padding: 0;
-        list-style: none;
       }
       .tr {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 6rem 4.5rem;
+        display: flex;
+        flex-direction: row;
         align-items: center;
         gap: var(--space-2);
         padding: 10px var(--space-2);
@@ -243,6 +255,20 @@ export function Stats() @{
         border-top-color: transparent;
         padding-top: 12px;
         padding-bottom: var(--space-1);
+      }
+      .station-name,
+      .td-name {
+        flex: 1;
+        min-width: 0;
+      }
+      .station-share,
+      .track {
+        flex: 0 0 6rem;
+      }
+      .th-right,
+      .td-num {
+        flex: 0 0 4.5rem;
+        text-align: right;
       }
       .td-name {
         margin: 0;
@@ -255,10 +281,6 @@ export function Stats() @{
         font-size: var(--text-sm);
         font-weight: 600;
         line-height: 20px;
-        text-align: right;
-      }
-      .th-right {
-        text-align: right;
       }
       .track {
         height: 6px;
@@ -278,7 +300,7 @@ export function Stats() @{
           <h2 class="demo-title">Ridership</h2>
           <p class="demo-sub">Tidewater Line, all stations. Sample data.</p>
         </div>
-        <div class="segmented seg-2 range">
+        <div class="segmented range">
           @for (const r of RANGES; key r.id) {
             <button
               class={r.id === range ? 'segment segment-on' : 'segment'}
@@ -347,7 +369,7 @@ export function Stats() @{
           <svg class="bars bars-on" viewBox={'0 0 ' + VB_W + ' ' + VB_H} aria-hidden="true">
             <path d={bars[selected].d} fill="currentColor" />
           </svg>
-          <div class={n === 7 ? 'hits cols-7' : 'hits cols-30'}>
+          <div class="hits">
             @for (const d of series; key d.date) {
               <div
                 class="hit"
@@ -358,7 +380,7 @@ export function Stats() @{
             }
           </div>
         </div>
-        <div class={n === 7 ? 'ticks cols-7' : 'ticks cols-30'}>
+        <div class="ticks">
           @for (const t of ticks; key t.id) {
             <p class={t.span}>{t.label as string}</p>
           }
@@ -372,8 +394,8 @@ export function Stats() @{
         </div>
         <ul class="card table">
           <li class="tr th">
-            <p class="eyebrow">Station</p>
-            <p class="eyebrow">Share</p>
+            <p class="eyebrow station-name">Station</p>
+            <p class="eyebrow station-share">Share</p>
             <p class="eyebrow th-right">Riders</p>
           </li>
           @for (const s of STATIONS; key s.id) {

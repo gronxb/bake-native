@@ -880,39 +880,39 @@ final class BakeListUIKitTests: XCTestCase {
 
     var cb = host.nativeHost.makeVTable()
     let rootPtr = Unmanaged.passUnretained(rootView).toOpaque()
-    guard let doc = bake_vnext_doc_new(&cb, rootPtr) else {
-      return XCTFail("expected vNext document")
+    guard let doc = bake_native_doc_new(&cb, rootPtr) else {
+      return XCTFail("expected native document")
     }
     host.docPtr = doc
-    defer { withExtendedLifetime((host, rootView)) { bake_vnext_doc_free(doc) } }
+    defer { withExtendedLifetime((host, rootView)) { bake_native_doc_free(doc) } }
 
-    guard let rootNode = bake_vnext_doc_root(doc),
-          let listNode = bake_vnext_node_create(doc, 4) // Tag::List
+    guard let rootNode = bake_native_doc_root(doc),
+          let listNode = bake_native_node_create(doc, 4) // Tag::List
     else {
       return XCTFail("expected list node")
     }
-    bake_vnext_node_set_style(listNode, 3, 390, UInt8(BAKE_UNIT_POINT))
-    bake_vnext_node_set_style(listNode, 4, 250, UInt8(BAKE_UNIT_POINT))
-    bake_vnext_node_set_style(listNode, 110, 10, UInt8(BAKE_UNIT_POINT))
-    bake_vnext_node_set_style(listNode, 111, 50, UInt8(BAKE_UNIT_POINT))
-    bake_vnext_node_set_style(listNode, 113, Double(BAKE_LIST_FLAG_DYNAMIC_HEIGHT), UInt8(BAKE_UNIT_POINT))
-    bake_vnext_node_set_handlers(listNode, BAKE_HANDLER_SCROLL)
+    bake_native_node_set_style(listNode, 3, 390, UInt8(BAKE_UNIT_POINT))
+    bake_native_node_set_style(listNode, 4, 250, UInt8(BAKE_UNIT_POINT))
+    bake_native_node_set_style(listNode, 110, 10, UInt8(BAKE_UNIT_POINT))
+    bake_native_node_set_style(listNode, 111, 50, UInt8(BAKE_UNIT_POINT))
+    bake_native_node_set_style(listNode, 113, Double(BAKE_LIST_FLAG_DYNAMIC_HEIGHT), UInt8(BAKE_UNIT_POINT))
+    bake_native_node_set_handlers(listNode, BAKE_HANDLER_SCROLL)
 
     var slotNodes: [OpaquePointer] = []
     for _ in 0..<8 {
-      let slot = try XCTUnwrap(bake_vnext_node_create(doc, BAKE_VIEW_KIND_VIEW))
-      bake_vnext_node_set_style(slot, 3, 390, UInt8(BAKE_UNIT_POINT))
-      bake_vnext_node_set_style(slot, 4, 50, UInt8(BAKE_UNIT_POINT))
-      bake_vnext_node_insert(listNode, slot, nil)
+      let slot = try XCTUnwrap(bake_native_node_create(doc, BAKE_VIEW_KIND_VIEW))
+      bake_native_node_set_style(slot, 3, 390, UInt8(BAKE_UNIT_POINT))
+      bake_native_node_set_style(slot, 4, 50, UInt8(BAKE_UNIT_POINT))
+      bake_native_node_insert(listNode, slot, nil)
       slotNodes.append(slot)
     }
-    bake_vnext_node_insert(rootNode, listNode, nil)
+    bake_native_node_insert(rootNode, listNode, nil)
 
     var stats = bake_commit_stats()
     inCommit = true
-    stats = bake_vnext_doc_commit(doc, 390, 400)
+    stats = bake_native_doc_commit(doc, 390, 400)
     inCommit = false
-    XCTAssertEqual(dispatchCallsDuringCommit, 0, "no JS dispatch allowed during initial bake_vnext_doc_commit")
+    XCTAssertEqual(dispatchCallsDuringCommit, 0, "no JS dispatch allowed during initial bake_native_doc_commit")
 
     guard let list = findDescendants(in: rootView, matching: { $0 is BakeCollectionList }).first as? BakeCollectionList else {
       return XCTFail("expected BakeCollectionList")
@@ -939,17 +939,17 @@ final class BakeListUIKitTests: XCTestCase {
     XCTAssertFalse(list.visibleCells.isEmpty)
 
     // Mutate BOTH itemCount (10 -> 15) and a bound slot's height (50 -> 140) in a single commit.
-    bake_vnext_node_set_style(listNode, 110, 15, UInt8(BAKE_UNIT_POINT))
-    bake_vnext_node_set_style(slotNodes[0], 4, 140, UInt8(BAKE_UNIT_POINT))
+    bake_native_node_set_style(listNode, 110, 15, UInt8(BAKE_UNIT_POINT))
+    bake_native_node_set_style(slotNodes[0], 4, 140, UInt8(BAKE_UNIT_POINT))
 
     inCommit = true
-    bake_vnext_doc_commit_current(doc, &stats)
+    bake_native_doc_commit_current(doc, &stats)
     inCommit = false
 
     XCTAssertEqual(dispatchCallsDuringCommit, 0, "no JS dispatch allowed during cb.set_list_config / cb.set_frame")
-    XCTAssertEqual(slotLayoutCallsDuringCommit, 0, "no bake_vnext_doc_set_list_slot_layout allowed during bake_vnext_doc_commit")
-    XCTAssertEqual(contentSizeCallsDuringCommit, 0, "no bake_vnext_doc_set_list_content_size allowed during bake_vnext_doc_commit")
-    XCTAssertEqual(scrollOffsetCallsDuringCommit, 0, "no bake_vnext_doc_set_scroll_offset allowed during bake_vnext_doc_commit")
+    XCTAssertEqual(slotLayoutCallsDuringCommit, 0, "no bake_native_doc_set_list_slot_layout allowed during bake_native_doc_commit")
+    XCTAssertEqual(contentSizeCallsDuringCommit, 0, "no bake_native_doc_set_list_content_size allowed during bake_native_doc_commit")
+    XCTAssertEqual(scrollOffsetCallsDuringCommit, 0, "no bake_native_doc_set_scroll_offset allowed during bake_native_doc_commit")
 
     // Flushing post-commit applies both the measured height and new item count cleanly.
     XCTAssertTrue(host.flushPendingListUpdates())

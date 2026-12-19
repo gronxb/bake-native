@@ -1,4 +1,4 @@
-//! Cached CSS `mask-image` diffing and emission for Apple hosts (`bake_vnext_doc_sync_masks`).
+//! Cached CSS `mask-image` diffing and emission for Apple hosts (`bake_native_doc_sync_masks`).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
@@ -156,8 +156,8 @@ unsafe fn walk_masks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::apple_extras::{bake_vnext_doc_release_extras, bake_vnext_doc_sync_masks};
-    use bake_core::doc::VNextDoc as Doc;
+    use crate::apple_extras::{bake_native_doc_release_extras, bake_native_doc_sync_masks};
+    use bake_core::doc::NativeDoc as Doc;
     use bake_core::tags::Tag;
     use bake_host::CHostVTable;
 
@@ -224,7 +224,7 @@ mod tests {
 
             let mut seen = Seen::default();
             let doc_ptr: *const Doc = &*doc;
-            bake_vnext_doc_sync_masks(
+            bake_native_doc_sync_masks(
                 doc_ptr,
                 (&mut seen as *mut Seen) as *mut c_void,
                 2.0,
@@ -237,7 +237,7 @@ mod tests {
             assert_eq!(seen.modes, vec![0]);
 
             // Second sync with unchanged mask hits cache (no duplicate callback).
-            bake_vnext_doc_sync_masks(
+            bake_native_doc_sync_masks(
                 doc_ptr,
                 (&mut seen as *mut Seen) as *mut c_void,
                 2.0,
@@ -252,14 +252,14 @@ mod tests {
                 Some("width: 24px; height: 24px; background-color: #2563eb; mask-image: none;"),
             );
             doc.commit(200.0, 200.0);
-            bake_vnext_doc_sync_masks(
+            bake_native_doc_sync_masks(
                 doc_ptr,
                 (&mut seen as *mut Seen) as *mut c_void,
                 2.0,
                 Some(on_mask),
             );
             assert_eq!(seen.urls.last(), Some(&None));
-            bake_vnext_doc_release_extras(doc_ptr);
+            bake_native_doc_release_extras(doc_ptr);
             drop(doc);
             drop(Box::from_raw(root_sentinel as *mut u8));
         }
@@ -329,7 +329,7 @@ mod tests {
 
             let mut seen = Seen::default();
             let doc_ptr: *const Doc = &*doc;
-            bake_vnext_doc_sync_masks(
+            bake_native_doc_sync_masks(
                 doc_ptr,
                 (&mut seen as *mut Seen) as *mut c_void,
                 2.0,
@@ -356,14 +356,14 @@ mod tests {
                 Some("display: inline-block; width: 24px; height: 24px; background-color: #2563eb; mask-image: none;"),
             );
             doc.commit(200.0, 200.0);
-            bake_vnext_doc_sync_masks(
+            bake_native_doc_sync_masks(
                 doc_ptr,
                 (&mut seen as *mut Seen) as *mut c_void,
                 2.0,
                 Some(on_mask),
             );
             assert_eq!(seen.events.last(), Some(&((*icon).view as usize, None)));
-            bake_vnext_doc_release_extras(doc_ptr);
+            bake_native_doc_release_extras(doc_ptr);
             drop(doc);
             drop(Box::from_raw(root_sentinel as *mut u8));
         }

@@ -1,0 +1,45 @@
+package com.bakenative.batch
+
+/** The common view operations use the full Rust ID, independent of Android's reusable slots. */
+internal interface BakeViewMutations {
+    fun createView(view: Long, kind: HostNodeKind, customType: Int)
+    fun releaseView(view: Long)
+    fun insertChild(parent: Long, child: Long, index: Int)
+    fun removeChild(parent: Long, child: Long)
+    fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float)
+    fun setVisual(view: Long, visual: DecodedVisual)
+    fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float)
+    fun setText(view: Long, runs: DecodedTextRuns)
+    fun setImage(view: Long, image: DecodedImage)
+    fun setControl(view: Long, patch: DecodedControlPatch)
+    fun setCustom(view: Long, payload: DecodedCustomPayload)
+    fun setSticky(view: Long, sticky: DecodedStickyConstraint?)
+    fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean)
+    fun setHandlers(view: Long, nodeId: Long, mask: Int)
+    fun setA11y(view: Long, a11y: DecodedA11y)
+    fun setFocus(view: Long, focused: Boolean)
+
+    // ViewRef calls never enter the packed lanes or start a commit.
+    fun setTransformDirect(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float)
+    fun setOpacityDirect(view: Long, opacity: Float)
+}
+
+internal interface BakeListAdapter {
+    fun setListConfig(view: Long, config: DecodedListConfig)
+    fun listScrollTo(view: Long, offset: Float, animated: Boolean)
+}
+
+internal interface BakeBatchSink : BakeViewMutations, BakeListAdapter
+
+internal interface BakeViewRegistry : BakeViewMutations {
+    val lists: BakeListAdapter
+    fun commit(apply: () -> Unit)
+}
+
+internal class BakeCommitBatchApplier(private val registry: BakeViewRegistry) :
+    BakeBatchSink, BakeViewMutations by registry, BakeListAdapter by registry.lists {
+
+    fun flushCommitBatch(ops: ByteArray, ints: IntArray, floats: FloatArray, strings: Array<String>) {
+        registry.commit { decodeCommitBatch(ops, ints, floats, strings, this) }
+    }
+}

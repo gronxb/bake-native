@@ -669,7 +669,7 @@ final class StickyAndTextTests: XCTestCase {
     root.destroy()
   }
 
-  /// Minimal binary `.baked` payload with an embedded stylesheet so `bake_vnext_doc_root_bg_argb(doc)`
+  /// Minimal binary `.baked` payload with an embedded stylesheet so `bake_native_doc_root_bg_argb(doc)`
   /// resolves synchronously on frame 0 before Hermes boots.
   private func makeBakedDarkFrame(css: String, bundleBytes: Data, w: Float = 390, h: Float = 844) -> Data {
     func align4(_ n: Int) -> Int { (n + 3) & ~3 }

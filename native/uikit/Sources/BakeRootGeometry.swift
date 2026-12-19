@@ -46,7 +46,7 @@ extension BakeNativeRootView {
   func coreRectForTesting(_ view: UIView) -> CGRect? {
     guard let node = host.findNode(for: view) else { return nil }
     var f = bake_frame()
-    bake_vnext_node_get_rect(node, &f)
+    bake_native_node_get_rect(node, &f)
     return CGRect(x: CGFloat(f.x), y: CGFloat(f.y), width: CGFloat(f.w), height: CGFloat(f.h))
   }
 
@@ -57,7 +57,7 @@ extension BakeNativeRootView {
   func simulateCommitForTesting() {
     guard let doc, viewportSize.width > 0, viewportSize.height > 0 else { return }
     var stats = bake_commit_stats()
-    bake_vnext_doc_commit_current(doc, &stats)
+    bake_native_doc_commit_current(doc, &stats)
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls

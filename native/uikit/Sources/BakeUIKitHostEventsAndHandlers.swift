@@ -190,7 +190,7 @@ extension BakeUIKitHost {
       sv.setScrollHandler { [weak self, weak sv] offset, size in
         self?.afterPatch { [weak self, weak sv] in
           guard let self, let sv, self.viewToNode[ObjectIdentifier(sv)] == node else { return }
-          bake_vnext_doc_set_scroll_offset(self.docPtr, node, Float(offset.x), Float(offset.y))
+          bake_native_doc_set_scroll_offset(self.docPtr, node, Float(offset.x), Float(offset.y))
           self.onDispatchEvent?(node, "scroll", Double(offset.y), ["x": Double(offset.x), "y": Double(offset.y)])
           self.onDispatchHostEvent?("scroll", [
             "x": Double(offset.x),

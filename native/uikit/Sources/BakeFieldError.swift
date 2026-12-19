@@ -16,9 +16,9 @@ struct BakeFieldError: Equatable {
   }
 }
 
-/// The error message the core resolved for `node`, or nil (`bake_vnext_node_a11y_error_message`).
+/// The error message the core resolved for `node`, or nil (`bake_native_node_a11y_error_message`).
 func bakeFieldErrorMessage(_ node: OpaquePointer?) -> String? {
-  guard let node, let c = bake_vnext_node_a11y_error_message(node) else { return nil }
+  guard let node, let c = bake_native_node_a11y_error_message(node) else { return nil }
   defer { bake_core_string_free(c) }
   return String(validatingCString: c)
 }

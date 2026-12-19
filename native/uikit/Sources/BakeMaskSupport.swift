@@ -365,7 +365,7 @@ internal func bakeSyncHostMasksAndBackdrop(
       }
     }
   }
-  bake_vnext_doc_sync_backdrop_blur(doc, ctx, onBackdropBlur)
-  bake_vnext_doc_sync_masks(doc, ctx, dpr, onMask)
+  bake_native_doc_sync_backdrop_blur(doc, ctx, onBackdropBlur)
+  bake_native_doc_sync_masks(doc, ctx, dpr, onMask)
 }
 #endif

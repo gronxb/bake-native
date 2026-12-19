@@ -978,7 +978,7 @@ export const ChatComposer = memo(function ChatComposer({
         ]}
       >
         <TextInput
-          className="field-sizing-content"
+          className="flex-initial [@supports_not_(-bake-native:true)]:field-sizing-content"
           editable={isInputEditable}
           multiline
           onBlur={() => {

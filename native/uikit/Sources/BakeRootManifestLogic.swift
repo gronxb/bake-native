@@ -128,7 +128,7 @@ enum BakeLayoutDumpLogic {
     return max(1, Int((h / lh).rounded()))
   }
 
-  /// Enriches raw `bake_vnext_doc_layout_dump_json` output with resolved fonts, line counts,
+  /// Enriches raw `bake_native_doc_layout_dump_json` output with resolved fonts, line counts,
   /// stripped pointer fields, and iOS metadata (`source`, `scale`, `contentSize`).
   static func enrichLayoutDump(
     jsonString: String,

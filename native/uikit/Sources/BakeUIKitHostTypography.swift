@@ -120,7 +120,7 @@ extension BakeUIKitHost {
   }
 
   func installDocumentHooks(doc: OpaquePointer) {
-    let metrics: BakeVNextFontMetrics = { ctx, size, weight, ascent, descent, height in
+    let metrics: BakeNativeFontMetrics = { ctx, size, weight, ascent, descent, height in
       MainActor.assumeIsolated {
         guard let ctx, let ascent, let descent, let height else { return 0 }
         let services = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
@@ -132,16 +132,16 @@ extension BakeUIKitHost {
         return 1
       }
     }
-    let motion: BakeVNextMotionEnd = { ctx, node, animation, name, count, elapsed in
+    let motion: BakeNativeMotionEnd = { ctx, node, animation, name, count, elapsed in
       MainActor.assumeIsolated {
         guard let ctx, let node else { return }
         let services = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
         guard let binding = services.handlerBinding(node) else { return }
         let event = animation != 0 ? "animationend" : "transitionend"
-        services.pendingMotionEnds.append((binding, event, elapsed, BakeVNextPayloads.string(name, count)))
+        services.pendingMotionEnds.append((binding, event, elapsed, BakeHostPayloads.string(name, count)))
       }
     }
-    bake_vnext_doc_set_hooks(doc, Unmanaged.passUnretained(self).toOpaque(), metrics, motion, Self.backgroundImageHook)
+    bake_native_doc_set_hooks(doc, Unmanaged.passUnretained(self).toOpaque(), metrics, motion, Self.backgroundImageHook)
     installStyledTextCallbacks(doc: doc)
   }
 
@@ -224,7 +224,7 @@ extension BakeUIKitHost {
       }
     }
 
-    bake_vnext_doc_install_styled_text(doc, measureCb, metricsCb)
+    bake_native_doc_install_styled_text(doc, measureCb, metricsCb)
   }
 }
 #endif

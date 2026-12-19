@@ -22,19 +22,19 @@ fn only_controls_with_a_native_counterpart() {
     assert!(!style("textarea { appearance: auto }", n("textarea")).native_appearance);
 }
 
-/// The shipped baseline (controls.css) draws controls unless they opt in with `.native`.
+/// The shipped baseline is web-only. Native controls keep their host appearance.
 #[test]
-fn control_baseline_is_opt_in() {
+fn control_baseline_is_web_only() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../packages/core/src/controls.css");
     let css = std::fs::read_to_string(path).expect("packages/core/src/controls.css");
-    assert!(!style(&css, n("button")).native_appearance);
-    assert!(!style(&css, n("input")).native_appearance);
+    assert!(style(&css, n("button")).native_appearance);
+    assert!(style(&css, n("input")).native_appearance);
     assert!(style(&css, n("button").cls("native")).native_appearance);
     assert!(style(&css, n("input").cls("native")).native_appearance);
     assert!(!style(&css, n("textarea").cls("native")).native_appearance);
     assert!(!style(&format!("{css} .b {{ background: red }}"), n("button").cls("native b")).native_appearance);
-    // Tag specificity: author `button {}` / `.x {}` override it; a universal reset does not.
-    assert_eq!(style(&format!("{css} * {{ padding: 0 }}"), n("button")).padding.left, px(12.0));
+    // The web-only button padding cannot override an author reset on native.
+    assert_eq!(style(&format!("{css} * {{ padding: 0 }}"), n("button")).padding.left, px(0.0));
     assert_eq!(style(&format!("{css} button {{ border-radius: 2px }}"), n("button")).border_radius.top_left, px(2.0));
     assert_eq!(style(&format!("{css} .x {{ padding-left: 1px }}"), n("button").cls("x")).padding.left, px(1.0));
 }

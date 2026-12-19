@@ -60,7 +60,7 @@ type Trace = readonly Observation[];
 const defaults = { display: 'flex', flexDirection: 'column' };
 const dp = fc.integer({ min: 1, max: 500 });
 const campaign = { fixedSeeds: [20261210], runs: 100, bases: 2 };
-const contract = 'BakeNative vNext Phase 1B style contract, packages/core/src/style.d.ts and style.test.ts';
+const contract = 'BakeNative style contract, packages/core/src/style.d.ts and style.test.ts';
 
 // Site bounds protect short circuits in property checks, spacing and sheet conversion.
 // They count instrumented operations on the same history, never elapsed time.

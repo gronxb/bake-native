@@ -1,7 +1,7 @@
 //! Exercise the production sink against HotSpot on the Android build machine.
 //! The crate does not ship a JVM invocation dependency in the device library.
 use super::{AndroidDirectInstance, instance::create_instance};
-use crate::vnext::{PackedCommitBatch, decode_packed_batch};
+use crate::batch::{PackedCommitBatch, decode_packed_batch};
 use bake_core::{style::Transform2D, style_keys::HANDLER_PRESS, tags::Tag};
 use bake_host::{HostCall, NativeHostConfig};
 use jni::{
@@ -266,7 +266,7 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         assert!(env.exception_check().unwrap());
         env.exception_clear().unwrap();
         let _scope = inst.services.enter();
-        assert!(crate::vnext::services::font_metrics(null_mut(), &[], 16., 400, false).is_none());
+        assert!(crate::batch::services::font_metrics(null_mut(), &[], 16., 400, false).is_none());
         inst.doc.set_opacity_direct(next, 0.125);
         assert_eq!(
             env.get_field(&host, "opacity", "F").unwrap().f().unwrap(),
@@ -275,8 +275,8 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         inst.reset_document(&mut env).unwrap();
         assert!(inst.doc.host.sink.failure().is_none());
         let batches =
-            crate::vnext::tests::builtins::commits(&mut inst.doc, |_| batch(&mut env, &host));
-        crate::vnext::tests::builtins::check(&batches);
+            crate::batch::tests::builtins::commits(&mut inst.doc, |_| batch(&mut env, &host));
+        crate::batch::tests::builtins::check(&batches);
     }
 }
 

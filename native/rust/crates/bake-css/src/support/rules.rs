@@ -56,8 +56,8 @@ rules! {
         "native views do not apply CSS filters", "use opacity or box-shadow, or provide a preprocessed image";
     "css-pseudo-never" => "unsupported pseudo-classes",
         "native state selectors are limited to :active, :focus, :disabled and :hover", "set a class from application state";
-    "css-at-rule" => "unsupported at-rules including @layer, @container and @property",
-        "native uses a single cascade without container queries or registered properties", "use source order, @media or unregistered custom properties with var() fallbacks";
+    "css-at-rule" => "unsupported at-rules including @container",
+        "the native style profile excludes this rule or its syntax", "use @media for viewport queries or wrap web-only rules in @supports not (-bake-native: true)";
     "css-font-face-remote" => "@font-face src: url() of a remote font (http:, https:, //)", "native hosts load fonts only from the app bundle, before the first frame",
         "the font file in the app (url(./fonts/brand.woff2)): bake build bundles it";
     "css-font-face-format" => "@font-face fonts other than TrueType / OpenType / WOFF2 files (WOFF, EOT, SVG, data: URLs, tech()); on android, WOFF2 and local()",
@@ -69,9 +69,9 @@ rules! {
         "@supports (-bake-native: true) or @supports not (-bake-native: true)";
     "css-media-feature" => "media features the engine does not evaluate", "an unknown feature evaluates to false silently",
         "width / height / orientation / aspect-ratio / resolution / prefers-color-scheme / prefers-reduced-motion / hover / pointer";
-    "css-keyframes-property" => "@keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, box-shadow, height",
+    "css-keyframes-property" => "@keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height",
         "native does not animate the other layout properties (width, margins, padding, insets) or the rest", "animate transform / opacity, height, or the paint properties";
-    "css-transition-property" => "transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, box-shadow, height (and those Chromium does not animate either)",
+    "css-transition-property" => "transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height (and those Chromium does not animate either)",
         "native does not animate the other layout properties (width, margins, padding, insets) or the rest", "transition transform / opacity, height, or the paint properties";
     "css-animation-paused" => "animation-play-state: paused (in the animation shorthand)", "it is ignored: the animation runs",
         "add / remove the animation with a class";

@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { primitiveName } from '../src/vnext-primitives.js';
+import { primitiveName } from '../src/native-primitives.js';
 
 export type PrimitiveUse = { element: any; component: string };
 export type Edit = [start: number, end: number, replacement: string];

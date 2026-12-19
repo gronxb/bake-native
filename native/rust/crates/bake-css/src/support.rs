@@ -141,6 +141,7 @@ pub(crate) fn property_rule(name: &str) -> Option<&'static str> {
         | "align-content" | "justify-content" | "gap" | "row-gap" | "column-gap" | "order"
         | "position" | "top" | "right" | "bottom" | "left" | "z-index" | "overflow" | "overflow-x"
         | "overflow-y" | "color" | "box-shadow" | "opacity" | "visibility" | "pointer-events"
+        | "outline" | "outline-style" | "outline-width" | "outline-color" | "outline-offset"
         | "transform" | "transform-origin" | "translate" | "rotate" | "scale" | "line-height"
         | "letter-spacing" | "text-align" | "text-decoration" | "text-decoration-line"
         | "text-decoration-color" | "text-underline-offset" | "text-transform" | "text-overflow"
@@ -375,7 +376,7 @@ pub fn keyword_properties() -> Vec<&'static str> {
         P::TextDecorationLine, P::TextTransform, P::WhiteSpace, P::FontStyle, P::FlexDirection, P::FlexWrap, P::JustifyContent,
         P::AlignItems, P::AlignSelf, P::AlignContent, P::FontSynthesisWeight, P::FontSynthesisStyle, P::WebkitFontSmoothing,
         P::TextOverflow, P::WordBreak, P::OverflowWrap, P::PointerEvents, P::WebkitBoxOrient, P::BackgroundClip,
-        P::FontVariantNumeric,
+        P::FontVariantNumeric, P::OutlineStyle,
     ]
     .iter()
     .map(|p| p.name())

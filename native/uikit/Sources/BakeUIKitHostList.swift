@@ -11,12 +11,12 @@ extension BakeUIKitHost {
         // Editors and native chrome are backed by a stable handle distinct from the mounted view.
         let handle: UnsafeMutableRawPointer
         if slot is BakeTextInput || slot is BakeTextArea || slot is BakeHeaderView || slot is BakeTabBarView {
-          guard let slotNode = self.findNode(for: slot), let ptr = bake_vnext_node_view(slotNode) else { return }
+          guard let slotNode = self.findNode(for: slot), let ptr = bake_native_node_view(slotNode) else { return }
           handle = ptr
         } else {
           handle = Unmanaged.passUnretained(slot).toOpaque()
         }
-        bake_vnext_doc_set_list_slot_layout(
+        bake_native_doc_set_list_slot_layout(
           doc, node, handle, Int32(clamping: row), Float(origin.x), Float(origin.y)
         )
       }
@@ -24,13 +24,13 @@ extension BakeUIKitHost {
     list.onContentSize = { [weak self] list, size in
       self?.afterPatch { [weak self, weak list] in
         guard let self, let list, let doc = self.docPtr, let node = self.findNode(for: list) else { return }
-        bake_vnext_doc_set_list_content_size(doc, node, Float(size.width), Float(size.height))
+        bake_native_doc_set_list_content_size(doc, node, Float(size.width), Float(size.height))
       }
     }
     list.onScrollOffset = { [weak self] list, offset in
       self?.afterPatch { [weak self, weak list] in
         guard let self, let list, let doc = self.docPtr, let node = self.findNode(for: list) else { return }
-        bake_vnext_doc_set_scroll_offset(doc, node, Float(offset.x), Float(offset.y))
+        bake_native_doc_set_scroll_offset(doc, node, Float(offset.x), Float(offset.y))
       }
     }
   }
@@ -41,7 +41,7 @@ extension BakeUIKitHost {
 
   /// Applies queued `<List>` configs, slot measurements, deferred slot unregisters, and
   /// `data-bake-list-prepend` / `data-bake-scroll-index` commands synchronously AFTER
-  /// `bake_vnext_doc_commit` returns (outside Rust's `&mut Doc` borrow).
+  /// `bake_native_doc_commit` returns (outside Rust's `&mut Doc` borrow).
   @discardableResult
   func flushPendingListUpdates() -> Bool {
     flushBindings()
@@ -84,7 +84,7 @@ extension BakeUIKitHost {
       var scrollSeq: UInt32 = 0
       var scrollIndex: UInt32 = 0
       var scrollAnimated: UInt8 = 0
-      bake_vnext_node_list_commands(
+      bake_native_node_list_commands(
         node,
         &prependSeq,
         &prependDelta,

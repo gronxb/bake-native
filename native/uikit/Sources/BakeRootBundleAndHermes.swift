@@ -155,7 +155,7 @@ extension BakeNativeRootView {
     #endif
     let extHeader: UInt8 = (!fitsContent && !isContainerMounted && nearestViewController()?.navigationController != nil) ? 1 : 0
     let extTabBar: UInt8 = fitsContent ? 0 : 1
-    bake_vnext_doc_set_external_chrome(doc, extHeader, extTabBar)
+    bake_native_doc_set_external_chrome(doc, extHeader, extTabBar)
     syncEnvironment()
     if let dir = bundleDirectory {
       host.bundleDirectory = dir
@@ -174,7 +174,7 @@ extension BakeNativeRootView {
     )
     _ = syncEffectiveCssSafeInsets()
     viewportSize = sz
-    bake_vnext_doc_set_viewport(doc, Float(sz.width), Float(sz.height))
+    bake_native_doc_set_viewport(doc, Float(sz.width), Float(sz.height))
     pendingBundle = bundle
 
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
@@ -195,17 +195,17 @@ extension BakeNativeRootView {
           let pData = Data(paramsJson.utf8)
           return pData.withUnsafeBytes { pRaw -> Int32 in
             let pPtr = pRaw.baseAddress?.assumingMemoryBound(to: CChar.self)
-            return bake_vnext_doc_load_baked_with_params(doc, ptr, raw.count, expectedId, pPtr, pRaw.count)
+            return bake_native_doc_load_baked_with_params(doc, ptr, raw.count, expectedId, pPtr, pRaw.count)
           }
         }
-        return bake_vnext_doc_load_baked_with_params(doc, ptr, raw.count, expectedId, nil, 0)
+        return bake_native_doc_load_baked_with_params(doc, ptr, raw.count, expectedId, nil, 0)
       }
     }
 
     if bakedRc == BAKE_BAKED_OK {
       metrics.bakedLoaded = true
       let t0 = CFAbsoluteTimeGetCurrent()
-      let stats = bake_vnext_doc_commit(doc, Float(sz.width), Float(sz.height))
+      let stats = bake_native_doc_commit(doc, Float(sz.width), Float(sz.height))
       let settled = settlePendingLayoutUpdates(doc: doc)
       metrics.firstCommitMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
       metrics.viewsBeforeHermes = host.viewsCreated
@@ -247,7 +247,7 @@ extension BakeNativeRootView {
     _ = cssData.withUnsafeBytes { raw -> Int32 in
       guard let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else { return -1 }
       return "app.css".withCString { key in
-        bake_vnext_doc_set_stylesheet(doc, key, strlen(key), base, raw.count)
+        bake_native_doc_set_stylesheet(doc, key, strlen(key), base, raw.count)
       }
     }
   }
@@ -315,7 +315,7 @@ extension BakeNativeRootView {
     #if DEBUG
     let framesBefore = metrics.bakedLoaded ? pageViewFrames() : []
     #endif
-    let liveNodes = Int(bake_vnext_doc_live_node_count(doc))
+    let liveNodes = Int(bake_native_doc_live_node_count(doc))
     metrics.adoptedNodes = max(0, liveNodes - 1)
 
     let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
@@ -323,7 +323,7 @@ extension BakeNativeRootView {
     var jsiEnv = host.makeJsiEnv()
 
     let t0 = CFAbsoluteTimeGetCurrent()
-    let rt = bake_vnext_jsi_runtime_new(
+    let rt = bake_native_jsi_runtime_new(
       doc,
       &jsiEnv,
       Float(viewportSize.width),
@@ -462,7 +462,7 @@ extension BakeNativeRootView {
 
   private func commitForDev() {
     guard let doc, viewportSize.width > 0, viewportSize.height > 0 else { return }
-    let stats = bake_vnext_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height))
+    let stats = bake_native_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height))
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
@@ -478,7 +478,7 @@ extension BakeNativeRootView {
     case let .css(seq, key, css):
       key.withCString { keyPtr in
         css.withCString { cssPtr in
-          _ = bake_vnext_doc_set_stylesheet(doc, keyPtr, strlen(keyPtr), cssPtr, strlen(cssPtr))
+          _ = bake_native_doc_set_stylesheet(doc, keyPtr, strlen(keyPtr), cssPtr, strlen(cssPtr))
         }
       }
       commitForDev()

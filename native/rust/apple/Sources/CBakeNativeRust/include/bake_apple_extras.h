@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "bake_vnext_host.h"
+#include "bake_native_host.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -84,8 +84,8 @@ typedef void (*bake_apple_text_extras_cb)(
     uint8_t has_placeholder_color);
 
 /// Installs Apple styled text callbacks on `doc` (`Doc::styled_measure` and `Doc::styled_font_metrics`).
-void bake_vnext_doc_install_styled_text(
-    BakeVNextDoc *doc,
+void bake_native_doc_install_styled_text(
+    BakeNativeDoc *doc,
     bake_apple_styled_measure_fn measure_fn,
     bake_apple_styled_metrics_fn metrics_fn);
 
@@ -125,8 +125,8 @@ typedef void (*bake_apple_mask_cb)(
     const bake_apple_mask_spec *spec);
 
 /// Walks `doc` after a commit and emits cached CSS paint effect bitmaps and text extras.
-void bake_vnext_doc_sync_css_extras(
-    const BakeVNextDoc *doc,
+void bake_native_doc_sync_css_extras(
+    const BakeNativeDoc *doc,
     void *ctx,
     float dpr,
     bake_apple_effects_cb on_effects,
@@ -134,20 +134,20 @@ void bake_vnext_doc_sync_css_extras(
     bake_apple_text_extras_cb on_text_extras);
 
 /// Walks `doc` after a commit and emits cached CSS `backdrop-filter: blur(...)` radii.
-void bake_vnext_doc_sync_backdrop_blur(
-    const BakeVNextDoc *doc,
+void bake_native_doc_sync_backdrop_blur(
+    const BakeNativeDoc *doc,
     void *ctx,
     bake_apple_backdrop_blur_cb on_backdrop_blur);
 
 /// Walks `doc` after a commit and emits cached CSS `mask-image` specs.
-void bake_vnext_doc_sync_masks(
-    const BakeVNextDoc *doc,
+void bake_native_doc_sync_masks(
+    const BakeNativeDoc *doc,
     void *ctx,
     float dpr,
     bake_apple_mask_cb on_mask);
 
 /// Releases per-document CSS extras caches when `doc` is destroyed or reset.
-void bake_vnext_doc_release_extras(const BakeVNextDoc *doc);
+void bake_native_doc_release_extras(const BakeNativeDoc *doc);
 
 #ifdef __cplusplus
 }

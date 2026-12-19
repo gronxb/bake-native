@@ -147,7 +147,8 @@ mod tests {
             assert_eq!(ids(target, ".a { display: table }"), ["css-display-table"], "{target}");
             assert_eq!(ids(target, ".a { display: grid }"), ["css-display"], "{target}");
             assert_eq!(ids(target, ".a::before { color: red }"), ["css-pseudo-element"], "{target}");
-            assert_eq!(ids(target, "@layer base;"), ["css-at-rule"], "{target}");
+            assert_eq!(ids(target, "@container (width > 1px) {}"), ["css-at-rule"], "{target}");
+            assert!(ids(target, "@layer base; @layer base { .a { outline: 2px solid red } }").is_empty(), "{target}");
             assert_eq!(ids(target, ".a { filter: blur(2px) }"), ["css-filter-function"], "{target}");
             assert!(ids(target, ".a { display: flex; color: red }").is_empty(), "{target}");
             // Web-only rules behind the native gate are left to the web.
@@ -201,6 +202,9 @@ mod tests {
         for name in ["grid-column", "justify-items", "mask-mode", "filter", "list-style", "field-sizing"] {
             assert!(!f["properties"].as_array().unwrap().contains(&json!(name)));
             assert!(f["keywords"].get(name).is_none());
+        }
+        for name in ["outline", "outline-style", "outline-width", "outline-color", "outline-offset"] {
+            assert!(f["properties"].as_array().unwrap().contains(&json!(name)), "{name}");
         }
         assert_eq!(f["rules"].as_array().unwrap().len(), bake_css::RULES.len());
     }

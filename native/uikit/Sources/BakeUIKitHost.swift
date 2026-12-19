@@ -106,7 +106,7 @@ final class BakeUIKitHost {
   var onLog: ((Int32, String) -> Void)?
 
   weak var rootView: UIView?
-  lazy var nativeHost = BakeVNextUIKitHost(services: self)
+  lazy var nativeHost = BakeNativeUIKitHost(services: self)
   var docPtr: OpaquePointer?
   var applyingPatch = false
   var pendingChrome: [WeakViewBox] = []

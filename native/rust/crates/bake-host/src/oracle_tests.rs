@@ -105,7 +105,7 @@ fn run_scripted_sequence<H: NativeHostConfig>(
     host.set_transform_direct(primary, &Transform2D::IDENTITY, 0.0, 100.0);
     host.set_opacity_direct(primary, 0.5);
 
-    let (text_a, text_b, family) = ("Hello BakeNative", " — vNext!", "Inter");
+    let (text_a, text_b, family) = ("Hello BakeNative", " — World!", "Inter");
     let runs_buf = [
         ResolvedTextRun::from_str(text_a, family, 0xffff_ffff, 16.0, 600, 0, 1, 0.25, 22.0),
         ResolvedTextRun::from_str(text_b, family, 0xff38_bdf8, 14.0, 400, 1, 0, 0.0, 20.0),

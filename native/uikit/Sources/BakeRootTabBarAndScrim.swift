@@ -150,7 +150,7 @@ extension BakeNativeRootView {
     let vpW = safeFrame.width > 0 ? safeFrame.width : viewportSize.width
     let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
     guard vpW > 1 && vpH > 1 else { return nil }
-    let allowZeroAlpha = (doc != nil && bake_vnext_doc_has_active_motion(doc!) != 0)
+    let allowZeroAlpha = (doc != nil && bake_native_doc_has_active_motion(doc!) != 0)
 
     if depth == 0,
        container === pageContentView,

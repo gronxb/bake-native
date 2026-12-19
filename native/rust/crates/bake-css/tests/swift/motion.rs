@@ -142,7 +142,11 @@ fn keyframe_animations() {
 fn keyframe_paint_properties() {
     let css = "@keyframes k { from { color: red; border-color: blue; outline-color: lime; box-shadow: 0 0 4px red; filter: blur(var(--b, 2px)) } }
 .a { color: black; --b: 3px; animation: k 1s }";
-    assert_eq!(lint(css).iter().map(|d| d.id).collect::<Vec<_>>(), ["css-keyframes-property"; 2]);
+    let diagnostics = lint(css);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].id, "css-keyframes-property");
+    assert!(diagnostics[0].message.contains("`filter`"));
+    assert!(lint(".a { transition: outline-color 100ms }").is_empty());
     let st = style(css, n("div").cls("a"));
     let f = &st.motion.animations[0].frames[0];
     assert_eq!(f.color, Some(Rgba::rgb(1.0, 0.0, 0.0)));

@@ -3,7 +3,7 @@ import UIKit
 
 /// HTML's light dismiss on a touch screen: a press outside the top auto popover, and outside the
 /// element that showed it, closes the popover; the press still goes on to what is under it. The
-/// core decides which popover a press closes (`bake_vnext_doc_light_dismiss_target`); this finds the
+/// core decides which popover a press closes (`bake_native_doc_light_dismiss_target`); this finds the
 /// node under the press and closes what the core names. As in HTML, which records the popover at
 /// pointerdown, a press closes only a popover that was already open when the finger went down: a
 /// long press that opens a menu does not close it again as it lifts.

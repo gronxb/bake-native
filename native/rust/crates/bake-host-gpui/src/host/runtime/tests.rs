@@ -174,7 +174,7 @@ fn reload_replaces_the_retained_table_and_adopts_the_new_snapshot() {
     assert_eq!(host.views_before_hermes, 1);
     assert_eq!(host.views_created(), 1);
     assert_eq!(host.views_created_on_adopt, 0);
-    let tree = crate::scene::vnext_scene::build_scene(&host.doc.host);
+    let tree = crate::scene::retained::build_scene(&host.doc.host);
     assert_eq!(tree.nodes.len(), 2);
     assert_eq!(tree.nodes[1].view.text_runs.as_ref().unwrap().runs[0].text, "new");
 }
@@ -210,7 +210,7 @@ fn native_list_scroll_recycles_the_same_slots_for_paint_and_hit_testing() {
     unsafe { host.doc.list_scroll_to(list, 2000., false) };
     let frame = host.build_scene(160., 80., 1.);
     assert_eq!(unsafe { (*list).scroll_y }, 2000.);
-    let tree = crate::scene::vnext_scene::build_scene(&host.doc.host);
+    let tree = crate::scene::retained::build_scene(&host.doc.host);
     let row = tree.nodes.iter().find(|n| n.row == Some(100)).unwrap();
     let hit = unsafe { host.doc.hit_test(4., 4.) };
     assert!(!hit.is_null());
@@ -239,7 +239,7 @@ fn native_list_scroll_recycles_the_same_slots_for_paint_and_hit_testing() {
         host.commit_current();
         let expected = if list_last { 2000. } else { 100. };
         assert_eq!(unsafe { (*list).scroll_y }, expected);
-        let scene = crate::scene::vnext_scene::build_scene(&host.doc.host);
+        let scene = crate::scene::retained::build_scene(&host.doc.host);
         assert_eq!(scene.nodes[1].scroll, (0., expected));
     }
 }

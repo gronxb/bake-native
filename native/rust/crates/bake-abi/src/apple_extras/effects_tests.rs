@@ -111,7 +111,7 @@ fn computes_backdrop_blur_radius_and_svg_rgba() {
 
 #[test]
 fn sized_axis_aligned_gradient_routes_to_apple_effects_without_native_gradient_layer() {
-    use crate::apple_extras::{bake_vnext_doc_release_extras, bake_vnext_doc_sync_css_extras};
+    use crate::apple_extras::{bake_native_doc_release_extras, bake_native_doc_sync_css_extras};
     use bake_core::tags::Tag;
     use bake_host::CHostVTable;
 
@@ -175,7 +175,7 @@ fn sized_axis_aligned_gradient_routes_to_apple_effects_without_native_gradient_l
 
         let mut seen = Seen::default();
         let doc_ptr: *const Doc = &*doc;
-        bake_vnext_doc_sync_css_extras(
+        bake_native_doc_sync_css_extras(
             doc_ptr,
             (&mut seen as *mut Seen) as *mut c_void,
             1.0,
@@ -199,7 +199,7 @@ fn sized_axis_aligned_gradient_routes_to_apple_effects_without_native_gradient_l
         assert_eq!(px(50, 10), [0xF1, 0xF5, 0xF9, 0xFF]);
         assert_eq!(px(50, 35), [0xF1, 0xF5, 0xF9, 0xFF]);
 
-        bake_vnext_doc_release_extras(doc_ptr);
+        bake_native_doc_release_extras(doc_ptr);
         drop(doc);
         drop(Box::from_raw(root_sentinel as *mut u8));
     }

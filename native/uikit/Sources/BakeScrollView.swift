@@ -213,7 +213,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     if let node = nodePtr {
       // The layout's scroll range includes trailing padding beyond the last child.
       var metrics = bake_frame()
-      bake_vnext_node_get_scroll_size(node, &metrics)
+      bake_native_node_get_scroll_size(node, &metrics)
       let next = CGSize(width: bounds.width + CGFloat(metrics.x), height: bounds.height + CGFloat(metrics.y))
       if contentSize != next { contentSize = next }
       return

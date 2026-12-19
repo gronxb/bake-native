@@ -31,6 +31,24 @@ fn conic_stops_are_turn_fractions() {
 }
 
 #[test]
+fn outline_uses_layer_order_and_registered_initial_width() {
+    let css = r#"
+        @layer base, utilities;
+        @property --ring { syntax: "<length>"; inherits: false; initial-value: 2px }
+        .parent { --ring: 8px }
+        @layer utilities { .ring { outline: var(--ring) solid blue; outline-offset: -1px } }
+        @layer base { #target { outline: 4px dashed red } }
+    "#;
+    assert!(lint(css).is_empty());
+    let child = n("div").id("target").cls("ring").key("child");
+    let cs = style_in(css, n("div").cls("parent").kids(vec![child]), "child");
+    assert_eq!(cs.fx.outline_style, CssOutlineStyle::Solid);
+    assert_eq!(cs.used_outline_width(), 2.0);
+    assert_eq!(cs.fx.outline_color, Some(Rgba::rgb(0.0, 0.0, 1.0)));
+    assert_eq!(cs.fx.outline_offset, -1.0);
+}
+
+#[test]
 fn shadows_outline_filter_cascade() {
     let cs = style(
         "div { color: #00f; font-size: 10px; box-shadow: 1px 2px 3px 4px red, inset 0 0 1em; text-shadow: 1px 1px; \
