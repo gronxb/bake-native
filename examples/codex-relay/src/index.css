@@ -70,9 +70,7 @@
 }
 
 @layer base {
-  *,
-  ::before,
-  ::after {
+  * {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
@@ -103,18 +101,33 @@
     font: inherit;
     color: inherit;
     background-color: transparent;
-    appearance: none;
   }
   input:focus,
   textarea:focus {
     outline: none;
   }
-  button {
-    cursor: pointer;
-  }
 }
 
 @supports not (-bake-native: true) {
+  @layer base {
+    ::before,
+    ::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      border-width: 0;
+      border-style: solid;
+      border-color: var(--border);
+    }
+    button,
+    input,
+    textarea {
+      appearance: none;
+    }
+    button {
+      cursor: pointer;
+    }
+  }
   textarea {
     resize: none;
   }
