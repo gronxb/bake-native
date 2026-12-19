@@ -35,6 +35,15 @@ export interface LayoutDiffAudit {
 
 export const LAYOUT_RECT_TOLERANCE_PX = 1.0;
 
+// layout_probe.rs resets Views to block/row/content-box for the standalone WPT fixtures.
+// Restore View defaults after that reset, before even zero-specificity fixture rules.
+export function layoutStylesheet(target: 'chromium' | 'bake-core', css: string): string {
+  const tag = target === 'chromium' ? 'div' : 'bake-container';
+  return `html, body { margin: 0; padding: 0; }
+:where(${tag}) { display: flex; flex-direction: column; box-sizing: border-box; }
+${css}`;
+}
+
 /** Compares a Chromium `getBoundingClientRect` tuple against `bake-core` `layout_dump_json`. */
 export function layoutRectsMatch(
   chromium: LayoutRect | null,

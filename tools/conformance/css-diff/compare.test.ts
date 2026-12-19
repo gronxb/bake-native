@@ -7,7 +7,7 @@ import {
   parseChromiumXfailManifest,
   renderDomTreeToHtml,
 } from './compare.ts';
-import { auditLayoutDiff, compareLayoutCase, layoutRectsMatch } from './layout.ts';
+import { auditLayoutDiff, compareLayoutCase, layoutRectsMatch, layoutStylesheet } from './layout.ts';
 
 describe('css-diff pure comparator & manifest audit', () => {
   test('cssValuesMatch tolerates 1/255 color rounding and 0.05px length rounding', () => {
@@ -113,6 +113,17 @@ describe('css-diff pure comparator & manifest audit', () => {
       expect(c.properties).toContain('flex-direction');
       expect(c.properties).not.toContain('direction');
     }
+  });
+
+  test('layout fixtures can override all three View defaults at zero specificity', () => {
+    const css = '* { flex-direction: row; box-sizing: content-box; display: none; }';
+    const defaults = 'display: flex; flex-direction: column; box-sizing: border-box;';
+    expect(layoutStylesheet('chromium', css)).toBe(
+      `html, body { margin: 0; padding: 0; }\n:where(div) { ${defaults} }\n${css}`,
+    );
+    expect(layoutStylesheet('bake-core', css)).toBe(
+      `html, body { margin: 0; padding: 0; }\n:where(bake-container) { ${defaults} }\n${css}`,
+    );
   });
 
   test('layoutRectsMatch and auditLayoutDiff enforce tolerance, hidden null, and zero-stale xfails', () => {

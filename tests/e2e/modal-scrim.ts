@@ -5,10 +5,9 @@ import type { Box } from './scrim-coverage';
 import { atRest } from './support/at-rest.ts';
 import { scrollPageUntilVisible } from './support/scroll.ts';
 
-// One modal scenario on any target (platform/<feature>/modal-scrim.e2e.ts, platform/popover-backdrop):
-// open the modal, check its scrim (and a sheet's background) against the screen's edges and
-// corners in pixels, scroll on the scrim, and check the same again: a fixed scrim does not move
-// with the page behind it (scrim-coverage.ts).
+// Each platform/<feature>/modal-scrim.e2e.ts checks the scrim and sheet background
+// at the screen edges and corners before and after scrolling on the scrim.
+// A fixed scrim stays in place when the page behind it scrolls (scrim-coverage.ts).
 
 export type Modal = {
   kind: 'dialog' | 'sheet';

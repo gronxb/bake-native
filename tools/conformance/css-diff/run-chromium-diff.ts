@@ -7,6 +7,7 @@ import { auditChromiumDiff, compareCase, parseChromiumXfailManifest, renderDomTr
 import {
   auditLayoutDiff,
   compareLayoutCase,
+  layoutStylesheet,
   type LayoutDiffCase,
   type LayoutDiffOutcome,
   type LayoutRect,
@@ -65,7 +66,7 @@ function runBakeLayoutProbe(cases: readonly LayoutDiffCase[]): Map<string, Recor
   const payload = JSON.stringify(
     cases.map((c) => ({
       id: c.id,
-      css: c.css,
+      css: layoutStylesheet('bake-core', c.css),
       viewport: c.viewport,
       tree: c.tree,
     })),
@@ -132,7 +133,8 @@ async function runChromiumCases(
     for (const c of layoutCases) {
       const [vw, vh] = c.viewport;
       await page.setViewportSize({ width: vw, height: vh });
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${c.css}</style></head><body>${renderDomTreeToHtml(c.tree)}</body></html>`;
+      const css = layoutStylesheet('chromium', c.css);
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${renderDomTreeToHtml(c.tree)}</body></html>`;
       await page.setContent(html, { waitUntil: 'domcontentloaded' });
 
       const keys = Object.keys(c.expect);

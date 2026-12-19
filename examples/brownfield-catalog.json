@@ -1012,28 +1012,6 @@
       }
     },
     {
-      "id": "anchor-popover",
-      "renderer": "octane",
-      "category": "overlays",
-      "section": "screen",
-      "order": 76,
-      "title": "Anchored popover",
-      "description": "A menu anchored to its trigger in a full-screen fixed panel, opened over a scrolled page (tests/e2e/scenarios/anchor-popover)",
-      "example": "tests/anchor-popover",
-      "bundle": "anchor-popover"
-    },
-    {
-      "id": "popover-backdrop",
-      "renderer": "octane",
-      "category": "overlays",
-      "section": "screen",
-      "order": 77,
-      "title": "Popover backdrop",
-      "description": "A press outside an open menu reaches the button under it, and a top-layer backdrop under a transform dims the whole screen (tests/e2e/scenarios/popover-backdrop)",
-      "example": "tests/popover-backdrop",
-      "bundle": "popover-backdrop"
-    },
-    {
       "id": "heading-button",
       "renderer": "octane",
       "category": "a11y",
@@ -1043,17 +1021,6 @@
       "description": "A button inside a heading is a button that assistive technology finds and presses (tests/e2e/scenarios/heading-button)",
       "example": "tests/heading-button",
       "bundle": "heading-button"
-    },
-    {
-      "id": "label-activation",
-      "renderer": "octane",
-      "category": "a11y",
-      "section": "screen",
-      "order": 79,
-      "title": "Label activation",
-      "description": "A press on a label's text switches, checks or picks its control (tests/e2e/scenarios/label-activation)",
-      "example": "tests/label-activation",
-      "bundle": "label-activation"
     },
     {
       "id": "web-crypto",
