@@ -225,9 +225,9 @@ pub(crate) fn parse(raw: &str) -> Option<ColorSpec> {
         }
         "color-mix" => crate::colors_modern::parse_color_mix(args),
         "color" => {
-            // color(srgb r g b / a)
-            let (mut comps, alpha) = split_modern(args);
-            if !(comps.len() == 4 && (comps[0] == "srgb" || comps[0] == "display-p3")) {
+            // color(srgb r g b / a) — CSS Color 4 space syntax only
+            let (mut comps, alpha, is_legacy) = split_modern(args)?;
+            if is_legacy || !(comps.len() == 4 && (comps[0] == "srgb" || comps[0] == "display-p3")) {
                 return None;
             }
             comps.remove(0);
@@ -246,7 +246,10 @@ pub(crate) fn parse(raw: &str) -> Option<ColorSpec> {
             if !ch.iter().all(|c| c.is_some()) {
                 return None;
             }
-            let a = alpha.as_deref().and_then(alpha_value).unwrap_or(1.0);
+            let a = match alpha {
+                Some(al) => alpha_value(&al, false)?,
+                None => 1.0,
+            };
             Some(ColorSpec::Rgba(Rgba::new(
                 clamp01(ch[0].unwrap()),
                 clamp01(ch[1].unwrap()),
@@ -284,32 +287,35 @@ pub(crate) fn hex(h: &str) -> Option<Rgba> {
     }
 }
 
-/// Splits function arguments into channel components + optional alpha (handles both comma and
-/// space syntax with `/ alpha`).
-fn split_modern(args: &str) -> (Vec<String>, Option<String>) {
-    if args.contains(',') {
-        let mut parts = text::split_top_level(args, b',');
-        let mut alpha = None;
-        if parts.len() == 4 {
-            alpha = parts.pop();
+/// Splits function arguments into `(channels, optional_alpha, is_legacy_comma)`.
+/// Handles both legacy comma syntax and modern space syntax with `/ alpha`.
+fn split_modern(args: &str) -> Option<(Vec<String>, Option<String>, bool)> {
+    let comma_parts = text::split_top_level(args, b',');
+    if comma_parts.len() > 1 {
+        if !(comma_parts.len() == 3 || comma_parts.len() == 4) || comma_parts.iter().any(|p| p.is_empty()) {
+            return None;
         }
-        return (parts, alpha);
+        let mut parts = comma_parts;
+        let alpha = if parts.len() == 4 { parts.pop() } else { None };
+        return Some((parts, alpha, true));
     }
     let comps = text::components(args);
     if let Some(slash) = comps.iter().position(|c| c == "/") {
-        let alpha = if slash + 1 < comps.len() { Some(comps[slash + 1].clone()) } else { None };
-        return (comps[..slash].to_vec(), alpha);
+        if slash + 2 != comps.len() || comps[slash + 1] == "/" {
+            return None;
+        }
+        return Some((comps[..slash].to_vec(), Some(comps[slash + 1].clone()), false));
     }
-    (comps, None)
+    Some((comps, None, false))
 }
 
 fn clamp01(v: f64) -> f64 {
     smin(1.0, smax(0.0, v))
 }
 
-fn alpha_value(s: &str) -> Option<f64> {
+fn alpha_value(s: &str, is_legacy: bool) -> Option<f64> {
     if s == "none" {
-        return Some(0.0);
+        return (!is_legacy).then_some(0.0);
     }
     if let Some(p) = s.strip_suffix('%') {
         return text::number(p).map(|v| clamp01(v / 100.0));
@@ -318,35 +324,45 @@ fn alpha_value(s: &str) -> Option<f64> {
 }
 
 fn rgb_function(args: &str) -> Option<Rgba> {
-    let (c, alpha) = split_modern(args);
+    let (c, alpha, is_legacy) = split_modern(args)?;
     if c.len() != 3 {
         return None;
     }
     let mut ch: Vec<f64> = Vec::with_capacity(3);
+    let mut saw_pct = false;
+    let mut saw_num = false;
     for s in &c {
         if s == "none" {
+            if is_legacy {
+                return None;
+            }
             ch.push(0.0);
             continue;
         }
         if let Some(p) = s.strip_suffix('%')
             && let Some(p) = text::number(p)
         {
+            saw_pct = true;
             ch.push(clamp01(p / 100.0));
             continue;
         }
         let n = parse_number(s)?;
+        saw_num = true;
         ch.push(clamp01(n / 255.0));
+    }
+    if is_legacy && saw_pct && saw_num {
+        return None;
     }
     let mut a = 1.0;
     if let Some(al) = alpha {
-        a = alpha_value(&al)?;
+        a = alpha_value(&al, is_legacy)?;
     }
     Some(Rgba::new(ch[0], ch[1], ch[2], a))
 }
 
-fn hue(s: &str) -> Option<f64> {
+fn hue(s: &str, is_legacy: bool) -> Option<f64> {
     if s == "none" {
-        return Some(0.0);
+        return (!is_legacy).then_some(0.0);
     }
     let (v, u) = text::dimension(s)?;
     match u.as_str() {
@@ -358,41 +374,47 @@ fn hue(s: &str) -> Option<f64> {
     }
 }
 
-fn percentish(s: &str) -> Option<f64> {
+fn percentish(s: &str, require_pct: bool, is_legacy: bool) -> Option<f64> {
     if s == "none" {
-        return Some(0.0);
+        return (!is_legacy).then_some(0.0);
     }
     if let Some(p) = s.strip_suffix('%') {
         return text::number(p).map(|v| v / 100.0);
+    }
+    if require_pct {
+        return None;
     }
     text::number(s).map(|v| v / 100.0)
 }
 
 fn hsl_function(args: &str) -> Option<Rgba> {
-    let (c, alpha) = split_modern(args);
+    let (c, alpha, is_legacy) = split_modern(args)?;
     if c.len() != 3 {
         return None;
     }
-    let h = hue(&c[0])?;
-    let s = percentish(&c[1])?;
-    let l = percentish(&c[2])?;
+    let h = hue(&c[0], is_legacy)?;
+    let s = percentish(&c[1], is_legacy, is_legacy)?;
+    let l = percentish(&c[2], is_legacy, is_legacy)?;
     let mut a = 1.0;
     if let Some(al) = alpha {
-        a = alpha_value(&al)?;
+        a = alpha_value(&al, is_legacy)?;
     }
     let (r, g, b) = hsl_to_rgb(h, clamp01(s), clamp01(l));
     Some(Rgba::new(r, g, b, a))
 }
 
 fn hwb_function(args: &str) -> Option<Rgba> {
-    let (c, alpha) = split_modern(args);
-    if c.len() != 3 {
+    let (c, alpha, is_legacy) = split_modern(args)?;
+    if is_legacy || c.len() != 3 {
         return None;
     }
-    let h = hue(&c[0])?;
-    let mut w = percentish(&c[1])?;
-    let mut bl = percentish(&c[2])?;
-    let a = alpha.as_deref().and_then(alpha_value).unwrap_or(1.0);
+    let h = hue(&c[0], false)?;
+    let mut w = percentish(&c[1], false, false)?;
+    let mut bl = percentish(&c[2], false, false)?;
+    let a = match alpha {
+        Some(al) => alpha_value(&al, false)?,
+        None => 1.0,
+    };
     if w + bl >= 1.0 {
         let g = w / (w + bl);
         return Some(Rgba::new(g, g, g, a));

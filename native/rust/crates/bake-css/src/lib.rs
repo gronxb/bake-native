@@ -64,6 +64,7 @@ mod selectors;
 mod selectors_lint;
 mod selectors_parse;
 mod shorthands;
+mod shorthands_font;
 mod stylesheet;
 mod support;
 mod svg;

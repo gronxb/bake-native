@@ -461,7 +461,20 @@ pub(crate) fn parse_relative_color(fn_name: &str, args: &str) -> Option<ColorSpe
     Some(ColorSpec::Relative(Box::new(spec)))
 }
 
-fn eval_channel_expr(raw: &str, vars: &[(&str, f64)], pct_basis: f64, is_angle: bool) -> Option<f64> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CalcType {
+    Number,
+    Percentage,
+    Angle,
+}
+
+#[derive(Clone, Copy)]
+struct CalcVal {
+    v: f64,
+    ty: CalcType,
+}
+
+fn eval_channel_expr(raw: &str, vars: &[(&str, f64)], pct_basis: f64, allow_pct: bool, is_angle: bool) -> Option<f64> {
     let t = text::trim(raw);
     if t == "none" {
         return Some(0.0);
@@ -472,6 +485,9 @@ fn eval_channel_expr(raw: &str, vars: &[(&str, f64)], pct_basis: f64, is_angle: 
         }
     }
     if let Some(p) = t.strip_suffix('%') {
+        if !allow_pct {
+            return None;
+        }
         return text::number(p).map(|v| v * pct_basis / 100.0);
     }
     if is_angle {
@@ -494,40 +510,31 @@ fn eval_channel_expr(raw: &str, vars: &[(&str, f64)], pct_basis: f64, is_angle: 
     if let Some((fname, inner)) = text::function(t)
         && fname == "calc"
     {
-        return eval_calc_expr(inner, vars, pct_basis);
+        return eval_calc_expr(inner, vars, pct_basis, allow_pct, is_angle);
     }
     None
 }
 
-fn eval_calc_expr(expr: &str, vars: &[(&str, f64)], pct_basis: f64) -> Option<f64> {
+fn eval_calc_expr(expr: &str, vars: &[(&str, f64)], pct_basis: f64, allow_pct: bool, is_angle: bool) -> Option<f64> {
     let mut parser = Parser::new(expr);
-    fn parse_add(p: &mut Parser<'_>, vars: &[(&str, f64)], pct_basis: f64) -> Option<f64> {
-        let mut lhs = parse_mul(p, vars, pct_basis)?;
+    fn parse_add(p: &mut Parser<'_>, vars: &[(&str, f64)], pct_basis: f64, allow_pct: bool, is_angle: bool) -> Option<CalcVal> {
+        let mut lhs = parse_mul(p, vars, pct_basis, allow_pct, is_angle)?;
         loop {
             let state = p.state();
             match p.next() {
-                Ok(Token::Delim('+')) => lhs += parse_mul(p, vars, pct_basis)?,
-                Ok(Token::Delim('-')) => lhs -= parse_mul(p, vars, pct_basis)?,
-                _ => {
-                    p.reset(&state);
-                    break;
-                }
-            }
-        }
-        Some(lhs)
-    }
-    fn parse_mul(p: &mut Parser<'_>, vars: &[(&str, f64)], pct_basis: f64) -> Option<f64> {
-        let mut lhs = parse_atom(p, vars, pct_basis)?;
-        loop {
-            let state = p.state();
-            match p.next() {
-                Ok(Token::Delim('*')) => lhs *= parse_atom(p, vars, pct_basis)?,
-                Ok(Token::Delim('/')) => {
-                    let rhs = parse_atom(p, vars, pct_basis)?;
-                    if rhs == 0.0 {
+                Ok(Token::Delim('+')) => {
+                    let rhs = parse_mul(p, vars, pct_basis, allow_pct, is_angle)?;
+                    if lhs.ty != rhs.ty {
                         return None;
                     }
-                    lhs /= rhs;
+                    lhs.v += rhs.v;
+                }
+                Ok(Token::Delim('-')) => {
+                    let rhs = parse_mul(p, vars, pct_basis, allow_pct, is_angle)?;
+                    if lhs.ty != rhs.ty {
+                        return None;
+                    }
+                    lhs.v -= rhs.v;
                 }
                 _ => {
                     p.reset(&state);
@@ -537,26 +544,61 @@ fn eval_calc_expr(expr: &str, vars: &[(&str, f64)], pct_basis: f64) -> Option<f6
         }
         Some(lhs)
     }
-    fn parse_atom(p: &mut Parser<'_>, vars: &[(&str, f64)], pct_basis: f64) -> Option<f64> {
+    fn parse_mul(p: &mut Parser<'_>, vars: &[(&str, f64)], pct_basis: f64, allow_pct: bool, is_angle: bool) -> Option<CalcVal> {
+        let mut lhs = parse_atom(p, vars, pct_basis, allow_pct, is_angle)?;
+        loop {
+            let state = p.state();
+            match p.next() {
+                Ok(Token::Delim('*')) => {
+                    let rhs = parse_atom(p, vars, pct_basis, allow_pct, is_angle)?;
+                    lhs.ty = match (lhs.ty, rhs.ty) {
+                        (CalcType::Number, t) | (t, CalcType::Number) => t,
+                        _ => return None,
+                    };
+                    lhs.v *= rhs.v;
+                }
+                Ok(Token::Delim('/')) => {
+                    let rhs = parse_atom(p, vars, pct_basis, allow_pct, is_angle)?;
+                    if rhs.ty != CalcType::Number || rhs.v == 0.0 {
+                        return None;
+                    }
+                    lhs.v /= rhs.v;
+                }
+                _ => {
+                    p.reset(&state);
+                    break;
+                }
+            }
+        }
+        Some(lhs)
+    }
+    fn parse_atom(p: &mut Parser<'_>, vars: &[(&str, f64)], pct_basis: f64, allow_pct: bool, is_angle: bool) -> Option<CalcVal> {
         match p.next().ok()? {
-            Token::Number { value, .. } => Some(*value as f64),
-            Token::Percentage { unit_value, .. } => Some(*unit_value as f64 * pct_basis),
-            Token::Dimension { value, unit, .. } => match unit.as_ref() {
-                "deg" => Some(*value as f64),
-                "rad" => Some((*value as f64).to_degrees()),
-                "grad" => Some(*value as f64 * 0.9),
-                "turn" => Some(*value as f64 * 360.0),
+            Token::Number { value, .. } => Some(CalcVal { v: *value as f64, ty: CalcType::Number }),
+            Token::Percentage { unit_value, .. } if allow_pct => {
+                Some(CalcVal { v: *unit_value as f64 * pct_basis, ty: CalcType::Percentage })
+            }
+            Token::Dimension { value, unit, .. } if is_angle => match unit.as_ref() {
+                "deg" => Some(CalcVal { v: *value as f64, ty: CalcType::Angle }),
+                "rad" => Some(CalcVal { v: (*value as f64).to_degrees(), ty: CalcType::Angle }),
+                "grad" => Some(CalcVal { v: *value as f64 * 0.9, ty: CalcType::Angle }),
+                "turn" => Some(CalcVal { v: *value as f64 * 360.0, ty: CalcType::Angle }),
                 _ => None,
             },
-            Token::Ident(name) => vars.iter().find(|(k, _)| *k == name.as_ref()).map(|(_, v)| *v),
-            Token::ParenthesisBlock => {
-                p.parse_nested_block::<_, f64, ()>(|nested| parse_add(nested, vars, pct_basis).ok_or_else(|| ParseError::custom(()))).ok()
-            }
+            Token::Ident(name) => vars
+                .iter()
+                .find(|(k, _)| *k == name.as_ref())
+                .map(|(_, v)| CalcVal { v: *v, ty: CalcType::Number }),
+            Token::ParenthesisBlock => p
+                .parse_nested_block::<_, CalcVal, ()>(|nested| {
+                    parse_add(nested, vars, pct_basis, allow_pct, is_angle).ok_or_else(|| ParseError::custom(()))
+                })
+                .ok(),
             _ => None,
         }
     }
-    let val = parse_add(&mut parser, vars, pct_basis)?;
-    if parser.is_exhausted() { Some(val) } else { None }
+    let val = parse_add(&mut parser, vars, pct_basis, allow_pct, is_angle)?;
+    if parser.is_exhausted() { Some(val.v) } else { None }
 }
 
 pub(crate) fn eval_relative(spec: &RelativeColorSpec, current: Rgba, scheme: ColorScheme) -> Option<Rgba> {
@@ -564,11 +606,11 @@ pub(crate) fn eval_relative(spec: &RelativeColorSpec, current: Rgba, scheme: Col
     match spec.kind {
         RelativeKind::Rgb => {
             let vars = [("r", base.r * 255.0), ("g", base.g * 255.0), ("b", base.b * 255.0), ("alpha", base.a)];
-            let r = eval_channel_expr(&spec.c1, &vars, 255.0, false)? / 255.0;
-            let g = eval_channel_expr(&spec.c2, &vars, 255.0, false)? / 255.0;
-            let b = eval_channel_expr(&spec.c3, &vars, 255.0, false)? / 255.0;
+            let r = eval_channel_expr(&spec.c1, &vars, 255.0, true, false)? / 255.0;
+            let g = eval_channel_expr(&spec.c2, &vars, 255.0, true, false)? / 255.0;
+            let b = eval_channel_expr(&spec.c3, &vars, 255.0, true, false)? / 255.0;
             let a = match &spec.alpha {
-                Some(expr) => eval_channel_expr(expr, &vars, 1.0, false)?,
+                Some(expr) => eval_channel_expr(expr, &vars, 1.0, true, false)?,
                 None => base.a,
             };
             Some(Rgba::new(clamp01(r), clamp01(g), clamp01(b), clamp01(a)))
@@ -576,11 +618,11 @@ pub(crate) fn eval_relative(spec: &RelativeColorSpec, current: Rgba, scheme: Col
         RelativeKind::Hsl => {
             let [h0, s0, l0] = srgb_to_hsl([base.r, base.g, base.b]);
             let vars = [("h", h0), ("s", s0), ("l", l0), ("alpha", base.a)];
-            let h = eval_channel_expr(&spec.c1, &vars, 360.0, true)?;
-            let s = eval_channel_expr(&spec.c2, &vars, 100.0, false)?;
-            let l = eval_channel_expr(&spec.c3, &vars, 100.0, false)?;
+            let h = eval_channel_expr(&spec.c1, &vars, 360.0, false, true)?;
+            let s = eval_channel_expr(&spec.c2, &vars, 100.0, true, false)?;
+            let l = eval_channel_expr(&spec.c3, &vars, 100.0, true, false)?;
             let a = match &spec.alpha {
-                Some(expr) => eval_channel_expr(expr, &vars, 1.0, false)?,
+                Some(expr) => eval_channel_expr(expr, &vars, 1.0, true, false)?,
                 None => base.a,
             };
             let [r, g, b] = hsl_to_srgb([h, s, l]);
@@ -589,11 +631,11 @@ pub(crate) fn eval_relative(spec: &RelativeColorSpec, current: Rgba, scheme: Col
         RelativeKind::Oklab => {
             let [l0, a0, b0] = srgb_to_oklab([base.r, base.g, base.b]);
             let vars = [("l", l0), ("a", a0), ("b", b0), ("alpha", base.a)];
-            let l = eval_channel_expr(&spec.c1, &vars, 1.0, false)?;
-            let ca = eval_channel_expr(&spec.c2, &vars, 0.4, false)?;
-            let cb = eval_channel_expr(&spec.c3, &vars, 0.4, false)?;
+            let l = eval_channel_expr(&spec.c1, &vars, 1.0, true, false)?;
+            let ca = eval_channel_expr(&spec.c2, &vars, 0.4, true, false)?;
+            let cb = eval_channel_expr(&spec.c3, &vars, 0.4, true, false)?;
             let a = match &spec.alpha {
-                Some(expr) => eval_channel_expr(expr, &vars, 1.0, false)?,
+                Some(expr) => eval_channel_expr(expr, &vars, 1.0, true, false)?,
                 None => base.a,
             };
             let [r, g, b] = oklab_to_srgb([l, ca, cb]);
@@ -602,11 +644,11 @@ pub(crate) fn eval_relative(spec: &RelativeColorSpec, current: Rgba, scheme: Col
         RelativeKind::Oklch => {
             let [l0, c0, h0] = polar_from_rect(srgb_to_oklab([base.r, base.g, base.b]));
             let vars = [("l", l0), ("c", c0), ("h", h0), ("alpha", base.a)];
-            let l = eval_channel_expr(&spec.c1, &vars, 1.0, false)?;
-            let c = eval_channel_expr(&spec.c2, &vars, 0.4, false)?;
-            let h = eval_channel_expr(&spec.c3, &vars, 360.0, true)?;
+            let l = eval_channel_expr(&spec.c1, &vars, 1.0, true, false)?;
+            let c = eval_channel_expr(&spec.c2, &vars, 0.4, true, false)?;
+            let h = eval_channel_expr(&spec.c3, &vars, 360.0, false, true)?;
             let a = match &spec.alpha {
-                Some(expr) => eval_channel_expr(expr, &vars, 1.0, false)?,
+                Some(expr) => eval_channel_expr(expr, &vars, 1.0, true, false)?,
                 None => base.a,
             };
             let [r, g, b] = oklab_to_srgb(rect_from_polar([l, c, h]));

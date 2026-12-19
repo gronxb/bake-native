@@ -5,6 +5,8 @@ mod transform;
 pub use transform::{IndividualTransforms, TransformOp, compose, own_part};
 pub(crate) use transform::{rotate_property, scale_property, transform, translate_property};
 
+use cssparser::{Parser, Token};
+
 use crate::effects::{CssFilterOp, CssShadow};
 use crate::properties::Prop;
 use crate::text::{self, parse_double, parse_int};
@@ -224,16 +226,49 @@ pub(crate) fn list(raw: &str) -> Vec<String> {
     text::split_top_level(raw, b',').into_iter().map(|p| text::trim(&p).to_owned()).filter(|p| !p.is_empty()).collect()
 }
 
-/// `1.5s` / `200ms` → milliseconds.
+fn strict_list(raw: &str) -> Option<Vec<String>> {
+    let parts: Vec<String> = text::split_top_level(raw, b',').into_iter().map(|p| text::trim(&p).to_owned()).collect();
+    if parts.is_empty() || parts.iter().any(|p| p.is_empty()) {
+        return None;
+    }
+    Some(parts)
+}
+
+fn is_css_wide_or_default(lower: &str) -> bool {
+    matches!(lower, "initial" | "inherit" | "unset" | "revert" | "revert-layer" | "revert-rule" | "default")
+}
+
+/// Validates a CSS `<custom-ident>` (single `Token::Ident`, not a CSS-wide keyword or `default`).
+fn is_custom_ident(raw: &str) -> bool {
+    let mut parser = Parser::new(raw);
+    let Ok(Token::Ident(id)) = parser.next() else {
+        return false;
+    };
+    let lower = id.as_ref().to_ascii_lowercase();
+    parser.is_exhausted() && !is_css_wide_or_default(&lower)
+}
+
+/// Validates `<keyframes-name> | none` for `animation-name` (CSS Animations 1 §3.2).
+fn is_valid_animation_name(raw: &str) -> bool {
+    let mut parser = Parser::new(raw);
+    let ok = match parser.next() {
+        Ok(Token::QuotedString(s)) => !s.is_empty(),
+        Ok(Token::Ident(id)) => !is_css_wide_or_default(&id.as_ref().to_ascii_lowercase()),
+        _ => false,
+    };
+    ok && parser.is_exhausted()
+}
+
+/// `1.5s` / `200ms` → milliseconds. Per CSS Values 4 §6.2, `<time>` requires a unit (unitless `0` is invalid).
 pub(crate) fn time(raw: &str) -> Option<f64> {
     let t = text::lower(text::trim(raw));
     if let Some(n) = t.strip_suffix("ms") {
-        return parse_double(n);
+        return parse_double(n).filter(|v| v.is_finite());
     }
     if let Some(n) = t.strip_suffix('s') {
-        return parse_double(n).map(|v| v * 1000.0);
+        return parse_double(n).filter(|v| v.is_finite()).map(|v| v * 1000.0);
     }
-    if t == "0" { Some(0.0) } else { None }
+    None
 }
 
 pub(crate) fn number(s: &str) -> Option<f64> {
@@ -248,29 +283,39 @@ pub(crate) fn number(s: &str) -> Option<f64> {
 
 /// `transition: <property> <duration> <timing> <delay>, ...` → the four longhands (comma lists).
 pub(crate) fn expand_transition(value: &str) -> Option<Vec<(Prop, String)>> {
+    let items = strict_list(value)?;
     let (mut props, mut durs, mut tims, mut dels) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for item in list(value) {
-        let mut prop = "all".to_owned();
-        let mut times: Vec<String> = Vec::new();
-        let mut timing = "ease".to_owned();
-        for tok in text::components(&item) {
-            if time(&tok).is_some() {
-                times.push(tok);
-            } else if TimingFunction::parse(&tok).is_some() {
-                timing = tok;
+    for item in items {
+        let mut prop: Option<String> = None;
+        let mut times: Vec<(String, f64)> = Vec::new();
+        let mut timing: Option<String> = None;
+        let toks = text::components(&item);
+        if toks.is_empty() {
+            return None;
+        }
+        for tok in toks {
+            if let Some(ms) = time(&tok) {
+                if times.is_empty() && ms < 0.0 {
+                    return None;
+                }
+                times.push((tok, ms));
+            } else if timing.is_none() && TimingFunction::parse(&tok).is_some() {
+                timing = Some(tok);
+            } else if prop.is_none() && is_custom_ident(&tok) {
+                prop = Some(text::lower(&tok));
             } else {
-                prop = text::lower(&tok);
+                return None;
             }
         }
         if times.len() > 2 {
             return None;
         }
-        props.push(prop);
-        tims.push(timing);
-        durs.push(times.first().cloned().unwrap_or_else(|| "0s".to_owned()));
-        dels.push(if times.len() > 1 { times[1].clone() } else { "0s".to_owned() });
+        props.push(prop.unwrap_or_else(|| "all".to_owned()));
+        tims.push(timing.unwrap_or_else(|| "ease".to_owned()));
+        durs.push(times.first().map(|(s, _)| s.clone()).unwrap_or_else(|| "0s".to_owned()));
+        dels.push(if times.len() > 1 { times[1].0.clone() } else { "0s".to_owned() });
     }
-    if props.is_empty() {
+    if props.len() > 1 && props.iter().any(|p| p == "none") {
         return None;
     }
     Some(vec![
@@ -286,46 +331,54 @@ pub(crate) const FILLS: [&str; 4] = ["none", "forwards", "backwards", "both"];
 
 /// `animation: <name> <duration> <timing> <delay> <count> <direction> <fill>, ...` → longhands.
 pub(crate) fn expand_animation(value: &str) -> Option<Vec<(Prop, String)>> {
+    let items = strict_list(value)?;
     let (mut names, mut durs, mut tims, mut dels) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut counts, mut dirs, mut fills_out) = (Vec::new(), Vec::new(), Vec::new());
-    for item in list(value) {
-        let mut name = "none".to_owned();
-        let mut times: Vec<String> = Vec::new();
-        let mut timing = "ease".to_owned();
-        let mut count = "1".to_owned();
-        let mut dir = "normal".to_owned();
-        let mut fill = "none".to_owned();
-        for tok in text::components(&item) {
+    for item in items {
+        let mut name: Option<String> = None;
+        let mut times: Vec<(String, f64)> = Vec::new();
+        let mut timing: Option<String> = None;
+        let mut count: Option<String> = None;
+        let mut dir: Option<String> = None;
+        let mut fill: Option<String> = None;
+        let mut play_state = false;
+        let toks = text::components(&item);
+        if toks.is_empty() {
+            return None;
+        }
+        for tok in toks {
             let l = text::lower(&tok);
-            if time(&tok).is_some() {
-                times.push(tok);
-            } else if TimingFunction::parse(&tok).is_some() {
-                timing = tok;
-            } else if l == "infinite" || parse_double(&l).is_some() {
-                count = l;
-            } else if DIRECTIONS.contains(&l.as_str()) {
-                dir = l;
-            } else if FILLS.contains(&l.as_str()) && (l != "none" || name != "none") {
-                fill = l;
-            } else if l == "running" || l == "paused" {
-                continue;
+            if let Some(ms) = time(&tok) {
+                if times.is_empty() && ms < 0.0 {
+                    return None;
+                }
+                times.push((tok, ms));
+            } else if timing.is_none() && TimingFunction::parse(&tok).is_some() {
+                timing = Some(tok);
+            } else if count.is_none() && (l == "infinite" || parse_double(&l).is_some_and(|v| v >= 0.0 && v.is_finite())) {
+                count = Some(l);
+            } else if dir.is_none() && DIRECTIONS.contains(&l.as_str()) {
+                dir = Some(l);
+            } else if fill.is_none() && FILLS.contains(&l.as_str()) && (l != "none" || name.is_some()) {
+                fill = Some(l);
+            } else if !play_state && (l == "running" || l == "paused") {
+                play_state = true;
+            } else if name.is_none() && is_valid_animation_name(&tok) {
+                name = Some(tok);
             } else {
-                name = tok;
+                return None;
             }
         }
         if times.len() > 2 {
             return None;
         }
-        names.push(name);
-        tims.push(timing);
-        counts.push(count);
-        dirs.push(dir);
-        fills_out.push(fill);
-        durs.push(times.first().cloned().unwrap_or_else(|| "0s".to_owned()));
-        dels.push(if times.len() > 1 { times[1].clone() } else { "0s".to_owned() });
-    }
-    if names.is_empty() {
-        return None;
+        names.push(name.unwrap_or_else(|| "none".to_owned()));
+        tims.push(timing.unwrap_or_else(|| "ease".to_owned()));
+        counts.push(count.unwrap_or_else(|| "1".to_owned()));
+        dirs.push(dir.unwrap_or_else(|| "normal".to_owned()));
+        fills_out.push(fill.unwrap_or_else(|| "none".to_owned()));
+        durs.push(times.first().map(|(s, _)| s.clone()).unwrap_or_else(|| "0s".to_owned()));
+        dels.push(if times.len() > 1 { times[1].0.clone() } else { "0s".to_owned() });
     }
     Some(vec![
         (Prop::AnimationName, names.join(", ")),
@@ -340,19 +393,22 @@ pub(crate) fn expand_animation(value: &str) -> Option<Vec<(Prop, String)>> {
 
 /// Validates a longhand's comma list (all entries must parse).
 pub(crate) fn valid_list(p: Prop, value: &str) -> bool {
-    let items = list(value);
-    if items.is_empty() {
+    let Some(items) = strict_list(value) else {
         return false;
+    };
+    if p == Prop::TransitionProperty {
+        if items.len() == 1 && text::lower(&items[0]) == "none" {
+            return true;
+        }
+        return items.iter().all(|v| text::lower(v) != "none" && is_custom_ident(v));
     }
     items.iter().all(|v| {
         let l = text::lower(v);
         match p {
-            Prop::TransitionProperty => !v.contains(' '),
-            Prop::TransitionDuration | Prop::TransitionDelay | Prop::AnimationDuration | Prop::AnimationDelay => {
-                time(v).is_some()
-            }
+            Prop::TransitionDuration | Prop::AnimationDuration => time(v).is_some_and(|t| t >= 0.0),
+            Prop::TransitionDelay | Prop::AnimationDelay => time(v).is_some(),
             Prop::TransitionTimingFunction | Prop::AnimationTimingFunction => TimingFunction::parse(v).is_some(),
-            Prop::AnimationName => !v.contains(' '),
+            Prop::AnimationName => is_valid_animation_name(v),
             Prop::AnimationIterationCount => l == "infinite" || parse_double(&l).map(|x| x >= 0.0) == Some(true),
             Prop::AnimationDirection => DIRECTIONS.contains(&l.as_str()),
             Prop::AnimationFillMode => FILLS.contains(&l.as_str()),

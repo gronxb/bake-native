@@ -7,8 +7,13 @@ use crate::motion;
 use crate::text::{self, parse_int, smax, smin};
 use crate::types::*;
 
+use super::align::parse_align;
 use super::font::{font_family, font_size, font_weight};
 use super::grid::{grid_areas, grid_auto_flow, grid_line, grid_track_list};
+use super::misc::{
+    parse_clip_path, parse_cursor, parse_font_feature_settings, parse_font_variation_settings,
+    parse_text_decoration_line,
+};
 use super::prop::Prop;
 use super::spec::{LineHeightSpec, Spec, TrackSpec, wide};
 
@@ -69,11 +74,25 @@ pub(crate) fn is_supported_image(value: &str) -> bool {
     crate::images::background_url(value).is_some() || is_gradient_or_none(value)
 }
 
+/// A comma-separated `<bg-image>#` list where each layer is `none`, `url()`, or a valid gradient.
+fn is_valid_image_list(value: &str) -> bool {
+    let layers = text::split_top_level(value, b',');
+    !layers.is_empty() && layers.iter().all(|l| !l.is_empty() && is_supported_image(l))
+}
+
 fn is_gradient_or_none(value: &str) -> bool {
     text::lower(text::trim(value)) == "none"
         || gradients::any(
             value,
-            &|t| lengths::parse_math_len(t).map(|e| if e.has_pct() { Length::Percent(0.0) } else { Length::Px(0.0) }),
+            &|t| {
+                let e = lengths::parse_math_len(t)?;
+                if !text::lower(t).contains('(')
+                    && let Some(l) = e.probe_linear()
+                {
+                    return Some(l);
+                }
+                Some(if e.has_pct() { Length::Percent(0.0) } else { Length::Px(0.0) })
+            },
             &|t| if colors::parse(t).is_some() { Some(Rgba::rgb(0.0, 0.0, 0.0)) } else { None },
         )
         .is_some()
@@ -81,7 +100,13 @@ fn is_gradient_or_none(value: &str) -> bool {
 
 /// Validation resolvers for the effect parsers: any non-percentage length, any color.
 fn any_len(t: &str) -> Option<f64> {
-    lengths::parse_math_len(t).filter(|e| !e.has_pct()).map(|_| 0.0)
+    let e = lengths::parse_math_len(t).filter(|e| !e.has_pct())?;
+    if !text::lower(t).contains('(')
+        && let Some(Length::Px(v)) = e.probe_linear()
+    {
+        return Some(v);
+    }
+    Some(0.0)
 }
 fn any_color(t: &str) -> Option<Rgba> {
     colors::parse(t).map(|_| Rgba::rgb(0.0, 0.0, 0.0))
@@ -102,22 +127,6 @@ pub(crate) const LIST_STYLE_TYPES: [&str; 23] = [
     "lower-alpha", "lower-latin", "upper-alpha", "upper-latin", "armenian", "georgian", "none", "disclosure-open",
     "disclosure-closed", "hebrew", "cjk-ideographic", "hiragana", "katakana", "hiragana-iroha", "katakana-iroha",
 ];
-
-fn align_keyword(t: &str) -> Option<String> {
-    let mut words: Vec<&str> = text::split_spaces(t);
-    words.retain(|w| *w != "safe" && *w != "unsafe" && *w != "legacy");
-    if words == ["first", "baseline"] {
-        return Some("baseline".to_owned());
-    }
-    if words == ["last", "baseline"] {
-        return Some("last-baseline".to_owned());
-    }
-    if words.len() != 1 {
-        return if t == "legacy" { Some("normal".to_owned()) } else { None };
-    }
-    let w = words[0];
-    if CssAlign::from_keyword(w).is_some() { Some(w.to_owned()) } else { None }
-}
 
 fn len_opts(no_negative: bool, auto: bool, none: bool, normal: bool, intrinsic: bool) -> LenOpts {
     LenOpts { no_negative, auto, none, normal, intrinsic }
@@ -184,30 +193,13 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             if let Some(n) = parse_number(&t) {
                 (n >= 0.0).then_some(Spec::Num(n))
             } else {
-                lengths::spec(value, NON_NEG).map(Spec::Len)
+                lengths::spec(value, NON_NEG).filter(|ls| !ls.has_pct()).map(Spec::Len)
             }
         }
-        P::ClipPath => {
-            if t == "none" {
-                Some(Spec::Kw("none".into()))
-            } else if text::function(&t).is_some_and(|(name, _)| {
-                matches!(name.as_str(), "inset" | "circle" | "ellipse" | "polygon" | "path" | "rect" | "xywh" | "url")
-            }) {
-                Some(Spec::Raw(Some(t)))
-            } else {
-                None
-            }
-        }
+        P::ClipPath => parse_clip_path(value),
         P::TextIndent => lengths::spec(value, lengths::ANY).map(Spec::Len),
-        P::FontFeatureSettings | P::FontVariationSettings => {
-            if t == "normal" {
-                Some(Spec::Kw("normal".into()))
-            } else if !t.is_empty() && (t.contains('"') || t.contains('\'')) {
-                Some(Spec::Raw(Some(t)))
-            } else {
-                None
-            }
-        }
+        P::FontFeatureSettings => parse_font_feature_settings(value),
+        P::FontVariationSettings => parse_font_variation_settings(value),
         P::TextWrap => kw(matches!(t.as_str(), "wrap" | "nowrap" | "balance" | "pretty" | "stable")),
         P::TextUnderlineOffset => {
             if t == "auto" {
@@ -245,7 +237,15 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             }
             kw(CssOverflow::from_keyword(&t).is_some())
         }
-        P::BackgroundImage | P::MaskImage => Some(Spec::Raw(if t == "none" { None } else { Some(value.to_owned()) })),
+        P::BackgroundImage | P::MaskImage => {
+            if t == "none" {
+                Some(Spec::Raw(None))
+            } else if is_valid_image_list(value) {
+                Some(Spec::Raw(Some(value.to_owned())))
+            } else {
+                None
+            }
+        }
         // Kept raw, computed with the element's length context (images.rs).
         P::ObjectFit => crate::images::CssObjectFit::from_keyword(&t).map(|_| Spec::Raw(Some(t.clone()))),
         P::ObjectPosition | P::BackgroundPosition | P::MaskPosition => {
@@ -326,22 +326,7 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             "match-parent" | "-internal-th-center" => Some(Spec::Kw("match-parent".to_owned())),
             _ => None,
         },
-        P::TextDecorationLine => {
-            if t == "none" {
-                return Some(Spec::Decoration { underline: false, line_through: false, overline: false });
-            }
-            let (mut u, mut l, mut o) = (false, false, false);
-            for w in text::split_spaces(&t) {
-                match w {
-                    "underline" => u = true,
-                    "line-through" => l = true,
-                    "overline" => o = true,
-                    "blink" | "spelling-error" | "grammar-error" => {}
-                    _ => return None,
-                }
-            }
-            Some(Spec::Decoration { underline: u, line_through: l, overline: o })
-        }
+        P::TextDecorationLine => parse_text_decoration_line(&t),
         P::VerticalAlign => {
             if CssVerticalAlign::from_keyword(&t).is_some_and(|k| k != CssVerticalAlign::Length) {
                 return Some(Spec::Kw(t.clone()));
@@ -407,18 +392,11 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             }
             if APPEARANCE_KEYWORDS.contains(&t.as_str()) { Some(Spec::Kw("auto".to_owned())) } else { None }
         }
-        P::Cursor => {
-            let parts = text::split_top_level(&t, b',');
-            let last = parts.last()?;
-            if last.is_empty() || last.contains('(') {
-                return None;
-            }
-            Some(Spec::Kw(last.clone()))
-        }
+        P::Cursor => parse_cursor(value),
         P::FlexDirection => kw(CssFlexDirection::from_keyword(&t).is_some()),
         P::FlexWrap => kw(CssFlexWrap::from_keyword(&t).is_some()),
         P::JustifyContent | P::AlignItems | P::AlignSelf | P::AlignContent | P::JustifyItems | P::JustifySelf => {
-            align_keyword(&t).map(Spec::Kw)
+            parse_align(prop, &t).map(Spec::Kw)
         }
         P::FlexGrow | P::FlexShrink => {
             let n = parse_number(&t)?;
@@ -655,10 +633,10 @@ mod tests {
         assert_eq!(parse_container_names("sidebar and"), None);
         assert_eq!(parse_container_names("1bad"), None);
 
-        assert_eq!(align_keyword("safe center"), Some("center".into()));
-        assert_eq!(align_keyword("first baseline"), Some("baseline".into()));
-        assert_eq!(align_keyword("last baseline"), Some("last-baseline".into()));
-        assert_eq!(align_keyword("legacy"), Some("normal".into()));
+        assert_eq!(parse_align(Prop::AlignItems, "safe center"), Some("center".into()));
+        assert_eq!(parse_align(Prop::AlignItems, "first baseline"), Some("baseline".into()));
+        assert_eq!(parse_align(Prop::AlignContent, "last baseline"), Some("last-baseline".into()));
+        assert_eq!(parse_align(Prop::JustifyItems, "legacy"), Some("normal".into()));
 
         assert_eq!(parse(Prop::Opacity, "inherit"), Some(Spec::Wide(Wide::Inherit)));
         assert_eq!(parse(Prop::Opacity, "150%"), Some(Spec::Num(1.0)));
