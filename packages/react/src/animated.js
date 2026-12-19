@@ -20,12 +20,22 @@ function createAnimatedComponent(Component) {
   const Target = Component === Text ? WritableText : Component === Image ? WritableImage : Component;
   return forwardRef(function AnimatedComponent({ style, ...props }, forwardedRef) {
     const ref = useRef(null);
+    const previous = useRef({});
     const [, render] = useReducer((n) => n + 1, 0);
-    const { style: snapshot, bindings, readOpacity, readTransform } = resolveAnimatedStyle(style);
+    const {
+      style: snapshot,
+      bindings,
+      opacityBinding,
+      transformBinding,
+      readOpacity,
+      readTransform,
+    } = resolveAnimatedStyle(style);
     for (const [key, value] of Object.entries(props)) {
       if (!isAnimated(value)) continue;
       props[key] = value.__getValue();
-      bindings.set(value._source, { render: true, initial: value._source.__getValue() });
+      const source = value._source;
+      if (!bindings.has(source)) bindings.set(source, { initial: source.__getValue() });
+      bindings.get(source).render = true;
     }
     const attach = useCallback(
       (node) => {
@@ -42,6 +52,16 @@ function createAnimatedComponent(Component) {
       [forwardedRef],
     );
     useLayoutEffect(() => {
+      // Direct writes bypass React's snapshot. Reconcile them even when a
+      // replacement, static value or removal produces no React style diff.
+      const node = ref.current;
+      const old = previous.current;
+      previous.current = { opacityBinding, transformBinding };
+      if (old.opacityBinding && old.opacityBinding !== opacityBinding) node?.setOpacity?.(readOpacity());
+      if (old.transformBinding && old.transformBinding !== transformBinding) {
+        const next = readTransform();
+        if (next instanceof Transform) node?.setTransform?.(next);
+      }
       const remove = [];
       for (const [source, binding] of bindings) {
         function write() {
@@ -57,7 +77,7 @@ function createAnimatedComponent(Component) {
           }
         }
         remove.push(source._subscribe(write));
-        if (binding.initial !== source.__getValue()) write();
+        if (!Object.is(binding.initial, source.__getValue())) write();
       }
       return () => remove.forEach((unsubscribe) => unsubscribe());
     });

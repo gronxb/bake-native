@@ -87,7 +87,13 @@ function subscribe(callback) {
 }
 
 export function useColorScheme() {
-  return useSyncExternalStore(subscribe, getColorScheme, () => override ?? 'light');
+  // Native baking also uses React's client snapshot. Only the post-commit
+  // subscription may populate the cached system preference from the host.
+  return useSyncExternalStore(
+    subscribe,
+    () => override ?? system ?? 'light',
+    () => override ?? 'light',
+  );
 }
 
 const stack = [];

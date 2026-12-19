@@ -82,10 +82,11 @@ export namespace Animated {
   ): CompositeAnimation;
 
   type Scalar = number | AnimatedInterpolation<number>;
-  type Angle = string | AnimatedInterpolation<string> | Scalar;
+  type Translation = Scalar | `${number}px` | `${number}%` | AnimatedInterpolation<string>;
+  type Angle = Scalar | `${number}${'deg' | 'rad' | 'turn'}` | AnimatedInterpolation<string>;
   type TransformOperation =
-    | { translateX: Angle }
-    | { translateY: Angle }
+    | { translateX: Translation }
+    | { translateY: Translation }
     | { scale: Scalar }
     | { scaleX: Scalar }
     | { scaleY: Scalar }
@@ -125,6 +126,8 @@ interface CommonListProps<Item> {
 export type FlatListHandle = ListHandle;
 export interface FlatListProps<Item> extends CommonListProps<Item> {
   ref?: Ref<FlatListHandle>;
+  numColumns?: number;
+  columnWrapperStyle?: ViewStyle;
   data: readonly Item[] | null;
   renderItem: ListRenderItem<Item>;
   getItemLayout?: (data: readonly Item[], index: number) => { length: number; offset: number; index: number };

@@ -15,28 +15,35 @@ export function setAnimationScheduler(next = defaults) {
 
 // Each start owns its frame and children. Invalidate it before stopping children,
 // since stop synchronously reports an interrupted animation to its parent.
-function animation(begin, reset) {
+function animation(begin, reset, value) {
   let active;
   function stop() {
     active?.finish(false);
   }
   return {
     start(callback) {
-      stop();
+      const previous = value ? value._animation : active;
+      let running = true;
       const run = {
         clock: scheduler,
         finish(finished) {
-          if (active !== run) return;
-          active = undefined;
+          if (!running) return;
+          running = false;
+          if (active === run) active = undefined;
+          if (value?._animation === run) value._animation = null;
           run.cleanup?.(finished);
           callback?.({ finished });
         },
         get running() {
-          return active === run;
+          return running;
         },
       };
+      // Publish both owners before interrupting. The callback may immediately
+      // replace this run, even by restarting the very same animation object.
       active = run;
-      begin(run);
+      if (value) value._animation = run;
+      previous?.finish(false);
+      if (run.running) begin(run);
     },
     stop,
     reset() {
@@ -49,16 +56,12 @@ function animation(begin, reset) {
 function frames(value, wait, createStep) {
   return animation(
     (run) => {
-      value?.stopAnimation();
-      if (!run.running) return;
-      if (value) value._animation = run;
       const step = createStep(value?._base);
       const clock = run.clock;
       const start = clock.now() + wait;
       let id;
       run.cleanup = () => {
         if (id != null) clock.cancelFrame(id);
-        if (value?._animation === run) value._animation = null;
       };
       function tick() {
         if (!run.running) return;
@@ -70,6 +73,7 @@ function frames(value, wait, createStep) {
       id = clock.requestFrame(tick);
     },
     () => value?.setValue(value._initial),
+    value,
   );
 }
 

@@ -35,6 +35,109 @@ function clock() {
 
 const linear = (value: A.Value, toValue = 10) => A.timing(value, { toValue, duration: 100, easing: A.Easing.linear });
 
+test.each(['View', 'Text', 'Image'] as const)('Animated.%s restores direct writes when bindings change', (name) => {
+  const writer = { setOpacity: vi.fn(), setTransform: vi.fn() };
+  vi.stubGlobal('__bakeViewRefs', { ref: () => writer });
+  const root = reactRenderer.createRoot({
+    id: 'native',
+    events: { classify: () => null },
+    updates: { classify: () => 'update' },
+    getPublicInstance: (_, id) => ({ id }),
+    prepareBatch: () => ({ apply() {} }),
+  });
+  const Screen = ({ value }) =>
+    h(A[name], { style: value == null ? {} : { opacity: value, transform: [{ translateX: value }] } });
+  try {
+    const first = new A.Value(1);
+    const second = new A.Value(1);
+    root.render(Screen, { value: first });
+    first.setValue(0.2);
+    expect(writer.setOpacity).toHaveBeenLastCalledWith(0.2);
+    root.render(Screen, { value: second });
+    first.setValue(0.4);
+    expect(writer.setOpacity).toHaveBeenLastCalledWith(1);
+    expect(String(writer.setTransform.mock.lastCall?.[0])).toBe('translate(1px, 0px)');
+    second.setValue(0.2);
+    root.render(Screen, { value: 1 });
+    expect(writer.setOpacity).toHaveBeenLastCalledWith(1);
+    expect(String(writer.setTransform.mock.lastCall?.[0])).toBe('translate(1px, 0px)');
+    root.render(Screen, { value: first });
+    first.setValue(0.3);
+    root.render(Screen, {});
+    expect(writer.setOpacity).toHaveBeenLastCalledWith(1);
+    expect(String(writer.setTransform.mock.lastCall?.[0])).toBe('none');
+  } finally {
+    root.dispose();
+  }
+});
+
+test('non-finite inputs cannot poison interpolation or trigger repeated layout updates', () => {
+  const value = new A.Value(NaN);
+  const angle = value.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] });
+  expect(angle.__getValue()).toBe('0deg');
+  const render = vi.fn((_props: { progress: number }) => null);
+  const Component = A.createAnimatedComponent(render);
+  const root = reactRenderer.createRoot({ id: 'native', prepareBatch: () => ({ apply() {} }) });
+  try {
+    root.render(() => h(Component, { progress: value }), {});
+    expect(render).toHaveBeenCalledTimes(1);
+    root.runInput(() => value.setValue(0.5));
+    root.runInput(() => {
+      value.setValue(NaN);
+      value.setOffset(Infinity);
+    });
+    expect(render.mock.lastCall?.[0].progress).toBe(0.5);
+    expect(angle.__getValue()).toBe('45deg');
+  } finally {
+    root.dispose();
+  }
+});
+
+test('identity extrapolation retains string units on both sides, including listener values', () => {
+  const v = new A.Value(-1);
+  const angle = v.interpolate({ inputRange: [0, 1], outputRange: ['-45deg', '45deg'], extrapolate: 'identity' });
+  expect(angle.__getValue()).toBe('-1deg');
+  const listener = vi.fn();
+  angle.addListener(listener);
+  v.setValue(2);
+  expect(listener).toHaveBeenCalledWith({ value: '2deg' });
+});
+
+test('transform units resolve to finite pixel translations and degree rotations', () => {
+  const v = new A.Value(0);
+  const x = v.interpolate({ inputRange: [0, 1], outputRange: ['10px', '15px'] });
+  const resolved = resolveAnimatedStyle({
+    transform: [{ translateX: x }, { translateY: '-2.5px' }, { rotate: '-45deg' }, { rotateZ: '0.5turn' }],
+  });
+  expect(String(resolved.style.transform)).toBe(
+    'translate(10px, 0px) translate(0px, -2.5px) rotate(-45deg) rotate(180deg)',
+  );
+  v.setValue(1);
+  expect(String(resolved.readTransform())).toContain('translate(15px, 0px)');
+  const rad = resolveAnimatedStyle({ transform: [{ rotate: '1.5rad' }] });
+  expect(String(rad.style.transform)).toBe('rotate(' + (1.5 * 180) / Math.PI + 'deg)');
+  expect(resolveAnimatedStyle({ transform: [{ translateX: '25%' }] }).style.transform).toBe('translateX(25%)');
+  expect(resolveAnimatedStyle({ transform: [{ translateX: NaN }] }).style.transform).toBe('translateX(0px)');
+  expect(() => v.interpolate({ inputRange: [0, 1], outputRange: ['0px', '1e999px'] })).toThrow();
+});
+
+test.each([false, true])('a synchronous restart owns the sole frame (same animation: %s)', (same) => {
+  const tick = clock();
+  const v = new A.Value(0);
+  const first = linear(v, 1);
+  const next = same ? first : linear(v, 2);
+  const last = same ? first : linear(v, 3);
+  const interrupted = vi.fn();
+  const winner = vi.fn();
+  first.start(() => last.start(winner));
+  next.start(interrupted);
+  expect(tick(50)).toBe(1);
+  expect(interrupted.mock.calls).toEqual([[{ finished: false }]]);
+  expect(tick(50)).toBe(0);
+  expect(winner.mock.calls).toEqual([[{ finished: true }]]);
+  expect(v.__getValue()).toBe(same ? 1 : 3);
+});
+
 test('offsets preserve the displayed value across flatten and extract, and listener IDs detach independently', () => {
   const value = new A.Value(3);
   const listener = vi.fn();
@@ -289,8 +392,9 @@ test('a host declining direct writes uses React, replaces subscriptions and rele
     root.runInput(() => first.setValue(0.3));
     expect(commands.some((c) => c.op === 'update' && c.props.style.opacity === 0.3)).toBe(true);
     root.render(Screen, { opacity: second });
+    expect(writer.setOpacity.mock.calls).toEqual([[0.3], [0.5]]);
     root.runInput(() => first.setValue(0.1));
-    expect(writer.setOpacity).toHaveBeenCalledTimes(1);
+    expect(writer.setOpacity).toHaveBeenCalledTimes(2);
     root.runInput(() => second.setValue(0.7));
     expect(writer.setOpacity).toHaveBeenLastCalledWith(0.7);
     expect(attach).toHaveBeenCalledTimes(1);

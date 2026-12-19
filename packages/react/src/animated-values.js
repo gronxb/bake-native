@@ -43,21 +43,29 @@ function interpolator({
     if (!strings && Number.isFinite(y)) return [y];
     if (strings && typeof y === 'string' && template.length > 1) {
       const parts = y.split(number);
-      if (parts.length === template.length && parts.every((p, i) => p === template[i]))
-        return y.match(number).map(Number);
+      if (parts.length === template.length && parts.every((p, i) => p === template[i])) {
+        const numbers = y.match(number).map(Number);
+        if (numbers.every(Number.isFinite)) return numbers;
+      }
     }
     throw new TypeError('Expected numeric outputs or strings with matching units');
   });
   return (x) => {
     if (typeof x !== 'number') throw new TypeError('Expected numeric interpolation input');
+    if (!Number.isFinite(x)) return ys[0];
     const mode = x < xs[0] ? extrapolateLeft : x > xs[last] ? extrapolateRight : 'extend';
-    if (mode === 'identity') return x;
+    if (mode === 'identity') return strings ? ys[0].replace(number, () => String(x)) : x;
     if (mode === 'clamp') return x < xs[0] ? ys[0] : ys[last];
     let i = 0;
     while (i + 1 < last && x > xs[i + 1]) i++;
     const span = xs[i + 1] - xs[i];
     const t = span === 0 ? Number(x > xs[i]) : (x - xs[i]) / span;
-    const mix = (j) => values[i][j] + t * (values[i + 1][j] - values[i][j]);
+    const mix = (j) => {
+      const start = values[i][j],
+        end = values[i + 1][j];
+      const result = start + t * (end - start);
+      return Number.isFinite(result) ? result : t >= 1 ? end : start;
+    };
     if (!strings) return mix(0);
     let result = template[0];
     for (let j = 1; j < template.length; j++) result += mix(j - 1) + template[j];
@@ -104,7 +112,7 @@ export class AnimatedValue extends AnimatedNode {
   _offset = 0;
   constructor(initial) {
     super();
-    this._base = this._initial = initial;
+    this._base = this._initial = Number.isFinite(initial) ? initial : 0;
   }
   __getValue() {
     return this._base + this._offset;
@@ -114,6 +122,7 @@ export class AnimatedValue extends AnimatedNode {
     return () => this._subscriptions.delete(fn);
   }
   _update(value) {
+    if (!Number.isFinite(value) || !Number.isFinite(value + this._offset)) return;
     this._base = value;
     for (const notify of [...this._subscriptions]) notify();
   }
@@ -122,6 +131,7 @@ export class AnimatedValue extends AnimatedNode {
     this._update(value);
   }
   setOffset(offset) {
+    if (!Number.isFinite(offset) || !Number.isFinite(this._base + offset)) return;
     this._offset = offset;
     this._update(this._base);
   }
