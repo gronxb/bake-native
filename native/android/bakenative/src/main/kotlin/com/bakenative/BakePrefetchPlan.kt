@@ -235,10 +235,11 @@ internal class PrefetchPlan(
         if (this.method != method || canonicalUrl != url || this.credentials != credentials || this.body != body) return false
         for ((key, original) in injected) {
             val value = normalizedHeaders[key] ?: continue
-            if (value != original && value != refreshed[key]) return false
+            if (value != original) return false
         }
-        return declared.filterKeys { it !in refreshed } ==
-            normalizedHeaders.filterKeys { it !in injected && it !in refreshed }
+        val requested = if (injected.isEmpty()) normalizedHeaders else normalizedHeaders.filterKeys { it !in injected }
+        if (requested == declared) return true
+        return refreshed.isNotEmpty() && requested == declared + normalizePrefetchHeaders(refreshed, injected.keys)
     }
 }
 

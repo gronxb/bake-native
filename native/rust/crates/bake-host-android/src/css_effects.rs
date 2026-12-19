@@ -77,13 +77,21 @@ pub(crate) unsafe fn prepare_node_box_effects(
     ];
     let has_unequal_border_bgclip =
         has_border_bg_clip(n.computed.background_clip, border_widths_raw);
-    let needs_raster = eligible_view
-        && !hidden
-        && (ua_focus_ring
-            || has_unequal_border_bgclip
-            || css.is_some_and(|cs| {
-                needs_effects_or_complex_gradient(&cs.bg, &cs.fx, n.computed.border_is_ring)
-            }));
+    if !eligible_view || hidden {
+        return None;
+    }
+    // Strip unsupported effects before both raster selection and outset calculation.
+    let mut cs_fx = css.map(|cs| cs.fx.clone()).unwrap_or_default();
+    if !cs_fx.filter.is_empty() || !cs_fx.backdrop_filter.is_empty() {
+        let fx = cs_fx.write();
+        fx.filter.clear();
+        fx.backdrop_filter.clear();
+    }
+    let needs_raster = ua_focus_ring
+        || has_unequal_border_bgclip
+        || css.is_some_and(|cs| {
+            needs_effects_or_complex_gradient(&cs.bg, &cs_fx, n.computed.border_is_ring)
+        });
     if !needs_raster {
         return None;
     }
@@ -98,7 +106,6 @@ pub(crate) unsafe fn prepare_node_box_effects(
     }
 
     let cs_bg = css.map(|cs| cs.bg.clone()).unwrap_or_default();
-    let cs_fx = css.map(|cs| cs.fx.clone()).unwrap_or_default();
     let real_border = !n.computed.border_is_ring;
     let spec = BoxEffectSpec {
         w: frame.w,
@@ -182,6 +189,32 @@ mod tests {
         css.fx.write().box_shadow = shadows;
         n.css_computed = Some(Arc::new(css));
         node
+    }
+
+    #[test]
+    fn filters_neither_trigger_rasterization_nor_modify_outlines() {
+        use bake_css::CssFilterOp;
+        let mut doc = test_doc();
+        unsafe {
+            let node = make_box_node(&mut doc, 32.0, 20.0, 0xFFFF0000, vec![]);
+            let css = (*node).css_computed.as_mut().unwrap();
+            let fx = Arc::make_mut(css).fx.write();
+            fx.filter.push(CssFilterOp::Blur(8.0));
+            fx.backdrop_filter.push(CssFilterOp::Opacity(0.0));
+            assert!(prepare_node_box_effects(node, false, false).is_none());
+
+            let css = (*node).css_computed.as_mut().unwrap();
+            let fx = Arc::make_mut(css).fx.write();
+            fx.outline_style = CssOutlineStyle::Solid;
+            fx.outline_width = 2.0;
+            let spec = prepare_node_box_effects(node, false, false).unwrap();
+            assert!(spec.css_effects.filter.is_empty());
+            assert!(spec.css_effects.backdrop_filter.is_empty());
+            assert_eq!(spec.css_effects.outline_style, CssOutlineStyle::Solid);
+            // Two pixels of outline plus the rasterizer's one-pixel AA margin.
+            assert_eq!(effects_outsets_for_spec(&spec, 1.0), [3.0; 4]);
+            assert_eq!((*node).css_computed.as_ref().unwrap().fx.filter.len(), 1);
+        }
     }
 
     #[test]

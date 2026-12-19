@@ -35,7 +35,6 @@ internal fun BakeViewHost.unregisterViewImpl(id: Int) {
                 view.onScrollEvent = null
             }
             listSlotParents.remove(view)
-            if (view is BakeView) backdropBlurViews.remove(view)
             BakePointerPassThrough.clear(view)
             if (view is DefinedView<*>) view.setCustomEventEmitter(null)
             viewNodePtrs.remove(view)?.let { ptr ->
@@ -547,54 +546,6 @@ internal fun clearEffectsBitmapImpl(view: View) {
     when (view) {
         is BakeView -> view.clearEffectsBitmap()
         is BakeText -> view.clearEffectsBitmap()
-    }
-}
-
-internal fun BakeViewHost.applyMaskImpl(
-    view: View,
-    url: String,
-    sizeMode: Int,
-    repeatMode: Int,
-    widthAuto: Boolean,
-    heightAuto: Boolean,
-    widthPct: Float,
-    widthPx: Float,
-    heightPct: Float,
-    heightPx: Float,
-    posXPct: Float,
-    posXPx: Float,
-    posYPct: Float,
-    posYPx: Float,
-    maskMode: Int,
-    gradWidth: Int,
-    gradHeight: Int,
-    gradRgba: ByteBuffer?,
-) {
-    require(url.isEmpty()) { "Only in-memory bitmaps are accepted" }
-    if (gradRgba == null || gradWidth <= 0 || gradHeight <= 0 ||
-        gradWidth.toLong() * gradHeight > gradRgba.remaining() / 4
-    ) return clearMaskImpl(view)
-    val bytes = ByteArray(gradWidth * gradHeight * 4)
-    gradRgba.duplicate().get(bytes)
-    val pixels = straightRgbaToMaskArgb(bytes, gradWidth * gradHeight, maskMode != 0)
-    val bitmap = android.graphics.Bitmap.createBitmap(pixels, gradWidth, gradHeight, android.graphics.Bitmap.Config.ARGB_8888)
-    val drawer = BakeMaskDrawer()
-    drawer.applyBitmap(bitmap, gradWidth / density, gradHeight / density, sizeMode, repeatMode,
-        posXPct, posYPct, widthAuto, heightAuto, widthPct, widthPx, heightPct, heightPx, posXPx, posYPx)
-    when (view) {
-        is BakeView -> {
-            view.maskDrawer = drawer
-            view.setWillNotDraw(false)
-        }
-        is BakeText -> view.maskDrawer = drawer
-    }
-    view.invalidate()
-}
-
-internal fun clearMaskImpl(view: View) {
-    when (view) {
-        is BakeView -> view.clearMask()
-        is BakeText -> view.clearMask()
     }
 }
 

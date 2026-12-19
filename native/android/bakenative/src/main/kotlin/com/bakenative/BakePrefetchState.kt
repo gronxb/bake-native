@@ -1,5 +1,9 @@
 package com.bakenative
 
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
+
 internal class PrefetchHead(
     val status: Int,
     val headers: Map<String, String>,
@@ -9,7 +13,7 @@ internal class PrefetchHead(
 
 internal class PrefetchReplay(val head: PrefetchHead?, val chunks: List<ByteArray>, val complete: Boolean)
 
-/** Single-use response state. The store serializes transitions and FIFO delivery under the entry lock. */
+/** Single-use response state. The store serializes transitions and FIFO delivery under its lifecycle lock. */
 internal class BakePrefetchState(private val ttlNanos: Long) {
     companion object {
         const val MAX_BUFFER_BYTES = 2 * 1024 * 1024
@@ -76,5 +80,26 @@ internal class BakePrefetchState(private val ttlNanos: Long) {
         head = null
         chunks.clear()
         bufferedBytes = 0
+    }
+}
+
+/** A text claim keeps the same decoder when buffered replay catches up to the network. */
+internal class PrefetchTextDecoder {
+    private val decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPLACE)
+        .onUnmappableCharacter(CodingErrorAction.REPLACE)
+    private var tail = ByteArray(0)
+
+    fun decode(chunk: ByteArray, endOfInput: Boolean = false): String {
+        val bytes = ByteBuffer.wrap(if (tail.isEmpty()) chunk else tail + chunk)
+        // UTF-8 yields at most one UTF-16 code unit per input byte, including replacements.
+        val chars = CharBuffer.allocate(bytes.remaining())
+        check(decoder.decode(bytes, chars, endOfInput).isUnderflow)
+        if (endOfInput) check(decoder.flush(chars).isUnderflow)
+        if (bytes.hasRemaining() || tail.isNotEmpty()) {
+            tail = ByteArray(bytes.remaining()).also { bytes.get(it) }
+        }
+        chars.flip()
+        return chars.toString()
     }
 }

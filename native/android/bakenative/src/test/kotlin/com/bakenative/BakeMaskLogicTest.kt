@@ -137,7 +137,7 @@ class BakeMaskLogicTest {
     }
 
     @Test
-    fun bakeText_masksSpanBackgroundTextAndHostDispatch() {
+    fun bakeText_localMaskClearsAndHostVisualUpdatesStayUnmasked() {
         val ctx = RuntimeEnvironment.getApplication()
         val span = BakeText(ctx)
         span.applyFrame(0, 0, 48, 48)
@@ -194,8 +194,7 @@ class BakeMaskLogicTest {
         span.draw(cText)
         assertEquals(Color.WHITE, outText.getPixel(1, 1))
 
-        // Clearing via host clearMaskImpl restores unmasked solid rectangle.
-        clearMaskImpl(span)
+        span.clearMask()
         assertNull(span.maskDrawer)
         val out3 = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
         val c3 = Canvas(out3)
@@ -203,7 +202,7 @@ class BakeMaskLogicTest {
         span.draw(c3)
         assertEquals(0xFFE11D48.toInt(), out3.getPixel(1, 1))
 
-        // Applying a gradient mask through host applyMaskImpl activates BakeText's maskDrawer.
+        // The host has no CSS mask entry point. Visual updates paint the entire box.
         val host = BakeViewHost(
             context = ctx,
             onDispatchEvent = { _, _, _, _ -> },
@@ -211,41 +210,14 @@ class BakeMaskLogicTest {
             onFireRaf = { _, _ -> },
             onResolveFetch = { _, _, _, _, _ -> },
         )
-        val grad = java.nio.ByteBuffer.allocateDirect(4 * 4)
-        // 2x2 mask: top-left transparent (0), other three opaque (255).
-        grad.put(byteArrayOf(
-            0, 0, 0, 0,
-            0, 0, 0, 255.toByte(),
-            0, 0, 0, 255.toByte(),
-            0, 0, 0, 255.toByte(),
-        ))
-        grad.flip()
-        host.applyMaskImpl(
-            view = span,
-            url = "",
-            sizeMode = 0,
-            repeatMode = 0,
-            widthAuto = false,
-            heightAuto = false,
-            widthPct = 1f,
-            widthPx = 0f,
-            heightPct = 1f,
-            heightPx = 0f,
-            posXPct = 0f,
-            posXPx = 0f,
-            posYPct = 0f,
-            posYPx = 0f,
-            maskMode = 0,
-            gradWidth = 2,
-            gradHeight = 2,
-            gradRgba = grad,
-        )
-        assertNotNull(span.maskDrawer)
+        assertNull(BakeViewHost::class.java.declaredMethods.firstOrNull { it.name == "applyMask" })
+        host.setVisual(span, Color.BLUE, 0f, 0f, 0f, 0f, 0f, 0, 1f, 0, 0f)
+        assertNull(span.maskDrawer)
         val outHost = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
         val cHost = Canvas(outHost)
         cHost.drawColor(Color.WHITE)
         span.draw(cHost)
-        assertEquals(Color.WHITE, outHost.getPixel(1, 1))
-        assertEquals(0xFFE11D48.toInt(), outHost.getPixel(46, 46))
+        assertEquals(Color.BLUE, outHost.getPixel(1, 1))
+        assertEquals(Color.BLUE, outHost.getPixel(46, 46))
     }
 }

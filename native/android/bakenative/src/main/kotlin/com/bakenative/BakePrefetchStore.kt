@@ -5,14 +5,11 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -27,6 +24,7 @@ internal class BakePrefetchStore(
     private val postMain: (Runnable) -> Unit,
     private val dispatchEvent: (name: String, payload: Map<String, Any?>) -> Unit,
     private val onClaimed: ((Int) -> Unit)? = null,
+    private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
     private val nowNanos: () -> Long = System::nanoTime,
 ) {
     companion object {
@@ -60,6 +58,9 @@ internal class BakePrefetchStore(
         val cancelled = AtomicBoolean(false)
         val connRef = AtomicReference<HttpURLConnection?>()
         val state = BakePrefetchState(plan.ttlNanos)
+        val pending = ArrayDeque<Runnable>()
+        var posting = false
+        var decoder: PrefetchTextDecoder? = null
         val refreshedHeaders = LinkedHashMap<String, String>()
     }
 
@@ -69,18 +70,18 @@ internal class BakePrefetchStore(
     private val cleanupExec: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "BakePrefetch-cleanup").apply { isDaemon = true }
     }
-    private val listLock = Any()
+    private val lock = Any()
     private val unclaimed = ArrayList<Entry>()
-    private val claimedEntries = ConcurrentHashMap<Int, Entry>()
-    private val abortedStreamIds = ConcurrentHashMap.newKeySet<Int>()
-    private val generation = AtomicLong(0L)
-    private val graceFutureRef = AtomicReference<ScheduledFuture<*>?>(null)
-    private val startedCounter = AtomicInteger(0)
-    private val claimedCounter = AtomicInteger(0)
-    private val isShutdown = AtomicBoolean(false)
+    private val claimedEntries = HashMap<Int, Entry>()
+    private var generation = 0L
+    private var graceFuture: ScheduledFuture<*>? = null
+    private var isShutdown = false
 
-    val startedCount: Int get() = startedCounter.get()
-    val claimedCount: Int get() = claimedCounter.get()
+    @Volatile var startedCount = 0
+        private set
+    @Volatile var claimedCount = 0
+        private set
+    val executorsShutdown: Boolean get() = cleanupExec.isShutdown && netPool.isShutdown
 
     fun startFromResolvedJson(
         resolvedJson: String,
@@ -88,16 +89,23 @@ internal class BakePrefetchStore(
         allowHttp: Boolean = false,
         onPersistStorage: ((String, String) -> Unit)? = null,
     ) {
-        if (isShutdown.get()) return
+        val currentGen = synchronized(lock) {
+            if (isShutdown) return
+            generation
+        }
         val arr = runCatching { JSONArray(resolvedJson) }.getOrNull() ?: return
-        val currentGen = generation.get()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            val plan = preparePrefetch(obj, allowHttp, onPrepare) ?: continue
-            val entry = Entry(plan, currentGen, onPersistStorage)
-            synchronized(listLock) { unclaimed.add(entry) }
-            startedCounter.incrementAndGet()
-            launchEntry(entry)
+            val plan = preparePrefetch(obj, allowHttp, onPrepare)
+            synchronized(lock) {
+                if (isShutdown || generation != currentGen) return
+                if (plan != null) {
+                    val entry = Entry(plan, currentGen, onPersistStorage)
+                    unclaimed.add(entry)
+                    startedCount++
+                    launchEntry(entry)
+                }
+            }
         }
     }
 
@@ -116,10 +124,11 @@ internal class BakePrefetchStore(
             check(!entry.cancelled.get()) { "Prefetch cancelled" }
             val parsed = checkNotNull(parsePrefetchUrl(url, plan.allowHttp)) { "Prefetch URL rejected by security policy" }
             val wire = URL(parsed.canonical.substringBefore('#'))
-            val conn = wire.openConnection() as HttpURLConnection
+            val conn = openConnection(wire)
             entry.connRef.set(conn)
             var handedOff = false
             try {
+                check(!entry.cancelled.get()) { "Prefetch cancelled" }
                 conn.requestMethod = method
                 conn.instanceFollowRedirects = false
                 conn.connectTimeout = timeout
@@ -190,8 +199,14 @@ internal class BakePrefetchStore(
             val result = spec.mapResponse(jsonObj) ?: return null
             val persist = entry.onPersistStorage
             if (persist != null && result.persist.isNotEmpty()) {
+                val expectedGen = entry.generation
                 postMain(Runnable {
-                    for ((key, value) in result.persist) runCatching { persist(key, value) }
+                    for ((key, value) in result.persist) {
+                        synchronized(lock) {
+                            if (generation != expectedGen || isShutdown || entry.cancelled.get()) return@Runnable
+                        }
+                        runCatching { persist(key, value) }
+                    }
                 })
             }
             return result.values
@@ -212,7 +227,7 @@ internal class BakePrefetchStore(
                 fun refresh(spec: TokenRefreshSpec): Boolean {
                     val values = executeTokenRefresh(entry, spec) ?: return false
                     headers.putAll(values)
-                    synchronized(entry.state) { entry.refreshedHeaders.putAll(values) }
+                    synchronized(lock) { entry.refreshedHeaders.putAll(values) }
                     return true
                 }
                 if (spec?.whenMode == "always" && !refresh(spec) && spec.onFailure == "skip") {
@@ -232,16 +247,17 @@ internal class BakePrefetchStore(
                 }
                 val head = response.head
                 status = head.status
-                val accepted = synchronized(entry.state) {
-                    if (!entry.state.receive(head)) false else {
-                        entry.state.streamId?.let { enqueueOpen(entry.generation, it, head) }
+                val accepted = synchronized(lock) {
+                    if (!entry.state.receive(head)) {
+                        unclaimed.remove(entry)
+                        false
+                    } else {
+                        entry.state.streamId?.let { enqueueOpen(entry, it, head) }
                         true
                     }
                 }
-                if (!accepted) {
-                    synchronized(listLock) { unclaimed.remove(entry) }
-                    return@execute
-                }
+                if (!accepted) return@execute
+                postPending(entry)
 
                 val rawStream = if (status in 200..399) conn.inputStream else conn.errorStream
                 if (rawStream != null && response.method != "HEAD" && status !in setOf(204, 205, 304)) {
@@ -250,22 +266,7 @@ internal class BakePrefetchStore(
                         while (!entry.cancelled.get()) {
                             val n = input.read(buf)
                             if (n <= 0) break
-                            val slice = buf.copyOf(n)
-                            val acceptedChunk = synchronized(entry.state) {
-                                val sid = entry.state.streamId
-                                when {
-                                    entry.state.discarded -> false
-                                    sid == null -> entry.state.buffer(slice)
-                                    else -> {
-                                        enqueueChunk(entry.generation, sid, slice, entry.state.binary)
-                                        true
-                                    }
-                                }
-                            }
-                            if (!acceptedChunk) {
-                                synchronized(listLock) { unclaimed.remove(entry) }
-                                break
-                            }
+                            if (!receiveChunk(entry, buf.copyOf(n))) break
                         }
                     }
                 }
@@ -273,76 +274,99 @@ internal class BakePrefetchStore(
             } catch (t: Throwable) {
                 finishEntry(entry, status, t.message ?: t.javaClass.simpleName)
             } finally {
+                entry.connRef.set(null)
                 runCatching { conn?.disconnect() }
             }
         }
     }
 
+    private fun receiveChunk(entry: Entry, bytes: ByteArray): Boolean {
+        synchronized(lock) {
+            if (entry.state.discarded) return false
+            val id = entry.state.streamId
+            if (id == null) {
+                val accepted = entry.state.buffer(bytes)
+                if (!accepted) unclaimed.remove(entry)
+                return accepted
+            }
+            enqueueChunk(entry, id, bytes)
+        }
+        postPending(entry)
+        return true
+    }
+
     private fun finishEntry(entry: Entry, status: Int, error: String?) {
-        val aborted = entry.cancelled.get()
-        val attachedSid = synchronized(entry.state) {
+        val now = nowNanos()
+        synchronized(lock) {
             if (entry.state.discarded) return
-            entry.state.finish(nowNanos(), error == null && !aborted && status in 200..299)
-            if (!entry.state.discarded) return
-            entry.state.streamId
+            entry.state.finish(now, error == null && status in 200..299)
+            val sid = entry.state.streamId
+            if (sid == null) {
+                if (entry.state.discarded) unclaimed.remove(entry)
+                return
+            }
+            enqueueEnd(entry, sid, status, error)
         }
-        val sid = attachedSid ?: run {
-            synchronized(listLock) { unclaimed.remove(entry) }
-            return
+        postPending(entry)
+    }
+
+    // Stage replay and live events under the same lock. Only one producer posts a
+    // given entry's FIFO at a time, even if postMain executes inline or reenters.
+    private fun postPending(entry: Entry) {
+        synchronized(lock) {
+            if (entry.posting || entry.pending.isEmpty()) return
+            entry.posting = true
         }
-        claimedEntries.remove(sid)
-        val gen = entry.generation
-        if (aborted) {
-            val payload = linkedMapOf<String, Any?>(
-                "id" to sid.toDouble(),
-                "error" to (error ?: "The operation was aborted."),
-                "aborted" to true,
-            )
-            postEvent(gen, sid, "HttpStream.error", payload)
-        } else if (error != null) {
-            val payload = linkedMapOf<String, Any?>(
-                "id" to sid.toDouble(),
-                "error" to error,
-                "aborted" to false,
-            )
-            postEvent(gen, sid, "HttpStream.error", payload)
-        } else {
-            val payload = linkedMapOf<String, Any?>(
-                "id" to sid.toDouble(),
-                "status" to status.toDouble(),
-                "aborted" to false,
-            )
-            postEvent(gen, sid, "HttpStream.done", payload)
+        drainPosts(entry)
+    }
+
+    private fun drainPosts(entry: Entry) {
+        while (true) {
+            val next = synchronized(lock) {
+                entry.pending.removeFirstOrNull() ?: run {
+                    entry.posting = false
+                    return
+                }
+            }
+            postMain(next)
         }
     }
 
-    private fun postEvent(expectedGen: Long, streamId: Int, name: String, payload: Map<String, Any?>) {
-        postMain(Runnable {
-            if (generation.get() != expectedGen) return@Runnable
-            if (streamId in abortedStreamIds) return@Runnable
+    private fun enqueue(
+        entry: Entry, id: Int, name: String, payload: Map<String, Any?>, terminal: Boolean = false,
+    ) {
+        entry.pending.addLast(Runnable {
+            synchronized(lock) {
+                // Entry identity also protects a new claim reusing an aborted ID.
+                if (claimedEntries[id] !== entry) return@Runnable
+                if (terminal) claimedEntries.remove(id)
+            }
             dispatchEvent(name, payload)
         })
     }
 
-    private fun enqueueOpen(expectedGen: Long, streamId: Int, head: PrefetchHead) {
-        val payload = linkedMapOf<String, Any?>(
-            "id" to streamId.toDouble(),
+    private fun enqueueOpen(entry: Entry, id: Int, head: PrefetchHead) {
+        enqueue(entry, id, "HttpStream.open", mapOf(
+            "id" to id.toDouble(),
             "status" to head.status.toDouble(),
             "headers" to head.headers,
             "url" to head.finalUrl,
             "redirected" to head.redirected,
             "prefetched" to true,
-        )
-        postEvent(expectedGen, streamId, "HttpStream.open", payload)
+        ))
     }
 
-    private fun enqueueChunk(expectedGen: Long, streamId: Int, bytes: ByteArray, binary: Boolean) {
-        val payload: Map<String, Any?> = if (binary) {
-            mapOf("id" to streamId.toDouble(), "chunk" to bytes)
-        } else {
-            mapOf("id" to streamId.toDouble(), "chunk" to String(bytes, Charsets.UTF_8))
-        }
-        postEvent(expectedGen, streamId, "HttpStream.chunk", payload)
+    private fun enqueueChunk(entry: Entry, id: Int, bytes: ByteArray, end: Boolean = false) {
+        val chunk = entry.decoder?.decode(bytes, end) ?: bytes
+        if (chunk == "") return
+        enqueue(entry, id, "HttpStream.chunk", mapOf("id" to id.toDouble(), "chunk" to chunk))
+    }
+
+    private fun enqueueEnd(entry: Entry, id: Int, status: Int, error: String?) {
+        if (error == null && entry.decoder != null) enqueueChunk(entry, id, ByteArray(0), end = true)
+        val payload = mutableMapOf<String, Any?>("id" to id.toDouble(), "aborted" to false)
+        if (error == null) payload["status"] = status.toDouble() else payload["error"] = error
+        enqueue(entry, id, if (error == null) "HttpStream.done" else "HttpStream.error", payload, terminal = true)
     }
 
     fun claim(
@@ -364,96 +388,84 @@ internal class BakePrefetchStore(
         val normBody = body?.takeIf { it.isNotEmpty() }
 
         val normalized = normalizePrefetchHeaders(headers)
-        val entry = synchronized(listLock) {
+        val now = nowNanos()
+        val count: Int
+        val entry = synchronized(lock) {
+            if (isShutdown || streamId in claimedEntries) return false
             val idx = unclaimed.indexOfFirst { e ->
-                synchronized(e.state) {
-                    !e.state.discarded && e.plan.matches(upper, canon, normCreds, normBody, normalized, e.refreshedHeaders)
-                }
+                e.plan.matches(upper, canon, normCreds, normBody, normalized, e.refreshedHeaders)
             }
             if (idx < 0) return false
-            unclaimed.removeAt(idx)
+            val e = unclaimed.removeAt(idx)
+            val replay = e.state.claim(streamId, binary, now) ?: return false
+            claimedEntries[streamId] = e
+            // Reserve the FIFO until onClaimed returns. The worker can append live
+            // chunks while the callback runs, but cannot post ahead of it.
+            e.posting = true
+            count = ++claimedCount
+            if (!binary) e.decoder = PrefetchTextDecoder()
+            replay.head?.let { enqueueOpen(e, streamId, it) }
+            for (chunk in replay.chunks) enqueueChunk(e, streamId, chunk)
+            if (replay.complete) enqueueEnd(e, streamId, checkNotNull(replay.head).status, null)
+            e
         }
-        synchronized(entry.state) {
-            val replay = entry.state.claim(streamId, binary, nowNanos()) ?: return false
-            if (!replay.complete) claimedEntries[streamId] = entry
-            val count = claimedCounter.incrementAndGet()
+        try {
             onClaimed?.invoke(count)
-            replay.head?.let { enqueueOpen(entry.generation, streamId, it) }
-            for (chunk in replay.chunks) {
-                if (chunk.isNotEmpty()) enqueueChunk(entry.generation, streamId, chunk, binary)
-            }
-            if (replay.complete) {
-                val done = mapOf(
-                    "id" to streamId.toDouble(),
-                    "status" to checkNotNull(replay.head).status.toDouble(),
-                    "aborted" to false,
-                )
-                postEvent(entry.generation, streamId, "HttpStream.done", done)
-            }
-            return true
+        } finally {
+            drainPosts(entry)
         }
-    }
-
-    private fun disconnectAsync(conn: HttpURLConnection?) {
-        if (conn == null) return
-        runCatching { netPool.execute { runCatching { conn.disconnect() } } }
-    }
-
-    fun abort(streamId: Int): Boolean {
-        val entry = claimedEntries.remove(streamId) ?: return false
-        abortedStreamIds.add(streamId)
-        entry.cancelled.set(true)
-        disconnectAsync(entry.connRef.getAndSet(null))
         return true
     }
 
-    fun cancelAll() {
-        generation.incrementAndGet()
-        graceFutureRef.getAndSet(null)?.cancel(false)
-        abortedStreamIds.clear()
-        startedCounter.set(0)
-        claimedCounter.set(0)
-        val toCancel = ArrayList<Entry>()
-        synchronized(listLock) {
-            toCancel.addAll(unclaimed)
-            unclaimed.clear()
-        }
-        toCancel.addAll(claimedEntries.values)
+    private fun cancelLocked(entry: Entry) {
+        entry.cancelled.set(true)
+        entry.state.discard()
+        entry.pending.clear()
+        val conn = entry.connRef.getAndSet(null) ?: return
+        netPool.execute { runCatching { conn.disconnect() } }
+    }
+
+    fun abort(streamId: Int): Boolean = synchronized(lock) {
+        val entry = claimedEntries.remove(streamId) ?: return false
+        cancelLocked(entry)
+        true
+    }
+
+    fun cancelAll() = synchronized(lock) {
+        generation++
+        graceFuture?.cancel(false)
+        graceFuture = null
+        startedCount = 0
+        claimedCount = 0
+        unclaimed.forEach(::cancelLocked)
+        unclaimed.clear()
+        claimedEntries.values.forEach(::cancelLocked)
         claimedEntries.clear()
-        for (e in toCancel) {
-            e.cancelled.set(true)
-            synchronized(e.state) { e.state.discard() }
-            disconnectAsync(e.connRef.getAndSet(null))
-        }
     }
 
     fun scheduleGraceCleanup(graceMs: Long = 3_000L) {
-        if (isShutdown.get()) return
-        graceFutureRef.getAndSet(null)?.cancel(false)
-        val expectedGen = generation.get()
-        val future = runCatching {
-            cleanupExec.schedule({
-                if (generation.get() != expectedGen) return@schedule
-                val stale = ArrayList<Entry>()
-                synchronized(listLock) {
-                    if (generation.get() != expectedGen) return@synchronized
-                    stale.addAll(unclaimed)
+        synchronized(lock) {
+            if (isShutdown) return
+            graceFuture?.cancel(false)
+            val expectedGen = generation
+            graceFuture = cleanupExec.schedule({
+                synchronized(lock) {
+                    if (generation != expectedGen) return@schedule
+                    unclaimed.forEach(::cancelLocked)
                     unclaimed.clear()
                 }
-                for (e in stale) {
-                    e.cancelled.set(true)
-                    synchronized(e.state) { e.state.discard() }
-                    disconnectAsync(e.connRef.getAndSet(null))
-                }
             }, graceMs, TimeUnit.MILLISECONDS)
-        }.getOrNull()
-        graceFutureRef.set(future)
+        }
     }
 
     fun shutdown() {
-        isShutdown.set(true)
-        cancelAll()
+        synchronized(lock) {
+            if (isShutdown) return
+            isShutdown = true
+            cancelAll()
+        }
         cleanupExec.shutdownNow()
-        netPool.shutdownNow()
+        // Allow queued disconnects to complete.
+        netPool.shutdown()
     }
 }

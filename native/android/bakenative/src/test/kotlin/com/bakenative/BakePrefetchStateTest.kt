@@ -3,6 +3,15 @@ package com.bakenative
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 class BakePrefetchStateTest {
     private val head = PrefetchHead(200, emptyMap(), "https://example.com/", false)
@@ -67,7 +76,9 @@ class BakePrefetchStateTest {
         assertFalse(matches(null, emptyMap()))
         assertFalse(matches("a", mapOf("X-Key" to "mismatch")))
         assertFalse(matches("a", mapOf("X-Injected" to "new")))
-        assertTrue(matches("a", mapOf("X-Injected" to "new"), mapOf("x-injected" to "new")))
+        // As in bake-services, a refresh cannot override the host's injected value for matching.
+        assertFalse(matches("a", mapOf("X-Injected" to "new"), mapOf("x-injected" to "new")))
+        assertTrue(matches("a", mapOf("X-Injected" to "two"), mapOf("x-injected" to "new")))
         assertTrue("x-injected" in plan.sensitiveHeaders)
     }
 
@@ -87,5 +98,192 @@ class BakePrefetchStateTest {
         val result = checkNotNull(spec.mapResponse(JSONObject("""{"data":{"token":"abc","version":2}}""")))
         assertEquals(mapOf("x-token" to "prefix abc", "x-version" to "2"), result.values)
         assertEquals(listOf("cached" to "abc"), result.persist)
+    }
+
+    @Test
+    fun refreshRequiresOneCompleteHeaderSet() {
+        val json = JSONObject("""{"url":"https://example.com","headers":{"a":"old","b":"old","c":"fixed"}}""")
+        val plan = checkNotNull(preparePrefetch(json, false, null))
+        val refreshed = mapOf("a" to "new", "b" to "new")
+        fun matches(headers: Map<String, String>) =
+            plan.matches("GET", head.finalUrl, "same-origin", null, headers, refreshed)
+        assertTrue(matches(plan.headers))
+        assertTrue(matches(plan.headers + refreshed))
+        assertFalse(matches(plan.headers + ("a" to "other")))
+        assertFalse(matches(plan.headers - "a"))
+        assertFalse(matches(plan.headers + ("a" to "new")))
+        assertFalse(matches(refreshed))
+    }
+
+    private class Fixture(
+        val body: ByteArray = "ok".toByteArray(),
+        val pauseAfterFirstChunk: Boolean = false,
+    ) : AutoCloseable {
+        val url = "https://example.com/"
+        val tasks = LinkedBlockingQueue<Runnable>()
+        val events = mutableListOf<Pair<String, Any?>>()
+        val buffered = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        var onClaimed: () -> Unit = {}
+        val release = CountDownLatch(1)
+        val store = BakePrefetchStore(
+            onClaimed = { onClaimed() },
+            postMain = { tasks.add(it) },
+            dispatchEvent = { name, data -> events.add(name to data["chunk"]) },
+            openConnection = { target ->
+                object : HttpURLConnection(target) {
+                    override fun connect() {}
+                    override fun usingProxy() = false
+                    override fun disconnect() {
+                        if (target.path == "/") finished.countDown()
+                    }
+                    override fun getResponseCode() = 200
+                    override fun getInputStream(): ByteArrayInputStream {
+                        if (target.path == "/refresh") {
+                            return ByteArrayInputStream("""{"token":"fresh"}""".toByteArray())
+                        }
+                        return object : ByteArrayInputStream(body) {
+                            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                                if (!pauseAfterFirstChunk || pos > 0) {
+                                    buffered.countDown()
+                                    check(release.await(5, TimeUnit.SECONDS))
+                                }
+                                return super.read(bytes, offset, length)
+                            }
+                        }
+                    }
+                }
+            },
+        )
+
+        fun start() = store.startFromResolvedJson("""[{"url":"$url"}]""")
+        fun finish() {
+            release.countDown()
+            assertTrue(finished.await(5, TimeUnit.SECONDS))
+        }
+        fun claim() = store.claim(7, "GET", url, emptyMap(), "same-origin", false)
+        fun drain() {
+            while (true) (tasks.poll() ?: return).run()
+        }
+        override fun close() {
+            release.countDown()
+            store.shutdown()
+        }
+    }
+
+    @Test
+    fun cancellingInsidePrepareCannotRegisterAnOrphan() = Fixture().use { f ->
+        f.store.startFromResolvedJson("""[{"url":"${f.url}"}]""", onPrepare = {
+            f.store.cancelAll()
+            true
+        })
+        assertFalse(f.claim())
+        assertEquals(0, f.store.startedCount)
+    }
+
+    @Test
+    fun cancelledRefreshCannotWriteBeforeDeliveryOrBetweenWrites() {
+        for (cancelFirst in listOf(true, false)) Fixture().use { f ->
+            val writes = mutableListOf<String>()
+            val json = """[{"url":"${f.url}","tokenRefresh":{
+                "url":"${f.url}refresh","when":"always","mappings":[
+                    {"header":"a","jsonPath":"token","storageKey":"one"},
+                    {"header":"b","jsonPath":"token","storageKey":"two"}
+                ]}}]"""
+            f.store.startFromResolvedJson(json, onPersistStorage = { key, _ ->
+                writes.add(key)
+                f.store.cancelAll()
+            })
+            val delivery = checkNotNull(f.tasks.poll(5, TimeUnit.SECONDS))
+            if (cancelFirst) f.store.cancelAll()
+            delivery.run()
+            assertEquals(if (cancelFirst) emptyList() else listOf("one"), writes)
+        }
+    }
+
+    @Test
+    fun abortSuppressesCompletedReplayUntilDrainAndAllowsIdReuse() = Fixture().use { f ->
+        f.start()
+        f.finish()
+        assertTrue(f.claim())
+        assertTrue(f.tasks.isNotEmpty())
+        assertTrue(f.store.abort(7))
+        f.drain()
+        assertTrue(f.events.isEmpty())
+        assertFalse(f.store.abort(7))
+        f.start()
+        assertTrue(f.claim())
+        val expected = listOf("HttpStream.open", "HttpStream.chunk", "HttpStream.done")
+        while (f.events.size < expected.size) checkNotNull(f.tasks.poll(5, TimeUnit.SECONDS)).run()
+        assertEquals(expected, f.events.map { it.first })
+        assertFalse(f.store.abort(7))
+    }
+
+    @Test
+    fun textSpans16KiBBoundaryDuringReplayAndStreaming() {
+        val text = "a".repeat(16_383) + "\uD83D\uDE00"
+        for (completed in listOf(true, false)) Fixture(text.toByteArray()).use { f ->
+            f.start()
+            if (completed) f.finish()
+            assertTrue(f.claim())
+            if (!completed) f.finish()
+            f.drain()
+            assertEquals("HttpStream.open", f.events.first().first)
+            assertEquals("HttpStream.done", f.events.last().first)
+            assertEquals(text, f.events.mapNotNull { it.second }.joinToString(""))
+        }
+    }
+
+    @Test
+    fun claimCallbackCanWaitForLiveCompletionWithoutOvertakingReplay() {
+        val text = "a".repeat(16_383) + "\uD83D\uDE00"
+        Fixture(text.toByteArray(), pauseAfterFirstChunk = true).use { f ->
+            f.start()
+            assertTrue(f.buffered.await(5, TimeUnit.SECONDS))
+            f.onClaimed = {
+                // The worker needs the lifecycle lock to finish the split character.
+                f.finish()
+                assertTrue(f.tasks.isEmpty())
+            }
+            assertTrue(f.claim())
+            f.drain()
+            assertEquals(
+                listOf("HttpStream.open", "HttpStream.chunk", "HttpStream.chunk", "HttpStream.done"),
+                f.events.map { it.first },
+            )
+            assertEquals(text, f.events.mapNotNull { it.second }.joinToString(""))
+        }
+    }
+
+    @Test
+    fun decoderCarriesAcrossReplayHandoffAndReplacesTruncatedTailOnlyAtEof() {
+        val decoder = PrefetchTextDecoder()
+        val emoji = "\uD83D\uDE00"
+        val bytes = emoji.toByteArray()
+        assertEquals("", decoder.decode(bytes.copyOf(2)))
+        assertEquals(emoji, decoder.decode(bytes.copyOfRange(2, 4) + bytes.copyOf(3)))
+        assertEquals("\uFFFD", decoder.decode(ByteArray(0), endOfInput = true))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class PrefetchTeardownTest {
+    @Test
+    fun reloadKeepsExecutorsReusableAndDestroyShutsBothDown() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(RuntimeEnvironment.getApplication())
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        val store = root.host.prefetchStore
+        store.scheduleGraceCleanup()
+        root.releaseDocumentChrome()
+        assertFalse(store.executorsShutdown)
+        store.scheduleGraceCleanup()
+        root.destroy()
+        assertTrue(store.executorsShutdown)
+        root.destroy()
     }
 }

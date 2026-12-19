@@ -39,7 +39,8 @@ class BakeViewHost(
 
     internal val density: Float = context.resources.displayMetrics.density
     internal val touchSlopPx: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    internal val backdropBlurViews = LinkedHashSet<BakeView>()
+    // The root scroll listener still checks this set. Android never registers blur targets.
+    internal val backdropBlurViews: Set<BakeView> get() = emptySet()
     private val measurer = BakeTextMeasurer(
         density,
         context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },

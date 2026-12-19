@@ -40,8 +40,38 @@ fn array_len(len: usize) -> Result<jsize> {
     jsize::try_from(len).map_err(|_| Error::JniCall(JniError::InvalidArguments))
 }
 
+// A latched failure must prevent even the next environment lookup. Services can
+// leave an exception pending without returning a JNI error, so check on exit too.
+fn guarded<E, T: Default>(
+    failure: &mut Option<Error>,
+    get_env: impl FnOnce() -> Result<E>,
+    pending: impl Fn(&E) -> Result<bool>,
+    call: impl FnOnce(&mut E) -> Result<T>,
+) -> T {
+    if failure.is_some() {
+        return T::default();
+    }
+    let result = get_env().and_then(|mut env| {
+        if pending(&env)? {
+            return Err(Error::JavaException);
+        }
+        let value = call(&mut env)?;
+        if pending(&env)? {
+            return Err(Error::JavaException);
+        }
+        Ok(value)
+    });
+    result.unwrap_or_else(|err| {
+        *failure = Some(err);
+        T::default()
+    })
+}
+
 impl<S> JniAndroidSink<S> {
     pub fn new(env: &mut JNIEnv<'_>, host: &JObject<'_>, services: S) -> Result<Self> {
+        if env.exception_check()? {
+            return Err(Error::JavaException);
+        }
         let class = env.auto_local(env.get_object_class(host)?);
         let views = ViewMethods {
             flush: env.get_method_id(
@@ -72,23 +102,30 @@ impl<S> JniAndroidSink<S> {
     }
 
     fn dispatch(&mut self, call: impl FnOnce(&mut JNIEnv, &ViewMethods) -> Result<()>) {
-        if self.failure.is_some() {
-            return;
-        }
-        let outcome = self.vm.get_env().and_then(|mut env| {
-            if env.exception_check()? {
-                return Err(Error::JavaException);
-            }
-            let result = call(&mut env, &self.views);
-            if let Err(err) = &result {
-                // Preserve Kotlin's original exception for the JNI caller.
-                if !env.exception_check()? {
-                    let _ = env.throw_new("java/lang/IllegalStateException", err.to_string());
+        guarded(
+            &mut self.failure,
+            || self.vm.get_env(),
+            JNIEnv::exception_check,
+            |env| {
+                let result = call(env, &self.views);
+                if let Err(err) = &result {
+                    // Preserve Kotlin's original exception for the JNI caller.
+                    if !env.exception_check()? {
+                        let _ = env.throw_new("java/lang/IllegalStateException", err.to_string());
+                    }
                 }
-            }
-            result
-        });
-        self.failure = outcome.err();
+                result
+            },
+        );
+    }
+
+    fn service<T: Default>(&mut self, call: impl FnOnce(&mut S) -> T) -> T {
+        guarded(
+            &mut self.failure,
+            || self.vm.get_env(),
+            JNIEnv::exception_check,
+            |_| Ok(call(&mut self.services)),
+        )
     }
 }
 
@@ -181,25 +218,74 @@ impl<S: AndroidHostServices> AndroidFlushSink for JniAndroidSink<S> {
     }
 
     fn measure_text(&mut self, req: &TextMeasureReq) -> Size {
-        self.services.measure_text(req)
+        self.service(|services| services.measure_text(req))
     }
 
     fn request_frame(&mut self) {
-        self.services.request_frame()
+        self.service(|services| services.request_frame())
     }
 
     fn start_http(&mut self, req: &HttpReq) {
-        self.services.start_http(req)
+        self.service(|services| services.start_http(req))
     }
 
     fn invoke_module(&mut self, call: &ModuleCall) {
-        self.services.invoke_module(call)
+        self.service(|services| services.invoke_module(call))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn poisoned_sink_never_reenters_jni_or_services() {
+        let mut failure = None;
+        guarded(
+            &mut failure,
+            || Ok(()),
+            |_| Ok(false),
+            |_| Err::<(), _>(Error::NullPtr("host")),
+        );
+        let size: Size = guarded::<(), _>(
+            &mut failure,
+            || panic!("looked up environment after failure"),
+            |_| panic!("checked exception after failure"),
+            |_| panic!("measured after failure"),
+        );
+        assert_eq!(size, Size::default());
+        assert!(matches!(failure, Some(Error::NullPtr("host"))));
+    }
+
+    #[test]
+    fn pending_exceptions_gate_service_entry_and_results() {
+        for already_pending in [true, false] {
+            let mut failure = None;
+            let mut calls = 0;
+            let size = guarded(
+                &mut failure,
+                || Ok(already_pending),
+                |pending| Ok(*pending),
+                |pending| {
+                    calls += 1;
+                    *pending = true;
+                    Ok(Size {
+                        width: 10.0,
+                        height: 12.0,
+                    })
+                },
+            );
+            assert_eq!(size, Size::default());
+            assert_eq!(calls, if already_pending { 0 } else { 1 });
+            assert!(matches!(failure, Some(Error::JavaException)));
+            guarded::<_, ()>(
+                &mut failure,
+                || Ok(false),
+                |pending| Ok(*pending),
+                |_| panic!("service called after exception"),
+            );
+        }
+    }
 
     #[test]
     fn lane_sizes_do_not_wrap_across_the_jni_boundary() {
