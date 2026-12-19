@@ -24,7 +24,7 @@ pub use geometry::{
     ring_quad_bounds_and_corners,
 };
 #[allow(unused_imports)]
-pub(crate) use box_paint::paint_with_opacity;
+pub(crate) use box_paint::{border_insets_for_padding_box, paint_with_opacity};
 #[allow(unused_imports)]
 pub(crate) use geometry::{
     argb_to_hsla, clamp_css_radii, compute_object_fit_box, font_weight_for_gpui_family,
@@ -186,42 +186,59 @@ fn paint_record(
                 insets,
                 ..
             } => {
-                paint_text_content(
-                    &TextPaintParams {
-                        rec,
-                        bounds,
-                        text,
-                        color_argb: *color_argb,
-                        font_size: *font_size,
-                        font_family,
-                        font_weight: *font_weight,
-                        font_synthesis_weight: *font_synthesis_weight,
-                        font_synthesis_style: *font_synthesis_style,
-                        smoothing: *smoothing,
-                        italic: *italic,
-                        line_height: *line_height,
-                        text_align: *text_align,
-                        max_lines: *max_lines,
-                        ellipsis: *ellipsis,
-                        preserve_spaces: *preserve_spaces,
-                        nowrap: *nowrap,
-                        word_break: *word_break,
-                        rtl: *rtl,
-                        bg_argb: *bg_argb,
-                        text_decoration: *text_decoration,
-                        font_variant_numeric: *font_variant_numeric,
-                        underline_offset: *underline_offset,
-                        letter_spacing: *letter_spacing,
-                        insets: *insets,
-                        default_font,
-                        single_face_font,
-                        ellipsis_cmap_glyph,
-                    },
-                    app_fonts,
-                    svg_cache,
-                    window,
-                    cx,
-                );
+                if rec.css_background.mask.is_active() {
+                    if !text.is_empty() {
+                        crate::mask_text::paint_masked_text_content(
+                            rec,
+                            origin,
+                            content_bounds,
+                            box_bounds,
+                            default_font,
+                            single_face_font,
+                            ellipsis_cmap_glyph,
+                            app_fonts,
+                            svg_cache,
+                            window,
+                        );
+                    }
+                } else {
+                    paint_text_content(
+                        &TextPaintParams {
+                            rec,
+                            bounds,
+                            text,
+                            color_argb: *color_argb,
+                            font_size: *font_size,
+                            font_family,
+                            font_weight: *font_weight,
+                            font_synthesis_weight: *font_synthesis_weight,
+                            font_synthesis_style: *font_synthesis_style,
+                            smoothing: *smoothing,
+                            italic: *italic,
+                            line_height: *line_height,
+                            text_align: *text_align,
+                            max_lines: *max_lines,
+                            ellipsis: *ellipsis,
+                            preserve_spaces: *preserve_spaces,
+                            nowrap: *nowrap,
+                            word_break: *word_break,
+                            rtl: *rtl,
+                            bg_argb: *bg_argb,
+                            text_decoration: *text_decoration,
+                            font_variant_numeric: *font_variant_numeric,
+                            underline_offset: *underline_offset,
+                            letter_spacing: *letter_spacing,
+                            insets: *insets,
+                            default_font,
+                            single_face_font,
+                            ellipsis_cmap_glyph,
+                        },
+                        app_fonts,
+                        svg_cache,
+                        window,
+                        cx,
+                    );
+                }
             }
             PaintContent::Chart { points, line_color_argb } => {
                 paint_chart_content(rec, bounds, points, *line_color_argb, window);

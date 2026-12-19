@@ -410,10 +410,19 @@ impl StyleResolver {
             s.native_appearance = !AUTHOR_PAINT_PROPS.iter().any(|&p| authored(p));
         }
 
-        // `background-clip: border-box` (the initial value, which every `background` shorthand
-        // sets) is not a declaration worth keeping: styles without a clip keep their bytes.
+        // Initial `background-*` longhands emitted by every `background` shorthand reset are not
+        // worth keeping in `declared`: styles with initial values keep their compact bytes.
         if cx.declared.get("background-clip").is_some_and(|v| v == "border-box") {
             cx.declared.remove("background-clip");
+        }
+        if cx.declared.get("background-position").is_some_and(|v| v == "0% 0%") {
+            cx.declared.remove("background-position");
+        }
+        if cx.declared.get("background-size").is_some_and(|v| v == "auto") {
+            cx.declared.remove("background-size");
+        }
+        if cx.declared.get("background-repeat").is_some_and(|v| v == "repeat") {
+            cx.declared.remove("background-repeat");
         }
         s.declared = std::mem::take(&mut cx.declared).into();
         s.normalize_rare();
@@ -463,14 +472,15 @@ impl StyleResolver {
                 }
                 let map = cx.pending_local[raw].1.clone();
                 let Some((_, v, sp)) = map.iter().rev().find(|(lp, _, _)| *lp == expanded_as) else {
-                    // A `background` without a url() layer leaves its position / size /
-                    // repeat out (shorthands.rs): their initial values, not a declaration.
-                    if matches!(p, Prop::BackgroundPosition | Prop::BackgroundSize | Prop::BackgroundRepeat) {
-                        return (None, None);
-                    }
-                    // An invalid `background` resets the clip, which is not kept as a declaration
-                    // (as `border-box` is not: see `declared` below).
-                    if p == Prop::BackgroundClip {
+                    // An invalid `background` resets its omitted sub-properties without retaining
+                    // synthetic initial entries in `declared`.
+                    if matches!(
+                        p,
+                        Prop::BackgroundPosition
+                            | Prop::BackgroundSize
+                            | Prop::BackgroundRepeat
+                            | Prop::BackgroundClip
+                    ) {
                         return (Some(Spec::Wide(Wide::Unset)), None);
                     }
                     return (Some(Spec::Wide(Wide::Unset)), Some("unset".to_owned()));

@@ -143,7 +143,7 @@ impl GlyphCache {
     }
 
     /// Rasterize a glyph to its device-pixel A8 coverage mask and `(left_px, top_px, w, h)`
-    /// position for CSS `text-shadow` compositing.
+    /// position for CSS `text-shadow` compositing at `window.scale_factor()`.
     pub fn glyph_alpha(
         &mut self,
         window: &mut Window,
@@ -153,6 +153,24 @@ impl GlyphCache {
         glyph: GlyphId,
         font_size: Pixels,
         smoothing: CssFontSmoothing,
+    ) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
+        let scale = window.scale_factor();
+        self.glyph_alpha_at_scale(window, base, pos, face, glyph, font_size, smoothing, scale)
+    }
+
+    /// Like [`Self::glyph_alpha`], rasterizing at an explicit `scale` (e.g. downscaled `eff_scale`
+    /// when a masked or backdrop canvas clamps past `MAX_MASK_BITMAP_DIM`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn glyph_alpha_at_scale(
+        &mut self,
+        window: &mut Window,
+        base: Option<&Path>,
+        pos: Point<Pixels>,
+        face: FontId,
+        glyph: GlyphId,
+        font_size: Pixels,
+        smoothing: CssFontSmoothing,
+        scale: f32,
     ) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
         let font = self
             .fonts
@@ -165,7 +183,7 @@ impl GlyphCache {
                 )
             })
             .as_ref()?;
-        let scale = window.scale_factor();
+        let scale = scale.max(1e-3);
         let x = (f32::from(pos.x) * scale * 4.0).round() * 0.25;
         let y = f32::from(pos.y) * scale;
         let quarter = ((x - x.floor()) * 4.0).floor() as u8;

@@ -9,9 +9,13 @@ use bake_css::{
 
 use super::convert::{
     align_to_u8, border_style_to_u8, count_grid_tracks, cursor_to_u8,
-    extract_box_shadow_and_ring, gradient_from_css, justify_to_u8, len_to_dim, length_to_pct_px,
-    object_fit_to_u8, overflow_to_u8, parse_blur_from_css_str, resolve_border_radius,
-    resolve_line_height, rgba_to_argb, transform_from_css_ops, white_space_to_u8,
+    extract_box_shadow_and_ring, gradient_from_css, justify_self_to_u8, justify_to_u8, len_to_dim,
+    length_to_pct_px, object_fit_to_u8, overflow_to_u8, parse_blur_from_css_str,
+    resolve_border_radius, resolve_line_height, rgba_to_argb, transform_from_css_ops,
+    white_space_to_u8,
+};
+use crate::line_height::{
+    encode_factor_bits, inline_entry_to_css_line_height, NO_LINE_HEIGHT_FACTOR_BITS,
 };
 use crate::sticky::{
     POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY,
@@ -47,14 +51,18 @@ pub fn merge_css_and_inline(
             Some(d) => matches!(d, DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK),
             None => matches!(css.display, CssDisplay::InlineBlock | CssDisplay::Block),
         };
+    let button_is_inline_outer = match inline_display {
+        Some(d) => d == DISPLAY_INLINE_BLOCK,
+        None => css.display == CssDisplay::InlineBlock,
+    };
 
     let display = if tag.is_rn_primitive() && !css_declared("display") {
         defs.display
     } else if button_intrinsic_center {
-        // Browser `<button>` centers children vertically (and aligns horizontally via `text-align`)
-        // under UA `display: inline-block` as well as when blockified to `display: block` by a
-        // flex/grid parent, `position: absolute`/`fixed`, or author `display: block`.
-        DISPLAY_FLEX
+        // Browser `<button>` centers children vertically (and aligns horizontally via `text-align`):
+        // keep inline outer display (`DISPLAY_INLINE_FLEX`) for UA `inline-block`, and block outer
+        // display (`DISPLAY_FLEX`) when blockified by flex/grid, out-of-flow, or `display: block`.
+        if button_is_inline_outer { DISPLAY_INLINE_FLEX } else { DISPLAY_FLEX }
     } else {
         match css.display {
             CssDisplay::Flex => DISPLAY_FLEX,
@@ -110,6 +118,10 @@ pub fn merge_css_and_inline(
 
     let font_size = css.font_size as f32;
     let line_height = resolve_line_height(css.line_height, css.font_size, dpr);
+    let line_height_factor_bits = match css.line_height {
+        CssLineHeight::Factor(f) => encode_factor_bits(f),
+        CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
+    };
 
     let text_align = match css.text_align {
         CssTextAlign::Start | CssTextAlign::Left => 0,
@@ -192,6 +204,7 @@ pub fn merge_css_and_inline(
         font_weight: css.font_weight.clamp(100, 900) as u16,
         font_style: if css.italic { 1 } else { 0 },
         line_height,
+        line_height_factor_bits,
         letter_spacing: css.letter_spacing as f32,
         text_align,
         text_transform,
@@ -226,12 +239,15 @@ pub fn merge_css_and_inline(
     let box_w = box_w_hint;
     let box_h = box_h_hint;
 
-    let gradient = css
-        .bg
-        .background_gradient
-        .as_ref()
-        .map(|g| gradient_from_css(g, box_w, box_h))
-        .unwrap_or_default();
+    let gradient = if crate::paint_effects::has_custom_gradient_layout(&css.bg) {
+        crate::style::GradientSpec::default()
+    } else {
+        css.bg
+            .background_gradient
+            .as_ref()
+            .map(|g| gradient_from_css(g, box_w, box_h))
+            .unwrap_or_default()
+    };
 
     let border_style = if css_declared("border-style")
         || css_declared("border-top-style")
@@ -428,7 +444,7 @@ pub fn merge_css_and_inline(
         align_content: align_to_u8(css.align_content, 0),
         justify_content: justify_to_u8(css.justify_content, default_justify_content),
         justify_items: align_to_u8(css.justify_items, 0),
-        justify_self: align_to_u8(css.justify_self, 0),
+        justify_self: justify_self_to_u8(css.justify_self),
         gap: None,
         row_gap: match css.row_gap {
             bake_css::Length::Px(v) if v != 0.0 => Some(v as f32),
@@ -520,19 +536,55 @@ pub fn merge_css_and_inline(
 
     // Layer inline `StyleSpecified` on top: inline style ALWAYS wins over CSS stylesheets!
     if !inline.is_empty() {
-        let inline_resolved = StyleComputed::resolve(
+        // Resolve inline `currentColor` against the element's final computed `color`:
+        // - If inline sets `StyleKey::Color` (explicit or `currentColor`), resolve against
+        //   `parent_inherited.color` (so `color: currentColor` inherits from parent per CSS Color 4).
+        // - Otherwise, resolve against `out.inherited.color` (the cascaded CSS color).
+        let color_base = if inline.get(StyleKey::Color).is_some() {
+            parent_inherited.color
+        } else {
+            out.inherited.color
+        };
+        let inline_resolved = StyleComputed::resolve_with_dpr(
             tag,
             inline,
-            parent_inherited,
+            InheritedStyle {
+                color: color_base,
+                ..parent_inherited
+            },
             viewport_w,
             viewport_h,
             root_font_size,
+            dpr,
         );
         apply_inline_overrides(&mut out, &inline_resolved, inline);
-        if inline.get(StyleKey::FontSize).is_some() && inline.get(StyleKey::LineHeight).is_none() {
+        if out.inherited.color != rgba_to_argb(css.color) {
+            super::inherit::re_resolve_css_current_color(&mut out, css, inline);
+        }
+        // Resolve inline `lineHeight` (or recompute inherited CSS unitless `line-height` when
+        // inline `fontSize` changed and no valid inline `lineHeight` overrides it) against the
+        // element's final computed `font_size` and `dpr`.
+        let inline_lh = inline.get(StyleKey::LineHeight).and_then(|lh_entry| {
+            inline_entry_to_css_line_height(
+                lh_entry,
+                f64::from(out.inherited.font_size),
+                f64::from(root_font_size),
+                f64::from(viewport_w),
+                f64::from(viewport_h),
+            )
+        });
+        if let Some(css_lh) = inline_lh {
+            out.inherited.line_height =
+                resolve_line_height(css_lh, f64::from(out.inherited.font_size), dpr);
+            out.inherited.line_height_factor_bits = match css_lh {
+                CssLineHeight::Factor(f) => encode_factor_bits(f),
+                CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
+            };
+        } else if inline.get(StyleKey::FontSize).is_some() {
             if let CssLineHeight::Factor(f) = css.line_height {
                 out.inherited.line_height =
                     resolve_line_height(CssLineHeight::Factor(f), f64::from(out.inherited.font_size), dpr);
+                out.inherited.line_height_factor_bits = encode_factor_bits(f);
             }
         }
     }
@@ -673,7 +725,7 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::FontSize => dst.inherited.font_size = src.inherited.font_size,
             StyleKey::FontWeight => dst.inherited.font_weight = src.inherited.font_weight,
             StyleKey::FontStyle => dst.inherited.font_style = src.inherited.font_style,
-            StyleKey::LineHeight => dst.inherited.line_height = src.inherited.line_height,
+            StyleKey::LineHeight => {}
             StyleKey::LetterSpacing => dst.inherited.letter_spacing = src.inherited.letter_spacing,
             StyleKey::TextAlign => dst.inherited.text_align = src.inherited.text_align,
             StyleKey::TextDecoration => dst.text_decoration = src.text_decoration,

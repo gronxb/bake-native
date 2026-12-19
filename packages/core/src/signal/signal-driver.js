@@ -14,12 +14,13 @@ import {
   STYLE_KEY,
   TAG_ID,
   TEXT_TAG_SET,
+  UNIT_AUTO,
   UNIT_PERCENT,
   UNIT_POINT,
   UNIT_UNSET,
-  parseColor,
   parseDim,
 } from './style-keys.js';
+import { encodeColorEntry } from './style-color.js';
 import {
   createPropertyWriter,
   collectText,
@@ -927,11 +928,9 @@ export function createSignalSession(bn, opts = {}) {
               return 2;
             }
             rec.lastLineColor = value;
-            const colorVal = parseColor(value);
-            bn.style(h, STYLE_KEY.lineColor, colorVal, UNIT_POINT);
-            if (rec.styleMap) {
-              rec.styleMap.set(STYLE_KEY.lineColor, { value: colorVal, unit: UNIT_POINT });
-            }
+            const entry = encodeColorEntry(value, UNIT_POINT, UNIT_AUTO) ?? { value: 0, unit: UNIT_POINT };
+            bn.style(h, STYLE_KEY.lineColor, entry.value, entry.unit);
+            if (rec.styleMap) rec.styleMap.set(STYLE_KEY.lineColor, entry);
             rec.props = nextProps;
             markDirty();
             return 1;
@@ -1060,11 +1059,9 @@ export function createSignalSession(bn, opts = {}) {
         if (next.lineColor !== rec.lastLineColor) {
           if (next.lineColor == null) return false;
           rec.lastLineColor = next.lineColor;
-          const colorVal = parseColor(next.lineColor);
-          bn.style(h, STYLE_KEY.lineColor, colorVal, UNIT_POINT);
-          if (rec.styleMap) {
-            rec.styleMap.set(STYLE_KEY.lineColor, { value: colorVal, unit: UNIT_POINT });
-          }
+          const entry = encodeColorEntry(next.lineColor, UNIT_POINT, UNIT_AUTO) ?? { value: 0, unit: UNIT_POINT };
+          bn.style(h, STYLE_KEY.lineColor, entry.value, entry.unit);
+          if (rec.styleMap) rec.styleMap.set(STYLE_KEY.lineColor, entry);
         }
         if (next.points !== rec.lastChartPts) {
           const pts =

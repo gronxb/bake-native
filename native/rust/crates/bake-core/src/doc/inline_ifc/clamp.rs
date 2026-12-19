@@ -132,6 +132,8 @@ mod tests {
             pad_bottom: 0.0,
             pad_left: 0.0,
             pad_right: 0.0,
+            va: bake_css::CssVerticalAlign::Baseline,
+            va_len: bake_css::Length::Auto,
         }
     }
 

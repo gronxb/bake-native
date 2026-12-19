@@ -4,6 +4,7 @@ import {
   BAKED_PARAM_SEP,
   BAKED_PARAM_START,
   UNIT_AUTO,
+  UNIT_FR,
   UNIT_POINT,
   type BakedStyleEntry,
 } from '@bake-native/core/host';
@@ -63,6 +64,20 @@ const ENUM_VALUE_NAMES: Record<string, readonly string[]> = {
     'stretch',
   ],
   justifyContent: ['flex-start', 'flex-end', 'center', 'space-between', 'space-around', 'space-evenly'],
+  justifySelf: [
+    'auto',
+    'stretch',
+    'start',
+    'end',
+    'center',
+    'baseline',
+    'normal',
+    'last-baseline',
+    'self-start',
+    'self-end',
+    'left',
+    'right',
+  ],
   position: ['relative', 'absolute', 'fixed', 'sticky'],
   overflow: ['visible', 'hidden', 'scroll'],
   overflowX: ['visible', 'hidden', 'scroll'],
@@ -101,7 +116,13 @@ function formatNumber(n: number): string {
 }
 
 export function formatStyleValue(entry: Pick<BakedStyleEntry, 'name' | 'unit' | 'unitName' | 'value'>): string {
-  if (entry.unit === UNIT_AUTO) return 'auto';
+  if (entry.unit === UNIT_AUTO) {
+    if (entry.name === 'lineHeight') return 'normal';
+    return COLOR_STYLE_KEYS.has(entry.name) ? 'currentColor' : 'auto';
+  }
+  if (entry.name === 'lineHeight' && entry.unit === UNIT_FR) {
+    return formatNumber(entry.value);
+  }
   if (COLOR_STYLE_KEYS.has(entry.name) && entry.unit === UNIT_POINT) {
     return formatArgbHex(entry.value);
   }

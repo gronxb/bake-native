@@ -69,6 +69,77 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     }
   });
 
+  test('emits static invalid lineHeight values verbatim so bake-css lint fails closed', () => {
+    const expr = (code: string) => (parseAst(`(${code})`).body[0] as any).expression;
+    // Valid unitless, normal, and explicit length values
+    assert.equal(styleCss(expr('{ lineHeight: 1.5 }')), 'x { line-height: 1.5 }');
+    assert.equal(styleCss(expr('{ lineHeight: "1.5" }')), 'x { line-height: 1.5 }');
+    assert.equal(styleCss(expr('{ lineHeight: "normal" }')), 'x { line-height: normal }');
+    assert.equal(styleCss(expr('{ lineHeight: "24px" }')), 'x { line-height: 24px }');
+    // Invalid static values must never degrade to `initial`
+    for (const [code, expected] of [
+      ['{ lineHeight: -1 }', 'x { line-height: -1 }'],
+      ['{ lineHeight: (-1) }', 'x { line-height: -1 }'],
+      ['{ lineHeight: "-1.5" }', 'x { line-height: -1.5 }'],
+      ['{ lineHeight: "-10px" }', 'x { line-height: -10px }'],
+      ['{ lineHeight: "1.5foo" }', 'x { line-height: 1.5foo }'],
+      ['{ lineHeight: "auto" }', 'x { line-height: auto }'],
+      ['{ lineHeight: "1.5px 2px" }', 'x { line-height: 1.5px 2px }'],
+      ['{ lineHeight: NaN }', 'x { line-height: NaN }'],
+      ['{ lineHeight: Infinity }', 'x { line-height: Infinity }'],
+      ['{ lineHeight: -Infinity }', 'x { line-height: -Infinity }'],
+      ['{ lineHeight: +Infinity }', 'x { line-height: +Infinity }'],
+    ] as const) {
+      assert.equal(styleCss(expr(code)), expected, `unexpected styleCss for ${code}`);
+    }
+    // TS type assertions around invalid values are also unwrapped
+    assert.equal(
+      styleCss({
+        type: 'ObjectExpression',
+        properties: [
+          {
+            type: 'Property',
+            computed: false,
+            key: { type: 'Identifier', name: 'lineHeight' },
+            value: {
+              type: 'TSAsExpression',
+              expression: { type: 'UnaryExpression', operator: '-', argument: { type: 'Literal', value: 1 } },
+            },
+          },
+        ],
+      }),
+      'x { line-height: -1 }',
+    );
+  });
+
+  test('converts camelCase CSS logical properties with numeric px and multi-value strings while preserving invalid values', () => {
+    const expr = (code: string) => (parseAst(`(${code})`).body[0] as any).expression;
+    assert.equal(
+      styleCss(
+        expr(
+          '{ paddingInline: 16, marginBlock: 8, insetInlineStart: 12, borderStartStartRadius: 10, inlineSize: 200 }',
+        ),
+      ),
+      'x { padding-inline: 16px; margin-block: 8px; inset-inline-start: 12px; border-start-start-radius: 10px; inline-size: 200px }',
+    );
+    assert.equal(
+      styleCss(expr('{ paddingInline: "8px 24px", marginBlock: "4px 12px", marginInline: "0 auto" }')),
+      'x { padding-inline: 8px 24px; margin-block: 4px 12px; margin-inline: 0 auto }',
+    );
+    assert.equal(
+      styleCss(expr('{ paddingInline: 0, insetInlineEnd: -8, borderInlineStart: "2px solid #2563eb" }')),
+      'x { padding-inline: 0; inset-inline-end: -8px; border-inline-start: 2px solid #2563eb }',
+    );
+    // Invalid static logical property values stay verbatim so bake-css lint fails closed
+    assert.equal(styleCss(expr('{ paddingInline: -8 }')), 'x { padding-inline: -8px }');
+    assert.equal(styleCss(expr('{ paddingInline: "10ch" }')), 'x { padding-inline: 10ch }');
+    assert.equal(styleCss(expr('{ paddingInline: "8px 12px 16px" }')), 'x { padding-inline: 8px 12px 16px }');
+    assert.equal(
+      styleCss(expr('{ borderInlineStart: "2px dashed red" }')),
+      'x { border-inline-start: 2px dashed red }',
+    );
+  });
+
   test('extracts rootPropParams from App function declarations', () => {
     const ast = parseAst('function App({ title, count = 0, ...rest }) { return null; }');
     const params = rootPropParams(ast, () => true);

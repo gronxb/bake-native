@@ -1,9 +1,12 @@
 //! Font metric queries, text width measurement, IFC state lifecycle, and fallback
 //! wrapped-whitespace collapsing for hosts without inline fragment rendering.
 
+use bake_css::{CssVerticalAlign, Length};
+
 use super::super::*;
 use super::model::{ceil_layout_unit, round_dev};
 use crate::layout::InlineRole;
+use crate::node::InlineFragment;
 
 impl Doc {
     /// Query Blink-rounded `(ascent, descent, line_height)` for `node`.
@@ -207,7 +210,7 @@ impl Doc {
                         let trimmed = raw.trim_start_matches(|ch: char| {
                             matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c')
                         });
-                        if trimmed.len() < raw.len() && !trimmed.is_empty() {
+                        if trimmed.len() < raw.len() && (!trimmed.is_empty() || prev_was_br) {
                             // Only collapse when the trimmed run still wraps to the new line
                             // (or follows an explicit `<br>`), preventing layout oscillation.
                             let stays_wrapped = prev_was_br || {
@@ -270,6 +273,84 @@ unsafe fn count_ifc_leaves(container: &Node, leaf_items: &mut usize, has_inline:
             }
         } else {
             *leaf_items += 1;
+        }
+    }
+}
+
+#[inline]
+pub(super) fn node_vertical_align(n: &Node) -> (CssVerticalAlign, Length) {
+    n.css_computed
+        .as_deref()
+        .map_or((CssVerticalAlign::Baseline, Length::Auto), |c| {
+            (c.vertical_align, c.vertical_align_length)
+        })
+}
+
+pub(super) unsafe fn subtree_has_non_empty_text(node: *const Node) -> bool {
+    let n = &*node;
+    if n.removed || n.computed.display == DISPLAY_NONE {
+        return false;
+    }
+    if n.text.as_deref().is_some_and(|t| !t.trim().is_empty()) {
+        return true;
+    }
+    n.children.iter().any(|&c| {
+        !c.is_null()
+            && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
+            && subtree_has_non_empty_text(c)
+    })
+}
+
+pub(super) unsafe fn collect_ifc_subtree_nodes(container: *mut Node, out: &mut Vec<*mut Node>) {
+    let len = (*container).children.len();
+    for i in 0..len {
+        let c = *(*container).children.as_ptr().add(i);
+        if c.is_null() || (*c).removed || (*c).computed.display == DISPLAY_NONE {
+            continue;
+        }
+        if matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED) {
+            continue;
+        }
+        out.push(c);
+        let cn = &*c;
+        if (is_text_run(cn)
+            || (cn.computed.display == DISPLAY_INLINE && !crate::layout::is_inline_replaced(cn)))
+            && !cn.children.is_empty()
+        {
+            collect_ifc_subtree_nodes(c, out);
+        }
+    }
+}
+
+pub(super) unsafe fn zero_omitted_ifc_subtree(
+    node: *mut Node,
+    placed: &std::collections::HashMap<*mut Node, (f32, f32, f32, f32)>,
+) {
+    if node.is_null() || (*node).removed || placed.contains_key(&node) {
+        return;
+    }
+    (*node).ifc_frame = Some(Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 });
+    (*node).inline_line_count = 0;
+    if (*node).effective_view_kind() == VIEW_KIND_TEXT {
+        (*node).inline_fragments = vec![InlineFragment {
+            text: String::new(),
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            insets: [0.0; 4],
+            line_idx: 0,
+        }];
+    }
+    let len = (*node).children.len();
+    for i in 0..len {
+        let c = *(*node).children.as_ptr().add(i);
+        if !c.is_null()
+            && !(*c).removed
+            && (*c).computed.display != DISPLAY_NONE
+            && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
+        {
+            zero_omitted_ifc_subtree(c, placed);
         }
     }
 }

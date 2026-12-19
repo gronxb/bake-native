@@ -67,6 +67,20 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     return super.hitTest(point, with: event)
   }
 
+  override func willMove(toSuperview newSuperview: UIView?) {
+    super.willMove(toSuperview: newSuperview)
+    if newSuperview == nil {
+      bakeDetachOuterRing(of: self)
+    }
+  }
+
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if superview != nil {
+      bakeLayoutOuterRing(of: self)
+    }
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     if lastLayoutSize != bounds.size {
@@ -77,6 +91,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       refreshClampedTextIfNeeded()
       updateOverflowTextLayer()
     }
+    bakeLayoutOuterRing(of: self)
   }
 
   func applyFrame(_ rect: CGRect) {

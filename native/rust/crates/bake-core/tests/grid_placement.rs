@@ -66,3 +66,117 @@ fn named_lines_inside_repeated_tracks_and_after_them_keep_their_indices() {
         assert_eq!([f.x, f.w], [90.0, 50.0]);
     }
 }
+
+#[test]
+fn grid_item_justify_self_aligns_in_ltr_rtl_inline_and_contents() {
+    use bake_core::style_keys::{StyleKey, UNIT_POINT};
+
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        doc.load_stylesheet(
+            r#"body { margin: 0 }
+               .grid { display: grid; width: 300px; grid-template-columns: 300px; }
+               .rtl { direction: rtl; }
+               .box { width: 60px; height: 20px; }
+               .js-start { justify-self: start; }
+               .js-center { justify-self: center; }
+               .js-end { justify-self: end; }
+               .js-stretch { justify-self: stretch; height: 20px; }
+               .js-normal { justify-self: normal; }
+               .js-left { justify-self: left; }
+               .js-right { justify-self: right; }
+               .js-self-start { justify-self: self-start; direction: ltr; }
+               .js-self-end { justify-self: self-end; direction: ltr; }
+               .ps-end { place-self: center end; }
+               .ifx { display: inline-flex; height: 20px; }
+               .ifx-end { display: inline-flex; width: 60px; height: 20px; justify-self: end; }
+               .flex-row { display: flex; width: 300px; }"#,
+        );
+
+        let rect = |node: *mut bake_core::node::Node| {
+            let f = (*node).applied.frame.unwrap();
+            [f.x, f.y, f.w, f.h]
+        };
+        let add = |doc: &mut Doc, parent: *mut bake_core::node::Node, tag: Tag, cls: &str| {
+            let n = doc.create_node(tag);
+            if !cls.is_empty() {
+                doc.set_class_list(n, cls);
+            }
+            doc.insert_node(parent, n, std::ptr::null_mut());
+            n
+        };
+
+        // 1. LTR grid: start, center, end, auto-width stretch, place-self, inline-flex auto vs end,
+        //    and inline StyleKey::JustifySelf override.
+        let root = doc.root;
+        let grid = add(&mut doc, root, Tag::Div, "grid");
+        let n_start = add(&mut doc, grid, Tag::Div, "box js-start");
+        let n_center = add(&mut doc, grid, Tag::Div, "box js-center");
+        let n_end = add(&mut doc, grid, Tag::Div, "box js-end");
+        let n_stretch = add(&mut doc, grid, Tag::Div, "js-stretch");
+        let n_normal = add(&mut doc, grid, Tag::Div, "box js-normal");
+        let n_ps = add(&mut doc, grid, Tag::Div, "box ps-end");
+        let n_ifx_auto = add(&mut doc, grid, Tag::Span, "ifx");
+        let n_ifx_end = add(&mut doc, grid, Tag::Span, "ifx-end");
+        let n_inline_override = add(&mut doc, grid, Tag::Div, "box js-start");
+        doc.set_style(n_inline_override, StyleKey::JustifySelf, 3.0, UNIT_POINT); // end
+
+        // 2. RTL grid: logical start/end flip, physical left/right stay physical,
+        //    and self-start/self-end resolve against the item's own LTR direction.
+        let rtl_grid = add(&mut doc, root, Tag::Div, "grid rtl");
+        let r_start = add(&mut doc, rtl_grid, Tag::Div, "box js-start");
+        let r_end = add(&mut doc, rtl_grid, Tag::Div, "box js-end");
+        let r_left = add(&mut doc, rtl_grid, Tag::Div, "box js-left");
+        let r_right = add(&mut doc, rtl_grid, Tag::Div, "box js-right");
+        let r_self_start = add(&mut doc, rtl_grid, Tag::Div, "box js-self-start");
+        let r_self_end = add(&mut doc, rtl_grid, Tag::Div, "box js-self-end");
+
+        // 3. Flex container: justify-self is ignored per CSS Flexbox spec.
+        let flex = add(&mut doc, root, Tag::Div, "flex-row");
+        let flex_item = add(&mut doc, flex, Tag::Div, "box js-end");
+
+        doc.commit(390.0, 844.0);
+
+        assert_eq!(rect(n_start)[0], 0.0, "LTR start");
+        assert_eq!(rect(n_center)[0], 120.0, "LTR center");
+        assert_eq!(rect(n_end)[0], 240.0, "LTR end");
+        assert_eq!([rect(n_stretch)[0], rect(n_stretch)[2]], [0.0, 300.0], "LTR stretch");
+        assert_eq!([rect(n_normal)[0], rect(n_normal)[2]], [0.0, 60.0], "LTR normal fixed width");
+        assert_eq!(rect(n_ps)[0], 240.0, "LTR place-self: center end");
+        assert_eq!(rect(n_ifx_auto)[2], 300.0, "inline-flex with auto justify-self still stretches in grid");
+        assert_eq!([rect(n_ifx_end)[0], rect(n_ifx_end)[2]], [240.0, 60.0], "inline-flex with justify-self: end");
+        assert_eq!(rect(n_inline_override)[0], 240.0, "inline StyleKey::JustifySelf overrides stylesheet");
+
+        assert_eq!(rect(r_start)[0], 240.0, "RTL start -> physical right");
+        assert_eq!(rect(r_end)[0], 0.0, "RTL end -> physical left");
+        assert_eq!(rect(r_left)[0], 0.0, "RTL left -> physical left");
+        assert_eq!(rect(r_right)[0], 240.0, "RTL right -> physical right");
+        assert_eq!(rect(r_self_start)[0], 0.0, "RTL container + LTR item self-start -> physical left");
+        assert_eq!(rect(r_self_end)[0], 240.0, "RTL container + LTR item self-end -> physical right");
+
+        assert_eq!(rect(flex_item)[0], 0.0, "flex container ignores justify-self");
+
+        // Dynamic class toggle updates layout cleanly.
+        doc.set_class_list(n_end, "box js-center");
+        doc.commit(390.0, 844.0);
+        assert_eq!(rect(n_end)[0], 120.0, "dynamic toggle end -> center");
+        doc.set_class_list(n_end, "box");
+        doc.commit(390.0, 844.0);
+        assert_eq!(rect(n_end)[0], 0.0, "dynamic toggle center -> auto");
+
+        // Auto-width grid item with justify-self: end shrinks to its content and aligns to cell end.
+        let auto_end = add(&mut doc, grid, Tag::Div, "js-end");
+        let inner = add(&mut doc, auto_end, Tag::Div, "box");
+        let _ = inner;
+        doc.commit(390.0, 844.0);
+        assert_eq!([rect(auto_end)[0], rect(auto_end)[2]], [240.0, 60.0], "auto-width justify-self: end");
+
+        // Block container: inline-block child ignores CSS justify-self and obeys text-align.
+        let blk = add(&mut doc, root, Tag::Div, "");
+        doc.set_attr(blk, "style", Some("display: block; width: 300px; text-align: left"));
+        let ib = add(&mut doc, blk, Tag::Div, "");
+        doc.set_attr(ib, "style", Some("display: inline-block; width: 60px; height: 20px; justify-self: end"));
+        doc.commit(390.0, 844.0);
+        assert_eq!(rect(ib)[0], 0.0, "inline-block in block container ignores justify-self");
+    }
+}

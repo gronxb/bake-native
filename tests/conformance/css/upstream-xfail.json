@@ -157,7 +157,6 @@
     {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by runtime (lint rejected)","spec":"css-backgrounds","suite":"invalid","test":"background-image: repeating-radial-gradient(-10px at center, red, blue)"},
     {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by runtime (lint rejected)","spec":"css-backgrounds","suite":"invalid","test":"background-image: repeating-radial-gradient(-20% 30% at center, red, blue)"},
     {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by runtime (lint rejected)","spec":"css-backgrounds","suite":"invalid","test":"background-image: repeating-radial-gradient(20px -30px ellipse at center, red, blue)"},
-    {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by BOTH lint and runtime","spec":"css-backgrounds","suite":"invalid","test":"background: black 0 url(https://example.invalid/) / cover"},
     {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by BOTH lint and runtime","spec":"css-backgrounds","suite":"invalid","test":"background: red, green"},
     {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by BOTH lint and runtime","spec":"css-backgrounds","suite":"invalid","test":"box-shadow: 1px 1px -1px"},
     {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by BOTH lint and runtime","spec":"css-color","suite":"invalid","test":"color: color(srgb 1 1 1 / 1 cucumber)"},

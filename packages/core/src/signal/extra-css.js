@@ -5,6 +5,12 @@
  */
 
 import { checkRuntimeCssVar, parseCssInlineString } from '../css-var-validation.js';
+import {
+  isDelegatedByLogicalMask,
+  isLogicalStyleKey,
+  logicalFamilyMask,
+  serializeDelegatedStyleDecl,
+} from './logical-props.js';
 
 export const CSS_FN_RE =
   /(?:^|[\s,/(+\-*])(?:env|var|calc|max|min|clamp|anchor|anchor-size|color-mix|light-dark|fit-content|minmax|repeat|linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|url)\s*\(|!\s*important\s*$/i;
@@ -38,6 +44,7 @@ export const EXTRA_CSS_KEYS = new Set([
   'fontVariantNumeric',
   'objectPosition',
   'touchAction',
+  'verticalAlign',
   'transition',
   'transitionProperty',
   'transitionDuration',
@@ -83,7 +90,7 @@ export function hasExtraInlineCssProp(k, v) {
   if (v === undefined || v === null || v === '') return false;
   if (k === 'background') return typeof v === 'string';
   if (k === 'display') return isExtraDisplayValue(v);
-  if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k)) return true;
+  if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k) || isLogicalStyleKey(k)) return true;
   return typeof v === 'string' && CSS_FN_RE.test(v);
 }
 
@@ -121,11 +128,16 @@ export function encodeExtraInlineCssWithDeps(style, deps) {
   }
 
   let extraCss = '';
+  const logicalMask = logicalFamilyMask(flat);
   const keys = Object.keys(flat);
   for (let i = 0; i < keys.length; i++) {
     const k = styleKey(keys[i]);
     const v = flat[keys[i]];
     if (v === undefined || v === null || v === '') continue;
+    if (logicalMask !== 0 && isDelegatedByLogicalMask(k, logicalMask)) {
+      extraCss += serializeDelegatedStyleDecl(k, v, toCssPropName);
+      continue;
+    }
     if (k === 'background') {
       if (typeof v === 'string') {
         const lower = v.trim().toLowerCase();
@@ -133,9 +145,9 @@ export function encodeExtraInlineCssWithDeps(style, deps) {
           !lower.includes('gradient') &&
           !lower.includes('url(') &&
           !CSS_FN_RE.test(lower) &&
-          deps.tryParseColor(v) !== null
+          (lower === 'currentcolor' || deps.tryParseColor(v) !== null)
         ) {
-          continue; // Solid color already encoded into STYLE_KEY.backgroundColor
+          continue; // Solid color or currentColor already encoded into STYLE_KEY.backgroundColor
         }
         extraCss += `background:${v};`;
       }
@@ -146,7 +158,16 @@ export function encodeExtraInlineCssWithDeps(style, deps) {
       continue;
     }
     if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k)) {
-      if (!k.startsWith('--') || checkRuntimeCssVar(k, v)) extraCss += `${toCssPropName(k)}:${v};`;
+      if (k === 'verticalAlign') {
+        if (typeof v === 'number') {
+          if (Number.isFinite(v)) extraCss += `vertical-align:${v === 0 ? '0' : `${v}px`};`;
+        } else if (typeof v === 'string') {
+          const trimmed = v.trim();
+          if (trimmed) extraCss += `vertical-align:${trimmed};`;
+        }
+      } else if (!k.startsWith('--') || checkRuntimeCssVar(k, v)) {
+        extraCss += `${toCssPropName(k)}:${v};`;
+      }
       continue;
     }
     if (typeof v === 'string' && CSS_FN_RE.test(v)) {

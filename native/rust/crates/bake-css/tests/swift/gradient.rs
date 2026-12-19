@@ -77,3 +77,69 @@ fn encodes_deterministically() {
     }
     assert_eq!(seen.len(), 1);
 }
+
+#[test]
+fn background_shorthand_with_gradient_size_position_and_repeat() {
+    let css = "div { background: linear-gradient(90deg, #ef4444, #3b82f6) bottom / 100% 4px no-repeat #f1f5f9 }";
+    assert!(lint(css).is_empty(), "expected shorthand to pass lint: {:?}", lint(css));
+    let st = style(css, n("div"));
+    assert!(st.bg.background_gradient.is_some());
+    assert_eq!(st.bg.background_size, CssBackgroundSize::Explicit(pct(100.0), px(4.0)));
+    assert_eq!(st.bg.background_position, CssImagePosition { x: pct(50.0), y: pct(100.0) });
+    assert_eq!(st.bg.background_repeat, CssBackgroundRepeat { x: false, y: false });
+    assert!(st.background_color.is_some());
+
+    // Single-layer gradient + color without explicit pos/size/repeat computes both gradient & color.
+    let simple = "div { background: linear-gradient(red, blue) #f1f5f9 }";
+    assert!(lint(simple).is_empty(), "expected gradient+color to pass lint: {:?}", lint(simple));
+    let st_simple = style(simple, n("div"));
+    assert!(st_simple.bg.background_gradient.is_some());
+    assert!(st_simple.background_color.is_some());
+
+    // Supported padding-box origin + clip combinations pass lint.
+    assert!(lint(".a { background: linear-gradient(red, blue) padding-box }").is_empty());
+    assert!(lint(".a { background: linear-gradient(red, blue) padding-box border-box }").is_empty());
+
+    // Fail-closed: unsupported attachment, non-padding-box origin, duplicate colors, and misplaced `/`.
+    for bad in [
+        ".a { background: linear-gradient(red, blue) fixed no-repeat }",
+        ".a { background: linear-gradient(red, blue) local }",
+        ".a { background: linear-gradient(red, blue) content-box border-box }",
+        ".a { background: linear-gradient(red, blue) bottom / 100% 4px no-repeat border-box }",
+        ".a { background: linear-gradient(red, blue) #ff0000 #00ff00 no-repeat }",
+        ".a { background: linear-gradient(red, blue) bottom no-repeat / 100% 4px }",
+        ".a { background: linear-gradient(red, blue) bottom / 100% no-repeat 4px }",
+        ".a { background: linear-gradient(90deg, red, blue) bottom / 100% 4px no-repeat, #f1f5f9 }",
+        ".a { background: linear-gradient(red, blue) fixed, #fff }",
+        ".a { background: none, linear-gradient(red, blue) }",
+        ".a { background: red, blue }",
+        ".a { background: url(a.png) fixed, #fff }",
+    ] {
+        assert!(!lint(bad).is_empty(), "expected lint to reject `{bad}` fail-closed");
+    }
+}
+
+#[test]
+fn background_shorthand_resets_prior_size_position_and_repeat_longhands() {
+    let css = r#"
+        .card {
+            background-image: linear-gradient(90deg, #ef4444, #3b82f6);
+            background-size: 100% 4px;
+            background-position: bottom;
+            background-repeat: no-repeat;
+        }
+        .card.full {
+            background: linear-gradient(180deg, #10b981, #059669);
+        }
+    "#;
+    let base = style(css, n("div").cls("card"));
+    assert_eq!(base.bg.background_size, CssBackgroundSize::Explicit(pct(100.0), px(4.0)));
+    assert_eq!(base.bg.background_position, CssImagePosition { x: pct(50.0), y: pct(100.0) });
+    assert_eq!(base.bg.background_repeat, CssBackgroundRepeat { x: false, y: false });
+
+    let full = style(css, n("div").cls("card full"));
+    assert!(full.bg.background_gradient.is_some());
+    assert_eq!(full.bg.background_size, CssBackgroundSize::Explicit(Length::Auto, Length::Auto));
+    assert_eq!(full.bg.background_position, CssImagePosition::TOP_LEFT);
+    assert_eq!(full.bg.background_repeat, CssBackgroundRepeat { x: true, y: true });
+}

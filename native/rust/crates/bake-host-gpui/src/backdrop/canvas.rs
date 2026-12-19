@@ -135,7 +135,7 @@ impl BackdropCanvas {
         Self { x0, y0, w, h, rgba }
     }
 
-    pub(super) fn full_scissor(&self) -> [i32; 4] {
+    pub(crate) fn full_scissor(&self) -> [i32; 4] {
         [
             self.x0,
             self.y0,

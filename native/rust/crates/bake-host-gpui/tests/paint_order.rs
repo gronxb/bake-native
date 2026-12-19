@@ -158,3 +158,64 @@ fn nested_relative_inside_scroll_view_scrolls_and_clips_with_scrollport() {
     // Unscrolled y=80 minus scroll_y=50 => y=30!
     assert_eq!((rec.bounds.x, rec.bounds.y, rec.bounds.w, rec.bounds.h), (10.0, 30.0, 80.0, 40.0));
 }
+
+#[test]
+fn z_index_auto_fixed_and_absolute_paint_and_hit_above_following_text_runs() {
+    let mut host = BakeDesktopHost::new(390.0, 844.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 }
+         .page { width: 300px }
+         .fixed-overlay { position: fixed; left: 0; top: 0; width: 220px; height: 48px; background-color: #16a34a }
+         .fixed-under { width: 220px; height: 48px; font-size: 16px }
+         .abs-stage { position: relative; width: 220px; height: 48px }
+         .abs-overlay { position: absolute; left: 0; top: 0; width: 220px; height: 48px; background-color: #2563eb }
+         .abs-under { width: 220px; height: 48px; font-size: 16px }",
+    );
+    let (fixed_overlay, fixed_under, fixed_text, abs_overlay, abs_under, abs_text) = unsafe {
+        let doc = &mut host.doc;
+        let root = doc.root;
+        let mut add_div = |parent, class| {
+            let n = doc.create_node(Tag::Div);
+            doc.set_class_list(n, class);
+            doc.insert_node(parent, n, std::ptr::null_mut());
+            n
+        };
+        let page = add_div(root, "page");
+        let fixed_overlay = add_div(page, "fixed-overlay");
+        let fixed_under = add_div(page, "fixed-under");
+        let abs_stage = add_div(page, "abs-stage");
+        let abs_overlay = add_div(abs_stage, "abs-overlay");
+        let abs_under = add_div(abs_stage, "abs-under");
+        let mut add_text_run = |parent, s: &str| {
+            let n = doc.create_node(Tag::Text);
+            doc.set_attr(n, "data-bake-text", Some("1"));
+            doc.set_text(n, s);
+            doc.insert_node(parent, n, std::ptr::null_mut());
+            n
+        };
+        let fixed_text = add_text_run(fixed_under, "Following fixed text");
+        let abs_text = add_text_run(abs_under, "Following abs text");
+        (fixed_overlay, fixed_under, fixed_text, abs_overlay, abs_under, abs_text)
+    };
+    host.commit_current();
+    let scene = host.build_scene(390.0, 844.0, 1.0);
+    let at = |node| {
+        scene
+            .records
+            .iter()
+            .position(|r| r.node_ptr == node as usize)
+            .expect("node must appear in scene")
+    };
+    assert!(
+        at(fixed_under) < at(fixed_overlay) && at(fixed_text) < at(fixed_overlay),
+        "z-index: auto position:fixed overlay must paint AFTER following normal-flow block and #text run"
+    );
+    assert!(
+        at(abs_under) < at(abs_overlay) && at(abs_text) < at(abs_overlay),
+        "z-index: auto position:absolute overlay must paint AFTER following normal-flow block and #text run"
+    );
+
+    // Hit-testing inside both overlap boxes must hit the positioned overlays, never the following text.
+    assert_eq!(unsafe { host.doc.hit_test(30.0, 12.0) }, fixed_overlay);
+    assert_eq!(unsafe { host.doc.hit_test(30.0, 60.0) }, abs_overlay);
+}

@@ -131,7 +131,18 @@ internal fun BakeText.drawBakeText(canvas: Canvas) {
         -1
     }
     try {
-        drawBakeTextBody(canvas, w, h)
+        val md = maskDrawer?.takeIf { it.isActive }
+        if (md != null) {
+            val maskSave = canvas.saveLayer(0f, 0f, w, h, null)
+            try {
+                drawBakeTextBody(canvas, w, h)
+                md.drawMask(canvas, w, h, density)
+            } finally {
+                canvas.restoreToCount(maskSave)
+            }
+        } else {
+            drawBakeTextBody(canvas, w, h)
+        }
     } finally {
         if (opacityLayer >= 0) canvas.restoreToCount(opacityLayer)
     }

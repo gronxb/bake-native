@@ -22,7 +22,7 @@ use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn composite_record_text(
+pub(crate) fn composite_record_text(
     canvas: &mut BackdropCanvas,
     rec: &PaintRecord,
     origin: gpui::Point<Pixels>,
@@ -92,7 +92,7 @@ pub(super) fn composite_record_text(
             .borrow()
             .should_use_custom_faces(font_family, default_font, Some(text), *rtl);
     if use_custom {
-        let s = f64::from(scale).max(1.0);
+        let s = f64::from(scale).max(1e-3);
         let (font_asc, font_desc, natural_lh) = app_fonts
             .borrow_mut()
             .line_metrics(font_family, default_font, *font_size, *font_weight, *italic)
@@ -250,7 +250,7 @@ pub(super) fn composite_record_text(
         let fid = window.text_system().resolve_font(&font);
         let asc: f32 = f32::from(window.text_system().ascent(fid, px(*font_size))).abs();
         let desc: f32 = f32::from(window.text_system().descent(fid, px(*font_size))).abs();
-        let s = f64::from(scale).max(1.0);
+        let s = f64::from(scale).max(1e-3);
         let natural_lh = (bake_text::round_device(f64::from(asc), s)
             + bake_text::round_device(f64::from(desc), s))
         .max(1.0) as f32;
@@ -316,14 +316,14 @@ pub(super) fn composite_record_text(
                             ls,
                         );
                     let pos = point(origin.x + px(gx), origin.y + px(baseline_y));
-                    if let Some((lx, ty, gw, gh, alpha)) = glyphs.glyph_alpha(
+                    if let Some((lx, ty, gw, gh, alpha)) = glyphs.glyph_alpha_at_scale(
                         window,
                         base_dir.as_deref(),
                         pos,
                         run.font_id,
                         glyph.id,
                         shaped.font_size,
-                        *smoothing,
+                        *smoothing, scale,
                     ) {
                         canvas.blit_alpha_mask(
                             lx - origin_x_px,
@@ -393,14 +393,14 @@ pub(super) fn composite_record_text(
                     let SvgImageCache {
                         glyphs, base_dir, ..
                     } = &mut *cache;
-                    if let Some((lx, ty, gw, gh, alpha)) = glyphs.glyph_alpha(
+                    if let Some((lx, ty, gw, gh, alpha)) = glyphs.glyph_alpha_at_scale(
                         window,
                         base_dir.as_deref(),
                         pos,
                         fid,
                         raw_glyph_id(gid),
                         px(*font_size),
-                        *smoothing,
+                        *smoothing, scale,
                     ) {
                         canvas.blit_alpha_mask(
                             lx - origin_x_px,
@@ -590,7 +590,7 @@ fn composite_text_with_bake_text(
     if text.is_empty() || eff_opacity <= 0.001 {
         return;
     }
-    let s = f64::from(scale).max(1.0);
+    let s = f64::from(scale).max(1e-3);
     let r = f64::from((eff_argb >> 16) & 0xFF) / 255.0;
     let g = f64::from((eff_argb >> 8) & 0xFF) / 255.0;
     let b = f64::from(eff_argb & 0xFF) / 255.0;
@@ -654,7 +654,7 @@ fn composite_text_with_bake_text(
     } else {
         0.0
     };
-    let above = bake_core::doc::half_leading_above(lh_f - (asc_r + desc_r), scale.max(1.0));
+    let above = bake_core::doc::half_leading_above(lh_f - (asc_r + desc_r), scale.max(1e-3));
     let color_rgba = [r, g, b, a];
 
     for (idx, (line, has_ell)) in wrapped.iter().enumerate() {

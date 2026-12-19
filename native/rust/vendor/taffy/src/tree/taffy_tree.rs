@@ -339,6 +339,12 @@ pub trait InlineHost<NodeContext> {
 /// taffy's algorithm do it. Called inside the node's cache lookup, like the built-in algorithms.
 pub type InlineHook<'a, NodeContext> = &'a dyn Fn(&mut dyn InlineHost<NodeContext>, NodeId, LayoutInput) -> Option<LayoutOutput>;
 
+/// BAKE patch 17: post-layout baseline hook run inside the cache-miss closure for every node
+/// (leaf and container alike) so CSS 2.2 §10.8.1 `vertical-align` shifts apply to non-leaf
+/// atomic inline boxes (such as `inline-block` / `inline-flex` containing an `<svg>`).
+pub type BaselineHook<'a, NodeContext> =
+    &'a dyn Fn(NodeId, Option<&NodeContext>, &Style, LayoutInput, &mut LayoutOutput);
+
 /// View over the Taffy tree that holds the tree itself along with a reference to the context
 /// and implements LayoutTree. This allows the context to be stored outside of the TaffyTree struct
 /// which makes the lifetimes of the context much more flexible.
@@ -352,6 +358,8 @@ where
     pub(crate) measure_function: MeasureFunction,
     /// OCT patch 4: containers laid out by the caller
     pub(crate) inline: Option<InlineHook<'t, NodeContext>>,
+    /// BAKE patch 17: optional post-layout baseline hook (leaf + container nodes)
+    pub(crate) baseline: Option<BaselineHook<'t, NodeContext>>,
 }
 
 impl<NodeContext, MeasureFunction> TaffyView<'_, NodeContext, MeasureFunction>
@@ -432,6 +440,16 @@ where
             // (which would not be rewritten if the final layout pass is a cache hit).
             if inputs.run_mode == RunMode::PerformLayout {
                 compute_oof_layout(tree, node_id, &mut output);
+            }
+
+            // BAKE patch 17: adjust baselines (e.g. CSS `vertical-align`) on both leaf and
+            // container nodes before caching the output.
+            if let Some(baseline_hook) = tree.baseline {
+                let node_key = node_id.into();
+                let style = &tree.taffy.nodes[node_key].style;
+                let has_context = tree.taffy.nodes[node_key].has_context;
+                let node_context = has_context.then(|| tree.taffy.node_context_data.get(node_key)).flatten();
+                baseline_hook(node_id, node_context, style, inputs, &mut output);
             }
 
             output
@@ -1131,10 +1149,26 @@ impl<NodeContext> TaffyTree<NodeContext> {
     where
         MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
     {
+        self.compute_layout_with_hooks(node_id, available_space, measure_function, inline, None)
+    }
+
+    /// BAKE patch 17: [`TaffyTree::compute_layout_with_measure_and_inline`] with an optional
+    /// post-layout [`BaselineHook`] invoked on every node (leaf and container alike).
+    pub fn compute_layout_with_hooks<'a, MeasureFunction>(
+        &'a mut self,
+        node_id: NodeId,
+        available_space: Size<AvailableSpace>,
+        measure_function: MeasureFunction,
+        inline: Option<InlineHook<'a, NodeContext>>,
+        baseline: Option<BaselineHook<'a, NodeContext>>,
+    ) -> Result<(), TaffyError>
+    where
+        MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    {
         let use_rounding = self.config.use_rounding;
         // OCT patch 6: the root is cached under the same inputs as `compute_child_layout` uses
         let available_space = coalesce_block_size_constraint(available_space);
-        let mut taffy_view = TaffyView { taffy: self, measure_function, inline };
+        let mut taffy_view = TaffyView { taffy: self, measure_function, inline, baseline };
         compute_root_layout(&mut taffy_view, node_id, available_space);
         if use_rounding {
             round_layout(&mut taffy_view, node_id);
@@ -1162,6 +1196,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
             taffy: self,
             measure_function: |inputs, _, _, style| compute_leaf_layout(inputs, style, |_, _| 0.0, |_, _| Size::ZERO),
             inline: None,
+            baseline: None,
         }
     }
 }
