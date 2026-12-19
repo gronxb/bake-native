@@ -18,6 +18,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.mark_all_dirty();
             }
         } else if !self.layout_dirty() && (*self.root).dirty == 0 {
+            if self.host.has_pending_commit() {
+                self.host.on_commit_end();
+            }
             return stats;
         }
 
