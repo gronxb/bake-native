@@ -11,20 +11,6 @@ crate-type = ["rlib", "staticlib"]
 
 [features]
 url-ffi = ["dep:url"]
-css-stylo = [
-    "dep:stylo",
-    "dep:stylo_dom",
-    "dep:stylo_atoms",
-    "dep:stylo_traits",
-    "dep:stylo_static_prefs",
-    "dep:web_atoms",
-    "dep:string_cache",
-    "dep:servo_arc",
-    "dep:selectors",
-    "dep:euclid",
-    "dep:app_units",
-    "dep:url",
-]
 
 [dependencies]
 roxmltree = "0.21.2"
@@ -40,17 +26,6 @@ taffy = { version = "=0.16.1", default-features = false, features = [
     "calc",
 ] }
 url = { version = "2.5.9", optional = true }
-stylo = { version = "0.26.0", optional = true }
-stylo_dom = { version = "0.26.0", optional = true }
-stylo_atoms = { version = "0.26.0", optional = true }
-stylo_traits = { version = "0.26.0", optional = true }
-stylo_static_prefs = { version = "0.26.0", optional = true }
-web_atoms = { version = "0.3.0", optional = true }
-string_cache = { version = "0.11", optional = true }
-servo_arc = { version = "0.7.0", optional = true }
-selectors = { version = "0.44.0", optional = true }
-euclid = { version = "0.22", optional = true }
-app_units = { version = "0.7.8", optional = true }
 
 [dev-dependencies]
 serde_json = "1"

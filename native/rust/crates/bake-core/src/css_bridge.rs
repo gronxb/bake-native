@@ -3,9 +3,9 @@
 //!
 //! When a document has NO author stylesheets (e.g. pure React Native direct-style screens),
 //! this module is completely bypassed with zero cost. When author stylesheets are loaded
-//! (Tailwind, shadcn, CSS files), the active [`CssBackend`] (`BakeCssBackend` by default, or
-//! `StyloBackend` under the `css-stylo` Cargo feature) computes full cascaded styles and
-//! merges them beneath `Node.style` so inline `style` objects/arrays ALWAYS take precedence.
+//! (Tailwind, shadcn, CSS files), the active [`CssBackend`] (`BakeCssBackend` by default)
+//! computes full cascaded styles and merges them beneath `Node.style` so inline `style`
+//! objects/arrays ALWAYS take precedence.
 
 mod backend;
 mod bake_css_backend;
@@ -16,24 +16,6 @@ mod engine;
 mod inherit;
 mod merge;
 mod scope;
-#[cfg(feature = "css-stylo")]
-mod stylo_backend;
-#[cfg(feature = "css-stylo")]
-mod stylo_container;
-#[cfg(feature = "css-stylo")]
-mod stylo_dom;
-#[cfg(feature = "css-stylo")]
-mod stylo_dom_element;
-#[cfg(feature = "css-stylo")]
-mod stylo_resolver;
-#[cfg(feature = "css-stylo")]
-mod stylo_math;
-#[cfg(feature = "css-stylo")]
-mod stylo_preprocess;
-#[cfg(feature = "css-stylo")]
-mod stylo_project;
-#[cfg(feature = "css-stylo")]
-mod stylo_project_extra;
 mod svg;
 mod svg_xml;
 
@@ -46,8 +28,6 @@ use bake_css::ComputedStyle as CssComputed;
 
 pub use backend::{CssBackend, CssBackendResolver, CssSvgSession, DefaultCssBackend};
 pub use bake_css_backend::BakeCssBackend;
-#[cfg(feature = "css-stylo")]
-pub use stylo_backend::StyloBackend;
 
 pub use convert::extract_background_image;
 pub(crate) use convert::{

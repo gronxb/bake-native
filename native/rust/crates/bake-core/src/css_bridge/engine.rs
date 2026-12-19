@@ -34,8 +34,7 @@ impl<B: CssBackend> SheetEntry<B> {
 /// Manages author stylesheets and the lazily rebuilt CSS resolvers for the document (window
 /// and modal environments) and each isolated style scope ([`super::scope`]).
 ///
-/// Generic over [`CssBackend`], defaulting to [`DefaultCssBackend`] (`BakeCssBackend` unless
-/// compiled with `--features css-stylo`).
+/// Generic over [`CssBackend`], defaulting to [`DefaultCssBackend`] (`BakeCssBackend`).
 pub struct CssEngine<B: CssBackend = DefaultCssBackend> {
     pub(super) sheets: Vec<SheetEntry<B>>,
     has_style_attrs: bool,
@@ -75,7 +74,7 @@ impl<B: CssBackend> CssEngine<B> {
         }
     }
 
-    /// Name of the active [`CssBackend`] (`"bake-css"`, `"stylo"`, etc.).
+    /// Name of the active [`CssBackend`] (e.g. `"bake-css"`).
     pub fn backend_name(&self) -> &'static str {
         B::NAME
     }
