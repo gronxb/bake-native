@@ -252,6 +252,12 @@ pub(super) fn break_tokens_into_lines(tokens: &[IfcToken], avail_w: f32) -> Vec<
             TokenKind::Space => {}
         }
     }
+    // CSS Text 3 / Blink: a forced line break (`<br>`) terminates the current line and opens a
+    // pending next line, which is NOT materialized at the end of the block if no further inline
+    // content or break follows.
+    if lines.len() > 1 && lines.last().is_some_and(Vec::is_empty) {
+        lines.pop();
+    }
     lines
 }
 
@@ -457,6 +463,53 @@ mod tests {
         );
         let lines_br = break_tokens_into_lines(&tokens, 300.0);
         assert_eq!(lines_br, vec![vec![0, 1], vec![2, 3]]);
+    }
+
+    #[test]
+    fn break_tokens_trailing_and_sole_breaks_do_not_materialize_extra_empty_line() {
+        let br = |id: usize| IfcToken {
+            kind: TokenKind::Break { node: id as *mut Node, asc: 14.0, desc: 4.0 },
+            ancestors: Vec::new(),
+            leading_space: false,
+            leading_space_w: 0.0,
+            edge_left: 0.0,
+            edge_right: 0.0,
+        };
+        // <p>Hello<br /></p> -> 1 line
+        assert_eq!(
+            break_tokens_into_lines(&[word_tok(1, "Hello", 50.0, false), br(2)], 200.0),
+            vec![vec![0, 1]]
+        );
+        // <p>Hello<br /><br /></p> -> 2 lines (NOT 3)
+        assert_eq!(
+            break_tokens_into_lines(&[word_tok(1, "Hello", 50.0, false), br(2), br(3)], 200.0),
+            vec![vec![0, 1], vec![2]]
+        );
+        // <p><br /></p> -> 1 line; <p><br /><br /></p> -> 2 lines
+        assert_eq!(break_tokens_into_lines(&[br(1)], 200.0), vec![vec![0]]);
+        assert_eq!(break_tokens_into_lines(&[br(1), br(2)], 200.0), vec![vec![0], vec![1]]);
+        // <p>Hello<br /><br />World</p> -> 3 lines
+        assert_eq!(
+            break_tokens_into_lines(
+                &[word_tok(1, "Hello", 50.0, false), br(2), br(3), word_tok(4, "World", 50.0, false)],
+                200.0,
+            ),
+            vec![vec![0, 1], vec![2], vec![3]]
+        );
+        // Wrapped text (2 lines) + trailing <br> -> 2 lines; + <br><br> -> 3 lines
+        let wrapped = [
+            word_tok(1, "alpha", 60.0, true),
+            word_tok(1, "beta", 60.0, false),
+            br(2),
+        ];
+        assert_eq!(break_tokens_into_lines(&wrapped, 100.0), vec![vec![0], vec![1, 2]]);
+        let wrapped_two = [
+            word_tok(1, "alpha", 60.0, true),
+            word_tok(1, "beta", 60.0, false),
+            br(2),
+            br(3),
+        ];
+        assert_eq!(break_tokens_into_lines(&wrapped_two, 100.0), vec![vec![0], vec![1, 2], vec![3]]);
     }
 
     #[test]

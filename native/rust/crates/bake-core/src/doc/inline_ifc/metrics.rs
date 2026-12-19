@@ -210,7 +210,7 @@ impl Doc {
                         let trimmed = raw.trim_start_matches(|ch: char| {
                             matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c')
                         });
-                        if trimmed.len() < raw.len() && !trimmed.is_empty() {
+                        if trimmed.len() < raw.len() && (!trimmed.is_empty() || prev_was_br) {
                             // Only collapse when the trimmed run still wraps to the new line
                             // (or follows an explicit `<br>`), preventing layout oscillation.
                             let stays_wrapped = prev_was_br || {

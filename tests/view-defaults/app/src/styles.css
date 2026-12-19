@@ -111,3 +111,7 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
 .va-ifx-box { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; background-color: #fef3c7; }
 .va-baseline { vertical-align: baseline; }
 .va-middle { vertical-align: middle; }
+.br-section { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-bottom: 48px; }
+.br-grid { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.br-box { margin: 0; width: 156px; font-size: 15px; line-height: 20px; background-color: #f3f4f6; }
+.br-pw { white-space: pre-wrap; }

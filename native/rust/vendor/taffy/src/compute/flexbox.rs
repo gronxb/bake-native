@@ -1362,9 +1362,13 @@ fn collect_flex_lines<'a>(
     // is derived from its own content (and is thus indefinite) then all items are collected into a
     // single flex line, unless a forced break (`<br>`) is present in a wrapping container.
     if !constants.is_wrap {
-        let mut lines = new_vec_with_capacity(1);
-        lines.push(FlexLine { items: flex_items.as_mut_slice(), cross_size: 0.0, offset_cross: 0.0 });
-        lines
+        if flex_items.iter().any(|c| c.break_after) {
+            split_forced_flex_lines(flex_items.as_mut_slice())
+        } else {
+            let mut lines = new_vec_with_capacity(1);
+            lines.push(FlexLine { items: flex_items.as_mut_slice(), cross_size: 0.0, offset_cross: 0.0 });
+            lines
+        }
     } else if !constants.known_main_size_is_definite {
         split_forced_flex_lines(flex_items.as_mut_slice())
     } else {
@@ -1397,7 +1401,16 @@ fn collect_flex_lines<'a>(
                 let mut lines = new_vec_with_capacity(flex_items.len());
                 let mut items = &mut flex_items[..];
                 while !items.is_empty() {
-                    let (line_items, rest) = items.split_at_mut(1);
+                    let take = if items.len() >= 2
+                        && !items[0].break_after
+                        && items[1].break_after
+                        && items[1].hypothetical_outer_size.main(constants.dir) <= 0.0
+                    {
+                        2
+                    } else {
+                        1
+                    };
+                    let (line_items, rest) = items.split_at_mut(take);
                     lines.push(FlexLine { items: line_items, cross_size: 0.0, offset_cross: 0.0 });
                     items = rest;
                 }
@@ -1423,6 +1436,12 @@ fn collect_flex_lines<'a>(
                             // So first item in the line does not contribute a gap to the line length
                             let gap_contribution = if idx == 0 { 0.0 } else { main_axis_gap };
                             line_length += child.hypothetical_outer_size.main(constants.dir) + gap_contribution;
+                            // A zero-width forced break (`<br>` or trailing newline) terminates the
+                            // current line and must never soft-wrap onto a fresh empty line when the
+                            // preceding item filled or exceeded the available width.
+                            if child.break_after && child.hypothetical_outer_size.main(constants.dir) <= 0.0 {
+                                return false;
+                            }
                             line_length > main_axis_available_space && idx != 0
                         })
                         .map(|(idx, _)| idx)

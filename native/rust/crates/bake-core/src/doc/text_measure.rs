@@ -2,7 +2,7 @@ use super::*;
 use std::cell::RefCell;
 
 /// Splits text into hard-break paragraphs on `\r\n`, `\n`, or standalone `\r`,
-/// matching Android (`BakeTextMeasurer`), iOS (`CoreText`), and CSS line-break rules.
+/// honoring CSS Text 3 §4.1.3 trailing-break semantics (`"a\n"` -> 1 line, `"a\n\n"` -> 2 lines).
 fn split_hard_breaks(s: &str) -> impl Iterator<Item = &str> {
     let mut rest = Some(s);
     std::iter::from_fn(move || {
@@ -15,13 +15,42 @@ fn split_hard_breaks(s: &str) -> impl Iterator<Item = &str> {
                 } else {
                     pos + 1
                 };
-            rest = Some(&cur[next_start..]);
+            rest = if next_start < cur.len() { Some(&cur[next_start..]) } else { None };
             Some(line)
         } else {
             rest = None;
             Some(cur)
         }
     })
+}
+
+/// Strips trailing hard line breaks (`\r\n`, `\n`, or `\r`) from `s`, returning
+/// `(prefix_without_trailing_breaks, trailing_break_count)`.
+///
+/// CSS Text 3 §4.1.3 / Blink: a forced line break terminates its current line and opens a
+/// pending next line that is NOT materialized at the end of a block unless followed by more
+/// content or another break. Separating trailing breaks ensures every host text measurer
+/// (`bake-text`, GPUI, Android `StaticLayout`, iOS `CoreText`, and the fallback) agrees on
+/// `"Hello\n"` = 1 line, `"Hello\n\n"` = 2 lines, and `"\n"` = 1 line.
+pub(crate) fn strip_trailing_hard_breaks(s: &str) -> (&str, usize) {
+    let bytes = s.as_bytes();
+    let mut end = bytes.len();
+    let mut count = 0usize;
+    while end > 0 {
+        if bytes[end - 1] == b'\n' {
+            end -= 1;
+            if end > 0 && bytes[end - 1] == b'\r' {
+                end -= 1;
+            }
+            count += 1;
+        } else if bytes[end - 1] == b'\r' {
+            end -= 1;
+            count += 1;
+        } else {
+            break;
+        }
+    }
+    (&s[..end], count)
 }
 
 pub(super) fn node_font_families(n: &Node) -> &[String] {
@@ -147,28 +176,34 @@ pub(super) unsafe fn measurer(
                 return size;
             }
         }
-        if n.kind == Tag::Br {
-            let line_h = if n.computed.inherited.line_height > 0.0 {
-                n.computed.inherited.line_height
-            } else if let Some(measure_fn) = host.measure_text {
+        let resolve_single_line_h = |node: &Node,
+                                     ptr: *const Node,
+                                     cache: &mut Vec<((u32, u16), f32)>|
+         -> f32 {
+            if node.computed.inherited.line_height > 0.0 {
+                return node.computed.inherited.line_height;
+            }
+            if let Some(m) = host.query_node_font_metrics(styled_font_metrics, ptr) {
+                return m.normal_line_height.max(1.0);
+            }
+            let fs = node.computed.inherited.font_size;
+            let wt = node.computed.inherited.font_weight;
+            if let Some(measure_fn) = host.measure_text {
+                let key = (fs.to_bits(), wt);
+                if let Some(&(_, cached)) = cache.iter().find(|&&(k, _)| k == key) {
+                    return cached;
+                }
                 let (mut _sw, mut sh) = (0.0f32, 0.0f32);
                 let sample = b"Ag";
-                measure_fn(
-                    host.ctx,
-                    sample.as_ptr(),
-                    sample.len(),
-                    n.computed.inherited.font_size,
-                    n.computed.inherited.font_weight,
-                    1,
-                    f32::INFINITY,
-                    &mut _sw,
-                    &mut sh,
-                );
-                sh
-            } else {
-                (n.computed.inherited.font_size * 1.25).ceil()
-            };
-            return (0.0, line_h);
+                measure_fn(host.ctx, sample.as_ptr(), sample.len(), fs, wt, 1, f32::INFINITY, &mut _sw, &mut sh);
+                let sh = sh.max(1.0);
+                cache.push((key, sh));
+                return sh;
+            }
+            (fs * 1.25).ceil()
+        };
+        if n.kind == Tag::Br {
+            return (0.0, resolve_single_line_h(n, node_ptr, &mut single_line_cache));
         }
         let raw_text = n.text.as_deref().unwrap_or("");
         let transformed =
@@ -193,6 +228,20 @@ pub(super) unsafe fn measurer(
         let nowrap = ws == 1;
         let pre = ws == 2;
         let max_lines = if nowrap { 1 } else { n.computed.number_of_lines };
+        let (text, trailing_breaks) = if matches!(ws, 2 | 3 | 4) {
+            strip_trailing_hard_breaks(text)
+        } else {
+            (text, 0)
+        };
+        if text.is_empty() && trailing_breaks > 0 {
+            let line_h = resolve_single_line_h(n, node_ptr, &mut single_line_cache);
+            let lines = if max_lines > 0 {
+                trailing_breaks.min(max_lines as usize)
+            } else {
+                trailing_breaks
+            };
+            return (0.0, (lines as f32) * line_h);
+        }
         let break_all =
             n.computed.inherited.word_break == 1 || n.computed.inherited.overflow_wrap == 2;
         let keep_all = n.computed.inherited.word_break == 2;
@@ -373,7 +422,7 @@ pub(super) unsafe fn measurer(
             }
         };
 
-        match width_mode {
+        let (w, mut h) = match width_mode {
             MeasureWidth::MaxContent => measure_slice(text, f32::INFINITY, max_lines),
             MeasureWidth::Definite(v) => {
                 let eff_max_w = if nowrap { f32::INFINITY } else { v };
@@ -381,35 +430,44 @@ pub(super) unsafe fn measurer(
             }
             MeasureWidth::MinContent => {
                 if nowrap || pre {
-                    return measure_slice(text, f32::INFINITY, max_lines);
-                }
-                let tokens = min_content_tokens(text, break_all, keep_all);
-                if tokens.is_empty() {
-                    return measure_slice(text, f32::INFINITY, max_lines);
-                }
-                if tokens.len() == 1 {
-                    return measure_slice(tokens[0], f32::INFINITY, max_lines);
-                }
-                // Measure up to the 8 longest candidate words by approximate width weight to keep
-                // min-content O(1) even for large paragraphs.
-                let mut cands = tokens;
-                cands.sort_unstable_by(|a, b| {
-                    min_content_token_weight(b)
-                        .cmp(&min_content_token_weight(a))
-                        .then_with(|| b.cmp(a))
-                });
-                cands.dedup();
-                let mut min_w = 0.0f32;
-                for tok in cands.iter().take(8) {
-                    let (tw, _) = measure_slice(tok, f32::INFINITY, 1);
-                    if tw > min_w {
-                        min_w = tw;
+                    measure_slice(text, f32::INFINITY, max_lines)
+                } else {
+                    let tokens = min_content_tokens(text, break_all, keep_all);
+                    if tokens.is_empty() {
+                        measure_slice(text, f32::INFINITY, max_lines)
+                    } else if tokens.len() == 1 {
+                        measure_slice(tokens[0], f32::INFINITY, max_lines)
+                    } else {
+                        // Measure up to the 8 longest candidate words by approximate width weight to keep
+                        // min-content O(1) even for large paragraphs.
+                        let mut cands = tokens;
+                        cands.sort_unstable_by(|a, b| {
+                            min_content_token_weight(b)
+                                .cmp(&min_content_token_weight(a))
+                                .then_with(|| b.cmp(a))
+                        });
+                        cands.dedup();
+                        let mut min_w = 0.0f32;
+                        for tok in cands.iter().take(8) {
+                            let (tw, _) = measure_slice(tok, f32::INFINITY, 1);
+                            if tw > min_w {
+                                min_w = tw;
+                            }
+                        }
+                        let (_, mh) = measure_slice(text, min_w.max(1.0), max_lines);
+                        (min_w, mh)
                     }
                 }
-                let (_, mh) = measure_slice(text, min_w.max(1.0), max_lines);
-                (min_w, mh)
+            }
+        };
+        if trailing_breaks > 1 {
+            let line_h = resolve_single_line_h(n, node_ptr, &mut single_line_cache);
+            h += ((trailing_breaks - 1) as f32) * line_h;
+            if max_lines > 0 {
+                h = h.min((max_lines as f32) * line_h);
             }
         }
+        (w, h)
     }
 }
 
@@ -658,5 +716,32 @@ impl Doc {
             w: f.w,
             h: (lines - 1.0) * line_h + content_area + top + bottom,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_trailing_hard_breaks_and_split_match_css_text_3() {
+        assert_eq!(strip_trailing_hard_breaks(""), ("", 0));
+        assert_eq!(strip_trailing_hard_breaks("Hello"), ("Hello", 0));
+        assert_eq!(strip_trailing_hard_breaks("a\nb"), ("a\nb", 0));
+        assert_eq!(strip_trailing_hard_breaks("Hello\n"), ("Hello", 1));
+        assert_eq!(strip_trailing_hard_breaks("Hello\n\n"), ("Hello", 2));
+        assert_eq!(strip_trailing_hard_breaks("Hello\r\n\r\n"), ("Hello", 2));
+        assert_eq!(strip_trailing_hard_breaks("Hello\r"), ("Hello", 1));
+        assert_eq!(strip_trailing_hard_breaks("\n"), ("", 1));
+        assert_eq!(strip_trailing_hard_breaks("\n\n"), ("", 2));
+
+        let split = |s| split_hard_breaks(s).collect::<Vec<_>>();
+        assert_eq!(split("Hello"), vec!["Hello"]);
+        assert_eq!(split("Hello\n"), vec!["Hello"]);
+        assert_eq!(split("Hello\n\n"), vec!["Hello", ""]);
+        assert_eq!(split("a\nb\nc"), vec!["a", "b", "c"]);
+        assert_eq!(split("a\r\nb\rc"), vec!["a", "b", "c"]);
+        assert_eq!(split("\n"), vec![""]);
+        assert_eq!(split("\n\n"), vec!["", ""]);
     }
 }

@@ -287,9 +287,11 @@ impl Doc {
         let mut lines = break_tokens_into_lines(&tokens, avail_w);
         let clamp_lines = (*para).computed.number_of_lines as usize;
         let clamped = clamp_lines > 0 && lines.len() > clamp_lines;
-        // Only engage IFC overrides when the paragraph wraps (>= 2 lines) or clamps, leaving
-        // single-line unclamped paragraphs on Taffy's existing layout.
-        if !clamped && lines.len() < 2 {
+        let has_break = tokens.iter().any(|t| matches!(t.kind, TokenKind::Break { .. }));
+        // Only engage IFC overrides when the paragraph wraps (>= 2 lines), clamps, or contains a
+        // forced break (`<br>`, which may trail collapsible whitespace that Taffy would otherwise
+        // place onto a phantom second flex line), leaving plain single-line paragraphs on Taffy.
+        if !clamped && lines.len() < 2 && !has_break {
             return false;
         }
         if clamped {

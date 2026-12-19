@@ -17,6 +17,7 @@ const CLAMP_PART_B = 'inside the narrow container box so two-line clamping clear
 const CLAMP_SAMPLE = CLAMP_PART_A + CLAMP_PART_B;
 const LH_SAMPLE = 'Unitless inline line height wraps cleanly across multiple lines without overlapping.';
 const LH_INHERIT_SAMPLE = 'Larger child inherits factor';
+const PW_WRAP_SAMPLE = 'Wrapped pre-wrap line sample text';
 
 const MASK_CIRCLE_SVG =
   'url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2024%2024%27%3E%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%2710%27%20fill=%27black%27/%3E%3C/svg%3E")';
@@ -47,6 +48,7 @@ export default function App() {
   const [showInlineMixed, setShowInlineMixed] = useState(false);
   const [imoCentered, setImoCentered] = useState(false);
   const [showVerticalAlign, setShowVerticalAlign] = useState(false);
+  const [showLineBreaks, setShowLineBreaks] = useState(false);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -227,6 +229,14 @@ export default function App() {
             }}
           >
             Vertical-align
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowLineBreaks(true);
+            }}
+          >
+            Line breaks
           </button>
         </div>
         {showKeepAll && (
@@ -636,6 +646,59 @@ export default function App() {
               </span>
             </p>
             <span data-testid="va-status">va:ready</span>
+          </div>
+        )}
+        {showLineBreaks && (
+          <div className="br-section">
+            <div className="br-grid">
+              <p className="br-box" data-testid="br-hello">
+                Hello
+              </p>
+              <p className="br-box" data-testid="br-hello-trail">
+                Hello
+                <br />
+              </p>
+              <p className="br-box" data-testid="br-two-lines">
+                Line 1
+                <br />
+                Line 2
+              </p>
+              <p className="br-box" data-testid="br-two-lines-trail">
+                Line 1
+                <br />
+                Line 2
+                <br />
+              </p>
+              <p className="br-box" data-testid="br-sole">
+                <br />
+              </p>
+              <p className="br-box" data-testid="br-double-trail">
+                Hello
+                <br />
+                <br />
+              </p>
+              <p className="br-box br-pw" data-testid="br-pw-ref">
+                {PW_WRAP_SAMPLE}
+              </p>
+              <p className="br-box br-pw" data-testid="br-pw-br2-after">
+                {PW_WRAP_SAMPLE}
+                <br />
+                <br />
+                After
+              </p>
+              <p className="br-box br-pw" data-testid="br-pw-br2-trail">
+                {PW_WRAP_SAMPLE}
+                <br />
+                <br />
+              </p>
+              <p className="br-box br-pw" data-testid="br-pw-nl-br2-after">
+                {`${PW_WRAP_SAMPLE}\n`}
+                <br />
+                <br />
+                After
+              </p>
+            </div>
+            <span data-testid="br-status">br:ready</span>
           </div>
         )}
       </main>

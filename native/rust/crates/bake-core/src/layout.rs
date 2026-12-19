@@ -21,7 +21,7 @@ use anonymous_runs::BlockRuns;
 use fieldset::Fieldset;
 use inline::{
     css_declares_display, inline_block_justify_self, is_atomic_inline, is_inline_container,
-    is_inline_grid,
+    is_inline_grid, text_ends_with_preserved_newline,
 };
 use measure::{apply_leaf_baselines, apply_node_vertical_align, measure_leaf_node};
 use style_map::{cell_content_style, justify_self_to_taffy, to_taffy_style};
@@ -515,6 +515,9 @@ impl LayoutEngine for TaffyLayout {
                                 && !css_declares_display(&*p)))
                 };
                 if in_inline_parent {
+                    if inline == InlineRole::Text && unsafe { text_ends_with_preserved_newline(&*node_ptr) } {
+                        ts.flex_break_after = true;
+                    }
                     let va = css.map_or(bake_css::CssVerticalAlign::Baseline, |c| c.vertical_align);
                     if ts.align_self.is_none() {
                         match va {
@@ -539,6 +542,10 @@ impl LayoutEngine for TaffyLayout {
                     if has_shifted_va || clipped_iblk_or_replaced {
                         ts.bake_unclamped_baseline = true;
                     }
+                } else {
+                    // Inside a real flex or grid container, `<br>` is blockified into a regular
+                    // flex/grid item rather than forcing a line break (matching Chromium).
+                    ts.flex_break_after = false;
                 }
             }
         }

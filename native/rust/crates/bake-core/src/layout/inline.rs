@@ -33,6 +33,16 @@ pub enum InlineRole {
     Paragraph,
 }
 
+/// Whether `n` is an inline text node whose preserved whitespace (`pre`, `pre-wrap`,
+/// `break-spaces`, or `pre-line`) ends with a forced line break (`\n` or `\r`), so a
+/// following inline sibling or `<br>` must start on a fresh line box (CSS Text 3 §4.1.3).
+pub(crate) fn text_ends_with_preserved_newline(n: &Node) -> bool {
+    matches!(n.computed.inherited.white_space, 2 | 3 | 4)
+        && n.text
+            .as_deref()
+            .is_some_and(|t| t.ends_with('\n') || t.ends_with('\r'))
+}
+
 /// Whether `node` is an inline box that holds only text (see [`InlineRole::Text`]).
 ///
 /// # Safety
