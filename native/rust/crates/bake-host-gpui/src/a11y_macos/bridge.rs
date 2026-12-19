@@ -560,14 +560,12 @@ mod tests {
     }
 
     #[test]
-    fn a_select_is_a_pop_up_button_whose_value_cannot_be_typed() {
+    fn a_combobox_is_pressable_and_a_text_field_accepts_values() {
         autoreleasepool(|| {
             let host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
             let handle = host.host_handle();
             let mut root = test_node(1, "generic");
-            let mut select = test_node(2, "combobox");
-            select.options = vec!["Small".into(), "Medium".into()];
-            root.children = vec![select, test_node(3, "textbox")];
+            root.children = vec![test_node(2, "combobox"), test_node(3, "textbox")];
             let ax = TestAxTree::build(&root, &handle);
             let (select, field) = (ax.cache.element_of(2), ax.cache.element_of(3));
             unsafe {
@@ -575,8 +573,6 @@ mod tests {
                     ns_str_to_option(msg_send![select as *mut Object, accessibilityRole]).as_deref(),
                     Some("AXPopUpButton")
                 );
-                let typed: BOOL = msg_send![select as *mut Object, respondsToSelector: sel!(setAccessibilityValue:)];
-                assert_eq!(typed, NO, "AppKit reads a value without a setter as one that cannot be set");
                 let typed: BOOL = msg_send![field as *mut Object, respondsToSelector: sel!(setAccessibilityValue:)];
                 assert_eq!(typed, YES, "a text field still takes text");
                 let pressable: BOOL = msg_send![select as *mut Object, respondsToSelector: sel!(accessibilityPerformPress)];

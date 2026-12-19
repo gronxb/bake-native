@@ -3065,37 +3065,21 @@ fn gpui_inner_scroller_clamps_at_its_end_and_chains_to_the_page() {
     assert!(unsafe { (*root).scroll_y } > 0.0, "at its end the page scrolls");
 }
 
-/// A closed `<select>` shows its selected option's label (the payload's value, else the first
-/// option), as Chromium's menulist does, not the option's value.
 #[test]
-fn gpui_select_paints_its_selected_options_label() {
-    let js = format!(
-        r#"
-        var root = __bn.root();
-        var picked = __bn.create({select});
-        __bn.customPayload(picked, JSON.stringify({{ options: [{{ value: "a", label: "Apple" }}, {{ value: "b", label: "Banana" }}], value: "b" }}));
-        __bn.insert(root, picked, null);
-        var unmatched = __bn.create({select});
-        __bn.customPayload(unmatched, JSON.stringify({{ options: [{{ value: "a", label: "Apple" }}], value: "zzz" }}));
-        __bn.insert(root, unmatched, null);
-        __bn.commit();
-        "#,
-        select = Tag::Select as u32,
-    );
-    let mut host = BakeDesktopHost::new(380.0, 600.0, 1.0);
-    host.load_stylesheet("select { appearance: none; padding: 4px; }");
-    host.boot_hermes_and_eval(js.as_bytes(), "test-select.js").expect("eval");
-    host.commit_current();
-    let scene = host.build_scene(380.0, 600.0, 1.0);
-    let shown: Vec<String> = scene
-        .records
-        .iter()
-        .filter_map(|r| match &r.content {
-            PaintContent::Control { value, .. } => Some(value.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(shown, ["Banana", "Apple"]);
+fn legacy_select_has_no_native_picker_or_options_menu() {
+    let mut host = BakeDesktopHost::new(380., 600., 1.);
+    let select = unsafe {
+        let root = host.doc.root;
+        let node = host.doc.create_node(Tag::Select);
+        host.doc.set_custom_payload(node, r#"{"options":[{"value":"a","label":"Apple"}]}"#);
+        host.doc.insert_node(root, node, std::ptr::null_mut());
+        node
+    };
+    let scene = host.build_scene(380., 600., 1.);
+    let record = scene.records.iter().find(|r| r.node_ptr == select as usize).unwrap();
+    assert!(matches!(record.content, PaintContent::Box));
+    let key = bake_host_gpui::a11y::node_key_of(select as usize);
+    assert!(!host.a11y_perform_action(key, "showOptions", None));
 }
 
 #[test]

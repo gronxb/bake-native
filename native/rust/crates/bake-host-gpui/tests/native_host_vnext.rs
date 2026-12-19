@@ -8,7 +8,8 @@ use bake_core::{
     style_keys::{HANDLER_PRESS, StyleKey, UNIT_POINT},
     tags::Tag,
 };
-use bake_host::{HostNodeKind, ListConfig, NativeHostConfig};
+use bake_host_gpui::scene::vnext_scene::build_scene;
+use bake_host::{Frame, HostNodeKind, ListConfig, NativeHostConfig};
 use bake_host_gpui::native_host::{GpuiNativeHost, GpuiRetainedView, GpuiViewId};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -122,6 +123,17 @@ fn retained_tree_tracks_child_order_payloads_focus_and_release() {
 
         doc.focus_node(input, true);
         doc.scroll_to(scroll, 0., 16., true);
+        let scene = build_scene(&doc.host);
+        let find = |id| scene.nodes.iter().find(|node| node.id == id).unwrap();
+        assert_eq!(find(p).view.a11y.as_ref().unwrap().label, "Settings");
+        assert_eq!(find(s).scroll, (0., 16.));
+        assert_eq!(find(label).view.sticky.unwrap().inset_top, 2.);
+        assert_eq!(find(avatar).view.image.as_ref().unwrap().src, "avatar.png");
+        assert_eq!(find(avatar).clip, Some(find(s).bounds));
+        assert_eq!(find(i).view.control.as_ref().unwrap().value, "Alice");
+        assert!(find(i).view.focused);
+        assert_eq!(find(t).view.control.as_ref().unwrap().checked, 1);
+        assert_eq!(find(c).view.custom.as_ref().unwrap().floats, [2., 5.]);
         assert!(view(&doc, i).focused);
         assert_eq!(view(&doc, s).scroll_to, Some((0., 16., true)));
         doc.insert_node(panel, custom, input);
@@ -147,6 +159,7 @@ fn direct_gpu_writes_are_visible_before_commit_without_layout() {
         let panel = append(&mut doc, root, Tag::View);
         doc.set_style(panel, StyleKey::Width, 100., UNIT_POINT);
         doc.set_style(panel, StyleKey::Height, 60., UNIT_POINT);
+        doc.set_style(panel, StyleKey::BackgroundColor, 0xFF123456u32 as f64, UNIT_POINT);
         // A static leaf can cross full opacity without changing stacking order.
         doc.set_style(
             panel,
@@ -175,6 +188,15 @@ fn direct_gpu_writes_are_visible_before_commit_without_layout() {
             assert_eq!(state.opacity_direct, Some(opacity));
             assert_eq!(state.paint_transform().matrix.tx, tx);
             assert_eq!(state.paint_opacity(), opacity);
+            let scene = build_scene(&doc.host);
+            let node = &scene.nodes[1];
+            assert_eq!(node.id, id);
+            assert_eq!(node.view.frame, Frame::new(0., 0., 100., 60.));
+            assert_eq!(node.view.visual.bg_argb, 0xFF123456);
+            assert_eq!(node.transform.matrix.tx, tx);
+            assert_eq!((node.bounds.x, node.bounds.y, node.bounds.w, node.bounds.h), (tx, 0., 100., 60.));
+            assert_eq!(node.opacity, opacity);
+            assert_eq!(node.world_opacity, opacity);
             assert_eq!(doc.layout_runs, before);
             assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
             assert_eq!(doc.layout_runs, before);
@@ -201,6 +223,10 @@ fn fixed_box_text_replaces_owned_runs_without_relayout() {
             let label = view(&doc, id);
             assert_eq!((label.frame.w, label.frame.h), (120., 30.));
             assert_eq!(label.text_runs.as_ref().unwrap().runs[0].text, value);
+            let scene = build_scene(&doc.host);
+            let runs = scene.nodes[1].view.text_runs.as_ref().unwrap();
+            assert_eq!(runs.runs[0].text, value);
+            assert!(std::ptr::eq(runs, label.text_runs.as_ref().unwrap()));
         }
     }
 }
@@ -217,12 +243,32 @@ fn list_config_and_programmatic_scroll_are_retained() {
             horizontal: 0,
             flags: 1,
         };
+        doc.set_style(list, StyleKey::Width, 200., UNIT_POINT);
+        doc.set_style(list, StyleKey::Height, 68., UNIT_POINT);
         doc.set_list_config(list, &config);
+        for _ in 0..8 {
+            let slot = append(&mut doc, list, Tag::View);
+            doc.set_style(slot, StyleKey::Height, 34., UNIT_POINT);
+        }
         doc.commit(360., 720.);
         let id = view(&doc, ROOT).children[0];
         assert_eq!(view(&doc, id).kind, HostNodeKind::List);
         assert_eq!(view(&doc, id).list_config, Some(config));
+        let runs = doc.layout_runs;
         doc.list_scroll_to(list, 102., true);
+        let scene = build_scene(&doc.host);
+        let node = &scene.nodes[1];
+        assert_eq!(node.scroll, (0., 102.));
+        let geometry = node.list.unwrap();
+        assert_eq!(geometry.config, config);
+        assert_eq!(geometry.content_size, (200., 5100.));
+        assert_eq!(geometry.row_frame(3), Some(Frame::new(0., 0., 200., 34.)));
+        assert_eq!(geometry.row_frame(149).unwrap().y, 4964.);
+        assert_eq!(geometry.row_frame(150), None);
+        let row = scene.nodes.iter().find(|n| n.row == Some(4)).unwrap();
+        assert_eq!((row.bounds.x, row.bounds.y), (0., 34.));
+        assert_eq!(row.clip, Some(node.bounds));
+        assert_eq!(doc.layout_runs, runs);
         assert_eq!(view(&doc, id).list_scroll_to, Some((102., true)));
     }
 }

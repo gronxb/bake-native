@@ -1,5 +1,5 @@
-//! Native form control painting (Slider, Progress, Meter, Color, Toggle, Checkbox, Radio,
-//! Select, TextInput, TextArea) for `BakeGpuiRootElement`.
+//! Native form control painting (Slider, Progress, Meter, Toggle, Checkbox, Radio,
+//! TextInput, TextArea) for `BakeGpuiRootElement`.
 
 use bake_core::controls::ControlKind;
 use gpui::{
@@ -22,7 +22,6 @@ pub(super) struct ControlPaintParams<'a> {
     pub single_face_font: bool,
     pub kind: ControlKind,
     pub fraction: f32,
-    pub select_arrow: bool,
     pub accent: Option<u32>,
     pub value: &'a str,
     pub placeholder: &'a str,
@@ -83,9 +82,6 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
                 p.dark_mode,
                 ctrl_opacity,
             );
-        }
-        ControlKind::Color => {
-            crate::control_paint::paint_swatch(window, p.bounds, p.value, p.insets, ctrl_opacity);
         }
         ControlKind::Toggle => {
             let w = p.rec.bounds.w.max(0.0);
@@ -251,18 +247,7 @@ fn paint_text_control(
     } else {
         0xFF111111
     };
-    let eff_insets = if p.select_arrow {
-        let cx_pt = p.bounds.origin.x + p.bounds.size.width - px(9.0);
-        let cy_pt = p.bounds.origin.y + p.bounds.size.height * 0.5;
-        let mut arrow = PathBuilder::stroke(px(2.0));
-        arrow.move_to(point(cx_pt - px(4.0), cy_pt - px(2.0)));
-        arrow.line_to(point(cx_pt, cy_pt + px(2.0)));
-        arrow.line_to(point(cx_pt + px(4.0), cy_pt - px(2.0)));
-        if let Ok(path) = arrow.build() {
-            window.paint_path(path, argb_to_hsla(resolved_color, ctrl_opacity));
-        }
-        [p.insets[0], p.insets[1] + 16.0, p.insets[2], p.insets[3] + 4.0]
-    } else if p.insets.iter().any(|&v| v > 0.0) {
+    let eff_insets = if p.insets.iter().any(|&v| v > 0.0) {
         p.insets
     } else {
         [6.0, 8.0, 6.0, 8.0]

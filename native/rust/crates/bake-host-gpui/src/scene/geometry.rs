@@ -19,6 +19,25 @@ pub(super) fn intersect(a: Frame, b: Frame) -> Frame {
     }
 }
 
+/// Compose the local box origin and scroll adjustment with a CSS transform.
+/// Both host setters and the legacy scene supply transform origins in percent.
+pub(super) fn world_transform(
+    parent: Transform2D,
+    frame: Frame,
+    shift: (f32, f32),
+    t: Transform2D,
+    origin: (f32, f32),
+) -> Transform2D {
+    let ox = frame.w * (origin.0 * 0.01);
+    let oy = frame.h * (origin.1 * 0.01);
+    let local = Transform2D {
+        tx: frame.x + shift.0 + t.tx + ox - (t.a * ox + t.c * oy),
+        ty: frame.y + shift.1 + t.ty + oy - (t.b * ox + t.d * oy),
+        ..t
+    };
+    Transform2D::multiply(parent, local)
+}
+
 pub(super) fn transform_aabb(w: f32, h: f32, m: Transform2D) -> Frame {
     let map = |x: f32, y: f32| (m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty);
     let pts = [map(0.0, 0.0), map(w, 0.0), map(w, h), map(0.0, h)];
@@ -88,7 +107,6 @@ pub(super) fn make_backdrop_record(vp: Frame, bg_argb: u32) -> PaintRecord {
         css_background: bake_css::Rare::new(),
         css_effects: bake_css::Rare::new(),
         text_color_argb: 0,
-        effect_children: Vec::new(),
         radius: [0.0; 4],
         border_widths: [0.0; 4],
         border_colors: [0; 4],
@@ -298,6 +316,15 @@ mod tests {
         let c = Frame { x: 200.0, y: 200.0, w: 20.0, h: 20.0 };
         let miss = intersect(a, c);
         assert_eq!((miss.w, miss.h), (0.0, 0.0));
+    }
+
+    #[test]
+    fn world_transform_scales_about_percentage_origin_before_parent_translation() {
+        let parent = Transform2D { tx: 3., ty: 8., ..Default::default() };
+        let frame = Frame { x: 10., y: 20., w: 40., h: 12. };
+        let scale = Transform2D { a: 2., d: 3., ..Default::default() };
+        let m = world_transform(parent, frame, (1., -2.), scale, (25., 50.));
+        assert_eq!((m.tx, m.ty), (4., 14.));
     }
 
     #[test]

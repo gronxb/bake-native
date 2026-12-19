@@ -3,7 +3,6 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::style_keys::{
@@ -279,7 +278,6 @@ impl BakeDesktopHost {
                             | Tag::Button
                             | Tag::Pressable
                             | Tag::A
-                            | Tag::Select
                             | Tag::Switch
                     ) || (*cur).tab_index.is_some());
                 if focusable {

@@ -16,12 +16,12 @@ use crate::virtual_list::GpuiVirtualListState;
 
 use super::chrome::{header_bar_bounds, parse_header_paint, parse_tabbar_paint, tabbar_bounds};
 use super::content::{
-    build_node_content, collect_filtered_children, has_subpixel_transform, inherit_text_shadow,
+    build_node_content, has_subpixel_transform, paint_effects,
 };
 use super::geometry::{
     apply_rounded_clip_to_radius, center_rect_in_viewport, clamp_radii_local,
     classify_world_transform, composite_argb_over, intersect, make_backdrop_record,
-    resolve_opacity_group, transform_aabb,
+    resolve_opacity_group, transform_aabb, world_transform,
 };
 use super::{BgImagePaint, OpacityGroup, PaintContent, PaintRecord, SceneFrame};
 
@@ -385,7 +385,6 @@ fn make_chrome_record(
         css_background: bake_css::Rare::new(),
         css_effects: bake_css::Rare::new(),
         text_color_argb: 0,
-        effect_children: Vec::new(),
         radius: [0.0; 4],
         border_widths: [0.0; 4],
         border_colors: [0; 4],
@@ -506,7 +505,7 @@ unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: VisitState) {
     let mut sticky_dy = 0.0f32;
     let mut is_vp_fixed = false;
 
-    // Apply sticky/fixed scroll offsets computed by bake-core (respecting transform/filter fixed CBs!)
+    // Apply sticky/fixed scroll offsets computed by bake-core
     if let Some(sc) = n.applied.sticky {
         if (sc.edge_mask & 16) != 0 {
             is_vp_fixed = true;
@@ -524,20 +523,10 @@ unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: VisitState) {
         }
     }
 
-    // Compose CSS 2D transform around `transform-origin` into world coordinates
-    let t = n.computed.transform;
-    let (opx, opy) = n.computed.transform_origin_pct(raw_f.w, raw_f.h);
-    let ox = raw_f.w * (opx * 0.01);
-    let oy = raw_f.h * (opy * 0.01);
-    let local_mat = Transform2D {
-        a: t.a,
-        b: t.b,
-        c: t.c,
-        d: t.d,
-        tx: raw_f.x + sticky_dx + t.tx + ox - (t.a * ox + t.c * oy),
-        ty: raw_f.y + sticky_dy + t.ty + oy - (t.b * ox + t.d * oy),
-    };
-    let world_mat = Transform2D::multiply(st.parent_transform, local_mat);
+    let world_mat = world_transform(
+        st.parent_transform, raw_f, (sticky_dx, sticky_dy), n.computed.transform,
+        n.computed.transform_origin_pct(raw_f.w, raw_f.h),
+    );
     let world_box = transform_aabb(raw_f.w, raw_f.h, world_mat);
     let (record_bounds, record_transform, scale_x, scale_y) =
         classify_world_transform(raw_f.w, raw_f.h, world_mat);
@@ -575,18 +564,7 @@ unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: VisitState) {
         effective_bg_argb,
     );
 
-    let mut css_effects = n
-        .css_computed
-        .as_ref()
-        .map(|s| s.fx.clone())
-        .unwrap_or_default();
-    if matches!(content, PaintContent::Text { .. }) {
-        inherit_text_shadow(n, &mut css_effects);
-    }
-    let has_filter = css_effects.filter.iter().any(bake_css::CssFilterOp::is_supported) || css_background.mask.is_active();
-    let (effect_children, absorb_filtered_children) =
-        collect_filtered_children(n, vk, has_filter, scale_x, scale_y, font_scale);
-
+    let css_effects = paint_effects(n, &content);
     let focus_visible = doc.input.focused == node && doc.input.focus_visible;
     let subpixel_transform = has_subpixel_transform(node, doc.dpr);
     let mut record = PaintRecord {
@@ -602,7 +580,6 @@ unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: VisitState) {
         css_background,
         css_effects,
         text_color_argb: n.computed.inherited.color,
-        effect_children,
         radius: [
             n.computed.border_radius_tl * font_scale,
             n.computed.border_radius_tr * font_scale,
@@ -687,9 +664,6 @@ unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: VisitState) {
         effective_clip
     };
     env.out.push(record);
-    if absorb_filtered_children {
-        return;
-    }
 
     // Virtualized List: position each bound slot by its `GpuiVirtualListState` offset
     if vk == VIEW_KIND_LIST {

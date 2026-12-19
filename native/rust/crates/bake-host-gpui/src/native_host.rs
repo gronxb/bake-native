@@ -1,6 +1,9 @@
 //! Retained desktop target for `Doc<GpuiNativeHost>`. Paint borrows the live table,
 //! including GPU-only writes made between commits.
+use std::collections::HashSet;
 use std::ffi::c_void;
+
+use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
 
 use bake_host::{
     ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
@@ -41,6 +44,7 @@ pub struct GpuiRetainedView {
     pub sticky: Option<StickyConstraint>,
     pub scroll_to: Option<(f32, f32, bool)>,
     pub list_config: Option<ListConfig>,
+    pub(crate) list: Option<Box<GpuiVirtualListState>>,
     pub list_scroll_to: Option<(f32, bool)>,
     pub handlers: Option<(NodeId, u32)>,
     pub a11y: Option<OwnedA11y>,
@@ -66,6 +70,7 @@ impl GpuiRetainedView {
             sticky: None,
             scroll_to: None,
             list_config: None,
+            list: None,
             list_scroll_to: None,
             handlers: None,
             a11y: None,
@@ -91,6 +96,7 @@ pub enum DesktopRequest {
 pub struct GpuiNativeHost {
     views: Vec<Option<GpuiRetainedView>>,
     free: Vec<GpuiViewId>,
+    dirty_lists: HashSet<GpuiViewId>,
     commits: u64,
     requests: Vec<DesktopRequest>,
     pub timers: TimerScheduler<u64>,
@@ -109,6 +115,7 @@ impl GpuiNativeHost {
         Self {
             views: vec![None, Some(GpuiRetainedView::new(HostNodeKind::Root, 0))],
             free: Vec::new(),
+            dirty_lists: HashSet::new(),
             commits: 0,
             requests: Vec::new(),
             timers: TimerScheduler::new(),
@@ -127,6 +134,46 @@ impl GpuiNativeHost {
 
     fn view_mut(&mut self, id: GpuiViewId) -> &mut GpuiRetainedView {
         self.views[id.0].as_mut().expect("live GPUI view")
+    }
+
+    fn list_changed(&mut self, id: GpuiViewId) {
+        if self.view(id).is_some_and(|v| v.kind == HostNodeKind::List) {
+            self.dirty_lists.insert(id);
+        }
+    }
+
+    /// Wait for attachment to finish before sizing the slot pool.
+    fn sync_lists(&mut self) {
+        for id in self.dirty_lists.drain() {
+            let Some(view) = &mut self.views[id.0] else {
+                continue;
+            };
+            let Some(cfg) = view.list_config else {
+                continue;
+            };
+            let config = GpuiListConfig::from_node_fields(
+                cfg.item_count as usize,
+                cfg.item_height,
+                cfg.horizontal != 0,
+                cfg.flags,
+            );
+            let len = if config.horizontal {
+                view.frame.w
+            } else {
+                view.frame.h
+            };
+            let pool = view.children.len();
+            let fresh = view.list.is_none();
+            let list = view.list.get_or_insert_with(|| {
+                Box::new(GpuiVirtualListState::new_with_config(config, pool))
+            });
+            list.sync_config_with_viewport(config, pool, len);
+            if fresh {
+                if let Some((offset, _)) = view.list_scroll_to {
+                    list.scroll_to(offset, len);
+                }
+            }
+        }
     }
 
     /// Counts tree commits only. Direct writes are visible without a commit.
@@ -176,6 +223,7 @@ impl NativeHostConfig for GpuiNativeHost {
         };
         if let Some(parent) = old.parent {
             self.view_mut(parent).children.retain(|&c| c != view);
+            self.list_changed(parent);
         }
         for child in old.children {
             self.view_mut(child).parent = None;
@@ -186,20 +234,24 @@ impl NativeHostConfig for GpuiNativeHost {
     fn insert_child(&mut self, parent: Self::View, child: Self::View, index: u32) {
         if let Some(previous) = self.view_mut(child).parent.replace(parent) {
             self.view_mut(previous).children.retain(|&c| c != child);
+            self.list_changed(previous);
         }
         let children = &mut self.view_mut(parent).children;
         children.insert((index as usize).min(children.len()), child);
+        self.list_changed(parent);
     }
 
     fn remove_child(&mut self, parent: Self::View, child: Self::View) {
         if self.view(child).is_some_and(|c| c.parent == Some(parent)) {
             self.view_mut(parent).children.retain(|&c| c != child);
+            self.list_changed(parent);
             self.view_mut(child).parent = None;
         }
     }
 
     fn set_frame(&mut self, view: Self::View, x: f32, y: f32, w: f32, h: f32) {
         self.view_mut(view).frame = Frame::new(x, y, w, h);
+        self.list_changed(view);
     }
 
     fn set_visual(&mut self, view: Self::View, visual: &ResolvedVisual) {
@@ -262,10 +314,20 @@ impl NativeHostConfig for GpuiNativeHost {
 
     fn set_list_config(&mut self, view: Self::View, cfg: &ListConfig) {
         self.view_mut(view).list_config = Some(*cfg);
+        self.list_changed(view);
     }
 
     fn list_scroll_to(&mut self, view: Self::View, offset: f32, animated: bool) {
-        self.view_mut(view).list_scroll_to = Some((offset, animated));
+        let state = self.view_mut(view);
+        state.list_scroll_to = Some((offset, animated));
+        if let Some(list) = &mut state.list {
+            let len = if list.horizontal {
+                state.frame.w
+            } else {
+                state.frame.h
+            };
+            list.scroll_to(offset, len);
+        }
     }
 
     fn set_handlers(&mut self, view: Self::View, node_id: NodeId, mask: u32) {
@@ -282,6 +344,7 @@ impl NativeHostConfig for GpuiNativeHost {
     }
 
     fn on_commit_end(&mut self) {
+        self.sync_lists();
         self.commits += 1;
     }
 

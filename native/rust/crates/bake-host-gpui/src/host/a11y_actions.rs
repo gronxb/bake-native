@@ -9,7 +9,6 @@ use bake_core::controls::ControlKind;
 use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
 use bake_jsi::JsiValue;
 
-use crate::a11y::select_menu::split_options_key;
 use crate::a11y::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
 use crate::scene::collect_chrome_from_doc;
 
@@ -31,11 +30,6 @@ impl BakeDesktopHost {
     ) -> bool {
         // A title, a bar button or a tab of a native header or tab bar: not a node, a part of one.
         // A client that reads a tab as a toggle presses it with `toggle`.
-        // A select's options menu is open until an item is chosen or anything else is done.
-        if let Some(part) = split_options_key(node_key) {
-            return self.a11y_options_action(part, action);
-        }
-        self.a11y_options_open = 0;
         if is_chrome_part_key(node_key) {
             return matches!(action, "invoke" | "toggle") && self.invoke_chrome_part(node_key);
         }
@@ -57,7 +51,6 @@ impl BakeDesktopHost {
             return false;
         }
         match action {
-            "showOptions" => self.a11y_show_options(target),
             "showMenu" => self.a11y_context_menu(target),
             "focus" => {
                 self.set_focus_with_events(target, true);
@@ -90,21 +83,6 @@ impl BakeDesktopHost {
                                     self.commit_current();
                                     return true;
                                 }
-                            }
-                        }
-                        false
-                    }
-                    Some(ControlKind::Select) => {
-                        unsafe {
-                            if let Some(ctrl) = &mut (*target).control {
-                                ctrl.value = text.to_owned();
-                                mark_dirty(target, DIRTY_CONTROL | DIRTY_A11Y);
-                                if let Some(rt) = &self.runtime {
-                                    let extra = JsiValue::String(text.to_owned());
-                                    rt.dispatch_event(target, "change", 0.0, Some(&extra));
-                                }
-                                self.commit_current();
-                                return true;
                             }
                         }
                         false

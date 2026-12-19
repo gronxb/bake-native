@@ -12,11 +12,10 @@ use serde_json::{Value, json};
 
 mod chrome;
 mod controls;
-pub mod select_menu;
 pub(crate) mod sheet;
 
 pub use chrome::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
-pub use controls::{SECURE_MASK, masked_value, range_input_step, select_option_labels, select_shown_label};
+pub use controls::{SECURE_MASK, masked_value, range_input_step};
 
 pub fn ax_role_name(role: AxRole) -> &'static str {
     role.aria_name()
@@ -73,8 +72,6 @@ pub struct DesktopA11yNode {
     /// A text field's selection, `(start, end)` in UTF-16 units of `value` with `start <= end`:
     /// the caret when they are equal. `None` for anything that is not a text field.
     pub text_selection: Option<(u32, u32)>,
-    /// The labels of a native `<select>`'s options, in order; empty for anything else.
-    pub options: Vec<String>,
     pub actions: Vec<&'static str>,
     pub children: Vec<DesktopA11yNode>,
 }
@@ -157,7 +154,6 @@ impl DesktopA11yNode {
             scrolls_y: false,
             offscreen: false,
             text_selection: None,
-            options: Vec::new(),
             actions,
             children: snap.children.iter().map(Self::from_snapshot).collect(),
         }
@@ -475,14 +471,6 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
                 }
                 if ctrl.kind == bake_core::controls::ControlKind::Slider {
                     node.range_step = range_input_step(n.get_attr("step"));
-                }
-                if ctrl.kind == bake_core::controls::ControlKind::Select {
-                    node.options = select_option_labels(n);
-                }
-                if ctrl.kind == bake_core::controls::ControlKind::Select && n.a11y.value.is_none() {
-                    if let Some(label) = select_shown_label(n, &ctrl.value) {
-                        node.value = label;
-                    }
                 }
                 if matches!(
                     ctrl.kind,

@@ -3,7 +3,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use bake_core::doc::CommitStats;
@@ -172,11 +172,6 @@ impl BakeDesktopHost {
             if let Some((url, _)) = &(*node).applied.background_image {
                 if !url.is_empty() {
                     bg_urls.push(url.clone());
-                }
-            }
-            if let Some(mask_url) = (*node).css_computed.as_deref().and_then(|c| c.bg.mask.url()) {
-                if !mask_url.is_empty() {
-                    bg_urls.push(mask_url);
                 }
             }
             for &c in &(*node).children {
@@ -564,11 +559,7 @@ impl BakeDesktopHost {
 
     /// Build the current desktop semantic accessibility tree.
     pub fn a11y_tree(&self) -> Option<DesktopA11yNode> {
-        let mut tree = unsafe { build_desktop_a11y_tree(&self.doc) }?;
-        if self.a11y_options_open != 0 {
-            crate::a11y::select_menu::attach_options_menu(&mut tree, self.a11y_options_open);
-        }
-        Some(tree)
+        unsafe { build_desktop_a11y_tree(&self.doc) }
     }
 
     /// The accessibility tree as a window shows it with the page `page_top` below the window's

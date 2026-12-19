@@ -11,6 +11,7 @@ mod builder;
 mod chrome;
 mod content;
 mod geometry;
+pub mod vnext_scene;
 
 use bake_core::controls::ControlKind;
 use bake_core::style::{AppliedBgImageSpec, Frame, GradientSpec, ShadowSpec, Transform2D};
@@ -137,7 +138,6 @@ pub enum PaintContent {
     Control {
         kind: ControlKind,
         fraction: f32,
-        select_arrow: bool,
         accent: Option<u32>,
         value: String,
         placeholder: String,
@@ -209,7 +209,6 @@ pub struct PaintRecord {
     pub(crate) css_background: bake_css::Rare<bake_css::BackgroundStyle>,
     pub(crate) css_effects: bake_css::Rare<bake_css::EffectsStyle>,
     pub(crate) text_color_argb: u32,
-    pub(crate) effect_children: Vec<crate::effects::EffectChildBox>,
     pub radius: [f32; 4],        // tl, tr, br, bl
     pub border_widths: [f32; 4], // t, r, b, l
     pub border_colors: [u32; 4], // t, r, b, l (ARGB)

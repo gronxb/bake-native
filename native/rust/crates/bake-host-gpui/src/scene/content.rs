@@ -1,4 +1,4 @@
-//! Per-node `PaintContent`, inherited `text-shadow`, and filtered-child extraction for `scene`.
+//! Per-node paint content and inherited text shadows.
 
 use std::collections::HashMap;
 
@@ -7,7 +7,7 @@ use bake_core::doc::{apply_text_transform, Doc};
 use bake_core::node::Node;
 use bake_core::tags::{
     Tag, VIEW_KIND_CONTROL, VIEW_KIND_CUSTOM, VIEW_KIND_IMAGE, VIEW_KIND_INPUT, VIEW_KIND_SVG,
-    VIEW_KIND_TEXT, VIEW_KIND_TEXTAREA, VIEW_KIND_VIDEO, VIEW_KIND_VIEW,
+    VIEW_KIND_TEXT, VIEW_KIND_TEXTAREA, VIEW_KIND_VIDEO,
 };
 
 use crate::text_edit::TextEditState;
@@ -202,6 +202,12 @@ unsafe fn build_control_content(
     let Some(ctrl) = &n.control else {
         return PaintContent::Box;
     };
+    if matches!(
+        ctrl.kind,
+        ControlKind::Select | ControlKind::Color | ControlKind::Date | ControlKind::Time | ControlKind::DateTime
+    ) {
+        return PaintContent::Box;
+    }
     let focused = doc.input.focused == node;
     let edit = text_edits.get(&(node as usize));
     let (cursor_utf8, selection_utf8, marked_utf8) = if let Some(ed) = edit {
@@ -222,18 +228,12 @@ unsafe fn build_control_content(
     PaintContent::Control {
         kind: ctrl.kind,
         fraction: crate::control_paint::fraction(ctrl, n.get_attr("max")),
-        select_arrow: ctrl.kind == ControlKind::Select,
         accent: n
             .css_computed
             .as_ref()
             .and_then(|s| s.fx.accent_color)
             .map(crate::control_paint::argb),
-        // A select shows its selected option's label, not its value.
-        value: match (ctrl.kind, n.custom.as_ref().and_then(|c| c.payload.as_deref())) {
-            (ControlKind::Select, Some(p)) => bake_core::controls::SelectOptions::parse(p)
-                .map_or_else(|| ctrl.value.clone(), |o| o.selected_label(&ctrl.value).to_owned()),
-            _ => ctrl.value.clone(),
-        },
+        value: ctrl.value.clone(),
         placeholder: ctrl.placeholder.clone(),
         checked: ctrl.checked,
         disabled: ctrl.disabled,
@@ -260,7 +260,25 @@ unsafe fn build_control_content(
     }
 }
 
-pub(super) unsafe fn inherit_text_shadow(
+pub(super) unsafe fn paint_effects(
+    n: &Node,
+    content: &PaintContent,
+) -> bake_css::Rare<bake_css::EffectsStyle> {
+    let mut fx = n.css_computed.as_ref().map(|s| s.fx.clone()).unwrap_or_default();
+    // The shared shadow rasterizer can also run filters. Keep unsupported
+    // chains out of its input even for an unchecked runtime stylesheet.
+    if !fx.filter.is_empty() || !fx.backdrop_filter.is_empty() {
+        let paint = fx.write();
+        paint.filter.clear();
+        paint.backdrop_filter.clear();
+    }
+    if matches!(content, PaintContent::Text { .. }) {
+        inherit_text_shadow(n, &mut fx);
+    }
+    fx
+}
+
+unsafe fn inherit_text_shadow(
     n: &Node,
     css_effects: &mut bake_css::Rare<bake_css::EffectsStyle>,
 ) {
@@ -280,64 +298,6 @@ pub(super) unsafe fn inherit_text_shadow(
         }
         anc = an.parent;
     }
-}
-
-pub(super) unsafe fn collect_filtered_children(
-    n: &Node,
-    vk: u32,
-    has_filter: bool,
-    scale_x: f32,
-    scale_y: f32,
-    font_scale: f32,
-) -> (Vec<crate::effects::EffectChildBox>, bool) {
-    let mut effect_children = Vec::new();
-    if !(has_filter && !n.children.is_empty() && vk == VIEW_KIND_VIEW) {
-        return (effect_children, false);
-    }
-    let all_simple = n.children.iter().all(|&c| {
-        let cn = &*c;
-        !cn.removed
-            && !cn.computed.is_hidden()
-            && cn.effective_view_kind() == VIEW_KIND_VIEW
-            && cn.children.is_empty()
-            && cn.text.is_none()
-            && !cn.computed.has_transform
-            && cn.handlers == 0
-    });
-    if !all_simple {
-        return (effect_children, false);
-    }
-    for &c in &n.children {
-        let cn = &*c;
-        let cf = cn.applied.frame.unwrap_or_default();
-        effect_children.push(crate::effects::EffectChildBox {
-            x: cf.x * scale_x,
-            y: cf.y * scale_y,
-            w: cf.w * scale_x,
-            h: cf.h * scale_y,
-            radii: [
-                cn.computed.border_radius_tl * font_scale,
-                cn.computed.border_radius_tr * font_scale,
-                cn.computed.border_radius_br * font_scale,
-                cn.computed.border_radius_bl * font_scale,
-            ],
-            bg_argb: cn.computed.background_color,
-            border_widths: [
-                cn.computed.border_width_top * scale_y,
-                cn.computed.border_width_right * scale_x,
-                cn.computed.border_width_bottom * scale_y,
-                cn.computed.border_width_left * scale_x,
-            ],
-            border_color: cn.computed.active_border_color(),
-            css_background: cn
-                .css_computed
-                .as_ref()
-                .map(|s| s.bg.clone())
-                .unwrap_or_default(),
-            svg_rgba: None,
-        });
-    }
-    (effect_children, true)
 }
 
 pub(super) unsafe fn has_subpixel_transform(node: *const Node, dpr: f32) -> bool {
@@ -361,6 +321,21 @@ pub(super) unsafe fn has_subpixel_transform(node: *const Node, dpr: f32) -> bool
 mod tests {
     use super::*;
     use bake_core::doc::HostCallbacks;
+
+    #[test]
+    fn keeps_box_shadows_without_forwarding_filter_chains() {
+        unsafe {
+            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            doc.set_stylesheet("test", ".box { box-shadow: 0 2px 3px red; filter: blur(5px); backdrop-filter: blur(4px); }");
+            let node = doc.create_node(Tag::View);
+            doc.set_attr(node, "class", Some("box"));
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            doc.commit(320., 480.);
+            let fx = paint_effects(&*node, &PaintContent::Box);
+            assert_eq!(fx.box_shadow.len(), 1);
+            assert!(fx.filter.is_empty() && fx.backdrop_filter.is_empty());
+        }
+    }
 
     #[test]
     fn build_text_content_strips_trailing_preserved_newline_without_mutating_dom() {
