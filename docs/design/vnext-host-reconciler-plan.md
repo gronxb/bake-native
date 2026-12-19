@@ -55,11 +55,12 @@ Supported properties follow W3C/WHATWG semantics (Chromium reference) with subse
 | 1B-2 | Remove 20 HTML/IFC/table/fieldset/picker/offset-metrics modules, shrink `tags.rs` to 14 primitives, enforce W3C UA defaults + CSS initial values, keep supported WPT CSS subset & 0-stale xfail | pending | In progress (1B-2A HTML removal Codex 6.3 Astra) |
 | 2A | `bake-host-gpui` `bake-services::PrefetchStore` migration (`prefetch.rs` 1,099 → 360 LOC, ratchet removed) + static `GpuiNativeHost` | `69e50de24` | Done (385 GPUI tests) |
 | 2B | Wire `GpuiNativeHost` into GPUI paint loop + Web DOM adapter (`.bn-view`) | pending | Queued behind 1B-2 |
-| 3A | `bake-host-android` `AndroidHostBridge` (`impl NativeHostConfig`, single `on_commit_end()` Packed JNI flush, direct `ViewRef`, `RecyclerView` `List`) | `45a2aec17`, `91f14ea09` | Done (33/33 Android tests; adversarial review running) |
+| 3A | `bake-host-android` `AndroidHostBridge` (`impl NativeHostConfig`, single `on_commit_end()` Packed JNI flush, direct `ViewRef`, `RecyclerView` `List`) | `45a2aec17`, `91f14ea09` | Done (33/33 tests; 4 review fixes queued behind 1B-2A) |
 | 3B | iOS UIKit (`CHostVTable`, drop `apple_extras`, keep `UICollectionView`) + Android Kotlin thinning (`BakePrefetchStore.kt` removal); Mac mini `4127b76d-0bec-414b-8189-66a29380afa7` | pending | Queued |
 | 4A | `@bake-native/react` RN Tier 1 (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, 0-hop `Animated` → `ViewRef`) + all 8 review fixes | `c5be6ba14`, `9c5198db7` | Done (55/55 + 176 React tests) |
 | 4B | W3C `VIEW_UA_DECLARATIONS` / `VIEW_COMPUTED_DEFAULTS` / `RN_VIEW_COMPAT_DEFAULTS` + RN Tier 1 `rn-compat` classifier + 0-gap oracles (131/131 killed) | `1fd130f72`, `869a95bdb` | Done (0 gaps) |
-| 4C | Wire `reactNativeCompat: true` Vite bundler alias & fail-closed import diagnostics + Octane sync | pending | In progress (Codex 6.3 Astra) |
+| 4C | Wire `reactNativeCompat: true` Vite bundler alias & fail-closed RN import plugin (`rnCompatPlugin`) | `374f0b695` | Done (13/13 tests + real CLI web build verified) |
+| 4D | CLI plain-object `reactNativeCompat` forwarding + `@bake-native/octane` primitive alignment | pending | In progress (Codex 6.3 Astra) |
 | 5 | Delete transitional `HostCallbacks` compat layer, prune ratchet entries, run 5-platform checks & benchmarks | pending | Queued |
 
 ## Alternatives
