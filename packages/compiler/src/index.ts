@@ -98,6 +98,7 @@ export {
   REACT_DOM_UNSUPPORTED_SUBPATHS,
   reactDomImportIssues,
   reactDomSubpathIssue,
+  unresolvedImportIssues,
   refineLine,
   rootPropParams,
   runDiagnosticPipeline,

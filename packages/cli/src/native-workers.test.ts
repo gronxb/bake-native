@@ -99,6 +99,12 @@ test('checkWorkerChunkGlobals enforces worker runtime global allowlist', () => {
     };
     assert.equal(checkWorkerChunkGlobals(okWorker, parseAst, dir).length, 0);
 
+    const unresolved = { ...okWorker, code: 'self.onmessage = (e) => import(e.data);' };
+    assert.deepEqual(
+      checkWorkerChunkGlobals(unresolved, parseAst, dir).map((e) => e.id),
+      ['unresolved-import'],
+    );
+
     const badWorker = {
       ...okWorker,
       code: 'self.onmessage = () => { document.title = "x"; fetch("https://a.test"); native.Storage.get("k"); new Worker("nested.js"); };',

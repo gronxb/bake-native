@@ -17,6 +17,7 @@ import {
   originalPosition,
   refineLine,
   swiftUiTargetMessage,
+  unresolvedImportIssues,
 } from '@bake-native/compiler';
 import { UI_SCOPE } from '@bake-native/compiler';
 import { nativeTool } from './toolchain.js';
@@ -427,6 +428,9 @@ export function prepareBundleCheck(
   const errors: BuildFinding[] = [];
   const freeRefs: any[] = [];
   for (const i of globalIssues(program, renderer, predeclared, freeRefs)) errors.push({ ...where(i.start), ...i });
+  if (HERMES_TARGETS.has(target) && chunk.code.includes('import')) {
+    for (const i of unresolvedImportIssues(program)) errors.push({ ...where(i.start), ...i });
+  }
   if (freeRefs.some((r) => r.name === 'Worker')) {
     errors.push(...validateWorkerProgram(program, chunk.code, chunk.fileName, where, freeRefs));
   }

@@ -9,6 +9,7 @@ import {
   intlUses,
   SUPPORT,
   timerStringIssues,
+  unresolvedImportIssues,
 } from '@bake-native/compiler';
 import { sha256 } from './native-chunks.ts';
 import type { BuildFinding } from './build-checks.ts';
@@ -405,6 +406,7 @@ export function checkWorkerChunkGlobals(
   }
   const workerMemberGlobals = new Set(['console', 'performance', 'crypto', 'URL', 'DOMException']);
   for (const finding of [
+    ...(worker.code.includes('import') ? unresolvedImportIssues(ast) : []),
     ...globalMemberIssues(ast, dead, refs, scopes, guardedPaths, workerMemberGlobals),
     ...timerStringIssues(ast, dead, refs),
   ]) {
