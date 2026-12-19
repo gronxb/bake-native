@@ -13,8 +13,8 @@ type Measure = unsafe extern "C" fn(Ptr, Str, usize, Str, usize, f32, u16, u8, u
 type Metrics = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, *mut f32, *mut f32, *mut f32) -> bool;
 pub struct NativeStyle {
     ctx: Ptr,
-    measure: Measure,
-    metrics: Metrics,
+    measure: Option<Measure>,
+    metrics: Option<Metrics>,
     paint: PaintCache,
 }
 
@@ -23,7 +23,7 @@ pub struct NativeStyle {
 /// callbacks and original context alive through document destruction.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_set_styled_text_hooks(
-    doc: *mut NativeDoc, measure: Measure, metrics: Metrics,
+    doc: *mut NativeDoc, measure: Option<Measure>, metrics: Option<Metrics>,
 ) -> *mut NativeStyle {
     let Some(doc) = doc.as_mut() else {
         return std::ptr::null_mut();
@@ -36,8 +36,8 @@ pub unsafe extern "C" fn bake_native_doc_set_styled_text_hooks(
         paint: PaintCache::default(),
     }));
     hooks.ctx = state.cast();
-    doc.styled_measure = Some(measure_styled);
-    doc.styled_font_metrics = Some(styled_metrics);
+    doc.styled_measure = measure.map(|_| measure_styled as _);
+    doc.styled_font_metrics = metrics.map(|_| styled_metrics as _);
     state
 }
 
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn bake_native_doc_set_styled_text_hooks(
 /// Pass the hook context from a live styled document.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_style_context(state: *const NativeStyle) -> Ptr {
-    (*state).ctx
+    state.as_ref().map_or(std::ptr::null_mut(), |s| s.ctx)
 }
 
 /// # Safety
@@ -66,9 +66,10 @@ unsafe fn measure_styled(
         return None;
     }
     let s = ctx.cast::<NativeStyle>().as_ref()?;
+    let measure = s.measure?;
     let csv = families.join(",");
     let (mut w, mut h) = (0., 0.);
-    (s.measure)(
+    measure(
         s.ctx, csv.as_ptr().cast(), csv.len(), text.as_ptr().cast(), text.len(),
         size, weight, italic.into(), lines, width, numeric, &mut w, &mut h,
     ).then_some((w, h))
@@ -81,9 +82,10 @@ unsafe fn styled_metrics(
         return None;
     }
     let s = ctx.cast::<NativeStyle>().as_ref()?;
+    let metrics = s.metrics?;
     let csv = families.join(",");
     let (mut ascent, mut descent, mut normal_line_height) = (0., 0., 0.);
-    (s.metrics)(
+    metrics(
         s.ctx, csv.as_ptr().cast(), csv.len(), size, weight, italic.into(),
         &mut ascent, &mut descent, &mut normal_line_height,
     ).then_some(HostFontMetrics { ascent, descent, normal_line_height })

@@ -60,7 +60,7 @@ fn layout_passes_service_context_to_both_styled_callbacks() {
     mock.with_c_vtable(|table| unsafe {
         let doc = bake_native_doc_new(table, root);
         bake_native_doc_set_hooks(doc, ctx, None, None, None);
-        let state = bake_native_doc_set_styled_text_hooks(doc, fake_measure, fake_metrics);
+        let state = bake_native_doc_set_styled_text_hooks(doc, Some(fake_measure), Some(fake_metrics));
         let hooks = state.cast();
         assert_eq!(
             measure_styled(hooks, &[], "1234", 10., 400, false, 0, 100., 0, 8),
@@ -170,7 +170,7 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
         let ctx = std::ptr::from_mut(&mut events).cast();
         let doc = bake_native_doc_new(table, root);
         bake_native_doc_set_hooks(doc, ctx, None, None, None);
-        let state = bake_native_doc_set_styled_text_hooks(doc, fake_measure, fake_metrics);
+        let state = bake_native_doc_set_styled_text_hooks(doc, Some(fake_measure), Some(fake_metrics));
         assert_eq!(bake_native_style_context(state), ctx);
         (*doc).load_stylesheet(STYLE);
         let add = |tag, class: &str| {
@@ -183,7 +183,9 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
         let label = add(Tag::Span, "label");
         let field = add(Tag::Input, "field");
         (*doc).set_text(label, "123");
-        let apply = |scale| bake_native_doc_apply_effects(doc, state, scale, paint, clear, text);
+        let apply = |scale| {
+            bake_native_doc_apply_effects(doc, state, scale, Some(paint), Some(clear), Some(text))
+        };
         bake_native_doc_commit(doc, 390., 844.);
         apply(1.);
         apply(1.);
@@ -220,6 +222,34 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
                 Default::default()
             ]
         );
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+}
+
+#[test]
+fn null_callbacks_and_null_style_context_are_ignored_safely() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    host.with_c_vtable(|table| unsafe {
+        assert!(bake_native_style_context(std::ptr::null()).is_null());
+        let doc = bake_native_doc_new(table, root);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        assert!(!state.is_null());
+        assert!((*doc).styled_measure.is_none());
+        assert!((*doc).styled_font_metrics.is_none());
+        (*doc).load_stylesheet(STYLE);
+        let strip = (*doc).create_node(Tag::Div);
+        (*doc).set_class_list(strip, "strip");
+        (*doc).insert_node((*doc).root, strip, std::ptr::null_mut());
+        let label = (*doc).create_node(Tag::Span);
+        (*doc).set_class_list(label, "label");
+        (*doc).set_text(label, "123");
+        (*doc).insert_node((*doc).root, label, std::ptr::null_mut());
+        bake_native_doc_commit(doc, 390., 844.);
+        bake_native_doc_apply_effects(doc, state, 1., None, None, None);
         bake_native_doc_free(doc);
         bake_native_style_free(state);
     });

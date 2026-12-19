@@ -102,7 +102,12 @@ unsafe fn text_style(n: &Node) -> TextStyle {
 /// thread. Callbacks must not reenter, unwind or retain borrowed bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_apply_effects(
-    doc: *const NativeDoc, state: *mut NativeStyle, dpr: f32, paint: Paint, clear: Clear, text: Typography,
+    doc: *const NativeDoc,
+    state: *mut NativeStyle,
+    dpr: f32,
+    paint: Option<Paint>,
+    clear: Option<Clear>,
+    text: Option<Typography>,
 ) {
     let (Some(doc), Some(s)) = (doc.as_ref(), state.as_mut()) else {
         return;
@@ -118,30 +123,35 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
         if n.is_root || n.view.is_null() { continue; }
         let key = (u64::from(n.layout_id), n.view as usize);
         let old = s.paint.boxes.remove(&key);
-        if let Some(spec) = box_spec(doc, n) {
+        if let Some(paint_fn) = paint
+            && let Some(spec) = box_spec(doc, n)
+        {
             let next = (spec, dpr);
             if old.as_ref() == Some(&next) {
                 boxes.insert(key, next);
             } else if let Some(img) = raster_box_effects_premul_rgba(&next.0, dpr) {
                 let [top, right, bottom, left] = effects_outsets_for_spec(&next.0, dpr);
-                paint(s.ctx, n.view, left, top, right, bottom, img.width, img.height,
-                      img.premul_rgba.as_ptr(), img.premul_rgba.len());
+                paint_fn(s.ctx, n.view, left, top, right, bottom, img.width, img.height,
+                         img.premul_rgba.as_ptr(), img.premul_rgba.len());
                 boxes.insert(key, next);
             }
         }
-        if old.is_some() && !boxes.contains_key(&key) {
-            clear(s.ctx, n.view);
+        if old.is_some() && !boxes.contains_key(&key)
+            && let Some(clear_fn) = clear
+        {
+            clear_fn(s.ctx, n.view);
         }
-        if matches!(n.effective_view_kind(), VIEW_KIND_TEXT | VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA | VIEW_KIND_CONTROL)
+        if let Some(text_fn) = text
+            && matches!(n.effective_view_kind(), VIEW_KIND_TEXT | VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA | VIEW_KIND_CONTROL)
         {
             let t = text_style(n);
             let initial = t.family.is_empty() && t.synthesis == 3 && t.shadows.is_empty()
                 && t.numeric == 0 && t.offset.is_none() && t.placeholder.is_none();
             let old = s.paint.labels.get(&key);
             if old != Some(&t) && (old.is_some() || !initial) {
-                text(s.ctx, n.view, t.family.as_ptr().cast(), t.family.len(), t.synthesis,
-                     t.shadows.as_ptr().cast(), t.shadows.len(), t.numeric, t.offset.unwrap_or(f32::NAN),
-                     t.placeholder.unwrap_or(0), t.placeholder.is_some().into());
+                text_fn(s.ctx, n.view, t.family.as_ptr().cast(), t.family.len(), t.synthesis,
+                        t.shadows.as_ptr().cast(), t.shadows.len(), t.numeric, t.offset.unwrap_or(f32::NAN),
+                        t.placeholder.unwrap_or(0), t.placeholder.is_some().into());
             }
             if !initial { labels.insert(key, t); }
         }

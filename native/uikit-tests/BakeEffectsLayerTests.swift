@@ -63,5 +63,44 @@ final class BakeEffectsLayerTests: XCTestCase {
     XCTAssertTrue(glass.clipsToBounds)
     XCTAssertTrue(glass.layer.mask is CAShapeLayer)
   }
+
+  func testBackgroundColorTransitionUpdatesClippedShadowedView() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+    let root = BakeView(frame: window.bounds)
+    let card = BakeView(frame: CGRect(x: 20, y: 20, width: 120, height: 80))
+    root.addSubview(card)
+    window.addSubview(root)
+    window.isHidden = false
+    root.layoutIfNeeded()
+
+    var visual = bake_applied_visual()
+    visual.bg_argb = 0xFFFF_0000
+    visual.opacity = 1.0
+    visual.overflow_clip = 1
+    card.applyVisual(visual)
+
+    let rgba: [UInt8] = Array(repeating: 255, count: 4 * 4 * 4)
+    rgba.withUnsafeBufferPointer { buf in
+      card.applyEffectsBitmap(
+        padLeft: 6, padTop: 6, padRight: 6, padBottom: 6,
+        widthPx: 4, heightPx: 4, rgba: buf.baseAddress!, rgbaLen: buf.count,
+        scale: 1
+      )
+    }
+    XCTAssertNotNil(bakeAuxState(for: card, create: false)?.effectsHostLayer)
+    XCTAssertEqual(card.backgroundColor, .clear)
+
+    // Midpoint background-color transition tick must paint the interpolated color on the
+    // clipped view rather than resetting to `.clear` and freezing on the stale bitmap.
+    visual.bg_argb = 0xFF80_40C0
+    card.applyVisual(visual)
+
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    XCTAssertTrue(card.backgroundColor?.getRed(&r, green: &g, blue: &b, alpha: &a) ?? false)
+    XCTAssertEqual(r, CGFloat(0x80) / 255.0, accuracy: 0.01)
+    XCTAssertEqual(g, CGFloat(0x40) / 255.0, accuracy: 0.01)
+    XCTAssertEqual(b, CGFloat(0xC0) / 255.0, accuracy: 0.01)
+    XCTAssertEqual(a, 1.0, accuracy: 0.01)
+  }
 }
 #endif

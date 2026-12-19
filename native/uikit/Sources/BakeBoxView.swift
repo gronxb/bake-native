@@ -269,7 +269,11 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if let prev = lastVisual, bakeVisualGeometryEqual(prev, visual) {
       lastVisual = visual
       if prev.bg_argb != visual.bg_argb {
-        if hasEffectsOverlay {
+        // Only suppress native background fast-path updates when an in-view overlay subview
+        // covers the layer. Superlayer-hosted shadow bitmaps sit behind `view.layer`, so
+        // updating `backgroundColor` directly keeps `background-color` transitions smooth
+        // without hiding the outer shadow.
+        if effectsOverlay != nil {
           backgroundColor = .clear
         } else {
           let bgAlpha = (visual.bg_argb >> 24) & 0xFF
