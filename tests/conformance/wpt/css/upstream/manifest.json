@@ -1,0 +1,176 @@
+{
+  "$comment": "Upstream W3C Web Platform Tests CSS parsing & computed-value fixture manifest. Regenerate with pnpm conformance:wpt-css:import.",
+  "license": "BSD-3-Clause",
+  "sourceRepository": "https://github.com/web-platform-tests/wpt.git",
+  "wptSha": "df1ebcf9d013325feb6d4868180aec11cb851f38",
+  "supportedPropertyCount": 296,
+  "totals": {
+    "specs": 20,
+    "total": 11651,
+    "valid": 4674,
+    "invalid": 2819,
+    "computed": 4158
+  },
+  "specs": [
+    {
+      "spec": "css-align",
+      "file": "css-align.json",
+      "total": 697,
+      "valid": 228,
+      "invalid": 242,
+      "computed": 227
+    },
+    {
+      "spec": "css-animations",
+      "file": "css-animations.json",
+      "total": 163,
+      "valid": 61,
+      "invalid": 48,
+      "computed": 54
+    },
+    {
+      "spec": "css-backgrounds",
+      "file": "css-backgrounds.json",
+      "total": 423,
+      "valid": 143,
+      "invalid": 124,
+      "computed": 156
+    },
+    {
+      "spec": "css-box",
+      "file": "css-box.json",
+      "total": 159,
+      "valid": 65,
+      "invalid": 70,
+      "computed": 24
+    },
+    {
+      "spec": "css-color",
+      "file": "css-color.json",
+      "total": 2720,
+      "valid": 818,
+      "invalid": 847,
+      "computed": 1055
+    },
+    {
+      "spec": "css-display",
+      "file": "css-display.json",
+      "total": 283,
+      "valid": 114,
+      "invalid": 55,
+      "computed": 114
+    },
+    {
+      "spec": "css-flexbox",
+      "file": "css-flexbox.json",
+      "total": 207,
+      "valid": 76,
+      "invalid": 54,
+      "computed": 77
+    },
+    {
+      "spec": "css-fonts",
+      "file": "css-fonts.json",
+      "total": 957,
+      "valid": 437,
+      "invalid": 103,
+      "computed": 417
+    },
+    {
+      "spec": "css-grid",
+      "file": "css-grid.json",
+      "total": 823,
+      "valid": 288,
+      "invalid": 282,
+      "computed": 253
+    },
+    {
+      "spec": "css-images",
+      "file": "css-images.json",
+      "total": 2801,
+      "valid": 1464,
+      "invalid": 330,
+      "computed": 1007
+    },
+    {
+      "spec": "css-logical",
+      "file": "css-logical.json",
+      "total": 457,
+      "valid": 151,
+      "invalid": 150,
+      "computed": 156
+    },
+    {
+      "spec": "css-masking",
+      "file": "css-masking.json",
+      "total": 462,
+      "valid": 198,
+      "invalid": 124,
+      "computed": 140
+    },
+    {
+      "spec": "css-overflow",
+      "file": "css-overflow.json",
+      "total": 72,
+      "valid": 22,
+      "invalid": 14,
+      "computed": 36
+    },
+    {
+      "spec": "css-position",
+      "file": "css-position.json",
+      "total": 163,
+      "valid": 75,
+      "invalid": 40,
+      "computed": 48
+    },
+    {
+      "spec": "css-sizing",
+      "file": "css-sizing.json",
+      "total": 155,
+      "valid": 62,
+      "invalid": 45,
+      "computed": 48
+    },
+    {
+      "spec": "css-text",
+      "file": "css-text.json",
+      "total": 244,
+      "valid": 96,
+      "invalid": 67,
+      "computed": 81
+    },
+    {
+      "spec": "css-text-decor",
+      "file": "css-text-decor.json",
+      "total": 133,
+      "valid": 84,
+      "invalid": 17,
+      "computed": 32
+    },
+    {
+      "spec": "css-transforms",
+      "file": "css-transforms.json",
+      "total": 304,
+      "valid": 142,
+      "invalid": 53,
+      "computed": 109
+    },
+    {
+      "spec": "css-transitions",
+      "file": "css-transitions.json",
+      "total": 199,
+      "valid": 49,
+      "invalid": 106,
+      "computed": 44
+    },
+    {
+      "spec": "css-ui",
+      "file": "css-ui.json",
+      "total": 229,
+      "valid": 101,
+      "invalid": 48,
+      "computed": 80
+    }
+  ]
+}
