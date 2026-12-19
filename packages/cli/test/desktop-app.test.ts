@@ -609,7 +609,7 @@ export const Greeting = NativeModuleRegistry.getEnforcing<Greeting>('Greeting');
   // Nested plugin dylib is signed before the outer .app bundle.
   const signCalls = calls.filter((c) => c.cmd === 'codesign');
   assert.equal(signCalls.length, 2);
-  assert.ok(signCalls[0]!.args.at(-1)?.endsWith('Contents/Frameworks/libBakeAppModules.dylib'));
+  assert.ok(signCalls[0]!.args.at(-1)?.endsWith(join('Contents', 'Frameworks', 'libBakeAppModules.dylib')));
   assert.ok(signCalls[1]!.args.at(-1)?.endsWith('PluginMacApp.app'));
 });
 

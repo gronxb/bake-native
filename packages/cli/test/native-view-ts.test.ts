@@ -16,7 +16,7 @@ const repo = fileURLToPath(new URL('../../../', import.meta.url));
 // The spec drives the wire signature shared by the host and the bundle. Converting it to JSON and
 // back must keep that contract, including the app view’s generated bake-* element name.
 for (const [p, signature] of [
-  ['packages/core/src/views/Video.native.ts', 'ae26a0af39526134'],
+  ['packages/core/src/views/Video.native.ts', 'acc4c6092ddcd2d4'],
   ['examples/native-view/native/views/Swatch.native.ts', '3d364152c4706654'],
 ]) {
   test(`${p}: the same view as its JSON spec (signature ${signature}), both ways`, () => {

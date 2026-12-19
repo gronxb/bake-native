@@ -514,7 +514,11 @@ export function installSignalFetch(g) {
       let unsupportedReason = null;
       let headersObj = Object.create(null);
       try {
-        req = new g.Request(input, init);
+        // Web probes have a page origin. The native Request constructor requires an absolute URL.
+        const url = g.__bnPlatform === 'web' && typeof input === 'string' && g.location
+          ? new g.URL(input, g.location.href).href
+          : input;
+        req = new g.Request(url, init);
         headersObj = headersToRecord(req.headers);
         if (req.redirect === 'manual' || req.redirect === 'error') {
           unsupportedReason = `redirect: '${req.redirect}'`;
@@ -539,6 +543,7 @@ export function installSignalFetch(g) {
       g.__bakeRecordPrefetchProbe({
         method: req ? req.method : String(init?.method || 'GET').toUpperCase(),
         url: req ? req.url : fallbackUrl,
+        ...(g.__bnPlatform === 'web' && typeof input === 'string' ? { inputUrl: input } : {}),
         headers: headersObj,
         body: bodyStr,
         credentials: req ? req.credentials : String(init?.credentials || 'same-origin'),

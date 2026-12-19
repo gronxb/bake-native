@@ -80,7 +80,7 @@ export function createSignalSession(bn, opts = {}) {
   const { nodes, byKey, rootRec } = store;
   const geometry = createGeometryReader({ bn, nodes, byKey });
   const subtrees = createSubtrees(bn, store.clearHandle, handlePortalAttach, handlePortalDetach);
-
+  const webProbeTags = bn.webProbeTags;
   function applyPortalContainerStyles(rec) {
     const handle = rec.handle;
     if (!handle) return;
@@ -534,7 +534,7 @@ export function createSignalSession(bn, opts = {}) {
     switch (c.op) {
       case 'create':
       case 'recreate': {
-        const type = c.type;
+        const type = webProbeTags?.get(c.type) ?? c.type;
         const props = c.props || {};
         const { tag: kind, customTypeId } = subtrees.isChildType(type)
           ? { tag: null, customTypeId: 0 }

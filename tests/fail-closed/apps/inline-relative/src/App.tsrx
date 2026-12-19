@@ -1,4 +1,4 @@
-// expect: css-inline-relative
+// expect: css-display
 
 export function App() @{
   <>

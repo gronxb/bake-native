@@ -440,7 +440,18 @@ test(
     const replacement = join(root, 'src/App.tsrx.tmp');
     writeFileSync(replacement, app('v4'));
     utimesSync(replacement, 1, 1);
-    renameSync(replacement, join(root, 'src/App.tsrx'));
+    // The Windows file watcher can briefly hold the source open after the failed build.
+    // Keep the save atomic and wait only for a sharing violation to clear.
+    const deadline = Date.now() + 1000;
+    for (;;) {
+      try {
+        renameSync(replacement, join(root, 'src/App.tsrx'));
+        break;
+      } catch (error: any) {
+        if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code) || Date.now() >= deadline) throw error;
+        await sleep(25);
+      }
+    }
     const r4 = await fixed;
     console.info(`web save → screen after a fix ${Math.round(r4.ms)} ms`);
     assert.equal(dev.events.filter((e) => e.event === 'build').length, 4, 'one build per burst of saves');

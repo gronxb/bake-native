@@ -377,6 +377,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   const previews = previewScreens(
     {
       root: opts.root,
+      locale: opts.locales?.[0],
       baked: Boolean(opts.bake && !excluded),
       excluded,
       screens: opts.screens,

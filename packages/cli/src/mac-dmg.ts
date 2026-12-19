@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { execTool } from './tool-run.ts';
@@ -124,7 +124,7 @@ export function buildMacDmg({
   const dmgStage = join(work, 'dmg-stage');
   mkdirSync(dmgStage, { recursive: true });
   runTool('ditto', [appDir, join(dmgStage, appLeaf)]);
-  symlinkSync('/Applications', join(dmgStage, 'Applications'));
+  runTool('ln', ['-s', '/Applications', join(dmgStage, 'Applications')]);
 
   if (!dmg.styled) {
     runTool(

@@ -27,7 +27,7 @@ export const UI_COMPONENTS: Record<string, UiComponentSpec> = {
   },
   Switch: { props: ['value', 'onValueChange', 'label', 'disabled', 'testID'] },
   Checkbox: { props: ['value', 'onValueChange', 'label', 'disabled', 'testID'] },
-  Slider: { props: ['value', 'onValueChange', 'min', 'max', 'step', 'disabled', 'testID'] },
+  Slider: { props: ['value', 'onValueChange', 'min', 'max', 'step', 'disabled', 'accessibilityLabel', 'testID'] },
   Picker: {
     props: ['children', 'selectedValue', 'onValueChange', 'appearance', 'enabled', 'accessibilityLabel', 'testID'],
     values: { appearance: ['menu', 'wheel'] },

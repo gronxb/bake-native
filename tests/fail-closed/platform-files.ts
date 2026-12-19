@@ -72,7 +72,12 @@ function chosen(root, target) {
       ],
     };
   }
-  return { bundle: markers(readFileSync(join(dir, 'app.hbc'))), baked: markers(readFileSync(join(dir, 'app.baked'))) };
+  const { files } = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+  const bytecode = Object.keys(files).filter((name) => name.endsWith('.hbc'));
+  return {
+    bundle: [...new Set(bytecode.flatMap((name) => markers(readFileSync(join(dir, name)))))],
+    baked: markers(readFileSync(join(dir, 'frame.baked'))),
+  };
 }
 
 function expectChosen(report, root, want) {

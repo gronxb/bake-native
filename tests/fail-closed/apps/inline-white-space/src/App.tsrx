@@ -1,4 +1,4 @@
-// expect: css-inline-white-space
+// expect: css-display
 
 export function App() @{
   <>

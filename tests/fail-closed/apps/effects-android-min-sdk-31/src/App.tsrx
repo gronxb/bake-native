@@ -1,7 +1,6 @@
-// expect: (none)
+// expect: css-filter-function
 // target: android
-// filter: blur() / drop-shadow() with android.minSdk 31 (bake.config.ts): the host draws them
-// with RenderEffect on every API level the app runs on.
+// CSS filters are outside the native subset at every Android API level.
 import { View } from '@bake-native/octane';
 export function App() @{
   <View>

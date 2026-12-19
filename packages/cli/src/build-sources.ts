@@ -178,6 +178,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       registryChunks,
       undefined,
       bundle.parsedPrograms?.get(chunk.fileName),
+      postcss,
     ),
   );
   linkNativeImports(prepared);

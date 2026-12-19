@@ -1,6 +1,6 @@
-// expect: list-grid
+// expect: css-display css-grid
 // List v0.1: a list laid out as a grid by its class (a global stylesheet) fails closed,
-// checked on the first commit.
+// rejected by the CSS checker before the first commit.
 import './app.css';
 import { List, View } from '@bake-native/octane';
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import {
   decideDesktopBuildMode,
@@ -343,10 +343,10 @@ test('decideDesktopBuildMode chooses prebuilt by default and falls back or fails
     customRequirements: noCustom,
     prebuiltHost: prebuiltMac,
     repoCheckout: null,
-    hasCheckoutCargo: (d) => d === '/checkout',
+    hasCheckoutCargo: (d) => d === resolve('/checkout'),
   });
   assert.equal(plan2.mode, 'source');
-  assert.equal(plan2.checkout, '/checkout');
+  assert.equal(plan2.checkout, resolve('/checkout'));
 
   // 3. Unimplemented custom module without checkout => fail closed naming native/ plugin option and --bakenative
   assert.throws(

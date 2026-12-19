@@ -111,8 +111,10 @@ export function firstScreenErrors(
       // The components on the JS stack at the read, outermost first: the one that read it (a
       // component's children render after it returns, so its parents are not on the stack).
       const path: string[] = [];
-      for (const f of [...frames].reverse())
-        if (/^[A-Z][\w$]*$/.test(f.name) && path[path.length - 1] !== f.name) path.push(f.name);
+      for (const f of [...frames].reverse()) {
+        const name = f.name.replace(/^Object\./, '');
+        if (/^[A-Z][\w$]*$/.test(name) && path[path.length - 1] !== name) path.push(name);
+      }
       const key = `${at.file}:${at.line}:${at.column}:${read.what}`;
       const entry = byPlace.get(key) ?? { at, what: read.what, path, locales: [] as string[] };
       if (locale && !entry.locales.includes(locale)) entry.locales.push(locale);

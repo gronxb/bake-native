@@ -54,7 +54,7 @@ function compileNative(source, file) {
 const moduleUrl = (code) => 'data:text/javascript,' + encodeURIComponent(code);
 
 function loadViews() {
-  const source = readFileSync(new URL('../../octane/src/view.tsrx', import.meta.url), 'utf8').replace(
+  const source = readFileSync(new URL('../../octane/src/view.tsrx', import.meta.url), 'utf8').replaceAll(
     'import.meta.env.BAKE_TARGET',
     "'ios'",
   );
@@ -63,6 +63,7 @@ function loadViews() {
     compileNative(source, file)
       .replaceAll("'octane'", JSON.stringify(import.meta.resolve('octane')))
       .replaceAll("'@bake-native/core/host'", JSON.stringify(import.meta.resolve('@bake-native/core/host')))
+      .replaceAll("'./host-attributes.js'", JSON.stringify(import.meta.resolve('../../octane/src/host-attributes.js')))
       .replaceAll("'./style.js'", JSON.stringify(import.meta.resolve('../../octane/src/style.js')))
       .replaceAll("'./hooks.tsrx'", JSON.stringify(hooks));
   const web = readFileSync(new URL('../../octane/src/view-web.tsrx', import.meta.url), 'utf8');

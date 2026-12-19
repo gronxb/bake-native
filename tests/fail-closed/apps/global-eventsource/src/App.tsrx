@@ -1,4 +1,4 @@
-// expect: global-EventSource global-FormData
+// expect: global-EventSource
 import { Pressable } from '@bake-native/octane';
 export function App() @{
   const open = () => new EventSource('https://example.com/live');

@@ -1,4 +1,4 @@
-// expect: css-inline-static-position
+// expect: css-display
 
 export function App() @{
   <>

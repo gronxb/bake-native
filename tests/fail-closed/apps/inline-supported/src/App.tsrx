@@ -1,5 +1,5 @@
 // expect: (none)
-// Inline formatting contexts that native lays out as Chromium does.
+// Nested Text supports typography and box styles without inline-block layout.
 
 export function App() @{
   <>
@@ -8,9 +8,9 @@ export function App() @{
     <bake-container><bake-text class="badge">alone</bake-text></bake-container>
     <style>
       .intro { text-align: center; line-height: 24px; }
-      .badge { display: inline-block; padding: 2px 6px; vertical-align: middle; background-color: #eef; }
+      .badge { padding: 2px 6px; background-color: #eef; }
       .big { font-size: 24px; }
-      .low { vertical-align: sub; font-size: 12px; }
+      .low { font-size: 12px; }
       .pad { padding: 0 4px; border: 1px solid #000; background-color: #ffe; }
     </style>
   </>

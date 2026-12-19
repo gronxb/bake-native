@@ -1,5 +1,6 @@
 // Bundle markup analysis: host plans, root prop params, scroll writes, row record styles, and markupIssues.
-import { issue } from '@bake-native/core/host';
+import { CUSTOM_TYPE, issue } from '@bake-native/core/host';
+import type { PostcssLoader } from '../list-layout.ts';
 import { elementRefIssues } from './api-rules.ts';
 import {
   FUNCTION_TYPES,
@@ -13,10 +14,37 @@ import {
 } from './ast-utils.ts';
 import { deadBranches, walkLive } from './dead-branches.ts';
 import type { HostProp, HostProps } from './host-handler-props.ts';
+import { hostStyleChecks } from './host-styles.ts';
 import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
 import { freeReferences } from './scope.ts';
 import { nativeMarkupIssues, SUPPORT, svgCssIssues, VIEW_ELEMENTS } from './support.ts';
+
+function emittedName(node: any): string | undefined {
+  return node?.type === 'MemberExpression' ? node.property?.name : node?.name;
+}
+
+function canvasId(node: any): boolean {
+  return Number(lit(node)) === CUSTOM_TYPE.Canvas ||
+    (node?.type === 'MemberExpression' && node.property?.name === 'Canvas' &&
+      /^CUSTOM_TYPE(?:\$\d+)?$/.test(emittedName(node.object) ?? ''));
+}
+
+// React JSX and Octane component calls carry the same prop in different forms.
+function canvasCall(node: any): boolean {
+  if (node.type !== 'CallExpression') return false;
+  const args = node.arguments;
+  const offset = lit(args[0]) === 'native' ? 1 : 0;
+  const view = args[offset];
+  if (lit(view) !== 'bake-custom' && !/^CustomView(?:\$\d+)?$/.test(emittedName(view) ?? '')) return false;
+  const props = args[offset + 1];
+  if (isPropsCall(props)) {
+    return props.arguments[0].elements.some(({ elements: [, key, val] }: any) =>
+      lit(key) === 'customTypeId' && canvasId(val));
+  }
+  return props?.type === 'ObjectExpression' && props.properties.some((p: any) =>
+    (p.key?.name ?? lit(p.key)) === 'customTypeId' && canvasId(p.value));
+}
 
 /**
  * The root component's props as its first parameter declares them: the `App` function whose
@@ -249,17 +277,22 @@ function rowRecordStyles(component: any, possibleLoops: Set<any>, dead: Set<any>
 export function markupIssues(
   program: any,
   target: string,
-  opts?: { code?: string; renderer?: string },
+  opts?: { code?: string; renderer?: string; postcss?: PostcssLoader },
 ): { issues: any[]; styles: { css: string; start: number }[]; events: Set<string>; views: Set<string> } {
   const code = opts?.code;
   const hasScrollWrite = !code || code.includes('scrollTop') || code.includes('scrollLeft');
   const hasBakeList = !code || code.includes('bake-list');
+  const views = new Set<string>();
   if (opts?.renderer === 'react') {
     const out: any[] = [];
-    const dead = hasScrollWrite ? deadBranches(program) : new Set<any>();
+    const hasCustom = !code || code.includes('customTypeId');
+    const dead = hasScrollWrite || hasCustom ? deadBranches(program) : new Set<any>();
+    if (hasCustom) walkLive(program, (n) => {
+      if (canvasCall(n)) views.add('canvas');
+    }, dead);
     if (hasScrollWrite) out.push(...elementScrollWrites(program, dead, []));
     if (hasBakeList) out.push(...listIssues(program));
-    return { issues: out, styles: [], events: new Set<string>(), views: new Set<string>() };
+    return { issues: out, styles: [], events: new Set<string>(), views };
   }
   const plans = new Map<string, { plan: any; node: any }>();
   const uses = new Map<string, any[]>();
@@ -267,8 +300,8 @@ export function markupIssues(
   const out: any[] = [],
     styles: { css: string; start: number }[] = [],
     events = new Set<string>();
-  const views = new Set<string>();
   const viewPlans: [string, string][] = [];
+  const sheets: string[] = [];
   const hostRefs: any[] = [];
   const hostBindings: HostProps[] = [];
   const components = new Map<string, Map<string, number>>();
@@ -285,6 +318,13 @@ export function markupIssues(
   walkLive(
     program,
     (n, parent) => {
+      if (canvasCall(n)) views.add('canvas');
+      if (opts?.postcss && n.type === 'CallExpression' && /^registerUniversalStyles(?:\$\d+)?$/.test(n.callee.name)) {
+        const registered = value(n.arguments[1]);
+        if (Array.isArray(registered)) {
+          for (const sheet of registered) if (typeof sheet?.css === 'string') sheets.push(sheet.css);
+        }
+      }
       if (
         n.type === 'VariableDeclarator' &&
         n.id.type === 'Identifier' &&
@@ -357,17 +397,20 @@ export function markupIssues(
     },
     dead,
   );
+  const checkStyles = hostStyleChecks(sheets, opts?.postcss);
   for (const [name, { plan, node }] of plans) {
     if (!refs.get(name)) continue;
     const values = uses.get(name) ?? [];
     const ordinal = new Map<string, number>();
-    const visitHost = (h: any, inSvg = false): void => {
+    const visitHost = (h: any, inSvg = false, inText = false): void => {
       if (!h || typeof h !== 'object') return;
       if (Array.isArray(h)) {
-        h.forEach((c) => visitHost(c, inSvg));
+        h.forEach((c) => visitHost(c, inSvg, inText));
         return;
       }
       if (h.kind === 'host') {
+        const custom = h.type === 'bake-custom';
+        if (custom && Number(h.props?.customTypeId) === CUSTOM_TYPE.Canvas) viewPlans.push([name, 'canvas']);
         if (h.type === 'bake-image') views.add(h.type);
         const hostStyles = styles.length;
         const nth = ordinal.get(h.type) ?? 0;
@@ -411,6 +454,7 @@ export function markupIssues(
             continue;
           }
           const vals = values.map((v) => v.elements[slot]);
+          if (custom && k === 'customTypeId' && vals.some(canvasId)) viewPlans.push([name, 'canvas']);
           const same = vals.length && vals.every((v) => typeof lit(v) === 'string' && lit(v) === lit(vals[0]));
           props.push([k, same ? lit(vals[0]) : null]);
           if (k === 'style') vals.forEach(addStyle);
@@ -446,6 +490,7 @@ export function markupIssues(
                 continue;
               }
               const key = lit(k);
+              if (custom && key === 'customTypeId' && canvasId(val)) viewPlans.push([name, 'canvas']);
               if (typeof key !== 'string') continue;
               if (/^on[A-Z]/.test(key)) {
                 handlers.push(key);
@@ -468,7 +513,9 @@ export function markupIssues(
           const e = SUPPORT.events.supported[handlerName]?.event;
           if (e) events.add(e);
         }
-        for (const i of nativeMarkupIssues(h.type, props, handlers, target, inSvg)) {
+        const findings = nativeMarkupIssues(h.type, props, handlers, target, inSvg);
+        findings.push(...checkStyles(h.type, props, inSvg, inText));
+        for (const i of findings) {
           const k = `${i.id}:${i.subject}`;
           if (!seen.has(k)) {
             seen.add(k);
@@ -492,7 +539,8 @@ export function markupIssues(
         }
       }
       const under = inSvg || (h.kind === 'host' && h.type === 'svg');
-      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, under);
+      const text = h.kind === 'host' ? h.type === 'bake-text' : inText;
+      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, under, text);
     };
     visitHost(plan);
   }

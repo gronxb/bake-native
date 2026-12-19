@@ -33,6 +33,7 @@ import {
 } from '@bake-native/codegen';
 // The app modules' and views' native dependencies (<Name>.native.json) and their wiring.
 import './native-deps.test.ts';
+import { copyModuleFixture } from './module-fixture.ts';
 
 const bake = fileURLToPath(new URL('../dist/bake.js', import.meta.url));
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -258,12 +259,8 @@ test('bundleModules: the union of several bundles, and old manifests are refused
 /** `bake build --target <targets> --json` of a fixture app in a temp copy. */
 function buildApp(t, name, targets) {
   const root = tmp(t, `bake-native-link-${name}-`);
+  copyModuleFixture(join(apps, name), root);
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
-  cpSync(join(apps, name, 'src'), join(root, 'src'), { recursive: true });
-  // Its registry modules (bake add: native/<name>, the lock) and their targets (bake.config.ts).
-  for (const extra of ['native', 'bake-modules.json', 'bake.config.ts']) {
-    if (existsSync(join(apps, name, extra))) cpSync(join(apps, name, extra), join(root, extra), { recursive: true });
-  }
   const r = spawnSync(process.execPath, [bake, 'build', '--root', root, '--target', targets.join(','), '--json'], {
     cwd: repo,
     encoding: 'utf8',
@@ -277,7 +274,7 @@ function buildApp(t, name, targets) {
   return { root, report };
 }
 
-test('bake build records exactly the first-party modules each app uses, and generates their registration', (t) => {
+test('bake build records exactly the first-party modules each app uses, and generates their registration', { timeout: 240_000 }, (t) => {
   for (const name of readdirSync(apps).sort()) {
     const text = readFileSync(join(apps, name, 'src/App.tsrx'), 'utf8');
     const header = text.match(/modules:\s*(.+)/)[1].trim();

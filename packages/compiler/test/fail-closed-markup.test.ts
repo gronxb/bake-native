@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { parseAst } from 'vite';
 import { describe, test } from 'vitest';
 import { styleCss } from '../src/fail-closed/ast-utils.ts';
@@ -8,6 +9,46 @@ import { markupIssues, rootPropParams } from '../src/fail-closed/markup.ts';
 import { checkImageSourceSyntax, checkSafeAreaEdgesSyntax } from '../src/fail-closed/octane-primitives.ts';
 
 describe('fail-closed/markup, list, primitives, and header-icons', () => {
+  test('discovers the Canvas subtype in live custom views and host plans', () => {
+    for (const code of [
+      'jsx(vendor.CustomView, { customTypeId: 6 })',
+      'jsx("bake-custom", { customTypeId: CUSTOM_TYPE.Canvas })',
+      'component("native", CustomView, props([["set", "customTypeId", CUSTOM_TYPE.Canvas]]))',
+      'component("native", "bake-custom", {customTypeId: 6})',
+      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:6}}); use(p, [])',
+      'const p = plan("native", {kind:"host", type:"bake-custom", bindings:[["customTypeId",0]]}); use(p, [6])',
+      'const p = plan("native", {kind:"host", type:"bake-custom", propsSlot:0}); use(p, [props([["set","customTypeId",CUSTOM_TYPE.Canvas]])])',
+    ]) {
+      assert.ok(markupIssues(parseAst(code), 'windows').views.has('canvas'), code);
+      if (code.startsWith('jsx(')) {
+        assert.ok(markupIssues(parseAst(code), 'android', { renderer: 'react', code }).views.has('canvas'), code);
+      }
+    }
+    for (const code of ['jsx(CustomView, {customTypeId: 12})', 'jsx("div", {customTypeId: 6})',
+      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:6}})']) {
+      assert.equal(markupIssues(parseAst(code), 'windows').views.has('canvas'), false, code);
+    }
+  });
+
+  test('checks scoped SVG and nested text rules only where their classes match', () => {
+    const postcss = () => createRequire(import.meta.resolve('vite'))('postcss');
+    const code = `
+      registerUniversalStyles('/src/App.tsrx', [{css: '.tag.s {padding: 0 5%} .dot.s {transform: rotate(5deg)}'}]);
+      const p = plan('native', {kind: 'range', children: [
+        {kind:'host', type:'bake-text', props:{class:'tag s', dir:'ltr'}, children:[
+          {kind:'host', type:'bake-text', props:{class:'tag s', dir:'rtl'}},
+          {kind:'host', type:'bake-text', props:{class:'tag other'}}
+        ]},
+        {kind:'host', type:'svg', children:[
+          {kind:'host', type:'circle', props:{class:'dot s'}},
+          {kind:'host', type:'circle', props:{class:'dot other'}}
+        ]}
+      ]});
+      use(p, []);`;
+    const result = markupIssues(parseAst(code), 'windows', { postcss });
+    assert.deepEqual(result.issues.map((item) => item.id).sort(), ['css-inline-isolate', 'css-inline-percent-edge', 'svg-css']);
+  });
+
   test('rejects standalone SVG descendants and HTML without registering a Canvas view', () => {
     const program = parseAst(`
       const p = universalPlan('native', { kind: 'host', type: 'bake-container', children: [

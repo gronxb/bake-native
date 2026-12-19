@@ -188,9 +188,9 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           collectText(c) ||
           (c.props?.label != null ? String(c.props.label) : c.props?.text != null ? String(c.props.text) : '');
         const tagVal = extractSwiftTag(c);
-        const val =
-          tagVal !== undefined ? String(tagVal) : c.props?.value !== undefined ? String(c.props.value) : label;
-        options.push({ value: val, label });
+        const value =
+          tagVal !== undefined ? tagVal : c.props?.value !== undefined ? c.props.value : c.props?.['data-value'];
+        options.push({ value: value !== undefined ? String(value) : label, label });
       } else if (c.children && c.children.length > 0) {
         collectPickerOptions(c.children, options);
       }

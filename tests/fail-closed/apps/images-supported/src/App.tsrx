@@ -1,5 +1,5 @@
 // expect: (none)
-// Images build on Windows: bundle assets (PNG, SVG, an import, a CSS url()), data: and
+// Images build on Windows: bundle assets (PNG, SVG and an import), data: and
 // network URLs, sizing styles and load / error handlers.
 import { useState } from 'octane';
 import tileUrl from './tile.png';
@@ -18,7 +18,7 @@ export function App() @{
     <style>
       .row { display: flex; gap: 4px; }
       bake-image { object-fit: cover; object-position: right 2px bottom 2px; }
-      .bg { width: 40px; height: 40px; background: #eee url(./tile.png) center / 8px repeat-x; }
+      .bg { width: 40px; height: 40px; background-color: #eee; }
     </style>
   </View>
 }

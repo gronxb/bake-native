@@ -282,12 +282,12 @@ export async function probeScreenPrefetches(
     for (const s of slots) {
       if (s.isOrigin) continue;
       const aVal = probeTable.get(slotId(s))!.a;
-      const looksLikeOriginFetch = runA.fetches.some(
-        (f) =>
-          !/^https?:\/\//i.test(f.url) &&
-          !f.url.startsWith('/') &&
-          (f.url === aVal || f.url.startsWith(`${aVal}/`) || f.url.startsWith(`${aVal}?`)),
-      );
+      const looksLikeOriginFetch = runA.fetches.some((f) => {
+        // A sentinel standing in for an origin looks like a relative path to the web URL parser.
+        const url = f.inputUrl ?? f.url;
+        return !/^https?:\/\//i.test(url) && !url.startsWith('/') &&
+          (url === aVal || url.startsWith(`${aVal}/`) || url.startsWith(`${aVal}?`));
+      });
       if (looksLikeOriginFetch) {
         s.isOrigin = true;
         upgradedOrigin = true;

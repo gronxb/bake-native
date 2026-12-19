@@ -214,7 +214,7 @@ export async function bundleNative(
   const jsx = react?.reactChecks(opts.root, target, viewList);
   // React: a built-in view written in JSX is a host element call (@bake-native/react
   // host-calls.ts). BAKE_REACT_HOST_CALLS=0 keeps the components (for comparisons).
-  const hostCalls = process.env.BAKE_REACT_HOST_CALLS !== '0' && react?.hostCalls;
+  const hostCalls = target !== 'web' && process.env.BAKE_REACT_HOST_CALLS !== '0' && react?.hostCalls;
   const direct =
     !react &&
     opts.direct?.on !== false &&
@@ -328,13 +328,13 @@ export async function bundleNative(
   const initialChunks = outputs.filter((o: any) => o.type === 'chunk');
   const initialOutputs = outputs;
   const programs = initialChunks.map((o: any) => parseAst(o.code));
-  // Discover optional element APIs in one pass: React reports native views via `jsx.views`.
+  // React reports static tags via JSX. Custom view subtypes also need the emitted props.
   const renderedViews = new Set(jsx?.views);
-  if (!react) {
-    for (const program of programs) {
-      if (renderedViews.has('canvas') && renderedViews.has('bake-view-video')) break;
-      for (const view of markupIssues(program, target).views) renderedViews.add(view);
-    }
+  for (const [i, program] of programs.entries()) {
+    if (renderedViews.has('canvas') && (react || renderedViews.has('bake-view-video'))) break;
+    if (react && !initialChunks[i].code.includes('customTypeId')) continue;
+    const options = react ? { renderer: 'react', code: initialChunks[i].code } : undefined;
+    for (const view of markupIssues(program, target, options).views) renderedViews.add(view);
   }
   const canvas = startCaps.canvas || renderedViews.has('canvas');
   const media = startCaps.media || renderedViews.has('bake-view-video');

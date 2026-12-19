@@ -661,8 +661,12 @@ const report = (hmr) => {
     body: JSON.stringify({ build, text: root.textContent.slice(0, 4000), hmr, page }),
   });
 };
-if (document.readyState === 'complete') frames(() => report(false));
-else addEventListener('load', () => frames(() => report(false)));
+// Top-level await (for example, an Intl polyfill) can defer the entry past window.load.
+const reportInitial = () => frames(() => report(false));
+const loaded = () => typeof window.__bakeRenderApp === 'function'
+  ? reportInitial() : addEventListener('bake:render', reportInitial, { once: true });
+if (document.readyState === 'complete') loaded();
+else addEventListener('load', loaded, { once: true });
 
 if (import.meta.hot) {
   let applied = 0;

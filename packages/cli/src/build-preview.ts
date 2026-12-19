@@ -50,6 +50,11 @@ export function previewCommit(
   });
   context.__bn = mockBn;
   context.__bnPlatform = target;
+  // Web screen discovery runs mount effects too. Only the per-screen probe records requests.
+  if (target === 'web') {
+    mockBn.fetchStart = () => new Promise(() => {});
+    context.__bakeRecordPrefetchProbe = () => {};
+  }
   context.__bnViewport = { width: viewport[0], height: viewport[1] };
   context.__bakeAppCss = css || '';
   if (captureCaughtErrors) context.__bakeCaptureCaughtErrors = true;
@@ -190,6 +195,7 @@ export function formatCaughtError(
 
 interface PreviewOptions {
   root: string;
+  locale?: string;
   baked: boolean;
   excluded?: boolean;
   verifyAdoption?: boolean;
@@ -266,16 +272,17 @@ export function previewScreens(
       : lookups.chunk
         ? rootPropParams(parseAst(lookups.chunk.code), (start: number) => lookups!.at(start)?.file === rootFile)
         : null;
+    const locale = opts.locale ?? null;
     throwErrors(
       [
         ...rootPropErrors(
           react ? params?.params : params,
-          [{ locale: null, reads: p.propReads }],
+          [{ locale, reads: p.propReads }],
           react && params?.at ? { ...lookups, at: params.at } : lookups,
           strong,
         ),
         ...firstScreenErrors(
-          reads?.length ? [{ locale: null, text: `FirstScreenReads: ${JSON.stringify(reads)}` }] : [],
+          reads?.length ? [{ locale, text: `FirstScreenReads: ${JSON.stringify(reads)}` }] : [],
           lookups.where,
           lookups.lineOf,
           strong,

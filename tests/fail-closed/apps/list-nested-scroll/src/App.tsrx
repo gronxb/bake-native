@@ -8,8 +8,8 @@ export function App() @{
     <style>
       .pane { height: 300px; overflow-y: auto; }
     </style>
-    <View class="pane">
+    <bake-container class="pane">
       <List data={['a', 'b', 'c']} itemHeight={48} renderItem={({ item: s }) => <View>{s as string}</View>} />
-    </View>
+    </bake-container>
   </>
 }

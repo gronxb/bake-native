@@ -1,4 +1,4 @@
-// expect: css-inline-formatting
+// expect: css-display
 
 export function App() @{
   <>

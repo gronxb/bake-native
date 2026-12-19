@@ -148,6 +148,7 @@ export async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOu
     fetches.push({
       method: String(rec.method || 'GET').toUpperCase(),
       url: rawUrl,
+      ...(input.webMode && typeof rec.inputUrl === 'string' ? { inputUrl: rec.inputUrl } : {}),
       headers: rec.headers && typeof rec.headers === 'object' ? { ...rec.headers } : {},
       body: bodyStr,
       credentials: rec.credentials === 'include' || rec.credentials === 'omit' ? rec.credentials : 'same-origin',
