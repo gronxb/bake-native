@@ -830,11 +830,11 @@ impl MotionEngine {
                 && !self.is_color_animated(node_ptr)
                 && !forwards_color_nodes.contains(&node_ptr)
             {
-                let restored = node
-                    .style
-                    .get(crate::style_keys::StyleKey::Color)
-                    .map(|v| v.value as u32)
-                    .or_else(|| node.css_computed.as_deref().map(|css| rgba_to_argb(css.color)));
+                let restored = match node.style.get(crate::style_keys::StyleKey::Color) {
+                    Some(v) if v.unit == crate::style_keys::UNIT_POINT => Some(v.value as u32),
+                    Some(_) => None,
+                    None => node.css_computed.as_deref().map(|css| rgba_to_argb(css.color)),
+                };
                 if let Some(c) = restored {
                     if c != node.computed.inherited.color {
                         node.computed.inherited.color = c;

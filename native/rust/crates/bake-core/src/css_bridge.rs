@@ -38,5 +38,8 @@ pub(crate) use diff::diff_css_computed;
 pub use element::NodeCssHandle;
 pub use engine::CssEngine;
 pub use scope::{STYLE_SCOPE_ATTR, StyleContext};
-pub(crate) use inherit::{inherit_inline_style, inherit_motion_color};
+pub(crate) use inherit::{
+    apply_inline_current_color, inherit_inline_style, inherit_motion_color,
+    node_uses_current_color,
+};
 pub use merge::merge_css_and_inline;

@@ -1,14 +1,7 @@
 // Translate renderer props and style updates into native operations for one Signal session.
 import { getStyleOverlay } from '../direct-style.js';
-import {
-  STYLE_KEY,
-  UNIT_POINT,
-  UNIT_UNSET,
-  encodeExtraInlineCss,
-  encodePropsStyles,
-  parseColor,
-  tryParseColor,
-} from './style-keys.js';
+import { STYLE_KEY, UNIT_AUTO, UNIT_POINT, UNIT_UNSET, encodeExtraInlineCss, encodePropsStyles } from './style-keys.js';
+import { encodeColorEntry } from './style-color.js';
 import { applyInputPropsPayload } from './input-props.js';
 import { normalizeTransformProp, parseCssInlineString } from './style-values.js';
 import { parseCssStyleObject } from './svg.js';
@@ -333,17 +326,17 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     }
     const colorKeyId = FAST_COLOR_OVERLAY_KEYS[overlay.key];
     if (colorKeyId !== undefined) {
-      const c = tryParseColor(overlay.val);
-      if (c === null) return false;
+      const entry = encodeColorEntry(overlay.val, UNIT_POINT, UNIT_AUTO);
+      if (entry === null) return false;
       rec.lastStyleRef = rawStyle;
       rec.lastOverlayVal = overlay.val;
       const prev = rec.styleMap.get(colorKeyId);
-      if (!prev || prev.value !== c || prev.unit !== UNIT_POINT) {
-        bn.style(h, colorKeyId, c, UNIT_POINT);
+      if (!prev || prev.value !== entry.value || prev.unit !== entry.unit) {
+        bn.style(h, colorKeyId, entry.value, entry.unit);
         if (prev) {
-          prev.value = c;
-          prev.unit = UNIT_POINT;
-        } else rec.styleMap.set(colorKeyId, { value: c, unit: UNIT_POINT });
+          prev.value = entry.value;
+          prev.unit = entry.unit;
+        } else rec.styleMap.set(colorKeyId, entry);
       }
       return true;
     }
@@ -510,10 +503,10 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         const overlay = !isInitial && rawStyle && typeof rawStyle === 'object' ? getStyleOverlay(rawStyle) : undefined;
         if (onlyLineColorChanged) {
           rec.lastLineColor = props.lineColor;
-          const colorVal = parseColor(props.lineColor);
-          bn.style(h, STYLE_KEY.lineColor, colorVal, UNIT_POINT);
+          const entry = encodeColorEntry(props.lineColor, UNIT_POINT, UNIT_AUTO) ?? { value: 0, unit: UNIT_POINT };
+          bn.style(h, STYLE_KEY.lineColor, entry.value, entry.unit);
           if (rec.styleMap) {
-            rec.styleMap.set(STYLE_KEY.lineColor, { value: colorVal, unit: UNIT_POINT });
+            rec.styleMap.set(STYLE_KEY.lineColor, entry);
           }
         } else if (
           overlay &&

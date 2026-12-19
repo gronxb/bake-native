@@ -521,15 +521,30 @@ pub fn merge_css_and_inline(
 
     // Layer inline `StyleSpecified` on top: inline style ALWAYS wins over CSS stylesheets!
     if !inline.is_empty() {
+        // Resolve inline `currentColor` against the element's final computed `color`:
+        // - If inline sets `StyleKey::Color` (explicit or `currentColor`), resolve against
+        //   `parent_inherited.color` (so `color: currentColor` inherits from parent per CSS Color 4).
+        // - Otherwise, resolve against `out.inherited.color` (the cascaded CSS color).
+        let color_base = if inline.get(StyleKey::Color).is_some() {
+            parent_inherited.color
+        } else {
+            out.inherited.color
+        };
         let inline_resolved = StyleComputed::resolve(
             tag,
             inline,
-            parent_inherited,
+            InheritedStyle {
+                color: color_base,
+                ..parent_inherited
+            },
             viewport_w,
             viewport_h,
             root_font_size,
         );
         apply_inline_overrides(&mut out, &inline_resolved, inline);
+        if out.inherited.color != rgba_to_argb(css.color) {
+            super::inherit::re_resolve_css_current_color(&mut out, css, inline);
+        }
         if inline.get(StyleKey::FontSize).is_some() && inline.get(StyleKey::LineHeight).is_none() {
             if let CssLineHeight::Factor(f) = css.line_height {
                 out.inherited.line_height =

@@ -31,7 +31,7 @@ impl Doc {
         // forcing DIRTY_STYLE so an immediately following `set_text` can push both color and text
         // in one direct host call with zero tree commit (and if no `set_text` follows, DIRTY_TEXT
         // still flushes on commit).
-        if unit != crate::style_keys::UNIT_UNSET
+        if unit == crate::style_keys::UNIT_POINT
             && key == StyleKey::Color
             && !(*node).is_root
             && !(*node).view.is_null()
@@ -39,6 +39,7 @@ impl Doc {
             && (*node).effective_view_kind() == VIEW_KIND_TEXT
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
             && (*node).applied.text_applied
+            && !crate::css_bridge::node_uses_current_color(&*node)
         {
             (*node).computed.inherited.color = value as u32;
             mark_dirty(node, DIRTY_TEXT);
@@ -46,7 +47,7 @@ impl Doc {
         }
         // Direct lineColor fast path for live `<Chart>` nodes: update computed line_color without
         // DIRTY_STYLE so `set_custom_floats` can flush points + new color directly in one host call.
-        if unit != crate::style_keys::UNIT_UNSET
+        if unit == crate::style_keys::UNIT_POINT
             && key == StyleKey::LineColor
             && !(*node).is_root
             && !(*node).view.is_null()
@@ -58,7 +59,7 @@ impl Doc {
         }
         // Direct background-color fast path for live views (e.g. avatar/badge recycling in lists):
         // update computed.background_color + push AppliedVisual directly with zero DIRTY_STYLE or tree commit.
-        if unit != crate::style_keys::UNIT_UNSET
+        if unit == crate::style_keys::UNIT_POINT
             && key == StyleKey::BackgroundColor
             && !(*node).is_root
             && !(*node).view.is_null()

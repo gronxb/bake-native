@@ -33,6 +33,11 @@ test('formats colors, enums, units, params, and byte sizes', () => {
     formatStyleValue({ name: 'backgroundColor', unit: UNIT_POINT, unitName: 'pt', value: 0xff112233 }),
     '#112233',
   );
+  assert.equal(
+    formatStyleValue({ name: 'backgroundColor', unit: UNIT_AUTO, unitName: 'auto', value: 0 }),
+    'currentColor',
+  );
+  assert.equal(formatStyleValue({ name: 'borderColor', unit: UNIT_AUTO, unitName: 'auto', value: 0 }), 'currentColor');
   assert.equal(formatStyleValue({ name: 'flexDirection', unit: UNIT_POINT, unitName: 'pt', value: 1 }), 'column');
   assert.equal(formatStyleValue({ name: 'justifySelf', unit: UNIT_POINT, unitName: 'pt', value: 3 }), 'end');
   assert.equal(formatStyleValue({ name: 'justifySelf', unit: UNIT_POINT, unitName: 'pt', value: 10 }), 'left');

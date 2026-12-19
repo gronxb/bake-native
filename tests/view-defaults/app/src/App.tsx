@@ -35,6 +35,8 @@ export default function App() {
   const [maskRose, setMaskRose] = useState(false);
   const [showJustifySelf, setShowJustifySelf] = useState(false);
   const [dynamicEnd, setDynamicEnd] = useState(true);
+  const [showCurrentColor, setShowCurrentColor] = useState(false);
+  const [ccEmerald, setCcEmerald] = useState(false);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -167,6 +169,14 @@ export default function App() {
             }}
           >
             Justify-self
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowCurrentColor(true);
+            }}
+          >
+            CurrentColor
           </button>
         </div>
         {showKeepAll && (
@@ -301,6 +311,42 @@ export default function App() {
               Toggle justify-self
             </button>
             <span data-testid="justify-self-status">{dynamicEnd ? 'js:end' : 'js:start'}</span>
+          </div>
+        )}
+        {showCurrentColor && (
+          <div className="currentcolor-section">
+            <div className={ccEmerald ? 'cc-row cc-emerald' : 'cc-row cc-rose'} data-testid="cc-container">
+              <div data-testid="cc-inherited-bg" style={{ width: 48, height: 48, backgroundColor: 'currentColor' }} />
+              <div
+                data-testid="cc-own-inline-bg"
+                style={{ width: 48, height: 48, color: '#2563eb', backgroundColor: 'currentcolor' }}
+              />
+              <div
+                data-testid="cc-border-box"
+                style={{
+                  width: 48,
+                  height: 48,
+                  backgroundColor: '#ffffff',
+                  borderWidth: 8,
+                  borderStyle: 'solid',
+                  borderColor: 'currentColor',
+                }}
+              />
+              <div
+                className="cc-bg-override"
+                data-testid="cc-override-bg"
+                style={{ width: 48, height: 48, backgroundColor: 'CURRENTCOLOR' }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCcEmerald((v) => !v);
+              }}
+            >
+              Toggle currentColor
+            </button>
+            <span data-testid="currentcolor-status">{ccEmerald ? 'cc:emerald' : 'cc:rose'}</span>
           </div>
         )}
       </main>

@@ -505,6 +505,7 @@ impl Doc {
             );
             if let Some(c) = self.motion.initial_color(node) {
                 new_computed.inherited.color = c;
+                crate::css_bridge::apply_inline_current_color(&mut new_computed, &(*node).style, c);
             }
 
             new_computed.border_width_top = snap_border_width(new_computed.border_width_top, self.dpr);

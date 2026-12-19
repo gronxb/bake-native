@@ -59,3 +59,8 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
 .js-end { justify-self: end; background-color: #e11d48; }
 .js-auto-end { justify-self: end; background-color: #d97706; }
 .js-auto-inner { width: 50px; height: 20px; }
+.currentcolor-section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 48px; }
+.cc-row { display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 8px; background-color: #f3f4f6; }
+.cc-rose { color: #e11d48; }
+.cc-emerald { color: #059669; }
+.cc-bg-override { background-color: #d97706; }

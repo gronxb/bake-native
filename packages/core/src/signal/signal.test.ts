@@ -3545,3 +3545,77 @@ test('signal-driver forwards lowercase HTML tabindex identically to React tabInd
   assert.equal(session.getHandle(1).attrs.get('tabindex'), undefined, 'removed lowercase tabindex clears native attr');
   assert.equal(session.getHandle(2).attrs.get('tabIndex'), undefined, 'removed React tabIndex clears native attr');
 });
+
+test('encodePropsStyles encodes inline currentColor (case-insensitive) across all color properties and CSS strings', () => {
+  const autoEntry = { value: 0, unit: UNIT_AUTO };
+  const all = encodePropsStyles({
+    style: {
+      backgroundColor: 'currentColor',
+      borderColor: 'currentcolor',
+      borderTopColor: 'CURRENTCOLOR',
+      borderRightColor: '  CurrentColor  ',
+      borderBottomColor: 'currentColor',
+      borderLeftColor: 'currentColor',
+      outlineColor: 'currentColor',
+      shadowColor: 'currentColor',
+      color: 'currentColor',
+    },
+    lineColor: 'currentColor',
+  });
+  for (const k of [
+    'backgroundColor',
+    'borderColor',
+    'borderTopColor',
+    'borderRightColor',
+    'borderBottomColor',
+    'borderLeftColor',
+    'outlineColor',
+    'shadowColor',
+    'color',
+    'lineColor',
+  ]) {
+    assert.deepEqual(all.get(STYLE_KEY[k]), autoEntry, `expected ${k}: currentColor -> UNIT_AUTO`);
+  }
+
+  // `background` shorthand and inline CSS strings
+  const fromBg = encodePropsStyles({ style: { background: 'CURRENTCOLOR' } });
+  assert.deepEqual(fromBg.get(STYLE_KEY.backgroundColor), autoEntry);
+  assert.equal(encodeExtraInlineCss({ background: 'CURRENTCOLOR' }), '');
+
+  const fromStr = encodePropsStyles({
+    style: 'color: #e11d48; background-color: currentColor; border-color: currentcolor',
+  });
+  assert.deepEqual(fromStr.get(STYLE_KEY.color), { value: 0xffe11d48, unit: UNIT_POINT });
+  assert.deepEqual(fromStr.get(STYLE_KEY.backgroundColor), autoEntry);
+  assert.deepEqual(fromStr.get(STYLE_KEY.borderColor), autoEntry);
+
+  // `!important` still routes through extraCss (not encoded directly)
+  const importantStyle = { backgroundColor: 'currentColor !important' };
+  assert.equal(encodePropsStyles({ style: importantStyle }).has(STYLE_KEY.backgroundColor), false);
+  assert.equal(encodeExtraInlineCss(importantStyle), 'background-color:currentColor !important;');
+
+  // Invalid values fail closed (not encoded as currentColor)
+  const invalid = encodePropsStyles({ style: { backgroundColor: 'currentColor2', borderColor: 'not-a-color' } });
+  assert.equal(invalid.has(STYLE_KEY.backgroundColor), false);
+  assert.equal(invalid.has(STYLE_KEY.borderColor), false);
+});
+
+test('signal-driver updates inline backgroundColor between concrete color and currentColor', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  const elementFn = (id) => ({ id });
+  const apply = (...commands) => session.applyBatch({ commands }, root, elementFn);
+
+  apply(
+    { op: 'create', id: 1, type: 'div', props: { style: { backgroundColor: 'currentColor' } } },
+    { op: 'insert', id: 1, parent: null },
+  );
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.backgroundColor), { value: 0, unit: UNIT_AUTO });
+
+  apply({ op: 'update', id: 1, props: { style: { backgroundColor: '#2563eb' } } });
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.backgroundColor), { value: 0xff2563eb, unit: UNIT_POINT });
+
+  apply({ op: 'update', id: 1, props: { style: 'background-color: CURRENTCOLOR' } });
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.backgroundColor), { value: 0, unit: UNIT_AUTO });
+});

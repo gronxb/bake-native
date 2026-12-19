@@ -139,7 +139,7 @@ pub(crate) fn format_argb_hex(argb: u32) -> String {
 
 pub(crate) fn format_style_value(key: u16, unit: u8, value: f64) -> String {
     if unit == UNIT_AUTO {
-        return "auto".to_owned();
+        return if is_color_key(key) { "currentColor" } else { "auto" }.to_owned();
     }
     if is_color_key(key) {
         return format_argb_hex(value as u32);
@@ -321,6 +321,8 @@ mod tests {
     #[test]
     fn formats_style_values_by_key_and_unit() {
         assert_eq!(format_style_value(1, UNIT_AUTO, 0.0), "auto");
+        assert_eq!(format_style_value(50, UNIT_AUTO, 0.0), "currentColor");
+        assert_eq!(format_style_value(64, UNIT_AUTO, 0.0), "currentColor");
         assert_eq!(format_style_value(50, UNIT_POINT, 0xFFFF0000u32 as f64), "#ff0000");
         assert_eq!(format_style_value(1, UNIT_POINT, 16.0), "16px");
         assert_eq!(format_style_value(1, UNIT_PERCENT, 33.333), "33.33%");

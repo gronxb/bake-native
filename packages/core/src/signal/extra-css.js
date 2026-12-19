@@ -133,9 +133,9 @@ export function encodeExtraInlineCssWithDeps(style, deps) {
           !lower.includes('gradient') &&
           !lower.includes('url(') &&
           !CSS_FN_RE.test(lower) &&
-          deps.tryParseColor(v) !== null
+          (lower === 'currentcolor' || deps.tryParseColor(v) !== null)
         ) {
-          continue; // Solid color already encoded into STYLE_KEY.backgroundColor
+          continue; // Solid color or currentColor already encoded into STYLE_KEY.backgroundColor
         }
         extraCss += `background:${v};`;
       }

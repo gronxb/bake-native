@@ -495,8 +495,8 @@ impl StyleComputed {
         let u8_val = |k: StyleKey, def: u8| -> u8 {
             spec.get(k).map(|e| e.value as u8).unwrap_or(def)
         };
-        let u32_val = |k: StyleKey, def: u32| -> u32 {
-            spec.get(k).map(|e| e.value as u32).unwrap_or(def)
+        let color_val = |k: StyleKey, current: u32, def: u32| -> u32 {
+            spec.get(k).map(|e| if e.unit == UNIT_AUTO { current } else { e.value as u32 }).unwrap_or(def)
         };
 
         let root_scale = root_font_size / 16.0;
@@ -519,7 +519,7 @@ impl StyleComputed {
 
         let inherited = InheritedStyle {
             direction: u8_val(StyleKey::Direction, parent_inherited.direction),
-            color: u32_val(StyleKey::Color, parent_inherited.color),
+            color: color_val(StyleKey::Color, parent_inherited.color, parent_inherited.color),
             font_size,
             font_weight: num_px(StyleKey::FontWeight, font_size)
                 .map(|v| v as u16)
@@ -567,7 +567,7 @@ impl StyleComputed {
         };
         let base_r = radius_px(StyleKey::BorderRadius, font_size).unwrap_or(0.0);
         let base_bw = num_px(StyleKey::BorderWidth, font_size).unwrap_or(0.0);
-        let base_bc = u32_val(StyleKey::BorderColor, 0x00000000);
+        let base_bc = color_val(StyleKey::BorderColor, inherited.color, 0x00000000);
 
         let default_ov = if tag.is_scroll_or_list() { 2 } else { 0 };
         let base_ov = u8_val(StyleKey::Overflow, default_ov);
@@ -596,7 +596,7 @@ impl StyleComputed {
         };
 
         let elevation = num_px(StyleKey::Elevation, font_size).unwrap_or(0.0);
-        let shadow_color = u32_val(StyleKey::ShadowColor, if elevation > 0.0 { 0xff000000 } else { 0x00000000 });
+        let shadow_color = color_val(StyleKey::ShadowColor, inherited.color, if elevation > 0.0 { 0xff000000 } else { 0x00000000 });
         let shadow = ShadowSpec {
             color_argb: shadow_color,
             offset_x: num_px(StyleKey::ShadowOffsetX, font_size).unwrap_or(0.0),
@@ -693,7 +693,7 @@ impl StyleComputed {
             grid_row_start: num_px(StyleKey::GridRowStart, font_size).map(|v| v as i16).unwrap_or(0),
             grid_row_end: num_px(StyleKey::GridRowEnd, font_size).map(|v| v as i16).unwrap_or(0),
             grid_auto_flow: u8_val(StyleKey::GridAutoFlow, 0),
-            background_color: u32_val(StyleKey::BackgroundColor, 0x00000000),
+            background_color: color_val(StyleKey::BackgroundColor, inherited.color, 0x00000000),
             gradient: GradientSpec::default(),
             background_clip: 0,
             opacity: spec.get(StyleKey::Opacity).and_then(|e| match e.unit { UNIT_POINT => Some(e.value as f32), UNIT_PERCENT => Some(e.value as f32 * 0.01), _ => None }).filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0)).unwrap_or(1.0),
@@ -706,17 +706,17 @@ impl StyleComputed {
             border_width_right: num_px(StyleKey::BorderRightWidth, font_size).unwrap_or(base_bw),
             border_width_bottom: num_px(StyleKey::BorderBottomWidth, font_size).unwrap_or(base_bw),
             border_width_left: num_px(StyleKey::BorderLeftWidth, font_size).unwrap_or(base_bw),
-            border_color_top: u32_val(StyleKey::BorderTopColor, base_bc),
-            border_color_right: u32_val(StyleKey::BorderRightColor, base_bc),
-            border_color_bottom: u32_val(StyleKey::BorderBottomColor, base_bc),
-            border_color_left: u32_val(StyleKey::BorderLeftColor, base_bc),
+            border_color_top: color_val(StyleKey::BorderTopColor, inherited.color, base_bc),
+            border_color_right: color_val(StyleKey::BorderRightColor, inherited.color, base_bc),
+            border_color_bottom: color_val(StyleKey::BorderBottomColor, inherited.color, base_bc),
+            border_color_left: color_val(StyleKey::BorderLeftColor, inherited.color, base_bc),
             border_style: u8_val(StyleKey::BorderStyle, 0),
             border_is_ring: false,
             ring_width: 0.0,
             ring_color: 0,
             clip_path_empty: false,
             outline_width: num_px(StyleKey::OutlineWidth, font_size).unwrap_or(0.0),
-            outline_color: u32_val(StyleKey::OutlineColor, 0x00000000),
+            outline_color: color_val(StyleKey::OutlineColor, inherited.color, 0x00000000),
             outline_offset: num_px(StyleKey::OutlineOffset, font_size).unwrap_or(0.0),
             shadow,
             filter_blur: num_px(StyleKey::FilterBlur, font_size).unwrap_or(0.0),
@@ -741,7 +741,7 @@ impl StyleComputed {
             number_of_lines: num_px(StyleKey::NumberOfLines, font_size)
                 .map(|v| v.max(0.0) as u8)
                 .unwrap_or(0),
-            line_color: u32_val(StyleKey::LineColor, 0xff16a34a),
+            line_color: color_val(StyleKey::LineColor, inherited.color, 0xff16a34a),
             list_item_count: num_px(StyleKey::ListItemCount, font_size)
                 .map(|v| v.max(0.0) as u32)
                 .unwrap_or(0),

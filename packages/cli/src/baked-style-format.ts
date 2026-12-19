@@ -115,7 +115,7 @@ function formatNumber(n: number): string {
 }
 
 export function formatStyleValue(entry: Pick<BakedStyleEntry, 'name' | 'unit' | 'unitName' | 'value'>): string {
-  if (entry.unit === UNIT_AUTO) return 'auto';
+  if (entry.unit === UNIT_AUTO) return COLOR_STYLE_KEYS.has(entry.name) ? 'currentColor' : 'auto';
   if (COLOR_STYLE_KEYS.has(entry.name) && entry.unit === UNIT_POINT) {
     return formatArgbHex(entry.value);
   }
