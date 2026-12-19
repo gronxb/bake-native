@@ -3,7 +3,7 @@ use super::text_breaks::split_hard_breaks;
 use super::text_measure::node_font_families;
 use super::*;
 
-/// A font's vertical metrics as the host lays it out ([`HostCallbacks::font_metrics`]), in px.
+/// A font's vertical metrics as the host lays it out ([`DocHooks::font_metrics`]), in px.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HostFontMetrics {
     pub ascent: f32,
@@ -57,8 +57,8 @@ impl HostFontMetrics {
     }
 }
 
-impl HostCallbacks {
-    /// The host's metrics for the font at `font_size` / `weight` ([`HostCallbacks::font_metrics`]).
+impl DocHooks {
+    /// The host's metrics for the font at `font_size` / `weight` ([`DocHooks::font_metrics`]).
     pub(crate) fn query_font_metrics(
         &self,
         font_size: f32,
@@ -86,7 +86,7 @@ impl HostCallbacks {
     }
 
     /// `node`'s font metrics, consulting `styled_font_metrics` with the node's inherited CSS
-    /// `font-family` list before falling back to [`HostCallbacks::query_font_metrics`].
+    /// `font-family` list before falling back to [`DocHooks::query_font_metrics`].
     ///
     /// # Safety
     /// `node` and its ancestors must be live.
@@ -138,19 +138,19 @@ impl HostCallbacks {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// The host's metrics for the font at `font_size` / `weight` ([`HostCallbacks::font_metrics`]).
+    /// The host's metrics for the font at `font_size` / `weight` ([`DocHooks::font_metrics`]).
     pub fn font_metrics(&self, font_size: f32, weight: u16) -> Option<HostFontMetrics> {
-        self.hooks().query_font_metrics(font_size, weight)
+        self.hooks.query_font_metrics(font_size, weight)
     }
 
     /// `node`'s font metrics and the height of its line boxes (its `line-height`, or the
     /// font's `normal`). Consults [`Doc::styled_font_metrics`] with the node's CSS `font-family`
-    /// list before falling back to [`HostCallbacks::font_metrics`].
+    /// list before falling back to [`DocHooks::font_metrics`].
     ///
     /// # Safety
     /// `node` and its ancestors must be live.
     pub unsafe fn line_font(&self, node: *const Node) -> Option<(HostFontMetrics, f32)> {
-        self.hooks()
+        self.hooks
             .query_line_font(self.styled_font_metrics, node)
     }
 
@@ -164,22 +164,16 @@ impl<H: NativeHostConfig> Doc<H> {
         max_lines: u8,
         max_w: f32,
     ) -> (f32, f32) {
-        let hooks = self.hooks();
-        if let Some(measure_fn) = hooks.measure_text {
-            let mut out_w = 0.0f32;
-            let mut out_h = 0.0f32;
-            measure_fn(
-                hooks.ctx,
-                text.as_ptr(),
-                text.len(),
-                font_size,
-                weight,
-                max_lines,
-                max_w,
-                &mut out_w,
-                &mut out_h,
-            );
-            return (out_w, out_h);
+        if let Some(size) = self.hooks.measure(&bake_host::TextMeasureReq {
+            text_ptr: text.as_ptr(),
+            text_len: text.len(),
+            font_size,
+            weight,
+            max_lines,
+            max_width: max_w,
+            ..Default::default()
+        }) {
+            return (size.width, size.height);
         }
         let char_w = font_size * 0.6;
         let line_h = (font_size * 1.25).ceil();
@@ -221,7 +215,7 @@ impl<H: NativeHostConfig> Doc<H> {
             bake_css::parse_font_family_list(families.trim()),
         ) {
             if let Some((w, _)) = measure(
-                self.hooks().ctx,
+                self.hooks.ctx,
                 &families,
                 text,
                 font_size,

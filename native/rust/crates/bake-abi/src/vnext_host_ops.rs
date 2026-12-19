@@ -3,7 +3,7 @@
 use super::borrowed;
 use bake_core::{
     baked::{BakedError, load_baked_with_params},
-    doc::{CommitStats, HostCallbacks, VNextDoc},
+    doc::{CommitStats, DocHooks, VNextDoc},
     node::Node,
     style::AppliedBgImageSpec,
     style_keys::StyleKey,
@@ -31,12 +31,12 @@ pub unsafe extern "C" fn bake_vnext_doc_set_hooks(
     set_background_image: Option<BackgroundImage>,
 ) {
     if let Some(doc) = doc.as_mut() {
-        doc.set_hooks(HostCallbacks {
+        doc.set_hooks(DocHooks {
             ctx,
             font_metrics,
             on_motion_end,
             set_background_image,
-            ..Default::default()
+            measure_text: None,
         });
     }
 }

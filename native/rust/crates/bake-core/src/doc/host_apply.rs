@@ -309,7 +309,7 @@ impl<H: NativeHostConfig> Doc<H> {
                     .as_deref()
                     .and_then(extract_background_image);
                 if (*node).applied.background_image != bg_img {
-                    let hooks = self.hooks();
+                    let hooks = self.hooks;
                     if let Some(f) = hooks.set_background_image {
                         match &bg_img {
                             Some((url, spec)) => {

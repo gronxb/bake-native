@@ -86,9 +86,11 @@ impl BakeDesktopHost {
 
     fn new_doc(state: &SharedHostState, width: f32, height: f32, dpr: f32) -> Box<super::DesktopDoc> {
         let mut host = GpuiNativeHost::new();
-        super::DesktopFonts::install(state, &mut host);
+        let hooks = super::DesktopFonts::install(state, &mut host);
         host.attach_desktop(state.host_handle.clone());
         let mut doc = Doc::new_with_host(host, GpuiNativeHost::ROOT_ID);
+        // SAFETY: the host retains the font context at a stable address across font changes.
+        unsafe { doc.set_hooks(hooks) };
         doc.styled_measure = Some(gpui_styled_measure_text);
         doc.styled_font_metrics = Some(gpui_styled_font_metrics);
         doc.viewport_w = width;

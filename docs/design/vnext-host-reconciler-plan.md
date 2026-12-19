@@ -63,12 +63,12 @@ Supported properties follow W3C/WHATWG semantics (Chromium reference) with subse
 | Wave A | Generic zero-hop `bake-jsi` `JsiDocHandle` + 24-op `JsiDocOps` + `bake_vnext_jsi_runtime_new` + 3-host Hermes equivalence + all 13 core/JSI/services review fixes (`Doc::set_hooks`, `discard_unclaimed`, `CUSTOM_TYPE_*` 8–18) | `a20504c53`, `5abab1610`, `491a5cd6d` | Done (476 core + 45 JSI + 28 services + 35 ABI) |
 | Wave B1 | Live GPUI desktop host cutover onto `Doc<GpuiNativeHost>` + generic `BakeRuntime::new` + retained-scene paint adapter (`vnext_scene`) + all 9 critic fixes | `c000be31b`, `27fc1a06c` | Done (382/382 GPUI tests, all files ≤ 535L) |
 | Wave B2 | Live Android bootstrap cutover onto `Doc<AndroidHostBridge<JniAndroidSink>>` + generic Hermes + numeric `AndroidViewId` + all 10 review fixes (`CUSTOM_TYPE_*` 8–18, `-Xcheck:jni` clean) | `2cd172e07`, `b577cefe6`, `fa1ca8439` | Done (37/37 Rust Hermes + 502/502 JVM) |
-| Wave B3 | Live iOS UIKit root cutover onto `VNextDoc` + `BakeVNextUIKitHost` + Rust `PrefetchStore` + all 10 review fixes (`Doc::set_hooks`, `discard_unclaimed`, `CUSTOM_TYPE_*` 8–18, a11y, keyboard guard) | `4ff7712b7` | Mac mini re-verify & full `pnpm check` next (37/37 ABI Hermes) |
+| Wave B3 | Live iOS UIKit root cutover onto `VNextDoc` + `BakeVNextUIKitHost` + Rust `PrefetchStore` + all 10 review fixes (`Doc::set_hooks`, `discard_unclaimed`, `CUSTOM_TYPE_*` 8–18, a11y, keyboard guard) + Swift 6 fix | `4ff7712b7`, `42ff3df83`, `2ea8bcf55` | Mac mini PASS **345/345 iOS Sim + 131 macOS + 37 ABI** |
 | 4A | `@bake-native/react` RN Tier 1 (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, 0-hop `Animated` → `ViewRef`) + all 8 review fixes | `c5be6ba14`, `9c5198db7` | Done (55/55 + 176 React tests) |
 | 4B | W3C `VIEW_UA_DECLARATIONS` / `VIEW_COMPUTED_DEFAULTS` / `RN_VIEW_COMPAT_DEFAULTS` + live `primitives.css`/`primitives.js` W3C alignment + RN Tier 1 `rn-compat` virtual wrapper & 0-gap oracles (131/131 killed, RED→GREEN verified) | `1fd130f72`, `869a95bdb`, `3c5f981f8` | Done (0 gaps) |
 | 4C | Wire `reactNativeCompat: true` Vite bundler alias & fail-closed RN import plugin (`rnCompatPlugin`) | `374f0b695` | Done (13/13 tests + real CLI web build verified) |
 | 4D | CLI plain-object `reactNativeCompat` forwarding + `@bake-native/octane` 13-primitive alignment & W3C UA defaults | `edade1757`, `370f25c4b`, `a59fed639` | Done (60/60 tests, 0 AOT findings) |
-| 5 | Delete transitional `HostCallbacks` compat layer, prune ratchet entries, run 5-platform checks & benchmarks | pending | Queued |
+| 5 | Slim 5-field `DocHooks`, migrate `bake-wasm`/`bake_headless`/`GPUI` off `HostCallbacks` (`bake_headless.rs` 811→541L off ratchet, 1,002 Rust tests), close final 3 `pnpm check` stages (16/19 → 19/19) | pending | Phase 5A done; final 3 gate fixes next |
 
 ## Alternatives
 

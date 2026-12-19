@@ -99,7 +99,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let weight = n.computed.inherited.font_weight;
         let italic = n.computed.inherited.font_style != 0;
         let families = super::text_measure::node_font_families(n);
-        let one = self.hooks()
+        let one = self.hooks
             .query_node_font_metrics(self.styled_font_metrics, n)
             .map(|m| m.normal_line_height)
             .unwrap_or_else(|| self.measure_text_readonly("Ag", fs, weight, 1, f32::INFINITY).1);
@@ -139,7 +139,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if let Some(sm) = self.styled_measure {
                 if !families.is_empty() || fvn != 0 || n.computed.inherited.word_break != 0 {
                     if let Some(pair) = sm(
-                        self.hooks().ctx,
+                        self.hooks.ctx,
                         families,
                         s,
                         fs,

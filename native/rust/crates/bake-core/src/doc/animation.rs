@@ -133,7 +133,7 @@ impl<H: NativeHostConfig> Doc<H> {
             true
         };
 
-        let hooks = self.hooks();
+        let hooks = self.hooks;
         if let Some(cb) = hooks.on_motion_end {
             for c in &completions {
                 if !c.node.is_null() && !(*c.node).removed {

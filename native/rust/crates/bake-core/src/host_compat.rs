@@ -2,7 +2,7 @@
 use crate::{
     a11y::BakeA11yProps,
     controls::{ControlKind as LegacyKind, ControlState},
-    doc::HostCallbacks,
+    doc::{DocHooks, HostCallbacks, HostFontMetrics, StyledFontMetricsFn},
     host_values,
     node::Node,
     style::{AppliedImageSpec, AppliedTextMeta},
@@ -20,17 +20,6 @@ pub(crate) trait HostExtras: NativeHostConfig {
     #[inline]
     fn supports(&self, enabled: impl FnOnce(&HostCallbacks) -> bool) -> bool {
         self.legacy().is_none_or(enabled)
-    }
-
-    #[inline]
-    fn callbacks(&self) -> HostCallbacks {
-        if let Some(m) = self
-            .legacy_callbacks()
-            .and_then(|a| a.downcast_ref::<crate::doc::MeasurementCallbacks>())
-        {
-            return m.0;
-        }
-        self.legacy().copied().unwrap_or_default()
     }
 
     // Legacy hosts distinguish additional kinds such as textarea and native chrome.
@@ -88,7 +77,38 @@ pub(crate) trait HostExtras: NativeHostConfig {
 }
 impl<H: NativeHostConfig> HostExtras for H {}
 
+impl From<&HostCallbacks> for DocHooks {
+    fn from(host: &HostCallbacks) -> Self {
+        Self {
+            ctx: host.ctx,
+            measure_text: host.measure_text,
+            font_metrics: host.font_metrics,
+            on_motion_end: host.on_motion_end,
+            set_background_image: host.set_background_image,
+        }
+    }
+}
+
+// LayoutEnv still stores the C table. Only its baseline query needs a context and metrics.
+impl DocHooks {
+    pub(crate) fn layout_callbacks(&self) -> HostCallbacks {
+        HostCallbacks {
+            ctx: self.ctx,
+            font_metrics: self.font_metrics,
+            ..Default::default()
+        }
+    }
+}
+
 impl HostCallbacks {
+    pub(crate) unsafe fn query_line_font(
+        &self,
+        styled: Option<StyledFontMetricsFn>,
+        node: *const Node,
+    ) -> Option<(HostFontMetrics, f32)> {
+        DocHooks::from(self).query_line_font(styled, node)
+    }
+
     fn create_legacy(&self, vk: u32, custom: u32) -> *mut c_void {
         if vk == VIEW_KIND_CUSTOM && custom != 0 {
             if let Some(f) = self.create_custom_view {
@@ -331,23 +351,7 @@ impl NativeHostConfig for HostCallbacks {
         }
     }
     fn measure_text(&mut self, r: &TextMeasureReq) -> Size {
-        let mut size = Size::ZERO;
-        if let Some(f) = self.measure_text {
-            unsafe {
-                f(
-                    self.ctx,
-                    r.text_ptr,
-                    r.text_len,
-                    r.font_size,
-                    r.weight,
-                    r.max_lines,
-                    r.max_width,
-                    &mut size.width,
-                    &mut size.height,
-                )
-            }
-        }
-        size
+        DocHooks::from(&*self).measure(r).unwrap_or(Size::ZERO)
     }
     fn on_commit_end(&mut self) {}
     fn request_frame(&mut self) {}

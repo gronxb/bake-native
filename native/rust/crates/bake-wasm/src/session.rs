@@ -13,12 +13,12 @@ use crate::dto::{
     ViewportDto,
 };
 use crate::format::clean_f32;
-use crate::host::studio_host_callbacks;
+use crate::host::StudioHost;
 use crate::inspector::{assign_ids, build_tree_dto};
 use crate::paint::{sort_by_z, visit_paint, PaintInherit, PaintWalkState};
 
 pub struct StudioSession {
-    doc: Box<Doc>,
+    doc: Box<Doc<StudioHost>>,
     raw_bytes: Vec<u8>,
     header: Option<BakedHeader>,
     embedded_css: String,
@@ -32,7 +32,7 @@ pub struct StudioSession {
 impl StudioSession {
     pub fn new() -> Self {
         Self {
-            doc: Doc::new(studio_host_callbacks(), std::ptr::null_mut()),
+            doc: Doc::new_with_host(StudioHost, ()),
             raw_bytes: Vec::new(),
             header: None,
             embedded_css: String::new(),
@@ -49,13 +49,13 @@ impl StudioSession {
         bytes: &[u8],
         params_str: Option<&str>,
     ) -> Result<BakedHeader, BakedError> {
-        let mut next_doc = Doc::new(studio_host_callbacks(), std::ptr::null_mut());
+        let mut next_doc = Doc::new_with_host(StudioHost, ());
         let (effective_bytes, header) =
             match load_baked_with_params(&mut next_doc, bytes, None, params_str) {
                 Ok(header) => (std::borrow::Cow::Borrowed(bytes), header),
                 Err(BakedError::BadKindTable) => {
                     if let Some(upgraded) = try_upgrade_compat_kind_table(bytes) {
-                        next_doc = Doc::new(studio_host_callbacks(), std::ptr::null_mut());
+                        next_doc = Doc::new_with_host(StudioHost, ());
                         let header =
                             load_baked_with_params(&mut next_doc, &upgraded, None, params_str)?;
                         (std::borrow::Cow::Owned(upgraded), header)

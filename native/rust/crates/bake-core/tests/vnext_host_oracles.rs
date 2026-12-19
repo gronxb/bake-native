@@ -693,7 +693,7 @@ fn layout_resize_preserves_absolute_pivot_in_pixels() {
 
 #[test]
 fn c_vtable_uses_document_hooks_for_metrics_paint_and_motion() {
-    use bake_core::{doc::HostCallbacks, style::AppliedBgImageSpec};
+    use bake_core::{doc::DocHooks, style::AppliedBgImageSpec};
     use std::ffi::c_void;
 
     #[derive(Default)]
@@ -758,13 +758,12 @@ fn c_vtable_uses_document_hooks_for_metrics_paint_and_motion() {
         let mut recorded = MockHostConfig::new();
         recorded.with_c_vtable(|table| {
             let mut doc = VNextDoc::new_with_host(*table, MockHostConfig::ROOT_ID.0 as _);
-            doc.set_hooks(HostCallbacks {
+            doc.set_hooks(DocHooks {
                 ctx: std::ptr::from_mut(&mut trace).cast(),
                 font_metrics: Some(metrics),
                 measure_text: Some(measure),
                 set_background_image: Some(image),
                 on_motion_end: Some(end),
-                ..Default::default()
             });
             assert_eq!(doc.font_metrics(16., 400).unwrap().ascent, 12.);
             assert_eq!(trace.fonts, 1);
@@ -772,6 +771,10 @@ fn c_vtable_uses_document_hooks_for_metrics_paint_and_motion() {
                 assert_eq!(doc.measure_text_raw("probe", 16., 400, 1, 120.), (71., 18.));
             }
             assert_eq!(trace.measured, 1);
+            assert_eq!(doc.measure_font_text("", false, "probe", 16., 400), 71.);
+            doc.hooks_mut().measure_text = None;
+            assert_eq!(doc.measure_text_raw("probe", 16., 400, 1, 120.), (48., 20.));
+            assert_eq!(trace.measured, 2);
             let root = doc.root;
             let n = append(&mut doc, root, Tag::View);
             doc.set_attr(

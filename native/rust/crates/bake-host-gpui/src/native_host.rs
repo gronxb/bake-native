@@ -1,7 +1,7 @@
 //! Retained desktop target for `Doc<GpuiNativeHost>`. Paint borrows the live table,
 //! including GPU-only writes made between commits.
 use crate::host::DesktopFonts;
-use bake_core::doc::MeasurementCallbacks;
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -106,7 +106,7 @@ pub struct GpuiNativeHost {
     dirty_lists: HashSet<GpuiViewId>,
     commits: u64,
     created: u32,
-    measurement: Option<(Rc<DesktopFonts>, MeasurementCallbacks)>,
+    measurement: Option<Rc<RefCell<DesktopFonts>>>,
     desktop: Option<crate::host::DesktopHostHandle>,
     requests: Vec<DesktopRequest>,
     pub timers: TimerScheduler<u64>,
@@ -139,8 +139,16 @@ impl GpuiNativeHost {
         self.desktop = Some(handle);
     }
 
-    pub(crate) fn set_measurement(&mut self, fonts: Rc<DesktopFonts>, hooks: MeasurementCallbacks) {
-        self.measurement = Some((fonts, hooks));
+    // The document holds a pointer to the contents. Refresh between commits
+    // without moving the allocation when fonts or the text system change.
+    pub(crate) fn set_measurement(&mut self, fonts: DesktopFonts) -> &RefCell<DesktopFonts> {
+        match &mut self.measurement {
+            Some(current) => {
+                current.replace(fonts);
+                current
+            }
+            slot @ None => slot.insert(Rc::new(RefCell::new(fonts))),
+        }
     }
 
     pub fn views_created(&self) -> u32 {
@@ -249,11 +257,6 @@ impl NativeHostConfig for GpuiNativeHost {
 
     fn view_from_raw(raw: *mut c_void) -> Self::View {
         GpuiViewId(raw.addr())
-    }
-
-    fn legacy_callbacks(&self) -> Option<&dyn std::any::Any> {
-        let (_, hooks) = self.measurement.as_ref()?;
-        Some(hooks)
     }
 
     fn null_view() -> Self::View {
@@ -443,10 +446,10 @@ impl NativeHostConfig for GpuiNativeHost {
     }
 
     fn measure_text(&mut self, req: &TextMeasureReq) -> Size {
-        if let Some((fonts, _)) = &self.measurement {
+        if let Some(fonts) = &self.measurement {
             // SAFETY: Doc lends the text for this call.
             return DesktopFonts::measure(
-                Some(fonts),
+                Some(&fonts.borrow()),
                 unsafe { req.text_str() },
                 req.font_size,
                 req.weight,

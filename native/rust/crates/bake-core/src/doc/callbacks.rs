@@ -170,9 +170,54 @@ pub type StyledMeasureFn =
 pub type StyledFontMetricsFn =
     unsafe fn(*mut c_void, &[String], f32, u16, bool) -> Option<HostFontMetrics>;
 
-/// Transitional measurement/lifecycle callback table for vNext `NativeHostConfig` hosts.
-/// Returning this wrapper from `NativeHostConfig::legacy_callbacks()` supplies `ctx`,
-/// `font_metrics`, `on_motion_end`, and styled-measurement hooks without opting into
-/// legacy `HostCallbacks` view creation or pointer-based event IDs.
-#[derive(Copy, Clone, Default)]
-pub struct MeasurementCallbacks(pub HostCallbacks);
+/// Optional document services independent of native view and event dispatch.
+/// The context is also shared by styled measurement and canvas presentation.
+#[derive(Clone, Copy, Default)]
+pub struct DocHooks {
+    pub ctx: *mut c_void,
+    pub set_background_image: Option<
+        unsafe extern "C" fn(
+            ctx: *mut c_void,
+            view: *mut c_void,
+            url: *const u8,
+            url_len: usize,
+            spec: *const AppliedBgImageSpec,
+        ),
+    >,
+    pub on_motion_end: Option<
+        unsafe extern "C" fn(
+            ctx: *mut c_void,
+            node: *mut Node,
+            is_animation: u8,
+            name: *const u8,
+            name_len: usize,
+            elapsed_ms: f64,
+        ),
+    >,
+    /// Optional: the font `measure_text` lays text out in at `font_size` / `weight`: its ascent
+    /// and descent (positive, below the baseline), rounded to device px as Blink rounds them, and
+    /// its `line-height: normal`. Returns 1 when it wrote them. Used for text baselines.
+    pub font_metrics: Option<
+        unsafe extern "C" fn(
+            ctx: *mut c_void,
+            font_size: f32,
+            weight: u16,
+            out_ascent: *mut f32,
+            out_descent: *mut f32,
+            out_normal_line_height: *mut f32,
+        ) -> u8,
+    >,
+    pub measure_text: Option<
+        unsafe extern "C" fn(
+            ctx: *mut c_void,
+            utf8: *const u8,
+            len: usize,
+            font_size: f32,
+            weight: u16,
+            max_lines: u8,
+            max_w: f32,
+            out_w: *mut f32,
+            out_h: *mut f32,
+        ),
+    >,
+}

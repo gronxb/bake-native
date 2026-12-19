@@ -196,13 +196,14 @@ pub unsafe extern "C" fn studio_get_error_len(session: *const StudioSession) -> 
 mod tests {
     use super::*;
     use bake_core::baked::{encode_baked_from_doc, load_baked_with_params};
-    use bake_core::doc::{Doc, HostCallbacks};
+    use crate::host::StudioHost;
+    use bake_core::doc::Doc;
     use bake_core::style_keys::{StyleKey, UNIT_POINT};
     use bake_core::tags::Tag;
 
     #[test]
     fn loads_baked_runs_layout_and_serializes_paint_scene() {
-        let mut src = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut src = Doc::new_with_host(StudioHost, ());
         unsafe {
             let root = src.root;
             let card = src.create_baked_node(Tag::Div);
@@ -265,7 +266,7 @@ mod tests {
 
     #[test]
     fn upgrades_append_only_v2_kind_table_and_rejects_v3_tags_in_v2() {
-        let mut src = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut src = Doc::new_with_host(StudioHost, ());
         unsafe {
             let card = src.create_baked_node(Tag::Div);
             src.insert_node(src.root, card, std::ptr::null_mut());
@@ -275,7 +276,7 @@ mod tests {
         v2_bytes[14..16].copy_from_slice(&2u16.to_le_bytes());
 
         // Strict bake-core still fails closed on kind table mismatch.
-        let mut strict_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut strict_doc = Doc::new_with_host(StudioHost, ());
         assert_eq!(
             load_baked_with_params(&mut strict_doc, &v2_bytes, None, None).unwrap_err(),
             BakedError::BadKindTable
@@ -289,7 +290,7 @@ mod tests {
         assert_eq!(header.node_count, 1);
 
         // Forged v2 buffer carrying v3 tag Legend (70) must still be rejected.
-        let mut src_legend = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut src_legend = Doc::new_with_host(StudioHost, ());
         unsafe {
             let legend = src_legend.create_baked_node(Tag::Legend);
             src_legend.insert_node(src_legend.root, legend, std::ptr::null_mut());
@@ -343,7 +344,7 @@ mod tests {
             let path = samples_dir.join(rel);
             let bytes = std::fs::read(&path)
                 .unwrap_or_else(|e| panic!("missing studio sample {}: {e}", path.display()));
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(StudioHost, ());
             let header = load_baked_with_params(&mut doc, &bytes, None, None).unwrap_or_else(|e| {
                 panic!(
                     "committed studio sample {} failed strict bake-core load ({e:?}); regenerate with `node docs/scripts/build-studio-wasm.ts`",

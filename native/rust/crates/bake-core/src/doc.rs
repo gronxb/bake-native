@@ -33,7 +33,7 @@ mod transitions;
 mod tree;
 
 pub use callbacks::{
-    CanvasPresenter, HostCallbacks, MeasurementCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+    CanvasPresenter, DocHooks, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
 };
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
@@ -46,6 +46,8 @@ use text::{
 };
 
 use std::ffi::c_void;
+// Allow document consumers to implement the same host contract as the engine.
+pub use bake_host;
 use bake_host::NativeHostConfig;
 use crate::host_compat::HostExtras;
 use crate::host_values;
@@ -117,7 +119,7 @@ pub type VNextDoc = Doc<bake_host::CHostVTable>;
 pub struct Doc<H: NativeHostConfig = HostCallbacks> {
     pub present_canvas: Option<CanvasPresenter>,
     pub host: H,
-    hooks: Option<Box<HostCallbacks>>,
+    hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
     pub layout_runs: u64,
     pub styled_measure: Option<StyledMeasureFn>,
@@ -174,8 +176,8 @@ impl<H: NativeHostConfig> Doc<H> {
         let mut doc = Box::new(Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
             layout_runs: 0,
+            hooks: host.legacy().map(DocHooks::from).unwrap_or_default(),
             host,
-            hooks: None,
             styled_measure: None,
             styled_font_metrics: None,
             present_canvas: None,
@@ -216,23 +218,26 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     /// Install document callbacks without changing native view or event dispatch.
-    /// This table and its context replace the host's optional callback table together.
     ///
     /// # Safety
     /// Install between commits. Keep the context alive for all callbacks, including
     /// styled font measurement and canvas presentation, until replacement or drop.
-    pub unsafe fn set_hooks(&mut self, hooks: HostCallbacks) {
-        self.hooks = Some(Box::new(hooks));
+    pub unsafe fn set_hooks(&mut self, hooks: DocHooks) {
+        *self.hooks_mut() = hooks;
+    }
+
+    /// Invalidate results that may depend on the hooks before editing them.
+    ///
+    /// # Safety
+    /// The updated hooks must satisfy the same lifetime rules as [`Doc::set_hooks`].
+    pub unsafe fn hooks_mut(&mut self) -> &mut DocHooks {
         self.invalidate_font_metrics();
         for &node in &self.nodes {
             if !(*node).removed && (*node).applied.background_image.take().is_some() {
                 mark_dirty(node, DIRTY_IMAGE);
             }
         }
-    }
-
-    fn hooks(&self) -> HostCallbacks {
-        self.hooks.as_deref().copied().unwrap_or_else(|| self.host.callbacks())
+        &mut self.hooks
     }
 
     pub fn layout_dirty(&self) -> bool {

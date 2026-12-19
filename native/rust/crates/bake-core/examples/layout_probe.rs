@@ -4,7 +4,8 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use bake_core::doc::{Doc, HostCallbacks};
+use bake_core::doc::Doc;
+use bake_host::MockHostConfig;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 use serde_json::{Value, json};
@@ -31,7 +32,7 @@ fn tag_from_name(name: &str) -> Tag {
 }
 
 unsafe fn build_node(
-    doc: &mut Doc,
+    doc: &mut Doc<MockHostConfig>,
     parent: *mut Node,
     v: &Value,
     path: &str,
@@ -82,7 +83,7 @@ fn main() {
 
         let mut key_paths = BTreeMap::new();
         let dump = unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
             doc.dpr = 1.0;
             doc.load_stylesheet(css);
             let root = doc.root;

@@ -93,7 +93,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 if let (Some(frame), Some(present)) = (&custom.canvas, self.present_canvas) {
                     if dirty & DIRTY_CUSTOM != 0 || !(*node).applied.custom_payload_applied {
                         present(
-                            self.hooks().ctx,
+                            self.hooks.ctx,
                             view,
                             frame.width,
                             frame.height,

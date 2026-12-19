@@ -3,7 +3,6 @@ use super::*;
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn run_layout(&mut self, w: f32, h: f32) {
         let root = self.root;
-        let host = self.hooks();
         let dpr = if self.dpr > 0.0 && self.dpr.is_finite() {
             self.dpr
         } else {
@@ -15,7 +14,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let styled = self.styled_measure;
         let fonts = self.styled_font_metrics;
         self.layout.set_env(crate::layout::LayoutEnv {
-            host,
+            host: self.hooks.layout_callbacks(),
             styled_font_metrics: self.styled_font_metrics,
             dpr: self.dpr,
             external_header: self.external_header,
@@ -28,7 +27,7 @@ impl<H: NativeHostConfig> Doc<H> {
         {
             let mut measure_node = text_measure::measurer(
                 measurement::Measurement {
-                    hooks: self.hooks.as_deref(),
+                    hooks: self.hooks,
                     host: &mut self.host,
                     cache: &mut self.text_cache,
                     dpr,
@@ -52,7 +51,7 @@ impl<H: NativeHostConfig> Doc<H> {
             {
                 let mut measure_node = text_measure::measurer(
                     measurement::Measurement {
-                        hooks: self.hooks.as_deref(),
+                        hooks: self.hooks,
                         host: &mut self.host,
                         cache: &mut self.text_cache,
                         dpr,
@@ -108,7 +107,7 @@ impl<H: NativeHostConfig> Doc<H> {
         items.dedup();
         let mut measure_node = text_measure::measurer(
             measurement::Measurement {
-                hooks: self.hooks.as_deref(),
+                hooks: self.hooks,
                 host: &mut self.host,
                 cache: &mut self.text_cache,
                 dpr,

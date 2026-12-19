@@ -1,7 +1,7 @@
 //! The retained host owns the font context read by core's measurement hooks.
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::text::{estimate_text_width, wrap_text_lines, wrap_text_lines_styled};
-use bake_core::doc::{HostCallbacks, MeasurementCallbacks};
+use bake_core::doc::DocHooks;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -19,20 +19,22 @@ pub(crate) struct DesktopFonts {
 }
 
 impl DesktopFonts {
-    pub(super) fn install(state: &SharedHostState, host: &mut crate::native_host::GpuiNativeHost) {
-        let fonts = Rc::new(Self {
+    pub(super) fn install(
+        state: &SharedHostState,
+        host: &mut crate::native_host::GpuiNativeHost,
+    ) -> DocHooks {
+        let fonts = host.set_measurement(Self {
             text_system: state.text_system.clone(),
             default_font_family: state.default_font_family.clone(),
             single_face_font: state.single_face_font,
             app_fonts: state.app_fonts.clone(),
         });
-        let callbacks = MeasurementCallbacks(HostCallbacks {
-            ctx: Rc::as_ptr(&fonts).cast_mut().cast(),
+        DocHooks {
+            ctx: fonts.as_ptr().cast(),
             measure_text: Some(gpui_measure_text),
             font_metrics: Some(gpui_font_metrics),
             ..Default::default()
-        });
-        host.set_measurement(fonts, callbacks);
+        }
     }
 }
 
@@ -328,5 +330,24 @@ impl DesktopFonts {
             widest
         };
         Size::new(capped_w.ceil(), lines.len().max(1) as f32 * line_h)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_host::GpuiNativeHost;
+
+    #[test]
+    fn existing_document_hooks_see_refreshed_fonts() {
+        let mut state = SharedHostState::default();
+        let mut host = GpuiNativeHost::new();
+        let hooks = DesktopFonts::install(&state, &mut host);
+        state.default_font_family = Some(SharedString::from("Updated"));
+        let updated = DesktopFonts::install(&state, &mut host);
+        assert_eq!(hooks.ctx, updated.ctx);
+        // SAFETY: the host still owns the context and no update is in progress.
+        let fonts = unsafe { &*hooks.ctx.cast::<DesktopFonts>() };
+        assert_eq!(fonts.default_font_family, state.default_font_family);
     }
 }

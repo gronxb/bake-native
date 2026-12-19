@@ -16,7 +16,6 @@
   "native/rust/crates/bake-host-gpui/src/plugin.rs": 818,
   "native/rust/crates/bake-host-gpui/src/virtual_list.rs": 878,
   "native/rust/crates/bake-host-gpui/src/window.rs": 1062,
-  "native/rust/crates/bake-jsi/src/bin/bake_headless.rs": 811,
   "native/rust/crates/bake-svg/src/boxes.rs": 990,
   "native/rust/crates/bake-text-windows/src/backend.rs": 837,
   "native/rust/crates/bake-text/src/inline.rs": 913,

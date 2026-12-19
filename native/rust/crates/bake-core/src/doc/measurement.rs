@@ -5,18 +5,36 @@ use bake_services::{MeasuredSize, TextMeasureCache, text_cache::TextMeasureKeyRe
 
 pub(super) struct Measurement<'a, H> {
     pub host: &'a mut H,
-    pub hooks: Option<&'a HostCallbacks>,
+    pub hooks: DocHooks,
     pub cache: &'a mut TextMeasureCache,
     pub dpr: f32,
 }
 
-impl<H: NativeHostConfig> Measurement<'_, H> {
-    pub fn callbacks(&self) -> HostCallbacks {
-        self.hooks.copied().unwrap_or_else(|| self.host.callbacks())
+impl DocHooks {
+    pub(crate) fn measure(&self, req: &bake_host::TextMeasureReq) -> Option<bake_host::Size> {
+        let measure = self.measure_text?;
+        let mut size = bake_host::Size::ZERO;
+        // SAFETY: the caller lends the request buffers and set_hooks requires a live context.
+        unsafe {
+            measure(
+                self.ctx,
+                req.text_ptr,
+                req.text_len,
+                req.font_size,
+                req.weight,
+                req.max_lines,
+                req.max_width,
+                &mut size.width,
+                &mut size.height,
+            );
+        }
+        Some(size)
     }
+}
 
+impl<H: NativeHostConfig> Measurement<'_, H> {
     pub fn available(&self) -> bool {
-        self.hooks.is_some_and(|h| h.measure_text.is_some()) || self.host.supports_measure_text()
+        self.hooks.measure_text.is_some() || self.host.supports_measure_text()
     }
 
     pub fn measure(
@@ -66,12 +84,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             self.dpr,
         );
         let size = self.cache.get_or_measure_ref(key, || {
-            let s =
-                if let Some(mut hooks) = self.hooks.copied().filter(|h| h.measure_text.is_some()) {
-                    NativeHostConfig::measure_text(&mut hooks, req)
-                } else {
-                    self.host.measure_text(req)
-                };
+            let s = self.hooks.measure(req).unwrap_or_else(|| self.host.measure_text(req));
             MeasuredSize {
                 width: s.width,
                 height: s.height,
@@ -109,7 +122,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             return Some((s.width, s.height));
         }
         let (w, h) = callback(
-            self.callbacks().ctx,
+            self.hooks.ctx,
             families,
             text,
             i.font_size,
@@ -134,7 +147,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) fn measurement(&mut self) -> Measurement<'_, H> {
         Measurement {
-            hooks: self.hooks.as_deref(),
+            hooks: self.hooks,
             host: &mut self.host,
             cache: &mut self.text_cache,
             dpr: self.dpr,
@@ -188,7 +201,7 @@ mod tests {
         let mut host = MockHostConfig::new();
         let mut cache = TextMeasureCache::new(8);
         let mut m = Measurement {
-            hooks: None,
+            hooks: DocHooks::default(),
             host: &mut host,
             cache: &mut cache,
             dpr: 1.,
