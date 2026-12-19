@@ -40,7 +40,8 @@ All five targets (`bake-css`, `style.js`, Web `.bn-view` UA stylesheet) consume 
 | 1B-2 | Remove 20 HTML/IFC/table/fieldset/picker/offset-metrics modules, shrink `tags.rs` to 14 primitives, sync `bake-css/src/support.rs` and `native-support.json`, remove CSS WPT/Chromium diff suites | `c233f4806` (`AGENTS.md`) | Approved (2026-12-19); queued behind 1B-1 review fixes |
 | 2 | `bake-host-gpui` `bake-services::PrefetchStore` migration + static `impl NativeHostConfig` adapter + Web DOM adapter | pending | In progress (2A GPUI Codex 6.3 Astra) |
 | 3 | iOS UIKit (`CHostVTable`, drop `apple_extras`) + Android Views (JNI batch + `RecyclerView`); Mac mini `4127b76d-0bec-414b-8189-66a29380afa7` for Apple builds | pending | Queued |
-| 4 | `@bake-native/react` RN Tier 1 drop-in (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, 0-hop `Animated`, `reactNativeCompat`) + `@bake-native/octane` sync | pending | In progress (4A React Tier 1 Codex 6.3 Astra) |
+| 4A | `@bake-native/react` RN Tier 1 (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, 0-hop `Animated` → `ViewRef`) | `c5be6ba14` | Done (176/176 React tests; adversarial review running) |
+| 4B | Single-source Lynx/RN `VIEW_DEFAULTS` + Web `.bn-view` + RN Tier 1 `reactNativeCompat` fail-closed + 0-gap oracles + Octane sync | pending | In progress (Codex 6.3 Astra) |
 | 5 | Delete transitional `HostCallbacks` compat layer, prune ratchet entries, run 5-platform checks & benchmarks | pending | Queued |
 
 ## Alternatives
