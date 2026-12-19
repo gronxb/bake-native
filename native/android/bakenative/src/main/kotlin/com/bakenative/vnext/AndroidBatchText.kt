@@ -27,7 +27,7 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
         first.lineHeight, first.letterSpacing, top, right, bottom, left,
     )
     if (view !is BakeText) return
-    view.applyTextExtras(first.fontFamily, FONT_SYNTHESIS_ALL, "")
+    view.applyRunFamily(first.fontFamily)
     if (!mixed) return
     val styled = SpannableString(value)
     var start = 0

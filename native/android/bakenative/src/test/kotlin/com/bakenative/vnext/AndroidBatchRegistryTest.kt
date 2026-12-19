@@ -72,6 +72,54 @@ class AndroidBatchRegistryTest {
     }
 
     @Test
+    fun resetRetiresGenerationalBindingsAndAllowsFirstViewIdAgain() {
+        val id = 0x1_00000002L
+        val nodeId = 0x3_00000007L
+        assertSame(root, host.resolveView(1))
+        host.flushCommitBatch(
+            byteArrayOf(1, 3, 16),
+            intArrayOf(2, 1, 0, 0, 1, 0, 2, 1, 0, 2, 1, 7, 3, 1),
+            floatArrayOf(), emptyArray(),
+        )
+        val old = root.getChildAt(0)
+        assertSame(old, host.resolveView(id))
+        assertEquals(id, host.batchRegistry.idOf(old))
+        assertEquals(nodeId, host.handlerBinding(nodeId)?.nodePtr)
+        host.batchRegistry.reset()
+        assertNull(host.resolveView(id))
+        assertNull(host.batchRegistry.idOf(old))
+        assertNull(host.handlerBinding(nodeId))
+        assertEquals(0, root.childCount)
+        host.flushCommitBatch(byteArrayOf(1), intArrayOf(2, 1, 0, 0), floatArrayOf(), emptyArray())
+        assertNotSame(old, host.resolveView(id))
+    }
+
+    @Test
+    fun contentUpdatesKeepCssTextExtras() {
+        host.flushCommitBatch(byteArrayOf(1), intArrayOf(2, 0, 1, 0), floatArrayOf(), emptyArray())
+        val text = host.resolveView(2) as BakeText
+        text.applyTextExtras("serif", 3, "", 0, 3f)
+        host.flushCommitBatch(
+            byteArrayOf(8), intArrayOf(2, 0, 1, 1, 0, 0, 0, 0, -1, 400, 0, 0),
+            floatArrayOf(0f, 0f, 0f, 0f, 16f, 0f, 20f), arrayOf("updated", "sans-serif"),
+        )
+        assertEquals("updated", text.textValue)
+        assertEquals(3f, text.underlineOffsetDp, 0f)
+    }
+
+    @Test
+    fun moduleServiceDeliversStructuredArgumentsAndSettlesOnce() {
+        var received: List<Any?>? = null
+        val settled = mutableListOf<Triple<Long, Boolean, Any?>>()
+        host.registerModule("Host") { _, args -> received = args; "done" }
+        host.onSettlePromise = { id, ok, value -> settled.add(Triple(id, ok, value)) }
+        host.invokeModuleJson(13, "Host", "record", """[true,null,{"count":2}]""")
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(listOf(true, null, mapOf("count" to 2.0)), received)
+        assertEquals(listOf(Triple(13L, true, "done")), settled)
+    }
+
+    @Test
     fun invalidWireAndWrongListTargetsRestoreCommitState() {
         host.flushCommitBatch(byteArrayOf(1), intArrayOf(2, 0, 0, 0), floatArrayOf(), emptyArray())
         assertThrows(IllegalArgumentException::class.java) {

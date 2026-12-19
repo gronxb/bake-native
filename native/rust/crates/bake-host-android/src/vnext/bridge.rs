@@ -22,6 +22,8 @@ impl AndroidViewId {
 pub trait AndroidFlushSink {
     /// Make one flushCommitBatch(ops, ints, floats, strings) call.
     fn flush_batch(&mut self, batch: &PackedCommitBatch);
+    /// Invalidate host-local resources without a JNI round trip.
+    fn forget_view(&mut self, _view: AndroidViewId) {}
     fn set_transform_direct(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32);
     fn set_opacity_direct(&mut self, view: AndroidViewId, opacity: f32);
     fn measure_text(&mut self, req: &TextMeasureReq) -> Size;
@@ -100,6 +102,7 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     }
 
     fn release_view(&mut self, view: AndroidViewId) {
+        self.sink.forget_view(view);
         self.batch.begin(tag::RELEASE_VIEW, view);
     }
 

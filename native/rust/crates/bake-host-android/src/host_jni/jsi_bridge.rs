@@ -5,15 +5,13 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use bake_core::doc::CommitStats;
 use bake_jsi::{BakeJsiValueRaw, JsiEnvC, JsiValue};
 use jni::JNIEnv;
-use jni::objects::{JByteArray, JObject, JObjectArray, JString, JValue, JValueOwned};
+use jni::objects::{JByteArray, JObject, JObjectArray, JValue, JValueOwned};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jint, jlong};
 
-use super::encode::{
-    MAX_JSI_CONVERSION_DEPTH, find_node_by_key, format_jsi_call_error, node_key_from_f64,
-    write_c_err_buf,
-};
-use super::instance::{AndroidDirectInstance, AndroidWakeTarget, view_obj};
+use super::encode::{find_node_by_key, format_jsi_call_error, node_key_from_f64, write_c_err_buf};
+use super::instance::{AndroidDirectInstance, AndroidWakeTarget};
+use super::jsi_values::{jobject_to_jsi_value, jsi_value_to_jobject};
 use super::methods::METHODS;
 
 pub(super) fn build_jsi_env(
@@ -99,7 +97,11 @@ unsafe extern "C" fn jsi_now_ms(ctx: *mut c_void) -> f64 {
     inst.start_time.elapsed().as_secs_f64() * 1000.0
 }
 
-pub(super) unsafe extern "C" fn jsi_console_log(ctx: *mut c_void, level: c_int, msg: *const c_char) {
+pub(super) unsafe extern "C" fn jsi_console_log(
+    ctx: *mut c_void,
+    level: c_int,
+    msg: *const c_char,
+) {
     let inst = &*(ctx as *const AndroidDirectInstance);
     let Some(mut env) = inst.env() else { return };
     let m = METHODS.get().unwrap();
@@ -235,254 +237,6 @@ unsafe extern "C" fn jsi_on_commit(ctx: *mut c_void, stats: CommitStats) {
     }
     let inst = &*(ctx as *const AndroidDirectInstance);
     crate::css_extras::sync_android_css_extras(inst);
-    if let Some(mut env) = inst.env() {
-        if let Some(m) = METHODS.get() {
-            let _ = env.call_method_unchecked(
-                inst.host_ref.as_obj(),
-                m.on_commit,
-                ReturnType::Primitive(Primitive::Void),
-                &[],
-            );
-        }
-    }
-}
-
-pub(super) fn jsi_value_to_jobject<'local>(
-    env: &mut JNIEnv<'local>,
-    val: &JsiValue,
-    depth: u32,
-) -> JObject<'local> {
-    if depth > MAX_JSI_CONVERSION_DEPTH {
-        return JObject::null();
-    }
-    match val {
-        JsiValue::Undefined | JsiValue::Null => JObject::null(),
-        JsiValue::Bool(b) => env
-            .call_static_method(
-                "java/lang/Boolean",
-                "valueOf",
-                "(Z)Ljava/lang/Boolean;",
-                &[JValue::Bool(if *b { JNI_TRUE } else { JNI_FALSE })],
-            )
-            .and_then(|v| v.l())
-            .unwrap_or_else(|_| JObject::null()),
-        JsiValue::Number(n) => env
-            .call_static_method(
-                "java/lang/Double",
-                "valueOf",
-                "(D)Ljava/lang/Double;",
-                &[JValue::Double(*n)],
-            )
-            .and_then(|v| v.l())
-            .unwrap_or_else(|_| JObject::null()),
-        JsiValue::String(s) => env
-            .new_string(s)
-            .map(JObject::from)
-            .unwrap_or_else(|_| JObject::null()),
-        JsiValue::Bytes(bytes) => env
-            .byte_array_from_slice(bytes)
-            .map(JObject::from)
-            .unwrap_or_else(|_| JObject::null()),
-        JsiValue::Array(items) => {
-            let Ok(list) = env.new_object(
-                "java/util/ArrayList",
-                "(I)V",
-                &[JValue::Int(items.len() as jint)],
-            ) else {
-                return JObject::null();
-            };
-            for item in items {
-                let elem = jsi_value_to_jobject(env, item, depth + 1);
-                let _ = env.call_method(
-                    &list,
-                    "add",
-                    "(Ljava/lang/Object;)Z",
-                    &[JValue::Object(&elem)],
-                );
-                let _ = env.delete_local_ref(elem);
-            }
-            list
-        }
-        JsiValue::Object(entries) => {
-            let Ok(map) = env.new_object(
-                "java/util/LinkedHashMap",
-                "(I)V",
-                &[JValue::Int(entries.len().max(1) as jint)],
-            ) else {
-                return JObject::null();
-            };
-            for (k, v) in entries {
-                let Ok(jk) = env.new_string(k) else { continue };
-                let jv = jsi_value_to_jobject(env, v, depth + 1);
-                let _ = env.call_method(
-                    &map,
-                    "put",
-                    "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
-                    &[JValue::Object(&jk), JValue::Object(&jv)],
-                );
-                let _ = env.delete_local_ref(jk);
-                let _ = env.delete_local_ref(jv);
-            }
-            map
-        }
-    }
-}
-
-pub(super) fn jobject_to_jsi_value<'local>(
-    env: &mut JNIEnv<'local>,
-    obj: &JObject<'local>,
-    depth: u32,
-) -> JsiValue {
-    if depth > MAX_JSI_CONVERSION_DEPTH || obj.is_null() {
-        return JsiValue::Null;
-    }
-    if env.is_instance_of(obj, "java/lang/String").unwrap_or(false) {
-        let jstr = unsafe { JString::from_raw(obj.as_raw()) };
-        let res = env
-            .get_string(&jstr)
-            .map(|s| JsiValue::String(s.into()))
-            .unwrap_or(JsiValue::Null);
-        std::mem::forget(jstr);
-        return res;
-    }
-    if env.is_instance_of(obj, "java/lang/Boolean").unwrap_or(false) {
-        let b = env
-            .call_method(obj, "booleanValue", "()Z", &[])
-            .and_then(|v| v.z())
-            .unwrap_or(false);
-        return JsiValue::Bool(b);
-    }
-    if env.is_instance_of(obj, "java/lang/Number").unwrap_or(false) {
-        let n = env
-            .call_method(obj, "doubleValue", "()D", &[])
-            .and_then(|v| v.d())
-            .unwrap_or(0.0);
-        return JsiValue::Number(n);
-    }
-    if env.is_instance_of(obj, "[B").unwrap_or(false) {
-        let barr = unsafe { JByteArray::from_raw(obj.as_raw()) };
-        let bytes = env.convert_byte_array(&barr).unwrap_or_default();
-        std::mem::forget(barr);
-        return JsiValue::Bytes(bytes);
-    }
-    if env.is_instance_of(obj, "java/util/List").unwrap_or(false) {
-        let size = env
-            .call_method(obj, "size", "()I", &[])
-            .and_then(|v| v.i())
-            .unwrap_or(0)
-            .max(0) as usize;
-        let mut items = Vec::with_capacity(size);
-        for i in 0..size {
-            if let Ok(elem) = env
-                .call_method(obj, "get", "(I)Ljava/lang/Object;", &[JValue::Int(i as jint)])
-                .and_then(|v| v.l())
-            {
-                items.push(jobject_to_jsi_value(env, &elem, depth + 1));
-                let _ = env.delete_local_ref(elem);
-            } else {
-                items.push(JsiValue::Null);
-            }
-        }
-        return JsiValue::Array(items);
-    }
-    if env
-        .is_instance_of(obj, "[Ljava/lang/Object;")
-        .unwrap_or(false)
-    {
-        let oarr = unsafe { JObjectArray::from_raw(obj.as_raw()) };
-        let len = env.get_array_length(&oarr).unwrap_or(0).max(0) as usize;
-        let mut items = Vec::with_capacity(len);
-        for i in 0..len {
-            if let Ok(elem) = env.get_object_array_element(&oarr, i as jint) {
-                items.push(jobject_to_jsi_value(env, &elem, depth + 1));
-                let _ = env.delete_local_ref(elem);
-            } else {
-                items.push(JsiValue::Null);
-            }
-        }
-        std::mem::forget(oarr);
-        return JsiValue::Array(items);
-    }
-    if env.is_instance_of(obj, "java/util/Map").unwrap_or(false) {
-        let mut entries = Vec::new();
-        if let Ok(entry_set) = env
-            .call_method(obj, "entrySet", "()Ljava/util/Set;", &[])
-            .and_then(|v| v.l())
-        {
-            if let Ok(iter) = env
-                .call_method(&entry_set, "iterator", "()Ljava/util/Iterator;", &[])
-                .and_then(|v| v.l())
-            {
-                while env
-                    .call_method(&iter, "hasNext", "()Z", &[])
-                    .and_then(|v| v.z())
-                    .unwrap_or(false)
-                {
-                    if let Ok(entry) = env
-                        .call_method(&iter, "next", "()Ljava/lang/Object;", &[])
-                        .and_then(|v| v.l())
-                    {
-                        let k_obj = env
-                            .call_method(&entry, "getKey", "()Ljava/lang/Object;", &[])
-                            .and_then(|v| v.l())
-                            .ok();
-                        let v_obj = env
-                            .call_method(&entry, "getValue", "()Ljava/lang/Object;", &[])
-                            .and_then(|v| v.l())
-                            .ok();
-                        if let Some(ko) = k_obj {
-                            if !ko.is_null() {
-                                let k_str = if env
-                                    .is_instance_of(&ko, "java/lang/String")
-                                    .unwrap_or(false)
-                                {
-                                    let js = unsafe { JString::from_raw(ko.as_raw()) };
-                                    let s =
-                                        env.get_string(&js).map(String::from).unwrap_or_default();
-                                    std::mem::forget(js);
-                                    s
-                                } else {
-                                    env.call_method(&ko, "toString", "()Ljava/lang/String;", &[])
-                                        .and_then(|v| v.l())
-                                        .ok()
-                                        .and_then(|s_obj| {
-                                            let js = JString::from(s_obj);
-                                            env.get_string(&js).ok().map(String::from)
-                                        })
-                                        .unwrap_or_default()
-                                };
-                                let val = match &v_obj {
-                                    Some(vo) => jobject_to_jsi_value(env, vo, depth + 1),
-                                    None => JsiValue::Null,
-                                };
-                                entries.push((k_str, val));
-                            }
-                            let _ = env.delete_local_ref(ko);
-                        }
-                        if let Some(vo) = v_obj {
-                            let _ = env.delete_local_ref(vo);
-                        }
-                        let _ = env.delete_local_ref(entry);
-                    }
-                }
-                let _ = env.delete_local_ref(iter);
-            }
-            let _ = env.delete_local_ref(entry_set);
-        }
-        return JsiValue::Object(entries);
-    }
-    if let Ok(s_obj) = env
-        .call_method(obj, "toString", "()Ljava/lang/String;", &[])
-        .and_then(|v| v.l())
-    {
-        if !s_obj.is_null() {
-            let js = JString::from(s_obj);
-            if let Ok(s) = env.get_string(&js) {
-                return JsiValue::String(s.into());
-            }
-        }
-    }
-    JsiValue::Null
 }
 
 unsafe fn unpack_jsi_call_result<'local>(
@@ -573,7 +327,14 @@ unsafe extern "C" fn jsi_invoke_module(
         ],
     );
     let _ = env.delete_local_ref(ja);
-    unpack_jsi_call_result(&mut env, res, out_result, err_buf, err_cap, b"module call failed")
+    unpack_jsi_call_result(
+        &mut env,
+        res,
+        out_result,
+        err_buf,
+        err_cap,
+        b"module call failed",
+    )
 }
 
 unsafe extern "C" fn jsi_invoke_view_command(
@@ -596,12 +357,12 @@ unsafe extern "C" fn jsi_invoke_view_command(
     } else {
         std::ptr::null_mut()
     };
-    let raw_view = if !node.is_null() {
-        view_obj((*node).view)
+    let view = if node.is_null() {
+        JObject::null()
     } else {
-        std::ptr::null_mut()
+        inst.view(&mut env, (*node).view)
     };
-    let v = JObject::from_raw(raw_view);
+    let v = env.auto_local(view);
     let vn = if view_name.is_null() {
         ""
     } else {
@@ -613,11 +374,9 @@ unsafe extern "C" fn jsi_invoke_view_command(
         CStr::from_ptr(cmd_name).to_str().unwrap_or("")
     };
     let Ok(jvn) = env.new_string(vn) else {
-        std::mem::forget(v);
         return -1;
     };
     let Ok(jcn) = env.new_string(cn) else {
-        std::mem::forget(v);
         return -1;
     };
     let args_val = JsiValue::from_raw(args);
@@ -634,9 +393,15 @@ unsafe extern "C" fn jsi_invoke_view_command(
             JValue::Object(&ja).as_jni(),
         ],
     );
-    std::mem::forget(v);
     let _ = env.delete_local_ref(ja);
-    unpack_jsi_call_result(&mut env, res, out_result, err_buf, err_cap, b"view command failed")
+    unpack_jsi_call_result(
+        &mut env,
+        res,
+        out_result,
+        err_buf,
+        err_cap,
+        b"view command failed",
+    )
 }
 
 unsafe extern "C" fn jsi_fetch_start(
@@ -650,8 +415,12 @@ unsafe extern "C" fn jsi_fetch_start(
     let inst = &*(ctx as *const AndroidDirectInstance);
     let Some(mut env) = inst.env() else { return };
     let m = METHODS.get().unwrap();
-    let Ok(ju) = env.new_string(CStr::from_ptr(url).to_string_lossy().as_ref()) else { return };
-    let Ok(jm) = env.new_string(CStr::from_ptr(method).to_string_lossy().as_ref()) else { return };
+    let Ok(ju) = env.new_string(CStr::from_ptr(url).to_string_lossy().as_ref()) else {
+        return;
+    };
+    let Ok(jm) = env.new_string(CStr::from_ptr(method).to_string_lossy().as_ref()) else {
+        return;
+    };
     let headers_val = JsiValue::from_raw(headers);
     let jh = jsi_value_to_jobject(&mut env, &headers_val, 0);
     let body_s = if body.is_null() {

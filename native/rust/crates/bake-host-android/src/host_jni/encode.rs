@@ -1,136 +1,30 @@
-//! Pure, JVM-independent encoding, validation, translation-batching, SVG, and screen helpers
+//! Pure, JVM-independent encoding, validation, SVG, and screen helpers
 //! shared by the Android JNI host bridge.
 
 use bake_core::baked::compute_hbc_identity;
 use bake_core::doc::CommitStats;
-#[cfg(any(feature = "hermes", test))]
 use bake_core::node::Node;
-use bake_core::style::{AppliedBgImageSpec, AppliedImageSpec, AppliedVisual, Transform2D};
+use bake_core::style::AppliedBgImageSpec;
 
 #[cfg(feature = "hermes")]
 use bake_jsi::JsiValue;
 
-#[cfg(any(feature = "hermes", test))]
 pub(super) const NODE_KEY_MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
 
 #[cfg(feature = "hermes")]
 pub(super) const MAX_JSI_CONVERSION_DEPTH: u32 = 32;
 
-/// Queued pure-2D translations flushed together in a single JNI array call.
-#[derive(Default)]
-pub(super) struct TranslationBatch {
-    ids: Vec<i32>,
-    xy: Vec<f32>,
-}
-
-impl TranslationBatch {
-    pub(super) fn new() -> Self {
-        Self::default()
-    }
-
-    pub(super) fn push(&mut self, id: i32, tx: f32, ty: f32) {
-        self.ids.push(id);
-        self.xy.push(tx);
-        self.xy.push(ty);
-    }
-
-    pub(super) fn len(&self) -> usize {
-        self.ids.len()
-    }
-
-    pub(super) fn ids(&self) -> &[i32] {
-        &self.ids
-    }
-
-    pub(super) fn xy(&self) -> &[f32] {
-        &self.xy
-    }
-
-    pub(super) fn clear(&mut self) {
-        self.ids.clear();
-        self.xy.clear();
-    }
-}
-
-/// Decodes a C-borrowed UTF-8 byte span into `&str`, returning `""` on null/empty/invalid UTF-8.
-pub(super) fn utf8_slice_to_str<'a>(ptr: *const u8, len: usize) -> &'a str {
-    if ptr.is_null() || len == 0 {
-        return "";
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
-    std::str::from_utf8(bytes).unwrap_or("")
-}
-
-/// Packs border style, background-clip, outer-ring, paint-level, and pointer pass-through flags
-/// into the bitfield expected by `BakeViewHost.setVisual`.
-///
-/// - Bits 0-7: `border_style` (style + side mask)
-/// - Bit 8: `background_clip` padding-box bit
-/// - Bits 9-11: outer ring (`0x02`), above-flow paint level (`0x04`), and pointer pass-through
-///   (`0x08`) from `border_curve >> 1`
-pub(super) fn encode_visual_flags(vis: &AppliedVisual) -> i32 {
-    vis.border_style as i32
-        | ((vis.background_clip as i32 & 1) << 8)
-        | (((vis.border_curve as i32 >> 1) & 7) << 9)
-}
-
-/// Returns `true` when at least two positive border sides have different widths, requiring an
-/// additional `applyBorderWidths` call beyond the uniform width passed to `setVisual`.
-pub(super) fn has_non_uniform_border_widths(w: [f32; 4]) -> bool {
-    let first = w.iter().copied().find(|&x| x > 0.0);
-    first.is_some_and(|f| w.iter().any(|&x| x > 0.0 && x != f))
-}
-
-/// Returns `true` when a 2D transform is a pure translation around the default 50%/50% origin.
-pub(super) fn is_pure_translate(tr: &Transform2D, origin_x: f32, origin_y: f32) -> bool {
-    tr.a == 1.0
-        && tr.b == 0.0
-        && tr.c == 0.0
-        && tr.d == 1.0
-        && origin_x == 50.0
-        && origin_y == 50.0
-}
-
-/// Returns `true` when a transform update can be appended to the batched translation queue.
-pub(super) fn should_batch_translation(
-    pure_translate: bool,
-    batching: bool,
-    has_sticky: bool,
-    has_non_translate: bool,
-) -> bool {
-    pure_translate && batching && !has_sticky && !has_non_translate
-}
-
-/// Computes the next power-of-two scratch array capacity at least `min_cap`.
-pub(super) fn next_scratch_capacity(needed: usize, min_cap: usize) -> usize {
-    needed.next_power_of_two().max(min_cap)
-}
-
 /// Clamps non-finite text measurement max-width to `-1.0` for `BakeViewHost.measureText`.
-pub(super) fn normalize_max_width(max_w: f32) -> f32 {
+pub(crate) fn normalize_max_width(max_w: f32) -> f32 {
     if max_w.is_finite() { max_w } else { -1.0 }
 }
 
 /// Unpacks `(width, height)` f32 bit patterns packed into a `jlong` by `BakeViewHost.measureText`.
-pub(super) fn unpack_measured_size(packed: u64) -> (f32, f32) {
+pub(crate) fn unpack_measured_size(packed: u64) -> (f32, f32) {
     (
         f32::from_bits((packed >> 32) as u32),
         f32::from_bits((packed & 0xFFFF_FFFF) as u32),
     )
-}
-
-pub(super) fn default_image_spec() -> AppliedImageSpec {
-    AppliedImageSpec {
-        object_fit: 0,
-        pos_x_pct: 0.5,
-        pos_x_px: 0.0,
-        pos_y_pct: 0.5,
-        pos_y_px: 0.0,
-        inset_top: 0.0,
-        inset_right: 0.0,
-        inset_bottom: 0.0,
-        inset_left: 0.0,
-    }
 }
 
 pub(super) fn default_bg_image_spec() -> AppliedBgImageSpec {
@@ -166,10 +60,11 @@ pub(super) fn baked_node_count(live_nodes: u32) -> i64 {
 
 /// Computes the expected HBC identity when at least 20 header bytes are present.
 pub(super) fn expected_hbc_identity(hbc_bytes: Option<&[u8]>) -> Option<u64> {
-    hbc_bytes.filter(|b| b.len() >= 20).map(compute_hbc_identity)
+    hbc_bytes
+        .filter(|b| b.len() >= 20)
+        .map(compute_hbc_identity)
 }
 
-#[cfg(any(feature = "hermes", test))]
 pub(super) fn node_key_from_ptr(node: *const Node) -> u64 {
     (node as usize as u64) & NODE_KEY_MASK
 }
@@ -179,7 +74,6 @@ pub(super) fn node_key_from_f64(node_key: f64) -> u64 {
     (node_key as u64) & NODE_KEY_MASK
 }
 
-#[cfg(any(feature = "hermes", test))]
 pub(super) unsafe fn find_node_by_key(node: *mut Node, target_key: u64) -> *mut Node {
     if node.is_null() {
         return std::ptr::null_mut();
@@ -342,11 +236,7 @@ pub(super) fn rasterize_svg_image(
 
 /// Copies a NUL-terminated error message into a caller-provided C buffer, truncating safely.
 #[cfg(any(feature = "hermes", test))]
-pub(super) unsafe fn write_c_err_buf(
-    err_buf: *mut std::ffi::c_char,
-    err_cap: usize,
-    bytes: &[u8],
-) {
+pub(super) unsafe fn write_c_err_buf(err_buf: *mut std::ffi::c_char, err_cap: usize, bytes: &[u8]) {
     if !err_buf.is_null() && err_cap > 0 {
         let n = bytes.len().min(err_cap.saturating_sub(1));
         std::ptr::copy_nonoverlapping(bytes.as_ptr() as *const std::ffi::c_char, err_buf, n);
@@ -360,11 +250,7 @@ pub(super) fn format_promise_rejection(val: JsiValue) -> String {
         JsiValue::String(s) if !s.is_empty() => s,
         other => {
             let s = other.to_lossy_string();
-            if s.is_empty() {
-                "error".to_owned()
-            } else {
-                s
-            }
+            if s.is_empty() { "error".to_owned() } else { s }
         }
     }
 }
@@ -380,112 +266,11 @@ pub(super) fn format_jsi_call_error(val: JsiValue, fallback_err: &[u8]) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_core::doc::{Doc, HostCallbacks};
-    use bake_core::style::{GradientSpec, ShadowSpec};
+    use crate::vnext::{AndroidHostBridge, AndroidViewId, RecordingAndroidSink};
+    use bake_core::doc::Doc;
+
     use bake_core::tags::Tag;
     use std::ffi::CStr;
-
-    fn sample_visual() -> AppliedVisual {
-        AppliedVisual {
-            bg_argb: 0,
-            radius_tl: 0.0,
-            radius_tr: 0.0,
-            radius_br: 0.0,
-            radius_bl: 0.0,
-            border_curve: 0,
-            border_width: 0.0,
-            border_argb: 0,
-            opacity: 1.0,
-            shadow: ShadowSpec::default(),
-            overflow_clip: false,
-            z_index: 0,
-            gradient: GradientSpec::default(),
-            border_style: 0,
-            filter_blur: 0.0,
-            background_clip: 0,
-            border_widths: [0.0; 4],
-        }
-    }
-
-    #[test]
-    fn visual_flags_pack_border_style_clip_and_curve_bits() {
-        let mut vis = sample_visual();
-        vis.border_style = 0x5A;
-        vis.background_clip = 1;
-        vis.border_curve = 0b110; // (>> 1) & 3 == 3
-        let flags = encode_visual_flags(&vis);
-        assert_eq!(flags & 0xFF, 0x5A);
-        assert_eq!((flags >> 8) & 1, 1);
-        assert_eq!((flags >> 9) & 3, 3);
-
-        vis.background_clip = 0;
-        vis.border_curve = 0b010; // (>> 1) & 7 == 1
-        let flags2 = encode_visual_flags(&vis);
-        assert_eq!(flags2 & 0xFF, 0x5A);
-        assert_eq!((flags2 >> 8) & 1, 0);
-        assert_eq!((flags2 >> 9) & 7, 1);
-
-        vis.border_curve = 0b1000; // pointer-events: none | box-none -> bit 11
-        let flags3 = encode_visual_flags(&vis);
-        assert_eq!((flags3 >> 11) & 1, 1);
-        assert_eq!((flags3 >> 9) & 3, 0);
-    }
-
-    #[test]
-    fn detects_non_uniform_positive_border_widths() {
-        assert!(!has_non_uniform_border_widths([0.0, 0.0, 0.0, 0.0]));
-        assert!(!has_non_uniform_border_widths([2.0, 2.0, 2.0, 2.0]));
-        assert!(!has_non_uniform_border_widths([0.0, 4.0, 0.0, 4.0]));
-        assert!(has_non_uniform_border_widths([2.0, 8.0, 2.0, 8.0]));
-        assert!(has_non_uniform_border_widths([0.0, 1.0, 3.0, 0.0]));
-    }
-
-    #[test]
-    fn pure_translate_and_batching_gating() {
-        let mut tr = Transform2D {
-            a: 1.0,
-            b: 0.0,
-            c: 0.0,
-            d: 1.0,
-            tx: 12.5,
-            ty: -4.0,
-        };
-        assert!(is_pure_translate(&tr, 50.0, 50.0));
-        assert!(!is_pure_translate(&tr, 0.0, 50.0));
-        assert!(!is_pure_translate(&tr, 50.0, 100.0));
-
-        tr.a = 1.5;
-        assert!(!is_pure_translate(&tr, 50.0, 50.0));
-
-        assert!(should_batch_translation(true, true, false, false));
-        assert!(!should_batch_translation(false, true, false, false));
-        assert!(!should_batch_translation(true, false, false, false));
-        assert!(!should_batch_translation(true, true, true, false));
-        assert!(!should_batch_translation(true, true, false, true));
-    }
-
-    #[test]
-    fn translation_batch_push_and_clear() {
-        let mut batch = TranslationBatch::new();
-        assert_eq!(batch.len(), 0);
-        batch.push(7, 10.0, 20.0);
-        batch.push(9, -3.5, 4.25);
-        assert_eq!(batch.len(), 2);
-        assert_eq!(batch.ids(), &[7, 9]);
-        assert_eq!(batch.xy(), &[10.0, 20.0, -3.5, 4.25]);
-        batch.clear();
-        assert_eq!(batch.len(), 0);
-        assert!(batch.xy().is_empty());
-    }
-
-    #[test]
-    fn scratch_capacity_rounds_up_to_power_of_two_with_floor() {
-        assert_eq!(next_scratch_capacity(1, 128), 128);
-        assert_eq!(next_scratch_capacity(128, 128), 128);
-        assert_eq!(next_scratch_capacity(129, 128), 256);
-        assert_eq!(next_scratch_capacity(300, 256), 512);
-    }
-
     #[test]
     fn measured_text_packing_and_max_width_clamping() {
         assert_eq!(normalize_max_width(320.5), 320.5);
@@ -496,16 +281,6 @@ mod tests {
         let h: f32 = 38.25;
         let packed = ((w.to_bits() as u64) << 32) | (h.to_bits() as u64);
         assert_eq!(unpack_measured_size(packed), (w, h));
-    }
-
-    #[test]
-    fn utf8_slice_decoding_handles_null_empty_valid_and_invalid() {
-        assert_eq!(utf8_slice_to_str(std::ptr::null(), 10), "");
-        let valid = "hello bake";
-        assert_eq!(utf8_slice_to_str(valid.as_ptr(), 0), "");
-        assert_eq!(utf8_slice_to_str(valid.as_ptr(), valid.len()), "hello bake");
-        let invalid = [0xFFu8, 0xFE, 0xFD];
-        assert_eq!(utf8_slice_to_str(invalid.as_ptr(), invalid.len()), "");
     }
 
     #[test]
@@ -524,7 +299,10 @@ mod tests {
         assert_eq!(expected_hbc_identity(None), None);
         assert_eq!(expected_hbc_identity(Some(&[0u8; 19])), None);
         let hbc = [0xABu8; 32];
-        assert_eq!(expected_hbc_identity(Some(&hbc)), Some(compute_hbc_identity(&hbc)));
+        assert_eq!(
+            expected_hbc_identity(Some(&hbc)),
+            Some(compute_hbc_identity(&hbc))
+        );
     }
 
     #[test]
@@ -544,7 +322,10 @@ mod tests {
             "chunk.hbc"
         );
         assert_eq!(normalize_patch_error_message(""), "the update failed");
-        assert_eq!(normalize_patch_error_message("syntax error"), "syntax error");
+        assert_eq!(
+            normalize_patch_error_message("syntax error"),
+            "syntax error"
+        );
         assert_eq!(normalize_locale(None), "en-US");
         assert_eq!(normalize_locale(Some("ko-KR".to_owned())), "ko-KR");
 
@@ -574,7 +355,10 @@ mod tests {
 
     #[test]
     fn find_node_by_key_locates_nested_node_in_real_doc() {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(
+            AndroidHostBridge::new(RecordingAndroidSink::default()),
+            AndroidViewId::ROOT,
+        );
         unsafe {
             let parent = doc.create_node(Tag::Div);
             let child = doc.create_node(Tag::Div);

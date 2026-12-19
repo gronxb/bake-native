@@ -2,6 +2,11 @@ package com.bakenative.vnext
 
 import android.util.LongSparseArray
 import android.view.View
+import com.bakenative.CUSTOM_TYPE_VIDEO
+import com.bakenative.CUSTOM_TYPE_CONTROL
+import com.bakenative.CUSTOM_TYPE_AUTHOR_CONTROL
+import com.bakenative.VIEW_KIND_VIDEO
+import com.bakenative.BakeSvgView
 import com.bakenative.BakeControlView
 import com.bakenative.BakeRecyclerList
 import com.bakenative.BakeStickyHelper
@@ -19,15 +24,34 @@ import com.bakenative.VIEW_KIND_SVG
 import com.bakenative.VIEW_KIND_TEXT
 import com.bakenative.VIEW_KIND_VIEW
 import com.bakenative.setA11yImpl
+import com.bakenative.setTransformMatrix
 
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
 internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
     private val slots = LongSparseArray<Int>()
 
-    private fun resolve(id: Long): View {
-        if (id == 1L) return requireNotNull(host.rootViewProvider?.invoke()) { "Missing Android root" }
-        val slot = requireNotNull(slots[id]) { "Unknown Android view $id" }
-        return requireNotNull(host.viewsById[slot]) { "Released Android view $id" }
+    private val ids = java.util.IdentityHashMap<View, Long>()
+
+    fun idOf(view: View): Long? = ids[view]
+
+    fun lookup(id: Long): View? {
+        if (id == 1L) return host.rootViewProvider?.invoke()
+        return slots[id]?.let { host.viewsById[it] }
+    }
+
+    private fun resolve(id: Long) = requireNotNull(lookup(id)) { "Unknown Android view $id" }
+
+    fun reset() {
+        while (slots.size() > 0) {
+            val id = slots.keyAt(slots.size() - 1)
+            lookup(id)?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+            releaseView(id)
+        }
+        host.pendingCommit = false
+        host.pagePointerNode = 0L
+        host.handlerBindings.clear()
+        host.nodeViews.clear()
+        host.viewNodePtrs.clear()
     }
 
     override fun commit(apply: () -> Unit) {
@@ -55,13 +79,19 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
             HostNodeKind.Modal -> host.createView(VIEW_KIND_MODAL)
             HostNodeKind.Svg -> host.createView(VIEW_KIND_SVG)
             HostNodeKind.WebView -> host.createCustomView(VIEW_KIND_CUSTOM, BakeWebView.CUSTOM_TYPE_ID)
-            HostNodeKind.Custom -> host.createCustomView(VIEW_KIND_CUSTOM, customType)
+            HostNodeKind.Custom -> when (customType) {
+                CUSTOM_TYPE_VIDEO -> host.createView(VIEW_KIND_VIDEO)
+                CUSTOM_TYPE_CONTROL, CUSTOM_TYPE_AUTHOR_CONTROL -> host.createView(VIEW_KIND_CONTROL)
+                else -> host.createCustomView(VIEW_KIND_CUSTOM, customType)
+            }
         }
         slots.put(view, host.registerView(target))
+        ids[target] = view
     }
 
     override fun releaseView(view: Long) {
         val slot = requireNotNull(slots[view]) { "Cannot release Android view $view" }
+        ids.remove(resolve(view))
         slots.remove(view)
         host.unregisterView(slot)
     }
@@ -108,7 +138,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         with(visual) {
             // Keep the shared wire layout, including the two unused blur slots.
             val (tl, tr, br, bl) = radius
-            // Mirror host_jni/encode.rs encode_visual_flags for the existing host painter.
+            // Preserve the host painter's packed clip, curve and pass-through bits.
             val style = borderStyle or ((backgroundClip and 1) shl 8) or ((borderCurve and 14) shl 8)
             host.setVisual(
                 target, bgArgb, tl, tr, br, bl, borderWidth, borderArgb, opacity,
@@ -178,7 +208,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
 
     override fun setCustom(view: Long, payload: DecodedCustomPayload) {
         val target = resolve(view)
-        host.setCustomPayload(target, payload.customTypeId, payload.utf8)
+        host.setCustomPayload(target, if (target is BakeSvgView) payload.accentArgb else payload.customTypeId, payload.utf8)
         host.setCustomFloats(target, payload.customTypeId, payload.floats.toFloatArray(), payload.accentArgb)
     }
 

@@ -5,6 +5,7 @@ pub mod bridge;
 mod decode;
 pub mod jni_sink;
 mod recording;
+pub(crate) mod services;
 
 pub use batch::{DecodedBatchOp, PackedCommitBatch, decode_packed_batch};
 pub use bridge::{AndroidFlushSink, AndroidHostBridge, AndroidViewId};

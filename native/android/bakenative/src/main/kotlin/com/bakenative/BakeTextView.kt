@@ -141,6 +141,13 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         }
     }
 
+    /** A content-only commit must preserve CSS extras cached by the native host. */
+    internal fun applyRunFamily(family: String) {
+        if (fontFamilyCsv != family) {
+            applyTextExtras(family, fontSynthesis, textShadowSpec, fontVariantNumeric, underlineOffsetDp)
+        }
+    }
+
     internal fun applyTextExtras(
         fontFamilyCsv: String,
         fontSynthesis: Int,

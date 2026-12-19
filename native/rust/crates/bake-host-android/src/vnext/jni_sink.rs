@@ -8,11 +8,17 @@ use jni::objects::{GlobalRef, JMethodID, JObject, JValue};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::{jsize, jvalue};
 use jni::{JNIEnv, JavaVM};
+use std::cell::OnceCell;
 use std::marker::PhantomData;
 use std::rc::Rc;
 
 /// Non-view services stay synchronous and independent of commit delivery.
 pub trait AndroidHostServices {
+    /// Font callbacks invoked directly by layout share the sink's first failure.
+    fn failure_latch(&self) -> Rc<OnceCell<Error>> {
+        Rc::default()
+    }
+    fn forget_view(&mut self, _view: AndroidViewId) {}
     fn measure_text(&mut self, req: &TextMeasureReq) -> Size;
     fn request_frame(&mut self);
     fn start_http(&mut self, req: &HttpReq);
@@ -32,7 +38,7 @@ pub struct JniAndroidSink<S> {
     vm: JavaVM,
     views: ViewMethods,
     services: S,
-    failure: Option<Error>,
+    failure: Rc<OnceCell<Error>>,
     _ui_thread: PhantomData<Rc<()>>,
 }
 
@@ -42,13 +48,13 @@ fn array_len(len: usize) -> Result<jsize> {
 
 // A latched failure must prevent even the next environment lookup. Services can
 // leave an exception pending without returning a JNI error, so check on exit too.
-fn guarded<E, T: Default>(
-    failure: &mut Option<Error>,
+pub(super) fn guarded<E, T: Default>(
+    failure: &OnceCell<Error>,
     get_env: impl FnOnce() -> Result<E>,
     pending: impl Fn(&E) -> Result<bool>,
     call: impl FnOnce(&mut E) -> Result<T>,
 ) -> T {
-    if failure.is_some() {
+    if failure.get().is_some() {
         return T::default();
     }
     let result = get_env().and_then(|mut env| {
@@ -62,12 +68,12 @@ fn guarded<E, T: Default>(
         Ok(value)
     });
     result.unwrap_or_else(|err| {
-        *failure = Some(err);
+        let _ = failure.set(err);
         T::default()
     })
 }
 
-impl<S> JniAndroidSink<S> {
+impl<S: AndroidHostServices> JniAndroidSink<S> {
     pub fn new(env: &mut JNIEnv<'_>, host: &JObject<'_>, services: S) -> Result<Self> {
         if env.exception_check()? {
             return Err(Error::JavaException);
@@ -76,7 +82,7 @@ impl<S> JniAndroidSink<S> {
         let views = ViewMethods {
             flush: env.get_method_id(
                 &*class,
-                "flushCommitBatch",
+                "applyCommitBatch",
                 "([B[I[F[Ljava/lang/String;)V",
             )?,
             transform: env.get_method_id(&*class, "setTransformDirect", "(JFFFFFFFF)V")?,
@@ -89,8 +95,8 @@ impl<S> JniAndroidSink<S> {
         Ok(Self {
             vm: env.get_java_vm()?,
             views,
+            failure: services.failure_latch(),
             services,
-            failure: None,
             _ui_thread: PhantomData,
         })
     }
@@ -98,12 +104,12 @@ impl<S> JniAndroidSink<S> {
     /// A failed batch could have partially mutated the view registry. Keep
     /// the first error and reject later writes until the host is recreated.
     pub fn failure(&self) -> Option<&Error> {
-        self.failure.as_ref()
+        self.failure.get()
     }
 
     fn dispatch(&mut self, call: impl FnOnce(&mut JNIEnv, &ViewMethods) -> Result<()>) {
         guarded(
-            &mut self.failure,
+            &self.failure,
             || self.vm.get_env(),
             JNIEnv::exception_check,
             |env| {
@@ -121,7 +127,7 @@ impl<S> JniAndroidSink<S> {
 
     fn service<T: Default>(&mut self, call: impl FnOnce(&mut S) -> T) -> T {
         guarded(
-            &mut self.failure,
+            &self.failure,
             || self.vm.get_env(),
             JNIEnv::exception_check,
             |_| Ok(call(&mut self.services)),
@@ -178,6 +184,12 @@ impl ViewMethods {
 }
 
 impl<S: AndroidHostServices> AndroidFlushSink for JniAndroidSink<S> {
+    fn forget_view(&mut self, view: AndroidViewId) {
+        if self.failure().is_none() {
+            self.services.forget_view(view);
+        }
+    }
+
     fn flush_batch(&mut self, batch: &PackedCommitBatch) {
         self.dispatch(|env, views| views.send_batch(env, batch));
     }
@@ -240,30 +252,30 @@ mod tests {
 
     #[test]
     fn poisoned_sink_never_reenters_jni_or_services() {
-        let mut failure = None;
+        let failure = OnceCell::new();
         guarded(
-            &mut failure,
+            &failure,
             || Ok(()),
             |_| Ok(false),
             |_| Err::<(), _>(Error::NullPtr("host")),
         );
         let size: Size = guarded::<(), _>(
-            &mut failure,
+            &failure,
             || panic!("looked up environment after failure"),
             |_| panic!("checked exception after failure"),
             |_| panic!("measured after failure"),
         );
         assert_eq!(size, Size::default());
-        assert!(matches!(failure, Some(Error::NullPtr("host"))));
+        assert!(matches!(failure.get(), Some(Error::NullPtr("host"))));
     }
 
     #[test]
     fn pending_exceptions_gate_service_entry_and_results() {
         for already_pending in [true, false] {
-            let mut failure = None;
+            let failure = OnceCell::new();
             let mut calls = 0;
             let size = guarded(
-                &mut failure,
+                &failure,
                 || Ok(already_pending),
                 |pending| Ok(*pending),
                 |pending| {
@@ -277,9 +289,9 @@ mod tests {
             );
             assert_eq!(size, Size::default());
             assert_eq!(calls, if already_pending { 0 } else { 1 });
-            assert!(matches!(failure, Some(Error::JavaException)));
+            assert!(matches!(failure.get(), Some(Error::JavaException)));
             guarded::<_, ()>(
-                &mut failure,
+                &failure,
                 || Ok(false),
                 |pending| Ok(*pending),
                 |_| panic!("service called after exception"),
