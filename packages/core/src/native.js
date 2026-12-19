@@ -137,9 +137,9 @@ function knownHostModuleNames() {
 }
 
 const webModules = new Map();
-/** Test-only overrides registered by `@bake-native/<renderer>/test` (`mockNativeModule`). */
-const testMocks = new Map();
-const TEST_UNAVAILABLE = Symbol('bake.test.unavailable');
+/** Test-only overrides registered by `@bake-native/testing-*` (`mockNativeModule`). */
+const testMocks = (globalThis[Symbol.for('bake.test.mocks')] ??= new Map());
+const TEST_UNAVAILABLE = Symbol.for('bake.test.unavailable');
 
 function error(message, code) {
   const err = new Error(message);
