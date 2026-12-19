@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // crypto.randomUUID() and crypto.getRandomValues() (tests/e2e/scenarios/web-crypto) on every target, as in
@@ -43,21 +44,21 @@ export function App() @{
     <style>
       body { margin: 0 }
       .page { display: flex; flex-direction: column; gap: 12px; padding: 80px 16px 16px; font-family: var(--font-sans, system-ui); font-size: 15px }
-      button { padding: 12px; font-size: 16px }
+      .action { padding: 12px; font-size: 16px }
     </style>
-    <main class="page">
-      <button onClick={() => setResult(generate())}>Generate</button>
+    <View accessibilityRole="main" class="page">
+      <Pressable class="action" onPress={() => setResult(generate())}>Generate</Pressable>
       @if (result) {
         <>
-          <p>{result.first}</p>
-          <p>{result.uuids}</p>
-          <p>{result.words}</p>
-          <p>{result.guards}</p>
-          <p>{result.errors}</p>
+          <Text accessibilityRole="paragraph">{result.first}</Text>
+          <Text accessibilityRole="paragraph">{result.uuids}</Text>
+          <Text accessibilityRole="paragraph">{result.words}</Text>
+          <Text accessibilityRole="paragraph">{result.guards}</Text>
+          <Text accessibilityRole="paragraph">{result.errors}</Text>
         </>
       } @else {
-        <p>Not generated</p>
+        <Text accessibilityRole="paragraph">Not generated</Text>
       }
-    </main>
+    </View>
   </>
 }

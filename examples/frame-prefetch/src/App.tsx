@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { useCallback, useEffect, useState } from 'react';
 import { createRouter, route, RouterProvider } from '@bake-native/react-router';
 import './styles.css';
@@ -59,38 +60,38 @@ function FeedScreen({ api }: { api: string }) {
   }, [api]);
 
   return (
-    <main className="fp-page">
-      <section className="fp-card">
-        <p className="fp-eyebrow">FRAME-0 PREFETCH</p>
-        <h1 className="fp-title">{payload ? payload.title : 'Waiting for feed'}</h1>
-        <p className="fp-meta">
+    <View role="main" className="fp-page">
+      <View className="fp-card">
+        <Text role="paragraph" className="fp-eyebrow">FRAME-0 PREFETCH</Text>
+        <Text role="heading" aria-level={1} className="fp-title">{payload ? payload.title : 'Waiting for feed'}</Text>
+        <Text role="paragraph" className="fp-meta">
           {status === 'loaded' && payload
             ? `Response #${payload.version} · Claimed: ${claimed}`
             : status === 'error'
               ? 'Request failed'
               : 'Baked first-frame skeleton'}
-        </p>
+        </Text>
 
-        <div className="fp-list">
+        <View className="fp-list">
           {payload ? (
             payload.items.map((item) => (
-              <div className="fp-item" key={item}>
-                <p className="fp-item-text">{item}</p>
-              </div>
+              <View className="fp-item" key={item}>
+                <Text role="paragraph" className="fp-item-text">{item}</Text>
+              </View>
             ))
           ) : (
-            <div className="fp-skeleton-group">
-              <div className="fp-skeleton-line" />
-              <div className="fp-skeleton-line fp-skeleton-short" />
-            </div>
+            <View className="fp-skeleton-group">
+              <View className="fp-skeleton-line" />
+              <View className="fp-skeleton-line fp-skeleton-short" />
+            </View>
           )}
-        </div>
+        </View>
 
-        <button type="button" className="fp-button" onClick={() => void loadFeed(api)}>
+        <Pressable className="fp-button" onPress={() => void loadFeed(api)}>
           Refetch
-        </button>
-      </section>
-    </main>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -145,38 +146,38 @@ function QueryScreen({ api, topic }: { api: string; topic: string }) {
   }, [api, topic]);
 
   return (
-    <main className="fp-page">
-      <section className="fp-card">
-        <p className="fp-eyebrow">FRAME-0 POST PREFETCH</p>
-        <h1 className="fp-title">{payload ? payload.title : 'Waiting for query'}</h1>
-        <p className="fp-meta">
+    <View role="main" className="fp-page">
+      <View className="fp-card">
+        <Text role="paragraph" className="fp-eyebrow">FRAME-0 POST PREFETCH</Text>
+        <Text role="heading" aria-level={1} className="fp-title">{payload ? payload.title : 'Waiting for query'}</Text>
+        <Text role="paragraph" className="fp-meta">
           {status === 'loaded' && payload
             ? `Response #${payload.version} · Claimed: ${claimed}`
             : status === 'error'
               ? 'Request failed'
               : 'Baked POST skeleton'}
-        </p>
+        </Text>
 
-        <div className="fp-list">
+        <View className="fp-list">
           {payload ? (
             payload.items.map((item) => (
-              <div className="fp-item" key={item}>
-                <p className="fp-item-text">{item}</p>
-              </div>
+              <View className="fp-item" key={item}>
+                <Text role="paragraph" className="fp-item-text">{item}</Text>
+              </View>
             ))
           ) : (
-            <div className="fp-skeleton-group">
-              <div className="fp-skeleton-line" />
-              <div className="fp-skeleton-line fp-skeleton-short" />
-            </div>
+            <View className="fp-skeleton-group">
+              <View className="fp-skeleton-line" />
+              <View className="fp-skeleton-line fp-skeleton-short" />
+            </View>
           )}
-        </div>
+        </View>
 
-        <button type="button" className="fp-button" onClick={() => void runQuery(api, topic)}>
+        <Pressable className="fp-button" onPress={() => void runQuery(api, topic)}>
           Refetch
-        </button>
-      </section>
-    </main>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 

@@ -2,14 +2,14 @@ body {
   margin: 0;
 }
 
-main,
-input,
-button {
+.main,
+.input,
+.action {
   font-family: system-ui, sans-serif;
   box-sizing: border-box;
 }
 
-main {
+.main {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -26,7 +26,7 @@ main {
   letter-spacing: 1px;
 }
 
-h1 {
+.h1 {
   font-size: 24px;
   font-weight: 700;
   margin: 0;
@@ -84,7 +84,7 @@ h1 {
   color: #475569;
 }
 
-input {
+.input {
   height: 40px;
   font-size: 15px;
   border-radius: 10px;
@@ -100,7 +100,7 @@ input {
   gap: 8px;
 }
 
-button {
+.action {
   flex: 1;
   height: 40px;
   font-size: 14px;
@@ -111,17 +111,17 @@ button {
   color: #ffffff;
 }
 
-button.secondary {
+.action.secondary {
   background: #e2e8f0;
   color: #1e293b;
 }
 
-button.danger {
+.action.danger {
   background: #dc2626;
   color: #ffffff;
 }
 
-button:disabled {
+.action:disabled {
   opacity: 0.45;
 }
 

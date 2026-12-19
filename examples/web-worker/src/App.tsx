@@ -1,3 +1,4 @@
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 import { formatCount, type CatalogHit } from './catalog-engine';
 import type { WorkerRequest, WorkerResponse } from './catalog.worker';
@@ -121,67 +122,67 @@ export function App() {
     phase === 'ready' ? 'dot ready' : phase === 'spinning' ? 'dot busy' : phase === 'error' ? 'dot error' : 'dot idle';
 
   return (
-    <main>
-      <div className="eyebrow">WEB WORKER</div>
-      <h1>Off-thread compute</h1>
-      <div className="status">
-        <div className={dotClass} />
-        <span className="status-text">{statusText}</span>
-      </div>
+    <View role="main" className="main">
+      <Text className="eyebrow">WEB WORKER</Text>
+      <Text role="heading" aria-level={1} className="h1">Off-thread compute</Text>
+      <View className="status">
+        <View className={dotClass} />
+        <Text className="status-text">{statusText}</Text>
+      </View>
 
-      <section className="card">
-        <div className="label">Catalog search (2,400 items)</div>
-        <input
-          aria-label="Catalog query"
+      <View className="card">
+        <Text className="label">Catalog search (2,400 items)</Text>
+        <TextInput className="input"
+          accessibilityLabel="Catalog query"
           placeholder="titanium, audio, or 무선"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChangeText={setQuery}
         />
-        <div className="row">
-          <button disabled={!canQuery} onClick={runSearch}>
+        <View className="row">
+          <Pressable className="action" disabled={!canQuery} onPress={runSearch}>
             Search
-          </button>
-          <button className="secondary" disabled={!canQuery} onClick={runHash}>
+          </Pressable>
+          <Pressable className="action secondary" disabled={!canQuery} onPress={runHash}>
             Hash 40k
-          </button>
-        </div>
-        <div className="metric">{matchSummary}</div>
-        <div className="metric subtle">{bucketSummary}</div>
-        <div className="metric subtle">{digestText}</div>
+          </Pressable>
+        </View>
+        <Text className="metric">{matchSummary}</Text>
+        <Text className="metric subtle">{bucketSummary}</Text>
+        <Text className="metric subtle">{digestText}</Text>
         {topHits.length > 0 && (
-          <div className="hits">
+          <View className="hits">
             {topHits.map((hit) => (
-              <div className="hit" key={hit.id}>
-                <span className="hit-title">{hit.title}</span>
-                <span className="hit-meta">
+              <View className="hit" key={hit.id}>
+                <Text className="hit-title">{hit.title}</Text>
+                <Text className="hit-meta">
                   {hit.category} · ${hit.priceUsd}
-                </span>
-              </div>
+                </Text>
+              </View>
             ))}
-          </div>
+          </View>
         )}
-      </section>
+      </View>
 
-      <section className="card">
-        <div className="label">Main thread & worker lifecycle</div>
-        <div className="metric">Main taps: {mainTaps}</div>
-        <div className="row">
-          <button className="secondary" onClick={() => setMainTaps((n) => n + 1)}>
+      <View className="card">
+        <Text className="label">Main thread & worker lifecycle</Text>
+        <Text className="metric">Main taps: {mainTaps}</Text>
+        <View className="row">
+          <Pressable className="action secondary" onPress={() => setMainTaps((n) => n + 1)}>
             Main tap
-          </button>
-          <button disabled={!canQuery} onClick={startLongJob}>
+          </Pressable>
+          <Pressable className="action" disabled={!canQuery} onPress={startLongJob}>
             Start loop
-          </button>
-        </div>
-        <div className="row">
-          <button className="danger" disabled={!canTerminate} onClick={terminateWorker}>
+          </Pressable>
+        </View>
+        <View className="row">
+          <Pressable className="action danger" disabled={!canTerminate} onPress={terminateWorker}>
             Terminate
-          </button>
-          <button className="secondary" disabled={phase !== 'terminated' && phase !== 'error'} onClick={spawnWorker}>
+          </Pressable>
+          <Pressable className="action secondary" disabled={phase !== 'terminated' && phase !== 'error'} onPress={spawnWorker}>
             Restart
-          </button>
-        </div>
-      </section>
-    </main>
+          </Pressable>
+        </View>
+      </View>
+    </View>
   );
 }

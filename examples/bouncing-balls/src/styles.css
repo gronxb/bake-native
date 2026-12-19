@@ -4,6 +4,5 @@ body { margin: 0; background: #0b0e10; font-family: system-ui, sans-serif; }
 .ball { position: absolute; left: 0; top: 0; }
 .rate { position: absolute; z-index: 1; left: 8px; top: 8px; padding: 5px 8px; border-radius: 4px; background: #14191d; color: #8ae5af; font-size: 13px; }
 .controls { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; height: 48px; background: #14191d; }
-.controls span { min-width: 44px; text-align: center; }
-.controls button { background: #20272b; color: #fff; padding: 6px 10px; border: 0; border-radius: 4px; font-size: 14px; }
-.count { min-width: 44px; text-align: center; }
+.controls .action { background: #20272b; color: #fff; padding: 6px 10px; border: 0; border-radius: 4px; font-size: 14px; }
+.count { min-width: 44px; font-size: 16px; text-align: center; }

@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useEffect, useState } from 'octane';
 import { AppInfo } from '../native/app-info/AppInfo.native';
 import { Linking } from '../native/linking/Linking.native';
@@ -168,12 +169,14 @@ export function App({ module = undefined }) @{
       }
       .toolbar {
         display: flex;
+        flex-direction: row;
         flex-wrap: wrap;
         align-items: center;
         gap: 8px;
       }
       .filter-bar {
         display: flex;
+        flex-direction: row;
         flex-wrap: wrap;
         align-items: center;
         gap: 8px;
@@ -204,6 +207,7 @@ export function App({ module = undefined }) @{
       }
       .card-head {
         display: flex;
+        flex-direction: row;
         flex-wrap: wrap;
         align-items: center;
         gap: 8px;
@@ -215,6 +219,7 @@ export function App({ module = undefined }) @{
       }
       .row {
         display: flex;
+        flex-direction: row;
         flex-wrap: wrap;
         gap: 8px;
       }
@@ -232,187 +237,187 @@ export function App({ module = undefined }) @{
         color: #1e293b;
       }
     </style>
-    <main class="page">
-      <div class="header">
-        <h1 class="title">{'Registry modules'}</h1>
+    <View accessibilityRole="main" class="page">
+      <View class="header">
+        <Text accessibilityRole="heading" aria-level={1} class="title">{'Registry modules'}</Text>
         @if (!activeModule) { <FoldDemo /> }
-        <div class="toolbar">
-          <button class="btn" data-testid="run-all" onClick={runAll}>{'Run all 20 modules'}</button>
-          <p class="out" data-testid="run-all-summary">{summary}</p>
-        </div>
+        <View class="toolbar">
+          <Pressable class="btn" testID="run-all" onPress={runAll}>{'Run all 20 modules'}</Pressable>
+          <Text accessibilityRole="paragraph" class="out" testID="run-all-summary">{summary}</Text>
+        </View>
         @if (activeModule) {
-          <div class="filter-bar">
-            <p class="out" data-testid="active-filter">{'Focused: ' + activeModule}</p>
-            <button class="btn" data-testid="show-all" onClick={() => setActiveModule(null)}>{'Show all 20'}</button>
-          </div>
+          <View class="filter-bar">
+            <Text accessibilityRole="paragraph" class="out" testID="active-filter">{'Focused: ' + activeModule}</Text>
+            <Pressable class="btn" testID="show-all" onPress={() => setActiveModule(null)}>{'Show all 20'}</Pressable>
+          </View>
         }
-      </div>
+      </View>
 
       @if (showSystem) {
-        <section class="category">
-          <h2 class="cat-title">{'System (7)'}</h2>
+        <View class="category">
+          <Text accessibilityRole="heading" aria-level={2} class="cat-title">{'System (7)'}</Text>
 
           @if (!activeModule || activeModule === 'app-info') {
-            <div class="card" data-testid="card-app-info">
-              <div class="card-head">
-                <span class="card-name">{'AppInfo'}</span>
-                <button class="btn" data-testid="test-app-info" onClick={() => runOne('app-info')}>
+            <View class="card" testID="card-app-info">
+              <View class="card-head">
+                <Text class="card-name">{'AppInfo'}</Text>
+                <Pressable class="btn" testID="test-app-info" onPress={() => runOne('app-info')}>
                   {'Test AppInfo'}
-                </button>
-              </div>
-              <p class="out" data-testid="result-app-info">{results['app-info']}</p>
-              <p class="out" data-testid="app-version">{'version: ' + (info ? info.version : '…')}</p>
-              <p class="out" data-testid="bundle-id">{'id: ' + (info ? info.id : '…')}</p>
-              <p class="out" data-testid="device">{'device: ' + (info ? info.device : '…')}</p>
-              <p class="out" data-testid="os">{'os: ' + (info ? info.os : '…')}</p>
-            </div>
+                </Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID="result-app-info">{results['app-info']}</Text>
+              <Text accessibilityRole="paragraph" class="out" testID="app-version">{'version: ' + (info ? info.version : '…')}</Text>
+              <Text accessibilityRole="paragraph" class="out" testID="bundle-id">{'id: ' + (info ? info.id : '…')}</Text>
+              <Text accessibilityRole="paragraph" class="out" testID="device">{'device: ' + (info ? info.device : '…')}</Text>
+              <Text accessibilityRole="paragraph" class="out" testID="os">{'os: ' + (info ? info.os : '…')}</Text>
+            </View>
           }
 
           @if (!activeModule || activeModule === 'store-review') {
-            <div class="card" data-testid="card-store-review">
-              <div class="card-head">
-                <span class="card-name">{'StoreReview'}</span>
-                <button class="btn" data-testid="test-store-review" onClick={() => runOne('store-review')}>
+            <View class="card" testID="card-store-review">
+              <View class="card-head">
+                <Text class="card-name">{'StoreReview'}</Text>
+                <Pressable class="btn" testID="test-store-review" onPress={() => runOne('store-review')}>
                   {'Test StoreReview'}
-                </button>
-              </div>
-              <p class="out" data-testid="result-store-review">{results['store-review']}</p>
-              <div class="row">
-                <button class="btn" data-testid="review" onClick={ask}>{'Ask for a review'}</button>
-              </div>
-              <p class="out" data-testid="review-result">{review}</p>
-            </div>
+                </Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID="result-store-review">{results['store-review']}</Text>
+              <View class="row">
+                <Pressable class="btn" testID="review" onPress={ask}>{'Ask for a review'}</Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID="review-result">{review}</Text>
+            </View>
           }
 
           @if (!activeModule || activeModule === 'secure-storage') {
-            <div class="card" data-testid="card-secure-storage">
-              <div class="card-head">
-                <span class="card-name">{'SecureStorage'}</span>
-                <button class="btn" data-testid="test-secure-storage" onClick={() => runOne('secure-storage')}>
+            <View class="card" testID="card-secure-storage">
+              <View class="card-head">
+                <Text class="card-name">{'SecureStorage'}</Text>
+                <Pressable class="btn" testID="test-secure-storage" onPress={() => runOne('secure-storage')}>
                   {'Test SecureStorage'}
-                </button>
-              </div>
-              <p class="out" data-testid="result-secure-storage">{results['secure-storage']}</p>
-              <div class="row">
-                <button class="btn" data-testid="secure-save" onClick={save}>{'Save'}</button>
-                <button class="btn" data-testid="secure-load" onClick={load}>{'Load'}</button>
-                <button class="btn" data-testid="secure-load-sync" onClick={loadSync}>{'Load sync'}</button>
-                <button class="btn" data-testid="secure-clear" onClick={clear}>{'Clear'}</button>
-              </div>
-              <p class="out" data-testid="secure-result">{secure}</p>
-            </div>
+                </Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID="result-secure-storage">{results['secure-storage']}</Text>
+              <View class="row">
+                <Pressable class="btn" testID="secure-save" onPress={save}>{'Save'}</Pressable>
+                <Pressable class="btn" testID="secure-load" onPress={load}>{'Load'}</Pressable>
+                <Pressable class="btn" testID="secure-load-sync" onPress={loadSync}>{'Load sync'}</Pressable>
+                <Pressable class="btn" testID="secure-clear" onPress={clear}>{'Clear'}</Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID="secure-result">{secure}</Text>
+            </View>
           }
 
           @if (!activeModule || activeModule === 'linking') {
-            <div class="card" data-testid="card-linking">
-              <div class="card-head">
-                <span class="card-name">{'Linking'}</span>
-                <button class="btn" data-testid="test-linking" onClick={() => runOne('linking')}>
+            <View class="card" testID="card-linking">
+              <View class="card-head">
+                <Text class="card-name">{'Linking'}</Text>
+                <Pressable class="btn" testID="test-linking" onPress={() => runOne('linking')}>
                   {'Test Linking'}
-                </button>
-              </div>
-              <p class="out" data-testid="result-linking">{results['linking']}</p>
-              <div class="row">
-                <button class="btn" data-testid="settings-app" onClick={() => openSettings(false)}>
+                </Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID="result-linking">{results['linking']}</Text>
+              <View class="row">
+                <Pressable class="btn" testID="settings-app" onPress={() => openSettings(false)}>
                   {'App settings'}
-                </button>
-                <button class="btn" data-testid="settings-notifications" onClick={() => openSettings(true)}>
+                </Pressable>
+                <Pressable class="btn" testID="settings-notifications" onPress={() => openSettings(true)}>
                   {'Notification settings'}
-                </button>
-              </div>
-              <p class="out" data-testid="settings-result">{settings}</p>
-            </div>
+                </Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID="settings-result">{settings}</Text>
+            </View>
           }
 
           @if (!activeModule || activeModule === 'clipboard') {
-            <div class="card" data-testid="card-clipboard">
-              <div class="card-head">
-                <span class="card-name">{'Clipboard'}</span>
-                <button class="btn" data-testid="test-clipboard" onClick={() => runOne('clipboard')}>
+            <View class="card" testID="card-clipboard">
+              <View class="card-head">
+                <Text class="card-name">{'Clipboard'}</Text>
+                <Pressable class="btn" testID="test-clipboard" onPress={() => runOne('clipboard')}>
                   {'Test Clipboard'}
-                </button>
-              </div>
-              <p class="out" data-testid="result-clipboard">{results['clipboard']}</p>
-            </div>
+                </Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID="result-clipboard">{results['clipboard']}</Text>
+            </View>
           }
 
           @if (!activeModule || activeModule === 'haptics') {
-            <div class="card" data-testid="card-haptics">
-              <div class="card-head">
-                <span class="card-name">{'Haptics'}</span>
-                <button class="btn" data-testid="test-haptics" onClick={() => runOne('haptics')}>
+            <View class="card" testID="card-haptics">
+              <View class="card-head">
+                <Text class="card-name">{'Haptics'}</Text>
+                <Pressable class="btn" testID="test-haptics" onPress={() => runOne('haptics')}>
                   {'Test Haptics'}
-                </button>
-              </div>
-              <p class="out" data-testid="result-haptics">{results['haptics']}</p>
-            </div>
+                </Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID="result-haptics">{results['haptics']}</Text>
+            </View>
           }
 
           @if (!activeModule || activeModule === 'share') {
-            <div class="card" data-testid="card-share">
-              <div class="card-head">
-                <span class="card-name">{'Share'}</span>
-                <button class="btn" data-testid="test-share" onClick={() => runOne('share')}>
+            <View class="card" testID="card-share">
+              <View class="card-head">
+                <Text class="card-name">{'Share'}</Text>
+                <Pressable class="btn" testID="test-share" onPress={() => runOne('share')}>
                   {'Test Share'}
-                </button>
-                <button class="btn" data-testid="share-open" onClick={openShare}>{'Open share sheet'}</button>
-              </div>
-              <p class="out" data-testid="result-share">{results['share']}</p>
-            </div>
+                </Pressable>
+                <Pressable class="btn" testID="share-open" onPress={openShare}>{'Open share sheet'}</Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID="result-share">{results['share']}</Text>
+            </View>
           }
-        </section>
+        </View>
       }
 
       @if (visibleBehavior.length > 0) {
-        <section class="category">
-          <h2 class="cat-title">{'Behavior Primitives (4)'}</h2>
+        <View class="category">
+          <Text accessibilityRole="heading" aria-level={2} class="cat-title">{'Behavior Primitives (4)'}</Text>
           @for (const mod of visibleBehavior; key mod.slug) {
-            <div class="card" data-testid={'card-' + mod.slug}>
-              <div class="card-head">
-                <span class="card-name">{mod.title}</span>
-                <button class="btn" data-testid={'test-' + mod.slug} onClick={() => runOne(mod.slug)}>
+            <View class="card" testID={'card-' + mod.slug}>
+              <View class="card-head">
+                <Text class="card-name">{mod.title}</Text>
+                <Pressable class="btn" testID={'test-' + mod.slug} onPress={() => runOne(mod.slug)}>
                   {'Test ' + mod.title}
-                </button>
-              </div>
-              <p class="out" data-testid={'result-' + mod.slug}>{results[mod.slug]}</p>
-            </div>
+                </Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID={'result-' + mod.slug}>{results[mod.slug]}</Text>
+            </View>
           }
-        </section>
+        </View>
       }
 
       @if (visibleDevice.length > 0) {
-        <section class="category">
-          <h2 class="cat-title">{'Device & Hardware (7)'}</h2>
+        <View class="category">
+          <Text accessibilityRole="heading" aria-level={2} class="cat-title">{'Device & Hardware (7)'}</Text>
           @for (const mod of visibleDevice; key mod.slug) {
-            <div class="card" data-testid={'card-' + mod.slug}>
-              <div class="card-head">
-                <span class="card-name">{mod.title}</span>
-                <button class="btn" data-testid={'test-' + mod.slug} onClick={() => runOne(mod.slug)}>
+            <View class="card" testID={'card-' + mod.slug}>
+              <View class="card-head">
+                <Text class="card-name">{mod.title}</Text>
+                <Pressable class="btn" testID={'test-' + mod.slug} onPress={() => runOne(mod.slug)}>
                   {'Test ' + mod.title}
-                </button>
-              </div>
-              <p class="out" data-testid={'result-' + mod.slug}>{results[mod.slug]}</p>
-            </div>
+                </Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID={'result-' + mod.slug}>{results[mod.slug]}</Text>
+            </View>
           }
-        </section>
+        </View>
       }
 
       @if (visibleStorage.length > 0) {
-        <section class="category">
-          <h2 class="cat-title">{'Storage & Security (2)'}</h2>
+        <View class="category">
+          <Text accessibilityRole="heading" aria-level={2} class="cat-title">{'Storage & Security (2)'}</Text>
           @for (const mod of visibleStorage; key mod.slug) {
-            <div class="card" data-testid={'card-' + mod.slug}>
-              <div class="card-head">
-                <span class="card-name">{mod.title}</span>
-                <button class="btn" data-testid={'test-' + mod.slug} onClick={() => runOne(mod.slug)}>
+            <View class="card" testID={'card-' + mod.slug}>
+              <View class="card-head">
+                <Text class="card-name">{mod.title}</Text>
+                <Pressable class="btn" testID={'test-' + mod.slug} onPress={() => runOne(mod.slug)}>
                   {'Test ' + mod.title}
-                </button>
-              </div>
-              <p class="out" data-testid={'result-' + mod.slug}>{results[mod.slug]}</p>
-            </div>
+                </Pressable>
+              </View>
+              <Text accessibilityRole="paragraph" class="out" testID={'result-' + mod.slug}>{results[mod.slug]}</Text>
+            </View>
           }
-        </section>
+        </View>
       }
-    </main>
+    </View>
   </>
 }

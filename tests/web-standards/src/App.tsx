@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { useState } from 'react';
 import { type SuiteResult, runAsyncSuite, runSyncSuites } from './checks.ts';
 import './styles.css';
@@ -45,30 +46,30 @@ export default function App() {
   }
 
   return (
-    <main className="page">
-      <h1 className="title">Web Standards Conformance</h1>
-      <p className="summary" role="status">
+    <View role="main" className="page">
+      <Text role="heading" aria-level={1} className="title">Web Standards Conformance</Text>
+      <Text className="summary" role="status">
         {summaryText}
-      </p>
-      <div className="actions">
-        <button className="btn" type="button" onClick={handleRunAll} disabled={running}>
+      </Text>
+      <View className="actions">
+        <Pressable className="btn" onPress={handleRunAll} disabled={running}>
           Run all checks
-        </button>
-        <button className="btn-secondary" type="button" onClick={handleReset} disabled={running}>
+        </Pressable>
+        <Pressable className="btn-secondary" onPress={handleReset} disabled={running}>
           Reset
-        </button>
-      </div>
-      <div className="cards">
+        </Pressable>
+      </View>
+      <View className="cards">
         {suites.map((suite) => (
-          <div
+          <View
             key={suite.id}
             className={suite.status === 'pass' ? 'card card-pass' : suite.status === 'fail' ? 'card card-fail' : 'card'}
           >
-            <p className="card-title">{`${suite.label}: ${suite.status.toUpperCase()}`}</p>
-            <p className="card-detail">{suite.detail}</p>
-          </div>
+            <Text role="paragraph" className="card-title">{`${suite.label}: ${suite.status.toUpperCase()}`}</Text>
+            <Text role="paragraph" className="card-detail">{suite.detail}</Text>
+          </View>
         ))}
-      </div>
-    </main>
+      </View>
+    </View>
   );
 }

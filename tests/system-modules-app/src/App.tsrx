@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'octane';
-import { host } from '@bake-native/octane';
+import { Pressable, Text, View, host } from '@bake-native/octane';
 import { Clipboard } from '../native/clipboard/Clipboard.native';
 import { Linking } from '../native/linking/Linking.native';
 import { Share } from '../native/share/Share.native';
@@ -29,32 +29,32 @@ export function App() @{
     <style>
       .page { display: flex; flex-direction: column; gap: 10px; padding: 16px; font-family: var(--font-sans, system-ui); }
       .row { display: flex; flex-direction: column; gap: 4px; }
-      button { padding: 10px 12px; border: 1px solid #888; border-radius: 8px; background: #f2f2f2; font-size: 16px; text-align: left; }
+      .action { padding: 10px 12px; border: 1px solid #888; border-radius: 8px; background: #f2f2f2; font-size: 16px; text-align: left; }
       .out { font-size: 13px; color: #333; }
     </style>
-    <main class="page">
-      <div class="row">
-        <button onClick={() => { show(Clipboard.writeText('bakenative clipboard ' + Date.now() % 1000)).then(setCopied); }}>Copy text</button>
-        <span class="out">{'copy ' + copied}</span>
-      </div>
-      <div class="row">
-        <button onClick={() => { show(Clipboard.readText()).then(setPasted); }}>Paste text</button>
-        <span class="out">{'paste ' + pasted}</span>
-      </div>
-      <div class="row">
-        <button onClick={() => { show(Linking.openURL('https://example.com/')).then(setOpened); }}>Open example.com</button>
-        <span class="out">{'open ' + opened}</span>
-      </div>
-      <div class="row">
-        <button onClick={() => { Promise.all([Linking.canOpenURL('https://example.com/'), Linking.canOpenURL('nosuchapp-bake://x')]).then((r) => setCanOpen(JSON.stringify(r))); }}>Can open</button>
-        <span class="out">{'canopen ' + canOpen}</span>
-      </div>
-      <div class="row">
-        <button onClick={() => { show(Share.share({ title: 'BakeNative', text: 'Have a look', url: 'https://bake-native.com/' })).then(setShared); }}>Share</button>
-        <span class="out">{'share ' + shared}</span>
-      </div>
-      <span class="out">{'initial ' + initial}</span>
-      <span class="out">{'incoming ' + incoming}</span>
-    </main>
+    <View accessibilityRole="main" class="page">
+      <View class="row">
+        <Pressable class="action" onPress={() => { show(Clipboard.writeText('bakenative clipboard ' + Date.now() % 1000)).then(setCopied); }}>Copy text</Pressable>
+        <Text class="out">{'copy ' + copied}</Text>
+      </View>
+      <View class="row">
+        <Pressable class="action" onPress={() => { show(Clipboard.readText()).then(setPasted); }}>Paste text</Pressable>
+        <Text class="out">{'paste ' + pasted}</Text>
+      </View>
+      <View class="row">
+        <Pressable class="action" onPress={() => { show(Linking.openURL('https://example.com/')).then(setOpened); }}>Open example.com</Pressable>
+        <Text class="out">{'open ' + opened}</Text>
+      </View>
+      <View class="row">
+        <Pressable class="action" onPress={() => { Promise.all([Linking.canOpenURL('https://example.com/'), Linking.canOpenURL('nosuchapp-bake://x')]).then((r) => setCanOpen(JSON.stringify(r))); }}>Can open</Pressable>
+        <Text class="out">{'canopen ' + canOpen}</Text>
+      </View>
+      <View class="row">
+        <Pressable class="action" onPress={() => { show(Share.share({ title: 'BakeNative', text: 'Have a look', url: 'https://bake-native.com/' })).then(setShared); }}>Share</Pressable>
+        <Text class="out">{'share ' + shared}</Text>
+      </View>
+      <Text class="out">{'initial ' + initial}</Text>
+      <Text class="out">{'incoming ' + incoming}</Text>
+    </View>
   </>
 }

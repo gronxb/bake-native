@@ -1,386 +1,171 @@
-// The Markdown document as renderer elements (headings, paragraphs, lists, quotes, fences, tables,
-// rules, inline spans and links): the web's semantic HTML, and the desktop hosts' rendering, where
-// BakeNative lays it out and draws it natively. iOS and Android use their text views instead.
-import { Fragment, type CSSProperties } from 'react';
+import { createElement, type ReactNode } from 'react';
+import { ScrollView, Text, View, type TextStyle } from '@bake-native/react';
 import { isSafeLinkUrl, type BlockNode, type InlineNode } from './parser';
-import type { EnrichedMarkdownProps, MarkdownStyle } from './types';
+import type { EnrichedMarkdownProps } from './types';
 
-type LinkHandler = EnrichedMarkdownProps['onLinkPress'];
-
-// What only the web has. Links navigate there; on a native host, as in the iOS and Android text
-// views, a press goes to onLinkPress and nowhere else. The web draws list markers and
-// line-through; a native host draws neither (bake build's element-del and css-list-style rules),
-// so there the markers are text and struck text is drawn without its line.
-const web = import.meta.env.BAKE_TARGET === 'web';
-
-/** The blocks of a parsed document, with link presses sent to the handlers. */
-export function MarkdownBlocks({
-  blocks,
-  markdownStyle,
-  onLinkPress,
-  onLinkLongPress,
-}: {
+type DocumentProps = Pick<EnrichedMarkdownProps, 'markdownStyle' | 'onLinkPress' | 'onLinkLongPress'> & {
   blocks: readonly BlockNode[];
-  markdownStyle?: MarkdownStyle;
-  onLinkPress?: LinkHandler;
-  onLinkLongPress?: LinkHandler;
-}) {
-  return <>{blocks.map((block, index) => renderBlock(block, index, markdownStyle, onLinkPress, onLinkLongPress))}</>;
-}
+};
 
-function renderInline(
-  nodes: readonly InlineNode[],
-  style: MarkdownStyle | undefined,
-  onLinkPress: LinkHandler,
-  onLinkLongPress: LinkHandler,
-  keyPrefix: string,
-) {
-  return nodes.map((node, i) => {
-    const key = `${keyPrefix}-${i}`;
-    switch (node.kind) {
-      case 'text':
-        return <Fragment key={key}>{node.text}</Fragment>;
-      case 'strong':
+// Desktop hosts lay out the document with native text runs. The web renderer owns HTML semantics.
+export function MarkdownBlocks({ blocks, markdownStyle: ms, onLinkPress, onLinkLongPress }: DocumentProps) {
+  const paragraph = ms?.paragraph;
+  const base = {
+    color: paragraph?.color ?? '#F4F4F5',
+    fontSize: paragraph?.fontSize ?? 15,
+    lineHeight: paragraph?.lineHeight ?? 22,
+  };
+
+  function inline(nodes: readonly InlineNode[]): ReactNode {
+    return nodes.map((node, i) => {
+      if (node.kind === 'text') return node.text;
+      if (node.kind === 'code') {
         return (
-          <strong key={key} style={style?.strong?.color ? { color: style.strong.color } : undefined}>
-            {renderInline(node.children, style, onLinkPress, onLinkLongPress, key)}
-          </strong>
-        );
-      case 'em':
-        return (
-          <em key={key} style={style?.em?.color ? { color: style.em.color } : undefined}>
-            {renderInline(node.children, style, onLinkPress, onLinkLongPress, key)}
-          </em>
-        );
-      case 'strongEm':
-        return (
-          <strong key={key} style={style?.strong?.color ? { color: style.strong.color } : undefined}>
-            <em>{renderInline(node.children, style, onLinkPress, onLinkLongPress, key)}</em>
-          </strong>
-        );
-      case 'strike': {
-        const color = style?.strikethrough?.color ? { color: style.strikethrough.color } : undefined;
-        const children = renderInline(node.children, style, onLinkPress, onLinkLongPress, key);
-        return web ? (
-          <del key={key} style={color}>
-            {children}
-          </del>
-        ) : (
-          <span key={key} style={color}>
-            {children}
-          </span>
+          <Text key={i} style={{
+            fontFamily: 'monospace',
+            fontSize: ms?.code?.fontSize ?? Math.round(base.fontSize * 0.88),
+            color: ms?.code?.color,
+            backgroundColor: ms?.code?.backgroundColor ?? 'rgba(128, 128, 128, 0.18)',
+            borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1,
+          }}>{node.text}</Text>
         );
       }
-      case 'code':
-        return (
-          <code
-            key={key}
-            style={{
-              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-              fontSize: style?.code?.fontSize ?? '0.88em',
-              color: style?.code?.color ?? 'inherit',
-              backgroundColor: style?.code?.backgroundColor ?? 'rgba(128, 128, 128, 0.18)',
-              borderRadius: 4,
-              padding: '1px 5px',
-            }}
-          >
-            {node.text}
-          </code>
-        );
-      case 'link': {
-        if (!isSafeLinkUrl(node.url)) {
-          return (
-            <Fragment key={key}>
-              {renderInline(node.children, style, onLinkPress, onLinkLongPress, key)}
-            </Fragment>
-          );
-        }
-        const navigation = web
-          ? { href: node.url, rel: 'noopener noreferrer', target: '_blank' }
-          : undefined;
-        const linkStyle: CSSProperties = {
-          color: style?.link?.color ?? '#60A5FA',
-          textDecoration: style?.link?.underline === false ? 'none' : 'underline',
-        };
-        return (
-          <a
-            {...navigation}
-            key={key}
-            onClick={(e) => {
-              if (onLinkPress) {
-                e.preventDefault();
-                onLinkPress({ url: node.url });
-              }
-            }}
-            onContextMenu={(e) => {
-              if (onLinkLongPress) {
-                e.preventDefault();
-                onLinkLongPress({ url: node.url });
-              }
-            }}
-            style={linkStyle}
-          >
-            {renderInline(node.children, style, onLinkPress, onLinkLongPress, key)}
-          </a>
-        );
+      const children = inline(node.children);
+      if (node.kind === 'link') {
+        if (!isSafeLinkUrl(node.url)) return children;
+        // Use the Text host directly for secondary clicks. Text only forwards presses.
+        return createElement('bake-text', {
+          key: i,
+          role: 'link',
+          onClick: () => onLinkPress?.({ url: node.url }),
+          onContextMenu: onLinkLongPress && ((event: { preventDefault(): void }) => {
+            event.preventDefault();
+            onLinkLongPress({ url: node.url });
+          }),
+          style: {
+            color: ms?.link?.color ?? '#60A5FA',
+            textDecoration: ms?.link?.underline === false ? 'none' : 'underline',
+          },
+        }, children);
       }
-    }
-  });
-}
-
-function renderBlock(
-  block: BlockNode,
-  index: number,
-  ms: MarkdownStyle | undefined,
-  onLinkPress: LinkHandler,
-  onLinkLongPress: LinkHandler,
-) {
-  const key = `blk-${index}`;
-  const baseColor = ms?.paragraph?.color ?? '#F4F4F5';
-  const baseFontSize = ms?.paragraph?.fontSize ?? 15;
-  const baseLineHeight = ms?.paragraph?.lineHeight ?? 22;
-
-  switch (block.kind) {
-    case 'heading': {
-      const hKey = `h${block.level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
-      const hs = ms?.[hKey];
-      const defaultSizes = [22, 19, 17, 16, 15, 14];
-      const fs = hs?.fontSize ?? defaultSizes[block.level - 1]!;
-      const lh = hs?.lineHeight ?? Math.round(fs * 1.35);
-      const headingStyle: CSSProperties = {
-        margin: `${hs?.marginTop ?? (index === 0 ? 0 : 10)}px 0 ${hs?.marginBottom ?? 6}px 0`,
-        fontSize: fs,
-        lineHeight: `${lh}px`,
-        fontWeight: (hs?.fontWeight ?? '700') as CSSProperties['fontWeight'],
-        color: hs?.color ?? baseColor,
-      };
-      const content = renderInline(block.tokens, ms, onLinkPress, onLinkLongPress, key);
-      if (block.level === 1) return <h1 key={key} style={headingStyle}>{content}</h1>;
-      if (block.level === 2) return <h2 key={key} style={headingStyle}>{content}</h2>;
-      if (block.level === 3) return <h3 key={key} style={headingStyle}>{content}</h3>;
-      if (block.level === 4) return <h4 key={key} style={headingStyle}>{content}</h4>;
-      if (block.level === 5) return <h5 key={key} style={headingStyle}>{content}</h5>;
-      return <h6 key={key} style={headingStyle}>{content}</h6>;
-    }
-    case 'paragraph':
+      if (node.kind === 'strike') {
+        return <Text key={i} style={{ color: ms?.strikethrough?.color }}>{children}</Text>;
+      }
       return (
-        <p
-          key={key}
-          style={{
-            margin: `0 0 ${ms?.paragraph?.marginBottom ?? 8}px 0`,
-            fontSize: baseFontSize,
-            lineHeight: `${baseLineHeight}px`,
-            color: baseColor,
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-word',
-          }}
-        >
-          {renderInline(block.tokens, ms, onLinkPress, onLinkLongPress, key)}
-        </p>
+        <Text key={i} style={{
+          fontWeight: node.kind === 'em' ? undefined : 'bold',
+          fontStyle: node.kind === 'strong' ? undefined : 'italic',
+          color: node.kind === 'em' ? ms?.em?.color : ms?.strong?.color,
+        }}>{children}</Text>
       );
-    case 'codeBlock':
-      return (
-        <pre
-          data-language={block.language || undefined}
-          key={key}
-          style={{
-            margin: `4px 0 ${ms?.codeBlock?.marginBottom ?? 10}px 0`,
-            padding: ms?.codeBlock?.padding ?? 12,
-            borderRadius: ms?.codeBlock?.borderRadius ?? 8,
-            backgroundColor: ms?.codeBlock?.backgroundColor ?? 'rgba(255, 255, 255, 0.06)',
-            border: `1px solid ${ms?.codeBlock?.borderColor ?? 'rgba(255, 255, 255, 0.12)'}`,
-            color: ms?.codeBlock?.color ?? '#E4E4E7',
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-            fontSize: ms?.codeBlock?.fontSize ?? 13,
-            lineHeight: `${ms?.codeBlock?.lineHeight ?? 19}px`,
-            overflowX: 'auto',
-            whiteSpace: 'pre',
-          }}
-        >
-          <code>{block.code}</code>
-        </pre>
-      );
-    case 'blockquote':
-      return (
-        <blockquote
-          key={key}
-          style={{
-            margin: `4px 0 ${ms?.blockquote?.marginBottom ?? 10}px 0`,
-            paddingLeft: ms?.blockquote?.gapWidth ?? 12,
-            borderLeft: `${ms?.blockquote?.borderWidth ?? 3}px solid ${ms?.blockquote?.borderColor ?? 'rgba(255, 255, 255, 0.28)'}`,
-            backgroundColor: ms?.blockquote?.backgroundColor,
-            color: ms?.blockquote?.color ?? '#A1A1AA',
-            fontSize: baseFontSize,
-            lineHeight: `${baseLineHeight}px`,
-          }}
-        >
-          {renderInline(block.tokens, ms, onLinkPress, onLinkLongPress, key)}
-        </blockquote>
-      );
-    case 'bulletList':
-      return (
-        <ul
-          key={key}
-          style={{
-            margin: `0 0 ${ms?.list?.marginBottom ?? 8}px 0`,
-            paddingLeft: ms?.list?.marginLeft ?? 20,
-            fontSize: ms?.list?.fontSize ?? baseFontSize,
-            lineHeight: `${ms?.list?.lineHeight ?? baseLineHeight}px`,
-            color: ms?.list?.color ?? baseColor,
-          }}
-        >
-          {block.items.map((item, idx) => (
-            <li
-              key={`${key}-li-${idx}`}
-              style={{
-                marginLeft: item.depth * 14,
-                marginBottom: 4,
-              }}
-            >
-              {item.checked !== undefined ? (item.checked ? '☑ ' : '☐ ') : web ? null : '• '}
-              {renderInline(item.tokens, ms, onLinkPress, onLinkLongPress, `${key}-li-${idx}`)}
-            </li>
-          ))}
-        </ul>
-      );
-    case 'orderedList':
-      return (
-        <ol
-          key={key}
-          {...(web ? { start: block.items[0]?.index ?? 1 } : undefined)}
-          style={{
-            margin: `0 0 ${ms?.list?.marginBottom ?? 8}px 0`,
-            paddingLeft: ms?.list?.marginLeft ?? 22,
-            fontSize: ms?.list?.fontSize ?? baseFontSize,
-            lineHeight: `${ms?.list?.lineHeight ?? baseLineHeight}px`,
-            color: ms?.list?.color ?? baseColor,
-          }}
-        >
-          {block.items.map((item, idx) => (
-            <li key={`${key}-ol-${idx}`} style={{ marginLeft: item.depth * 14, marginBottom: 4 }}>
-              {web ? null : `${item.index}. `}
-              {renderInline(item.tokens, ms, onLinkPress, onLinkLongPress, `${key}-ol-${idx}`)}
-            </li>
-          ))}
-        </ol>
-      );
-    case 'table':
-      if (!web) return renderGridTable(block, key, ms, baseColor, onLinkPress, onLinkLongPress);
-      return (
-        <table
-          key={key}
-          style={{
-            width: '100%',
-            borderCollapse: 'collapse',
-            margin: `4px 0 ${ms?.table?.marginBottom ?? 10}px 0`,
-            fontSize: ms?.table?.fontSize ?? 13,
-            lineHeight: `${ms?.table?.lineHeight ?? 19}px`,
-            color: ms?.table?.color ?? baseColor,
-          }}
-        >
-          <thead>
-            <tr>
-              {block.headers.map((cell, ci) => (
-                <th
-                  key={`${key}-th-${ci}`}
-                  style={{
-                    textAlign: 'left',
-                    padding: '6px 10px',
-                    fontWeight: 600,
-                    color: ms?.table?.headerColor ?? baseColor,
-                    backgroundColor: ms?.table?.headerBackgroundColor ?? 'rgba(255, 255, 255, 0.06)',
-                    border: `1px solid ${ms?.table?.borderColor ?? 'rgba(255, 255, 255, 0.14)'}`,
-                  }}
-                >
-                  {renderInline(cell, ms, onLinkPress, onLinkLongPress, `${key}-th-${ci}`)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {block.rows.map((row, ri) => (
-              <tr key={`${key}-tr-${ri}`}>
-                {row.map((cell, ci) => (
-                  <td
-                    key={`${key}-td-${ri}-${ci}`}
-                    style={{
-                      padding: '6px 10px',
-                      border: `1px solid ${ms?.table?.borderColor ?? 'rgba(255, 255, 255, 0.14)'}`,
-                    }}
-                  >
-                    {renderInline(cell, ms, onLinkPress, onLinkLongPress, `${key}-td-${ri}-${ci}`)}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      );
-    case 'thematicBreak':
-      return (
-        <hr
-          key={key}
-          style={{
-            border: 'none',
-            borderTop: `${ms?.thematicBreak?.height ?? 1}px solid ${ms?.thematicBreak?.color ?? 'rgba(255, 255, 255, 0.16)'}`,
-            margin: `${ms?.thematicBreak?.marginTop ?? 12}px 0 ${ms?.thematicBreak?.marginBottom ?? 12}px 0`,
-          }}
-        />
-      );
+    });
   }
-}
 
-/**
- * A table on a native host: rows of equal-width cells. Native table layout takes only
- * `border-collapse: collapse` from a stylesheet, which a module's inline styles cannot set, so the
- * grid is drawn with flex rows, with the table roles for assistive technology.
- */
-function renderGridTable(
-  block: Extract<BlockNode, { kind: 'table' }>,
-  key: string,
-  ms: MarkdownStyle | undefined,
-  baseColor: string,
-  onLinkPress: LinkHandler,
-  onLinkLongPress: LinkHandler,
-) {
-  const border = `1px solid ${ms?.table?.borderColor ?? 'rgba(255, 255, 255, 0.14)'}`;
-  const headerColor = ms?.table?.headerColor ?? baseColor;
-  const headerBackground = ms?.table?.headerBackgroundColor ?? 'rgba(255, 255, 255, 0.06)';
-  const row = (cells: readonly (readonly InlineNode[])[], header: boolean, rowKey: string) => (
-    <div key={rowKey} role="row" style={{ display: 'flex', flexDirection: 'row' }}>
-      {cells.map((content, ci) => (
-        <div key={`${rowKey}-${ci}`} role={header ? 'columnheader' : 'cell'}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            padding: '6px 10px',
-            borderRight: border,
-            borderBottom: border,
-            fontWeight: header ? 600 : undefined,
-            color: header ? headerColor : undefined,
-            backgroundColor: header ? headerBackground : undefined,
-          }}
-        >
-          {renderInline(content, ms, onLinkPress, onLinkLongPress, `${rowKey}-${ci}`)}
-        </div>
-      ))}
-    </div>
-  );
-  return (
-    <div
-      key={key}
-      role="table"
-      style={{
-        margin: `4px 0 ${ms?.table?.marginBottom ?? 10}px 0`,
-        borderTop: border,
-        borderLeft: border,
-        fontSize: ms?.table?.fontSize ?? 13,
-        lineHeight: `${ms?.table?.lineHeight ?? 19}px`,
-        color: ms?.table?.color ?? baseColor,
-      }}
-    >
-      {row(block.headers, true, `${key}-th`)}
-      {block.rows.map((cells, ri) => row(cells, false, `${key}-tr-${ri}`))}
-    </div>
-  );
+  function renderBlock(block: BlockNode, index: number) {
+    switch (block.kind) {
+      case 'paragraph':
+        return (
+          <Text key={index} role="paragraph" style={{
+            ...base, marginTop: paragraph?.marginTop ?? 0, marginBottom: paragraph?.marginBottom ?? 8,
+          }}>{inline(block.tokens)}</Text>
+        );
+      case 'heading': {
+        const heading = ms?.[`h${block.level}` as const];
+        const fontSize = heading?.fontSize ?? [22, 19, 17, 16, 15, 14][block.level - 1]!;
+        return (
+          <Text key={index} role="heading" aria-level={block.level} style={{
+            marginTop: heading?.marginTop ?? (index === 0 ? 0 : 10),
+            marginBottom: heading?.marginBottom ?? 6,
+            fontSize,
+            lineHeight: heading?.lineHeight ?? Math.round(fontSize * 1.35),
+            fontWeight: (heading?.fontWeight ?? '700') as TextStyle['fontWeight'],
+            color: heading?.color ?? base.color,
+          }}>{inline(block.tokens)}</Text>
+        );
+      }
+      case 'codeBlock': {
+        const code = ms?.codeBlock;
+        return (
+          <ScrollView key={index} horizontal style={{
+            marginTop: 4, marginBottom: code?.marginBottom ?? 10,
+            borderRadius: code?.borderRadius ?? 8,
+            backgroundColor: code?.backgroundColor ?? 'rgba(255, 255, 255, 0.06)',
+            borderWidth: 1, borderColor: code?.borderColor ?? 'rgba(255, 255, 255, 0.12)',
+          }}>
+            <Text style={{
+              padding: code?.padding ?? 12,
+              fontFamily: 'monospace', fontSize: code?.fontSize ?? 13, lineHeight: code?.lineHeight ?? 19,
+              color: code?.color ?? '#E4E4E7',
+            }}>{block.code}</Text>
+          </ScrollView>
+        );
+      }
+      case 'blockquote': {
+        const quote = ms?.blockquote;
+        return (
+          <Text key={index} style={{
+            ...base, marginTop: 4, marginBottom: quote?.marginBottom ?? 10,
+            paddingLeft: quote?.gapWidth ?? 12, borderLeftWidth: quote?.borderWidth ?? 3,
+            borderLeftColor: quote?.borderColor ?? 'rgba(255, 255, 255, 0.28)',
+            backgroundColor: quote?.backgroundColor, color: quote?.color ?? '#A1A1AA',
+          }}>{inline(block.tokens)}</Text>
+        );
+      }
+      case 'orderedList':
+      case 'bulletList': {
+        const list = ms?.list;
+        const ordered = block.kind === 'orderedList';
+        return (
+          <View key={index} role="list" style={{
+            marginBottom: list?.marginBottom ?? 8, paddingLeft: list?.marginLeft ?? (ordered ? 22 : 20),
+          }}>
+            {block.items.map((item, i) => (
+              <Text key={i} role="listitem" style={{
+                marginLeft: item.depth * 14, marginBottom: 4,
+                fontSize: list?.fontSize ?? base.fontSize, lineHeight: list?.lineHeight ?? base.lineHeight,
+                color: list?.color ?? base.color,
+              }}>
+                {ordered ? `${item.index}. ` : item.checked === undefined ? '• ' : item.checked ? '☑ ' : '☐ '}
+                {inline(item.tokens)}
+              </Text>
+            ))}
+          </View>
+        );
+      }
+      case 'table': {
+        const table = ms?.table;
+        const borderColor = table?.borderColor ?? 'rgba(255, 255, 255, 0.14)';
+        return (
+          <View key={index} role="table" style={{
+            marginTop: 4, marginBottom: table?.marginBottom ?? 10, borderTopWidth: 1, borderLeftWidth: 1, borderColor,
+          }}>
+            {[block.headers, ...block.rows].map((row, ri) => (
+              <View key={ri} role="row" style={{ flexDirection: 'row' }}>
+                {row.map((cell, ci) => (
+                  <Text key={ci} role={ri === 0 ? 'columnheader' : 'cell'} style={{
+                    flex: 1, minWidth: 0, paddingVertical: 6, paddingHorizontal: 10,
+                    borderRightWidth: 1, borderBottomWidth: 1, borderColor,
+                    fontSize: table?.fontSize ?? 13, lineHeight: table?.lineHeight ?? 19,
+                    fontWeight: ri === 0 ? 600 : undefined,
+                    color: (ri === 0 ? table?.headerColor : table?.color) ?? base.color,
+                    backgroundColor: ri === 0 ? table?.headerBackgroundColor ?? 'rgba(255, 255, 255, 0.06)' : undefined,
+                  }}>{inline(cell)}</Text>
+                ))}
+              </View>
+            ))}
+          </View>
+        );
+      }
+      case 'thematicBreak':
+        return (
+          <View key={index} role="separator" style={{
+            height: ms?.thematicBreak?.height ?? 1,
+            backgroundColor: ms?.thematicBreak?.color ?? 'rgba(255, 255, 255, 0.16)',
+            marginTop: ms?.thematicBreak?.marginTop ?? 12, marginBottom: ms?.thematicBreak?.marginBottom ?? 12,
+          }} />
+        );
+    }
+  }
+
+  return <>{blocks.map(renderBlock)}</>;
 }

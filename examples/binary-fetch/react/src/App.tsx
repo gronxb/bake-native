@@ -1,3 +1,4 @@
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useState } from 'react';
 import { transfer } from '../../src/transfer';
 import '../../src/styles.css';
@@ -14,22 +15,22 @@ export function App() {
     }
   };
   return (
-    <div className="transfer">
-      <div className="title">Binary upload</div>
-      <div className="details">
+    <View className="transfer">
+      <Text className="title">Binary upload</Text>
+      <Text className="details">
         Upload sample.bin and note.txt, then compare a view, an ArrayBuffer and a Blob byte for byte.
-      </div>
-      <input
+      </Text>
+      <TextInput
         className="address"
-        aria-label="Server URL"
+        accessibilityLabel="Server URL"
         placeholder="Local server on port 8792"
         value={address}
-        onChange={(e) => setAddress(e.target.value)}
+        onChangeText={setAddress}
       />
-      <button className="send" disabled={result === 'Sending…'} onClick={send}>
+      <Pressable className="send" disabled={result === 'Sending…'} onPress={send}>
         Upload and compare
-      </button>
-      <div className="result">{result}</div>
-    </div>
+      </Pressable>
+      <Text className="result">{result}</Text>
+    </View>
   );
 }

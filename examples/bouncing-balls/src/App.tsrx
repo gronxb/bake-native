@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'octane';
 import { createScope } from 'octane/signals';
-import { Text, View, transform } from '@bake-native/octane';
-import { useRect } from '../../pretext/src/use-rect.tsrx';
+import { Pressable, Text, View, transform } from '@bake-native/octane';
 import { animate, makeBall, move, steps } from './motion.js';
 
 // VITE_BAKE_VIEW_REF=1 builds the ref variant: the frame loop moves each ball's View through its
@@ -33,7 +32,7 @@ const translate = REFS
 function useField() {
   const [model] = useState(field$);
   const [count, setCount] = useState(INITIAL_COUNT);
-  const stage = useRect(rect => { model.width = rect.width; model.height = rect.height; });
+  const stage = ({ nativeEvent: { layout } }) => { model.width = layout.width; model.height = layout.height; };
   useEffect(() => {
     // Optional timing modes: VITE_BAKE_TIMER=1 writes from a
     // 7 ms interval (every phase of the refresh interval); VITE_BAKE_MIXED=1 also commits a text
@@ -64,41 +63,21 @@ function useField() {
   return { model, count, stage, change };
 }
 
-// The earlier HTML fixture, kept as the benchmark's control.
-function HtmlApp() @{
-  const { model, count, stage, change } = useField();
-  <div class="field">
-    <div class="stage" ref={stage.ref} onLayout={stage.onLayout}>
-      @for (const ball of model.balls; key ball.id) {
-        <div class="ball" style={{ width: ball.size + 'px', height: ball.size + 'px', borderRadius: ball.size / 2 + 'px', background: ball.color, transform: ball.pose$ }} />
-      }
-      <div class="rate"><span>{model.rate$}</span><span> rAF/s</span></div>
-    </div>
-    <div class="controls">
-      <button onClick={() => change(steps[0])}>−100</button>
-      <button onClick={() => change(steps[1])}>−10</button>
-      <span data-testid="ball-count">{count}</span>
-      <button onClick={() => change(steps[2])}>+10</button>
-      <button onClick={() => change(steps[3])}>+100</button>
-    </div>
-  </div>
-}
-
 function NativeApp() @{
   const { model, count, stage, change } = useField();
   <View class="field">
-    <div class="stage" ref={stage.ref} onLayout={stage.onLayout}>
+    <View class="stage" onLayout={stage}>
       @for (const ball of model.balls; key ball.id) {
-        <View class="ball" style={{ width: ball.size + 'px', height: ball.size + 'px', borderRadius: ball.size / 2 + 'px', background: ball.color, transform: ball.pose$ }} />
+        <View class="ball" style={{ width: ball.size, height: ball.size, borderRadius: ball.size / 2, backgroundColor: ball.color, transform: ball.pose$ }} />
       }
       <Text class="rate">{model.rate$} rAF/s</Text>
-    </div>
+    </View>
     <View class="controls">
-      <button onClick={() => change(steps[0])}>−100</button>
-      <button onClick={() => change(steps[1])}>−10</button>
+      <Pressable class="action" onPress={() => change(steps[0])}>−100</Pressable>
+      <Pressable class="action" onPress={() => change(steps[1])}>−10</Pressable>
       <Text class="count" testID="ball-count">{count}</Text>
-      <button onClick={() => change(steps[2])}>+10</button>
-      <button onClick={() => change(steps[3])}>+100</button>
+      <Pressable class="action" onPress={() => change(steps[2])}>+10</Pressable>
+      <Pressable class="action" onPress={() => change(steps[3])}>+100</Pressable>
     </View>
   </View>
 }
@@ -111,21 +90,20 @@ function RefApp() @{
   // core's commit worker).
   const norect = import.meta.env.VITE_BAKE_NORECT === '1';
   <View class="field">
-    <div class="stage" ref={norect ? undefined : stage.ref} onLayout={norect ? undefined : stage.onLayout}>
+    <View class="stage" onLayout={norect ? undefined : stage}>
       @for (const ball of model.balls; key ball.id) {
-        <View class="ball" ref={ball.view} style={{ width: ball.size + 'px', height: ball.size + 'px', borderRadius: ball.size / 2 + 'px', background: ball.color, transform: ball.start }} />
+        <View class="ball" ref={ball.view} style={{ width: ball.size, height: ball.size, borderRadius: ball.size / 2, backgroundColor: ball.color, transform: ball.start }} />
       }
       <Text class="rate">{model.rate$} rAF/s</Text>
-    </div>
+    </View>
     <View class="controls">
-      <button onClick={() => change(steps[0])}>−100</button>
-      <button onClick={() => change(steps[1])}>−10</button>
+      <Pressable class="action" onPress={() => change(steps[0])}>−100</Pressable>
+      <Pressable class="action" onPress={() => change(steps[1])}>−10</Pressable>
       <Text class="count" testID="ball-count">{count}</Text>
-      <button onClick={() => change(steps[2])}>+10</button>
-      <button onClick={() => change(steps[3])}>+100</button>
+      <Pressable class="action" onPress={() => change(steps[2])}>+10</Pressable>
+      <Pressable class="action" onPress={() => change(steps[3])}>+100</Pressable>
     </View>
   </View>
 }
 
-// VITE_BAKE_HTML_CONTROL=1 builds the HTML control.
-export const App = import.meta.env.VITE_BAKE_HTML_CONTROL === '1' ? HtmlApp : REFS ? RefApp : NativeApp;
+export const App = REFS ? RefApp : NativeApp;

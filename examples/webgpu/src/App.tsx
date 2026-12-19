@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { CustomView, Pressable, Text, View } from '@bake-native/react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { launchClock } from './clock';
 import { feedback } from './feedback';
 import { frames } from './frames';
@@ -36,6 +37,10 @@ function hud(p: Player) {
 /** `clock`: a test's slower game clock (src/clock.ts); the web reads it from the query instead. */
 export default function App({ clock = '' }: { clock?: string } = {}) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  // The Canvas custom view forwards its GPU element handle through the native host ref.
+  const attachCanvas = useCallback((element: unknown) => {
+    canvas.current = element as HTMLCanvasElement | null;
+  }, []);
   const [p] = useState(player);
   const loop = useRef<ReturnType<typeof frames> | null>(null);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -112,12 +117,12 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
     };
   }, [p, clock]);
 
-  function down(e: PointerEvent<HTMLElement>) {
+  function down(e: PointerEvent<Element>) {
     if (!enabled || drag.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
   }
-  function aim(e: PointerEvent<HTMLElement>) {
+  function aim(e: PointerEvent<Element>) {
     const last = drag.current;
     if (!last || last.id !== e.pointerId) return;
     look(p, e.clientX - last.x, e.clientY - last.y);
@@ -125,13 +130,13 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
     last.y = e.clientY;
     loop.current?.wake();
   }
-  function up(e: PointerEvent<HTMLElement>) {
+  function up(e: PointerEvent<Element>) {
     if (drag.current?.id !== e.pointerId) return;
     if (e.type === 'pointerup') aim(e);
     drag.current = null;
     loop.current?.trigger(false);
   }
-  function steer(e: PointerEvent<HTMLDivElement>) {
+  function steer(e: PointerEvent<Element>) {
     const s = stick.current,
       l = loop.current;
     if (!s || s.id !== e.pointerId || !l) return;
@@ -143,7 +148,7 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
     setKnob({ x: l.stick.x * 26, y: -l.stick.y * 26 });
     l.wake();
   }
-  function center(e: PointerEvent<HTMLDivElement>) {
+  function center(e: PointerEvent<Element>) {
     if (stick.current?.id !== e.pointerId) return;
     stick.current = null;
     if (loop.current) {
@@ -158,12 +163,12 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
   }
   const paused = ui.phase === 'paused';
   return (
-    <main
+    <View role="main" className="game"
       tabIndex={0}
       onKeyDown={(e) => {
-        const key = e.key.toLowerCase(),
+        const key = (e.key ?? '').toLowerCase(),
           l = loop.current;
-        if (!l || e.repeat) return;
+        if (!l || ('repeat' in e && e.repeat)) return;
         if (key === 'escape' && (enabled || paused)) {
           pause();
           return;
@@ -174,13 +179,13 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
           l.wake();
         }
         if (key === ' ') {
-          e.preventDefault();
+          e.preventDefault?.();
           shoot();
         }
         if (key === 'shift') l.dash();
       }}
       onKeyUp={(e) => {
-        loop.current?.keys.delete(e.key.toLowerCase());
+        loop.current?.keys.delete((e.key ?? '').toLowerCase());
         if (e.key === ' ') loop.current?.trigger(false);
       }}
       onBlur={() => {
@@ -188,7 +193,7 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
         loop.current?.trigger(false);
       }}
     >
-      <div
+      <View
         className="world"
         onPointerDown={(e) => {
           down(e);
@@ -198,84 +203,88 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
         onPointerUp={up}
         onPointerCancel={up}
       >
-        <canvas ref={canvas} width={360} height={640} data-testid="arena" aria-label="Arena" />
-      </div>
-      <div className={ui.hurt ? 'glass hurt' : 'glass'}>
-        <header>
-          <div className="identity">
-            <span className="small">ORBIT / EXPERIMENTAL</span>
-            <strong>Hold the pass</strong>
-            <span className="objective">
-              WAVE 0{ui.wave} / 03 · {ui.remaining} LEFT
-            </span>
-          </div>
-          <div className="readout">
-            <span className="small">SCORE</span>
-            <strong>{String(ui.score).padStart(6, '0')}</strong>
-          </div>
-        </header>
-        <div className="mission">
-          <div className="compass">
-            <span>{(ui.bearing + 330) % 360}</span>
-            <div />
-            <div />
-            <div />
-            <strong>{String(ui.bearing).padStart(3, '0')}°</strong>
-            <div />
-            <div />
-            <div />
-            <span>{(ui.bearing + 30) % 360}</span>
-          </div>
-          {ui.boss > 0 && (
-            <div className="boss">
-              <span>WARDEN</span>
-              <div className="rail">
-                <div style={{ width: (ui.boss / 12) * 100 + '%' }} />
-              </div>
-            </div>
-          )}
-          {ui.combo > 1 && <span className="combo">×{ui.combo} CHAIN</span>}
-        </div>
-        {ui.notice !== '' && !status && (
-          <div className="prompt">
-            <span className={ui.notice === 'EVADE' ? 'notice alert' : 'notice'}>{ui.notice}</span>
-          </div>
+        {import.meta.env.BAKE_TARGET === 'web' ? (
+          <canvas className="arena" ref={canvas} width={360} height={640} data-testid="arena" aria-label="Arena" />
+        ) : (
+          <CustomView className="arena" customTypeId={6} ref={attachCanvas} testID="arena" accessibilityLabel="Arena" />
         )}
-        <div className={ui.hit ? 'cross hit' : 'cross'}>
-          <div className="dot" />
-          <div className="l" />
-          <div className="r" />
-          <div className="u" />
-          <div className="b" />
-        </div>
-        <div className="vitals">
-          <div className="stat">
-            <div className="meter">
-              <span>SHIELD</span>
-              <strong>{ui.shield}</strong>
-            </div>
-            <div className="rail">
-              <div style={{ width: ui.shield + '%' }} />
-            </div>
-          </div>
-          <div className="stat pulse">
-            <div className="meter">
-              <span>HEAT</span>
-              <strong>{ui.heat * 10}</strong>
-            </div>
-            <div className="rail">
-              <div style={{ width: ui.heat * 10 + '%' }} />
-            </div>
-          </div>
-        </div>
-      </div>
-      <button className="pause" aria-label="Pause" disabled={!enabled} onClick={pause}>
-        <div />
-        <div />
-      </button>
-      <div
+      </View>
+      <View className={ui.hurt ? 'glass hurt' : 'glass'}>
+        <View role="banner" className="header">
+          <View className="identity">
+            <Text className="small">ORBIT / EXPERIMENTAL</Text>
+            <Text className="strong">Hold the pass</Text>
+            <Text className="objective">
+              WAVE 0{ui.wave} / 03 · {ui.remaining} LEFT
+            </Text>
+          </View>
+          <View className="readout">
+            <Text className="small">SCORE</Text>
+            <Text className="strong">{String(ui.score).padStart(6, '0')}</Text>
+          </View>
+        </View>
+        <View className="mission">
+          <View className="compass">
+            <Text className="caption">{(ui.bearing + 330) % 360}</Text>
+            <View className="tick" />
+            <View className="tick tall" />
+            <View className="tick" />
+            <Text className="strong">{String(ui.bearing).padStart(3, '0')}°</Text>
+            <View className="tick" />
+            <View className="tick tall" />
+            <View className="tick" />
+            <Text className="caption">{(ui.bearing + 30) % 360}</Text>
+          </View>
+          {ui.boss > 0 && (
+            <View className="boss">
+              <Text className="caption">WARDEN</Text>
+              <View className="rail">
+              <View className="fill" style={{ width: `${(ui.boss / 12) * 100}%` }} />
+              </View>
+            </View>
+          )}
+          {ui.combo > 1 && <Text className="combo">×{ui.combo} CHAIN</Text>}
+        </View>
+        {ui.notice !== '' && !status && (
+          <View className="prompt">
+            <Text className={ui.notice === 'EVADE' ? 'notice alert' : 'notice'}>{ui.notice}</Text>
+          </View>
+        )}
+        <View className={ui.hit ? 'cross hit' : 'cross'}>
+          <View className="bar dot" />
+          <View className="bar l" />
+          <View className="bar r" />
+          <View className="bar u" />
+          <View className="bar b" />
+        </View>
+        <View className="vitals">
+          <View className="stat">
+            <View className="meter">
+              <Text className="caption">SHIELD</Text>
+              <Text className="strong">{ui.shield}</Text>
+            </View>
+            <View className="rail">
+              <View className="fill" style={{ width: `${ui.shield}%` }} />
+            </View>
+          </View>
+          <View className="stat pulse">
+            <View className="meter">
+              <Text className="caption">HEAT</Text>
+              <Text className="strong">{ui.heat * 10}</Text>
+            </View>
+            <View className="rail">
+              <View className="fill" style={{ width: `${ui.heat * 10}%` }} />
+            </View>
+          </View>
+        </View>
+      </View>
+      <Pressable className="control pause" aria-label="Pause" disabled={!enabled} onPress={pause}>
+        <View className="pauseBar" />
+        <View className="pauseBar" />
+      </Pressable>
+      <View
         className="stick"
-        data-testid="move"
+        testID="move"
         onPointerDown={(e) => {
           if (!enabled || stick.current) return;
           const r = e.currentTarget.getBoundingClientRect();
@@ -287,19 +296,19 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
         onPointerUp={center}
         onPointerCancel={center}
       >
-        <div className="knob" style={{ left: 27 + knob.x, top: 27 + knob.y }} />
-      </div>
-      <button
-        className="dash"
+        <View className="knob" style={{ left: 27 + knob.x, top: 27 + knob.y }} />
+      </View>
+      <Pressable
+        className="control dash"
         disabled={!enabled || ui.dash > 0}
         aria-label="Dash"
-        onClick={() => loop.current?.dash()}
+        onPress={() => loop.current?.dash()}
       >
         {ui.dash || 'DASH'}
-      </button>
-      <button
+      </Pressable>
+      <Pressable
         className="fire"
-        data-testid="fire"
+        testID="fire"
         disabled={!enabled}
         aria-label="Fire"
         onPointerDown={(e) => {
@@ -316,35 +325,35 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
           up(e);
           loop.current?.trigger(false);
         }}
-        onClick={() => {
+        onPress={() => {
           if (p.phase === 'ready') {
             shoot();
             loop.current?.trigger(false);
           }
         }}
       >
-        <div className="fireCore">
-          <div className="fireDot">
-            <div />
-          </div>
-        </div>
-      </button>
+        <View className="fireCore">
+          <View className="fireDot">
+            <View className="center" />
+          </View>
+        </View>
+      </Pressable>
       {!!status && (
-        <div className="overlay">
-          <strong>{status}</strong>
-        </div>
+        <View className="overlay">
+          <Text className="strong">{status}</Text>
+        </View>
       )}
       {!active(p) && !status && (
-        <div className="overlay">
-          <span className="wave">ORBIT / WAVE 0{ui.wave}</span>
-          <strong>{paused ? 'PAUSED' : ui.phase === 'won' ? 'SECTOR SECURE' : 'SIGNAL LOST'}</strong>
-          <span>{paused ? 'Drag to aim · Hold fire · Dash to evade' : 'Score ' + ui.score}</span>
-          {paused && <span>WASD · Space · Shift</span>}
-          <button className="resume" onClick={pause}>
+        <View className="overlay">
+          <Text className="wave">ORBIT / WAVE 0{ui.wave}</Text>
+          <Text className="strong">{paused ? 'PAUSED' : ui.phase === 'won' ? 'SECTOR SECURE' : 'SIGNAL LOST'}</Text>
+          <Text className="caption">{paused ? 'Drag to aim · Hold fire · Dash to evade' : 'Score ' + ui.score}</Text>
+          {paused && <Text className="caption">WASD · Space · Shift</Text>}
+          <Pressable className="control resume" onPress={pause}>
             {paused ? 'Resume' : 'Replay'}
-          </button>
-        </div>
+          </Pressable>
+        </View>
       )}
-    </main>
+    </View>
   );
 }

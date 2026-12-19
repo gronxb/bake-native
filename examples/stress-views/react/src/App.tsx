@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react';
-import { View } from '@bake-native/react';
+import { Pressable, Text, View } from '@bake-native/react';
 import {
   COUNTS,
   PER_FRAME,
@@ -24,6 +24,14 @@ import {
 import { revealTiles } from '../../src/tiles.js';
 import { touchHint } from '../../src/touch.js';
 import '../../src/styles.css';
+
+declare module 'react' {
+  namespace JSX {
+    interface IntrinsicElements {
+      'bake-slider': IntrinsicElements['input'];
+    }
+  }
+}
 
 // The React version of examples/stress-views (src/App.tsrx), on the same stylesheet: COUNTS[k]
 // rounded tiles, each a real native view (a View), laid out on a grid whose colors draw a
@@ -59,26 +67,26 @@ function Hud() {
   const [h, setH] = useState({ ...hud });
   useEffect(() => startLoop(setH), []);
   return (
-    <div className="hud" data-testid="hud">
-      <div className="hud-item hud-rate">
-        <p className="hud-value" data-testid="fps">
+    <View className="hud" testID="hud">
+      <View className="hud-item hud-rate">
+        <Text role="paragraph" className="hud-value" testID="fps">
           {h.fps}
-        </p>
-        <p className="hud-label">{h.label}</p>
-      </div>
-      <div className="hud-item">
-        <p className="hud-value" data-testid="js-ms">
+        </Text>
+        <Text role="paragraph" className="hud-label">{h.label}</Text>
+      </View>
+      <View className="hud-item">
+        <Text role="paragraph" className="hud-value" testID="js-ms">
           {h.js}
-        </p>
-        <p className="hud-label">JS / FRAME</p>
-      </div>
-      <div className="hud-item">
-        <p className="hud-value" data-testid="views-per-frame">
+        </Text>
+        <Text role="paragraph" className="hud-label">JS / FRAME</Text>
+      </View>
+      <View className="hud-item">
+        <Text role="paragraph" className="hud-value" testID="views-per-frame">
           {h.vpf}
-        </p>
-        <p className="hud-label">VIEWS / FRAME</p>
-      </div>
-    </div>
+        </Text>
+        <Text role="paragraph" className="hud-label">VIEWS / FRAME</Text>
+      </View>
+    </View>
   );
 }
 
@@ -102,15 +110,15 @@ export default function App() {
   const ring = Math.round(R_OUT * 2);
   const disk = Math.round(R_IN * 1.5);
   return (
-    <div className="page">
-      <p className="title" data-testid="title">
+    <View className="page">
+      <Text role="paragraph" className="title" testID="title">
         {commas(groups.length * groups[0].length) + ' native views'}
-      </p>
-      <p className="subtitle">Each one moved by a plain JavaScript loop, frame by frame</p>
+      </Text>
+      <Text role="paragraph" className="subtitle">Each one moved by a plain JavaScript loop, frame by frame</Text>
       <Hud />
-      <div
+      <View
         className="stage"
-        data-testid="stage"
+        testID="stage"
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={(e) => {
@@ -128,29 +136,29 @@ export default function App() {
           testID="touch"
           style={{ width: ring, height: ring, transform: marker.at, opacity: marker.shown }}
         >
-          <div className="touch-ring" style={{ width: ring + 'px', height: ring + 'px' }} />
-          <div
+          <View className="touch-ring" style={{ width: ring, height: ring }} />
+          <View
             className="touch-disk"
             style={{
-              left: R_OUT - disk / 2 + 'px',
-              top: R_OUT - disk / 2 + 'px',
-              width: disk + 'px',
-              height: disk + 'px',
-              borderRadius: disk / 2 + 'px',
+              left: R_OUT - disk / 2,
+              top: R_OUT - disk / 2,
+              width: disk,
+              height: disk,
+              borderRadius: disk / 2,
             }}
           />
-          <div className="touch-dot" style={{ left: R_OUT - 5 + 'px', top: R_OUT - 5 + 'px' }} />
+          <View className="touch-dot" style={{ left: R_OUT - 5, top: R_OUT - 5 }} />
         </View>
-      </div>
-      <p className="hint" data-testid="hint">
+      </View>
+      <Text role="paragraph" className="hint" testID="hint">
         {mode === 'touch' ? hint : PER_FRAME + ' tiles a frame cycle through three formations'}
-      </p>
-      <div className="controls">
-        <div className="row">
-          <button
+      </Text>
+      <View className="controls">
+        <View className="row">
+          <Pressable
             className={mode === 'touch' ? 'count count-on' : 'count'}
-            data-testid="mode-touch"
-            onClick={() => {
+            testID="mode-touch"
+            onPress={() => {
               if (chooseMode('touch')) {
                 setShocking(false);
                 setHint(touchHint);
@@ -159,11 +167,11 @@ export default function App() {
             }}
           >
             Touch
-          </button>
-          <button
+          </Pressable>
+          <Pressable
             className={mode === 'auto' ? 'count count-on' : 'count'}
-            data-testid="mode-auto"
-            onClick={() => {
+            testID="mode-auto"
+            onPress={() => {
               if (chooseMode('auto')) {
                 setShocking(false);
                 setMode('auto');
@@ -171,11 +179,11 @@ export default function App() {
             }}
           >
             {'Auto · ' + PER_FRAME + '/frame'}
-          </button>
-          <button
+          </Pressable>
+          <Pressable
             className={shocking ? 'count count-on' : 'count'}
-            data-testid="shockwaves"
-            onClick={() => {
+            testID="shockwaves"
+            onPress={() => {
               const on = shockwaves();
               setHint(touchHint);
               setMode('touch');
@@ -183,31 +191,43 @@ export default function App() {
             }}
           >
             Shockwaves
-          </button>
-        </div>
+          </Pressable>
+        </View>
         {mode === 'auto' && (
-          <div className="row">
-            <span className="speed-label">{'Speed ' + speed.toFixed(2) + 'x'}</span>
-            <input
-              className="slider"
-              type="range"
-              min="0"
-              max="3"
-              step="0.25"
-              value={speed}
-              aria-label="Speed"
-              data-testid="speed"
-              onChange={onSpeed}
-            />
-          </div>
+          <View className="row">
+            <Text className="speed-label">{'Speed ' + speed.toFixed(2) + 'x'}</Text>
+            {import.meta.env.BAKE_TARGET === 'web' ? (
+              <input type="range"
+                className="slider"
+                min="0"
+                max="3"
+                step="0.25"
+                value={speed}
+                aria-label="Speed"
+                data-testid="speed"
+                onChange={onSpeed}
+              />
+            ) : (
+              <bake-slider
+                className="slider"
+                min="0"
+                max="3"
+                step="0.25"
+                value={speed}
+                aria-label="Speed"
+                data-testid="speed"
+                onChange={onSpeed}
+              />
+            )}
+          </View>
         )}
-        <div className="row">
+        <View className="row">
           {COUNTS.map((count) => (
-            <button
+            <Pressable
               className={count === n ? 'count count-on' : 'count'}
               key={count}
-              data-testid={'count-' + count}
-              onClick={() => {
+              testID={'count-' + count}
+              onPress={() => {
                 choose(count);
                 setHint(touchHint);
                 setShocking(false);
@@ -215,10 +235,10 @@ export default function App() {
               }}
             >
               {commas(count)}
-            </button>
+            </Pressable>
           ))}
-        </div>
-      </div>
-    </div>
+        </View>
+      </View>
+    </View>
   );
 }

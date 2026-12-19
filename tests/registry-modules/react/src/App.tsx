@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { useEffect, useState } from 'react';
 import { AppInfo } from '../native/app-info/AppInfo.native';
 import { Linking } from '../native/linking/Linking.native';
@@ -151,121 +152,121 @@ export default function App({ module = '' }: { module?: string } = {}) {
     : MODULE_CATEGORIES;
 
   return (
-    <main className="page">
-      <div className="header">
-        <h1 className="title">Registry modules</h1>
+    <View role="main" className="page">
+      <View className="header">
+        <Text role="heading" aria-level={1} className="title">Registry modules</Text>
         {!activeModule && <FoldDemo />}
-        <div className="toolbar">
-          <button className="btn" data-testid="run-all" onClick={runAll}>
+        <View className="toolbar">
+          <Pressable className="btn" testID="run-all" onPress={runAll}>
             Run all 20 modules
-          </button>
-          <p className="out" data-testid="run-all-summary">
+          </Pressable>
+          <Text role="paragraph" className="out" testID="run-all-summary">
             {summary}
-          </p>
-        </div>
+          </Text>
+        </View>
         {activeModule ? (
-          <div className="filter-bar">
-            <p className="out" data-testid="active-filter">
+          <View className="filter-bar">
+            <Text role="paragraph" className="out" testID="active-filter">
               {'Focused: ' + activeModule}
-            </p>
-            <button className="btn" data-testid="show-all" onClick={() => setActiveModule(null)}>
+            </Text>
+            <Pressable className="btn" testID="show-all" onPress={() => setActiveModule(null)}>
               Show all 20
-            </button>
-          </div>
+            </Pressable>
+          </View>
         ) : null}
-      </div>
+      </View>
 
       {visibleCategories.map((cat) => (
-        <section className="category" key={cat.id}>
-          <h2 className="cat-title">{cat.label}</h2>
+        <View className="category" key={cat.id}>
+          <Text role="heading" aria-level={2} className="cat-title">{cat.label}</Text>
           {cat.modules.map((mod) => (
-            <div className="card" data-testid={'card-' + mod.slug} key={mod.slug}>
-              <div className="card-head">
-                <span className="card-name">{mod.title}</span>
-                <button className="btn" data-testid={'test-' + mod.slug} onClick={() => runOne(mod.slug)}>
+            <View className="card" testID={'card-' + mod.slug} key={mod.slug}>
+              <View className="card-head">
+                <Text className="card-name">{mod.title}</Text>
+                <Pressable className="btn" testID={'test-' + mod.slug} onPress={() => runOne(mod.slug)}>
                   {'Test ' + mod.title}
-                </button>
+                </Pressable>
                 {mod.slug === 'share' ? (
-                  <button className="btn" data-testid="share-open" onClick={openShare}>
+                  <Pressable className="btn" testID="share-open" onPress={openShare}>
                     Open share sheet
-                  </button>
+                  </Pressable>
                 ) : null}
-              </div>
-              <p className="out" data-testid={'result-' + mod.slug}>
+              </View>
+              <Text role="paragraph" className="out" testID={'result-' + mod.slug}>
                 {results[mod.slug]}
-              </p>
+              </Text>
 
               {mod.slug === 'app-info' ? (
                 <>
-                  <p className="out" data-testid="app-version">
+                  <Text role="paragraph" className="out" testID="app-version">
                     {'version: ' + (info ? info.version : '…')}
-                  </p>
-                  <p className="out" data-testid="bundle-id">
+                  </Text>
+                  <Text role="paragraph" className="out" testID="bundle-id">
                     {'id: ' + (info ? info.id : '…')}
-                  </p>
-                  <p className="out" data-testid="device">
+                  </Text>
+                  <Text role="paragraph" className="out" testID="device">
                     {'device: ' + (info ? info.device : '…')}
-                  </p>
-                  <p className="out" data-testid="os">
+                  </Text>
+                  <Text role="paragraph" className="out" testID="os">
                     {'os: ' + (info ? info.os : '…')}
-                  </p>
+                  </Text>
                 </>
               ) : null}
 
               {mod.slug === 'store-review' ? (
                 <>
-                  <div className="row">
-                    <button className="btn" data-testid="review" onClick={ask}>
+                  <View className="row">
+                    <Pressable className="btn" testID="review" onPress={ask}>
                       Ask for a review
-                    </button>
-                  </div>
-                  <p className="out" data-testid="review-result">
+                    </Pressable>
+                  </View>
+                  <Text role="paragraph" className="out" testID="review-result">
                     {review}
-                  </p>
+                  </Text>
                 </>
               ) : null}
 
               {mod.slug === 'secure-storage' ? (
                 <>
-                  <div className="row">
-                    <button className="btn" data-testid="secure-save" onClick={save}>
+                  <View className="row">
+                    <Pressable className="btn" testID="secure-save" onPress={save}>
                       Save
-                    </button>
-                    <button className="btn" data-testid="secure-load" onClick={load}>
+                    </Pressable>
+                    <Pressable className="btn" testID="secure-load" onPress={load}>
                       Load
-                    </button>
-                    <button className="btn" data-testid="secure-load-sync" onClick={loadSync}>
+                    </Pressable>
+                    <Pressable className="btn" testID="secure-load-sync" onPress={loadSync}>
                       Load sync
-                    </button>
-                    <button className="btn" data-testid="secure-clear" onClick={clear}>
+                    </Pressable>
+                    <Pressable className="btn" testID="secure-clear" onPress={clear}>
                       Clear
-                    </button>
-                  </div>
-                  <p className="out" data-testid="secure-result">
+                    </Pressable>
+                  </View>
+                  <Text role="paragraph" className="out" testID="secure-result">
                     {secure}
-                  </p>
+                  </Text>
                 </>
               ) : null}
 
               {mod.slug === 'linking' ? (
                 <>
-                  <div className="row">
-                    <button className="btn" data-testid="settings-app" onClick={() => openSettings(false)}>
+                  <View className="row">
+                    <Pressable className="btn" testID="settings-app" onPress={() => openSettings(false)}>
                       App settings
-                    </button>
-                    <button className="btn" data-testid="settings-notifications" onClick={() => openSettings(true)}>
+                    </Pressable>
+                    <Pressable className="btn" testID="settings-notifications" onPress={() => openSettings(true)}>
                       Notification settings
-                    </button>
-                  </div>
-                  <p className="out" data-testid="settings-result">
+                    </Pressable>
+                  </View>
+                  <Text role="paragraph" className="out" testID="settings-result">
                     {settings}
-                  </p>
+                  </Text>
                 </>
               ) : null}
-            </div>
+            </View>
           ))}
-        </section>
+        </View>
       ))}
-    </main>
+    </View>
   );
 }

@@ -1,3 +1,4 @@
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 import './styles.css';
 
@@ -38,41 +39,41 @@ export function App() {
 
   const online = status.startsWith('Connected');
   return (
-    <main>
-      <div className="eyebrow">NETWORK LAB</div>
-      <h1>WebSocket echo</h1>
-      <div className="status">
-        <div className={online ? 'light active' : 'light'} />
-        {status}
-      </div>
-      <div className="label">Echo server</div>
-      <input
-        aria-label="Echo server"
+    <View role="main" className="main">
+      <Text className="eyebrow">NETWORK LAB</Text>
+      <Text role="heading" aria-level={1} className="h1">WebSocket echo</Text>
+      <View className="status">
+        <View className={online ? 'light active' : 'light'} />
+        <Text>{status}</Text>
+      </View>
+      <Text className="label">Echo server</Text>
+      <TextInput className="input"
+        accessibilityLabel="Echo server"
         placeholder="ws://127.0.0.1:8792"
         value={url}
-        onChange={(e) => setUrl(e.target.value)}
+        onChangeText={setUrl}
       />
-      <div className="actions">
-        <button disabled={status === 'Connecting'} onClick={online ? send : () => connect('echo')}>
+      <View className="actions">
+        <Pressable className="action" disabled={status === 'Connecting'} onPress={online ? send : () => connect('echo')}>
           {online ? 'Send both' : 'Connect'}
-        </button>
+        </Pressable>
         {!online && (
-          <button className="close" disabled={status === 'Connecting'} onClick={() => connect()}>
+          <Pressable className="action close" disabled={status === 'Connecting'} onPress={() => connect()}>
             No protocol
-          </button>
+          </Pressable>
         )}
         {online && (
-          <button className="close" onClick={() => socket.current?.close(1000, 'Done')}>
+          <Pressable className="action close" onPress={() => socket.current?.close(1000, 'Done')}>
             Disconnect
-          </button>
+          </Pressable>
         )}
-      </div>
-      <div className="reply">
-        <div className="label">Text received</div>
-        <div className="value">{text || '—'}</div>
-        <div className="label">Bytes received</div>
-        <div className="value">{bytes || '—'}</div>
-      </div>
-    </main>
+      </View>
+      <View className="reply">
+        <Text className="label">Text received</Text>
+        <Text className="value">{text || '—'}</Text>
+        <Text className="label">Bytes received</Text>
+        <Text className="value">{bytes || '—'}</Text>
+      </View>
+    </View>
   );
 }

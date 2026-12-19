@@ -3,7 +3,7 @@ body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 
 .page { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .title { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; }
 .note { margin: 0; color: #4b5563; }
-.tap { height: 44px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 15px; }
+.tap { align-items: center; justify-content: center; height: 44px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 15px; }
 .count { margin: 0; font-size: 17px; line-height: 24px; }
 .var-host { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
 .var-red { --swatch-bg: #dc2626; }

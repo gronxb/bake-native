@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { useEffect, useState } from 'react';
 
 // Formats one fixed instant and a few numbers with explicit locales and options, as an app ported
@@ -67,13 +68,13 @@ export default function App() {
   const [rows, setRows] = useState<[string, string][] | null>(null);
   useEffect(() => setRows(CASES.map(([id, f]) => [id, run(f)])), []);
   return (
-    <div className="page">
-      <p className="row" data-testid="state">
+    <View className="page">
+      <Text role="paragraph" className="row" testID="state">
         {rows ? 'formatted' : 'pending'}
-      </p>
+      </Text>
       {(rows ?? []).map(([id, value]) => (
-        <p key={id} className="row" data-testid={id}>{`${id} = ${value}`}</p>
+        <Text role="paragraph" key={id} className="row" testID={id}>{`${id} = ${value}`}</Text>
       ))}
-    </div>
+    </View>
   );
 }
