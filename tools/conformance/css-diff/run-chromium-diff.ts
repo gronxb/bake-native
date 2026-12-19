@@ -4,6 +4,13 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { allCssDiffCases } from './cases.ts';
 import { auditChromiumDiff, compareCase, parseChromiumXfailManifest, renderDomTreeToHtml } from './compare.ts';
+import {
+  auditLayoutDiff,
+  compareLayoutCase,
+  type LayoutDiffCase,
+  type LayoutDiffOutcome,
+  type LayoutRect,
+} from './layout.ts';
 import type { BakeCssProbeResult, CssDiffCase, CssDiffOutcome } from './types.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -53,15 +60,51 @@ async function loadPlaywright(): Promise<any> {
   return import(fallback);
 }
 
-async function runChromiumCases(cases: readonly CssDiffCase[]): Promise<Map<string, Record<string, string>>> {
+function runBakeLayoutProbe(cases: readonly LayoutDiffCase[]): Map<string, Record<string, LayoutRect | null>> {
+  const cargo = resolveCargo();
+  const payload = JSON.stringify(
+    cases.map((c) => ({
+      id: c.id,
+      css: c.css,
+      viewport: c.viewport,
+      tree: c.tree,
+    })),
+  );
+  const stdout = execFileSync(
+    cargo,
+    ['run', '--quiet', '--manifest-path', resolve(repoRoot, 'native/rust/Cargo.toml'), '-p', 'bake-core', '--example', 'layout_probe'],
+    { input: payload, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  );
+  const parsed = JSON.parse(stdout) as Array<{ id: string; rects: Record<string, LayoutRect | null> }>;
+  return new Map(parsed.map((r) => [r.id, r.rects]));
+}
+
+function loadLayoutCases(): LayoutDiffCase[] {
+  const path = resolve(repoRoot, 'tests/conformance/wpt/css/css-layout.json');
+  const raw = JSON.parse(readFileSync(path, 'utf8')) as {
+    viewport?: [number, number];
+    cases: Array<Omit<LayoutDiffCase, 'viewport'> & { viewport?: [number, number] }>;
+  };
+  const defaultVp: [number, number] = raw.viewport ?? [400, 300];
+  return raw.cases.map((c) => ({ ...c, viewport: c.viewport ?? defaultVp }));
+}
+
+async function runChromiumCases(
+  styleCases: readonly CssDiffCase[],
+  layoutCases: readonly LayoutDiffCase[],
+): Promise<{
+  styleResults: Map<string, Record<string, string>>;
+  layoutResults: Map<string, Record<string, LayoutRect | null>>;
+}> {
   const { chromium } = await loadPlaywright();
   const browser = await chromium.launch({ headless: true });
-  const results = new Map<string, Record<string, string>>();
+  const styleResults = new Map<string, Record<string, string>>();
+  const layoutResults = new Map<string, Record<string, LayoutRect | null>>();
   try {
     const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
 
-    for (const c of cases) {
+    for (const c of styleCases) {
       const [vw, vh] = c.viewport ?? [800, 600];
       await page.setViewportSize({ width: vw, height: vh });
       await page.emulateMedia({ colorScheme: c.colorScheme ?? 'light' });
@@ -82,13 +125,45 @@ async function runChromiumCases(cases: readonly CssDiffCase[]): Promise<Map<stri
         },
         { key: targetKey, props: c.properties },
       );
-      results.set(c.id, computed);
+      styleResults.set(c.id, computed);
+    }
+
+    await page.emulateMedia({ colorScheme: 'light' });
+    for (const c of layoutCases) {
+      const [vw, vh] = c.viewport;
+      await page.setViewportSize({ width: vw, height: vh });
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${c.css}</style></head><body>${renderDomTreeToHtml(c.tree)}</body></html>`;
+      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+
+      const keys = Object.keys(c.expect);
+      const rects = await page.evaluate(
+        ({ nodeKeys }: { nodeKeys: string[] }) => {
+          const out: Record<string, [number, number, number, number] | null> = {};
+          for (const key of nodeKeys) {
+            const el = document.querySelector(`[data-bake-key="${key}"]`);
+            if (!el) {
+              out[key] = null;
+              continue;
+            }
+            const cs = window.getComputedStyle(el);
+            if (cs.display === 'none') {
+              out[key] = null;
+              continue;
+            }
+            const r = el.getBoundingClientRect();
+            out[key] = [r.left, r.top, r.width, r.height];
+          }
+          return out;
+        },
+        { nodeKeys: keys },
+      );
+      layoutResults.set(c.id, rects);
     }
     await context.close();
   } finally {
     await browser.close();
   }
-  return results;
+  return { styleResults, layoutResults };
 }
 
 async function main(): Promise<void> {
@@ -98,11 +173,15 @@ async function main(): Promise<void> {
   const seed = seedArg ? Number(seedArg.slice('--seed='.length)) : 20261219;
 
   const cases = allCssDiffCases(fuzzCount, seed);
+  const layoutCases = loadLayoutCases();
   const xfailPath = resolve(repoRoot, 'tests/conformance/css/chromium-xfail.json');
   const xfails = parseChromiumXfailManifest(JSON.parse(readFileSync(xfailPath, 'utf8')));
+  const layoutXfailPath = resolve(repoRoot, 'tests/conformance/css/layout-xfail.json');
+  const layoutXfails = parseChromiumXfailManifest(JSON.parse(readFileSync(layoutXfailPath, 'utf8')));
 
   const bakeMap = runBakeCssProbe(cases);
-  const chromiumMap = await runChromiumCases(cases);
+  const bakeLayoutMap = runBakeLayoutProbe(layoutCases);
+  const { styleResults: chromiumMap, layoutResults: chromiumLayoutMap } = await runChromiumCases(cases, layoutCases);
 
   const outcomes: CssDiffOutcome[] = cases.map((c) => {
     const bake = bakeMap.get(c.id);
@@ -116,7 +195,19 @@ async function main(): Promise<void> {
     `CSS Chromium Differential Oracle: total=${audit.total}, passed=${audit.passed}, xfail=${audit.expectedFailures}, unexpected=${audit.unexpectedFailures.length}, stale=${audit.staleXfails.length}, missing=${audit.missingXfails.length}`,
   );
 
-  if (!audit.ok) {
+  const layoutOutcomes: LayoutDiffOutcome[] = layoutCases.map((c) => {
+    const bake = bakeLayoutMap.get(c.id);
+    const chrom = chromiumLayoutMap.get(c.id);
+    if (!bake || !chrom) throw new Error(`missing layout result for case ${c.id}`);
+    return compareLayoutCase(c, chrom, bake);
+  });
+
+  const layoutAudit = auditLayoutDiff(layoutOutcomes, layoutXfails);
+  console.log(
+    `Layout Chromium Differential Oracle: total=${layoutAudit.total}, passed=${layoutAudit.passed}, xfail=${layoutAudit.expectedFailures}, unexpected=${layoutAudit.unexpectedFailures.length}, stale=${layoutAudit.staleXfails.length}, missing=${layoutAudit.missingXfails.length}`,
+  );
+
+  if (!audit.ok || !layoutAudit.ok) {
     if (audit.unexpectedFailures.length > 0) {
       console.error('\nUnexpected Chromium vs bake-css mismatches:');
       for (const f of audit.unexpectedFailures) {
@@ -132,6 +223,23 @@ async function main(): Promise<void> {
     if (audit.missingXfails.length > 0) {
       console.error('\nMissing xfails (never executed):');
       for (const x of audit.missingXfails) console.error(`  - ${x.id} (${x.phase})`);
+    }
+    if (layoutAudit.unexpectedFailures.length > 0) {
+      console.error('\nUnexpected Chromium vs bake-core layout mismatches:');
+      for (const f of layoutAudit.unexpectedFailures) {
+        const diffStr = f.diffs
+          .map((d) => `${d.key} (chromium=${JSON.stringify(d.chromium)} vs bake=${JSON.stringify(d.bakeCore)})`)
+          .join('; ');
+        console.error(`  - ${f.id}: ${diffStr}`);
+      }
+    }
+    if (layoutAudit.staleXfails.length > 0) {
+      console.error('\nStale layout xfails (remove from tests/conformance/css/layout-xfail.json):');
+      for (const x of layoutAudit.staleXfails) console.error(`  - ${x.id}`);
+    }
+    if (layoutAudit.missingXfails.length > 0) {
+      console.error('\nMissing layout xfails (never executed):');
+      for (const x of layoutAudit.missingXfails) console.error(`  - ${x.id}`);
     }
     process.exitCode = 1;
   }

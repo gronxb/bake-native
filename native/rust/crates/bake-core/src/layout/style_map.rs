@@ -344,6 +344,17 @@ pub(super) fn to_taffy_style(
         _ => AlignItems::STRETCH,
     };
 
+    if s.display == DISPLAY_GRID {
+        ts.justify_items = match s.justify_items {
+            1 => AlignItems::START,
+            2 => AlignItems::END,
+            3 => AlignItems::CENTER,
+            4 => AlignItems::BASELINE,
+            6 => AlignItems::LAST_BASELINE,
+            _ => AlignItems::STRETCH,
+        };
+    }
+
     ts.align_self = match s.align_self {
         0 => None,
         1 => Some(AlignSelf::STRETCH),
