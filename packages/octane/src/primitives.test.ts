@@ -12,12 +12,29 @@ import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
 import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { lowerViews } from '../compiler/lower-views.ts';
 import { octaneRenderer } from './octane-renderer.js';
+import { pressableChildren } from './pressable-children.js';
 import { StyleSheet, mapRole, octaneStyle, wrapNativeLayoutHandler, wrapPressHandler } from './style.js';
 import { Alert, AppState, Dimensions, Linking, PixelRatio, Platform, Share } from '@bake-native/core';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
 const bake = join(repo, 'packages/cli/dist/bake.js');
+
+test('Pressable preserves compiled children and passes press state to render props', () => {
+  const block = Object.assign(() => assert.fail('only Octane may invoke this block'), {
+    [Symbol.for('octane.childrenBlock')]: true,
+  });
+  assert.equal(pressableChildren(block, true), block);
+  assert.equal(
+    pressableChildren(({ pressed }) => pressed, false),
+    false,
+  );
+  assert.equal(
+    pressableChildren(({ pressed }) => pressed, true),
+    true,
+  );
+  assert.equal(pressableChildren('label', true), 'label');
+});
 
 function collectExportNames(file: string, seen = new Set<string>()): string[] {
   if (seen.has(file)) return [];
@@ -536,7 +553,11 @@ async function loadPrimitives(target: string, entry: string) {
   const linked = chunk.code
     .replace(/import ["']@bake-native\/core\/ui\.css["'];?/g, '')
     .replace(/(from|import) ["']([^"']+)["']/g, (_, keyword, specifier) => {
-      const id = specifier === 'bake:renderer' || specifier === 'octane' ? 'octane/universal/native' : specifier;
+      // Universal hooks use bake:renderer. The DOM child predicate comes from Octane itself.
+      const id =
+        specifier === 'bake:renderer' || (target !== 'web' && specifier === 'octane')
+          ? 'octane/universal/native'
+          : specifier;
       return keyword + ' ' + JSON.stringify(import.meta.resolve(id));
     });
   return import('data:text/javascript,' + encodeURIComponent(linked));

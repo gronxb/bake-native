@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { memo, useEffect, useState, type PointerEvent } from 'react';
 import { Image, Pressable, Text, StyleSheet, View, transform, type LayoutChangeEvent } from '@bake-native/react';
 import { Credit } from './Credit';
 import { Pack } from './Pack';
@@ -124,7 +124,6 @@ function HoloCards({ cards, seen, onPack }: { cards: Creature[]; seen: ReadonlyS
   const [h] = useState(makeCard);
   const [index, setIndex] = useState(0);
   const [back, setBack] = useState(true);
-  const stage = useRef<HTMLDivElement>(null);
 
   const showBack = (value: boolean) => {
     h.back = value;
@@ -148,15 +147,6 @@ function HoloCards({ cards, seen, onPack }: { cards: Creature[]; seen: ReadonlyS
     const tick = (now: number) => {
       const dt = previous === null ? 0 : Math.min(0.032, (now - previous) / 1000);
       previous = now;
-      // The stage's size, for the light's travel: read once it has a layout.
-      if (!h.trace.box.width && stage.current) {
-        const box = stage.current.getBoundingClientRect();
-        if (box.width && box.height) {
-          h.trace.box = box;
-          h.stageWidth = box.width;
-          h.stageHeight = box.height;
-        }
-      }
       const held = h.fingers.size > 0;
       const stiffness = held ? 220 : 95;
       const damping = held ? 23 : 15;
@@ -394,7 +384,10 @@ function HoloCards({ cards, seen, onPack }: { cards: Creature[]; seen: ReadonlyS
       <View
         className={'card-room ' + card.affinity}
         testID="card-stage"
-        ref={stage}
+        onLayout={({ nativeEvent: { layout } }) => {
+          h.stageWidth = layout.width;
+          h.stageHeight = layout.height;
+        }}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={(e) => end(e, false)}

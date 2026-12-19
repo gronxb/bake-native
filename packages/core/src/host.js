@@ -1,6 +1,7 @@
 // Framework-agnostic host & adapter contract shared by BakeNative renderers (`@bake-native/react`,
 // `@bake-native/octane`, and future renderers), `@bake-native/router-core`, and `bake-native`.
 export { BATCH_DIGEST, createBatchWriter } from './batch-wire.js';
+export { browserFrame } from './browser-layout.js';
 export { isRtl, resolveLocale, resolveWithSaved } from './locale.js';
 export { NO_DIRECT, getStyleOverlay, setStyleOverlay } from './direct-style.js';
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';

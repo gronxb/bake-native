@@ -2,6 +2,7 @@
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
 import { useEffect, useRef, useState } from 'octane';
+import { pressableChildren } from './pressable-children.js';
 import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
   customViewBindings,
@@ -69,7 +70,9 @@ export function Pressable(props) @{
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   const isDisabled = disabled === true;
   const resolvedStyle = typeof props.style === 'function' ? props.style({ pressed }) : props.style;
-  const resolvedChildren = typeof props.children === 'function' ? props.children({ pressed }) : props.children;
+  const resolvedChildren = WEB
+    ? pressableChildren(props.children, pressed)
+    : typeof props.children === 'function' ? props.children({ pressed }) : props.children;
   const style = octaneStyle(resolvedStyle);
   const cls = props.class ?? props.className;
   const delayLongPress =

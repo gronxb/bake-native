@@ -10,7 +10,7 @@ globalThis.__BAKE_TARGET__ = 'ios';
 const { createElement: h, createRef, useState } = await import('react');
 const { reactRenderer } = await import('./native-reconciler.js');
 const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
-const { CustomView, Switch, TextInput, defineCustomView } = await import('./components.js');
+const { CustomView, ScrollView, Switch, TextInput, defineCustomView } = await import('./components.js');
 const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
@@ -27,6 +27,22 @@ function nativeRoot(classify = (name) => name === 'onClick' && { type: 'click', 
 }
 const created = (batch) =>
   batch.commands.filter((c) => c.op === 'create' && c.type !== '#text').map((c) => [c.type, c.props]);
+
+test('ScrollView delivers its layout and keeps the scroll handle attached', () => {
+  const { root, batches } = nativeRoot((name) => name === 'onParentLayout' && { type: 'parentlayout' });
+  const ref = createRef<any>();
+  const frames = [];
+  try {
+    root.render(() => h(ScrollView, { ref, onLayout: (e) => frames.push(e.nativeEvent.layout) }), {});
+    const event = batches[0].commands.find((c) => c.op === 'event' && c.type === 'parentlayout');
+    const frame = { x: 0, y: 12, width: 320, height: 480 };
+    root.dispatchEvent(event.listener.id, { ...frame, target: event.id });
+    assert.deepEqual(frames, [frame]);
+    assert.equal(ref.current.getScrollableNode().id, event.id);
+  } finally {
+    root.dispose();
+  }
+});
 
 test('SafeAreaView adds only the requested insets after resolving RN padding', () => {
   const { root, batches } = nativeRoot();

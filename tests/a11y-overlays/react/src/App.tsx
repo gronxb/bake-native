@@ -358,7 +358,7 @@ export default function App() {
                 role="tab"
                 tabIndex={!t.disabled && tab === t.id ? 0 : -1}
                 aria-selected={tab === t.id ? 'true' : 'false'}
-                aria-disabled={t.disabled}
+                aria-disabled={t.disabled ? 'true' : undefined}
                 ref={(el) => {
                   tabRefs.current[t.id] = el;
                 }}

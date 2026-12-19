@@ -1,4 +1,6 @@
-.page { background-color: #ffffff; color: #111827; font-family: var(--font-sans, system-ui); font-size: 15px; line-height: 20px; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+body { margin: 0; }
+.page { background-color: #ffffff; color: #111827; font-family: var(--font-sans, system-ui); font-size: 15px; line-height: 20px; display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.reference-pin { box-sizing: content-box; }
 .stage { position: relative; width: 100px; height: 100px; background-color: #f3f4f6; }
 .pin { position: absolute; left: 10px; top: 10px; width: 20px; height: 20px; border: 2px solid red; }
 .row { display: flex; flex-direction: row; gap: 4px; }

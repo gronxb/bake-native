@@ -1,3 +1,4 @@
+import { MaskIcons, CurrentColorSwatches, GradientTiles } from './PaintSamples';
 import { Pressable } from '@bake-native/react';
 import { useContext, useMemo, useState } from 'react';
 import { Text, View } from '@bake-native/react';
@@ -105,24 +106,21 @@ export default function App() {
           </Text>
           <View className="pin" testID="view-pin" />
         </View>
-        <View style={{ position: 'relative', width: 100, height: 100 }} testID="div-stage">
-          <Text className="tag" testID="div-stage-label">
-            pin
-          </Text>
-          <View
-            style={{
-              position: 'absolute',
-              left: 10,
-              top: 10,
-              width: 20,
-              height: 20,
-              borderWidth: 2,
-              borderStyle: 'solid',
-              borderColor: 'red',
-            }}
-            testID="div-pin"
-          />
-        </View>
+        {import.meta.env.BAKE_TARGET === 'web' ? (
+          <div className="stage" data-testid="div-stage">
+            <span className="tag" data-testid="div-stage-label">
+              pin
+            </span>
+            <div className="pin" data-testid="div-pin" />
+          </div>
+        ) : (
+          <View className="stage" testID="div-stage">
+            <Text className="tag" testID="div-stage-label">
+              pin
+            </Text>
+            <View className="pin reference-pin" testID="div-pin" />
+          </View>
+        )}
         <View className="row" testID="view-row">
           <View className="cell">
             <Text testID="view-row-1">1</Text>
@@ -389,24 +387,7 @@ export default function App() {
         )}
         {showMask && (
           <View className="mask-section">
-            <View className="mask-stage">
-              <View
-                testID="mask-icon"
-                style={{
-                  width: 48,
-                  height: 48,
-                  backgroundColor: maskRose ? '#e11d48' : '#2563eb',
-                  borderRadius: 24,
-                }}
-              />
-            </View>
-            <View className="mask-stage">
-              <View
-                className="mask-span-icon"
-                testID="mask-span-icon"
-                style={{ backgroundColor: maskRose ? '#9333ea' : '#0d9488' }}
-              />
-            </View>
+            <MaskIcons maskRose={maskRose} />
             <Pressable
               className="sample-action"
               onPress={() => {
@@ -449,10 +430,7 @@ export default function App() {
         {showCurrentColor && (
           <View className="currentcolor-section">
             <View className={ccEmerald ? 'cc-row cc-emerald' : 'cc-row cc-rose'} testID="cc-container">
-              <View testID="cc-inherited-bg" className="swatch fill" />
-              <View testID="cc-own-inline-bg" className="swatch fill blue" />
-              <View testID="cc-border-box" className="swatch outline" />
-              <View testID="cc-override-bg" className="swatch cc-bg-override fill" />
+              <CurrentColorSwatches />
             </View>
             <Pressable
               className="sample-action"
@@ -574,18 +552,7 @@ export default function App() {
         {showGradBgSize && (
           <View className="grad-size-section">
             <View className="grad-size-grid">
-              <View className="grad-box" testID="grad-size-top">
-                <View className="stripe" />
-              </View>
-              <View className="grad-box bottom" testID="grad-size-bottom">
-                <View className="stripe" />
-              </View>
-              <View className="grad-box center" testID="grad-size-center-tile">
-                <View className="tile" />
-              </View>
-              <View className={gradBottom ? 'grad-box bottom' : 'grad-box'} testID="grad-size-dynamic">
-                <View className="stripe" />
-              </View>
+              <GradientTiles gradBottom={gradBottom} />
             </View>
             <Pressable
               className="sample-action"

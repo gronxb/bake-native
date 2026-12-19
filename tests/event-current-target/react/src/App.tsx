@@ -52,8 +52,9 @@ export default function App() {
   const pointerChild = useRef<HTMLDivElement>(null);
   const record = (name: string, e: Event, expect: Expect) => {
     const during = judge(e, expect);
-    // After dispatch (this microtask runs once the host's event call has returned).
-    queueMicrotask(() => {
+    // Browsers may drain microtasks between native listeners, before dispatch finishes.
+    const afterDispatch = WEB ? setTimeout : queueMicrotask;
+    afterDispatch(() => {
       const result = during !== 'ok' ? during : e.currentTarget === null ? 'ok' : 'currentTarget stays after dispatch';
       setChecks((c) => (c[name] === '-' || c[name] === 'ok' ? { ...c, [name]: result } : c));
     });

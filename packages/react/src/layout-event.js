@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { browserFrame } from './browser-layout.js';
+import { browserFrame } from '@bake-native/core/host';
 
 const web = typeof __BAKE_TARGET__ === 'undefined' ? typeof window !== 'undefined' : __BAKE_TARGET__ === 'web';
 
@@ -83,7 +83,9 @@ function browserLayout(document) {
 }
 
 function useWebLayout(host, onLayout) {
-  const element = useRef(null);
+  const layoutRef = useRef(null);
+  // ScrollView already owns the element ref for its imperative scroll handle.
+  const element = host.ref ?? layoutRef;
   const listener = useRef(onLayout);
   useLayoutEffect(() => {
     listener.current = onLayout;
@@ -99,7 +101,7 @@ function useWebLayout(host, onLayout) {
       documents.set(doc, group);
     }
     return group.observe(box, (event) => listener.current(event));
-  }, [enabled]);
+  }, [enabled, element]);
   if (enabled) host.ref = element;
 }
 

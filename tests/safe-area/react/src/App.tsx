@@ -14,9 +14,13 @@ export default function App() {
     <View accessibilityRole="main" className="page">
       <Header title="Safe area" hidden />
       <SafeAreaView edges={['top']} className="bar" testID="bar">
-        <Text accessibilityRole="heading" className="title">
-          Safe area
-        </Text>
+        {import.meta.env.BAKE_TARGET === 'web' ? (
+          <h1 className="title">Safe area</h1>
+        ) : (
+          <Text accessibilityRole="heading" className="title">
+            Safe area
+          </Text>
+        )}
       </SafeAreaView>
       <View className="rows">
         {ROWS.map((r) => (

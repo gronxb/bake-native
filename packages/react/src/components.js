@@ -11,6 +11,7 @@ import { validatePrimitiveProp } from './primitives.contract.js';
 import { StyleSheet, hostStyle, styleKind } from './style.js';
 
 import { useNativeHost } from './host-target.js';
+import { useHostLayout } from './layout-event.js';
 
 const scrollKind = styleKind('ScrollView', undefined);
 const textInputKind = styleKind('Text', undefined);
@@ -128,6 +129,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
     marker: !isNative && 'bake-view',
     extraStyle: { flexGrow: 1, flexShrink: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
   });
+  useHostLayout(hostProps, props.onLayout);
   if (onScroll) hostProps.onScroll = onScroll;
   if (contentContainerStyle) {
     return createElement(

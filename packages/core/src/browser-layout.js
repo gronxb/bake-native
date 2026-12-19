@@ -2,7 +2,7 @@
 // leading border meets the scrollport's leading edge and ends at its trailing
 // border. These are layout coordinates, including when the subject is transformed.
 // https://drafts.csswg.org/scroll-animations-1/#view-timelines
-function scrollFrame(node) {
+function scrollFrame(node, ViewTimeline) {
   // Create a fresh timeline for the current layout. An existing timeline can
   // still hold the previous animation frame's offsets during requestAnimationFrame.
   const inset = '0px 100%';
@@ -32,11 +32,13 @@ function offsetOrigin(node) {
 }
 
 export function browserFrame(box, parent) {
+  const win = box.ownerDocument.defaultView;
+  const { ViewTimeline } = win;
   if (typeof ViewTimeline === 'function') {
-    const child = scrollFrame(box);
+    const child = scrollFrame(box, ViewTimeline);
     if (child?.source === parent) {
       // clientLeft includes a left-hand scrollbar but rounds a fractional border.
-      const style = getComputedStyle(parent);
+      const style = win.getComputedStyle(parent);
       const left = parseFloat(style.borderLeftWidth);
       const top = parseFloat(style.borderTopWidth);
       return {
@@ -47,7 +49,7 @@ export function browserFrame(box, parent) {
       };
     }
     if (child) {
-      const p = scrollFrame(parent);
+      const p = scrollFrame(parent, ViewTimeline);
       if (p?.source === child.source)
         return {
           x: child.x - p.x,
@@ -59,7 +61,7 @@ export function browserFrame(box, parent) {
   }
   const b = offsetOrigin(box);
   const p = offsetOrigin(parent);
-  const style = getComputedStyle(box);
+  const style = win.getComputedStyle(box);
   let width = parseFloat(style.width),
     height = parseFloat(style.height);
   if (style.boxSizing !== 'border-box') {

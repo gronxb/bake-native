@@ -8,6 +8,15 @@ export declare class NativeListenerList<E = unknown> {
   [Symbol.iterator](): IterableIterator<((event: E) => void) & { capture: boolean }>;
 }
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
+export declare function browserFrame(
+  box: object,
+  parent: object,
+): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
 export declare const VIEW_UA_DECLARATIONS: Readonly<{
   display: 'flex';
   flexDirection: 'column';

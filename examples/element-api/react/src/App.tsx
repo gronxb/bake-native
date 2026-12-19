@@ -71,7 +71,7 @@ export default function App() {
 
   const returning = useRef(false);
   const mounted = dialog !== 'closed';
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!mounted) return;
     returning.current = true;
     if (import.meta.env.BAKE_TARGET === 'web') {

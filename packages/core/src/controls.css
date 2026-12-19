@@ -9,11 +9,14 @@
     font-size: 0.875em;
     line-height: normal;
     color: inherit;
+    margin: 0;
+  }
+  /* Pressable supplies its own zero-specificity box and background. */
+  button:where(:not(.native):not(.bake-pressable)) {
     background-color: rgba(127, 127, 127, 0.16);
     border: 1px solid rgba(127, 127, 127, 0.32);
     border-radius: 6px;
     padding: 4px 12px;
-    margin: 0;
   }
   input:where(:not(.native):not(.bake-textinput)):where(:not([type]), [type='text'], [type='search'], [type='email'], [type='password'],
     [type='number'], [type='tel'], [type='url']),

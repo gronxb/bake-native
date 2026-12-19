@@ -1,0 +1,10 @@
+body { margin: 0; background-color: #ffffff; }
+.page { display: flex; flex-direction: column; gap: 12px; padding: 80px 16px 16px; font-family: var(--font-sans, system-ui); font-size: 15px; background-color: #ffffff; }
+.action { padding: 12px; font-size: 16px }
+.opacity-controls { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
+.opacity-btn { padding: 8px 12px; font-size: 14px; }
+.opacity-stage { display: flex; flex-direction: row; gap: 12px; padding: 8px; background-color: #ffffff; }
+.swatch { width: 96px; height: 64px; background-color: #dc2626; }
+.reveal-swatch { display: none; transition: opacity 300ms linear; }
+.reveal-swatch.shown { display: flex; opacity: 0.5; }
+.step-swatch { transition: opacity 250ms linear; }

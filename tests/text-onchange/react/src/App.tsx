@@ -91,7 +91,14 @@ export default function App() {
       listen('compositionend', (e) => composition('E', e));
       if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'android')
         listen('beforeinput', before);
-      listen('input', (e) => append('I', e));
+      if (import.meta.env.BAKE_TARGET === 'web') {
+        // Let React's delegated onChange read the edit before updating the trace.
+        const input = (event: Event) => {
+          if (event.target === el) append('I', event);
+        };
+        document.addEventListener('input', input);
+        cleanups.push(() => document.removeEventListener('input', input));
+      } else listen('input', (e) => append('I', e));
     }
     return () => cleanups.forEach((remove) => remove());
   }, [block]);
