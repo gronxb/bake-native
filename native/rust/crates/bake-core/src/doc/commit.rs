@@ -565,11 +565,7 @@ impl Doc {
                     self.layout_state.invalidate();
                 }
                 if parent_align_changed {
-                    for &c in &(*node).children {
-                        if !c.is_null() {
-                            (*c).dirty |= DIRTY_LAYOUT;
-                        }
-                    }
+                    mark_layout_children_dirty(node);
                 }
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
@@ -588,6 +584,7 @@ impl Doc {
                 }
             }
             if inherited_changed
+                || text_align_changed
                 || css_diff.propagates_to_children()
                 || text_decoration_changed
                 || new_child_clamp != old_child_clamp
@@ -765,6 +762,17 @@ impl Doc {
                 eff_w,
                 eff_h,
             );
+        }
+    }
+}
+
+unsafe fn mark_layout_children_dirty(node: *mut Node) {
+    for &c in &(*node).children {
+        if !c.is_null() {
+            (*c).dirty |= DIRTY_LAYOUT;
+            if (*c).computed.display == DISPLAY_CONTENTS {
+                mark_layout_children_dirty(c);
+            }
         }
     }
 }

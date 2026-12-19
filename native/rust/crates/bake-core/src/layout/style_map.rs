@@ -17,8 +17,8 @@ use crate::sticky::{
 };
 use crate::style::{Dim, StyleComputed};
 use crate::tags::{
-    DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX,
-    DISPLAY_NONE,
+    DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_BLOCK,
+    DISPLAY_INLINE_FLEX, DISPLAY_NONE,
 };
 
 /// A fieldset with a rendered legend: (the fieldset's border box, its anonymous content box, the
@@ -259,7 +259,7 @@ pub(super) fn to_taffy_style(
 
     ts.display = match s.display {
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX => Display::Flex,
-        DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK => Display::Block,
+        DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK | DISPLAY_CONTENTS => Display::Block,
         DISPLAY_GRID => Display::Grid,
         DISPLAY_NONE => Display::None,
         _ => Display::Flex,

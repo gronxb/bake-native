@@ -48,16 +48,25 @@ pub(super) enum RunSegment<Id> {
     InlineRun(Vec<Id>),
 }
 
+/// Output of [`partition_mixed_runs`]: the replacement child segments plus any collapsible
+/// whitespace children omitted from Taffy's layout tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PartitionResult<Id> {
+    pub(super) segments: Vec<RunSegment<Id>>,
+    pub(super) omitted: Vec<Id>,
+}
+
 /// Pure CSS 2.2 §9.2.1.1 run partitioner.
 ///
-/// Returns `Some(segments)` if at least one consecutive inline run contains `>= 2` non-whitespace
-/// inline items (requiring an anonymous inline-run box) or if collapsible whitespace between
-/// blocks needs to be elided alongside an inline run; returns `None` when the flat child list
-/// needs no anonymous wrapper boxes.
+/// Returns `Some(PartitionResult)` if at least one consecutive inline run contains `>= 2`
+/// non-whitespace inline items (requiring an anonymous inline-run box) or if collapsible
+/// whitespace at block boundaries was omitted; returns `None` when the flat child list needs
+/// no anonymous wrapper boxes or omissions.
 pub(super) fn partition_mixed_runs<Id: Copy>(
     items: &[(Id, ChildFlowKind)],
-) -> Option<Vec<RunSegment<Id>>> {
+) -> Option<PartitionResult<Id>> {
     let mut segments: Vec<RunSegment<Id>> = Vec::with_capacity(items.len());
+    let mut omitted: Vec<Id> = Vec::new();
     let mut run: Vec<(Id, bool)> = Vec::new(); // (id, is_collapsible_ws)
     let mut deferred_oof: Vec<Id> = Vec::new();
     let mut any_wrapped = false;
@@ -65,6 +74,7 @@ pub(super) fn partition_mixed_runs<Id: Copy>(
     let flush_run = |run: &mut Vec<(Id, bool)>,
                      deferred_oof: &mut Vec<Id>,
                      segments: &mut Vec<RunSegment<Id>>,
+                     omitted: &mut Vec<Id>,
                      any_wrapped: &mut bool| {
         if !run.is_empty() {
             // Trim leading and trailing collapsible whitespace at anonymous-block boundaries
@@ -72,6 +82,12 @@ pub(super) fn partition_mixed_runs<Id: Copy>(
             let start = run.iter().position(|&(_, ws)| !ws);
             let end = run.iter().rposition(|&(_, ws)| !ws);
             if let (Some(s), Some(e)) = (start, end) {
+                for &(id, _) in &run[..s] {
+                    omitted.push(id);
+                }
+                for &(id, _) in &run[e + 1..] {
+                    omitted.push(id);
+                }
                 if s > 0 || e + 1 < run.len() {
                     *any_wrapped = true;
                 }
@@ -90,6 +106,9 @@ pub(super) fn partition_mixed_runs<Id: Copy>(
             } else {
                 // Entire run is collapsible whitespace between blocks: omit from layout so it
                 // does not create a phantom blank line between block siblings.
+                for &(id, _) in run.iter() {
+                    omitted.push(id);
+                }
                 *any_wrapped = true;
             }
             run.clear();
@@ -111,14 +130,26 @@ pub(super) fn partition_mixed_runs<Id: Copy>(
                 }
             }
             ChildFlowKind::Block => {
-                flush_run(&mut run, &mut deferred_oof, &mut segments, &mut any_wrapped);
+                flush_run(
+                    &mut run,
+                    &mut deferred_oof,
+                    &mut segments,
+                    &mut omitted,
+                    &mut any_wrapped,
+                );
                 segments.push(RunSegment::Direct(id));
             }
         }
     }
-    flush_run(&mut run, &mut deferred_oof, &mut segments, &mut any_wrapped);
+    flush_run(
+        &mut run,
+        &mut deferred_oof,
+        &mut segments,
+        &mut omitted,
+        &mut any_wrapped,
+    );
 
-    any_wrapped.then_some(segments)
+    any_wrapped.then_some(PartitionResult { segments, omitted })
 }
 
 /// Pure Taffy style for an anonymous inline-run box inheriting its parent block container's
@@ -155,6 +186,8 @@ pub(super) struct BlockRuns {
     pub(super) children: Vec<LayoutNodeId>,
     /// Anonymous Taffy nodes currently owned by this container (also in `content_boxes`).
     pub(super) anon_boxes: Vec<LayoutNodeId>,
+    /// Collapsible whitespace children omitted from Taffy's layout tree (also in `omitted_children`).
+    pub(super) omitted: Vec<LayoutNodeId>,
 }
 
 impl TaffyLayout {
@@ -170,6 +203,9 @@ impl TaffyLayout {
     /// logical children (if it had active runs).
     pub(super) fn clear_block_runs(&mut self, target: LayoutNodeId) -> Option<Vec<LayoutNodeId>> {
         let br = self.block_runs.remove(&target)?;
+        for oid in br.omitted {
+            self.omitted_children.remove(&oid);
+        }
         for anon in br.anon_boxes {
             let _ = self.tree.set_children(anon, &[]);
             self.content_boxes.remove(&anon);
@@ -178,16 +214,32 @@ impl TaffyLayout {
         Some(br.children)
     }
 
-    /// If `child` currently lives inside an anonymous inline-run box, remove `child` from the
-    /// owning container's logical child list and schedule that container for reconciliation.
+    /// Keep `BlockRuns` synchronized whenever a child is detached or removed:
+    /// (a) child inside an anonymous inline-run box,
+    /// (b) direct child of a `block_runs` owner (block sibling, solo inline, out-of-flow modal),
+    /// (c) omitted collapsible whitespace child (`tree.parent(child)` is `None`).
     pub(super) fn on_child_detached_from_runs(&mut self, child: LayoutNodeId) {
-        if let Some(parent) = self.tree.parent(child) {
-            if let Some(&owner) = self.content_boxes.get(&parent) {
-                if let Some(br) = self.block_runs.get_mut(&owner) {
-                    br.children.retain(|&c| c != child);
-                    self.mark_runs_stale(owner);
-                }
+        if let Some(owner) = self.omitted_children.remove(&child) {
+            if let Some(br) = self.block_runs.get_mut(&owner) {
+                br.children.retain(|&c| c != child);
+                br.omitted.retain(|&c| c != child);
+                self.mark_runs_stale(owner);
             }
+            return;
+        }
+        let Some(parent) = self.tree.parent(child) else {
+            return;
+        };
+        let owner = if self.block_runs.contains_key(&parent) {
+            parent
+        } else if let Some(&mapped) = self.content_boxes.get(&parent) {
+            mapped
+        } else {
+            return;
+        };
+        if let Some(br) = self.block_runs.get_mut(&owner) {
+            br.children.retain(|&c| c != child);
+            self.mark_runs_stale(owner);
         }
     }
 
@@ -216,8 +268,9 @@ impl TaffyLayout {
             return;
         };
 
-        let logical_children = if let Some(prev) = self.clear_block_runs(target) {
-            // Restore flat list before inspecting or leaving unwrapped.
+        let logical_children = if let Some(mut prev) = self.clear_block_runs(target) {
+            // Defensively drop any removed LayoutNodeIds before restoring the flat child list.
+            prev.retain(|&cid| self.tree.style(cid).is_ok());
             let _ = self.tree.set_children(target, &prev);
             prev
         } else {
@@ -247,7 +300,7 @@ impl TaffyLayout {
             (anon_style, classified)
         };
 
-        let Some(segments) = partition_mixed_runs(&classified) else {
+        let Some(PartitionResult { segments, omitted }) = partition_mixed_runs(&classified) else {
             return;
         };
 
@@ -269,11 +322,15 @@ impl TaffyLayout {
             }
         }
         let _ = self.tree.set_children(target, &new_children);
+        for &oid in &omitted {
+            self.omitted_children.insert(oid, target);
+        }
         self.block_runs.insert(
             target,
             BlockRuns {
                 children: logical_children,
                 anon_boxes,
+                omitted,
             },
         );
     }
@@ -349,12 +406,15 @@ mod tests {
         ];
         assert_eq!(
             partition_mixed_runs(&items),
-            Some(vec![
-                Direct(1),
-                InlineRun(vec![2, 3, 4]),
-                Direct(5),
-                InlineRun(vec![6, 7]),
-            ])
+            Some(PartitionResult {
+                segments: vec![
+                    Direct(1),
+                    InlineRun(vec![2, 3, 4]),
+                    Direct(5),
+                    InlineRun(vec![6, 7]),
+                ],
+                omitted: vec![],
+            })
         );
     }
 
@@ -371,12 +431,15 @@ mod tests {
         ];
         assert_eq!(
             partition_mixed_runs(&items),
-            Some(vec![
-                Direct(1),
-                InlineRun(vec![2, 4]),
-                Direct(3),
-                Direct(5),
-            ])
+            Some(PartitionResult {
+                segments: vec![
+                    Direct(1),
+                    InlineRun(vec![2, 4]),
+                    Direct(3),
+                    Direct(5),
+                ],
+                omitted: vec![],
+            })
         );
     }
 
@@ -397,12 +460,15 @@ mod tests {
         ];
         assert_eq!(
             partition_mixed_runs(&items),
-            Some(vec![
-                Direct(1),
-                Direct(3),
-                InlineRun(vec![5, 6, 7]),
-                Direct(9),
-            ])
+            Some(PartitionResult {
+                segments: vec![
+                    Direct(1),
+                    Direct(3),
+                    InlineRun(vec![5, 6, 7]),
+                    Direct(9),
+                ],
+                omitted: vec![2, 4, 8],
+            })
         );
     }
 

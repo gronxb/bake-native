@@ -80,6 +80,8 @@ pub struct TaffyLayout {
     block_runs: HashMap<LayoutNodeId, BlockRuns>,
     /// Block containers queued for anonymous inline-run reconciliation in the next `prepare()`.
     dirty_run_containers: Vec<LayoutNodeId>,
+    /// Collapsible whitespace children currently omitted from Taffy layout -> owning container id.
+    omitted_children: HashMap<LayoutNodeId, LayoutNodeId>,
 }
 
 impl Default for TaffyLayout {
@@ -104,6 +106,7 @@ impl TaffyLayout {
             cells: HashMap::new(),
             block_runs: HashMap::new(),
             dirty_run_containers: Vec::new(),
+            omitted_children: HashMap::new(),
         }
     }
 
@@ -526,7 +529,14 @@ impl LayoutEngine for TaffyLayout {
             return;
         }
         let target = self.cells.get(&id).copied().unwrap_or(id);
-        self.clear_block_runs(target);
+        if let Some(br) = self.block_runs.get_mut(&target) {
+            // Defer anonymous-run teardown until the next `prepare()` (mirroring `Fieldset`) so
+            // post-layout `set_children` calls (such as re-attaching a modal overlay before
+            // `apply_tree()`) preserve `content_boxes` offsets for `TaffyLayout::frame()`.
+            br.children = children.to_vec();
+            self.mark_runs_stale(target);
+            return;
+        }
         let _ = self.tree.set_children(target, children);
         self.mark_runs_stale(target);
     }
@@ -550,6 +560,9 @@ impl LayoutEngine for TaffyLayout {
     /// The box's frame in its document parent's border box (walking past any anonymous content
     /// boxes such as fieldsets, table cells, or mixed-block inline runs).
     fn frame(&self, id: LayoutNodeId) -> Frame {
+        if self.omitted_children.contains_key(&id) {
+            return Frame::default();
+        }
         match self.tree.layout(id) {
             Ok(l) => {
                 let mut dx = 0.0f32;

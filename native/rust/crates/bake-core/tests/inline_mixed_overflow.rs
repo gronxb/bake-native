@@ -425,3 +425,225 @@ fn dynamic_mutations_inserting_removing_block_and_toggling_overflow_auto() {
         assert!(r1_p[1] <= 4.5 && r2_p[1] <= 4.5 && r2_p[0] > r1_p[0], "after removing block under overflow:auto: {r1_p:?} {r2_p:?}");
     }
 }
+
+/// Regression (1): Mixed block container that is the parent of an open modal under
+/// `set_modal_viewport` must keep anonymous inline-run `y` offsets intact when `commit()`
+/// re-attaches the modal before `apply_tree()`.
+#[test]
+fn mixed_block_modal_parent_preserves_inline_run_offset_under_modal_viewport() {
+    unsafe {
+        let mut doc = doc_with(
+            "body { margin: 0 }
+             .box { display: block; width: 320px; padding: 8px; box-sizing: border-box; }
+             .blk { display: block; height: 40px; }
+             .btn { display: inline-flex; align-items: center; width: 60px; height: 24px; border: 0; padding: 0; }
+             .full-modal { position: fixed; inset: 0; margin: 0; border: 0; padding: 0; width: auto; height: auto; max-width: none; max-height: none; }",
+        );
+        let doc_ptr: *mut Doc = &mut *doc;
+        let root = doc.root;
+        let bx = el(&mut doc, root, Tag::Div, "box");
+        let _blk = el(&mut doc, bx, Tag::Div, "blk");
+        let s1 = text_el(&mut doc, bx, Tag::Span, "", "Alpha");
+        let btn = text_el(&mut doc, bx, Tag::Button, "btn", "Beta");
+        let dlg = el(&mut doc, bx, Tag::Dialog, "full-modal");
+
+        bake_core::ffi::bake_doc_set_modal_viewport(doc_ptr, 390.0, 844.0, 0.0, 0.0, 0.0, 0.0);
+        doc.show_modal(dlg);
+        doc.commit(390.0, 700.0);
+
+        let r_s1 = rect_in(s1, bx);
+        let r_btn = rect_in(btn, bx);
+        assert!(
+            r_s1[1] >= 48.0 - 0.5 && r_btn[1] >= 48.0 - 0.5,
+            "inline run inside modal parent must keep y>=48 (8px pad + 40px block), not teleport to y=0: s1={r_s1:?} btn={r_btn:?}"
+        );
+        assert!(
+            r_btn[0] > r_s1[0] && (r_btn[1] - r_s1[1]).abs() <= 4.5,
+            "inline run must stay horizontal: s1={r_s1:?} btn={r_btn:?}"
+        );
+        let mf = doc.node_rect(dlg);
+        assert!(
+            (mf.x - 0.0).abs() < 0.5
+                && (mf.y - 0.0).abs() < 0.5
+                && (mf.w - 390.0).abs() < 0.5
+                && (mf.h - 844.0).abs() < 0.5,
+            "open modal must still lay out against modal viewport (390x844), got {mf:?}"
+        );
+
+        // Second commit after mutating inline text must remain stable.
+        doc.set_text(s1, "Gamma");
+        doc.commit(390.0, 700.0);
+        let r_s1_2 = rect_in(s1, bx);
+        let r_btn_2 = rect_in(btn, bx);
+        assert!(
+            r_s1_2[1] >= 48.0 - 0.5 && r_btn_2[1] >= 48.0 - 0.5 && r_btn_2[0] > r_s1_2[0],
+            "subsequent commit with open modal must keep inline run at y>=48: s1={r_s1_2:?} btn={r_btn_2:?}"
+        );
+    }
+}
+
+/// Regression (2): Removing a `Direct` block sibling and an omitted collapsible whitespace
+/// sibling from a container with active `block_runs` cleans up cleanly with no stale ids.
+#[test]
+fn removing_direct_block_and_omitted_whitespace_siblings_from_active_block_runs() {
+    unsafe {
+        let mut doc = doc_with(
+            "body { margin: 0 }
+             .box { display: block; width: 300px; }
+             .blk { display: block; height: 20px; }
+             .btn { display: inline-flex; width: 50px; height: 20px; border: 0; padding: 0; }",
+        );
+        let root = doc.root;
+        let bx = el(&mut doc, root, Tag::Div, "box");
+        let b1 = el(&mut doc, bx, Tag::Div, "blk");
+        let ws = text_run(&mut doc, bx, "   \n  ");
+        let b2 = el(&mut doc, bx, Tag::Div, "blk");
+        let s1 = text_el(&mut doc, bx, Tag::Span, "", "One");
+        let s2 = text_el(&mut doc, bx, Tag::Button, "btn", "Two");
+
+        doc.commit(390.0, 844.0);
+        assert!((rect_in(b2, bx)[1] - 20.0).abs() < 0.5);
+        assert!((rect_in(s1, bx)[1] - 40.0).abs() < 0.5);
+
+        // Remove both the omitted whitespace sibling and the direct block sibling b1.
+        doc.remove_node(bx, ws);
+        doc.remove_node(bx, b1);
+        doc.commit(390.0, 844.0);
+        assert!((rect_in(b2, bx)[1] - 0.0).abs() < 0.5, "b2 shifts to y=0: {:?}", rect_in(b2, bx));
+        let r_s1 = rect_in(s1, bx);
+        let r_s2 = rect_in(s2, bx);
+        assert!(
+            (r_s1[1] - 20.0).abs() < 0.5 && r_s2[0] > r_s1[0] && (r_s2[1] - r_s1[1]).abs() < 2.0,
+            "inline run shifts to y=20 and stays horizontal: s1={r_s1:?} s2={r_s2:?}"
+        );
+
+        // Remove remaining direct block b2 -> unwraps cleanly to pure paragraph at y=0.
+        doc.remove_node(bx, b2);
+        doc.commit(390.0, 844.0);
+        let r_s1_end = rect_in(s1, bx);
+        let r_s2_end = rect_in(s2, bx);
+        assert!(
+            r_s1_end[1] <= 0.5 && r_s2_end[0] > r_s1_end[0] && (r_s2_end[1] - r_s1_end[1]).abs() < 2.0,
+            "after removing final block, inline siblings sit at y=0: s1={r_s1_end:?} s2={r_s2_end:?}"
+        );
+    }
+}
+
+/// Regression (3): Dynamically mutating a `#text` node between blocks from non-empty text to
+/// collapsible whitespace zeroes out its `applied.frame` to `(0, 0, 0, 0)` (no stale frame).
+#[test]
+fn mutating_inter_block_text_to_whitespace_collapses_its_frame_to_zero() {
+    unsafe {
+        let mut doc = doc_with(
+            "body { margin: 0 }
+             .box { display: block; width: 300px; }
+             .blk { display: block; height: 20px; }",
+        );
+        let root = doc.root;
+        let bx = el(&mut doc, root, Tag::Div, "box");
+        let b1 = el(&mut doc, bx, Tag::Div, "blk");
+        let mid = text_run(&mut doc, bx, "Hello");
+        let b2 = el(&mut doc, bx, Tag::Div, "blk");
+
+        doc.commit(390.0, 844.0);
+        let r_mid_1 = rect_in(mid, bx);
+        let r_b2_1 = rect_in(b2, bx);
+        assert!(r_mid_1[2] > 0.0 && r_mid_1[3] >= 19.5, "initial text has non-zero box: {r_mid_1:?}");
+        assert!((r_b2_1[1] - 40.0).abs() < 0.5, "b2 below Hello: {r_b2_1:?}");
+
+        // Mutate text to collapsible whitespace -> omitted, frame collapses to (0, 0, 0, 0) and b2 rises to y=20.
+        doc.set_text(mid, "   ");
+        doc.commit(390.0, 844.0);
+        let r_mid_2 = rect_in(mid, bx);
+        let r_b2_2 = rect_in(b2, bx);
+        assert_eq!(r_mid_2, [0.0, 0.0, 0.0, 0.0], "omitted whitespace frame must collapse to zero");
+        assert!(
+            (r_b2_2[1] - (rect_in(b1, bx)[1] + 20.0)).abs() < 0.5,
+            "b2 must close the gap when inter-block text becomes whitespace: {r_b2_2:?}"
+        );
+
+        // Mutate back to real text -> restored cleanly.
+        doc.set_text(mid, "Back");
+        doc.commit(390.0, 844.0);
+        let r_mid_3 = rect_in(mid, bx);
+        let r_b2_3 = rect_in(b2, bx);
+        assert!(r_mid_3[2] > 0.0 && r_mid_3[3] >= 19.5 && (r_mid_3[1] - 20.0).abs() < 0.5, "restored text: {r_mid_3:?}");
+        assert!((r_b2_3[1] - 40.0).abs() < 0.5, "b2 below restored text: {r_b2_3:?}");
+    }
+}
+
+/// Regression (4): Dynamic RTL `text-align: start` <-> `left` propagates to descendants, and
+/// parent `text-align` changes propagate through `display: contents` to an `inline-flex` `<button>`.
+#[test]
+fn dynamic_rtl_start_left_and_display_contents_propagate_parent_text_align() {
+    unsafe {
+        let mut doc = doc_with(
+            "body { margin: 0 }
+             .anc-rtl-start { direction: rtl; text-align: start; }
+             .anc-rtl-left { direction: rtl; text-align: left; }
+             .inner-blk { display: block; width: 240px; }
+             .blk { display: block; height: 16px; }
+             .parent-left { display: block; width: 300px; text-align: left; }
+             .parent-center { display: block; width: 300px; text-align: center; }
+             .parent-right { display: block; width: 300px; text-align: right; }
+             .contents { display: contents; }
+             .btn { display: inline-flex; width: 60px; height: 24px; border: 0; padding: 0; }",
+        );
+        let root = doc.root;
+
+        // 4a: Ancestor toggles RTL `text-align: start` <-> `left` -> inherited by nested block child.
+        let anc = el(&mut doc, root, Tag::Div, "anc-rtl-start");
+        let inner = el(&mut doc, anc, Tag::Div, "inner-blk");
+        let _b1 = el(&mut doc, inner, Tag::Div, "blk");
+        let rtl_btn = text_el(&mut doc, inner, Tag::Button, "btn", "Go");
+
+        // 4b: Parent toggles `text-align` with a `display: contents` wrapper around `<button>`.
+        let parent = el(&mut doc, root, Tag::Div, "parent-left");
+        let _b2 = el(&mut doc, parent, Tag::Div, "blk");
+        let wrap = el(&mut doc, parent, Tag::Div, "contents");
+        let contents_btn = text_el(&mut doc, wrap, Tag::Button, "btn", "Go");
+
+        doc.commit(390.0, 844.0);
+        assert!(
+            (rect_in(rtl_btn, inner)[0] - 180.0).abs() < 0.5,
+            "RTL start aligns right (240 - 60 = 180): {:?}",
+            rect_in(rtl_btn, inner)
+        );
+        assert!(
+            (rect_in(contents_btn, parent)[0] - 0.0).abs() < 0.5,
+            "initial parent-left through display:contents aligns left (0): {:?}",
+            rect_in(contents_btn, parent)
+        );
+
+        // Toggle RTL ancestor `start` -> `left` (same numeric code 0, different CssTextAlign!)
+        doc.set_class_list(anc, "anc-rtl-left");
+        // Toggle parent `left` -> `center` through `display: contents`
+        doc.set_class_list(parent, "parent-center");
+        doc.commit(390.0, 844.0);
+        assert!(
+            (rect_in(rtl_btn, inner)[0] - 0.0).abs() < 0.5,
+            "dynamic RTL start -> left must propagate to nested block button (x=0): {:?}",
+            rect_in(rtl_btn, inner)
+        );
+        assert!(
+            (rect_in(contents_btn, parent)[0] - 120.0).abs() < 0.5,
+            "dynamic parent-center must propagate through display:contents to button (x=120): {:?}",
+            rect_in(contents_btn, parent)
+        );
+
+        // Toggle RTL back to `start` and parent to `right`
+        doc.set_class_list(anc, "anc-rtl-start");
+        doc.set_class_list(parent, "parent-right");
+        doc.commit(390.0, 844.0);
+        assert!(
+            (rect_in(rtl_btn, inner)[0] - 180.0).abs() < 0.5,
+            "dynamic RTL left -> start restores right alignment (x=180): {:?}",
+            rect_in(rtl_btn, inner)
+        );
+        assert!(
+            (rect_in(contents_btn, parent)[0] - 240.0).abs() < 0.5,
+            "dynamic parent-right through display:contents aligns right (x=240): {:?}",
+            rect_in(contents_btn, parent)
+        );
+    }
+}
