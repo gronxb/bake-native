@@ -23,6 +23,11 @@ use super::BakeDesktopHost;
 use super::pointer_stream::{PointerRecipient, pointer_recipient};
 use super::test_bridge::find_live_node;
 
+enum SheetHit {
+    Target(*mut Node),
+    Backdrop(*mut Node),
+}
+
 /// What a click at a point reaches (`BakeDesktopHost::click_route`).
 #[derive(Debug, Clone)]
 pub(super) enum ClickRoute {
@@ -138,6 +143,11 @@ impl BakeDesktopHost {
     }
 
     unsafe fn hit_test_desktop(&self, x: f32, y: f32) -> *mut Node {
+        match self.sheet_hit(x, y) {
+            Some(SheetHit::Target(hit)) => return hit,
+            Some(SheetHit::Backdrop(_)) => return std::ptr::null_mut(),
+            None => {}
+        }
         // `sync_virtual_lists()` pushes exact bound slot `(x, y)` content offsets and marks
         // unbound slots `Unbound` in `bake-core`, and `bake_core::events::hit_test` clips
         // `VIEW_KIND_LIST` to its viewport while respecting transforms, z-index, pointer-events,
@@ -174,9 +184,29 @@ impl BakeDesktopHost {
         false
     }
 
-    unsafe fn hit_test_sheet_descendant(&self, sheet: *mut Node, lx: f32, ly: f32) -> *mut Node {
-        let hit = bake_core::events::hit_test_subtree_local(sheet, lx, ly, &self.doc.overlays);
-        if hit.is_null() { sheet } else { hit }
+    /// Pointer streams and clicks use the same host-placed sheet. Test overflowing children
+    /// before treating an outside point as the backdrop. Only a click dismisses the sheet.
+    fn sheet_hit(&self, x: f32, y: f32) -> Option<SheetHit> {
+        if self.doc.has_modal() {
+            return None;
+        }
+        let sheet = unsafe { find_open_sheet_node(&self.doc)? };
+        // Top-layer popovers paint above the host-positioned sheet. Do not hit the page behind it.
+        let top = unsafe { bake_core::events::hit_test(std::ptr::null_mut(), &self.doc.overlays, x, y) };
+        if !top.is_null() {
+            return Some(SheetHit::Target(top));
+        }
+        let vp = Frame { x: 0.0, y: 0.0, w: self.doc.viewport_w, h: self.doc.viewport_h };
+        let bounds = unsafe { compute_sheet_bounds(sheet, vp) };
+        let (lx, ly) = (x - bounds.x, y - bounds.y);
+        let hit = unsafe { bake_core::events::hit_test_subtree_local(sheet, lx, ly, &self.doc.overlays) };
+        Some(if !hit.is_null() {
+            SheetHit::Target(hit)
+        } else if lx >= 0.0 && ly >= 0.0 && lx <= bounds.w && ly <= bounds.h {
+            SheetHit::Target(sheet)
+        } else {
+            SheetHit::Backdrop(sheet)
+        })
     }
 
     /// Resolve the GPUI OS mouse cursor for the currently hovered node.
@@ -291,22 +321,9 @@ impl BakeDesktopHost {
             if self.doc.input.focused != prev_focused {
                 changed = true;
             }
-            let payload = self.pointer_event_value(x, y, 1);
-            let mut cur = hit;
-            while !cur.is_null() {
-                let mask = unsafe { (*cur).handlers };
-                if (mask & HANDLER_POINTER) != 0 {
-                    if let Some(rt) = &self.runtime {
-                        if rt.dispatch_event(cur, "pointerdown", 1.0, Some(&payload)) {
-                            changed = true;
-                        }
-                    }
-                    break;
-                }
-                if self.doc.overlays.is_modal(cur) {
-                    break;
-                }
-                cur = unsafe { (*cur).parent };
+            let listening = self.nearest_pointer_node(hit);
+            if self.send_pointer_stream_event("pointerdown", listening, false, x, y, 1) {
+                changed = true;
             }
         } else if !prev_focused.is_null() {
             self.set_focus_with_events(std::ptr::null_mut(), false);
@@ -363,6 +380,12 @@ impl BakeDesktopHost {
             PointerRecipient::CaptureOnly => std::ptr::null_mut(),
             PointerRecipient::Nobody => return false,
         };
+        // A listener can read geometry synchronously. Resolve the new :active state before
+        // entering JS without running image/list callbacks that could change the target.
+        if matches!(name, "pointerdown" | "pointerup") && self.runtime.is_some() {
+            let (w, h) = (self.doc.viewport_w, self.doc.viewport_h);
+            unsafe { self.doc.commit(w, h) };
+        }
         let payload = self.pointer_event_value(x, y, buttons);
         match &self.runtime {
             Some(rt) => rt.dispatch_event(node, name, 1.0, Some(&payload)),
@@ -497,41 +520,15 @@ impl BakeDesktopHost {
 
     /// What a click at logical `(x, y)` reaches. Hit-testing only: nothing changes.
     pub(super) fn click_route(&self, x: f32, y: f32) -> ClickRoute {
-        let has_modal = self.doc.has_modal();
+        if let Some(sheet) = self.sheet_hit(x, y) {
+            return match sheet {
+                SheetHit::Target(hit) => ClickRoute::Node { hit, light_dismiss: None },
+                SheetHit::Backdrop(node) => ClickRoute::DismissSheet(node),
+            };
+        }
         let inside = |f: Frame| x >= f.x && y >= f.y && x <= f.x + f.w && y <= f.y + f.h;
 
-        if !has_modal {
-            if let Some(sheet) = unsafe { find_open_sheet_node(&self.doc) } {
-                let vp = Frame {
-                    x: 0.0,
-                    y: 0.0,
-                    w: self.doc.viewport_w,
-                    h: self.doc.viewport_h,
-                };
-                let sb = unsafe { compute_sheet_bounds(sheet, vp) };
-                if !inside(sb) {
-                    let overflow_hit = unsafe {
-                        bake_core::events::hit_test_subtree_local(
-                            sheet,
-                            x - sb.x,
-                            y - sb.y,
-                            &self.doc.overlays,
-                        )
-                    };
-                    if !overflow_hit.is_null() {
-                        return ClickRoute::Node {
-                            hit: overflow_hit,
-                            light_dismiss: None,
-                        };
-                    }
-                    return ClickRoute::DismissSheet(sheet);
-                }
-                return ClickRoute::Node {
-                    hit: unsafe { self.hit_test_sheet_descendant(sheet, x - sb.x, y - sb.y) },
-                    light_dismiss: None,
-                };
-            }
-
+        if !self.doc.has_modal() {
             let (headers, tabbars) = unsafe { collect_chrome_from_doc(&self.doc) };
 
             for hdr in headers {
@@ -551,7 +548,7 @@ impl BakeDesktopHost {
             }
         }
 
-        let hit = unsafe { self.hit_test_desktop(x, y) };
+        let hit = unsafe { self.doc.hit_test(x, y) };
         // A press outside the top light-dismiss popover (and outside the element that showed it)
         // closes it, and goes on to what is under it, as on the web.
         let light_dismiss = unsafe { self.doc.light_dismiss_target(hit) };

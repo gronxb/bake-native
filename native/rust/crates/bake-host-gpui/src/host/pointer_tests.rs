@@ -235,6 +235,83 @@ fn clicking_overflowing_child_over_sibling_hits_child_and_overflow_hidden_clips(
 }
 
 #[test]
+fn popover_painted_above_a_sheet_receives_pointer_and_click() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet("dialog { width: 200px; height: 120px } .menu { width: 100px; height: 100px }");
+    let js = format!(
+        r#"
+        var sheet = __bn.create({dialog}), menu = __bn.create({div});
+        __bn.attr(sheet, "open", "");
+        __bn.insert(__bn.root(), sheet, null);
+        __bn.className(menu, "menu");
+        __bn.attr(menu, "popover", "auto");
+        __bn.handlers(menu, {handlers});
+        __bn.insert(__bn.root(), menu, null);
+        __bn.commit();
+        __bn.showPopover(menu, true);
+        __bn.commit();
+        "#,
+        dialog = Tag::Dialog as u32, div = Tag::Div as u32, handlers = HANDLER_POINTER | HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "sheet_menu.js").unwrap();
+    host.build_scene(320.0, 480.0, 1.0);
+    let menu = host.doc.overlays.entries[0].node;
+    assert_eq!(unsafe { host.doc.hit_test(160.0, 240.0) }, menu);
+    host.handle_pointer_down(160.0, 240.0);
+    assert_eq!(host.doc.input.active, menu);
+    assert!(matches!(host.click_route(160.0, 240.0), ClickRoute::Node { hit, .. } if hit == menu));
+}
+
+#[test]
+fn pointer_events_follow_the_centered_sheet_and_only_a_click_dismisses_its_backdrop() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .page { position: fixed; inset: 0 } \
+         dialog { width: 200px; height: 120px; margin: 0; padding: 0; border: 0 } \
+         .target { width: 120px; height: 34px } dialog:active .target:active { height: 44px }",
+    );
+    let js = format!(
+        r#"
+        var page = __bn.create({div}), sheet = __bn.create({dialog}), target = __bn.create({div});
+        __bn.className(page, "page");
+        __bn.className(target, "target");
+        __bn.attr(sheet, "open", "");
+        __bn.handlers(page, {pointer});
+        __bn.handlers(target, {pointer});
+        __bn.insert(__bn.root(), page, null);
+        __bn.insert(__bn.root(), sheet, null);
+        __bn.insert(sheet, target, null);
+        globalThis.__bnDispatch = function(key, type) {{
+            if (type === "pointerdown" || type === "pointerup") {{
+                const recipient = key === __bn.key(target) ? __bn.rect(target).height
+                    : key === 0 ? "capture-only" : key === __bn.key(page) ? "page" : "unexpected";
+                console.log("event=" + type + ":" + recipient);
+            }}
+            return 1;
+        }};
+        __bn.commit();
+        "#,
+        div = Tag::Div as u32, dialog = Tag::Dialog as u32, pointer = HANDLER_POINTER,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "sheet_pointer.js").unwrap();
+    host.build_scene(320.0, 480.0, 1.0);
+    let sheet = unsafe { find_open_sheet_node(&host.doc) }.unwrap();
+    // Centered at (60, 180) by the desktop host, independent of the DOM frame.
+    host.handle_pointer_down(90.0, 196.0);
+    host.handle_pointer_up(90.0, 196.0);
+    host.handle_pointer_down(10.0, 10.0);
+    assert!(host.doc.input.active.is_null());
+    host.handle_pointer_up(10.0, 10.0);
+    assert_eq!(unsafe { find_open_sheet_node(&host.doc) }, Some(sheet));
+    let events: Vec<_> = host.logs().iter().filter_map(|(_, m)| m.strip_prefix("event=")).collect();
+    // A release over the backdrop must still reach the renderer's pointer capture table.
+    assert_eq!(events, ["pointerdown:44", "pointerup:34", "pointerup:capture-only"]);
+    assert!(host.handle_click(10.0, 10.0));
+    assert!(unsafe { find_open_sheet_node(&host.doc) }.is_none());
+}
+
+#[test]
 fn clicking_overflowing_child_inside_open_sheet_hits_child_instead_of_sibling_behind() {
     let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
     host.load_stylesheet(

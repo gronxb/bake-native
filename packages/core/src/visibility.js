@@ -13,11 +13,8 @@
 // listeners, which the Signal driver runs as the stage above the root (document-pointer.js). Other
 // event types are a build error when written as a literal (fail-closed.ts, document-event) and a
 // TypeError here otherwise.
-import {
-  addDocumentPointerDown,
-  removeDocumentPointerDown,
-  setPointerDocument,
-} from './document-pointer.js';
+import { addDocumentPointerDown, removeDocumentPointerDown, setPointerDocument } from './document-pointer.js';
+import { NativeListenerList } from './native-listeners.js';
 
 export const VISIBILITY_EVENT = '__bakeVisibility';
 /** The event types the native document dispatches. */
@@ -26,8 +23,7 @@ export const DOCUMENT_EVENTS = ['visibilitychange', 'pointerdown'];
 /** Installs `g.__bakeDocument`; `hostListeners`: the host event listeners (host-runtime.js). */
 export function installVisibility(g, hostListeners) {
   let state = 'visible';
-  // { fn, capture, once } in the order added, as the DOM keeps them.
-  let listeners = [];
+  const listeners = new NativeListenerList();
   const capture = (options) => (typeof options === 'boolean' ? options : !!options?.capture);
   const check = (type, what) => {
     if (!DOCUMENT_EVENTS.includes(type)) {
@@ -49,11 +45,10 @@ export function installVisibility(g, hostListeners) {
       if (fn == null) return;
       const c = capture(options);
       if (type === 'pointerdown') {
-        addDocumentPointerDown(fn, c, typeof options === 'object' && !!options?.once);
+        addDocumentPointerDown(fn, c, options);
         return;
       }
-      if (listeners.some((l) => l.fn === fn && l.capture === c)) return;
-      listeners.push({ fn, capture: c, once: typeof options === 'object' && !!options?.once });
+      listeners.add(fn, options, c);
     },
     removeEventListener(type, fn, options) {
       check(type, 'removeEventListener');
@@ -62,7 +57,7 @@ export function installVisibility(g, hostListeners) {
         removeDocumentPointerDown(fn, c);
         return;
       }
-      listeners = listeners.filter((l) => !(l.fn === fn && l.capture === c));
+      listeners.remove(fn, c);
     },
   };
 
@@ -88,11 +83,8 @@ export function installVisibility(g, hostListeners) {
     // A listener added while dispatching waits for the next change; one removed does not run.
     for (const l of [...listeners]) {
       if (stopped) break;
-      if (!listeners.includes(l)) continue;
-      if (l.once) listeners = listeners.filter((x) => x !== l);
       try {
-        if (typeof l.fn === 'function') l.fn.call(doc, event);
-        else l.fn.handleEvent(event);
+        l.call(doc, event);
       } catch (e) {
         g.console?.error?.(e);
       }

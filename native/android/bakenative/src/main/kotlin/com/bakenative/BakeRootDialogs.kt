@@ -6,6 +6,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -38,7 +39,17 @@ internal class BakeModalDialogContainer(
     context: android.content.Context,
     private val backdrop: View,
     private val hoistedViewProvider: () -> View?,
+    private val activePress: BakeActivePress? = null,
 ) : BakeView(context) {
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val press = activePress ?: return super.dispatchTouchEvent(ev)
+        val dialog = hoistedViewProvider() ?: return super.dispatchTouchEvent(ev)
+        // Use the pre-transform origin. Core applies the dialog transform in its hit test.
+        return press.dispatchPress(
+            ev, BakePressSurface.MODAL, dialog.left.toFloat(), dialog.top.toFloat(), resources.displayMetrics.density,
+        ) { super.dispatchTouchEvent(ev) }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(
             MeasureSpec.getSize(widthMeasureSpec),
@@ -157,6 +168,7 @@ private fun BakeNativeRootView.updateModalViewport(
 }
 
 private fun BakeNativeRootView.restoreHoistedModalView() {
+    if (activePress.owns(BakePressSurface.MODAL)) activePress.clear()
     val modalView = modalState.hoistedView
     val container = modalState.container
     val origParent = modalState.hoistedOrigParent
@@ -194,6 +206,7 @@ private fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backdr
             context = act,
             backdrop = newBackdrop,
             hoistedViewProvider = { modalState.hoistedView },
+            activePress = activePress,
         ).apply {
             clipChildren = false
             clipToPadding = false
@@ -334,6 +347,7 @@ internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean)
 }
 
 private fun BakeNativeRootView.restoreHoistedSheetView(): View? {
+    if (activePress.owns(BakePressSurface.SHEET)) activePress.clear()
     val sheetView = sheetState.hoistedView
     val container = sheetState.container
     val origParent = sheetState.hoistedOrigParent
@@ -366,6 +380,11 @@ private fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
     var container = sheetState.container
     if (dlg == null || !dlg.isShowing || container == null) {
         val newContainer = object : FrameLayout(act) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
+                activePress.dispatchPress(ev, BakePressSurface.SHEET, 0f, 0f, resources.displayMetrics.density) {
+                    super.dispatchTouchEvent(ev)
+                }
+
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val w = MeasureSpec.getSize(widthMeasureSpec)
                 val sv = sheetState.hoistedView

@@ -1,5 +1,29 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { tapsAtPoint } from '../../support/platform.ts';
+
+test(
+  'a press activates the target and its ancestors until release',
+  { tags: scenarioTags('layout-events-react') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'layout-events-react');
+    await expect(screen.getByText('Press widths 0/0')).toBeVisible();
+    await screen.getByRole('button', 'Probe active').tap();
+    await expect(screen.getByText('Press widths 208/144')).toBeVisible();
+    await expect(screen.getByText('Pointer up width 144')).toBeVisible();
+    // A tap at the center starts outside the new :active box. The original target still
+    // receives pointerdown, and its listener observes the smaller frame.
+    await expect(screen.getByText('Shrunk width 0')).toBeVisible();
+    const shrink = screen.getByRole('button', 'Shrink');
+    if (tapsAtPoint(platform)) {
+      const { x, y, width, height } = await shrink.boundingBox();
+      await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
+    } else {
+      await shrink.tap();
+    }
+    await expect(screen.getByText('Shrunk width 64')).toBeVisible();
+  },
+);
 
 // tests/layout-events/react: a Pressable 85.25 × 24.5 px, 2.5 px from the left and 1.25 px below a
 // 12.5 px spacer, inside a box with 7.25 px of padding and a 3 px border, itself inside a scrolling

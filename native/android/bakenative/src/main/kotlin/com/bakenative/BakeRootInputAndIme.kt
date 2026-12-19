@@ -455,29 +455,62 @@ private fun BakeNativeRootView.scrollsUnder(group: ViewGroup, x: Float, y: Float
     }
 }
 
+/** Android dispatch chooses the native recipient before the CSS commit can move it. */
+internal inline fun BakeActivePress.dispatchPress(
+    ev: MotionEvent, surface: BakePressSurface, originX: Float, originY: Float, density: Float,
+    dispatch: () -> Boolean,
+): Boolean {
+    var activated = false
+    if (ev.actionMasked != MotionEvent.ACTION_DOWN && !owns(surface)) return dispatch()
+    when (ev.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+            if (density > 0f && (ev.buttonState == 0 || ev.isButtonPressed(MotionEvent.BUTTON_PRIMARY))) {
+                activated = down(
+                    ev.getPointerId(0), ev.rawX, ev.rawY,
+                    (ev.x - originX) / density, (ev.y - originY) / density, surface,
+                )
+            }
+        }
+        MotionEvent.ACTION_MOVE -> move(ev.rawX, ev.rawY)
+        MotionEvent.ACTION_POINTER_UP -> up(ev.getPointerId(ev.actionIndex))
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> clear()
+    }
+    val handled = dispatch()
+    if (activated) flushDown()
+    // Android delivers no terminal event if neither the target nor CSS took this down.
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN && !handled && !activated && owns(surface)) clear()
+    return handled || activated
+}
+
 internal fun BakeNativeRootView.dispatchTouchEventImpl(
     ev: MotionEvent,
     callSuper: (MotionEvent) -> Boolean,
 ): Boolean {
-    if (panVisualViewport(ev, callSuper)) return true
+    if (panVisualViewport(ev, callSuper)) {
+        if (activePress.owns(BakePressSurface.PAGE)) activePress.clear()
+        return true
+    }
     when (ev.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
             imeState.tapDownFocusedEdit = rootView?.findFocus() as? EditText
             imeState.tapDownOverPopover = lightDismiss.down()
             imeState.tapOutsideTracker.onDown(ev.rawX, ev.rawY)
         }
-        MotionEvent.ACTION_MOVE -> {
-            imeState.tapOutsideTracker.onMove(ev.rawX, ev.rawY)
-        }
+        MotionEvent.ACTION_MOVE -> imeState.tapOutsideTracker.onMove(ev.rawX, ev.rawY)
         MotionEvent.ACTION_CANCEL -> {
             imeState.tapDownFocusedEdit = null
             imeState.tapOutsideTracker.onCancel()
         }
     }
-    val handled = callSuper(ev)
-    // A press no element with pointer handlers sent reaches the page root's node (the
-    // document's pointerdown listeners), after the elements had it.
-    host.routePagePointerDown(ev)
+    val handled = activePress.dispatchPress(ev, BakePressSurface.PAGE, pageScrollView.x, pageScrollView.y, density) {
+        val childHandled = callSuper(ev)
+        // A press no element sent reaches the page's pointerdown listeners after the elements.
+        host.routePagePointerDown(ev)
+        val down = ev.actionMasked == MotionEvent.ACTION_DOWN
+        childHandled || keepsUnclaimedPress(
+            down, childHandled, down && imeState.tapDownFocusedEdit != null, down && imeState.tapDownOverPopover,
+        )
+    }
     if (ev.actionMasked == MotionEvent.ACTION_UP) {
         val prevFocused = imeState.tapDownFocusedEdit
         val wasTap = imeState.tapOutsideTracker.consumeWasTap()
@@ -505,9 +538,7 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
             }
         }
     }
-    val down = ev.actionMasked == MotionEvent.ACTION_DOWN
-    return handled ||
-        keepsUnclaimedPress(down, handled, down && imeState.tapDownFocusedEdit != null, down && imeState.tapDownOverPopover)
+    return handled
 }
 
 /**

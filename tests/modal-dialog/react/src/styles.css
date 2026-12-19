@@ -5,6 +5,7 @@ body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 
 .status { margin: 0; font-size: 12px; line-height: 16px; }
 .action { height: 34px; padding: 0 12px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 14px; }
 .secondary { background-color: #e5e7eb; color: #111827; }
+dialog:active .measure-action:active { height: 44px; background-color: #86efac; }
 .full-modal:modal {
   width: 100vw;
   height: 100dvh;

@@ -25,7 +25,7 @@ export function invokeRefListeners(curMeta, capture, evType, ev, control) {
   const suffix = capture ? 'capture' : '';
   const keys = evType === 'press' || evType === 'click' ? ['click' + suffix, 'press' + suffix] : [evType + suffix];
   for (let k = 0; k < keys.length; k++) {
-    const set = curMeta.refListeners.get(keys[k]);
+    const set = curMeta.refListeners?.get(keys[k]);
     if (!set) continue;
     for (const fn of [...set]) {
       if (control.immediateStopped) break;

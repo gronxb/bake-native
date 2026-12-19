@@ -465,10 +465,13 @@ class BakeOverflowHitTestTest {
         overflowingClose.setOnClickListener { closeClicks++ }
 
         modal.addView(overflowingClose)
+        val presses = mutableListOf<Triple<Float, Float, BakePressSurface?>>()
+        val density = activity.resources.displayMetrics.density
         val container = BakeModalDialogContainer(
             context = activity,
             backdrop = backdrop,
             hoistedViewProvider = { modal },
+            activePress = BakeActivePress(8, {}) { x, y, surface -> presses.add(Triple(x, y, surface)) },
         )
         container.addView(backdrop)
         container.addView(modal)
@@ -481,6 +484,10 @@ class BakeOverflowHitTestTest {
 
         // Tap overflowing portion of close button (y = 175 is outside modal [200..500], over backdrop)
         tap(container, 330f, 175f)
+        assertEquals(
+            listOf(Triple(280f / density, -25f / density, BakePressSurface.MODAL), Triple(0f, 0f, null)),
+            presses,
+        )
         assertEquals("overflowing modal child must receive tap", 1, closeClicks)
         assertEquals("modal backdrop must not steal tap from overflowing child", 0, backdropClicks)
 

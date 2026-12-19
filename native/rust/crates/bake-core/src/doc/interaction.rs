@@ -88,6 +88,39 @@ impl Doc {
         hit_test(self.root, &self.overlays, x, y)
     }
 
+    /// Primary touch in viewport CSS pixels. A release or cancellation always clears the
+    /// original chain, even if stylesheets or the element under the finger have changed.
+    /// The host commits when this returns true, independently of JS event subscriptions.
+    pub unsafe fn set_touch_active(&mut self, x: f32, y: f32, down: bool) -> bool {
+        self.set_host_touch_active(x, y, u8::from(down))
+    }
+
+    /// See bake_doc_set_touch_active. A native presentation relocates the dialog, so use
+    /// its host-placed origin instead of the DOM parent's offset or the page scroll.
+    pub unsafe fn set_host_touch_active(&mut self, x: f32, y: f32, surface: u8) -> bool {
+        let hit = match surface {
+            0 => std::ptr::null_mut(),
+            1 => self.hit_test(x, y),
+            2 | 3 => {
+                let root = if surface == 2 {
+                    self.overlays.top_modal().unwrap_or_default()
+                } else {
+                    self.open_sheet_node()
+                };
+                crate::events::hit_test_subtree_local(root, x, y, &self.overlays)
+            }
+            _ => return false,
+        };
+        if self.input.active == hit {
+            return false;
+        }
+        // A listener may add a class or stylesheet during pointerdown. The index filters
+        // immediate commits only; the live state must exist for that listener's restyle.
+        let commit = self.css.tests_active(self.input.active) || self.css.tests_active(hit);
+        self.input.set_active(hit);
+        commit
+    }
+
     pub unsafe fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {
         if self.external_header == external_header && self.external_tabbar == external_tabbar {
             return;

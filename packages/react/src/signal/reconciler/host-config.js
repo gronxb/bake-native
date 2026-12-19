@@ -178,10 +178,7 @@ export function createHostConfig({
     clearContainer(container) {
       for (const k of state.hydratedKeys) {
         const h = state.handleByKey.get(k);
-        if (h) {
-          state.layoutEntries.delete(h);
-          state.parentOf.delete(h);
-        }
+        if (h) unregisterHandlers(state, h);
         state.handlersByKey.delete(k);
         state.handleByKey.delete(k);
       }

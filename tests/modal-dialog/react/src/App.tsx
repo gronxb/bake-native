@@ -11,6 +11,24 @@ function formatRect(el: HTMLElement | null): string {
   return `${Math.round(r.width)}x${Math.round(r.height)}@${Math.round(r.x)},${Math.round(r.y)}`;
 }
 
+function MeasureButton({ label, measure }: { label: string; measure: () => void }) {
+  const [down, setDown] = useState(0);
+  const [up, setUp] = useState(0);
+  return (
+    <>
+      <button
+        className="action secondary measure-action"
+        onPointerDown={(event) => setDown(Math.round(event.currentTarget.getBoundingClientRect().height))}
+        onPointerUp={(event) => setUp(Math.round(event.currentTarget.getBoundingClientRect().height))}
+        onClick={measure}
+      >
+        {label}
+      </button>
+      <p className="status">{`${label} heights ${down}/${up}`}</p>
+    </>
+  );
+}
+
 // HTMLDialogElement.showModal(), close(), requestClose(), cancel/close events and <dialog open>
 // sheet separation (tests/e2e/modal-dialog). A modal opened via showModal() matches :modal (full
 // viewport width/height, inert page behind it, close requests fire cancel before close), while a
@@ -198,9 +216,7 @@ export default function App() {
           <p className="modal-info" data-testid="modal-cancels">
             {`modal cancels: ${modalCancels}`}
           </p>
-          <button className="action secondary" onClick={measureFull}>
-            Measure full
-          </button>
+          <MeasureButton label="Measure full" measure={measureFull} />
           <input
             className="modal-note"
             aria-label="Modal note"
@@ -226,9 +242,7 @@ export default function App() {
           <p className="status" data-testid="sheet-rect">
             {`sheet frame: ${sheetFrame}`}
           </p>
-          <button className="action secondary" onClick={measureSheet}>
-            Measure sheet
-          </button>
+          <MeasureButton label="Measure sheet" measure={measureSheet} />
           <button className="action" onClick={closeSheet}>
             Close sheet
           </button>

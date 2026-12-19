@@ -180,6 +180,63 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     assert.ok(ids.has('element-scroll-write'));
   });
 
+  test('rejects ViewRef writers on intrinsic plan refs and event targets', () => {
+    const ast = parseAst(`
+      const box = {current: null};
+      const plan = universalPlan('native', {kind:'host', type:'div', bindings:[['ref', 0], ['onClick', 1]]});
+      universalValue(plan, [box, e => e.currentTarget.setOpacity(0.5)]);
+      box.current?.setTransform(1, 2);
+    `);
+    assert.deepEqual(
+      markupIssues(ast, 'ios').issues.map((i) => [i.id, i.subject]),
+      [
+        ['element-ref-member', 'setOpacity'],
+        ['element-ref-member', 'setTransform'],
+      ],
+    );
+  });
+
+  test('checks callback refs in host bindings and spread props', () => {
+    const ast = parseAst(`
+      const bySlot = universalPlan('native', {kind:'host', type:'div', bindings:[['ref', 0]]});
+      const byProps = universalPlan('native', {kind:'host', type:'div', propsSlot:0});
+      function bind(el) { el?.setOpacity(0.5); }
+      universalValue(bySlot, [bind]);
+      universalValue(byProps, [props([['spread', null, {ref: n => n?.setTransform(3, 5)}]])]);
+      universalValue(byProps, [props([['set', 'ref', n => n?.setOpacity(0.5)]])]);
+    `);
+    assert.deepEqual(
+      markupIssues(ast, 'ios').issues.map((i) => i.subject),
+      ['setOpacity', 'setTransform', 'setOpacity'],
+    );
+  });
+
+  test('checks event target and document aliases from host plans with no ref', () => {
+    const ast = parseAst(`
+      const plan = universalPlan('native', {kind:'host', type:'button', bindings:[['onClick', 0]]});
+      universalValue(plan, [e => {
+        e.target.matches('.danger');
+        e.currentTarget.ownerDocument.addEventListener('keydown', fn);
+      }]);
+      universalValue(plan, [handle]);
+      function handle({target: button, currentTarget}) {
+        const {ownerDocument: doc} = currentTarget;
+        doc.activeElement?.closest('dialog');
+        button.addEventListener('madeup', fn);
+        button.getBoundingClientRect();
+      }
+    `);
+    assert.deepEqual(
+      markupIssues(ast, 'ios').issues.map((i) => [i.id, i.subject]),
+      [
+        ['element-ref-member', 'matches'],
+        ['element-ref-member', 'addEventListener'],
+        ['element-ref-member', 'closest'],
+        ['element-ref-event', 'element:madeup'],
+      ],
+    );
+  });
+
   test('checks markup-spread, inline SVG unsupported CSS, and universalFor rowRecordStyles', () => {
     const ast = parseAst(`
       const pSvg = universalPlan('native', {

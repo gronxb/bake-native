@@ -345,6 +345,9 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
 
   private func dispatch(_ type: String, touch: UITouch, pointerId: Int, buttons: Int, tsMs: Double) {
     let root = enclosingRootView()
+    if type == "pointerup" || type == "pointercancel" {
+      BakeActivePressGesture.nearest(to: touch.view ?? view)?.releaseIfPrimary(touch)
+    }
     let coordView: UIView? = root ?? view?.window ?? view
     let pt = touch.location(in: coordView)
     let vpOrigin = root?.pageViewportOrigin ?? .zero

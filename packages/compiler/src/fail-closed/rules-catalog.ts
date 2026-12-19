@@ -484,6 +484,15 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
 
   // --- Imports ---
   {
+    id: 'unresolved-import',
+    category: 'imports',
+    severity: 'error',
+    summary: 'Resolve dynamic imports before compiling native bundles',
+    why: 'Hermes cannot compile an import() expression left in a native bundle',
+    fix: 'use a static import or choose between literal paths such as `import("./feature.js")` at the call sites',
+    docs: `${SUPPORT_DOCS}#javascript-globals`,
+  },
+  {
     id: 'node-builtin-import',
     category: 'imports',
     severity: 'error',
