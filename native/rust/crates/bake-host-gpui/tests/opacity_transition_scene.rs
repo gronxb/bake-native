@@ -4,15 +4,14 @@
 
 use std::collections::HashMap;
 
-use bake_core::doc::Doc;
+use bake_host_gpui::{host::DesktopDoc as Doc, native_host::GpuiNativeHost};
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host_gpui::scene::build_scene_frame;
 
 fn record_opacity_for(doc: &Doc, node: *mut bake_core::node::Node) -> Option<f32> {
-    let vlists = HashMap::new();
     let edits = HashMap::new();
-    let scene = unsafe { build_scene_frame(doc, &vlists, &edits) };
+    let scene = unsafe { build_scene_frame(doc, &edits) };
     let target = node as usize;
     scene
         .records
@@ -23,7 +22,7 @@ fn record_opacity_for(doc: &Doc, node: *mut bake_core::node::Node) -> Option<f32
 
 #[test]
 fn gpui_scene_display_none_to_semi_transparent_never_flashes_opaque() {
-    let mut doc = Doc::new(bake_core::doc::HostCallbacks::default(), std::ptr::null_mut());
+    let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -64,7 +63,7 @@ fn gpui_scene_display_none_to_semi_transparent_never_flashes_opaque() {
 
 #[test]
 fn gpui_scene_semi_transparent_transitions_and_keyframes_never_emit_opaque_frame() {
-    let mut doc = Doc::new(bake_core::doc::HostCallbacks::default(), std::ptr::null_mut());
+    let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
     unsafe {
         doc.load_stylesheet(
             r#"

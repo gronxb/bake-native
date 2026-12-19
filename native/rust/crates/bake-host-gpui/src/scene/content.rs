@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use bake_core::controls::ControlKind;
-use bake_core::doc::{apply_text_transform, Doc};
+use crate::host::DesktopDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::{
     Tag, VIEW_KIND_CONTROL, VIEW_KIND_CUSTOM, VIEW_KIND_IMAGE, VIEW_KIND_INPUT, VIEW_KIND_SVG,
@@ -77,16 +77,12 @@ unsafe fn build_text_content(
     effective_bg_argb: u32,
 ) -> PaintContent {
     let meta = n.applied.text_meta;
-    let transformed = if let Some(bal) = n.balanced_text.as_deref() {
-        bal.to_owned()
-    } else {
-        let raw_text = n.text.as_deref().unwrap_or("");
-        let tt_mode = meta.map_or(n.computed.inherited.text_transform, |m| m.text_transform);
-        let tt = apply_text_transform(raw_text, tt_mode);
-        let trimmed = bake_core::doc::flex_trimmed_text(n, tt.as_ref());
-        bake_core::doc::strip_display_trailing_hard_break(trimmed, n.computed.inherited.white_space)
-            .to_owned()
-    };
+    // Core sends the display string (balanced, transformed and whitespace-adjusted).
+    let transformed = doc.host.retained(n)
+        .and_then(|view| view.text_runs.as_ref())
+        .and_then(|runs| runs.runs.first())
+        .map(|run| run.text.clone())
+        .unwrap_or_default();
     let font_size = meta.map_or(n.computed.inherited.font_size, |m| m.font_size) * font_scale;
     let line_height = meta.map_or(n.computed.inherited.line_height, |m| m.line_height) * scale_y;
     let max_lines = meta.map_or(
@@ -156,19 +152,19 @@ unsafe fn build_text_content(
 }
 
 fn build_image_content(doc: &Doc, n: &Node, scale_x: f32, scale_y: f32) -> PaintContent {
-    if let Some((src, spec)) = &n.applied.image_spec {
+    if let Some(spec) = doc.host.retained(n).and_then(|view| view.image.as_ref()) {
         PaintContent::Image {
-            src: src.clone(),
+            src: spec.src.clone(),
             object_fit: spec.object_fit,
             pos_x_pct: spec.pos_x_pct,
             pos_x_px: spec.pos_x_px * scale_x,
             pos_y_pct: spec.pos_y_pct,
             pos_y_px: spec.pos_y_px * scale_y,
             insets: [
-                spec.inset_top * scale_y,
-                spec.inset_right * scale_x,
-                spec.inset_bottom * scale_y,
-                spec.inset_left * scale_x,
+                spec.insets[0] * scale_y,
+                spec.insets[1] * scale_x,
+                spec.insets[2] * scale_y,
+                spec.insets[3] * scale_x,
             ],
         }
     } else {
@@ -320,12 +316,12 @@ pub(super) unsafe fn has_subpixel_transform(node: *const Node, dpr: f32) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_core::doc::HostCallbacks;
+    use crate::native_host::GpuiNativeHost;
 
     #[test]
     fn keeps_box_shadows_without_forwarding_filter_chains() {
         unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
             doc.set_stylesheet("test", ".box { box-shadow: 0 2px 3px red; filter: blur(5px); backdrop-filter: blur(4px); }");
             let node = doc.create_node(Tag::View);
             doc.set_attr(node, "class", Some("box"));
@@ -340,7 +336,7 @@ mod tests {
     #[test]
     fn build_text_content_strips_trailing_preserved_newline_without_mutating_dom() {
         unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
             doc.set_stylesheet(
                 "test",
                 ".pw { white-space: pre-wrap; } .pl { white-space: pre-line; }",

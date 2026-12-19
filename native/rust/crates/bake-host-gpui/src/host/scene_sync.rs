@@ -1,24 +1,17 @@
-//! Viewport sync, media/image decode coordination, commit & virtual-list sync, scene building,
+//! Viewport sync, commit & virtual-list sync, scene building,
 //! accessibility tree, timers/rAFs/motion ticks, and diagnostics.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::collections::HashSet;
-use std::time::{Duration, Instant};
-
 use bake_core::doc::CommitStats;
 use bake_core::node::Node;
-use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, HANDLER_LOAD};
-use bake_core::tags::{VIEW_KIND_IMAGE, VIEW_KIND_LIST};
+use bake_core::style_keys::HANDLER_LIST_BIND_ONLY;
+use bake_core::tags::VIEW_KIND_LIST;
 use bake_jsi::JsiValue;
 
 use crate::a11y::{A11yAnnouncement, DesktopA11yNode, build_desktop_a11y_tree};
-use crate::images::{
-    MediaCacheEntry, SharedMediaCache, bundle_image_sizes, decode_media_from_bytes,
-    fetch_and_decode_media, is_remote_url, load_source_bytes_ex,
-};
 use crate::scene::{
-    SceneFrame, build_modal_overlay_scene, build_scene_frame, build_scene_frame_split,
+    SceneFrame, build_modal_overlay_scene, build_scene_frame_split,
     collect_chrome_from_doc,
 };
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState, SlotEvent};
@@ -43,224 +36,6 @@ impl BakeDesktopHost {
         if changed {
             self.dispatch_or_queue_host_event("resize", bake_jsi::JsiValue::Null);
         }
-    }
-
-    /// Returns the shared thread-safe decoded media cache so `BakeGpuiRootElement` paints
-    /// background-decoded `RenderImage`s without ever blocking on the UI thread.
-    pub fn shared_media_cache(&self) -> SharedMediaCache {
-        self.media_cache.clone()
-    }
-
-    pub fn set_async_images(&mut self, enabled: bool) {
-        self.async_images = enabled;
-    }
-
-    pub fn pending_image_decodes(&self) -> usize {
-        self.media_cache.pending_count()
-    }
-
-    pub fn has_active_network_or_image_work(&self) -> bool {
-        self.media_cache.pending_count() > 0
-            || self.state.fetch_cancels.lock().is_ok_and(|m| !m.is_empty())
-            || self.state.stream_cancels.lock().is_ok_and(|m| !m.is_empty())
-    }
-
-    /// Block up to `timeout` draining background image decodes (useful for deterministic
-    /// headless checks and `parity5` screenshot capture).
-    pub fn wait_for_pending_images(&mut self, timeout: Duration) -> bool {
-        let deadline = Instant::now() + timeout;
-        loop {
-            let (n, _) = self.drain_host_commands();
-            if self.media_cache.pending_count() == 0 && n == 0 && !self.has_pending_host_commands() {
-                return true;
-            }
-            if Instant::now() >= deadline {
-                return self.media_cache.pending_count() == 0;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    pub(super) fn apply_decoded_image_result(&mut self, src: &str, result: &Result<(f32, f32), String>) {
-        unsafe fn collect(node: *mut Node, src: &str, out: &mut Vec<*mut Node>) {
-            if node.is_null() || (*node).removed {
-                return;
-            }
-            if (*node).effective_view_kind() == VIEW_KIND_IMAGE
-                && (*node).image_src.as_deref() == Some(src)
-            {
-                out.push(node);
-            }
-            for &c in &(*node).children {
-                collect(c, src, out);
-            }
-        }
-        let mut matched = Vec::new();
-        unsafe { collect(self.doc.root, src, &mut matched) };
-        for node_ptr in matched {
-            let key = node_ptr as usize;
-            if self
-                .decoded_image_notified
-                .get(&key)
-                .is_some_and(|prev| prev == src)
-            {
-                continue;
-            }
-            self.decoded_image_notified.insert(key, src.to_owned());
-            let has_load = (unsafe { (*node_ptr).handlers } & HANDLER_LOAD) != 0;
-            match result {
-                Ok((nw, nh)) => {
-                    unsafe { self.doc.set_intrinsic_size(node_ptr, *nw, *nh) };
-                    if has_load {
-                        if let Some(rt) = &self.runtime {
-                            let payload = JsiValue::Object(vec![
-                                ("naturalWidth".to_owned(), JsiValue::Number(*nw as f64)),
-                                ("naturalHeight".to_owned(), JsiValue::Number(*nh as f64)),
-                            ]);
-                            rt.dispatch_event(node_ptr, "load", 0.0, Some(&payload));
-                        }
-                    }
-                }
-                Err(msg) => {
-                    if has_load {
-                        if let Some(rt) = &self.runtime {
-                            let payload = JsiValue::Object(vec![
-                                ("error".to_owned(), JsiValue::String(msg.clone())),
-                            ]);
-                            rt.dispatch_event(node_ptr, "error", 0.0, Some(&payload));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    fn spawn_async_media_decode(&self, src: String) {
-        if self.media_cache.mark_pending_if_absent(&src).is_some() {
-            return;
-        }
-        let cache = self.media_cache.clone();
-        let base_dir = self.bundle_dir.clone();
-        let handle = self.state.host_handle.clone();
-        std::thread::spawn(move || {
-            match fetch_and_decode_media(&src, base_dir.as_deref()) {
-                Ok(media) => {
-                    let nat = media.natural_size();
-                    cache.set_ready(&src, media);
-                    handle.notify_image_decoded(src, Ok(nat));
-                }
-                Err(err) => {
-                    cache.set_failed(&src, err.clone());
-                    handle.notify_image_decoded(src, Err(err));
-                }
-            }
-        });
-    }
-
-    fn sync_images(&mut self) -> Vec<ImageEvent> {
-        unsafe fn walk(
-            node: *mut Node,
-            imgs: &mut Vec<(*mut Node, Option<String>)>,
-            bg_urls: &mut Vec<String>,
-        ) {
-            if node.is_null() || (*node).removed {
-                return;
-            }
-            if (*node).effective_view_kind() == VIEW_KIND_IMAGE {
-                imgs.push((node, (*node).image_src.as_deref().map(ToOwned::to_owned)));
-            }
-            if let Some((url, _)) = &(*node).applied.background_image {
-                if !url.is_empty() {
-                    bg_urls.push(url.clone());
-                }
-            }
-            for &c in &(*node).children {
-                walk(c, imgs, bg_urls);
-            }
-        }
-        let mut nodes = Vec::new();
-        let mut bg_urls = Vec::new();
-        unsafe { walk(self.doc.root, &mut nodes, &mut bg_urls) };
-        let live: HashSet<usize> = nodes.iter().map(|&(n, _)| n as usize).collect();
-        self.synced_images.retain(|k, _| live.contains(k));
-        self.decoded_image_notified.retain(|k, _| live.contains(k));
-
-        for bg_url in bg_urls {
-            if is_remote_url(&bg_url) && self.media_cache.get(&bg_url).is_none() {
-                self.spawn_async_media_decode(bg_url);
-            }
-        }
-
-        let mut events = Vec::new();
-        for (node_ptr, src_opt) in nodes {
-            let key = node_ptr as usize;
-            let Some(src) = src_opt else {
-                self.synced_images.remove(&key);
-                self.decoded_image_notified.remove(&key);
-                continue;
-            };
-            if self.synced_images.get(&key).is_some_and(|prev| prev == &src) {
-                continue;
-            }
-            self.synced_images.insert(key, src.clone());
-            self.decoded_image_notified.remove(&key);
-            let has_load = (unsafe { (*node_ptr).handlers } & HANDLER_LOAD) != 0;
-
-            if let (Some(dir), Some(file)) = (self.bundle_dir.as_deref(), src.strip_prefix("asset://")) {
-                let sizes = self.bundle_image_sizes.get_or_insert_with(|| bundle_image_sizes(dir));
-                if let Some(&(w, h)) = sizes.get(file.trim_start_matches('/')) {
-                    unsafe { self.doc.set_intrinsic_size(node_ptr, w, h) };
-                }
-            }
-
-            if let Some(entry) = self.media_cache.get(&src) {
-                match entry {
-                    MediaCacheEntry::Ready(media) => {
-                        let (nw, nh) = media.natural_size();
-                        self.decoded_image_notified.insert(key, src.clone());
-                        unsafe { self.doc.set_intrinsic_size(node_ptr, nw, nh) };
-                        if has_load {
-                            events.push(ImageEvent::Load { node: node_ptr, w: nw, h: nh });
-                        }
-                    }
-                    MediaCacheEntry::Failed(msg) => {
-                        self.decoded_image_notified.insert(key, src.clone());
-                        if has_load {
-                            events.push(ImageEvent::Error { node: node_ptr, msg });
-                        }
-                    }
-                    MediaCacheEntry::Pending => {}
-                }
-                continue;
-            }
-
-            let inline_svg = src.trim().to_ascii_lowercase().starts_with("data:image/svg+xml");
-            if !self.async_images || inline_svg {
-                match load_source_bytes_ex(&src, self.bundle_dir.as_deref(), !self.async_images)
-                    .and_then(|bytes| decode_media_from_bytes(&bytes))
-                {
-                    Ok(media) => {
-                        let (nw, nh) = media.natural_size();
-                        self.media_cache.set_ready(&src, media);
-                        self.decoded_image_notified.insert(key, src.clone());
-                        unsafe { self.doc.set_intrinsic_size(node_ptr, nw, nh) };
-                        if has_load {
-                            events.push(ImageEvent::Load { node: node_ptr, w: nw, h: nh });
-                        }
-                    }
-                    Err(msg) => {
-                        self.media_cache.set_failed(&src, msg.clone());
-                        self.decoded_image_notified.insert(key, src.clone());
-                        if has_load {
-                            events.push(ImageEvent::Error { node: node_ptr, msg });
-                        }
-                    }
-                }
-            } else {
-                self.spawn_async_media_decode(src);
-            }
-        }
-        events
     }
 
     pub fn commit_current(&mut self) -> CommitStats {
@@ -360,29 +135,23 @@ impl BakeDesktopHost {
         let mut list_nodes = Vec::new();
         unsafe { collect_lists(self.doc.root, &mut list_nodes) };
 
-        // Prune removed `<List>` nodes so freed addresses can never collide with stale state.
-        let live_keys: HashSet<usize> = list_nodes.iter().map(|&p| p as usize).collect();
-        self.virtual_lists.retain(|k, _| live_keys.contains(k));
-
         let mut pending_dispatches: Vec<(*mut Node, u32, Vec<SlotEvent>)> = Vec::new();
 
         for node in list_nodes {
             unsafe {
-                let count = (*node).computed.list_item_count as usize;
-                let item_h = (*node).computed.list_item_height;
-                let horiz = (*node).computed.list_horizontal;
-                let flags = (*node).computed.list_flags;
-                let cfg = GpuiListConfig::from_node_fields(count, item_h, horiz, flags);
+                let Some(slot) = self.doc.host.list_slot((*node).view) else { continue };
+                let Some(config) = slot.list_config else { continue };
+                let horiz = config.horizontal != 0;
+                let cfg = GpuiListConfig::from_node_fields(
+                    config.item_count as usize, config.item_height, horiz, config.flags,
+                );
+                let requested = slot.list_scroll_to.take();
                 let frame = (*node).applied.frame.unwrap_or_default();
                 let vp_len = if horiz { frame.w } else { frame.h };
                 let pool = (*node).children.len();
-                let key = node as usize;
-
-                let is_new = !self.virtual_lists.contains_key(&key);
-                let vl = self
-                    .virtual_lists
-                    .entry(key)
-                    .or_insert_with(|| GpuiVirtualListState::new_with_config(cfg, pool));
+                // Temporarily move the retained controller out while updating Doc geometry.
+                let is_new = slot.list.is_none();
+                let mut vl = slot.list.take().unwrap_or_else(|| Box::new(GpuiVirtualListState::new_with_config(cfg, pool)));
 
                 let mut events = Vec::new();
 
@@ -428,6 +197,10 @@ impl BakeDesktopHost {
 
                 events.extend(vl.sync_config_with_viewport(cfg, pool, vp_len));
 
+                if let Some((offset, _)) = requested {
+                    events.extend(vl.scroll_to(offset, vp_len));
+                }
+
                 // C4: Apply dynamic `ListHandle.scrollToIndex` command using exact measured heights.
                 if let Some((seq, index, _animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
                     if seq != vl.last_scroll_index_seq {
@@ -460,6 +233,7 @@ impl BakeDesktopHost {
                     }
                 }
 
+                self.doc.host.list_slot((*node).view).unwrap().list = Some(vl);
                 if !events.is_empty() {
                     pending_dispatches.push((node, (*node).handlers, events));
                 }
@@ -492,11 +266,7 @@ impl BakeDesktopHost {
     }
 
     pub fn build_scene(&mut self, w: f32, h: f32, dpr: f32) -> SceneFrame {
-        if (self.doc.viewport_w - w).abs() > 0.5 || (self.doc.viewport_h - h).abs() > 0.5 {
-            self.set_viewport(w, h, dpr);
-        }
-        self.commit_current();
-        unsafe { build_scene_frame(&self.doc, &self.virtual_lists, &self.text_edits) }
+        self.build_scene_split(w, h, dpr, true)
     }
 
     /// Build the page scene, omitting modal top-layer overlays when `include_modal_overlays` is false.
@@ -507,14 +277,16 @@ impl BakeDesktopHost {
         dpr: f32,
         include_modal_overlays: bool,
     ) -> SceneFrame {
-        if (self.doc.viewport_w - w).abs() > 0.5 || (self.doc.viewport_h - h).abs() > 0.5 {
+        if (self.doc.viewport_w - w).abs() > 0.5
+            || (self.doc.viewport_h - h).abs() > 0.5
+            || (self.doc.dpr - dpr).abs() > 0.01
+        {
             self.set_viewport(w, h, dpr);
         }
         self.commit_current();
         unsafe {
             build_scene_frame_split(
                 &self.doc,
-                &self.virtual_lists,
                 &self.text_edits,
                 include_modal_overlays,
             )
@@ -529,7 +301,6 @@ impl BakeDesktopHost {
         unsafe {
             build_modal_overlay_scene(
                 &self.doc,
-                &self.virtual_lists,
                 &self.text_edits,
                 win_w,
                 win_h,
@@ -630,7 +401,7 @@ impl BakeDesktopHost {
     pub fn flush_rafs(&mut self) -> usize {
         let now = self.state.now_ms();
         let rafs: Vec<u32> = std::mem::take(&mut self.state.rafs);
-        let count = rafs.len();
+        let count = rafs.len() + self.doc.host.timers.drain_frames().len();
         if let Some(rt) = &self.runtime {
             for id in rafs {
                 rt.fire_raf(id, now);
@@ -670,11 +441,11 @@ impl BakeDesktopHost {
     }
 
     pub fn has_pending_rafs(&self) -> bool {
-        !self.state.rafs.is_empty()
+        !self.state.rafs.is_empty() || self.doc.host.timers.has_pending_frames()
     }
 
     pub fn has_pending_timers_or_rafs(&self) -> bool {
-        !self.state.timers.is_empty() || !self.state.rafs.is_empty()
+        !self.state.timers.is_empty() || self.has_pending_rafs()
     }
 
     pub fn ms_until_next_timer(&self) -> Option<f64> {
@@ -731,7 +502,7 @@ impl BakeDesktopHost {
     }
 
     pub fn views_created(&self) -> u32 {
-        self.state.views_created
+        self.doc.host.views_created()
     }
 
     pub fn last_commit_stats(&self) -> CommitStats {

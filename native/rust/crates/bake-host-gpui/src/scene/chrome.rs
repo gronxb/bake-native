@@ -1,6 +1,6 @@
 //! Viewport-pinned native `<Header>` / `<TabBar>` chrome parsing and collection.
 
-use bake_core::doc::Doc;
+use crate::host::DesktopDoc as Doc;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::tags::{VIEW_KIND_HEADER, VIEW_KIND_TABBAR};

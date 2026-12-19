@@ -399,8 +399,6 @@ pub type DesktopModuleHandler =
     Arc<dyn Fn(u32, &str, &str, &[JsiValue], &DesktopHostHandle) -> DesktopModuleResult + Send + Sync>;
 
 pub(super) struct SharedHostState {
-    pub(super) views_created: u32,
-    pub(super) next_view_id: usize,
     pub(super) logs: Vec<(i32, String)>,
     pub(super) timers: Vec<PendingTimer>,
     pub(super) rafs: Vec<u32>,
@@ -445,8 +443,6 @@ impl Default for SharedHostState {
             subscription: false,
         };
         Self {
-            views_created: 0,
-            next_view_id: 0,
             logs: Vec::new(),
             timers: Vec::new(),
             rafs: Vec::new(),

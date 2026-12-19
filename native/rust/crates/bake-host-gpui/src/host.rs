@@ -21,7 +21,11 @@ mod keyboard;
 mod pointer;
 mod pointer_stream;
 mod runtime;
+mod image_sync;
+mod measurement;
+pub(crate) use measurement::DesktopFonts;
 mod scene_sync;
+mod services;
 mod sheet_focus;
 mod slider_seek;
 mod test_bridge;
@@ -39,7 +43,9 @@ use crate::a11y::A11yLiveTracker;
 use crate::dev_client::DevClient;
 use crate::images::SharedMediaCache;
 use crate::text_edit::TextEditState;
-use crate::virtual_list::GpuiVirtualListState;
+use crate::native_host::GpuiNativeHost;
+
+pub type DesktopDoc = Doc<GpuiNativeHost>;
 
 pub use console_sink::{ConsoleSink, system_console_sink};
 pub(crate) use handle::BundleSource;
@@ -64,7 +70,7 @@ pub struct BakeDesktopHost {
     /// Separate immutable heap allocation passed as `wake_ctx` to worker threads so background
     /// wakeups never alias `&mut SharedHostState`.
     worker_wake_target: Option<std::sync::Arc<DesktopHostHandle>>,
-    pub doc: Box<Doc>,
+    pub doc: Box<DesktopDoc>,
     state: Box<SharedHostState>,
     _platform_cstr: CString,
     pub bundle_dir: Option<PathBuf>,
@@ -73,7 +79,6 @@ pub struct BakeDesktopHost {
     active_screen_params_json: Option<String>,
     initial_props_json: Option<String>,
     pub(crate) views: HashMap<u32, crate::ViewDefinition>,
-    pub virtual_lists: HashMap<usize, GpuiVirtualListState>,
     synced_images: HashMap<usize, String>,
     bundle_image_sizes: Option<HashMap<String, (f32, f32)>>,
     decoded_image_notified: HashMap<usize, String>,

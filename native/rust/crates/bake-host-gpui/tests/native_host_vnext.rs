@@ -294,3 +294,23 @@ fn binary_snapshot_loads_into_the_retained_host() {
     let text = view(&doc, panel.children[0]);
     assert_eq!(text.text_runs.as_ref().unwrap().runs[0].text, "Welcome");
 }
+
+#[test]
+fn warmed_label_reuses_run_and_string_buffers() {
+    use bake_host::{ResolvedTextRun, ResolvedTextRuns};
+    let mut host = GpuiNativeHost::new();
+    let id = host.create_view(HostNodeKind::Text, 0);
+    let mut update = |text: &str, size: f32| {
+        let run = ResolvedTextRun::from_str(text, "Inter", 0xff112233, size, 500, 0, 0, 0., 20.);
+        host.set_text(id, &ResolvedTextRuns::from_slice(&[run], 1, 0, 0, 0, 0, [size; 4]));
+    };
+    update("00:00", 12.);
+    let before = ALLOCATIONS.get();
+    update("00:01", 14.);
+    update("0:02", 16.);
+    assert_eq!(ALLOCATIONS.get(), before);
+    let label = host.view(id).unwrap().text_runs.as_ref().unwrap();
+    assert_eq!(label.runs[0].text, "0:02");
+    assert_eq!(label.runs[0].font_size, 16.);
+    assert_eq!(label.insets, [16.; 4]);
+}

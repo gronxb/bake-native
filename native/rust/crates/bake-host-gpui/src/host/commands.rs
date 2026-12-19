@@ -144,7 +144,7 @@ impl BakeDesktopHost {
     }
 
     pub fn has_pending_host_commands(&self) -> bool {
-        self.state.cmd_pending.load(Ordering::Acquire)
+        self.state.cmd_pending.load(Ordering::Acquire) || self.doc.host.has_requests()
     }
 
     pub(super) fn dispatch_or_queue_host_event(&mut self, name: &str, payload: JsiValue) {
@@ -200,6 +200,9 @@ impl BakeDesktopHost {
         let mut should_quit = false;
 
         for _ in 0..8 {
+            for request in self.doc.host.drain_requests() {
+                super::services::dispatch(&mut self.state, request);
+            }
             let mut batch = Vec::new();
             while let Ok(cmd) = self.state.cmd_rx.try_recv() {
                 batch.push(cmd);
@@ -351,6 +354,7 @@ impl BakeDesktopHost {
         }
         self.state.default_font_family = family.map(SharedString::from);
         self.state.single_face_font = single_face;
+        super::DesktopFonts::install(&self.state, &mut self.doc.host);
         unsafe { self.doc.invalidate_font_metrics() };
     }
 
@@ -373,6 +377,7 @@ impl BakeDesktopHost {
     pub fn ensure_text_system(&mut self, ts: Arc<WindowTextSystem>) {
         if self.state.text_system.is_none() {
             self.state.text_system = Some(ts);
+            super::DesktopFonts::install(&self.state, &mut self.doc.host);
             unsafe { self.doc.invalidate_font_metrics() };
         }
     }

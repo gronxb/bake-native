@@ -1,15 +1,18 @@
 //! Retained desktop target for `Doc<GpuiNativeHost>`. Paint borrows the live table,
 //! including GPU-only writes made between commits.
+use crate::host::DesktopFonts;
+use bake_core::doc::MeasurementCallbacks;
 use std::collections::HashSet;
 use std::ffi::c_void;
+use std::rc::Rc;
 
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
 
 use bake_host::{
-    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
-    NativeHostConfig, NodeId, OwnedA11y, OwnedControlPatch, OwnedCustomPayload, OwnedHttpReq,
-    OwnedImage, OwnedModuleCall, OwnedTextRuns, ResolvedA11y, ResolvedImage, ResolvedTextRuns,
-    ResolvedVisual, Size, StickyConstraint, TextMeasureReq, Transform2D,
+    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
+    NodeId, OwnedA11y, OwnedControlPatch, OwnedCustomPayload, OwnedHttpReq, OwnedImage, OwnedModuleCall,
+    OwnedTextRuns, ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
+    TextMeasureReq, Transform2D,
 };
 use bake_services::TimerScheduler;
 
@@ -98,6 +101,9 @@ pub struct GpuiNativeHost {
     free: Vec<GpuiViewId>,
     dirty_lists: HashSet<GpuiViewId>,
     commits: u64,
+    created: u32,
+    measurement: Option<(Rc<DesktopFonts>, MeasurementCallbacks)>,
+    desktop: Option<crate::host::DesktopHostHandle>,
     requests: Vec<DesktopRequest>,
     pub timers: TimerScheduler<u64>,
 }
@@ -117,8 +123,38 @@ impl GpuiNativeHost {
             free: Vec::new(),
             dirty_lists: HashSet::new(),
             commits: 0,
+            created: 0,
+            measurement: None,
+            desktop: None,
             requests: Vec::new(),
             timers: TimerScheduler::new(),
+        }
+    }
+
+    pub(crate) fn attach_desktop(&mut self, handle: crate::host::DesktopHostHandle) {
+        self.desktop = Some(handle);
+    }
+
+    pub(crate) fn set_measurement(&mut self, fonts: Rc<DesktopFonts>, hooks: MeasurementCallbacks) {
+        self.measurement = Some((fonts, hooks));
+    }
+
+    pub fn views_created(&self) -> u32 {
+        self.created
+    }
+
+    pub(crate) fn retained(&self, node: &bake_core::node::Node) -> Option<&GpuiRetainedView> {
+        self.view(Self::view_from_raw(node.view))
+    }
+
+    pub(crate) fn list_slot(&mut self, raw: *mut c_void) -> Option<&mut GpuiRetainedView> {
+        let view = self.views.get_mut(Self::view_from_raw(raw).0)?.as_mut()?;
+        (view.kind == HostNodeKind::List).then_some(view)
+    }
+
+    fn wake(&self) {
+        if let Some(handle) = &self.desktop {
+            handle.wake();
         }
     }
 
@@ -137,7 +173,8 @@ impl GpuiNativeHost {
     }
 
     fn list_changed(&mut self, id: GpuiViewId) {
-        if self.view(id).is_some_and(|v| v.kind == HostNodeKind::List) {
+        // The live desktop measures slots and dispatches bind events after layout.
+        if self.desktop.is_none() && self.view(id).is_some_and(|v| v.kind == HostNodeKind::List) {
             self.dirty_lists.insert(id);
         }
     }
@@ -164,9 +201,9 @@ impl GpuiNativeHost {
             };
             let pool = view.children.len();
             let fresh = view.list.is_none();
-            let list = view.list.get_or_insert_with(|| {
-                Box::new(GpuiVirtualListState::new_with_config(config, pool))
-            });
+            let list = view
+                .list
+                .get_or_insert_with(|| Box::new(GpuiVirtualListState::new_with_config(config, pool)));
             list.sync_config_with_viewport(config, pool, len);
             if fresh {
                 if let Some((offset, _)) = view.list_scroll_to {
@@ -179,6 +216,10 @@ impl GpuiNativeHost {
     /// Counts tree commits only. Direct writes are visible without a commit.
     pub fn commit_count(&self) -> u64 {
         self.commits
+    }
+
+    pub(crate) fn has_requests(&self) -> bool {
+        !self.requests.is_empty()
     }
 
     /// Platform work in submission order, owned until the desktop loop takes it.
@@ -198,11 +239,17 @@ impl NativeHostConfig for GpuiNativeHost {
         GpuiViewId(raw.addr())
     }
 
+    fn legacy_callbacks(&self) -> Option<&dyn std::any::Any> {
+        let (_, hooks) = self.measurement.as_ref()?;
+        Some(hooks)
+    }
+
     fn null_view() -> Self::View {
         GpuiViewId(0)
     }
 
     fn create_view(&mut self, kind: HostNodeKind, custom_type: u32) -> Self::View {
+        self.created = self.created.saturating_add(1);
         let state = Some(GpuiRetainedView::new(kind, custom_type));
         if let Some(id) = self.free.pop() {
             self.views[id.0] = state;
@@ -286,7 +333,32 @@ impl NativeHostConfig for GpuiNativeHost {
 
     fn set_text(&mut self, view: Self::View, runs: &ResolvedTextRuns) {
         // SAFETY: Doc lends the run array and its strings for this call.
-        self.view_mut(view).text_runs = Some(unsafe { OwnedTextRuns::from_raw(runs) });
+        let slot = &mut self.view_mut(view).text_runs;
+        let incoming = unsafe { runs.runs() };
+        let Some(current) = slot.as_mut().filter(|old| old.runs.len() == incoming.len()) else {
+            *slot = Some(unsafe { OwnedTextRuns::from_raw(runs) });
+            return;
+        };
+        // Fixed-box labels reuse both the run array and its string capacities.
+        for (dst, src) in current.runs.iter_mut().zip(incoming) {
+            unsafe {
+                src.text_str().clone_into(&mut dst.text);
+                src.font_family_str().clone_into(&mut dst.font_family);
+            }
+            dst.argb = src.argb;
+            dst.font_size = src.font_size;
+            dst.weight = src.weight;
+            dst.italic = src.italic;
+            dst.text_decoration = src.text_decoration;
+            dst.letter_spacing = src.letter_spacing;
+            dst.line_height = src.line_height;
+        }
+        current.max_lines = runs.max_lines;
+        current.text_align = runs.text_align;
+        current.text_overflow = runs.text_overflow;
+        current.direction = runs.direction;
+        current.text_transform = runs.text_transform;
+        current.insets = runs.insets;
     }
 
     fn set_image(&mut self, view: Self::View, img: &ResolvedImage) {
@@ -318,9 +390,11 @@ impl NativeHostConfig for GpuiNativeHost {
     }
 
     fn list_scroll_to(&mut self, view: Self::View, offset: f32, animated: bool) {
+        let desktop = self.desktop.is_some();
         let state = self.view_mut(view);
         state.list_scroll_to = Some((offset, animated));
-        if let Some(list) = &mut state.list {
+        // Live slots rebind after measurement so JS receives each bind/unbind.
+        if !desktop && let Some(list) = &mut state.list {
             let len = if list.horizontal {
                 state.frame.w
             } else {
@@ -349,6 +423,17 @@ impl NativeHostConfig for GpuiNativeHost {
     }
 
     fn measure_text(&mut self, req: &TextMeasureReq) -> Size {
+        if let Some((fonts, _)) = &self.measurement {
+            // SAFETY: Doc lends the text for this call.
+            return DesktopFonts::measure(
+                Some(fonts),
+                unsafe { req.text_str() },
+                req.font_size,
+                req.weight,
+                req.max_lines,
+                req.max_width,
+            );
+        }
         // SAFETY: Both strings are borrowed from Doc's current measurement.
         let (text, family) = unsafe { (req.text_str(), req.font_family_str()) };
         if let Some((w, h)) = crate::text_measure::measure(
@@ -376,20 +461,24 @@ impl NativeHostConfig for GpuiNativeHost {
 
     fn request_frame(&mut self) {
         // Zero denotes a document frame, distinct from JS-supplied callback IDs.
-        self.timers.request_frame(0);
+        if !self.timers.has_pending_frames() {
+            self.timers.request_frame(0);
+            self.wake();
+        }
     }
 
     fn start_http(&mut self, req: &HttpReq) {
+        self.wake();
         // SAFETY: Copy the request's borrowed buffers before queueing it.
         self.requests
             .push(DesktopRequest::Http(unsafe { OwnedHttpReq::from_raw(req) }));
     }
 
     fn invoke_module(&mut self, call: &ModuleCall) {
+        self.wake();
         // SAFETY: Copy the call's borrowed strings before queueing it.
-        self.requests.push(DesktopRequest::Module(unsafe {
-            OwnedModuleCall::from_raw(call)
-        }));
+        self.requests
+            .push(DesktopRequest::Module(unsafe { OwnedModuleCall::from_raw(call) }));
     }
 }
 

@@ -15,6 +15,7 @@ fn slot_reuse_detaches_children_and_clears_direct_writes() {
     assert!(host.view(panel).is_none());
     let text = host.create_view(HostNodeKind::Text, 0);
     assert_eq!(panel, text);
+    assert_eq!(host.views_created(), 3);
     assert_eq!(host.view(text).unwrap().paint_opacity(), 1.);
     assert_eq!(host.render_state().len(), 4);
 }
