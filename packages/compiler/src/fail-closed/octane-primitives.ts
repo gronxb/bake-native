@@ -3,27 +3,85 @@ import { imageFit, imageSource, isSafeAreaEdge, issue, safeAreaEdgesGuide } from
 import { isPropsCall, lit, walkAst } from './ast-utils.ts';
 import { walkLive } from './dead-branches.ts';
 
+const OCTANE_ARIA_PROPS = [
+  'role',
+  'aria-label',
+  'aria-labelledby',
+  'aria-describedby',
+  'aria-description',
+  'aria-hidden',
+  'aria-live',
+  'aria-atomic',
+  'aria-busy',
+  'aria-checked',
+  'aria-disabled',
+  'aria-pressed',
+  'aria-expanded',
+  'aria-selected',
+  'aria-current',
+  'aria-invalid',
+  'aria-required',
+  'aria-readonly',
+  'aria-haspopup',
+  'aria-modal',
+  'aria-level',
+  'aria-valuemin',
+  'aria-valuemax',
+  'aria-valuenow',
+  'aria-valuetext',
+  'aria-controls',
+  'aria-orientation',
+  'aria-activedescendant',
+  'aria-errormessage',
+  'aria-roledescription',
+];
+const OCTANE_EVENT_PROPS = [
+  'onPointerDown',
+  'onPointerMove',
+  'onPointerUp',
+  'onPointerCancel',
+  'onPointerEnter',
+  'onPointerLeave',
+  'onAnimationStart',
+  'onAnimationEnd',
+  'onTransitionEnd',
+  'onScroll',
+  'onWheel',
+  'onKeyDown',
+  'onKeyUp',
+  'onFocus',
+  'onBlur',
+  'onClick',
+];
 const OCTANE_PRIMITIVE_PROPS = new Set([
   'children',
   'class',
   'className',
   'style',
+  'id',
+  'tabIndex',
   'nativeID',
   'testID',
+  'accessible',
   'accessibilityLabel',
   'accessibilityHint',
   'accessibilityRole',
   'accessibilityState',
+  'accessibilityValue',
+  'accessibilityLiveRegion',
+  'accessibilityElementsHidden',
+  'importantForAccessibility',
   'key',
+  ...OCTANE_ARIA_PROPS,
 ]);
-const OCTANE_TEXT_PROPS = new Set([...OCTANE_PRIMITIVE_PROPS, 'numberOfLines']);
+const OCTANE_TEXT_PROPS = new Set([...OCTANE_PRIMITIVE_PROPS, 'numberOfLines', 'onPress', ...OCTANE_EVENT_PROPS]);
 const OCTANE_IMAGE_PROPS = new Set(
   [...OCTANE_PRIMITIVE_PROPS]
     .filter((name) => name !== 'children')
     .concat('alt', 'source', 'resizeMode', 'onLoad', 'onError'),
 );
 // A View's ref is its ViewRef (setTransform, setOpacity: view-ref.js).
-const OCTANE_VIEW_PROPS = new Set([...OCTANE_PRIMITIVE_PROPS, 'ref', 'onLayout', 'aria-hidden']);
+const OCTANE_VIEW_PROPS = new Set([...OCTANE_PRIMITIVE_PROPS, 'ref', 'onLayout', ...OCTANE_EVENT_PROPS]);
 const OCTANE_SAFE_AREA_VIEW_PROPS = new Set([...OCTANE_VIEW_PROPS, 'edges']);
 
 export function checkImageSourceSyntax(node: any): void {
@@ -126,7 +184,7 @@ export function octanePrimitiveIssues(program: any, dead: Set<any>, addStyle: (s
             tag,
             nth: 0,
           });
-        } else if (typeof name === 'string' && !allowed.has(name)) {
+        } else if (typeof name === 'string' && !allowed.has(name) && !name.startsWith('data-')) {
           out.push({
             ...issue(
               `${tag.toLowerCase()}-prop-unknown`,
