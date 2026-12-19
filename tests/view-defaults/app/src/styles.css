@@ -116,9 +116,10 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
 .br-box { margin: 0; width: 156px; font-size: 15px; line-height: 20px; background-color: #f3f4f6; }
 .br-pw { white-space: pre-wrap; }
 .po-fixed-wrapper { width: 220px; }
-.po-fixed-overlay { position: fixed; top: 16px; left: 16px; width: 220px; height: 48px; padding: 0; border: 0; background-color: #16a34a; }
+/* Keep two full lines of overlap even when the host scrolls the flow content slightly. */
+.po-fixed-overlay { position: fixed; top: 16px; left: 16px; width: 220px; height: 72px; padding: 0; border: 0; background-color: #16a34a; }
 .po-under-block { width: 220px; font-size: 16px; font-weight: 700; line-height: 24px; color: #dc2626; background-color: #fef08a; white-space: pre-line; }
-.po-fixed-under { height: 48px; }
+.po-fixed-under { height: 72px; }
 .po-abs-stage { position: relative; width: 220px; height: 48px; }
 .po-abs-overlay { position: absolute; top: 0; left: 0; width: 220px; height: 48px; padding: 0; border: 0; background-color: #2563eb; }
 .po-abs-under { height: 48px; }
