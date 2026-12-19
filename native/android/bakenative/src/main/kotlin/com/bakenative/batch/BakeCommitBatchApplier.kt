@@ -1,5 +1,7 @@
 package com.bakenative.batch
 
+import java.nio.ByteBuffer
+
 /** The common view operations use the full Rust ID, independent of Android's reusable slots. */
 internal interface BakeViewMutations {
     fun createView(view: Long, kind: HostNodeKind, customType: Int)
@@ -12,7 +14,7 @@ internal interface BakeViewMutations {
     fun setText(view: Long, runs: DecodedTextRuns)
     fun setImage(view: Long, image: DecodedImage)
     fun setControl(view: Long, patch: DecodedControlPatch)
-    fun setCustom(view: Long, payload: DecodedCustomPayload)
+    fun setCustom(view: Long, type: Int, accent: Int, utf8: String, values: BatchFloats)
     fun setSticky(view: Long, sticky: DecodedStickyConstraint?)
     fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean)
     fun setHandlers(view: Long, nodeId: Long, mask: Int)
@@ -39,7 +41,9 @@ internal interface BakeViewRegistry : BakeViewMutations {
 internal class BakeCommitBatchApplier(private val registry: BakeViewRegistry) :
     BakeBatchSink, BakeViewMutations by registry, BakeListAdapter by registry.lists {
 
-    fun flushCommitBatch(ops: ByteArray, ints: IntArray, floats: FloatArray, strings: Array<String>) {
-        registry.commit { decodeCommitBatch(ops, ints, floats, strings, this) }
-    }
+    private val decoder = BakeCommitBatchDecoder(this, registry)
+
+    fun flushCommitBatch(
+        buffer: ByteBuffer, ops: Int, ints: Int, floats: Int, ids: Int, base: Int, additions: Array<String>?,
+    ) = decoder.decode(buffer, ops, ints, floats, ids, base, additions)
 }

@@ -13,21 +13,70 @@ use std::{
     ffi::c_void, os::windows::ffi::OsStrExt, path::PathBuf, process::Command, ptr::null_mut,
 };
 
+// Add the direct receiver to the array-recording fixture at compile time.
+// Only this test copies the borrowed lanes to make a trace available after return.
+const DIRECT_RECEIVER: &str = r#"
+    final java.util.ArrayList<String> table = new java.util.ArrayList<>();
+    java.lang.ref.WeakReference<java.nio.ByteBuffer> previous = new java.lang.ref.WeakReference<>(null);
+    int replacements, deltas;
+    final com.sun.management.ThreadMXBean allocations =
+        (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+
+    int samples;
+    long start, allocated = -1;
+
+    void applyCommitBatch(java.nio.ByteBuffer b, int n, int ni, int nf, int ns, int base, String[] delta) {
+        if (!b.isDirect()) throw new AssertionError("heap buffer");
+        if (previous.get() != b) {
+            previous = new java.lang.ref.WeakReference<>(b);
+            replacements++;
+        }
+        if (base == 0) table.clear();
+        if (base != table.size()) throw new AssertionError("bad string epoch");
+        if (delta != null) {
+            deltas++;
+            java.util.Collections.addAll(table, delta);
+        }
+        b.order(java.nio.ByteOrder.nativeOrder());
+        byte[] tags = ops != null && ops.length == n ? ops : new byte[n];
+        int[] words = ints != null && ints.length == ni ? ints : new int[ni];
+        float[] values = floats != null && floats.length == nf ? floats : new float[nf];
+        String[] text = strings != null && strings.length == ns ? strings : new String[ns];
+        for (int i = 0; i < n; i++) tags[i] = b.get(i);
+        int p = (n + 3) & ~3;
+        for (int i = 0; i < ni; i++, p += 4) words[i] = b.getInt(p);
+        for (int i = 0; i < nf; i++, p += 4) values[i] = b.getFloat(p);
+        for (int i = 0; i < ns; i++, p += 4) text[i] = table.get(b.getInt(p));
+        applyCommitBatch(tags, words, values, text);
+        // Sample inside the cached JNI call so reflective method lookup for a
+        // separate measurement call cannot pollute the interval.
+        if (++samples == 10000) start = allocations.getCurrentThreadAllocatedBytes();
+        if (samples == 11000 && start >= 0) allocated = allocations.getCurrentThreadAllocatedBytes() - start;
+    }
+"#;
+
 fn vm() -> (JavaVM, Vec<u8>) {
     let jdk = PathBuf::from(std::env::var_os("JAVA_HOME").expect("Android build JDK"));
     let dest = std::env::temp_dir().join(format!("android-commit-{}", std::process::id()));
     std::fs::create_dir(&dest).unwrap();
+    let source = dest.join("CommitReceiver.java");
+    let fixture = include_str!("../../tests/CommitReceiver.java")
+        .trim_end()
+        .strip_suffix('}')
+        .unwrap();
+    std::fs::write(&source, format!("{fixture}{DIRECT_RECEIVER}}}")).unwrap();
     assert!(
         Command::new(jdk.join("bin/javac.exe"))
             .arg("-d")
             .arg(&dest)
-            .arg("tests/CommitReceiver.java")
+            .arg(&source)
             .status()
             .unwrap()
             .success()
     );
     let class = dest.join("CommitReceiver.class");
     let bytes = std::fs::read(&class).unwrap();
+    std::fs::remove_file(source).unwrap();
     std::fs::remove_file(class).unwrap();
     std::fs::remove_dir(dest).unwrap();
     #[link(name = "kernel32")]
@@ -277,6 +326,7 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         let batches =
             crate::batch::tests::builtins::commits(&mut inst.doc, |_| batch(&mut env, &host));
         crate::batch::tests::builtins::check(&batches);
+        check_direct_reuse(&mut env, &host, &mut inst);
     }
 }
 
@@ -374,4 +424,35 @@ fn check_callback_frames(env: &mut JNIEnv, host: &JObject) {
         unsafe { std::ffi::CStr::from_ptr(error.as_ptr()) }.to_bytes(),
         b"callback failed"
     );
+}
+
+fn check_direct_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirectInstance) {
+    use crate::batch::AndroidFlushSink;
+    let sink = &mut inst.doc.host.sink;
+    let mut input = PackedCommitBatch {
+        ops: vec![11],
+        ints: vec![1, 0, 0, -1, 16384],
+        floats: vec![1.25; 16384],
+        strings: vec!["unique\0\u{1f370}".into()],
+    };
+    let count = |env: &mut JNIEnv, name| env.get_field(host, name, "I").unwrap().i().unwrap();
+    let buffers = count(env, "replacements");
+    let deltas = count(env, "deltas");
+    sink.flush_batch(&input);
+    assert_eq!(batch(env, host), input);
+    assert_eq!(count(env, "replacements"), buffers + 1);
+    input.ints[4] = 1;
+    input.floats.truncate(1);
+    // Warm the receiver and its reusable trace arrays before counting JNI allocations.
+    env.set_field(host, "samples", "I", jni::objects::JValue::Int(0))
+        .unwrap();
+    for n in 0..11000 {
+        input.floats[0] = n as f32;
+        sink.flush_batch(&input);
+    }
+    let bytes = env.get_field(host, "allocated", "J").unwrap().j().unwrap();
+    assert_eq!(bytes, 0, "JVM bytes for 1000 JNI flushes");
+    assert_eq!(batch(env, host), input);
+    assert_eq!(count(env, "replacements"), buffers + 1);
+    assert_eq!(count(env, "deltas"), deltas + 1);
 }

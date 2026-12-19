@@ -28,122 +28,116 @@ internal enum class HostNodeKind {
 
 internal enum class ControlKind { None, TextInput, Switch, Slider, ActivityIndicator, Modal }
 
-internal data class FloatQuad(val first: Float, val second: Float, val third: Float, val fourth: Float)
-internal data class ColorQuad(val first: Int, val second: Int, val third: Int, val fourth: Int)
+// Reused by the decoder. Sinks that retain a payload must snapshot it during dispatch.
+internal data class FloatQuad(var first: Float = 0f, var second: Float = 0f, var third: Float = 0f, var fourth: Float = 0f)
+internal data class ColorQuad(var first: Int = 0, var second: Int = 0, var third: Int = 0, var fourth: Int = 0)
 
 internal data class DecodedShadow(
-    val colorArgb: Int,
-    val offsetX: Float,
-    val offsetY: Float,
-    val radius: Float,
-    val opacity: Float,
-    val elevation: Float,
+    var colorArgb: Int = 0,
+    var offsetX: Float = 0f,
+    var offsetY: Float = 0f,
+    var radius: Float = 0f,
+    var opacity: Float = 0f,
+    var elevation: Float = 0f,
 )
 
 internal data class DecodedGradient(
-    val angleDeg: Float,
-    val stopCount: Int,
-    val colors: ColorQuad,
-    val stops: FloatQuad,
+    var angleDeg: Float = 0f,
+    var stopCount: Int = 0,
+    val colors: ColorQuad = ColorQuad(),
+    val stops: FloatQuad = FloatQuad(),
 )
 
 internal data class DecodedVisual(
-    val bgArgb: Int,
-    val radius: FloatQuad,
-    val borderCurve: Int,
-    val borderWidth: Float,
-    val borderWidths: FloatQuad,
-    val borderArgb: Int,
-    val borderColors: ColorQuad,
-    val borderStyle: Int,
-    val opacity: Float,
-    val shadow: DecodedShadow,
-    val gradient: DecodedGradient,
-    val overflowClip: Boolean,
-    val zIndex: Int,
-    val backgroundClip: Int,
+    var bgArgb: Int = 0,
+    val radius: FloatQuad = FloatQuad(),
+    var borderCurve: Int = 0,
+    var borderWidth: Float = 0f,
+    val borderWidths: FloatQuad = FloatQuad(),
+    var borderArgb: Int = 0,
+    val borderColors: ColorQuad = ColorQuad(),
+    var borderStyle: Int = 0,
+    var opacity: Float = 0f,
+    val shadow: DecodedShadow = DecodedShadow(),
+    val gradient: DecodedGradient = DecodedGradient(),
+    var overflowClip: Boolean = false,
+    var zIndex: Int = 0,
+    var backgroundClip: Int = 0,
 )
 
 internal data class DecodedTransform2D(
-    val a: Float, val b: Float, val c: Float, val d: Float, val tx: Float, val ty: Float,
+    var a: Float = 0f, var b: Float = 0f, var c: Float = 0f, var d: Float = 0f, var tx: Float = 0f, var ty: Float = 0f,
 )
 
 internal data class DecodedTextRun(
-    val text: String,
-    val fontFamily: String,
-    val argb: Int,
-    val weight: Int,
-    val italic: Int,
-    val textDecoration: Int,
-    val fontSize: Float,
-    val letterSpacing: Float,
-    val lineHeight: Float,
+    var text: String = "",
+    var fontFamily: String = "",
+    var argb: Int = 0,
+    var weight: Int = 0,
+    var italic: Int = 0,
+    var textDecoration: Int = 0,
+    var fontSize: Float = 0f,
+    var letterSpacing: Float = 0f,
+    var lineHeight: Float = 0f,
 )
 
 internal data class DecodedTextRuns(
-    val maxLines: Int,
-    val textAlign: Int,
-    val textOverflow: Int,
-    val direction: Int,
-    val textTransform: Int,
-    val insets: FloatQuad,
+    var maxLines: Int = 0,
+    var textAlign: Int = 0,
+    var textOverflow: Int = 0,
+    var direction: Int = 0,
+    var textTransform: Int = 0,
+    val insets: FloatQuad = FloatQuad(),
     val runs: List<DecodedTextRun>,
 )
 
 internal data class DecodedImage(
-    val objectFit: Int,
-    val src: String,
-    val posXPct: Float,
-    val posXPx: Float,
-    val posYPct: Float,
-    val posYPx: Float,
-    val insets: FloatQuad,
+    var objectFit: Int = 0,
+    var src: String = "",
+    var posXPct: Float = 0f,
+    var posXPx: Float = 0f,
+    var posYPct: Float = 0f,
+    var posYPx: Float = 0f,
+    val insets: FloatQuad = FloatQuad(),
 )
 
 // Rust uses u8 for the control fields and list orientation, distinct from bool operands.
 internal data class DecodedControlPatch(
-    val kind: ControlKind,
-    val value: String,
-    val placeholder: String,
-    val placeholderArgb: Int,
-    val checked: Int,
-    val disabled: Int,
-    val readOnly: Int,
-    val secure: Int,
-    val multiline: Int,
-    val numericValue: Double,
-    val min: Double,
-    val max: Double,
-    val step: Double,
-)
-
-internal data class DecodedCustomPayload(
-    val customTypeId: Int,
-    val accentArgb: Int,
-    val utf8: String,
-    val floats: List<Float>,
+    var kind: ControlKind = ControlKind.None,
+    var value: String = "",
+    var placeholder: String = "",
+    var placeholderArgb: Int = 0,
+    var checked: Int = 0,
+    var disabled: Int = 0,
+    var readOnly: Int = 0,
+    var secure: Int = 0,
+    var multiline: Int = 0,
+    var numericValue: Double = 0.0,
+    var min: Double = 0.0,
+    var max: Double = 0.0,
+    var step: Double = 0.0,
 )
 
 internal data class DecodedStickyConstraint(
-    val edgeMask: Int,
-    val insetTop: Float, val insetRight: Float, val insetBottom: Float, val insetLeft: Float,
-    val flowX: Float, val flowY: Float, val flowW: Float, val flowH: Float,
-    val limitX: Float, val limitY: Float, val limitW: Float, val limitH: Float,
+    var edgeMask: Int = 0,
+    var insetTop: Float = 0f, var insetRight: Float = 0f, var insetBottom: Float = 0f, var insetLeft: Float = 0f,
+    var flowX: Float = 0f, var flowY: Float = 0f, var flowW: Float = 0f, var flowH: Float = 0f,
+    var limitX: Float = 0f, var limitY: Float = 0f, var limitW: Float = 0f, var limitH: Float = 0f,
 )
 
 internal data class DecodedListConfig(
-    val itemCount: Int,
-    val horizontal: Int,
-    val flags: Int,
-    val itemHeight: Float,
+    var itemCount: Int = 0,
+    var horizontal: Int = 0,
+    var flags: Int = 0,
+    var itemHeight: Float = 0f,
 )
 
 internal data class DecodedA11y(
-    val role: Int,
-    val headingLevel: Int,
-    val flags: Int,
-    val label: String,
-    val value: String,
-    val testId: String,
-    val hint: String,
+    var role: Int = 0,
+    var headingLevel: Int = 0,
+    var flags: Int = 0,
+    var label: String = "",
+    var value: String = "",
+    var testId: String = "",
+    var hint: String = "",
 )

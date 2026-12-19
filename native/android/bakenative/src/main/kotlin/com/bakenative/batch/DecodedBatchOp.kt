@@ -1,5 +1,36 @@
 package com.bakenative.batch
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+internal data class DecodedCustomPayload(
+    val customTypeId: Int,
+    val accentArgb: Int,
+    val utf8: String,
+    val floats: List<Float>,
+)
+
+/** Array fixture adapter. Production JNI receives the packed buffer directly. */
+internal fun fixtureBuffer(ops: ByteArray, ints: IntArray, floats: FloatArray, strings: Array<String>): ByteBuffer {
+    val offset = (ops.size + 3) and -4
+    val buffer = ByteBuffer.allocateDirect(offset + 4 * (ints.size + floats.size + strings.size))
+        .order(ByteOrder.nativeOrder())
+    buffer.put(ops)
+    buffer.position(offset)
+    for (word in ints) buffer.putInt(word)
+    for (value in floats) buffer.putFloat(value)
+    for (id in strings.indices) buffer.putInt(id)
+    return buffer
+}
+
+internal fun decodeCommitBatch(
+    ops: ByteArray, ints: IntArray, floats: FloatArray, strings: Array<String>, sink: BakeBatchSink,
+) {
+    BakeCommitBatchDecoder(sink).decode(
+        fixtureBuffer(ops, ints, floats, strings), ops.size, ints.size, floats.size, strings.size, 0, strings,
+    )
+}
+
 /** Owned traces for wire fixtures and offline comparisons with bake_host::HostCall. */
 internal sealed interface DecodedBatchOp {
     data class CreateView(val view: Long, val kind: HostNodeKind, val customType: Int) : DecodedBatchOp
@@ -53,31 +84,36 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
     }
 
     override fun setVisual(view: Long, visual: DecodedVisual) {
-        calls.add(DecodedBatchOp.SetVisual(view, visual))
+        calls.add(DecodedBatchOp.SetVisual(view, visual.copy(
+            radius = visual.radius.copy(), borderWidths = visual.borderWidths.copy(), borderColors = visual.borderColors.copy(),
+            shadow = visual.shadow.copy(), gradient = visual.gradient.copy(
+                colors = visual.gradient.colors.copy(), stops = visual.gradient.stops.copy(),
+            ),
+        )))
     }
 
     override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) {
-        calls.add(DecodedBatchOp.SetTransform(view, transform, ox, oy))
+        calls.add(DecodedBatchOp.SetTransform(view, transform.copy(), ox, oy))
     }
 
     override fun setText(view: Long, runs: DecodedTextRuns) {
-        calls.add(DecodedBatchOp.SetText(view, runs))
+        calls.add(DecodedBatchOp.SetText(view, runs.copy(insets = runs.insets.copy(), runs = runs.runs.map { it.copy() })))
     }
 
     override fun setImage(view: Long, image: DecodedImage) {
-        calls.add(DecodedBatchOp.SetImage(view, image))
+        calls.add(DecodedBatchOp.SetImage(view, image.copy(insets = image.insets.copy())))
     }
 
     override fun setControl(view: Long, patch: DecodedControlPatch) {
-        calls.add(DecodedBatchOp.SetControl(view, patch))
+        calls.add(DecodedBatchOp.SetControl(view, patch.copy()))
     }
 
-    override fun setCustom(view: Long, payload: DecodedCustomPayload) {
-        calls.add(DecodedBatchOp.SetCustom(view, payload))
+    override fun setCustom(view: Long, type: Int, accent: Int, utf8: String, values: BatchFloats) {
+        calls.add(DecodedBatchOp.SetCustom(view, DecodedCustomPayload(type, accent, utf8, List(values.size) { values[it] })))
     }
 
     override fun setSticky(view: Long, sticky: DecodedStickyConstraint?) {
-        calls.add(DecodedBatchOp.SetSticky(view, sticky))
+        calls.add(DecodedBatchOp.SetSticky(view, sticky?.copy()))
     }
 
     override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) {
@@ -89,7 +125,7 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
     }
 
     override fun setA11y(view: Long, a11y: DecodedA11y) {
-        calls.add(DecodedBatchOp.SetA11y(view, a11y))
+        calls.add(DecodedBatchOp.SetA11y(view, a11y.copy()))
     }
 
     override fun setFocus(view: Long, focused: Boolean) {
@@ -105,7 +141,7 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
     }
 
     override fun setListConfig(view: Long, config: DecodedListConfig) {
-        calls.add(DecodedBatchOp.SetListConfig(view, config))
+        calls.add(DecodedBatchOp.SetListConfig(view, config.copy()))
     }
 
     override fun listScrollTo(view: Long, offset: Float, animated: Boolean) {

@@ -1,6 +1,7 @@
 //! Outbound half of the registered Android bridge. Construct on the UI thread
 //! from the BakeViewHost receiver supplied to the native entry point. These
 //! are Kotlin instance calls, so no additional native registration is needed.
+use super::direct::{Dictionary, byte_len, pack};
 use super::{AndroidFlushSink, AndroidViewId, PackedCommitBatch};
 use bake_host::{HttpReq, ModuleCall, Size, TextMeasureReq, Transform2D};
 use jni::errors::{Error, JniError, Result};
@@ -26,6 +27,8 @@ pub trait AndroidHostServices {
 }
 
 struct ViewMethods {
+    buffer: Option<DirectBuffer>,
+    dictionary: Dictionary,
     host: GlobalRef,
     flush: JMethodID,
     transform: JMethodID,
@@ -80,10 +83,12 @@ impl<S: AndroidHostServices> JniAndroidSink<S> {
         }
         let class = env.auto_local(env.get_object_class(host)?);
         let views = ViewMethods {
+            buffer: None,
+            dictionary: Dictionary::default(),
             flush: env.get_method_id(
                 &*class,
                 "applyCommitBatch",
-                "([B[I[F[Ljava/lang/String;)V",
+                "(Ljava/nio/ByteBuffer;IIIII[Ljava/lang/String;)V",
             )?,
             transform: env.get_method_id(&*class, "setTransformDirect", "(JFFFFFFFF)V")?,
             opacity: env.get_method_id(&*class, "setOpacityDirect", "(JF)V")?,
@@ -107,13 +112,13 @@ impl<S: AndroidHostServices> JniAndroidSink<S> {
         self.failure.get()
     }
 
-    fn dispatch(&mut self, call: impl FnOnce(&mut JNIEnv, &ViewMethods) -> Result<()>) {
+    fn dispatch(&mut self, call: impl FnOnce(&mut JNIEnv, &mut ViewMethods) -> Result<()>) {
         guarded(
             &self.failure,
             || self.vm.get_env(),
             JNIEnv::exception_check,
             |env| {
-                let result = call(env, &self.views);
+                let result = call(env, &mut self.views);
                 if let Err(err) = &result {
                     // Preserve Kotlin's original exception for the JNI caller.
                     if !env.exception_check()? {
@@ -149,37 +154,77 @@ impl ViewMethods {
         Ok(())
     }
 
-    fn send_batch(&self, env: &mut JNIEnv, batch: &PackedCommitBatch) -> Result<()> {
-        env.with_local_frame(8, |env| {
-            array_len(batch.ops.len())?;
-            let ops = env.byte_array_from_slice(&batch.ops)?;
-            let ints = env.new_int_array(array_len(batch.ints.len())?)?;
-            env.set_int_array_region(&ints, 0, &batch.ints)?;
-            let floats = env.new_float_array(array_len(batch.floats.len())?)?;
-            env.set_float_array_region(&floats, 0, &batch.floats)?;
-            let strings = env.new_object_array(
-                array_len(batch.strings.len())?,
-                "java/lang/String",
-                JObject::null(),
-            )?;
-            for (i, value) in batch.strings.iter().enumerate() {
-                let string = env.auto_local(env.new_string(value)?);
-                env.set_object_array_element(&strings, i as jsize, &*string)?;
-            }
-            // SAFETY: byte[], int[], float[], String[] on the same receiver.
+    fn send_batch(&mut self, env: &mut JNIEnv, batch: &PackedCommitBatch) -> Result<()> {
+        let len = byte_len(batch).ok_or(Error::JniCall(JniError::InvalidArguments))?;
+        if self.buffer.as_ref().is_none_or(|b| b.bytes.len() < len) {
+            // Construct the new pair before dropping the old global and its backing.
+            self.buffer = Some(DirectBuffer::new(env, len)?);
+        }
+        let buffer = self.buffer.as_mut().unwrap();
+        // SAFETY: len fits the initialized allocation. Derive the temporary
+        // write borrow from the Vec's raw pointer, preserving the cached JNI
+        // pointer. This borrow ends before Java can read the bytes.
+        let dst = unsafe { std::slice::from_raw_parts_mut(buffer.bytes.as_mut_ptr(), len) };
+        let base = pack(batch, dst, &mut self.dictionary);
+        let buffer = self.buffer.as_ref().unwrap().global.as_obj();
+        let additions = &self.dictionary.additions;
+        let send = |env: &mut JNIEnv, strings: &JObject| {
+            // SAFETY: synchronous UI-thread call. The receiver only borrows the
+            // buffer for this call. All counts fit jint by byte_len above.
             unsafe {
                 self.call(
                     env,
                     self.flush,
                     &[
-                        JValue::Object(&ops).as_jni(),
-                        JValue::Object(&ints).as_jni(),
-                        JValue::Object(&floats).as_jni(),
-                        JValue::Object(&strings).as_jni(),
+                        JValue::Object(buffer).as_jni(),
+                        JValue::Int(batch.ops.len() as i32).as_jni(),
+                        JValue::Int(batch.ints.len() as i32).as_jni(),
+                        JValue::Int(batch.floats.len() as i32).as_jni(),
+                        JValue::Int(batch.strings.len() as i32).as_jni(),
+                        JValue::Int(base).as_jni(),
+                        JValue::Object(strings).as_jni(),
                     ],
                 )
             }
+        };
+        if additions.is_empty() {
+            return send(env, &JObject::null());
+        }
+        env.with_local_frame(8, |env| {
+            let strings = env.new_object_array(
+                array_len(additions.len())?,
+                "java/lang/String",
+                JObject::null(),
+            )?;
+            for (i, &index) in additions.iter().enumerate() {
+                let string = env.auto_local(env.new_string(&batch.strings[index])?);
+                env.set_object_array_element(&strings, i as jsize, &*string)?;
+            }
+            send(env, &strings)
         })
+    }
+}
+
+// Fields drop in declaration order. The global is released first. The allocation
+// has fixed length for the entire lifetime of this wrapper, including small commits.
+struct DirectBuffer {
+    global: GlobalRef,
+    bytes: Vec<u8>,
+}
+
+impl DirectBuffer {
+    fn new(env: &mut JNIEnv, len: usize) -> Result<Self> {
+        let capacity = len.max(256).next_power_of_two().min(i32::MAX as usize);
+        let mut bytes = vec![0; capacity];
+        // SAFETY: Rust owns all capacity bytes. The direct view never escapes
+        // the sink or its synchronous receiver and no writes overlap a read.
+        let local = unsafe { env.new_direct_byte_buffer(bytes.as_mut_ptr(), capacity)? };
+        let local = env.auto_local(local);
+        let global = env.new_global_ref(&*local)?;
+        if global.as_obj().is_null() {
+            return Err(Error::NullPtr("commit buffer global reference"));
+        }
+        Ok(Self { global, bytes })
     }
 }
 

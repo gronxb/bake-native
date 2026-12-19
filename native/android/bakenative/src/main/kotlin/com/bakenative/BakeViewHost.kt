@@ -134,8 +134,10 @@ class BakeViewHost(
     internal fun resolveView(id: Long): View? = batchRegistry.lookup(id)
 
     @JvmName("applyCommitBatch")
-    internal fun flushCommitBatch(ops: ByteArray, ints: IntArray, floats: FloatArray, strings: Array<String>) {
-        batchApplier.flushCommitBatch(ops, ints, floats, strings)
+    internal fun flushCommitBatch(
+        buffer: ByteBuffer, ops: Int, ints: Int, floats: Int, ids: Int, base: Int, additions: Array<String>?,
+    ) {
+        batchApplier.flushCommitBatch(buffer, ops, ints, floats, ids, base, additions)
     }
 
     @JvmName("setTransformDirect")

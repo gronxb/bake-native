@@ -43,7 +43,11 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
     view.invalidate()
 }
 
-private class RunSpan(private val run: DecodedTextRun, density: Float) : MetricAffectingSpan() {
+// Spans outlive the borrowed run, so capture only the drawing values.
+private class RunSpan(run: DecodedTextRun, density: Float) : MetricAffectingSpan() {
+    private val spacing = if (run.fontSize > 0f) run.letterSpacing / run.fontSize else 0f
+    private val color = run.argb
+    private val decoration = run.textDecoration
     private val sizePx = run.fontSize * density
     private val face = BakeFontRegistry.resolve(
         parseCssFamilyList(run.fontFamily), run.weight, run.italic != 0, FONT_SYNTHESIS_ALL, run.text,
@@ -52,14 +56,14 @@ private class RunSpan(private val run: DecodedTextRun, density: Float) : MetricA
     override fun updateMeasureState(paint: TextPaint) {
         paint.typeface = face
         paint.textSize = sizePx
-        paint.letterSpacing = if (run.fontSize > 0f) run.letterSpacing / run.fontSize else 0f
+        paint.letterSpacing = spacing
     }
 
     override fun updateDrawState(paint: TextPaint) {
         updateMeasureState(paint)
         paint.shader = null
-        paint.color = run.argb
-        paint.isUnderlineText = run.textDecoration and 1 != 0
-        paint.isStrikeThruText = run.textDecoration and 2 != 0
+        paint.color = color
+        paint.isUnderlineText = decoration and 1 != 0
+        paint.isStrikeThruText = decoration and 2 != 0
     }
 }

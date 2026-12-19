@@ -19,6 +19,7 @@ import com.bakenative.CUSTOM_TYPE_COLOR
 import com.bakenative.VIEW_KIND_HEADER
 import com.bakenative.VIEW_KIND_TABBAR
 import com.bakenative.VIEW_KIND_VIDEO
+import com.bakenative.BakeChart
 import com.bakenative.BakeSvgView
 import com.bakenative.BakeControlView
 import com.bakenative.BakeRecyclerList
@@ -290,10 +291,17 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         }
     }
 
-    override fun setCustom(view: Long, payload: DecodedCustomPayload) {
+    private var chartPoints = FloatArray(0)
+
+    override fun setCustom(view: Long, type: Int, accent: Int, utf8: String, values: BatchFloats) {
         val target = resolve(view)
-        host.setCustomPayload(target, if (target is BakeSvgView) payload.accentArgb else payload.customTypeId, payload.utf8)
-        host.setCustomFloats(target, payload.customTypeId, payload.floats.toFloatArray(), payload.accentArgb)
+        host.setCustomPayload(target, if (target is BakeSvgView) accent else type, utf8)
+        if (target is BakeChart) {
+            // applyChart consumes the complete array synchronously.
+            if (chartPoints.size != values.size) chartPoints = FloatArray(values.size)
+            for (i in chartPoints.indices) chartPoints[i] = values[i]
+            host.setCustomFloats(target, type, chartPoints, accent)
+        }
     }
 
     override fun setHandlers(view: Long, nodeId: Long, mask: Int) = host.setHandlers(resolve(view), nodeId, mask)

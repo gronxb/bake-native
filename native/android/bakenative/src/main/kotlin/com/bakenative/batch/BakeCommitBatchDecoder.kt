@@ -1,35 +1,66 @@
 package com.bakenative.batch
 
-import java.util.Collections
+import java.nio.ByteBuffer
 
-/** Validate the entire wire input before the first mutation. Both passes use the same schema.
- * Only dispatch constructs payloads. The caller keeps the four lanes stable until return.
+/** One decoder per host. Validate every operand before the first view mutation.
+ * Payloads are borrowed until their sink call returns. Recording sinks take copies.
  */
-internal fun decodeCommitBatch(
-    ops: ByteArray,
-    ints: IntArray,
-    floats: FloatArray,
-    strings: Array<String>,
-    sink: BakeBatchSink,
+internal class BakeCommitBatchDecoder(
+    private val sink: BakeBatchSink,
+    private val registry: BakeViewRegistry? = null,
 ) {
-    val reader = BatchReader(ints, floats, strings)
-    reader.read(ops, null)
-    reader.read(ops, sink)
-}
+    private val input = BatchInput()
+    private val transform = DecodedTransform2D()
+    private val image = DecodedImage()
+    private val custom = BatchFloats(input)
+    private val sticky = DecodedStickyConstraint()
+    private val list = DecodedListConfig()
+    private val a11y = DecodedA11y()
+    private val visual = DecodedVisual()
+    private val patch = DecodedControlPatch()
+    private val pool = ArrayList<DecodedTextRun>()
+    private val runs = ArrayList<DecodedTextRun>()
+    private val text = DecodedTextRuns(runs = runs)
+    private val dispatch: () -> Unit = { read(sink) }
 
-private class BatchReader(
-    private val ints: IntArray,
-    private val floats: FloatArray,
-    private val strings: Array<String>,
-) {
+    fun decode(
+        buffer: ByteBuffer, ops: Int, ints: Int, floats: Int, ids: Int, base: Int, additions: Array<String>?,
+    ) {
+        check(!input.active) { "Nested Android batch" }
+        try {
+            input.bind(buffer, ops, ints, floats, ids, base, additions)
+            read(null)
+            if (registry == null) dispatch() else registry.commit(dispatch)
+            input.finish()
+        } finally {
+            input.release()
+            clearRuns()
+            image.src = ""
+            patch.value = ""
+            patch.placeholder = ""
+            a11y.label = ""
+            a11y.value = ""
+            a11y.testId = ""
+            a11y.hint = ""
+        }
+    }
+
+    private fun clearRuns() {
+        for (index in runs.indices) {
+            runs[index].text = ""
+            runs[index].fontFamily = ""
+        }
+        runs.clear()
+    }
+
     private var i = 0
     private var f = 0
     private var s = 0
     private var op = 0
 
     private fun int(): Int {
-        require(i < ints.size) { "op $op missing int at $i" }
-        return ints[i++]
+        require(i < input.ints) { "op $op missing int at $i" }
+        return input.int(i++)
     }
 
     private fun byte() = int().also { require(it in 0..255) { "op $op invalid byte $it" } }
@@ -46,28 +77,33 @@ private class BatchReader(
     }
 
     private fun takeFloats(count: Int): Int {
-        require(count in 0..(floats.size - f)) { "op $op invalid float count $count at $f" }
+        require(count in 0..(input.floats - f)) { "op $op invalid float count $count at $f" }
         val start = f
         f += count
         return start
     }
 
     private fun takeStrings(count: Int): Int {
-        require(count <= strings.size - s) { "op $op missing $count strings at $s" }
+        require(count <= input.ids - s) { "op $op missing $count strings at $s" }
         val start = s
         s += count
         return start
     }
 
-    private fun quad(at: Int) = FloatQuad(floats[at], floats[at + 1], floats[at + 2], floats[at + 3])
+    private fun quad(out: FloatQuad, at: Int) {
+        out.first = input.float(at)
+        out.second = input.float(at + 1)
+        out.third = input.float(at + 2)
+        out.fourth = input.float(at + 3)
+    }
 
-    fun read(ops: ByteArray, sink: BakeBatchSink?) {
+    private fun read(sink: BakeBatchSink?) {
         i = 0
         f = 0
         s = 0
-        for (index in ops.indices) {
+        for (index in 0 until input.ops) {
             op = index
-            val tag = ops[index].toInt() and 255
+            val tag = input.tag(index)
             require(tag in OP_CREATE_VIEW..OP_SET_FOCUS) { "op $op unknown Android batch opcode $tag" }
             val view = wide()
             when (tag) {
@@ -89,60 +125,87 @@ private class BatchReader(
                 }
                 OP_SET_FRAME -> {
                     val p = takeFloats(4)
-                    sink?.setFrame(view, floats[p], floats[p + 1], floats[p + 2], floats[p + 3])
+                    sink?.setFrame(view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3))
                 }
                 OP_SET_VISUAL -> visual(view, sink)
                 OP_SET_TRANSFORM -> {
                     val p = takeFloats(8)
-                    sink?.setTransform(
-                        view,
-                        DecodedTransform2D(
-                            floats[p], floats[p + 1], floats[p + 2], floats[p + 3], floats[p + 4], floats[p + 5],
-                        ),
-                        floats[p + 6], floats[p + 7],
-                    )
+                    if (sink != null) {
+                        transform.a = input.float(p)
+                        transform.b = input.float(p + 1)
+                        transform.c = input.float(p + 2)
+                        transform.d = input.float(p + 3)
+                        transform.tx = input.float(p + 4)
+                        transform.ty = input.float(p + 5)
+                        sink.setTransform(view, transform, input.float(p + 6), input.float(p + 7))
+                    }
                 }
                 OP_SET_TEXT -> text(view, sink)
                 OP_SET_IMAGE -> {
                     val fit = byte()
-                    val src = strings[takeStrings(1)]
+                    val src = input.string(takeStrings(1))
                     val p = takeFloats(8)
-                    sink?.setImage(view, DecodedImage(fit, src, floats[p], floats[p + 1], floats[p + 2], floats[p + 3], quad(p + 4)))
+                    if (sink != null) {
+                        image.objectFit = fit
+                        image.src = src
+                        image.posXPct = input.float(p)
+                        image.posXPx = input.float(p + 1)
+                        image.posYPct = input.float(p + 2)
+                        image.posYPx = input.float(p + 3)
+                        quad(image.insets, p + 4)
+                        sink.setImage(view, image)
+                    }
                 }
                 OP_SET_CONTROL -> control(view, sink)
                 OP_SET_CUSTOM -> {
                     val type = int()
                     val accent = int()
                     val p = takeFloats(int())
-                    val utf8 = strings[takeStrings(1)]
-                    sink?.setCustom(view, DecodedCustomPayload(type, accent, utf8, floats.copyOfRange(p, f).asList()))
+                    val utf8 = input.string(takeStrings(1))
+                    custom.start = p
+                    custom.size = f - p
+                    sink?.setCustom(view, type, accent, utf8, custom)
                 }
                 OP_SET_STICKY -> if (flag()) {
                     val mask = int()
                     val p = takeFloats(12)
-                    sink?.setSticky(view, DecodedStickyConstraint(
-                        mask,
-                        floats[p], floats[p + 1], floats[p + 2], floats[p + 3],
-                        floats[p + 4], floats[p + 5], floats[p + 6], floats[p + 7],
-                        floats[p + 8], floats[p + 9], floats[p + 10], floats[p + 11],
-                    ))
+                    if (sink != null) {
+                        sticky.edgeMask = mask
+                        sticky.insetTop = input.float(p)
+                        sticky.insetRight = input.float(p + 1)
+                        sticky.insetBottom = input.float(p + 2)
+                        sticky.insetLeft = input.float(p + 3)
+                        sticky.flowX = input.float(p + 4)
+                        sticky.flowY = input.float(p + 5)
+                        sticky.flowW = input.float(p + 6)
+                        sticky.flowH = input.float(p + 7)
+                        sticky.limitX = input.float(p + 8)
+                        sticky.limitY = input.float(p + 9)
+                        sticky.limitW = input.float(p + 10)
+                        sticky.limitH = input.float(p + 11)
+                        sink.setSticky(view, sticky)
+                    }
                 } else {
                     sink?.setSticky(view, null)
                 }
                 OP_SET_SCROLL_TO -> {
                     val p = takeFloats(2)
                     val animated = flag()
-                    sink?.setScrollTo(view, floats[p], floats[p + 1], animated)
+                    sink?.setScrollTo(view, input.float(p), input.float(p + 1), animated)
                 }
                 OP_SET_LIST_CONFIG -> {
                     val count = int()
                     val horizontal = byte()
                     val flags = int()
-                    val height = floats[takeFloats(1)]
-                    sink?.setListConfig(view, DecodedListConfig(count, horizontal, flags, height))
+                    val height = input.float(takeFloats(1))
+                    list.itemCount = count
+                    list.horizontal = horizontal
+                    list.flags = flags
+                    list.itemHeight = height
+                    sink?.setListConfig(view, list)
                 }
                 OP_LIST_SCROLL_TO -> {
-                    val offset = floats[takeFloats(1)]
+                    val offset = input.float(takeFloats(1))
                     val animated = flag()
                     sink?.listScrollTo(view, offset, animated)
                 }
@@ -156,7 +219,16 @@ private class BatchReader(
                     val level = byte()
                     val flags = int()
                     val p = takeStrings(4)
-                    sink?.setA11y(view, DecodedA11y(role, level, flags, strings[p], strings[p + 1], strings[p + 2], strings[p + 3]))
+                    if (sink != null) {
+                        a11y.role = role
+                        a11y.headingLevel = level
+                        a11y.flags = flags
+                        a11y.label = input.string(p)
+                        a11y.value = input.string(p + 1)
+                        a11y.testId = input.string(p + 2)
+                        a11y.hint = input.string(p + 3)
+                        sink.setA11y(view, a11y)
+                    }
                 }
                 OP_SET_FOCUS -> {
                     val focused = flag()
@@ -164,38 +236,44 @@ private class BatchReader(
                 }
             }
         }
-        require(i == ints.size && f == floats.size && s == strings.size) {
-            "trailing batch operands: ${ints.size - i} ints, ${floats.size - f} floats, ${strings.size - s} strings"
+        require(i == input.ints && f == input.floats && s == input.ids) {
+            "trailing batch operands: ${input.ints - i} ints, ${input.floats - f} floats, ${input.ids - s} strings"
         }
     }
 
     private fun visual(view: Long, sink: BakeBatchSink?) {
-        val bg = int()
-        val curve = byte()
-        val border = int()
-        val top = int()
-        val right = int()
-        val bottom = int()
-        val left = int()
-        val style = byte()
-        val shadow = int()
-        val count = byte()
-        val c0 = int()
-        val c1 = int()
-        val c2 = int()
-        val c3 = int()
-        val clip = flag()
-        val z = int()
-        val backgroundClip = byte()
+        visual.bgArgb = int()
+        visual.borderCurve = byte()
+        visual.borderArgb = int()
+        visual.borderColors.first = int()
+        visual.borderColors.second = int()
+        visual.borderColors.third = int()
+        visual.borderColors.fourth = int()
+        visual.borderStyle = byte()
+        visual.shadow.colorArgb = int()
+        visual.gradient.stopCount = byte()
+        visual.gradient.colors.first = int()
+        visual.gradient.colors.second = int()
+        visual.gradient.colors.third = int()
+        visual.gradient.colors.fourth = int()
+        visual.overflowClip = flag()
+        visual.zIndex = int()
+        visual.backgroundClip = byte()
         // The final two floats are reserved by the shared wire format.
         val p = takeFloats(22)
-        sink?.setVisual(view, DecodedVisual(
-            bg, quad(p), curve, floats[p + 4], quad(p + 5), border, ColorQuad(top, right, bottom, left),
-            style, floats[p + 9],
-            DecodedShadow(shadow, floats[p + 10], floats[p + 11], floats[p + 12], floats[p + 13], floats[p + 14]),
-            DecodedGradient(floats[p + 15], count, ColorQuad(c0, c1, c2, c3), quad(p + 16)),
-            clip, z, backgroundClip,
-        ))
+        if (sink == null) return
+        quad(visual.radius, p)
+        visual.borderWidth = input.float(p + 4)
+        quad(visual.borderWidths, p + 5)
+        visual.opacity = input.float(p + 9)
+        visual.shadow.offsetX = input.float(p + 10)
+        visual.shadow.offsetY = input.float(p + 11)
+        visual.shadow.radius = input.float(p + 12)
+        visual.shadow.opacity = input.float(p + 13)
+        visual.shadow.elevation = input.float(p + 14)
+        visual.gradient.angleDeg = input.float(p + 15)
+        quad(visual.gradient.stops, p + 16)
+        sink.setVisual(view, visual)
     }
 
     private fun text(view: Long, sink: BakeBatchSink?) {
@@ -206,11 +284,11 @@ private class BatchReader(
         val direction = byte()
         val transform = byte()
         val insets = takeFloats(4)
-        require(count >= 0 && count <= (ints.size - i) / 4 &&
-            count <= (floats.size - f) / 3 && count <= (strings.size - s) / 2) {
+        require(count >= 0 && count <= (input.ints - i) / 4 &&
+            count <= (input.floats - f) / 3 && count <= (input.ids - s) / 2) {
             "op $op invalid text run count $count"
         }
-        val runs = if (sink != null) ArrayList<DecodedTextRun>(count) else null
+        if (sink != null) clearRuns()
         repeat(count) {
             val argb = int()
             val weight = int()
@@ -219,32 +297,49 @@ private class BatchReader(
             val decoration = byte()
             val p = takeFloats(3)
             val t = takeStrings(2)
-            runs?.add(DecodedTextRun(
-                strings[t], strings[t + 1], argb, weight, italic, decoration, floats[p], floats[p + 1], floats[p + 2],
-            ))
+            if (sink != null) {
+                if (it == pool.size) pool.add(DecodedTextRun())
+                val run = pool[it]
+                run.text = input.string(t)
+                run.fontFamily = input.string(t + 1)
+                run.argb = argb
+                run.weight = weight
+                run.italic = italic
+                run.textDecoration = decoration
+                run.fontSize = input.float(p)
+                run.letterSpacing = input.float(p + 1)
+                run.lineHeight = input.float(p + 2)
+                runs.add(run)
+            }
         }
-        sink?.setText(view, DecodedTextRuns(
-            maxLines, align, overflow, direction, transform, quad(insets), Collections.unmodifiableList(checkNotNull(runs)),
-        ))
+        if (sink == null) return
+        text.maxLines = maxLines
+        text.textAlign = align
+        text.textOverflow = overflow
+        text.direction = direction
+        text.textTransform = transform
+        quad(text.insets, insets)
+        sink.setText(view, text)
     }
 
     private fun control(view: Long, sink: BakeBatchSink?) {
         val code = byte()
         val kind = requireNotNull(ControlKind.entries.getOrNull(code)) { "op $op invalid control kind $code" }
         val p = takeStrings(2)
-        val color = int()
-        val checked = byte()
-        val disabled = byte()
-        val readOnly = byte()
-        val secure = byte()
-        val multiline = byte()
-        val value = wide()
-        val min = wide()
-        val max = wide()
-        val step = wide()
-        sink?.setControl(view, DecodedControlPatch(
-            kind, strings[p], strings[p + 1], color, checked, disabled, readOnly, secure, multiline,
-            Double.fromBits(value), Double.fromBits(min), Double.fromBits(max), Double.fromBits(step),
-        ))
+        patch.kind = kind
+        patch.placeholderArgb = int()
+        patch.checked = byte()
+        patch.disabled = byte()
+        patch.readOnly = byte()
+        patch.secure = byte()
+        patch.multiline = byte()
+        patch.numericValue = Double.fromBits(wide())
+        patch.min = Double.fromBits(wide())
+        patch.max = Double.fromBits(wide())
+        patch.step = Double.fromBits(wide())
+        if (sink == null) return
+        patch.value = input.string(p)
+        patch.placeholder = input.string(p + 1)
+        sink.setControl(view, patch)
     }
 }
