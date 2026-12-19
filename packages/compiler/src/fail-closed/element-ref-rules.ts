@@ -41,7 +41,7 @@ export function elementRefIssues(
         owner ? null : (unsupportedMembers[prop] ?? null),
         owner
           ? 'native element.ownerDocument exposes only activeElement'
-          : 'native element handles expose only the documented layout, focus, popover/dialog, media, and ViewRef members (see the support list)',
+          : 'native element handles expose only the documented element members (see the support list)',
         'use JSX props and component state, a supported element API, or branch on import.meta.env.BAKE_TARGET',
       ),
       start,

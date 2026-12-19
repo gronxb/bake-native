@@ -56,6 +56,30 @@ async function checkJsx(source: string, filename = 'src/App.tsx') {
 }
 
 describe('react compiler fail-closed checks', () => {
+  test('reserves transform and opacity writers for View refs', async () => {
+    const res = await checkJsx(`
+      import { View } from '@bake-native/react';
+      import { useRef } from 'react';
+      export function App() {
+        const box = useRef(null), ball = useRef(null);
+        function move() {
+          ball.current?.setOpacity(0.5);
+          ball.current?.setTransform(1, 2);
+          box.current?.setTransform(1, 2);
+          box.current?.setOpacity(0.5);
+        }
+        return <div ref={box} onClick={move}><View ref={ball} /></div>;
+      }
+    `);
+    assert.deepEqual(
+      res.errors.map((e) => [e.id, e.subject]),
+      [
+        ['element-ref-member', 'setTransform'],
+        ['element-ref-member', 'setOpacity'],
+      ],
+    );
+  });
+
   test('checks element members on native JSX events even without a ref', async () => {
     const res = await checkJsx(`
       function press(event: React.MouseEvent) {

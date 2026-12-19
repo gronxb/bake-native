@@ -180,6 +180,22 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     assert.ok(ids.has('element-scroll-write'));
   });
 
+  test('rejects ViewRef writers on intrinsic plan refs and event targets', () => {
+    const ast = parseAst(`
+      const box = {current: null};
+      const plan = universalPlan('native', {kind:'host', type:'div', bindings:[['ref', 0], ['onClick', 1]]});
+      universalValue(plan, [box, e => e.currentTarget.setOpacity(0.5)]);
+      box.current?.setTransform(1, 2);
+    `);
+    assert.deepEqual(
+      markupIssues(ast, 'ios').issues.map((i) => [i.id, i.subject]),
+      [
+        ['element-ref-member', 'setOpacity'],
+        ['element-ref-member', 'setTransform'],
+      ],
+    );
+  });
+
   test('checks event target and document aliases from host plans with no ref', () => {
     const ast = parseAst(`
       const plan = universalPlan('native', {kind:'host', type:'button', bindings:[['onClick', 0]]});
