@@ -75,16 +75,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             currentColorArgb: Int = 0,
         ): ByteArray? = nativeRasterizeSvgImage(xml, widthPx, heightPx, viewportWidthCss, viewportHeightCss, currentColorArgb)
 
-        internal fun blurBackdropMirror(rgba: java.nio.ByteBuffer, widthPx: Int, heightPx: Int, sigmaPx: Float) =
-            nativeBlurBackdropMirror(rgba, widthPx, heightPx, sigmaPx)
-
         @JvmStatic private external fun nativeRasterizeSvgViewport(
             xml: String, widthPx: Int, heightPx: Int, viewportWidthCss: Float, viewportHeightCss: Float, scale: Float, currentColorArgb: Int,
         ): ByteArray?
         @JvmStatic private external fun nativeRasterizeSvgImage(
             xml: String, widthPx: Int, heightPx: Int, viewportWidthCss: Float, viewportHeightCss: Float, currentColorArgb: Int,
         ): ByteArray?
-        @JvmStatic private external fun nativeBlurBackdropMirror(rgba: java.nio.ByteBuffer, widthPx: Int, heightPx: Int, sigmaPx: Float)
 
         /** Register a font file (.ttf/.otf) under a family name for text rendering and measurement. */
         fun registerFont(family: String, file: File) { BakeTypefaceCache.registerFont(family, file) }

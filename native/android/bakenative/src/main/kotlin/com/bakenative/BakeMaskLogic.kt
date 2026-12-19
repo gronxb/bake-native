@@ -122,14 +122,6 @@ internal fun luminanceAlphaOfArgb(argb: Int): Int {
     return lum.roundToInt().coerceIn(0, 255)
 }
 
-/** Converts un-premultiplied ARGB_8888 pixels in-place so their alpha channel holds CSS luminance. */
-internal fun convertArgbPixelsLuminanceToAlpha(pixels: IntArray) {
-    for (i in pixels.indices) {
-        val alpha = luminanceAlphaOfArgb(pixels[i])
-        pixels[i] = if (alpha == 0) 0 else (alpha shl 24) or 0x00FFFFFF
-    }
-}
-
 /** Converts straight RGBA8 bytes into ARGB_8888 mask pixels (alpha or luminance mode). */
 internal fun straightRgbaToMaskArgb(rgba: ByteArray, pixelCount: Int, useLuminance: Boolean): IntArray {
     val out = IntArray(pixelCount)
@@ -140,7 +132,7 @@ internal fun straightRgbaToMaskArgb(rgba: ByteArray, pixelCount: Int, useLuminan
         val b = rgba[off + 2].toInt() and 0xFF
         val a = rgba[off + 3].toInt() and 0xFF
         val maskA = if (useLuminance) {
-            if (a == 0) 0 else ((0.2126 * r + 0.7152 * g + 0.0722 * b) * a / 255.0).roundToInt().coerceIn(0, 255)
+            luminanceAlphaOfArgb((a shl 24) or (r shl 16) or (g shl 8) or b)
         } else {
             a
         }

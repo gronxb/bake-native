@@ -1,4 +1,4 @@
-//! Pure, JVM-independent encoding, validation, translation-batching, SVG/blur, and screen helpers
+//! Pure, JVM-independent encoding, validation, translation-batching, SVG, and screen helpers
 //! shared by the Android JNI host bridge.
 
 use bake_core::baked::compute_hbc_identity;
@@ -340,40 +340,6 @@ pub(super) fn rasterize_svg_image(
     Some(raster.data)
 }
 
-/// Validates backdrop blur parameters and returns the required RGBA byte count, if blur should run.
-pub(super) fn backdrop_blur_byte_len(width_px: i32, height_px: i32, sigma_px: f32) -> Option<usize> {
-    if width_px <= 0 || height_px <= 0 || !sigma_px.is_finite() || sigma_px <= 0.05 {
-        return None;
-    }
-    Some(
-        (width_px as usize)
-            .saturating_mul(height_px as usize)
-            .saturating_mul(4),
-    )
-}
-
-/// Runs mirror-edge premultiplied RGBA Gaussian blur in-place when parameters and buffer size are valid.
-pub(super) fn blur_backdrop_mirror_slice(
-    slice: &mut [u8],
-    width_px: i32,
-    height_px: i32,
-    sigma_px: f32,
-) -> bool {
-    let Some(needed) = backdrop_blur_byte_len(width_px, height_px, sigma_px) else {
-        return false;
-    };
-    if slice.len() < needed {
-        return false;
-    }
-    bake_core::paint_effects::blur_premul_rgba_mirror(
-        &mut slice[..needed],
-        width_px as u32,
-        height_px as u32,
-        sigma_px,
-    );
-    true
-}
-
 /// Copies a NUL-terminated error message into a caller-provided C buffer, truncating safely.
 #[cfg(any(feature = "hermes", test))]
 pub(super) unsafe fn write_c_err_buf(
@@ -669,28 +635,6 @@ mod tests {
         let px = |x: usize, y: usize| &rgba[(y * 48 + x) * 4..(y * 48 + x) * 4 + 4];
         assert_eq!(px(24, 16), &[0xFF, 0xFF, 0xFF, 0xFF]);
         assert_eq!(px(46, 30), &[0x00, 0x89, 0x7B, 0xFF]);
-    }
-
-    #[test]
-    fn backdrop_blur_mirror_validates_and_blurs_in_place() {
-        assert_eq!(backdrop_blur_byte_len(0, 10, 2.0), None);
-        assert_eq!(backdrop_blur_byte_len(10, 0, 2.0), None);
-        assert_eq!(backdrop_blur_byte_len(10, 10, 0.05), None);
-        assert_eq!(backdrop_blur_byte_len(10, 10, f32::NAN), None);
-        assert_eq!(backdrop_blur_byte_len(4, 3, 2.0), Some(48));
-
-        let mut short = vec![0u8; 8];
-        assert!(!blur_backdrop_mirror_slice(&mut short, 4, 4, 2.0));
-
-        // Single bright pixel in the center of a 5x5 RGBA buffer should spread after blur.
-        let mut rgba = vec![0u8; 5 * 5 * 4];
-        let center = (2 * 5 + 2) * 4;
-        rgba[center] = 255;
-        rgba[center + 3] = 255;
-        assert!(blur_backdrop_mirror_slice(&mut rgba, 5, 5, 1.5));
-        let neighbor = (2 * 5 + 1) * 4;
-        assert!(rgba[neighbor] > 0, "blur should spread energy to neighbor");
-        assert!(rgba[center] < 255, "blur should attenuate center impulse");
     }
 
     #[test]

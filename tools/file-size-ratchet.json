@@ -1,5 +1,4 @@
 {
-  "native/android/bakenative/src/main/kotlin/com/bakenative/BakePrefetchStore.kt": 968,
   "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt": 1208,
   "native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift": 1670,
   "native/rust/crates/bake-core/src/baked.rs": 1058,
@@ -7,7 +6,7 @@
   "native/rust/crates/bake-core/src/motion.rs": 1019,
   "native/rust/crates/bake-core/src/style.rs": 906,
   "native/rust/crates/bake-core/src/url_whatwg.rs": 966,
-  "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs": 955,
+  "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs": 925,
   "native/rust/crates/bake-host-gpui/src/a11y_macos/bridge.rs": 1012,
   "native/rust/crates/bake-host-gpui/src/a11y_macos/element.rs": 969,
   "native/rust/crates/bake-host-gpui/src/a11y_macos/mapping.rs": 837,

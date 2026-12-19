@@ -131,7 +131,6 @@ unsafe extern "C" fn cb_release_view(ctx: *mut c_void, view: *mut c_void) {
         if !ctx.is_null() {
             let inst = &*(ctx as *const AndroidDirectInstance);
             inst.effects_cache.borrow_mut().remove(&view_key);
-            inst.mask_cache.borrow_mut().remove(&view_key);
             inst.text_extras_cache.borrow_mut().remove(&view_key);
             inst.list_flags_cache.borrow_mut().remove(&view_key);
             inst.list_prepend_seq_cache.borrow_mut().remove(&view_key);

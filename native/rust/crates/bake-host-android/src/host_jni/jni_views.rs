@@ -1,17 +1,17 @@
 //! Exported JNI view geometry, scroll, insets, overlay/modal, screen routing, environment,
-//! SVG rasterization, and backdrop blur entry points for `com.bakenative.BakeNativeRootView`.
+//! and SVG rasterization entry points for `com.bakenative.BakeNativeRootView`.
 
 use bake_core::doc::Doc;
 use bake_core::node::Node;
 #[cfg(feature = "hermes")]
 use bake_jsi::JsiValue;
 use jni::JNIEnv;
-use jni::objects::{GlobalRef, JByteBuffer, JClass, JObject, JString};
+use jni::objects::{GlobalRef, JClass, JObject, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jfloat, jint, jlong, jobject};
 
 use super::encode::{
-    backdrop_blur_byte_len, blur_backdrop_mirror_slice, is_valid_intrinsic_size, normalize_locale,
-    normalize_optional_trimmed, rasterize_svg_image, rasterize_svg_viewport, resolve_screen_quad, select_scroll_limit,
+    is_valid_intrinsic_size, normalize_locale, normalize_optional_trimmed, rasterize_svg_image,
+    rasterize_svg_viewport, resolve_screen_quad, select_scroll_limit,
 };
 use super::instance::{AndroidDirectInstance, AndroidViewHandle, find_node_by_view};
 #[cfg(feature = "hermes")]
@@ -106,36 +106,6 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRaste
         Ok(arr) => arr.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror<
-    'local,
->(
-    env: JNIEnv<'local>,
-    _cls: JClass<'local>,
-    rgba_buf: JByteBuffer<'local>,
-    width_px: jint,
-    height_px: jint,
-    sigma_px: jfloat,
-) {
-    if rgba_buf.is_null() {
-        return;
-    }
-    let Some(needed) = backdrop_blur_byte_len(width_px, height_px, sigma_px) else {
-        return;
-    };
-    let Ok(ptr) = env.get_direct_buffer_address(&rgba_buf) else {
-        return;
-    };
-    let Ok(cap) = env.get_direct_buffer_capacity(&rgba_buf) else {
-        return;
-    };
-    if ptr.is_null() || cap < needed {
-        return;
-    }
-    let slice = std::slice::from_raw_parts_mut(ptr, needed);
-    let _ = blur_backdrop_mirror_slice(slice, width_px, height_px, sigma_px);
 }
 
 #[unsafe(no_mangle)]
@@ -653,7 +623,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
     }
     // Narrow the `&mut` borrow so synchronous JS listeners inside `dispatch_host_event`
     // can re-enter `bake_doc_*` without aliasing `&mut AndroidDirectInstance` / `Box<Doc>`.
-    let (changed, next, committed) = {
+    let (changed, _next, committed) = {
         let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
         let prev = inst.doc.font_scale;
         inst.doc.set_font_scale(font_scale);
@@ -671,14 +641,14 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
         let inst = &*(handle as usize as *const AndroidDirectInstance);
         crate::css_extras::sync_android_css_extras(inst);
     }
+    #[cfg(feature = "hermes")]
     if changed {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
-        #[cfg(feature = "hermes")]
         if let Some(ref rt) = inst.runtime {
-            rt.set_font_scale(next);
+            rt.set_font_scale(_next);
             let payload = bake_jsi::JsiValue::Object(vec![(
                 "fontScale".to_owned(),
-                bake_jsi::JsiValue::Number(f64::from(next)),
+                bake_jsi::JsiValue::Number(f64::from(_next)),
             )]);
             rt.dispatch_host_event("__bakeFontScale", &payload);
         }

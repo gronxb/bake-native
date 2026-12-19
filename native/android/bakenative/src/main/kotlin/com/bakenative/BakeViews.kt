@@ -274,38 +274,6 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         return true
     }
 
-    internal fun applyMask(
-        url: String,
-        sizeMode: Int,
-        repeatMode: Int,
-        widthAuto: Boolean,
-        heightAuto: Boolean,
-        widthPct: Float,
-        widthPx: Float,
-        heightPct: Float,
-        heightPx: Float,
-        posXPct: Float,
-        posXPx: Float,
-        posYPct: Float,
-        posYPx: Float,
-        maskMode: Int,
-        gradWidth: Int,
-        gradHeight: Int,
-        gradRgba: ByteBuffer?,
-        bundleAssetPrefix: String?,
-        bundleDir: File?,
-    ) {
-        val drawer = maskDrawer ?: BakeMaskDrawer().also { maskDrawer = it }
-        drawer.apply(
-            this, url, sizeMode, repeatMode, widthAuto, heightAuto,
-            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
-            maskMode, gradWidth, gradHeight, gradRgba, bundleAssetPrefix, bundleDir,
-        ) {
-            updateWillNotDraw()
-            invalidate()
-        }
-    }
-
     internal fun clearMask() {
         val drawer = maskDrawer ?: return
         drawer.clear()

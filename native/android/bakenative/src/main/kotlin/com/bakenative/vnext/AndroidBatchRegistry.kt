@@ -1,8 +1,5 @@
 package com.bakenative.vnext
 
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import android.os.Build
 import android.util.LongSparseArray
 import android.view.View
 import com.bakenative.BakeControlView
@@ -22,7 +19,6 @@ import com.bakenative.VIEW_KIND_SVG
 import com.bakenative.VIEW_KIND_TEXT
 import com.bakenative.VIEW_KIND_VIEW
 import com.bakenative.setA11yImpl
-import com.bakenative.setBackdropBlurImpl
 
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
 internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
@@ -110,6 +106,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     override fun setVisual(view: Long, visual: DecodedVisual) {
         val target = resolve(view)
         with(visual) {
+            // Keep the shared wire layout, including the two unused blur slots.
             val (tl, tr, br, bl) = radius
             // Mirror host_jni/encode.rs encode_visual_flags for the existing host painter.
             val style = borderStyle or ((backgroundClip and 1) shl 8) or ((borderCurve and 14) shl 8)
@@ -126,11 +123,6 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                 val (c0, c1, c2, c3) = colors
                 val (s0, s1, s2, s3) = stops
                 host.applyGradient(target, angleDeg, stopCount, c0, c1, c2, c3, s0, s1, s2, s3)
-            }
-            host.setBackdropBlurImpl(target, backdropBlur)
-            if (Build.VERSION.SDK_INT >= 31) {
-                val blur = filterBlur * host.density
-                target.setRenderEffect(if (blur > 0f) RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL) else null)
             }
         }
     }

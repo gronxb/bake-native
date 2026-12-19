@@ -550,16 +550,6 @@ internal fun clearEffectsBitmapImpl(view: View) {
     }
 }
 
-internal fun BakeViewHost.setBackdropBlurImpl(view: View, radiusDp: Float) {
-    val bv = view as? BakeView ?: return
-    bv.setBackdropBlurRadius(radiusDp)
-    if (radiusDp > 0.05f) {
-        backdropBlurViews.add(bv)
-    } else {
-        backdropBlurViews.remove(bv)
-    }
-}
-
 internal fun BakeViewHost.applyMaskImpl(
     view: View,
     url: String,
@@ -580,18 +570,25 @@ internal fun BakeViewHost.applyMaskImpl(
     gradHeight: Int,
     gradRgba: ByteBuffer?,
 ) {
+    require(url.isEmpty()) { "Only in-memory bitmaps are accepted" }
+    if (gradRgba == null || gradWidth <= 0 || gradHeight <= 0 ||
+        gradWidth.toLong() * gradHeight > gradRgba.remaining() / 4
+    ) return clearMaskImpl(view)
+    val bytes = ByteArray(gradWidth * gradHeight * 4)
+    gradRgba.duplicate().get(bytes)
+    val pixels = straightRgbaToMaskArgb(bytes, gradWidth * gradHeight, maskMode != 0)
+    val bitmap = android.graphics.Bitmap.createBitmap(pixels, gradWidth, gradHeight, android.graphics.Bitmap.Config.ARGB_8888)
+    val drawer = BakeMaskDrawer()
+    drawer.applyBitmap(bitmap, gradWidth / density, gradHeight / density, sizeMode, repeatMode,
+        posXPct, posYPct, widthAuto, heightAuto, widthPct, widthPx, heightPct, heightPx, posXPx, posYPx)
     when (view) {
-        is BakeView -> view.applyMask(
-            url, sizeMode, repeatMode, widthAuto, heightAuto,
-            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
-            maskMode, gradWidth, gradHeight, gradRgba, bundleAssetPrefix, bundleDir,
-        )
-        is BakeText -> view.applyMask(
-            url, sizeMode, repeatMode, widthAuto, heightAuto,
-            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
-            maskMode, gradWidth, gradHeight, gradRgba, bundleAssetPrefix, bundleDir,
-        )
+        is BakeView -> {
+            view.maskDrawer = drawer
+            view.setWillNotDraw(false)
+        }
+        is BakeText -> view.maskDrawer = drawer
     }
+    view.invalidate()
 }
 
 internal fun clearMaskImpl(view: View) {

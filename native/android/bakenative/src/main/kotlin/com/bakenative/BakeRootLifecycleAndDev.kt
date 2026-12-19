@@ -48,7 +48,7 @@ internal class RootDevState {
     var motionCallbackPosted: Boolean = false
     var intrinsicCommitPending: Boolean = false
     var tickMotionForTest: ((Double) -> Int)? = null
-    var backdropBlurFn: (java.nio.ByteBuffer, Int, Int, Float) -> Unit = BakeNativeRootView::blurBackdropMirror
+    var backdropBlurFn: ((java.nio.ByteBuffer, Int, Int, Float) -> Unit)? = null
 }
 
 internal fun BakeNativeRootView.onAfterNativeMutation() {
@@ -69,6 +69,7 @@ internal fun BakeNativeRootView.onAfterNativeMutation() {
 }
 
 internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
+    val blur = devState.backdropBlurFn ?: return
     if (capturingBackdropBlur || host.backdropBlurViews.isEmpty()) return
     capturingBackdropBlur = true
     try {
@@ -85,7 +86,7 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
                 snapshotRoot = pageScrollView,
                 fallbackBgArgb = fallbackBg,
                 density = density,
-                blurFn = devState.backdropBlurFn,
+                blurFn = blur,
             )
         }
     } finally {

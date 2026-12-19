@@ -427,11 +427,10 @@ class BakeViewHost(
         widthPx: Int,
         heightPx: Int,
         rgba: ByteBuffer,
-        suppressChildren: Boolean,
     ) {
         applyEffectsBitmapImpl(
             view, outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
-            widthPx, heightPx, rgba, suppressChildren,
+            widthPx, heightPx, rgba, suppressChildren = false,
         )
     }
 
@@ -469,44 +468,6 @@ class BakeViewHost(
     @JvmName("applyPlaceholderColor")
     internal fun applyPlaceholderColor(view: View, hasColor: Boolean, argb: Int) {
         (view as? BakeTextInput)?.applyPlaceholderColor(hasColor, argb)
-    }
-
-    @Suppress("unused")
-    private fun setBackdropBlur(view: View, radiusDp: Float) {
-        setBackdropBlurImpl(view, radiusDp)
-    }
-
-    @Suppress("unused")
-    private fun applyMask(
-        view: View,
-        url: String,
-        sizeMode: Int,
-        repeatMode: Int,
-        widthAuto: Boolean,
-        heightAuto: Boolean,
-        widthPct: Float,
-        widthPx: Float,
-        heightPct: Float,
-        heightPx: Float,
-        posXPct: Float,
-        posXPx: Float,
-        posYPct: Float,
-        posYPx: Float,
-        maskMode: Int,
-        gradWidth: Int,
-        gradHeight: Int,
-        gradRgba: ByteBuffer?,
-    ) {
-        applyMaskImpl(
-            view, url, sizeMode, repeatMode, widthAuto, heightAuto,
-            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
-            maskMode, gradWidth, gradHeight, gradRgba,
-        )
-    }
-
-    @Suppress("unused")
-    private fun clearMask(view: View) {
-        clearMaskImpl(view)
     }
 
     fun setCustomPayload(view: View, customTypeId: Int, payload: String) {

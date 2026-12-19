@@ -1,5 +1,5 @@
 //! Android-host CSS extras bridge:
-//! - Routes CSS paint effects (`box-shadow` outer/multiple/inset, `outline`, `filter`,
+//! - Routes CSS paint effects (`box-shadow` outer/multiple/inset, `outline`,
 //!   `radial-gradient`, `conic-gradient`) through `bake_core::paint_effects` to Android
 //!   `BakeEffectsOverlay` via cached per-view bitmaps.
 //! - Forwards CSS `font-family`, `font-synthesis`, `text-shadow`, `font-variant-numeric`,
@@ -14,23 +14,23 @@ use bake_core::doc::HostFontMetrics;
 use bake_core::node::Node;
 use bake_core::tags::{
     DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_LIST, VIEW_KIND_TEXT,
-    VIEW_KIND_TEXTAREA, VIEW_KIND_VIEW,
+    VIEW_KIND_TEXTAREA,
 };
 use bake_core::text_extras::{
     inherited_font_variant_numeric, inherited_underline_offset, placeholder_color_argb,
 };
-use bake_css::{CssFilterOp, CssShadow, Rgba};
+use bake_css::{CssShadow, Rgba};
 use jni::JNIEnv;
 use jni::objects::{JFloatArray, JObject, JValue};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jint};
 
-use crate::css_effects::{PreparedEffects, prepare_node_box_effects, rasterize_prepared_effects};
+use crate::css_effects::{prepare_node_box_effects, rasterize_prepared_effects};
 use crate::host_jni::{AndroidDirectInstance, METHODS, view_obj};
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct CachedEffectsKey {
-    prepared: PreparedEffects,
+    prepared: bake_core::paint_effects::BoxEffectSpec,
     dpr_bits: u32,
 }
 
@@ -155,8 +155,6 @@ unsafe fn walk_node(
     if !n.is_root && !n.view.is_null() {
         sync_box_effects(inst, env, node, dpr);
         sync_text_extras(inst, env, node);
-        sync_backdrop_blur(inst, env, node);
-        crate::css_mask::sync_mask(inst, env, node, dpr);
         if n.effective_view_kind() == VIEW_KIND_LIST {
             sync_list_flags_for_view(inst, env, n.view, inst.doc.list_flags(node));
             sync_list_commands_for_view(inst, env, node, n.view);
@@ -204,7 +202,6 @@ unsafe fn sync_box_effects(
         node,
         inst.doc.input.focused == node,
         inst.doc.input.focus_visible,
-        dpr,
     ) else {
         clear_cached_effects(inst, env, view_key, n.view);
         return;
@@ -247,7 +244,6 @@ unsafe fn sync_box_effects(
             JValue::Int(rendered.bitmap.width as jint).as_jni(),
             JValue::Int(rendered.bitmap.height as jint).as_jni(),
             JValue::Object(&buffer).as_jni(),
-            JValue::Bool(if rendered.suppress_children { JNI_TRUE } else { JNI_FALSE }).as_jni(),
         ],
     );
     let _ = env.delete_local_ref(buffer);
@@ -390,61 +386,6 @@ unsafe fn sync_text_extras(
         cache.remove(&view_key);
     } else {
         cache.insert(view_key, next);
-    }
-}
-
-unsafe fn sync_backdrop_blur(
-    inst: &AndroidDirectInstance,
-    env: &mut JNIEnv,
-    node: *mut Node,
-) {
-    let n = &*node;
-    if n.effective_view_kind() != VIEW_KIND_VIEW {
-        return;
-    }
-    let view_key = n.view as usize;
-    let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
-    let mut radius_dp: f32 = 0.0;
-    if !hidden {
-        if let Some(cs) = n.css_computed.as_deref() {
-            for op in &cs.fx.backdrop_filter {
-                if let CssFilterOp::Blur(r) = *op {
-                    let rf = r as f32;
-                    if rf.is_finite() && rf > 0.05 {
-                        radius_dp = rf;
-                    }
-                }
-            }
-        }
-    }
-    let bits = radius_dp.to_bits();
-    {
-        let cache = inst.backdrop_blur_cache.borrow();
-        match cache.get(&view_key).copied() {
-            Some(prev) if prev == bits => return,
-            None if radius_dp <= 0.05 => return,
-            _ => {}
-        }
-    }
-
-    let m = METHODS.get().unwrap();
-    let v = JObject::from_raw(view_obj(n.view));
-    let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
-        m.set_backdrop_blur,
-        ReturnType::Primitive(Primitive::Void),
-        &[
-            JValue::Object(&v).as_jni(),
-            JValue::Float(radius_dp).as_jni(),
-        ],
-    );
-    std::mem::forget(v);
-
-    let mut cache = inst.backdrop_blur_cache.borrow_mut();
-    if radius_dp <= 0.05 {
-        cache.remove(&view_key);
-    } else {
-        cache.insert(view_key, bits);
     }
 }
 
