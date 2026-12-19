@@ -317,15 +317,7 @@ pub(super) fn cursor_to_u8(cursor: &str) -> u8 {
 /// Blink resolves each line to 1/64 zoomed device px (LayoutUnit at effective zoom = dpr)
 /// before stacking lines. Fixed lengths round to the nearest unit; unitless factors truncate.
 pub(super) fn resolve_line_height(lh: CssLineHeight, font_size: f64, dpr: f32) -> f32 {
-    let scale_unit = f64::from(dpr.max(1.0)) * 64.0;
-    match lh {
-        CssLineHeight::Normal => 0.0,
-        CssLineHeight::Px(px) => ((px * scale_unit).round() / scale_unit) as f32,
-        CssLineHeight::Factor(f) => {
-            let raw = f64::from((font_size * f) as f32);
-            ((raw * scale_unit).trunc() / scale_unit) as f32
-        }
-    }
+    crate::line_height::resolve_css_line_height(lh, font_size, dpr)
 }
 
 pub(super) fn resolve_border_radius(l: Length, box_w_hint: f32, box_h_hint: f32) -> f32 {

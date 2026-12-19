@@ -11,6 +11,7 @@ import {
   STYLE_KEY,
   TAG_ID,
   UNIT_AUTO,
+  UNIT_FR,
   UNIT_PERCENT,
   UNIT_POINT,
   computeHbcIdentity,
@@ -43,6 +44,9 @@ test('formats colors, enums, units, params, and byte sizes', () => {
   assert.equal(formatStyleValue({ name: 'justifySelf', unit: UNIT_POINT, unitName: 'pt', value: 10 }), 'left');
   assert.equal(formatStyleValue({ name: 'width', unit: UNIT_PERCENT, unitName: '%', value: 50 }), '50%');
   assert.equal(formatStyleValue({ name: 'height', unit: UNIT_AUTO, unitName: 'auto', value: 0 }), 'auto');
+  assert.equal(formatStyleValue({ name: 'lineHeight', unit: UNIT_AUTO, unitName: 'auto', value: 0 }), 'normal');
+  assert.equal(formatStyleValue({ name: 'lineHeight', unit: UNIT_FR, unitName: 'fr', value: 1.5 }), '1.5');
+  assert.equal(formatStyleValue({ name: 'lineHeight', unit: UNIT_POINT, unitName: 'pt', value: 24 }), '24pt');
   assert.equal(formatStyleValue({ name: 'fontWeight', unit: UNIT_POINT, unitName: 'pt', value: 700 }), '700');
   assert.equal(formatStyleValue({ name: 'paddingTop', unit: UNIT_POINT, unitName: 'pt', value: 16 }), '16pt');
   assert.equal(formatBytes(512), '512 B');

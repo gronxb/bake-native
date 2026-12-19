@@ -1,8 +1,9 @@
 //! Inline-style and motion-color inheritance overrides for the `bake-css` cascade.
 
-use bake_css::{ComputedStyle as CssComputed, CssDisplay, CssLineHeight, CssPosition, CssTextAlign};
+use bake_css::{ComputedStyle as CssComputed, CssDisplay, CssPosition, CssTextAlign};
 
 use super::convert::{argb_to_rgba, rgba_to_argb};
+use crate::line_height::inherited_css_line_height_from_inline;
 use crate::node::Node;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style::{InheritedStyle, StyleComputed, StyleSpecified};
@@ -45,10 +46,11 @@ pub(crate) fn inherit_inline_style(
             StyleKey::FontWeight => o.font_weight = i64::from(inherited.font_weight),
             StyleKey::FontStyle => o.italic = inherited.font_style == 1,
             StyleKey::LetterSpacing => o.letter_spacing = f64::from(inherited.letter_spacing),
-            StyleKey::LineHeight if inherited.line_height > 0.0 => {
-                o.line_height = CssLineHeight::Px(f64::from(inherited.line_height));
+            StyleKey::LineHeight => {
+                if let Some(lh) = inherited_css_line_height_from_inline(*entry, inherited.line_height) {
+                    o.line_height = lh;
+                }
             }
-            StyleKey::LineHeight => o.line_height = CssLineHeight::Normal,
             StyleKey::TextAlign => {
                 o.text_align = match inherited.text_align {
                     0 => CssTextAlign::Start,
@@ -400,5 +402,46 @@ mod tests {
         let updated =
             inherit_motion_color(&css, 0x80AA_BBCC).expect("should clone with updated color");
         assert_eq!(rgba_to_argb(updated.color), 0x80AA_BBCC);
+    }
+
+    #[test]
+    fn inherit_inline_style_preserves_line_height_factor_normal_and_px() {
+        use bake_css::CssLineHeight;
+        use crate::style_keys::{UNIT_FR, UNIT_PERCENT};
+
+        let mut base = CssComputed::default();
+        base.line_height = CssLineHeight::Px(20.0);
+
+        // Unitless factor (UNIT_FR) inherits as CssLineHeight::Factor, not resolved Px.
+        let mut factor_inline = StyleSpecified::default();
+        factor_inline.set(StyleKey::LineHeight, 1.5, UNIT_FR);
+        let mut inh = InheritedStyle::default();
+        inh.line_height = 24.0;
+        let factor_css = inherit_inline_style(&base, &factor_inline, &inh, None)
+            .expect("factor line-height override");
+        assert_eq!(factor_css.line_height, CssLineHeight::Factor(1.5));
+
+        // Explicit `normal` (UNIT_AUTO) inherits as CssLineHeight::Normal.
+        let mut normal_inline = StyleSpecified::default();
+        normal_inline.set(StyleKey::LineHeight, 0.0, UNIT_AUTO);
+        inh.line_height = 0.0;
+        let normal_css = inherit_inline_style(&base, &normal_inline, &inh, None)
+            .expect("normal line-height override");
+        assert_eq!(normal_css.line_height, CssLineHeight::Normal);
+
+        // Explicit px and percentage inherit as resolved CssLineHeight::Px.
+        let mut pct_inline = StyleSpecified::default();
+        pct_inline.set(StyleKey::LineHeight, 150.0, UNIT_PERCENT);
+        inh.line_height = 24.0;
+        let pct_css = inherit_inline_style(&base, &pct_inline, &inh, None)
+            .expect("percent line-height override");
+        assert_eq!(pct_css.line_height, CssLineHeight::Px(24.0));
+
+        // Negative inline line-height is invalid and leaves CSS line-height untouched.
+        let mut bad_inline = StyleSpecified::default();
+        bad_inline.set(StyleKey::LineHeight, -1.5, UNIT_FR);
+        let bad_css = inherit_inline_style(&base, &bad_inline, &inh, None)
+            .expect("inline entry inspected");
+        assert_eq!(bad_css.line_height, CssLineHeight::Px(20.0));
     }
 }

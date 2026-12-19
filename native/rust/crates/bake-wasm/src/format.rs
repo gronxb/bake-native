@@ -3,7 +3,7 @@
 use bake_core::controls::ControlKind;
 use bake_core::style::{Dim, Frame, Transform2D};
 use bake_core::style_keys::{
-    UNIT_AUTO, UNIT_DEG, UNIT_EM, UNIT_FR, UNIT_PERCENT, UNIT_POINT, UNIT_RAD, UNIT_REM,
+    StyleKey, UNIT_AUTO, UNIT_DEG, UNIT_EM, UNIT_FR, UNIT_PERCENT, UNIT_POINT, UNIT_RAD, UNIT_REM,
     UNIT_UNSET, UNIT_VH, UNIT_VW,
 };
 use bake_core::tags::{Tag, TAG_NAMES_C};
@@ -139,10 +139,24 @@ pub(crate) fn format_argb_hex(argb: u32) -> String {
 
 pub(crate) fn format_style_value(key: u16, unit: u8, value: f64) -> String {
     if unit == UNIT_AUTO {
-        return if is_color_key(key) { "currentColor" } else { "auto" }.to_owned();
+        return if is_color_key(key) {
+            "currentColor"
+        } else if key == StyleKey::LineHeight as u16 {
+            "normal"
+        } else {
+            "auto"
+        }
+        .to_owned();
     }
     if is_color_key(key) {
         return format_argb_hex(value as u32);
+    }
+    if key == StyleKey::LineHeight as u16 && unit == UNIT_FR {
+        return if (value - value.round()).abs() < 1e-4 {
+            format!("{}", value.round() as i64)
+        } else {
+            format!("{value:.2}")
+        };
     }
     let suffix = unit_name(unit);
     if (value - value.round()).abs() < 1e-4 {
@@ -327,6 +341,10 @@ mod tests {
         assert_eq!(format_style_value(1, UNIT_POINT, 16.0), "16px");
         assert_eq!(format_style_value(1, UNIT_PERCENT, 33.333), "33.33%");
         assert_eq!(format_style_value(1, UNIT_REM, 1.5), "1.50rem");
+        assert_eq!(format_style_value(StyleKey::LineHeight as u16, UNIT_AUTO, 0.0), "normal");
+        assert_eq!(format_style_value(StyleKey::LineHeight as u16, UNIT_FR, 1.5), "1.50");
+        assert_eq!(format_style_value(StyleKey::LineHeight as u16, UNIT_FR, 2.0), "2");
+        assert_eq!(format_style_value(StyleKey::LineHeight as u16, UNIT_POINT, 24.0), "24px");
         assert_eq!(format_style_value(1, 255, 2.0), "2?");
     }
 

@@ -1,6 +1,11 @@
 //! Sparse specified styles, computed styles (after CSS cascade + inheritance + direct inline wins),
 //! transforms, shadows, gradients, and applied host snapshots.
 
+pub use crate::transform::Transform2D;
+
+use crate::line_height::{
+    resolve_inline_or_inherited_line_height, NO_LINE_HEIGHT_FACTOR_BITS,
+};
 use crate::style_keys::{
     StyleKey, HANDLER_TOUCH_ACTION_NONE, HANDLER_TOUCH_ACTION_PAN_X,
     HANDLER_TOUCH_ACTION_PAN_Y, UNIT_AUTO, UNIT_DEG, UNIT_EM, UNIT_FR, UNIT_PERCENT, UNIT_POINT,
@@ -136,6 +141,8 @@ pub struct InheritedStyle {
     pub font_weight: u16,
     pub font_style: u8, // 0=normal, 1=italic
     pub line_height: f32, // 0.0 = normal
+    /// Unitless CSS `line-height` factor (`NO_LINE_HEIGHT_FACTOR_BITS` when `normal` or fixed length).
+    pub line_height_factor_bits: u32,
     pub letter_spacing: f32,
     pub text_align: u8,     // 0=left/start, 1=center, 2=right/end, 3=justify
     pub text_transform: u8, // 0=none, 1=upper, 2=lower, 3=capitalize
@@ -164,6 +171,7 @@ impl Default for InheritedStyle {
             font_weight: 400,
             font_style: 0,
             line_height: 0.0,
+            line_height_factor_bits: NO_LINE_HEIGHT_FACTOR_BITS,
             letter_spacing: 0.0,
             text_align: 0,
             text_transform: 0,
@@ -178,138 +186,6 @@ impl Default for InheritedStyle {
             text_wrap: 0,
             font_variant_numeric: 0,
             underline_offset_bits: f32::NAN.to_bits(),
-        }
-    }
-}
-
-/// 2D affine transform matrix `[a, b, c, d, tx, ty]` in logical pixels.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Transform2D {
-    pub a: f32,
-    pub b: f32,
-    pub c: f32,
-    pub d: f32,
-    pub tx: f32,
-    pub ty: f32,
-}
-
-impl Default for Transform2D {
-    fn default() -> Self {
-        Self::IDENTITY
-    }
-}
-
-impl Transform2D {
-    pub const IDENTITY: Self = Self {
-        a: 1.0,
-        b: 0.0,
-        c: 0.0,
-        d: 1.0,
-        tx: 0.0,
-        ty: 0.0,
-    };
-
-    pub fn is_identity(&self) -> bool {
-        (self.a - 1.0).abs() <= f32::EPSILON
-            && self.b.abs() <= f32::EPSILON
-            && self.c.abs() <= f32::EPSILON
-            && (self.d - 1.0).abs() <= f32::EPSILON
-            && self.tx.abs() <= f32::EPSILON
-            && self.ty.abs() <= f32::EPSILON
-    }
-
-    pub fn multiply(lhs: Self, rhs: Self) -> Self {
-        Self {
-            a: lhs.a * rhs.a + lhs.c * rhs.b,
-            b: lhs.b * rhs.a + lhs.d * rhs.b,
-            c: lhs.a * rhs.c + lhs.c * rhs.d,
-            d: lhs.b * rhs.c + lhs.d * rhs.d,
-            tx: lhs.a * rhs.tx + lhs.c * rhs.ty + lhs.tx,
-            ty: lhs.b * rhs.tx + lhs.d * rhs.ty + lhs.ty,
-        }
-    }
-
-    pub fn lerp(from: Self, to: Self, t: f32) -> Self {
-        Self {
-            a: from.a + (to.a - from.a) * t,
-            b: from.b + (to.b - from.b) * t,
-            c: from.c + (to.c - from.c) * t,
-            d: from.d + (to.d - from.d) * t,
-            tx: from.tx + (to.tx - from.tx) * t,
-            ty: from.ty + (to.ty - from.ty) * t,
-        }
-    }
-
-    /// Interpolate two 2D affine matrices by decomposing orthogonal scale + rotation + translation
-    /// so rotating elements preserve scale magnitude and take the shortest angular path.
-    /// Falls back to element-wise [`Self::lerp`] when skew or reflections/degeneracy are present.
-    pub fn interpolate_decomposed(from: Self, to: Self, t: f32) -> Self {
-        let dot_from = from.a * from.c + from.b * from.d;
-        let dot_to = to.a * to.c + to.b * to.d;
-        let det_from = from.a * from.d - from.b * from.c;
-        let det_to = to.a * to.d - to.b * to.c;
-        if dot_from.abs() <= 1e-4
-            && dot_to.abs() <= 1e-4
-            && det_from > 1e-6
-            && det_to > 1e-6
-        {
-            let tx = from.tx + (to.tx - from.tx) * t;
-            let ty = from.ty + (to.ty - from.ty) * t;
-            let sx_from = from.a.hypot(from.b);
-            let sy_from = from.c.hypot(from.d);
-            let sx_to = to.a.hypot(to.b);
-            let sy_to = to.c.hypot(to.d);
-            let rot_from = from.b.atan2(from.a);
-            let rot_to = to.b.atan2(to.a);
-            let mut drot = rot_to - rot_from;
-            if drot > std::f32::consts::PI {
-                drot -= std::f32::consts::TAU;
-            } else if drot <= -std::f32::consts::PI {
-                drot += std::f32::consts::TAU;
-            }
-            let sx = sx_from + (sx_to - sx_from) * t;
-            let sy = sy_from + (sy_to - sy_from) * t;
-            let rot = rot_from + drot * t;
-            let (sin, cos) = rot.sin_cos();
-            Self {
-                a: cos * sx,
-                b: sin * sx,
-                c: -sin * sy,
-                d: cos * sy,
-                tx,
-                ty,
-            }
-        } else {
-            Self::lerp(from, to, t)
-        }
-    }
-
-    pub fn compose(
-        tx: f32,
-        ty: f32,
-        sx: f32,
-        sy: f32,
-        rotate_rad: f32,
-        skew_x_rad: f32,
-        skew_y_rad: f32,
-    ) -> Self {
-        let cos = rotate_rad.cos();
-        let sin = rotate_rad.sin();
-        let tan_x = skew_x_rad.tan();
-        let tan_y = skew_y_rad.tan();
-        // R * Skew * Scale
-        let m00 = (cos - sin * tan_y) * sx;
-        let m10 = (sin + cos * tan_y) * sx;
-        let m01 = (cos * tan_x - sin) * sy;
-        let m11 = (sin * tan_x + cos) * sy;
-        Self {
-            a: m00,
-            b: m10,
-            c: m01,
-            d: m11,
-            tx,
-            ty,
         }
     }
 }
@@ -473,6 +349,26 @@ impl StyleComputed {
         viewport_h: f32,
         root_font_size: f32,
     ) -> Self {
+        Self::resolve_with_dpr(
+            tag,
+            spec,
+            parent_inherited,
+            viewport_w,
+            viewport_h,
+            root_font_size,
+            1.0,
+        )
+    }
+
+    pub fn resolve_with_dpr(
+        tag: Tag,
+        spec: &StyleSpecified,
+        parent_inherited: InheritedStyle,
+        viewport_w: f32,
+        viewport_h: f32,
+        root_font_size: f32,
+        dpr: f32,
+    ) -> Self {
         let defs = tag.defaults();
 
         let num_px = |k: StyleKey, font_size: f32| -> Option<f32> {
@@ -517,6 +413,17 @@ impl StyleComputed {
             font_size,
         };
 
+        let (line_height, line_height_factor_bits) = resolve_inline_or_inherited_line_height(
+            spec.get(StyleKey::LineHeight),
+            parent_inherited.line_height,
+            parent_inherited.line_height_factor_bits,
+            font_size,
+            root_font_size,
+            viewport_w,
+            viewport_h,
+            dpr,
+        );
+
         let inherited = InheritedStyle {
             direction: u8_val(StyleKey::Direction, parent_inherited.direction),
             color: color_val(StyleKey::Color, parent_inherited.color, parent_inherited.color),
@@ -529,7 +436,8 @@ impl StyleComputed {
                 StyleKey::FontStyle,
                 if defs.font_style_italic { 1 } else { parent_inherited.font_style },
             ),
-            line_height: num_px(StyleKey::LineHeight, font_size).unwrap_or(parent_inherited.line_height),
+            line_height,
+            line_height_factor_bits,
             letter_spacing: num_px(StyleKey::LetterSpacing, font_size)
                 .unwrap_or(parent_inherited.letter_spacing),
             text_align: u8_val(StyleKey::TextAlign, parent_inherited.text_align),

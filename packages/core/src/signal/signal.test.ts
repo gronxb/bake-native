@@ -19,8 +19,11 @@ import {
   TAG_NAMES,
   UNIT_AUTO,
   UNIT_DEG,
+  UNIT_EM,
+  UNIT_FR,
   UNIT_PERCENT,
   UNIT_POINT,
+  UNIT_REM,
   UNIT_VH,
   UNIT_VW,
   encodeExtraInlineCss,
@@ -3618,4 +3621,77 @@ test('signal-driver updates inline backgroundColor between concrete color and cu
 
   apply({ op: 'update', id: 1, props: { style: 'background-color: CURRENTCOLOR' } });
   assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.backgroundColor), { value: 0, unit: UNIT_AUTO });
+});
+
+test('encodePropsStyles encodes unitless inline lineHeight as UNIT_FR, normal as UNIT_AUTO, and lengths with their units', () => {
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: 1.5 } }).get(STYLE_KEY.lineHeight), {
+    value: 1.5,
+    unit: UNIT_FR,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: '1.5' } }).get(STYLE_KEY.lineHeight), {
+    value: 1.5,
+    unit: UNIT_FR,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: 0 } }).get(STYLE_KEY.lineHeight), {
+    value: 0,
+    unit: UNIT_FR,
+  });
+  assert.deepEqual(encodePropsStyles({ style: 'font-size: 16px; line-height: 1.5' }).get(STYLE_KEY.lineHeight), {
+    value: 1.5,
+    unit: UNIT_FR,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: 'normal' } }).get(STYLE_KEY.lineHeight), {
+    value: 0,
+    unit: UNIT_AUTO,
+  });
+  assert.deepEqual(encodePropsStyles({ style: 'line-height: NORMAL' }).get(STYLE_KEY.lineHeight), {
+    value: 0,
+    unit: UNIT_AUTO,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: '24px' } }).get(STYLE_KEY.lineHeight), {
+    value: 24,
+    unit: UNIT_POINT,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: '150%' } }).get(STYLE_KEY.lineHeight), {
+    value: 150,
+    unit: UNIT_PERCENT,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: '1.5em' } }).get(STYLE_KEY.lineHeight), {
+    value: 1.5,
+    unit: UNIT_EM,
+  });
+  assert.deepEqual(encodePropsStyles({ style: { lineHeight: '1.5rem' } }).get(STYLE_KEY.lineHeight), {
+    value: 1.5,
+    unit: UNIT_REM,
+  });
+
+  for (const raw of ['var(--lh)', 'calc(1.25 / 0.875)', '1.5 !important']) {
+    const s = { lineHeight: raw };
+    assert.equal(encodePropsStyles({ style: s }).has(STYLE_KEY.lineHeight), false);
+    assert.equal(encodeExtraInlineCss(s), `line-height:${raw};`);
+  }
+
+  for (const bad of [-1, '-1.5', '-10px', 'auto', '12pt']) {
+    assert.equal(encodePropsStyles({ style: { lineHeight: bad } }).has(STYLE_KEY.lineHeight), false);
+  }
+});
+
+test('signal-driver updates inline lineHeight across unitless multiplier, explicit px, and normal', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  const elementFn = (id) => ({ id });
+  const apply = (...commands) => session.applyBatch({ commands }, root, elementFn);
+
+  apply(
+    { op: 'create', id: 1, type: 'p', props: { style: { fontSize: 16, lineHeight: 1.5 } } },
+    { op: 'insert', id: 1, parent: null },
+  );
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.lineHeight), { value: 1.5, unit: UNIT_FR });
+
+  apply({ op: 'update', id: 1, props: { style: { fontSize: 16, lineHeight: '24px' } } });
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.lineHeight), { value: 24, unit: UNIT_POINT });
+
+  apply({ op: 'update', id: 1, props: { style: { fontSize: 16, lineHeight: 'normal' } } });
+  assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.lineHeight), { value: 0, unit: UNIT_AUTO });
 });

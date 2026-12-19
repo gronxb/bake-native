@@ -14,6 +14,9 @@ use super::convert::{
     resolve_border_radius, resolve_line_height, rgba_to_argb, transform_from_css_ops,
     white_space_to_u8,
 };
+use crate::line_height::{
+    encode_factor_bits, inline_entry_to_css_line_height, NO_LINE_HEIGHT_FACTOR_BITS,
+};
 use crate::sticky::{
     POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY,
 };
@@ -111,6 +114,10 @@ pub fn merge_css_and_inline(
 
     let font_size = css.font_size as f32;
     let line_height = resolve_line_height(css.line_height, css.font_size, dpr);
+    let line_height_factor_bits = match css.line_height {
+        CssLineHeight::Factor(f) => encode_factor_bits(f),
+        CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
+    };
 
     let text_align = match css.text_align {
         CssTextAlign::Start | CssTextAlign::Left => 0,
@@ -193,6 +200,7 @@ pub fn merge_css_and_inline(
         font_weight: css.font_weight.clamp(100, 900) as u16,
         font_style: if css.italic { 1 } else { 0 },
         line_height,
+        line_height_factor_bits,
         letter_spacing: css.letter_spacing as f32,
         text_align,
         text_transform,
@@ -530,7 +538,7 @@ pub fn merge_css_and_inline(
         } else {
             out.inherited.color
         };
-        let inline_resolved = StyleComputed::resolve(
+        let inline_resolved = StyleComputed::resolve_with_dpr(
             tag,
             inline,
             InheritedStyle {
@@ -540,15 +548,34 @@ pub fn merge_css_and_inline(
             viewport_w,
             viewport_h,
             root_font_size,
+            dpr,
         );
         apply_inline_overrides(&mut out, &inline_resolved, inline);
         if out.inherited.color != rgba_to_argb(css.color) {
             super::inherit::re_resolve_css_current_color(&mut out, css, inline);
         }
-        if inline.get(StyleKey::FontSize).is_some() && inline.get(StyleKey::LineHeight).is_none() {
+        // Resolve inline `lineHeight` (or recompute inherited CSS unitless `line-height` when
+        // inline `fontSize` changed) against the element's final computed `font_size` and `dpr`.
+        if let Some(lh_entry) = inline.get(StyleKey::LineHeight) {
+            if let Some(css_lh) = inline_entry_to_css_line_height(
+                lh_entry,
+                f64::from(out.inherited.font_size),
+                f64::from(root_font_size),
+                f64::from(viewport_w),
+                f64::from(viewport_h),
+            ) {
+                out.inherited.line_height =
+                    resolve_line_height(css_lh, f64::from(out.inherited.font_size), dpr);
+                out.inherited.line_height_factor_bits = match css_lh {
+                    CssLineHeight::Factor(f) => encode_factor_bits(f),
+                    CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
+                };
+            }
+        } else if inline.get(StyleKey::FontSize).is_some() {
             if let CssLineHeight::Factor(f) = css.line_height {
                 out.inherited.line_height =
                     resolve_line_height(CssLineHeight::Factor(f), f64::from(out.inherited.font_size), dpr);
+                out.inherited.line_height_factor_bits = encode_factor_bits(f);
             }
         }
     }
@@ -689,7 +716,7 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::FontSize => dst.inherited.font_size = src.inherited.font_size,
             StyleKey::FontWeight => dst.inherited.font_weight = src.inherited.font_weight,
             StyleKey::FontStyle => dst.inherited.font_style = src.inherited.font_style,
-            StyleKey::LineHeight => dst.inherited.line_height = src.inherited.line_height,
+            StyleKey::LineHeight => {}
             StyleKey::LetterSpacing => dst.inherited.letter_spacing = src.inherited.letter_spacing,
             StyleKey::TextAlign => dst.inherited.text_align = src.inherited.text_align,
             StyleKey::TextDecoration => dst.text_decoration = src.text_decoration,

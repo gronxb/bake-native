@@ -189,6 +189,13 @@ impl Doc {
                 "none".to_owned()
             }
             "font-size" => format_px(c.inherited.font_size),
+            "line-height" => {
+                if c.inherited.line_height > 0.0 {
+                    format_px(c.inherited.line_height)
+                } else {
+                    "normal".to_owned()
+                }
+            }
             "font-weight" => c.inherited.font_weight.to_string(),
             "font-family" => {
                 if let Some(css) = n.css_computed.as_deref() {

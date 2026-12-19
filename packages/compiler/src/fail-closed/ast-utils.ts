@@ -304,6 +304,14 @@ export function styleCss(node: any, resolve?: (expr: any) => any[]): string | nu
         continue;
       }
       let v = lit(p.value);
+      if (
+        v === undefined &&
+        p.value?.type === 'UnaryExpression' &&
+        (p.value.operator === '-' || p.value.operator === '+')
+      ) {
+        const arg = lit(p.value.argument);
+        if (typeof arg === 'number') v = p.value.operator === '-' ? -arg : +arg;
+      }
       if (typeof v === 'number') v = v === 0 || UNITLESS.has(name) ? String(v) : `${v}px`;
       decls.push(`${name}: ${typeof v === 'string' ? v : 'initial'}`);
     }

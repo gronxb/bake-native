@@ -265,13 +265,14 @@ impl Doc {
             let mut new_computed = if !use_css {
                 (*node).css_computed = None;
                 // Zero-CSS numeric fast path (RN & inline styles)
-                let mut resolved = StyleComputed::resolve(
+                let mut resolved = StyleComputed::resolve_with_dpr(
                     (*node).kind,
                     &(*node).style,
                     parent_inherited,
                     eff_w,
                     eff_h,
                     eff_root_font_size,
+                    self.dpr,
                 );
                 // When CSS stylesheets are active, the document root behaves as a standard block
                 // viewport container so page children (e.g. `<main class="app">`) are never
@@ -359,13 +360,14 @@ impl Doc {
                         self.dpr,
                     )
                 } else {
-                    StyleComputed::resolve(
+                    StyleComputed::resolve_with_dpr(
                         (*node).kind,
                         &(*node).style,
                         parent_inherited,
                         eff_w,
                         eff_h,
                         eff_root_font_size,
+                        self.dpr,
                     )
                 }
             };

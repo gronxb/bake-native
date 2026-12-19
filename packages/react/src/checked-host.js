@@ -13,6 +13,7 @@ import { checkElement, validateInlineCssVarValue, valueChecked } from '@bake-nat
 // Any property or value outside this table fails closed immediately.
 const CSS_LENGTH = /^(?:0|-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|%|rem|em|vw|vh))$/;
 const CSS_NONNEG_LENGTH = /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:px|%|rem|em|vw|vh))$/;
+const CSS_NONNEG_NUMBER = /^(?:\+?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?|-0(?:\.0+)?)$/i;
 const CSS_RATIO = /^(?:\d+(?:\.\d+)?)(?:\s*\/\s*\d+(?:\.\d+)?)?$/;
 const TRANSFORM_FN = String.raw`(?:(?:translate|scale)(?:[xyz]|3d)?|rotatez?)\([^()]*\)`;
 const CSS_TRANSFORM = new RegExp(String.raw`^\s*(?:none|${TRANSFORM_FN}(?:\s*${TRANSFORM_FN})*)\s*$`, 'i');
@@ -63,6 +64,12 @@ const INLINE_STYLE_RULES = {
     return Number.isFinite(n) && n >= 0 && n <= 1;
   },
   zIndex: (v) => v === 'auto' || Number.isSafeInteger(v) || (typeof v === 'string' && /^-?\d+$/.test(v)),
+  lineHeight: (v) => {
+    if (typeof v === 'number') return Number.isFinite(v) && v >= 0;
+    if (typeof v !== 'string') return false;
+    const s = v.trim().toLowerCase();
+    return s === 'normal' || CSS_NONNEG_NUMBER.test(s) || CSS_NONNEG_LENGTH.test(s);
+  },
   color: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),
   backgroundColor: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),
   borderColor: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),

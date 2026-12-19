@@ -15,6 +15,8 @@ function ContextEcho() {
 const CLAMP_PART_A = 'First sentence wraps across multiple lines ';
 const CLAMP_PART_B = 'inside the narrow container box so two-line clamping clearly truncates the overflow.';
 const CLAMP_SAMPLE = CLAMP_PART_A + CLAMP_PART_B;
+const LH_SAMPLE = 'Unitless inline line height wraps cleanly across multiple lines without overlapping.';
+const LH_INHERIT_SAMPLE = 'Larger child inherits factor';
 
 const MASK_CIRCLE_SVG =
   'url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2024%2024%27%3E%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%2710%27%20fill=%27black%27/%3E%3C/svg%3E")';
@@ -37,6 +39,7 @@ export default function App() {
   const [dynamicEnd, setDynamicEnd] = useState(true);
   const [showCurrentColor, setShowCurrentColor] = useState(false);
   const [ccEmerald, setCcEmerald] = useState(false);
+  const [showLineHeight, setShowLineHeight] = useState(false);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -177,6 +180,14 @@ export default function App() {
             }}
           >
             CurrentColor
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowLineHeight(true);
+            }}
+          >
+            Line-height
           </button>
         </div>
         {showKeepAll && (
@@ -347,6 +358,37 @@ export default function App() {
               Toggle currentColor
             </button>
             <span data-testid="currentcolor-status">{ccEmerald ? 'cc:emerald' : 'cc:rose'}</span>
+          </div>
+        )}
+        {showLineHeight && (
+          <div className="line-height-section">
+            <div className="lh-grid">
+              <p className="lh-box lh-p" data-testid="lh-unitless-num" style={{ fontSize: 16, lineHeight: 1.5 }}>
+                {LH_SAMPLE}
+              </p>
+              <p className="lh-box lh-p" data-testid="lh-unitless-str" style={{ fontSize: 16, lineHeight: '1.5' }}>
+                {LH_SAMPLE}
+              </p>
+              <p className="lh-box lh-p" data-testid="lh-explicit-px" style={{ fontSize: 16, lineHeight: '24px' }}>
+                {LH_SAMPLE}
+              </p>
+              <div className="lh-box" style={{ fontSize: 16, lineHeight: 1.5 }}>
+                <p className="lh-p" data-testid="lh-inherited-child" style={{ fontSize: 28 }}>
+                  {LH_INHERIT_SAMPLE}
+                </p>
+              </div>
+              <div className="lh-box" style={{ fontSize: 16, lineHeight: '24px' }}>
+                <p className="lh-p" data-testid="lh-fixed-child" style={{ fontSize: 28 }}>
+                  {LH_INHERIT_SAMPLE}
+                </p>
+              </div>
+              <div className="lh-box" style={{ fontSize: 16, lineHeight: '48px' }}>
+                <p className="lh-p" data-testid="lh-normal-child" style={{ lineHeight: 'normal' }}>
+                  Normal line
+                </p>
+              </div>
+            </div>
+            <span data-testid="lh-status">lh:ready</span>
           </div>
         )}
       </main>

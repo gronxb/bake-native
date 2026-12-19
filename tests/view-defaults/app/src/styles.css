@@ -16,7 +16,8 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
   from { opacity: 1; }
   to { opacity: 0; }
 }
-.fade-row { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fade-row { display: flex; flex-direction: row; align-items: center; gap: 4px; flex-wrap: wrap; }
+.fade-row button { font-size: 12px; padding: 2px 6px; }
 .fade-box { width: 40px; height: 24px; background-color: #16a34a; opacity: 1; }
 .fade-box.faded { animation: fadeOutBox 120ms linear forwards; }
 .fade-box.wider { width: 72px; }
@@ -64,3 +65,7 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
 .cc-rose { color: #e11d48; }
 .cc-emerald { color: #059669; }
 .cc-bg-override { background-color: #d97706; }
+.line-height-section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 48px; }
+.lh-grid { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+.lh-box { width: 160px; padding: 6px; background-color: #f3f4f6; }
+.lh-p { margin: 0; }

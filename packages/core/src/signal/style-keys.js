@@ -2,6 +2,7 @@ import { parseCssInlineString } from '../css-var-validation.js';
 import { getStyleOverlay } from '../direct-style.js';
 import { CSS_FN_RE, encodeExtraInlineCssWithDeps, styleKey } from './extra-css.js';
 import { COLOR_KEYS, encodeColorEntry, parseColor, tryParseColor } from './style-color.js';
+import { encodeLineHeightEntry } from './style-line-height.js';
 import { encodeTransform as encodeTransformEntries } from './style-transform.js';
 export { parseColor, parseCssInlineString, tryParseColor };
 import {
@@ -9,6 +10,7 @@ import {
   UNIT_AUTO,
   UNIT_DEG,
   UNIT_EM,
+  UNIT_FR,
   UNIT_PERCENT,
   UNIT_POINT,
   UNIT_RAD,
@@ -233,6 +235,17 @@ const EXTRA_CSS_DEPS = {
   tryParseColor,
 };
 
+const LINE_HEIGHT_UNITS = {
+  unitPoint: UNIT_POINT,
+  unitPercent: UNIT_PERCENT,
+  unitAuto: UNIT_AUTO,
+  unitFr: UNIT_FR,
+  unitVw: UNIT_VW,
+  unitVh: UNIT_VH,
+  unitEm: UNIT_EM,
+  unitRem: UNIT_REM,
+};
+
 /**
  * Extract inline CSS declarations that cannot be represented as a single numeric `(value, unit)`
  * style entry (e.g. `env(...)`, `var(...)`, `calc(...)`, `max(...)`, `min(...)`, `clamp(...)`,
@@ -274,6 +287,10 @@ function encodeSingleStyleProp(k, v) {
   if (k === 'fontWeight') {
     const w = typeof v === 'number' ? v : (FONT_WEIGHT_MAP[String(v).toLowerCase()] ?? parseInt(String(v), 10));
     return !Number.isNaN(w) ? { keyId: STYLE_KEY.fontWeight, value: w, unit: UNIT_POINT } : null;
+  }
+  if (k === 'lineHeight') {
+    const lh = encodeLineHeightEntry(v, LINE_HEIGHT_UNITS);
+    return lh !== null ? { keyId: STYLE_KEY.lineHeight, value: lh.value, unit: lh.unit } : null;
   }
   if (k === 'resizeMode') {
     const code = ENUM_TABLES.objectFit[String(v).toLowerCase()];
@@ -528,6 +545,11 @@ function encodePlainStyleObject(obj, map) {
     if (k === 'fontWeight') {
       const w = typeof v === 'number' ? v : (FONT_WEIGHT_MAP[String(v).toLowerCase()] ?? parseInt(String(v), 10));
       if (!Number.isNaN(w)) map.set(STYLE_KEY.fontWeight, { value: w, unit: UNIT_POINT });
+      continue;
+    }
+    if (k === 'lineHeight') {
+      const lh = encodeLineHeightEntry(v, LINE_HEIGHT_UNITS);
+      if (lh !== null) map.set(STYLE_KEY.lineHeight, lh);
       continue;
     }
 
