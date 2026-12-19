@@ -23,6 +23,9 @@ For every plain style, own fields win without mutation, except inline, block,
 inline-block and table displays must fail with a display diagnostic.
 For every selector, the UA rule contains exactly those three declarations,
 using .bn-view when omitted. React ships them at zero specificity.
+For every native and web View selector, only those declarations and an
+optional solid, zero-width border reset apply. For every outer Text selector,
+the sheet leaves shrink, minimum width and positioning at their CSS defaults.
 For every child tree, nonempty strings and finite numbers supply text in
 slot order. Arrays expose slots recursively and elements remain opaque.
 
@@ -204,9 +207,77 @@ oracleProperty<Style, ReturnType<typeof box>>({
   ],
 });
 
-// Also compare the shipped zero-specificity rule so edits to the CSS cannot drift.
+// Read every matching rule in the flat primitive sheet, including grouped
+// selectors. The virtual list's ::after has its own box and must stay separate.
 const sheet = readFileSync(new URL('../../react/src/primitives.css', import.meta.url), 'utf8');
-const rule = /:where\(\.bn-view\)\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? '';
+function shipped(css: string, selector: string) {
+  const pairs: string[][] = [];
+  let found = false;
+  for (const [, head, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    const group = /^:where\((.*)\)$/s.exec(head.trim());
+    const names = (group?.[1] ?? head)
+      .split(',')
+      .map((part) => part.trim().replace(/:not\(bake-text bake-text\)$/, ''));
+    if (!names.includes(selector)) continue;
+    found = true;
+    if (!group) pairs.push(['specificity', head.trim()]);
+    for (const part of body.split(';')) {
+      if (!part.trim()) continue;
+      const [name, value] = part
+        .trim()
+        .toLowerCase()
+        .split(/\s*:\s*/);
+      if ((name === 'border-style' && value === 'solid') || (name === 'border-width' && value === '0')) continue;
+      pairs.push([name, value]);
+    }
+  }
+  return found ? pairs : undefined;
+}
+
+const selectors = ['bake-container', '.bake-view', '.bn-view', 'bake-text', '.bake-text'];
+const sheetLaw = 'react-primitive-defaults';
+function layout(css: string, selector: string) {
+  const pairs = shipped(css, selector);
+  return selector.endsWith('text')
+    ? pairs?.filter(([name]) => ['flex-shrink', 'min-width', 'position'].includes(name))
+    : pairs?.sort();
+}
+oracleProperty<string, { layout: readonly (readonly string[])[] }>({
+  id: sheetLaw,
+  owns: ['packages/core/src/view-defaults.js#VIEW_UA_DECLARATIONS'],
+  law: {
+    statement:
+      'For every React View selector only the three UA declarations and optional border reset apply, and every outer Text leaves shrink, minimum width and position unset.',
+    authority: 'AGENTS.md, Single UA layout rule, and the React primitive defaults task (2026-12-19)',
+    limits: 'Flat primitive rules before author styles. Text typography and nested inline runs are outside this check.',
+  },
+  histories: { enumerated: selectors, states: selectors },
+  label: (selector) => selector,
+  reached: (selector) => [selector],
+  model: (selector) => ({ layout: selector.endsWith('text') ? [] : [...declarations].sort() }),
+  driver(selector, observe) {
+    observe(selector, layout(sheet, selector));
+    if (!selector.endsWith('text')) observe('ua', VIEW_UA_DECLARATIONS);
+  },
+  check(selector, trace, expected) {
+    const failure = differs(selector, sheetLaw, trace[0]?.value, expected.layout);
+    return failure ?? (selector.endsWith('text') ? pass : (differs('ua', sheetLaw, trace[1]?.value, ua) ?? pass));
+  },
+  calibrations: selectors.flatMap((selector) =>
+    [
+      'flex-shrink: 0',
+      'min-width: 0',
+      'position: relative',
+      ...(selector.endsWith('text') ? [] : ['align-content: flex-start', 'min-height: 0']),
+    ].map((declaration) => ({
+      name: selector + ' sets ' + declaration,
+      law: sheetLaw,
+      history: { enumerated: selector },
+      corrupt: corruptAt(selector, layout(sheet + '\n:where(' + selector + ') { ' + declaration + '; }', selector)),
+    })),
+  ),
+});
+
 const cssLaw = 'view-ua-css';
 oracleProperty({
   id: cssLaw,
@@ -238,13 +309,7 @@ oracleProperty({
   driver(selector, observe) {
     try {
       observe('css', formatViewUaCss(selector));
-      observe(
-        'shipped',
-        rule
-          .split(';')
-          .filter((part) => part.trim())
-          .map((part) => part.trim().split(/\s*:\s*/)),
-      );
+      observe('shipped', shipped(sheet, '.bn-view'));
     } catch (error) {
       observe('error', String(error));
     }

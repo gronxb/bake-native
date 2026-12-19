@@ -19,6 +19,7 @@ interface Compiler {
     options: Options,
   ): { action: 'pass' } | { action: 'allow-alias'; target: string } | ({ action: 'fail-closed' } & Finding);
   UNSUPPORTED_RN_PACKAGES: Record<string, string>;
+  RN_TIER1_EXPORTS: ReadonlySet<string>;
 }
 
 let compiler: Compiler | undefined;
@@ -85,6 +86,42 @@ function viteError(issue: Finding) {
   return { code: issue.code, message: `[${issue.code}] ${issue.message} ${issue.instead}` };
 }
 
+const compatId = '\0bake:react-native-compat';
+const primitives = ['View', 'Pressable', 'SafeAreaView', 'Text', 'Image'];
+
+function compatModule() {
+  const forwarded = [...loadCompiler().RN_TIER1_EXPORTS].filter((name) => !primitives.includes(name));
+  return `
+    import { createElement } from 'react';
+    import { RN_VIEW_COMPAT_DEFAULTS } from '@bake-native/core/host';
+    import * as renderer from '@bake-native/react';
+    export { ${forwarded.join(', ')} } from '@bake-native/react';
+
+    function prepend(style) {
+      return style ? [RN_VIEW_COMPAT_DEFAULTS, style] : RN_VIEW_COMPAT_DEFAULTS;
+    }
+
+    function withDefaults(props) {
+      const style = props.style;
+      return { ...props, style: typeof style === 'function' ? state => prepend(style(state)) : prepend(style) };
+    }
+
+    function wrap(Component) {
+      function Compat(props) {
+        return createElement(Component, withDefaults(props));
+      }
+      // Native JSX can call either helper directly. Both must resolve the style array.
+      if (Component.$$bakeHost) {
+        Compat.$$bakeHost = props => Component.$$bakeHost(withDefaults(props));
+        if (Component.$$bakeAsWritten) Compat.$$bakeAsWritten = Compat.$$bakeHost;
+      }
+      return Compat;
+    }
+
+    ${primitives.map((name) => `export const ${name} = /* @__PURE__ */ wrap(renderer.${name});`).join('\n')}
+  `;
+}
+
 export function rnCompatPlugin({ reactNativeCompat = false }: Partial<Options> = {}): Plugin {
   const options = { reactNativeCompat: reactNativeCompat === true };
   return {
@@ -94,10 +131,10 @@ export function rnCompatPlugin({ reactNativeCompat = false }: Partial<Options> =
       if (importer && dependency.test(importer)) return null;
       const decision = loadCompiler().classifyRnImport(source, [], options);
       if (decision.action === 'fail-closed') this.error(viteError(decision));
-      if (decision.action !== 'allow-alias') return null;
-      const resolved = await this.resolve(decision.target, importer, { skipSelf: true });
-      if (!resolved) this.error(`Cannot resolve ${decision.target} for react-native. Install ${decision.target}.`);
-      return resolved;
+      return decision.action === 'allow-alias' ? compatId : null;
+    },
+    load(id) {
+      return options.reactNativeCompat && id === compatId ? compatModule() : null;
     },
     transform(code, id) {
       const [issue] = checkRnCompatImports(code, id, options).diagnostics;

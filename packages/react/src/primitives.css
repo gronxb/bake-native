@@ -1,25 +1,12 @@
-/* The React Native defaults of View and Text, on every target: `bake build` adds this sheet before
-   the app's own CSS. On native targets a View is a bake-container and a Text a bake-text; on the
-   web they are a div with the class bake-view and a span with the class bake-text.
-
-   `:where()` gives these defaults no specificity, the place a browser's defaults have in the
-   cascade: any rule of the app that sets the same property wins, a class included, and so do the
-   element's own `style` and `!important`. A property nothing else sets keeps its default. A Text
-   inside a Text is an inline run and has no defaults of its own. A TextInput is an input or a
-   textarea with the class bake-textinput on the web: React Native sizes its box with its border
-   and padding (height: 36 is 36 tall) and gives it no margin, padding or border of its own, where
-   a browser's input has its own. */
-/* Keep the standard View rule in sync with VIEW_UA_DECLARATIONS. */
-:where(.bn-view) {
+/* Bake loads these zero-specificity defaults before app CSS. Keep View layout in
+   sync with VIEW_UA_DECLARATIONS. The react-native alias supplies its own styles. */
+:where(bake-container, .bake-view, .bn-view) {
   display: flex; flex-direction: column; box-sizing: border-box;
-}
-:where(bake-container, .bake-view) {
-  box-sizing: border-box; display: flex; flex-direction: column; flex-shrink: 0;
-  align-content: flex-start; position: relative; min-height: 0; min-width: 0;
   border-style: solid; border-width: 0;
 }
+/* A Text inside a Text is an inline run with no defaults of its own. */
 :where(bake-text:not(bake-text bake-text), .bake-text) {
-  display: block; box-sizing: border-box; flex-shrink: 0; min-width: 0; position: relative;
+  display: block; box-sizing: border-box;
   font-family: system-ui; font-size: 0.875rem; white-space: pre-wrap; border-width: 0; border-style: solid;
 }
 :where(bake-textinput, .bake-textinput) {

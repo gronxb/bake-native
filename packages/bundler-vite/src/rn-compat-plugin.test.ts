@@ -81,9 +81,6 @@ describe('rnCompatPlugin', () => {
     error(issue: { message: string }): never {
       throw new Error(issue.message);
     },
-    async resolve(source: string, importer: string, options: unknown) {
-      return { source, importer, options };
-    },
   } as unknown as Rolldown.TransformPluginContext;
   function hooks(options?: { reactNativeCompat: boolean }) {
     const { resolveId, transform } = rnCompatPlugin(options);
@@ -94,14 +91,10 @@ describe('rnCompatPlugin', () => {
       transform: (code: string, file: string) => transform.call(context, code, file, { moduleType: 'js' }),
     };
   }
-  test('only redirects the bare package, through the rest of the Vite resolver', async () => {
+  test('only redirects the bare package to the compatibility module', async () => {
     const plugin = hooks(enabled);
     assert.equal(plugin.transform(tier1, id), null);
-    assert.deepEqual(await plugin.resolveId('react-native', id), {
-      source: '@bake-native/react',
-      importer: id,
-      options: { skipSelf: true },
-    });
+    assert.equal(await plugin.resolveId('react-native', id), '\0bake:react-native-compat');
     for (const name of ['@bake-native/react', 'react', './react-native', 'react-native-other']) {
       assert.equal(await plugin.resolveId(name, id), null);
     }
@@ -140,36 +133,67 @@ describe('rnCompatPlugin', () => {
   });
 });
 
+async function build(code: string, options = {}) {
+  const { defineConfig } = await import(new URL('../../cli/src/config.ts', import.meta.url).href);
+  const vite = { define: { __BAKE_TARGET__: '"android"', 'process.env.NODE_ENV': '"production"' } };
+  const config = defineConfig({ vite, ...options });
+  assert.deepEqual(config.vite.define, vite.define);
+  const tools = await createViteTools(config.vite);
+  const [result] = await tools.build({
+    logLevel: 'silent',
+    plugins: [
+      {
+        name: 'fixture',
+        enforce: 'pre',
+        resolveId(source) {
+          if (source.endsWith('entry.ts')) return 'entry.ts';
+        },
+        load(source) {
+          if (source === 'entry.ts') return code;
+        },
+      },
+    ],
+    build: { write: false, lib: { entry: 'entry.ts', formats: ['es'] } },
+  });
+  return import('data:text/javascript;base64,' + Buffer.from(result.output[0].code).toString('base64'));
+}
+
 test('defineConfig forwards the policy to Vite before tree shaking and preserves user options', async () => {
   const { defineConfig } = await import(new URL('../../cli/src/config.ts', import.meta.url).href);
-  const vite = { define: { APP_NAME: '"example"' } };
   assert.throws(() => defineConfig({ reactNativeCompat: 'false' }), /must be a boolean/);
-  async function build(code: string, options = {}) {
-    const config = defineConfig({ vite, ...options });
-    assert.deepEqual(config.vite.define, vite.define);
-    const tools = await createViteTools(config.vite);
-    return tools.build({
-      logLevel: 'silent',
-      plugins: [
-        {
-          name: 'fixture',
-          enforce: 'pre',
-          resolveId(source) {
-            if (source.endsWith('entry.ts')) return 'entry.ts';
-            if (source === '@bake-native/react') return '\0renderer';
-          },
-          load(source) {
-            if (source === 'entry.ts') return code;
-            if (source === '\0renderer') return 'export const View = "renderer-view";';
-          },
-        },
-      ],
-      build: { write: false, lib: { entry: 'entry.ts', formats: ['es'] } },
-    });
-  }
-  const code = "export { View } from 'react-native';";
-  const result = await build(code, enabled);
-  assert.match(result[0].output[0].code, /renderer-view/);
-  await assert.rejects(build(code), /rn-compat-disabled/);
+  await assert.rejects(build("export { View } from 'react-native';"), /rn-compat-disabled/);
   await assert.rejects(build("import { UIManager } from 'react-native';", enabled), /rn-compat-unsupported-symbol/);
+});
+
+test('only the react-native alias supplies author styles to components and native JSX host calls', async () => {
+  const app = await build(
+    `
+    export { View as Direct, StyleSheet as DirectSheet } from '@bake-native/react';
+    export { View, Text, Image, SafeAreaView, Pressable, StyleSheet } from 'react-native';
+  `,
+    enabled,
+  );
+  const defaults = { flexShrink: 0, minWidth: 0, minHeight: 0, position: 'relative', alignContent: 'flex-start' };
+  assert.equal(app.StyleSheet, app.DirectSheet);
+  assert.equal(app.Direct({}).props.style, undefined);
+  assert.equal(app.Direct.$$bakeAsWritten({}).style, undefined);
+  for (const Component of [app.View, app.Text, app.Image, app.SafeAreaView, app.Pressable]) {
+    const props = Component === app.Image ? { source: { uri: 'image.png' } } : {};
+    const element = Component(props);
+    assert.deepEqual(element.props.style, defaults);
+    const host = Component.$$bakeHost(props);
+    for (const [key, value] of Object.entries(defaults)) assert.equal(host.style[key], value);
+    assert.equal(Component.$$bakeHost({ ...props, style: { flexShrink: 1 } }).style.flexShrink, 1);
+  }
+  const style = [{ flexShrink: 1 }, [false, { minWidth: 12 }]];
+  const view = app.View({ style, children: 'hello' });
+  assert.equal(view.type, app.Direct);
+  assert.deepEqual(view.props.style, [defaults, style]);
+  assert.deepEqual(view.type(view.props).props.style, { ...defaults, flexShrink: 1, minWidth: 12 });
+  for (const Component of [app.View, app.Text]) {
+    assert.deepEqual(Component.$$bakeAsWritten({ style: { flexShrink: 1 } }).style, { ...defaults, flexShrink: 1 });
+  }
+  const button = app.Pressable({ style: ({ pressed }: { pressed: boolean }) => pressed && { minHeight: 32 } });
+  assert.deepEqual(button.props.style({ pressed: false }), defaults);
+  assert.deepEqual(button.props.style({ pressed: true }), [defaults, { minHeight: 32 }]);
 });

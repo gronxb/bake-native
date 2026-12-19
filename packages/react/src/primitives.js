@@ -11,11 +11,6 @@ const box = {
   boxSizing: 'border-box',
   display: 'flex',
   flexDirection: 'column',
-  flexShrink: 0,
-  alignContent: 'flex-start',
-  position: 'relative',
-  minHeight: 0,
-  minWidth: 0,
   borderStyle: 'solid',
   borderWidth: 0,
 };
