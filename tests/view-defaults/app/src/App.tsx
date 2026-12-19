@@ -42,6 +42,8 @@ export default function App() {
   const [showLineHeight, setShowLineHeight] = useState(false);
   const [showLogical, setShowLogical] = useState(false);
   const [logicalWide, setLogicalWide] = useState(true);
+  const [showGradBgSize, setShowGradBgSize] = useState(false);
+  const [gradBottom, setGradBottom] = useState(false);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -198,6 +200,14 @@ export default function App() {
             }}
           >
             Logical props
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowGradBgSize(true);
+            }}
+          >
+            Gradient size
           </button>
         </div>
         {showKeepAll && (
@@ -472,6 +482,38 @@ export default function App() {
               Toggle logical
             </button>
             <span data-testid="lp-status">{logicalWide ? 'lp:wide' : 'lp:narrow'}</span>
+          </div>
+        )}
+        {showGradBgSize && (
+          <div className="grad-size-section">
+            <div className="grad-size-grid">
+              <div className="grad-box grad-top-4px" data-testid="grad-size-top" />
+              <div className="grad-box grad-bottom-4px" data-testid="grad-size-bottom" />
+              <div
+                className="grad-box"
+                data-testid="grad-size-center-tile"
+                style={{
+                  backgroundColor: '#f1f5f9',
+                  backgroundImage: 'linear-gradient(90deg, #16a34a, #16a34a)',
+                  backgroundSize: '26px 16px',
+                  backgroundPosition: 'center',
+                  backgroundRepeat: 'no-repeat',
+                }}
+              />
+              <div
+                className={`grad-box ${gradBottom ? 'grad-bottom-4px' : 'grad-top-4px'}`}
+                data-testid="grad-size-dynamic"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setGradBottom((v) => !v);
+              }}
+            >
+              Toggle grad pos
+            </button>
+            <span data-testid="grad-size-status">{gradBottom ? 'grad:bottom' : 'grad:top'}</span>
           </div>
         )}
       </main>

@@ -425,4 +425,91 @@ mod tests {
         assert!((c.b - 1.0).abs() < 1e-6);
         assert!((c.a - (128.0 / 255.0)).abs() < 1e-6);
     }
+
+    #[test]
+    fn sized_axis_aligned_gradient_routes_to_apple_effects_without_native_gradient_layer() {
+        use crate::apple_extras::{bake_apple_doc_release_extras, bake_apple_doc_sync_css_extras};
+        use bake_core::doc::HostCallbacks;
+        use bake_core::tags::Tag;
+
+        unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
+            Box::into_raw(Box::new(1u8)) as *mut c_void
+        }
+        unsafe extern "C" fn release_view(_ctx: *mut c_void, view: *mut c_void) {
+            if !view.is_null() {
+                drop(Box::from_raw(view as *mut u8));
+            }
+        }
+        #[derive(Default)]
+        struct Seen {
+            calls: usize,
+            w: u32,
+            h: u32,
+            rgba: Vec<u8>,
+        }
+        unsafe extern "C" fn on_fx(
+            ctx: *mut c_void,
+            _view: *mut c_void,
+            _pl: f32,
+            _pt: f32,
+            _pr: f32,
+            _pb: f32,
+            w: u32,
+            h: u32,
+            rgba: *const u8,
+            rgba_len: usize,
+            _suppress: u8,
+        ) {
+            let seen = &mut *(ctx as *mut Seen);
+            seen.calls += 1;
+            seen.w = w;
+            seen.h = h;
+            seen.rgba = std::slice::from_raw_parts(rgba, rgba_len).to_vec();
+        }
+
+        let mut host = HostCallbacks::default();
+        host.create_view = Some(create_view);
+        host.release_view = Some(release_view);
+        let root_sentinel = Box::into_raw(Box::new(0u8)) as *mut c_void;
+        let mut doc = Doc::new(host, root_sentinel);
+        unsafe {
+            doc.load_stylesheet(
+                ".strip { width: 100px; height: 40px; background-color: #f1f5f9; \
+                 background-image: linear-gradient(90deg, #ff0000, #0000ff); \
+                 background-size: 100% 4px; background-position: top; background-repeat: no-repeat; }",
+            );
+            let node = doc.create_node(Tag::Div);
+            doc.set_class_list(node, "strip");
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            doc.commit(390.0, 844.0);
+
+            // Fast-path GradientSpec must be inactive so UIKit never paints a full-box CAGradientLayer.
+            assert_eq!((*node).computed.gradient.stop_count, 0);
+
+            let mut seen = Seen::default();
+            let doc_ptr: *const Doc = &*doc;
+            bake_apple_doc_sync_css_extras(
+                doc_ptr,
+                (&mut seen as *mut Seen) as *mut c_void,
+                1.0,
+                Some(on_fx),
+                None,
+                None,
+            );
+            assert_eq!(seen.calls, 1);
+            assert_eq!((seen.w, seen.h), (100, 40));
+            let px = |x: u32, y: u32| -> [u8; 4] {
+                let i = ((y * seen.w + x) * 4) as usize;
+                [seen.rgba[i], seen.rgba[i + 1], seen.rgba[i + 2], seen.rgba[i + 3]]
+            };
+            assert!(px(1, 2)[0] > 230 && px(1, 2)[2] < 25);
+            assert!(px(98, 2)[2] > 230 && px(98, 2)[0] < 25);
+            assert_eq!(px(50, 10), [0xF1, 0xF5, 0xF9, 0xFF]);
+            assert_eq!(px(50, 35), [0xF1, 0xF5, 0xF9, 0xFF]);
+
+            bake_apple_doc_release_extras(doc_ptr);
+            drop(doc);
+            drop(Box::from_raw(root_sentinel as *mut u8));
+        }
+    }
 }

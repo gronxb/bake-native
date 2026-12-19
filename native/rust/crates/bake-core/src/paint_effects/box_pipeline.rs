@@ -104,19 +104,17 @@ pub(crate) fn raster_box_effects_premul_rgba_inner(
     }
     let mut rgba = canvas.finish().data;
     if has_grad {
-        let (bx, by, br, bb) = bg_shape.rect;
-        let bg_w = (br - bx).max(0.0);
-        let bg_h = (bb - by).max(0.0);
+        let (ix, iy, ir, ib) = inner.rect;
         composite_gradient_into(
             &mut rgba,
             cw,
             ch,
             &spec.css_background,
-            ol + bx,
-            ot + by,
-            bg_w,
-            bg_h,
-            &RoundedRect::new(ol + bx, ot + by, bg_w, bg_h, bg_shape.radii),
+            spec.bg_argb,
+            ox_px,
+            oy_px,
+            (ix, iy, (ir - ix).max(0.0), (ib - iy).max(0.0)),
+            &bg_shape,
             scale,
         );
     }

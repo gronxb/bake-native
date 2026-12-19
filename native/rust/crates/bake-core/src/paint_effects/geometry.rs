@@ -26,9 +26,34 @@ pub fn has_box_effects(fx: &EffectsStyle, border_is_ring: bool) -> bool {
     has_outline || has_filter || has_shadow
 }
 
+/// True when `bg` declares a non-default `background-size`, `background-position` (pixel/calc
+/// offset), or `background-repeat` (`no-repeat` / `repeat-x` / `repeat-y`) that full-box native
+/// linear-gradient fast paths (`CAGradientLayer`, Android `LinearGradient`, GPUI
+/// `linear_gradient`) cannot represent.
+pub fn has_custom_gradient_layout(bg: &BackgroundStyle) -> bool {
+    let non_default_size = match bg.background_size {
+        bake_css::CssBackgroundSize::Cover | bake_css::CssBackgroundSize::Contain => false,
+        bake_css::CssBackgroundSize::Explicit(w, h) => {
+            !matches!(w, bake_css::Length::Auto | bake_css::Length::None)
+                || !matches!(h, bake_css::Length::Auto | bake_css::Length::None)
+        }
+    };
+    let is_zero_or_pct = |l: bake_css::Length| {
+        matches!(
+            l,
+            bake_css::Length::Percent(_) | bake_css::Length::Auto | bake_css::Length::None
+        ) || matches!(l, bake_css::Length::Px(v) if v == 0.0)
+    };
+    let non_zero_pos =
+        !is_zero_or_pct(bg.background_position.x) || !is_zero_or_pct(bg.background_position.y);
+    let non_default_repeat = !bg.background_repeat.x || !bg.background_repeat.y;
+    non_default_size || non_zero_pos || non_default_repeat
+}
+
 /// True when a native host that already handles simple axis-aligned solid/linear fills should
 /// route this box through `raster_box_effects_premul_rgba` (any box effect, radial/conic
-/// gradient, >4-stop linear gradient, diagonal linear gradient, or alpha-interpolated gradient).
+/// gradient, sized/positioned/non-repeating gradient, >4-stop linear gradient, diagonal linear
+/// gradient, or alpha-interpolated gradient).
 pub fn needs_effects_or_complex_gradient(
     bg: &BackgroundStyle,
     fx: &EffectsStyle,
@@ -38,7 +63,8 @@ pub fn needs_effects_or_complex_gradient(
         || bg.background_radial.is_some()
         || bg.background_conic.is_some()
         || bg.background_gradient.as_ref().is_some_and(|g| {
-            g.stops.len() > 4
+            has_custom_gradient_layout(bg)
+                || g.stops.len() > 4
                 || g.stops.iter().any(|s| s.color.a < 0.999)
                 || match g.direction {
                     bake_css::GradientDirection::Corner { .. } => true,

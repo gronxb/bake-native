@@ -12,6 +12,8 @@ mod box_pipeline;
 mod filters;
 mod geometry;
 mod gradient;
+#[cfg(test)]
+mod gradient_tests;
 mod mask;
 mod mask_composite;
 mod outline;
@@ -22,10 +24,13 @@ pub use box_pipeline::{
 };
 pub use filters::{apply_color_filter, blur_premul_rgba, blur_premul_rgba_mirror};
 pub use geometry::{
-    effects_outsets, effects_outsets_for_spec, has_box_effects,
+    effects_outsets, effects_outsets_for_spec, has_box_effects, has_custom_gradient_layout,
     needs_effects_or_complex_gradient, needs_gradient_image,
 };
-pub use gradient::raster_gradient_straight_rgba;
+pub use gradient::{
+    GradientTileLayout, compute_gradient_tile_layout, raster_gradient_layer_straight_rgba,
+    raster_gradient_straight_rgba,
+};
 pub use mask::{
     MAX_MASK_BITMAP_DIM, MaskSpec, MaskTileLayout, bg_gradient_fingerprint,
     compute_mask_tile_layout, extract_mask_spec, mask_alpha_from_straight_rgba,

@@ -108,14 +108,30 @@ pub fn mask_gradient_fingerprint(mask: &CssMaskStyle) -> u64 {
     )
 }
 
-/// Content fingerprint of a box's background gradient including resolved stop colors.
+/// Content fingerprint of a box's background gradient including resolved stop colors and
+/// `background-size`, `background-position`, and `background-repeat`.
 pub fn bg_gradient_fingerprint(bg: &BackgroundStyle) -> u64 {
+    let mut h = DefaultHasher::new();
     hash_any_gradient(
         bg.background_image.as_deref(),
         bg.background_gradient.as_ref(),
         bg.background_radial.as_ref(),
         bg.background_conic.as_ref(),
     )
+    .hash(&mut h);
+    match bg.background_size {
+        CssBackgroundSize::Cover => 0u8.hash(&mut h),
+        CssBackgroundSize::Contain => 1u8.hash(&mut h),
+        CssBackgroundSize::Explicit(w, ht) => {
+            2u8.hash(&mut h);
+            hash_length(w, &mut h);
+            hash_length(ht, &mut h);
+        }
+    }
+    hash_length(bg.background_position.x, &mut h);
+    hash_length(bg.background_position.y, &mut h);
+    bg.background_repeat.hash(&mut h);
+    h.finish()
 }
 
 use crate::style::AppliedBgImageSpec;

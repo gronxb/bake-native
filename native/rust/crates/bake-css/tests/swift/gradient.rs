@@ -77,3 +77,18 @@ fn encodes_deterministically() {
     }
     assert_eq!(seen.len(), 1);
 }
+
+#[test]
+fn background_shorthand_with_gradient_size_position_and_repeat() {
+    let css = "div { background: linear-gradient(90deg, #ef4444, #3b82f6) bottom / 100% 4px no-repeat #f1f5f9 }";
+    assert!(lint(css).is_empty(), "expected shorthand to pass lint: {:?}", lint(css));
+    let st = style(css, n("div"));
+    assert!(st.bg.background_gradient.is_some());
+    assert_eq!(st.bg.background_size, CssBackgroundSize::Explicit(pct(100.0), px(4.0)));
+    assert_eq!(st.bg.background_position, CssImagePosition { x: pct(50.0), y: pct(100.0) });
+    assert_eq!(st.bg.background_repeat, CssBackgroundRepeat { x: false, y: false });
+    assert!(st.background_color.is_some());
+
+    // Unsupported attachment keyword in shorthand still fails closed in lint.
+    assert!(!lint(".a { background: linear-gradient(red, blue) fixed no-repeat }").is_empty());
+}

@@ -615,15 +615,21 @@ pub(super) fn paint_box_surface(
 
     // 2b. CSS background-image
     if gradient_image {
-        let (grad_bounds, grad_radii) = if let Some(([t, r, b, l], radii)) = padding_box {
+        let (grad_bounds, grad_radii, origin_insets) = if let Some(([t, r, b, l], radii)) = padding_box {
             let w = (f32::from(bounds.size.width) - l - r).max(0.0);
             let h = (f32::from(bounds.size.height) - t - b).max(0.0);
             (
                 Bounds::new(bounds.origin + point(px(l), px(t)), size(px(w), px(h))),
                 radii.map(|[x, y]| x.min(y)),
+                [0.0; 4],
             )
         } else {
-            (bounds, clamped_r)
+            let insets = if has_border && !rec.border_is_ring {
+                rec.border_widths
+            } else {
+                [0.0; 4]
+            };
+            (bounds, clamped_r, insets)
         };
         let image = svg_cache
             .borrow_mut()
@@ -632,6 +638,7 @@ pub(super) fn paint_box_surface(
                 crate::decorations::Decoration::Gradient {
                     bg: rec.css_background.clone(),
                     radii: grad_radii,
+                    origin_insets,
                     background: rec.bg_argb,
                 },
                 grad_bounds.size.width.into(),

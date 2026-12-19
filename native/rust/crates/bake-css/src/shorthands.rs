@@ -195,14 +195,15 @@ pub(crate) fn longhands(name: &str) -> Option<&'static [Prop]> {
     longhands_entry(name).map(|(_, l)| l)
 }
 
-/// The `<position> [/ <bg-size>]`, repeat and `<box>` words of one `background` layer (images
-/// and colors skipped). None for words the engine does not know (attachment).
-fn background_layer_parts(layer: &str) -> Option<(String, String, String, Vec<String>)> {
+/// The `<position> [/ <bg-size>]`, repeat, `<box>` words, and whether any unknown word
+/// (e.g. `fixed`/`local` attachment) appeared in one `background` layer.
+fn background_layer_parts(layer: &str) -> Option<(String, String, String, Vec<String>, bool)> {
     let mut boxes: Vec<String> = Vec::new();
     let mut pos: Vec<String> = Vec::new();
     let mut size: Vec<String> = Vec::new();
     let mut repeat: Vec<String> = Vec::new();
     let mut after_slash = false;
+    let mut has_unknown = false;
     for tok in text::components_ex(layer, true) {
         let lt = text::lower(&tok);
         if lt == "/" {
@@ -240,12 +241,14 @@ fn background_layer_parts(layer: &str) -> Option<(String, String, String, Vec<St
         }
         // Colors, and words native does not draw (attachment), which the cascade has always
         // skipped here.
-        let _ = colors::parse(&tok);
+        if colors::parse(&tok).is_none() {
+            has_unknown = true;
+        }
     }
     if after_slash && size.is_empty() {
         return None;
     }
-    Some((pos.join(" "), repeat.join(" "), size.join(" "), boxes))
+    Some((pos.join(" "), repeat.join(" "), size.join(" "), boxes, has_unknown))
 }
 
 fn zip(longs: &[Prop], vals: Vec<String>) -> Vec<(Prop, String)> {
@@ -403,25 +406,15 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(Prop, String)>> {
                     }
                 }
             }
-            let image = if !has_image {
-                "none".to_owned()
-            } else if images.iter().any(|t| text::lower(t).starts_with("url(")) {
-                images.join(", ")
-            } else {
-                value.to_owned()
-            };
-            // Position / size / repeat of a single layer (several layers keep their
-            // initial values: the lint rejects them, `css-background-layers`).
-            // Only a layer that draws an image there (a `url()`) or names them sets them: a color
-            // or gradient shorthand leaves them out (they do not change what native draws, and
-            // the snapshot styles keep their bytes).
             let (mut position, mut size, mut repeat) = ("0% 0%".to_owned(), "auto".to_owned(), "repeat".to_owned());
             let mut explicit = images.iter().any(|t| text::lower(t).starts_with("url("));
+            let mut has_unknown = false;
             // `background-clip`: the layer's second `<box>`, or its only one (which sets the
             // origin too); a shorthand without one resets it to border-box.
             let mut clip = "border-box".to_owned();
             if layers.len() == 1 {
-                let (pos, rep, sz, boxes) = background_layer_parts(&layers[0])?;
+                let (pos, rep, sz, boxes, unknown) = background_layer_parts(&layers[0])?;
+                has_unknown = unknown;
                 if boxes.len() > 2 {
                     return None;
                 }
@@ -439,6 +432,15 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(Prop, String)>> {
                     repeat = rep;
                 }
             }
+            let image = if !has_image {
+                "none".to_owned()
+            } else if images.iter().any(|t| text::lower(t).starts_with("url("))
+                || (explicit && layers.len() == 1 && images.len() == 1 && !has_unknown)
+            {
+                images.join(", ")
+            } else {
+                value.to_owned()
+            };
             let mut out = zip(&longs[..2], vec![color, image]);
             if explicit {
                 out.extend(zip(&longs[2..5], vec![position, size, repeat]));

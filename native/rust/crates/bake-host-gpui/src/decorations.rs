@@ -9,6 +9,7 @@ pub(crate) enum Decoration {
     Gradient {
         bg: Rare<BackgroundStyle>,
         radii: [f32; 4],
+        origin_insets: [f32; 4],
         background: u32,
     },
     Rounded {
@@ -29,9 +30,10 @@ impl Decoration {
             Self::Gradient {
                 bg,
                 radii,
+                origin_insets,
                 background,
             } => {
-                let mut img = crate::gradients::raster(bg, w, h, scale);
+                let mut img = crate::gradients::raster_with_insets(bg, w, h, scale, *origin_insets);
                 let bg_a = ((background >> 24) & 0xFF) as u32;
                 if bg_a > 0 {
                     let bg_r = ((background >> 16) & 0xFF) as u32;
@@ -272,11 +274,54 @@ mod tests {
                 bake_css::GradientStop { color: bake_css::Rgba::WHITE, position: None },
             ],
         });
-        let grad = Decoration::Gradient { bg, radii: [10.0; 4], background: 0 };
+        let grad = Decoration::Gradient { bg, radii: [10.0; 4], origin_insets: [0.0; 4], background: 0 };
         let image = grad.raster(32, 32, 1.0).unwrap();
         assert_eq!(image.get_pixel(0, 0)[3], 0);
         assert_eq!(image.get_pixel(31, 0)[3], 0);
         assert_eq!(image.get_pixel(16, 16)[3], 255);
+    }
+
+    #[test]
+    fn sized_bottom_gradient_decoration_paints_only_4px_strip_over_background_color() {
+        let mut bg = Rare::<BackgroundStyle>::new();
+        {
+            let w = bg.write();
+            w.background_gradient = Some(bake_css::LinearGradient {
+                direction: bake_css::GradientDirection::Angle(90.0),
+                stops: vec![
+                    bake_css::GradientStop {
+                        color: bake_css::Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
+                        position: None,
+                    },
+                    bake_css::GradientStop {
+                        color: bake_css::Rgba { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
+                        position: None,
+                    },
+                ],
+            });
+            w.background_size =
+                bake_css::CssBackgroundSize::Explicit(bake_css::Length::Percent(100.0), bake_css::Length::Px(4.0));
+            w.background_position = bake_css::CssImagePosition {
+                x: bake_css::Length::Percent(0.0),
+                y: bake_css::Length::Percent(100.0),
+            };
+            w.background_repeat = bake_css::CssBackgroundRepeat { x: false, y: false };
+        }
+        let grad = Decoration::Gradient {
+            bg,
+            radii: [0.0; 4],
+            origin_insets: [0.0; 4],
+            background: 0xFFF1_F5F9,
+        };
+        let image = grad.raster(80, 40, 1.0).unwrap();
+        // Straight BGRA8: #f1f5f9 => [0xF9, 0xF5, 0xF1, 0xFF].
+        assert_eq!(image.get_pixel(40, 10).0, [0xF9, 0xF5, 0xF1, 0xFF]);
+        assert_eq!(image.get_pixel(40, 35).0, [0xF9, 0xF5, 0xF1, 0xFF]);
+        // Bottom 4px band (y=36..40): left is red (B<25, R>230), right is blue (B>230, R<25).
+        let bl = image.get_pixel(1, 38).0;
+        let br = image.get_pixel(78, 38).0;
+        assert!(bl[2] > 230 && bl[0] < 25 && bl[3] == 255, "expected red at bottom-left, got {bl:?}");
+        assert!(br[0] > 230 && br[2] < 25 && br[3] == 255, "expected blue at bottom-right, got {br:?}");
     }
 
     #[test]

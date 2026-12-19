@@ -1,79 +1,45 @@
-//! CSS gradients GPUI's two-stop linear fill cannot represent.
-use bake_css::{BackgroundStyle, LinearGradient, Rgba};
+//! Thin GPUI BGRA8 adapter over `bake_core::paint_effects`'s shared CSS gradient rasterizer.
+use bake_css::BackgroundStyle;
 
 pub(crate) fn needs_image(bg: &BackgroundStyle) -> bool {
-    bg.background_radial.is_some()
-        || bg.background_conic.is_some()
-        || bg.background_gradient.is_some()
+    bake_core::paint_effects::needs_gradient_image(bg)
 }
 
-// Interpolate in premultiplied sRGB, then give GPUI straight BGRA like the image decoder.
-fn color(stops: &[(Rgba, f64)], t: f64) -> image::Rgba<u8> {
-    let i = stops.partition_point(|(_, p)| *p <= t);
-    let (a, start) = stops[i.saturating_sub(1)];
-    let (b, end) = stops[i.min(stops.len() - 1)];
-    let u = if end > start {
-        (t - start) / (end - start)
-    } else {
-        0.0
-    };
-    let (x, y) = (a.a * (1.0 - u), b.a * u);
-    let alpha = x + y;
-    if alpha == 0.0 {
-        return image::Rgba([0; 4]);
-    }
-    let channel = |l, r| ((l * x + r * y) * 255.0 / alpha + 0.5) as u8;
-    image::Rgba([
-        channel(a.b, b.b),
-        channel(a.g, b.g),
-        channel(a.r, b.r),
-        (alpha * 255.0 + 0.5) as u8,
-    ])
-}
-
+#[cfg(test)]
 pub(crate) fn raster(bg: &BackgroundStyle, width: u32, height: u32, scale: f32) -> image::RgbaImage {
-    let scale = f64::from(scale);
-    let (w, h) = (width as f64 / scale, height as f64 / scale);
-    let draw = |stops: Vec<(Rgba, f64)>, sample: &dyn Fn(f64, f64) -> f64| {
-        image::RgbaImage::from_fn(width, height, |x, y| {
-            color(
-                &stops,
-                sample((x as f64 + 0.5) / scale, (y as f64 + 0.5) / scale),
-            )
-        })
-    };
-    if let Some(g) = &bg.background_radial {
-        let (cx, cy, rx, ry) = g.geometry(w, h);
-        return draw(g.resolved_stops(rx), &|x, y| {
-            if rx <= 0.0 || ry <= 0.0 {
-                return f64::INFINITY;
-            }
-            let (dx, dy) = ((x - cx) / rx, (y - cy) / ry);
-            (dx * dx + dy * dy).sqrt()
-        });
+    raster_with_insets(bg, width, height, scale, [0.0; 4])
+}
+
+/// Rasterize `bg`'s CSS gradient (respecting `background-size`, `background-position`, and
+/// `background-repeat`) into straight BGRA8 for GPUI's `RenderImage`, positioning the tile inside
+/// the padding-box inset by `origin_insets = [top, right, bottom, left]` in logical CSS px.
+pub(crate) fn raster_with_insets(
+    bg: &BackgroundStyle,
+    width: u32,
+    height: u32,
+    scale: f32,
+    origin_insets: [f32; 4],
+) -> image::RgbaImage {
+    let w_css = if scale > 0.0 { width as f32 / scale } else { 0.0 };
+    let h_css = if scale > 0.0 { height as f32 / scale } else { 0.0 };
+    let [it, ir, ib, il] = origin_insets.map(|v| v.max(0.0));
+    let pos_area = (il, it, (w_css - il - ir).max(0.0), (h_css - it - ib).max(0.0));
+    let mut rgba = bake_core::paint_effects::raster_gradient_layer_straight_rgba(
+        bg, width, height, scale, pos_area,
+    );
+    for px in rgba.chunks_exact_mut(4) {
+        px.swap(0, 2); // straight RGBA8 -> straight BGRA8 for GPUI
     }
-    if let Some(g) = &bg.background_conic {
-        let (cx, cy) = g.center_px(w, h);
-        return draw(g.resolved_stops(), &|x, y| {
-            ((x - cx).atan2(cy - y).to_degrees() - g.from).rem_euclid(360.0) / 360.0
-        });
-    }
-    let g = bg.background_gradient.as_ref().unwrap();
-    let angle = g.angle(w, h);
-    let length = LinearGradient::line_length(w, h, angle);
-    let (sin, cos) = angle.to_radians().sin_cos();
-    draw(g.resolved_stops(length), &|x, y| {
-        0.5 + ((x - w / 2.0) * sin - (y - h / 2.0) * cos) / length
-    })
+    image::RgbaImage::from_raw(width, height, rgba)
+        .expect("gradient buffer matches width * height * 4")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_css::Rare;
     use bake_css::{
-        ConicGradient, GradientDirection, GradientStop, Length, RadialGradient, RadialShape,
-        RadialSize,
+        ConicGradient, GradientDirection, GradientStop, Length, LinearGradient, RadialGradient,
+        RadialShape, RadialSize, Rare, Rgba,
     };
 
     fn stop(color: Rgba) -> GradientStop {

@@ -235,12 +235,15 @@ pub fn merge_css_and_inline(
     let box_w = box_w_hint;
     let box_h = box_h_hint;
 
-    let gradient = css
-        .bg
-        .background_gradient
-        .as_ref()
-        .map(|g| gradient_from_css(g, box_w, box_h))
-        .unwrap_or_default();
+    let gradient = if crate::paint_effects::has_custom_gradient_layout(&css.bg) {
+        crate::style::GradientSpec::default()
+    } else {
+        css.bg
+            .background_gradient
+            .as_ref()
+            .map(|g| gradient_from_css(g, box_w, box_h))
+            .unwrap_or_default()
+    };
 
     let border_style = if css_declared("border-style")
         || css_declared("border-top-style")
