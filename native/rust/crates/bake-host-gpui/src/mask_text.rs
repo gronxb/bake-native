@@ -1,282 +1,47 @@
-//! Masked text compositing for GPUI desktop (`PaintContent::Text` with active CSS `mask-image`).
+//! Thin GPUI adapter for masked `PaintContent::Text` compositing (`<span>`, `<p>`, `<Text>`).
 //!
-//! Pure geometry, downscale clamping, decoration rect math, cache-key hashing, and layered
-//! `text-shadow` + alpha-mask compositing live in standalone functions tested in isolation;
-//! `paint_masked_text_content` is a thin GPUI adapter over `MaskCache` and `BackdropCanvas`.
+//! Pure geometry, downscaling, decoration rect math, cache-key hashing, and shadow/mask/opacity
+//! pixel compositing live in [`crate::mask_text_logic`].
 
 use std::cell::RefCell;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use bake_core::paint_effects::{
-    MAX_MASK_BITMAP_DIM, apply_mask_to_premul_rgba_with_offset, mask_layout_spec,
-    raster_text_shadows_premul_rgba,
-};
+use bake_core::paint_effects::mask_layout_spec;
 use bake_core::tags::Tag;
-use bake_css::CssShadow;
+#[cfg(target_os = "macos")]
+use gpui::{FontStyle, FontWeight, SharedString, TextRun};
 use gpui::{Bounds, Corners, Pixels, Point, RenderImage, Window, px};
 use smallvec::smallvec;
 
 use crate::backdrop::{BackdropCanvas, composite_record_text};
-use crate::element::preblend_argb_over_backdrop;
+#[cfg(target_os = "macos")]
+use crate::element::{argb_to_hsla, blink_aligned_paint_y, font_weight_for_gpui_family};
 use crate::fonts::AppFontRegistry;
 use crate::host::wrap_text_lines_styled;
 use crate::images::{SvgImageCache, straight_bgra};
 use crate::mask::{build_alpha_mask, hash_mask_alpha_key};
+use crate::mask_text_logic::{
+    composite_masked_text_layers, compute_decoration_rects, compute_masked_text_canvas_metrics,
+    hash_masked_text_key, make_unmodulated_text_record, resolve_masked_text_color_and_opacity,
+};
 use crate::scene::{PaintContent, PaintRecord};
 
-/// Bounded device-pixel canvas geometry for masked text rasterization, anchored to the
-/// `paint_image(fx_src, ...)` destination box with aspect-preserving `MAX_MASK_BITMAP_DIM` clamp.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct MaskedTextCanvasMetrics {
-    pub pw: u32,
-    pub ph: u32,
-    pub eff_scale: f32,
-    pub x0: i32,
-    pub y0: i32,
-}
-
-/// Computes bounded `(pw, ph)`, effective scale (`scale * downscale`), and scene-relative device
-/// pixel origin `(x0, y0)` anchored to `fx_src.origin - origin` (matching `paint_image` bounds).
-pub(crate) fn compute_masked_text_canvas_metrics(
-    fx_x: f32,
-    fx_y: f32,
-    origin_x: f32,
-    origin_y: f32,
-    bw: f32,
-    bh: f32,
-    scale: f32,
-) -> Option<MaskedTextCanvasMetrics> {
-    if !(bw.is_finite()
-        && bh.is_finite()
-        && scale.is_finite()
-        && fx_x.is_finite()
-        && fx_y.is_finite()
-        && origin_x.is_finite()
-        && origin_y.is_finite()
-        && bw > 0.5
-        && bh > 0.5
-        && scale > 0.0)
-    {
-        return None;
-    }
-    let scale = scale.max(1.0);
-    let raw_w = (bw * scale).round().max(1.0);
-    let raw_h = (bh * scale).round().max(1.0);
-    let max_dim = raw_w.max(raw_h);
-    let downscale = if max_dim > MAX_MASK_BITMAP_DIM as f32 {
-        (MAX_MASK_BITMAP_DIM as f32) / max_dim
-    } else {
-        1.0
-    };
-    let eff_scale = scale * downscale;
-    let pw = (raw_w * downscale)
-        .round()
-        .clamp(1.0, MAX_MASK_BITMAP_DIM as f32) as u32;
-    let ph = (raw_h * downscale)
-        .round()
-        .clamp(1.0, MAX_MASK_BITMAP_DIM as f32) as u32;
-    let rel_x = fx_x - origin_x;
-    let rel_y = fx_y - origin_y;
-    let x0 = (rel_x * eff_scale).round() as i32;
-    let y0 = (rel_y * eff_scale).round() as i32;
-    Some(MaskedTextCanvasMetrics {
-        pw,
-        ph,
-        eff_scale,
-        x0,
-        y0,
-    })
-}
-
-/// Computes device-pixel `[x0, y0, x1, y1]` rectangles for underline (`bit 0`) and line-through
-/// (`bit 1`) decorations matching `element/text_paint.rs`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn compute_decoration_rects(
-    x_pos: f32,
-    line_w: f32,
-    baseline_y: f32,
-    asc_r: f32,
-    font_size: f32,
-    text_decoration: u8,
-    underline_offset: Option<f32>,
-    eff_scale: f32,
-) -> Vec<[i32; 4]> {
-    let mut rects = Vec::new();
-    if (text_decoration & 3) == 0 || line_w <= 0.5 || !(eff_scale > 0.0) {
-        return rects;
-    }
-    let rx0 = (x_pos * eff_scale).round() as i32;
-    let rx1 = ((x_pos + line_w) * eff_scale).round().max((rx0 + 1) as f32) as i32;
-    if (text_decoration & 1) != 0 {
-        let (uy, ul_h) =
-            bake_core::text_extras::compute_underline_rect(baseline_y, font_size, underline_offset);
-        let ry0 = (uy * eff_scale).round() as i32;
-        let ry1 = ((uy + ul_h) * eff_scale).round().max((ry0 + 1) as f32) as i32;
-        rects.push([rx0, ry0, rx1, ry1]);
-    }
-    if (text_decoration & 2) != 0 {
-        let thickness = (1.0 / eff_scale).max(1.0);
-        let sy = baseline_y - asc_r * 0.35;
-        let ry0 = (sy * eff_scale).round() as i32;
-        let ry1 = ((sy + thickness) * eff_scale)
-            .round()
-            .max((ry0 + 1) as f32) as i32;
-        rects.push([rx0, ry0, rx1, ry1]);
-    }
-    rects
-}
-
-/// Composites optional CSS `text-shadow` layers behind the foreground glyph/decoration canvas,
-/// then modulates the combined premultiplied RGBA8 buffer by `alpha_mask`.
-pub(crate) fn composite_masked_text_layers(
-    mut fg_canvas: BackdropCanvas,
-    shadows: &[CssShadow],
-    eff_scale: f32,
-    alpha_mask: &[u8],
-) -> Vec<u8> {
-    let pw = fg_canvas.w;
-    let ph = fg_canvas.h;
-    if !shadows.is_empty() {
-        let glyph_alpha: Vec<u8> = fg_canvas.rgba.chunks_exact(4).map(|p| p[3]).collect();
-        if let Some((shadow_bmp, ox, oy)) =
-            raster_text_shadows_premul_rgba(&glyph_alpha, pw, ph, shadows, eff_scale)
-        {
-            let mut combined = BackdropCanvas::new(fg_canvas.x0, fg_canvas.y0, pw, ph, 0);
-            let scissor = combined.full_scissor();
-            combined.blit_premul_rgba(
-                fg_canvas.x0 + ox,
-                fg_canvas.y0 + oy,
-                shadow_bmp.width,
-                shadow_bmp.height,
-                &shadow_bmp.premul_rgba,
-                1.0,
-                scissor,
-            );
-            combined.blit_premul_rgba(
-                fg_canvas.x0,
-                fg_canvas.y0,
-                pw,
-                ph,
-                &fg_canvas.rgba,
-                1.0,
-                scissor,
-            );
-            fg_canvas = combined;
-        }
-    }
-    apply_mask_to_premul_rgba_with_offset(&mut fg_canvas.rgba, pw, ph, 0, 0, pw, ph, alpha_mask);
-    fg_canvas.rgba
-}
-
-/// Computes a collision-free cache key for a masked `PaintContent::Text` image covering mask alpha,
-/// tag vertical-centering rules, box dimensions, effective scale, `text-decoration`, `underline-offset`,
-/// `text-shadow`, and all typography/opacity inputs.
-pub(crate) fn hash_masked_text_key(
-    alpha_key: u64,
-    rec: &PaintRecord,
-    metrics: MaskedTextCanvasMetrics,
-    default_font: Option<&str>,
-    single_face_font: bool,
-    ellipsis_cmap_glyph: Option<u32>,
-) -> u64 {
-    let mut h = DefaultHasher::new();
-    0x5445_5854_4D41_534Bu64.hash(&mut h);
-    alpha_key.hash(&mut h);
-    (rec.tag as u8).hash(&mut h);
-    rec.bounds.w.to_bits().hash(&mut h);
-    rec.bounds.h.to_bits().hash(&mut h);
-    metrics.pw.hash(&mut h);
-    metrics.ph.hash(&mut h);
-    metrics.eff_scale.to_bits().hash(&mut h);
-    rec.opacity.to_bits().hash(&mut h);
-    rec.bg_argb.hash(&mut h);
-    rec.opacity_group_has_ancestor_bg.hash(&mut h);
-    if let Some(g) = rec.opacity_group {
-        g.backdrop_argb.hash(&mut h);
-        g.group_opacity.to_bits().hash(&mut h);
-        g.inner_opacity.to_bits().hash(&mut h);
-    }
-    default_font.hash(&mut h);
-    single_face_font.hash(&mut h);
-    ellipsis_cmap_glyph.hash(&mut h);
-    rec.css_effects.text_shadow.len().hash(&mut h);
-    for s in &rec.css_effects.text_shadow {
-        s.x.to_bits().hash(&mut h);
-        s.y.to_bits().hash(&mut h);
-        s.blur.to_bits().hash(&mut h);
-        s.color.r.to_bits().hash(&mut h);
-        s.color.g.to_bits().hash(&mut h);
-        s.color.b.to_bits().hash(&mut h);
-        s.color.a.to_bits().hash(&mut h);
-    }
-    if let PaintContent::Text {
-        text,
-        color_argb,
-        font_size,
-        font_family,
-        font_weight,
-        font_synthesis_weight,
-        font_synthesis_style,
-        smoothing,
-        italic,
-        line_height,
-        text_align,
-        max_lines,
-        ellipsis,
-        preserve_spaces,
-        nowrap,
-        word_break,
-        rtl,
-        text_decoration,
-        font_variant_numeric,
-        underline_offset,
-        letter_spacing,
-        insets,
-        ..
-    } = &rec.content
-    {
-        text.hash(&mut h);
-        color_argb.hash(&mut h);
-        font_size.to_bits().hash(&mut h);
-        font_family.as_slice().hash(&mut h);
-        font_weight.hash(&mut h);
-        font_synthesis_weight.hash(&mut h);
-        font_synthesis_style.hash(&mut h);
-        (*smoothing as u8).hash(&mut h);
-        italic.hash(&mut h);
-        line_height.to_bits().hash(&mut h);
-        text_align.hash(&mut h);
-        max_lines.hash(&mut h);
-        ellipsis.hash(&mut h);
-        preserve_spaces.hash(&mut h);
-        nowrap.hash(&mut h);
-        word_break.hash(&mut h);
-        rtl.hash(&mut h);
-        text_decoration.hash(&mut h);
-        font_variant_numeric.hash(&mut h);
-        underline_offset.map(f32::to_bits).hash(&mut h);
-        letter_spacing.to_bits().hash(&mut h);
-        for v in insets {
-            v.to_bits().hash(&mut h);
-        }
-    }
-    h.finish()
-}
-
 fn composite_text_decorations(
     canvas: &mut BackdropCanvas,
     rec: &PaintRecord,
+    color_argb: u32,
+    opacity: f32,
     eff_scale: f32,
     scissor: [i32; 4],
     default_font: Option<&str>,
+    single_face_font: bool,
     app_fonts: &Rc<RefCell<AppFontRegistry>>,
+    window: &mut Window,
 ) {
     let PaintContent::Text {
         text,
-        color_argb,
         font_size,
         font_family,
         font_weight,
@@ -299,7 +64,7 @@ fn composite_text_decorations(
     else {
         return;
     };
-    if (*text_decoration & 3) == 0 || text.is_empty() {
+    if (*text_decoration & 3) == 0 || text.is_empty() || opacity <= 0.001 {
         return;
     }
     let content_x = rec.bounds.x + insets[3];
@@ -310,20 +75,212 @@ fn composite_text_decorations(
         return;
     }
 
-    let own_bg_painted = ((rec.bg_argb >> 24) & 0xFF) > 0;
-    let (eff_argb, eff_opacity) = if let Some(grp) = rec
-        .opacity_group
-        .filter(|_| rec.opacity_group_has_ancestor_bg || own_bg_painted)
-    {
-        (
-            preblend_argb_over_backdrop(*color_argb, grp.backdrop_argb, grp.group_opacity),
-            grp.inner_opacity,
-        )
-    } else {
-        (*color_argb, rec.opacity)
-    };
+    let center_y = matches!(rec.tag, Tag::Button | Tag::Td | Tag::Th);
+    let ls = *letter_spacing;
+    let has_ls = ls.abs() > 0.01;
+    let s = f64::from(eff_scale).max(1e-3);
 
-    let s = f64::from(eff_scale).max(1.0);
+    #[cfg(target_os = "macos")]
+    {
+        let use_custom = app_fonts
+            .borrow()
+            .should_use_custom_faces(font_family, default_font, Some(text), *rtl);
+        if !use_custom {
+            let mut font = window.text_style().font();
+            if let Some(fam) = default_font {
+                font.family = SharedString::from(fam.to_owned());
+            }
+            font.weight = if single_face_font {
+                FontWeight::NORMAL
+            } else {
+                font_weight_for_gpui_family(*font_weight, font.family.as_ref())
+            };
+            font.style = if *italic {
+                FontStyle::Italic
+            } else {
+                FontStyle::Normal
+            };
+            font.features =
+                crate::fonts::font_variant_numeric_to_gpui_features(*font_variant_numeric);
+            let fid = window.text_system().resolve_font(&font);
+            let asc: f32 = f32::from(window.text_system().ascent(fid, px(*font_size))).abs();
+            let desc: f32 = f32::from(window.text_system().descent(fid, px(*font_size))).abs();
+            let natural_lh = (bake_text::round_device(f64::from(asc), s)
+                + bake_text::round_device(f64::from(desc), s))
+            .max(1.0) as f32;
+            let lh_f = if *line_height > 0.0 {
+                *line_height
+            } else {
+                natural_lh
+            };
+            let color = argb_to_hsla(color_argb, opacity);
+            let shape_single = |seg: &str, window: &mut Window| {
+                let run = TextRun {
+                    len: seg.len(),
+                    font: font.clone(),
+                    color,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                window.text_system().shape_line(
+                    SharedString::from(seg.to_owned()),
+                    px(*font_size),
+                    &[run],
+                    None,
+                )
+            };
+
+            let mut fill_line = |line_str: &str, has_ell: bool, y_f: f32, window: &mut Window| {
+                if line_str.is_empty() && !has_ell {
+                    return;
+                }
+                let shaped = shape_single(line_str, window);
+                let base_w: f32 = shaped.width.into();
+                let s_w = if has_ls {
+                    (base_w + ls * (line_str.chars().count() as f32)).max(0.0)
+                } else {
+                    base_w
+                };
+                let ell_w = if has_ell {
+                    window
+                        .text_system()
+                        .advance(fid, px(*font_size), '…')
+                        .map(|sz| f32::from(sz.width))
+                        .unwrap_or_else(|_| f32::from(shape_single("…", window).width))
+                } else {
+                    0.0
+                };
+                let align_w = if (*text_align == 1 || *text_align == 2) && !has_ell {
+                    let trimmed = line_str.trim_end_matches([' ', '\t']);
+                    if trimmed.len() < line_str.len() {
+                        let tb: f32 = shape_single(trimmed, window).width.into();
+                        if has_ls {
+                            (tb + ls * (trimmed.chars().count() as f32)).max(0.0)
+                        } else {
+                            tb
+                        }
+                    } else {
+                        s_w
+                    }
+                } else {
+                    s_w
+                };
+                let line_w = align_w + ell_w;
+                let extra_w = (content_w - line_w).max(0.0);
+                let x_off = match *text_align {
+                    1 => extra_w * 0.5,
+                    2 => extra_w,
+                    _ => 0.0,
+                };
+                let draw_y = blink_aligned_paint_y(
+                    y_f,
+                    lh_f,
+                    asc,
+                    desc,
+                    f32::from(shaped.ascent),
+                    f32::from(shaped.descent),
+                    eff_scale,
+                );
+                let baseline_y =
+                    draw_y + (lh_f + f32::from(shaped.ascent) - f32::from(shaped.descent)) * 0.5;
+                for rect in compute_decoration_rects(
+                    content_x + x_off,
+                    line_w,
+                    baseline_y,
+                    asc,
+                    *font_size,
+                    *text_decoration,
+                    *underline_offset,
+                    eff_scale,
+                ) {
+                    canvas.fill_rect(
+                        rect[0],
+                        rect[1],
+                        rect[2],
+                        rect[3],
+                        color_argb,
+                        opacity,
+                        scissor,
+                    );
+                }
+            };
+
+            let single_shaped = (!text.contains('\n')).then(|| shape_single(text, window));
+            let sw = single_shaped
+                .as_ref()
+                .map(|sh| {
+                    let base: f32 = sh.width.into();
+                    if has_ls {
+                        (base + ls * (text.chars().count() as f32)).max(0.0)
+                    } else {
+                        base
+                    }
+                })
+                .unwrap_or(f32::INFINITY);
+            let fits_single = single_shaped.is_some()
+                && (content_w <= 0.0
+                    || sw <= content_w
+                    || (*max_lines != 1 && content_h <= lh_f * 1.65 && sw <= content_w + 8.0));
+            if fits_single {
+                let y_off = if center_y {
+                    (content_h - lh_f) * 0.5
+                } else {
+                    0.0
+                };
+                fill_line(text, false, content_y + y_off, window);
+            } else {
+                let text_sys = window.text_system().clone();
+                let f_measure = font.clone();
+                let fs_px = px(*font_size);
+                let wrapped = wrap_text_lines_styled(
+                    text,
+                    content_w,
+                    *max_lines,
+                    *ellipsis,
+                    *preserve_spaces,
+                    *nowrap,
+                    *word_break,
+                    |seg| {
+                        let run = TextRun {
+                            len: seg.len(),
+                            font: f_measure.clone(),
+                            color,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        let base: f32 = text_sys
+                            .shape_line(SharedString::from(seg.to_owned()), fs_px, &[run], None)
+                            .width
+                            .into();
+                        if has_ls && seg != "…" {
+                            (base + ls * (seg.chars().count() as f32)).max(0.0)
+                        } else {
+                            base
+                        }
+                    },
+                );
+                let y_start = if center_y && wrapped.len() <= 1 {
+                    ((content_h - lh_f * (wrapped.len() as f32)) * 0.5).max(0.0)
+                } else {
+                    0.0
+                };
+                for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
+                    fill_line(
+                        line,
+                        *has_ell,
+                        content_y + y_start + lh_f * (idx as f32),
+                        window,
+                    );
+                }
+            }
+            return;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (single_face_font, window);
+
     let (font_asc, font_desc, natural_lh) = app_fonts
         .borrow_mut()
         .line_metrics(font_family, default_font, *font_size, *font_weight, *italic)
@@ -333,8 +290,6 @@ fn composite_text_decorations(
     } else {
         natural_lh
     };
-    let ls = *letter_spacing;
-    let has_ls = ls.abs() > 0.01;
     let measure_seg = |seg: &str| -> f32 {
         if seg.is_empty() {
             return 0.0;
@@ -374,7 +329,6 @@ fn composite_text_decorations(
         *word_break,
         measure_seg,
     );
-    let center_y = matches!(rec.tag, Tag::Button | Tag::Td | Tag::Th);
     let y_start = if center_y && wrapped.len() <= 1 {
         ((content_h - lh_f * (wrapped.len() as f32)) * 0.5).max(0.0)
     } else {
@@ -406,11 +360,10 @@ fn composite_text_decorations(
             2 => (content_w - line_w).max(0.0),
             _ => 0.0,
         };
-        let x_pos = content_x + x_off;
         let y_pos = content_y + y_start + lh_f * (idx as f32);
         let baseline_y = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
         for rect in compute_decoration_rects(
-            x_pos,
+            content_x + x_off,
             line_w,
             baseline_y,
             asc_r,
@@ -424,8 +377,8 @@ fn composite_text_decorations(
                 rect[1],
                 rect[2],
                 rect[3],
-                eff_argb,
-                eff_opacity,
+                color_argb,
+                opacity,
                 scissor,
             );
         }
@@ -447,6 +400,13 @@ pub(crate) fn paint_masked_text_content(
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
 ) {
+    let PaintContent::Text { color_argb, .. } = &rec.content else {
+        return;
+    };
+    let (eff_argb, eff_opacity) = resolve_masked_text_color_and_opacity(rec, *color_argb);
+    if eff_opacity <= 0.001 {
+        return;
+    }
     let fx_src = if rec.subpixel_transform {
         content_bounds
     } else {
@@ -517,11 +477,12 @@ pub(crate) fn paint_masked_text_content(
     let image = if let Some(hit) = cached {
         Some(hit)
     } else {
+        let fg_rec = make_unmodulated_text_record(rec, None);
         let mut fg_canvas = BackdropCanvas::new(metrics.x0, metrics.y0, metrics.pw, metrics.ph, 0);
         let scissor = fg_canvas.full_scissor();
         composite_record_text(
             &mut fg_canvas,
-            rec,
+            &fg_rec,
             origin,
             metrics.eff_scale,
             scissor,
@@ -534,17 +495,58 @@ pub(crate) fn paint_masked_text_content(
         );
         composite_text_decorations(
             &mut fg_canvas,
-            rec,
+            &fg_rec,
+            eff_argb,
+            1.0,
             metrics.eff_scale,
             scissor,
             default_font,
+            single_face_font,
             app_fonts,
+            window,
         );
+
+        let shadow_coverage = if rec.css_effects.text_shadow.is_empty() {
+            None
+        } else {
+            let cov_rec = make_unmodulated_text_record(rec, Some(0xFFFF_FFFF));
+            let mut cov_canvas =
+                BackdropCanvas::new(metrics.x0, metrics.y0, metrics.pw, metrics.ph, 0);
+            composite_record_text(
+                &mut cov_canvas,
+                &cov_rec,
+                origin,
+                metrics.eff_scale,
+                scissor,
+                default_font,
+                single_face_font,
+                ellipsis_cmap_glyph,
+                app_fonts,
+                svg_cache,
+                window,
+            );
+            composite_text_decorations(
+                &mut cov_canvas,
+                &cov_rec,
+                0xFFFF_FFFF,
+                1.0,
+                metrics.eff_scale,
+                scissor,
+                default_font,
+                single_face_font,
+                app_fonts,
+                window,
+            );
+            Some(cov_canvas.rgba.chunks_exact(4).map(|p| p[3]).collect::<Vec<u8>>())
+        };
+
         let masked_rgba = composite_masked_text_layers(
             fg_canvas,
+            shadow_coverage.as_deref(),
             &rec.css_effects.text_shadow,
             metrics.eff_scale,
             &alpha_mask,
+            eff_opacity,
         );
         let bgra = straight_bgra(masked_rgba);
         image::RgbaImage::from_raw(metrics.pw, metrics.ph, bgra).map(|pixels| {
@@ -557,208 +559,5 @@ pub(crate) fn paint_masked_text_content(
     };
     if let Some(img) = image {
         let _ = window.paint_image(fx_src, Corners::all(px(0.0)), img, 0, false);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::HashMap;
-
-    use bake_core::doc::{Doc, HostCallbacks};
-    use bake_core::style::{Frame, GradientSpec, ShadowSpec, Transform2D};
-    use bake_core::tags::VIEW_KIND_TEXT;
-    use bake_css::{CssFontSmoothing, Rgba};
-
-    use crate::images::DecodedMedia;
-    use crate::scene::build_scene_frame;
-
-    fn sample_text_record(tag: Tag, w: f32, h: f32) -> PaintRecord {
-        PaintRecord {
-            node_ptr: 1,
-            tag,
-            bounds: Frame { x: 10.0, y: 20.0, w, h },
-            transform: Transform2D::IDENTITY,
-            clip_rect: None,
-            content_clip: None,
-            bg_argb: 0xFF2563EB,
-            bg_image: None,
-            gradient: GradientSpec::default(),
-            css_background: bake_css::Rare::new(),
-            css_effects: bake_css::Rare::new(),
-            text_color_argb: 0xFFFF_FFFF,
-            effect_children: Vec::new(),
-            radius: [0.0; 4],
-            border_widths: [0.0; 4],
-            border_colors: [0; 4],
-            border_style: 0,
-            border_is_ring: false,
-            ring_width: 0.0,
-            ring_color_argb: 0,
-            background_clip: 0,
-            opacity: 1.0,
-            opacity_group: None,
-            opacity_group_has_ancestor_bg: false,
-            shadow: ShadowSpec::default(),
-            handlers: 0,
-            focus_visible: false,
-            dark_mode: false,
-            subpixel_transform: false,
-            content: PaintContent::Text {
-                text: "HI".to_owned(),
-                color_argb: 0xFFFF_FFFF,
-                font_size: 16.0,
-                font_family: Arc::new(Vec::new()),
-                font_weight: 400,
-                font_synthesis_weight: true,
-                font_synthesis_style: true,
-                smoothing: CssFontSmoothing::Auto,
-                italic: false,
-                line_height: 20.0,
-                text_align: 0,
-                max_lines: 0,
-                ellipsis: false,
-                preserve_spaces: false,
-                nowrap: false,
-                word_break: 0,
-                rtl: false,
-                bg_argb: 0xFF2563EB,
-                text_decoration: 1,
-                font_variant_numeric: 0,
-                underline_offset: None,
-                letter_spacing: 0.0,
-                insets: [0.0; 4],
-            },
-        }
-    }
-
-    #[test]
-    fn canvas_metrics_anchors_to_fx_src_and_downscales_past_max_dim() {
-        let normal = compute_masked_text_canvas_metrics(112.5, 50.0, 100.0, 40.0, 48.0, 24.0, 2.0)
-            .expect("valid metrics");
-        assert_eq!((normal.pw, normal.ph), (96, 48));
-        assert!((normal.eff_scale - 2.0).abs() < 1e-4);
-        assert_eq!((normal.x0, normal.y0), (25, 20));
-
-        // 4000x2000 at 3x = 12000x6000 -> downscaled proportionally to 4096x2048.
-        let clamped =
-            compute_masked_text_canvas_metrics(120.0, 40.0, 100.0, 20.0, 4000.0, 2000.0, 3.0)
-                .expect("clamped metrics");
-        assert_eq!(clamped.pw, MAX_MASK_BITMAP_DIM);
-        assert_eq!(clamped.ph, 2048);
-        let expected_scale = 3.0 * (MAX_MASK_BITMAP_DIM as f32 / 12000.0);
-        assert!((clamped.eff_scale - expected_scale).abs() < 1e-4);
-        assert_eq!(clamped.x0, (20.0 * expected_scale).round() as i32);
-        assert_eq!(clamped.y0, (20.0 * expected_scale).round() as i32);
-
-        assert!(compute_masked_text_canvas_metrics(0.0, 0.0, 0.0, 0.0, 0.0, 48.0, 2.0).is_none());
-        assert!(compute_masked_text_canvas_metrics(0.0, 0.0, 0.0, 0.0, f32::NAN, 48.0, 2.0).is_none());
-    }
-
-    #[test]
-    fn masked_text_cache_key_distinguishes_tag_bounds_underline_offset_and_shadow() {
-        let metrics = compute_masked_text_canvas_metrics(10.0, 20.0, 0.0, 0.0, 48.0, 48.0, 1.0).unwrap();
-        let base = sample_text_record(Tag::Span, 48.0, 48.0);
-        let base_key = hash_masked_text_key(7, &base, metrics, None, false, None);
-
-        let btn = sample_text_record(Tag::Button, 48.0, 48.0);
-        assert_ne!(base_key, hash_masked_text_key(7, &btn, metrics, None, false, None));
-
-        let wider = sample_text_record(Tag::Span, 64.0, 48.0);
-        assert_ne!(base_key, hash_masked_text_key(7, &wider, metrics, None, false, None));
-
-        let mut offset = sample_text_record(Tag::Span, 48.0, 48.0);
-        if let PaintContent::Text { ref mut underline_offset, .. } = offset.content {
-            *underline_offset = Some(4.0);
-        }
-        assert_ne!(base_key, hash_masked_text_key(7, &offset, metrics, None, false, None));
-
-        let mut shadowed = sample_text_record(Tag::Span, 48.0, 48.0);
-        shadowed.css_effects.write().text_shadow.push(CssShadow {
-            x: 2.0,
-            y: 3.0,
-            blur: 0.0,
-            spread: 0.0,
-            inset: false,
-            color: Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
-        });
-        assert_ne!(base_key, hash_masked_text_key(7, &shadowed, metrics, None, false, None));
-    }
-
-    #[test]
-    fn decorations_shadows_and_span_scene_record_are_clipped_by_alpha_mask() {
-        unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
-            let span = doc.create_node(Tag::Span);
-            doc.set_attr(
-                span,
-                "style",
-                Some(
-                    "display: inline-block; width: 48px; height: 48px; background-color: #2563eb; color: #ffffff; mask-image: url(\"data:image/svg+xml,%3Csvg/%3E\"); mask-size: contain; mask-position: center; mask-repeat: no-repeat;",
-                ),
-            );
-            doc.set_text(span, "HI");
-            doc.insert_node(doc.root, span, std::ptr::null_mut());
-            doc.commit(200.0, 200.0);
-
-            assert_eq!((*span).effective_view_kind(), VIEW_KIND_TEXT);
-            let scene = build_scene_frame(&doc, &HashMap::new(), &HashMap::new());
-            let rec = scene
-                .records
-                .iter()
-                .find(|r| r.tag == Tag::Span)
-                .expect("span paint record");
-            assert!(rec.css_background.mask.is_active());
-            assert!(matches!(&rec.content, PaintContent::Text { text, .. } if text == "HI"));
-
-            let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="black"/></svg>"#;
-            let media = DecodedMedia::Svg { xml: svg.to_owned(), natural_w: 24.0, natural_h: 24.0 };
-            let alpha = build_alpha_mask(
-                48.0,
-                48.0,
-                48,
-                48,
-                1.0,
-                &rec.css_background.mask,
-                &mask_layout_spec(&rec.css_background.mask),
-                Some(&media),
-            )
-            .unwrap();
-
-            // Underline + strikethrough rects cover the full width, then mask clips corners while keeping center ink.
-            let rects = compute_decoration_rects(0.0, 48.0, 24.0, 12.0, 16.0, 3, Some(2.0), 1.0);
-            assert_eq!(rects.len(), 2);
-            let mut fg = BackdropCanvas::new(0, 0, 48, 48, 0);
-            let scissor = fg.full_scissor();
-            fg.fill_rect(0, 0, 48, 48, 0xFF00_00FF, 1.0, scissor);
-            for r in &rects {
-                fg.fill_rect(r[0], r[1], r[2], r[3], 0xFFFF_FFFF, 1.0, scissor);
-            }
-            let shadow = CssShadow {
-                x: 4.0,
-                y: 4.0,
-                blur: 0.0,
-                spread: 0.0,
-                inset: false,
-                color: Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
-            };
-            let out = composite_masked_text_layers(fg, &[shadow], 1.0, &alpha);
-            // Corner pixel (0,0) is outside the circle mask -> fully transparent despite fill + shadow.
-            assert_eq!(out[3], 0);
-            // Center pixel (24,24) stays opaque inside the circle mask.
-            assert_eq!(out[(24 * 48 + 24) * 4 + 3], 255);
-
-            // Text-shadow renders behind text inside the mask (a small centered glyph casts shadow at +4,+4).
-            let mut glyph_only = BackdropCanvas::new(0, 0, 48, 48, 0);
-            glyph_only.fill_rect(20, 20, 24, 24, 0xFFFF_FFFF, 1.0, scissor);
-            let shadowed_out = composite_masked_text_layers(glyph_only, &[shadow], 1.0, &alpha);
-            let s_idx = (25 * 48 + 25) * 4;
-            assert!(shadowed_out[s_idx] > 200 && shadowed_out[s_idx + 1] == 0 && shadowed_out[s_idx + 3] == 255);
-            // Shadow outside the circle mask (shifted from corner) is clipped to transparent.
-            let mut corner_glyph = BackdropCanvas::new(0, 0, 48, 48, 0);
-            corner_glyph.fill_rect(0, 0, 4, 4, 0xFFFF_FFFF, 1.0, scissor);
-            let clipped_shadow = composite_masked_text_layers(corner_glyph, &[shadow], 1.0, &alpha);
-            assert_eq!(clipped_shadow[(2 * 48 + 2) * 4 + 3], 0);
-        }
     }
 }
