@@ -32,7 +32,9 @@ mod measurement;
 mod transitions;
 mod tree;
 
-pub use callbacks::{CanvasPresenter, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn};
+pub use callbacks::{
+    CanvasPresenter, HostCallbacks, MeasurementCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+};
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
 use paint::{build_applied_text_meta, build_applied_visual, painted_background};

@@ -169,3 +169,10 @@ pub type StyledMeasureFn =
 /// Optional Rust-host font metrics callback receiving CSS `font-family` and `italic`.
 pub type StyledFontMetricsFn =
     unsafe fn(*mut c_void, &[String], f32, u16, bool) -> Option<HostFontMetrics>;
+
+/// Transitional measurement/lifecycle callback table for vNext `NativeHostConfig` hosts.
+/// Returning this wrapper from `NativeHostConfig::legacy_callbacks()` supplies `ctx`,
+/// `font_metrics`, `on_motion_end`, and styled-measurement hooks without opting into
+/// legacy `HostCallbacks` view creation or pointer-based event IDs.
+#[derive(Copy, Clone, Default)]
+pub struct MeasurementCallbacks(pub HostCallbacks);

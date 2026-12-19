@@ -24,6 +24,12 @@ pub(crate) trait HostExtras: NativeHostConfig {
 
     #[inline]
     fn callbacks(&self) -> HostCallbacks {
+        if let Some(m) = self
+            .legacy_callbacks()
+            .and_then(|a| a.downcast_ref::<crate::doc::MeasurementCallbacks>())
+        {
+            return m.0;
+        }
         self.legacy().copied().unwrap_or_default()
     }
 
