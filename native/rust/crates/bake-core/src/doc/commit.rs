@@ -540,9 +540,15 @@ impl Doc {
             let new_child_clamp = line_clamp::node_child_clamp_context(&*node, &new_computed, parent_clamp);
             let clamp_changed = new_computed.number_of_lines != old_computed.number_of_lines
                 || new_computed.text_overflow != old_computed.text_overflow;
-            if new_computed != (*node).computed || css_diff.grid {
+            let text_align_changed = new_computed.inherited.text_align != old_inherited.text_align
+                || new_computed.inherited.white_space != old_inherited.white_space
+                || prev_css.as_deref().map(|c| c.text_align)
+                    != (*node).css_computed.as_deref().map(|c| c.text_align);
+            let parent_align_changed =
+                text_align_changed || new_computed.inherited.direction != old_inherited.direction;
+            if new_computed != (*node).computed || css_diff.grid || text_align_changed {
                 let layout_changed =
-                    new_computed.layout_differs(&(*node).computed) || css_diff.grid;
+                    new_computed.layout_differs(&(*node).computed) || css_diff.grid || text_align_changed;
                 // A label that shows or hides names its control or stops naming it (Chromium
                 // reads no name from a hidden label).
                 if new_computed.is_hidden() != (*node).computed.is_hidden() {
@@ -557,6 +563,13 @@ impl Doc {
                 if layout_changed {
                     (*node).dirty |= DIRTY_LAYOUT;
                     self.layout_state.invalidate();
+                }
+                if parent_align_changed {
+                    for &c in &(*node).children {
+                        if !c.is_null() {
+                            (*c).dirty |= DIRTY_LAYOUT;
+                        }
+                    }
                 }
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;

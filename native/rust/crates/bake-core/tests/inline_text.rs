@@ -2121,10 +2121,11 @@ fn mixed_block_strut_and_flexbox_baseline_edge_cases() {
         let _ = text(&mut doc, iblk_vis_box, Tag::Div, "hdr", "Visible");
         let _ = text(&mut doc, iblk_vis_box, Tag::Span, "iblk-vis", "Chip");
 
-        // 3. Controlled / button inline siblings preceding the badge produce NO synthetic padding_bottom.
+        // 3. Controlled / button inline siblings preceding the badge sit on the same anonymous
+        //    inline line without adding synthetic padding_bottom.
         let btn_box = el(&mut doc, root, Tag::Div, "box");
         let _ = text(&mut doc, btn_box, Tag::Div, "hdr", "WithButton");
-        let _ = text(&mut doc, btn_box, Tag::Button, "btn", "Go");
+        let btn_sib = text(&mut doc, btn_box, Tag::Button, "btn", "Go");
         let b_btn = el(&mut doc, btn_box, Tag::Span, "badge");
         let i3 = el(&mut doc, b_btn, Tag::Img, "");
         doc.set_attr(i3, "width", Some("16"));
@@ -2195,10 +2196,16 @@ fn mixed_block_strut_and_flexbox_baseline_edge_cases() {
             (*iblk_vis_box).applied.frame
         );
 
-        // 3. button & input siblings
+        // 3. button & input siblings sit horizontally on one inline line with no phantom padding_bottom
+        let btn_sib_r = rect_in(btn_sib, btn_box);
+        let b_btn_r = rect_in(b_btn, btn_box);
         assert!(
-            ((*btn_box).applied.frame.unwrap().h - 58.0).abs() < 0.05,
-            "button sibling before badge must not add synthetic padding_bottom (16+20+22=58px): {:?}",
+            b_btn_r[0] >= btn_sib_r[0] + btn_sib_r[2] - 0.5 && (b_btn_r[1] - btn_sib_r[1]).abs() < 4.0,
+            "inline-block button and inline-flex badge must share one anonymous line: btn={btn_sib_r:?} badge={b_btn_r:?}"
+        );
+        assert!(
+            ((*btn_box).applied.frame.unwrap().h - 39.0).abs() < 0.05,
+            "button + badge side-by-side below 16px header must be 39px tall (16+23): {:?}",
             (*btn_box).applied.frame
         );
         let inp_h = (*input_box).applied.frame.unwrap().h;

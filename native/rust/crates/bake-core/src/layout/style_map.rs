@@ -505,7 +505,7 @@ pub(super) fn to_taffy_style(
     }
 
     apply_grid_style(&mut ts, s, css);
-    apply_inline_role(&mut ts, s, inline);
+    apply_inline_role(&mut ts, s, css, inline);
     ts
 }
 

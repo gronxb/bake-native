@@ -1136,7 +1136,7 @@ fn rc6_rc12_rc13_rc14_rc15_rc17_calc_sticky_fixed_a11y_focus_svg_bg_and_motion_e
         // Verify RC-15 nowrap + button centering + inline style custom prop
         assert!(fh.text_max_lines.contains(&1));
         assert!(fh.measure_calls.iter().any(|&(ml, mw)| ml == 1 && mw.is_infinite()));
-        assert_eq!((*btn).computed.display, DISPLAY_FLEX);
+        assert_eq!((*btn).computed.display, bake_core::tags::DISPLAY_INLINE_FLEX);
         assert_eq!((*btn).computed.align_items, 3);
         assert_eq!((*btn).computed.justify_content, 2);
         assert_eq!(doc.computed_style_prop(btn, "--brand"), "#123456");
@@ -1913,7 +1913,7 @@ fn a11y_frames_inside_a_scrolled_box_follow_its_scroll_offset_and_its_scroll_siz
             r#"
             body { margin: 0 }
             .scroller { margin-top: 30px; height: 100px; overflow-y: auto; }
-            .item { height: 50px; }
+            .item { display: block; height: 50px; }
             "#,
         );
         let scroller = doc.create_node(Tag::Div);

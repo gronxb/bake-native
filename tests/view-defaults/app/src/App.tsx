@@ -44,6 +44,8 @@ export default function App() {
   const [logicalWide, setLogicalWide] = useState(true);
   const [showGradBgSize, setShowGradBgSize] = useState(false);
   const [gradBottom, setGradBottom] = useState(false);
+  const [showInlineMixed, setShowInlineMixed] = useState(false);
+  const [imoCentered, setImoCentered] = useState(false);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -208,6 +210,14 @@ export default function App() {
             }}
           >
             Gradient size
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowInlineMixed(true);
+            }}
+          >
+            Inline mixed
           </button>
         </div>
         {showKeepAll && (
@@ -514,6 +524,55 @@ export default function App() {
               Toggle grad pos
             </button>
             <span data-testid="grad-size-status">{gradBottom ? 'grad:bottom' : 'grad:top'}</span>
+          </div>
+        )}
+        {showInlineMixed && (
+          <div className="imo-section">
+            <div className="imo-box" data-testid="imo-mixed-box">
+              <div className="imo-block" data-testid="imo-mixed-top">
+                Top block
+              </div>
+              <span className="imo-chip" data-testid="imo-mixed-span1">
+                Alpha
+              </span>
+              <span className="imo-chip" data-testid="imo-mixed-span2">
+                Beta
+              </span>
+              <button type="button" className="imo-ifx-btn" data-testid="imo-mixed-btn">
+                Action
+              </button>
+              <div className="imo-block" data-testid="imo-mixed-bottom">
+                Bottom block
+              </div>
+            </div>
+            <div className="imo-box imo-overflow-auto" data-testid="imo-overflow-box">
+              <span className="imo-chip" data-testid="imo-ov-span1">
+                One
+              </span>
+              <span className="imo-chip" data-testid="imo-ov-span2">
+                Two
+              </span>
+              <button type="button" className="imo-ifx-btn" data-testid="imo-ov-btn">
+                Run
+              </button>
+            </div>
+            <div className={`imo-box${imoCentered ? ' imo-center' : ''}`} data-testid="imo-solo-box">
+              <div className="imo-block" data-testid="imo-solo-top">
+                Header
+              </div>
+              <button type="button" className="imo-ifx-btn" data-testid="imo-solo-btn">
+                Solo
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setImoCentered((v) => !v);
+              }}
+            >
+              Toggle align
+            </button>
+            <span data-testid="imo-status">{imoCentered ? 'imo:center' : 'imo:left'}</span>
           </div>
         )}
       </main>

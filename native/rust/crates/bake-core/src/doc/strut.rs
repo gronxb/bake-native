@@ -234,6 +234,9 @@ impl Doc {
     /// for strut calculation, following CSS 2.2 §10.8.1 and CSS Flexbox §8.5.
     unsafe fn inline_item_line_extents(&self, c: *const Node) -> Option<(f32, f32)> {
         let cn = &*c;
+        if cn.control.is_some() {
+            return None;
+        }
         let (m, l) = self.line_font(c)?;
         if !is_uncontrolled_atomic_inline(cn) {
             let b = m.baseline_in(l, self.dpr);

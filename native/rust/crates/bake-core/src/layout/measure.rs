@@ -4,13 +4,14 @@ use taffy::prelude::{AvailableSpace, LengthPercentage, LengthPercentageAuto, Siz
 use taffy::LayoutOutput;
 
 use super::inline::{
-    atomic_inline_label, flex_text_offset, inline_role, text_first_baseline,
-    vertical_align_baseline_shift, InlineRole,
+    atomic_inline_label, flex_text_offset, inline_role, is_block_container_for_inline,
+    is_inline_level_child, text_first_baseline, vertical_align_baseline_shift, InlineRole,
 };
 use crate::doc::{HostCallbacks, StyledFontMetricsFn};
 use crate::node::Node;
 use crate::tags::{
-    Tag, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
+    Tag, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, VIEW_KIND_SCROLL, VIEW_KIND_TEXT,
+    VIEW_KIND_VIEW,
 };
 
 /// Width constraint passed to the text measure callback so `MinContent` measures
@@ -284,7 +285,7 @@ where
 
     // Leaf container elements with direct own text (e.g. `Tag::Div` populated via `doc.set_text`)
     // must measure that text so shrink-to-fit inline-block/inline-flex boxes do not collapse to 0px.
-    let has_own_text = node.effective_view_kind() == VIEW_KIND_VIEW
+    let has_own_text = matches!(node.effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_SCROLL)
         && node.children.is_empty()
         && node.text.as_deref().is_some_and(|s| !s.is_empty());
     if node.effective_view_kind() != VIEW_KIND_TEXT && !has_own_text {
@@ -365,7 +366,12 @@ pub(super) fn apply_leaf_baselines(
             CssVerticalAlign::Baseline | CssVerticalAlign::Top | CssVerticalAlign::Bottom
         ) {
             let parent = node_ref.parent;
-            let in_para = !parent.is_null() && unsafe { inline_role(parent) == InlineRole::Paragraph };
+            let in_para = !parent.is_null()
+                && unsafe {
+                    inline_role(parent) == InlineRole::Paragraph
+                        || (is_block_container_for_inline(&*parent)
+                            && is_inline_level_child(text_ptr))
+                };
             if in_para {
                 let p_inh = unsafe { (*parent).computed.inherited };
                 let p_metrics = unsafe {

@@ -43,17 +43,20 @@ impl TaffyLayout {
         self.fieldsets.contains_key(&lid).then_some(lid)
     }
 
-    /// Splits every fieldset whose style, children or legend changed (see [`Fieldset`]).
+    /// Splits every fieldset whose style, children or legend changed (see [`Fieldset`]), then
+    /// reconciles anonymous inline-run wrappers for mixed block containers.
     pub(super) fn prepare(&mut self) {
         let stale: Vec<LayoutNodeId> =
             self.fieldsets.iter().filter(|(_, f)| f.stale).map(|(&id, _)| id).collect();
         for id in stale {
             self.split_fieldset(id);
         }
+        self.reconcile_block_runs();
     }
 
     fn split_fieldset(&mut self, id: LayoutNodeId) {
         let Some(f) = self.fieldsets.get_mut(&id) else { return };
+        let content = f.content;
         f.stale = false;
         let lays_out_children =
             matches!(f.style.display, Display::Flex | Display::Block | Display::Grid);
@@ -68,9 +71,11 @@ impl TaffyLayout {
                 })
             })
             .flatten();
-        let (content, style, old) = (f.content, f.style.clone(), f.legend);
+        let (style, old) = (f.style.clone(), f.legend);
         let children = f.children.clone();
         f.legend = legend;
+        self.clear_block_runs(id);
+        self.clear_block_runs(content);
         if let Some(old) = old.filter(|&o| Some(o) != legend) {
             if let Some(own) = self.legends.get(&old) {
                 let _ = self.tree.set_style(old, own.clone());
@@ -80,6 +85,7 @@ impl TaffyLayout {
         let Some(legend) = legend else {
             let _ = self.tree.set_style(id, style);
             let _ = self.tree.set_children(id, &children);
+            self.mark_runs_stale(id);
             return;
         };
         let own_legend = self.legends[&legend].clone();
@@ -90,5 +96,6 @@ impl TaffyLayout {
         let _ = self.tree.set_style(legend, legend_style);
         let _ = self.tree.set_children(content, &rest);
         let _ = self.tree.set_children(id, &[legend, content]);
+        self.mark_runs_stale(content);
     }
 }

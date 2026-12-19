@@ -51,14 +51,18 @@ pub fn merge_css_and_inline(
             Some(d) => matches!(d, DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK),
             None => matches!(css.display, CssDisplay::InlineBlock | CssDisplay::Block),
         };
+    let button_is_inline_outer = match inline_display {
+        Some(d) => d == DISPLAY_INLINE_BLOCK,
+        None => css.display == CssDisplay::InlineBlock,
+    };
 
     let display = if tag.is_rn_primitive() && !css_declared("display") {
         defs.display
     } else if button_intrinsic_center {
-        // Browser `<button>` centers children vertically (and aligns horizontally via `text-align`)
-        // under UA `display: inline-block` as well as when blockified to `display: block` by a
-        // flex/grid parent, `position: absolute`/`fixed`, or author `display: block`.
-        DISPLAY_FLEX
+        // Browser `<button>` centers children vertically (and aligns horizontally via `text-align`):
+        // keep inline outer display (`DISPLAY_INLINE_FLEX`) for UA `inline-block`, and block outer
+        // display (`DISPLAY_FLEX`) when blockified by flex/grid, out-of-flow, or `display: block`.
+        if button_is_inline_outer { DISPLAY_INLINE_FLEX } else { DISPLAY_FLEX }
     } else {
         match css.display {
             CssDisplay::Flex => DISPLAY_FLEX,
