@@ -1,6 +1,6 @@
 import { dirname } from 'node:path';
 import { resolvePermissions, type ResolvedPermissions } from '@bake-native/codegen';
-import type { BakeConfig, BakeTarget } from '../../src/config.js';
+import { defineConfig, type BakeConfig, type BakeTarget } from '../../src/config.js';
 import type { ResumableWake } from '../../src/native-chunks.ts';
 import { appEntries, type NoticeComponent } from '../../src/notices.ts';
 import { type BakePlugin, type BakePluginOption, resolvePlugins } from '../../src/plugin.ts';
@@ -269,7 +269,7 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
     }
   }
   return {
-    config: config as BakeConfig,
+    config: defineConfig(config as BakeConfig),
     targets: declared,
     desktopPackages,
     iosTarget,
