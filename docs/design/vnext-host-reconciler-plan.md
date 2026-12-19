@@ -61,7 +61,7 @@ Supported properties follow W3C/WHATWG semantics (Chromium reference) with subse
 | 4A | `@bake-native/react` RN Tier 1 (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, 0-hop `Animated` → `ViewRef`) + all 8 review fixes | `c5be6ba14`, `9c5198db7` | Done (55/55 + 176 React tests) |
 | 4B | W3C `VIEW_UA_DECLARATIONS` / `VIEW_COMPUTED_DEFAULTS` / `RN_VIEW_COMPAT_DEFAULTS` + RN Tier 1 `rn-compat` classifier + 0-gap oracles (131/131 killed) | `1fd130f72`, `869a95bdb` | Done (0 gaps) |
 | 4C | Wire `reactNativeCompat: true` Vite bundler alias & fail-closed RN import plugin (`rnCompatPlugin`) | `374f0b695` | Done (13/13 tests + real CLI web build verified) |
-| 4D | CLI plain-object `reactNativeCompat` forwarding + `@bake-native/octane` primitive alignment | pending | In progress (Codex 6.3 Astra) |
+| 4D | CLI plain-object `reactNativeCompat` forwarding + `@bake-native/octane` 13-primitive alignment & W3C UA defaults | `edade1757`, `370f25c4b`, `a59fed639` | Done (60/60 tests, 0 AOT findings) |
 | 5 | Delete transitional `HostCallbacks` compat layer, prune ratchet entries, run 5-platform checks & benchmarks | pending | Queued |
 
 ## Alternatives
