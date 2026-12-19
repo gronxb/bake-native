@@ -23,7 +23,7 @@ We will move BakeNative to one zero-hop `NativeHostConfig` trait (`bake-host`) a
 |---|---|---|---|
 | 0+1A | `bake-host` (`NativeHostConfig`, `CHostVTable`, `MockHostConfig`, 0-hop oracle) + `bake-services` (`TextMeasureCache`, `PrefetchStore`, `TimerScheduler`, model oracles) | `ceda0583c` | Done |
 | 1B-1 | `bake-core` `Doc<H: NativeHostConfig>`, `Node::doc` type erasure, `TextMeasureCache` integration, core 0-hop/0-layout/`.baked` oracles | pending | In progress (Codex 6.3 Astra) |
-| 1B-Oracle | `@tanstack/oracles` 0-gap suite for `packages/core/src/style.js` | pending | In progress (Codex 6.3 Astra) |
+| 1B-Oracle | `@tanstack/oracles` 0-gap suite for `packages/core/src/style.js` + 4 defect fixes | `f63dfd06e` | Done |
 | 1B-2 | Remove 20 HTML/IFC/table/fieldset/picker/offset-metrics modules, shrink `tags.rs` to 14 primitives, sync `bake-css/src/support.rs` and `native-support.json` | pending | Waiting on user policy sign-off (4 items) |
 | 2 | `bake-host-gpui` static `impl NativeHostConfig for GpuiHost` rewrite + Web DOM adapter | pending | Queued |
 | 3 | iOS UIKit (`CHostVTable`, drop `apple_extras`) + Android Views (JNI batch + `RecyclerView`); Mac mini `4127b76d-0bec-414b-8189-66a29380afa7` for Apple builds | pending | Queued |
@@ -46,7 +46,7 @@ We will move BakeNative to one zero-hop `NativeHostConfig` trait (`bake-host`) a
 | E2 | `bake-services` safe state machines & reference model oracles | `cargo test -p bake-services` (in `native/rust`) | 17 unit + 8 oracle tests passed, `#![forbid(unsafe_code)]`, clippy `-D warnings` exit 0 | ✅ 2026-12-19 |
 | E3 | Repo rules & legacy name gates | `node tools/check-repo-rules.ts` and `node tools/check-legacy-names.ts` | exit 0 (`6544 files ok`, no legacy names) | ✅ 2026-12-19 |
 | E4 | `bake-core` generic `Doc<H>` + 0-layout GPU/fixed-Text + `TextMeasureCache` oracles | `cargo test -p bake-core --test vnext_host_oracles` | all 4 core model oracles pass, workspace `cargo check` exit 0 | ⏳ |
-| E5 | JS RN style engine 0-gap oracle | `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/style.js` | `oracle-gaps: done`, 0 gaps | ⏳ |
+| E5 | JS RN style engine 0-gap oracle | `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/style.js` | `oracle-gaps: done`, 537/537 + 5/5 killed, 0 gaps | ✅ 2026-12-19 |
 | E6 | Host LOC diet & 5-platform regression parity | `pnpm check` (on Mac mini) + 5-platform E2E & benchmarks | native host total ~21k LOC (-83%), 0% regression on cold start / `ViewRef` | ⏳ |
 
 ## Not doing
