@@ -68,6 +68,7 @@ test('primitives.css gives View, Text and TextInput their defaults with no speci
   assert.deepEqual(
     [...rules.keys()],
     [
+      ':where(.bn-view)',
       ':where(bake-container, .bake-view)',
       ':where(bake-text:not(bake-text bake-text), .bake-text)',
       ':where(bake-textinput, .bake-textinput)',
@@ -92,6 +93,7 @@ test('primitives.css gives View, Text and TextInput their defaults with no speci
     'margin:0',
     'padding:0',
   ]);
+  assert.deepEqual(rules.get(':where(.bn-view)'), ['box-sizing:border-box', 'display:flex', 'flex-direction:column']);
   assert.deepEqual(rules.get(':where(bake-container, .bake-view)'), [
     'align-content:flex-start',
     'border-style:solid',

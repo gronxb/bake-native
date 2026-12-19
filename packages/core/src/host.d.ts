@@ -8,6 +8,47 @@ export declare class NativeListenerList<E = unknown> {
   [Symbol.iterator](): IterableIterator<((event: E) => void) & { capture: boolean }>;
 }
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
+export declare const VIEW_UA_DECLARATIONS: Readonly<{
+  display: 'flex';
+  flexDirection: 'column';
+  boxSizing: 'border-box';
+}>;
+export declare const VIEW_COMPUTED_DEFAULTS: typeof VIEW_UA_DECLARATIONS &
+  Readonly<{
+    flexShrink: 1;
+    flexBasis: 'auto';
+    flexGrow: 0;
+    minWidth: 'auto';
+    minHeight: 'auto';
+    alignItems: 'normal';
+    alignContent: 'normal';
+    justifyContent: 'normal';
+    position: 'static';
+    overflow: 'visible';
+    zIndex: 'auto';
+  }>;
+export declare const RN_VIEW_COMPAT_DEFAULTS: Readonly<{
+  flexShrink: 0;
+  minWidth: 0;
+  minHeight: 0;
+  position: 'relative';
+  alignContent: 'flex-start';
+}>;
+export declare const DISALLOWED_VIEW_DISPLAYS: ReadonlySet<string>;
+export declare function resolveViewStyle(authorStyle?: undefined): typeof VIEW_COMPUTED_DEFAULTS;
+export declare function resolveViewStyle<T extends object | undefined>(
+  authorStyle: T,
+): T extends object ? Omit<typeof VIEW_COMPUTED_DEFAULTS, keyof T> & T : typeof VIEW_COMPUTED_DEFAULTS;
+export declare function formatViewUaCss(selector?: string): string;
+export type ViewChild =
+  | { kind: 'anonymous-flex-item'; text: string }
+  | { kind: 'ignored' }
+  | { kind: 'element'; value: unknown };
+export declare function classifyViewChild(child: readonly unknown[]): ViewChild[];
+export declare function classifyViewChild(
+  child: string | number | boolean | null | undefined,
+): Exclude<ViewChild, { kind: 'element' }>;
+export declare function classifyViewChild(child: unknown): ViewChild | ViewChild[];
 export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
 export { resolveScreen, routeFrameFile, type BakeResolveScreenOptions, type BakeScreenResolution } from './screen.js';
 export { currentLocale, exposeState, installDevtools, onLocaleChange, type InspectJson } from './devtools.js';
