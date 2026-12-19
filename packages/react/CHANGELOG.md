@@ -1,5 +1,22 @@
 # @bake-native/react
 
+## 0.12.1
+
+### Patch Changes
+
+- 18bc62e: Remove element and document listeners registered with an `AbortSignal` when the signal is aborted. Listeners registered independently remain active.
+- 18bc62e: Report unsupported native element and owner document members used through JSX event targets during `bake check`.
+- 89d5d2d: Match browser layout for grid alignment, mixed inline and block content, line breaks, and vertically aligned icons. Native inline styles now respect currentColor, unitless line heights, and logical spacing. Native views also honor text masks, gradient background sizing, and the paint and tap order of positioned elements over text.
+- Updated dependencies [18bc62e]
+- Updated dependencies [18bc62e]
+- Updated dependencies [7d4d90f]
+- Updated dependencies [18bc62e]
+- Updated dependencies [89d5d2d]
+- Updated dependencies [18bc62e]
+- Updated dependencies [f01f2bc]
+  - @bake-native/core@0.12.1
+  - bake-native@0.12.1
+
 ## 0.12.0
 
 ### Minor Changes
