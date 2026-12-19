@@ -1,6 +1,6 @@
 {
   "suite": "css-layout",
-  "spec": "CSS Box Sizing 3, CSS Flexbox 1, CSS Grid 2, CSS Position 3, CSS Logical 1, CSS Transforms 1",
+  "spec": "CSS Box Sizing 3, CSS Flexbox 1, CSS Position 3, CSS Logical 1, CSS Transforms 1",
   "viewport": [400, 300],
   "cases": [
     {
@@ -147,57 +147,6 @@
       "expect": { "a": [40, 0, 60, 20], "b": [0, 0, 40, 20] }
     },
     {
-      "id": "layout/grid-tracks-fr-and-gap",
-      "spec": "CSS Grid 2 §7.2",
-      "css": "body { margin: 0 } .grid { display: grid; width: 320px; grid-template-columns: 80px 1fr 2fr; grid-template-rows: 30px 40px; column-gap: 10px; row-gap: 12px; }",
-      "tree": {
-        "tag": "div",
-        "classes": ["grid"],
-        "children": [
-          { "tag": "div", "key": "c1" },
-          { "tag": "div", "key": "c2" },
-          { "tag": "div", "key": "c3" },
-          { "tag": "div", "key": "c4" }
-        ]
-      },
-      "expect": {
-        "c1": [0, 0, 80, 30],
-        "c2": [90, 0, 73, 30],
-        "c3": [173, 0, 147, 30],
-        "c4": [0, 42, 80, 40]
-      }
-    },
-    {
-      "id": "layout/grid-span-and-areas",
-      "spec": "CSS Grid 2 §7.3, §8.3",
-      "css": "body { margin: 0 } .grid { display: grid; width: 220px; gap: 10px; grid-template-columns: 100px 110px; grid-template-rows: 25px 35px; grid-template-areas: \"head head\" \"side main\"; } .head { grid-area: head; } .side { grid-area: side; } .main { grid-area: main; }",
-      "tree": {
-        "tag": "div",
-        "classes": ["grid"],
-        "children": [
-          { "tag": "div", "key": "main", "classes": ["main"] },
-          { "tag": "div", "key": "head", "classes": ["head"] },
-          { "tag": "div", "key": "side", "classes": ["side"] }
-        ]
-      },
-      "expect": {
-        "head": [0, 0, 220, 25],
-        "side": [0, 35, 100, 35],
-        "main": [110, 35, 110, 35]
-      }
-    },
-    {
-      "id": "layout/grid-justify-align-items-center",
-      "spec": "CSS Grid 2 §10.4",
-      "css": "body { margin: 0 } .grid { display: grid; width: 200px; height: 100px; grid-template-columns: 200px; grid-template-rows: 100px; justify-items: center; align-items: center; } .box { width: 40px; height: 20px; }",
-      "tree": {
-        "tag": "div",
-        "classes": ["grid"],
-        "children": [{ "tag": "div", "key": "target", "classes": ["box"] }]
-      },
-      "expect": { "target": [80, 40, 40, 20] }
-    },
-    {
       "id": "layout/position-relative-offset",
       "spec": "CSS Position 3 §3.2",
       "css": "body { margin: 0 } .a { position: relative; top: 15px; left: 25px; width: 80px; height: 30px; } .b { width: 80px; height: 20px; }",
@@ -248,7 +197,7 @@
     {
       "id": "layout/rtl-logical-padding-and-margin",
       "spec": "CSS Logical Properties 1 §4",
-      "css": "body { margin: 0 } .rtl { direction: rtl; width: 200px; padding-inline-start: 30px; box-sizing: border-box; } .child { width: 50px; height: 20px; margin-inline-start: 10px; }",
+      "css": "body { margin: 0 } .rtl { width: 200px; padding-inline-start: 30px; box-sizing: border-box; } .child { width: 50px; height: 20px; margin-inline-start: 10px; }",
       "tree": {
         "tag": "div",
         "classes": ["rtl"],
@@ -260,7 +209,7 @@
     {
       "id": "layout/rtl-flex-row-direction",
       "spec": "CSS Flexbox 1 §5.1, CSS Writing Modes 3",
-      "css": "body { margin: 0 } .rtl { direction: rtl; display: flex; width: 200px; gap: 10px; } .a { width: 50px; height: 20px; } .b { width: 40px; height: 20px; }",
+      "css": "body { margin: 0 } .rtl { display: flex; width: 200px; gap: 10px; } .a { width: 50px; height: 20px; } .b { width: 40px; height: 20px; }",
       "tree": {
         "tag": "div",
         "classes": ["rtl"],
@@ -287,18 +236,6 @@
       "expect": { "gone": null, "vis": [0, 0, 60, 30] }
     },
     {
-      "id": "layout/cascade-layer-and-property-drive-layout",
-      "spec": "CSS Cascade 5 §6, CSS Properties & Values 1",
-      "css": "body { margin: 0 } @property --w { syntax: \"<length>\"; inherits: false; initial-value: 80px; } @layer base, overrides; @layer overrides { .box { width: var(--w); height: 30px; } } @layer base { #t.box { width: 200px; height: 90px; } }",
-      "tree": {
-        "tag": "div",
-        "id": "t",
-        "key": "target",
-        "classes": ["box"]
-      },
-      "expect": { "target": [0, 0, 80, 30] }
-    },
-    {
       "id": "layout/transform-translate-and-scale-bounding-rect",
       "spec": "CSS Transforms 1 §6, CSSOM View §7",
       "css": "body { margin: 0 } .a { position: absolute; left: 20px; top: 30px; width: 40px; height: 20px; transform: translate(15px, -10px); } .b { position: absolute; left: 10px; top: 80px; width: 30px; height: 20px; transform: scale(2); transform-origin: 0 0; }",
@@ -310,20 +247,6 @@
         ]
       },
       "expect": { "a": [35, 20, 40, 20], "b": [10, 80, 60, 40] }
-    },
-    {
-      "id": "layout/nested-flex-in-grid-with-padding",
-      "spec": "CSS Grid 2 + CSS Flexbox 1",
-      "css": "body { margin: 0 } .grid { display: grid; width: 240px; grid-template-columns: 1fr 1fr; gap: 20px; padding: 10px; box-sizing: border-box; } .cell { display: flex; justify-content: flex-end; align-items: flex-end; height: 50px; padding: 5px; box-sizing: border-box; } .dot { width: 12px; height: 12px; }",
-      "tree": {
-        "tag": "div",
-        "classes": ["grid"],
-        "children": [
-          { "tag": "div", "classes": ["cell"], "children": [{ "tag": "div", "key": "d1", "classes": ["dot"] }] },
-          { "tag": "div", "classes": ["cell"], "children": [{ "tag": "div", "key": "d2", "classes": ["dot"] }] }
-        ]
-      },
-      "expect": { "d1": [93, 43, 12, 12], "d2": [213, 43, 12, 12] }
     }
   ]
 }

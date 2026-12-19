@@ -381,6 +381,6 @@ mod tests {
         assert_eq!(list[0].compounds[0].classes, vec![":has(x)"]);
 
         let issues = lint_selector_ast(".a:where(.b, :bogus)");
-        assert!(issues.iter().any(|i| matches!(i, SelectorLintIssue::ForgivingInvalid(_))));
+        assert!(issues.iter().any(|i| matches!(i, SelectorLintIssue::InvalidSelector)));
     }
 }

@@ -1,4 +1,0 @@
-/* expect: css-property
-   Anchor positioning outside the implemented subset: position-area (and position-try,
-   position-try-order, anchor-scope, position-visibility) are not implemented. */
-.menu { position: fixed; position-anchor: --a; position-area: bottom span-right; }

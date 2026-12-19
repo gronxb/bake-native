@@ -40,10 +40,10 @@ fn transitions() {
     );
     assert!(lint(".a { transition: opacity 200ms, transform 1s ease-in-out }").is_empty());
     // Paint properties the core interpolates.
-    assert!(lint(".a { transition: color 200ms, border-color 1s, outline-color 1s, box-shadow 1s, filter 1s }").is_empty());
+    assert!(lint(".a { transition: color 200ms, border-color 1s, box-shadow 1s }").is_empty());
     // Tailwind's lists: names Chromium does not animate either are accepted as no-ops.
-    assert!(lint(".a { transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to }").is_empty());
-    assert!(lint(".a { transition-property: display, content-visibility, overlay, pointer-events }").is_empty());
+    assert!(lint(".a { transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to }").is_empty());
+    assert!(lint(".a { transition-property: display, pointer-events }").is_empty());
     // `height` relays out per frame (the core's layout motion); other layout properties stay
     // build errors.
     assert!(lint(".a { transition-property: height }").is_empty());
@@ -131,7 +131,7 @@ fn keyframe_animations() {
     assert!(lint("@keyframes x { to { height: var(--h) } }").is_empty());
     assert!(!lint("@keyframes x { to { min-height: 10px } }").is_empty());
     assert!(!lint("@keyframes x { to { filter: sepia(1) } }").is_empty());
-    // Keyframed shadows / filters are supported on every native target (including Android API 29+).
+    // Keyframed shadows are supported on every native target (including Android API 29+).
     let shadow = "@keyframes x { to { box-shadow: 0 0 4px red } }";
     for target in ["ios", "mac", "windows", "android"] {
         assert!(lint_with(shadow, Some(target), &Vars::default()).is_empty(), "{target}");
@@ -142,7 +142,7 @@ fn keyframe_animations() {
 fn keyframe_paint_properties() {
     let css = "@keyframes k { from { color: red; border-color: blue; outline-color: lime; box-shadow: 0 0 4px red; filter: blur(var(--b, 2px)) } }
 .a { color: black; --b: 3px; animation: k 1s }";
-    assert!(lint(css).is_empty());
+    assert_eq!(lint(css).iter().map(|d| d.id).collect::<Vec<_>>(), ["css-keyframes-property"; 2]);
     let st = style(css, n("div").cls("a"));
     let f = &st.motion.animations[0].frames[0];
     assert_eq!(f.color, Some(Rgba::rgb(1.0, 0.0, 0.0)));

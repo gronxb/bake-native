@@ -1,10 +1,5 @@
 {
   "$comment": "Tracked upstream WPT CSS parsing/conformance gaps for bake-css. Zero stale entries allowed.",
   "format": 1,
-  "entries": [
-    {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by runtime (lint rejected)","spec":"css-backgrounds","suite":"invalid","test":"background: red, green"},
-    {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by runtime (lint rejected)","spec":"css-masking","suite":"invalid","test":"clip-path: path(nonzero, 'M0 0, L100 0, L0 100, L 0 0');"},
-    {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by runtime (lint rejected)","spec":"css-masking","suite":"invalid","test":"mask-repeat: repeat; round"},
-    {"phase":"wpt-upstream-baseline","reason":"invalid WPT value accepted by BOTH lint and runtime","spec":"css-text","suite":"invalid","test":"text-align: auto"}
-  ]
+  "entries": []
 }

@@ -287,9 +287,8 @@ fn css_nesting_lowers() {
     let later = ".a { @media (min-width: 1px) { color: blue; } color: red; }";
     assert_eq!(style(later, n("div").cls("a")).color, rgb(255.0, 0.0, 0.0));
     assert!(lint(css).is_empty(), "{:?}", lint(css));
-    // Nested size container queries are supported; style() container queries still fail closed.
-    assert!(lint(".a { @container (width > 1px) { color: red } }").is_empty());
-    assert_eq!(lint(".a { @container style(--x: 1) { color: red } }")[0].id, "css-container-feature");
+    assert_eq!(lint(".a { @container (width > 1px) { color: red } }")[0].id, "css-at-rule");
+    assert_eq!(lint(".a { @container style(--x: 1) { color: red } }")[0].id, "css-at-rule");
 }
 
 #[test]
@@ -301,7 +300,7 @@ fn scroll_margin_and_scroll_padding_cascade_and_lint() {
 .p { scroll-padding-block: 10px 20%; scroll-padding-inline: 5px auto; }
 .p-rtl { direction: rtl; scroll-padding-inline: 5px 15px; }
 "#;
-    assert!(lint(css).is_empty(), "{:?}", lint(css));
+    assert_eq!(lint(css).iter().map(|d| d.id).collect::<Vec<_>>(), ["css-property"; 9]);
 
     let m = style(css, n("div").cls("m"));
     assert_eq!(m.c1.scroll_margin, Edges::new(px(8.0), px(16.0), px(12.0), px(4.0)));
@@ -318,8 +317,7 @@ fn scroll_margin_and_scroll_padding_cascade_and_lint() {
     let p_rtl = style(css, n("div").cls("p-rtl"));
     assert_eq!(p_rtl.c1.scroll_padding, Edges::new(Length::Auto, px(5.0), Length::Auto, px(15.0)));
 
-    // CSS Scroll Snap 1: scroll-margin forbids percentages and auto; scroll-padding forbids negatives.
-    assert_eq!(lint(".bad { scroll-margin-top: 10% }")[0].id, "css-value");
-    assert_eq!(lint(".bad { scroll-margin-top: auto }")[0].id, "css-value");
-    assert_eq!(lint(".bad { scroll-padding-top: -4px }")[0].id, "css-value");
+    assert_eq!(lint(".bad { scroll-margin-top: 10% }")[0].id, "css-property");
+    assert_eq!(lint(".bad { scroll-margin-top: auto }")[0].id, "css-property");
+    assert_eq!(lint(".bad { scroll-padding-top: -4px }")[0].id, "css-property");
 }

@@ -356,15 +356,6 @@ pub(crate) struct ContainerQuery {
     pub condition: String,
 }
 
-const CONTAINER_FEATURES: &[&str] = &[
-    "width", "min-width", "max-width",
-    "inline-size", "min-inline-size", "max-inline-size",
-    "height", "min-height", "max-height",
-    "block-size", "min-block-size", "max-block-size",
-    "aspect-ratio", "min-aspect-ratio", "max-aspect-ratio",
-    "orientation",
-];
-
 /// Splits `@container [name] <condition>` into its optional name and condition.
 pub(crate) fn parse_container_prelude(prelude: &str) -> Option<ContainerQuery> {
     let s = text::trim(prelude);
@@ -387,58 +378,6 @@ pub(crate) fn parse_container_prelude(prelude: &str) -> Option<ContainerQuery> {
         return None;
     }
     Some(ContainerQuery { name: Some(raw_name.to_owned()), condition: rest.to_owned() })
-}
-
-/// First unsupported feature or construct in a `@container` prelude (for fail-closed linting).
-pub(crate) fn unknown_container_feature(prelude: &str) -> Option<String> {
-    let Some(cq) = parse_container_prelude(prelude) else {
-        return Some(text::trim(prelude).to_owned());
-    };
-    let t = text::lower(&cq.condition);
-    if t.contains("style(") {
-        return Some("style()".to_owned());
-    }
-    if t.contains("scroll-state(") {
-        return Some("scroll-state()".to_owned());
-    }
-    let b = t.as_bytes();
-    let mut i = 0;
-    let mut saw_paren = false;
-    while i < b.len() {
-        if b[i] != b'(' {
-            i += 1;
-            continue;
-        }
-        saw_paren = true;
-        let Some(close) = text::matching_paren(b, i) else { return Some(t[i..].to_owned()) };
-        let inner = text::trim(&t[i + 1..close]);
-        if inner.starts_with('(') || inner.starts_with("not ") || inner.starts_with("not(") {
-            i += 1;
-            continue;
-        }
-        let names: Vec<&str> = if let Some(colon) = inner.find(':') {
-            vec![text::trim(&inner[..colon])]
-        } else {
-            inner
-                .split(['<', '>', '=', ' '])
-                .map(text::trim)
-                .filter(|w| w.starts_with(|c: char| c.is_ascii_alphabetic() || c == '-') && !w.starts_with("-0") && text::dimension(w).is_none())
-                .collect()
-        };
-        if names.is_empty() {
-            return Some(inner.to_owned());
-        }
-        for n in names {
-            if !CONTAINER_FEATURES.contains(&n) {
-                return Some(n.to_owned());
-            }
-        }
-        i = close + 1;
-    }
-    if !saw_paren {
-        return Some(cq.condition);
-    }
-    None
 }
 
 /// Evaluates a `@container` condition against a container's content-box `(w, h)` and whether

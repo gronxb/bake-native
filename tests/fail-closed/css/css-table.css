@@ -1,0 +1,2 @@
+/* expect: css-table */
+table { table-layout: fixed; border-collapse: collapse; border-spacing: 2px; caption-side: bottom; }

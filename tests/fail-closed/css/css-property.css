@@ -1,3 +1,2 @@
-/* expect: css-property
-   container-type stays unsupported (container queries are not evaluated on native). */
-.a { container-type: inline-size; }
+/* expect: css-property */
+.a { unknown-property: red; cursor: grab; appearance: auto; position-area: bottom; outline: none; unicode-bidi: isolate; }

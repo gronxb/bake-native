@@ -1,2 +1,2 @@
 /* expect: css-font-face-descriptor */
-@font-face { font-family: Brand; src: url(brand.woff2); size-adjust: 90%; }
+@font-face { font-family: Brand; src: url(brand.ttf); size-adjust: 90%; }
