@@ -195,62 +195,6 @@ pub(crate) fn longhands(name: &str) -> Option<&'static [Prop]> {
     longhands_entry(name).map(|(_, l)| l)
 }
 
-/// The `<position> [/ <bg-size>]`, repeat, `<box>` words, and whether any unknown word
-/// (e.g. `fixed`/`local` attachment) appeared in one `background` layer.
-fn background_layer_parts(layer: &str) -> Option<(String, String, String, Vec<String>, bool)> {
-    let mut boxes: Vec<String> = Vec::new();
-    let mut pos: Vec<String> = Vec::new();
-    let mut size: Vec<String> = Vec::new();
-    let mut repeat: Vec<String> = Vec::new();
-    let mut after_slash = false;
-    let mut has_unknown = false;
-    for tok in text::components_ex(layer, true) {
-        let lt = text::lower(&tok);
-        if lt == "/" {
-            if pos.is_empty() || after_slash {
-                return None;
-            }
-            after_slash = true;
-            continue;
-        }
-        if lt.starts_with("url(") || lt.contains("gradient(") || lt.contains("image-set(") || lt == "none" {
-            continue;
-        }
-        if matches!(lt.as_str(), "repeat" | "no-repeat" | "repeat-x" | "repeat-y" | "space" | "round") {
-            repeat.push(lt);
-            continue;
-        }
-        if lt == "scroll" {
-            continue;
-        }
-        if matches!(lt.as_str(), "border-box" | "padding-box" | "content-box" | "text") {
-            boxes.push(lt);
-            continue;
-        }
-        let positional = matches!(lt.as_str(), "left" | "right" | "top" | "bottom" | "center")
-            || crate::lengths::parse_math_len(&lt).is_some();
-        if after_slash && (positional || matches!(lt.as_str(), "auto" | "cover" | "contain")) && size.len() < 2
-            && !matches!(lt.as_str(), "left" | "right" | "top" | "bottom" | "center")
-        {
-            size.push(tok);
-            continue;
-        }
-        if !after_slash && positional {
-            pos.push(tok);
-            continue;
-        }
-        // Colors, and words native does not draw (attachment), which the cascade has always
-        // skipped here.
-        if colors::parse(&tok).is_none() {
-            has_unknown = true;
-        }
-    }
-    if after_slash && size.is_empty() {
-        return None;
-    }
-    Some((pos.join(" "), repeat.join(" "), size.join(" "), boxes, has_unknown))
-}
-
 fn zip(longs: &[Prop], vals: Vec<String>) -> Vec<(Prop, String)> {
     longs.iter().copied().zip(vals).collect()
 }
@@ -384,70 +328,7 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(Prop, String)>> {
             let (image, position, size, repeat, mode) = crate::mask::expand_mask_shorthand(value)?;
             Some(zip(longs, vec![image, position, size, repeat, mode]))
         }
-        "background" => {
-            let layers = text::split_top_level(value, b',');
-            let mut color = "transparent".to_owned();
-            let mut has_image = false;
-            // Each layer's image token (a `url()` layer hands `background-image` only
-            // its images, as the longhand would be written).
-            let mut images: Vec<String> = Vec::new();
-            for (i, layer) in layers.iter().enumerate() {
-                for tok in text::components(layer) {
-                    let lt = text::lower(&tok);
-                    if lt.starts_with("url(")
-                        || lt.contains("gradient(")
-                        || lt.starts_with("image-set(")
-                        || lt.starts_with("-webkit-image-set(")
-                    {
-                        has_image = true;
-                        images.push(tok.clone());
-                    } else if i == layers.len() - 1 && colors::parse(&tok).is_some() {
-                        color = tok;
-                    }
-                }
-            }
-            let (mut position, mut size, mut repeat) = ("0% 0%".to_owned(), "auto".to_owned(), "repeat".to_owned());
-            let mut explicit = images.iter().any(|t| text::lower(t).starts_with("url("));
-            let mut has_unknown = false;
-            // `background-clip`: the layer's second `<box>`, or its only one (which sets the
-            // origin too); a shorthand without one resets it to border-box.
-            let mut clip = "border-box".to_owned();
-            if layers.len() == 1 {
-                let (pos, rep, sz, boxes, unknown) = background_layer_parts(&layers[0])?;
-                has_unknown = unknown;
-                if boxes.len() > 2 {
-                    return None;
-                }
-                if let Some(b) = boxes.last() {
-                    clip = b.clone();
-                }
-                explicit |= !(pos.is_empty() && sz.is_empty() && rep.is_empty());
-                if !pos.is_empty() {
-                    position = pos;
-                }
-                if !sz.is_empty() {
-                    size = sz;
-                }
-                if !rep.is_empty() {
-                    repeat = rep;
-                }
-            }
-            let image = if !has_image {
-                "none".to_owned()
-            } else if images.iter().any(|t| text::lower(t).starts_with("url("))
-                || (explicit && layers.len() == 1 && images.len() == 1 && !has_unknown)
-            {
-                images.join(", ")
-            } else {
-                value.to_owned()
-            };
-            let mut out = zip(&longs[..2], vec![color, image]);
-            if explicit {
-                out.extend(zip(&longs[2..5], vec![position, size, repeat]));
-            }
-            out.push((P::BackgroundClip, clip));
-            Some(out)
-        }
+        "background" => crate::background_shorthand::expand_background(longs, value),
         "flex" | "-webkit-flex" => {
             if t == "none" {
                 return Some(zip(longs, vec!["0".into(), "0".into(), "auto".into()]));

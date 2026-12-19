@@ -24,7 +24,7 @@ pub use geometry::{
     ring_quad_bounds_and_corners,
 };
 #[allow(unused_imports)]
-pub(crate) use box_paint::paint_with_opacity;
+pub(crate) use box_paint::{border_insets_for_padding_box, paint_with_opacity};
 #[allow(unused_imports)]
 pub(crate) use geometry::{
     argb_to_hsla, clamp_css_radii, compute_object_fit_box, font_weight_for_gpui_family,

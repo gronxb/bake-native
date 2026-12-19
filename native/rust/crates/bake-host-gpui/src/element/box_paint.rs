@@ -163,6 +163,17 @@ pub(super) fn resolve_box_color(rec: &PaintRecord, argb: u32) -> Hsla {
     argb_to_hsla(argb, rec.opacity)
 }
 
+/// Returns the `[top, right, bottom, left]` border widths that inset the CSS `padding-box`
+/// (`background-origin: padding-box`), preserving transparent borders (`border: 4px solid transparent`)
+/// while ignoring spread-only box-shadow rings and `border-style: none|hidden`.
+pub(crate) fn border_insets_for_padding_box(rec: &PaintRecord) -> [f32; 4] {
+    if !rec.border_is_ring && rec.border_style != 3 {
+        rec.border_widths
+    } else {
+        [0.0; 4]
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_box_surface(
     rec: &PaintRecord,
@@ -222,7 +233,7 @@ pub(super) fn paint_box_surface(
                 w: bw,
                 h: bh,
                 radii: clamped_r,
-                border_widths: if real_border { rec.border_widths } else { [0.0; 4] },
+                border_widths: border_insets_for_padding_box(rec),
                 border_color: if real_border { uniform_border.unwrap_or(0) } else { 0 },
                 bg_argb: rec.bg_argb,
                 text_color_argb: rec.text_color_argb,
@@ -624,12 +635,7 @@ pub(super) fn paint_box_surface(
                 [0.0; 4],
             )
         } else {
-            let insets = if has_border && !rec.border_is_ring {
-                rec.border_widths
-            } else {
-                [0.0; 4]
-            };
-            (bounds, clamped_r, insets)
+            (bounds, clamped_r, border_insets_for_padding_box(rec))
         };
         let image = svg_cache
             .borrow_mut()

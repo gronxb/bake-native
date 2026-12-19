@@ -325,6 +325,75 @@ mod tests {
     }
 
     #[test]
+    fn transparent_border_insets_padding_box_gradient_origin_to_y_4_8() {
+        use std::collections::HashMap;
+        use bake_core::doc::{Doc, HostCallbacks};
+        use bake_core::tags::Tag;
+
+        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        unsafe {
+            doc.load_stylesheet(
+                ".tborder { box-sizing: border-box; width: 80px; height: 40px; \
+                 border: 4px solid transparent; background-color: #f1f5f9; \
+                 background-image: linear-gradient(90deg, #ff0000, #0000ff); \
+                 background-size: 100% 4px; background-position: top; background-repeat: no-repeat; }",
+            );
+            let node = doc.create_node(Tag::Div);
+            doc.set_class_list(node, "tborder");
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            doc.commit(390.0, 844.0);
+
+            let scene = crate::scene::build_scene_frame(&doc, &HashMap::new(), &HashMap::new());
+            let rec = scene
+                .records
+                .iter()
+                .find(|r| r.css_background.background_gradient.is_some())
+                .expect("gradient paint record");
+            assert!(!rec.has_visible_border(), "transparent border is not visible");
+            let origin_insets = crate::element::border_insets_for_padding_box(rec);
+            assert_eq!(origin_insets, [4.0; 4]);
+
+            // 1. Direct GPUI Decoration::Gradient path: 4px strip sits at y=4..8, not y=0..4.
+            let grad = Decoration::Gradient {
+                bg: rec.css_background.clone(),
+                radii: [0.0; 4],
+                origin_insets,
+                background: rec.bg_argb,
+            };
+            let image = grad.raster(80, 40, 1.0).unwrap();
+            let slate_bgra = [0xF9u8, 0xF5, 0xF1, 0xFF];
+            assert_eq!(image.get_pixel(6, 2).0, slate_bgra, "y=0..4 under transparent border must stay slate");
+            let strip_left = image.get_pixel(6, 6).0;
+            let strip_right = image.get_pixel(73, 6).0;
+            assert!(strip_left[2] > 230 && strip_left[0] < 25, "expected red at (6,6), got {strip_left:?}");
+            assert!(strip_right[0] > 230 && strip_right[2] < 25, "expected blue at (73,6), got {strip_right:?}");
+            assert_eq!(image.get_pixel(40, 20).0, slate_bgra, "body below y=8 must stay slate");
+
+            // 2. GPUI BoxEffectSpec path (e.g. with box-shadow): border_widths preserves [4.0; 4] with border_color = 0.
+            let fx_spec = crate::effects::BoxEffectSpec {
+                w: 80.0,
+                h: 40.0,
+                radii: [0.0; 4],
+                border_widths: origin_insets,
+                border_color: 0,
+                bg_argb: rec.bg_argb,
+                text_color_argb: rec.text_color_argb,
+                background_clip: rec.background_clip,
+                css_background: rec.css_background.clone(),
+                css_effects: rec.css_effects.clone(),
+                children: Vec::new(),
+                clip_children: false,
+                ua_focus_ring: false,
+            };
+            let fx_img = crate::effects::raster_box_effects_subpixel(&fx_spec, 1.0, 0, 0).unwrap();
+            assert_eq!(fx_img.get_pixel(6, 2).0, slate_bgra);
+            let fx_left = fx_img.get_pixel(6, 6).0;
+            assert!(fx_left[2] > 230 && fx_left[0] < 25, "expected red in effects path at (6,6), got {fx_left:?}");
+            assert_eq!(fx_img.get_pixel(40, 20).0, slate_bgra);
+        }
+    }
+
+    #[test]
     fn subpixel_half_px_y_blends_top_and_bottom_edges() {
         let box_dec = Decoration::Rounded {
             radii: [0.0; 4],

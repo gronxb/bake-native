@@ -64,6 +64,21 @@ fn swift_bytes(style: &ComputedStyle) -> Vec<u8> {
     for p in ["background-position", "background-size", "background-repeat"] {
         s.declared.remove(p);
     }
+    // The frozen Swift engine kept a trailing `<color>` glued onto `background-image` in
+    // `background` shorthands with a gradient (`.g5 { background: linear-gradient(...) #000 }`),
+    // leaving `background_gradient: None`. Rust now extracts the gradient and color cleanly per
+    // CSS Backgrounds 3 §3.10.
+    if let (Some(img), Some(col)) = (
+        s.declared.get("background-image").cloned(),
+        s.declared.get("background-color").cloned(),
+    ) && s.bg.background_gradient.is_some()
+        && s.background_color.is_some()
+    {
+        let joined = format!("{img} {col}");
+        s.declared.insert("background-image".into(), joined.clone());
+        bake_css::rare_set!(s.bg, background_image, Some(joined));
+        bake_css::rare_set!(s.bg, background_gradient, None);
+    }
     let d = ComputedStyle::default();
     bake_css::rare_set!(s.bg, background_position, d.bg.background_position.clone());
     bake_css::rare_set!(s.bg, background_size, d.bg.background_size.clone());
