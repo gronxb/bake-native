@@ -282,7 +282,7 @@ export interface BakeConfig {
   /**
    * Alias Tier 1 named imports from `react-native` to `@bake-native/react` (default false).
    * Unsupported symbols, namespace/default imports, internal paths and unsupported native
-   * libraries fail the build. Set this option through `defineConfig`.
+   * libraries fail the build. Plain config objects and `defineConfig` accept the same flag.
    */
   reactNativeCompat?: boolean;
   /** Inline Vite options for all targets. Bake installs its own plugins and controls the entry and output. */

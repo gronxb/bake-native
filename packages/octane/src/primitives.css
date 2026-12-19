@@ -1,0 +1,12 @@
+/* Web View, including pass-through templates. The app's own rules take precedence. */
+:where([data-bn-view]) {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+/* Older native engines still set RN values for these two CSS initial values. */
+:where(bake-container) {
+  flex-shrink: 1;
+  position: static;
+}
