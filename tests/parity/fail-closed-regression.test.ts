@@ -51,8 +51,7 @@ test('fail-closed: checked-host validates dynamic inline styles via spread and c
     ['aspectRatio', -1],
     ['width', '-10px'],
     ['--radix-bg', 'url(https://example.com/a.png)'],
-    ['--bg', 'oklch(0.6 0.2 250)'],
-    ['--bg', 'color-mix(in srgb, red, blue)'],
+    ['--bg', 'color-mix(in bogus, red, blue)'],
     ['--bg', 'color(display-p3 1 0 0)'],
     ['--x', '12px; color: red'],
     ['--x', '{bad}'],
@@ -619,7 +618,7 @@ test('fail-closed: encodeExtraInlineCss warns (and throws in strict mode) on unr
     const out = encodeExtraInlineCss({
       '--bad-semi': '12px; color: red',
       '--bad-brace': '{bad}',
-      '--bad-fn': 'oklch(0.6 0.2 250)',
+      '--bad-fn': 'color(rec2020 1 0 0)',
       '--ok': '16px',
     });
     assert.equal(out, '--ok:16px;');
@@ -629,7 +628,7 @@ test('fail-closed: encodeExtraInlineCss warns (and throws in strict mode) on unr
     // In strict host mode, unreadable runtime custom properties throw immediately.
     (globalThis as any).__bakeStrictHost = true;
     assert.throws(
-      () => encodeExtraInlineCss({ '--bad-strict': 'color-mix(in srgb, red, blue)' }),
+      () => encodeExtraInlineCss({ '--bad-strict': 'color-mix(in bogus, red, blue)' }),
       /--bad-strict.*color-mix/,
     );
   } finally {

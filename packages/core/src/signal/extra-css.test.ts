@@ -50,7 +50,7 @@ describe('extra-css', () => {
     const prevStrict = (globalThis as Record<string, unknown>).__bakeStrictHost;
     try {
       (globalThis as Record<string, unknown>).__bakeStrictHost = true;
-      expect(() => encodeExtraInlineCss({ '--bad': 'oklch(0.7 0.1 180)' })).toThrow(TypeError);
+      expect(() => encodeExtraInlineCss({ '--bad': 'color(rec2020 1 0 0)' })).toThrow(TypeError);
     } finally {
       (globalThis as Record<string, unknown>).__bakeStrictHost = prevStrict;
     }

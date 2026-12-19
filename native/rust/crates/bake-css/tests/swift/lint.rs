@@ -712,8 +712,15 @@ fn custom_property_values_validate_unreadable_syntax_and_unsupported_functions()
             --radius-sm: calc(var(--radius) * 0.6);
             --safe-top: env(safe-area-inset-top, 0px);
             --mix-ok: color-mix(in oklab, currentcolor 50%, transparent);
+            --mix-srgb: color-mix(in srgb, red, blue);
+            --mix-current-red: color-mix(in oklab, currentcolor 50%, red);
+            --oklch-ok: oklch(0.6 0.2 250);
+            --oklab-ok: oklab(0.5 0.1 0.1);
+            --lab-ok: lab(50% 20 30);
+            --lch-ok: lch(50% 40 200);
             --color-srgb: color(srgb 0.2 0.4 0.6 / 0.8);
-            --light-dark-ok: light-dark(#111, #eee);
+            --color-srgb-linear: color(srgb-linear 0.2 0.4 0.6);
+            --light-dark-ok: light-dark(oklch(0.6 0.2 250), #eee);
             --transform-ok: translateX(-50%) scale(1.1);
             --ratio: 16 / 9;
             --quoted: "a; b { c } (unbalanced";
@@ -725,26 +732,22 @@ fn custom_property_values_validate_unreadable_syntax_and_unsupported_functions()
 
     // Unreadable syntax and runtime-unsupported functions inside custom properties fail closed.
     let bad_cases: &[(&str, &str)] = &[
-        ("x { --bg: oklch(0.6 0.2 250); }", "css-value"),
-        ("x { --bg: oklab(0.5 0.1 0.1); }", "css-value"),
-        ("x { --bg: lab(50% 20 30); }", "css-value"),
-        ("x { --bg: lch(50% 40 200); }", "css-value"),
-        ("x { --bg: color-mix(in srgb, red, blue); }", "css-value"),
-        ("x { --bg: color-mix(in oklab, currentcolor 50%, red); }", "css-value"),
+        ("x { --bg: oklch(bogus); }", "css-value"),
+        ("x { --bg: color-mix(in bogus, red, blue); }", "css-value"),
         ("x { --bg: color(rec2020 1 0 0); }", "css-value"),
         ("x { --bg: color(display-p3 1 0 0); }", "css-color-p3"),
         ("x { --w: 10ch; }", "css-unit"),
         ("x { --f: sepia(1); }", "css-filter-function"),
         ("x { --x: unknown-fn(1); }", "css-value"),
-        (r#"x { --x: (\") oklch(0.6 0.2 250); }"#, "css-value"),
-        ("x { --x: light-dark(oklch(0.6 0.2 250), #fff); }", "css-value"),
+        (r#"x { --x: (\") unknown-fn(1); }"#, "css-value"),
+        ("x { --x: light-dark(unknown-fn(1), #fff); }", "css-value"),
         ("x { --x: rgb(1, 2; }", "css-value"),
         ("x { --x: calc(10px)); }", "css-value"),
         ("x { --x: [1fr; }", "css-value"),
         (r#"x { --x: "unterminated; }"#, "css-value"),
         (r"x { --x: 10px \; }", "css-value"),
         (r"x { --a: 10px \", "css-value"),
-        (r#"x { --x: var(--a\", oklch(0.6 0.2 250)); }"#, "css-value"),
+        (r#"x { --x: var(--a\", unknown-fn(1)); }"#, "css-value"),
         ("x { --x: var(); }", "css-value"),
         ("x { --x: var(not-custom); }", "css-value"),
         ("x { --x: env(keyboard-inset-height); }", "css-env"),

@@ -1,5 +1,5 @@
 // @supports condition parser, evaluator, and AST lowering.
-import { closing, gate, literalColors, literalMixes, NATIVE_ONLY, WEB_ONLY } from './utils.ts';
+import { closing, gate, NATIVE_ONLY, WEB_ONLY } from './utils.ts';
 
 export interface SupportsCondition {
   unknown?: boolean;
@@ -86,9 +86,7 @@ export function lowerSupports(root: any, supports: (declarations: string[]) => b
   });
   if (!rules.length) return;
   const list = [...asked];
-  // A test is asked as the lowered stylesheet would write it.
-  const lowered = list.map((t) => literalMixes(literalColors(t)));
-  const answers = new Map(supports(lowered).map((ok, i) => [list[i], ok]));
+  const answers = new Map(supports(list).map((ok, i) => [list[i], ok]));
   // Inner queries first: an outer block that goes takes them along.
   for (const { rule, condition } of rules.reverse()) {
     if (!rule.parent) continue;
