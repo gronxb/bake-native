@@ -308,7 +308,9 @@ impl ResolvedTextRuns {
     }
 
     /// # Safety
-    /// `runs_ptr` must be valid for `runs_len` elements for the lifetime of `&self`.
+    /// A nonempty array must be aligned and contain `runs_len` initialized runs
+    /// in one allocation, readable and immutable for the borrow. Neither the
+    /// slice nor its nested string buffers may escape the synchronous call.
     #[inline]
     pub unsafe fn runs(&self) -> &[ResolvedTextRun] {
         if self.runs_len == 0 || self.runs_ptr.is_null() {

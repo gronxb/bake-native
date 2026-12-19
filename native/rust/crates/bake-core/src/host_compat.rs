@@ -112,6 +112,22 @@ impl HostCallbacks {
 
 impl NativeHostConfig for HostCallbacks {
     type View = *mut c_void;
+
+    fn supports_transform(&self) -> bool {
+        self.set_transform.is_some()
+    }
+
+    fn supports_direct_transform(&self) -> bool {
+        self.set_transform.is_some()
+    }
+
+    fn supports_direct_opacity(&self) -> bool {
+        false
+    }
+
+    fn supports_measure_text(&self) -> bool {
+        self.measure_text.is_some()
+    }
     #[inline(always)]
     fn view_to_raw(view: Self::View) -> *mut c_void {
         view

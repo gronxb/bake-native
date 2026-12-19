@@ -1,6 +1,25 @@
 use super::*;
 
 impl<H: NativeHostConfig> Doc<H> {
+    /// Notify the document after a font loads or the host changes its default family.
+    ///
+    /// # Safety
+    /// Call on the document thread between commits with a live tree.
+    pub unsafe fn invalidate_font_metrics(&mut self) {
+        self.text_cache.invalidate_all();
+        self.layout_state.invalidate();
+        let mut stack = vec![self.root];
+        while let Some(node) = stack.pop() {
+            let n = &*node;
+            stack.extend(n.children.iter().copied());
+            if n.is_root || n.kind.is_text_host() || n.text.is_some() || n.control.is_some() {
+                // Taffy also caches intrinsic sizes independently of the host LRU.
+                self.layout.mark_dirty(n.layout_id);
+                mark_dirty(node, DIRTY_LAYOUT | DIRTY_TEXT);
+            }
+        }
+    }
+
     pub unsafe fn load_stylesheet(&mut self, css: &str) {
         if self.css.add_stylesheet(css) {
             self.stylesheets_changed();

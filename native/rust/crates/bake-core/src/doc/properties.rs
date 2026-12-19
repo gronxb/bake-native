@@ -109,6 +109,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if node.is_null() || (*node).removed || !(*node).view_attached
             || (*node).view.is_null() || self.layout_dirty() || (*self.root).dirty != 0
             || (*node).dirty != 0 || (*node).direct_transform.is_some()
+            || !(self.host.supports_direct_transform() || self.host.supports_transform())
             || !(*node).computed.has_transform
             || !self.motion.is_empty()
             || (*node).css_computed.as_ref().is_some_and(|css| {
@@ -125,23 +126,34 @@ impl<H: NativeHostConfig> Doc<H> {
         style.set(StyleKey::TranslateY, y, UNIT_POINT);
         let t = Transform2D { tx: x as f32, ty: y as f32, ..(*node).computed.transform };
         (*node).computed.transform = t;
-        self.apply_view_transform(node, t);
+        self.apply_view_transform(node, true);
         true
     }
 
-    unsafe fn apply_view_transform(&mut self, node: *mut Node, t: Transform2D) {
-        if (*node).applied.transform != Some(t)
-            && ((*node).applied.transform.is_some() || !t.is_identity())
-        {
-            let fr = (*node).applied.frame.unwrap_or_default();
-            let (ox, oy) = (*node).computed.transform_origin_pct(fr.w, fr.h);
-            self.host.set_transform_direct(H::view_from_raw((*node).view), &t.into(), ox, oy);
-            (*node).applied.transform = Some(t);
+    /// Returns whether a host write occurred. A host may track only hierarchy
+    /// and consume computed transforms itself, with neither transform callback.
+    pub(super) unsafe fn apply_view_transform(&mut self, node: *mut Node, direct: bool) -> bool {
+        let n = &mut *node;
+        let t = n.computed.transform;
+        if n.applied.transform == Some(t) || (n.applied.transform.is_none() && t.is_identity()) {
+            return false;
         }
+        let fr = n.applied.frame.unwrap_or_default();
+        let (ox, oy) = n.computed.transform_origin_pct(fr.w, fr.h);
+        let view = H::view_from_raw(n.view);
+        if direct && self.host.supports_direct_transform() {
+            self.host.set_transform_direct(view, &t.into(), ox, oy);
+        } else if self.host.supports_transform() {
+            self.host.set_transform(view, &t.into(), ox, oy);
+        } else {
+            return false;
+        }
+        n.applied.transform = Some(t);
+        true
     }
 
     /// Zero-layout direct transform write (for 60/120fps animations & Octane signal bindings).
-    /// Returns `true` when applied directly to the host view (skipping `mark_dirty` and tree commit),
+    /// Returns `true` when no commit is needed (including hierarchy-only hosts),
     /// or `false` when deferred to the next `commit`.
     pub unsafe fn set_transform_direct(&mut self, node: *mut Node, t: Transform2D) -> bool {
         if node.is_null() || (*node).removed {
@@ -164,10 +176,14 @@ impl<H: NativeHostConfig> Doc<H> {
         if !(*node).is_root
             && !(*node).view.is_null()
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
+            // Legacy hierarchy observers may consume the computed value alone.
+            // A partial native table without either setter must defer the write.
+            && (self.host.supports_direct_transform() || self.host.supports_transform()
+                || self.host.legacy().is_some())
             && ((had_direct && ((*node).dirty & DIRTY_TRANSFORM) == 0)
                 || !(*node).applied.has_lift_candidate)
         {
-            self.apply_view_transform(node, t);
+            self.apply_view_transform(node, true);
             (*node).dirty &= !DIRTY_TRANSFORM;
             return true;
         }
@@ -184,19 +200,29 @@ impl<H: NativeHostConfig> Doc<H> {
         if (*node).direct_opacity == Some(clamped) && ((*node).computed.opacity - clamped).abs() <= f32::EPSILON {
             return;
         }
-        let had_direct = (*node).direct_opacity.is_some();
-        (*node).direct_opacity = Some(clamped);
-        (*node).computed.opacity = clamped;
-        if !(*node).is_root && !(*node).view.is_null() {
-            self.host.set_opacity_direct(H::view_from_raw((*node).view), clamped);
-            if self.host.legacy().is_none() {
-                if let Some(vis) = (*node).applied.visual.as_mut() {
-                    vis.opacity = clamped;
-                }
-                return;
-            }
+        let n = &mut *node;
+        let svg = n.effective_view_kind() == VIEW_KIND_SVG;
+        let first_override = n.direct_opacity.is_none();
+        let crosses_boundary = (n.computed.opacity < 1.0) != (clamped < 1.0);
+        n.direct_opacity = Some(clamped);
+        n.computed.opacity = clamped;
+
+        // A stacking change may reparent lifted descendants. Never bypass
+        // an earlier pending reconciliation with a second animation tick.
+        if !n.is_root && n.view_attached && !n.view.is_null()
+            && n.dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_LAYOUT) == 0
+            && n.computed.display != DISPLAY_NONE && n.computed.inherited.visibility == 0
+            && !n.computed.clip_path_empty && !svg
+            && !(crosses_boundary && (crate::paint_order::can_lift(n) || !n.children.is_empty()))
+            && self.host.supports_direct_opacity()
+            && let Some(vis) = n.applied.visual.as_mut()
+        {
+            self.host.set_opacity_direct(H::view_from_raw(n.view), clamped);
+            vis.opacity = clamped;
+            return;
         }
-        let extra = if !had_direct && (*node).kind == Tag::Svg { DIRTY_STYLE } else { 0 };
+        // The first override transfers ownership of root SVG opacity to the host.
+        let extra = if first_override && svg { DIRTY_STYLE } else { 0 };
         mark_dirty(node, DIRTY_VISUAL | extra);
     }
 

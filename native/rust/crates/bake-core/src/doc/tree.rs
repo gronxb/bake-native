@@ -118,6 +118,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let ptr = Box::into_raw(node);
         self.layout.remove(placeholder_id);
         (*ptr).layout_id = self.layout.create(ptr);
+        self.nodes.insert(ptr);
         self.live_nodes += 1;
         self.layout_state.invalidate();
         ptr
@@ -278,8 +279,14 @@ impl Doc {
         }
         let prev = (*node).refs.fetch_sub(1, Ordering::AcqRel);
         if prev == 1 {
-            if let Ok(mut q) = (*node).release_queue.lock() {
-                q.push(ReleasePtr(node));
+            let mut queue = (*node).release_queue.lock().unwrap_or_else(|e| e.into_inner());
+            if queue.closed {
+                // Teardown has already released all host resources and tree links.
+                // Drop the guard before destroying the node's last queue handle.
+                drop(queue);
+                drop(Box::from_raw(node));
+            } else {
+                queue.items.push(ReleasePtr(node));
             }
         }
     }
@@ -288,7 +295,7 @@ impl Doc {
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn drain_release_queue(&mut self) -> u32 {
         let items: Vec<ReleasePtr> = match self.release_queue.lock() {
-            Ok(mut q) => std::mem::take(&mut *q),
+            Ok(mut q) => std::mem::take(&mut q.items),
             Err(_) => return 0,
         };
         let mut freed = 0u32;
@@ -308,10 +315,15 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     unsafe fn free_node_main_thread(&mut self, node: *mut Node) {
+        // JS can release an unmounted parent while keeping its children alive.
+        if !(*node).children.is_empty() {
+            self.clear_children(node);
+        }
         if !(*node).view.is_null() {
             self.host.release_view(H::view_from_raw((*node).view));
             (*node).view = std::ptr::null_mut();
         }
+        self.nodes.remove(&node);
         self.layout.remove((*node).layout_id);
         self.live_nodes = self.live_nodes.saturating_sub(1);
         drop(Box::from_raw(node));
@@ -321,14 +333,43 @@ impl<H: NativeHostConfig> Doc<H> {
 impl<H: NativeHostConfig> Drop for Doc<H> {
     fn drop(&mut self) {
         unsafe {
-            self.drain_release_queue();
-            if !self.root.is_null() {
-                self.clear_children(self.root);
-                self.drain_release_queue();
-                let root = self.root;
+            // Clear every back-pointer before the first detach callback. A tree
+            // walk alone would miss handles removed earlier or never mounted.
+            for &node in &self.nodes {
+                (*node).doc = std::ptr::null_mut();
+            }
+            let root = self.root;
+            if !root.is_null() {
+                (*root).doc = std::ptr::null_mut();
+                self.clear_children(root);
                 self.root = std::ptr::null_mut();
                 self.layout.remove((*root).layout_id);
-                drop(Box::from_raw(root));
+                (*root).view = std::ptr::null_mut();
+                (*root).view_attached = false;
+                (*root).attached_to_tree = false;
+                (*root).removed = true;
+                if (*root).refs.fetch_sub(1, Ordering::AcqRel) == 1 {
+                    drop(Box::from_raw(root));
+                }
+            }
+
+            // An unmounted parent may itself own a subtree.
+            let detached: Vec<_> = self.nodes.iter().copied()
+                .filter(|&n| (*n).parent.is_null() && !(*n).removed)
+                .collect();
+            for node in detached {
+                self.detach_subtree(node);
+            }
+
+            // Serialize the last drain with finalizers. A final release either
+            // reached this batch or sees a closed queue and reclaims its own node.
+            let pending = {
+                let mut q = self.release_queue.lock().unwrap_or_else(|e| e.into_inner());
+                q.closed = true;
+                std::mem::take(&mut q.items)
+            };
+            for ReleasePtr(node) in pending {
+                drop(Box::from_raw(node));
             }
         }
     }

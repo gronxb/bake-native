@@ -374,19 +374,10 @@ impl<H: NativeHostConfig> Doc<H> {
             }
 
             // Transform
-            if (dirty & (DIRTY_TRANSFORM | DIRTY_STYLE)) != 0 || transform_resolved_post_layout {
-                let t = (*node).computed.transform;
-                if (*node).applied.transform != Some(t)
-                    && ((*node).applied.transform.is_some() || !t.is_identity())
-                {
-                    if self.host.supports(|h| h.set_transform.is_some()) {
-                        let frame = (*node).applied.frame.unwrap_or_default();
-                        let (ox, oy) = (*node).computed.transform_origin_pct(frame.w, frame.h);
-                        self.host.set_transform(H::view_from_raw(view), &t.into(), ox, oy);
-                        stats.host_calls += 1;
-                    }
-                    (*node).applied.transform = Some(t);
-                }
+            if ((dirty & (DIRTY_TRANSFORM | DIRTY_STYLE)) != 0 || transform_resolved_post_layout)
+                && self.apply_view_transform(node, false)
+            {
+                stats.host_calls += 1;
             }
 
             self.apply_content(node, vk, dirty, my_in_scroll, stats);

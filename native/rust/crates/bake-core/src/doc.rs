@@ -104,10 +104,16 @@ pub struct CommitStats {
 
 /// Wrapper so `*mut Node` can be pushed onto the thread-safe release queue from any finalizer thread.
 pub(crate) struct ReleasePtr(*mut Node);
-// SAFETY: Finalizer threads only push the raw pointer; only the main thread dereferences and frees it.
+// SAFETY: Only the document thread consumes queued pointers.
 unsafe impl Send for ReleasePtr {}
 
-pub(crate) type ReleaseQueue = Arc<Mutex<Vec<ReleasePtr>>>;
+#[derive(Default)]
+pub(crate) struct PendingReleases {
+    items: Vec<ReleasePtr>,
+    closed: bool,
+}
+
+pub(crate) type ReleaseQueue = Arc<Mutex<PendingReleases>>;
 
 pub type VNextDoc = Doc<bake_host::CHostVTable>;
 
@@ -147,6 +153,8 @@ pub struct Doc<H: NativeHostConfig = HostCallbacks> {
     pub overlays: OverlayStack,
     pub input: InputState,
     pub motion: MotionEngine,
+    // Includes detached and never-mounted nodes until their last handle is released.
+    nodes: std::collections::HashSet<*mut Node>,
     release_queue: ReleaseQueue,
 }
 
@@ -197,6 +205,7 @@ impl<H: NativeHostConfig> Doc<H> {
             overlays: OverlayStack::default(),
             input: InputState::default(),
             motion: MotionEngine::default(),
+            nodes: Default::default(),
             release_queue: ReleaseQueue::default(),
         });
         let doc_ptr = std::ptr::from_mut(&mut *doc).cast();

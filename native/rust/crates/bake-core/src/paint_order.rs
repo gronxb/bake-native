@@ -284,7 +284,7 @@ mod tests {
     fn make_node(tag: Tag, is_root: bool) -> Node {
         Node::new(
             std::ptr::null_mut(),
-            std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            Default::default(),
             tag,
             is_root,
             taffy::NodeId::from(0u64),

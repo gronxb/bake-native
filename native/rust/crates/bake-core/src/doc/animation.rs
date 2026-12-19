@@ -101,17 +101,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
                 let view = (*node).view;
                 if (d & DIRTY_TRANSFORM) != 0 {
-                    let t = (*node).computed.transform;
-                    if (*node).applied.transform != Some(t)
-                        && ((*node).applied.transform.is_some() || !t.is_identity())
-                    {
-                        if self.host.supports(|h| h.set_transform.is_some()) {
-                            let frame = (*node).applied.frame.unwrap_or_default();
-                            let (ox, oy) = (*node).computed.transform_origin_pct(frame.w, frame.h);
-                            self.host.set_transform(H::view_from_raw(view), &t.into(), ox, oy);
-                        }
-                        (*node).applied.transform = Some(t);
-                    }
+                    self.apply_view_transform(node, false);
                 }
                 if (d & DIRTY_VISUAL) != 0 {
                     let mut vis = build_applied_visual(&*node);

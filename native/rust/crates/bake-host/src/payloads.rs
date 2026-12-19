@@ -123,7 +123,9 @@ impl CustomPayload {
     }
 
     /// # Safety
-    /// `floats_ptr` must be valid for `floats_len` `f32` elements for the lifetime of `&self`.
+    /// A nonempty buffer must be aligned and contain `floats_len` initialized
+    /// floats in one allocation, readable and immutable for the borrow.
+    /// The slice cannot outlive the synchronous host call.
     #[inline]
     pub unsafe fn floats(&self) -> &[f32] {
         if self.floats_len == 0 || self.floats_ptr.is_null() {
@@ -317,7 +319,9 @@ impl HttpReq {
     }
 
     /// # Safety
-    /// `body_ptr` must be valid for `body_len` bytes for the lifetime of `&self`.
+    /// A nonempty body must contain `body_len` initialized bytes in one
+    /// allocation, readable and immutable for the borrow. Copy the bytes
+    /// before returning if the request continues asynchronously.
     #[inline]
     pub unsafe fn body_bytes(&self) -> &[u8] {
         if self.body_len == 0 || self.body_ptr.is_null() {

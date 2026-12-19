@@ -50,6 +50,9 @@ unsafe fn edits<H: NativeHostConfig>(doc: &mut Doc<H>, stage: usize) {
         doc.set_text(label, "Header");
         let image = append(doc, scroll, Tag::Image);
         doc.set_style(image, StyleKey::Height, 256., UNIT_POINT);
+        // Keep real overflow so an animated 20px scroll cannot clamp to zero.
+        doc.set_style(image, StyleKey::FlexShrink, 0., UNIT_POINT);
+        doc.set_style(image, StyleKey::Width, 120., UNIT_POINT);
         doc.set_image_source(image, "local.png");
         let list = append(doc, panel, Tag::List);
         doc.set_list_config(
@@ -134,9 +137,9 @@ fn identical_commits_and_tree_mutations() {
             assert!(a.host.views.values().any(|s| s.kind == kind), "{kind:?}");
         }
         macro_rules! saw {
-            ($p:pat) => {
+            ($p:pat $(if $guard:expr)?) => {
                 assert!(
-                    a.host.calls.iter().any(|call| matches!(call, $p)),
+                    a.host.calls.iter().any(|call| matches!(call, $p $(if $guard)?)),
                     "{}",
                     stringify!($p)
                 )
@@ -156,16 +159,23 @@ fn identical_commits_and_tree_mutations() {
             ..
         });
         saw!(HostCall::ListScrollTo { offset: 64., .. });
-        saw!(HostCall::SetScrollTo { animated: true, .. });
+        saw!(HostCall::SetScrollTo {
+            x: 0.,
+            y: 20.,
+            animated: true,
+            ..
+        });
         saw!(HostCall::SetHandlers {
             mask: HANDLER_PRESS,
             ..
         });
-        saw!(HostCall::SetA11y { .. });
+        saw!(HostCall::SetA11y { a11y, .. } if a11y.label == "Actions");
         saw!(HostCall::SetFocus { focused: true, .. });
-        saw!(HostCall::SetImage { .. });
-        saw!(HostCall::SetControl { .. });
-        assert!(a.host.calls.iter().any(|call| matches!(call, HostCall::SetCustom {payload,..} if payload.custom_type_id == 500 && payload.utf8 == "chart" && payload.floats == [1.,3.])));
+        saw!(HostCall::SetImage { image, .. } if image.src == "local.png");
+        saw!(HostCall::SetControl { patch, .. } if patch.value == "Hello");
+        saw!(HostCall::SetControl { patch, .. } if patch.checked == 1);
+        saw!(HostCall::SetControl { patch, .. } if patch.numeric_value == 42.);
+        saw!(HostCall::SetCustom { payload,.. } if payload.custom_type_id == 500 && payload.utf8 == "chart" && payload.floats == [1.,3.]);
         saw!(HostCall::RemoveChild { .. });
         saw!(HostCall::ReleaseView { .. });
         let root = a.root;
@@ -188,6 +198,8 @@ fn direct_gpu_and_fixed_text_never_relayout() {
         let n = append(&mut doc, root, Tag::Text);
         doc.set_style(n, StyleKey::Width, 120., UNIT_POINT);
         doc.set_style(n, StyleKey::Height, 30., UNIT_POINT);
+        // Static leaves can cross full opacity without reordering descendants.
+        doc.set_style(n, StyleKey::Position, 4., UNIT_POINT);
         doc.set_text(n, "initial");
         doc.commit(320., 480.);
         let before = doc.layout_runs;
@@ -208,6 +220,11 @@ fn direct_gpu_and_fixed_text_never_relayout() {
             assert_eq!(doc.layout_runs, before);
             assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
             assert_eq!(doc.layout_runs, before);
+            assert_eq!(doc.host.calls.len(), 2, "commit overwrote a direct write");
+            let view = doc.host.views[&MockHostConfig::ROOT_ID].children[0];
+            let state = &doc.host.views[&view];
+            assert_eq!(state.opacity_direct, Some(opacity));
+            assert_eq!(state.transform.unwrap().0.tx, opacity + 1.);
             doc.host.calls.clear();
         }
         for text in ["short", "a much longer line than this box can hold", ""] {
@@ -250,6 +267,28 @@ fn snapshot_preserves_calls_and_views() {
 
         compare(&a, &b, &recorded);
         assert_eq!(a.host.views.len(), 3);
+        let loaded = (&(*a.root).children)[0];
+        let panel_view = a.host.views[&MockHostConfig::ROOT_ID].children[0];
+        let expected_id = bake_host::NodeId(u64::from((*loaded).layout_id) as usize);
+        assert_eq!(
+            a.host.views[&panel_view].handlers,
+            Some((expected_id, HANDLER_PRESS))
+        );
+        assert_eq!(
+            a.host
+                .calls
+                .iter()
+                .filter_map(|c| match c {
+                    HostCall::SetHandlers {
+                        view,
+                        node_id,
+                        mask,
+                    } => Some((*view, *node_id, *mask)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            [(panel_view, expected_id, HANDLER_PRESS)]
+        );
         assert!(
             a.host
                 .calls
@@ -321,5 +360,243 @@ fn one_measurement_per_key_and_environment() {
             assert!(doc.layout_runs > runs);
             assert_eq!(count(&doc), step + 1);
         }
+    }
+}
+
+#[test]
+fn partial_table_uses_normal_writes_and_uncached_estimates() {
+    unsafe {
+        let mut recorded = MockHostConfig::new();
+        recorded.with_c_vtable(|v| {
+            v.set_transform_direct = None;
+            v.set_opacity_direct = None;
+            v.measure_text = None;
+            let mut doc = VNextDoc::new_with_host(*v, MockHostConfig::ROOT_ID.0 as _);
+            let root = doc.root;
+            let n = append(&mut doc, root, Tag::Text);
+            doc.set_style(n, StyleKey::Position, 4., UNIT_POINT);
+            doc.set_text(n, "test");
+            doc.commit(320., 480.);
+            let before = doc.layout_runs;
+            assert_eq!(doc.measure_text_raw("test", 10., 400, 1, 100.), (24., 13.));
+            assert!(doc.text_cache.is_empty());
+            assert!((*n).applied.frame.unwrap().h > 0.);
+            assert!(doc.set_transform_direct(
+                n,
+                Transform2D {
+                    tx: 17.,
+                    ..Transform2D::IDENTITY
+                },
+            ));
+            assert_eq!((*n).applied.transform.unwrap().tx, 17.);
+            doc.set_opacity_direct(n, 0.45);
+            assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
+            assert_eq!(doc.layout_runs, before);
+            assert_eq!((*n).applied.transform.unwrap().tx, 17.);
+            assert_eq!((*n).applied.visual.unwrap().opacity, 0.45);
+
+            // A host observing hierarchy alone cannot acknowledge a new transform.
+            doc.host.set_transform = None;
+            assert!(!doc.set_transform_direct(
+                n,
+                Transform2D {
+                    tx: 19.,
+                    ..Transform2D::IDENTITY
+                },
+            ));
+            doc.commit(320., 480.);
+            assert_eq!((*n).applied.transform.unwrap().tx, 17.);
+        });
+        assert_eq!(recorded.direct_gpu_calls, 0);
+        assert!(
+            recorded
+                .calls
+                .iter()
+                .any(|c| matches!(c, HostCall::SetTransform {transform,..} if transform.tx == 17.))
+        );
+        assert!(
+            recorded
+                .calls
+                .iter()
+                .any(|c| matches!(c, HostCall::SetVisual {visual,..} if visual.opacity == 0.45))
+        );
+        assert!(
+            !recorded
+                .calls
+                .iter()
+                .any(|c| matches!(c, HostCall::MeasureText { .. }))
+        );
+    }
+}
+
+#[test]
+fn opacity_reconciles_hidden_svg_and_stacking_views_without_layout() {
+    unsafe {
+        let mut doc = direct();
+        let root = doc.root;
+        let hidden = append(&mut doc, root, Tag::Image);
+        doc.set_attr(hidden, "style", Some("visibility: hidden"));
+        let clipped = append(&mut doc, root, Tag::View);
+        doc.set_attr(clipped, "style", Some("clip-path: inset(50%)"));
+        let svg = append(&mut doc, root, Tag::Svg);
+        doc.set_custom_payload(
+            svg,
+            r#"<svg opacity="0.2"><rect width="10" height="10"/></svg>"#,
+        );
+        let wrapper = append(&mut doc, root, Tag::View);
+        let positioned = append(&mut doc, wrapper, Tag::View);
+        doc.set_style(positioned, StyleKey::Position, 1., UNIT_POINT);
+        let absent = append(&mut doc, root, Tag::View);
+        doc.commit(320., 480.);
+        doc.set_attr(absent, "style", Some("display: none"));
+        doc.commit(320., 480.);
+        assert!(!(*absent).view.is_null() && !(*absent).view_attached);
+        assert_eq!((*hidden).computed.inherited.visibility, 1);
+        assert!((*clipped).computed.clip_path_empty);
+        let before = doc.layout_runs;
+        for opacity in [0.5, 1.] {
+            doc.host.calls.clear();
+            for n in [hidden, clipped, absent, svg, wrapper, positioned] {
+                doc.set_opacity_direct(n, opacity);
+                assert_ne!((*n).dirty & bake_core::node::DIRTY_VISUAL, 0);
+            }
+            assert!(doc.host.calls.is_empty());
+            assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
+            assert_eq!(doc.layout_runs, before);
+            for n in [hidden, clipped, svg, wrapper, positioned] {
+                let view = MockHostConfig::view_from_raw((*n).view);
+                let expected = if n == hidden || n == clipped {
+                    0.
+                } else {
+                    opacity
+                };
+                let state = &doc.host.views[&view];
+                assert_eq!(state.visual.unwrap().opacity, expected);
+                assert_eq!(state.opacity_direct, None);
+                if n == svg {
+                    assert!(!state.custom.as_ref().unwrap().utf8.contains("opacity"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn retained_nodes_cannot_call_a_destroyed_document() {
+    unsafe {
+        let mut doc = Doc::new(Default::default(), null_mut());
+        let parent = doc.create_baked_node(Tag::View);
+        doc.insert_node(doc.root, parent, null_mut());
+        let child = doc.create_node(Tag::View);
+        doc.insert_node(parent, child, null_mut());
+        let detached = doc.create_node(Tag::View);
+        doc.insert_node(parent, detached, null_mut());
+        doc.remove_node(parent, detached);
+        let unattached = doc.create_node(Tag::View);
+        let unmounted_child = doc.create_node(Tag::Text);
+        doc.insert_node(unattached, unmounted_child, null_mut());
+        let finalized = doc.create_node(Tag::View);
+        let orphan = doc.create_node(Tag::Text);
+        doc.insert_node(finalized, orphan, null_mut());
+        Doc::release_node_async(finalized);
+        assert_eq!(doc.drain_release_queue(), 1);
+        assert!((*orphan).parent.is_null());
+        let root = doc.root;
+        Doc::retain_node(root);
+        drop(doc);
+        for node in [child, detached, unattached, unmounted_child, orphan, root] {
+            assert!((*node).doc.is_null());
+            assert!((*node).parent.is_null());
+            assert!((*node).children.is_empty());
+            bake_core::ffi::bake_node_set_opacity_direct(node, 0.25);
+            assert_eq!((*node).direct_opacity, None);
+            Doc::release_node_async(node);
+        }
+    }
+}
+
+#[test]
+fn font_invalidation_remeasures_warm_text_without_a_viewport_change() {
+    unsafe {
+        let mut doc = direct();
+        let root = doc.root;
+        for _ in 0..2 {
+            let label = append(&mut doc, root, Tag::Text);
+            doc.set_style(label, StyleKey::Width, 120., UNIT_POINT);
+            doc.set_text(label, "font probe");
+        }
+        doc.commit(320., 480.);
+        assert!(doc.text_cache.stats().hits > 0);
+        let runs = doc.layout_runs;
+        doc.host.calls.clear();
+        doc.invalidate_font_metrics();
+        assert!(doc.layout_dirty());
+        assert!(doc.text_cache.is_empty());
+        doc.commit(320., 480.);
+        assert!(doc.layout_runs > runs);
+        assert_eq!(
+            doc.host
+                .calls
+                .iter()
+                .filter(
+                    |c| matches!(c, HostCall::MeasureText {req, ..} if req.text == "font probe")
+                )
+                .count(),
+            1
+        );
+        assert_eq!(
+            doc.host
+                .calls
+                .iter()
+                .filter(|c| matches!(c, HostCall::SetText { .. }))
+                .count(),
+            2
+        );
+    }
+}
+
+// Count allocations on this test thread only, excluding setup and cold misses.
+struct CountAllocations;
+thread_local! {
+    static ALLOCATIONS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+#[global_allocator]
+static ALLOCATOR: CountAllocations = CountAllocations;
+
+// SAFETY: both operations forward the original pointer and layout to System.
+unsafe impl std::alloc::GlobalAlloc for CountAllocations {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        ALLOCATIONS.with(|count| {
+            if let Some(n) = count.get() {
+                count.set(Some(n + 1));
+            }
+        });
+        std::alloc::System.alloc(layout)
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        std::alloc::System.dealloc(ptr, layout);
+    }
+}
+
+#[test]
+fn warm_measurements_allocate_nothing() {
+    unsafe {
+        let mut doc = direct();
+        let req = bake_host::TextMeasureReq {
+            text_ptr: b"hello".as_ptr(),
+            text_len: 5,
+            font_family_ptr: b"Inter".as_ptr(),
+            font_family_len: 5,
+            font_size: 10.,
+            weight: 400,
+            max_width: 100.,
+            ..Default::default()
+        };
+        doc.measure_text(&req);
+        ALLOCATIONS.set(Some(0));
+        let measured = doc.measure_text(&req);
+        assert_eq!(ALLOCATIONS.replace(None), Some(0));
+        assert_eq!(measured, bake_host::Size::new(30., 12.));
+        assert_eq!(doc.text_cache.stats().hits, 1);
     }
 }

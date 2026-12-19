@@ -7,6 +7,14 @@ use crate::types::{
 };
 
 /// Direct, zero-serialization host mutation and OS capability contract.
+///
+/// # Borrowed payloads
+/// As in the C vtable, each call is synchronous. Callers must keep every
+/// pointer/length pair in a `Resolved*` or other payload (including nested text
+/// runs) aligned, initialized, readable and immutable for the whole call.
+/// Implementations may borrow those slices only until the call returns.
+/// Copy any data needed by deferred work before returning. Copying a raw
+/// descriptor alone does not extend the lifetime of its buffers.
 pub trait NativeHostConfig {
     type View: Copy + Eq + std::fmt::Debug;
 
@@ -30,6 +38,9 @@ pub trait NativeHostConfig {
     // -- Layout & Visual --
     fn set_frame(&mut self, view: Self::View, x: f32, y: f32, w: f32, h: f32);
     fn set_visual(&mut self, view: Self::View, visual: &ResolvedVisual);
+    fn supports_transform(&self) -> bool {
+        true
+    }
     fn set_transform(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32);
     fn set_text(&mut self, view: Self::View, runs: &ResolvedTextRuns);
     fn set_image(&mut self, view: Self::View, img: &ResolvedImage);
@@ -39,6 +50,12 @@ pub trait NativeHostConfig {
     fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool);
 
     // -- GPU hotpath --
+    fn supports_direct_transform(&self) -> bool {
+        true
+    }
+    fn supports_direct_opacity(&self) -> bool {
+        true
+    }
     fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32);
     fn set_opacity_direct(&mut self, view: Self::View, opacity: f32);
 
@@ -53,6 +70,9 @@ pub trait NativeHostConfig {
     fn on_commit_end(&mut self);
 
     // -- OS capabilities --
+    fn supports_measure_text(&self) -> bool {
+        true
+    }
     fn measure_text(&mut self, req: &TextMeasureReq) -> Size;
     fn request_frame(&mut self);
     fn start_http(&mut self, req: &HttpReq);

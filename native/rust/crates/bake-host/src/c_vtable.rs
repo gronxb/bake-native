@@ -139,6 +139,22 @@ impl Default for CHostVTable {
 impl NativeHostConfig for CHostVTable {
     type View = *mut c_void;
 
+    fn supports_transform(&self) -> bool {
+        self.set_transform.is_some()
+    }
+
+    fn supports_direct_transform(&self) -> bool {
+        self.set_transform_direct.is_some()
+    }
+
+    fn supports_direct_opacity(&self) -> bool {
+        self.set_opacity_direct.is_some()
+    }
+
+    fn supports_measure_text(&self) -> bool {
+        self.measure_text.is_some()
+    }
+
     #[inline(always)]
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void {
         view

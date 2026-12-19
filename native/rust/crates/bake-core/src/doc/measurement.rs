@@ -1,7 +1,7 @@
 //! The document's single LRU is shared by Taffy, inline layout and text balancing.
 //! Borrow only the host and cache so Taffy may mutate its own tree during measurement.
 use super::*;
-use bake_services::{MeasuredSize, TextMeasureCache, TextMeasureKey};
+use bake_services::{MeasuredSize, TextMeasureCache, text_cache::TextMeasureKeyRef};
 
 pub(super) struct Measurement<'a, H> {
     pub host: &'a mut H,
@@ -11,7 +11,7 @@ pub(super) struct Measurement<'a, H> {
 
 impl<H: NativeHostConfig> Measurement<'_, H> {
     pub fn available(&self) -> bool {
-        self.host.supports(|h| h.measure_text.is_some())
+        self.host.supports_measure_text()
     }
 
     pub fn measure(
@@ -48,7 +48,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         text: &str,
         family: &str,
     ) -> bake_host::Size {
-        let key = TextMeasureKey::new(
+        let key = TextMeasureKeyRef::new(
             text,
             family,
             req.font_size,
@@ -60,7 +60,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             req.line_height,
             self.dpr,
         );
-        let size = self.cache.get_or_measure(key, || {
+        let size = self.cache.get_or_measure_ref(key, || {
             let s = self.host.measure_text(req);
             MeasuredSize {
                 width: s.width,
@@ -82,14 +82,9 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         let i = &n.computed.inherited;
         let families = text_measure::node_font_families(n);
         let italic = i.font_style != 0;
-        // Preserve fallback order and distinguish the styled hook from native requests.
-        let style = format!(
-            "\0styled:{}:{}:{}:{:?}",
-            callback as usize, i.word_break, numeric, families
-        );
-        let key = TextMeasureKey::new(
+        let key = TextMeasureKeyRef::new(
             text,
-            style,
+            "",
             i.font_size,
             i.font_weight,
             italic,
@@ -98,8 +93,9 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             0.,
             0.,
             self.dpr,
-        );
-        if let Some(s) = self.cache.get(&key) {
+        )
+        .with_style(callback as usize, i.word_break, numeric, families);
+        if let Some(s) = self.cache.get_ref(&key) {
             return Some((s.width, s.height));
         }
         let (w, h) = callback(
@@ -115,7 +111,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             numeric,
         )?;
         self.cache.insert(
-            key,
+            key.into_owned(),
             MeasuredSize {
                 width: w,
                 height: h,

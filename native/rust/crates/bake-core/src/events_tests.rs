@@ -27,7 +27,7 @@ fn replay_requires_confirmed_in_place_adoption() {
 fn test_node(is_root: bool) -> Node {
     Node::new(
         std::ptr::null_mut(),
-        std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        Default::default(),
         Tag::View,
         is_root,
         taffy::NodeId::from(0u64),
