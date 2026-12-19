@@ -38,8 +38,10 @@ All five targets (`bake-css`, `style.js`, Web `.bn-view` UA stylesheet) consume 
 | 1B-1 | `bake-core` `Doc<H: NativeHostConfig>`, `Node::doc` type erasure, `TextMeasureCache` integration, core 0-hop/0-layout/`.baked` oracles | `15582c3bb` | Done |
 | 1B-Oracle | `@tanstack/oracles` 0-gap suite for `packages/core/src/style.js` + 4 defect fixes | `f63dfd06e` | Done |
 | 1B-2 | Remove 20 HTML/IFC/table/fieldset/picker/offset-metrics modules, shrink `tags.rs` to 14 primitives, sync `bake-css/src/support.rs` and `native-support.json`, remove CSS WPT/Chromium diff suites | `c233f4806` (`AGENTS.md`) | Approved (2026-12-19); queued behind 1B-1 review fixes |
-| 2 | `bake-host-gpui` `bake-services::PrefetchStore` migration + static `impl NativeHostConfig` adapter + Web DOM adapter | pending | In progress (2A GPUI Codex 6.3 Astra) |
-| 3 | iOS UIKit (`CHostVTable`, drop `apple_extras`) + Android Views (JNI batch + `RecyclerView`); Mac mini `4127b76d-0bec-414b-8189-66a29380afa7` for Apple builds | pending | Queued |
+| 2A | `bake-host-gpui` `bake-services::PrefetchStore` migration (`prefetch.rs` 1,099 → 360 LOC, ratchet removed) + static `GpuiNativeHost` | `69e50de24` | Done (385 GPUI tests) |
+| 2B | Wire `GpuiNativeHost` into GPUI paint loop + Web DOM adapter (`.bn-view`) | pending | Queued behind 1B-2 |
+| 3A | `bake-host-android` `AndroidHostBridge` (`impl NativeHostConfig`, single `on_commit_end()` Packed JNI flush, direct `ViewRef`, `RecyclerView` `List`) | pending | In progress (Codex 6.3 Astra) |
+| 3B | iOS UIKit (`CHostVTable`, drop `apple_extras`, keep `UICollectionView`) + Android Kotlin thinning (`BakePrefetchStore.kt` removal); Mac mini `4127b76d-0bec-414b-8189-66a29380afa7` | pending | Queued |
 | 4A | `@bake-native/react` RN Tier 1 (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, 0-hop `Animated` → `ViewRef`) | `c5be6ba14` | Done (176/176 React tests; adversarial review running) |
 | 4B | Single-source Lynx/RN `VIEW_DEFAULTS` + Web `.bn-view` + RN Tier 1 `reactNativeCompat` fail-closed + 0-gap oracles + Octane sync | pending | In progress (Codex 6.3 Astra) |
 | 5 | Delete transitional `HostCallbacks` compat layer, prune ratchet entries, run 5-platform checks & benchmarks | pending | Queued |
