@@ -13,6 +13,8 @@ import { checkElement, validateInlineCssVarValue, valueChecked } from '@bake-nat
 // Any property or value outside this table fails closed immediately.
 const CSS_LENGTH = /^(?:0|-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|%|rem|em|vw|vh))$/;
 const CSS_NONNEG_LENGTH = /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:px|%|rem|em|vw|vh))$/;
+const CSS_LENGTH_NO_PCT = /^(?:0|-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|vw|vh))$/;
+const CSS_NONNEG_LENGTH_NO_PCT = /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|vw|vh))$/;
 const CSS_NONNEG_NUMBER = /^(?:\+?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?|-0(?:\.0+)?)$/i;
 const CSS_RATIO = /^(?:\d+(?:\.\d+)?)(?:\s*\/\s*\d+(?:\.\d+)?)?$/;
 const TRANSFORM_FN = String.raw`(?:(?:translate|scale)(?:[xyz]|3d)?|rotatez?)\([^()]*\)`;
@@ -24,6 +26,11 @@ const CSS_VAR_MAX_LEN = 256;
 const isLength = (v) => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && CSS_LENGTH.test(v));
 const isNonNegLength = (v) =>
   (typeof v === 'number' && Number.isFinite(v) && v >= 0) || (typeof v === 'string' && CSS_NONNEG_LENGTH.test(v));
+const isLengthNoPct = (v) =>
+  (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && CSS_LENGTH_NO_PCT.test(v));
+const isNonNegLengthNoPct = (v) =>
+  (typeof v === 'number' && Number.isFinite(v) && v >= 0) ||
+  (typeof v === 'string' && CSS_NONNEG_LENGTH_NO_PCT.test(v));
 const isLengthOrAuto = (v) => v === 'auto' || isLength(v);
 const isNonNegLengthOrAuto = (v) => v === 'auto' || isNonNegLength(v);
 
@@ -63,13 +70,21 @@ const isOneToTwo = (pred) => isMulti(2, pred);
 const isOneToFour = (pred) => isMulti(4, pred);
 
 const UNSUPPORTED_BORDER_STYLES = new Set(['dashed', 'dotted', 'double', 'groove', 'ridge', 'inset', 'outset']);
-const isBorderWidth = (v) => isNonNegLength(v) || v === 'thin' || v === 'medium' || v === 'thick';
+const NON_COLOR_BORDER_KEYWORDS = new Set([
+  'none',
+  'hidden',
+  'solid',
+  'thin',
+  'medium',
+  'thick',
+  ...UNSUPPORTED_BORDER_STYLES,
+]);
+const isBorderWidth = (v) => isNonNegLengthNoPct(v) || v === 'thin' || v === 'medium' || v === 'thick';
 const isBorderStyle = (v) => v === 'none' || v === 'hidden' || v === 'solid';
 const isBorderColor = (v) => {
   if (typeof v !== 'string') return false;
   const trimmed = v.trim();
-  const lower = trimmed.toLowerCase();
-  if (lower === 'none' || lower === 'hidden' || lower === 'solid' || UNSUPPORTED_BORDER_STYLES.has(lower)) {
+  if (NON_COLOR_BORDER_KEYWORDS.has(trimmed.toLowerCase())) {
     return false;
   }
   return CSS_COLOR.test(trimmed);
@@ -177,12 +192,12 @@ const INLINE_STYLE_RULES = {
   borderStartEndRadius: isNonNegLength,
   borderEndStartRadius: isNonNegLength,
   borderEndEndRadius: isNonNegLength,
-  scrollMarginInline: isOneToTwo(isLength),
-  scrollMarginInlineStart: isLength,
-  scrollMarginInlineEnd: isLength,
-  scrollMarginBlock: isOneToTwo(isLength),
-  scrollMarginBlockStart: isLength,
-  scrollMarginBlockEnd: isLength,
+  scrollMarginInline: isOneToTwo(isLengthNoPct),
+  scrollMarginInlineStart: isLengthNoPct,
+  scrollMarginInlineEnd: isLengthNoPct,
+  scrollMarginBlock: isOneToTwo(isLengthNoPct),
+  scrollMarginBlockStart: isLengthNoPct,
+  scrollMarginBlockEnd: isLengthNoPct,
   scrollPaddingInline: isOneToTwo(isNonNegLengthOrAuto),
   scrollPaddingInlineStart: isNonNegLengthOrAuto,
   scrollPaddingInlineEnd: isNonNegLengthOrAuto,

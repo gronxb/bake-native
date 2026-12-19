@@ -81,6 +81,9 @@ describe('logical-props', () => {
   it('computes family bitmasks and delegates only conflicting families and direction', () => {
     expect(logicalFamilyMask({ paddingLeft: 8, width: 100 })).toBe(0);
     expect(logicalFamilyMask({ paddingInline: undefined, marginBlock: null, insetInlineStart: '' })).toBe(0);
+    expect(logicalFamilyMask({ paddingInline: '   ', marginBlock: '\t\n' })).toBe(0);
+    expect(formatDelegatedCssValue('paddingInline', '   ')).toBeNull();
+    expect(formatDelegatedCssValue('paddingInline', '  8px 24px  ')).toBe('8px 24px');
 
     const padInlineMask = logicalFamilyMask({ paddingInlineStart: 16 });
     expect(padInlineMask).toBe(FAMILY_PADDING | FAMILY_INLINE_LOGICAL);

@@ -3,6 +3,7 @@ import { parseCssInlineString as parseCssInlineValidation } from '../css-var-val
 import { setStyleOverlay } from '../direct-style.js';
 import { encodeExtraInlineCss, encodePropsStyles, parseCssInlineString, STYLE_KEY } from './style-keys.js';
 import { hasExtraInlineCssProp, styleKey, toCssPropName } from './extra-css.js';
+import { parseCssStyleObject } from './svg.js';
 
 describe('extra-css', () => {
   it('preserves vendor-prefixed webkit properties in both PascalCase and camelCase', () => {
@@ -160,5 +161,24 @@ describe('extra-css', () => {
     const derivedMap = encodePropsStyles({ style: derived });
     expect(derivedMap.has(STYLE_KEY.paddingLeft)).toBe(false);
     expect(derivedMap.get(STYLE_KEY.width)?.value).toBe(100);
+
+    // Frozen style overlay clearing a base logical property restores the physical sibling in STYLE_KEY
+    const logicalBase = Object.freeze({ paddingLeft: 4, paddingInlineStart: 24, width: 100 });
+    expect(encodePropsStyles({ style: logicalBase }).has(STYLE_KEY.paddingLeft)).toBe(false);
+    const cleared = Object.freeze({ ...logicalBase, paddingInlineStart: undefined });
+    setStyleOverlay(cleared, { base: logicalBase, key: 'paddingInlineStart', val: undefined });
+    expect(encodeExtraInlineCss(cleared)).toBe('');
+    const clearedMap = encodePropsStyles({ style: cleared });
+    expect(clearedMap.get(STYLE_KEY.paddingLeft)?.value).toBe(4);
+    expect(clearedMap.get(STYLE_KEY.width)?.value).toBe(100);
+
+    // parseCssStyleObject preserves declaration order for repeated physical/logical keys with calc()/rgb()/comments
+    const parsedComplex = parseCssStyleObject(
+      'padding-left: 4px; /* mid */ padding-inline-start: calc(10px + 6px); padding-left: 8px; border-inline-start-color: rgb(1, 2, 3);',
+    );
+    expect(Object.keys(parsedComplex)).toEqual(['paddingInlineStart', 'paddingLeft', 'borderInlineStartColor']);
+    expect(encodeExtraInlineCss(parsedComplex)).toBe(
+      'padding-inline-start:calc(10px + 6px);padding-left:8px;border-inline-start-color:rgb(1, 2, 3);',
+    );
   });
 });

@@ -332,7 +332,7 @@ function encodeOneStyleObject(obj, map) {
     return;
   }
   const overlay = getStyleOverlay(obj);
-  if (overlay && logicalFamilyMask(obj) === 0) {
+  if (overlay && logicalFamilyMask(obj) === 0 && logicalFamilyMask(overlay.base) === 0) {
     const cached = getFrozenStyleMap(overlay.base);
     for (const [k, v] of cached) map.set(k, v);
     const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);

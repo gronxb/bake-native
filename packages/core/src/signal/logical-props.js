@@ -263,7 +263,7 @@ export function logicalFamilyMask(obj) {
   for (let i = 0; i < keys.length; i++) {
     const rawKey = keys[i];
     const v = obj[rawKey];
-    if (v === undefined || v === null || v === '') continue;
+    if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) continue;
     const bit = LOGICAL_PROP_MASK[normalizeStyleKey(rawKey)];
     if (bit !== undefined) mask |= bit;
   }
@@ -298,7 +298,8 @@ function formatArgbNumber(v) {
  */
 export function formatDelegatedCssValue(k, v) {
   if (typeof v === 'string') {
-    return v.length > 0 ? v : null;
+    const trimmed = v.trim();
+    return trimmed.length > 0 ? trimmed : null;
   }
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) return null;

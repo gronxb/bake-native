@@ -246,6 +246,29 @@ fn inline_logical_props_respect_inline_direction_on_parent_and_self_and_dynamic_
 }
 
 #[test]
+fn stylesheet_logical_prop_respects_inline_direction_on_same_element_without_style_attr() {
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        doc.load_stylesheet(".ps-6 { padding-inline-start: 24px; }");
+
+        let node = doc.create_node(Tag::Div);
+        doc.set_class_list(node, "ps-6");
+        doc.set_style(node, StyleKey::Direction, 1.0, UNIT_POINT); // inline direction: rtl (no style attr)
+        doc.insert_node(doc.root, node, std::ptr::null_mut());
+
+        doc.commit(360.0, 400.0);
+        assert_eq!((*node).computed.padding_right, Dim::Point(24.0));
+        assert_eq!((*node).computed.padding_left, Dim::Point(0.0));
+
+        // Toggling inline direction back to LTR flips `.ps-6` to padding-left
+        doc.set_style(node, StyleKey::Direction, 0.0, UNIT_POINT);
+        doc.commit(360.0, 400.0);
+        assert_eq!((*node).computed.padding_left, Dim::Point(24.0));
+        assert_eq!((*node).computed.padding_right, Dim::Point(0.0));
+    }
+}
+
+#[test]
 fn inline_logical_props_work_in_zero_stylesheet_doc_and_baked_roundtrip() {
     unsafe {
         // Zero-stylesheet document!

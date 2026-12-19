@@ -342,26 +342,40 @@ impl<B: CssBackend> CssEngine<B> {
             }
             None => root_style,
         };
-        let inline_attr = unsafe { (*node).get_attr("style") };
-        if let Some(style_str) = inline_attr {
-            if !style_str.trim().is_empty() {
-                let inline_dir =
-                    unsafe { (*node).style.get(crate::style_keys::StyleKey::Direction) };
-                let computed = if let Some(dir_entry) = inline_dir {
-                    let dir_decl = if dir_entry.value as u8 == 1 {
-                        ";direction:rtl;"
-                    } else {
-                        ";direction:ltr;"
-                    };
-                    let mut merged = String::with_capacity(style_str.len() + dir_decl.len());
-                    merged.push_str(style_str);
-                    merged.push_str(dir_decl);
-                    resolver.resolve_node_style_attribute(node, &merged, Some(parent.as_ref()))
+        let inline_attr = unsafe { (*node).get_attr("style") }
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let inline_dir = unsafe { (*node).style.get(crate::style_keys::StyleKey::Direction) };
+        match (inline_attr, inline_dir) {
+            (Some(style_str), Some(dir_entry)) => {
+                let dir_decl = if dir_entry.value as u8 == 1 {
+                    ";direction:rtl;"
                 } else {
-                    resolver.resolve_node_style_attribute(node, style_str, Some(parent.as_ref()))
+                    ";direction:ltr;"
                 };
+                let mut merged = String::with_capacity(style_str.len() + dir_decl.len());
+                merged.push_str(style_str);
+                merged.push_str(dir_decl);
+                let computed =
+                    resolver.resolve_node_style_attribute(node, &merged, Some(parent.as_ref()));
                 return Some(Arc::new(computed));
             }
+            (Some(style_str), None) => {
+                let computed =
+                    resolver.resolve_node_style_attribute(node, style_str, Some(parent.as_ref()));
+                return Some(Arc::new(computed));
+            }
+            (None, Some(dir_entry)) => {
+                let dir_decl = if dir_entry.value as u8 == 1 {
+                    "direction:rtl;"
+                } else {
+                    "direction:ltr;"
+                };
+                let computed =
+                    resolver.resolve_node_style_attribute(node, dir_decl, Some(parent.as_ref()));
+                return Some(Arc::new(computed));
+            }
+            (None, None) => {}
         }
         let (arc, _reads_parent) = resolver.resolve_node_shared(node, parent);
         Some(arc)

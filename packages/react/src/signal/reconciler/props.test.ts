@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { STYLE_KEY, TAG_ID, UNIT_POINT, UNIT_UNSET } from '@bake-native/core/host';
+import { encodePropsStyles, STYLE_KEY, TAG_ID, UNIT_POINT, UNIT_UNSET } from '@bake-native/core/host';
 import {
   applyHtmlSizeAttrs,
   applyInitialOrHydratedProps,
@@ -234,4 +234,64 @@ test('applyInitialOrHydratedProps and applyUpdatedProps diff styles, className, 
   bn.log.length = 0;
   applyUpdatedProps(state, bn, modal, 'Modal', { visible: true }, { visible: false });
   assert.ok(bn.log.some(([op]) => op === 'hideOverlay'));
+});
+
+test('direct reconciler forwards dir attr, skips HTML width/height overridden by inlineSize/blockSize, and never mutates frozen style caches', () => {
+  const bn = createStubBn();
+  const state = createRendererState();
+
+  // `dir` attribute forwards on initial mount, updates dynamically, and clears when removed
+  const dirNode = {};
+  applyInitialOrHydratedProps(state, bn, dirNode, 'div', { dir: 'rtl', style: { paddingInlineStart: 24 } });
+  assert.ok(bn.log.some(([op, k, v]) => op === 'attr' && k === 'dir' && v === 'rtl'));
+  assert.ok(bn.log.some(([op, k, v]) => op === 'attr' && k === 'style' && v === 'padding-inline-start:24px;'));
+
+  bn.log.length = 0;
+  applyUpdatedProps(
+    state,
+    bn,
+    dirNode,
+    'div',
+    { dir: 'rtl', style: { paddingInlineStart: 24 } },
+    { dir: 'ltr', style: { paddingInlineStart: 24 } },
+  );
+  assert.ok(bn.log.some(([op, k, v]) => op === 'attr' && k === 'dir' && v === 'ltr'));
+
+  bn.log.length = 0;
+  applyUpdatedProps(
+    state,
+    bn,
+    dirNode,
+    'div',
+    { dir: 'ltr', style: { paddingInlineStart: 24 } },
+    { style: { paddingInlineStart: 24 } },
+  );
+  assert.ok(bn.log.some(([op, k, v]) => op === 'attr' && k === 'dir' && v === null));
+
+  // `<img width={24} height={24} style={{ inlineSize: 48 }} />` does not inject numeric STYLE_KEY.width
+  const imgLogical = {};
+  bn.log.length = 0;
+  applyInitialOrHydratedProps(state, bn, imgLogical, 'img', {
+    width: 24,
+    height: 24,
+    style: { inlineSize: 48 },
+  });
+  assert.equal(
+    bn.log.some(([op, k]) => op === 'style' && k === STYLE_KEY.width),
+    false,
+  );
+  assert.ok(bn.log.some(([op, k, v]) => op === 'style' && k === STYLE_KEY.height && v === 24));
+  assert.ok(bn.log.some(([op, k, v]) => op === 'attr' && k === 'style' && v === 'inline-size:48px;'));
+
+  // Shared frozen style Map returned by `encodePropsStyles` must not be mutated by HTML size attrs
+  const frozenStyle = Object.freeze({ opacity: 0.75 });
+  const cachedBefore = encodePropsStyles({ style: frozenStyle });
+  assert.equal(cachedBefore.has(STYLE_KEY.width), false);
+
+  const imgFrozen = {};
+  bn.log.length = 0;
+  applyInitialOrHydratedProps(state, bn, imgFrozen, 'img', { width: 32, style: frozenStyle });
+  assert.ok(bn.log.some(([op, k, v]) => op === 'style' && k === STYLE_KEY.width && v === 32));
+  assert.equal(cachedBefore.has(STYLE_KEY.width), false);
+  assert.equal(encodePropsStyles({ style: frozenStyle }).has(STYLE_KEY.width), false);
 });

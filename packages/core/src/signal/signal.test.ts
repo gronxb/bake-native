@@ -448,6 +448,27 @@ test('signal-driver routes inline CSS logical properties via style attr in decla
   assert.equal(handle.attrs.get('dir'), 'ltr');
   assert.equal(handle.attrs.has('style'), false);
   assert.equal(handle.styles.get(STYLE_KEY.paddingLeft).value, 10);
+
+  // Transitioning from physical back to logical unsets numeric STYLE_KEY.paddingLeft and sets style attr
+  session.applyBatch(
+    {
+      commands: [
+        {
+          op: 'update',
+          id: 1,
+          props: {
+            dir: 'rtl',
+            style: { paddingInlineStart: 24, opacity: 0.9 },
+          },
+        },
+      ],
+    },
+    root,
+    elementFn,
+  );
+  assert.equal(handle.attrs.get('dir'), 'rtl');
+  assert.equal(handle.styles.has(STYLE_KEY.paddingLeft), false);
+  assert.equal(handle.attrs.get('style'), 'padding-inline-start:24px;');
 });
 
 test('textarea rows are forwarded on mount and reset when omitted', () => {
