@@ -87,11 +87,11 @@ export function parseViewSpec(json: any, file = '<spec>'): ViewSpec {
   const name = json.name;
   if (typeof name !== 'string' || !/^[A-Z][A-Za-z0-9]*$/.test(name))
     fail('"name" must be UpperCamelCase (Video, MapView)');
-  // `element`: the built-in element the core renders with this view (`<video>`, bake_document::media).
+  // `element`: the built-in element the core renders with this view (`<bake-view-video>`).
   // Internal to @bake-native/core: no JS component is generated, the element is the API.
   const element = json.element;
-  if (element !== undefined && (typeof element !== 'string' || !/^[a-z]+$/.test(element)))
-    fail('"element" must be a lowercase HTML tag (video)');
+  if (element !== undefined && (typeof element !== 'string' || !/^(?:[a-z]+|bake-[a-z0-9]+(?:-[a-z0-9]+)*)$/.test(element)))
+    fail('"element" must be a lowercase tag or bake-* primitive tag (bake-view-video)');
   const tag = element ?? `bake-${kebab(name)}`;
   if (!element && RESERVED_TAG.test(tag))
     fail(

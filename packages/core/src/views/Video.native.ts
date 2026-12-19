@@ -22,7 +22,7 @@ export interface Failure {
  * The platform player behind the built-in <video> element (bake_document::media): AVPlayerLayer on iOS / macOS, MediaPlayer + TextureView on Android, Media Foundation in a child window on Windows. Internal: apps write <video>; the core turns its attributes, CSS and state into these props and the player's events into the element's DOM events. No system controls.
  * @role group
  * @size 300 150 reports
- * @element video
+ * @element bake-view-video
  */
 export interface Video extends NativeView {
   /** The media URL as the host opens it: asset://<file> (a bundle asset), https: or a path next to the bundle. */
