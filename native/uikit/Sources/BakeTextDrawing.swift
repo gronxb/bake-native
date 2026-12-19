@@ -3,26 +3,13 @@ import CBakeNativeRust
 import CoreText
 import UIKit
 
-/// One per-line text fragment produced by `bake-core`'s multi-run CSS IFC (`inline_ifc.rs`).
-struct BakeInlineFragment: Equatable, Sendable {
-  let x: CGFloat
-  let y: CGFloat
-  let w: CGFloat
-  let h: CGFloat
-  let insetTop: CGFloat
-  let insetRight: CGFloat
-  let insetBottom: CGFloat
-  let insetLeft: CGFloat
-  let text: String
-}
-
 @MainActor
 extension BakeText {
   /// Vertical/horizontal overflow padding (pt) needed when an unclipped CoreText label's
   /// ascender/descender, underline, or text-shadow extends beyond `bounds`.
   func computeTextOverflowPadding() -> BakeTextOverflowPadding {
     let needsCoreTextTypography = underlineOffset != nil || fontVariantNumeric != 0
-    let hasText = !rawText.isEmpty || inlineFragments.contains(where: { !$0.text.isEmpty })
+    let hasText = !rawText.isEmpty
     guard hasText,
           bounds.width > 0.5,
           bounds.height > 0.5,
@@ -59,97 +46,73 @@ extension BakeText {
           )?.font ?? (f as CTFont))
         : (f as CTFont)
       let m = BakeTextMeasure.metrics(activeCTFont, scale: scale)
-      if !inlineFragments.isEmpty {
-        let lineH = meta.line_height > 0.5 ? Double(meta.line_height) : m.normalLineHeight
-        let leading = lineH - (m.ascent + m.descent)
-        let deviceLeading = (leading * scale * 64.0).rounded() / 64.0
-        let blinkAbove = floor(deviceLeading / 2.0) / scale
-        let baselineOffset = CGFloat(((blinkAbove + m.ascent) * scale).rounded() / scale)
-        for frag in inlineFragments where !frag.text.isEmpty {
-          let baselineY = frag.y + frag.insetTop + baselineOffset
-          var topEdge = baselineY - CGFloat(m.ascent) - 1.0
-          var bottomEdge = baselineY + CGFloat(m.descent) + 2.0
-          if (meta.text_decoration & 1) != 0 {
-            let ul = BakeTextTypography.computeUnderlineRect(
-              baselineY: baselineY,
-              fontSize: CGFloat(meta.font_size),
-              explicitOffset: underlineOffset
-            )
-            topEdge = min(topEdge, ul.top - 1.0)
-            bottomEdge = max(bottomEdge, ul.bottom + 1.0)
-          }
-          if topEdge < 0 { padTop = max(padTop, ceil(-topEdge)) }
-          if bottomEdge > bounds.height { padBottom = max(padBottom, ceil(bottomEdge - bounds.height)) }
-        }
+      let (firstBaselineY, lineH) = blinkFirstLineBaselineY(ctFont: activeCTFont, meta: meta, scale: scale)
+      let availW = max(0, bounds.width - contentInsets.left - contentInsets.right)
+      let isSingle: Bool
+      if rawText.utf8.contains(0x0A) {
+        isSingle = false
+      } else if lastMaxLines == 1 {
+        isSingle = true
       } else {
-        let (firstBaselineY, lineH) = blinkFirstLineBaselineY(ctFont: activeCTFont, meta: meta, scale: scale)
-        let availW = max(0, bounds.width - contentInsets.left - contentInsets.right)
-        let isSingle: Bool
-        if rawText.utf8.contains(0x0A) {
-          isSingle = false
-        } else if lastMaxLines == 1 {
-          isSingle = true
-        } else {
-          var probeAttrs: [NSAttributedString.Key: Any] = [.font: activeCTFont]
-          if meta.direction == 1 {
-            let ps = NSMutableParagraphStyle()
-            ps.baseWritingDirection = .rightToLeft
-            probeAttrs[.paragraphStyle] = ps
-          }
-          let probeLine = CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: probeAttrs))
-          let rawW = CGFloat(CTLineGetTypographicBounds(probeLine, nil, nil, nil))
-          let hasTracking = abs(meta.letter_spacing) > 0.01
-          let probeW = hasTracking ? max(0, rawW + CGFloat(CTLineGetGlyphCount(probeLine)) * CGFloat(meta.letter_spacing)) : rawW
-          isSingle = BakeTextLayoutLogic.isSingleLineFit(
-            hasNewline: false,
-            maxLines: lastMaxLines,
-            lineWidth: probeW,
-            availWidth: availW,
-            availHeight: bounds.height,
-            lineHeight: lineH
-          )
+        var probeAttrs: [NSAttributedString.Key: Any] = [.font: activeCTFont]
+        if meta.direction == 1 {
+          let ps = NSMutableParagraphStyle()
+          ps.baseWritingDirection = .rightToLeft
+          probeAttrs[.paragraphStyle] = ps
         }
-        if isSingle {
-          var topEdge = firstBaselineY - CGFloat(m.ascent) - 1.0
-          var bottomEdge = firstBaselineY + CGFloat(m.descent) + 2.0
-          if (meta.text_decoration & 1) != 0 {
-            let ul = BakeTextTypography.computeUnderlineRect(
-              baselineY: firstBaselineY,
-              fontSize: CGFloat(meta.font_size),
-              explicitOffset: underlineOffset
-            )
-            topEdge = min(topEdge, ul.top - 1.0)
-            bottomEdge = max(bottomEdge, ul.bottom + 1.0)
-          }
-          if topEdge < 0 { padTop = max(padTop, ceil(-topEdge)) }
-          if bottomEdge > bounds.height { padBottom = max(padBottom, ceil(bottomEdge - bounds.height)) }
-        } else if (meta.text_decoration & 1) != 0 {
-          let ulFirst = BakeTextTypography.computeUnderlineRect(
+        let probeLine = CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: probeAttrs))
+        let rawW = CGFloat(CTLineGetTypographicBounds(probeLine, nil, nil, nil))
+        let hasTracking = abs(meta.letter_spacing) > 0.01
+        let probeW = hasTracking ? max(0, rawW + CGFloat(CTLineGetGlyphCount(probeLine)) * CGFloat(meta.letter_spacing)) : rawW
+        isSingle = BakeTextLayoutLogic.isSingleLineFit(
+          hasNewline: false,
+          maxLines: lastMaxLines,
+          lineWidth: probeW,
+          availWidth: availW,
+          availHeight: bounds.height,
+          lineHeight: lineH
+        )
+      }
+      if isSingle {
+        var topEdge = firstBaselineY - CGFloat(m.ascent) - 1.0
+        var bottomEdge = firstBaselineY + CGFloat(m.descent) + 2.0
+        if (meta.text_decoration & 1) != 0 {
+          let ul = BakeTextTypography.computeUnderlineRect(
             baselineY: firstBaselineY,
             fontSize: CGFloat(meta.font_size),
             explicitOffset: underlineOffset
           )
-          let topEdge = ulFirst.top - 1.0
-          if topEdge < 0 {
-            padTop = max(padTop, ceil(-topEdge))
-          }
-          let ul = BakeTextTypography.computeUnderlineRect(
-            baselineY: 0,
-            fontSize: CGFloat(meta.font_size),
-            explicitOffset: underlineOffset
-          )
-          let extraBelowBaseline = ul.bottom + 1.0
-          let lineClearance = min(CGFloat(m.descent), max(0, CGFloat(lineH) - (firstBaselineY - contentInsets.top)))
-          let clearance = lineClearance + contentInsets.bottom
-          if extraBelowBaseline > clearance {
-            padBottom = max(padBottom, ceil(extraBelowBaseline - clearance))
-          }
+          topEdge = min(topEdge, ul.top - 1.0)
+          bottomEdge = max(bottomEdge, ul.bottom + 1.0)
+        }
+        if topEdge < 0 { padTop = max(padTop, ceil(-topEdge)) }
+        if bottomEdge > bounds.height { padBottom = max(padBottom, ceil(bottomEdge - bounds.height)) }
+      } else if (meta.text_decoration & 1) != 0 {
+        let ulFirst = BakeTextTypography.computeUnderlineRect(
+          baselineY: firstBaselineY,
+          fontSize: CGFloat(meta.font_size),
+          explicitOffset: underlineOffset
+        )
+        let topEdge = ulFirst.top - 1.0
+        if topEdge < 0 {
+          padTop = max(padTop, ceil(-topEdge))
+        }
+        let ul = BakeTextTypography.computeUnderlineRect(
+          baselineY: 0,
+          fontSize: CGFloat(meta.font_size),
+          explicitOffset: underlineOffset
+        )
+        let extraBelowBaseline = ul.bottom + 1.0
+        let lineClearance = min(CGFloat(m.descent), max(0, CGFloat(lineH) - (firstBaselineY - contentInsets.top)))
+        let clearance = lineClearance + contentInsets.bottom
+        if extraBelowBaseline > clearance {
+          padBottom = max(padBottom, ceil(extraBelowBaseline - clearance))
         }
       }
     }
 
     let forceOverlay: Bool
-    if clampedPrefix != nil || inlineFragments.count > 1 {
+    if clampedPrefix != nil {
       forceOverlay = hasEffects
     } else {
       forceOverlay = hasEffects || !textShadows.isEmpty || hasCustomFace || needsCoreTextTypography
@@ -172,89 +135,6 @@ extension BakeText {
       availWidth: availWidth,
       ctFont: f as CTFont
     )
-  }
-
-  /// Renders each `BakeInlineFragment` at its exact `inline_ifc` box with Blink device-pixel
-  /// baselines and CoreText shaping (supporting both LTR and RTL inline runs).
-  func drawInlineFragments(in ctx: CGContext) {
-    guard let f = font, let meta = lastMeta else { return }
-    let color = resolvedTextColor
-    var baseAttrs: [NSAttributedString.Key: Any] = [
-      .font: f,
-      .foregroundColor: color,
-    ]
-    if meta.direction == 1 {
-      let ps = NSMutableParagraphStyle()
-      ps.baseWritingDirection = .rightToLeft
-      baseAttrs[.paragraphStyle] = ps
-    }
-    let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
-    let drawPerFragmentBg = inlineFragments.count > 1
-    let bgArgb = lastVisual?.bg_argb ?? 0
-    let hasBg = drawPerFragmentBg && ((bgArgb >> 24) & 0xFF) > 0
-    let radius = lastVisual.map { CGFloat($0.radius_tl) } ?? 0
-
-    if hasBg {
-      ctx.saveGState()
-      ctx.setFillColor(bakeColor(bgArgb).cgColor)
-      for frag in inlineFragments {
-        let r = CGRect(x: frag.x, y: frag.y, width: frag.w, height: frag.h)
-        if radius > 0.05 {
-          let clampedR = min(radius, min(r.width, r.height) * 0.5)
-          ctx.addPath(UIBezierPath(roundedRect: r, cornerRadius: clampedR).cgPath)
-          ctx.fillPath()
-        } else {
-          ctx.fill(r)
-        }
-      }
-      ctx.restoreGState()
-    }
-
-    ctx.saveGState()
-    ctx.setShouldSubpixelPositionFonts(true)
-    ctx.setShouldSubpixelQuantizeFonts(false)
-    ctx.textMatrix = .identity
-    ctx.translateBy(x: 0, y: bounds.height)
-    ctx.scaleBy(x: 1, y: -1)
-
-    for frag in inlineFragments {
-      guard !frag.text.isEmpty else { continue }
-      let built = makeCoreTextAttributedString(frag.text, meta: meta, fallbackFont: f, baseAttrs: baseAttrs)
-      let line = CTLineCreateWithAttributedString(built.attr)
-      let baseline = BakeTextLayoutLogic.blinkFirstLineBaseline(
-        ctFont: built.primaryFont,
-        meta: meta,
-        insetTop: frag.y + frag.insetTop,
-        scale: scale
-      )
-      let baselineY = baseline.baselineY
-      let drawX = frag.x + frag.insetLeft
-      drawCTLine(
-        line,
-        at: CGPoint(x: drawX, y: bounds.height - baselineY),
-        letterSpacing: meta.letter_spacing,
-        color: color,
-        in: ctx
-      )
-      if (meta.text_decoration & 3) != 0 {
-        let baseW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-        let trailingW = CGFloat(CTLineGetTrailingWhitespaceWidth(line))
-        let hasTracking = abs(meta.letter_spacing) > 0.01
-        let lineW = hasTracking ? max(0, baseW + CGFloat(CTLineGetGlyphCount(line)) * CGFloat(meta.letter_spacing)) : baseW
-        drawCoreTextDecorations(
-          textDecoration: meta.text_decoration,
-          font: built.primaryFont,
-          fontSize: meta.font_size,
-          color: color,
-          lineX: drawX,
-          lineWidth: max(0, lineW - trailingW),
-          baselineY: baselineY,
-          scale: scale,
-          in: ctx
-        )
-      }
-    }
-    ctx.restoreGState()
   }
 
   /// Blink's floored device-pixel baseline below the top of a line box of height `lineH` at `scale`.

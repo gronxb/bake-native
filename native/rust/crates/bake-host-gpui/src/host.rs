@@ -9,9 +9,9 @@
 mod a11y_actions;
 mod a11y_click;
 mod a11y_context_menu;
-mod a11y_options;
 mod a11y_scroll;
 mod callbacks;
+mod caret;
 mod commands;
 mod console_sink;
 mod control_activation;
@@ -22,7 +22,11 @@ mod keyboard;
 mod pointer;
 mod pointer_stream;
 mod runtime;
+mod image_sync;
+mod measurement;
+pub(crate) use measurement::DesktopFonts;
 mod scene_sync;
+mod services;
 mod sheet_focus;
 mod slider_seek;
 mod test_bridge;
@@ -40,10 +44,14 @@ use crate::a11y::A11yLiveTracker;
 use crate::dev_client::DevClient;
 use crate::images::SharedMediaCache;
 use crate::text_edit::TextEditState;
-use crate::virtual_list::GpuiVirtualListState;
+use crate::native_host::GpuiNativeHost;
+
+pub type DesktopDoc = Doc<GpuiNativeHost>;
 
 pub use console_sink::{ConsoleSink, system_console_sink};
 pub(crate) use handle::BundleSource;
+#[cfg(test)]
+pub(crate) use handle::HostCommand;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use handle::WakeSignal;
 pub use handle::{
@@ -63,7 +71,7 @@ pub struct BakeDesktopHost {
     /// Separate immutable heap allocation passed as `wake_ctx` to worker threads so background
     /// wakeups never alias `&mut SharedHostState`.
     worker_wake_target: Option<std::sync::Arc<DesktopHostHandle>>,
-    pub doc: Box<Doc>,
+    pub(crate) doc: Box<DesktopDoc>,
     state: Box<SharedHostState>,
     _platform_cstr: CString,
     pub bundle_dir: Option<PathBuf>,
@@ -72,25 +80,21 @@ pub struct BakeDesktopHost {
     active_screen_params_json: Option<String>,
     initial_props_json: Option<String>,
     pub(crate) views: HashMap<u32, crate::ViewDefinition>,
-    pub virtual_lists: HashMap<usize, GpuiVirtualListState>,
-    synced_images: HashMap<usize, String>,
+    synced_images: HashMap<u64, String>,
     bundle_image_sizes: Option<HashMap<String, (f32, f32)>>,
-    decoded_image_notified: HashMap<usize, String>,
+    decoded_image_notified: HashMap<u64, String>,
     media_cache: SharedMediaCache,
     async_images: bool,
-    text_edits: HashMap<usize, TextEditState>,
-    focused_value_on_entry: Option<(usize, String)>,
+    text_edits: HashMap<u64, TextEditState>,
+    focused_value_on_entry: text_commit::CommittedValue,
     a11y_tracker: A11yLiveTracker,
     /// The presented sheet and what had focus when it opened (node addresses).
     sheet_focus: sheet_focus::SheetFocus<usize>,
     /// The node the page was last told has focus (an address the report holds a reference on).
     focus_report: focus_report::FocusReport<usize>,
     pointer_down: bool,
-    /// The key of the select whose options menu assistive technology opened (0: none).
-    a11y_options_open: u64,
-    /// The address of the nearest node with pointer handlers last reported under the mouse as
-    /// `pointerover` (0: none). Compared only, never dereferenced.
-    pointer_over: usize,
+    /// Generational ID of the last pointerover recipient.
+    pointer_over: Option<u64>,
     touch_action_lock: u8,
     visibility_sent: bool,
     pending_host_events: Vec<(String, JsiValue)>,
@@ -117,6 +121,27 @@ pub struct BakeDesktopHost {
 }
 
 impl BakeDesktopHost {
+    pub fn document(&self) -> &DesktopDoc {
+        &self.doc
+    }
+
+    /// Borrow the live document for low-level host integration.
+    ///
+    /// # Safety
+    /// Never move or replace the document or its host. Nodes and Hermes retain
+    /// pointers to this allocation. Do not reenter the runtime during the borrow.
+    pub unsafe fn document_mut(&mut self) -> &mut DesktopDoc {
+        &mut self.doc
+    }
+
+    /// JS can synchronously detach or reclaim any event target, including an
+    /// ancestor. Resolve the full generation again before continuing dispatch.
+    fn live_node(&self, id: u64) -> Option<*mut bake_core::node::Node> {
+        let node = unsafe { self.doc.node_by_id(id) };
+        (!node.is_null() && unsafe { Self::is_descendant_of(node, self.doc.root) }).then_some(node)
+    }
+
+
     /// Set optional `initialProps` JSON for Frame-0 `${prop:...}` prefetches and `host.props`.
     pub fn set_initial_props_json(&mut self, json: Option<String>) {
         self.initial_props_json = json;
@@ -131,6 +156,7 @@ impl BakeDesktopHost {
 
 impl Drop for BakeDesktopHost {
     fn drop(&mut self) {
+        self.forget_focus_report();
         self.state.prefetch.cancel_all();
     }
 }

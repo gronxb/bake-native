@@ -14,11 +14,13 @@ extension BakeUIKitHost {
     args: [Any]
   ) -> ModuleCallResult {
     guard let bits = BakeViewCommandSpec.decodeNodePointerBits(nodeKey),
-          let nodePtr = OpaquePointer(bitPattern: bits),
-          let viewPtr = bake_node_view(nodePtr) else {
+          let doc = docPtr else { return .sync(nil) }
+    // JSI also emits event keys for view commands. Match them only against mounted views.
+    let node = bake_native_doc_node_by_id(doc, UInt64(bits))
+    guard let viewPtr = bake_native_node_view(node) ?? bake_native_doc_node_view(doc, bits) else {
       return .sync(nil)
     }
-    let view = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
+    let view = bakeMountedView(viewPtr)
     let spec = BakeViewCommandSpec.parse(viewName: viewName, command: command, args: args)
 
     if let video = view as? BakeVideoView {

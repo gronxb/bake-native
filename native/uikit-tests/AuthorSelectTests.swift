@@ -14,29 +14,38 @@ import XCTest
 final class AuthorSelectTests: XCTestCase {
   private let payload = #"{"options":[{"value":"a","label":"Apple"},{"value":"b","label":"Banana"}],"value":"b"}"#
 
-  private func send(_ cb: bake_host, _ ptr: UnsafeMutableRawPointer, payload: String, type: UInt32) {
+  private func send(_ cb: BakeCHostVTable, _ ptr: UnsafeMutableRawPointer, payload: String, type: UInt32) {
     var bytes = Array(payload.utf8)
     bytes.withUnsafeMutableBufferPointer { buf in
-      cb.set_custom_payload?(cb.ctx, ptr, type, buf.baseAddress, buf.count)
+      var value = BakeCustomPayload()
+      value.custom_type_id = type
+      value.utf8_ptr = buf.baseAddress.map { UnsafePointer($0) }
+      value.utf8_len = buf.count
+      cb.set_custom?(cb.ctx, ptr, &value)
     }
   }
 
-  private func sendText(_ cb: bake_host, _ ptr: UnsafeMutableRawPointer, _ text: String) {
-    var meta = bake_text_meta()
+  private func sendText(_ cb: BakeCHostVTable, _ ptr: UnsafeMutableRawPointer, _ text: String) {
+    var meta = BakeResolvedTextRun()
+    var runs = BakeResolvedTextRuns()
     meta.argb = 0xFF0A_0A0A
     meta.font_size = 14
     meta.weight = 400
-    meta.max_lines = 1
+    runs.max_lines = 1
     meta.line_height = 20
     // shadcn `h-8 py-1 pl-2.5 pr-8 border` at 14px, as the core measures it (tests/select.rs).
-    meta.inset_top = 6
-    meta.inset_right = 33
-    meta.inset_bottom = 6
-    meta.inset_left = 11
+    runs.insets.0 = 6
+    runs.insets.1 = 33
+    runs.insets.2 = 6
+    runs.insets.3 = 11
     var bytes = Array(text.utf8)
     bytes.withUnsafeMutableBufferPointer { buf in
+      meta.text_ptr = buf.baseAddress.map { UnsafePointer($0) }
+      meta.text_len = buf.count
       withUnsafePointer(to: &meta) { m in
-        cb.set_text?(cb.ctx, ptr, buf.baseAddress, buf.count, m)
+        runs.runs_ptr = m
+        runs.runs_len = 1
+        cb.set_text?(cb.ctx, ptr, &runs)
       }
     }
   }
@@ -51,9 +60,9 @@ final class AuthorSelectTests: XCTestCase {
     view.subviews.compactMap { $0 as? UIButton }.first
   }
 
-  private func makeSelect() -> (BakeUIKitHost, bake_host, BakeControlContainer, UnsafeMutableRawPointer) {
+  private func makeSelect() -> (BakeUIKitHost, BakeCHostVTable, BakeControlContainer, UnsafeMutableRawPointer) {
     let host = BakeUIKitHost()
-    let cb = host.makeHostCallbacks()
+    let cb = host.nativeHost.makeVTable()
     let ctrl = BakeControlContainer()
     let ptr = Unmanaged.passUnretained(ctrl).toOpaque()
     cb.set_frame?(cb.ctx, ptr, 0, 0, 160, 32)
@@ -62,7 +71,7 @@ final class AuthorSelectTests: XCTestCase {
 
   func testAnAuthorSelectDrawsItsLabelAsTextAndKeepsTheMenu() throws {
     let (host, cb, ctrl, ptr) = makeSelect()
-    _ = host
+    defer { withExtendedLifetime(host) {} }
     send(cb, ptr, payload: payload, type: BAKE_CUSTOM_TYPE_AUTHOR_CONTROL)
     sendText(cb, ptr, "Banana")
     ctrl.layoutIfNeeded()
@@ -109,7 +118,7 @@ final class AuthorSelectTests: XCTestCase {
 
   func testAPlatformSelectDrawsNoTextLabel() throws {
     let (host, cb, ctrl, ptr) = makeSelect()
-    _ = host
+    defer { withExtendedLifetime(host) {} }
     send(cb, ptr, payload: payload, type: BAKE_CUSTOM_TYPE_CONTROL)
     sendText(cb, ptr, "Banana")
     XCTAssertTrue(labels(in: ctrl).isEmpty)
@@ -120,7 +129,7 @@ final class AuthorSelectTests: XCTestCase {
   /// view given the same string, meta and box.
   func testTheLabelDrawsAsTextElsewhere() throws {
     let (host, cb, ctrl, ptr) = makeSelect()
-    _ = host
+    defer { withExtendedLifetime(host) {} }
     send(cb, ptr, payload: payload, type: BAKE_CUSTOM_TYPE_AUTHOR_CONTROL)
     sendText(cb, ptr, "Banana")
 

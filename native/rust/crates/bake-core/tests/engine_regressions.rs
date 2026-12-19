@@ -1,57 +1,19 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::cell::RefCell;
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use bake_core::doc::{Doc, HostCallbacks};
-use bake_core::style::AppliedVisual;
+mod support;
+use support::mock_doc;
 use bake_core::tags::Tag;
 
-static NEXT_VIEW: AtomicUsize = AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT_VIEW.fetch_add(16, Ordering::Relaxed) as *mut c_void
-}
-
-thread_local! {
-    static CONTROL_VALUES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    static VISUAL_OPACITIES: RefCell<Vec<(usize, f32)>> = const { RefCell::new(Vec::new()) };
-}
-
-unsafe extern "C" fn record_control(
-    _ctx: *mut c_void,
-    _view: *mut c_void,
-    _kind: u8,
-    utf8: *const u8,
-    len: usize,
-    _checked: u8,
-    _disabled: u8,
-    _numeric: f64,
-) {
-    let value = if len == 0 || utf8.is_null() {
-        String::new()
-    } else {
-        String::from_utf8_lossy(std::slice::from_raw_parts(utf8, len)).into_owned()
-    };
-    CONTROL_VALUES.with(|v| v.borrow_mut().push(value));
-}
-
-unsafe extern "C" fn record_visual(_ctx: *mut c_void, view: *mut c_void, vis: *const AppliedVisual) {
-    VISUAL_OPACITIES.with(|v| v.borrow_mut().push((view as usize, (*vis).opacity)));
+fn control_values(doc: &support::MockDoc) -> Vec<&str> {
+    doc.host.calls.iter().filter_map(|call| match call {
+        bake_host::HostCall::SetControl { patch, .. } => Some(patch.value.as_str()),
+        _ => None,
+    }).collect()
 }
 
 #[test]
 fn forwards_fade_out_animation_retains_zero_opacity_across_restyle_and_relayout() {
-    VISUAL_OPACITIES.with(|v| v.borrow_mut().clear());
-    let mut doc = Doc::new(
-        HostCallbacks {
-            create_view: Some(create_view),
-            set_visual: Some(record_visual),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -65,7 +27,7 @@ fn forwards_fade_out_animation_retains_zero_opacity_across_restyle_and_relayout(
         "#,
         );
         let root = doc.root;
-        let node = doc.create_node(Tag::Div);
+        let node = doc.create_node(Tag::View);
         doc.set_attr(node, "class", Some("box gone"));
         doc.insert_node(root, node, std::ptr::null_mut());
         doc.commit(320.0, 640.0);
@@ -102,66 +64,54 @@ fn forwards_fade_out_animation_retains_zero_opacity_across_restyle_and_relayout(
 
 #[test]
 fn setting_same_control_value_still_flushes_set_control_to_host() {
-    CONTROL_VALUES.with(|v| v.borrow_mut().clear());
-    let mut doc = Doc::new(
-        HostCallbacks {
-            create_view: Some(create_view),
-            set_control: Some(record_control),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
 
     unsafe {
         let root = doc.root;
-        let input = doc.create_node(Tag::Input);
+        let input = doc.create_node(Tag::TextInput);
         doc.set_attr(input, "value", Some("100"));
         doc.insert_node(root, input, std::ptr::null_mut());
         doc.commit(320.0, 640.0);
 
-        CONTROL_VALUES.with(|v| assert_eq!(*v.borrow(), vec!["100".to_string()]));
+        assert_eq!(control_values(&doc), ["100"]);
 
         // Simulate controlled input clamping: native view diverged to "1009", JS restores "100".
         doc.set_attr(input, "value", Some("100"));
         doc.commit(320.0, 640.0);
 
-        CONTROL_VALUES.with(|v| {
+        {
             assert_eq!(
-                *v.borrow(),
+                control_values(&doc),
                 vec!["100".to_string(), "100".to_string()],
                 "re-setting the same value must still call host.set_control to snap native input back"
             );
-        });
+        }
     }
 }
 
 #[test]
 fn pre_line_hard_newlines_measure_multi_line_height() {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            create_view: Some(create_view),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
-    unsafe {
+    // Exercise the engine fallback when the host supplies no text measurer.
+    bake_host::MockHostConfig::default().with_c_vtable(|table| unsafe {
+        table.measure_text = None;
+        let mut doc = bake_core::doc::Doc::new_with_host(*table, bake_host::MockHostConfig::ROOT_ID.0 as _);
         doc.load_stylesheet(
             r#"
         .t { font-size: 16px; line-height: 20px; white-space: pre-line; width: 300px; }
         "#,
         );
         let root = doc.root;
-        let single = doc.create_node(Tag::P);
+        let single = doc.create_node(Tag::Text);
         doc.set_attr(single, "class", Some("t"));
         doc.set_text(single, "Hello");
         doc.insert_node(root, single, std::ptr::null_mut());
 
-        let two = doc.create_node(Tag::P);
+        let two = doc.create_node(Tag::Text);
         doc.set_attr(two, "class", Some("t"));
         doc.set_text(two, "Hello\nWorld");
         doc.insert_node(root, two, std::ptr::null_mut());
 
-        let cr = doc.create_node(Tag::P);
+        let cr = doc.create_node(Tag::Text);
         doc.set_attr(cr, "class", Some("t"));
         doc.set_text(cr, "Hello\rWorld");
         doc.insert_node(root, cr, std::ptr::null_mut());
@@ -173,18 +123,12 @@ fn pre_line_hard_newlines_measure_multi_line_height() {
         assert!((h1 - 20.0).abs() < 0.5, "expected 1-line height 20, got {h1}");
         assert!((h2 - 40.0).abs() < 0.5, "expected 2-line height 40, got {h2}");
         assert!((hcr - 40.0).abs() < 0.5, "expected 2-line height 40 for standalone CR, got {hcr}");
-    }
+    });
 }
 
 #[test]
 fn forwards_transform_animation_sets_has_transform_survives_percent_base_and_clears_on_fill_none() {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            create_view: Some(create_view),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -199,7 +143,7 @@ fn forwards_transform_animation_sets_has_transform_survives_percent_base_and_cle
         "#,
         );
         let root = doc.root;
-        let node = doc.create_node(Tag::Div);
+        let node = doc.create_node(Tag::View);
         doc.set_attr(node, "class", Some("card slide"));
         doc.insert_node(root, node, std::ptr::null_mut());
         doc.commit(320.0, 640.0);

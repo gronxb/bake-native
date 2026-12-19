@@ -108,25 +108,7 @@ pub(super) fn build_applied_visual(node: &Node) -> AppliedVisual {
             ..visual
         };
     }
-    // A part of a collapsed-border table paints its share of the table's lines, solid (other
-    // styles fail closed), never its own border.
-    match node.table_paint {
-        Some(p) => {
-            let mask = p
-                .widths
-                .iter()
-                .enumerate()
-                .fold(0u8, |m, (i, &w)| if w > 0.0 { m | (1 << i) } else { m });
-            AppliedVisual {
-                border_width: p.widths.iter().fold(0.0f32, |m, &w| m.max(w)),
-                border_argb: p.color,
-                border_style: mask << 4,
-                border_widths: p.widths,
-                ..visual
-            }
-        }
-        None => visual,
-    }
+    visual
 }
 
 pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedTextMeta {
@@ -229,7 +211,7 @@ mod tests {
     #[test]
     fn text_run_propagates_clipping_and_text_decoration_from_parent() {
         let mut parent = StyleComputed::resolve(
-            Tag::S,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
@@ -238,6 +220,7 @@ mod tests {
         );
         parent.overflow_x = 1;
         parent.text_overflow = 1;
+        parent.text_decoration = 2;
         parent.number_of_lines = 2;
 
         let mut child = StyleComputed::resolve(
@@ -258,7 +241,7 @@ mod tests {
     #[test]
     fn text_metrics_differ_detects_line_clamp_and_font_metric_changes() {
         let base = StyleComputed::resolve(
-            Tag::Span,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
@@ -277,16 +260,17 @@ mod tests {
 
     #[test]
     fn non_atomic_text_decoration_propagates_and_stops_at_atomic_boxes() {
-        let parent = StyleComputed::resolve(
-            Tag::S,
+        let mut parent = StyleComputed::resolve(
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
             844.0,
             16.0,
         );
+        parent.text_decoration = 2;
         let mut inline_child = StyleComputed::resolve(
-            Tag::Span,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
@@ -297,7 +281,7 @@ mod tests {
         assert_eq!(inline_child.text_decoration, 2);
 
         let mut inline_block = StyleComputed::resolve(
-            Tag::Span,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
@@ -309,7 +293,7 @@ mod tests {
         assert_eq!(inline_block.text_decoration, 0);
 
         let mut abs_child = StyleComputed::resolve(
-            Tag::Span,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,

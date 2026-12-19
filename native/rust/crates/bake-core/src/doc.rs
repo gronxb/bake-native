@@ -4,33 +4,38 @@
 
 mod animation;
 mod attributes;
+mod callbacks;
 mod commit;
+mod restyle;
 mod computed_style;
+mod font_metrics;
 mod host_apply;
+mod host_content;
 mod host_lift;
-mod inline_ifc;
 mod interaction;
 mod layout_dump;
 mod layout_queries;
+mod layout_pass;
 mod layout_state;
 pub(crate) mod line_clamp;
-pub(crate) mod list_marker;
 mod overlays;
 mod paint;
 #[cfg(test)]
 mod perf;
 mod presentation;
-mod pseudo;
 mod properties;
-mod strut;
 mod stylesheets;
 mod text;
 pub(crate) mod text_breaks;
-mod picker;
 mod text_measure;
+mod measurement;
 mod transitions;
 mod tree;
 
+pub use callbacks::{
+    CanvasPresenter, DocHooks, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+};
+pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
 use paint::{build_applied_text_meta, build_applied_visual, painted_background};
 pub use text::apply_text_transform;
@@ -41,20 +46,25 @@ use text::{
 };
 
 use std::ffi::c_void;
+// Allow document consumers to implement the same host contract as the engine.
+pub use bake_host;
+use bake_host::NativeHostConfig;
+use crate::host_compat::HostExtras;
+use crate::host_values;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use bake_css::ComputedStyle as CssComputed;
 
 use crate::a11y::{
-    build_a11y_snapshot, compute_applied_a11y, AxNodeSnapshot, AxRole, BakeA11yProps, TriState,
+    build_a11y_snapshot, compute_applied_a11y, AxNodeSnapshot, AxRole, TriState,
 };
 use crate::controls::{ControlKind, ControlState};
 use crate::css_bridge::{extract_background_image, merge_css_and_inline, CssEngine, StyleContext, STYLE_SCOPE_ATTR};
 use crate::custom_view::{
-    CustomViewData, CustomViewRegistry, CustomViewTypeId, CUSTOM_TYPE_AUTHOR_CONTROL, CUSTOM_TYPE_CHART,
+    CustomViewData, CustomViewRegistry, CustomViewTypeId, CUSTOM_TYPE_CHART,
     CUSTOM_TYPE_CONTROL,
-    CUSTOM_TYPE_SVG, CUSTOM_TYPE_SWIFTUI, CUSTOM_TYPE_VIDEO,
+    CUSTOM_TYPE_SVG,
 };
 use crate::events::{bounding_client_rect, hit_test, move_focus_next, InputState};
 use crate::layout::{LayoutEngine, LayoutNodeId, MeasureWidth, TaffyLayout};
@@ -72,7 +82,7 @@ use crate::sticky::{
     POSITION_STICKY,
 };
 use crate::style::{
-    Applied, AppliedBgImageSpec, AppliedImageSpec, AppliedTextMeta, AppliedVisual, Dim, Frame,
+    Applied, AppliedImageSpec, Dim, Frame,
     InheritedStyle, StyleComputed, Transform2D,
 };
 use crate::style_keys::{StyleKey, HANDLER_PRESS, UNIT_POINT};
@@ -91,224 +101,27 @@ pub struct CommitStats {
     pub layout_ms: f64,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct HostCallbacks {
-    pub ctx: *mut c_void,
-    pub create_view: Option<unsafe extern "C" fn(ctx: *mut c_void, view_kind: u32) -> *mut c_void>,
-    pub create_custom_view: Option<
-        unsafe extern "C" fn(ctx: *mut c_void, view_kind: u32, custom_type_id: u32) -> *mut c_void,
-    >,
-    pub release_view: Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void)>,
-    pub insert_child: Option<
-        unsafe extern "C" fn(ctx: *mut c_void, parent: *mut c_void, child: *mut c_void, index: i32),
-    >,
-    pub remove_child:
-        Option<unsafe extern "C" fn(ctx: *mut c_void, parent: *mut c_void, child: *mut c_void)>,
-    pub set_frame: Option<
-        unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, x: f32, y: f32, w: f32, h: f32),
-    >,
-    pub set_visual: Option<
-        unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, visual: *const AppliedVisual),
-    >,
-    pub set_transform: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            view: *mut c_void,
-            transform: *const Transform2D,
-            origin_x: f32,
-            origin_y: f32,
-        ),
-    >,
-    pub set_text: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            view: *mut c_void,
-            utf8: *const u8,
-            len: usize,
-            meta: *const AppliedTextMeta,
-        ),
-    >,
-    pub set_image: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            view: *mut c_void,
-            src_utf8: *const u8,
-            src_len: usize,
-            spec: *const AppliedImageSpec,
-        ),
-    >,
-    pub set_custom_floats: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            view: *mut c_void,
-            custom_type_id: u32,
-            data: *const f32,
-            n: usize,
-            accent_argb: u32,
-        ),
-    >,
-    pub set_custom_payload: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            view: *mut c_void,
-            custom_type_id: u32,
-            utf8: *const u8,
-            len: usize,
-        ),
-    >,
-    pub set_control: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            view: *mut c_void,
-            control_kind: u8,
-            value_utf8: *const u8,
-            value_len: usize,
-            checked: u8,
-            disabled: u8,
-            numeric_value: f64,
-        ),
-    >,
-    pub set_list_config: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            view: *mut c_void,
-            item_count: u32,
-            item_height: f32,
-            horizontal: u8,
-        ),
-    >,
-    pub set_sticky: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            view: *mut c_void,
-            constraint: *const StickyConstraint,
-        ),
-    >,
-    pub set_scroll_to:
-        Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, x: f32, y: f32, animated: u8)>,
-    pub set_handlers:
-        Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, node: *mut Node, mask: u32)>,
-    pub measure_text: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            utf8: *const u8,
-            len: usize,
-            font_size: f32,
-            weight: u16,
-            max_lines: u8,
-            max_w: f32,
-            out_w: *mut f32,
-            out_h: *mut f32,
-        ),
-    >,
-    pub set_a11y: Option<
-        unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, a11y: *const BakeA11yProps),
-    >,
-    pub set_focus: Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, focused: u8)>,
-    pub set_background_image: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            view: *mut c_void,
-            url: *const u8,
-            url_len: usize,
-            spec: *const AppliedBgImageSpec,
-        ),
-    >,
-    pub on_motion_end: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            node: *mut Node,
-            is_animation: u8,
-            name: *const u8,
-            name_len: usize,
-            elapsed_ms: f64,
-        ),
-    >,
-    /// Optional: the font `measure_text` lays text out in at `font_size` / `weight`: its ascent
-    /// and descent (positive, below the baseline), rounded to device px as Blink rounds them, and
-    /// its `line-height: normal`. Returns 1 when it wrote them. With it the core places inline
-    /// text as Chromium does (an inline box's rect is its content area, text sits on its baseline,
-    /// a line includes its block's strut); without it, by the line height alone.
-    pub font_metrics: Option<
-        unsafe extern "C" fn(
-            ctx: *mut c_void,
-            font_size: f32,
-            weight: u16,
-            out_ascent: *mut f32,
-            out_descent: *mut f32,
-            out_normal_line_height: *mut f32,
-        ) -> u8,
-    >,
-}
-
-/// A font's vertical metrics as the host lays it out ([`HostCallbacks::font_metrics`]), in px.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct HostFontMetrics {
-    pub ascent: f32,
-    pub descent: f32,
-    pub normal_line_height: f32,
-}
-
-/// Half-leading above a line box's content area: Blink's `CalculateLeadingSpace` floors it to a
-/// whole device px at `dpr` (rounded to 1/64 device-px LayoutUnits first so thirds of a CSS px at
-/// 3x do not lose a pixel to float rounding).
-#[inline]
-pub fn half_leading_above(leading: f32, dpr: f32) -> f32 {
-    let s = if dpr > 0.0 && dpr.is_finite() { dpr as f64 } else { 1.0 };
-    let device = ((leading as f64) * s * 64.0).round() / 64.0;
-    ((device / 2.0).floor() / s) as f32
-}
-
-/// Blink's `SnapBorderWidth` (`StyleBuilderConverter::ConvertLineWidth`): positive border widths
-/// floor to whole device pixels, clamping sub-1px values up to 1 device pixel (`1 / dpr`).
-/// Thus `StyleSheet.hairlineWidth` baked at 2x (`0.5px`) snaps to `1 / dpr` at 1x (`1px`),
-/// 2x (`0.5px`), 2.625x (`0.38095px`), and 3x (`0.33333px`), matching Chromium and eliminating
-/// snapshot-vs-hydrated flicker across every DPI.
-#[inline]
-pub fn snap_border_width(w: f32, dpr: f32) -> f32 {
-    if w <= 0.0 || !w.is_finite() {
-        return 0.0;
-    }
-    let s = if dpr > 0.0 && dpr.is_finite() { dpr as f64 } else { 1.0 };
-    let device = ((w as f64) * s + 1e-6).floor().max(1.0);
-    (device / s) as f32
-}
-
-impl HostFontMetrics {
-    /// The content area of an inline box in this font: ascent + descent.
-    pub fn content_area(&self) -> f32 {
-        self.ascent + self.descent
-    }
-
-    /// The baseline's distance below the top of a line box `line_h` tall: Blink floors the
-    /// half-leading above the content area to a whole device px at `dpr`.
-    pub fn baseline_in(&self, line_h: f32, dpr: f32) -> f32 {
-        self.ascent + half_leading_above(line_h - self.content_area(), dpr)
-    }
-}
-
 /// Wrapper so `*mut Node` can be pushed onto the thread-safe release queue from any finalizer thread.
 pub(crate) struct ReleasePtr(*mut Node);
-// SAFETY: Finalizer threads only push the raw pointer; only the main thread dereferences and frees it.
+// SAFETY: Only the document thread consumes queued pointers.
 unsafe impl Send for ReleasePtr {}
 
-pub(crate) type ReleaseQueue = Arc<Mutex<Vec<ReleasePtr>>>;
+#[derive(Default)]
+pub(crate) struct PendingReleases {
+    items: Vec<ReleasePtr>,
+    closed: bool,
+}
 
-pub type CanvasPresenter = unsafe extern "C" fn(*mut c_void, *mut c_void, u32, u32, *const u8);
+pub(crate) type ReleaseQueue = Arc<Mutex<PendingReleases>>;
 
-/// Optional Rust-host text measurer receiving the node's CSS `font-family` list, `italic`,
-/// `word_break`, and `font_variant_numeric` bitmask (kept outside `#[repr(C)] HostCallbacks` so the C ABI stays frozen).
-pub type StyledMeasureFn =
-    unsafe fn(*mut c_void, &[String], &str, f32, u16, bool, u8, f32, u8, u8) -> Option<(f32, f32)>;
+pub type NativeDoc = Doc<bake_host::CHostVTable>;
 
-/// Optional Rust-host font metrics callback receiving CSS `font-family` and `italic`.
-pub type StyledFontMetricsFn =
-    unsafe fn(*mut c_void, &[String], f32, u16, bool) -> Option<HostFontMetrics>;
-
-pub struct Doc {
+pub struct Doc<H: NativeHostConfig = HostCallbacks> {
     pub present_canvas: Option<CanvasPresenter>,
-    pub host: HostCallbacks,
+    pub host: H,
+    hooks: DocHooks,
+    pub text_cache: bake_services::TextMeasureCache,
+    pub layout_runs: u64,
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub layout: TaffyLayout,
@@ -332,14 +145,14 @@ pub struct Doc {
     labels_dirty: bool,
     pub external_header: bool,
     pub external_tabbar: bool,
-    /// Opt-in flag for hosts that render `Node::inline_fragments` (multi-run CSS IFC).
-    pub supports_inline_fragments: bool,
     pub live_nodes: u32,
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
     pub overlays: OverlayStack,
     pub input: InputState,
     pub motion: MotionEngine,
+    // Includes detached and never-mounted nodes until their last handle is released.
+    nodes: std::collections::HashSet<*mut Node>,
     release_queue: ReleaseQueue,
 }
 
@@ -354,7 +167,16 @@ pub fn snap_edge(v: f32, scale: f32) -> f32 {
 
 impl Doc {
     pub fn new(host: HostCallbacks, root_view: *mut c_void) -> Box<Doc> {
-        let mut doc = Box::new(Doc {
+        Self::new_with_host(host, root_view)
+    }
+}
+
+impl<H: NativeHostConfig> Doc<H> {
+    pub fn new_with_host(host: H, root_view: H::View) -> Box<Self> {
+        let mut doc = Box::new(Self {
+            text_cache: bake_services::TextMeasureCache::new(2048),
+            layout_runs: 0,
+            hooks: host.legacy().map(DocHooks::from).unwrap_or_default(),
             host,
             styled_measure: None,
             styled_font_metrics: None,
@@ -375,24 +197,47 @@ impl Doc {
             labels_dirty: false,
             external_header: false,
             external_tabbar: false,
-            supports_inline_fragments: false,
             live_nodes: 0,
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),
             overlays: OverlayStack::default(),
             input: InputState::default(),
             motion: MotionEngine::default(),
+            nodes: Default::default(),
             release_queue: ReleaseQueue::default(),
         });
-        let doc_ptr: *mut Doc = &mut *doc;
+        let doc_ptr = std::ptr::from_mut(&mut *doc).cast();
         let layout_id = doc.layout.create(std::ptr::null_mut());
-        let mut root_node = Box::new(Node::new(doc_ptr, doc.release_queue.clone(), Tag::View, true, layout_id, 1, true));
-        root_node.view = root_view;
+        let mut root_node = Box::new(Node::new(doc_ptr, doc.release_queue.clone(), Tag::Root, true, layout_id, 1, true));
+        root_node.view = H::view_to_raw(root_view);
         root_node.view_attached = true;
         let root_ptr = Box::into_raw(root_node);
         doc.root = root_ptr;
         doc.live_nodes = 1;
         doc
+    }
+
+    /// Install document callbacks without changing native view or event dispatch.
+    ///
+    /// # Safety
+    /// Install between commits. Keep the context alive for all callbacks, including
+    /// styled font measurement and canvas presentation, until replacement or drop.
+    pub unsafe fn set_hooks(&mut self, hooks: DocHooks) {
+        *self.hooks_mut() = hooks;
+    }
+
+    /// Invalidate results that may depend on the hooks before editing them.
+    ///
+    /// # Safety
+    /// The updated hooks must satisfy the same lifetime rules as [`Doc::set_hooks`].
+    pub unsafe fn hooks_mut(&mut self) -> &mut DocHooks {
+        self.invalidate_font_metrics();
+        for &node in &self.nodes {
+            if !(*node).removed && (*node).applied.background_image.take().is_some() {
+                mark_dirty(node, DIRTY_IMAGE);
+            }
+        }
+        &mut self.hooks
     }
 
     pub fn layout_dirty(&self) -> bool {
@@ -441,20 +286,16 @@ impl Doc {
 }
 
 /// Whether `n` is a flex container whose content is its own text (one anonymous flex item).
-fn is_flex_text(n: &Node) -> bool {
+pub(crate) fn is_flex_text(n: &Node) -> bool {
     matches!(n.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX)
         && n.text.is_some()
         && n.children.is_empty()
         && n.control.is_none()
-        && !n.line_box
         && n.effective_view_kind() == VIEW_KIND_TEXT
 }
 
 /// The containing block of an absolutely or fixed positioned box (the root when none is nearer).
 pub(crate) unsafe fn containing_block_of(node: *const Node, pos: u8) -> *mut Node {
-    if (*node).generated == Some(crate::node::GeneratedKind::Marker) {
-        return (*node).parent;
-    }
     let mut cur = (*node).parent;
     while !cur.is_null() {
         let c = &*cur;
@@ -510,7 +351,6 @@ unsafe fn taffy_frame_relative_to_parent(
     if node.is_null()
         || (*node).is_root
         || (*node).parent.is_null()
-        || (*node).generated == Some(crate::node::GeneratedKind::Marker)
     {
         return taffy_frame;
     }
@@ -554,13 +394,6 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
         (*node.parent).computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     ) {
-        if node.collapsed_leading_ws {
-            return match node.computed.inherited.white_space {
-                0 | 1 => text.trim_start_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')),
-                4 => text.trim_start_matches(|c: char| matches!(c, ' ' | '\t')),
-                _ => text,
-            };
-        }
         return text;
     }
     match node.computed.inherited.white_space {
@@ -576,30 +409,12 @@ unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
         n.computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     );
-    let skip_child = |c: *mut Node| -> bool {
-        if c.is_null() {
-            return true;
-        }
-        let cn = &*c;
-        if cn.generated == Some(crate::node::GeneratedKind::Marker) {
-            return true;
-        }
-        is_ordered
-            && is_text_run(cn)
-            && flex_trimmed_text(cn, cn.text.as_deref().unwrap_or("")).is_empty()
-    };
     if is_ordered && n.children.iter().any(|&c| (*c).computed.order != 0) {
-        let mut sorted: Vec<*mut Node> =
-            n.children.iter().copied().filter(|&c| !skip_child(c)).collect();
+        let mut sorted = n.children.clone();
         sorted.sort_by_key(|&c| (*c).computed.order);
         sorted.into_iter().map(|c| (*c).layout_id).collect()
     } else {
-        n.children
-            .iter()
-            .copied()
-            .filter(|&c| !skip_child(c))
-            .map(|c| (*c).layout_id)
-            .collect()
+        n.children.iter().map(|&c| (*c).layout_id).collect()
     }
 }
 
@@ -667,9 +482,7 @@ pub(crate) fn json_escape(s: &str, out: &mut String) {
 
 /// A string child of an element (the signal driver's text run, `data-bake-text`), not a `<Text>`.
 pub(crate) fn is_text_run(node: &Node) -> bool {
-    node.kind == Tag::Text
-        && (node.generated == Some(crate::node::GeneratedKind::AnonymousText)
-            || node.get_attr("data-bake-text").is_some())
+    node.kind == Tag::Text && node.get_attr("data-bake-text").is_some()
 }
 
 /// A pointer as the layout dump writes it: the signed 64-bit integer with its bits, so a host reads
@@ -709,19 +522,4 @@ unsafe fn mark_labelable_dirty(n: *mut Node) {
     for &c in &(*n).children {
         mark_labelable_dirty(c);
     }
-}
-
-/// Whether `n` is a `<select>` whose box is the author's (`appearance: none` or author paint):
-/// the core lays it out from its option labels and the host draws its label as text.
-pub fn author_select(n: &Node) -> bool {
-    n.control.as_ref().is_some_and(|c| c.kind == crate::controls::ControlKind::Select && c.measured_size.is_none())
-        && n.css_computed.as_ref().is_some_and(|c| !c.native_appearance)
-}
-
-/// The options of an [`author_select`]; `None` for any other node.
-pub fn author_select_options(n: &Node) -> Option<crate::controls::SelectOptions> {
-    if !author_select(n) {
-        return None;
-    }
-    crate::controls::SelectOptions::parse(n.custom.as_ref()?.payload.as_deref()?)
 }

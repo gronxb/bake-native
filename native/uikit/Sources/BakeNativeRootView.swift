@@ -304,7 +304,7 @@ public final class BakeNativeRootView: UIView {
   public var fitsContent: Bool = false {
     didSet {
       if let doc {
-        bake_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
+        bake_native_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
       }
       if fitsContent {
         backgroundColor = .clear
@@ -438,8 +438,8 @@ public final class BakeNativeRootView: UIView {
           pageScrollView.isScrollEnabled = false
         }
       } else {
-        let locked = bake_doc_root_scroll_locked(doc) != 0
-        let h = CGFloat(bake_node_content_height(doc))
+        let locked = bake_native_doc_root_scroll_locked(doc) != 0
+        let h = CGFloat(bake_native_node_content_height(doc))
         let safeFrame = effectiveSafeFrame()
         let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
         let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
@@ -493,88 +493,11 @@ public final class BakeNativeRootView: UIView {
     let raw = utf8.withUnsafeBufferPointer { buf -> UnsafeMutableRawPointer? in
       guard let base = buf.baseAddress else { return nil }
       return base.withMemoryRebound(to: CChar.self, capacity: buf.count) { cPtr in
-        bake_doc_view_by_id(doc, cPtr, buf.count)
+        bake_native_doc_view_by_id(doc, cPtr, buf.count)
       }
     }
     guard let raw else { return nil }
-    return Unmanaged<UIView>.fromOpaque(raw).takeUnretainedValue()
-  }
-
-  #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
-  /// Empties this root for another bundle: the mounted document ends (`releaseDocument`) and an
-  /// empty one starts on the same views. The root's observers and its window stay.
-  func resetDocument() {
-    screenStack?.removeTabs()
-    endEditing(true)
-    uncaughtErrors.removeAll()
-    uncaughtErrorPanel?.removeFromSuperview()
-    uncaughtErrorPanel = nil
-    releaseDocument()
-    hermesStarted = false
-    cssAutoLoaded = false
-    pendingBundle = nil
-    pendingHostEvents.removeAll()
-    pendingPreHermesEvents.removeAll()
-    metrics = BakeNativeMetrics()
-    measuredContentHeight = 0
-    lastVisualViewportSent = nil
-    hoverPointerNode = nil
-    lastDispatchedScrollX = -.greatestFiniteMagnitude
-    lastDispatchedScrollY = -.greatestFiniteMagnitude
-    devShown = nil
-    let inset = pageScrollView.adjustedContentInset
-    pageScrollView.setContentOffset(CGPoint(x: -inset.left, y: -inset.top), animated: false)
-    // The new document has been told nothing yet: the environment and the safe area go again.
-    lastEnvDark = nil
-    lastEnvScale = 0
-    lastEnvRtl = 255
-    lastEnvFontScale = 0
-    createDocument()
-    if hasExplicitSafeAreaInsets, let doc {
-      let insets = lastReportedCssSafeInsets
-      bake_doc_set_root_insets(doc, Float(insets.top), Float(insets.right), Float(insets.bottom), Float(insets.left))
-    } else {
-      lastReportedCssSafeInsets = .zero
-    }
-  }
-  #endif
-
-  public func destroy() {
-    screenStack?.removeTabs()
-    pendingMount = nil
-    #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
-    devClient?.close()
-    devClient = nil
-    #endif
-    restoreNavigationChrome(animated: false)
-    keyboardLink?.invalidate()
-    keyboardLink = nil
-    keyboardMotion.removeFromSuperview()
-    if let obs = keyboardChangeObserver {
-      NotificationCenter.default.removeObserver(obs)
-      keyboardChangeObserver = nil
-    }
-    if let obs = keyboardShowObserver {
-      NotificationCenter.default.removeObserver(obs)
-      keyboardShowObserver = nil
-    }
-    if let obs = keyboardHideObserver {
-      NotificationCenter.default.removeObserver(obs)
-      keyboardHideObserver = nil
-    }
-    for obs in editingBeganObservers {
-      NotificationCenter.default.removeObserver(obs)
-    }
-    editingBeganObservers.removeAll()
-    for obs in visibilityObservers {
-      NotificationCenter.default.removeObserver(obs)
-    }
-    visibilityObservers.removeAll()
-    if let token = linkingToken {
-      BakeNativeLinking.unsubscribe(token)
-      linkingToken = nil
-    }
-    releaseDocument()
+    return bakeMountedView(raw)
   }
 
   /// Ends the mounted document: what it holds outside its own views (overlays, pinned chrome,
@@ -607,69 +530,18 @@ public final class BakeNativeRootView: UIView {
     if let d = doc {
       doc = nil
       host.docPtr = nil
-      bake_apple_doc_release_extras(d)
-      _ = bake_doc_drain_release_queue(d)
-      bake_doc_free(d)
+      _ = bake_native_doc_drain_release_queue(d)
+      withExtendedLifetime((host.nativeHost, pageContentView)) {
+        bake_native_doc_free(d)
+      }
+      bake_native_style_free(host.styleContext)
+      host.styleContext = nil
+      host.pendingCommands.removeAll()
+      host.pendingBindings.removeAll()
+      host.pendingChrome.removeAll()
+      host.handlerBindings.removeAll()
+      host.viewToNode.removeAll()
     }
-  }
-
-  // MARK: - Coordinate & Testing Hooks
-
-  var pageViewportOrigin: CGPoint {
-    if usesPageScrollView {
-      return CGPoint(
-        x: pageScrollView.frame.origin.x + pageScrollView.adjustedContentInset.left,
-        y: pageScrollView.frame.origin.y + pageScrollView.adjustedContentInset.top
-      )
-    }
-    return pageContentView.frame.origin
-  }
-
-  var pageScrollOffset: CGPoint {
-    guard usesPageScrollView else { return .zero }
-    return CGPoint(
-      x: pageScrollView.contentOffset.x + pageScrollView.adjustedContentInset.left,
-      y: pageScrollView.contentOffset.y + pageScrollView.adjustedContentInset.top
-    )
-  }
-
-  var pageScrollViewForTesting: BakeScrollView { pageScrollView }
-  var pageContentViewForTesting: UIView { pageContentView }
-  var viewportSizeForTesting: CGSize { viewportSize }
-  var lastReportedCssSafeInsetsForTesting: UIEdgeInsets { lastReportedCssSafeInsets }
-  /// The `state` of each keyboard event queued for JS (no runtime in unit tests), in order.
-  var queuedKeyboardStatesForTesting: [String] {
-    pendingHostEvents.compactMap { $0.0 == "__bakeKeyboard" ? ($0.1 as? [String: Any])?["state"] as? String : nil }
-  }
-
-  func invokeKeyboardModuleForTesting(_ method: String, args: [Any] = []) -> Any? {
-    switch host.invokeModule(reqId: 0, module: "Keyboard", method: method, args: args) {
-    case .sync(let value): return value
-    case .asyncPending: return "__async__"
-    case .error(let msg): return "__error__:\(msg)"
-    }
-  }
-
-  /// `view`'s box in the core's page coordinates (`getBoundingClientRect()`).
-  func coreRectForTesting(_ view: UIView) -> CGRect? {
-    guard let node = host.findNode(for: view) else { return nil }
-    var f = bake_frame()
-    bake_node_get_rect(node, &f)
-    return CGRect(x: CGFloat(f.x), y: CGFloat(f.y), width: CGFloat(f.w), height: CGFloat(f.h))
-  }
-
-  func syncSystemBarsForTesting() {
-    syncSystemBarsToPageBackground()
-  }
-
-  func simulateCommitForTesting() {
-    guard let doc, viewportSize.width > 0, viewportSize.height > 0 else { return }
-    var stats = bake_commit_stats()
-    bake_doc_commit_current(doc, &stats)
-    let settled = settlePendingLayoutUpdates(doc: doc)
-    metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
-    metrics.lastHostCalls = stats.host_calls + settled.host_calls
-    syncPostCommitChrome()
   }
 }
 #endif

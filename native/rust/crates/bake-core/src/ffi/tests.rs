@@ -1,0 +1,118 @@
+//! Exercise the frozen C surface with documents constructed through that same surface.
+use super::*;
+use crate::baked::{BakedError, encode_baked_from_doc};
+use crate::style_keys::HANDLER_PRESS;
+use crate::tags::{Tag, VIEW_KIND_CUSTOM, VIEW_KIND_HEADER, VIEW_KIND_TABBAR, VIEW_KIND_VIDEO};
+use std::ffi::CStr;
+use std::ptr::{null, null_mut};
+
+#[derive(Default)]
+struct Calls {
+    kinds: Vec<u32>,
+    custom: Vec<(u32, u32)>,
+    handlers: Vec<(*mut c_void, *mut Node, u32)>,
+}
+
+unsafe extern "C" fn create(ctx: *mut c_void, kind: u32) -> *mut c_void {
+    let calls = &mut *ctx.cast::<Calls>();
+    calls.kinds.push(kind);
+    (calls.kinds.len() + 1) as *mut c_void
+}
+
+unsafe extern "C" fn create_custom(ctx: *mut c_void, kind: u32, id: u32) -> *mut c_void {
+    (*ctx.cast::<Calls>()).custom.push((kind, id));
+    100 as *mut c_void
+}
+
+unsafe extern "C" fn bind(ctx: *mut c_void, view: *mut c_void, node: *mut Node, mask: u32) {
+    (*ctx.cast::<Calls>()).handlers.push((view, node, mask));
+}
+
+#[test]
+fn c_host_preserves_platform_kinds_custom_ids_and_node_pointers() {
+    let mut calls = Calls::default();
+    let host = HostCallbacks {
+        ctx: std::ptr::from_mut(&mut calls).cast(),
+        create_view: Some(create),
+        create_custom_view: Some(create_custom),
+        set_handlers: Some(bind),
+        ..Default::default()
+    };
+    unsafe {
+        assert!(bake_doc_new(null(), null_mut()).is_null());
+        let doc = bake_doc_new(&host, std::ptr::dangling_mut());
+        let root = bake_doc_root(doc);
+        use crate::custom_view::*;
+        for id in [CUSTOM_TYPE_HEADER, CUSTOM_TYPE_TABBAR, CUSTOM_TYPE_VIDEO] {
+            let node = bake_node_create_custom(doc, id);
+            bake_node_insert(root, node, null_mut());
+            bake_node_release_async(node);
+        }
+        let id = bake_doc_register_custom_view(doc, c"Meter".as_ptr(), 5);
+        let meter = bake_node_create_custom(doc, id);
+        bake_node_set_handlers(meter, HANDLER_PRESS);
+        bake_node_insert(root, meter, null_mut());
+        bake_node_release_async(meter);
+        bake_doc_commit(doc, 320., 480., null_mut());
+        for kind in [VIEW_KIND_HEADER, VIEW_KIND_TABBAR, VIEW_KIND_VIDEO] {
+            assert!(calls.kinds.contains(&kind));
+        }
+        assert_eq!(calls.custom, [(VIEW_KIND_CUSTOM, id)]);
+        assert!(
+            calls
+                .handlers
+                .contains(&(bake_node_view(meter), meter, HANDLER_PRESS))
+        );
+        for json in [bake_doc_layout_dump_json(doc), bake_doc_a11y_json(doc)] {
+            assert!(!json.is_null());
+            let text = CStr::from_ptr(json).to_str().unwrap();
+            serde_json::from_str::<serde_json::Value>(text).unwrap();
+            bake_core_string_free(json);
+        }
+        bake_doc_free(doc);
+    }
+}
+
+#[test]
+fn checked_snapshot_rejects_wrong_bytecode_before_adopting_nodes() {
+    use bake_host::MockHostConfig;
+    let mut source = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    unsafe {
+        let node = source.create_node(Tag::View);
+        source.insert_node(source.root, node, null_mut());
+        Doc::release_node_async(node);
+        let bytes = encode_baked_from_doc(&source, "", 0, 42, 320., 480.);
+        let doc = bake_doc_new(&Default::default(), null_mut());
+        let load = |id| bake_doc_load_baked_checked(doc, bytes.as_ptr(), bytes.len(), id);
+        assert_eq!(load(41), BakedError::HbcMismatch as i32);
+        assert!(bake_node_first_child(bake_doc_root(doc)).is_null());
+        assert_eq!(load(42), BakedError::Ok as i32);
+        assert!(!bake_node_first_child(bake_doc_root(doc)).is_null());
+        bake_doc_free(doc);
+    }
+}
+
+#[test]
+fn invalid_manifest_clears_every_output_without_overwriting_canaries() {
+    let mut buffers = [[7; 2]; 4];
+    let [screen, group, frame, params] = &mut buffers;
+    unsafe {
+        let result = bake_resolve_screen(
+            [0xffu8].as_ptr().cast(),
+            1,
+            null(),
+            null(),
+            null(),
+            screen.as_mut_ptr(),
+            1,
+            group.as_mut_ptr(),
+            1,
+            frame.as_mut_ptr(),
+            1,
+            params.as_mut_ptr(),
+            1,
+        );
+        assert_eq!(result, 1);
+    }
+    assert_eq!(buffers, [[0, 7]; 4]);
+}

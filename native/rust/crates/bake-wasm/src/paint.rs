@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::host::StudioHost;
 use bake_core::doc::{apply_text_transform, Doc};
 use bake_core::node::{list_slot_offset, Node};
 use bake_core::sticky::{POSITION_FIXED, POSITION_STICKY};
@@ -161,7 +162,7 @@ fn build_chrome_record(
 }
 
 fn build_paint_content(
-    doc: &Doc,
+    doc: &Doc<StudioHost>,
     n: &Node,
     vk: u32,
     scale_x: f32,
@@ -392,7 +393,7 @@ fn build_paint_content(
 }
 
 pub(crate) unsafe fn visit_paint(
-    doc: &Doc,
+    doc: &Doc<StudioHost>,
     node: *mut Node,
     inherit: PaintInherit,
     state: &mut PaintWalkState<'_>,
@@ -717,7 +718,6 @@ pub(crate) unsafe fn visit_paint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_core::doc::HostCallbacks;
 
     #[test]
     fn computes_header_and_tabbar_heights() {
@@ -758,7 +758,7 @@ mod tests {
 
     #[test]
     fn sorts_children_by_z_index_and_sticky_rank_stably() {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(StudioHost, ());
         unsafe {
             let a = doc.create_node(Tag::Div);
             let b = doc.create_node(Tag::Div);

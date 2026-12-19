@@ -11,7 +11,8 @@ function Message({ className, align = 'start', ...props }: React.ComponentProps<
       data-slot="message"
       data-align={align}
       className={cn(
-        'group/message relative flex w-full min-w-0 gap-2 text-sm data-[align=end]:flex-row-reverse',
+        'relative flex w-full min-w-0 gap-2 text-sm',
+        align === 'end' ? 'flex-row-reverse' : 'flex-row',
         className,
       )}
       {...props}
@@ -24,7 +25,7 @@ function MessageAvatar({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="message-avatar"
       className={cn(
-        'flex w-fit min-w-8 shrink-0 items-center justify-center self-end overflow-hidden rounded-full bg-muted group-has-data-[slot=message-footer]/message:-translate-y-8',
+        'flex w-fit min-w-8 shrink-0 items-center justify-center self-end overflow-hidden rounded-full bg-muted',
         className,
       )}
       {...props}
@@ -36,10 +37,7 @@ function MessageContent({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="message-content"
-      className={cn(
-        'flex w-full min-w-0 flex-col gap-2.5 wrap-break-word group-data-[align=end]/message:*:data-slot:self-end',
-        className,
-      )}
+      className={cn('flex w-full min-w-0 flex-col gap-2.5 wrap-break-word', className)}
       {...props}
     />
   );
@@ -49,10 +47,7 @@ function MessageHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="message-header"
-      className={cn(
-        'flex max-w-full min-w-0 items-center px-3 text-xs font-medium text-muted-foreground group-has-data-[variant=ghost]/message:px-0',
-        className,
-      )}
+      className={cn('flex max-w-full min-w-0 items-center px-3 text-xs font-medium text-muted-foreground', className)}
       {...props}
     />
   );
@@ -62,10 +57,7 @@ function MessageFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="message-footer"
-      className={cn(
-        'flex max-w-full min-w-0 items-center px-3 text-xs font-medium text-muted-foreground group-has-data-[variant=ghost]/message:px-0 group-data-[align=end]/message:justify-end',
-        className,
-      )}
+      className={cn('flex max-w-full min-w-0 items-center px-3 text-xs font-medium text-muted-foreground', className)}
       {...props}
     />
   );

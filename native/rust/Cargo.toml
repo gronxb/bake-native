@@ -1,6 +1,8 @@
 [workspace]
 members = ["crates/*"]
 default-members = [
+    "crates/bake-host",
+    "crates/bake-services",
     "crates/bake-core",
     "crates/bake-jsi",
     "crates/bake-host-gpui",

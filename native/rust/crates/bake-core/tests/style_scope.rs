@@ -2,7 +2,9 @@
 //! descendants match only the stylesheet set under `<key>` and inherit nothing from outside.
 
 use bake_core::css_bridge::STYLE_SCOPE_ATTR;
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::style::{Dim, InheritedStyle};
 use bake_core::tags::Tag;
@@ -25,7 +27,7 @@ struct Tree {
 
 unsafe fn div(doc: &mut Doc, parent: *mut Node, class: &str) -> *mut Node {
     unsafe {
-        let n = doc.create_node(Tag::Div);
+        let n = doc.create_node(Tag::View);
         doc.set_class_list(n, class);
         doc.insert_node(parent, n, std::ptr::null_mut());
         n
@@ -35,7 +37,7 @@ unsafe fn div(doc: &mut Doc, parent: *mut Node, class: &str) -> *mut Node {
 /// root > .wrap > .panel[scope] > .label, and root > .wrap > .outside (an app element).
 unsafe fn tree() -> Tree {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.dpr = 1.0;
         doc.set_stylesheet("app", APP_CSS);
         doc.set_stylesheet("overlay", SCOPED_CSS);

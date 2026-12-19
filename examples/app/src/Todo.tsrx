@@ -55,6 +55,7 @@ export function Todo() @{
     <style>
       .composer {
         display: flex;
+        flex-direction: row;
         gap: var(--space-1);
       }
       .field {
@@ -70,6 +71,7 @@ export function Todo() @{
       }
       .toolbar {
         display: flex;
+        flex-direction: row;
         align-items: center;
         justify-content: space-between;
         gap: var(--space-2);
@@ -81,10 +83,19 @@ export function Todo() @{
         overflow: hidden;
         margin: 0;
         padding: 0;
-        list-style: none;
+      }
+      @supports not (-bake-native: true) {
+        .list {
+          list-style: none;
+        }
+        .hit,
+        .remove {
+          cursor: pointer;
+        }
       }
       .row {
         display: flex;
+        flex-direction: row;
         align-items: center;
         gap: var(--space-1);
         padding: 6px var(--space-1) 6px 0;
@@ -95,12 +106,12 @@ export function Todo() @{
       }
       .hit {
         display: flex;
+        flex-direction: row;
         flex: 1;
         min-width: 0;
         align-items: center;
         gap: 12px;
         padding: 8px 0 8px var(--space-2);
-        cursor: pointer;
       }
       .check {
         display: flex;
@@ -122,8 +133,8 @@ export function Todo() @{
         width: 14px;
         height: 14px;
       }
-      .check-on .check-icon {
-        display: block;
+      .check-visible {
+        display: flex;
       }
       .label {
         flex: 1;
@@ -144,7 +155,6 @@ export function Todo() @{
         justify-content: center;
         border-radius: var(--radius-sm);
         color: var(--text-tertiary);
-        cursor: pointer;
       }
       .remove-icon {
         width: 16px;
@@ -152,6 +162,7 @@ export function Todo() @{
       }
       .footer {
         display: flex;
+        flex-direction: row;
         align-items: center;
         justify-content: space-between;
         gap: var(--space-2);
@@ -183,7 +194,7 @@ export function Todo() @{
       </div>
 
       <div class="toolbar">
-        <div class="segmented seg-3 filters">
+        <div class="segmented filters">
           @for (const f of FILTERS; key f.id) {
             <button class={f.id === filter ? 'segment segment-on' : 'segment'} onClick={() => setFilter(f.id)}>
               {f.label as string}
@@ -208,8 +219,7 @@ export function Todo() @{
             <li class={t.id === visible[0].id ? 'row row-first' : 'row'}>
               <div class="hit" role="button" onClick={() => toggle(t.id)}>
                 <div class={t.done ? 'check check-on' : 'check'}>
-                  // Always in the row (one row shape); `.check-on` shows it.
-                  <svg class="check-icon" viewBox="0 0 16 16" fill="none">
+                  <svg class={t.done ? 'check-icon check-visible' : 'check-icon'} viewBox="0 0 16 16" fill="none">
                     <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                 </div>

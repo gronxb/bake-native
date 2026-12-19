@@ -49,7 +49,7 @@ extension BakeNativeRootView {
     let manifestData = try? Data(contentsOf: directory.appendingPathComponent("manifest.json"))
     let savedGroup = UserDefaults.standard.string(forKey: storageKey)
     let rawParamsJson = BakeManifestLogic.encodeScreenParamsJson(params)
-    let resolved = Self.resolveScreenFromManifest(
+    let resolved = BakeManifestBridge.resolveScreenFromManifest(
       manifestData: manifestData,
       explicitScreen: screen,
       savedGroup: savedGroup,
@@ -100,51 +100,11 @@ extension BakeNativeRootView {
     host.cancelPrefetchesIfLoaded()
     metrics.prefetchesStarted = 0
     metrics.prefetchesClaimed = 0
-    guard let manifestData, !manifestData.isEmpty else { return }
-
-    let keysPtr: UnsafeMutablePointer<CChar>? = manifestData.withUnsafeBytes { raw in
-      guard let ptr = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else { return nil }
-      return Self.withOptionalCString(resolvedScreen) { scrPtr in
-        bake_prefetch_input_keys_json(ptr, raw.count, scrPtr)
-      }
-    }
-    guard let keysPtr else { return }
-    let keysJson = String(cString: keysPtr)
-    bake_core_string_free(keysPtr)
-
-    guard let collected = BakeManifestLogic.collectPrefetchInputs(
-      keysJson: keysJson,
-      initialProps: initialProps,
+    guard let resolvedJson = BakeManifestBridge.prefetches(
+      manifestData: manifestData, resolvedScreen: resolvedScreen, resolvedParamsJson: resolvedParamsJson,
+      initialProps: initialProps, allowHttpPrefetch: allowHttpPrefetch,
       readStorage: { [host] key in host.readStorageScalar(key: key) }
     ) else { return }
-
-    let propsJson = collected.propsJson
-    let storageJson = collected.storageJson
-    let allowHttp: UInt8 = allowHttpPrefetch ? 1 : 0
-
-    let resolvedPtr: UnsafeMutablePointer<CChar>? = manifestData.withUnsafeBytes { raw in
-      guard let ptr = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else { return nil }
-      return Self.withOptionalCString(resolvedScreen) { scrPtr in
-        Self.withOptionalCString(resolvedParamsJson) { paramsPtr in
-          Self.withOptionalCString(propsJson) { propsPtr in
-            Self.withOptionalCString(storageJson) { storagePtr in
-              bake_resolve_prefetches_json(
-                ptr,
-                raw.count,
-                scrPtr,
-                paramsPtr,
-                propsPtr,
-                storagePtr,
-                allowHttp
-              )
-            }
-          }
-        }
-      }
-    }
-    guard let resolvedPtr else { return }
-    let resolvedJson = String(cString: resolvedPtr)
-    bake_core_string_free(resolvedPtr)
 
     host.prefetchStore.onClaimed = { [weak self] count in
       guard let self else { return }
@@ -162,78 +122,6 @@ extension BakeNativeRootView {
     )
     metrics.prefetchesStarted = host.prefetchStore.startedCount
     metrics.prefetchesClaimed = host.prefetchStore.claimedCount
-  }
-
-  private static func resolveScreenFromManifest(
-    manifestData: Data?,
-    explicitScreen: String?,
-    savedGroup: String?,
-    explicitParamsJson: String?
-  ) -> BakeResolvedManifestScreen {
-    var screenBuf = [CChar](repeating: 0, count: 256)
-    var groupBuf = [CChar](repeating: 0, count: 256)
-    var frameBuf = [CChar](repeating: 0, count: 512)
-    var paramsBuf = [CChar](repeating: 0, count: 16384)
-
-    let rc: Int32 = withOptionalCString(explicitScreen) { expPtr in
-      withOptionalCString(savedGroup) { grpPtr in
-        withOptionalCString(explicitParamsJson) { paramsPtr in
-          if let manifestData, !manifestData.isEmpty {
-            return manifestData.withUnsafeBytes { raw -> Int32 in
-              let ptr = raw.baseAddress?.assumingMemoryBound(to: CChar.self)
-              return bake_resolve_screen(
-                ptr,
-                raw.count,
-                expPtr,
-                grpPtr,
-                paramsPtr,
-                &screenBuf,
-                screenBuf.count,
-                &groupBuf,
-                groupBuf.count,
-                &frameBuf,
-                frameBuf.count,
-                &paramsBuf,
-                paramsBuf.count
-              )
-            }
-          }
-          return bake_resolve_screen(
-            nil,
-            0,
-            expPtr,
-            grpPtr,
-            paramsPtr,
-            &screenBuf,
-            screenBuf.count,
-            &groupBuf,
-            groupBuf.count,
-            &frameBuf,
-            frameBuf.count,
-            &paramsBuf,
-            paramsBuf.count
-          )
-        }
-      }
-    }
-
-    return BakeManifestLogic.buildResolvedScreenFromCResult(
-      rc: rc,
-      screen: String(cString: screenBuf),
-      group: String(cString: groupBuf),
-      frameRelPath: String(cString: frameBuf),
-      paramsJson: String(cString: paramsBuf)
-    )
-  }
-
-  static func withOptionalCString<R>(
-    _ value: String?,
-    _ body: (UnsafePointer<CChar>?) -> R
-  ) -> R {
-    if let value {
-      return value.withCString { body($0) }
-    }
-    return body(nil)
   }
 
   /// Loads a Signal Engine bundle from explicit `app.hbc` and optional `frame.baked` file URLs.
@@ -267,7 +155,7 @@ extension BakeNativeRootView {
     #endif
     let extHeader: UInt8 = (!fitsContent && !isContainerMounted && nearestViewController()?.navigationController != nil) ? 1 : 0
     let extTabBar: UInt8 = fitsContent ? 0 : 1
-    bake_doc_set_external_chrome(doc, extHeader, extTabBar)
+    bake_native_doc_set_external_chrome(doc, extHeader, extTabBar)
     syncEnvironment()
     if let dir = bundleDirectory {
       host.bundleDirectory = dir
@@ -286,7 +174,7 @@ extension BakeNativeRootView {
     )
     _ = syncEffectiveCssSafeInsets()
     viewportSize = sz
-    bake_doc_set_viewport(doc, Float(sz.width), Float(sz.height))
+    bake_native_doc_set_viewport(doc, Float(sz.width), Float(sz.height))
     pendingBundle = bundle
 
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
@@ -307,18 +195,17 @@ extension BakeNativeRootView {
           let pData = Data(paramsJson.utf8)
           return pData.withUnsafeBytes { pRaw -> Int32 in
             let pPtr = pRaw.baseAddress?.assumingMemoryBound(to: CChar.self)
-            return bake_doc_load_baked_checked_with_params(doc, ptr, raw.count, expectedId, pPtr, pRaw.count)
+            return bake_native_doc_load_baked_with_params(doc, ptr, raw.count, expectedId, pPtr, pRaw.count)
           }
         }
-        return bake_doc_load_baked_checked(doc, ptr, raw.count, expectedId)
+        return bake_native_doc_load_baked_with_params(doc, ptr, raw.count, expectedId, nil, 0)
       }
     }
 
     if bakedRc == BAKE_BAKED_OK {
       metrics.bakedLoaded = true
       let t0 = CFAbsoluteTimeGetCurrent()
-      var stats = bake_commit_stats()
-      bake_doc_commit(doc, Float(sz.width), Float(sz.height), &stats)
+      let stats = bake_native_doc_commit(doc, Float(sz.width), Float(sz.height))
       let settled = settlePendingLayoutUpdates(doc: doc)
       metrics.firstCommitMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
       metrics.viewsBeforeHermes = host.viewsCreated
@@ -360,7 +247,7 @@ extension BakeNativeRootView {
     _ = cssData.withUnsafeBytes { raw -> Int32 in
       guard let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else { return -1 }
       return "app.css".withCString { key in
-        bake_doc_set_stylesheet(doc, key, strlen(key), base, raw.count)
+        bake_native_doc_set_stylesheet(doc, key, strlen(key), base, raw.count)
       }
     }
   }
@@ -428,7 +315,7 @@ extension BakeNativeRootView {
     #if DEBUG
     let framesBefore = metrics.bakedLoaded ? pageViewFrames() : []
     #endif
-    let liveNodes = Int(bake_doc_live_node_count(doc))
+    let liveNodes = Int(bake_native_doc_live_node_count(doc))
     metrics.adoptedNodes = max(0, liveNodes - 1)
 
     let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
@@ -436,7 +323,7 @@ extension BakeNativeRootView {
     var jsiEnv = host.makeJsiEnv()
 
     let t0 = CFAbsoluteTimeGetCurrent()
-    let rt = bake_jsi_runtime_new(
+    let rt = bake_native_jsi_runtime_new(
       doc,
       &jsiEnv,
       Float(viewportSize.width),
@@ -575,8 +462,7 @@ extension BakeNativeRootView {
 
   private func commitForDev() {
     guard let doc, viewportSize.width > 0, viewportSize.height > 0 else { return }
-    var stats = bake_commit_stats()
-    bake_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height), &stats)
+    let stats = bake_native_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height))
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
@@ -592,7 +478,7 @@ extension BakeNativeRootView {
     case let .css(seq, key, css):
       key.withCString { keyPtr in
         css.withCString { cssPtr in
-          _ = bake_doc_set_stylesheet(doc, keyPtr, strlen(keyPtr), cssPtr, strlen(cssPtr))
+          _ = bake_native_doc_set_stylesheet(doc, keyPtr, strlen(keyPtr), cssPtr, strlen(cssPtr))
         }
       }
       commitForDev()

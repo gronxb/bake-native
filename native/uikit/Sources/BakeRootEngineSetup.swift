@@ -12,29 +12,31 @@ extension BakeNativeRootView {
     pageScrollView.alwaysBounceVertical = false
     pageScrollView.isScrollEnabled = false
     pageScrollView.setScrollHandler { [weak self] _, vpSize in
-      guard let self, !self.fitsContent else { return }
-      let docOffset = self.pageScrollOffset
-      if let doc = self.doc, let rootNode = bake_doc_root(doc) {
-        bake_node_set_scroll_offset(rootNode, Float(docOffset.x), Float(docOffset.y))
-      }
-      self.emitVisualViewportIfChanged()
-      let h = vpSize.height > 0 ? vpSize.height : self.pageScrollView.bounds.height
-      let visH = max(0, h - self.pageScrollView.adjustedContentInset.top - self.pageScrollView.adjustedContentInset.bottom)
-      if BakeRootLayoutLogic.shouldDispatchScrollEvent(
-        docOffset: docOffset,
-        visibleHeight: visH,
-        contentHeight: self.pageScrollView.contentSize.height,
-        lastDispatchedX: self.lastDispatchedScrollX,
-        lastDispatchedY: self.lastDispatchedScrollY,
-        lastDispatchedH: self.lastDispatchedScrollH
-      ) {
-        self.lastDispatchedScrollX = docOffset.x
-        self.lastDispatchedScrollY = docOffset.y
-        self.lastDispatchedScrollH = visH
-        self.sendHostEventValue(
-          "scroll",
-          payload: BakeRootLayoutLogic.scrollEventPayload(docOffset: docOffset, visibleHeight: visH)
-        )
+      self?.host.afterPatch { [weak self] in
+        guard let self, !self.fitsContent else { return }
+        let docOffset = self.pageScrollOffset
+        if let doc = self.doc, let rootNode = bake_native_doc_root(doc) {
+          bake_native_doc_set_scroll_offset(doc, rootNode, Float(docOffset.x), Float(docOffset.y))
+        }
+        self.emitVisualViewportIfChanged()
+        let h = vpSize.height > 0 ? vpSize.height : self.pageScrollView.bounds.height
+        let visH = max(0, h - self.pageScrollView.adjustedContentInset.top - self.pageScrollView.adjustedContentInset.bottom)
+        if BakeRootLayoutLogic.shouldDispatchScrollEvent(
+          docOffset: docOffset,
+          visibleHeight: visH,
+          contentHeight: self.pageScrollView.contentSize.height,
+          lastDispatchedX: self.lastDispatchedScrollX,
+          lastDispatchedY: self.lastDispatchedScrollY,
+          lastDispatchedH: self.lastDispatchedScrollH
+        ) {
+          self.lastDispatchedScrollX = docOffset.x
+          self.lastDispatchedScrollY = docOffset.y
+          self.lastDispatchedScrollH = visH
+          self.sendHostEventValue(
+            "scroll",
+            payload: BakeRootLayoutLogic.scrollEventPayload(docOffset: docOffset, visibleHeight: visH)
+          )
+        }
       }
     }
     isMultipleTouchEnabled = true
@@ -56,7 +58,7 @@ extension BakeNativeRootView {
     }
     lightDismissTap.began = { [weak self] in
       guard let self else { return }
-      self.lightDismissOpenAtStart = self.doc.flatMap { bake_doc_light_dismiss_target($0, nil) }
+      self.lightDismissOpenAtStart = self.doc.flatMap { bake_native_doc_light_dismiss_target($0, nil) }
     }
     addGestureRecognizer(lightDismissTap)
     observeActivePress(in: self, surface: .page)
@@ -84,6 +86,14 @@ extension BakeNativeRootView {
     }
     host.onDispatchEventFlags = { [weak self] nodePtr, type, payload, extra in
       guard let self else { return 0 }
+      if self.host.applyingPatch {
+        guard let binding = self.host.handlerBinding(nodePtr) else { return 0 }
+        self.host.enqueueCommand { [weak host = self.host] in
+          guard let host, host.handlerBinding(binding.node) === binding else { return }
+          host.onDispatchEvent?(binding.node, type, payload, extra)
+        }
+        return 0
+      }
       guard let rt = self.runtime else {
         // Capture user interaction events arriving on the baked Frame 0 before Hermes boots,
         // immediately wake deferred Hermes startup, and replay FIFO right after adoption.
@@ -199,9 +209,9 @@ extension BakeNativeRootView {
       self.metrics.lastLayoutMs = total.layout_ms
       self.metrics.lastHostCalls = total.host_calls
       if let doc = self.doc, !self.fitsContent {
-        if bake_doc_has_modal(doc) == 0 {
+        if bake_native_doc_has_modal(doc) == 0 {
           self.syncOpenSheet(doc: doc)
-          if bake_doc_top_overlay_view(doc) == nil,
+          if bake_native_doc_top_overlay_view(doc) == nil,
              (total.host_calls > 0 || total.layout_ms > 0 || self.fixedOverlayContainer != nil)
           {
             self.syncFixedScrimTopBand()
@@ -211,7 +221,7 @@ extension BakeNativeRootView {
       let actions = BakeRootLayoutLogic.postCommitActions(
         hostCalls: total.host_calls,
         layoutMs: total.layout_ms,
-        hasActiveMotion: self.doc.map { bake_doc_has_active_motion($0) != 0 } ?? false,
+        hasActiveMotion: self.doc.map { bake_native_doc_has_active_motion($0) != 0 } ?? false,
         hasMotionLink: self.motionDisplayLink != nil
       )
       if actions.syncChrome {
@@ -246,135 +256,25 @@ extension BakeNativeRootView {
     createDocument()
   }
 
-  private func registerEngineNotificationObservers() {
-    keyboardChangeObserver = NotificationCenter.default.addObserver(
-      forName: UIResponder.keyboardWillChangeFrameNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] note in
-      let kbRect = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
-      let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
-      let curve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.uintValue ?? 7
-      MainActor.assumeIsolated {
-        guard let kbRect else { return }
-        self?.handleKeyboardFrameChange(kbScreenRect: kbRect, duration: duration, curve: curve)
-      }
-    }
-    keyboardShowObserver = NotificationCenter.default.addObserver(
-      forName: UIResponder.keyboardWillShowNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] note in
-      let kbRect = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
-      let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
-      let curve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.uintValue ?? 7
-      MainActor.assumeIsolated {
-        guard let kbRect else { return }
-        self?.handleKeyboardFrameChange(kbScreenRect: kbRect, duration: duration, curve: curve)
-      }
-    }
-    editingBeganObservers = [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification].map { name in
-      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-        let field = note.object as? UIView
-        MainActor.assumeIsolated {
-          guard let self, let field, field.isDescendant(of: self) else { return }
-          self.avoidKeyboard(for: field)
-        }
-      }
-    }
-    keyboardHideObserver = NotificationCenter.default.addObserver(
-      forName: UIResponder.keyboardWillHideNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.handleKeyboardWillHide()
-      }
-    }
-
-    let appBgObs = NotificationCenter.default.addObserver(
-      forName: UIApplication.didEnterBackgroundNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.sendVisibility("hidden")
-      }
-    }
-    let appFgObs = NotificationCenter.default.addObserver(
-      forName: UIApplication.willEnterForegroundNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.sendVisibility("visible")
-      }
-    }
-    let sceneBgObs = NotificationCenter.default.addObserver(
-      forName: UIScene.didEnterBackgroundNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] note in
-      let noteObjId = (note.object as? NSObject).map(ObjectIdentifier.init)
-      MainActor.assumeIsolated {
-        guard let self else { return }
-        if let myScene = self.window?.windowScene,
-           let noteObjId,
-           ObjectIdentifier(myScene) != noteObjId
-        {
-          return
-        }
-        self.sendVisibility("hidden")
-      }
-    }
-    let sceneFgObs = NotificationCenter.default.addObserver(
-      forName: UIScene.willEnterForegroundNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] note in
-      let noteObjId = (note.object as? NSObject).map(ObjectIdentifier.init)
-      MainActor.assumeIsolated {
-        guard let self else { return }
-        if let myScene = self.window?.windowScene,
-           let noteObjId,
-           ObjectIdentifier(myScene) != noteObjId
-        {
-          return
-        }
-        self.sendVisibility("visible")
-      }
-    }
-    let appResignObs = NotificationCenter.default.addObserver(
-      forName: UIApplication.willResignActiveNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.sendHostEventValue("__bakeAppState", payload: "inactive")
-      }
-    }
-    let appActiveObs = NotificationCenter.default.addObserver(
-      forName: UIApplication.didBecomeActiveNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.sendHostEventValue("__bakeAppState", payload: "active")
-      }
-    }
-    visibilityObservers = [appBgObs, appFgObs, sceneBgObs, sceneFgObs, appResignObs, appActiveObs]
-  }
-
   /// Starts an empty document whose views go into `pageContentView`.
   func createDocument() {
-    var cb = host.makeHostCallbacks()
+    let nativeHost = host.nativeHost
+    nativeHost.onEvent = { [weak host] id, type, value, payload in
+      host?.afterPatch { [weak host] in
+        guard let host, let node = bake_native_doc_node_by_id(host.docPtr, UInt64(id)) else { return }
+        host.onDispatchEvent?(node, type, value, payload)
+      }
+    }
+    var cb = nativeHost.makeVTable()
     let rootPtr = Unmanaged.passUnretained(pageContentView).toOpaque()
-    doc = bake_doc_new(&cb, rootPtr)
-    bake_doc_set_canvas_presenter(doc) { _, view, width, height, rgba in
+    doc = bake_native_doc_new(&cb, rootPtr)
+    bake_native_doc_set_canvas_presenter(doc) { _, view, width, height, rgba in
       guard let view, let rgba else { return }
+      let address = UInt(bitPattern: view)
+      let w = Int(width), h = Int(height)
+      let data = Data(bytes: rgba, count: w * h * 4)
       MainActor.assumeIsolated {
-        let w = Int(width), h = Int(height)
-        let data = Data(bytes: rgba, count: w * h * 4)
+        guard let view = UnsafeMutableRawPointer(bitPattern: address) else { return }
         guard let provider = CGDataProvider(data: data as CFData),
           let image = CGImage(
             width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
@@ -387,8 +287,8 @@ extension BakeNativeRootView {
       }
     }
     if let doc {
-      bake_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
-      host.installStyledTextCallbacks(doc: doc)
+      bake_native_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
+      host.installDocumentHooks(doc: doc)
     }
     host.docPtr = doc
     syncEnvironment()
@@ -404,7 +304,7 @@ extension BakeNativeRootView {
       let flushedLayout = host.flushPendingLayoutUpdates()
       if flushedLayout {
         var pass = bake_commit_stats()
-        bake_doc_commit_current(doc, &pass)
+        bake_native_doc_commit_current(doc, &pass)
         total.nodes_visited += pass.nodes_visited
         total.host_calls += pass.host_calls
         total.layout_ms += pass.layout_ms
@@ -430,7 +330,7 @@ extension BakeNativeRootView {
       let actions = BakeRootLayoutLogic.postCommitActions(
         hostCalls: settled.host_calls,
         layoutMs: settled.layout_ms,
-        hasActiveMotion: bake_doc_has_active_motion(doc) != 0,
+        hasActiveMotion: bake_native_doc_has_active_motion(doc) != 0,
         hasMotionLink: self.motionDisplayLink != nil
       )
       if actions.syncChrome {
@@ -469,6 +369,10 @@ extension BakeNativeRootView {
   }
 
   func sendHostEventValue(_ name: String, payload: Any?) {
+    if host.applyingPatch {
+      host.enqueueCommand { [weak self] in self?.sendHostEventValue(name, payload: payload) }
+      return
+    }
     guard let rt = runtime else {
       pendingHostEvents.append((name, payload))
       return
@@ -549,22 +453,17 @@ extension BakeNativeRootView {
     guard let d = doc else { return 0 }
     // Motion ticks supply per-frame interpolated opacity/transform values directly from bake-core;
     // suppress Core Animation's implicit 0.25s layer actions for synchronous layer writes so
-    // transitions never lag or flash opaque (cb.on_motion_end re-enables actions for JS listeners).
+    // transitions never lag or flash opaque.
     let remaining: UInt32
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     do {
       defer { CATransaction.commit() }
-      remaining = bake_doc_tick_motion(d, nowMs)
+      host.flushBindings()
+      remaining = bake_native_doc_tick_motion(d, nowMs)
       syncFixedWrapperBackdropAlpha()
       if fitsContent {
         updateContentHeightIfNeeded()
-      }
-      if BakeBackdropBlurLogic.shouldRefreshBackdropBlursOnMotionTick(
-        activeBlurViewCount: host.backdropBlurViews.allObjects.count,
-        remainingMotionCount: remaining
-      ) {
-        host.refreshBackdropBlurs(in: self)
       }
     }
     if remaining == 0 {
@@ -572,12 +471,19 @@ extension BakeNativeRootView {
       motionDisplayLink = nil
       schedulePostCommitChromeSync()
     }
+    // Rust has released its mutable borrow. A listener can remove its own view,
+    // invalidate another binding or start a new animation during dispatch.
+    let ended = host.pendingMotionEnds
+    host.pendingMotionEnds.removeAll(keepingCapacity: true)
+    for (binding, type, elapsed, name) in ended where host.handlerBinding(binding.node) === binding {
+      host.onDispatchEvent?(binding.node, type, elapsed, name)
+    }
     return remaining
   }
 
   func updateMotionLink() {
     guard let doc else { return }
-    let active = bake_doc_has_active_motion(doc) != 0
+    let active = bake_native_doc_has_active_motion(doc) != 0
     if active && motionDisplayLink == nil {
       let link = BakeNativeDisplayLink(highRefreshRate: true) { [weak self] _ in
         self?.handleMotionTick(nowMs: CACurrentMediaTime() * 1000.0)

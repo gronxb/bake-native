@@ -7,6 +7,9 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewConfiguration
+import com.bakenative.batch.AndroidBatchRegistry
+import com.bakenative.batch.BakeCommitBatchApplier
+import com.bakenative.batch.DecodedTransform2D
 import java.io.File
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
@@ -36,7 +39,6 @@ class BakeViewHost(
 
     internal val density: Float = context.resources.displayMetrics.density
     internal val touchSlopPx: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    internal val backdropBlurViews = LinkedHashSet<BakeView>()
     private val measurer = BakeTextMeasurer(
         density,
         context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },
@@ -101,8 +103,6 @@ class BakeViewHost(
     internal var preventedDownTime = Long.MIN_VALUE
     // The node with pointer handlers last reported under the hovering mouse (0: none).
     internal var hoverPointerNode = 0L
-    internal val viewsById = ArrayList<View?>(128)
-    internal val freeViewIds = ArrayList<Int>(32)
     internal val textRoleContainerMeta = WeakHashMap<View, Boolean>()
 
     @Volatile internal var bundleAssetPrefix: String? = null
@@ -126,26 +126,29 @@ class BakeViewHost(
     internal var tabBarViewCount: Int = 0
     internal var headerViewCount: Int = 0
 
-    internal fun writeStorageScalar(key: String, value: String) {
-        writeStorageScalarImpl(key, value)
+    internal var pendingCommit = false
+    internal val batchRegistry = AndroidBatchRegistry(this)
+    private val batchApplier = BakeCommitBatchApplier(batchRegistry)
+
+    @JvmName("resolveView")
+    internal fun resolveView(id: Long): View? = batchRegistry.lookup(id)
+
+    @JvmName("applyCommitBatch")
+    internal fun flushCommitBatch(ops: ByteArray, ints: IntArray, floats: FloatArray, strings: Array<String>) {
+        batchApplier.flushCommitBatch(ops, ints, floats, strings)
     }
 
-    internal fun readStorageScalar(key: String): String? = readStorageScalarImpl(key)
-
-    @JvmName("registerView")
-    internal fun registerView(view: View): Int = registerViewImpl(view)
-
-    @JvmName("unregisterView")
-    internal fun unregisterView(id: Int) {
-        unregisterViewImpl(id)
+    @JvmName("setTransformDirect")
+    internal fun setTransformDirect(
+        view: Long, a: Float, b: Float, c: Float, d: Float, tx: Float, ty: Float, ox: Float, oy: Float,
+    ) {
+        batchApplier.setTransformDirect(view, DecodedTransform2D(a, b, c, d, tx, ty), ox, oy)
     }
+
+    @JvmName("setOpacityDirect")
+    internal fun setOpacityDirect(view: Long, opacity: Float) = batchApplier.setOpacityDirect(view, opacity)
 
     internal fun handlerBinding(nodePtr: Long): HandlerBinding? = handlerBindings[nodePtr]
-
-    @JvmName("applyTranslations")
-    internal fun applyTranslations(ids: IntArray, xy: FloatArray, count: Int) {
-        applyTranslationsImpl(ids, xy, count)
-    }
 
     internal fun dispatchEventFlags(nodePtr: Long, type: String, payload: Double, extra: Any?): Int {
         val fn = onDispatchEventFlags
@@ -172,29 +175,6 @@ class BakeViewHost(
 
     internal fun registeredModuleNames(): Set<String> = customModules.keys + customAsyncModules.keys
 
-    internal fun dispatchHeaderItemPress(header: BakeHeaderView, itemId: String) {
-        val nodePtr = viewNodePtrs[header] ?: return
-        onDispatchEvent(nodePtr, "headeritem", 0.0, itemId)
-    }
-
-    internal fun dispatchDismissForView(view: View): Boolean {
-        val nodePtr = viewNodePtrs[view] ?: return false
-        onDispatchEvent(
-            nodePtr,
-            "toggle",
-            0.0,
-            linkedMapOf<String, Any?>("newState" to "closed", "oldState" to "open"),
-        )
-        onDispatchEvent(nodePtr, "dismiss", 0.0, null)
-        return true
-    }
-
-    internal fun dispatchDialogDismissForView(view: View): Boolean {
-        val nodePtr = viewNodePtrs[view] ?: return false
-        onDispatchEvent(nodePtr, "dismiss", 0.0, null)
-        return true
-    }
-
     /**
      * Whether a listener prevented the default of the press that went down at [downTime]. As in a
      * browser, such a press does not move focus: a tap outside the focused field keeps it (and the
@@ -204,6 +184,9 @@ class BakeViewHost(
     internal fun pointerDownPrevented(downTime: Long): Boolean = preventedDownTime == downTime
 
     fun createView(viewKind: Int): View = createViewImpl(viewKind)
+
+    internal fun createControlView(kind: Int) =
+        BakeControlView(context, kind).also { viewsCreated++ }
 
     fun createCustomView(viewKind: Int, customTypeId: Int): View = createCustomViewImpl(viewKind, customTypeId)
 
@@ -220,18 +203,8 @@ class BakeViewHost(
     }
 
     fun setVisual(
-        view: View,
-        bgArgb: Int,
-        rTL: Float,
-        rTR: Float,
-        rBR: Float,
-        rBL: Float,
-        borderWidthDp: Float,
-        borderArgb: Int,
-        opacity: Float,
-        overflowClip: Int,
-        elevationDp: Float,
-        zIndex: Int = 0,
+        view: View, bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthDp: Float,
+        borderArgb: Int, opacity: Float, overflowClip: Int, elevationDp: Float, zIndex: Int = 0,
         borderStyle: Int = 0,
     ) {
         setVisualImpl(
@@ -246,46 +219,21 @@ class BakeViewHost(
     }
 
     fun applyGradient(
-        view: View,
-        angleDeg: Float,
-        stopCount: Int,
-        c0: Int,
-        c1: Int,
-        c2: Int,
-        c3: Int,
-        s0: Float,
-        s1: Float,
-        s2: Float,
-        s3: Float,
+        view: View, angleDeg: Float, stopCount: Int, c0: Int, c1: Int, c2: Int, c3: Int, s0: Float,
+        s1: Float, s2: Float, s3: Float,
     ) {
         applyGradientImpl(view, angleDeg, stopCount, c0, c1, c2, c3, s0, s1, s2, s3)
     }
 
     fun applyShadow(
-        view: View,
-        colorArgb: Int,
-        offsetXDp: Float,
-        offsetYDp: Float,
-        radiusDp: Float,
-        opacity: Float,
+        view: View, colorArgb: Int, offsetXDp: Float, offsetYDp: Float, radiusDp: Float, opacity: Float,
     ) {
         applyShadowImpl(view, colorArgb, offsetXDp, offsetYDp, radiusDp, opacity)
     }
 
     fun applySticky(
-        view: View,
-        edgeMask: Int,
-        insetTop: Float,
-        insetRight: Float,
-        insetBottom: Float,
-        insetLeft: Float,
-        flowX: Float,
-        flowY: Float,
-        flowW: Float,
-        flowH: Float,
-        limitX: Float,
-        limitY: Float,
-        limitW: Float,
+        view: View, edgeMask: Int, insetTop: Float, insetRight: Float, insetBottom: Float, insetLeft: Float,
+        flowX: Float, flowY: Float, flowW: Float, flowH: Float, limitX: Float, limitY: Float, limitW: Float,
         limitH: Float,
     ) {
         applyStickyImpl(
@@ -295,70 +243,19 @@ class BakeViewHost(
     }
 
     fun setTransform(
-        view: View,
-        txDp: Float,
-        tyDp: Float,
-        sx: Float,
-        sy: Float,
-        rotateDeg: Float,
-        originX: Float,
+        view: View, txDp: Float, tyDp: Float, sx: Float, sy: Float, rotateDeg: Float, originX: Float,
         originY: Float,
     ) {
         BakeStickyHelper.applyBaseTransform(
-            view = view,
-            txPx = txDp * density,
-            tyPx = tyDp * density,
-            sx = sx,
-            sy = sy,
-            rotateDeg = rotateDeg,
-            originXPct = originX,
-            originYPct = originY,
-        )
-    }
-
-    @JvmName("setTransformMatrix")
-    internal fun setTransformMatrix(
-        view: View,
-        a: Float,
-        b: Float,
-        c: Float,
-        d: Float,
-        txDp: Float,
-        tyDp: Float,
-        originX: Float,
-        originY: Float,
-    ) {
-        BakeStickyHelper.applyBaseTransformMatrix(
-            view = view,
-            a = a,
-            b = b,
-            c = c,
-            d = d,
-            txPx = txDp * density,
-            tyPx = tyDp * density,
-            originXPct = originX,
-            originYPct = originY,
+            view, txDp * density, tyDp * density, sx, sy, rotateDeg, originX, originY,
         )
     }
 
     fun setText(
-        view: View,
-        utf8: String,
-        argb: Int,
-        fontSizeDp: Float,
-        weight: Int,
-        maxLines: Int,
-        textAlign: Int,
-        italic: Boolean = false,
-        textDecoration: Int = 0,
-        textOverflow: Int = 0,
-        direction: Int = 0,
-        lineHeightDp: Float = 0f,
-        letterSpacingDp: Float = 0f,
-        insetTopDp: Float = 0f,
-        insetRightDp: Float = 0f,
-        insetBottomDp: Float = 0f,
-        insetLeftDp: Float = 0f,
+        view: View, utf8: String, argb: Int, fontSizeDp: Float, weight: Int, maxLines: Int, textAlign: Int,
+        italic: Boolean = false, textDecoration: Int = 0, textOverflow: Int = 0, direction: Int = 0,
+        lineHeightDp: Float = 0f, letterSpacingDp: Float = 0f, insetTopDp: Float = 0f,
+        insetRightDp: Float = 0f, insetBottomDp: Float = 0f, insetLeftDp: Float = 0f,
     ) {
         setTextImpl(
             view, utf8, argb, fontSizeDp, weight, maxLines, textAlign,
@@ -368,17 +265,9 @@ class BakeViewHost(
     }
 
     fun setImage(
-        view: View,
-        src: String,
-        objectFit: Int,
-        posXPct: Float = 0.5f,
-        posXPx: Float = 0f,
-        posYPct: Float = 0.5f,
-        posYPx: Float = 0f,
-        insetTopDp: Float = 0f,
-        insetRightDp: Float = 0f,
-        insetBottomDp: Float = 0f,
-        insetLeftDp: Float = 0f,
+        view: View, src: String, objectFit: Int, posXPct: Float = 0.5f, posXPx: Float = 0f,
+        posYPct: Float = 0.5f, posYPx: Float = 0f, insetTopDp: Float = 0f, insetRightDp: Float = 0f,
+        insetBottomDp: Float = 0f, insetLeftDp: Float = 0f,
     ) {
         setImageImpl(
             view, src, objectFit, posXPct, posXPx, posYPct, posYPx,
@@ -392,56 +281,27 @@ class BakeViewHost(
         }
     }
 
-    private fun presentCanvas(view: View, width: Int, height: Int, rgba: ByteBuffer) {
-        presentCanvasImpl(view, width, height, rgba)
-    }
+    private fun presentCanvas(view: View, width: Int, height: Int, rgba: ByteBuffer) = presentCanvasImpl(view, width, height, rgba)
 
     private fun applyEffectsBitmap(
-        view: View,
-        outsetLeftPx: Float,
-        outsetTopPx: Float,
-        outsetRightPx: Float,
-        outsetBottomPx: Float,
-        widthPx: Int,
-        heightPx: Int,
-        rgba: ByteBuffer,
-        suppressChildren: Boolean,
+        view: View, outsetLeftPx: Float, outsetTopPx: Float, outsetRightPx: Float, outsetBottomPx: Float,
+        widthPx: Int, heightPx: Int, rgba: ByteBuffer,
     ) {
         applyEffectsBitmapImpl(
             view, outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
-            widthPx, heightPx, rgba, suppressChildren,
+            widthPx, heightPx, rgba,
         )
     }
 
-    private fun clearEffectsBitmap(view: View) {
-        clearEffectsBitmapImpl(view)
-    }
+    private fun clearEffectsBitmap(view: View) = clearEffectsBitmapImpl(view)
 
     private fun applyTextExtras(
-        view: View,
-        fontFamilyCsv: String,
-        fontSynthesis: Int,
-        textShadowSpec: String,
-        fontVariantNumeric: Int,
-        underlineOffsetDp: Float,
+        view: View, fontFamilyCsv: String, fontSynthesis: Int, textShadowSpec: String,
+        fontVariantNumeric: Int, underlineOffsetDp: Float,
     ) {
-        when (view) {
-            is BakeControlView -> view.authorLabel?.applyTextExtras(
-                fontFamilyCsv = fontFamilyCsv,
-                fontSynthesis = fontSynthesis,
-                textShadowSpec = textShadowSpec,
-                fontVariantNumeric = fontVariantNumeric,
-                underlineOffsetDp = underlineOffsetDp,
-            )
-            is BakeText -> view.applyTextExtras(
-                fontFamilyCsv = fontFamilyCsv,
-                fontSynthesis = fontSynthesis,
-                textShadowSpec = textShadowSpec,
-                fontVariantNumeric = fontVariantNumeric,
-                underlineOffsetDp = underlineOffsetDp,
-            )
-            is BakeTextInput -> view.applyFontVariantNumeric(fontVariantNumeric)
-        }
+        val text = if (view is BakeControlView) view.authorLabel else view as? BakeText
+        text?.applyTextExtras(fontFamilyCsv, fontSynthesis, textShadowSpec, fontVariantNumeric, underlineOffsetDp)
+        (view as? BakeTextInput)?.applyFontVariantNumeric(fontVariantNumeric)
     }
 
     @JvmName("applyPlaceholderColor")
@@ -449,67 +309,15 @@ class BakeViewHost(
         (view as? BakeTextInput)?.applyPlaceholderColor(hasColor, argb)
     }
 
-    @Suppress("unused")
-    private fun setInlineFragments(view: View, rects: FloatArray?, texts: Array<String>?) {
-        (view as? BakeText)?.setInlineFragments(rects, texts)
-    }
-
-    @Suppress("unused")
-    private fun setBackdropBlur(view: View, radiusDp: Float) {
-        setBackdropBlurImpl(view, radiusDp)
-    }
-
-    @Suppress("unused")
-    private fun applyMask(
-        view: View,
-        url: String,
-        sizeMode: Int,
-        repeatMode: Int,
-        widthAuto: Boolean,
-        heightAuto: Boolean,
-        widthPct: Float,
-        widthPx: Float,
-        heightPct: Float,
-        heightPx: Float,
-        posXPct: Float,
-        posXPx: Float,
-        posYPct: Float,
-        posYPx: Float,
-        maskMode: Int,
-        gradWidth: Int,
-        gradHeight: Int,
-        gradRgba: ByteBuffer?,
-    ) {
-        applyMaskImpl(
-            view, url, sizeMode, repeatMode, widthAuto, heightAuto,
-            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
-            maskMode, gradWidth, gradHeight, gradRgba,
-        )
-    }
-
-    @Suppress("unused")
-    private fun clearMask(view: View) {
-        clearMaskImpl(view)
-    }
-
     fun setCustomPayload(view: View, customTypeId: Int, payload: String) {
         setCustomPayloadImpl(view, customTypeId, payload)
     }
 
     fun setControl(
-        view: View,
-        controlKind: Int,
-        value: String,
-        checked: Boolean,
-        disabled: Boolean,
+        view: View, controlKind: Int, value: String, checked: Boolean, disabled: Boolean,
         numericValue: Double,
     ) {
         setControlImpl(view, controlKind, value, checked, disabled, numericValue)
-    }
-
-    @JvmName("setListFlags")
-    internal fun setListFlags(view: View, flags: Int) {
-        setListFlagsImpl(view, flags)
     }
 
     fun setListConfig(view: View, itemCount: Int, itemHeightDp: Float, horizontal: Boolean) {
@@ -517,22 +325,10 @@ class BakeViewHost(
     }
 
     @JvmName("applyListPrepend")
-    internal fun applyListPrepend(view: View, seq: Int, delta: Int) {
-        applyListPrependImpl(view, seq, delta)
-    }
+    internal fun applyListPrepend(view: View, seq: Int, delta: Int) = applyListPrependImpl(view, seq, delta)
 
     @JvmName("applyListScrollToIndex")
-    internal fun applyListScrollToIndex(view: View, seq: Int, index: Int, animated: Boolean) {
-        applyListScrollToIndexImpl(view, seq, index, animated)
-    }
-
-    internal fun syncDynamicSlotMeasurements() {
-        syncDynamicSlotMeasurementsImpl()
-    }
-
-    internal fun flushPendingListUpdates() {
-        flushPendingListUpdatesImpl()
-    }
+    internal fun applyListScrollToIndex(view: View, seq: Int, index: Int, animated: Boolean) = applyListScrollToIndexImpl(view, seq, index, animated)
 
     fun setScrollTo(view: View, xDp: Float, yDp: Float, animated: Boolean) {
         setScrollToImpl(view, xDp, yDp, animated)
@@ -543,13 +339,7 @@ class BakeViewHost(
     }
 
     fun setA11y(
-        view: View,
-        role: Int,
-        headingLevel: Int,
-        flags: Int,
-        label: String,
-        value: String,
-        testId: String,
+        view: View, role: Int, headingLevel: Int, flags: Int, label: String, value: String, testId: String,
     ) {
         setA11yImpl(view, role, headingLevel, flags, label, value, testId)
     }
@@ -559,19 +349,9 @@ class BakeViewHost(
     }
 
     fun setBackgroundImage(
-        view: View,
-        url: String,
-        sizeMode: Int,
-        repeatMode: Int,
-        widthAuto: Boolean = true,
-        heightAuto: Boolean = true,
-        widthPct: Float = 0f,
-        widthPx: Float = 0f,
-        heightPct: Float = 0f,
-        heightPx: Float = 0f,
-        posXPct: Float = 0f,
-        posXPx: Float = 0f,
-        posYPct: Float = 0f,
+        view: View, url: String, sizeMode: Int, repeatMode: Int, widthAuto: Boolean = true,
+        heightAuto: Boolean = true, widthPct: Float = 0f, widthPx: Float = 0f, heightPct: Float = 0f,
+        heightPx: Float = 0f, posXPct: Float = 0f, posXPx: Float = 0f, posYPct: Float = 0f,
         posYPx: Float = 0f,
     ) {
         setBackgroundImageImpl(
@@ -587,11 +367,7 @@ class BakeViewHost(
 
     @Suppress("unused")
     private fun invokeViewCommandJsi(
-        view: View?,
-        nodeKey: Long,
-        viewName: String,
-        cmdName: String,
-        argsObj: Any?,
+        view: View?, nodeKey: Long, viewName: String, cmdName: String, argsObj: Any?,
     ): Array<Any?> = invokeViewCommandJsiImpl(view, nodeKey, viewName, cmdName, argsObj)
 
     fun invokeViewCommand(nodeKey: Long, viewName: String, cmdName: String, args: List<Any?> = emptyList()): Any? {
@@ -599,37 +375,39 @@ class BakeViewHost(
     }
 
     fun measureText(
-        text: String,
-        fontSizeDp: Float,
-        weight: Int,
-        maxLines: Int,
-        maxWidthDp: Float,
+        text: String, fontSizeDp: Float, weight: Int, maxLines: Int, maxWidthDp: Float,
     ): Long = measurer.measure(text, fontSizeDp, weight, maxLines, maxWidthDp)
 
     /** The core's `font_metrics`: [ascent, descent, line-height: normal] of the font [measureText] uses. */
     fun fontMetrics(fontSizeDp: Float, weight: Int): FloatArray = measurer.lineMetrics("", fontSizeDp, weight)
 
     private fun measureStyledText(
-        fontFamilyCsv: String,
-        text: String,
-        fontSizeDp: Float,
-        weight: Int,
-        italic: Boolean,
-        maxLines: Int,
-        maxWidthDp: Float,
-        fontSynthesis: Int,
-        fontVariantNumeric: Int,
+        fontFamilyCsv: String, text: String, fontSizeDp: Float, weight: Int, italic: Boolean, maxLines: Int,
+        maxWidthDp: Float, fontSynthesis: Int, fontVariantNumeric: Int,
     ): Long = measurer.measureStyled(
         fontFamilyCsv, text, fontSizeDp, weight, italic, maxLines, maxWidthDp, fontSynthesis, fontVariantNumeric,
     )
 
     private fun styledFontMetrics(
-        fontFamilyCsv: String,
-        fontSizeDp: Float,
-        weight: Int,
-        italic: Boolean,
-        fontSynthesis: Int,
+        fontFamilyCsv: String, fontSizeDp: Float, weight: Int, italic: Boolean, fontSynthesis: Int,
     ): FloatArray? = measurer.lineMetricsStyled(fontFamilyCsv, fontSizeDp, weight, italic, fontSynthesis)
+
+    @JvmName("requestFrame")
+    internal fun requestFrame() {
+        rootViewProvider?.invoke()?.postOnAnimation { onNativeCommit() }
+    }
+
+    @JvmName("startHttp")
+    internal fun startHttp(id: Int, url: String, method: String, headers: String, body: ByteArray, timeout: Int, allowHttp: Boolean) =
+        startHttpImpl(id, url, method, headers, body, timeout, allowHttp)
+
+    @JvmName("invokeModuleJson")
+    internal fun invokeModuleJson(id: Int, module: String, method: String, args: String) {
+        val values = fromStorageJson(org.json.JSONArray(args.ifBlank { "[]" }))
+        val result = invokeModuleJsiImpl(id, module, method, values)
+        val status = result[0] as Int
+        if (status != 2) mainHandler.post { onSettlePromise?.invoke(id.toLong(), status == 1, result[1]) }
+    }
 
     fun onCommit() {
         onNativeCommit()
@@ -657,13 +435,11 @@ class BakeViewHost(
     }
 
     fun invokeModule(module: String, method: String, args: List<Any?> = emptyList()): Any? {
-        return unwrapTypedResult(invokeModuleTyped(0, module, method, args), "module error")
+        return unwrapTypedResult(invokeModuleWithReqId(0, module, method, args), "module error")
     }
 
     @Suppress("unused")
-    private fun fetchStartJsi(reqId: Int, url: String, method: String, headersObj: Any?, body: String) {
-        fetchStartJsiImpl(reqId, url, method, headersObj, body)
-    }
+    private fun fetchStartJsi(reqId: Int, url: String, method: String, headersObj: Any?, body: String) = fetchStartJsiImpl(reqId, url, method, headersObj, body)
 
     fun fetchStart(reqId: Int, url: String, method: String, headers: Map<String, String> = emptyMap(), body: String = "") {
         fetchStartImpl(reqId, url, method, headers, body)

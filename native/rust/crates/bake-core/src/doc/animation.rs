@@ -1,6 +1,6 @@
 use super::*;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn start_transition(&mut self, tr: ActiveTransition) {
         self.motion.start_transition(tr);
     }
@@ -101,21 +101,7 @@ impl Doc {
                 }
                 let view = (*node).view;
                 if (d & DIRTY_TRANSFORM) != 0 {
-                    let t = (*node).computed.transform;
-                    if (*node).applied.transform != Some(t)
-                        && ((*node).applied.transform.is_some() || !t.is_identity())
-                    {
-                        if let Some(f) = self.host.set_transform {
-                            f(
-                                self.host.ctx,
-                                view,
-                                &t,
-                                (*node).computed.transform_origin_pct((*node).applied.frame.unwrap_or_default().w, (*node).applied.frame.unwrap_or_default().h).0,
-                                (*node).computed.transform_origin_pct((*node).applied.frame.unwrap_or_default().w, (*node).applied.frame.unwrap_or_default().h).1,
-                            );
-                        }
-                        (*node).applied.transform = Some(t);
-                    }
+                    self.apply_view_transform(node, false);
                 }
                 if (d & DIRTY_VISUAL) != 0 {
                     let mut vis = build_applied_visual(&*node);
@@ -123,8 +109,8 @@ impl Doc {
                         vis.z_index = 100_000 + (rank as i32) * 10;
                     }
                     if (*node).applied.visual != Some(vis) {
-                        if let Some(f) = self.host.set_visual {
-                            f(self.host.ctx, view, &vis);
+                        if self.host.supports(|h| h.set_visual.is_some()) {
+                            self.host.set_visual(H::view_from_raw(view), &vis.into());
                         }
                         (*node).applied.visual = Some(vis);
                     }
@@ -133,10 +119,10 @@ impl Doc {
                     let insets = self.text_insets(node);
                     let meta = build_applied_text_meta(&*node, insets);
                     if !(*node).applied.text_applied || (*node).applied.text_meta != Some(meta) {
-                        if let Some(f) = self.host.set_text {
+                        if self.host.supports(|h| h.set_text.is_some()) {
                             let raw = (*node).text.as_deref().unwrap_or("");
                             let s = apply_text_transform(raw, meta.text_transform);
-                            f(self.host.ctx, view, s.as_ptr(), s.len(), &meta);
+                            self.host.apply_text(view, &s, text_measure::family(&*node), meta);
                         }
                         (*node).applied.text_meta = Some(meta);
                         (*node).applied.text_applied = true;
@@ -147,15 +133,14 @@ impl Doc {
             true
         };
 
-        let on_end = self.host.on_motion_end;
-        let host_ctx = self.host.ctx;
-        if let Some(cb) = on_end {
+        let hooks = self.hooks;
+        if let Some(cb) = hooks.on_motion_end {
             for c in &completions {
                 if !c.node.is_null() && !(*c.node).removed {
                     let mut name_z = c.name.clone();
                     name_z.push('\0');
                     cb(
-                        host_ctx,
+                        hooks.ctx,
                         c.node,
                         u8::from(c.is_animation),
                         name_z.as_ptr(),
@@ -166,6 +151,9 @@ impl Doc {
             }
         }
 
+        if self.host.has_pending_commit() {
+            self.host.on_commit_end();
+        }
         fast_flushed
     }
 }

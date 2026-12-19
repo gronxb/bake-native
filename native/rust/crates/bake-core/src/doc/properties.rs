@@ -1,6 +1,53 @@
 use super::*;
 
-impl Doc {
+impl StyleComputed {
+    pub(super) fn set_direct_origin(&mut self, (x, y): (f32, f32)) {
+        self.transform_origin_x = x;
+        self.transform_origin_y = y;
+        self.transform_origin_px_x = 0.;
+        self.transform_origin_px_y = 0.;
+    }
+}
+
+impl<H: NativeHostConfig> Doc<H> {
+    /// Resolve the complete generational ID emitted by bind_handlers, including the root.
+    ///
+    /// # Safety
+    /// The root and registered nodes must be live and accessible on the document thread.
+    pub unsafe fn node_by_id(&self, id: u64) -> *mut Node {
+        std::iter::once(self.root).chain(self.nodes.iter().copied())
+            .find(|&ptr| {
+                // SAFETY: the document owns its root and unregisters nodes before freeing them.
+                let n = unsafe { &*ptr };
+                !n.removed && u64::from(n.layout_id) == id
+            })
+            .unwrap_or(std::ptr::null_mut())
+    }
+
+    /// Tree references also exist inside unmounted subtrees. Follow the parent
+    /// chain to distinguish those nodes from descendants of this document.
+    ///
+    /// # Safety
+    /// The document tree must be stable on the calling thread.
+    pub unsafe fn is_connected(&self, mut node: *mut Node) -> bool {
+        if node.is_null() || !self.owns_node(node) {
+            return false;
+        }
+        while !node.is_null() && (*node).attached_to_tree && !(*node).removed {
+            if node == self.root {
+                return true;
+            }
+            node = (*node).parent;
+        }
+        false
+    }
+
+    pub fn owns_node(&self, node: *mut Node) -> bool {
+        self.root == node || self.nodes.contains(&node)
+    }
+
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_custom_type(&mut self, node: *mut Node, type_id: CustomViewTypeId) {
         if node.is_null() || (*node).removed {
             return;
@@ -8,10 +55,19 @@ impl Doc {
         let data = (*node).custom.get_or_insert_with(CustomViewData::default);
         if data.type_id != type_id {
             data.type_id = type_id;
-            mark_dirty(node, DIRTY_CUSTOM);
+            if (*node).kind == Tag::Custom {
+                (*node).control = ControlState::for_custom_type(type_id);
+                self.layout.mark_dirty((*node).layout_id);
+                self.layout_state.invalidate();
+                mark_dirty(node, DIRTY_INITIAL);
+            } else {
+                mark_dirty(node, DIRTY_CUSTOM);
+            }
         }
     }
 
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_style(&mut self, node: *mut Node, key: StyleKey, value: f64, unit: u8) {
         if node.is_null() || (*node).removed {
             return;
@@ -20,6 +76,7 @@ impl Doc {
         if !changed {
             if key.is_transform() && (*node).direct_transform.is_some() {
                 (*node).direct_transform = None;
+                (*node).direct_transform_origin = None;
                 mark_dirty(node, DIRTY_STYLE | DIRTY_TRANSFORM);
             } else if key == StyleKey::Opacity && (*node).direct_opacity.is_some() {
                 (*node).direct_opacity = None;
@@ -68,14 +125,14 @@ impl Doc {
         {
             (*node).computed.background_color = value as u32;
             let next_bg = painted_background(&*node);
-            if let Some(mut vis) = (*node).applied.visual {
-                if vis.bg_argb != next_bg {
-                    vis.bg_argb = next_bg;
-                    if let Some(f) = self.host.set_visual {
-                        f(self.host.ctx, (*node).view, &vis);
-                    }
-                    (*node).applied.visual = Some(vis);
+            if let Some(mut vis) = (*node).applied.visual
+                && vis.bg_argb != next_bg
+            {
+                vis.bg_argb = next_bg;
+                if self.host.supports(|h| h.set_visual.is_some()) {
+                    self.host.set_visual(H::view_from_raw((*node).view), &vis.into());
                 }
+                (*node).applied.visual = Some(vis);
             }
             return;
         }
@@ -89,6 +146,7 @@ impl Doc {
         }
         if key.is_transform() {
             (*node).direct_transform = None;
+            (*node).direct_transform_origin = None;
             bits |= DIRTY_TRANSFORM;
         }
         if key == StyleKey::Opacity {
@@ -105,10 +163,13 @@ impl Doc {
 
     /// Move an existing inline translation without changing who owns the transform.
     /// A refusal leaves both the specified style and the displayed value untouched.
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn try_style_translate(&mut self, node: *mut Node, x: f64, y: f64) -> bool {
         if node.is_null() || (*node).removed || !(*node).view_attached
             || (*node).view.is_null() || self.layout_dirty() || (*self.root).dirty != 0
             || (*node).dirty != 0 || (*node).direct_transform.is_some()
+            || !(self.host.supports_direct_transform() || self.host.supports_transform())
             || !(*node).computed.has_transform
             || !self.motion.is_empty()
             || (*node).css_computed.as_ref().is_some_and(|css| {
@@ -125,27 +186,57 @@ impl Doc {
         style.set(StyleKey::TranslateY, y, UNIT_POINT);
         let t = Transform2D { tx: x as f32, ty: y as f32, ..(*node).computed.transform };
         (*node).computed.transform = t;
-        self.apply_view_transform(node, t);
+        self.apply_view_transform(node, true);
         true
     }
 
-    unsafe fn apply_view_transform(&self, node: *mut Node, t: Transform2D) {
-        if (*node).applied.transform != Some(t)
-            && ((*node).applied.transform.is_some() || !t.is_identity())
+    /// Returns whether a host write occurred. A host may track only hierarchy
+    /// and consume computed transforms itself, with neither transform callback.
+    pub(super) unsafe fn apply_view_transform(&mut self, node: *mut Node, direct: bool) -> bool {
+        let n = &mut *node;
+        let t = n.computed.transform;
+        let fr = n.applied.frame.unwrap_or_default();
+        let (ox, oy) = n.computed.transform_origin_pct(fr.w, fr.h);
+        if (n.applied.transform == Some(t) && n.applied_transform_origin == Some((ox, oy)))
+            || (n.applied.transform.is_none() && t.is_identity() && n.direct_transform_origin.is_none())
         {
-            if let Some(f) = self.host.set_transform {
-                let fr = (*node).applied.frame.unwrap_or_default();
-                let (ox, oy) = (*node).computed.transform_origin_pct(fr.w, fr.h);
-                f(self.host.ctx, (*node).view, &t, ox, oy);
-            }
-            (*node).applied.transform = Some(t);
+            return false;
         }
+        let view = H::view_from_raw(n.view);
+        if direct && self.host.supports_direct_transform() {
+            self.host.set_transform_direct(view, &t.into(), ox, oy);
+        } else if self.host.supports_transform() {
+            self.host.set_transform(view, &t.into(), ox, oy);
+        } else {
+            return false;
+        }
+        n.applied.transform = Some(t);
+        n.applied_transform_origin = Some((ox, oy));
+        true
     }
 
     /// Zero-layout direct transform write (for 60/120fps animations & Octane signal bindings).
-    /// Returns `true` when applied directly to the host view (skipping `mark_dirty` and tree commit),
+    /// Returns `true` when no commit is needed (including hierarchy-only hosts),
     /// or `false` when deferred to the next `commit`.
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_transform_direct(&mut self, node: *mut Node, t: Transform2D) -> bool {
+        self.write_direct_transform(node, t, None)
+    }
+
+    /// Override both matrix and percentage pivot until the next declarative transform write.
+    ///
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
+    pub unsafe fn set_transform_direct_with_origin(
+        &mut self, node: *mut Node, t: Transform2D, ox: f32, oy: f32,
+    ) -> bool {
+        ox.is_finite() && oy.is_finite() && self.write_direct_transform(node, t, Some((ox, oy)))
+    }
+
+    unsafe fn write_direct_transform(
+        &mut self, node: *mut Node, t: Transform2D, origin: Option<(f32, f32)>,
+    ) -> bool {
         if node.is_null() || (*node).removed {
             return false;
         }
@@ -156,9 +247,16 @@ impl Doc {
         if (*node).direct_transform == Some(t)
             && (*node).computed.transform == t
             && (*node).applied.transform == Some(t)
+            && origin.is_none_or(|o| {
+                (*node).direct_transform_origin == Some(o) && (*node).applied_transform_origin == Some(o)
+            })
             && ((*node).dirty & DIRTY_TRANSFORM) == 0
         {
             return true;
+        }
+        if let Some(pivot) = origin {
+            (*node).direct_transform_origin = Some(pivot);
+            (*node).computed.set_direct_origin(pivot);
         }
         let had_direct = (*node).direct_transform.is_some();
         (*node).direct_transform = Some(t);
@@ -166,10 +264,14 @@ impl Doc {
         if !(*node).is_root
             && !(*node).view.is_null()
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
+            // Legacy hierarchy observers may consume the computed value alone.
+            // A partial native table without either setter must defer the write.
+            && (self.host.supports_direct_transform() || self.host.supports_transform()
+                || self.host.legacy().is_some())
             && ((had_direct && ((*node).dirty & DIRTY_TRANSFORM) == 0)
                 || !(*node).applied.has_lift_candidate)
         {
-            self.apply_view_transform(node, t);
+            self.apply_view_transform(node, true);
             (*node).dirty &= !DIRTY_TRANSFORM;
             return true;
         }
@@ -178,6 +280,8 @@ impl Doc {
     }
 
     /// Zero-layout direct opacity write (for 60/120fps animations & Octane signal bindings).
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_opacity_direct(&mut self, node: *mut Node, opacity: f32) {
         if node.is_null() || (*node).removed {
             return;
@@ -186,21 +290,40 @@ impl Doc {
         if (*node).direct_opacity == Some(clamped) && ((*node).computed.opacity - clamped).abs() <= f32::EPSILON {
             return;
         }
-        let had_direct = (*node).direct_opacity.is_some();
-        (*node).direct_opacity = Some(clamped);
-        (*node).computed.opacity = clamped;
-        let extra = if !had_direct && (*node).kind == Tag::Svg { DIRTY_STYLE } else { 0 };
+        let n = &mut *node;
+        let svg = n.effective_view_kind() == VIEW_KIND_SVG;
+        let first_override = n.direct_opacity.is_none();
+        let crosses_boundary = (n.computed.opacity < 1.0) != (clamped < 1.0);
+        n.direct_opacity = Some(clamped);
+        n.computed.opacity = clamped;
+
+        // A stacking change may reparent lifted descendants. Never bypass
+        // an earlier pending reconciliation with a second animation tick.
+        if !n.is_root && n.view_attached && !n.view.is_null()
+            && n.dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_LAYOUT) == 0
+            && n.computed.display != DISPLAY_NONE && n.computed.inherited.visibility == 0
+            && !n.computed.clip_path_empty && !svg
+            && !(crosses_boundary && (crate::paint_order::can_lift(n) || !n.children.is_empty()))
+            && self.host.supports_direct_opacity()
+            && let Some(vis) = n.applied.visual.as_mut()
+        {
+            self.host.set_opacity_direct(H::view_from_raw(n.view), clamped);
+            vis.opacity = clamped;
+            return;
+        }
+        // The first override transfers ownership of root SVG opacity to the host.
+        let extra = if first_override && svg { DIRTY_STYLE } else { 0 };
         mark_dirty(node, DIRTY_VISUAL | extra);
     }
 
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_text(&mut self, node: *mut Node, text: &str) {
         if node.is_null() || (*node).removed {
             return;
         }
-        if let Some(existing) = &(*node).text {
-            if existing.as_ref() == text {
-                return;
-            }
+        if (*node).text.as_deref() == Some(text) {
+            return;
         }
         (*node).text = Some(text.into());
         // Fixed-box `<Text>` layout skip: when width is explicit point/percent and height is explicit
@@ -218,18 +341,7 @@ impl Doc {
                 self.labels_dirty = true;
             }
             if ((*anc).handlers & HANDLER_PRESS) != 0
-                || matches!(
-                    (*anc).kind,
-                    Tag::Button
-                        | Tag::Pressable
-                        | Tag::A
-                        | Tag::H1
-                        | Tag::H2
-                        | Tag::H3
-                        | Tag::H4
-                        | Tag::H5
-                        | Tag::H6
-                )
+                || (*anc).a11y.role_override.is_some()
             {
                 mark_dirty(anc, DIRTY_A11Y);
                 marked_a11y_anc = true;
@@ -237,26 +349,28 @@ impl Doc {
             }
             anc = (*anc).parent;
         }
+        // An empty string may resolve to a generic box. Clear the live text
+        // view using its applied kind before considering the next view kind.
         // Direct zero-commit fast path for fixed-box `<Text>` ticks: push straight to the live host view
         // when no style/layout/a11y ancestor work is pending.
         if fixed_box
             && !marked_a11y_anc
             && !(*node).is_root
             && !(*node).view.is_null()
-            && (*node).effective_view_kind() == VIEW_KIND_TEXT
+            && (*node).applied.view_kind == Some(VIEW_KIND_TEXT)
+            && (*node).children.is_empty()
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
             && (*node).applied.text_applied
+            && let Some(mut meta) = (*node).applied.text_meta
         {
-            if let Some(mut meta) = (*node).applied.text_meta {
-                meta.argb = (*node).computed.inherited.color;
-                (*node).applied.text_meta = Some(meta);
-                if let Some(f) = self.host.set_text {
-                    let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
-                    f(self.host.ctx, (*node).view, s.as_ptr(), s.len(), &meta);
-                }
-                (*node).dirty &= !DIRTY_TEXT;
-                return;
+            meta.argb = (*node).computed.inherited.color;
+            (*node).applied.text_meta = Some(meta);
+            if self.host.supports(|h| h.set_text.is_some()) {
+                let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
+                self.host.apply_text((*node).view, &s, text_measure::family(&*node), meta);
             }
+            (*node).dirty &= !DIRTY_TEXT;
+            return;
         }
         if fixed_box {
             mark_dirty(node, DIRTY_TEXT | DIRTY_A11Y);
@@ -267,6 +381,8 @@ impl Doc {
         }
     }
 
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_custom_floats(&mut self, node: *mut Node, data: &[f32]) -> bool {
         if node.is_null() || (*node).removed {
             return false;
@@ -275,10 +391,8 @@ impl Doc {
             type_id: CUSTOM_TYPE_CHART,
             ..Default::default()
         });
-        if let Some(existing) = &c.floats {
-            if existing.as_ref() == data {
-                return true;
-            }
+        if c.floats.as_deref() == Some(data) {
+            return true;
         }
         c.floats = Some(data.into());
         if !(*node).is_root
@@ -286,15 +400,14 @@ impl Doc {
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
         {
             let color = (*node).computed.line_color;
-            if let Some(f) = self.host.set_custom_floats {
-                f(
-                    self.host.ctx,
-                    (*node).view,
-                    c.type_id,
-                    data.as_ptr(),
-                    data.len(),
-                    color,
-                );
+            if self.host.supports(|h| h.set_custom_floats.is_some()) {
+                let text = if self.host.legacy().is_some() {
+                    None
+                } else {
+                    c.styled_svg.as_deref().or(c.payload.as_deref())
+                };
+                let payload = host_values::custom(c.type_id, text, Some(data), color);
+                self.host.set_custom(H::view_from_raw((*node).view), &payload);
             }
             (*node).applied.chart_color = Some(color);
             (*node).applied.custom_floats_applied = true;
@@ -305,46 +418,44 @@ impl Doc {
         false
     }
 
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_custom_payload(&mut self, node: *mut Node, payload: &str) {
         if node.is_null() || (*node).removed {
             return;
         }
         let default_tid = match (*node).kind {
             Tag::Svg => CUSTOM_TYPE_SVG,
-            Tag::Video => CUSTOM_TYPE_VIDEO,
-            Tag::SwiftUi => CUSTOM_TYPE_SWIFTUI,
-            Tag::Chart => CUSTOM_TYPE_CHART,
+            Tag::WebView | Tag::Custom => 0,
             _ => CUSTOM_TYPE_CONTROL,
         };
         let c = (*node).custom.get_or_insert_with(|| CustomViewData {
             type_id: default_tid,
             ..Default::default()
         });
-        if let Some(existing) = &c.payload {
-            if existing.as_ref() == payload {
-                return;
-            }
+        if c.payload.as_deref() == Some(payload) {
+            return;
         }
         c.payload = Some(payload.into());
-        if (*node).kind == Tag::Svg && c.intrinsic_size.is_none() {
-            if let Some(vb_idx) = payload.find("viewBox=\"") {
-                let rest = &payload[vb_idx + 9..];
-                if let Some(end) = rest.find('"') {
-                    let nums: Vec<f32> = rest[..end]
-                        .split(|ch: char| ch.is_whitespace() || ch == ',')
-                        .filter(|s| !s.is_empty())
-                        .filter_map(|s| s.parse::<f32>().ok())
-                        .collect();
-                    if nums.len() >= 4 && nums[2] > 0.0 && nums[3] > 0.0 {
-                        c.intrinsic_size = Some((nums[2], nums[3]));
-                        self.layout.mark_dirty((*node).layout_id);
-                        self.layout_state.invalidate();
-                        mark_dirty(node, DIRTY_LAYOUT);
-                    }
+        if (*node).kind == Tag::Svg && c.intrinsic_size.is_none()
+            && let Some(vb_idx) = payload.find("viewBox=\"")
+        {
+            let rest = &payload[vb_idx + 9..];
+            if let Some(end) = rest.find('"') {
+                let nums: Vec<f32> = rest[..end]
+                    .split(|ch: char| ch.is_whitespace() || ch == ',')
+                    .filter(|s| !s.is_empty())
+                    .filter_map(|s| s.parse::<f32>().ok())
+                    .collect();
+                if nums.len() >= 4 && nums[2] > 0.0 && nums[3] > 0.0 {
+                    c.intrinsic_size = Some((nums[2], nums[3]));
+                    self.layout.mark_dirty((*node).layout_id);
+                    self.layout_state.invalidate();
+                    mark_dirty(node, DIRTY_LAYOUT);
                 }
             }
         }
-        if matches!((*node).kind, Tag::NativeHeader | Tag::NativeTabBar | Tag::Select) {
+        if (*node).is_chrome() || (*node).is_custom(crate::custom_view::CUSTOM_TYPE_SELECT) {
             self.layout.mark_dirty((*node).layout_id);
             self.layout_state.invalidate();
             mark_dirty(node, DIRTY_CUSTOM | DIRTY_STYLE | DIRTY_LAYOUT);
@@ -353,11 +464,13 @@ impl Doc {
         }
     }
 
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_intrinsic_size(&mut self, node: *mut Node, w: f32, h: f32) {
         if node.is_null() || (*node).removed {
             return;
         }
-        if (*node).kind == Tag::Image || (*node).kind == Tag::Img {
+        if (*node).kind == Tag::Image {
             if (*node).image_natural_size == Some((w, h)) {
                 return;
             }
@@ -379,14 +492,14 @@ impl Doc {
         mark_dirty(node, DIRTY_LAYOUT);
     }
 
+    /// # Safety
+    /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_image_source(&mut self, node: *mut Node, src: &str) {
         if node.is_null() || (*node).removed {
             return;
         }
-        if let Some(existing) = &(*node).image_src {
-            if existing.as_ref() == src {
-                return;
-            }
+        if (*node).image_src.as_deref() == Some(src) {
+            return;
         }
         (*node).image_src = Some(src.into());
         mark_dirty(node, DIRTY_IMAGE);

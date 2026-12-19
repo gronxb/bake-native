@@ -2,8 +2,6 @@
 //! points for `com.bakenative.BakeNativeRootView`.
 
 #[cfg(feature = "hermes")]
-use bake_core::node::Node;
-#[cfg(feature = "hermes")]
 use bake_jsi::JsiValue;
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JObject, JString};
@@ -13,7 +11,7 @@ use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jdouble, jint, jlong};
 use super::encode::format_promise_rejection;
 use super::instance::AndroidDirectInstance;
 #[cfg(feature = "hermes")]
-use super::jsi_bridge::jobject_to_jsi_value;
+use super::jsi_values::jobject_to_jsi_value;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive(
@@ -31,7 +29,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetTo
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput<'local>(
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput<
+    'local,
+>(
     mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     name: JString<'local>,
@@ -40,7 +40,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePreHe
     held: jboolean,
     pending: jboolean,
 ) -> jint {
-    let Ok(name) = env.get_string(&name) else { return 0 };
+    let Ok(name) = env.get_string(&name) else {
+        return 0;
+    };
     bake_core::events::pre_hermes_input(
         name.to_str().unwrap_or_default(),
         queued as usize,
@@ -57,7 +59,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
     mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
-    node_ptr: jlong,
+    node_id: jlong,
     type_str: JString<'local>,
     payload: jdouble,
     extra_obj: JObject<'local>,
@@ -68,15 +70,34 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
     #[cfg(feature = "hermes")]
     {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
+        let _fonts = inst.services.enter();
         let Some(rt) = &inst.runtime else { return 0 };
-        let Ok(ev_type) = env.get_string(&type_str) else { return 0 };
+        let Ok(ev_type) = env.get_string(&type_str) else {
+            return 0;
+        };
+        // Only hover exit uses a null target. Never treat a stale generation as exit.
+        let node = if node_id == 0 {
+            if ev_type.to_bytes() != b"pointerover" {
+                return 0;
+            }
+            std::ptr::null_mut()
+        } else {
+            let node = inst.doc.node_by_id(node_id as u64);
+            if node.is_null() {
+                return 0;
+            }
+            node
+        };
         let extra_val = if !extra_obj.is_null() {
-            Some(jobject_to_jsi_value(&mut env, &extra_obj, 0))
+            let Ok(extra) = jobject_to_jsi_value(&mut env, &extra_obj, 0) else {
+                return 0;
+            };
+            Some(extra)
         } else {
             None
         };
         rt.dispatch_event_flags(
-            node_ptr as usize as *mut Node,
+            node,
             ev_type.to_str().unwrap_or(""),
             payload,
             extra_val.as_ref(),
@@ -84,52 +105,31 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
     }
     #[cfg(not(feature = "hermes"))]
     {
-        let _ = (&mut env, node_ptr, payload, extra_obj);
+        let _ = (&mut env, node_id, payload, extra_obj);
         0
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent<'local>(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
+    env: JNIEnv<'local>,
+    thiz: JClass<'local>,
     handle: jlong,
-    node_ptr: jlong,
+    node_id: jlong,
     type_str: JString<'local>,
     payload: jdouble,
     extra_obj: JObject<'local>,
 ) -> jboolean {
-    if handle == 0 || type_str.is_null() {
-        return JNI_FALSE;
-    }
-    #[cfg(feature = "hermes")]
-    {
-        let inst = &*(handle as usize as *const AndroidDirectInstance);
-        let Some(rt) = &inst.runtime else { return JNI_FALSE };
-        let Ok(ev_type) = env.get_string(&type_str) else { return JNI_FALSE };
-        let extra_val = if !extra_obj.is_null() {
-            Some(jobject_to_jsi_value(&mut env, &extra_obj, 0))
-        } else {
-            None
-        };
-        let ok = rt.dispatch_event(
-            node_ptr as usize as *mut Node,
-            ev_type.to_str().unwrap_or(""),
-            payload,
-            extra_val.as_ref(),
-        );
-        if ok { JNI_TRUE } else { JNI_FALSE }
-    }
-    #[cfg(not(feature = "hermes"))]
-    {
-        let _ = (&mut env, node_ptr, payload, extra_obj);
-        JNI_FALSE
-    }
+    u8::from(
+        Java_com_bakenative_BakeNativeRootView_nativeDispatchEventFlags(
+            env, thiz, handle, node_id, type_str, payload, extra_obj,
+        ) != 0,
+    )
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeFireTimer<'local>(
-    mut env: JNIEnv<'local>,
+    _env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
     timer_id: jint,
@@ -140,22 +140,18 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeFireT
     #[cfg(feature = "hermes")]
     {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
-        let prev = inst.batching_translations.replace(true);
+        let _fonts = inst.services.enter();
         if let Some(rt) = &inst.runtime {
             rt.fire_timer(timer_id as u32);
         }
-        inst.batching_translations.set(prev);
-        if !prev {
-            inst.flush_pending_translations(&mut env);
-        }
     }
     #[cfg(not(feature = "hermes"))]
-    let _ = (&mut env, timer_id);
+    let _ = timer_id;
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeFireRaf<'local>(
-    mut env: JNIEnv<'local>,
+    _env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
     raf_id: jint,
@@ -167,17 +163,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeFireR
     #[cfg(feature = "hermes")]
     {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
-        let prev = inst.batching_translations.replace(true);
+        let _fonts = inst.services.enter();
         if let Some(rt) = &inst.runtime {
             rt.fire_raf(raf_id as u32, now_ms);
         }
-        inst.batching_translations.set(prev);
-        if !prev {
-            inst.flush_pending_translations(&mut env);
-        }
     }
     #[cfg(not(feature = "hermes"))]
-    let _ = (&mut env, raf_id, now_ms);
+    let _ = (raf_id, now_ms);
 }
 
 #[unsafe(no_mangle)]
@@ -197,20 +189,29 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
     #[cfg(feature = "hermes")]
     {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
+        let _fonts = inst.services.enter();
         let Some(rt) = &inst.runtime else { return };
         let headers = if !headers_obj.is_null() {
-            jobject_to_jsi_value(&mut env, &headers_obj, 0)
+            let Ok(headers) = jobject_to_jsi_value(&mut env, &headers_obj, 0) else {
+                return;
+            };
+            headers
         } else {
             JsiValue::Object(Vec::new())
         };
         let body_str = if !body.is_null() {
-            let bytes = env.convert_byte_array(&body).unwrap_or_default();
+            let Ok(bytes) = super::read_bytes(&env, &body) else {
+                return;
+            };
             String::from_utf8_lossy(&bytes).into_owned()
         } else {
             String::new()
         };
         let err_opt: Option<String> = if !err_str.is_null() {
-            env.get_string(&err_str).ok().map(|s| s.into())
+            let Ok(s) = env.get_string(&err_str) else {
+                return;
+            };
+            Some(s.into())
         } else {
             None
         };
@@ -242,10 +243,15 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
     #[cfg(feature = "hermes")]
     {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
+        let _fonts = inst.services.enter();
         let Some(rt) = &inst.runtime else { return };
-        let Ok(name_j) = env.get_string(&name_str) else { return };
+        let Ok(name_j) = env.get_string(&name_str) else {
+            return;
+        };
         let name: String = name_j.into();
-        let payload = jobject_to_jsi_value(&mut env, &payload_obj, 0);
+        let Ok(payload) = jobject_to_jsi_value(&mut env, &payload_obj, 0) else {
+            return;
+        };
         rt.dispatch_host_event(&name, &payload);
     }
     #[cfg(not(feature = "hermes"))]
@@ -267,12 +273,15 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSettl
     #[cfg(feature = "hermes")]
     {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
+        let _fonts = inst.services.enter();
         let Some(rt) = &inst.runtime else { return };
+        let Ok(val) = jobject_to_jsi_value(&mut env, &value_obj, 0) else {
+            return;
+        };
         if ok != JNI_FALSE {
-            let val = jobject_to_jsi_value(&mut env, &value_obj, 0);
             rt.settle_promise(promise_id as u32, Ok(&val));
         } else {
-            let err = format_promise_rejection(jobject_to_jsi_value(&mut env, &value_obj, 0));
+            let err = format_promise_rejection(val);
             rt.settle_promise(promise_id as u32, Err(&err));
         }
     }
@@ -281,7 +290,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSettl
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDrainWorkerEvents<'local>(
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDrainWorkerEvents<
+    'local,
+>(
     _env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
@@ -292,6 +303,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDrain
     #[cfg(feature = "hermes")]
     {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
+        let _fonts = inst.services.enter();
         let Some(rt) = &inst.runtime else { return 0 };
         rt.drain_worker_events() as jint
     }
@@ -311,31 +323,52 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
     if handle == 0 {
         return 0;
     }
-    let (completions, on_end, host_ctx) = {
+    let completions = {
         let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+        let _fonts = inst.services.enter();
         let completions = inst.doc.tick_motion(now_ms);
         let w = inst.doc.viewport_w;
         let h = inst.doc.viewport_h;
-        inst.doc.commit(w, h);
-        (completions, inst.doc.host.on_motion_end, inst.doc.host.ctx)
+        inst.commit(w, h);
+        completions
+            .into_iter()
+            .filter_map(|c| {
+                if !inst.doc.owns_node(c.node) || (*c.node).removed {
+                    return None;
+                }
+                Some((u64::from((*c.node).layout_id), c))
+            })
+            .collect::<Vec<_>>()
     };
     {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
         crate::css_extras::sync_android_css_extras(inst);
     }
-    if let Some(cb) = on_end {
-        for c in &completions {
-            if !c.node.is_null() && !(*c.node).removed {
-                cb(
-                    host_ctx,
-                    c.node,
-                    u8::from(c.is_animation),
-                    c.name.as_ptr(),
-                    c.name.len(),
-                    c.elapsed_ms,
-                );
-            }
+    for (id, c) in completions {
+        let inst = &*(handle as usize as *const AndroidDirectInstance);
+        if inst.doc.node_by_id(id).is_null() {
+            continue;
         }
+        let Some(mut env) = inst.env() else { break };
+        let Ok(name) = env.new_string(&c.name) else {
+            break;
+        };
+        let name = env.auto_local(name);
+        use jni::{
+            objects::JValue,
+            signature::{Primitive, ReturnType},
+        };
+        let _ = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            super::METHODS.get().unwrap().on_motion_end,
+            ReturnType::Primitive(Primitive::Void),
+            &[
+                JValue::Long(id as i64).as_jni(),
+                JValue::Bool(c.is_animation.into()).as_jni(),
+                JValue::Object(&name).as_jni(),
+                JValue::Double(c.elapsed_ms).as_jni(),
+            ],
+        );
     }
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     inst.doc.motion.active_count() as jint

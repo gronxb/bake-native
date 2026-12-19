@@ -19,7 +19,7 @@ const AS_IS = 0,
 const rules = Object.create(null);
 function register(names, accepts, guide) {
   // `text`: a Text-only property. `write`: how its value reaches the host style.
-  for (const name of names.split(' ')) rules[name] = { accepts, guide, text: false, write: AS_IS };
+  for (const name of names.split(' ')) rules[name] = { accepts, guide, write: AS_IS };
 }
 function keywords(name, choices) {
   const values = choices.split(' ');
@@ -93,7 +93,6 @@ keywords('pointerEvents', 'auto none');
 keywords('borderStyle', 'solid dashed dotted');
 keywords('fontStyle', 'normal italic');
 keywords('textAlign', 'auto left center right justify');
-keywords('textDecorationLine', 'none underline line-through underline line-through');
 register(
   'textDecorationLine',
   (v) => v === 'none' || v === 'underline' || v === 'line-through' || v === 'underline line-through',
@@ -204,7 +203,7 @@ function applyWebShadowOpacity(color, opacity) {
   if (typeof opacity !== 'number' || !Number.isFinite(opacity)) return color;
   const clamped = Math.min(1, Math.max(0, opacity));
   if (clamped >= 1) return color;
-  if (clamped <= 0) return null;
+  if (clamped <= 0) return;
   const trimmed = color.trim();
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(trimmed);
   if (hex) {
@@ -257,6 +256,10 @@ export function createStyleEngine(checked) {
       if (part.flexShrink === undefined) delete result.flexShrink;
       if (part.flexBasis === undefined) delete result.flexBasis;
     }
+    // Keep the declaration visible to validation instead of invoking the prototype setter.
+    if (Object.hasOwn(part, '__proto__')) {
+      Object.defineProperty(result, '__proto__', { writable: true, enumerable: true, configurable: true });
+    }
     Object.assign(result, part);
   }
 
@@ -271,10 +274,12 @@ export function createStyleEngine(checked) {
   }
 
   function getDerivedStyle(base, key, val) {
+    // Map merges signed zeros, but a fresh conversion preserves the sign.
+    const cacheKey = val === 0 ? Object.is(val, -0) : val;
     let byKey = derivedStyleCache.get(base);
     let byVal = byKey?.get(key);
     if (byVal !== undefined) {
-      const hit = byVal.get(val);
+      const hit = byVal.get(cacheKey);
       if (hit !== undefined) return hit;
     }
     const result = { ...base, [key]: val };
@@ -282,7 +287,7 @@ export function createStyleEngine(checked) {
       Object.freeze(result);
       if (byKey === undefined) derivedStyleCache.set(base, (byKey = new Map()));
       if (byVal === undefined) byKey.set(key, (byVal = new Map()));
-      byVal.set(val, result);
+      byVal.set(cacheKey, result);
     }
     if (native) setStyleOverlay(result, { base, key, val });
     return result;
@@ -383,7 +388,7 @@ export function createStyleEngine(checked) {
 
   function sheetHostStyle(kind, style) {
     let host = kind.converted.get(style);
-    if (host === undefined) {
+    if (host === undefined && sheets.has(style)) {
       host = Object.freeze(convert(kind, style));
       kind.converted.set(style, host);
     }
@@ -397,9 +402,8 @@ export function createStyleEngine(checked) {
   function hostStyle(kind, style) {
     if (style == null) return kind.defaults;
     if (typeof style === 'object') {
-      const cached = kind.converted.get(style);
+      const cached = sheetHostStyle(kind, style);
       if (cached !== undefined) return cached;
-      if (sheets.has(style)) return sheetHostStyle(kind, style);
       if (!checked) {
         if (!Array.isArray(style)) return convert(kind, style);
         if (style.length === 2) {
@@ -407,14 +411,8 @@ export function createStyleEngine(checked) {
           const second = style[1];
           if (!second) return hostStyle(kind, first);
           if (!first) return hostStyle(kind, second);
-          if (
-            typeof first === 'object' &&
-            typeof second === 'object' &&
-            !Array.isArray(first) &&
-            !Array.isArray(second)
-          ) {
-            let base = kind.converted.get(first);
-            if (base === undefined && sheets.has(first)) base = sheetHostStyle(kind, first);
+          if (typeof second === 'object' && !Array.isArray(second)) {
+            const base = sheetHostStyle(kind, first);
             if (base !== undefined) {
               const text = kind.name === 'Text';
               let result = null;
@@ -427,9 +425,15 @@ export function createStyleEngine(checked) {
                 const rule = rules[name];
                 if (rule === undefined || (rule.text && !text)) continue;
                 const type = typeof value;
-                if (type !== 'number' && type !== 'string') continue;
                 const write = rule.write;
-                if (write === SPACING || write === FLEX || write === SHADOW) {
+                // An omitted value can erase a sheet declaration. Object-valued
+                // patches (in particular shadowOffset) also need the full conversion.
+                if (
+                  (type !== 'number' && type !== 'string') ||
+                  write === SPACING ||
+                  write === FLEX ||
+                  write === SHADOW
+                ) {
                   fallback = true;
                   break;
                 }

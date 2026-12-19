@@ -322,7 +322,7 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             "-webkit-left" => Some(Spec::Kw("left".to_owned())),
             "-webkit-right" => Some(Spec::Kw("right".to_owned())),
             "-webkit-center" => Some(Spec::Kw("center".to_owned())),
-            "-webkit-auto" | "auto" => Some(Spec::Kw("start".to_owned())),
+            "-webkit-auto" => Some(Spec::Kw("start".to_owned())),
             "match-parent" | "-internal-th-center" => Some(Spec::Kw("match-parent".to_owned())),
             _ => None,
         },

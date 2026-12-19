@@ -31,6 +31,24 @@ fn conic_stops_are_turn_fractions() {
 }
 
 #[test]
+fn outline_uses_layer_order_and_registered_initial_width() {
+    let css = r#"
+        @layer base, utilities;
+        @property --ring { syntax: "<length>"; inherits: false; initial-value: 2px }
+        .parent { --ring: 8px }
+        @layer utilities { .ring { outline: var(--ring) solid blue; outline-offset: -1px } }
+        @layer base { #target { outline: 4px dashed red } }
+    "#;
+    assert!(lint(css).is_empty());
+    let child = n("div").id("target").cls("ring").key("child");
+    let cs = style_in(css, n("div").cls("parent").kids(vec![child]), "child");
+    assert_eq!(cs.fx.outline_style, CssOutlineStyle::Solid);
+    assert_eq!(cs.used_outline_width(), 2.0);
+    assert_eq!(cs.fx.outline_color, Some(Rgba::rgb(0.0, 0.0, 1.0)));
+    assert_eq!(cs.fx.outline_offset, -1.0);
+}
+
+#[test]
 fn shadows_outline_filter_cascade() {
     let cs = style(
         "div { color: #00f; font-size: 10px; box-shadow: 1px 2px 3px 4px red, inset 0 0 1em; text-shadow: 1px 1px; \
@@ -57,75 +75,24 @@ fn shadows_outline_filter_cascade() {
 
 #[test]
 fn effects_lint() {
-    assert!(lint(".a { box-shadow: 0 1px 2px rgba(0,0,0,.2), inset 0 0 0 1px red; text-shadow: 0 1px #000; outline: 2px solid red; outline-offset: 2px; filter: blur(2px) saturate(1.5) }").is_empty());
-    let ids = |css: &str| lint(css).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>();
-    assert_eq!(ids(".a { filter: sepia(1) }"), ["css-filter-function"]);
-    assert_eq!(ids(".a { filter: url(#x) }"), ["css-value"]);
-    assert_eq!(ids(".a { outline: 1px double red }"), ["css-outline-style"]);
-    assert_eq!(ids(".a { outline-style: auto }"), ["css-outline-style"]);
-    assert_eq!(ids(".a { backdrop-filter: blur(4px) }"), ["css-backdrop-filter"]);
-    assert_eq!(ids(".a { -webkit-backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
-    assert!(ids(".a { backdrop-filter: none }").is_empty());
-    // Target-scoped iOS backdrop blur: accepts blur(...) and @supports var(--tw) probes, rejects other functions.
-    let ios_ids = |css: &str| lint_with(css, Some("ios"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>();
-    assert!(ios_ids(".a { backdrop-filter: blur(4px) }").is_empty());
-    assert!(ios_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
-    assert_eq!(ios_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
-    let android_ids = |css: &str| {
-        lint_with(css, Some("android"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
-    };
-    assert!(android_ids(".a { backdrop-filter: blur(4px) }").is_empty());
-    assert!(android_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
-    assert_eq!(android_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
-    let mac_ids = |css: &str| {
-        lint_with(css, Some("mac"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
-    };
-    assert!(mac_ids(".a { backdrop-filter: blur(4px) }").is_empty());
-    assert!(mac_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
-    assert_eq!(mac_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
-    let win_ids = |css: &str| {
-        lint_with(css, Some("windows"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
-    };
-    assert!(win_ids(".a { backdrop-filter: blur(4px) }").is_empty());
-    assert!(win_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
-    assert_eq!(win_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
-    assert_eq!(ids(".a { box-shadow: 0 0 10% red }"), ["css-value"]);
-}
-
-/// filter: blur() / drop-shadow() on Android: software-rasterized via `bake-core::paint_effects`
-/// on every API level (including default minSdk 29 and 30), while unsupported filter functions
-/// still fail closed.
-#[test]
-fn effects_lint_android_min_sdk() {
-    let ids = |css: &str, target: &str, sdk: u32| {
-        lint_with_min_sdk(css, Some(target), &Vars::new(), sdk).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
-    };
-    for css in [".a { filter: blur(2px) }", ".a { filter: brightness(1.1) drop-shadow(0 1px 2px red) }"] {
-        assert!(ids(css, "android", ANDROID_DEFAULT_MIN_SDK).is_empty(), "{css}");
-        assert!(ids(css, "android", 30).is_empty(), "{css}");
-        assert!(ids(css, "android", ANDROID_RENDER_EFFECT_SDK).is_empty(), "{css}");
-        assert!(ids(css, "android", 34).is_empty(), "{css}");
-        assert!(ids(css, "ios", 29).is_empty(), "{css}");
+    assert!(lint(".a { box-shadow: 0 1px 2px rgba(0,0,0,.2), inset 0 0 0 1px red }").is_empty());
+    assert_eq!(lint(".a { box-shadow: 0 0 10% red }")[0].id, "css-value");
+    for target in NATIVE_TARGETS {
+        for sdk in [ANDROID_DEFAULT_MIN_SDK, ANDROID_RENDER_EFFECT_SDK, 34] {
+            for (css, expected) in [
+                (".a { filter: blur(2px) saturate(1.5) }", "css-filter-function"),
+                (".a { filter: sepia(1) }", "css-filter-function"),
+                (".a { filter: url(#x) }", "css-filter-function"),
+                (".a { backdrop-filter: none }", "css-backdrop-filter"),
+                (".a { backdrop-filter: blur(4px) }", "css-backdrop-filter"),
+                (".a { -webkit-backdrop-filter: var(--tw) }", "css-backdrop-filter"),
+                (".a { transition: filter 100ms }", "css-transition-property"),
+                (".a { transition-property: backdrop-filter }", "css-transition-property"),
+                ("@keyframes k { to { filter: blur(var(--b, 0)) } }", "css-keyframes-property"),
+            ] {
+                let diagnostics = lint_with_min_sdk(css, Some(target), &Vars::new(), sdk);
+                assert_eq!(diagnostics.iter().map(|d| d.id).collect::<Vec<_>>(), [expected], "{css} {target} {sdk}");
+            }
+        }
     }
-    let mut vars = Vars::new();
-    collect_vars(".a { filter: blur(1px) }", &mut vars);
-    assert!(lint_with(".a { filter: blur(1px) }", Some("android"), &vars).is_empty());
-    // Unsupported filter functions still fail closed on every Android API level.
-    assert_eq!(ids(".a { filter: blur(1px) sepia(1) }", "android", 29), ["css-filter-function"]);
-    assert_eq!(ids(".a { filter: blur(1px) sepia(1) }", "android", 31), ["css-filter-function"]);
-    for css in [
-        ".a { filter: blur(0) }",
-        ".a { filter: blur(0px) }",
-        ".a { filter: blur(var(--tw-enter-blur, 0)) }",
-        "@keyframes enter { from { filter: blur(var(--tw-enter-blur, 0)) } }",
-    ] {
-        assert!(ids(css, "android", ANDROID_DEFAULT_MIN_SDK).is_empty(), "{css}");
-    }
-    let mut blur_vars = Vars::new();
-    let blur_css = ":root { --tw-enter-blur: 4px } .a { filter: blur(var(--tw-enter-blur, 0)) } @keyframes enter { from { filter: blur(var(--tw-enter-blur, 0)) } }";
-    collect_vars(blur_css, &mut blur_vars);
-    assert!(
-        lint_with_min_sdk(blur_css, Some("android"), &blur_vars, ANDROID_DEFAULT_MIN_SDK).is_empty(),
-        "non-zero blur variable and keyframed blur must pass on Android API 29+",
-    );
 }

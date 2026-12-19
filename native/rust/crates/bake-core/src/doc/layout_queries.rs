@@ -1,6 +1,6 @@
 use super::*;
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     /// A box's layout (border) box in viewport coordinates, from the Taffy frames and the scroll
     /// offsets of what contains it; transforms and sticky offsets are not applied (CSS Anchor
     /// Positioning uses the anchor's layout box).
@@ -13,7 +13,7 @@ impl Doc {
             return raw;
         }
         let pos = (*node).computed.position;
-        let origin_of = |doc: &Doc, c: *mut Node| {
+        let origin_of = |doc: &Self, c: *mut Node| {
             let r = doc.layout_viewport_rect(c);
             (r.x - (*c).scroll_x, r.y - (*c).scroll_y)
         };
@@ -158,7 +158,7 @@ impl Doc {
                 }
             };
             // The anchor box an `anchor()` / `anchor-size()` names (or the `position-anchor`).
-            let anchor_box = |doc: &Doc, name: Option<&str>| -> Option<Frame> {
+            let anchor_box = |doc: &Self, name: Option<&str>| -> Option<Frame> {
                 let name = name.or(css.c1.position_anchor.as_deref())?;
                 let &(a, _) = named.iter().rev().find(|(a, acss)| {
                     *a != n && !contains_node(n, *a) && acss.c1.anchor_name.iter().any(|x| x == name)
@@ -202,7 +202,7 @@ impl Doc {
             let inline_insets = [StyleKey::Top, StyleKey::Right, StyleKey::Bottom, StyleKey::Left]
                 .map(|key| (*n).style.get(key));
             let specified = [css.top, css.right, css.bottom, css.left];
-            let insets_for = |doc: &Doc, flags: u8| -> [Dim; 4] {
+            let insets_for = |doc: &Self, flags: u8| -> [Dim; 4] {
                 let block = flags & bake_css::FLIP_BLOCK != 0;
                 let inline = flags & bake_css::FLIP_INLINE != 0;
                 let mut out = [Dim::Auto; 4];
@@ -288,7 +288,7 @@ impl Doc {
                 *c = next;
                 changed = true;
                 let is_top_layer = self.overlays.is_open(n);
-                self.layout.set_style((*n).layout_id, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, crate::layout::inline_role(n), vw, vh);
+                self.layout.set_style((*n).layout_id, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, vw, vh);
                 mark_dirty(n, DIRTY_LAYOUT);
             }
         }
@@ -298,7 +298,7 @@ impl Doc {
     /// `min-width` / `max-width: min-content | max-content`: measure the box's own intrinsic
     /// width (its content, without its width limits) and lay it out with that as the limit, as
     /// Chromium does. Taffy's min and max sizes take only lengths.
-    pub(super) unsafe fn resolve_intrinsic_limits<F>(&mut self, vw: f32, vh: f32, measure: &mut F)
+    pub(super) unsafe fn resolve_intrinsic_limits<F>(layout: &mut TaffyLayout, root: *mut Node, overlays: &OverlayStack, vw: f32, vh: f32, measure: &mut F)
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
@@ -314,21 +314,17 @@ impl Doc {
             }
         };
         let mut found: Vec<(*mut Node, Option<bool>, Option<bool>)> = Vec::new();
-        let mut stack = vec![self.root];
+        let mut stack = vec![root];
         while let Some(n) = stack.pop() {
             if n.is_null() || (*n).removed {
                 continue;
             }
             if let Some(css) = (*n).css_computed.as_deref() {
                 let (min, mut max) = (keyword(css, "min-width"), keyword(css, "max-width"));
-                // A button with `width: auto` in a block container is as wide as its content, up
-                // to the container (Blink `LayoutBox::AutowidthShouldFitContent`): its max-content
-                // width is the limit its stretch stops at. A flex or grid item stretches as any.
                 let parent = (*n).parent;
                 if max.is_none()
-                    && ((*n).kind == Tag::Button
-                        || ((*n).computed.field_sizing_content
-                            && matches!((*n).kind, Tag::Input | Tag::TextInput | Tag::Textarea)))
+                    && (*n).computed.field_sizing_content
+                    && (*n).kind == Tag::TextInput
                     && (*n).computed.width == Dim::Auto
                     && !matches!((*n).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
                     && !css.declared.contains_key("max-width")
@@ -348,9 +344,9 @@ impl Doc {
         for (n, min, max) in found.into_iter().rev() {
             let lid = (*n).layout_id;
             let mut limit = |content_min: bool| {
-                let w = self.layout.intrinsic_width(lid, content_min, &mut *measure);
+                let w = layout.intrinsic_width(lid, content_min, &mut *measure);
                 if (*n).computed.box_sizing == 0 {
-                    let [_, r, _, l] = self.layout.content_insets(lid);
+                    let [_, r, _, l] = layout.content_insets(lid);
                     Dim::Point((w - r - l).max(0.0))
                 } else {
                     Dim::Point(w)
@@ -369,8 +365,8 @@ impl Doc {
                 changed = true;
             }
             // The probe laid the subtree out; the box itself is laid out again either way.
-            let is_top_layer = self.overlays.is_open(n);
-            self.layout.set_style(lid, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, crate::layout::inline_role(n), vw, vh);
+            let is_top_layer = overlays.is_open(n);
+            layout.set_style(lid, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, vw, vh);
             if changed {
                 mark_dirty(n, DIRTY_LAYOUT);
             }

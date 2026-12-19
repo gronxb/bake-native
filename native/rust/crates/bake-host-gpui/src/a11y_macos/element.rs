@@ -379,11 +379,7 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                 let Some((ns_view, host_handle, node_key, action)) = get_data(this)
                     .filter(|d| !d.disabled)
                     .map(|d| {
-                        let action = if d.select {
-                            "showOptions"
-                        } else {
-                            press_action_for(d.role, d.pressed)
-                        };
+                        let action = press_action_for(d.role, d.pressed);
                         (d.ns_view, d.host_handle.clone(), d.node_key, action)
                     })
                 else {
@@ -401,9 +397,7 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                     .map(|d| {
                         // A control that pops a menu up opens it; any other node opens its context
                         // menu, as a secondary click on it does.
-                        let action = if d.select {
-                            "showOptions"
-                        } else if supports_show_menu(d.role, d.has_popup.as_deref(), d.expanded) {
+                        let action = if supports_show_menu(d.role, d.has_popup.as_deref(), d.expanded) {
                             "invoke"
                         } else {
                             "showMenu"
@@ -531,16 +525,11 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
             }
         }
 
-        // A select's value is chosen from its options, so assistive technology cannot set it as
-        // text: its element does not answer to the value's setter, which AppKit reads as a value
-        // that cannot be set. Likewise, `NSAccessibilityElement` declares the text-range
+        // `NSAccessibilityElement` declares the text-range
         // selectors on the base class, so non-text elements decline them here so AppKit only
         // exposes text attributes on actual text fields.
         extern "C" fn ax_responds_to(this: &Object, _sel: Sel, selector: Sel) -> BOOL {
             unsafe {
-                if selector == sel!(setAccessibilityValue:) && get_data(this).is_some_and(|d| d.select) {
-                    return NO;
-                }
                 if (selector == sel!(accessibilityNumberOfCharacters)
                     || selector == sel!(accessibilitySelectedTextRange)
                     || selector == sel!(setAccessibilitySelectedTextRange:)
@@ -966,7 +955,6 @@ impl Build<'_> {
             scrolls_x: node.scrolls_x,
             scrolls_y: node.scrolls_y,
             text_field: AxTextField::of(node),
-            select: !node.options.is_empty(),
             children: child_objs,
             host_handle: self.host_handle.clone(),
         });

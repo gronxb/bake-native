@@ -27,7 +27,8 @@ header, hgroup, hr, legend, listing, main, menu, nav, ol, p, plaintext, pre, sea
 article, aside, h1, h2, h3, h4, h5, h6, details, optgroup, frameset, frame, address, table, caption, thead,
 tbody, tfoot, tr, td, th, colgroup, col { display: block }
 
-bake-container, bake-list { box-sizing: border-box; display: flex; flex-direction: column; flex-shrink: 0; position: relative }
+bake-container, bake-list { box-sizing: border-box; display: flex; flex-direction: column }
+bake-list { flex-shrink: 0; position: relative }
 bake-image { box-sizing: border-box; display: block; flex-shrink: 0; position: relative }
 head, link, meta, script, style, template, title, base, datalist, noscript, param, area, [hidden] { display: none }
 :root { color: canvastext; font-family: Times; font-size: medium }

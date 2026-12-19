@@ -22,6 +22,7 @@
 // would change which of its rules match. The edits never add or remove a line.
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
 import { parseSync } from 'bake-native/compiler';
+import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
 
 type ViewComponent = 'View' | 'Text';
 
@@ -94,16 +95,22 @@ function passesThrough(opening: any): boolean {
  * `[{ element, component }]` (the JSXElement and 'View' or 'Text'), in source order. The AOT check
  * reads the same list, so it judges a use as the compiler will see it.
  */
-export function passThroughViews(program: any): { element: any; component: ViewComponent }[] {
+export function passThroughViews(program: any) {
+  return analyzeViews(program).hosts;
+}
+
+function analyzeViews(program: any) {
   const locals = new Map<string, ViewComponent>();
+  const bindings = new Set<string>();
   for (const s of program.body) {
-    if (s.type !== 'ImportDeclaration' || !PACKAGES.has(s.source.value) || s.importKind === 'type') continue;
+    if (s.type !== 'ImportDeclaration') continue;
+    for (const sp of s.specifiers) bindings.add(sp.local.name);
+    if (!PACKAGES.has(s.source.value) || s.importKind === 'type') continue;
     for (const sp of s.specifiers) {
       if (sp.type === 'ImportSpecifier' && sp.importKind !== 'type' && Object.hasOwn(HOST, sp.imported.name))
         locals.set(sp.local.name, sp.imported.name as ViewComponent);
     }
   }
-  if (!locals.size) return [];
   const uses: any[] = [];
   let scoped = false;
   const visit = (n: any): void => {
@@ -114,7 +121,8 @@ export function passThroughViews(program: any): { element: any; component: ViewC
     }
     if (n.type === 'ImportDeclaration') return;
     // The name outside a tag: a value use or another binding of it. The tags stay components.
-    if (n.type === 'Identifier' && locals.has(n.name)) {
+    if (n.type === 'Identifier') {
+      bindings.add(n.name);
       locals.delete(n.name);
       return;
     }
@@ -123,12 +131,12 @@ export function passThroughViews(program: any): { element: any; component: ViewC
       scoped = true;
       return;
     }
-    if (
-      n.type === 'JSXElement' &&
-      n.openingElement?.name?.type === 'JSXIdentifier' &&
-      locals.has(n.openingElement.name.name)
-    )
+    if (n.type === 'JSXElement' && n.openingElement?.name?.type === 'JSXIdentifier') {
+      const name = n.openingElement.name.name;
+      if (name === 'svg') return;
       uses.push(n);
+      if (name === 'Svg') return;
+    }
     for (const k in n) {
       if (k === 'parent') continue;
       const c = n[k];
@@ -136,31 +144,43 @@ export function passThroughViews(program: any): { element: any; component: ViewC
     }
   };
   visit(program);
-  if (scoped) return [];
-  const out: { element: any; component: ViewComponent }[] = [];
+  const hosts: { element: any; component: ViewComponent }[] = [];
+  const aliases: PrimitiveUse[] = [];
   for (const element of uses) {
-    const component = locals.get(element.openingElement.name.name);
-    if (component !== undefined && passesThrough(element.openingElement)) out.push({ element, component });
+    const opening = element.openingElement;
+    const name = opening.name.name;
+    const imported = locals.get(name);
+    const component = imported ?? (bindings.has(name) && /^[A-Z]/.test(name) ? undefined : intrinsicComponent(opening));
+    if (!component) continue;
+    if (!scoped && (component === 'View' || component === 'Text') && passesThrough(opening))
+      hosts.push({ element, component });
+    else if (!imported) aliases.push({ element, component });
   }
-  return out;
+  return { hosts, aliases };
 }
 
 /**
  * `code` (a .tsrx source) with its pass-through `View` and `Text` uses as host elements of
  * `target` ('web' or a native target): `{ code, count }`, or null when nothing changes.
  */
-export function lowerViews(code: string, file: string, target: string): { code: string; count: number } | null {
-  if (!code.includes('@bake-native/octane') && !code.includes('react-native')) return null;
+export function lowerViews(
+  code: string,
+  file: string,
+  target: string,
+  markWebViews = false,
+): { code: string; count: number } | null {
+  if (!code.includes('<')) return null;
   const parsed = parseSync(file, code, { lang: 'tsrx' });
   if (parsed.errors?.length) return null;
-  const uses = passThroughViews(parsed.program);
-  if (!uses.length) return null;
+  const { hosts, aliases } = analyzeViews(parsed.program);
+  if (!hosts.length && !aliases.length) return null;
   const kind = target === 'web' ? 'web' : 'native';
-  const edits: [number, number, string][] = [];
-  for (const { element, component } of uses) {
+  const edits = aliasEdits(aliases, code, parsed.program);
+  for (const { element, component } of hosts) {
     const opening = element.openingElement;
     const tag = HOST[component][kind];
-    edits.push([opening.name.start, opening.name.end, tag]);
+    const marker = markWebViews && kind === 'web' && component === 'View' ? ' data-bn-view=""' : '';
+    edits.push([opening.name.start, opening.name.end, tag + marker]);
     if (element.closingElement) edits.push([element.closingElement.name.start, element.closingElement.name.end, tag]);
     for (const a of opening.attributes) {
       const to = ATTRIBUTES[a.name.name];
@@ -169,5 +189,5 @@ export function lowerViews(code: string, file: string, target: string): { code: 
   }
   let out = code;
   for (const [start, end, text] of edits.sort((a, b) => b[0] - a[0])) out = out.slice(0, start) + text + out.slice(end);
-  return { code: out, count: uses.length };
+  return { code: out, count: hosts.length + aliases.length };
 }

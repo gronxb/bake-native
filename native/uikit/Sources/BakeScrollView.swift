@@ -11,6 +11,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     var constraint: bake_sticky_constraint
   }
 
+  weak var documentHost: BakeUIKitHost?
   var nodePtr: OpaquePointer?
   private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?
   private var stickyEntries: [ObjectIdentifier: StickyEntry] = [:]
@@ -125,9 +126,6 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
       suppressNativeBoxPaintForEffects()
       bakeLayoutEffectsHostLayer(of: self)
     }
-    if bakeAuxState(for: self, create: false)?.backdropBlurLayer != nil {
-      bakeLayoutBackdropBlurLayer(of: self)
-    }
   }
 
   func applyEffectsBitmap(
@@ -139,12 +137,10 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     heightPx: Int,
     rgba: UnsafePointer<UInt8>,
     rgbaLen: Int,
-    scale: CGFloat,
-    suppressChildren: Bool
+    scale: CGFloat
   ) {
     _ = padRight
     _ = padBottom
-    _ = suppressChildren
     guard bakeApplySuperlayerEffectsBitmap(
       to: self,
       padLeft: padLeft,
@@ -204,11 +200,15 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   func updateContentSizeIfNeeded() {
     guard contentSizeDirty else { return }
+    if let host = documentHost, host.applyingPatch {
+      host.enqueueCommand { [weak self] in self?.updateContentSizeIfNeeded() }
+      return
+    }
     contentSizeDirty = false
     if let node = nodePtr {
       // The layout's scroll range includes trailing padding beyond the last child.
       var metrics = bake_frame()
-      bake_node_get_scroll_size(node, &metrics)
+      bake_native_node_get_scroll_size(node, &metrics)
       let next = CGSize(width: bounds.width + CGFloat(metrics.x), height: bounds.height + CGFloat(metrics.y))
       if contentSize != next { contentSize = next }
       return
@@ -281,9 +281,6 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     applyStickyOffsets()
-    if let node = nodePtr {
-      bake_node_set_scroll_offset(node, Float(scrollView.contentOffset.x), Float(scrollView.contentOffset.y))
-    }
     onScrollOffset?(scrollView.contentOffset, scrollView.bounds.size)
   }
 }

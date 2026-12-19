@@ -34,17 +34,21 @@ const LINKS = [
 // items beside that block and everything below them.
 const linkTheme = <style>
   .links {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
     gap: 0.75rem;
     width: 100%;
     max-width: 42rem;
     margin: 0;
     padding: 0;
-    list-style: none;
+  }
+  .link-item {
+    flex: 1 1 15rem;
   }
   .link {
-    display: block;
+    display: flex;
+    flex-direction: column;
     padding: 1rem;
     border: 1px solid var(--border);
     border-radius: 0.9rem;
@@ -55,6 +59,11 @@ const linkTheme = <style>
   }
   /* Web only: native hosts give pressed and hover feedback themselves. */
   @supports not (-bake-native: true) {
+    .links {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+      list-style: none;
+    }
     .link:hover {
       border-color: var(--card-hover-border);
       background: var(--card-hover-bg);
@@ -70,12 +79,10 @@ const linkTheme = <style>
     }
   }
   .link-title {
-    display: block;
     font-size: 0.95rem;
     font-weight: 600;
   }
   .link-body {
-    display: block;
     margin-top: 0.15rem;
     color: var(--text-secondary);
     font-size: 0.82rem;
@@ -134,7 +141,7 @@ export function Starter() @{
         // The target guard sits outside the rows: inside a row it would make every row a range.
         @if (WEB) {
           @for (const link of LINKS; key link.href) {
-            <li>
+            <li class="link-item">
               <a class="link" href={link.href} target="_blank" rel="noreferrer">
                 <span class="link-title">{link.title as string}</span>
                 <span class="link-body">{link.body as string}</span>
@@ -143,7 +150,7 @@ export function Starter() @{
           }
         } @else {
           @for (const link of LINKS; key link.href) {
-            <li>
+            <li class="link-item">
               <a class="link">
                 <span class="link-title">{link.title as string}</span>
                 <span class="link-body">{link.body as string}</span>

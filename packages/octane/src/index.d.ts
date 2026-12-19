@@ -1,3 +1,4 @@
+import './intrinsics.js';
 export * from '@bake-native/core';
 export * from './keyboard.js';
 import type { KeyboardState, StyleSheetStatic } from '@bake-native/core';

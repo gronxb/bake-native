@@ -3,9 +3,9 @@
 //! Connects `bake-core` + `bake-jsi` (Hermes) directly to Android `View`s via
 //! `com.bakenative.BakeNativeRootView` and `com.bakenative.BakeViewHost`.
 
+pub mod batch;
 mod css_effects;
 mod css_extras;
-mod css_mask;
 /// BakeNative direct JNI host bridge (`bake-core` + `bake-jsi` -> `com.bakenative.BakeNativeRootView`).
 pub mod host_jni;
 

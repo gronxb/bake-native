@@ -10,19 +10,24 @@ import XCTest
 /// 'large'), else medium (RN's 'small', 20 points).
 @MainActor
 final class SpinnerTests: XCTestCase {
-  private func sendColor(_ cb: bake_host, _ ptr: UnsafeMutableRawPointer, _ argb: UInt32) {
-    var meta = bake_text_meta()
+  private func sendColor(_ cb: BakeCHostVTable, _ ptr: UnsafeMutableRawPointer, _ argb: UInt32) {
+    var meta = BakeResolvedTextRun()
+    var runs = BakeResolvedTextRuns()
     meta.argb = argb
-    withUnsafePointer(to: &meta) { m in cb.set_text?(cb.ctx, ptr, nil, 0, m) }
+    withUnsafePointer(to: &meta) { m in
+      runs.runs_ptr = m
+      runs.runs_len = 1
+      cb.set_text?(cb.ctx, ptr, &runs)
+    }
   }
 
   private func spinner(in view: UIView) -> UIActivityIndicatorView? {
     view.subviews.compactMap { $0 as? UIActivityIndicatorView }.first
   }
 
-  private func make(side: CGFloat) -> (BakeUIKitHost, bake_host, BakeControlContainer, UnsafeMutableRawPointer) {
+  private func make(side: CGFloat) -> (BakeUIKitHost, BakeCHostVTable, BakeControlContainer, UnsafeMutableRawPointer) {
     let host = BakeUIKitHost()
-    let cb = host.makeHostCallbacks()
+    let cb = host.nativeHost.makeVTable()
     let ctrl = BakeControlContainer()
     let ptr = Unmanaged.passUnretained(ctrl).toOpaque()
     cb.set_frame?(cb.ctx, ptr, 0, 0, Float(side), Float(side))
@@ -31,10 +36,12 @@ final class SpinnerTests: XCTestCase {
 
   func testASpinnerTakesItsColorBeforeAndAfterItExists() throws {
     let (host, cb, ctrl, ptr) = make(side: 20)
-    _ = host
+    defer { withExtendedLifetime(host) {} }
     // The color can come first: the core sends it once.
     sendColor(cb, ptr, 0xFFDC_2626)
-    cb.set_control?(cb.ctx, ptr, 6, nil, 0, 0, 0, 0)
+    var patch = BakeControlPatch()
+    patch.kind = UInt8(BAKE_HOST_CONTROL_ACTIVITY_INDICATOR)
+    cb.set_control?(cb.ctx, ptr, &patch)
     ctrl.layoutIfNeeded()
     let ai = try XCTUnwrap(spinner(in: ctrl))
     XCTAssertEqual(ai.color, bakeColor(0xFFDC_2626))
@@ -45,8 +52,10 @@ final class SpinnerTests: XCTestCase {
   func testASpinnerIsLargeInA36PointBoxAndMediumInA20PointOne() throws {
     for (side, style) in [(CGFloat(20), UIActivityIndicatorView.Style.medium), (36, .large)] {
       let (host, cb, ctrl, ptr) = make(side: side)
-      _ = host
-      cb.set_control?(cb.ctx, ptr, 6, nil, 0, 0, 0, 0)
+      defer { withExtendedLifetime(host) {} }
+      var patch = BakeControlPatch()
+      patch.kind = UInt8(BAKE_HOST_CONTROL_ACTIVITY_INDICATOR)
+      cb.set_control?(cb.ctx, ptr, &patch)
       ctrl.layoutIfNeeded()
       XCTAssertEqual(try XCTUnwrap(spinner(in: ctrl)).style, style, "box \(side)")
     }

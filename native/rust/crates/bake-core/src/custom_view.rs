@@ -18,6 +18,18 @@ pub const CUSTOM_TYPE_CANVAS: CustomViewTypeId = 6;
 /// Not a view type: the type a select's payload goes to the host with when its box is the
 /// author's (`appearance: none` or author paint), so the host draws its label as plain text.
 pub const CUSTOM_TYPE_AUTHOR_CONTROL: CustomViewTypeId = 7;
+/// View creation discriminators for native chrome and controls that share a host kind.
+pub const CUSTOM_TYPE_HEADER: CustomViewTypeId = 8;
+pub const CUSTOM_TYPE_TABBAR: CustomViewTypeId = 9;
+pub const CUSTOM_TYPE_CHECKBOX: CustomViewTypeId = 10;
+pub const CUSTOM_TYPE_RADIO: CustomViewTypeId = 11;
+pub const CUSTOM_TYPE_SELECT: CustomViewTypeId = 12;
+pub const CUSTOM_TYPE_PROGRESS: CustomViewTypeId = 13;
+pub const CUSTOM_TYPE_METER: CustomViewTypeId = 14;
+pub const CUSTOM_TYPE_DATE: CustomViewTypeId = 15;
+pub const CUSTOM_TYPE_TIME: CustomViewTypeId = 16;
+pub const CUSTOM_TYPE_DATETIME: CustomViewTypeId = 17;
+pub const CUSTOM_TYPE_COLOR: CustomViewTypeId = 18;
 pub const CUSTOM_TYPE_FIRST_USER: CustomViewTypeId = 100;
 
 /// Deterministic `CustomViewTypeId` from a view name (FNV-1a 32-bit over UTF-8 bytes, mapped into
@@ -105,7 +117,8 @@ pub struct CustomViewData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doc::{Doc, HostCallbacks};
+    use bake_host::MockHostConfig;
+    use crate::doc::Doc;
     use crate::style_keys::{StyleKey, UNIT_POINT};
     use crate::tags::Tag;
 
@@ -126,7 +139,7 @@ mod tests {
     #[test]
     fn custom_view_intrinsic_height_does_not_aspect_scale_with_width() {
         unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             let custom = doc.create_node(Tag::Custom);
             doc.set_custom_type(custom, custom_view_type_id("EnrichedMarkdown"));
             doc.set_style(custom, StyleKey::Width, 350.0, UNIT_POINT);

@@ -40,7 +40,7 @@ export function Gallery({ close }: { close: () => void }) {
   const index = demo ? list.indexOf(demo) : -1;
   return (
     <Providers>
-      <main className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 pb-16 pt-5 lg:pt-12">
+      <main className="relative mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-5 px-4 pb-16 pt-5 lg:pt-12">
         <div className="flex items-center justify-between">
           <Button variant="outline" onClick={() => (demo ? setDemo(null) : close())}>
             <ArrowLeft size={16} />

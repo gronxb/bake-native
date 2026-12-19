@@ -1,0 +1,2 @@
+/* expect: css-font-feature-settings */
+.a { font-feature-settings: "tnum"; }

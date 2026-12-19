@@ -15,7 +15,6 @@ pub(crate) struct Class {
 
 // Defined with #[no_mangle] across the host crates; declared here only for their addresses.
 unsafe extern "system" {
-    fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
     fn Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeCommit();
@@ -85,12 +84,11 @@ pub(crate) static CLASSES: &[Class] = &[
     Class {
         name: c"com/bakenative/BakeNativeRootView",
         methods: &[
-            (c"nativeBlurBackdropMirror", c"(Ljava/nio/ByteBuffer;IIF)V", Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror),
             (c"nativeCanvasArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb),
             (c"nativeClearModalViewport", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport),
             (c"nativeCommit", c"(JFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeCommit),
             (c"nativeContentHeight", c"(J)F", Java_com_bakenative_BakeNativeRootView_nativeContentHeight),
-            (c"nativeCreate", c"(Lcom/bakenative/BakeViewHost;Landroid/view/View;)J", Java_com_bakenative_BakeNativeRootView_nativeCreate),
+            (c"nativeCreate", c"(Lcom/bakenative/BakeViewHost;)J", Java_com_bakenative_BakeNativeRootView_nativeCreate),
             (c"nativeDestroy", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeDestroy),
             (c"nativeDismissTopOverlay", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeDismissTopOverlay),
             (c"nativeDispatchEvent", c"(JJLjava/lang/String;DLjava/lang/Object;)Z", Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent),
@@ -119,25 +117,25 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeResolveScreen", c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeResolveScreen),
             (c"nativeRootBgArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeRootBgArgb),
             (c"nativeRootScrollLocked", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeRootScrollLocked),
-            (c"nativeScrollLimit", c"(JZ)F", Java_com_bakenative_BakeNativeRootView_nativeScrollLimit),
+            (c"nativeScrollLimit", c"(JJZ)F", Java_com_bakenative_BakeNativeRootView_nativeScrollLimit),
             (c"nativeSetEnvironment", c"(JZFZLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeSetEnvironment),
             (c"nativeSetExternalChrome", c"(JZZ)V", Java_com_bakenative_BakeNativeRootView_nativeSetExternalChrome),
             (c"nativeSetFontScale", c"(JF)Z", Java_com_bakenative_BakeNativeRootView_nativeSetFontScale),
             (c"nativeSetGlobal", c"(JLjava/lang/String;Ljava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSetGlobal),
             (c"nativeSetInsets", c"(JFFFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetInsets),
-            (c"nativeSetIntrinsicSize", c"(JFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetIntrinsicSize),
-            (c"nativeSetListContentSize", c"(JFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetListContentSize),
-            (c"nativeSetListSlotLayout", c"(JIIFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetListSlotLayout),
-            (c"nativeSetListSlotRow", c"(JII)V", Java_com_bakenative_BakeNativeRootView_nativeSetListSlotRow),
+            (c"nativeSetIntrinsicSize", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetIntrinsicSize),
+            (c"nativeSetListContentSize", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetListContentSize),
+            (c"nativeSetListSlotLayout", c"(JJIIFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetListSlotLayout),
+            (c"nativeSetListSlotRow", c"(JJII)V", Java_com_bakenative_BakeNativeRootView_nativeSetListSlotRow),
             (c"nativeSetModalViewport", c"(JFFFFFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetModalViewport),
             (c"nativeSetRootScrollOffset", c"(JFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetRootScrollOffset),
             (c"nativeSetScreen", c"(JLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeSetScreen),
             (c"nativeSetScreenGroup", c"(JLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeSetScreenGroup),
             (c"nativeSetScreenParams", c"(JLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSetScreenParams),
-            (c"nativeSetScrollOffset", c"(JFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset),
+            (c"nativeSetScrollOffset", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset),
             (c"nativeSetStylesheet", c"(JLjava/lang/String;Ljava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet),
             (c"nativeSetTouchActive", c"(JFFI)Z", Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive),
-            (c"nativeSetViewIntrinsicSize", c"(JLandroid/view/View;FF)V", Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize),
+            (c"nativeSetViewIntrinsicSize", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize),
             (c"nativeSettlePromise", c"(JJZLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSettlePromise),
             (c"nativeStartHermesAndHydrate", c"(J[BFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate),
             (c"nativeTakeGlobalNumber", c"(JLjava/lang/String;D)D", Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber),

@@ -17,6 +17,10 @@ impl CssElement for NodeCssHandle {
             let n = &*self.0;
             if n.kind == Tag::Text && n.get_attr("data-bake-text").is_some() {
                 "#text"
+            } else if n.is_custom(crate::custom_view::CUSTOM_TYPE_HEADER) {
+                "bake-header"
+            } else if n.is_custom(crate::custom_view::CUSTOM_TYPE_TABBAR) {
+                "bake-tabbar"
             } else {
                 n.kind.css_tag_name()
             }
@@ -50,6 +54,9 @@ impl CssElement for NodeCssHandle {
                 None if n.kind == Tag::Switch && name.eq_ignore_ascii_case("type") => {
                     Some(Cow::Borrowed("checkbox"))
                 }
+                None if n.kind == Tag::Slider && name.eq_ignore_ascii_case("type") => {
+                    Some(Cow::Borrowed("range"))
+                }
                 None => None,
             }
         }
@@ -68,12 +75,7 @@ impl CssElement for NodeCssHandle {
 
     fn first_child(&self) -> Option<Self> {
         unsafe {
-            (*self.0)
-                .children
-                .iter()
-                .copied()
-                .find(|&c| !(*c).is_generated())
-                .map(|c| NodeCssHandle(c))
+            (*self.0).children.first().copied().map(|c| NodeCssHandle(c))
         }
     }
 
@@ -85,12 +87,7 @@ impl CssElement for NodeCssHandle {
             }
             let kids = &(*p).children;
             let pos = kids.iter().position(|&c| c as *const Node == self.0)?;
-            kids[..pos]
-                .iter()
-                .rev()
-                .copied()
-                .find(|&c| !(*c).is_generated())
-                .map(|c| NodeCssHandle(c))
+            kids[..pos].last().copied().map(|c| NodeCssHandle(c))
         }
     }
 
@@ -102,11 +99,7 @@ impl CssElement for NodeCssHandle {
             }
             let kids = &(*p).children;
             let pos = kids.iter().position(|&c| c as *const Node == self.0)?;
-            kids[pos + 1..]
-                .iter()
-                .copied()
-                .find(|&c| !(*c).is_generated())
-                .map(|c| NodeCssHandle(c))
+            kids.get(pos + 1).copied().map(|c| NodeCssHandle(c))
         }
     }
 

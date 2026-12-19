@@ -4,9 +4,9 @@
   "wptSha": "df1ebcf9d013325feb6d4868180aec11cb851f38",
   "spec": "css-flexbox",
   "counts": {
-    "total": 207,
+    "total": 205,
     "valid": 76,
-    "invalid": 54,
+    "invalid": 52,
     "computed": 77
   },
   "cases": [
@@ -25,8 +25,6 @@
     {"kind":"invalid","property":"flex-basis","value":"-1px","source":"css/css-flexbox/parsing/flex-basis-invalid.html"},
     {"kind":"invalid","property":"flex-basis","value":"-2%","source":"css/css-flexbox/parsing/flex-basis-invalid.html"},
     {"kind":"invalid","property":"flex-basis","value":"3px 4%","source":"css/css-flexbox/parsing/flex-basis-invalid.html"},
-    {"kind":"invalid","property":"flex-basis","value":"anchor-size(--a width, 10px)","source":"css/css-flexbox/parsing/flex-basis-invalid.html"},
-    {"kind":"invalid","property":"flex-basis","value":"anchor-size(--a width)","source":"css/css-flexbox/parsing/flex-basis-invalid.html"},
     {"kind":"invalid","property":"flex-basis","value":"auto content","source":"css/css-flexbox/parsing/flex-basis-invalid.html"},
     {"kind":"invalid","property":"flex-basis","value":"none","source":"css/css-flexbox/parsing/flex-basis-invalid.html"},
     {"kind":"valid","property":"flex-basis","value":"1px","source":"css/css-flexbox/parsing/flex-basis-valid.html"},

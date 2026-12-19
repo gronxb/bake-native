@@ -357,43 +357,6 @@ final class BakeTextTypographyTests: XCTestCase {
   }
 
   @MainActor
-  func testBakeTextMultiLineInlineFragmentsPreserveOverflowForUnderlineOffset() {
-    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 120, height: 40))
-    var meta = bake_text_meta()
-    meta.argb = 0xFF00_0000
-    meta.font_size = 16
-    meta.weight = 400
-    meta.line_height = 20
-    meta.text_decoration = 1
-    label.applyText("alpha beta", meta: meta)
-    label.applyTextExtras(
-      fontFamilyCSV: "",
-      fontSynthesis: bakeFontSynthesisAll,
-      textShadowSpec: "",
-      fontVariantNumeric: 0,
-      underlineOffset: 8.0
-    )
-    label.setInlineFragments([
-      BakeInlineFragment(x: 40, y: 0, w: 60, h: 20, insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0, text: "alpha"),
-      BakeInlineFragment(x: 0, y: 20, w: 50, h: 20, insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0, text: "beta"),
-    ])
-
-    let bottomOverlay = label.subviews.first { $0.frame.maxY > label.bounds.height }
-    XCTAssertNotNil(bottomOverlay, "Expected multi-line inline fragments with +8pt underlineOffset to retain expanded BakeOverflowTextView")
-
-    // Negative underlineOffset across multi-line inline fragments must expand upward for fragment 0.
-    label.applyTextExtras(
-      fontFamilyCSV: "",
-      fontSynthesis: bakeFontSynthesisAll,
-      textShadowSpec: "",
-      fontVariantNumeric: 0,
-      underlineOffset: -18.0
-    )
-    let topOverlay = label.subviews.first { $0.frame.minY < 0 }
-    XCTAssertNotNil(topOverlay, "Expected multi-line inline fragments with -18pt underlineOffset to expand upward")
-  }
-
-  @MainActor
   func testBakeTextInputAndTextAreaApplyFontVariantNumericToTextAndPlaceholder() throws {
     func advance(_ s: String, font: UIFont) -> Double {
       let attr = CFAttributedStringCreate(nil, s as CFString, [kCTFontAttributeName: font as CTFont] as CFDictionary)!

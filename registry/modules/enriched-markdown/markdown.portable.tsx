@@ -98,6 +98,10 @@ function renderInline(
         const navigation = web
           ? { href: node.url, rel: 'noopener noreferrer', target: '_blank' }
           : undefined;
+        const linkStyle: CSSProperties = {
+          color: style?.link?.color ?? '#60A5FA',
+          textDecoration: style?.link?.underline === false ? 'none' : 'underline',
+        };
         return (
           <a
             {...navigation}
@@ -114,11 +118,7 @@ function renderInline(
                 onLinkLongPress({ url: node.url });
               }
             }}
-            style={{
-              color: style?.link?.color ?? '#60A5FA',
-              textDecoration: style?.link?.underline === false ? 'none' : 'underline',
-              cursor: 'pointer',
-            }}
+            style={linkStyle}
           >
             {renderInline(node.children, style, onLinkPress, onLinkLongPress, key)}
           </a>
@@ -234,7 +234,6 @@ function renderBlock(
               key={`${key}-li-${idx}`}
               style={{
                 marginLeft: item.depth * 14,
-                listStyleType: web && item.checked === undefined ? 'disc' : 'none',
                 marginBottom: 4,
               }}
             >

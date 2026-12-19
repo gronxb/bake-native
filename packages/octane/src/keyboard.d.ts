@@ -1,6 +1,7 @@
 type CSSProperties = Record<string, string | number | undefined>;
 type Children = unknown;
 import type { FocusedTextField, KeyboardPhaseHandlers } from '@bake-native/core';
+import type { JSX } from 'octane/jsx-runtime';
 
 /** onStart / onMove / onEnd of each keyboard show and hide; every show and hide runs onStart then onEnd. */
 export function useKeyboardHandler(handlers: KeyboardPhaseHandlers, deps?: readonly unknown[]): void;

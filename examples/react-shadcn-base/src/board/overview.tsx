@@ -49,11 +49,11 @@ export function Overview({ filter, selectFilter, shipped, open, wide, report }: 
           <Table>
             <TableHeader>
               <TableRow className="bg-muted">
-                <TableHead className="pl-4 text-xs text-muted-foreground">Project</TableHead>
+                <TableHead className="flex-[2] pl-4 text-xs text-muted-foreground">Project</TableHead>
                 {wide && <TableHead className="text-xs text-muted-foreground">Category</TableHead>}
                 <TableHead className="text-xs text-muted-foreground">Owner</TableHead>
                 <TableHead className="text-xs text-muted-foreground">Status</TableHead>
-                {wide && <TableHead aria-label="Open project" />}
+                {wide && <TableHead className="w-14 flex-none" aria-label="Open project" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -61,7 +61,7 @@ export function Overview({ filter, selectFilter, shipped, open, wide, report }: 
                 const done = shipped.includes(project.name);
                 return (
                   <TableRow key={project.name}>
-                    <TableCell className={wide ? 'py-3 pl-4' : 'py-2 pl-3'}>
+                    <TableCell className={wide ? 'flex-[2] py-3 pl-4' : 'flex-[2] py-2 pl-4'}>
                       <div className="flex items-center gap-2">
                         <Cover art={project.art} compact={!wide} />
                         <Button
@@ -96,19 +96,19 @@ export function Overview({ filter, selectFilter, shipped, open, wide, report }: 
                       <Badge
                         className={done ? 'gap-1 bg-[#d3f4e5] text-[#116254]' : 'gap-1 bg-[#ffe6d5] text-[#963920]'}
                       >
-                        {wide && (done ? <CheckCircle2 /> : <Clock3 />)}
+                        {wide && (done ? <CheckCircle2 size={12} /> : <Clock3 size={12} />)}
                         {done ? 'Shipped' : 'In review'}
                       </Badge>
                     </TableCell>
                     {wide && (
-                      <TableCell className="w-14">
+                      <TableCell className="w-14 flex-none">
                         <Button
                           size="icon"
                           variant="ghost"
                           aria-label={'View ' + project.name}
                           onClick={() => open(project)}
                         >
-                          <ChevronRight />
+                          <ChevronRight size={16} />
                         </Button>
                       </TableCell>
                     )}

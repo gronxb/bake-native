@@ -40,7 +40,7 @@ function collectExportNames(file: string, seen = new Set<string>()): string[] {
   return [...names].sort();
 }
 
-test('React and Octane export the exact same root component, hook, API, and type surface with no ./rn subpath', () => {
+test('React and Octane share the primitive surface with only the React Tier 1 additions and no ./rn subpath', () => {
   const reactPkg = JSON.parse(readFileSync(join(repo, 'packages/react/package.json'), 'utf8'));
   const octanePkg = JSON.parse(readFileSync(join(repo, 'packages/octane/package.json'), 'utf8'));
 
@@ -49,13 +49,15 @@ test('React and Octane export the exact same root component, hook, API, and type
 
   const reactRuntime = collectExportNames(join(repo, 'packages/react/src/index.js'));
   const octaneRuntime = collectExportNames(join(repo, 'packages/octane/src/index.js'));
-  assert.deepEqual(octaneRuntime, reactRuntime, '@bake-native/octane and @bake-native/react runtime roots must match');
+  const reactTier1 = ['Animated', 'Appearance', 'FlatList', 'SectionList', 'StatusBar', 'useColorScheme'];
+  assert.deepEqual(reactRuntime, [...octaneRuntime, ...reactTier1].sort());
 
   const reactTypes = collectExportNames(join(repo, 'packages/react/src/index.d.ts'));
   const octaneTypes = collectExportNames(join(repo, 'packages/octane/src/index.d.ts'));
   assert.deepEqual(octaneTypes, reactTypes, '@bake-native/octane and @bake-native/react type roots must match');
 
-  assert.deepEqual(reactRuntime.filter((name) => name.endsWith('List')).sort(), ['List']);
+  assert.deepEqual(octaneRuntime.filter((name) => name.endsWith('List')), ['List']);
+  assert.deepEqual(reactRuntime.filter((name) => name.endsWith('List')), ['FlatList', 'List', 'SectionList']);
 
   for (const name of [
     'View',

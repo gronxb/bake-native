@@ -51,27 +51,49 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
   assert.match(html, /Hello <span style="font-weight:bold">reader<\/span>/);
 });
 
-test('primitives.css gives View, Text and TextInput their defaults with no specificity, found by tag on native and by class on the web', () => {
+test('primitives.css uses native text tags and zero-specificity web defaults', () => {
   const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const rules = new Map(
-    [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => [
-      selector.trim(),
-      body
-        .split(';')
-        .map((d) => d.trim())
-        .filter(Boolean)
-        .map((d) => d.replace(/\s*:\s*/, ':'))
-        .sort(),
-    ]),
+  const sheets =
+    /^\s*@supports \(-bake-native: true\)\s*\{([\s\S]*)\}\s*@supports not \(-bake-native: true\)\s*\{([\s\S]*)\}\s*$/.exec(
+      css,
+    );
+  assert.ok(sheets);
+  const parseRules = (sheet: string) =>
+    new Map(
+      [...sheet.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => [
+        selector.trim(),
+        body
+          .split(';')
+          .map((d) => d.trim())
+          .filter(Boolean)
+          .map((d) => d.replace(/\s*:\s*/, ':'))
+          .sort(),
+      ]),
+    );
+  const native = parseRules(sheets[1]);
+  const rules = parseRules(sheets[2]);
+  assert.deepEqual([...native.keys()], ['bake-textinput', 'bake-text', 'bake-text bake-text']);
+  assert.deepEqual(native.get('bake-textinput'), rules.get(':where(bake-textinput, .bake-textinput)'));
+  assert.deepEqual(
+    native.get('bake-text'),
+    rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)')?.filter((d) => d !== 'display:block'),
   );
+  assert.deepEqual(native.get('bake-text bake-text'), [
+    'border-style:initial',
+    'border-width:initial',
+    'box-sizing:initial',
+    'font-family:inherit',
+    'font-size:inherit',
+    'white-space:inherit',
+  ]);
   // :where(): a class of the app that sets the same property wins, as over a browser's defaults.
   assert.deepEqual(
     [...rules.keys()],
     [
-      ':where(bake-container, .bake-view)',
+      ':where(.bake-view[data-bake-virtual])::after',
+      ':where(bake-container, .bake-view, .bn-view)',
       ':where(bake-text:not(bake-text bake-text), .bake-text)',
       ':where(bake-textinput, .bake-textinput)',
-      ':where(.bake-view[data-bake-virtual])::after',
     ],
   );
   // A web scrollport List reserves its full virtual scroll range via ::after rather than a
@@ -92,28 +114,18 @@ test('primitives.css gives View, Text and TextInput their defaults with no speci
     'margin:0',
     'padding:0',
   ]);
-  assert.deepEqual(rules.get(':where(bake-container, .bake-view)'), [
-    'align-content:flex-start',
-    'border-style:solid',
-    'border-width:0',
+  assert.deepEqual(rules.get(':where(bake-container, .bake-view, .bn-view)'), [
     'box-sizing:border-box',
     'display:flex',
     'flex-direction:column',
-    'flex-shrink:0',
-    'min-height:0',
-    'min-width:0',
-    'position:relative',
   ]);
   assert.deepEqual(rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)'), [
     'border-style:solid',
     'border-width:0',
     'box-sizing:border-box',
     'display:block',
-    'flex-shrink:0',
     'font-family:system-ui',
     'font-size:0.875rem',
-    'min-width:0',
-    'position:relative',
     'white-space:pre-wrap',
   ]);
   // The web: the class the sheet selects, before the app's own, and no inline default.

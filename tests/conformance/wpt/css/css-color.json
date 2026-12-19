@@ -25,8 +25,8 @@
       "expect": { "border-top-color": "rgb(30, 60, 90)" }
     },
     {
-      "name": "light-dark() responds to color-scheme",
-      "css": ".a { color-scheme: dark; color: light-dark(rgb(10, 10, 10), rgb(240, 240, 240)); }",
+      "name": "prefers-color-scheme selects the dark color",
+      "css": ".a { color: rgb(10, 10, 10); } @media (prefers-color-scheme: dark) { .a { color: rgb(240, 240, 240); } }",
       "colorScheme": "dark",
       "tree": { "tag": "div", "classes": ["a"], "key": "target" },
       "inProfile": true,

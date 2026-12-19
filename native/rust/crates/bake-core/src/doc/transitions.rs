@@ -23,7 +23,7 @@ pub(crate) fn find_transition<'a>(
         .filter(|tr| tr.duration > 0.0 && tr.duration + tr.delay > 0.0)
 }
 
-impl Doc {
+impl<H: NativeHostConfig> Doc<H> {
     /// Synchronize CSS `@keyframes` animations and transitions (`opacity`, `background-color`,
     /// `color`, `transform`, `height`) for `node`, holding Frame 0 at `old_computed` whenever a
     /// transition starts or continues so the target value never flashes for a frame.

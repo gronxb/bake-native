@@ -91,7 +91,6 @@ class BakeChart(context: Context) : View(context), BakeFramedView {
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (BackdropCaptureSuppression.isHidden(this)) return
         if (!hasPoints || width <= 0 || height <= 0) return
         val drawing = canvas.save()
         canvas.scale(density, density)
@@ -288,7 +287,6 @@ class BakeSvgView(context: Context) : View(context), BakeFramedView {
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (BackdropCaptureSuppression.isHidden(this)) return
         if (hasVectorFastPath) {
             if (width <= 0 || height <= 0 || vectorVbW <= 0f || vectorVbH <= 0f) return
             val fit = BakeSvgParser.computeViewBoxFitTransform(

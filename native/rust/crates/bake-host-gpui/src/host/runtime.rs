@@ -4,15 +4,16 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::collections::HashMap;
-use std::ffi::{CString, c_void};
+use std::ffi::CString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use bake_core::baked::{BakedError, compute_hbc_identity, load_baked_with_params};
-use bake_core::doc::{CommitStats, Doc, HostCallbacks};
-use bake_jsi::{BakeRuntime, JsiEnvC, JsiValue};
+use bake_core::doc::{CommitStats, Doc};
+use bake_jsi::JsiValue;
+use crate::native_host::GpuiNativeHost;
 
 use crate::a11y::A11yLiveTracker;
 use crate::dev_client::{DevClient, HostFrame, ServerFrame};
@@ -22,14 +23,11 @@ use crate::platform::platform_os_name;
 
 use super::BakeDesktopHost;
 use super::callbacks::{
-    clear_persisted_state, default_screen_group_store_path, dev_platform_name, gpui_cancel_raf, gpui_cancel_timeout,
-    gpui_console_log, gpui_create_custom_view, gpui_create_view, gpui_fetch_cancel,
-    gpui_fetch_start, gpui_invoke_module, gpui_load_chunk, gpui_now_ms, gpui_on_commit,
-    gpui_request_raf, gpui_schedule_timeout, gpui_set_screen_group, gpui_wake_main, read_persisted_screen_group,
+    clear_persisted_state, default_screen_group_store_path, dev_platform_name, read_persisted_screen_group,
 };
 use super::handle::{BundleSource, SharedHostState, WakeSignal};
-use super::text::{
-    gpui_font_metrics, gpui_measure_text, gpui_styled_font_metrics, gpui_styled_measure_text,
+use super::measurement::{
+    gpui_styled_font_metrics, gpui_styled_measure_text,
 };
 
 impl BakeDesktopHost {
@@ -37,11 +35,11 @@ impl BakeDesktopHost {
         if bake_text::TextSystem::installed().is_none() {
             crate::text_measure::install(None);
         }
-        let mut state = Box::new(SharedHostState {
+        let state = Box::new(SharedHostState {
             started_at: Some(Instant::now()),
             ..Default::default()
         });
-        let doc = Self::new_doc(&mut state, width, height, dpr);
+        let doc = Self::new_doc(&state, width, height, dpr);
 
         let platform_cstr = CString::new(platform_os_name()).unwrap();
         Self {
@@ -56,7 +54,6 @@ impl BakeDesktopHost {
             active_screen_params_json: None,
             initial_props_json: None,
             views: HashMap::new(),
-            virtual_lists: HashMap::new(),
             synced_images: HashMap::new(),
             bundle_image_sizes: None,
             decoded_image_notified: HashMap::new(),
@@ -68,8 +65,7 @@ impl BakeDesktopHost {
             sheet_focus: Default::default(),
             focus_report: Default::default(),
             pointer_down: false,
-            a11y_options_open: 0,
-            pointer_over: 0,
+            pointer_over: None,
             touch_action_lock: 0,
             visibility_sent: true,
             pending_host_events: Vec::new(),
@@ -88,21 +84,15 @@ impl BakeDesktopHost {
         }
     }
 
-    /// An empty document whose host callbacks reach `state`.
-    fn new_doc(state: &mut SharedHostState, width: f32, height: f32, dpr: f32) -> Box<Doc> {
-        let host_cb = HostCallbacks {
-            ctx: state as *mut SharedHostState as *mut c_void,
-            create_view: Some(gpui_create_view),
-            create_custom_view: Some(gpui_create_custom_view),
-            measure_text: Some(gpui_measure_text),
-            font_metrics: Some(gpui_font_metrics),
-            ..Default::default()
-        };
-        let mut doc = Doc::new(host_cb, 1 as *mut c_void);
+    fn new_doc(state: &SharedHostState, width: f32, height: f32, dpr: f32) -> Box<super::DesktopDoc> {
+        let mut host = GpuiNativeHost::new();
+        let hooks = super::DesktopFonts::install(state, &mut host);
+        host.attach_desktop(state.host_handle.clone());
+        let mut doc = Doc::new_with_host(host, GpuiNativeHost::ROOT_ID);
+        // SAFETY: the host retains the font context at a stable address across font changes.
+        unsafe { doc.set_hooks(hooks) };
         doc.styled_measure = Some(gpui_styled_measure_text);
         doc.styled_font_metrics = Some(gpui_styled_font_metrics);
-        doc.supports_inline_fragments = true;
-        doc.layout.html_pickers = true;
         doc.viewport_w = width;
         doc.viewport_h = height;
         doc.dpr = dpr;
@@ -195,8 +185,8 @@ impl BakeDesktopHost {
         self.active_screen = None;
         self.active_screen_group = None;
         self.active_screen_params_json = None;
-        self.virtual_lists.clear();
         self.synced_images.clear();
+        self.bundle_image_sizes = None;
         self.decoded_image_notified.clear();
         self.media_cache = SharedMediaCache::default();
         self.text_edits.clear();
@@ -204,8 +194,7 @@ impl BakeDesktopHost {
         self.a11y_tracker = A11yLiveTracker::default();
         self.sheet_focus = Default::default();
         self.pointer_down = false;
-        self.a11y_options_open = 0;
-        self.pointer_over = 0;
+        self.pointer_over = None;
         self.touch_action_lock = 0;
         self.visibility_sent = true;
         self.pending_host_events.clear();
@@ -496,276 +485,13 @@ impl BakeDesktopHost {
         )?;
         self.baked_loaded = true;
         let stats = self.commit_current();
-        self.views_before_hermes = self.state.views_created;
+        self.views_before_hermes = self.views_created();
         Ok(stats)
     }
-
-    /// Cold-start step 2: boot Hermes, evaluate `.hbc`/`.js` bundle, adopt baked views,
-    /// and record `views_created_on_adopt`.
-    pub fn boot_hermes_and_eval(&mut self, bundle_bytes: &[u8], source_url: &str) -> Result<(), String> {
-        self.boot_hermes_with_prelude(None, bundle_bytes, source_url)
-    }
-
-    /// Boot Hermes with an optional small JS prelude evaluated before `bundle_bytes`.
-    pub fn boot_hermes_with_prelude(
-        &mut self,
-        prelude_js: Option<&str>,
-        bundle_bytes: &[u8],
-        source_url: &str,
-    ) -> Result<(), String> {
-        let before = self.state.views_created;
-        self.state.bundle_dir = self.bundle_dir.clone();
-        let wake_target = std::sync::Arc::new(self.state.host_handle.clone());
-        let wake_ctx = std::sync::Arc::as_ptr(&wake_target) as *mut c_void;
-        self.worker_wake_target = Some(wake_target);
-        let state_ptr: *mut SharedHostState = &mut *self.state;
-        let jsi_env = JsiEnvC {
-            ctx: state_ptr as *mut c_void,
-            schedule_timeout: Some(gpui_schedule_timeout),
-            cancel_timeout: Some(gpui_cancel_timeout),
-            request_raf: Some(gpui_request_raf),
-            cancel_raf: Some(gpui_cancel_raf),
-            now_ms: Some(gpui_now_ms),
-            console_log: Some(gpui_console_log),
-            on_commit: Some(gpui_on_commit),
-            fetch_start: Some(gpui_fetch_start),
-            fetch_cancel: Some(gpui_fetch_cancel),
-            invoke_module: Some(gpui_invoke_module),
-            set_screen_group: Some(gpui_set_screen_group),
-            platform_os: self._platform_cstr.as_ptr(),
-            load_chunk: Some(gpui_load_chunk),
-            wake_main: Some(gpui_wake_main),
-            wake_ctx,
-            ..Default::default()
-        };
-        let doc_ptr: *mut Doc = &mut *self.doc;
-        let rt = unsafe {
-            BakeRuntime::new(
-                doc_ptr,
-                &jsi_env,
-                self.doc.viewport_w,
-                self.doc.viewport_h,
-                self.doc.dpr,
-            )
-        };
-        if let Some(ref screen) = self.active_screen {
-            rt.set_screen(Some(screen));
-        }
-        if let Some(ref group) = self.active_screen_group {
-            rt.set_screen_group(Some(group));
-        }
-        if let Some(ref params_json) = self.active_screen_params_json {
-            let parsed = bake_core::screen::parse_screen_params_json(params_json);
-            if !parsed.is_empty() {
-                let val = JsiValue::Object(
-                    parsed
-                        .into_iter()
-                        .map(|(k, v)| (k, JsiValue::String(v)))
-                        .collect(),
-                );
-                rt.set_screen_params(Some(&val));
-            }
-        }
-        if let Some(ref props_json) = self.initial_props_json {
-            let trimmed = props_json.trim();
-            if !trimmed.is_empty() {
-                let escaped = bake_core::prefetch::encode_json_string(trimmed);
-                let script = format!("globalThis.__bakeInitialProps = JSON.parse(\"{escaped}\");");
-                let _ = rt.eval_bundle(script.as_bytes(), "initial_props.js");
-            }
-        }
-        const DESKTOP_BUILTIN_MODULES: &[(&str, &[&str])] = &[
-            ("Platform", &["info", "getOS", "delay"]),
-            ("Clipboard", &["writeText", "readText", "setString", "getString"]),
-            ("Linking", &["canOpenURL", "getInitialURL", "getInitialURLSync", "openURL"]),
-            ("Share", &["share"]),
-            ("BakeDialogs", &["alert", "confirm", "prompt", "showAlert", "pickImages"]),
-            ("HttpStream", &["open", "abort"]),
-            ("Storage", &["set", "setItem", "get", "getItem", "keys"]),
-        ];
-        let mut allowed_modules: Vec<String> = Vec::new();
-        let mut allowed_methods: Vec<(String, Vec<String>)> = Vec::new();
-        for (name, methods) in DESKTOP_BUILTIN_MODULES {
-            allowed_modules.push((*name).to_owned());
-            allowed_methods.push((
-                (*name).to_owned(),
-                methods.iter().map(|m| (*m).to_owned()).collect(),
-            ));
-        }
-        let mut module_constants: Vec<(String, JsiValue)> = Vec::new();
-        for module in self.state.modules.values() {
-            let name = module.name.as_ref().to_owned();
-            let members = module.member_names();
-            if let Some((_, existing)) = allowed_methods.iter_mut().find(|(n, _)| n == &name) {
-                for m in members {
-                    if !existing.contains(&m) {
-                        existing.push(m);
-                    }
-                }
-            } else {
-                allowed_modules.push(name.clone());
-                allowed_methods.push((name.clone(), members));
-            }
-            let consts = module.constants();
-            if !consts.is_empty() {
-                module_constants.push((name, JsiValue::Object(consts)));
-            }
-        }
-        rt.set_global(
-            "__bnAllowedModules",
-            &JsiValue::Array(allowed_modules.into_iter().map(JsiValue::String).collect()),
-        );
-        rt.set_global(
-            "__bnAllowedMethods",
-            &JsiValue::Object(
-                allowed_methods
-                    .into_iter()
-                    .map(|(n, ms)| (n, JsiValue::Array(ms.into_iter().map(JsiValue::String).collect())))
-                    .collect(),
-            ),
-        );
-        if !module_constants.is_empty() {
-            rt.set_global("__bnModuleConstants", &JsiValue::Object(module_constants));
-        }
-        if self.state.module_handler.is_some() {
-            rt.set_global("__bnAllowUnregisteredModules", &JsiValue::Bool(true));
-        }
-        if let Some(pre) = prelude_js {
-            if !pre.trim().is_empty() {
-                rt.eval_bundle(pre.as_bytes(), "prelude.js")?;
-            }
-        }
-        rt.eval_bundle(bundle_bytes, source_url)?;
-        self.runtime = Some(rt);
-        self.flush_due_timers();
-        self.commit_current();
-        self.views_created_on_adopt = self.state.views_created.saturating_sub(before);
-        self.state
-            .prefetch
-            .schedule_grace_cleanup(std::time::Duration::from_secs(3));
-
-        let pending = std::mem::take(&mut self.pending_host_events);
-        let had_pending = !pending.is_empty();
-        if let Some(rt) = &self.runtime {
-            for (name, payload) in pending {
-                rt.dispatch_host_event(&name, &payload);
-            }
-        }
-        if !self.visual_viewport_emitted {
-            self.emit_visual_viewport();
-        }
-        if had_pending {
-            self.commit_current();
-        }
-        Ok(())
-    }
 }
 
+mod hermes;
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bake_core::baked::encode_baked_from_doc;
-    use bake_core::tags::Tag;
-
-    fn sample_baked(label: &str, hbc_identity: u64) -> Vec<u8> {
-        let mut doc = Doc::new(HostCallbacks::default(), 1 as *mut c_void);
-        unsafe {
-            let n = doc.create_node(Tag::Text);
-            doc.set_text(n, label);
-            doc.insert_node(doc.root, n, std::ptr::null_mut());
-            encode_baked_from_doc(&doc, "", 0, hbc_identity, 400.0, 300.0)
-        }
-    }
-
-    fn text_bundle(label: &str) -> Vec<u8> {
-        format!(
-            r#"
-            var tree = __bn.takeHydrationTree();
-            if (tree && tree.children.length === 1) {{
-                __bn.text(tree.children[0].h, {label:?});
-            }} else {{
-                var n = __bn.create({text});
-                __bn.text(n, {label:?});
-                __bn.insert(__bn.root(), n, null);
-            }}
-            __bn.commit();
-            "#,
-            text = Tag::Text as u32
-        )
-        .into_bytes()
-    }
-
-    fn root_texts(host: &BakeDesktopHost) -> Vec<String> {
-        unsafe {
-            (*host.doc.root)
-                .children
-                .iter()
-                .filter_map(|&child| (*child).text.as_deref().map(str::to_owned))
-                .collect()
-        }
-    }
-
-    #[test]
-    fn load_bundle_falls_back_to_js_when_explicit_baked_mismatches_bundle() {
-        let bundle_bytes = text_bundle("Live B");
-        let wrong_id = compute_hbc_identity(&bundle_bytes) ^ 0xff;
-        let stale_baked = sample_baked("Stale A", wrong_id);
-
-        let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
-        host.load_bundle(&BundleSource {
-            bundle_bytes,
-            source_url: "app.js".to_string(),
-            baked_bytes: Some(stale_baked),
-            bundle_dir: None,
-            screen: None,
-            screen_params: None,
-        })
-        .expect("mismatched baked must fall back to JS instead of aborting load_bundle");
-
-        assert!(!host.baked_loaded, "mismatched baked frame must not be loaded");
-        assert_eq!(host.views_before_hermes, 0, "mismatched baked frame must create zero views");
-        assert_eq!(root_texts(&host), vec!["Live B"]);
-    }
-
-    #[test]
-    fn load_bundle_falls_back_to_js_when_explicit_baked_is_corrupt() {
-        let bundle_bytes = text_bundle("Live After Corrupt");
-        let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
-        host.load_bundle(&BundleSource {
-            bundle_bytes,
-            source_url: "app.js".to_string(),
-            baked_bytes: Some(b"not a valid baked snapshot".to_vec()),
-            bundle_dir: None,
-            screen: None,
-            screen_params: None,
-        })
-        .expect("corrupt baked must fall back to JS instead of aborting load_bundle");
-
-        assert!(!host.baked_loaded);
-        assert_eq!(host.views_before_hermes, 0);
-        assert_eq!(root_texts(&host), vec!["Live After Corrupt"]);
-    }
-
-    #[test]
-    fn load_bundle_adopts_when_explicit_baked_matches_bundle() {
-        let bundle_bytes = text_bundle("Matched Screen");
-        let hbc_id = compute_hbc_identity(&bundle_bytes);
-        let matching_baked = sample_baked("Matched Screen", hbc_id);
-
-        let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
-        host.load_bundle(&BundleSource {
-            bundle_bytes,
-            source_url: "app.js".to_string(),
-            baked_bytes: Some(matching_baked),
-            bundle_dir: None,
-            screen: None,
-            screen_params: None,
-        })
-        .expect("matching baked loads and adopts");
-
-        assert!(host.baked_loaded, "matching baked frame should load");
-        assert_eq!(host.views_before_hermes, 1);
-        assert_eq!(host.views_created_on_adopt, 0);
-        assert_eq!(root_texts(&host), vec!["Matched Screen"]);
-    }
-}
+mod regressions;
+#[cfg(test)]
+mod tests;

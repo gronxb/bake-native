@@ -1,0 +1,2 @@
+/* expect: css-display */
+.a { display: grid; display: inline-grid; display: block; display: contents; display: inline; display: inline-block; display: inline-flex; display: list-item; }

@@ -11,6 +11,10 @@
 
 namespace bake::detail {
 
+inline const uint8_t *utf8Bytes(const std::string &value) {
+  return reinterpret_cast<const uint8_t *>(value.data());
+}
+
 // Single-definition NativeState for DOM nodes; out-of-line ~BakeNodeState() in
 // bake_jsi_value.cpp guarantees a single vtable and RTTI typeinfo across all TUs.
 class BakeNodeState final : public facebook::jsi::NativeState {
@@ -42,7 +46,7 @@ facebook::jsi::Value valueToJsi(facebook::jsi::Runtime &rt, const bake_jsi_value
 // Explicit dependency contexts for modular installers. Every JSI host-function
 // lambda captures required fields by value so nothing dangles after install().
 struct DomBindingsContext {
-  bake_doc *doc = nullptr;
+  JsiDocHandle doc{};
   void *env_ctx = nullptr;
   void (*on_commit)(void *, const bake_commit_stats &) = nullptr;
 };
@@ -70,7 +74,7 @@ void installDomBindings(facebook::jsi::Runtime &rt, facebook::jsi::Object &bnObj
 void installHostBridgeBindings(facebook::jsi::Runtime &rt, facebook::jsi::Object &bnObj,
                                HostBridgeContext ctx);
 void installIntl(facebook::jsi::Runtime &rt);
-void installMeasureText(facebook::jsi::Runtime &rt, bake_doc *doc);
+void installMeasureText(facebook::jsi::Runtime &rt, JsiDocHandle doc);
 void installWebGlobals(facebook::jsi::Runtime &rt, WebGlobalsContext ctx);
 void installUrlBindings(facebook::jsi::Runtime &rt, facebook::jsi::Object &bnObj);
 void installWebBootstrap(facebook::jsi::Runtime &rt);

@@ -16,6 +16,7 @@ internal fun BakeViewHost.setA11yImpl(
     label: String,
     value: String,
     testId: String,
+    hint: String = "",
 ) {
     val config = computeA11yViewConfig(
         role = role,
@@ -52,6 +53,7 @@ internal fun BakeViewHost.setA11yImpl(
     view.accessibilityDelegate = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host, info)
+            if (hint.isNotEmpty()) info.hintText = hint
             if (host !is BakeView) restoreOverflowBounds(host, info)
             val update = computeA11yNodeInfoUpdate(
                 config = config,

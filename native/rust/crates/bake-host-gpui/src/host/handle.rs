@@ -12,7 +12,6 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 use bake_core::doc::CommitStats;
-use bake_core::node::Node;
 use bake_jsi::JsiValue;
 use gpui::{SharedString, WindowTextSystem};
 
@@ -29,8 +28,8 @@ pub struct PendingTimer {
 }
 
 pub(super) enum ImageEvent {
-    Load { node: *mut Node, w: f32, h: f32 },
-    Error { node: *mut Node, msg: String },
+    Load { id: u64, src: String, w: f32, h: f32 },
+    Error { id: u64, src: String, msg: String },
 }
 
 /// Outcome returned by a custom [`DesktopModuleHandler`] for a `native.<Module>.<method>(...)` call.
@@ -72,6 +71,7 @@ pub(crate) enum HostCommand {
         error: Option<String>,
     },
     ImageDecoded {
+        epoch: u32,
         src: String,
         result: Result<(f32, f32), String>,
     },
@@ -236,7 +236,7 @@ impl DesktopHostHandle {
 
     pub(crate) fn notify_image_decoded(&self, src: String, result: Result<(f32, f32), String>) {
         if let Ok(tx) = self.tx.lock() {
-            let _ = tx.send(HostCommand::ImageDecoded { src, result });
+            let _ = tx.send(HostCommand::ImageDecoded { epoch: self.epoch, src, result });
             self.pending.store(true, Ordering::Release);
         }
     }
@@ -399,8 +399,6 @@ pub type DesktopModuleHandler =
     Arc<dyn Fn(u32, &str, &str, &[JsiValue], &DesktopHostHandle) -> DesktopModuleResult + Send + Sync>;
 
 pub(super) struct SharedHostState {
-    pub(super) views_created: u32,
-    pub(super) next_view_id: usize,
     pub(super) logs: Vec<(i32, String)>,
     pub(super) timers: Vec<PendingTimer>,
     pub(super) rafs: Vec<u32>,
@@ -445,8 +443,6 @@ impl Default for SharedHostState {
             subscription: false,
         };
         Self {
-            views_created: 0,
-            next_view_id: 0,
             logs: Vec::new(),
             timers: Vec::new(),
             rafs: Vec::new(),

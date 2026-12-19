@@ -1,2 +1,5 @@
 /* expect: css-font-face-format */
+/* target: android */
 @font-face { font-family: Brand; src: url(brand.woff) format("woff"); }
+@font-face { font-family: Brand; src: url(brand.woff2) format("woff2"); }
+@font-face { font-family: Brand; src: local("Brand Regular"), url(brand.ttf) format("truetype"); }

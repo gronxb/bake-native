@@ -66,8 +66,9 @@ impl HeightIndex {
         Self {
             default_height: dh,
             count,
-            deltas: vec![0.0; count],
-            bit: vec![0.0; count + 1],
+            // Fixed-size lists need no per-row storage.
+            deltas: Vec::new(),
+            bit: Vec::new(),
         }
     }
 
@@ -84,7 +85,7 @@ impl HeightIndex {
 
     pub fn prefix_sum(&self, end: usize) -> f32 {
         let clamped = end.min(self.count);
-        let mut idx = clamped;
+        let mut idx = if self.deltas.is_empty() { 0 } else { clamped };
         let mut sum = 0.0_f64;
         while idx > 0 {
             sum += self.bit[idx] as f64;
@@ -109,6 +110,10 @@ impl HeightIndex {
         if diff.abs() <= 0.5 {
             return None;
         }
+        if self.deltas.is_empty() {
+            self.deltas.resize(self.count, 0.0);
+            self.bit.resize(self.count + 1, 0.0);
+        }
         self.deltas[row] = next_h - self.default_height;
         self.bit_add(row + 1, diff);
         Some(diff)
@@ -120,40 +125,23 @@ impl HeightIndex {
         if delta == 0 || self.count == 0 {
             return;
         }
-        let next_count = self.count + delta;
-        let mut next_deltas = vec![0.0; next_count];
-        for (i, &d) in self.deltas.iter().enumerate() {
-            next_deltas[i + delta] = d;
+        self.count += delta;
+        if !self.deltas.is_empty() {
+            self.deltas.splice(..0, std::iter::repeat_n(0.0, delta));
+            self.rebuild_bit();
         }
-        self.count = next_count;
-        self.deltas = next_deltas;
-        self.rebuild_bit();
     }
 
     /// Resize item count / default height. Preserves existing measured heights when `dynamic`
     /// and `default_height` are unchanged.
     pub fn resize(&mut self, new_count: usize, new_default_height: f32, dynamic: bool) {
         let dh = new_default_height.max(1.0);
-        if !dynamic || (dh - self.default_height).abs() > 0.01 {
+        if !dynamic || new_count == 0 || (dh - self.default_height).abs() > 0.01 {
             *self = Self::new(new_count, dh);
-            return;
-        }
-        if new_count == self.count {
-            return;
-        }
-        if new_count < self.count {
-            self.deltas.truncate(new_count);
+        } else if self.count != new_count {
             self.count = new_count;
-            self.rebuild_bit();
-        } else {
-            let old = self.count;
-            self.deltas.resize(new_count, 0.0);
-            self.count = new_count;
-            // Extend Fenwick tree for newly appended zero-delta entries without full rebuild
-            // when possible; rebuild is O(N) and exact even when existing deltas are non-zero.
-            if old == 0 {
-                self.bit.resize(new_count + 1, 0.0);
-            } else {
+            if !self.deltas.is_empty() {
+                self.deltas.resize(new_count, 0.0);
                 self.rebuild_bit();
             }
         }
@@ -667,6 +655,7 @@ mod tests {
     #[test]
     fn height_index_prefix_sum_update_and_lookup() {
         let mut hi = HeightIndex::new(5, 50.0);
+        assert!(hi.deltas.is_empty() && hi.bit.is_empty());
         assert_eq!(hi.total_height(), 250.0);
         assert_eq!(hi.prefix_sum(3), 150.0);
         assert_eq!(hi.row_at_offset(0.0), 0);
@@ -694,6 +683,12 @@ mod tests {
         assert_eq!(hi.row_height(1), 120.0);
         assert_eq!(hi.row_height(3), 30.0);
         assert_eq!(hi.row_height(6), 50.0);
+
+        hi.resize(0, 50., true);
+        hi.resize(5, 50., true);
+        assert_eq!(hi.total_height(), 250.);
+        assert_eq!(hi.set_measured(4, 60.), Some(10.));
+        assert_eq!(hi.total_height(), 260.);
     }
 
     #[test]
@@ -807,15 +802,7 @@ mod tests {
 
     #[test]
     fn item_count_zero_unbinds_all_slots_and_scroll_boundary_reports_unmoved() {
-        let mut cfg = GpuiListConfig {
-            item_count: 5,
-            item_height: 50.0,
-            horizontal: false,
-            dynamic_height: false,
-            sticky_to_bottom: false,
-            align_to_end: false,
-            inverted: false,
-        };
+        let mut cfg = GpuiListConfig::from_node_fields(5, 50., false, 0);
         let mut vl = GpuiVirtualListState::new_with_config(cfg, 4);
         let (moved_top, _) = vl.scroll_by_checked(-50.0, 200.0);
         assert!(!moved_top, "already at top boundary");

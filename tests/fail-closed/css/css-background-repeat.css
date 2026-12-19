@@ -1,2 +1,2 @@
 /* expect: css-background-repeat */
-.a { background-image: url(a.png); background-repeat: space; }
+.a { background-image: linear-gradient(red, blue); background-repeat: space; }

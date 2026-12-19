@@ -132,6 +132,11 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
         }
     }
 
+    internal fun releaseCallbacks() {
+        setLoadHandlers(null, null)
+        onNaturalSize = null
+    }
+
     fun setLoadHandlers(onLoad: (() -> Unit)?, onError: ((String) -> Unit)?) {
         onLoadListener = onLoad
         onErrorListener = onError
@@ -198,7 +203,6 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (BackdropCaptureSuppression.isHidden(this)) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return

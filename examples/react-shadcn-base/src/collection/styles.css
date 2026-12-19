@@ -1,4 +1,7 @@
 /* Additional utilities for registry controls that use browser APIs. */
 @import "../index.css";
+@import "tailwindcss/preflight.css" layer(base);
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 @source "./";
 @source "../components/ui";

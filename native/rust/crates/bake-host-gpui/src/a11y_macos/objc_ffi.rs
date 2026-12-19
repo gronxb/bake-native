@@ -129,9 +129,6 @@ pub(super) struct AxElementData {
     pub scrolls_y: bool,
     /// A text field's text and selection, for AppKit's text attributes.
     pub text_field: Option<AxTextField>,
-    /// A native select: a pop-up button whose options a press shows, and whose value is chosen
-    /// from them, never typed.
-    pub select: bool,
     pub children: Vec<usize>,
     pub host_handle: DesktopHostHandle,
 }

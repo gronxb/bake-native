@@ -8,242 +8,24 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::{c_char, c_int, c_void, CStr};
+#[path = "bake_headless/env.rs"]
+mod env;
+#[path = "bake_headless/host.rs"]
+mod host;
+
+use env::HeadlessEnv;
+use host::HeadlessHost;
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
 use bake_core::baked::{compute_hbc_identity, load_baked_with_params};
-use bake_core::doc::{Doc, HostCallbacks};
+use bake_core::doc::Doc;
 use bake_core::node::Node;
 use bake_core::screen::{
     build_frame_params, filter_screen_params, params_to_json, parse_screen_params_json, resolve_screen,
 };
-use bake_core::style::{AppliedImageSpec, AppliedTextMeta};
-use bake_jsi::{BakeRuntime, JsiEnvC, JsiValue};
-
-#[derive(Default)]
-struct TraceRecord {
-    name: &'static str,
-    cat: &'static str,
-    ph: &'static str,
-    ts_us: u64,
-    dur_us: Option<u64>,
-    tid: u32,
-    args_json: Option<String>,
-}
-
-#[derive(Default)]
-struct HeadlessEnv {
-    views_created: u32,
-    next_id: usize,
-    logs: Vec<String>,
-    timers: Vec<(u32, f64)>,
-    saved_group: Option<String>,
-    recording_frame0: bool,
-    frame0_images: Vec<String>,
-    frame0_texts: Vec<String>,
-    bundle_dir: Option<std::path::PathBuf>,
-    chunks_loaded: Vec<String>,
-    origin: Option<Instant>,
-    trace_events: Vec<TraceRecord>,
-}
-
-impl HeadlessEnv {
-    fn now_us(&self) -> u64 {
-        self.origin
-            .map(|o| o.elapsed().as_micros() as u64)
-            .unwrap_or(0)
-    }
-
-    fn record_instant(&mut self, name: &'static str, cat: &'static str, tid: u32, args_json: Option<String>) {
-        let ts_us = self.now_us();
-        self.trace_events.push(TraceRecord {
-            name,
-            cat,
-            ph: "i",
-            ts_us,
-            dur_us: None,
-            tid,
-            args_json,
-        });
-    }
-
-    fn record_span(
-        &mut self,
-        name: &'static str,
-        cat: &'static str,
-        tid: u32,
-        start_us: u64,
-        dur_us: u64,
-        args_json: Option<String>,
-    ) {
-        self.trace_events.push(TraceRecord {
-            name,
-            cat,
-            ph: "X",
-            ts_us: start_us,
-            dur_us: Some(dur_us),
-            tid,
-            args_json,
-        });
-    }
-}
-
-unsafe extern "C" fn h_create(ctx: *mut c_void, _vk: u32) -> *mut c_void {
-    let e = &mut *(ctx as *mut HeadlessEnv);
-    e.views_created += 1;
-    e.next_id += 1;
-    e.next_id as *mut c_void
-}
-
-unsafe extern "C" fn h_create_custom(ctx: *mut c_void, _vk: u32, _tid: u32) -> *mut c_void {
-    h_create(ctx, _vk)
-}
-
-unsafe extern "C" fn h_set_text(
-    ctx: *mut c_void,
-    _view: *mut c_void,
-    utf8: *const u8,
-    len: usize,
-    _meta: *const AppliedTextMeta,
-) {
-    let e = &mut *(ctx as *mut HeadlessEnv);
-    if !e.recording_frame0 || utf8.is_null() || len == 0 {
-        return;
-    }
-    if let Ok(s) = std::str::from_utf8(std::slice::from_raw_parts(utf8, len)) {
-        if !s.is_empty() {
-            e.frame0_texts.push(s.to_string());
-        }
-    }
-}
-
-unsafe extern "C" fn h_set_image(
-    ctx: *mut c_void,
-    _view: *mut c_void,
-    src_utf8: *const u8,
-    src_len: usize,
-    _spec: *const AppliedImageSpec,
-) {
-    let e = &mut *(ctx as *mut HeadlessEnv);
-    if !e.recording_frame0 || src_utf8.is_null() || src_len == 0 {
-        return;
-    }
-    if let Ok(s) = std::str::from_utf8(std::slice::from_raw_parts(src_utf8, src_len)) {
-        if !s.is_empty() {
-            e.frame0_images.push(s.to_string());
-        }
-    }
-}
-
-unsafe extern "C" fn j_log(ctx: *mut c_void, _lvl: c_int, msg: *const c_char) {
-    let e = &mut *(ctx as *mut HeadlessEnv);
-    e.logs.push(CStr::from_ptr(msg).to_string_lossy().into_owned());
-}
-
-unsafe extern "C" fn j_timer(ctx: *mut c_void, id: u32, delay: f64, _rep: u8) {
-    let e = &mut *(ctx as *mut HeadlessEnv);
-    e.timers.push((id, delay));
-}
-
-unsafe extern "C" fn j_cancel_timer(ctx: *mut c_void, id: u32) {
-    let e = &mut *(ctx as *mut HeadlessEnv);
-    e.timers.retain(|(tid, _)| *tid != id);
-}
-
-unsafe extern "C" fn j_set_screen_group(ctx: *mut c_void, group: *const c_char) {
-    let e = &mut *(ctx as *mut HeadlessEnv);
-    if group.is_null() {
-        e.saved_group = None;
-    } else {
-        let s = CStr::from_ptr(group).to_string_lossy().into_owned();
-        e.saved_group = if s.is_empty() { None } else { Some(s) };
-    }
-}
-
-unsafe extern "C" fn j_release_chunk_box(_release_ctx: *mut c_void, ptr: *const u8, len: usize) {
-    if !ptr.is_null() && len > 0 {
-        let _ = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr as *mut u8, len));
-    }
-}
-
-unsafe extern "C" fn j_load_chunk(
-    ctx: *mut c_void,
-    chunk_id: *const c_char,
-    out_ptr: *mut *const u8,
-    out_len: *mut usize,
-    out_release: *mut Option<unsafe extern "C" fn(release_ctx: *mut c_void, ptr: *const u8, len: usize)>,
-    out_release_ctx: *mut *mut c_void,
-    err_buf: *mut c_char,
-    err_cap: usize,
-) -> c_int {
-    let write_err = |msg: &str| {
-        if !err_buf.is_null() && err_cap > 1 {
-            let bytes = msg.as_bytes();
-            let n = bytes.len().min(err_cap - 1);
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), err_buf as *mut u8, n);
-            *err_buf.add(n) = 0;
-        }
-    };
-    if ctx.is_null() || chunk_id.is_null() {
-        write_err("null ctx or chunk_id");
-        return -1;
-    }
-    let e = &mut *(ctx as *mut HeadlessEnv);
-    let Some(ref dir) = e.bundle_dir else {
-        write_err("bundle directory unavailable");
-        return -1;
-    };
-    let rel = CStr::from_ptr(chunk_id).to_string_lossy();
-    let candidate = dir.join(rel.as_ref());
-    let path = if candidate.is_file() {
-        candidate
-    } else if rel.ends_with(".hbc") {
-        let js_fallback = dir.join(format!("{}.js", &rel[..rel.len() - 4]));
-        if js_fallback.is_file() {
-            js_fallback
-        } else {
-            write_err(&format!("chunk not found: {}", rel));
-            return -1;
-        }
-    } else {
-        write_err(&format!("chunk not found: {}", rel));
-        return -1;
-    };
-    let t_chunk_start = e.now_us();
-    match fs::read(&path) {
-        Ok(bytes) if !bytes.is_empty() => {
-            let chunk_name = rel.into_owned();
-            let boxed: Box<[u8]> = bytes.into_boxed_slice();
-            let len = boxed.len();
-            let dur_us = e.now_us().saturating_sub(t_chunk_start);
-            e.record_span(
-                "qrl_chunk_load",
-                "chunk",
-                2,
-                t_chunk_start,
-                dur_us,
-                Some(format!("{{\"chunk\":{},\"bytes\":{}}}", json_opt_str(Some(&chunk_name)), len)),
-            );
-            e.chunks_loaded.push(chunk_name);
-            let raw = Box::into_raw(boxed) as *mut u8;
-            *out_ptr = raw as *const u8;
-            *out_len = len;
-            *out_release = Some(j_release_chunk_box);
-            *out_release_ctx = std::ptr::null_mut();
-            1
-        }
-        Ok(_) => {
-            write_err(&format!("empty chunk: {}", rel));
-            -1
-        }
-        Err(err) => {
-            write_err(&format!("failed to read chunk {}: {}", rel, err));
-            -1
-        }
-    }
-}
+use bake_jsi::{BakeRuntime, JsiValue};
 
 fn json_opt_str(v: Option<&str>) -> String {
     match v {
@@ -274,32 +56,6 @@ fn json_str_array(items: &[String]) -> String {
             out.push(',');
         }
         out.push_str(&json_opt_str(Some(s.as_str())));
-    }
-    out.push(']');
-    out
-}
-
-fn json_trace_events(events: &[TraceRecord]) -> String {
-    let mut out = String::from("[");
-    for (idx, ev) in events.iter().enumerate() {
-        if idx > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "{{\"name\":{},\"cat\":{},\"ph\":{},\"tsUs\":{},\"tid\":{}",
-            json_opt_str(Some(ev.name)),
-            json_opt_str(Some(ev.cat)),
-            json_opt_str(Some(ev.ph)),
-            ev.ts_us,
-            ev.tid
-        ));
-        if let Some(dur) = ev.dur_us {
-            out.push_str(&format!(",\"durUs\":{}", dur));
-        }
-        if let Some(ref args) = ev.args_json {
-            out.push_str(&format!(",\"args\":{}", args));
-        }
-        out.push('}');
     }
     out.push(']');
     out
@@ -446,34 +202,9 @@ fn main() {
         .unwrap_or_default();
 
     let origin = Instant::now();
-    let mut env = HeadlessEnv {
-        recording_frame0: true,
-        bundle_dir: bundle_dir.map(|p| p.to_path_buf()),
-        origin: Some(origin),
-        ..Default::default()
-    };
+    let mut env = HeadlessEnv::new(bundle_dir, origin);
     env.record_instant("process_start", "lifecycle", 1, None);
-    let env_ptr = &mut env as *mut HeadlessEnv as *mut c_void;
-    let host = HostCallbacks {
-        ctx: env_ptr,
-        create_view: Some(h_create),
-        create_custom_view: Some(h_create_custom),
-        set_text: Some(h_set_text),
-        set_image: Some(h_set_image),
-        ..Default::default()
-    };
-    let jsi_env = JsiEnvC {
-        ctx: env_ptr,
-        console_log: Some(j_log),
-        schedule_timeout: Some(j_timer),
-        cancel_timeout: Some(j_cancel_timer),
-        set_screen_group: Some(j_set_screen_group),
-        platform_os: c"macos".as_ptr(),
-        load_chunk: Some(j_load_chunk),
-        ..Default::default()
-    };
-
-    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let mut doc = Doc::new_with_host(HeadlessHost::new(), HeadlessHost::ROOT);
     let mut baked_loaded = false;
     let mut resolved_screen: Option<String> = explicit_screen.clone();
     let mut resolved_group: Option<String> = saved_group_arg.clone();
@@ -526,7 +257,7 @@ fn main() {
                         unsafe { doc.commit(width, height) };
                         baked_commit_ms = t_baked.elapsed().as_secs_f64() * 1000.0;
                         let dur_us = env.now_us().saturating_sub(t_baked_us);
-                        let views0 = env.views_created;
+                        let views0 = doc.host.views_created;
                         env.record_span(
                             "snapshot_decode_commit",
                             "baked",
@@ -559,12 +290,11 @@ fn main() {
         }
     }
 
-    env.recording_frame0 = false;
-    let views_before_hermes = env.views_created;
-    let doc_ptr: *mut Doc = &mut *doc;
+    let views_before_hermes = doc.host.finish_frame0();
     let t_hermes = Instant::now();
     let t_hermes_us = env.now_us();
-    let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, width, height, 2.0) };
+    let jsi_env = env.callbacks();
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &jsi_env, width, height, 2.0) };
     let hermes_init_ms = t_hermes.elapsed().as_secs_f64() * 1000.0;
     let hermes_dur_us = env.now_us().saturating_sub(t_hermes_us);
     env.record_span("hermes_init", "hermes", 2, t_hermes_us, hermes_dur_us, None);
@@ -624,7 +354,7 @@ fn main() {
     let stats = unsafe { doc.commit(width, height) };
     let post_commit_ms = t_commit.elapsed().as_secs_f64() * 1000.0;
     let post_commit_dur_us = env.now_us().saturating_sub(t_commit_us);
-    let views_created_on_adopt = env.views_created.saturating_sub(views_before_hermes);
+    let views_created_on_adopt = doc.host.views_created.saturating_sub(views_before_hermes);
     let js_ready_ms = hermes_init_ms + eval_bundle_ms + post_commit_ms;
     let chunks_loaded_on_boot = env.chunks_loaded.len();
     env.record_span(
@@ -649,7 +379,7 @@ fn main() {
     let mut views_created_on_idle_adopt = 0u32;
     let mut post_idle_texts: Vec<String> = Vec::new();
     if advance_ms > 0.0 {
-        let views_before_idle = env.views_created;
+        let views_before_idle = doc.host.views_created;
         let t_idle = Instant::now();
         let t_idle_us = env.now_us();
         for _ in 0..16 {
@@ -672,7 +402,7 @@ fn main() {
         unsafe { doc.commit(width, height) };
         idle_wake_ms = t_idle.elapsed().as_secs_f64() * 1000.0;
         let idle_dur_us = env.now_us().saturating_sub(t_idle_us);
-        views_created_on_idle_adopt = env.views_created.saturating_sub(views_before_idle);
+        views_created_on_idle_adopt = doc.host.views_created.saturating_sub(views_before_idle);
         let chunks_after_idle = env.chunks_loaded.len();
         env.record_span(
             "idle_wake",
@@ -785,8 +515,8 @@ fn main() {
         json_opt_str(resolved_screen.as_deref()),
         json_opt_str(resolved_group.as_deref()),
         json_opt_str(env.saved_group.as_deref()),
-        json_str_array(&env.frame0_images),
-        json_str_array(&env.frame0_texts),
+        json_str_array(&doc.host.frame0_images),
+        json_str_array(&doc.host.frame0_texts),
         bundle_bytes.len(),
         baked_commit_ms,
         hermes_init_ms,
@@ -804,7 +534,7 @@ fn main() {
         chunks_loaded_after_tap,
         pending_timers_after_tap,
         json_str_array(&env.chunks_loaded),
-        json_trace_events(&env.trace_events)
+        env.trace_json()
     );
 
     drop(rt);

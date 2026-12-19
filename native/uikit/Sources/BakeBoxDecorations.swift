@@ -5,56 +5,6 @@ import UIKit
 /// A subview that draws part of its superview's own background: not one of the core's children.
 protocol BakeDecorationView: UIView {}
 
-func bakeDrawBackgroundImage(
-  _ decoded: BakeDecodedImage,
-  spec: bake_bg_image_spec,
-  in ctx: CGContext,
-  bounds: CGRect,
-  borderInsets: UIEdgeInsets = .zero
-) {
-  guard let layout = BakeViewBackgroundImageLayout.compute(
-    spec: spec,
-    naturalSize: decoded.naturalSize,
-    bounds: bounds,
-    borderInsets: BakeViewEdgeInsets(borderInsets)
-  ) else { return }
-
-  ctx.saveGState()
-  ctx.clip(to: bounds)
-  for tileRect in layout.tileRects() {
-    decoded.image.draw(in: tileRect)
-  }
-  ctx.restoreGState()
-}
-
-func bakeBgOriginInsets(_ visual: bake_applied_visual?) -> UIEdgeInsets {
-  guard let visual, !bakeIsOuterRing(visual) else { return .zero }
-  return bakeBorderInsets(visual)
-}
-
-@MainActor
-final class BakeBgImageLayerView: UIView, BakeDecorationView {
-  var decoded: BakeDecodedImage?
-  var spec = bake_bg_image_spec()
-  var borderInsets: UIEdgeInsets = .zero
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    isOpaque = false
-    backgroundColor = .clear
-    isUserInteractionEnabled = false
-    clipsToBounds = true
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
-
-  override func draw(_ rect: CGRect) {
-    guard let decoded, let ctx = UIGraphicsGetCurrentContext(), bounds.width > 0, bounds.height > 0 else { return }
-    bakeDrawBackgroundImage(decoded, spec: spec, in: ctx, bounds: bounds, borderInsets: borderInsets)
-  }
-}
-
 /// The border width of each side (`border_widths`: top, right, bottom, left).
 func bakeBorderInsets(_ visual: bake_applied_visual) -> UIEdgeInsets {
   bakeBorderEdgeInsets(visual).uiEdgeInsets
@@ -118,8 +68,35 @@ final class BakeBorderRing: UIView, BakeDecorationView {
 /// BakeNative decoration layers driven directly by `bake-core` commits and motion ticks.
 @MainActor
 let bakeDisabledLayerActions: [String: CAAction] = Dictionary(
-  uniqueKeysWithValues: BakeBackdropBlurLogic.disabledLayerActionKeys.map { ($0, NSNull()) }
+  uniqueKeysWithValues: BakeDecorationLogic.disabledLayerActionKeys.map { ($0, NSNull()) }
 )
+
+@MainActor
+func bakeGradientLayer(
+  for visual: bake_applied_visual, on view: UIView, reusing layer: CAGradientLayer?, z: CGFloat
+) -> CAGradientLayer? {
+  let gradient = visual.gradient
+  let count = min(Int(gradient.stop_count), 4)
+  guard count > 1 else {
+    layer?.removeFromSuperlayer()
+    return nil
+  }
+  let result = layer ?? CAGradientLayer()
+  if layer == nil {
+    result.actions = bakeDisabledLayerActions
+    result.zPosition = z
+    view.layer.insertSublayer(result, at: 0)
+  }
+  let colors = gradient.colors
+  let stops = gradient.stops
+  result.colors = [colors.0, colors.1, colors.2, colors.3].prefix(count).map { bakeColor($0).cgColor }
+  result.locations = [stops.0, stops.1, stops.2, stops.3].prefix(count).map { NSNumber(value: $0) }
+  let points = bakeGradientPoints(angleDeg: gradient.angle_deg)
+  result.startPoint = points.start
+  result.endPoint = points.end
+  result.isHidden = false
+  return result
+}
 
 /// Syncs or removes `view`'s outside ring layer (`border_is_ring`). Returns `true` when an outside
 /// ring is active (so callers do not also draw an inset `CALayer` border).
@@ -152,12 +129,10 @@ func bakeSyncOuterRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
 }
 
 /// Updates the geometry, transform, opacity and host superlayer of `view`'s superlayer-hosted
-/// decorations (`effectsHostLayer`, `backdropBlurLayer`, `outerRingLayer`).
+/// decorations (`effectsHostLayer`, `outerRingLayer`).
 @MainActor
 func bakeLayoutOuterRing(of view: UIView) {
   bakeLayoutEffectsHostLayer(of: view)
-  bakeLayoutBackdropBlurLayer(of: view)
-  bakeLayoutMaskLayer(of: view)
   guard let state = bakeAuxState(for: view, create: false),
         let shape = state.outerRingLayer,
         let visual = state.outerRingVisual
@@ -214,110 +189,12 @@ func bakeDetachOuterRing(of view: UIView) {
     shape.removeFromSuperlayer()
   }
   state.effectsHostLayer?.removeFromSuperlayer()
-  state.backdropBlurLayer?.removeFromSuperlayer()
-}
-
-@MainActor
-func bakeSetBackdropBlurRadius(_ radiusPt: CGFloat, on view: UIView) {
-  let clamped = radiusPt.isFinite && radiusPt > 0 ? radiusPt : 0
-  if clamped <= 0 {
-    if let state = bakeAuxState(for: view, create: false) {
-      state.backdropBlurRadius = 0
-      state.backdropBlurLayer?.removeFromSuperlayer()
-      state.backdropBlurLayer = nil
-    }
-    return
-  }
-  if let state = bakeAuxState(for: view, create: true) {
-    state.backdropBlurRadius = clamped
-  }
-}
-
-@MainActor
-func bakeBackdropBlurRadius(of view: UIView) -> CGFloat {
-  bakeAuxState(for: view, create: false)?.backdropBlurRadius ?? 0
-}
-
-@MainActor
-func bakeBackdropBlurLayer(of view: UIView, create: Bool) -> CALayer? {
-  guard let state = bakeAuxState(for: view, create: create) else { return nil }
-  if let existing = state.backdropBlurLayer {
-    return existing
-  }
-  guard create else { return nil }
-  let layer = CALayer()
-  layer.actions = bakeDisabledLayerActions
-  state.backdropBlurLayer = layer
-  return layer
-}
-
-@MainActor
-func bakeLayoutBackdropBlurLayer(of view: UIView) {
-  guard let state = bakeAuxState(for: view, create: false),
-        let blurLayer = state.backdropBlurLayer
-  else { return }
-  let resolved = BakeBackdropBlurLogic.resolveLayerSync(
-    .init(
-      boundsSize: view.layer.bounds.size,
-      anchorPoint: view.layer.anchorPoint,
-      position: view.layer.position,
-      zPosition: view.layer.zPosition,
-      opacity: view.layer.opacity,
-      cornerRadius: view.layer.cornerRadius,
-      isHidden: view.isHidden,
-      hasSuperview: view.superview != nil
-    )
-  )
-  CATransaction.begin()
-  CATransaction.setDisableActions(true)
-  if resolved.shouldAttachToSuperlayer, let parent = view.superview {
-    let needsReinsert: Bool
-    if blurLayer.superlayer !== parent.layer {
-      needsReinsert = true
-    } else if let sublayers = parent.layer.sublayers,
-              let blurIdx = sublayers.firstIndex(of: blurLayer),
-              let viewIdx = sublayers.firstIndex(of: view.layer)
-    {
-      needsReinsert = blurIdx > viewIdx
-    } else {
-      needsReinsert = false
-    }
-    if needsReinsert {
-      blurLayer.removeFromSuperlayer()
-      parent.layer.insertSublayer(blurLayer, below: view.layer)
-    }
-    blurLayer.anchorPoint = resolved.anchorPoint
-    blurLayer.bounds = resolved.bounds
-    blurLayer.position = resolved.position
-    blurLayer.transform = view.layer.transform
-    blurLayer.zPosition = resolved.zPosition
-    blurLayer.opacity = resolved.opacity
-    blurLayer.cornerRadius = resolved.cornerRadius
-    blurLayer.cornerCurve = view.layer.cornerCurve
-    blurLayer.masksToBounds = resolved.masksToBounds
-    blurLayer.isHidden = resolved.isHidden
-  } else {
-    blurLayer.removeFromSuperlayer()
-  }
-  CATransaction.commit()
 }
 
 @MainActor
 func bakeHasSuperlayerDecorations(_ view: UIView) -> Bool {
   guard let state = bakeAuxState(for: view, create: false) else { return false }
-  return BakeBackdropBlurLogic.needsSuperlayerDecorationSync(
-    isOuterRing: false,
-    hasOuterRingLayer: state.outerRingLayer != nil,
-    hasEffectsHostLayer: state.effectsHostLayer != nil,
-    hasBackdropBlurLayer: state.backdropBlurLayer != nil
-  )
-}
-
-@MainActor
-func bakeClearBackdropBlurLayer(of view: UIView) {
-  guard let state = bakeAuxState(for: view, create: false) else { return }
-  state.backdropBlurLayer?.removeFromSuperlayer()
-  state.backdropBlurLayer = nil
+  return state.outerRingLayer != nil || state.effectsHostLayer != nil
 }
 
 @MainActor
@@ -326,102 +203,7 @@ func bakeAuxSuperlayerDecorations(of view: UIView) -> [CALayer] {
   var out: [CALayer] = []
   if let l = state.effectsHostLayer { out.append(l) }
   if let l = state.outerRingLayer, l.superlayer !== view.layer { out.append(l) }
-  if let l = state.backdropBlurLayer { out.append(l) }
   return out
-}
-
-/// Syncs a superlayer-hosted effects bitmap behind a clipping (`clipsToBounds == true`) view so
-/// outer `box-shadow` / `outline` paint unclipped while children stay clipped to `view.bounds`.
-@MainActor
-func bakeLayoutEffectsHostLayer(of view: UIView) {
-  guard let state = bakeAuxState(for: view, create: false),
-        let host = state.effectsHostLayer,
-        let img = state.effectsImageLayer
-  else { return }
-  CATransaction.begin()
-  CATransaction.setDisableActions(true)
-  if let parent = view.superview {
-    if host.superlayer !== parent.layer {
-      host.removeFromSuperlayer()
-      parent.layer.insertSublayer(host, below: view.layer)
-    }
-    host.anchorPoint = view.layer.anchorPoint
-    host.bounds = CGRect(origin: .zero, size: view.layer.bounds.size)
-    host.position = view.layer.position
-    host.transform = view.layer.transform
-    host.zPosition = view.layer.zPosition
-    host.opacity = view.layer.opacity
-    host.isHidden = view.isHidden
-    img.frame = state.effectsHostRect
-  } else {
-    host.removeFromSuperlayer()
-  }
-  CATransaction.commit()
-}
-
-/// Hosts a premultiplied CSS paint-effects bitmap on `view.superview.layer` behind `view.layer`
-/// so outer shadows/rings/outlines render unclipped for clipping containers (`BakeView` with
-/// `overflow: hidden` and `BakeScrollView`).
-@MainActor
-@discardableResult
-func bakeApplySuperlayerEffectsBitmap(
-  to view: UIView,
-  padLeft: CGFloat,
-  padTop: CGFloat,
-  widthPx: Int,
-  heightPx: Int,
-  rgba: UnsafePointer<UInt8>,
-  rgbaLen: Int,
-  scale: CGFloat
-) -> Bool {
-  guard let cgImage = makeBakePremulCGImage(widthPx: widthPx, heightPx: heightPx, rgba: rgba, rgbaLen: rgbaLen),
-        let state = bakeAuxState(for: view, create: true)
-  else { return false }
-  let hostLayer = state.effectsHostLayer ?? {
-    let l = CALayer()
-    l.actions = bakeDisabledLayerActions
-    l.masksToBounds = false
-    l.opacity = view.layer.opacity
-    state.effectsHostLayer = l
-    return l
-  }()
-  let imgLayer = state.effectsImageLayer ?? {
-    let l = CALayer()
-    l.actions = bakeDisabledLayerActions
-    l.contentsGravity = .resize
-    l.magnificationFilter = .nearest
-    l.minificationFilter = .nearest
-    hostLayer.addSublayer(l)
-    state.effectsImageLayer = l
-    return l
-  }()
-  let s = max(1, scale)
-  CATransaction.begin()
-  CATransaction.setDisableActions(true)
-  imgLayer.contents = cgImage
-  imgLayer.contentsScale = s
-  CATransaction.commit()
-  state.effectsHostRect = CGRect(
-    x: -padLeft,
-    y: -padTop,
-    width: CGFloat(widthPx) / s,
-    height: CGFloat(heightPx) / s
-  )
-  bakeLayoutEffectsHostLayer(of: view)
-  return true
-}
-
-/// Removes a superlayer-hosted CSS paint-effects bitmap from `view`, returning whether one existed.
-@MainActor
-@discardableResult
-func bakeClearSuperlayerEffectsBitmap(of view: UIView) -> Bool {
-  guard let state = bakeAuxState(for: view, create: false), state.effectsHostLayer != nil else {
-    return false
-  }
-  state.effectsHostLayer?.removeFromSuperlayer()
-  state.effectsHostLayer = nil
-  state.effectsImageLayer = nil
-  return true
 }
 
 /// Shows or removes `view`'s `BakeBorderRing` and returns whether it shows one.
@@ -544,7 +326,7 @@ func applyCommonVisual(_ view: UIView, _ visual: bake_applied_visual, paddingBox
   if paddingBox && bakeSyncPaddingBoxBackground(view, visual, color: !drawsGradient || visual.gradient.stop_count < 2) {
     view.backgroundColor = .clear
   }
-  view.alpha = BakeBackdropBlurLogic.clampedViewOpacity(visual.opacity)
+  view.alpha = BakeDecorationLogic.clampedViewOpacity(visual.opacity)
   let r = CGFloat(max(visual.radius_tl, max(visual.radius_tr, max(visual.radius_br, visual.radius_bl))))
   view.layer.cornerRadius = bakeClampedRadius(r, bounds: view.bounds)
   view.layer.cornerCurve = (visual.border_curve & 0x01) == 1 ? .continuous : .circular
@@ -601,28 +383,19 @@ func bakeSyncShapeBorder(
   cornerMaskLayer: inout CAShapeLayer?,
   borderOverlayLayer: inout CAShapeLayer?
 ) {
-  let aux = bakeAuxState(for: view, create: false)
-  let hasCssMask = aux?.maskState != nil
   if !uniformRadius && (tl > 0 || tr > 0 || br > 0 || bl > 0) {
     view.layer.cornerRadius = 0
     if cornerMaskLayer == nil {
       cornerMaskLayer = CAShapeLayer()
     }
-    bakeAuxState(for: view, create: true)?.cornerMaskLayer = cornerMaskLayer
-    bakeApplyLayerMaskOwner(on: view)
+    view.layer.mask = cornerMaskLayer
   } else {
-    let hadCornerMask = cornerMaskLayer != nil
     if view.layer.mask === cornerMaskLayer {
       view.layer.mask = nil
     }
-    aux?.cornerMaskLayer = nil
     cornerMaskLayer = nil
     view.layer.cornerRadius = bakeClampedRadius(tl, bounds: view.bounds)
     view.layer.cornerCurve = (visual.border_curve & 0x01) == 1 ? .continuous : .circular
-    bakeApplyLayerMaskOwner(on: view)
-    if hasCssMask && hadCornerMask {
-      bakeLayoutMaskLayer(of: view, forceRedraw: true)
-    }
   }
 
   let borderStyleKind = visual.border_style & 0x0F

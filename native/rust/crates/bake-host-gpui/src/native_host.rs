@@ -1,0 +1,509 @@
+//! Retained desktop target for `Doc<GpuiNativeHost>`. Paint borrows the live table,
+//! including GPU-only writes made between commits.
+use crate::host::DesktopFonts;
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::ffi::c_void;
+use std::rc::Rc;
+
+use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
+
+use bake_host::{
+    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
+    NodeId, OwnedA11y, OwnedControlPatch, OwnedCustomPayload, OwnedHttpReq, OwnedImage, OwnedModuleCall,
+    OwnedTextRuns, ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
+    TextMeasureReq, Transform2D,
+};
+use bake_services::TimerScheduler;
+
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GpuiViewId(pub usize);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct GpuiTransform {
+    pub matrix: Transform2D,
+    pub origin_x: f32,
+    pub origin_y: f32,
+}
+
+/// The table owns every variable-length payload. No pointers into the document
+/// survive a setter, so a paint pass only needs the root ID and this table.
+#[derive(Debug)]
+pub struct GpuiRetainedView {
+    pub kind: HostNodeKind,
+    pub custom_type: u32,
+    pub parent: Option<GpuiViewId>,
+    pub children: Vec<GpuiViewId>,
+    pub frame: Frame,
+    pub visual: ResolvedVisual,
+    pub transform: GpuiTransform,
+    pub transform_direct: Option<GpuiTransform>,
+    pub opacity_direct: Option<f32>,
+    pub text_runs: Option<OwnedTextRuns>,
+    pub image: Option<OwnedImage>,
+    pub control: Option<OwnedControlPatch>,
+    pub custom: Option<OwnedCustomPayload>,
+    pub sticky: Option<StickyConstraint>,
+    /// Current viewport position, independent of the last programmatic request.
+    pub scroll_offset: (f32, f32),
+    pub scroll_to: Option<(f32, f32, bool)>,
+    pub list_config: Option<ListConfig>,
+    pub(crate) list: Option<Box<GpuiVirtualListState>>,
+    /// Both APIs write this single main-axis request for lists.
+    pub list_scroll_to: Option<(f32, bool)>,
+    pub handlers: Option<(NodeId, u32)>,
+    pub a11y: Option<OwnedA11y>,
+    pub focused: bool,
+}
+
+impl GpuiRetainedView {
+    fn new(kind: HostNodeKind, custom_type: u32) -> Self {
+        Self {
+            kind,
+            custom_type,
+            parent: None,
+            children: Vec::new(),
+            frame: Frame::ZERO,
+            visual: ResolvedVisual::default(),
+            transform: GpuiTransform::default(),
+            transform_direct: None,
+            opacity_direct: None,
+            text_runs: None,
+            image: None,
+            control: None,
+            custom: None,
+            sticky: None,
+            scroll_offset: (0., 0.),
+            scroll_to: None,
+            list_config: None,
+            list: None,
+            list_scroll_to: None,
+            handlers: None,
+            a11y: None,
+            focused: false,
+        }
+    }
+
+    pub fn paint_transform(&self) -> GpuiTransform {
+        self.transform_direct.unwrap_or(self.transform)
+    }
+
+    pub fn paint_opacity(&self) -> f32 {
+        self.opacity_direct.unwrap_or(self.visual.opacity)
+    }
+}
+
+#[derive(Debug)]
+pub enum DesktopRequest {
+    Http(OwnedHttpReq),
+    Module(OwnedModuleCall),
+}
+
+pub struct GpuiNativeHost {
+    views: Vec<Option<GpuiRetainedView>>,
+    free: Vec<GpuiViewId>,
+    dirty_lists: HashSet<GpuiViewId>,
+    commits: u64,
+    created: u32,
+    measurement: Option<Rc<RefCell<DesktopFonts>>>,
+    desktop: Option<crate::host::DesktopHostHandle>,
+    requests: Vec<DesktopRequest>,
+    pub timers: TimerScheduler<u64>,
+}
+
+impl Default for GpuiNativeHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GpuiNativeHost {
+    pub const ROOT_ID: GpuiViewId = GpuiViewId(1);
+
+    pub fn new() -> Self {
+        Self {
+            views: vec![None, Some(GpuiRetainedView::new(HostNodeKind::Root, 0))],
+            free: Vec::new(),
+            dirty_lists: HashSet::new(),
+            commits: 0,
+            created: 0,
+            measurement: None,
+            desktop: None,
+            requests: Vec::new(),
+            timers: TimerScheduler::new(),
+        }
+    }
+
+    pub(crate) fn attach_desktop(&mut self, handle: crate::host::DesktopHostHandle) {
+        self.desktop = Some(handle);
+    }
+
+    // The document holds a pointer to the contents. Refresh between commits
+    // without moving the allocation when fonts or the text system change.
+    pub(crate) fn set_measurement(&mut self, fonts: DesktopFonts) -> &RefCell<DesktopFonts> {
+        match &mut self.measurement {
+            Some(current) => {
+                current.replace(fonts);
+                current
+            }
+            slot @ None => slot.insert(Rc::new(RefCell::new(fonts))),
+        }
+    }
+
+    pub fn views_created(&self) -> u32 {
+        self.created
+    }
+
+    pub(crate) fn retained(&self, node: &bake_core::node::Node) -> Option<&GpuiRetainedView> {
+        self.view(Self::view_from_raw(node.view))
+    }
+
+    pub(crate) fn record_scroll(&mut self, node: &bake_core::node::Node) {
+        let id = Self::view_from_raw(node.view);
+        if let Some(Some(view)) = self.views.get_mut(id.0) {
+            view.scroll_offset = (node.scroll_x, node.scroll_y);
+        }
+    }
+
+    pub(crate) fn list_slot(&mut self, raw: *mut c_void) -> Option<&mut GpuiRetainedView> {
+        let view = self.views.get_mut(Self::view_from_raw(raw).0)?.as_mut()?;
+        (view.kind == HostNodeKind::List).then_some(view)
+    }
+
+    fn wake(&self) {
+        if let Some(handle) = &self.desktop {
+            handle.wake();
+        }
+    }
+
+    /// A zero-copy snapshot. Traverse children from ROOT_ID in paint order.
+    /// Released slots may be reused by a later mutation.
+    pub fn render_state(&self) -> &[Option<GpuiRetainedView>] {
+        &self.views
+    }
+
+    pub fn view(&self, id: GpuiViewId) -> Option<&GpuiRetainedView> {
+        self.views.get(id.0)?.as_ref()
+    }
+
+    fn view_mut(&mut self, id: GpuiViewId) -> &mut GpuiRetainedView {
+        self.views[id.0].as_mut().expect("live GPUI view")
+    }
+
+    fn list_changed(&mut self, id: GpuiViewId) {
+        // The live desktop measures slots and dispatches bind events after layout.
+        if self.desktop.is_none() && self.view(id).is_some_and(|v| v.kind == HostNodeKind::List) {
+            self.dirty_lists.insert(id);
+        }
+    }
+
+    /// Wait for attachment to finish before sizing the slot pool.
+    fn sync_lists(&mut self) {
+        for id in self.dirty_lists.drain() {
+            let Some(view) = &mut self.views[id.0] else {
+                continue;
+            };
+            let Some(cfg) = view.list_config else {
+                continue;
+            };
+            let config = GpuiListConfig::from_node_fields(
+                cfg.item_count as usize,
+                cfg.item_height,
+                cfg.horizontal != 0,
+                cfg.flags,
+            );
+            let len = if config.horizontal {
+                view.frame.w
+            } else {
+                view.frame.h
+            };
+            let pool = view.children.len();
+            let fresh = view.list.is_none();
+            let list = view
+                .list
+                .get_or_insert_with(|| Box::new(GpuiVirtualListState::new_with_config(config, pool)));
+            list.sync_config_with_viewport(config, pool, len);
+            if fresh {
+                if let Some((offset, _)) = view.list_scroll_to {
+                    list.scroll_to(offset, len);
+                }
+            }
+            view.scroll_offset = if list.horizontal { (list.scroll_offset, 0.) } else { (0., list.scroll_offset) };
+        }
+    }
+
+    /// Counts tree commits only. Direct writes are visible without a commit.
+    pub fn commit_count(&self) -> u64 {
+        self.commits
+    }
+
+    pub(crate) fn has_requests(&self) -> bool {
+        !self.requests.is_empty()
+    }
+
+    /// Platform work in submission order, owned until the desktop loop takes it.
+    pub fn drain_requests(&mut self) -> impl Iterator<Item = DesktopRequest> + '_ {
+        self.requests.drain(..)
+    }
+}
+
+impl NativeHostConfig for GpuiNativeHost {
+    type View = GpuiViewId;
+
+    fn view_to_raw(view: Self::View) -> *mut c_void {
+        std::ptr::without_provenance_mut(view.0)
+    }
+
+    fn view_from_raw(raw: *mut c_void) -> Self::View {
+        GpuiViewId(raw.addr())
+    }
+
+    fn null_view() -> Self::View {
+        GpuiViewId(0)
+    }
+
+    fn create_view(&mut self, kind: HostNodeKind, custom_type: u32) -> Self::View {
+        self.created = self.created.saturating_add(1);
+        let state = Some(GpuiRetainedView::new(kind, custom_type));
+        if let Some(id) = self.free.pop() {
+            self.views[id.0] = state;
+            id
+        } else {
+            let id = GpuiViewId(self.views.len());
+            self.views.push(state);
+            id
+        }
+    }
+
+    fn release_view(&mut self, view: Self::View) {
+        if view == Self::ROOT_ID {
+            return;
+        }
+        let Some(old) = self.views.get_mut(view.0).and_then(Option::take) else {
+            return;
+        };
+        if let Some(parent) = old.parent {
+            self.view_mut(parent).children.retain(|&c| c != view);
+            self.list_changed(parent);
+        }
+        for child in old.children {
+            self.view_mut(child).parent = None;
+        }
+        self.free.push(view);
+    }
+
+    fn insert_child(&mut self, parent: Self::View, child: Self::View, index: u32) {
+        if let Some(previous) = self.view_mut(child).parent.replace(parent) {
+            self.view_mut(previous).children.retain(|&c| c != child);
+            self.list_changed(previous);
+        }
+        let children = &mut self.view_mut(parent).children;
+        children.insert((index as usize).min(children.len()), child);
+        self.list_changed(parent);
+    }
+
+    fn remove_child(&mut self, parent: Self::View, child: Self::View) {
+        if self.view(child).is_some_and(|c| c.parent == Some(parent)) {
+            self.view_mut(parent).children.retain(|&c| c != child);
+            self.list_changed(parent);
+            self.view_mut(child).parent = None;
+        }
+    }
+
+    fn set_frame(&mut self, view: Self::View, x: f32, y: f32, w: f32, h: f32) {
+        self.view_mut(view).frame = Frame::new(x, y, w, h);
+        self.list_changed(view);
+    }
+
+    fn set_visual(&mut self, view: Self::View, visual: &ResolvedVisual) {
+        let state = self.view_mut(view);
+        state.visual = *visual;
+        state.opacity_direct = None;
+    }
+
+    fn set_transform(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {
+        let state = self.view_mut(view);
+        state.transform = GpuiTransform {
+            matrix: *t,
+            origin_x: ox,
+            origin_y: oy,
+        };
+        state.transform_direct = None;
+    }
+
+    #[inline]
+    fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {
+        self.view_mut(view).transform_direct = Some(GpuiTransform {
+            matrix: *t,
+            origin_x: ox,
+            origin_y: oy,
+        });
+    }
+
+    #[inline]
+    fn set_opacity_direct(&mut self, view: Self::View, opacity: f32) {
+        self.view_mut(view).opacity_direct = Some(opacity);
+    }
+
+    fn set_text(&mut self, view: Self::View, runs: &ResolvedTextRuns) {
+        // SAFETY: Doc lends the run array and its strings for this call.
+        let slot = &mut self.view_mut(view).text_runs;
+        let incoming = unsafe { runs.runs() };
+        let Some(current) = slot.as_mut().filter(|old| old.runs.len() == incoming.len()) else {
+            *slot = Some(unsafe { OwnedTextRuns::from_raw(runs) });
+            return;
+        };
+        // Fixed-box labels reuse both the run array and its string capacities.
+        for (dst, src) in current.runs.iter_mut().zip(incoming) {
+            unsafe {
+                src.text_str().clone_into(&mut dst.text);
+                src.font_family_str().clone_into(&mut dst.font_family);
+            }
+            dst.argb = src.argb;
+            dst.font_size = src.font_size;
+            dst.weight = src.weight;
+            dst.italic = src.italic;
+            dst.text_decoration = src.text_decoration;
+            dst.letter_spacing = src.letter_spacing;
+            dst.line_height = src.line_height;
+        }
+        current.max_lines = runs.max_lines;
+        current.text_align = runs.text_align;
+        current.text_overflow = runs.text_overflow;
+        current.direction = runs.direction;
+        current.text_transform = runs.text_transform;
+        current.insets = runs.insets;
+    }
+
+    fn set_image(&mut self, view: Self::View, img: &ResolvedImage) {
+        // SAFETY: Doc keeps the source string live through this copy.
+        self.view_mut(view).image = Some(unsafe { OwnedImage::from_raw(img) });
+    }
+
+    fn set_control(&mut self, view: Self::View, patch: &ControlPatch) {
+        // SAFETY: Doc lends both control strings until this method returns.
+        self.view_mut(view).control = Some(unsafe { OwnedControlPatch::from_raw(patch) });
+    }
+
+    fn set_custom(&mut self, view: Self::View, payload: &CustomPayload) {
+        // SAFETY: Doc lends the text and float slice for this call.
+        self.view_mut(view).custom = Some(unsafe { OwnedCustomPayload::from_raw(payload) });
+    }
+
+    fn set_sticky(&mut self, view: Self::View, sticky: Option<&StickyConstraint>) {
+        self.view_mut(view).sticky = sticky.copied();
+    }
+
+    fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool) {
+        let state = self.view_mut(view);
+        if state.kind == HostNodeKind::List {
+            let horizontal = state.list_config.is_some_and(|cfg| cfg.horizontal != 0);
+            self.list_scroll_to(view, if horizontal { x } else { y }, animated);
+        } else {
+            state.scroll_to = Some((x, y, animated));
+            state.scroll_offset = (x, y);
+        }
+    }
+
+    fn set_list_config(&mut self, view: Self::View, cfg: &ListConfig) {
+        self.view_mut(view).list_config = Some(*cfg);
+        self.list_changed(view);
+    }
+
+    fn list_scroll_to(&mut self, view: Self::View, offset: f32, animated: bool) {
+        let desktop = self.desktop.is_some();
+        let state = self.view_mut(view);
+        state.list_scroll_to = Some((offset, animated));
+        // Live slots rebind after measurement so JS receives each bind/unbind.
+        if !desktop && let Some(list) = &mut state.list {
+            let len = if list.horizontal {
+                state.frame.w
+            } else {
+                state.frame.h
+            };
+            list.scroll_to(offset, len);
+            state.scroll_offset = if list.horizontal { (list.scroll_offset, 0.) } else { (0., list.scroll_offset) };
+        }
+    }
+
+    fn set_handlers(&mut self, view: Self::View, node_id: NodeId, mask: u32) {
+        self.view_mut(view).handlers = Some((node_id, mask));
+    }
+
+    fn set_a11y(&mut self, view: Self::View, a11y: &ResolvedA11y) {
+        // SAFETY: Doc lends the accessibility strings for this call.
+        self.view_mut(view).a11y = Some(unsafe { OwnedA11y::from_raw(a11y) });
+    }
+
+    fn set_focus(&mut self, view: Self::View, focused: bool) {
+        self.view_mut(view).focused = focused;
+    }
+
+    fn on_commit_end(&mut self) {
+        self.sync_lists();
+        self.commits += 1;
+    }
+
+    fn measure_text(&mut self, req: &TextMeasureReq) -> Size {
+        if let Some(fonts) = &self.measurement {
+            // SAFETY: Doc lends the text for this call.
+            return DesktopFonts::measure(
+                Some(&fonts.borrow()),
+                unsafe { req.text_str() },
+                req.font_size,
+                req.weight,
+                req.max_lines,
+                req.max_width,
+            );
+        }
+        // SAFETY: Both strings are borrowed from Doc's current measurement.
+        let (text, family) = unsafe { (req.text_str(), req.font_family_str()) };
+        if let Some((w, h)) = crate::text_measure::measure(
+            text,
+            (!family.is_empty()).then_some(family),
+            req.font_size,
+            req.weight,
+            req.max_lines,
+            req.max_width,
+        ) {
+            return Size::new(w, h);
+        }
+        // Same headless fallback as the desktop host before a shaper is installed.
+        let width = |s: &str| crate::host::estimate_text_width(s, req.font_size, req.weight);
+        let lines = crate::host::wrap_text_lines(text, req.max_width, req.max_lines, true, width);
+        let mut w = lines.iter().map(|line| width(line)).fold(0., f32::max);
+        if req.max_width > 0. {
+            w = w.min(req.max_width);
+        }
+        Size::new(
+            w.ceil(),
+            lines.len().max(1) as f32 * (req.font_size * 1.25).ceil().max(1.),
+        )
+    }
+
+    fn request_frame(&mut self) {
+        // Zero denotes a document frame, distinct from JS-supplied callback IDs.
+        if !self.timers.has_pending_frames() {
+            self.timers.request_frame(0);
+            self.wake();
+        }
+    }
+
+    fn start_http(&mut self, req: &HttpReq) {
+        self.wake();
+        // SAFETY: Copy the request's borrowed buffers before queueing it.
+        self.requests
+            .push(DesktopRequest::Http(unsafe { OwnedHttpReq::from_raw(req) }));
+    }
+
+    fn invoke_module(&mut self, call: &ModuleCall) {
+        self.wake();
+        // SAFETY: Copy the call's borrowed strings before queueing it.
+        self.requests
+            .push(DesktopRequest::Module(unsafe { OwnedModuleCall::from_raw(call) }));
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -11,11 +11,6 @@ const box = {
   boxSizing: 'border-box',
   display: 'flex',
   flexDirection: 'column',
-  flexShrink: 0,
-  alignContent: 'flex-start',
-  position: 'relative',
-  minHeight: 0,
-  minWidth: 0,
   borderStyle: 'solid',
   borderWidth: 0,
 };
@@ -386,33 +381,53 @@ export const SafeAreaView = /* @__PURE__ */ primitive(function SafeAreaView(prop
   return createElement(viewTag, host, props.children);
 }, safeAreaHost);
 
+// Animated variants attach their writer to the same element, preserving inline
+// text nesting and image sizing without exposing refs on the plain primitives.
+function useTextElement(props, writer) {
+  if (native || isDirectBn()) {
+    const host = textHost(props);
+    if (writer) host.ref = viewRefCallback(writer);
+    return createElement('bake-text', host);
+  }
+  const nested = useContext(insideText);
+  const host = attributes(nested ? inlineText : blockText, props, nested ? undefined : 'bake-text');
+  if (writer) host.ref = viewRefCallback(writer);
+  if (typeof props.onPress === 'function') {
+    const onPress = props.onPress;
+    host.onClick = (event) => onPress(makePressEvent(event));
+  }
+  if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {
+    host.style = {
+      ...(host.style || {}),
+      overflow: 'hidden',
+      display: '-webkit-box',
+      WebkitLineClamp: props.numberOfLines,
+      WebkitBoxOrient: 'vertical',
+    };
+  }
+  const child = props.children;
+  return createElement(
+    textTag,
+    host,
+    nested || typeof child === 'string' || typeof child === 'number'
+      ? child
+      : createElement(insideText.Provider, { value: true }, child),
+  );
+}
+
+export function WritableText({ ref, ...props }) {
+  return useTextElement(props, ref);
+}
+
+export function WritableImage({ ref, ...props }) {
+  const host = imageHost(props);
+  host.ref = viewRefCallback(ref);
+  return createElement(native || isDirectBn() ? 'bake-image' : imageTag, host);
+}
+
 export const Text = /* @__PURE__ */ primitive(
   function Text(props) {
-    if (native) return createElement(textTag, textHost(props));
-    if (isDirectBn()) return createElement('bake-text', textHost(props));
-    const nested = useContext(insideText);
-    const host = attributes(nested ? inlineText : blockText, props, nested ? undefined : 'bake-text');
-    if (typeof props.onPress === 'function') {
-      const onPress = props.onPress;
-      host.onClick = (event) => onPress(makePressEvent(event));
-    }
-    if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {
-      host.style = {
-        ...(host.style || {}),
-        overflow: 'hidden',
-        display: '-webkit-box',
-        WebkitLineClamp: props.numberOfLines,
-        WebkitBoxOrient: 'vertical',
-      };
-    }
-    const child = props.children;
-    return createElement(
-      textTag,
-      host,
-      nested || typeof child === 'string' || typeof child === 'number'
-        ? child
-        : createElement(insideText.Provider, { value: true }, child),
-    );
+    return useTextElement(props);
   },
   textHost,
   /* @__PURE__ */ asWritten(textHost),

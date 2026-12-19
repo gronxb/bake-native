@@ -40,6 +40,17 @@ typedef struct bake_node bake_node;
    author paint): draw no platform chrome, keep the picker on tap. The core sends the selected
    option's label to that control view with set_text, insets centering it as Chromium does. */
 #define BAKE_CUSTOM_TYPE_AUTHOR_CONTROL 7u
+#define BAKE_CUSTOM_TYPE_HEADER 8u
+#define BAKE_CUSTOM_TYPE_TABBAR 9u
+#define BAKE_CUSTOM_TYPE_CHECKBOX 10u
+#define BAKE_CUSTOM_TYPE_RADIO 11u
+#define BAKE_CUSTOM_TYPE_SELECT 12u
+#define BAKE_CUSTOM_TYPE_PROGRESS 13u
+#define BAKE_CUSTOM_TYPE_METER 14u
+#define BAKE_CUSTOM_TYPE_DATE 15u
+#define BAKE_CUSTOM_TYPE_TIME 16u
+#define BAKE_CUSTOM_TYPE_DATETIME 17u
+#define BAKE_CUSTOM_TYPE_COLOR 18u
 
 /* Style unit codes */
 #define BAKE_UNIT_POINT   0u
@@ -134,18 +145,6 @@ typedef struct bake_frame {
   float w;
   float h;
 } bake_frame;
-
-typedef struct bake_offset_metrics {
-  float            offset_left;
-  float            offset_top;
-  float            offset_width;
-  float            offset_height;
-  float            client_left;
-  float            client_top;
-  float            client_width;
-  float            client_height;
-  const bake_node *offset_parent;
-} bake_offset_metrics;
 
 typedef struct bake_transform2d {
   float a;
@@ -413,8 +412,6 @@ void     bake_node_show_popover_from(bake_node *node, uint8_t light_dismiss, bak
 void     bake_node_show_modal(bake_node *node);
 void     bake_node_hide_overlay(bake_node *node);
 void     bake_node_get_rect(const bake_node *node, bake_frame *out);
-/* CSSOM View offsetLeft/Top/Width/Height, clientLeft/Top/Width/Height, and offsetParent (ignoring CSS transforms and scroll offsets). */
-void     bake_node_get_offset_metrics(const bake_node *node, bake_offset_metrics *out);
 /* scrollWidth / scrollHeight in out->w / out->h; the largest scroll offsets in out->x / out->y. */
 void     bake_node_get_scroll_size(const bake_node *node, bake_frame *out);
 size_t   bake_node_computed_style(const bake_node *node, const char *prop, size_t prop_len,

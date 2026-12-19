@@ -4,51 +4,25 @@
 
 use std::ffi::c_void;
 
-use bake_core::doc::{Doc, HostCallbacks};
-use bake_core::style::AppliedVisual;
+mod support;
+use support::mock_doc;
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 
-#[derive(Default)]
-struct OpacityHost {
-    next_id: usize,
-    visual_log: Vec<(usize, f32)>,
+fn visual_log(calls: &[bake_host::HostCall]) -> impl Iterator<Item = (usize, f32)> {
+    calls.iter().filter_map(|call| match call {
+        bake_host::HostCall::SetVisual { view, visual } => Some((view.0, visual.opacity)),
+        _ => None,
+    })
 }
 
-unsafe extern "C" fn create_view(ctx: *mut c_void, _vk: u32) -> *mut c_void {
-    let h = unsafe { &mut *(ctx as *mut OpacityHost) };
-    h.next_id += 1;
-    h.next_id as *mut c_void
-}
-
-unsafe extern "C" fn set_visual(ctx: *mut c_void, view: *mut c_void, vis: *const AppliedVisual) {
-    let h = unsafe { &mut *(ctx as *mut OpacityHost) };
-    if !vis.is_null() {
-        h.visual_log.push((view as usize, unsafe { (*vis).opacity }));
-    }
-}
-
-fn callbacks(host: &mut OpacityHost) -> HostCallbacks {
-    HostCallbacks {
-        ctx: host as *mut OpacityHost as *mut c_void,
-        create_view: Some(create_view),
-        set_visual: Some(set_visual),
-        ..Default::default()
-    }
-}
-
-fn opacities_for(host: &OpacityHost, view: *mut c_void) -> Vec<f32> {
-    let id = view as usize;
-    host.visual_log
-        .iter()
-        .filter_map(|&(v, op)| (v == id).then_some(op))
-        .collect()
+fn opacities_for(doc: &support::MockDoc, view: *mut c_void) -> Vec<f32> {
+    visual_log(&doc.host.calls).filter_map(|(v, op)| (v == view as usize).then_some(op)).collect()
 }
 
 #[test]
 fn display_none_to_semi_transparent_never_starts_opaque_transition() {
-    let mut host = OpacityHost::default();
-    let mut doc = Doc::new(callbacks(&mut host), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -56,7 +30,7 @@ fn display_none_to_semi_transparent_never_starts_opaque_transition() {
             .panel.shown { display: block; opacity: 0.5; }
             "#,
         );
-        let panel = doc.create_node(Tag::Div);
+        let panel = doc.create_node(Tag::View);
         doc.set_class_list(panel, "panel");
         doc.insert_node(doc.root, panel, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -69,15 +43,14 @@ fn display_none_to_semi_transparent_never_starts_opaque_transition() {
         assert!(!view.is_null());
         assert!(doc.motion.is_empty(), "display: none -> visible must not start a CSS transition");
         assert!(((*panel).computed.opacity - 0.5).abs() < 1e-4);
-        let ops = opacities_for(&host, view);
+        let ops = opacities_for(&doc, view);
         assert_eq!(ops, vec![0.5], "every host set_visual call must be 0.5, never 1.0");
     }
 }
 
 #[test]
 fn ancestor_display_none_to_visible_semi_transparent_child_never_flashes_opaque() {
-    let mut host = OpacityHost::default();
-    let mut doc = Doc::new(callbacks(&mut host), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -87,9 +60,9 @@ fn ancestor_display_none_to_visible_semi_transparent_child_never_flashes_opaque(
             .wrap.open .scrim { opacity: 0.4; }
             "#,
         );
-        let wrap = doc.create_node(Tag::Div);
+        let wrap = doc.create_node(Tag::View);
         doc.set_class_list(wrap, "wrap");
-        let scrim = doc.create_node(Tag::Div);
+        let scrim = doc.create_node(Tag::View);
         doc.set_class_list(scrim, "scrim");
         doc.insert_node(wrap, scrim, std::ptr::null_mut());
         doc.insert_node(doc.root, wrap, std::ptr::null_mut());
@@ -101,36 +74,34 @@ fn ancestor_display_none_to_visible_semi_transparent_child_never_flashes_opaque(
 
         assert!(doc.motion.is_empty(), "ancestor display: none reveal must not start a transition");
         assert!(((*scrim).computed.opacity - 0.4).abs() < 1e-4);
-        let ops = opacities_for(&host, (*scrim).view);
+        let ops = opacities_for(&doc, (*scrim).view);
         assert_eq!(ops, vec![0.4], "scrim must paint immediately at 0.4 without a 1.0 frame");
     }
 }
 
 #[test]
 fn newly_mounted_semi_transparent_element_never_starts_transition_on_mount() {
-    let mut host = OpacityHost::default();
-    let mut doc = Doc::new(callbacks(&mut host), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
             .ghost { width: 80px; height: 80px; background: #dc2626; opacity: 0.5; transition: opacity 250ms linear; }
             "#,
         );
-        let ghost = doc.create_node(Tag::Div);
+        let ghost = doc.create_node(Tag::View);
         doc.set_class_list(ghost, "ghost");
         doc.insert_node(doc.root, ghost, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
 
         assert!(doc.motion.is_empty());
         assert!(((*ghost).computed.opacity - 0.5).abs() < 1e-4);
-        assert_eq!(opacities_for(&host, (*ghost).view), vec![0.5]);
+        assert_eq!(opacities_for(&doc, (*ghost).view), vec![0.5]);
     }
 }
 
 #[test]
 fn semi_transparent_opacity_transitions_trace_every_host_call_without_opaque_flash() {
-    let mut host = OpacityHost::default();
-    let mut doc = Doc::new(callbacks(&mut host), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -141,12 +112,12 @@ fn semi_transparent_opacity_transitions_trace_every_host_call_without_opaque_fla
             .a8 { opacity: 0.8; }
             "#,
         );
-        let node = doc.create_node(Tag::Div);
+        let node = doc.create_node(Tag::View);
         doc.set_class_list(node, "box a0");
         doc.insert_node(doc.root, node, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
         let view = (*node).view;
-        assert_eq!(opacities_for(&host, view), vec![0.0]);
+        assert_eq!(opacities_for(&doc, view), vec![0.0]);
 
         let cases: &[(&str, f32, f32)] = &[
             ("box a5", 0.0, 0.5),
@@ -158,7 +129,7 @@ fn semi_transparent_opacity_transitions_trace_every_host_call_without_opaque_fla
 
         let mut clock = 1000.0;
         for &(cls, from, to) in cases {
-            let start_idx = host.visual_log.len();
+            let start_idx = doc.host.calls.len();
             doc.set_class_list(node, cls);
             doc.commit(390.0, 844.0);
             assert!(
@@ -179,7 +150,7 @@ fn semi_transparent_opacity_transitions_trace_every_host_call_without_opaque_fla
 
             let lo = from.min(to) - 1e-4;
             let hi = from.max(to) + 1e-4;
-            for &(v, op) in &host.visual_log[start_idx..] {
+            for (v, op) in visual_log(&doc.host.calls[start_idx..]) {
                 if v == view as usize {
                     assert!(
                         op >= lo && op <= hi && op < 0.99,
@@ -194,8 +165,7 @@ fn semi_transparent_opacity_transitions_trace_every_host_call_without_opaque_fla
 
 #[test]
 fn hiding_mid_transition_cancels_and_re_showing_snaps_without_opaque_flash() {
-    let mut host = OpacityHost::default();
-    let mut doc = Doc::new(callbacks(&mut host), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -205,7 +175,7 @@ fn hiding_mid_transition_cancels_and_re_showing_snaps_without_opaque_flash() {
             .card.reappear { opacity: 0.4; }
             "#,
         );
-        let card = doc.create_node(Tag::Div);
+        let card = doc.create_node(Tag::View);
         doc.set_class_list(card, "card");
         doc.insert_node(doc.root, card, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -223,12 +193,12 @@ fn hiding_mid_transition_cancels_and_re_showing_snaps_without_opaque_flash() {
         assert!(doc.motion.is_empty(), "display: none must cancel active transition");
 
         // Re-show at opacity 0.4 -> snaps cleanly with zero 1.0 flash
-        let before_reappear = host.visual_log.len();
+        let before_reappear = doc.host.calls.len();
         doc.set_class_list(card, "card reappear");
         doc.commit(390.0, 844.0);
         assert!(doc.motion.is_empty());
         assert!(((*card).computed.opacity - 0.4).abs() < 1e-4);
-        for &(_, op) in &host.visual_log[before_reappear..] {
+        for (_, op) in visual_log(&doc.host.calls[before_reappear..]) {
             assert!(op < 0.99, "reappear must never emit opaque 1.0, got {op}");
         }
     }
@@ -236,8 +206,7 @@ fn hiding_mid_transition_cancels_and_re_showing_snaps_without_opaque_flash() {
 
 #[test]
 fn non_forwards_keyframes_completion_preserves_inline_semi_transparent_opacity() {
-    let mut host = OpacityHost::default();
-    let mut doc = Doc::new(callbacks(&mut host), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -248,7 +217,7 @@ fn non_forwards_keyframes_completion_preserves_inline_semi_transparent_opacity()
             .banner { width: 80px; height: 40px; background: #dc2626; animation: fadeIn 100ms linear 1; }
             "#,
         );
-        let banner = doc.create_node(Tag::Div);
+        let banner = doc.create_node(Tag::View);
         doc.set_class_list(banner, "banner");
         doc.set_style(banner, StyleKey::Opacity, 0.5, UNIT_POINT);
         doc.insert_node(doc.root, banner, std::ptr::null_mut());
@@ -264,7 +233,7 @@ fn non_forwards_keyframes_completion_preserves_inline_semi_transparent_opacity()
             "non-forwards keyframes end must restore inline opacity 0.5, got {}",
             (*banner).computed.opacity
         );
-        for op in opacities_for(&host, view) {
+        for op in opacities_for(&doc, view) {
             assert!(
                 op <= 0.5 + 1e-4,
                 "inline opacity 0.5 element must never flash above 0.5, got {op}"
@@ -275,8 +244,7 @@ fn non_forwards_keyframes_completion_preserves_inline_semi_transparent_opacity()
 
 #[test]
 fn single_ended_keyframes_interpolates_toward_inline_base_opacity() {
-    let mut host = OpacityHost::default();
-    let mut doc = Doc::new(callbacks(&mut host), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -287,7 +255,7 @@ fn single_ended_keyframes_interpolates_toward_inline_base_opacity() {
             .chip { width: 60px; height: 30px; background: #dc2626; animation: reveal 100ms linear 1; }
             "#,
         );
-        let chip = doc.create_node(Tag::Div);
+        let chip = doc.create_node(Tag::View);
         doc.set_class_list(chip, "chip");
         doc.set_style(chip, StyleKey::Opacity, 0.5, UNIT_POINT);
         doc.insert_node(doc.root, chip, std::ptr::null_mut());

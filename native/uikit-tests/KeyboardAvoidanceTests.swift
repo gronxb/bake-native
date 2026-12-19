@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 @testable import BakeNativeKit
+import CBakeNativeRust
 import UIKit
 import XCTest
 
@@ -47,6 +48,48 @@ final class KeyboardAvoidanceTests: XCTestCase {
     )
   }
 
+  func testFocusedRemovalDefersKeyboardNotificationsAndHostEventsUntilAfterPatch() {
+    final class Field: UITextField {
+      var onRemoval: (() -> Void)?
+      override func willMove(toSuperview newSuperview: UIView?) {
+        if newSuperview == nil { onRemoval?() }
+        super.willMove(toSuperview: newSuperview)
+      }
+    }
+    let (window, root) = makeRoot(contentHeight: 900)
+    defer { window.isHidden = true }
+    let parent = root.pageContentViewForTesting
+    let field = Field(frame: CGRect(x: 0, y: 0, width: 150, height: 44))
+    parent.addSubview(field)
+    XCTAssertTrue(field.becomeFirstResponder())
+    postKeyboard(keyboard)
+    let initial = root.keyboardOverlap
+    XCTAssertGreaterThan(initial, 0)
+    let states = root.queuedKeyboardStatesForTesting
+    var depth = 0
+    var deliveredAt: [Int] = []
+    field.onRemoval = { [weak root] in
+      guard let root else { return }
+      XCTAssertTrue(root.host.applyingPatch)
+      NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+      root.sendEvent("removal")
+      root.host.afterPatch { deliveredAt.append(depth) }
+      XCTAssertEqual(root.keyboardOverlap, initial)
+      XCTAssertEqual(root.queuedKeyboardStatesForTesting, states)
+      XCTAssertFalse(root.pendingHostEvents.contains { $0.0 == "removal" })
+    }
+    let table = root.host.nativeHost.makeVTable()
+    depth += 1
+    table.remove_child?(table.ctx, Unmanaged.passUnretained(parent).toOpaque(),
+                        Unmanaged.passUnretained(field).toOpaque())
+    depth -= 1
+    field.onRemoval = nil
+    root.host.flushPendingListUpdates()
+    XCTAssertEqual(deliveredAt, [0])
+    XCTAssertEqual(root.keyboardOverlap, 0)
+    XCTAssertTrue(root.pendingHostEvents.contains { $0.0 == "removal" })
+  }
+
   private func settle() {
     let exp = expectation(description: "main queue drained")
     DispatchQueue.main.async { exp.fulfill() }
@@ -70,7 +113,8 @@ final class KeyboardAvoidanceTests: XCTestCase {
     let zip = field(root, y: 400)
     let notes = field(root, y: 480)
     let host = BakeUIKitHost()
-    let callbacks = host.makeHostCallbacks()
+    let callbacks = host.nativeHost.makeVTable()
+    defer { withExtendedLifetime(host) {} }
     let focus = try XCTUnwrap(callbacks.set_focus)
     let zipPtr = Unmanaged.passUnretained(zip).toOpaque()
     let notesPtr = Unmanaged.passUnretained(notes).toOpaque()
@@ -87,7 +131,8 @@ final class KeyboardAvoidanceTests: XCTestCase {
 
   func testReopeningKeyboardScrollsIntoNewPaddingBeforeTheNextLayoutPass() throws {
     let host = BakeUIKitHost()
-    let callbacks = host.makeHostCallbacks()
+    let callbacks = host.nativeHost.makeVTable()
+    defer { withExtendedLifetime(host) {} }
     let scrollTo = try XCTUnwrap(callbacks.set_scroll_to)
     let scroll = BakeScrollView(frame: screen)
     let content = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 990))

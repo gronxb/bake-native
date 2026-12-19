@@ -4,6 +4,15 @@ export { BATCH_DIGEST, createBatchWriter } from './batch-wire.js';
 export { isRtl, resolveLocale, resolveWithSaved } from './locale.js';
 export { NO_DIRECT, getStyleOverlay, setStyleOverlay } from './direct-style.js';
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
+export {
+  classifyViewChild,
+  DISALLOWED_VIEW_DISPLAYS,
+  formatViewUaCss,
+  resolveViewStyle,
+  RN_VIEW_COMPAT_DEFAULTS,
+  VIEW_COMPUTED_DEFAULTS,
+  VIEW_UA_DECLARATIONS,
+} from './view-defaults.js';
 export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
 export { submitOnKey } from './submit-key.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';

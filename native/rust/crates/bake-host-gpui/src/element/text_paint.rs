@@ -13,7 +13,7 @@ use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
 use crate::scene::PaintRecord;
 
-use super::box_paint::paint_with_opacity;
+mod raster;
 use super::geometry::{
     argb_to_hsla, blink_aligned_paint_y, font_weight_for_gpui_family, inset_bounds,
     letter_spaced_glyph_x, light_on_dark_gamma_boost, preblend_argb_over_backdrop, raw_glyph_id,
@@ -48,6 +48,32 @@ pub(super) struct TextPaintParams<'a> {
     pub default_font: Option<&'a str>,
     pub single_face_font: bool,
     pub ellipsis_cmap_glyph: Option<u32>,
+}
+
+impl TextPaintParams<'_> {
+    fn colors(&self) -> (u32, u32, f32) {
+        let group = self.rec.opacity_group.filter(|_| {
+            self.rec.opacity_group_has_ancestor_bg || self.rec.bg_argb >> 24 != 0
+        });
+        if let Some(g) = group {
+            let blend = |color| preblend_argb_over_backdrop(color, g.backdrop_argb, g.group_opacity);
+            (blend(self.color_argb), blend(self.bg_argb), g.inner_opacity)
+        } else {
+            (self.color_argb, self.bg_argb, self.rec.opacity)
+        }
+    }
+
+    fn fits_single(&self, width: f32, w: f32, h: f32, lh: f32) -> bool {
+        width <= w || (self.max_lines != 1 && h <= lh * 1.65 && width <= w + 8.0)
+    }
+}
+
+fn spaced_width(text: &str, width: f32, spacing: f32) -> f32 {
+    if spacing.abs() > 0.01 {
+        (width + spacing * text.chars().count() as f32).max(0.0)
+    } else {
+        width
+    }
 }
 
 /// Paint a Chromium-exact snapped underline quad at `compute_underline_rect(baseline_y, font_size, underline_offset)`.
@@ -98,334 +124,9 @@ pub(super) fn paint_text_content(
                 .should_use_custom_faces(p.font_family, p.default_font, Some(p.text), p.rtl));
 
     if use_custom_faces {
-        paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx);
+        raster::paint_custom_face_text(p, text_bounds, content_w, content_h, app_fonts, svg_cache, window, cx);
     } else {
         paint_gpui_text(p, text_bounds, content_w, content_h, svg_cache, window, cx);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn paint_custom_face_text(
-    p: &TextPaintParams<'_>,
-    text_bounds: Bounds<Pixels>,
-    content_w: f32,
-    content_h: f32,
-    app_fonts: &Rc<RefCell<crate::fonts::AppFontRegistry>>,
-    svg_cache: &Rc<RefCell<SvgImageCache>>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let scale = window.scale_factor();
-    let s = f64::from(scale).max(1.0);
-    let (font_asc, font_desc, natural_lh) = app_fonts
-        .borrow_mut()
-        .line_metrics(p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
-        .unwrap_or((p.font_size * 0.8, p.font_size * 0.2, p.font_size * 1.2));
-    let lh_f = if p.line_height > 0.0 { p.line_height } else { natural_lh };
-    let lh = px(lh_f);
-    let ls = p.letter_spacing;
-    let has_ls = ls.abs() > 0.01;
-    let single_w = if !p.text.contains('\n') {
-        let base = app_fonts
-            .borrow_mut()
-            .measure_line_width_directed(
-                p.text,
-                p.font_family,
-                p.default_font,
-                p.font_size,
-                p.font_weight,
-                p.italic,
-                p.rtl,
-                p.font_variant_numeric,
-            )
-            .unwrap_or(0.0);
-        if has_ls {
-            (base + ls * (p.text.chars().count() as f32)).max(0.0)
-        } else {
-            base
-        }
-    } else {
-        f32::INFINITY
-    };
-    let fits_single = !p.text.contains('\n')
-        && !p.ellipsis
-        && (content_w <= 0.0
-            || single_w <= content_w
-            || (p.max_lines != 1 && content_h <= lh_f * 1.65 && single_w <= content_w + 8.0));
-    let wrapped = if fits_single {
-        vec![(p.text.to_owned(), false)]
-    } else {
-        wrap_text_lines_styled(
-            p.text,
-            content_w,
-            p.max_lines,
-            p.ellipsis,
-            p.preserve_spaces,
-            p.nowrap,
-            p.word_break,
-            |seg| {
-                if seg.is_empty() {
-                    return 0.0;
-                }
-                if p.ellipsis && seg == "…" {
-                    return app_fonts
-                        .borrow_mut()
-                        .ellipsis_width(p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
-                        .unwrap_or(0.0);
-                }
-                let base = app_fonts
-                    .borrow_mut()
-                    .measure_line_width_directed(
-                        seg,
-                        p.font_family,
-                        p.default_font,
-                        p.font_size,
-                        p.font_weight,
-                        p.italic,
-                        p.rtl,
-                        p.font_variant_numeric,
-                    )
-                    .unwrap_or(0.0);
-                if has_ls {
-                    (base + ls * (seg.chars().count() as f32)).max(0.0)
-                } else {
-                    base
-                }
-            },
-        )
-    };
-    let center_y = matches!(
-        p.rec.tag,
-        bake_core::tags::Tag::Button | bake_core::tags::Tag::Td | bake_core::tags::Tag::Th
-    );
-    let total_h = lh * (wrapped.len() as f32);
-    let y_start = if center_y && wrapped.len() <= 1 {
-        ((text_bounds.size.height - total_h) * 0.5).max(px(0.0))
-    } else {
-        px(0.0)
-    };
-    let asc_r = bake_text::round_device(f64::from(font_asc.abs()), s) as f32;
-    let desc_r = bake_text::round_device(f64::from(font_desc.abs()), s) as f32;
-    let above = bake_core::doc::half_leading_above(lh_f - (asc_r + desc_r), s as f32);
-    let smooth_u8 = match p.smoothing {
-        bake_css::CssFontSmoothing::Auto => 0,
-        bake_css::CssFontSmoothing::Antialiased => 1,
-        bake_css::CssFontSmoothing::SubpixelAntialiased => 2,
-        bake_css::CssFontSmoothing::None => 3,
-    };
-    let own_bg_painted = ((p.rec.bg_argb >> 24) & 0xFF) > 0;
-    let eff_argb = if let Some(grp) = p
-        .rec
-        .opacity_group
-        .filter(|_| p.rec.opacity_group_has_ancestor_bg || own_bg_painted)
-    {
-        preblend_argb_over_backdrop(p.color_argb, grp.backdrop_argb, grp.group_opacity)
-    } else {
-        p.color_argb
-    };
-    let eff_opacity = if let Some(grp) = p
-        .rec
-        .opacity_group
-        .filter(|_| p.rec.opacity_group_has_ancestor_bg || own_bg_painted)
-    {
-        grp.inner_opacity
-    } else {
-        p.rec.opacity
-    };
-    for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
-        if line.is_empty() && !*has_ell {
-            continue;
-        }
-        let align_str = if !*has_ell && (matches!(p.text_align, 1 | 2) || (p.rtl && !p.preserve_spaces)) {
-            line.trim_end_matches(' ')
-        } else {
-            line.as_str()
-        };
-        let paint_str = crate::fonts::line_paint_slice(line.as_str(), p.text_align, *has_ell, p.preserve_spaces, p.rtl);
-        let base_line_w = if align_str.is_empty() {
-            0.0
-        } else {
-            app_fonts
-                .borrow_mut()
-                .measure_line_width_directed(
-                    align_str,
-                    p.font_family,
-                    p.default_font,
-                    p.font_size,
-                    p.font_weight,
-                    p.italic,
-                    p.rtl,
-                    p.font_variant_numeric,
-                )
-                .unwrap_or(0.0)
-        };
-        let ell_w = if *has_ell {
-            app_fonts
-                .borrow_mut()
-                .ellipsis_width(p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
-                .unwrap_or(0.0)
-        } else {
-            0.0
-        };
-        let line_w = (if has_ls {
-            (base_line_w + ls * (align_str.chars().count() as f32)).max(0.0)
-        } else {
-            base_line_w
-        }) + ell_w;
-        let x_off = match p.text_align {
-            1 => ((content_w - line_w) * 0.5).max(0.0),
-            2 => (content_w - line_w).max(0.0),
-            _ => 0.0,
-        };
-        let x_pos = f32::from(text_bounds.origin.x) + x_off;
-        let y_pos = f32::from(text_bounds.origin.y + y_start + lh * (idx as f32));
-        let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
-        let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
-        let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
-        if !p.rec.css_effects.text_shadow.is_empty() {
-            for shadow in p.rec.css_effects.text_shadow.iter().rev() {
-                let shadow_mask_argb = if shadow.blur > 0.0 {
-                    p.color_argb
-                } else {
-                    let sr = (shadow.color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
-                    let sg = (shadow.color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
-                    let sb = (shadow.color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
-                    0xFF00_0000 | (sr << 16) | (sg << 8) | sb
-                };
-                if let Some(rl) = app_fonts.borrow_mut().raster_line(
-                    paint_str,
-                    *has_ell,
-                    p.font_family,
-                    p.default_font,
-                    p.font_size,
-                    p.font_weight,
-                    p.italic,
-                    p.font_synthesis_weight,
-                    p.font_synthesis_style,
-                    0xFFFF_FFFF,
-                    shadow_mask_argb,
-                    p.smoothing,
-                    scale,
-                    quarter_x,
-                    ls,
-                    p.rtl,
-                    p.font_variant_numeric,
-                ) {
-                    let cw = rl.image.width();
-                    let ch = rl.image.height();
-                    let combined: Vec<u8> = rl.image.pixels().map(|px_v| px_v[3]).collect();
-                    if let Some((simg, ox, oy)) = crate::effects::raster_text_shadows(
-                        &combined,
-                        cw,
-                        ch,
-                        std::slice::from_ref(shadow),
-                        scale,
-                    ) {
-                        let sw = simg.width() as f32 / scale;
-                        let sh = simg.height() as f32 / scale;
-                        let render_img = std::sync::Arc::new(gpui::RenderImage::new(
-                            smallvec::smallvec![image::Frame::new(simg)],
-                        ));
-                        let min_x = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
-                        let min_y = ((target_baseline + rl.offset_y) * scale).round() as i32;
-                        let s_bounds = Bounds {
-                            origin: point(
-                                px((min_x + ox) as f32 / scale),
-                                px((min_y + oy) as f32 / scale),
-                            ),
-                            size: size(px(sw), px(sh)),
-                        };
-                        paint_with_opacity(eff_opacity, s_bounds, window, cx, |window, _cx| {
-                            let _ = window.paint_image(
-                                s_bounds,
-                                Corners::all(px(0.0)),
-                                render_img,
-                                0,
-                                false,
-                            );
-                        });
-                    }
-                }
-            }
-        }
-        let key = crate::fonts::FontLineKey {
-            text: paint_str.to_owned(),
-            has_ell: *has_ell,
-            families: p.font_family.as_ref().clone(),
-            font_size_bits: p.font_size.to_bits(),
-            weight: p.font_weight,
-            italic: p.italic,
-            font_synthesis_weight: p.font_synthesis_weight,
-            font_synthesis_style: p.font_synthesis_style,
-            argb: eff_argb,
-            mask_argb: p.color_argb,
-            smoothing: smooth_u8,
-            scale_bits: scale.to_bits(),
-            quarter_x,
-            letter_spacing_bits: ls.to_bits(),
-            rtl: p.rtl,
-            font_variant_numeric: p.font_variant_numeric,
-        };
-        if let Some((img, ox, oy, iw, ih, _, _, _)) =
-            svg_cache.borrow_mut().get_or_raster_font_line(key, || {
-                app_fonts.borrow_mut().raster_line(
-                    paint_str,
-                    *has_ell,
-                    p.font_family,
-                    p.default_font,
-                    p.font_size,
-                    p.font_weight,
-                    p.italic,
-                    p.font_synthesis_weight,
-                    p.font_synthesis_style,
-                    eff_argb,
-                    p.color_argb,
-                    p.smoothing,
-                    scale,
-                    quarter_x,
-                    ls,
-                    p.rtl,
-                    p.font_variant_numeric,
-                )
-            })
-        {
-            let img_bounds = Bounds {
-                origin: point(
-                    px(x_snapped.floor() / scale + ox),
-                    px(target_baseline + oy),
-                ),
-                size: size(px(iw), px(ih)),
-            };
-            paint_with_opacity(eff_opacity, img_bounds, window, cx, |window, _cx| {
-                let _ = window.paint_image(img_bounds, Corners::all(px(0.0)), img, 0, false);
-            });
-        }
-        if (p.text_decoration & 3) != 0 && line_w > 0.5 {
-            let deco_color = argb_to_hsla(eff_argb, eff_opacity);
-            if (p.text_decoration & 1) != 0 {
-                paint_underline_quad(
-                    window,
-                    x_pos,
-                    target_baseline,
-                    line_w,
-                    p.font_size,
-                    p.underline_offset,
-                    deco_color,
-                );
-            }
-            if (p.text_decoration & 2) != 0 {
-                let thickness = (1.0 / scale).max(1.0);
-                let sy = target_baseline - asc_r * 0.35;
-                window.paint_quad(quad(
-                    Bounds::new(point(px(x_pos), px(sy)), size(px(line_w), px(thickness))),
-                    Corners::all(px(0.0)),
-                    deco_color,
-                    Edges::all(px(0.0)),
-                    gpui::transparent_black(),
-                    BorderStyle::Solid,
-                ));
-            }
-        }
     }
 }
 
@@ -439,15 +140,8 @@ fn paint_gpui_text(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let own_bg_painted = ((p.rec.bg_argb >> 24) & 0xFF) > 0;
-    let (color, eff_fg_argb, eff_bg_argb) =
-        if let Some(grp) = p.rec.opacity_group.filter(|_| p.rec.opacity_group_has_ancestor_bg || own_bg_painted) {
-            let fg = preblend_argb_over_backdrop(p.color_argb, grp.backdrop_argb, grp.group_opacity);
-            let bg = preblend_argb_over_backdrop(p.bg_argb, grp.backdrop_argb, grp.group_opacity);
-            (argb_to_hsla(fg, grp.inner_opacity), fg, bg)
-        } else {
-            (argb_to_hsla(p.color_argb, p.rec.opacity), p.color_argb, p.bg_argb)
-        };
+    let (eff_fg_argb, eff_bg_argb, opacity) = p.colors();
+    let color = argb_to_hsla(eff_fg_argb, opacity);
     let gamma_boost = if cfg!(target_os = "macos")
         && matches!(
             p.smoothing,
@@ -680,11 +374,7 @@ fn paint_gpui_text(
         let y_f: f32 = y_pos.into();
         let shaped = shape_single(s, window);
         let base_w: f32 = shaped.width.into();
-        let s_w = if has_ls {
-            (base_w + ls * (s.chars().count() as f32)).max(0.0)
-        } else {
-            base_w
-        };
+        let s_w = spaced_width(s, base_w, ls);
         let raw_ell_gid = if cfg!(target_os = "macos") && has_ell {
             p.ellipsis_cmap_glyph
         } else {
@@ -704,11 +394,7 @@ fn paint_gpui_text(
             let trimmed = s.trim_end_matches([' ', '\t']);
             if trimmed.len() < s.len() {
                 let t_base: f32 = shape_single(trimmed, window).width.into();
-                if has_ls {
-                    (t_base + ls * (trimmed.chars().count() as f32)).max(0.0)
-                } else {
-                    t_base
-                }
+                spaced_width(trimmed, t_base, ls)
             } else {
                 s_w
             }
@@ -775,38 +461,12 @@ fn paint_gpui_text(
         }
     };
 
-    let single_shaped = if !p.text.contains('\n') {
-        Some(shape_single(p.text, window))
-    } else {
-        None
+    let fits_single = !p.text.contains('\n') && {
+        let width = spaced_width(p.text, shape_single(p.text, window).width.into(), ls);
+        p.fits_single(width, content_w, content_h, lh.into())
     };
-    let sw = single_shaped
-        .as_ref()
-        .map(|sh| {
-            let base: f32 = sh.width.into();
-            if has_ls {
-                (base + ls * (p.text.chars().count() as f32)).max(0.0)
-            } else {
-                base
-            }
-        })
-        .unwrap_or(f32::INFINITY);
-    let fits_single = single_shaped.is_some()
-        && (content_w <= 0.0
-            || sw <= content_w
-            || (p.max_lines != 1 && content_h <= f32::from(lh) * 1.65 && sw <= content_w + 8.0));
-
-    let center_y = matches!(
-        p.rec.tag,
-        bake_core::tags::Tag::Button | bake_core::tags::Tag::Td | bake_core::tags::Tag::Th
-    );
     if fits_single {
-        let y_off = if center_y {
-            (text_bounds.size.height - lh) * 0.5
-        } else {
-            px(0.0)
-        };
-        paint_line_str(p.text, false, text_bounds.origin.y + y_off, window, cx);
+        paint_line_str(p.text, false, text_bounds.origin.y, window, cx);
     } else {
         let text_sys = window.text_system().clone();
         let f_for_measure = font.clone();
@@ -836,25 +496,27 @@ fn paint_gpui_text(
                         .shape_line(SharedString::from(s.to_owned()), fs_px, &[run], None)
                         .width,
                 );
-                if has_ls && s != "…" {
-                    (base + ls * (s.chars().count() as f32)).max(0.0)
-                } else {
-                    base
-                }
+                if s == "…" { base } else { spaced_width(s, base, ls) }
             },
         );
-        let total_h = lh * (wrapped.len() as f32);
-        let y_start = if center_y && wrapped.len() <= 1 {
-            ((text_bounds.size.height - total_h) * 0.5).max(px(0.0))
-        } else {
-            px(0.0)
-        };
         for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
             if line.is_empty() && !*has_ell {
                 continue;
             }
-            let y_pos = text_bounds.origin.y + y_start + lh * (idx as f32);
+            let y_pos = text_bounds.origin.y + lh * (idx as f32);
             paint_line_str(line, *has_ell, y_pos, window, cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spaced_width;
+
+    #[test]
+    fn spacing_counts_characters_and_never_makes_a_negative_advance() {
+        assert_eq!(spaced_width("a글", 10., 2.), 14.);
+        assert_eq!(spaced_width("a글", 10., -6.), 0.);
+        assert_eq!(spaced_width("abc", 10., 0.01), 10.);
     }
 }

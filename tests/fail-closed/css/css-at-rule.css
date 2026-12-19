@@ -1,2 +1,5 @@
 /* expect: css-at-rule */
 @container (min-width: 10px) { .a { color: red; } }
+@layer base, theme;
+@layer base { .a { color: blue; } }
+@property --size { syntax: "<length>"; inherits: false; initial-value: 0px; }

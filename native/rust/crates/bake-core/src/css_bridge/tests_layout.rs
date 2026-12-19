@@ -1,4 +1,5 @@
-use crate::doc::{Doc, HostCallbacks};
+use crate::doc::Doc;
+use bake_host::MockHostConfig;
 use crate::tags::Tag;
 
 /// The page is laid out inside `body`'s margin, as in Chromium: 8px by the user agent sheet
@@ -12,9 +13,9 @@ fn the_page_is_laid_out_inside_the_body_margin() {
             ("body { margin: 0 } .a { height: 10px; }", (0.0, 0.0), 390.0),
             ("body { margin: 4px 12px } .a { height: 10px; }", (12.0, 4.0), 366.0),
         ] {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             doc.load_stylesheet(css);
-            let a = doc.create_node(Tag::Div);
+            let a = doc.create_node(Tag::View);
             doc.set_class_list(a, "a");
             doc.insert_node(doc.root, a, std::ptr::null_mut());
             doc.commit(390.0, 844.0);
@@ -24,45 +25,44 @@ fn the_page_is_laid_out_inside_the_body_margin() {
     }
 }
 
-/// A `<button>` with `width: auto` laid out by a block container is as wide as its content
-/// (Blink `LayoutBox::AutowidthShouldFitContent`), not the container: examples/rn-migration's
-/// `<TouchableOpacity>` row in a `<List>` slot is 245.28 wide in a 374px slot in Chromium. A
-/// flex item stretches as any item does.
+/// A max-content constraint keeps a control at its content width in a block
+/// container. An unconstrained flex item still stretches.
 #[test]
-fn a_block_level_button_fits_its_content() {
+fn max_content_constrains_controls_in_block_layout() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             * { box-sizing: border-box; margin: 0; padding: 0; border: 0; }
             .wrap { display: block; width: 300px; }
             .col { display: flex; flex-direction: column; width: 300px; }
             .b { display: flex; flex-direction: row; gap: 12px; padding: 0 16px; }
+            .fit { max-width: max-content; }
             .blk { display: block; padding: 0 16px; }
             .fixed { display: flex; width: 200px; }
             .box { width: 50px; height: 20px; flex-shrink: 0; }
             "#,
         );
-        let mk = |doc: &mut Doc, tag: Tag, class: &str, parent: *mut crate::node::Node| {
+        let mk = |doc: &mut Doc<MockHostConfig>, tag: Tag, class: &str, parent: *mut crate::node::Node| {
             let n = doc.create_node(tag);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
         };
         let root = doc.root;
-        let wrap = mk(&mut doc, Tag::Div, "wrap", root);
-        let row = mk(&mut doc, Tag::Button, "b", wrap);
-        mk(&mut doc, Tag::Div, "box", row);
-        mk(&mut doc, Tag::Div, "box", row);
-        let blk = mk(&mut doc, Tag::Button, "blk", wrap);
-        mk(&mut doc, Tag::Div, "box", blk);
-        let fixed = mk(&mut doc, Tag::Button, "fixed", wrap);
-        mk(&mut doc, Tag::Div, "box", fixed);
-        let col = mk(&mut doc, Tag::Div, "col", root);
-        let item = mk(&mut doc, Tag::Button, "b", col);
-        mk(&mut doc, Tag::Div, "box", item);
-        let div = mk(&mut doc, Tag::Div, "b", wrap);
-        mk(&mut doc, Tag::Div, "box", div);
+        let wrap = mk(&mut doc, Tag::View, "wrap", root);
+        let row = mk(&mut doc, Tag::View, "b fit", wrap);
+        mk(&mut doc, Tag::View, "box", row);
+        mk(&mut doc, Tag::View, "box", row);
+        let blk = mk(&mut doc, Tag::View, "blk fit", wrap);
+        mk(&mut doc, Tag::View, "box", blk);
+        let fixed = mk(&mut doc, Tag::View, "fixed", wrap);
+        mk(&mut doc, Tag::View, "box", fixed);
+        let col = mk(&mut doc, Tag::View, "col", root);
+        let item = mk(&mut doc, Tag::View, "b", col);
+        mk(&mut doc, Tag::View, "box", item);
+        let div = mk(&mut doc, Tag::View, "b", wrap);
+        mk(&mut doc, Tag::View, "box", div);
         doc.commit(390.0, 844.0);
 
         let w = |n: *mut crate::node::Node| (*n).applied.frame.unwrap().w;
@@ -79,7 +79,7 @@ fn a_block_level_button_fits_its_content() {
 #[test]
 fn transform_origin_resolves_against_the_laid_out_box() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             .a { width: 200px; height: 100px; transform: scale(2); transform-origin: 10px 25px; }
@@ -91,7 +91,7 @@ fn transform_origin_resolves_against_the_laid_out_box() {
         );
         let mut nodes = Vec::new();
         for class in ["a", "b", "c", "d", "e"] {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(doc.root, n, std::ptr::null_mut());
             nodes.push(n);
@@ -115,7 +115,7 @@ fn transform_origin_resolves_against_the_laid_out_box() {
 #[test]
 fn container_queries_resolve_against_laid_out_container_size() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             body { margin: 0; font-size: 16px; }
@@ -133,27 +133,27 @@ fn container_queries_resolve_against_laid_out_container_size() {
             }
             "#,
         );
-        let group = doc.create_node(Tag::Div);
+        let group = doc.create_node(Tag::View);
         doc.set_class_list(group, "group");
         doc.insert_node(doc.root, group, std::ptr::null_mut());
 
-        let field = doc.create_node(Tag::Div);
+        let field = doc.create_node(Tag::View);
         doc.set_class_list(field, "field");
         doc.insert_node(group, field, std::ptr::null_mut());
 
-        let a = doc.create_node(Tag::Div);
+        let a = doc.create_node(Tag::View);
         doc.set_class_list(a, "item");
         doc.insert_node(field, a, std::ptr::null_mut());
 
-        let b = doc.create_node(Tag::Div);
+        let b = doc.create_node(Tag::View);
         doc.set_class_list(b, "item");
         doc.insert_node(field, b, std::ptr::null_mut());
 
-        let unnamed = doc.create_node(Tag::Div);
+        let unnamed = doc.create_node(Tag::View);
         doc.set_class_list(unnamed, "unnamed");
         doc.insert_node(doc.root, unnamed, std::ptr::null_mut());
 
-        let probe = doc.create_node(Tag::Div);
+        let probe = doc.create_node(Tag::View);
         doc.set_class_list(probe, "probe");
         doc.insert_node(unnamed, probe, std::ptr::null_mut());
 
@@ -180,7 +180,7 @@ fn container_queries_resolve_against_laid_out_container_size() {
 #[test]
 fn scroll_margin_and_scroll_padding_computed_style_match_chromium() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             .scroller {
@@ -195,11 +195,11 @@ fn scroll_margin_and_scroll_padding_computed_style_match_chromium() {
             }
             "#,
         );
-        let scroller = doc.create_node(Tag::Div);
+        let scroller = doc.create_node(Tag::View);
         doc.set_class_list(scroller, "scroller");
         doc.insert_node(doc.root, scroller, std::ptr::null_mut());
 
-        let item = doc.create_node(Tag::Div);
+        let item = doc.create_node(Tag::View);
         doc.set_class_list(item, "item");
         doc.insert_node(scroller, item, std::ptr::null_mut());
 
@@ -219,7 +219,7 @@ fn scroll_margin_and_scroll_padding_computed_style_match_chromium() {
 #[test]
 fn flex_order_and_inline_percent_translate_match_chromium() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             body { margin: 0; }
@@ -229,19 +229,19 @@ fn flex_order_and_inline_percent_translate_match_chromium() {
             .thumb { position: absolute; left: 50%; width: 12px; height: 12px; }
             "#,
         );
-        let row = doc.create_node(Tag::Div);
+        let row = doc.create_node(Tag::View);
         doc.set_class_list(row, "row");
         doc.insert_node(doc.root, row, std::ptr::null_mut());
 
-        let first = doc.create_node(Tag::Div);
+        let first = doc.create_node(Tag::View);
         doc.set_class_list(first, "first");
         doc.insert_node(row, first, std::ptr::null_mut());
 
-        let second = doc.create_node(Tag::Div);
+        let second = doc.create_node(Tag::View);
         doc.set_class_list(second, "second");
         doc.insert_node(row, second, std::ptr::null_mut());
 
-        let thumb = doc.create_node(Tag::Span);
+        let thumb = doc.create_node(Tag::Text);
         doc.set_class_list(thumb, "thumb");
         doc.set_style(
             thumb,
@@ -276,52 +276,24 @@ fn flex_order_and_inline_percent_translate_match_chromium() {
 #[test]
 fn tab_size_expands_pre_tabs_and_empty_clip_path_hides_paint() {
     unsafe {
-        let mut captured = String::new();
-        unsafe extern "C" fn on_set_text(
-            ctx: *mut std::ffi::c_void,
-            _view: *mut std::ffi::c_void,
-            utf8: *const u8,
-            len: usize,
-            _meta: *const crate::style::AppliedTextMeta,
-        ) {
-            let s = std::str::from_utf8(std::slice::from_raw_parts(utf8, len)).unwrap();
-            if !s.is_empty() {
-                let out = &mut *(ctx as *mut String);
-                *out = s.to_owned();
-            }
-        }
-        unsafe extern "C" fn on_create(
-            _ctx: *mut std::ffi::c_void,
-            _kind: u32,
-        ) -> *mut std::ffi::c_void {
-            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as *mut std::ffi::c_void
-        }
-        let mut doc = Doc::new(
-            HostCallbacks {
-                ctx: &mut captured as *mut String as *mut std::ffi::c_void,
-                create_view: Some(on_create),
-                set_text: Some(on_set_text),
-                ..Default::default()
-            },
-            1 as *mut std::ffi::c_void,
-        );
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             .code { white-space: pre; tab-size: 4; }
             .sr { width: 1px; height: 1px; background-color: #ff0000; clip-path: inset(50%); }
             "#,
         );
-        let pre = doc.create_node(Tag::Pre);
+        let pre = doc.create_node(Tag::Text);
         doc.set_class_list(pre, "code");
         doc.set_text(pre, "a\tb");
         doc.insert_node(doc.root, pre, std::ptr::null_mut());
 
-        let sr = doc.create_node(Tag::Span);
+        let sr = doc.create_node(Tag::Text);
         doc.set_class_list(sr, "sr");
         doc.insert_node(doc.root, sr, std::ptr::null_mut());
 
         doc.commit(320.0, 400.0);
+        let captured = &doc.host.views[&bake_host::MockViewId((*pre).view as usize)].text_runs.as_ref().unwrap().runs[0].text;
         assert_eq!(captured, "a   b", "tab-size: 4 must expand 'a\\tb' to 'a   b'");
         let vis = (*sr).applied.visual.expect("sr visual");
         assert_eq!(vis.opacity, 0.0, "clip-path: inset(50%) must suppress paint via opacity 0");
@@ -331,26 +303,6 @@ fn tab_size_expands_pre_tabs_and_empty_clip_path_hides_paint() {
 #[test]
 fn text_wrap_balance_pretty_and_nowrap_match_chromium() {
     unsafe {
-        let mut captured: std::collections::HashMap<usize, String> =
-            std::collections::HashMap::new();
-        unsafe extern "C" fn on_set_text(
-            ctx: *mut std::ffi::c_void,
-            view: *mut std::ffi::c_void,
-            utf8: *const u8,
-            len: usize,
-            _meta: *const crate::style::AppliedTextMeta,
-        ) {
-            let s = std::str::from_utf8(std::slice::from_raw_parts(utf8, len)).unwrap();
-            let map = &mut *(ctx as *mut std::collections::HashMap<usize, String>);
-            map.insert(view as usize, s.to_owned());
-        }
-        unsafe extern "C" fn on_create(
-            _ctx: *mut std::ffi::c_void,
-            _kind: u32,
-        ) -> *mut std::ffi::c_void {
-            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(100);
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as *mut std::ffi::c_void
-        }
         // Monospace metric: 7.0 px per char, 20.0 px line height.
         unsafe extern "C" fn on_measure(
             _ctx: *mut std::ffi::c_void,
@@ -374,17 +326,8 @@ fn text_wrap_balance_pretty_and_nowrap_match_chromium() {
                 *out_h = lines * 20.0;
             }
         }
-        let mut doc = Doc::new(
-            HostCallbacks {
-                ctx: &mut captured as *mut std::collections::HashMap<usize, String>
-                    as *mut std::ffi::c_void,
-                create_view: Some(on_create),
-                set_text: Some(on_set_text),
-                measure_text: Some(on_measure),
-                ..Default::default()
-            },
-            1 as *mut std::ffi::c_void,
-        );
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.hooks_mut().measure_text = Some(on_measure);
         doc.load_stylesheet(
             r#"
             .bal { width: 370px; font-size: 14px; line-height: 20px; text-wrap: balance; }
@@ -393,20 +336,20 @@ fn text_wrap_balance_pretty_and_nowrap_match_chromium() {
             "#,
         );
         let alert = "Your payment of $29.99 has been processed. A receipt has been sent to your email address.";
-        let bal_wrap = doc.create_node(Tag::Div);
+        let bal_wrap = doc.create_node(Tag::View);
         doc.set_class_list(bal_wrap, "bal");
-        let bal = doc.create_node(Tag::Span);
+        let bal = doc.create_node(Tag::Text);
         doc.set_attr(bal, "data-bake-text", Some("1"));
         doc.set_text(bal, alert);
         doc.insert_node(bal_wrap, bal, std::ptr::null_mut());
         doc.insert_node(doc.root, bal_wrap, std::ptr::null_mut());
 
-        let prt = doc.create_node(Tag::P);
+        let prt = doc.create_node(Tag::Text);
         doc.set_class_list(prt, "prt");
         doc.set_text(prt, alert);
         doc.insert_node(doc.root, prt, std::ptr::null_mut());
 
-        let nw = doc.create_node(Tag::P);
+        let nw = doc.create_node(Tag::Text);
         doc.set_class_list(nw, "nw");
         doc.set_text(nw, "Two words here");
         doc.insert_node(doc.root, nw, std::ptr::null_mut());
@@ -415,7 +358,7 @@ fn text_wrap_balance_pretty_and_nowrap_match_chromium() {
 
         // At 370px (7px/char), greedy wraps 52+36 chars; text-wrap: balance splits 44+44 while
         // keeping DOM text untouched for a11y/textContent.
-        let bal_sent = captured.get(&((*bal).view as usize)).expect("bal text");
+        let bal_sent = &doc.host.views[&bake_host::MockViewId((*bal).view as usize)].text_runs.as_ref().unwrap().runs[0].text;
         assert_eq!(
             bal_sent,
             "Your payment of $29.99 has been processed. A\nreceipt has been sent to your email address."
@@ -427,7 +370,7 @@ fn text_wrap_balance_pretty_and_nowrap_match_chromium() {
         );
 
         // text-wrap: pretty avoids orphan single word "address." on the last line.
-        let prt_sent = captured.get(&((*prt).view as usize)).expect("prt text");
+        let prt_sent = &doc.host.views[&bake_host::MockViewId((*prt).view as usize)].text_runs.as_ref().unwrap().runs[0].text;
         assert!(
             !prt_sent.ends_with("\naddress."),
             "text-wrap: pretty should avoid orphan last word; got: {prt_sent:?}"
@@ -439,26 +382,24 @@ fn text_wrap_balance_pretty_and_nowrap_match_chromium() {
     }
 }
 
-/// `<Pressable>` renders `<button>` with inline `display: flex; flex-direction: column;
-/// text-align: start`. Inline `display: flex` disables `<button>`'s UA intrinsic centering
-/// (`align-items: center` / `justify-content: center`), and inline `text-align: start`
-/// inherits through `css_computed` to descendant `<Text>` nodes instead of leaking UA
-/// `button { text-align: center }`.
+/// Explicit inline alignment on a button role must reach its label. Unstyled
+/// press targets use the same defaults as other views.
 #[test]
-fn pressable_inline_flex_and_text_align_override_button_ua_defaults() {
+fn press_targets_use_explicit_alignment() {
     use crate::style_keys::{StyleKey, UNIT_POINT};
     use crate::tags::DISPLAY_FLEX;
 
     unsafe {
-        // Case 1: With CSS stylesheet (UA `button { display: inline-block; text-align: center }`)
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        // Case 1 uses the CSS cascade.
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             "* { box-sizing: border-box; margin: 0; padding: 0; } .bake-text { display: block; }",
         );
 
         // Switch-like Pressable: 42x24 column flex, justify-content: center, padding-horizontal: 3,
         // NO align-items specified -> 18x18 thumb must align left at x=3, NOT centered at x=12.
-        let switch_btn = doc.create_node(Tag::Button);
+        let switch_btn = doc.create_node(Tag::View);
+        doc.set_attr(switch_btn, "role", Some("button"));
         doc.set_style(switch_btn, StyleKey::Display, DISPLAY_FLEX as f64, UNIT_POINT);
         doc.set_style(switch_btn, StyleKey::FlexDirection, 1.0, UNIT_POINT); // column
         doc.set_style(switch_btn, StyleKey::JustifyContent, 2.0, UNIT_POINT); // center
@@ -469,7 +410,7 @@ fn pressable_inline_flex_and_text_align_override_button_ua_defaults() {
         doc.set_style(switch_btn, StyleKey::PaddingRight, 3.0, UNIT_POINT);
         doc.set_style(switch_btn, StyleKey::BorderWidth, 0.0, UNIT_POINT);
 
-        let thumb = doc.create_node(Tag::Div);
+        let thumb = doc.create_node(Tag::View);
         doc.set_style(thumb, StyleKey::Width, 18.0, UNIT_POINT);
         doc.set_style(thumb, StyleKey::Height, 18.0, UNIT_POINT);
         doc.insert_node(switch_btn, thumb, std::ptr::null_mut());
@@ -477,24 +418,26 @@ fn pressable_inline_flex_and_text_align_override_button_ua_defaults() {
 
         // Row-like Pressable with child Text: child Text must inherit text-align: start (0),
         // NOT UA button text-align: center (1).
-        let row_btn = doc.create_node(Tag::Button);
+        let row_btn = doc.create_node(Tag::View);
+        doc.set_attr(row_btn, "role", Some("button"));
         doc.set_style(row_btn, StyleKey::Display, DISPLAY_FLEX as f64, UNIT_POINT);
         doc.set_style(row_btn, StyleKey::FlexDirection, 0.0, UNIT_POINT); // row
         doc.set_style(row_btn, StyleKey::TextAlign, 0.0, UNIT_POINT); // start
         doc.set_style(row_btn, StyleKey::Width, 200.0, UNIT_POINT);
 
-        let row_label = doc.create_node(Tag::Span);
+        let row_label = doc.create_node(Tag::Text);
         doc.set_class_list(row_label, "bake-text");
         doc.set_text(row_label, "src");
         doc.insert_node(row_btn, row_label, std::ptr::null_mut());
         doc.insert_node(doc.root, row_btn, std::ptr::null_mut());
 
-        // Plain HTML <button> (no inline display / textAlign) keeps UA intrinsic centering and
-        // child text-align: center (1).
-        let plain_btn = doc.create_node(Tag::Button);
+        // Control with explicit centering on both axes and inherited text alignment.
+        let plain_btn = doc.create_node(Tag::View);
+        doc.set_attr(plain_btn, "role", Some("button"));
         doc.set_style(plain_btn, StyleKey::Width, 100.0, UNIT_POINT);
         doc.set_style(plain_btn, StyleKey::Height, 40.0, UNIT_POINT);
-        let plain_label = doc.create_node(Tag::Span);
+        doc.set_attr(plain_btn, "style", Some("align-items:center; justify-content:center; text-align:center"));
+        let plain_label = doc.create_node(Tag::Text);
         doc.set_text(plain_label, "OK");
         doc.insert_node(plain_btn, plain_label, std::ptr::null_mut());
         doc.insert_node(doc.root, plain_btn, std::ptr::null_mut());
@@ -504,7 +447,7 @@ fn pressable_inline_flex_and_text_align_override_button_ua_defaults() {
         assert_eq!(
             (*switch_btn).computed.align_items,
             0,
-            "Pressable inline display: flex must not inherit button_intrinsic_center align_items=center"
+            "a button role alone must preserve the initial alignment"
         );
         let thumb_frame = (*thumb).applied.frame.expect("thumb frame");
         assert_eq!(
@@ -524,29 +467,29 @@ fn pressable_inline_flex_and_text_align_override_button_ua_defaults() {
         assert_eq!(
             (*plain_btn).computed.align_items,
             3,
-            "plain <button> keeps UA vertical centering"
+            "button role keeps explicit vertical centering"
         );
         assert_eq!(
             (*plain_btn).computed.justify_content,
             2,
-            "plain <button> keeps UA horizontal centering"
+            "button role keeps explicit horizontal centering"
         );
         assert_eq!(
             (*plain_label).computed.inherited.text_align,
             1,
-            "child inside plain <button> still inherits UA text-align: center"
+            "child inherits text-align: center"
         );
 
         // Case 2: Zero-CSS fast path (`StyleComputed::resolve`) must match.
-        let mut nocss = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
-        let nb = nocss.create_node(Tag::Button);
+        let mut nocss = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let nb = nocss.create_node(Tag::View);
         nocss.set_style(nb, StyleKey::Display, DISPLAY_FLEX as f64, UNIT_POINT);
         nocss.set_style(nb, StyleKey::FlexDirection, 1.0, UNIT_POINT);
         nocss.set_style(nb, StyleKey::JustifyContent, 2.0, UNIT_POINT);
         nocss.set_style(nb, StyleKey::Width, 42.0, UNIT_POINT);
         nocss.set_style(nb, StyleKey::Height, 24.0, UNIT_POINT);
         nocss.set_style(nb, StyleKey::PaddingLeft, 3.0, UNIT_POINT);
-        let nt = nocss.create_node(Tag::Div);
+        let nt = nocss.create_node(Tag::View);
         nocss.set_style(nt, StyleKey::Width, 18.0, UNIT_POINT);
         nocss.set_style(nt, StyleKey::Height, 18.0, UNIT_POINT);
         nocss.insert_node(nb, nt, std::ptr::null_mut());
@@ -561,7 +504,7 @@ fn pressable_inline_flex_and_text_align_override_button_ua_defaults() {
 fn inline_font_size_recomputes_unitless_css_line_height() {
     use crate::style_keys::{StyleKey, UNIT_POINT};
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             "body { font-size: 16px; line-height: 1.4; }
              .text-base { font-size: 14px; line-height: 1.4; }
@@ -617,16 +560,16 @@ fn nested_and_mixed_percent_math_layout() {
     ";
     let measure = |container_w: f32, cls: &str| -> (f32, f32) {
         unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             doc.load_stylesheet(css);
-            let container = doc.create_node(Tag::Div);
+            let container = doc.create_node(Tag::View);
             doc.set_attr(container, "style", Some(&format!("width: {container_w}px; display: block;")));
             doc.insert_node(doc.root, container, std::ptr::null_mut());
-            let target = doc.create_node(Tag::Div);
+            let target = doc.create_node(Tag::View);
             doc.set_class_list(target, cls);
             doc.insert_node(container, target, std::ptr::null_mut());
             let child = if cls == "box-pad" {
-                let c = doc.create_node(Tag::Div);
+                let c = doc.create_node(Tag::View);
                 doc.set_class_list(c, "box-pad-child");
                 doc.insert_node(target, c, std::ptr::null_mut());
                 Some(c)
@@ -671,36 +614,36 @@ fn math_clamp_min_gt_max_grid_border_radius_and_dynamic_gap_relayout() {
         .rounded { width: 200px; height: 100px; border-radius: min(24px, 10%); }
     ";
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(css);
 
         // 1. clamp(min > max): min wins (CSS Values 4: max(140, min(50%, 100)) = 140).
-        let clamped = doc.create_node(Tag::Div);
+        let clamped = doc.create_node(Tag::View);
         doc.set_class_list(clamped, "clamp-inverted");
         doc.insert_node(doc.root, clamped, std::ptr::null_mut());
 
         // 2. Dynamic gap change: min(12px, 5% of 400=20) = 12px -> min(32px, 10% of 400=40) = 32px.
-        let row = doc.create_node(Tag::Div);
+        let row = doc.create_node(Tag::View);
         doc.set_class_list(row, "row-a");
         doc.insert_node(doc.root, row, std::ptr::null_mut());
-        let i1 = doc.create_node(Tag::Div);
+        let i1 = doc.create_node(Tag::View);
         doc.set_class_list(i1, "item");
         doc.insert_node(row, i1, std::ptr::null_mut());
-        let i2 = doc.create_node(Tag::Div);
+        let i2 = doc.create_node(Tag::View);
         doc.set_class_list(i2, "item");
         doc.insert_node(row, i2, std::ptr::null_mut());
 
         // 3. grid-template-columns: min(120px, 25% of 400 = 100px) 1fr -> 100px + 300px.
-        let grid = doc.create_node(Tag::Div);
+        let grid = doc.create_node(Tag::View);
         doc.set_class_list(grid, "grid-math");
         doc.insert_node(doc.root, grid, std::ptr::null_mut());
-        let g1 = doc.create_node(Tag::Div);
-        let g2 = doc.create_node(Tag::Div);
+        let g1 = doc.create_node(Tag::View);
+        let g2 = doc.create_node(Tag::View);
         doc.insert_node(grid, g1, std::ptr::null_mut());
         doc.insert_node(grid, g2, std::ptr::null_mut());
 
         // 4. border-radius: min(24px, 10% of min(200, 100) = 10px) -> 10px.
-        let rounded = doc.create_node(Tag::Div);
+        let rounded = doc.create_node(Tag::View);
         doc.set_class_list(rounded, "rounded");
         doc.insert_node(doc.root, rounded, std::ptr::null_mut());
 

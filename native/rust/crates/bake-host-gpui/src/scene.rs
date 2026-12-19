@@ -11,6 +11,7 @@ mod builder;
 mod chrome;
 mod content;
 mod geometry;
+pub mod retained;
 
 use bake_core::controls::ControlKind;
 use bake_core::style::{AppliedBgImageSpec, Frame, GradientSpec, ShadowSpec, Transform2D};
@@ -137,7 +138,6 @@ pub enum PaintContent {
     Control {
         kind: ControlKind,
         fraction: f32,
-        select_arrow: bool,
         accent: Option<u32>,
         value: String,
         placeholder: String,
@@ -209,7 +209,6 @@ pub struct PaintRecord {
     pub(crate) css_background: bake_css::Rare<bake_css::BackgroundStyle>,
     pub(crate) css_effects: bake_css::Rare<bake_css::EffectsStyle>,
     pub(crate) text_color_argb: u32,
-    pub(crate) effect_children: Vec<crate::effects::EffectChildBox>,
     pub radius: [f32; 4],        // tl, tr, br, bl
     pub border_widths: [f32; 4], // t, r, b, l
     pub border_colors: [u32; 4], // t, r, b, l (ARGB)
@@ -325,23 +324,7 @@ impl PaintRecord {
         if !self.has_general_transform() {
             return self.bounds;
         }
-        let pts = self.world_corners();
-        let mut min_x = f32::INFINITY;
-        let mut min_y = f32::INFINITY;
-        let mut max_x = f32::NEG_INFINITY;
-        let mut max_y = f32::NEG_INFINITY;
-        for (x, y) in pts {
-            min_x = min_x.min(x);
-            min_y = min_y.min(y);
-            max_x = max_x.max(x);
-            max_y = max_y.max(y);
-        }
-        Frame {
-            x: min_x,
-            y: min_y,
-            w: (max_x - min_x).max(0.0),
-            h: (max_y - min_y).max(0.0),
-        }
+        geometry::transform_aabb(self.bounds.w, self.bounds.h, self.transform)
     }
 }
 

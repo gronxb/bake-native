@@ -6,7 +6,9 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 use serde_json::Value;
@@ -131,20 +133,8 @@ fn load_xfails() -> BTreeSet<String> {
 
 fn tag_from_name(name: &str) -> Tag {
     match name {
-        "span" => Tag::Span,
-        "p" => Tag::P,
-        "section" => Tag::Section,
-        "article" => Tag::Article,
-        "header" => Tag::Header,
-        "footer" => Tag::Footer,
-        "main" => Tag::Main,
-        "nav" => Tag::Nav,
-        "aside" => Tag::Aside,
-        "ul" => Tag::Ul,
-        "ol" => Tag::Ol,
-        "li" => Tag::Li,
-        "button" => Tag::Button,
-        _ => Tag::Div,
+        "div" => Tag::View,
+        _ => panic!("unsupported layout fixture tag: {name}"),
     }
 }
 
@@ -208,9 +198,13 @@ fn rects_match(actual: Option<[f32; 4]>, expected: Option<[f32; 4]>, tol: f32) -
 
 fn run_case(case: &LayoutCase) -> Result<(), Vec<String>> {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.dpr = 1.0;
-        doc.load_stylesheet(&case.css);
+        // Fixtures describe regular block boxes. Keep their initial CSS local to the harness.
+        doc.load_stylesheet(&format!(
+            ":where(bake-container) {{ display:block; flex-direction:row; box-sizing:content-box }} {}",
+            case.css
+        ));
         let mut key_paths = BTreeMap::new();
         let root = doc.root;
         build_subtree(&mut doc, root, &case.tree, "0", &mut key_paths);
@@ -278,4 +272,10 @@ fn rect_matching_respects_tolerance_and_hidden_none() {
     assert!(!rects_match(Some([0.0, 0.0, 10.0, 10.0]), None, 0.5));
     assert!(rects_match(Some([10.2, 20.0, 99.7, 40.0]), Some([10.0, 20.0, 100.0, 40.0]), 0.5));
     assert!(!rects_match(Some([10.6, 20.0, 100.0, 40.0]), Some([10.0, 20.0, 100.0, 40.0]), 0.5));
+}
+
+#[test]
+#[should_panic(expected = "unsupported layout fixture tag")]
+fn layout_fixtures_reject_unknown_elements() {
+    tag_from_name("section");
 }

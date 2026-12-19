@@ -1,2 +1,2 @@
 /* expect: css-value */
-.a { display: contents-ish; }
+.a { display: contents-ish; top: anchor(--a); }

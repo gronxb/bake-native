@@ -443,7 +443,9 @@ version = "0.1.0"
 dependencies = [
  "bake-core",
  "bake-css",
+ "bake-host",
  "bake-jsi",
+ "bake-services",
  "bake-svg",
  "bake-text",
 ]
@@ -453,6 +455,8 @@ name = "bake-core"
 version = "0.2.0"
 dependencies = [
  "bake-css",
+ "bake-host",
+ "bake-services",
  "bake-svg",
  "roxmltree 0.21.2",
  "serde_json",
@@ -490,12 +494,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bake-host"
+version = "0.1.0"
+
+[[package]]
 name = "bake-host-android"
 version = "0.1.0"
 dependencies = [
  "bake-core",
  "bake-css",
+ "bake-host",
  "bake-jsi",
+ "bake-services",
  "bake-svg",
  "jni 0.21.1",
 ]
@@ -506,7 +516,9 @@ version = "0.2.0"
 dependencies = [
  "bake-core",
  "bake-css",
+ "bake-host",
  "bake-jsi",
+ "bake-services",
  "bake-svg",
  "bake-text",
  "bake-text-windows",
@@ -537,7 +549,12 @@ version = "0.2.0"
 dependencies = [
  "bake-core",
  "bake-gpu",
+ "bake-host",
 ]
+
+[[package]]
+name = "bake-services"
+version = "0.1.0"
 
 [[package]]
 name = "bake-svg"

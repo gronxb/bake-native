@@ -1,0 +1,191 @@
+#if canImport(UIKit)
+import CBakeNativeRust
+import CoreFoundation
+import CoreText
+import Foundation
+import UIKit
+
+extension BakeUIKitHost {
+
+  // MARK: - Styled Text
+
+  /// Measures text in the default UIKit font (with optional `italic` and `font-variant-numeric`),
+  /// caching both full-text and single-line advance results keyed by `fontVariantNumeric`.
+  func measureDefaultFontText(
+    _ s: String,
+    fontSize: Float,
+    weight: UInt16,
+    italic: Bool,
+    maxLines: UInt8,
+    maxW: Float,
+    fontVariantNumeric: UInt8
+  ) -> (Float, Float) {
+    let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
+    let isBoundedW = maxW.isFinite && maxW >= 0
+    let cacheKey = TextMeasureKey(
+      text: s,
+      sizeBits: fontSize.bitPattern,
+      weight: weight,
+      italic: italic,
+      maxLines: maxLines,
+      maxWBits: isBoundedW ? maxW.bitPattern : 0xFFFF_FFFF,
+      fontVariantNumeric: numericBits
+    )
+    if let cached = textMeasureCache[cacheKey] {
+      return (cached.w, cached.h)
+    }
+    let (font, ctAttrs) = bakeCTFontAttrs(
+      size: CGFloat(fontSize),
+      weight: weight,
+      italic: italic,
+      fontVariantNumeric: numericBits
+    )
+    let scale = Double(textScale)
+    let lineH = CGFloat(BakeTextMeasure.lineHeight(font as CTFont, scale: scale))
+    let limitW: Float? = isBoundedW ? maxW : nil
+
+    @MainActor func paragraph(_ p: String, lineBudget: Int) -> (w: CGFloat, lines: Int, wrapped: Bool) {
+      if p.isEmpty { return (0, 1, false) }
+      let slKey = SingleLineMeasureKey(
+        text: p,
+        sizeBits: fontSize.bitPattern,
+        weight: weight,
+        italic: italic,
+        fontVariantNumeric: numericBits
+      )
+      var attr: CFAttributedString?
+      let singleW: CGFloat
+      if let cached = singleLineWidthCache[slKey] {
+        singleW = cached
+      } else {
+        let a = CFAttributedStringCreate(nil, p as CFString, ctAttrs)!
+        attr = a
+        let advance = BakeTextMeasure.advance(CTLineCreateWithAttributedString(a))
+        singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
+        if singleLineWidthCache.count >= 4096 {
+          singleLineWidthCache.removeAll(keepingCapacity: true)
+        }
+        singleLineWidthCache[slKey] = singleW
+      }
+      guard let limitW, Float(singleW) > limitW else { return (singleW, 1, false) }
+      if limitW <= 0.5 { return (0, 1, false) }
+      if lineBudget == 1 { return (CGFloat(limitW), 1, false) }
+      let a = attr ?? CFAttributedStringCreate(nil, p as CFString, ctAttrs)!
+      let ts = CTTypesetterCreateWithAttributedString(a)
+      let total = (p as NSString).length
+      var start = 0
+      var count = 0
+      while start < total {
+        let n = CTTypesetterSuggestLineBreak(ts, start, Double(limitW))
+        if n <= 0 { break }
+        count += 1
+        if lineBudget > 0 && count >= lineBudget { break }
+        start += n
+      }
+      count = max(1, count)
+      return (count > 1 ? CGFloat(limitW) : min(singleW, CGFloat(limitW)), count, count > 1)
+    }
+
+    var measuredW: CGFloat = 0
+    var lineCount = 0
+    if s.isEmpty {
+      lineCount = 1
+    } else if !s.utf8.contains(0x0A) && !s.utf8.contains(0x0D) {
+      let r = paragraph(s, lineBudget: Int(maxLines))
+      measuredW = r.w
+      lineCount = r.lines
+    } else {
+      let paragraphs = s.replacingOccurrences(of: "\r\n", with: "\n")
+        .split(separator: "\n", omittingEmptySubsequences: false)
+        .flatMap { $0.split(separator: "\r", omittingEmptySubsequences: false) }
+      var wrapped = false
+      for p in paragraphs {
+        let budget = maxLines > 0 ? Int(maxLines) - lineCount : 0
+        if maxLines > 0 && budget <= 0 { break }
+        let r = paragraph(String(p), lineBudget: budget)
+        measuredW = max(measuredW, r.w)
+        lineCount += r.lines
+        wrapped = wrapped || r.wrapped
+      }
+      if wrapped, let limitW { measuredW = CGFloat(limitW) }
+    }
+    let clampedH = lineH * CGFloat(max(1, lineCount))
+    let fw = Float(measuredW)
+    let fh = Float(clampedH)
+    if textMeasureCache.count >= 4096 {
+      textMeasureCache.removeAll(keepingCapacity: true)
+    }
+    textMeasureCache[cacheKey] = TextMeasureVal(w: fw, h: fh)
+    return (fw, fh)
+  }
+
+  func installDocumentHooks(doc: OpaquePointer) {
+    let metrics: BakeNativeFontMetrics = { ctx, size, weight, ascent, descent, height in
+      guard let host = BakeUIKitHost.documentHost(ctx), let ascent, let descent, let height else { return 0 }
+      let m = MainActor.assumeIsolated {
+        let font = bakeFont(size: CGFloat(size), weight: weight)
+        return BakeTextMeasure.metrics(font as CTFont, scale: Double(host.textScale))
+      }
+      ascent.pointee = Float(m.ascent)
+      descent.pointee = Float(m.descent)
+      height.pointee = Float(m.normalLineHeight)
+      return 1
+    }
+    let motion: BakeNativeMotionEnd = { ctx, node, animation, name, count, elapsed in
+      guard let host = BakeUIKitHost.documentHost(ctx), let node else { return }
+      let address = UInt(bitPattern: node)
+      let property = BakeHostPayloads.string(name, count)
+      MainActor.assumeIsolated {
+        guard let node = OpaquePointer(bitPattern: address), let binding = host.handlerBinding(node) else { return }
+        let event = animation != 0 ? "animationend" : "transitionend"
+        host.pendingMotionEnds.append((binding, event, elapsed, property))
+      }
+    }
+    bake_native_doc_set_hooks(doc, Unmanaged.passUnretained(self).toOpaque(), metrics, motion, Self.backgroundImageHook)
+
+    let measure: BakeNativeStyledMeasure = { ctx, family, count, bytes, len, size, weight, italic, lines, width, numeric, w, h in
+      guard let ctx, let w, let h else { return false }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      let text = BakeCStringWriter.decodeUTF8(bytes, length: len)
+      let bits = numeric & BakeFontVariantNumeric.supportedMask
+      let result = MainActor.assumeIsolated { () -> (Float, Float)? in
+        if !names.isEmpty, let measured = BakeFontFaceRegistry.shared.measureStyledText(
+          familiesCSV: names, text: text, fontSize: CGFloat(size), weight: weight,
+          italic: italic != 0, maxLines: Int(lines), maxW: width, scale: Double(host.textScale),
+          defaultFamily: BakeFontRegistry.defaultFamily,
+          fallbackFont: bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0, fontVariantNumeric: bits) as CTFont,
+          fontVariantNumeric: bits
+        ) { return measured }
+        guard bits != 0 else { return nil }
+        return host.measureDefaultFontText(
+          text, fontSize: size, weight: weight, italic: italic != 0,
+          maxLines: lines, maxW: width, fontVariantNumeric: bits
+        )
+      }
+      guard let result else { return false }
+      (w.pointee, h.pointee) = result
+      return true
+    }
+    let styledMetrics: BakeNativeStyledMetrics = { ctx, family, count, size, weight, italic, ascent, descent, height in
+      guard let ctx, let ascent, let descent, let height else { return false }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      let result = MainActor.assumeIsolated { () -> (Float, Float, Float)? in
+        let registry = BakeFontFaceRegistry.shared
+        guard registry.hasCustomMatch(familiesCSV: names, defaultFamily: BakeFontRegistry.defaultFamily, text: nil),
+              let first = registry.firstAvailableFont(
+                familiesCSV: names, size: CGFloat(size), weight: weight, italic: italic != 0, synthesis: 0,
+                fallbackFont: bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0) as CTFont
+              ) else { return nil }
+        let m = BakeTextMeasure.metrics(first.font, scale: Double(host.textScale))
+        return (Float(m.ascent), Float(m.descent), Float(m.normalLineHeight))
+      }
+      guard let result else { return false }
+      (ascent.pointee, descent.pointee, height.pointee) = result
+      return true
+    }
+    styleContext = bake_native_doc_set_styled_text_hooks(doc, measure, styledMetrics)
+  }
+}
+#endif

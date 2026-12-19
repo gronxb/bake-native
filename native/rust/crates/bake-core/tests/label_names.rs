@@ -8,28 +8,15 @@
 //! (`a11y_snapshot`, what the desktop hosts and the parity checks read) must carry the name.
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use bake_core::a11y::AxNodeSnapshot;
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
-static NEXT: AtomicUsize = AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT.fetch_add(16, Ordering::Relaxed) as *mut c_void
-}
-
 fn new_doc() -> Box<Doc> {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            create_view: Some(create_view),
-            ..Default::default()
-        },
-        1 as *mut c_void,
-    );
+    let mut doc = mock_doc();
     unsafe { doc.load_stylesheet("input, button, div { width: 40px; height: 20px; }") };
     doc
 }
@@ -42,6 +29,7 @@ unsafe fn el(
     text: Option<&str>,
 ) -> *mut Node {
     let n = doc.create_node(tag);
+    if tag == Tag::Text { doc.set_handlers(n, bake_core::style_keys::HANDLER_PRESS); }
     for (k, v) in attrs {
         doc.set_attr(n, k, Some(v));
     }
@@ -90,34 +78,34 @@ fn a_label_names_its_labelled_control_as_chromium_does() {
     unsafe {
         let root = doc.root;
         // <label><button role=checkbox aria-checked=false></button>Accept terms</label>
-        let l = el(&mut doc, root, Tag::Label, &[], None);
+        let l = el(&mut doc, root, Tag::Text, &[], None);
         let checkbox = el(
             &mut doc,
             l,
-            Tag::Button,
+            Tag::Switch,
             &[("role", "checkbox"), ("aria-checked", "false")],
             None,
         );
         text(&mut doc, l, "Accept terms");
         // <label><button>Inner</button> Outer text</label>: the label wins over the contents.
-        let l = el(&mut doc, root, Tag::Label, &[], None);
-        let button = el(&mut doc, l, Tag::Button, &[], Some("Inner"));
+        let l = el(&mut doc, root, Tag::Text, &[], None);
+        let button = el(&mut doc, l, Tag::Switch, &[], Some("Inner"));
         text(&mut doc, l, "Outer text");
         // <label for=u>Username</label><input id=u>
         el(
             &mut doc,
             root,
-            Tag::Label,
+            Tag::Text,
             &[("for", "u")],
             Some("Username"),
         );
-        let username = el(&mut doc, root, Tag::Input, &[("id", "u")], None);
+        let username = el(&mut doc, root, Tag::TextInput, &[("id", "u")], None);
         // React's spelling of the attribute.
-        el(&mut doc, root, Tag::Label, &[("htmlFor", "t")], Some("Bio"));
+        el(&mut doc, root, Tag::Text, &[("htmlFor", "t")], Some("Bio"));
         let bio = el(
             &mut doc,
             root,
-            Tag::Textarea,
+            Tag::TextInput,
             &[("id", "t"), ("placeholder", "Tell us")],
             None,
         );
@@ -125,63 +113,63 @@ fn a_label_names_its_labelled_control_as_chromium_does() {
         el(
             &mut doc,
             root,
-            Tag::Label,
+            Tag::Text,
             &[("for", "b2")],
             Some("Named by for"),
         );
         let by_for = el(
             &mut doc,
             root,
-            Tag::Button,
+            Tag::Switch,
             &[("id", "b2"), ("role", "checkbox"), ("aria-checked", "true")],
             None,
         );
         // <label>Wrap <span><input type=checkbox></span></label>: the first labelable descendant.
-        let l = el(&mut doc, root, Tag::Label, &[], None);
+        let l = el(&mut doc, root, Tag::Text, &[], None);
         text(&mut doc, l, "Wrap");
-        let span = el(&mut doc, l, Tag::Span, &[], None);
-        let nested = el(&mut doc, span, Tag::Input, &[("type", "checkbox")], None);
+        let span = el(&mut doc, l, Tag::View, &[], None);
+        let nested = el(&mut doc, span, Tag::TextInput, &[("type", "checkbox")], None);
         // <label><button role=switch></button>Airplane Mode</label> and a radio.
-        let l = el(&mut doc, root, Tag::Label, &[], None);
+        let l = el(&mut doc, root, Tag::Text, &[], None);
         let switch = el(
             &mut doc,
             l,
-            Tag::Button,
+            Tag::Switch,
             &[("role", "switch"), ("aria-checked", "false")],
             None,
         );
         text(&mut doc, l, "Airplane Mode");
-        let l = el(&mut doc, root, Tag::Label, &[], None);
+        let l = el(&mut doc, root, Tag::Text, &[], None);
         let radio = el(
             &mut doc,
             l,
-            Tag::Button,
+            Tag::Switch,
             &[("role", "radio"), ("aria-checked", "false")],
             None,
         );
         text(&mut doc, l, "Compact");
         // Not labelable: <label for=d>For div</label><div id=d role=checkbox>, and one wrapped.
-        el(&mut doc, root, Tag::Label, &[("for", "d")], Some("For div"));
+        el(&mut doc, root, Tag::Text, &[("for", "d")], Some("For div"));
         let div_for = el(
             &mut doc,
             root,
-            Tag::Div,
+            Tag::View,
             &[("id", "d"), ("role", "checkbox"), ("aria-checked", "false")],
             None,
         );
-        let l = el(&mut doc, root, Tag::Label, &[], None);
+        let l = el(&mut doc, root, Tag::Text, &[], None);
         let div_wrapped = el(
             &mut doc,
             l,
-            Tag::Div,
+            Tag::View,
             &[("role", "checkbox"), ("aria-checked", "false")],
             None,
         );
         text(&mut doc, l, "Div in label");
         // A label with `for` labels only that element, not its own descendant.
-        let l = el(&mut doc, root, Tag::Label, &[("for", "nowhere")], None);
+        let l = el(&mut doc, root, Tag::Text, &[("for", "nowhere")], None);
         text(&mut doc, l, "Points elsewhere");
-        let not_labelled = el(&mut doc, l, Tag::Input, &[("type", "checkbox")], None);
+        let not_labelled = el(&mut doc, l, Tag::TextInput, &[("type", "checkbox")], None);
         doc.commit(390.0, 844.0);
 
         let expected: [(&str, *mut Node, &str); 12] = [
@@ -215,12 +203,12 @@ fn a_label_that_arrives_or_changes_later_renames_its_control() {
     let mut doc = new_doc();
     unsafe {
         let root = doc.root;
-        let input = el(&mut doc, root, Tag::Input, &[("id", "late")], None);
+        let input = el(&mut doc, root, Tag::TextInput, &[("id", "late")], None);
         doc.commit(390.0, 844.0);
         assert_eq!(names(&doc, input), (String::new(), String::new()));
 
         // The label mounts in a later commit.
-        let label = el(&mut doc, root, Tag::Label, &[("for", "late")], None);
+        let label = el(&mut doc, root, Tag::Text, &[("for", "late")], None);
         let t = text(&mut doc, label, "Email");
         doc.commit(390.0, 844.0);
         assert_eq!(names(&doc, input), ("Email".into(), "Email".into()));
@@ -242,12 +230,12 @@ fn a_label_that_arrives_or_changes_later_renames_its_control() {
         let button = el(
             &mut doc,
             root,
-            Tag::Button,
+            Tag::Switch,
             &[("role", "checkbox"), ("aria-checked", "false")],
             None,
         );
         doc.commit(390.0, 844.0);
-        let wrap = el(&mut doc, root, Tag::Label, &[], None);
+        let wrap = el(&mut doc, root, Tag::Text, &[], None);
         doc.insert_node(wrap, button, std::ptr::null_mut());
         text(&mut doc, wrap, "Remember me");
         doc.commit(390.0, 844.0);
@@ -278,9 +266,9 @@ fn a_label_that_shows_or_hides_renames_its_control() {
     unsafe {
         doc.load_stylesheet(".gone { display: none; }");
         let root = doc.root;
-        let wrap = el(&mut doc, root, Tag::Div, &[("class", "gone")], None);
-        el(&mut doc, wrap, Tag::Label, &[("for", "c")], Some("Later"));
-        let input = el(&mut doc, root, Tag::Input, &[("id", "c")], None);
+        let wrap = el(&mut doc, root, Tag::View, &[("class", "gone")], None);
+        el(&mut doc, wrap, Tag::Text, &[("for", "c")], Some("Later"));
+        let input = el(&mut doc, root, Tag::TextInput, &[("id", "c")], None);
         doc.commit(390.0, 844.0);
         assert_eq!(names(&doc, input), (String::new(), String::new()));
 

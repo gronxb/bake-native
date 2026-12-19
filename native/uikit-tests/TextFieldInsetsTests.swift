@@ -12,18 +12,21 @@ import XCTest
 @MainActor
 final class TextFieldInsetsTests: XCTestCase {
   /// shadcn's Input at 14px: `h-9 border px-3 py-1` → insets 5 / 13 / 5 / 13.
-  private func sendStyle(_ cb: bake_host, _ ptr: UnsafeMutableRawPointer, left: Float = 13) {
-    var meta = bake_text_meta()
+  private func sendStyle(_ cb: BakeCHostVTable, _ ptr: UnsafeMutableRawPointer, left: Float = 13) {
+    var meta = BakeResolvedTextRun()
+    var runs = BakeResolvedTextRuns()
     meta.argb = 0xFFFF_0000
     meta.font_size = 14
     meta.weight = 500
-    meta.max_lines = 1
-    meta.inset_top = 5
-    meta.inset_right = 13
-    meta.inset_bottom = 5
-    meta.inset_left = left
+    runs.max_lines = 1
+    runs.insets.0 = 5
+    runs.insets.1 = 13
+    runs.insets.2 = 5
+    runs.insets.3 = left
     withUnsafePointer(to: &meta) { m in
-      cb.set_text?(cb.ctx, ptr, nil, 0, m)
+      runs.runs_ptr = m
+      runs.runs_len = 1
+      cb.set_text?(cb.ctx, ptr, &runs)
     }
   }
 
@@ -45,7 +48,8 @@ final class TextFieldInsetsTests: XCTestCase {
 
   func testAnInputDrawsItsTextAndCaretInItsContentBox() throws {
     let host = BakeUIKitHost()
-    let cb = host.makeHostCallbacks()
+    let cb = host.nativeHost.makeVTable()
+    defer { withExtendedLifetime(host) {} }
     let tf = BakeTextInput()
     let ptr = Unmanaged.passUnretained(tf).toOpaque()
     cb.set_frame?(cb.ctx, ptr, 0, 0, 240, 36)
@@ -77,7 +81,8 @@ final class TextFieldInsetsTests: XCTestCase {
 
   func testATextareaDrawsItsTextInItsContentBox() throws {
     let host = BakeUIKitHost()
-    let cb = host.makeHostCallbacks()
+    let cb = host.nativeHost.makeVTable()
+    defer { withExtendedLifetime(host) {} }
     let ta = BakeTextArea()
     let ptr = Unmanaged.passUnretained(ta).toOpaque()
     cb.set_frame?(cb.ctx, ptr, 0, 0, 240, 80)

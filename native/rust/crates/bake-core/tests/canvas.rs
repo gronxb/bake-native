@@ -6,13 +6,15 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 
 const WHITE: u32 = 0xffff_ffff;
 const DARK_CANVAS: u32 = 0xff12_1212;
 
 unsafe fn doc(dark: bool, css: Option<&str>) -> Box<Doc> {
-    let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+    let mut doc = mock_doc();
     doc.set_environment(dark, 2.0, false, "en");
     if let Some(css) = css {
         doc.load_stylesheet(css);
@@ -26,7 +28,7 @@ unsafe fn canvas(dark: bool, css: Option<&str>) -> u32 {
 }
 
 unsafe fn author_bg(dark: bool, css: Option<&str>) -> u32 {
-    bake_core::ffi::bake_doc_root_bg_argb(&*doc(dark, css))
+    doc(dark, css).root_bg_argb()
 }
 
 #[test]

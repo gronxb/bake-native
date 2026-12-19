@@ -6,10 +6,11 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::cell::RefCell;
 use std::ffi::c_void;
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
@@ -23,29 +24,19 @@ struct Sent {
     insets: [f32; 4],
 }
 
-thread_local! {
-    static SENT: RefCell<Vec<Sent>> = const { RefCell::new(Vec::new()) };
-}
-
-unsafe extern "C" fn record_text(
-    _ctx: *mut c_void,
-    view: *mut c_void,
-    utf8: *const u8,
-    len: usize,
-    meta: *const bake_core::style::AppliedTextMeta,
-) {
-    let text = if len == 0 { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(utf8, len)).into_owned() };
-    let m = &*meta;
-    SENT.with(|s| {
-        s.borrow_mut().push(Sent {
-            view: view as usize,
-            text,
-            font_size: m.font_size,
-            weight: m.weight,
-            argb: m.argb,
-            insets: [m.inset_top, m.inset_right, m.inset_bottom, m.inset_left],
+fn take_text(doc: &mut Doc) -> Vec<Sent> {
+    doc.host.calls.drain(..).filter_map(|call| {
+        let bake_host::HostCall::SetText { view, runs } = call else { return None };
+        let run = &runs.runs[0];
+        Some(Sent {
+            view: view.0,
+            text: run.text.clone(),
+            font_size: run.font_size,
+            weight: run.weight,
+            argb: run.argb,
+            insets: runs.insets,
         })
-    });
+    }).collect()
 }
 
 unsafe extern "C" fn measure(
@@ -61,12 +52,6 @@ unsafe extern "C" fn measure(
 ) {
     *out_w = len as f32 * font_size * 0.6;
     *out_h = (font_size * 1.25).round();
-}
-
-static NEXT_VIEW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT_VIEW.fetch_add(16, std::sync::atomic::Ordering::Relaxed) as *mut c_void
 }
 
 const CSS: &str = r#"
@@ -95,23 +80,17 @@ fn view(n: *mut Node) -> usize {
 #[test]
 fn a_text_field_gets_its_text_style_and_content_box_insets() {
     unsafe {
-        let mut doc = Doc::new(
-            HostCallbacks {
-                measure_text: Some(measure),
-                create_view: Some(create_view),
-                set_text: Some(record_text),
-                ..HostCallbacks::default()
-            },
-            std::ptr::null_mut(),
-        );
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
         doc.load_stylesheet(CSS);
-        let input = field(&mut doc, Tag::Input, "f");
-        let area = field(&mut doc, Tag::Textarea, "f");
+        let input = field(&mut doc, Tag::TextInput, "f");
+        let area = field(&mut doc, Tag::TextInput, "f");
+        doc.set_attr(area, "multiline", Some("true"));
         doc.set_attr(input, "value", Some("hello"));
         doc.commit(390.0, 844.0);
         let red = 0xFFFF_0000;
         assert_eq!(
-            SENT.with(|s| s.take()),
+            take_text(&mut doc),
             [
                 Sent { view: view(input), text: String::new(), font_size: 14.0, weight: 500, argb: red, insets: [5.0, 13.0, 5.0, 11.0] },
                 Sent { view: view(area), text: String::new(), font_size: 14.0, weight: 500, argb: red, insets: [5.0, 13.0, 5.0, 11.0] },
@@ -121,13 +100,13 @@ fn a_text_field_gets_its_text_style_and_content_box_insets() {
         // Nothing changed: nothing is sent again, typing included.
         doc.set_attr(input, "value", Some("hello world"));
         doc.commit(390.0, 844.0);
-        assert_eq!(SENT.with(|s| s.take()), []);
+        assert_eq!(take_text(&mut doc), []);
 
         // The padding changes: the host gets the new insets.
         doc.set_class_list(input, "f roomy");
         doc.commit(390.0, 844.0);
         assert_eq!(
-            SENT.with(|s| s.take()),
+            take_text(&mut doc),
             [Sent { view: view(input), text: String::new(), font_size: 14.0, weight: 500, argb: red, insets: [5.0, 13.0, 5.0, 25.0] }]
         );
 
@@ -135,7 +114,7 @@ fn a_text_field_gets_its_text_style_and_content_box_insets() {
         doc.set_class_list(area, "f bare");
         doc.commit(390.0, 844.0);
         assert_eq!(
-            SENT.with(|s| s.take()),
+            take_text(&mut doc),
             [Sent { view: view(area), text: String::new(), font_size: 14.0, weight: 500, argb: red, insets: [0.0, 0.0, 0.0, 0.0] }]
         );
     }
@@ -205,17 +184,12 @@ fn field_sizing_content_sizes_textarea_and_input_to_their_value() {
                 field-sizing: content;
             }
         "#;
-        let mut doc = Doc::new(
-            HostCallbacks {
-                measure_text: Some(measure_multiline),
-                create_view: Some(create_view),
-                ..HostCallbacks::default()
-            },
-            std::ptr::null_mut(),
-        );
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure_multiline);
         doc.load_stylesheet(css);
-        let ta = field(&mut doc, Tag::Textarea, "ta");
-        let inp = field(&mut doc, Tag::Input, "in");
+        let ta = field(&mut doc, Tag::TextInput, "ta");
+        doc.set_attr(ta, "multiline", Some("true"));
+        let inp = field(&mut doc, Tag::TextInput, "in");
         doc.set_attr(ta, "value", Some("short"));
         doc.set_attr(inp, "value", Some("Hello"));
         doc.commit(390.0, 844.0);
@@ -253,15 +227,14 @@ fn field_sizing_content_sizes_textarea_and_input_to_their_value() {
 #[test]
 fn textarea_rows_size_the_content_box_and_track_attribute_changes() {
     unsafe {
-        let mut doc = Doc::new(
-            HostCallbacks { measure_text: Some(measure), create_view: Some(create_view), ..HostCallbacks::default() },
-            std::ptr::null_mut(),
-        );
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
         doc.load_stylesheet(
-            "textarea { box-sizing:border-box; width:200px; line-height:22px; padding:10px; border:1px solid }
+            "input[multiline] { box-sizing:border-box; width:200px; line-height:22px; padding:10px; border:1px solid }
              .fixed { height:72px } .fit { field-sizing:content }",
         );
-        let node = field(&mut doc, Tag::Textarea, "");
+        let node = field(&mut doc, Tag::TextInput, "");
+        doc.set_attr(node, "multiline", Some("true"));
         for (rows, height) in [(Some("3"), 88.), (Some("1"), 44.), (None, 66.), (Some("0"), 66.), (Some("bad"), 66.), (Some(" +4abc"), 110.)] {
             doc.set_attr(node, "rows", rows);
             doc.commit(390., 844.);
@@ -278,27 +251,27 @@ fn textarea_rows_size_the_content_box_and_track_attribute_changes() {
 #[test]
 fn unmeasured_form_controls_take_their_html_sizes_without_overriding_css_or_host_metrics() {
     unsafe {
-        let mut doc = Doc::new(
-            HostCallbacks { measure_text: Some(measure), create_view: Some(create_view), ..HostCallbacks::default() },
-            std::ptr::null_mut(),
-        );
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
         doc.load_stylesheet(
-            "div { display:flex; flex-direction:column; align-items:flex-start }
-             input,progress,meter { font-size:14px } .large { font-size:18px }
+            "bake-container { display:flex; flex-direction:column; align-items:flex-start }
+             input,bake-custom { font-size:14px } .large { font-size:18px }
              .custom { width:96px; height:30px }"
         );
-        let form = field(&mut doc, Tag::Div, "");
+        let form = field(&mut doc, Tag::View, "");
         let mut control = |tag| {
             let node = doc.create_node(tag);
             doc.insert_node(form, node, std::ptr::null_mut());
             node
         };
-        let color = control(Tag::Input);
-        let slider = control(Tag::Input);
-        let checkbox = control(Tag::Input);
-        let radio = control(Tag::Input);
-        let progress = control(Tag::Progress);
-        let meter = control(Tag::Meter);
+        let color = control(Tag::TextInput);
+        let slider = control(Tag::Slider);
+        let checkbox = control(Tag::TextInput);
+        let radio = control(Tag::TextInput);
+        let progress = control(Tag::Custom);
+        let meter = control(Tag::Custom);
+        doc.set_custom_type(progress, bake_core::custom_view::CUSTOM_TYPE_PROGRESS);
+        doc.set_custom_type(meter, bake_core::custom_view::CUSTOM_TYPE_METER);
         doc.set_attr(color, "type", Some("color"));
         doc.set_attr(slider, "type", Some("range"));
         doc.set_attr(checkbox, "type", Some("checkbox"));
@@ -327,23 +300,17 @@ fn unmeasured_form_controls_take_their_html_sizes_without_overriding_css_or_host
 }
 
 #[test]
-fn date_and_time_editors_reserve_space_for_each_field_and_picker_icon() {
+fn input_type_changes_update_layout_dump_role() {
     unsafe {
-        let mut doc = Doc::new(
-            HostCallbacks { measure_text: Some(measure), create_view: Some(create_view), ..HostCallbacks::default() },
-            std::ptr::null_mut(),
-        );
-        doc.layout.html_pickers = true;
-        doc.load_stylesheet("div { display:flex; flex-direction:column; align-items:flex-start } input { font-size:20px }");
-        let form = field(&mut doc, Tag::Div, "");
-        let input = doc.create_node(Tag::Input);
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
+        doc.load_stylesheet("bake-container { display:flex; flex-direction:column; align-items:flex-start } input { font-size:20px }");
+        let form = field(&mut doc, Tag::View, "");
+        let input = doc.create_node(Tag::TextInput);
         doc.insert_node(form, input, std::ptr::null_mut());
-        // The mock measures each character at 12px and a line at 25px. Dates can use a six-digit year.
-        for (kind, width) in [("date", 179.), ("time", 142.), ("datetime-local", 305.)] {
+        for kind in ["date", "time", "datetime-local"] {
             doc.set_attr(input, "type", Some(kind));
             doc.commit(390., 844.);
-            let frame = (*input).applied.frame.unwrap();
-            assert_eq!((frame.w, frame.h), (width, 31.), "{kind}");
             let dump = doc.layout_dump_json();
             assert!(dump.contains("\"role\":\"control\""), "expected control role for input[type={kind}]: {dump}");
         }
@@ -353,5 +320,23 @@ fn date_and_time_editors_reserve_space_for_each_field_and_picker_icon() {
         doc.set_attr(input, "type", Some("text"));
         doc.commit(390., 844.);
         assert!(doc.layout_dump_json().contains("\"role\":\"input\""));
+    }
+}
+
+#[test]
+fn multiline_text_input_is_independent_of_attribute_order() {
+    unsafe {
+        let mut doc = mock_doc();
+        for attrs in [[("type", "text"), ("multiline", "true")], [("multiline", "true"), ("type", "text")]] {
+            let node = doc.create_node(Tag::TextInput);
+            for (name, value) in attrs {
+                doc.set_attr(node, name, Some(value));
+            }
+            let state = (*node).control.as_ref().unwrap();
+            assert!(state.multiline);
+            assert_eq!(state.kind, bake_core::controls::ControlKind::TextArea);
+            doc.set_attr(node, "multiline", None);
+            assert_eq!((*node).control.as_ref().unwrap().kind, bake_core::controls::ControlKind::TextInput);
+        }
     }
 }

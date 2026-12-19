@@ -3,24 +3,19 @@ export default {
   fonts: ['geist'],
   css: {
     webOnly: [
-      // Browser controls, text selection and Tailwind preflight.
-      '::file-selector-button',
+      // Browser control styling and text selection.
       '::placeholder',
-      '::-webkit-*',
-      ':-moz-*',
-      ':host',
-      'resize',
       '::selection',
+      // Tailwind emits its theme on both :root and the browser shadow host.
+      ':host',
+      'appearance',
+      'cursor',
+      'user-select',
+      '-webkit-user-select',
+      'resize',
       'list-style-type',
       'font-variant-numeric',
-      'scrollbar-width',
-      '-ms-overflow-style',
-      'scroll-snap-type',
-      'scroll-snap-align',
-      'overscroll-behavior-x',
       'text-underline-offset',
-      // shadcn's shimmer utility.
-      '-webkit-text-fill-color',
     ],
   },
 };

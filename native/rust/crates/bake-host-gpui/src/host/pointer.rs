@@ -3,25 +3,23 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::style_keys::{
-    HANDLER_LIST_BIND_ONLY, HANDLER_POINTER, HANDLER_PRESS, HANDLER_SCROLL,
+    HANDLER_POINTER, HANDLER_PRESS,
     HANDLER_TOUCH_ACTION_NONE, HANDLER_TOUCH_ACTION_PAN_X, HANDLER_TOUCH_ACTION_PAN_Y,
-    HANDLER_WHEEL,
 };
-use bake_core::tags::{Tag, VIEW_KIND_LIST, VIEW_KIND_SCROLL};
+use bake_core::tags::Tag;
 use bake_jsi::JsiValue;
 use gpui::CursorStyle;
 
 use crate::a11y::ChromeInvoke;
 use crate::scene::{collect_chrome_from_doc, compute_sheet_bounds, find_open_sheet_node};
-use crate::virtual_list::SlotEvent;
+mod scroll;
+mod click;
 
 use super::BakeDesktopHost;
 use super::pointer_stream::{PointerRecipient, pointer_recipient};
-use super::test_bridge::find_live_node;
 
 enum SheetHit {
     Target(*mut Node),
@@ -279,7 +277,6 @@ impl BakeDesktopHost {
                             | Tag::Button
                             | Tag::Pressable
                             | Tag::A
-                            | Tag::Select
                             | Tag::Switch
                     ) || (*cur).tab_index.is_some());
                 if focusable {
@@ -294,6 +291,20 @@ impl BakeDesktopHost {
         std::ptr::null_mut()
     }
 
+    fn focus_pointer_hit(&mut self, hit: *mut Node, x: f32, y: f32) -> Option<*mut Node> {
+        let id = unsafe { u64::from((*hit).layout_id) };
+        let target = unsafe { self.nearest_focusable_ancestor(hit) };
+        let focus_id = unsafe { target.as_ref().map(|n| u64::from(n.layout_id)) };
+        self.set_focus_with_events(target, false);
+        let hit = self.live_node(id)?;
+        if let Some(field) = focus_id.and_then(|id| self.live_node(id))
+            && field == self.doc.input.focused && unsafe { Self::is_text_control(field) }
+        {
+            self.place_caret_at_point_on_node(field, x, y, false, 1);
+        }
+        Some(hit)
+    }
+
     /// Route a pointer-down at logical `(x, y)`.
     pub fn handle_pointer_down(&mut self, x: f32, y: f32) -> bool {
         self.pointer_down = true;
@@ -303,24 +314,15 @@ impl BakeDesktopHost {
         let prev_focused = self.doc.input.focused;
         unsafe { self.doc.input.set_active(hit) };
         let mut changed = prev_active != hit;
+        let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
         let over = self.nearest_pointer_node(hit);
-        if self.report_pointer_over(over, x, y, false) {
-            changed = true;
-        }
-        if !hit.is_null() {
-            let focus_target = unsafe { self.nearest_focusable_ancestor(hit) };
-            if !focus_target.is_null() {
-                self.set_focus_with_events(focus_target, false);
-                if unsafe { Self::is_text_control(focus_target) } {
-                    self.place_caret_at_point_on_node(focus_target, x, y, false, 1);
-                    changed = true;
-                }
-            } else if !prev_focused.is_null() {
-                self.set_focus_with_events(std::ptr::null_mut(), false);
-            }
-            if self.doc.input.focused != prev_focused {
-                changed = true;
-            }
+        changed |= self.report_pointer_over(over, x, y, false).unwrap_or(false);
+        if let Some(id) = id {
+            let Some(hit) = self.live_node(id).and_then(|hit| self.focus_pointer_hit(hit, x, y)) else {
+                self.commit_current();
+                return true;
+            };
+            changed |= self.doc.input.focused != prev_focused || self.focused_is_text_input();
             let listening = self.nearest_pointer_node(hit);
             if self.send_pointer_stream_event("pointerdown", listening, false, x, y, 1) {
                 changed = true;
@@ -343,12 +345,14 @@ impl BakeDesktopHost {
         unsafe { self.doc.input.set_hover(hit) };
         let mut changed = prev_hover != hit || self.hovered_cursor_style() != prev_cursor;
         let over = self.nearest_pointer_node(hit);
-        if self.report_pointer_over(over, x, y, pressed) {
-            changed = true;
-        }
+        let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
+        let dispatched = self.report_pointer_over(over, x, y, pressed);
+        changed |= dispatched.unwrap_or(false);
 
         let target = if !self.doc.input.pointer_capture.is_null() {
             self.doc.input.pointer_capture
+        } else if dispatched.is_some() {
+            id.and_then(|id| self.live_node(id)).unwrap_or_default()
         } else {
             hit
         };
@@ -407,50 +411,16 @@ impl BakeDesktopHost {
         std::ptr::null_mut()
     }
 
-    fn report_pointer_over(&mut self, over: *mut Node, x: f32, y: f32, pressed: bool) -> bool {
-        if over as usize == self.pointer_over {
-            return false;
+    /// None means no JS ran, so an existing hit remains valid.
+    fn report_pointer_over(&mut self, over: *mut Node, x: f32, y: f32, pressed: bool) -> Option<bool> {
+        let id = unsafe { over.as_ref().map(|n| u64::from(n.layout_id)) };
+        if id == self.pointer_over {
+            return None;
         }
-        self.pointer_over = over as usize;
+        self.pointer_over = id;
+        let rt = self.runtime.as_ref()?;
         let payload = self.pointer_event_value(x, y, if pressed { 1 } else { 0 });
-        match &self.runtime {
-            Some(rt) => rt.dispatch_event(over, "pointerover", 1.0, Some(&payload)),
-            None => false,
-        }
-    }
-
-    fn dispatch_wheel(&mut self, hit: *mut Node, x: f32, y: f32, delta_x: f32, delta_y: f32) -> bool {
-        let Some(rt) = &self.runtime else { return false };
-        let mut cur = hit;
-        while !cur.is_null() {
-            if (unsafe { (*cur).handlers } & HANDLER_WHEEL) != 0 {
-                let (sx, sy) = if self.doc.root.is_null() {
-                    (0.0, 0.0)
-                } else {
-                    unsafe { ((*self.doc.root).scroll_x, (*self.doc.root).scroll_y) }
-                };
-                let payload = JsiValue::Object(vec![
-                    ("deltaX".to_owned(), JsiValue::Number(delta_x as f64)),
-                    ("deltaY".to_owned(), JsiValue::Number(delta_y as f64)),
-                    ("deltaZ".to_owned(), JsiValue::Number(0.0)),
-                    ("deltaMode".to_owned(), JsiValue::Number(0.0)),
-                    ("clientX".to_owned(), JsiValue::Number(x as f64)),
-                    ("clientY".to_owned(), JsiValue::Number(y as f64)),
-                    ("pageX".to_owned(), JsiValue::Number((x + sx) as f64)),
-                    ("pageY".to_owned(), JsiValue::Number((y + sy) as f64)),
-                    ("x".to_owned(), JsiValue::Number(x as f64)),
-                    ("y".to_owned(), JsiValue::Number(y as f64)),
-                    ("buttons".to_owned(), JsiValue::Number(0.0)),
-                    ("cancelable".to_owned(), JsiValue::Bool(true)),
-                ]);
-                return (rt.dispatch_event_flags(cur, "wheel", 0.0, Some(&payload)) & 2) != 0;
-            }
-            if self.doc.overlays.is_modal(cur) {
-                break;
-            }
-            cur = unsafe { (*cur).parent };
-        }
-        false
+        Some(rt.dispatch_event(over, "pointerover", 1.0, Some(&payload)))
     }
 
     /// The mouse left the host's area: `:hover` clears and the pointer is over no node.
@@ -458,9 +428,7 @@ impl BakeDesktopHost {
         let prev_hover = self.doc.input.hovered;
         unsafe { self.doc.input.set_hover(std::ptr::null_mut()) };
         let mut changed = !prev_hover.is_null();
-        if self.report_pointer_over(std::ptr::null_mut(), x, y, false) {
-            changed = true;
-        }
+        changed |= self.report_pointer_over(std::ptr::null_mut(), x, y, false).unwrap_or(false);
         if changed {
             self.commit_current();
         }
@@ -516,279 +484,6 @@ impl BakeDesktopHost {
             self.commit_current();
         }
         changed
-    }
-
-    /// What a click at logical `(x, y)` reaches. Hit-testing only: nothing changes.
-    pub(super) fn click_route(&self, x: f32, y: f32) -> ClickRoute {
-        if let Some(sheet) = self.sheet_hit(x, y) {
-            return match sheet {
-                SheetHit::Target(hit) => ClickRoute::Node { hit, light_dismiss: None },
-                SheetHit::Backdrop(node) => ClickRoute::DismissSheet(node),
-            };
-        }
-        let inside = |f: Frame| x >= f.x && y >= f.y && x <= f.x + f.w && y <= f.y + f.h;
-
-        if !self.doc.has_modal() {
-            let (headers, tabbars) = unsafe { collect_chrome_from_doc(&self.doc) };
-
-            for hdr in headers {
-                for item in hdr.left_items.into_iter().chain(hdr.right_items.into_iter()) {
-                    if !item.disabled && inside(item.hit_bounds) {
-                        return ClickRoute::Chrome(ChromeInvoke::header_item(hdr.node_ptr, item.id));
-                    }
-                }
-            }
-
-            for tb in tabbars {
-                for item in tb.items {
-                    if !item.disabled && inside(item.hit_bounds) {
-                        return ClickRoute::Chrome(ChromeInvoke::tab(tb.node_ptr, item.id));
-                    }
-                }
-            }
-        }
-
-        let hit = unsafe { self.doc.hit_test(x, y) };
-        // A press outside the top light-dismiss popover (and outside the element that showed it)
-        // closes it, and goes on to what is under it, as on the web.
-        let light_dismiss = unsafe { self.doc.light_dismiss_target(hit) };
-        ClickRoute::Node { hit, light_dismiss }
-    }
-
-    /// Route a mouse click at logical `(x, y)`.
-    pub fn handle_click(&mut self, x: f32, y: f32) -> bool {
-        match self.click_route(x, y) {
-            ClickRoute::DismissSheet(sheet) => {
-                unsafe { self.doc.set_attr(sheet, "open", None) };
-                if let Some(rt) = &self.runtime {
-                    rt.dispatch_event(sheet, "dismiss", 0.0, None);
-                }
-                self.commit_current();
-                true
-            }
-            ClickRoute::Chrome(invoke) => self.dispatch_chrome_invoke(invoke),
-            ClickRoute::Node { hit, light_dismiss } => {
-                if let Some(popover) = light_dismiss {
-                    unsafe { self.doc.hide_overlay(popover) };
-                    if let Some(rt) = &self.runtime {
-                        rt.dispatch_event(popover, "dismiss", 0.0, None);
-                    }
-                    self.commit_current();
-                    // What was under the press is still there unless closing the popover
-                    // removed it.
-                    let live = !hit.is_null()
-                        && !unsafe { find_live_node(self.doc.root, |n| std::ptr::eq(n, hit)) }
-                            .is_null();
-                    if !live {
-                        return true;
-                    }
-                    self.dispatch_click_on_hit(hit, x, y);
-                    return true;
-                }
-                self.dispatch_click_on_hit(hit, x, y)
-            }
-        }
-    }
-
-    fn dispatch_click_on_hit(&mut self, hit: *mut Node, x: f32, y: f32) -> bool {
-        if hit.is_null() {
-            self.set_focus_with_events(std::ptr::null_mut(), false);
-            return false;
-        }
-        let focus_target = unsafe { self.nearest_focusable_ancestor(hit) };
-        if !focus_target.is_null() {
-            self.set_focus_with_events(focus_target, false);
-            if unsafe { Self::is_text_control(focus_target) } {
-                self.place_caret_at_point_on_node(focus_target, x, y, false, 1);
-            }
-        } else {
-            self.set_focus_with_events(std::ptr::null_mut(), false);
-        }
-        if let Some(dirty) = self.activate_checkable_control(hit, false) {
-            if !dirty {
-                self.commit_current();
-            }
-            return dirty;
-        }
-        let mut cur = hit;
-        while !cur.is_null() {
-            let mask = unsafe { (*cur).handlers };
-            if (mask & HANDLER_PRESS) != 0 {
-                if let Some(rt) = &self.runtime {
-                    let ok = rt.dispatch_event(cur, "press", 0.0, None);
-                    self.commit_current();
-                    return ok;
-                }
-                return false;
-            }
-            if self.doc.overlays.is_modal(cur) {
-                break;
-            }
-            cur = unsafe { (*cur).parent };
-        }
-        self.commit_current();
-        false
-    }
-
-    /// Route a scroll wheel delta at `(x, y)` to the nearest ancestor `List` or `ScrollView`.
-    pub fn handle_scroll(&mut self, x: f32, y: f32, delta_x: f32, delta_y: f32) -> bool {
-        let Some((delta_x, delta_y)) =
-            filter_scroll_for_touch_action(self.pointer_down, self.touch_action_lock, delta_x, delta_y)
-        else {
-            return false;
-        };
-
-        let mut cur = unsafe { self.hit_test_desktop(x, y) };
-
-        if let Some(top_modal) = self.doc.overlays.top_modal() {
-            if cur == top_modal && !unsafe { Self::is_point_inside_top_layer_frame(top_modal, x, y) } {
-                return false;
-            }
-        }
-
-        if self.dispatch_wheel(cur, x, y, delta_x, delta_y) {
-            self.commit_current();
-            return true;
-        }
-
-        while !cur.is_null() {
-            if self.scroll_container_by(cur, delta_x, delta_y) {
-                return true;
-            }
-            if self.doc.overlays.is_modal(cur) {
-                break;
-            }
-            cur = unsafe { (*cur).parent };
-        }
-        self.scroll_page_by(delta_y)
-    }
-
-    /// Scroll one `List` or `ScrollView` by a delta, within what it has. `true` when it moved.
-    pub(super) fn scroll_container_by(&mut self, cur: *mut Node, delta_x: f32, delta_y: f32) -> bool {
-        let vk = unsafe { (*cur).effective_view_kind() };
-        if vk == VIEW_KIND_LIST {
-            let key = cur as usize;
-            let frame = unsafe { (*cur).applied.frame.unwrap_or_default() };
-            let (moved, events, scroll_info) = if let Some(vl) = self.virtual_lists.get_mut(&key) {
-                let vp_len = if vl.horizontal { frame.w } else { frame.h };
-                let delta = if vl.horizontal { delta_x } else { delta_y };
-                let (moved, events) = vl.scroll_by_checked(delta, vp_len);
-                let (sx, sy) = if vl.horizontal { (vl.scroll_offset, 0.0) } else { (0.0, vl.scroll_offset) };
-                let (cw, ch) = vl.content_extent(frame.w, frame.h);
-                let is_at_end = vl.is_at_bottom(vp_len);
-                vl.last_synced_scroll = vl.scroll_offset;
-                unsafe {
-                    self.doc.set_list_content_size(cur, cw, ch);
-                    self.doc.set_scroll_offset(cur, sx, sy);
-                    let slots = (*cur).children.clone();
-                    for (i, slot) in slots.into_iter().enumerate() {
-                        match vl.slot_to_row.get(i).copied().flatten() {
-                            Some(row) => {
-                                let (cx, cy) = vl
-                                    .slot_content_offset(i, vp_len)
-                                    .unwrap_or((0.0, row as f32 * vl.item_height));
-                                self.doc
-                                    .set_list_slot_layout(slot, u32::try_from(row).ok(), cx, cy);
-                            }
-                            None => {
-                                self.doc.set_list_slot_layout(slot, None, 0.0, 0.0);
-                            }
-                        }
-                    }
-                }
-                (moved, events, Some((sx, sy, cw, ch, frame.w, frame.h, is_at_end)))
-            } else {
-                (false, Vec::new(), None)
-            };
-            if !moved && events.is_empty() {
-                return false;
-            }
-            let handlers = unsafe { (*cur).handlers };
-            let bind_only = (handlers & HANDLER_LIST_BIND_ONLY) != 0;
-            if let Some(rt) = &self.runtime {
-                for ev in events {
-                    match ev {
-                        SlotEvent::Bind { slot_index, row_pos } => {
-                            let packed = (slot_index as f64) * 16777216.0 + (row_pos as f64);
-                            rt.dispatch_event(cur, "bind", packed, None);
-                        }
-                        SlotEvent::Unbind { slot_index } if !bind_only => {
-                            rt.dispatch_event(cur, "unbind", slot_index as f64, None);
-                        }
-                        SlotEvent::Unbind { .. } => {}
-                    }
-                }
-                if moved && !bind_only && (handlers & HANDLER_SCROLL) != 0 {
-                    if let Some((sx, sy, cw, ch, vw, vh, is_at_end)) = scroll_info {
-                        let payload = JsiValue::Object(vec![
-                            ("x".to_owned(), JsiValue::Number(sx as f64)),
-                            ("y".to_owned(), JsiValue::Number(sy as f64)),
-                            ("contentWidth".to_owned(), JsiValue::Number(cw as f64)),
-                            ("contentHeight".to_owned(), JsiValue::Number(ch as f64)),
-                            ("viewportWidth".to_owned(), JsiValue::Number(vw as f64)),
-                            ("viewportHeight".to_owned(), JsiValue::Number(vh as f64)),
-                            ("isAtEnd".to_owned(), JsiValue::Bool(is_at_end)),
-                        ]);
-                        rt.dispatch_event(cur, "scroll", sy as f64, Some(&payload));
-                    }
-                }
-            }
-            self.commit_current();
-            return moved;
-        }
-        if vk == VIEW_KIND_SCROLL {
-            let (_, (max_x, max_y)) = unsafe { self.doc.node_scroll_metrics(cur) };
-            let (cur_x, cur_y) = unsafe { ((*cur).scroll_x, (*cur).scroll_y) };
-            let next_x = (cur_x + delta_x).clamp(0.0, max_x.max(0.0));
-            let next_y = (cur_y + delta_y).clamp(0.0, max_y.max(0.0));
-            if next_x != cur_x || next_y != cur_y {
-                unsafe { self.doc.set_scroll_offset(cur, next_x, next_y) };
-                if let Some(rt) = &self.runtime {
-                    let payload = JsiValue::Object(vec![
-                        ("x".to_owned(), JsiValue::Number(next_x as f64)),
-                        ("y".to_owned(), JsiValue::Number(next_y as f64)),
-                    ]);
-                    rt.dispatch_event(cur, "scroll", next_y as f64, Some(&payload));
-                }
-                self.commit_current();
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Scroll the page by a delta, within what it has. `true` when it moved.
-    pub(super) fn scroll_page_by(&mut self, delta_y: f32) -> bool {
-        if unsafe { self.doc.root_scroll_locked() } {
-            return false;
-        }
-
-        let root = self.doc.root;
-        if !root.is_null() {
-            let content_h = unsafe { self.doc.content_height() };
-            let max_y = (content_h - self.doc.viewport_h).max(0.0);
-            if max_y > 0.5 {
-                let prev_y = unsafe { (*root).scroll_y };
-                let next_y = (prev_y + delta_y).clamp(0.0, max_y);
-                if (next_y - prev_y).abs() > 0.01 {
-                    unsafe { self.doc.set_scroll_offset(root, 0.0, next_y) };
-                    self.notify_page_scroll(next_y);
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
-    pub(super) fn notify_page_scroll(&mut self, y: f32) {
-        if let Some(rt) = &self.runtime {
-            let payload = JsiValue::Object(vec![
-                ("y".to_owned(), JsiValue::Number(y as f64)),
-                ("height".to_owned(), JsiValue::Number(self.doc.viewport_h as f64)),
-            ]);
-            rt.dispatch_host_event("scroll", &payload);
-        }
-        self.emit_visual_viewport();
     }
 }
 

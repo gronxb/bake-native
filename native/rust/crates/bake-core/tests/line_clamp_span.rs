@@ -1,11 +1,13 @@
 //! Integration tests for `-webkit-line-clamp` and `text-overflow: ellipsis` propagation
-//! through `<span>` and nested inline elements, including multi-run IFC clamping.
+//! through nested text descendants.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::ffi::c_void;
 
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
+use support::MockDoc as Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
@@ -51,23 +53,10 @@ unsafe extern "C" fn fixed_metrics(
     1
 }
 
-static NEXT_VIEW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1024);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT_VIEW.fetch_add(16, std::sync::atomic::Ordering::Relaxed) as *mut c_void
-}
-
-unsafe fn make_doc(css: &str, inline_fragments: bool) -> Box<Doc> {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            measure_text: Some(measure_fixed),
-            font_metrics: Some(fixed_metrics),
-            create_view: Some(create_view),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
-    doc.supports_inline_fragments = inline_fragments;
+unsafe fn make_doc(css: &str) -> Box<Doc> {
+    let mut doc = mock_doc();
+    doc.hooks_mut().measure_text = Some(measure_fixed);
+    doc.hooks_mut().font_metrics = Some(fixed_metrics);
     doc.load_stylesheet(css);
     doc
 }
@@ -94,6 +83,7 @@ unsafe fn text_run(doc: &mut Doc, parent: *mut Node, s: &str) -> *mut Node {
 }
 
 const BASE_CSS: &str = "
+bake-text { display:inline } bake-container { display:block }
 body { margin: 0; font-size: 16px; line-height: 20px; }
 .box { width: 100px; line-height: 20px; }
 .clamp1 {
@@ -131,26 +121,26 @@ body { margin: 0; font-size: 16px; line-height: 20px; }
 #[test]
 fn single_span_inside_line_clamp_block_clamps_height_and_meta() {
     unsafe {
-        let mut doc = make_doc(BASE_CSS, true);
+        let mut doc = make_doc(BASE_CSS);
         let root = doc.root;
         let long = "alpha beta gamma delta epsilon zeta eta theta"; // 45 chars = 450px -> 5 lines at 100px
 
-        let div_plain = el(&mut doc, root, Tag::Div, "box clamp2");
+        let div_plain = el(&mut doc, root, Tag::View, "box clamp2");
         let run = text_run(&mut doc, div_plain, long);
 
-        let div_span = el(&mut doc, root, Tag::Div, "box clamp2");
-        let span = text_el(&mut doc, div_span, Tag::Span, "", long);
+        let div_span = el(&mut doc, root, Tag::View, "box clamp2");
+        let span = text_el(&mut doc, div_span, Tag::Text, "", long);
 
-        let div_inline = el(&mut doc, root, Tag::Div, "box");
+        let div_inline = el(&mut doc, root, Tag::View, "box");
         doc.set_attr(
             div_inline,
             "style",
             Some("display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;"),
         );
-        let span_inline = text_el(&mut doc, div_inline, Tag::Span, "", long);
+        let span_inline = text_el(&mut doc, div_inline, Tag::Text, "", long);
 
-        let div_unclamped = el(&mut doc, root, Tag::Div, "box");
-        let _span_unclamped = text_el(&mut doc, div_unclamped, Tag::Span, "", long);
+        let div_unclamped = el(&mut doc, root, Tag::View, "box");
+        let _span_unclamped = text_el(&mut doc, div_unclamped, Tag::Text, "", long);
 
         doc.commit(390.0, 844.0);
 
@@ -177,19 +167,19 @@ fn single_span_inside_line_clamp_block_clamps_height_and_meta() {
 #[test]
 fn nested_inline_tags_propagate_line_clamp_through_multiple_levels() {
     unsafe {
-        let mut doc = make_doc(BASE_CSS, true);
+        let mut doc = make_doc(BASE_CSS);
         let root = doc.root;
         let long = "one two three four five six seven eight nine ten";
 
         // <div><span><strong><em>long</em></strong></span></div>
-        let div1 = el(&mut doc, root, Tag::Div, "box clamp2");
-        let s1 = el(&mut doc, div1, Tag::Span, "");
-        let st1 = el(&mut doc, s1, Tag::Strong, "");
-        let em1 = text_el(&mut doc, st1, Tag::Em, "", long);
+        let div1 = el(&mut doc, root, Tag::View, "box clamp2");
+        let s1 = el(&mut doc, div1, Tag::Text, "");
+        let st1 = el(&mut doc, s1, Tag::Text, "");
+        let em1 = text_el(&mut doc, st1, Tag::Text, "", long);
 
         // <div><span><data-bake-text>long</data-bake-text></span></div>
-        let div2 = el(&mut doc, root, Tag::Div, "box clamp2");
-        let s2 = el(&mut doc, div2, Tag::Span, "");
+        let div2 = el(&mut doc, root, Tag::View, "box clamp2");
+        let s2 = el(&mut doc, div2, Tag::Text, "");
         let run2 = text_run(&mut doc, s2, long);
 
         doc.commit(390.0, 844.0);
@@ -217,106 +207,22 @@ fn nested_inline_tags_propagate_line_clamp_through_multiple_levels() {
 }
 
 #[test]
-fn multiple_sibling_spans_and_mixed_text_clamp_with_ellipsis_in_ifc() {
+fn dynamic_line_clamp_toggle_updates_span_height() {
     unsafe {
-        let mut doc = make_doc(BASE_CSS, true);
-        let root = doc.root;
-
-        // Case A: sibling spans inside clamp2 (with text-overflow: ellipsis also set)
-        let div_a = el(&mut doc, root, Tag::Div, "box clamp2-ell");
-        let a1 = text_el(&mut doc, div_a, Tag::Span, "", "alpha beta ");
-        let a2 = text_el(&mut doc, div_a, Tag::Span, "", "gamma delta epsilon zeta");
-        let after_a = el(&mut doc, root, Tag::Div, "after");
-
-        // Case B: mixed text + strong + omitted trailing span on line 3+
-        let div_b = el(&mut doc, root, Tag::Div, "box clamp2");
-        let _b0 = text_run(&mut doc, div_b, "one two ");
-        let _b1 = text_el(&mut doc, div_b, Tag::Strong, "", "three four ");
-        let b2 = text_el(&mut doc, div_b, Tag::Span, "", "five six seven eight");
-
-        // Case C: single outer span wrapping multiple inline children
-        let div_c = el(&mut doc, root, Tag::Div, "box clamp2");
-        let c_outer = el(&mut doc, div_c, Tag::Span, "");
-        let _c1 = text_el(&mut doc, c_outer, Tag::Strong, "", "lead word ");
-        let c2 = text_run(&mut doc, c_outer, "second third fourth fifth sixth");
-
-        doc.commit(390.0, 844.0);
-
-        // Case A: clamped to 2 lines (40px), `.after` shifts up to y=40px
-        let fa = (*div_a).applied.frame.unwrap();
-        assert!((fa.h - 40.0).abs() < 0.5, "Case A clamped height expected 40, got {}", fa.h);
-        let after_y = (*after_a).applied.frame.unwrap().y;
-        assert!((after_y - 40.0).abs() < 0.5, "sibling after Case A expected y=40, got {after_y}");
-
-        let all_a_frags: Vec<_> = (*a1)
-            .inline_fragments
-            .iter()
-            .chain((*a2).inline_fragments.iter())
-            .filter(|f| !f.text.is_empty())
-            .collect();
-        assert!(!all_a_frags.is_empty(), "Case A must emit inline fragments");
-        assert!(
-            all_a_frags.iter().all(|f| f.line_idx < 2),
-            "all visible fragments must be within 2 lines: {all_a_frags:?}"
-        );
-        let last_a = all_a_frags.last().unwrap();
-        assert!(
-            last_a.text.ends_with('…'),
-            "clamped last line fragment must end with ellipsis, got {:?}",
-            last_a.text
-        );
-        assert!(
-            last_a.w <= 100.5,
-            "clamped last fragment must fit container width 100px, got {}",
-            last_a.w
-        );
-
-        // Case B: clamped to 2 lines (40px), b2 is completely on line 3+ so omitted
-        let fb = (*div_b).applied.frame.unwrap();
-        assert!((fb.h - 40.0).abs() < 0.5, "Case B clamped height expected 40, got {}", fb.h);
-        assert!(
-            (*b2).inline_fragments.iter().all(|f| f.text.is_empty()),
-            "omitted trailing span on line 3+ must have no visible text fragments: {:?}",
-            (*b2).inline_fragments
-        );
-        assert_eq!((*b2).applied.frame.unwrap().w, 0.0);
-        assert_eq!((*b2).applied.frame.unwrap().h, 0.0);
-
-        // Case C: single span containing <strong> + text run clamps to 2 lines with ellipsis
-        let fc = (*div_c).applied.frame.unwrap();
-        assert!((fc.h - 40.0).abs() < 0.5, "Case C clamped height expected 40, got {}", fc.h);
-        let last_c = (*c2).inline_fragments.iter().rfind(|f| !f.text.is_empty()).expect("c2 fragment");
-        assert!(
-            last_c.text.ends_with('…'),
-            "Case C last line must end with ellipsis, got {:?}",
-            last_c.text
-        );
-    }
-}
-
-#[test]
-fn dynamic_line_clamp_toggle_updates_span_and_ifc_height() {
-    unsafe {
-        let mut doc = make_doc(BASE_CSS, true);
+        let mut doc = make_doc(BASE_CSS);
         let root = doc.root;
         let long = "alpha beta gamma delta epsilon zeta eta theta";
 
-        let div_single = el(&mut doc, root, Tag::Div, "box clamp2");
-        let span = text_el(&mut doc, div_single, Tag::Span, "", long);
-
-        let div_multi = el(&mut doc, root, Tag::Div, "box clamp2");
-        let _m1 = text_el(&mut doc, div_multi, Tag::Span, "", "alpha beta ");
-        let m2 = text_el(&mut doc, div_multi, Tag::Span, "", "gamma delta epsilon zeta");
+        let div_single = el(&mut doc, root, Tag::View, "box clamp2");
+        let span = text_el(&mut doc, div_single, Tag::Text, "", long);
 
         doc.commit(390.0, 844.0);
         assert!(((*div_single).applied.frame.unwrap().h - 40.0).abs() < 0.5);
         assert_eq!((*span).computed.number_of_lines, 2);
         assert_eq!((*span).applied.text_meta.unwrap().max_lines, 2);
-        assert!(((*div_multi).applied.frame.unwrap().h - 40.0).abs() < 0.5);
 
         // Toggle clamp OFF
         doc.set_class_list(div_single, "box");
-        doc.set_class_list(div_multi, "box");
         doc.commit(390.0, 844.0);
 
         assert!(
@@ -328,49 +234,37 @@ fn dynamic_line_clamp_toggle_updates_span_and_ifc_height() {
         assert_eq!((*span).applied.text_meta.unwrap().max_lines, 0);
         assert_eq!((*span).applied.text_meta.unwrap().text_overflow, 0);
 
-        assert!(
-            (*div_multi).applied.frame.unwrap().h >= 80.0,
-            "multi-span IFC must expand when clamp removed, got {}",
-            (*div_multi).applied.frame.unwrap().h
-        );
-        assert!(
-            (*m2).inline_fragments.iter().all(|f| !f.text.ends_with('…')),
-            "unclamped fragments must not have ellipsis"
-        );
-
         // Toggle clamp back ON (clamp1)
         doc.set_class_list(div_single, "box clamp1");
-        doc.set_class_list(div_multi, "box clamp1");
         doc.commit(390.0, 844.0);
 
         assert!(((*div_single).applied.frame.unwrap().h - 20.0).abs() < 0.5);
         assert_eq!((*span).computed.number_of_lines, 1);
         assert_eq!((*span).applied.text_meta.unwrap().max_lines, 1);
         assert_eq!((*span).applied.text_meta.unwrap().text_overflow, 1);
-        assert!(((*div_multi).applied.frame.unwrap().h - 20.0).abs() < 0.5);
     }
 }
 
 #[test]
 fn nested_blocks_atomic_inlines_and_line_clamp_none_do_not_inherit_clamp() {
     unsafe {
-        let mut doc = make_doc(BASE_CSS, true);
+        let mut doc = make_doc(BASE_CSS);
         let root = doc.root;
         let long = "alpha beta gamma delta epsilon zeta";
 
-        let div_blk = el(&mut doc, root, Tag::Div, "box clamp2");
-        let inner_blk = el(&mut doc, div_blk, Tag::Div, "inner-block");
-        let span_in_blk = text_el(&mut doc, inner_blk, Tag::Span, "", long);
+        let div_blk = el(&mut doc, root, Tag::View, "box clamp2");
+        let inner_blk = el(&mut doc, div_blk, Tag::View, "inner-block");
+        let span_in_blk = text_el(&mut doc, inner_blk, Tag::Text, "", long);
 
-        let div_flex = el(&mut doc, root, Tag::Div, "box clamp2");
-        let inner_flex = el(&mut doc, div_flex, Tag::Div, "inner-flex");
-        let span_in_flex = text_el(&mut doc, inner_flex, Tag::Span, "", long);
+        let div_flex = el(&mut doc, root, Tag::View, "box clamp2");
+        let inner_flex = el(&mut doc, div_flex, Tag::View, "inner-flex");
+        let span_in_flex = text_el(&mut doc, inner_flex, Tag::Text, "", long);
 
-        let div_none = el(&mut doc, root, Tag::Div, "box clamp2");
-        let span_none = text_el(&mut doc, div_none, Tag::Span, "no-clamp", long);
+        let div_none = el(&mut doc, root, Tag::View, "box clamp2");
+        let span_none = text_el(&mut doc, div_none, Tag::Text, "no-clamp", long);
 
-        let div_atomic = el(&mut doc, root, Tag::Div, "box clamp2");
-        let badge = text_el(&mut doc, div_atomic, Tag::Span, "badge", long);
+        let div_atomic = el(&mut doc, root, Tag::View, "box clamp2");
+        let badge = text_el(&mut doc, div_atomic, Tag::Text, "badge", long);
 
         doc.commit(390.0, 844.0);
 
@@ -384,12 +278,12 @@ fn nested_blocks_atomic_inlines_and_line_clamp_none_do_not_inherit_clamp() {
 #[test]
 fn truncate_ellipsis_propagates_through_nested_inline_spans() {
     unsafe {
-        let mut doc = make_doc(BASE_CSS, true);
+        let mut doc = make_doc(BASE_CSS);
         let root = doc.root;
 
-        let div = el(&mut doc, root, Tag::Div, "truncate");
-        let span = el(&mut doc, div, Tag::Span, "");
-        let b = text_el(&mut doc, span, Tag::B, "", "A very long single line label inside nested inline tags");
+        let div = el(&mut doc, root, Tag::View, "truncate");
+        let span = el(&mut doc, div, Tag::Text, "");
+        let b = text_el(&mut doc, span, Tag::Text, "", "A very long single line label inside nested inline tags");
 
         doc.commit(390.0, 844.0);
 
@@ -399,55 +293,5 @@ fn truncate_ellipsis_propagates_through_nested_inline_spans() {
         assert_eq!(meta.max_lines, 1);
         let f = (*b).applied.frame.expect("b frame");
         assert!(f.w <= 100.5, "nested truncated inline must clamp width to 100px, got {f:?}");
-    }
-}
-
-#[test]
-fn dropped_atomic_inline_zeroes_nested_descendants_and_restores_on_unclamp() {
-    unsafe {
-        let mut doc = make_doc(BASE_CSS, true);
-        let root = doc.root;
-
-        let div = el(&mut doc, root, Tag::Div, "box clamp2");
-        let _s1 = text_el(&mut doc, div, Tag::Span, "", "one two three four five six ");
-        let badge = el(&mut doc, div, Tag::Span, "badge");
-        let badge_inner = text_el(&mut doc, badge, Tag::B, "", "Tag");
-
-        doc.commit(390.0, 844.0);
-
-        // Badge sits on line 3+ (beyond 2-line clamp): both the atomic inline and its nested <b>
-        // must be zeroed so the child never paints over line 1 at (0, 0).
-        assert!(((*div).applied.frame.unwrap().h - 40.0).abs() < 0.5);
-        assert_eq!((*badge).applied.frame.unwrap().w, 0.0);
-        assert_eq!((*badge).applied.frame.unwrap().h, 0.0);
-        assert_eq!((*badge_inner).applied.frame.unwrap().w, 0.0);
-        assert_eq!((*badge_inner).applied.frame.unwrap().h, 0.0);
-        assert!(
-            (*badge_inner).inline_fragments.iter().all(|f| f.text.is_empty()),
-            "dropped atomic child must emit empty inline fragment, got {:?}",
-            (*badge_inner).inline_fragments
-        );
-
-        // Dynamically unclamping must clear the zeroed IFC overrides and restore badge + <b> geometry.
-        doc.set_class_list(div, "box");
-        doc.commit(390.0, 844.0);
-
-        assert!((*div).applied.frame.unwrap().h >= 60.0);
-        assert!(
-            (*badge).applied.frame.unwrap().w >= 25.0 && (*badge).applied.frame.unwrap().h >= 18.0,
-            "unclamped badge must regain non-zero frame, got {:?}",
-            (*badge).applied.frame
-        );
-        assert!(
-            (*badge_inner).applied.frame.unwrap().w >= 25.0
-                && (*badge_inner).applied.frame.unwrap().h >= 18.0,
-            "unclamped badge child must regain non-zero frame, got {:?}",
-            (*badge_inner).applied.frame
-        );
-        assert!(
-            (*badge_inner).inline_fragments.is_empty(),
-            "unclamped atomic child must clear synthetic empty fragments, got {:?}",
-            (*badge_inner).inline_fragments
-        );
     }
 }

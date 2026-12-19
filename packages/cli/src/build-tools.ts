@@ -3,12 +3,7 @@ import { createRequire, findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import {
-  createViteTools,
-  loadReactRefreshWrapper,
-  vitePostcss,
-  type BakeViteOptions,
-} from '@bake-native/bundler-vite';
+import { createViteTools, loadReactRefreshWrapper, vitePostcss, type BakeViteOptions } from '@bake-native/bundler-vite';
 import { repo } from './toolchain.js';
 
 export function selectRenderer(
@@ -94,6 +89,8 @@ export async function loadBuildTools(root: string, renderer = 'octane', options?
   const plugin: typeof import('octane/compiler/vite') = await import(pluginURL);
   const rendererCompiler = await loadRendererCompiler(root, renderer);
   const octaneManifest = findPackageJSON('octane', manifest)!;
+  const adapter = dirname(fileURLToPath(resolve('@bake-native/octane/renderer')));
+  const primitives = join(adapter, 'primitives.css');
   const version: string = JSON.parse(readFileSync(octaneManifest, 'utf8')).version;
   return {
     ...vite,
@@ -101,7 +98,8 @@ export async function loadBuildTools(root: string, renderer = 'octane', options?
     compile: compiler.compile,
     octane: plugin.octane,
     compiler: rendererCompiler,
-    adapter: dirname(fileURLToPath(resolve('@bake-native/octane/renderer'))),
+    adapter,
+    adapterStyles: existsSync(primitives) ? [primitives] : [],
     version,
   };
 }

@@ -64,6 +64,7 @@ function BakeNativeContainerWeb(props) @{
   const style = viewCb === undefined ? normalized : marked(writtenStyle(normalized), props.style);
   const cls = props.class ?? props.className;
   <div
+    data-bn-view=""
     ref={combinedRef}
     class={cls}
     style={style}

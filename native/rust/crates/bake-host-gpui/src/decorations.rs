@@ -327,10 +327,11 @@ mod tests {
     #[test]
     fn transparent_border_insets_padding_box_gradient_origin_to_y_4_8() {
         use std::collections::HashMap;
-        use bake_core::doc::{Doc, HostCallbacks};
+        use bake_core::doc::Doc;
+        use crate::native_host::GpuiNativeHost;
         use bake_core::tags::Tag;
 
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
         unsafe {
             doc.load_stylesheet(
                 ".tborder { box-sizing: border-box; width: 80px; height: 40px; \
@@ -343,7 +344,7 @@ mod tests {
             doc.insert_node(doc.root, node, std::ptr::null_mut());
             doc.commit(390.0, 844.0);
 
-            let scene = crate::scene::build_scene_frame(&doc, &HashMap::new(), &HashMap::new());
+            let scene = crate::scene::build_scene_frame(&doc, &HashMap::new());
             let rec = scene
                 .records
                 .iter()

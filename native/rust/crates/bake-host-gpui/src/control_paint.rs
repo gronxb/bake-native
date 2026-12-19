@@ -36,33 +36,6 @@ pub(crate) fn contrasting_ink(fill: u32) -> u32 {
     if 1.05 / (luminance(fill) + 0.05) >= 3.0 { 0xffffffff } else { 0xff000000 }
 }
 
-pub(crate) fn paint_swatch(
-    window: &mut Window,
-    bounds: Bounds<Pixels>,
-    value: &str,
-    [top, right, bottom, left]: [f32; 4],
-    opacity: f32,
-) {
-    // The color well has a 2px horizontal and 4px vertical inset inside its content box.
-    let width = bounds.size.width - px(left + right + 4.0);
-    let height = bounds.size.height - px(top + bottom + 8.0);
-    if width <= px(0.0) || height <= px(0.0) {
-        return;
-    }
-    let color = bake_css::parse_color(value, bake_css::ColorScheme::Light).unwrap_or(bake_css::Rgba::BLACK);
-    window.paint_quad(quad(
-        Bounds {
-            origin: bounds.origin + point(px(left + 2.0), px(top + 4.0)),
-            size: size(width, height),
-        },
-        Corners::all(px(0.0)),
-        argb_to_hsla(argb(color), opacity),
-        Edges::all(px(1.0)),
-        argb_to_hsla(0xff777777, opacity),
-        BorderStyle::Solid,
-    ));
-}
-
 pub(crate) fn paint_track(
     window: &mut Window,
     bounds: Bounds<Pixels>,

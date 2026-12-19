@@ -110,10 +110,12 @@ impl BakeDesktopHost {
         if prev.is_null() || unsafe { (*prev).removed } {
             return;
         }
-        if let Some(ed) = self.text_edits.get_mut(&(prev as usize)) {
+        let id = unsafe { u64::from((*prev).layout_id) };
+        if let Some(ed) = self.text_edits.get_mut(&id) {
             ed.unmark_text();
         }
         self.commit_field_on_blur(prev);
+        let Some(prev) = self.live_node(id) else { return };
         if let Some(rt) = &self.runtime {
             rt.dispatch_event(prev, "blur", 0.0, None);
         }
@@ -134,9 +136,10 @@ impl BakeDesktopHost {
                     .map(|c| c.value.clone())
                     .unwrap_or_default()
             };
-            self.focused_value_on_entry = Some((next as usize, val.clone()));
+            let id = unsafe { u64::from((*next).layout_id) };
+            self.focused_value_on_entry = Some((id, val.clone()));
             self.text_edits
-                .entry(next as usize)
+                .entry(id)
                 .or_insert_with(|| TextEditState::at_end(&val))
                 .clamp_to(&val);
             self.sync_control_selection(next);

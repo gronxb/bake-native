@@ -103,6 +103,18 @@ describe('css-diff pure comparator & manifest audit', () => {
     expect(ids.size).toBe(a.length);
   });
 
+  test('every differential case requires clean native lint and fuzzes only native display values', () => {
+    const cases = allCssDiffCases(100, 42);
+    expect(cases.filter((c) => !c.expectInProfile).map((c) => c.id)).toEqual([]);
+    const fuzz = cases.filter((c) => c.category === 'fuzz');
+    expect(fuzz).toHaveLength(100);
+    expect(new Set(fuzz.map((c) => /display:\s*([^;]+)/.exec(c.css)?.[1]))).toEqual(new Set(['flex', 'none']));
+    for (const c of fuzz) {
+      expect(c.properties).toContain('flex-direction');
+      expect(c.properties).not.toContain('direction');
+    }
+  });
+
   test('layoutRectsMatch and auditLayoutDiff enforce tolerance, hidden null, and zero-stale xfails', () => {
     expect(layoutRectsMatch(null, null)).toBe(true);
     expect(layoutRectsMatch([0, 0, 100, 40], null)).toBe(false);

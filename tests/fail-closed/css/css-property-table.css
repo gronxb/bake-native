@@ -1,5 +1,0 @@
-/* expect: css-property
-   Tables lay out by Chromium's auto algorithm with collapsed borders only: `table-layout: fixed`
-   and `border-spacing` (separate borders) are not implemented. */
-table { border-collapse: collapse; caption-side: bottom; table-layout: fixed; }
-.spaced { border-spacing: 2px; }

@@ -373,7 +373,12 @@ export const rendererModule = {
  */
 export function builtInViews(
   target: string,
-  lowerViews?: (code: string, file: string, target: string) => { code: string; count: number } | null,
+  lowerViews?: (
+    code: string,
+    file: string,
+    target: string,
+    markWebViews?: boolean,
+  ) => { code: string; count: number } | null,
 ) {
   return {
     name: 'bake-built-in-views',
@@ -385,7 +390,7 @@ export function builtInViews(
         if (!lowerViews) return null;
         const file = id.split('?')[0];
         if (!file.endsWith('.tsrx')) return null;
-        const lowered = lowerViews(code, file, target);
+        const lowered = lowerViews(code, file, target, target === 'web');
         return lowered ? { code: lowered.code, map: null } : null;
       },
     },

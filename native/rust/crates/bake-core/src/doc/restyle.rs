@@ -1,0 +1,451 @@
+//! Resolve the cascade and propagate inherited styles before syncing each box to Taffy.
+use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
+use super::*;
+
+impl<H: NativeHostConfig> Doc<H> {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) unsafe fn restyle_and_sync_layout(
+        &mut self,
+        node: *mut Node,
+        parent_inherited: InheritedStyle,
+        parent_css: Option<&Arc<CssComputed>>,
+        parent_clamp: line_clamp::ClampContext,
+        force_inherit: bool,
+        in_modal: bool,
+        parent_old_display_none: bool,
+        parent_new_display_none: bool,
+        scope: Option<u16>,
+        w: f32,
+        h: f32,
+        stats: &mut CommitStats,
+    ) {
+        let dirty = (*node).dirty;
+        if dirty == 0 && !force_inherit {
+            return;
+        }
+        stats.nodes_visited += 1;
+
+        let old_self_display_none = !(*node).is_root && (*node).computed.display == DISPLAY_NONE;
+        let old_in_display_none = parent_old_display_none || old_self_display_none;
+        let mut new_in_display_none = parent_new_display_none || old_self_display_none;
+
+        let in_modal = in_modal || self.overlays.is_modal(node);
+        let modal = if in_modal { self.overlays.modal_viewport() } else { None };
+        let (eff_w, eff_h) = modal.map_or((w, h), |vp| vp.size);
+        let use_modal_css = modal.is_some();
+        // A style scope's root inherits nothing from outside it (`css_bridge::scope`).
+        let scope_root = self.css.scope_root(node);
+        let scope = scope_root.or(scope);
+        let (parent_inherited, parent_css, parent_clamp) = if scope_root.is_some() {
+            (
+                InheritedStyle { font_size: self.root_font_size, ..InheritedStyle::default() },
+                None,
+                line_clamp::ClampContext::default(),
+            )
+        } else {
+            (parent_inherited, parent_css, parent_clamp)
+        };
+        let cx = StyleContext { modal: use_modal_css, scope };
+        let eff_root_font_size = self.css.html_font_size_for(cx).unwrap_or(self.root_font_size);
+
+        let mut propagate_inherit = force_inherit || (dirty & DIRTY_RESTYLE_SUBTREE) != 0;
+        let has_css = !self.css.is_empty();
+        let node_has_style_attr = (*node)
+            .get_attr("style")
+            .is_some_and(|s| !s.trim().is_empty());
+        let node_has_dir_attr = (*node)
+            .get_attr("dir")
+            .is_some_and(|s| !s.trim().is_empty());
+        let use_css = !(*node).is_root
+            && (has_css || parent_css.is_some() || node_has_style_attr || node_has_dir_attr);
+
+        if force_inherit || (dirty & (DIRTY_STYLE | DIRTY_INHERIT)) != 0 {
+            let old_computed = (*node).computed;
+            let old_inherited = old_computed.inherited;
+            let prev_css = (*node).css_computed.clone();
+            let mut new_computed = if !use_css {
+                (*node).css_computed = None;
+                // Zero-CSS numeric fast path (RN & inline styles)
+                let mut resolved = StyleComputed::resolve_with_dpr(
+                    (*node).kind,
+                    &(*node).style,
+                    parent_inherited,
+                    eff_w,
+                    eff_h,
+                    eff_root_font_size,
+                    self.dpr,
+                );
+                // When CSS stylesheets are active, the document root behaves as a standard block
+                // viewport container so page children (e.g. `<main class="app">`) are never
+                // flex-shrunk to fit the viewport height.
+                if (*node).is_root && has_css {
+                    resolved.display = DISPLAY_BLOCK;
+                    if (*node).style.get(StyleKey::BackgroundColor).is_none() {
+                        let bg = self.css.root_background_argb();
+                        if (bg >> 24) != 0 {
+                            resolved.background_color = bg;
+                        }
+                    }
+                    if (*node).style.get(StyleKey::Overflow).is_none()
+                        && (*node).style.get(StyleKey::OverflowY).is_none()
+                        && let Some(ov_y) = self.css.root_overflow_y()
+                    {
+                        resolved.overflow_y = ov_y;
+                    }
+                    if self.css.root_direction() == 1 {
+                        resolved.inherited.direction = 1;
+                    }
+                    if (*node).style.get(StyleKey::FontSize).is_none()
+                        && let Some(body_fs) = self.css.body_font_size()
+                    {
+                        resolved.inherited.font_size = body_fs;
+                    }
+                    // `body`'s margin: Chromium lays the page out inside it (8px unless reset).
+                    if let Some([t, r, bm, l]) = self.css.body_margin() {
+                        let own = |k| (*node).style.get(k).is_some();
+                        if !own(StyleKey::PaddingTop) {
+                            resolved.padding_top = t;
+                        }
+                        if !own(StyleKey::PaddingRight) {
+                            resolved.padding_right = r;
+                        }
+                        if !own(StyleKey::PaddingBottom) {
+                            resolved.padding_bottom = bm;
+                        }
+                        if !own(StyleKey::PaddingLeft) {
+                            resolved.padding_left = l;
+                        }
+                    }
+                }
+                resolved
+            } else {
+                // Anonymous text inherits directly without matching element selectors.
+                let css_arc = if is_text_run(&*node) {
+                    (*node).css_computed = None;
+                    None
+                } else {
+                    let resolved = self.css.resolve_node_with_direction(
+                        node,
+                        parent_css,
+                        parent_inherited.direction == 1,
+                        cx,
+                    );
+                    (*node).css_computed = resolved.clone();
+                    resolved
+                };
+                if let Some(css_ref) = css_arc.as_deref() {
+                    merge_css_and_inline(
+                        (*node).kind,
+                        css_ref,
+                        &(*node).style,
+                        parent_inherited,
+                        eff_w,
+                        eff_h,
+                        eff_root_font_size,
+                        self.dpr,
+                    )
+                } else {
+                    StyleComputed::resolve_with_dpr(
+                        (*node).kind,
+                        &(*node).style,
+                        parent_inherited,
+                        eff_w,
+                        eff_h,
+                        eff_root_font_size,
+                        self.dpr,
+                    )
+                }
+            };
+
+            // Propagate non-inherited clipping, line-clamp, and text-decoration onto inline descendants.
+            line_clamp::apply_node_parent_clamp(&*node, &mut new_computed, parent_clamp);
+            if is_text_run(&*node) {
+                // Anonymous `#text` runs reuse `Tag::Text` for host text views, but per CSS 2.2
+                // they are non-positioned inline text nodes — never RN `position: relative` boxes.
+                new_computed.position = POSITION_STATIC;
+                if !(*node).parent.is_null() {
+                    paint::propagate_text_run_non_inherited(&(*(*node).parent).computed, &mut new_computed);
+                }
+            } else if !use_css && !(*node).parent.is_null() {
+                paint::propagate_non_atomic_text_decoration(&(*(*node).parent).computed, &mut new_computed);
+            }
+
+            // HTML/SVG presentational `width` / `height` attributes act as zero-specificity
+            // fallback hints so CSS rules (e.g. `.size-4`, `[&_svg:not([class*='size-'])]:size-4`)
+            // and inline styles always take precedence over `<svg width="24" height="24">`.
+            if (matches!((*node).kind, Tag::Svg | Tag::Image) || (*node).is_custom(crate::custom_view::CUSTOM_TYPE_CANVAS)) {
+                // An explicit CSS auto also wins over the corresponding HTML hint.
+                let specified = |key, name: &str| {
+                    (*node).style.get(key).is_some()
+                        || (*node).css_computed.as_ref().is_some_and(|css| css.declared.contains_key(name))
+                };
+                if new_computed.width == Dim::Auto && !specified(StyleKey::Width, "width") {
+                    let raw = (*node).get_attr("width").or_else(|| {
+                        if (*node).is_custom(crate::custom_view::CUSTOM_TYPE_CANVAS) { return Some("300"); }
+                        if (*node).kind == Tag::Svg {
+                            (*node)
+                                .custom
+                                .as_ref()
+                                .and_then(|c| c.payload.as_deref())
+                                .and_then(|xml| extract_svg_root_attr(xml, "width"))
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(dim) = raw.and_then(parse_presentational_dim) {
+                        new_computed.width = dim;
+                    }
+                }
+                if new_computed.height == Dim::Auto && !specified(StyleKey::Height, "height") {
+                    let raw = (*node).get_attr("height").or_else(|| {
+                        if (*node).is_custom(crate::custom_view::CUSTOM_TYPE_CANVAS) { return Some("150"); }
+                        if (*node).kind == Tag::Svg {
+                            (*node)
+                                .custom
+                                .as_ref()
+                                .and_then(|c| c.payload.as_deref())
+                                .and_then(|xml| extract_svg_root_attr(xml, "height"))
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(dim) = raw.and_then(parse_presentational_dim) {
+                        new_computed.height = dim;
+                    }
+                }
+            }
+
+            // RC-7: Never let UA/controls.css `display: none` hide NativeHeader / NativeTabBar
+            // unless their payload JSON explicitly sets `"hidden":true`.
+            if (*node).is_chrome()
+                && new_computed.display == DISPLAY_NONE
+            {
+                let payload = (*node)
+                    .custom
+                    .as_ref()
+                    .and_then(|c| c.payload.as_deref())
+                    .unwrap_or("");
+                if !payload.contains("\"hidden\":true") {
+                    new_computed.display = DISPLAY_BLOCK;
+                }
+            }
+
+            if let Some(dt) = (*node).direct_transform {
+                new_computed.transform = dt;
+                if let Some(origin) = (*node).direct_transform_origin {
+                    new_computed.set_direct_origin(origin);
+                }
+            } else if let Some(prev_frame) = (*node).applied.frame {
+                if let Some(t) =
+                    resolve_inline_percent_transform(node, prev_frame.w, prev_frame.h, eff_root_font_size)
+                {
+                    new_computed.transform = t;
+                } else if let Some(css_ref) = (*node).css_computed.as_deref()
+                    && crate::css_bridge::css_transform_has_percent(&css_ref.transform)
+                    && !crate::css_bridge::inline_has_transform(&(*node).style)
+                {
+                    new_computed.transform = crate::css_bridge::transform_from_css_ops(
+                        &css_ref.transform,
+                        prev_frame.w,
+                        prev_frame.h,
+                    );
+                }
+            }
+            if let Some(do_) = (*node).direct_opacity {
+                new_computed.opacity = do_;
+            }
+
+            new_in_display_none =
+                parent_new_display_none || (!(*node).is_root && new_computed.display == DISPLAY_NONE);
+            if new_in_display_none {
+                if !old_in_display_none {
+                    self.motion.cancel_subtree_transitions(node);
+                } else {
+                    self.motion.cancel_node_transitions(node);
+                }
+            }
+
+            let color_before_motion = new_computed.inherited.color;
+            // Wire CSS transitions & `@keyframes` animations into MotionEngine
+            self.sync_node_motion(
+                node,
+                prev_css.as_deref(),
+                &old_computed,
+                &mut new_computed,
+                old_in_display_none,
+                new_in_display_none,
+            );
+            if let Some(c) = self.motion.initial_color(node) {
+                new_computed.inherited.color = c;
+            }
+            if new_computed.inherited.color != color_before_motion {
+                crate::css_bridge::re_resolve_node_current_color(
+                    &mut new_computed,
+                    &(*node).style,
+                    (*node).css_computed.as_deref(),
+                );
+            }
+
+            new_computed.border_width_top = snap_border_width(new_computed.border_width_top, self.dpr);
+            new_computed.border_width_right = snap_border_width(new_computed.border_width_right, self.dpr);
+            new_computed.border_width_bottom = snap_border_width(new_computed.border_width_bottom, self.dpr);
+            new_computed.border_width_left = snap_border_width(new_computed.border_width_left, self.dpr);
+            let inherited_changed = new_computed.inherited != old_inherited;
+            let text_decoration_changed = new_computed.text_decoration != old_computed.text_decoration;
+            let css_diff = crate::css_bridge::diff_css_computed(
+                prev_css.as_deref(),
+                (*node).css_computed.as_deref(),
+            );
+            let old_child_clamp = line_clamp::node_child_clamp_context(&*node, &old_computed, parent_clamp);
+            let new_child_clamp = line_clamp::node_child_clamp_context(&*node, &new_computed, parent_clamp);
+            let clamp_changed = new_computed.number_of_lines != old_computed.number_of_lines
+                || new_computed.text_overflow != old_computed.text_overflow;
+            let text_align_changed = new_computed.inherited.text_align != old_inherited.text_align
+                || new_computed.inherited.white_space != old_inherited.white_space
+                || prev_css.as_deref().map(|c| c.text_align)
+                    != (*node).css_computed.as_deref().map(|c| c.text_align);
+            let parent_align_changed =
+                text_align_changed || new_computed.inherited.direction != old_inherited.direction;
+            if new_computed != (*node).computed || css_diff.grid || text_align_changed {
+                let layout_changed =
+                    new_computed.layout_differs(&(*node).computed) || css_diff.grid || text_align_changed;
+                // A label that shows or hides names its control or stops naming it (Chromium
+                // reads no name from a hidden label).
+                if new_computed.is_hidden() != (*node).computed.is_hidden() {
+                    // Inherited visibility can change without a style mutation on this node.
+                    (*node).dirty |= DIRTY_A11Y;
+                    if touches_label((*node).parent, node, true) {
+                        self.labels_dirty = true;
+                    }
+                }
+                (*node).computed = new_computed;
+                (*node).dirty |= DIRTY_VISUAL | DIRTY_TRANSFORM;
+                if layout_changed {
+                    (*node).dirty |= DIRTY_LAYOUT;
+                    self.layout_state.invalidate();
+                }
+                if parent_align_changed || new_computed.display != old_computed.display {
+                    mark_layout_children_dirty(node);
+                }
+            } else if css_diff.visual {
+                (*node).dirty |= DIRTY_VISUAL;
+            }
+            if (*node).kind.is_text_host()
+                && (inherited_changed || css_diff.font_family || text_decoration_changed || clamp_changed)
+            {
+                (*node).dirty |= DIRTY_TEXT;
+                let text_metrics_changed =
+                    paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family);
+                let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
+                    && matches!(new_computed.height, Dim::Point(_));
+                if text_metrics_changed && !fixed_box {
+                    self.layout.mark_dirty((*node).layout_id);
+                    self.layout_state.invalidate();
+                }
+            }
+            if inherited_changed
+                || text_align_changed
+                || css_diff.propagates_to_children()
+                || text_decoration_changed
+                || new_child_clamp != old_child_clamp
+            {
+                propagate_inherit = true;
+            }
+        }
+
+        let dirty_children = ((*node).dirty & DIRTY_CHILDREN) != 0;
+
+        let my_inherited = (*node).computed.inherited;
+        let my_clamp = line_clamp::node_child_clamp_context(&*node, &(*node).computed, parent_clamp);
+        let my_css = match (*node).css_computed.as_deref() {
+            Some(css) => {
+                let with_inline = if !(*node).style.is_empty() {
+                    crate::css_bridge::inherit_inline_style(css, &(*node).style, &my_inherited, parent_css.map(Arc::as_ref))
+                } else {
+                    None
+                };
+                let effective = with_inline.as_ref().unwrap_or(css);
+                if let Some(with_motion) =
+                    crate::css_bridge::inherit_motion_color(effective, my_inherited.color)
+                {
+                    Some(Arc::new(with_motion))
+                } else if let Some(with_inline) = with_inline {
+                    Some(Arc::new(with_inline))
+                } else {
+                    (*node).css_computed.clone()
+                }
+            }
+            None => None,
+        };
+        if (*node).kind == Tag::TextInput {
+            let next_ph = my_css.as_deref().and_then(|base_css| {
+                let ph = self.css.resolve_pseudo_style(
+                    node,
+                    bake_css::PseudoElement::Placeholder,
+                    base_css,
+                    cx,
+                )?;
+                let has_color = ph.declared.contains_key("color");
+                let has_opacity = ph.declared.contains_key("opacity");
+                if !has_color && !has_opacity {
+                    return None;
+                }
+                let c = if has_color {
+                    ph.color
+                } else {
+                    // Chromium UA default placeholder gray (#757575) when only opacity is declared.
+                    bake_css::Rgba::from_u8(117.0, 117.0, 117.0, 1.0)
+                };
+                let eff = bake_css::Rgba::new(c.r, c.g, c.b, (c.a * ph.opacity).clamp(0.0, 1.0));
+                Some(crate::text_extras::rgba_to_argb_u32(eff))
+            });
+            if let Some(ctrl) = (*node).control.as_mut()
+                && ctrl.placeholder_color_argb != next_ph
+            {
+                ctrl.placeholder_color_argb = next_ph;
+                (*node).dirty |= DIRTY_CONTROL | DIRTY_VISUAL;
+            }
+        }
+        if (*node).kind == Tag::Svg
+            && (force_inherit || dirty & (DIRTY_CUSTOM | DIRTY_STYLE | DIRTY_INHERIT | DIRTY_TEXT) != 0)
+        {
+            self.css.sync_inline_svg(&mut *node, my_css.as_ref(), parent_css, cx, self.motion.is_opacity_animated(node));
+        }
+        let child_len = (*node).children.len();
+        for idx in 0..child_len {
+            let c = *(*node).children.as_ptr().add(idx);
+            if propagate_inherit || (*c).dirty != 0 {
+                self.restyle_and_sync_layout(
+                    c,
+                    my_inherited,
+                    my_css.as_ref(),
+                    my_clamp,
+                    propagate_inherit,
+                    in_modal,
+                    old_in_display_none,
+                    new_in_display_none,
+                    scope,
+                    w,
+                    h,
+                    stats,
+                );
+                if (*c).dirty != 0 {
+                    (*node).dirty |= DIRTY_SUBTREE;
+                }
+            }
+        }
+
+        self.sync_layout_box(node, dirty_children, eff_w, eff_h);
+    }
+}
+
+unsafe fn mark_layout_children_dirty(node: *mut Node) {
+    for &c in &(*node).children {
+        if !c.is_null() {
+            (*c).dirty |= DIRTY_LAYOUT;
+            if (*c).computed.display == DISPLAY_CONTENTS {
+                mark_layout_children_dirty(c);
+            }
+        }
+    }
+}

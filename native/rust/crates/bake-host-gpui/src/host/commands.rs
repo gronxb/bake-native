@@ -9,7 +9,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use bake_core::node::mark_dirty;
 use bake_jsi::JsiValue;
 use gpui::{SharedString, WindowTextSystem};
 
@@ -19,27 +18,15 @@ use super::test_bridge::find_live_node;
 
 impl BakeDesktopHost {
     pub fn set_bundle_dir(&mut self, dir: Option<PathBuf>) {
-        if dir != self.bundle_dir {
-            self.bundle_image_sizes = None;
+        if dir == self.bundle_dir {
+            return;
         }
-        if dir.as_deref() != self.bundle_dir.as_deref() && dir.is_some() {
-            if let Some(d) = dir.as_deref() {
-                let reg = crate::fonts::AppFontRegistry::from_bundle_dir(d);
-                let faces = reg.font_face_set().clone();
-                *self.state.app_fonts.borrow_mut() = reg;
-                crate::text_measure::install_with_faces(Some(d), faces);
-            } else {
-                crate::text_measure::install(dir.as_deref());
-            }
-            unsafe {
-                if !self.doc.root.is_null() {
-                    mark_dirty(self.doc.root, bake_core::node::DIRTY_LAYOUT | bake_core::node::DIRTY_SUBTREE);
-                }
-            }
-        }
-        if dir.is_none() {
-            *self.state.app_fonts.borrow_mut() = crate::fonts::AppFontRegistry::default();
-        }
+        self.bundle_image_sizes = None;
+        let registry = dir.as_deref().map(crate::fonts::AppFontRegistry::from_bundle_dir).unwrap_or_default();
+        crate::text_measure::install_with_faces(dir.as_deref(), registry.font_face_set().clone());
+        *self.state.app_fonts.borrow_mut() = registry;
+        // SAFETY: these setters run on the document thread between commits.
+        unsafe { self.doc.invalidate_font_metrics() };
         self.bundle_dir = dir;
     }
 
@@ -157,7 +144,7 @@ impl BakeDesktopHost {
     }
 
     pub fn has_pending_host_commands(&self) -> bool {
-        self.state.cmd_pending.load(Ordering::Acquire)
+        self.state.cmd_pending.load(Ordering::Acquire) || self.doc.host.has_requests()
     }
 
     pub(super) fn dispatch_or_queue_host_event(&mut self, name: &str, payload: JsiValue) {
@@ -213,6 +200,9 @@ impl BakeDesktopHost {
         let mut should_quit = false;
 
         for _ in 0..8 {
+            for request in self.doc.host.drain_requests() {
+                super::services::dispatch(&mut self.state, request);
+            }
             let mut batch = Vec::new();
             while let Ok(cmd) = self.state.cmd_rx.try_recv() {
                 batch.push(cmd);
@@ -264,7 +254,10 @@ impl BakeDesktopHost {
                         }
                         pass_processed += 1;
                     }
-                    HostCommand::ImageDecoded { src, result } => {
+                    HostCommand::ImageDecoded { epoch, src, result } => {
+                        if epoch != self.state.host_handle.epoch {
+                            continue;
+                        }
                         self.apply_decoded_image_result(&src, &result);
                         pass_processed += 1;
                     }
@@ -359,13 +352,13 @@ impl BakeDesktopHost {
     }
 
     pub fn set_default_font_family(&mut self, family: Option<String>, single_face: bool) {
+        if family.as_deref() == self.default_font_family() && self.state.single_face_font == single_face {
+            return;
+        }
         self.state.default_font_family = family.map(SharedString::from);
         self.state.single_face_font = single_face;
-        unsafe {
-            if !self.doc.root.is_null() {
-                mark_dirty(self.doc.root, bake_core::node::DIRTY_LAYOUT | bake_core::node::DIRTY_SUBTREE);
-            }
-        }
+        super::DesktopFonts::install(&self.state, &mut self.doc.host);
+        unsafe { self.doc.invalidate_font_metrics() };
     }
 
     pub fn default_font_family(&self) -> Option<&str> {
@@ -387,11 +380,8 @@ impl BakeDesktopHost {
     pub fn ensure_text_system(&mut self, ts: Arc<WindowTextSystem>) {
         if self.state.text_system.is_none() {
             self.state.text_system = Some(ts);
-            unsafe {
-                if !self.doc.root.is_null() {
-                    mark_dirty(self.doc.root, bake_core::node::DIRTY_LAYOUT | bake_core::node::DIRTY_SUBTREE);
-                }
-            }
+            super::DesktopFonts::install(&self.state, &mut self.doc.host);
+            unsafe { self.doc.invalidate_font_metrics() };
         }
     }
 
@@ -436,6 +426,36 @@ mod tests {
     use bake_core::tags::Tag;
 
     use crate::host::BakeDesktopHost;
+
+    #[test]
+    fn font_registration_remeasures_warm_text_at_the_same_viewport() {
+        let mut host = BakeDesktopHost::new(320., 480., 1.);
+        let bundle = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/font-registration");
+        // SAFETY: the test owns this live document and mutates it between commits.
+        unsafe {
+            let doc = &mut host.doc;
+            let label = doc.create_baked_node(Tag::Text);
+            doc.insert_node(doc.root, label, std::ptr::null_mut());
+            doc.set_text(label, "font probe");
+            doc.commit(320., 480.);
+            assert!(!doc.text_cache.is_empty());
+        }
+        let runs = host.doc.layout_runs;
+        host.set_bundle_dir(Some(bundle));
+        assert!(!host.app_fonts().borrow().font_face_set().is_empty());
+        assert!(host.doc.text_cache.is_empty());
+        assert!(host.doc.layout_dirty());
+        unsafe { host.doc.commit(320., 480.) };
+        assert!(host.doc.layout_runs > runs);
+        assert!(!host.doc.text_cache.is_empty());
+
+        host.set_default_font_family(Some("RegistrationProbe".into()), true);
+        assert!(host.doc.text_cache.is_empty());
+        unsafe { host.doc.commit(320., 480.) };
+        assert!(!host.doc.text_cache.is_empty());
+        host.set_bundle_dir(None);
+        assert!(host.doc.text_cache.is_empty());
+    }
 
     #[test]
     fn a_press_the_page_does_not_handle_still_counts_when_it_moves_focus() {

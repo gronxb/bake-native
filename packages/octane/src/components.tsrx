@@ -2,7 +2,14 @@
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
 import { useEffect, useRef, useState } from 'octane';
-import { customViewBindings, spinWebElement, submitOnKey, viewRefCallback, webSpinnerStyle } from '@bake-native/core/host';
+import {
+  VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
+  customViewBindings,
+  spinWebElement,
+  submitOnKey,
+  viewRefCallback,
+  webSpinnerStyle,
+} from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { Image, View } from './view.tsrx';
 import {
@@ -37,12 +44,6 @@ const BUTTON_DEFAULTS = {
   paddingRight: 0,
   paddingBottom: 0,
   paddingLeft: 0,
-};
-
-const WEB_VIEW_DEFAULTS = {
-  display: 'flex',
-  flexDirection: 'column',
-  boxSizing: 'border-box',
 };
 
 export function ImageBackground(props) @{
