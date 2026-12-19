@@ -340,8 +340,9 @@ int      bake_doc_load_stylesheet(bake_doc *doc, const char *css, size_t len);
 int      bake_doc_set_stylesheet(bake_doc *doc, const char *key, size_t key_len,
                                  const char *css, size_t css_len);
 bake_node *bake_doc_hit_test(const bake_doc *doc, float x, float y);
-/* Set :active at viewport CSS coordinates. Pass down=0 on release/cancel. Commit if nonzero. */
-uint8_t bake_doc_set_touch_active(bake_doc *doc, float x, float y, uint8_t down);
+/* Set :active in CSS pixels. Surface: 0 release/cancel, 1 page viewport, 2 modal or 3 sheet
+   relative to the presented dialog's untransformed origin. Commit if nonzero. */
+uint8_t bake_doc_set_touch_active(bake_doc *doc, float x, float y, uint8_t surface);
 uint32_t bake_doc_tick_motion(bake_doc *doc, double now_ms);
 uint8_t  bake_doc_has_active_motion(const bake_doc *doc);
 uint32_t bake_doc_root_bg_argb(const bake_doc *doc);

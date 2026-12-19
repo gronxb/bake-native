@@ -309,8 +309,8 @@ pub unsafe extern "C" fn bake_doc_hit_test(doc: *const Doc, x: f32, y: f32) -> *
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_doc_set_touch_active(doc: *mut Doc, x: f32, y: f32, down: u8) -> u8 {
-    u8::from(doc.as_mut().is_some_and(|d| d.set_touch_active(x, y, down != 0)))
+pub unsafe extern "C" fn bake_doc_set_touch_active(doc: *mut Doc, x: f32, y: f32, surface: u8) -> u8 {
+    u8::from(doc.as_mut().is_some_and(|d| d.set_host_touch_active(x, y, surface)))
 }
 
 #[unsafe(no_mangle)]

@@ -22,12 +22,12 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetTo
     handle: jlong,
     x: f32,
     y: f32,
-    down: jboolean,
+    surface: jint,
 ) -> jboolean {
     let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
         return JNI_FALSE;
     };
-    u8::from(inst.doc.set_touch_active(x, y, down != JNI_FALSE))
+    u8::from(inst.doc.set_host_touch_active(x, y, surface as u8))
 }
 
 #[unsafe(no_mangle)]

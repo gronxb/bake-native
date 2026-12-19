@@ -10,7 +10,7 @@ class BakeActivePressTest {
     fun primaryDownAndReleaseOnlyWithoutAHandler() {
         val calls = mutableListOf<Triple<Float, Float, Boolean>>()
         var commits = 0
-        val press = BakeActivePress(8, { commits++ }) { x, y, down -> calls.add(Triple(x, y, down)) }
+        val press = BakeActivePress(8, { commits++ }) { x, y, surface -> calls.add(Triple(x, y, surface != null)) }
         assertTrue(press.down(5, 24f, 40f, 12f, 20f))
         press.flushDown()
         assertEquals(1, commits)
@@ -26,8 +26,8 @@ class BakeActivePressTest {
     @Test
     fun aDragOrCancelClearsOnceAndAnUnmatchedDownDoesNotKeepInput() {
         val sequence = mutableListOf<Boolean>()
-        val press = BakeActivePress(8, {}) { x, _, down ->
-            sequence.add(down)
+        val press = BakeActivePress(8, {}) { x, _, surface ->
+            sequence.add(surface != null)
             x >= 0f
         }
         press.down(1, 10f, 10f, 5f, 5f)
@@ -60,8 +60,8 @@ class BakeActivePressTest {
     fun shrinkingAButtonCannotChangeTheOriginalDownTarget() {
         var width = 144f
         var active = false
-        val press = BakeActivePress(8, { width = if (active) 48f else 144f }) { _, _, down ->
-            active = down
+        val press = BakeActivePress(8, { width = if (active) 48f else 144f }) { _, _, surface ->
+            active = surface != null
             true
         }
         val x = 100f

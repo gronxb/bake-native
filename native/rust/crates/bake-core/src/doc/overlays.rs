@@ -243,10 +243,14 @@ impl Doc {
 
     /// Host view pointer of the topmost/last connected non-modal `<dialog open>` sheet, or NULL if none.
     pub fn open_sheet_view(&self) -> *mut c_void {
+        unsafe { self.open_sheet_node().as_ref().map_or(std::ptr::null_mut(), |n| n.view) }
+    }
+
+    pub(super) fn open_sheet_node(&self) -> *mut Node {
         if self.root.is_null() {
             return std::ptr::null_mut();
         }
-        unsafe fn walk(n: *const Node, out: &mut *mut c_void) {
+        unsafe fn walk(n: *mut Node, out: &mut *mut Node) {
             if n.is_null() || (*n).removed || (*n).computed.is_hidden() {
                 return;
             }
@@ -256,7 +260,7 @@ impl Doc {
                 && !node.element_state.contains(bake_css::ElementState::MODAL)
                 && !node.view.is_null()
             {
-                *out = node.view;
+                *out = n;
             }
             for &c in &node.children {
                 walk(c, out);

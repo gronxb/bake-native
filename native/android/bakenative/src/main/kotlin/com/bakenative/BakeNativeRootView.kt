@@ -157,9 +157,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             jniCommit(h, viewportWDp, viewportHDp, density)
             onAfterNativeMutation()
         }
-    }) { x, y, down ->
+    }) { x, y, surface ->
         val h = nativeHandle
-        h != 0L && nativeSetTouchActive(h, x, y, down)
+        h != 0L && nativeSetTouchActive(h, x, y, surface?.code ?: 0)
     }
     internal val modalState = ModalOverlayState()
     internal val sheetState = SheetOverlayState()
@@ -736,7 +736,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private external fun nativeClearModalViewport(handle: Long)
     private external fun nativeDismissTopOverlay(handle: Long): Boolean
     private external fun nativeLightDismissAt(handle: Long, xDp: Float, yDp: Float): Boolean
-    private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, down: Boolean): Boolean
+    private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, surface: Int): Boolean
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
     private external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)

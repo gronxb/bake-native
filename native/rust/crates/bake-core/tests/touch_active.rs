@@ -5,6 +5,46 @@ use bake_css::ElementState;
 use std::ptr::null_mut;
 
 #[test]
+fn relocated_dialog_and_sheet_accept_local_touches_without_activating_the_page_behind() {
+    use std::ffi::c_void;
+    unsafe extern "C" fn create_view(_: *mut c_void, _: u32) -> *mut c_void {
+        std::ptr::dangling_mut()
+    }
+    unsafe {
+        let host = HostCallbacks { create_view: Some(create_view), ..Default::default() };
+        let mut doc = Doc::new(host, null_mut());
+        doc.load_stylesheet(
+            "dialog { margin: 100px 0 0 72px; padding: 0; border: 0; width: 150px; height: 80px }
+             div { width: 48px; height: 30px } dialog:active div:active { width: 96px }",
+        );
+        let root = doc.root;
+        let behind = doc.create_node(Tag::Div);
+        let dialog = doc.create_node(Tag::Dialog);
+        let child = doc.create_node(Tag::Div);
+        doc.insert_node(root, behind, null_mut());
+        doc.insert_node(root, dialog, null_mut());
+        doc.insert_node(dialog, child, null_mut());
+        doc.set_attr(dialog, "open", Some(""));
+        for surface in [3, 2] {
+            if surface == 2 {
+                doc.show_modal(dialog);
+            }
+            doc.commit(320.0, 640.0);
+            assert!(doc.node_rect(dialog).y > 10.0);
+            assert_eq!(doc.node_rect(child).w, 48.0);
+            assert_eq!(bake_doc_set_touch_active(&mut *doc, 10.0, 10.0, surface), 1);
+            assert_eq!(doc.input.active, child);
+            assert!(!(*behind).element_state.contains(ElementState::ACTIVE));
+            doc.commit(320.0, 640.0);
+            assert_eq!(doc.node_rect(child).w, 96.0);
+            assert_eq!(bake_doc_set_touch_active(&mut *doc, 0.0, 0.0, 0), 1);
+            doc.commit(320.0, 640.0);
+            assert_eq!(doc.node_rect(child).w, 48.0);
+        }
+    }
+}
+
+#[test]
 fn a_touch_that_matches_neither_an_author_rule_nor_the_ua_link_rule_is_not_claimed() {
     unsafe {
         let mut doc = Doc::new(HostCallbacks::default(), null_mut());

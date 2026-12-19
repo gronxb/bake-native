@@ -92,7 +92,25 @@ impl Doc {
     /// original chain, even if stylesheets or the element under the finger have changed.
     /// The host commits when this returns true, independently of JS event subscriptions.
     pub unsafe fn set_touch_active(&mut self, x: f32, y: f32, down: bool) -> bool {
-        let hit = if down { self.hit_test(x, y) } else { std::ptr::null_mut() };
+        self.set_host_touch_active(x, y, u8::from(down))
+    }
+
+    /// See bake_doc_set_touch_active. A native presentation relocates the dialog, so use
+    /// its host-placed origin instead of the DOM parent's offset or the page scroll.
+    pub unsafe fn set_host_touch_active(&mut self, x: f32, y: f32, surface: u8) -> bool {
+        let hit = match surface {
+            0 => std::ptr::null_mut(),
+            1 => self.hit_test(x, y),
+            2 | 3 => {
+                let root = if surface == 2 {
+                    self.overlays.top_modal().unwrap_or_default()
+                } else {
+                    self.open_sheet_node()
+                };
+                crate::events::hit_test_subtree_local(root, x, y, &self.overlays)
+            }
+            _ => return false,
+        };
         if self.input.active == hit {
             return false;
         }

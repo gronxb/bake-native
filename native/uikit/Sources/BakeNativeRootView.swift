@@ -256,9 +256,6 @@ public final class BakeNativeRootView: UIView {
 
   /// The nearest node with pointer handlers last reported under the hovering pointer.
   var hoverPointerNode: OpaquePointer?
-  lazy var activePressGesture = BakeActivePressGesture { [weak self] point in
-    self?.updateActivePress(at: point)
-  }
   lazy var hoverTarget = BakeNativeTargetAction { [weak self] sender in
     if let g = sender as? UIHoverGestureRecognizer { self?.handleHover(g) }
   }
