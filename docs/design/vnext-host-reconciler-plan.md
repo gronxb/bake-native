@@ -54,7 +54,7 @@ Supported properties follow W3C/WHATWG semantics (Chromium reference) with subse
 | 1B-Oracle | `@tanstack/oracles` 0-gap suite for `packages/core/src/style.js` + 4 defect fixes | `f63dfd06e` | Done |
 | 1B-2A | Delete 20 HTML/IFC/table/fieldset/picker/offset-metrics modules (`-13,639` net LOC, 917 Rust tests, 3 ratchet caps lowered) | `f069aff69` | Done |
 | 1B-2B | Freeze `bake-css` (203 props, 54 fail-closed rules, 0 stale xfails across 7,435 WPT CSS cases, `-5,230` net LOC) + native `bake-core` W3C `<View>` UA defaults (RED→GREEN, 458/458 tests) | `105075618`, `cc3160ec8` | Done |
-| 1B-2C | Sync `css-diff` generator, primitive CSS lint compliance, `support-list`, and `tags.rs` 0..13 cut | pending | In progress (Codex 6.3 Astra) |
+| 1B-2C | Sync `css-diff` generator (Chromium CSS diff 44 → 0 unexpected), primitive CSS lint (0 findings across 1,032 inputs/target), and `support.mdx` | `c2909486c` | Done |
 | 2A | `bake-host-gpui` `bake-services::PrefetchStore` migration (`prefetch.rs` 1,099 → 360 LOC, ratchet removed) + static `GpuiNativeHost` | `69e50de24` | Done (385 GPUI tests) |
 | 2B | Wire `GpuiNativeHost` scene bridge, `invalidate_font_metrics()`, prune GPUI HTML dialog/backdrop bloat + Web DOM adapter | pending | In progress (2B GPUI Codex 6.3 Astra) |
 | 3A | `bake-host-android` `AndroidHostBridge` (`impl NativeHostConfig`, single `on_commit_end()` Packed JNI flush, direct `ViewRef`, `RecyclerView` `List`) + all 4 review fixes | `45a2aec17`, `91f14ea09`, `23c686120` | Done (40 Android tests + 9 core oracles) |
