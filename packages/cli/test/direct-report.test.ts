@@ -12,11 +12,11 @@ test('a signal handle is a binding, any other dynamic value goes through the bat
   const rows = [];
   let dx = 0;
   <>
-    <div style={{ transform: t$, opacity: 0.5 }} />
+    <bake-container style={{ transform: t$, opacity: 0.5 }} />
     @for (const r of rows; key r.id) {
-      <div style={{ width: 4, transform: r.t$, opacity: r.o$ }} />
+      <bake-container style={{ width: 4, transform: r.t$, opacity: r.o$ }} />
     }
-    <div style={{ transform: 'translateX(' + dx + 'px)', opacity: dx > 0 ? 1 : 0 }} />
+    <bake-container style={{ transform: 'translateX(' + dx + 'px)', opacity: dx > 0 ? 1 : 0 }} />
     <Card style={{ transform: t$ }} />
   </>`),
   );
@@ -31,13 +31,13 @@ test('a signal handle is a binding, any other dynamic value goes through the bat
     ],
   );
   assert.ok(
-    sites.every((s) => s.element === 'div'),
+    sites.every((s) => s.element === 'bake-container'),
     'components are not host elements',
   );
 });
 
 test('literal values and other properties are not listed', () => {
-  assert.deepEqual(directSites(app(`  <div style={{ transform: 'none', opacity: 1, width: w$ }} />`)), []);
+  assert.deepEqual(directSites(app(`  <bake-container style={{ transform: 'none', opacity: 1, width: w$ }} />`)), []);
 });
 
 test('built-in views imported from @bake-native/octane are host elements', () => {

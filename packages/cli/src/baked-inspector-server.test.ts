@@ -7,6 +7,7 @@ import {
   BAKED_PARAM_END,
   BAKED_PARAM_SEP,
   BAKED_PARAM_START,
+  CUSTOM_TYPE,
   TAG_ID,
   computeHbcIdentity,
   encodeBaked,
@@ -49,6 +50,7 @@ test('localhost inspector server serves HTML, catalog, binary .baked, reports, l
             children: [
               { kind: TAG_ID.Text, text: `Tab: ${paramTab} / Item ${paramId}`, children: [] },
               { kind: TAG_ID.Image, imageSrc: 'assets/hero.png', children: [] },
+              { kind: TAG_ID.Custom, customTypeId: CUSTOM_TYPE.Header, customPayload: '{}', children: [] },
             ],
           },
         ],
@@ -122,6 +124,9 @@ test('localhost inspector server serves HTML, catalog, binary .baked, reports, l
       assert.equal(repJson.pairing.hbcMatched, true);
       assert.equal(repJson.pairing.manifestMatched, true);
       assert.equal(repJson.params.length, 2);
+      assert.equal(repJson.header.kindTable, 4);
+      assert.equal(repJson.stats.tagCounts.Custom, 1);
+      assert.equal(repJson.tree[0].children[2].customTypeId, CUSTOM_TYPE.Header);
 
       const assetRes = await fetch(`${base}/api/assets/${encodeURIComponent(screenId)}/hero.png`);
       assert.equal(assetRes.status, 200);

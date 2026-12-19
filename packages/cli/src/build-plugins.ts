@@ -193,8 +193,8 @@ export const REMOVED_MODULES: Record<string, { id: string; message: string; stub
   '@bake-native/octane/video': {
     id: 'view-video-removed',
     message:
-      '@bake-native/octane/video (the Video native view) was removed. Instead: the built-in <video> element ' +
-      '(<video src poster autoplay muted loop playsInline> with onLoadedMetadata / onPlay / onPause / onEnded / onTimeUpdate / onError, ' +
+      '@bake-native/octane/video (the Video native view) was removed. Instead: the native Video view ' +
+      '(<bake-view-video src poster autoplay muted loop playsInline> with onLoadedMetadata / onPlay / onPause / onEnded / onTimeUpdate / onError, ' +
       'and ref.play() / ref.pause() / ref.currentTime; guide: /docs/guides/video) (view-video-removed).',
     stub: 'export function Video() { return null; }\nexport const VideoSignature = "";\n',
   },

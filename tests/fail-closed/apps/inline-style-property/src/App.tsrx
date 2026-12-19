@@ -1,5 +1,5 @@
 // expect: css-property
 
 export function App() @{
-  <div style={{ containerType: 'inline-size' }}>Card</div>
+  <bake-container style={{ containerType: 'inline-size' }}>Card</bake-container>
 }

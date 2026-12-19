@@ -76,14 +76,20 @@ export function checkSafeAreaEdgesSyntax(node: any, isEdge = false): void {
 export function octanePrimitiveIssues(program: any, dead: Set<any>, addStyle: (slot: any) => void): any[] {
   const components = new Map<string, string>();
   walkAst(program, (node) => {
+    if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && node.init?.type === 'Identifier') {
+      const tag = components.get(node.init.name);
+      if (tag) components.set(node.id.name, tag);
+      return;
+    }
     if (node.type !== 'VariableDeclarator' || node.id.type !== 'Identifier' || node.init?.type !== 'CallExpression')
       return;
     const [target, component] = node.init.arguments;
     if (lit(target) !== 'native' || component?.type !== 'FunctionExpression') return;
-    if (component.id?.name === 'BakeNativeContainer') components.set(node.id.name, 'View');
-    if (component.id?.name === 'BakeNativeSafeAreaView') components.set(node.id.name, 'SafeAreaView');
-    if (component.id?.name === 'BakeNativeText') components.set(node.id.name, 'Text');
-    if (component.id?.name === 'BakeNativeImage') components.set(node.id.name, 'Image');
+    const name = component.id?.name.replace(/(?:Native|Impl)$/, '');
+    if (name === 'BakeNativeContainer') components.set(node.id.name, 'View');
+    if (name === 'BakeNativeSafeAreaView') components.set(node.id.name, 'SafeAreaView');
+    if (name === 'BakeNativeText') components.set(node.id.name, 'Text');
+    if (name === 'BakeNativeImage') components.set(node.id.name, 'Image');
   });
   const out: any[] = [];
   if (components.size === 0) return out;

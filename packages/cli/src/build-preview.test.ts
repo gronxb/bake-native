@@ -134,7 +134,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
     return { error };
   }
   render() {
-    if (this.state.error) return <div>Fallback: {this.state.error.message}</div>;
+    if (this.state.error) return <bake-container>Fallback: {this.state.error.message}</bake-container>;
     return this.props.children;
   }
 }
@@ -200,12 +200,12 @@ function BrokenSection() {
 
 export function App() {
   return (
-    <div>
-      <span>Header</span>
+    <bake-container>
+      <bake-text>Header</bake-text>
       <DidCatchOnlyBoundary>
         <BrokenSection />
       </DidCatchOnlyBoundary>
-    </div>
+    </bake-container>
   );
 }
 `);
@@ -244,7 +244,7 @@ export function App() @{
   @try {
     <BrokenChild />
   } @catch (err) {
-    <p>{'Fallback: ' + err.message}</p>
+    <bake-text>{'Fallback: ' + err.message}</bake-text>
   }
 }
 `);
@@ -308,7 +308,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
     return { error };
   }
   render() {
-    if (this.state.error) return <div>Fallback</div>;
+    if (this.state.error) return <bake-container>Fallback</bake-container>;
     return this.props.children;
   }
 }
@@ -316,7 +316,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
 export function App() {
   return (
     <AppErrorBoundary>
-      <div>Healthy first frame</div>
+      <bake-container>Healthy first frame</bake-container>
     </AppErrorBoundary>
   );
 }
@@ -395,7 +395,7 @@ export function App() @{
   @try {
     <BrokenChild />
   } @catch (err) {
-    <p>{'Fallback: ' + err.message}</p>
+    <bake-text>{'Fallback: ' + err.message}</bake-text>
   }
 }
 `);

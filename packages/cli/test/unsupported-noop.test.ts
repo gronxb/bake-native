@@ -41,8 +41,9 @@ test('Haptics (unsupported: noop) builds cleanly on Windows with zero Haptics re
   writeFileSync(
     join(root, 'src/App.tsx'),
     `import { Haptics } from '../native/haptics/Haptics.native';
+import { Pressable } from '@bake-native/react';
 export default function App() {
-  return <button onClick={() => Haptics.impact('light')}>Tap</button>;
+  return <Pressable onPress={() => Haptics.impact('light')}>Tap</Pressable>;
 }
 `,
   );
@@ -70,8 +71,9 @@ export default function App() {
     join(root, 'src/App.tsx'),
     `import { NativeModuleRegistry } from '@bake-native/react';
 import type { Haptics } from '../native/haptics/Haptics.native';
+import { Pressable } from '@bake-native/react';
 export default function App() {
-  return <button onClick={() => NativeModuleRegistry.getEnforcing<Haptics>('Haptics').impact('light')}>Tap</button>;
+  return <Pressable onPress={() => NativeModuleRegistry.getEnforcing<Haptics>('Haptics').impact('light')}>Tap</Pressable>;
 }
 `,
   );
@@ -97,8 +99,9 @@ export const StrictHaptics = /* @__PURE__ */ NativeModuleRegistry.getEnforcing<S
   writeFileSync(
     join(root, 'src/App.tsx'),
     `import { StrictHaptics } from '../native/strict-haptics/StrictHaptics.native';
+import { Pressable } from '@bake-native/react';
 export default function App() {
-  return <button onClick={() => StrictHaptics.impact()}>Tap</button>;
+  return <Pressable onPress={() => StrictHaptics.impact()}>Tap</Pressable>;
 }
 `,
   );

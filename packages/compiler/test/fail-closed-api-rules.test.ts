@@ -264,6 +264,11 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
     assert.equal(globalIssues(bad).filter((i) => i.id === 'global-response-body').length, 3);
   });
 
+  test('computed active element lookups still return native handles', () => {
+    const ast = parseAst("globalThis['__bakeActiveElement']()?.querySelector('div')");
+    assert.deepEqual(elementRefIssues(ast, new Set(), []).map((i) => i.subject), ['querySelector']);
+  });
+
   test('enforces closed element handle members, ref events, and canvas context types', () => {
     const ast = parseAst(`
       function Comp() {

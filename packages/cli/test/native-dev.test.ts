@@ -146,7 +146,7 @@ console.log('module ${label}');
 
 export function App() @{
   const [n, setN] = useState(0);
-  <div class="box" onClick={() => setN(n + 1)}>{'${label} ' + suffix + ' ' + n}</div>
+  <bake-container class="box" onClick={() => setN(n + 1)}>{'${label} ' + suffix + ' ' + n}</bake-container>
 }
 `;
 
@@ -309,7 +309,7 @@ export function App() {
     '2:25',
     `export function App() @{
   ${crash}
-  <div>{'ok'}</div>
+  <bake-container>{'ok'}</bake-container>
 }
 `,
   ],
@@ -332,7 +332,7 @@ test('octane dev build skips dead web branches in @bake-native/octane/ui Header'
 export function App() @{
   <>
     <Header title="Home" />
-    <div>Hello</div>
+    <bake-container>Hello</bake-container>
   </>
 }`,
   });

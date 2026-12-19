@@ -161,7 +161,7 @@ const jsSource = `(function() {
   var TAG_TEXT = ${Tag.Text};
   var TAG_SCROLL = ${Tag.ScrollView};
   var TAG_IMAGE = ${Tag.Image};
-  var TAG_SVG = ${Tag.svg};
+  var TAG_SVG = ${Tag.Svg};
 
   function st(h, k, v) { __bn.style(h, k, v, 0); }
   function rad(h, r) { st(h, SK_RTL, r); st(h, SK_RTR, r); st(h, SK_RBR, r); st(h, SK_RBL, r); }
@@ -654,7 +654,7 @@ const catNodes = CATEGORIES.map((cat) =>
           {
             children: [
               mkNode(
-                Tag.svg,
+                Tag.Svg,
                 [
                   [StyleKey.width, 34],
                   [StyleKey.height, 34],
@@ -833,7 +833,7 @@ const bakedTree = {
                               {
                                 children: [
                                   mkNode(
-                                    Tag.svg,
+                                    Tag.Svg,
                                     [
                                       [StyleKey.width, 18],
                                       [StyleKey.height, 18],
@@ -857,7 +857,7 @@ const bakedTree = {
                               {
                                 children: [
                                   mkNode(
-                                    Tag.svg,
+                                    Tag.Svg,
                                     [
                                       [StyleKey.width, 18],
                                       [StyleKey.height, 18],
@@ -967,7 +967,7 @@ const bakedTree = {
                         {
                           children: [
                             mkNode(
-                              Tag.svg,
+                              Tag.Svg,
                               [
                                 [StyleKey.width, 16],
                                 [StyleKey.height, 16],
@@ -1167,7 +1167,7 @@ const bakedTree = {
                         {
                           children: [
                             mkNode(
-                              Tag.svg,
+                              Tag.Svg,
                               [
                                 [StyleKey.width, 22],
                                 [StyleKey.height, 22],

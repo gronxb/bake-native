@@ -1,10 +1,10 @@
 // expect: (none)
 // What inline SVG draws: defs / use / symbol, gradients, clip paths, masks, text, class
 // CSS from the component's <style>, CSS variables and currentColor.
-
+import { View } from '@bake-native/octane';
 export function App() @{
   <>
-  <div class="chart">
+  <View class="chart">
     <svg viewBox="0 0 120 80" width="120" height="80">
       <defs>
         <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
@@ -27,7 +27,7 @@ export function App() @{
       <text x="60" y="76" textAnchor="middle" dominantBaseline="alphabetic" fontSize="8">Weekly <tspan dx="2" fontWeight="bold">+12%</tspan></text>
       <title>Visits</title>
     </svg>
-  </div>
+  </View>
   <style>
     .chart { --accent: #2563eb; color: #7c3aed; }
     .bar { fill: url(#bar); stroke: currentColor; stroke-width: 0.5; }

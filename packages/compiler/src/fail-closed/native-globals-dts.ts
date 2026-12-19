@@ -376,13 +376,6 @@ interface Element {
   removeEventListener(type: string, listener: (event: any) => void, options?: boolean | BakeEventListenerOptions): void;
   readonly ownerDocument: { readonly activeElement: Element | null };
 }
-interface HTMLElement extends Element {}
-interface HTMLDivElement extends HTMLElement {}
-interface HTMLSpanElement extends HTMLElement {}
-interface HTMLButtonElement extends HTMLElement { disabled: boolean }
-interface HTMLInputElement extends HTMLElement { value: string; checked: boolean; disabled: boolean; readOnly: boolean; select(): void }
-interface HTMLTextAreaElement extends HTMLElement { value: string; disabled: boolean; readOnly: boolean; select(): void }
-interface HTMLImageElement extends HTMLElement { src: string; readonly naturalWidth: number; readonly naturalHeight: number }
 type BakeComputedStyle = { readonly [K in ${COMPUTED_STYLE_KEYS}]: string } & { getPropertyValue(name: string): string };
 declare function getComputedStyle(element: BakeElement | Element): BakeComputedStyle;
 interface BakeStyleDeclaration {

@@ -1,6 +1,6 @@
 // expect: global-window
-
+import { Text } from '@bake-native/octane';
 export function App() @{
   const w = window.innerWidth;
-  <p>{'' + w}</p>
+  <Text>{'' + w}</Text>
 }

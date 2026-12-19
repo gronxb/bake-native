@@ -33,12 +33,12 @@ test('relative images become hashed assets; other formats and missing files are 
     writeFileSync(join(root, 'src/b.bmp'), 'BM');
     const app = join(root, 'src/App.tsrx');
     const code =
-      '<img src="./a.png" />\n<img src="./b.bmp" />\n<img src="./gone.png" />\n<img src="https://x/y.png" />\n<b style="background: url(./a.png)" />\n<i>url(./font.ttf)</i>';
+      '<Image source="./a.png" />\n<Image source="./b.bmp" />\n<Image source="./gone.png" />\n<Image source="https://x/y.png" />\n<bake-container style="background: url(./a.png)" />\n<bake-text>url(./font.ttf)</bake-text>';
     const native = imageAssets(root, 'windows');
     const out = native.plugin.transform(code, app).code;
     const file = [...native.assets.values()][0].file;
     assert.match(file, /^a\.[0-9a-f]{8}\.png$/);
-    assert.ok(out.includes(`<img src="asset://${file}" />`), out);
+    assert.ok(out.includes(`<Image source="asset://${file}" />`), out);
     assert.ok(out.includes(`url("asset://${file}")`), out);
     assert.ok(out.includes('https://x/y.png') && out.includes('url(./font.ttf)'), out);
     assert.deepEqual(
@@ -48,6 +48,8 @@ test('relative images become hashed assets; other formats and missing files are 
         ['image-missing', 3],
       ],
     );
+    const hosts = native.plugin.transform('<bake-image src="./a.png"/><bake-view-video poster="./a.png"/>', app);
+    assert.equal(hosts.code, `<bake-image src="asset://${file}"/><bake-view-video poster="asset://${file}"/>`);
     const dist = join(root, 'dist');
     const { manifest, files } = native.emit(dist);
     assert.deepEqual(manifest[file], {

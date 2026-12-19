@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { createContext, runInContext } from 'node:vm';
 import { parseAst } from 'vite';
 import { test } from 'vitest';
-import { resolveTag } from '@bake-native/core/host';
+import { TAG_ID } from '@bake-native/core/host';
 import { intlBootstrap, intlPlan } from '@bake-native/compiler';
 import { LAZY_CHUNK_RUNTIME, splitNativeChunks } from '../src/native-chunks.ts';
 import { buildResumableQrlBootShell, extractOctaneResumablePlan } from '@bake-native/compiler';
 
 // A compiled Octane button and its corresponding baked node. The lazy feature
 // uses a different API so loading every registry on first access would fail.
-const root = { children: [{ kind: resolveTag('button'), handlers: 1, children: [], text: 'Idle' }] };
+const root = { children: [{ kind: TAG_ID.Text, handlers: 1, children: [], text: 'Idle' }] };
 const button = (expr: string) => `
-const plan = universalPlan('native', {kind:'host', type:'button', bindings:[['onClick',0]], children:[{kind:'slot',slot:1}]});
+const plan = universalPlan('native', {kind:'host', type:'bake-text', bindings:[['onClick',0]], children:[{kind:'slot',slot:1}]});
 const App = defineUniversalComponent('App', () => {
   const [status, setStatus] = useState('Idle');
   return universalValue(plan,[() => setStatus(${expr}),status]);

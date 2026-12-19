@@ -48,8 +48,7 @@ export function elementOrigin(
       const c = unwrap(cur.callee);
       if (
         (c?.type === 'MemberExpression' &&
-          !c.computed &&
-          c.property?.name === '__bakeActiveElement' &&
+          staticPropName(c.property, c.computed) === '__bakeActiveElement' &&
           isGlobalThisNode(c.object, scopes, bindings)) ||
         (c?.type === 'Identifier' && c.name === '__bakeActiveElement' && !scopes.get(c))
       )

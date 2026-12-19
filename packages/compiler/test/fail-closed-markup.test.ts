@@ -8,6 +8,28 @@ import { markupIssues, rootPropParams } from '../src/fail-closed/markup.ts';
 import { checkImageSourceSyntax, checkSafeAreaEdgesSyntax } from '../src/fail-closed/octane-primitives.ts';
 
 describe('fail-closed/markup, list, primitives, and header-icons', () => {
+  test('rejects standalone SVG descendants and HTML without registering a Canvas view', () => {
+    const program = parseAst(`
+      const p = universalPlan('native', { kind: 'host', type: 'bake-container', children: [
+        { kind: 'host', type: 'path' },
+        { kind: 'host', type: 'svg', children: [{ kind: 'host', type: 'g', children: [{kind:'host', type:'path'}] }] },
+        { kind: 'host', type: 'div' },
+        { kind: 'host', type: 'canvas' },
+        { kind: 'host', type: 'bake-view-video' }
+      ] });
+      universalValue(p, []);
+      universalComponent('native', 'circle', {});
+    `);
+    const { issues, views } = markupIssues(program, 'ios');
+    assert.deepEqual(issues.map(i => [i.id, i.subject]), [
+      ['element-svg-context', 'circle'],
+      ['element-svg-context', 'path'],
+      ['element-div', 'div'],
+      ['element-canvas', 'canvas'],
+    ]);
+    assert.deepEqual([...views], ['bake-view-video']);
+  });
+
   test('converts inline style ASTs to CSS declarations including static custom properties', () => {
     const expr = (code: string) => (parseAst(`(${code})`).body[0] as any).expression;
     assert.equal(
@@ -163,16 +185,16 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       const ref = { current: null };
       const plan = universalPlan('native', {
         kind: 'host',
-        type: 'div',
+        type: 'bake-container',
         bindings: [['onClick', 0], ['ref', 1], ['style', 2]],
-        children: [{ kind: 'host', type: 'video', props: {} }],
+        children: [{ kind: 'host', type: 'bake-view-video', props: {} }],
       });
       universalValue(plan, [count$, ref, { width: 100 }]);
       ref.current.scrollTop = 10;
     `);
     const res = markupIssues(ast, 'ios');
     assert.ok(res.events.has('click'));
-    assert.ok(res.views.has('video'));
+    assert.ok(res.views.has('bake-view-video'));
     assert.equal(res.styles.length, 1);
     assert.equal(res.styles[0].css, 'x { width: 100px }');
     const ids = new Set(res.issues.map((i) => i.id));
@@ -183,7 +205,7 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
   test('rejects ViewRef writers on intrinsic plan refs and event targets', () => {
     const ast = parseAst(`
       const box = {current: null};
-      const plan = universalPlan('native', {kind:'host', type:'div', bindings:[['ref', 0], ['onClick', 1]]});
+      const plan = universalPlan('native', {kind:'host', type:'bake-container', bindings:[['ref', 0], ['onClick', 1]]});
       universalValue(plan, [box, e => e.currentTarget.setOpacity(0.5)]);
       box.current?.setTransform(1, 2);
     `);
@@ -198,8 +220,8 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
 
   test('checks callback refs in host bindings and spread props', () => {
     const ast = parseAst(`
-      const bySlot = universalPlan('native', {kind:'host', type:'div', bindings:[['ref', 0]]});
-      const byProps = universalPlan('native', {kind:'host', type:'div', propsSlot:0});
+      const bySlot = universalPlan('native', {kind:'host', type:'bake-container', bindings:[['ref', 0]]});
+      const byProps = universalPlan('native', {kind:'host', type:'bake-container', propsSlot:0});
       function bind(el) { el?.setOpacity(0.5); }
       universalValue(bySlot, [bind]);
       universalValue(byProps, [props([['spread', null, {ref: n => n?.setTransform(3, 5)}]])]);
@@ -213,7 +235,7 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
 
   test('checks event target and document aliases from host plans with no ref', () => {
     const ast = parseAst(`
-      const plan = universalPlan('native', {kind:'host', type:'button', bindings:[['onClick', 0]]});
+      const plan = universalPlan('native', {kind:'host', type:'bake-container', bindings:[['onClick', 0]]});
       universalValue(plan, [e => {
         e.target.matches('.danger');
         e.currentTarget.ownerDocument.addEventListener('keydown', fn);
@@ -246,12 +268,12 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       });
       const pSpread = universalPlan('native', {
         kind: 'host',
-        type: 'div',
+        type: 'bake-container',
         propsSlot: 0,
       });
       const pRow = universalPlan('native', {
         kind: 'host',
-        type: 'div',
+        type: 'bake-container',
         bindings: [['style', 0]],
       });
       const Comp = defineUniversalComponent('native', function Comp() {
@@ -268,6 +290,17 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     assert.ok(ids.has('svg-css'));
     assert.ok(ids.has('markup-spread'));
     assert.ok(res.styles.some((s) => s.css === 'x { padding-top: 8px }'));
+  });
+
+  test('checks native primitive implementations after target selection', () => {
+    const program = parseAst(`
+      const impl = defineUniversalComponent('native', function BakeNativeImageNative() {});
+      const Image = impl;
+      const SafeAreaView = defineUniversalComponent('native', function BakeNativeSafeAreaViewImpl() {});
+      universalComponent('native', Image, universalProps([['set', 'source', []]]));
+      universalComponent('native', SafeAreaView, universalProps([['set', 'edges', ['bad']]]));
+    `);
+    assert.deepEqual(markupIssues(program, 'ios').issues.map(i => i.id), ['image-prop-value', 'safe-area-edges']);
   });
 
   test('validates Image source and SafeAreaView edges syntax', () => {

@@ -13,5 +13,5 @@ export function App() @{
     save(model);
     console.log(model.current.scrollTop);
   };
-  <div ref={box} onClick={read}>Read scroll</div>
+  <bake-container ref={box} onClick={read}>Read scroll</bake-container>
 }

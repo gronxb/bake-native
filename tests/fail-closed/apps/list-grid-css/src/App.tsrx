@@ -2,8 +2,8 @@
 // List v0.1: a list laid out as a grid by its class (a global stylesheet) fails closed,
 // checked on the first commit.
 import './app.css';
-import { List } from '@bake-native/octane';
+import { List, View } from '@bake-native/octane';
 
 export function App() @{
-  <List class="grid" data={['a', 'b', 'c']} itemHeight={48} renderItem={({ item: s }) => <div>{s as string}</div>} />
+  <List class="grid" data={['a', 'b', 'c']} itemHeight={48} renderItem={({ item: s }) => <View>{s as string}</View>} />
 }

@@ -1,7 +1,7 @@
 // expect: (none)
 // target: windows
-import { setLocale } from '@bake-native/octane';
+import { setLocale, Pressable } from '@bake-native/octane';
 
 export function App() @{
-  <button onClick={() => setLocale(null)}>Reset language</button>
+  <Pressable onPress={() => setLocale(null)}>Reset language</Pressable>
 }

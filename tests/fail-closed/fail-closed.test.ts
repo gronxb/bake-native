@@ -199,6 +199,12 @@ test('every app fixture fails with its errors (and escape-hatches builds clean)'
       assert.equal(e.ticket, undefined);
     }
   }
+  for (const tag of ['div', 'span', 'table', 'fieldset']) {
+    const result = results.find((r) => r.name === 'element-' + tag);
+    assert.equal(result.errors[0].id, 'element-' + tag);
+    assert.ok(result.errors[0].message.includes('<' + tag + '>'));
+    assert.equal(result.errors[0].file, 'src/App.tsrx');
+  }
   const scroll = results.find((r) => r.name === 'element-scroll-write');
   assert.deepEqual(
     scroll.errors.map((e) => [e.file, e.line, /element's `(\w+)`/.exec(e.message)?.[1]]),
@@ -341,8 +347,8 @@ test('both adapters report invalid SafeAreaView edges where the array is written
 });
 
 for (const [renderer, file, component] of [
-  ['octane', 'App.tsrx', 'export function App() @{ <p>{dir()}</p> }'],
-  ['react', 'App.tsx', 'export function App() { return <p>{dir()}</p>; }'],
+  ['octane', 'App.tsrx', 'export function App() @{ <bake-text>{dir()}</bake-text> }'],
+  ['react', 'App.tsx', 'export function App() { return <bake-text>{dir()}</bake-text>; }'],
 ]) {
   test(`importing a locale helper from the package root adds no unused ${renderer} code`, (t) => {
     const { root, run } = buildApp(t);
@@ -369,7 +375,7 @@ test('Strong publishes only native frames that the device VM adopts, across targ
     config,
     "export default { compiler: { strong: true }, targets: ['mac', 'ios'], locales: ['en', 'ko'] };",
   );
-  source("export function App({ name = 'Guest' }) @{ <p>{name + new Date(0).getUTCHours()}</p> }");
+  source("export function App({ name = 'Guest' }) @{ <bake-text>{name + new Date(0).getUTCHours()}</bake-text> }");
   const built = run('build', 'mac,ios');
   assert.ok(built.ok, JSON.stringify(built.targets));
   const files = ['mac', 'ios'].flatMap((target) =>
@@ -387,7 +393,7 @@ test('Strong publishes only native frames that the device VM adopts, across targ
     assert.deepEqual(readFileSync(join(resources, name)), readFileSync(join(root, 'dist/ios', name)));
   }
   source(
-    "import { locale } from '@bake-native/octane'; export function App() @{ if (import.meta.env.BAKE_TARGET === 'ios' && locale() === 'ko') throw new Error('no Korean screen'); <p>Updated</p> }",
+    "import { locale } from '@bake-native/octane'; export function App() @{ if (import.meta.env.BAKE_TARGET === 'ios' && locale() === 'ko') throw new Error('no Korean screen'); <bake-text>Updated</bake-text> }",
   );
   const failed = run('build', 'mac,ios');
   assert.equal(failed.ok, false);
@@ -400,13 +406,13 @@ test('Strong publishes only native frames that the device VM adopts, across targ
     ['Date.now()', 'Date.now()'],
     ['new Date(0).getHours()', 'getHours()'],
   ]) {
-    source(`const first = ${expression}; export function App() @{ <p>{first}</p> }`);
+    source(`const first = ${expression}; export function App() @{ <bake-text>{first}</bake-text> }`);
     const report = run('build', 'mac');
     assert.equal(report.ok, false);
     assert.ok(report.targets.mac.errors.some((e) => e.file === 'src/App.tsrx' && e.message.includes(reason)));
   }
   source(
-    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <p>{NativeModuleRegistry.get('AppInfo') ? 'yes' : 'no'}</p> }",
+    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <bake-text>{NativeModuleRegistry.get('AppInfo') ? 'yes' : 'no'}</bake-text> }",
   );
   const registryRead = run('build', 'mac');
   assert.ok(
@@ -416,7 +422,7 @@ test('Strong publishes only native frames that the device VM adopts, across targ
   );
   // This feature has no time/randomness trap. Only the independent device commit catches it.
   source(
-    "const raf = typeof requestAnimationFrame === 'function'; export function App() @{ <p>{raf ? 'frame clock' : 'no frame clock'}</p> }",
+    "const raf = typeof requestAnimationFrame === 'function'; export function App() @{ <bake-text>{raf ? 'frame clock' : 'no frame clock'}</bake-text> }",
   );
   assert.match(
     run('build', 'mac').targets.mac.diagnostics.join(' '),
@@ -436,7 +442,7 @@ test('a mobile-only module fails at live required calls and permits a guarded de
     cpSync(join(repo, 'registry/modules/share', file), join(dest, file));
   const app = (body) =>
     source(`import { NativeModuleRegistry as registry } from '@bake-native/octane';
-export function App() @{ const go = () => { ${body} }; <button onClick={go}>Share</button> }`);
+export function App() @{ const go = () => { ${body} }; <bake-container onClick={go}>Share</bake-container> }`);
   const call = "registry.getEnforcing('Share').share({ title: 'Hi' });";
   app(call);
   const required = run('check', 'ios,android,mac,windows,web');
@@ -454,12 +460,12 @@ export function App() @{ const go = () => { ${body} }; <button onClick={go}>Shar
 import { useState } from 'octane';
 export function App() @{
   const [picked, setPicked] = useState('first');
-  <div>@for (const item of ['first', 'second']; key item) {
-    <button aria-pressed={item === picked} onClick={() => {
+  <bake-container>@for (const item of ['first', 'second']; key item) {
+    <bake-container aria-pressed={item === picked} onClick={() => {
       setPicked(item);
       NativeModuleRegistry.get('Share')?.share({ title: item });
-    }}>{item}</button>
-  }</div>
+    }}>{item}</bake-container>
+  }</bake-container>
 }`);
   const rows = run('build', 'mac');
   assert.ok(rows.ok, JSON.stringify(rows.targets));
@@ -491,7 +497,7 @@ test('an iOS package omits signatures for its guarded Android-only module', (t) 
   writeFileSync(join(dir, 'Scanner.kt'), 'class Scanner : ScannerSpec() { override fun scan() {} }');
   writeFileSync(join(root, 'package.json'), '{"name":"scan","bakenative":{"package":{"name":"Scan"}}}');
   source(
-    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <button onClick={() => { NativeModuleRegistry.get('Scanner')?.scan(); }}>Scan</button> }",
+    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <bake-container onClick={() => { NativeModuleRegistry.get('Scanner')?.scan(); }}>Scan</bake-container> }",
   );
   const build = run('build', 'ios');
   assert.ok(build.ok, JSON.stringify(build.targets));
@@ -544,11 +550,11 @@ export function hasNative(name) { return name === 'Preview'; }`,
   );
   source(`import { gallery, scan } from 'gallery-feature';
 import { NativeModuleRegistry } from './native.js';
-export function App() @{ <button onClick={() => {
+export function App() @{ <bake-container onClick={() => {
   gallery();
   console.log(NativeModuleRegistry.get('Preview')?.route);
   if (import.meta.env.BAKE_TARGET === 'android') scan();
-}}>Gallery</button> }`);
+}}>Gallery</bake-container> }`);
   const ios = run('build', 'ios');
   assert.ok(ios.ok, JSON.stringify(ios.targets));
   assert.deepEqual(ios.targets.ios.requires.optionalNativeModules, ['GalleryScreen']);
@@ -556,7 +562,7 @@ export function App() @{ <button onClick={() => {
   assert.deepEqual(ios.targets.ios.registration.appModules, ['GalleryScreen']);
 
   source(`import { scan } from 'gallery-feature';
-export function App() @{ <button onClick={scan}>Scan</button> }`);
+export function App() @{ <bake-container onClick={scan}>Scan</bake-container> }`);
   const unsupported = run('check', 'ios,web');
   for (const target of ['ios', 'web']) assert.equal(unsupported.targets[target].errors[0]?.id, 'module-scanner');
   const runtime = readFileSync(nativeFile, 'utf8');
@@ -669,7 +675,7 @@ test('a failed locale bake leaves no shippable native bundle', (t) => {
       import { locale } from '@bake-native/octane';
       export function App() @{
         const text = locale() === 'ko' ? ${value} : 'Hello';
-        <p>{text}</p>
+        <bake-text>{text}</bake-text>
       }
     `,
     );
@@ -706,7 +712,7 @@ test('a requested bake records the render without running effects', (t) => {
       useInsertionEffect(() => { throw new Error('runtime insertion effect'); });
       useLayoutEffect(() => { throw new Error('runtime layout effect'); });
       useEffect(() => { throw new Error('runtime passive effect'); });
-      <p>Baked content</p>
+      <bake-text>Baked content</bake-text>
     }
   `,
   );

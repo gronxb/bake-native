@@ -39,7 +39,7 @@ const core = fileURLToPath(new URL('../../core/src/', import.meta.url));
 const bake = join(here, '../dist/bake.js');
 // A view with a JS component (an app's own view): the spec of the former public Video view, kept
 // as the generator's sample (native-views.fixture-video.json). @bake-native/octane's own Video spec is the
-// player behind the built-in <video> (`element`: no JS side), tested below.
+// player behind the built-in <bake-view-video> (`element`: no JS side), tested below.
 const VIDEO = JSON.parse(readFileSync(join(here, 'native-views.fixture-video.json'), 'utf8'));
 const PLAYER = viewSpecJson(readFileSync(join(core, 'views/Video.native.ts'), 'utf8'), 'Video.native.ts');
 const SUPPORT = JSON.parse(readFileSync(join(core, 'native-support.json'), 'utf8'));
@@ -418,10 +418,10 @@ test('bake native view gen selects the app renderer and only requires a web impl
   assert.equal(run('--check').status, 0);
 });
 
-test('the player behind <video>: an element-backed spec, its lines, no JS side', () => {
+test('the player behind <bake-view-video>: an element-backed spec, its lines, no JS side', () => {
   const v = parseViewSpec(PLAYER, 'Video.view.json');
-  assert.equal(v.tag, 'video', 'the element is the tag the bundle renders');
-  assert.equal(v.element, 'video');
+  assert.equal(v.tag, 'bake-view-video', 'the element is the tag the bundle renders');
+  assert.equal(v.element, 'bake-view-video');
   // Slot order is what bake_document::media::slot / event hard-code (bake-core media.rs tests read the spec too).
   assert.deepEqual(
     v.props.map((p) => p.name),
@@ -442,7 +442,7 @@ test('the player behind <video>: an element-backed spec, its lines, no JS side',
     v.commands.map((c) => c.name),
     ['pause', 'play', 'seek'],
   );
-  assert.equal(viewLines(v)[0], 'Video.view:video');
+  assert.equal(viewLines(v)[0], 'Video.view:bake-view-video');
   assert.equal(viewLines(v)[1], 'Video.size:natural(300,150),reports');
   const files = viewFiles(v).map((f) => f.path);
   assert.ok(!files.some((p) => /\.(tsrx|d\.ts|js)$/.test(p)), 'no JS component, types or web element');
@@ -458,7 +458,7 @@ test('the player behind <video>: an element-backed spec, its lines, no JS side',
   ]);
   assert.match(
     code(() => parseViewSpec({ ...PLAYER, element: 'Video' })),
-    /view-spec: .*"element" must be a lowercase HTML tag/,
+    /view-spec: .*"element" must be a lowercase/,
   );
 });
 
@@ -483,13 +483,13 @@ test('catalog, used views, issues and requires', (t) => {
     catalog.map((v) => [v.name, v.tag, v.targets, v.source]),
     [
       ['MapView', 'bake-map-view', ['web', 'android'], 'app'],
-      ['Video', 'video', ['web', 'windows', 'mac', 'ios', 'android'], '@bake-native/core'],
+      ['Video', 'bake-view-video', ['web', 'windows', 'mac', 'ios', 'android'], '@bake-native/core'],
     ],
   );
-  // <video> links the player (requires.views); the former <bake-video> tag is nothing.
-  assert.deepEqual(usedViews(['video', 'bake-header'], catalog), ['Video']);
+  // <bake-view-video> links the player (requires.views); the former <bake-video> tag is nothing.
+  assert.deepEqual(usedViews(['bake-view-video', 'bake-header'], catalog), ['Video']);
   assert.deepEqual(usedViews(['bake-video'], catalog), []);
-  assert.deepEqual(usedViews(new Set(['bake-map-view', 'video']), catalog), ['MapView', 'Video']);
+  assert.deepEqual(usedViews(new Set(['bake-map-view', 'bake-view-video']), catalog), ['MapView', 'Video']);
   assert.deepEqual(viewIssues(['MapView', 'Video'], catalog, 'android'), [], 'the app and Android implement both');
   const issues = viewIssues(['MapView', 'Video'], catalog, 'ios');
   assert.deepEqual(

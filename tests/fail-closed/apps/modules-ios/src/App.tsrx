@@ -6,7 +6,7 @@ import { host } from '@bake-native/octane';
 import { Clipboard } from '../native/clipboard/Clipboard.native';
 import { Linking } from '../native/linking/Linking.native';
 import { Share } from '../native/share/Share.native';
-
+import { Pressable } from '@bake-native/octane';
 export function App() @{
   const go = async () => {
     await Clipboard.writeText((await Clipboard.readText()) ?? '');
@@ -14,5 +14,5 @@ export function App() @{
     host.on('url', (url) => { console.log(url); });
     await Share.share({ title: 'BakeNative', url: 'https://example.com' });
   };
-  <button onClick={() => { go(); }}>Go</button>
+  <Pressable onPress={() => { go(); }}>Go</Pressable>
 }

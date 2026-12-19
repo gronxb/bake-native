@@ -1,5 +1,5 @@
 // Bundle markup analysis: host plans, root prop params, scroll writes, row record styles, and markupIssues.
-import { checkElement, issue } from '@bake-native/core/host';
+import { issue } from '@bake-native/core/host';
 import { elementRefIssues } from './api-rules.ts';
 import {
   FUNCTION_TYPES,
@@ -16,7 +16,7 @@ import type { HostProp, HostProps } from './host-handler-props.ts';
 import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
 import { freeReferences } from './scope.ts';
-import { SUPPORT, svgCssIssues, VIEW_ELEMENTS } from './support.ts';
+import { nativeMarkupIssues, SUPPORT, svgCssIssues, VIEW_ELEMENTS } from './support.ts';
 
 /**
  * The root component's props as its first parameter declares them: the `App` function whose
@@ -351,7 +351,7 @@ export function markupIssues(
           const marked = keys.filter(([k]) => k === 'data-bake-view');
           if ((marked.length && tag.startsWith('bake-')) || VIEW_ELEMENTS.has(tag) || tag === 'bake-image')
             views.add(tag);
-          for (const i of checkElement(tag, marked, [], target)) out.push({ ...i, start: n.arguments[1].start });
+          for (const i of nativeMarkupIssues(tag, marked, [], target)) out.push({ ...i, start: n.arguments[1].start });
         }
       }
     },
@@ -361,30 +361,13 @@ export function markupIssues(
     if (!refs.get(name)) continue;
     const values = uses.get(name) ?? [];
     const ordinal = new Map<string, number>();
-    const visitHost = (h: any, inSvg = false, parentTag?: string): void => {
+    const visitHost = (h: any, inSvg = false): void => {
       if (!h || typeof h !== 'object') return;
       if (Array.isArray(h)) {
-        h.forEach((c) => visitHost(c, inSvg, parentTag));
+        h.forEach((c) => visitHost(c, inSvg));
         return;
       }
       if (h.kind === 'host') {
-        if (h.type === 'tr' && parentTag === 'table') {
-          const typeProp = node.properties.find((p: any) => (p.key.name ?? p.key.value) === 'type');
-          const at = values[0]?.start ?? typeProp?.start ?? node.start;
-          out.push({
-            ...issue(
-              'element-table-tr-parent',
-              'tr',
-              '<tr> directly inside <table>',
-              null,
-              'a row outside <thead>, <tbody> or <tfoot> inherits vertical-align: baseline and fails closed at render time',
-              'wrap <tr> rows inside <tbody>, <thead>, or <tfoot>',
-            ),
-            start: at,
-            tag: 'tr',
-            nth: ordinal.get('tr') ?? 0,
-          });
-        }
         if (h.type === 'bake-image') views.add(h.type);
         const hostStyles = styles.length;
         const nth = ordinal.get(h.type) ?? 0;
@@ -485,7 +468,7 @@ export function markupIssues(
           const e = SUPPORT.events.supported[handlerName]?.event;
           if (e) events.add(e);
         }
-        for (const i of checkElement(h.type, props, handlers, target)) {
+        for (const i of nativeMarkupIssues(h.type, props, handlers, target, inSvg)) {
           const k = `${i.id}:${i.subject}`;
           if (!seen.has(k)) {
             seen.add(k);
@@ -509,8 +492,7 @@ export function markupIssues(
         }
       }
       const under = inSvg || (h.kind === 'host' && h.type === 'svg');
-      const nextParent = h.kind === 'host' ? h.type : parentTag;
-      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, under, nextParent);
+      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, under);
     };
     visitHost(plan);
   }

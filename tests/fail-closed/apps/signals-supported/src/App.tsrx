@@ -14,13 +14,13 @@ const rows = createFamily(scope, (id: number) => scope.signal$(null, id));
 export function App() @{
   const local$ = useSignal$(0);
   const row$ = rows.get(2);
-  <main class="m">
-    <p class={tone$}>{count$}</p>
+  <bake-container class="m">
+    <bake-text class={tone$}>{count$}</bake-text>
     {/* bake-allow aot-signals -- a read during render must still build on native: this fixture checks it */}
-    <p>{count$.get() > 1 ? 'many' : 'one'}</p>
-    <p style={{ color: color$ }}>{local$}</p>
-    <p>{scoped$}</p>
-    <p>{row$}</p>
-    <button onClick={() => { count$.set((value) => value + 1); local$.set((value) => value + 1); scoped$.set(1); }}>Add</button>
-  </main>
+    <bake-text>{count$.get() > 1 ? 'many' : 'one'}</bake-text>
+    <bake-text style={{ color: color$ }}>{local$}</bake-text>
+    <bake-text>{scoped$}</bake-text>
+    <bake-text>{row$}</bake-text>
+    <bake-container onClick={() => { count$.set((value) => value + 1); local$.set((value) => value + 1); scoped$.set(1); }}>Add</bake-container>
+  </bake-container>
 }

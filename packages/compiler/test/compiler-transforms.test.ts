@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { createMockHost, HANDLER_PRESS, TAG_ID } from '@bake-native/core/host';
+import { createMockHost, CUSTOM_TYPE, HANDLER_PRESS, TAG_ID } from '@bake-native/core/host';
 import { parseAst } from 'vite';
 import { describe, test } from 'vitest';
 import {
@@ -102,7 +102,7 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
     assert.match(interactionWakeError('ios', [''])!.message, /the first screen/);
 
     const bn = createMockHost();
-    const list = bn.create(TAG_ID.div);
+    const list = bn.create(TAG_ID.View);
     bn.insert(bn.root(), list, null);
     bn.className(list, 'grid-list');
     bn.attr(list, 'data-bake-virtual', '48 100 10 1');
@@ -118,9 +118,9 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
     const entry = `
       const p0 = universalPlan('native', {
         kind: 'host',
-        type: 'div',
+        type: 'bake-container',
         children: [
-          { kind: 'host', type: 'button', bindings: [['onClick', 0]], children: [{ kind: 'slot', slot: 1 }] }
+          { kind: 'host', type: 'bake-container', bindings: [['onClick', 0]], children: [{ kind: 'slot', slot: 1 }] }
         ]
       });
       const App = defineUniversalComponent('native', function App() {
@@ -129,15 +129,15 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
       });
     `;
     const bakedRoot = {
-      kind: TAG_ID.div,
+      kind: TAG_ID.View,
       handlers: 0,
       text: '',
       children: [
         {
-          kind: TAG_ID.div,
+          kind: TAG_ID.View,
           handlers: 0,
           text: '',
-          children: [{ kind: TAG_ID.button, handlers: HANDLER_PRESS, text: '0', children: [] }],
+          children: [{ kind: TAG_ID.View, handlers: HANDLER_PRESS, text: '0', children: [] }],
         },
       ],
     };
@@ -168,10 +168,23 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
     assert.equal(extractOctaneResumablePlan('not valid {{{ js', parseAst, bakedRoot), null);
   });
 
+  test('routed bindings require View wrappers and the matching Custom subtype', () => {
+    const plan = { kind: 'host', type: 'bake-chart', slot: -1, bindings: [['onPress', 0]] as [string, number][] };
+    const chart = { kind: TAG_ID.Custom, customTypeId: CUSTOM_TYPE.Chart, text: '', handlers: HANDLER_PRESS, children: [] };
+    const wrap = (child: any) => ({ kind: TAG_ID.View, text: '', handlers: 0, children: [child] });
+    const root = wrap(wrap(wrap(chart)));
+    assert.deepEqual(matchBakedBindings(plan, root, () => false, true)?.eventBindings, [{ bakedIdx: 2, slotIdx: 0 }]);
+    for (const type of ['bake-view-video', 'div', 'bake-custom']) {
+      assert.equal(matchBakedBindings({ ...plan, type }, root, () => false, true), null);
+    }
+    root.children[0].kind = TAG_ID.Text;
+    assert.equal(matchBakedBindings(plan, root, () => false, true), null);
+  });
+
   test('matchBakedBindings handles fragments, contiguous independent slots, and rejects tag mismatches', () => {
     const plan = {
       kind: 'host',
-      type: 'div',
+      type: 'bake-container',
       slot: -1,
       children: [
         {
@@ -180,24 +193,24 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
           slot: -1,
           children: [
             { kind: 'slot', type: '', slot: 0 },
-            { kind: 'host', type: 'button', slot: -1, bindings: [['onClick', 1]], children: [] },
+            { kind: 'host', type: 'bake-container', slot: -1, bindings: [['onClick', 1]], children: [] },
           ],
         },
       ],
     };
     const baked = {
-      kind: TAG_ID.div,
+      kind: TAG_ID.View,
       handlers: 0,
       text: '',
       children: [
         {
-          kind: TAG_ID.div,
+          kind: TAG_ID.View,
           handlers: 0,
           text: '',
           children: [
-            { kind: TAG_ID.span, handlers: 0, text: 'a', children: [] },
-            { kind: TAG_ID.span, handlers: 0, text: 'b', children: [] },
-            { kind: TAG_ID.button, handlers: HANDLER_PRESS, text: '', children: [] },
+            { kind: TAG_ID.Text, handlers: 0, text: 'a', children: [] },
+            { kind: TAG_ID.Text, handlers: 0, text: 'b', children: [] },
+            { kind: TAG_ID.View, handlers: HANDLER_PRESS, text: '', children: [] },
           ],
         },
       ],
@@ -207,7 +220,7 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
     assert.deepEqual(matched.eventBindings, [{ bakedIdx: 3, slotIdx: 1 }]);
 
     // Tag mismatch returns null.
-    const wrongTag = { ...baked, children: [{ ...baked.children[0], kind: TAG_ID.span }] };
+    const wrongTag = { ...baked, children: [{ ...baked.children[0], kind: TAG_ID.Text }] };
     assert.equal(
       matchBakedBindings(plan, wrongTag, (slot: number) => slot === 0, false),
       null,

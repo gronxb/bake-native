@@ -1,5 +1,5 @@
 // expect: event-onPointer
 
 export function App() @{
-  <div onPointerRawUpdate={() => {}}>Drag</div>
+  <bake-container onPointerRawUpdate={() => {}}>Drag</bake-container>
 }

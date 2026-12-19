@@ -135,8 +135,8 @@ for (const renderer of ['octane', 'react']) {
     source(
       inspect +
         (renderer === 'react'
-          ? '\nexport function App() { return <button onClick={inspect}>Inspect</button>; }'
-          : '\nexport function App() @{ <button onClick={inspect}>Inspect</button> }'),
+          ? '\nexport function App() { return <bake-container onClick={inspect}>Inspect</bake-container>; }'
+          : '\nexport function App() @{ <bake-container onClick={inspect}>Inspect</bake-container> }'),
     );
     const result = build('ios');
     const file = renderer === 'react' ? 'src/App.tsx' : 'src/App.tsrx';
@@ -173,7 +173,7 @@ export default function App() {
 import { Button } from '@bake-native/octane/ui';
 import { Share } from '../native/share/Share.native';
 export function App() @{
-  <div><Button label={locale() === 'fr' ? 'Partager' : 'Share itinerary'} onPress={() => Share.share({ text: 'Route' })} /></div>
+  <bake-container><Button label={locale() === 'fr' ? 'Partager' : 'Share itinerary'} onPress={() => Share.share({ text: 'Route' })} /></bake-container>
 }`,
     );
     const result = build('ios');
@@ -207,7 +207,7 @@ test('React native view bindings follow the generated spec and report unsupporte
   // A re-exported, renamed native-only component in a custom output directory.
   writeFileSync(join(root, 'src/views.ts'), "export { Swatch as Paint } from './components/Swatch.js';");
   const screen = (body) => source(`import { Paint } from './views';\nexport function App() { return ${body}; }`);
-  screen('<><p>Palette</p><Paint color="#fff" side={48} onPaint={() => {}} /></>');
+  screen('<><bake-text>Palette</bake-text><Paint color="#fff" side={48} onPaint={() => {}} /></>');
   const generated = run('native', 'view', 'gen', 'native/views/Swatch.native.ts', '--out', 'src/components');
   assert.equal(generated.status, 0, generated.stderr);
   const supported = build('ios');
@@ -266,7 +266,7 @@ test('React native view bindings follow the generated spec and report unsupporte
   const absent = relinkIos({ Missing: supported.requires.views.Swatch });
   assert.equal(absent.status, 2, absent.stdout);
   assert.match(absent.stderr, /requires Missing.*Restore its view spec/);
-  screen("import.meta.env.BAKE_TARGET === 'ios' ? <Paint color='#fff' /> : <p>Palette</p>");
+  screen("import.meta.env.BAKE_TARGET === 'ios' ? <Paint color='#fff' /> : <bake-text>Palette</bake-text>");
   for (const target of ['android', 'windows']) {
     const guarded = build(target);
     firstFrame(guarded);
@@ -274,7 +274,7 @@ test('React native view bindings follow the generated spec and report unsupporte
   }
 
   screen(
-    '<><p>Palette</p><Paint tint="red" side="large" onTint={() => {}} /><bake-ghost data-bake-view={{ name: "Ghost" }} /></>',
+    '<><bake-text>Palette</bake-text><Paint tint="red" side="large" onTint={() => {}} /><bake-ghost data-bake-view={{ name: "Ghost" }} /></>',
   );
   const invalid = build('ios');
   for (const [id, guide] of [
@@ -310,7 +310,7 @@ test('React native view bindings follow the generated spec and report unsupporte
   const universal = run('native', 'view', 'gen', 'native/views/Swatch.native.ts');
   assert.equal(universal.status, 0, universal.stderr);
   source(`import { Swatch } from '../native/views/generated/Swatch.js';
-export function App() { return <><p>Palette</p><Swatch /></>; }`);
+export function App() { return <><bake-text>Palette</bake-text><Swatch /></>; }`);
   const buildViaAlias = () => JSON.parse(run('build', '--root', alias, '--target', 'ios', '--json').stdout).targets.ios;
   const linked = buildViaAlias();
   assert.ok(firstFrame(linked).bytes.includes(Buffer.from('Palette')));
@@ -452,7 +452,7 @@ export function App() {
   const [open, setOpen] = useState(false);
   return open ? <List data={data} horizontal itemHeight={data[0]} getItemLayout={() => ({})}
     initialNumToRender={4} extraData={open} recycleItems={recycled} recycleViews={recycled} renderItem={({ item, separators }) => <Text>{item}</Text>} /> :
-    <List data={data} itemHeight={40} initialCount={0} renderItem={({item}) => <button onClick={() => setOpen(true)}>{item}</button>} />;
+    <List data={data} itemHeight={40} initialCount={0} renderItem={({item}) => <bake-container onClick={() => setOpen(true)}>{item}</bake-container>} />;
 }`);
   const rejected = build('ios');
   assert.equal(rejected.ok, false);
@@ -480,7 +480,7 @@ test('a React first screen requires a default before it can depend on the host p
   const count = Object.keys(props).length;
   const signedIn = 'account' in props;
   const hasDraft = Object.hasOwn(props, 'draft');
-  return <p>{count + Number(signedIn) + Number(hasDraft)}</p>;
+  return <bake-text>{count + Number(signedIn) + Number(hasDraft)}</bake-text>;
 }`);
   const rejected = build('ios');
   assert.equal(rejected.ok, false);
@@ -504,7 +504,7 @@ test('a React first screen requires a default before it can depend on the host p
   source(`import { Component } from 'react';
 export class App extends Component {
   static defaultProps = { count: 0 };
-  render() { return <p>{this.props.label || this.props.count}</p>; }
+  render() { return <bake-text>{this.props.label || this.props.count}</bake-text>; }
 }`);
   const cloned = build('ios');
   assert.equal(cloned.ok, false);
@@ -518,7 +518,7 @@ export class App extends Component {
     ),
     JSON.stringify(cloned),
   );
-  source("export default function App({ greeting = 'Welcome' }) { return <p>{greeting}</p>; }");
+  source("export default function App({ greeting = 'Welcome' }) { return <bake-text>{greeting}</bake-text>; }");
   const built = build('ios');
   for (const [locale, file] of [
     ['en', 'app.baked'],
@@ -535,7 +535,7 @@ test('a Suspense fallback needs visible first content even inside an empty layou
 const profile = new Promise(() => {});
 function Profile() { return use(profile); }
 export function App() {
-  return <div><Suspense fallback={${content}}><Profile /></Suspense></div>;
+  return <bake-container><Suspense fallback={${content}}><Profile /></Suspense></bake-container>;
 }`;
   source(screen('null'));
   const empty = build('ios');
@@ -546,10 +546,10 @@ export function App() {
   );
 
   writeFileSync(join(root, 'src/styles.css'), 'body { margin: 0; background-color: #563416; }');
-  source(screen("<div style={{position: 'absolute', width: '24px', height: '24px', backgroundColor: 'red'}} />"));
+  source(screen("<bake-container style={{position: 'absolute', width: '24px', height: '24px', backgroundColor: 'red'}} />"));
   firstFrame(build('ios'));
 
-  source(screen('<input type="text" placeholder="Loading profile" />'));
+  source(screen('<bake-textinput placeholder="Loading profile" />'));
   firstFrame(build('ios'));
 
   source(screen('<svg width="24" height="24"><circle cx="12" cy="12" r="10" fill="red" /></svg>'));
@@ -557,14 +557,14 @@ export function App() {
 
   for (const fallback of [
     'null',
-    "<div style={{width: '24px', height: '24px'}} />",
-    "<div style={{width: '24px', height: '24px', backgroundColor: 'transparent'}} />",
-    '<div style={{opacity: 0}}><p>Loading profile</p></div>',
-    "<div style={{width: '100vw', height: '100vh', backgroundColor: 'red'}} />",
-    "<div style={{width: '24px', height: '24px', backgroundColor: '#563416'}} />",
-    "<div style={{transform: 'translateX(10000px)', width: '24px', height: '24px', backgroundColor: 'red'}} />",
+    "<bake-container style={{width: '24px', height: '24px'}} />",
+    "<bake-container style={{width: '24px', height: '24px', backgroundColor: 'transparent'}} />",
+    '<bake-container style={{opacity: 0}}><bake-text>Loading profile</bake-text></bake-container>',
+    "<bake-container style={{width: '100vw', height: '100vh', backgroundColor: 'red'}} />",
+    "<bake-container style={{width: '24px', height: '24px', backgroundColor: '#563416'}} />",
+    "<bake-container style={{transform: 'translateX(10000px)', width: '24px', height: '24px', backgroundColor: 'red'}} />",
     '<svg width="24" height="24"><circle cx="12" cy="12" r="10" fill="transparent" /></svg>',
-    '<p />',
+    '<bake-text />',
   ]) {
     source(screen(fallback));
     const blank = build('ios');
@@ -577,7 +577,7 @@ export function App() {
 
 test('React requires visible baked content in both device color schemes', (t) => {
   const { root, build, source } = app(t, 'react');
-  source('export function App() { return <p className="pending">Loading profile</p>; }');
+  source('export function App() { return <bake-text className="pending">Loading profile</bake-text>; }');
   const css = join(root, 'src/styles.css');
   for (const scheme of ['dark', 'light']) {
     writeFileSync(css, `@media (prefers-color-scheme: ${scheme}) { .pending { display: none; } }`);
@@ -595,7 +595,7 @@ test('React requires visible baked content in both device color schemes', (t) =>
     );
   }
   source(
-    'export function App() { return <><p className="day">Day profile</p><p className="night">Night profile</p></>; }',
+    'export function App() { return <><bake-text className="day">Day profile</bake-text><bake-text className="night">Night profile</bake-text></>; }',
   );
   writeFileSync(
     css,
@@ -626,12 +626,12 @@ img { width: 24px; height: 24px; }`,
   );
   const screen = (body) => source(`export function App() { return ${body}; }`);
   for (const content of [
-    '<><p>Loading profile</p><div className="cover"/></>',
-    '<img src="./ink.png"/>',
-    '<img src="./clear.png"/>',
-    '<img src="./icon.svg"/>',
-    '<div className="photo"/>',
-    '<img src="https://example.com/profile.png"/>',
+    '<><bake-text>Loading profile</bake-text><bake-container className="cover"/></>',
+    '<bake-image src="./ink.png"/>',
+    '<bake-image src="./clear.png"/>',
+    '<bake-image src="./icon.svg"/>',
+    '<bake-container className="photo"/>',
+    '<bake-image src="https://example.com/profile.png"/>',
   ]) {
     screen(content);
     const blank = build('ios');
@@ -647,7 +647,7 @@ img { width: 24px; height: 24px; }`,
       JSON.stringify(blank.diagnostics),
     );
   }
-  screen('<><img src="./ink.png"/><p>Loading profile</p></>');
+  screen('<><bake-image src="./ink.png"/><bake-text>Loading profile</bake-text></>');
   const withText = build('ios');
   assert.ok(firstFrame(withText).bytes.includes(Buffer.from('Loading profile')));
   const manifest = JSON.parse(readFileSync(withText.artifacts['manifest.json'], 'utf8'));
@@ -655,7 +655,7 @@ img { width: 24px; height: 24px; }`,
   const bundled = readFileSync(join(withText.dir, 'assets', file));
   assert.deepEqual(bundled, readFileSync(join(root, 'src/ink.png')));
   assert.equal(createHash('sha256').update(bundled).digest('hex'), asset.sha256);
-  screen('<><p style={{position:"absolute", zIndex:2}}>Loading profile</p><div className="cover"/></>');
+  screen('<><bake-text style={{position:"absolute", zIndex:2}}>Loading profile</bake-text><bake-container className="cover"/></>');
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Loading profile')));
 });
 
@@ -688,7 +688,7 @@ test('React requires visible first-frame ink alongside device-shaped SVG text', 
   }
   screen(svg(`<circle cx="24" cy="12" r="6" fill="red"/>${label}`));
   firstFrame(build('ios'));
-  screen(`<><p>Loading chart</p>${svg(label)}</>`);
+  screen(`<><bake-text>Loading chart</bake-text>${svg(label)}</>`);
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Loading chart')));
 });
 
@@ -720,21 +720,21 @@ export default function App() {
 test('React checks props spread onto a host when the element is created', (t) => {
   const { build, source } = app(t, 'react');
   const screen = (use) =>
-    source(`function Row(props: any) { return <div data-slot="row" {...props} />; }
+    source(`function Row(props: any) { return <bake-container data-slot="row" {...props} />; }
 export function App() { return ${use}; }`);
-  screen('<Row role="status" aria-label="State"><p>Ready</p></Row>');
+  screen('<Row role="status" aria-label="State"><bake-text>Ready</bake-text></Row>');
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
-  screen(`<Row style={{ pointerEvents: 'none' }} onClick={() => {}}><p>Ready</p></Row>`);
+  screen(`<Row style={{ pointerEvents: 'none' }} onClick={() => {}}><bake-text>Ready</bake-text></Row>`);
   assert.equal(build('android').ok, true);
   for (const [use, rule, alternative] of [
-    ['<Row title="tip"><p>Ready</p></Row>', 'attribute-title', /Instead: visible text or aria-label/],
+    ['<Row title="tip"><bake-text>Ready</bake-text></Row>', 'attribute-title', /Instead: visible text or aria-label/],
     [
-      '<Row style={{ marginTop: 8 }}><p>Ready</p></Row>',
+      '<Row style={{ marginTop: 8 }}><bake-text>Ready</bake-text></Row>',
       'react-host-props',
       /Instead: a class, or write the style on the element itself/,
     ],
-    ['<Row onClick="open"><p>Ready</p></Row>', 'react-host-props', /Pass a function for onClick/],
-    ['<Row src="/a.png"><p>Ready</p></Row>', 'react-host-props', /Instead: write src on the element itself/],
+    ['<Row onClick="open"><bake-text>Ready</bake-text></Row>', 'react-host-props', /Pass a function for onClick/],
+    ['<Row src="/a.png"><bake-text>Ready</bake-text></Row>', 'react-host-props', /Instead: write src on the element itself/],
   ] as Array<[string, string, RegExp]>) {
     screen(use);
     for (const target of ['ios', 'android']) {
@@ -742,7 +742,7 @@ export function App() { return ${use}; }`);
       assert.equal(report.ok, false, use);
       const error = report.errors?.find((e) => e.id === rule);
       assert.ok(error, JSON.stringify(report));
-      assert.deepEqual([error.file, error.line, error.column], ['src/App.tsx', 1, 60]);
+      assert.deepEqual([error.file, error.line, error.column], ['src/App.tsx', 1, 71]);
       assert.match(error.message, alternative);
     }
   }
@@ -755,12 +755,12 @@ test('React checks an element type chosen at run time and cloneElement against t
 function Tag({ as, ...rest }: any) { return createElement(as, rest); }
 function Slot({ children, ...rest }: any) { return cloneElement(children, rest); }
 export function App() { return ${use}; }`);
-  screen('<Tag as="section" role="region" aria-label="Plan"><Slot data-state="open"><p>Ready</p></Slot></Tag>');
+  screen('<Tag as="bake-container" role="region" aria-label="Plan"><Slot data-state="open"><bake-text>Ready</bake-text></Slot></Tag>');
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
   for (const [use, rule, line, alternative] of [
-    ['<Tag as="marquee">Ready</Tag>', 'element-unknown', 2, /Instead: a supported element/],
-    ['<Tag as="section" title="tip"><p>Ready</p></Tag>', 'attribute-title', 2, /Instead: visible text or aria-label/],
-    ['<Slot href="/plan"><p>Ready</p></Slot>', 'attribute-href', 3, /Instead: onClick/],
+    ['<Tag as="marquee">Ready</Tag>', 'element-unknown', 2, /Instead: a native primitive/],
+    ['<Tag as="bake-container" title="tip"><bake-text>Ready</bake-text></Tag>', 'attribute-title', 2, /Instead: visible text or aria-label/],
+    ['<Slot href="/plan"><bake-text>Ready</bake-text></Slot>', 'attribute-href', 3, /Instead: onClick/],
   ] as Array<[string, string, number, RegExp]>) {
     screen(use);
     const report = build('ios');
@@ -772,7 +772,7 @@ export function App() { return ${use}; }`);
   }
   // JSX has no site to check when its tag is a value the build cannot read: still a build error.
   source(`function Tag({ as: Comp, ...rest }: any) { return <Comp {...rest} />; }
-export function App() { return <Tag as="section"><p>Ready</p></Tag>; }`);
+export function App() { return <Tag as="bake-container"><bake-text>Ready</bake-text></Tag>; }`);
   const dynamic = build('ios');
   assert.equal(dynamic.ok, false);
   const error = dynamic.errors?.find((e) => e.id === 'react-element');
@@ -784,7 +784,7 @@ export function App() { return <Tag as="section"><p>Ready</p></Tag>; }`);
 test('React follows the radix-ui namespace exports without accepting dynamic members', (t) => {
   const { build, source } = app(t, 'react', undefined, ['radix-ui']);
   for (const [imports, jsx] of [
-    ['Slot', '<Slot.Root><button>Ready</button></Slot.Root>'],
+    ['Slot', '<Slot.Root><bake-container>Ready</bake-container></Slot.Root>'],
     [
       'AlertDialog as AlertDialogPrimitive',
       '<AlertDialogPrimitive.Root><AlertDialogPrimitive.Trigger>Ready</AlertDialogPrimitive.Trigger></AlertDialogPrimitive.Root>',
@@ -828,7 +828,7 @@ test('a stylesheet with cascade layers and CSS Color 4 is lowered for native and
 `,
     );
   source(`import './index.css';
-export function App() { return <div className="card"><p>Ready</p></div>; }`);
+export function App() { return <bake-container className="card"><bake-text>Ready</bake-text></bake-container>; }`);
   sheet();
   const good = build('ios');
   firstFrame(good);
@@ -902,7 +902,7 @@ test('a web-only pseudo-class inside :is(), :where() or :not() leaves its select
 `,
   );
   source(`import './index.css';
-export function App() { return <div className="title"><p>Ready</p></div>; }`);
+export function App() { return <bake-container className="title"><bake-text>Ready</bake-text></bake-container>; }`);
   for (const target of ['ios', 'android']) {
     const rejected = build(target);
     assert.equal(rejected.ok, false);
@@ -959,7 +959,7 @@ export default function App() {
   ]);
 });
 
-test('aria-hidden on a React View builds for native targets and reaches the host as on a div; another value fails', async (t) => {
+test('aria-hidden on a React View builds for native targets and reaches the host; another value fails', async (t) => {
   const { build, source } = app(t, 'react');
   const screen = (value) =>
     source(`import { Text, View } from '@bake-native/react';
@@ -1028,12 +1028,12 @@ export default function App() {
   const js = bundle(rewritten);
   assert.match(js, /\("bake-container", \/\* @__PURE__ \*\/ View\.\$\$bakeHost\(\{/);
   assert.match(js, /\("bake-text", \/\* @__PURE__ \*\/ Text\.\$\$bakeHost\(\{/);
-  assert.match(js, /\("button", \/\* @__PURE__ \*\/ Pressable\.\$\$bakeHost\(\{/);
+  assert.match(js, /\("bake-container", \/\* @__PURE__ \*\/ Pressable\.\$\$bakeHost\(\{/);
   assert.match(js, /createElement\)\(Text, \{/, 'the Badge keeps its component');
   const first = created((await deviceRun(rewritten)).batches[0]);
   assert.deepEqual(
     first.map(([type]) => type),
-    ['bake-container', 'bake-container', 'bake-text', 'bake-text', 'button', 'bake-text'],
+    ['bake-container', 'bake-container', 'bake-text', 'bake-text', 'bake-container', 'bake-text'],
   );
   assert.deepEqual(first[1], [
     'bake-container',

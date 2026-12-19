@@ -6,17 +6,17 @@ import { signal$ } from 'octane/signals';
 const count$ = signal$(0);
 
 function Label(props) @{
-  <p class="label">{props.title as string}</p>
+  <bake-text class="label">{props.title as string}</bake-text>
 }
 
 function Count() @{
-  <p>{count$}</p>
+  <bake-text>{count$}</bake-text>
 }
 
 export function App() @{
-  <main>
+  <bake-container>
     <Label title="Count" />
     <Count />
-    <button onClick={() => count$.set((value) => value + 1)}>Add</button>
-  </main>
+    <bake-container onClick={() => count$.set((value) => value + 1)}>Add</bake-container>
+  </bake-container>
 }

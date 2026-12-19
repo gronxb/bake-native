@@ -1,6 +1,7 @@
 // expect: (none)
 // target: android
-// <img> builds on every target (it was element-target on iOS, macOS and Android).
+// <Image> builds on every target (it was element-target on iOS, macOS and Android).
+import { Image } from '@bake-native/octane';
 export function App() @{
-  <img src="./photo.png" />
+  <Image source="./photo.png" />
 }

@@ -1,6 +1,6 @@
 // expect: global-console
-
+import { Text } from '@bake-native/octane';
 export function App() @{
   console.timeStamp('x');
-  <p>Hi</p>
+  <Text>Hi</Text>
 }

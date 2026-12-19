@@ -1,5 +1,5 @@
 // expect: image-missing
-
+import { Image } from '@bake-native/octane';
 export function App() @{
-  <img src="./photo.png" />
+  <Image source="./photo.png" />
 }

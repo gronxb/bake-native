@@ -7,6 +7,7 @@ import {
   BAKED_PARAM_END,
   BAKED_PARAM_SEP,
   BAKED_PARAM_START,
+  CUSTOM_TYPE,
   HANDLER_PRESS,
   STYLE_KEY,
   TAG_ID,
@@ -57,6 +58,17 @@ test('formats colors, enums, units, params, and byte sizes', () => {
   );
 });
 
+test('only JSON-backed Custom subtypes report invalid payloads', () => {
+  const children = [CUSTOM_TYPE.Header, CUSTOM_TYPE.TabBar, CUSTOM_TYPE.SwiftUi, CUSTOM_TYPE.Chart, 101].map(
+    (customTypeId) => ({ kind: TAG_ID.Custom, customTypeId, customPayload: 'not JSON', children: [] }),
+  );
+  const report = analyzeBakedBuffer(encodeBaked({ children }));
+  assert.deepEqual(
+    report.diagnostics.filter((d) => d.code === 'invalid-payload-json').map((d) => d.nodeIndex),
+    [0, 1, 2],
+  );
+});
+
 test('diagnoses missing CSS, empty tree, empty param fallback, invalid SwiftUi JSON, and HBC mismatch', () => {
   const emptyBuf = encodeBaked({ children: [] }, { hbcIdentity: 0n });
   const emptyReport = analyzeBakedBuffer(emptyBuf);
@@ -78,7 +90,8 @@ test('diagnoses missing CSS, empty tree, empty param fallback, invalid SwiftUi J
             children: [],
           },
           {
-            kind: TAG_ID.SwiftUi,
+            kind: TAG_ID.Custom,
+            customTypeId: CUSTOM_TYPE.SwiftUi,
             customPayload: '{broken-json',
             children: [],
           },
@@ -124,7 +137,7 @@ test('inspects single file, node drill-down, filter, CSS, and bundle directory w
                 children: [],
               },
               {
-                kind: TAG_ID.Pressable,
+                kind: TAG_ID.View,
                 handlers: HANDLER_PRESS,
                 attrs: new Map([['testid', 'go-btn']]),
                 children: [{ kind: TAG_ID.Text, text: 'Go', children: [] }],
@@ -169,11 +182,11 @@ test('inspects single file, node drill-down, filter, CSS, and bundle directory w
     assert.match(text, /manifest sha256 ok/);
     assert.match(text, /#0 View \.screen/);
     assert.match(text, /#1 Text \.title "Welcome Home" \{ color:#112233 \}/);
-    assert.match(text, /#2 Pressable \[press\] testid="go-btn"/);
+    assert.match(text, /#2 View \[press\] testid="go-btn"/);
     assert.match(text, /Embedded CSS/);
 
     const filtered = formatBakedReport(fileReport, { filter: 'go-btn' });
-    assert.match(filtered, /\* #2 Pressable/);
+    assert.match(filtered, /\* #2 View/);
     assert.doesNotMatch(filtered, /Welcome Home/);
 
     const nodeOut = formatBakedReport(fileReport, { node: 1 });

@@ -7,19 +7,19 @@ import { signal$ } from 'octane/signals';
 const count$ = signal$(0);
 
 function Label(props) @{
-  <p class="label">{props.title as string}</p>
+  <bake-text class="label">{props.title as string}</bake-text>
 }
 
 function Badge(props) @{
-  <p class="badge">{props.value as number}</p>
+  <bake-text class="badge">{props.value as number}</bake-text>
 }
 
 export function App() @{
   const count = count$.get();
-  <main>
+  <bake-container>
     <Label title="Count" />
     <Label title={count > 1 ? 'Many' : 'One'} />
     <Badge value={count * 2} />
-    <button onClick={() => count$.set((value) => value + 1)}>Add</button>
-  </main>
+    <bake-container onClick={() => count$.set((value) => value + 1)}>Add</bake-container>
+  </bake-container>
 }

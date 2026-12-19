@@ -49,7 +49,7 @@ const app = (label, extra = '') => `${extra}
 console.log('bake-dev-marker ${label}');
 
 export function App() @{
-  <div>{'Hello ${label}'}</div>
+  <bake-text>{'Hello ${label}'}</bake-text>
 }
 `;
 
@@ -430,7 +430,7 @@ test(
 
     // A syntax error: the build fails and the page keeps build 2.
     const failed = dev.next((e) => e.event === 'build' && !e.ok, 'the failed build');
-    save(root, app('v3').replace('</div>', '</span>'));
+    save(root, app('v3').replace('</bake-text>', '</span>'));
     const f = await failed;
     assert.equal(f.build, 3);
     assert.ok(f.targets.web.diagnostics.length > 0, JSON.stringify(f));

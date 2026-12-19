@@ -1,5 +1,5 @@
 // expect: attribute-value
 
 export function App() @{
-  <div role="treegrid">Text</div>
+  <bake-container role="treegrid">Text</bake-container>
 }

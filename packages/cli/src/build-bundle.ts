@@ -328,16 +328,16 @@ export async function bundleNative(
   const initialChunks = outputs.filter((o: any) => o.type === 'chunk');
   const initialOutputs = outputs;
   const programs = initialChunks.map((o: any) => parseAst(o.code));
-  // Discover optional element APIs in one pass: React already reports `<canvas>`/`<video>` via `jsx.views`.
+  // Discover optional element APIs in one pass: React reports native views via `jsx.views`.
   const renderedViews = new Set(jsx?.views);
   if (!react) {
     for (const program of programs) {
-      if (renderedViews.has('canvas') && renderedViews.has('video')) break;
+      if (renderedViews.has('canvas') && renderedViews.has('bake-view-video')) break;
       for (const view of markupIssues(program, target).views) renderedViews.add(view);
     }
   }
   const canvas = startCaps.canvas || renderedViews.has('canvas');
-  const media = startCaps.media || renderedViews.has('video');
+  const media = startCaps.media || renderedViews.has('bake-view-video');
   // Decode a source map only when the renderer asks where a global came from.
   const positions: ReturnType<typeof sourcePosition>[] = [];
   const scanned = scanBundleCapabilities(programs, (ref, i) => {

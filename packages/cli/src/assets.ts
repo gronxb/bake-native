@@ -280,11 +280,12 @@ export function imageAssets(root: string, target: string) {
     // url(./a.png) in CSS (and in <style> blocks / style strings of components).
     replace(/(url\(\s*)(["']?)()([^"')\s]+)\2(\s*\))/g, (m, url) => `${m[1]}"${url}"${m[5]}`);
     if (!css) {
-      // <img ... src="./a.png">, <video ... poster="./a.png">
-      replace(/(<img\b[^>]*?\bsrc\s*=\s*)(["'])()([^"']+)\2/g, (m, url) => `${m[1]}${m[2]}${url}${m[2]}`);
-      replace(/(<video\b[^>]*?\bposter\s*=\s*)(["'])()([^"']+)\2/g, (m, url) => `${m[1]}${m[2]}${url}${m[2]}`);
+      // Literal image sources and video posters in components and their host tags.
+      replace(/(<Image\b[^>]*?\bsource\s*=\s*)(["'])()([^"']+)\2/g, (m, url) => `${m[1]}${m[2]}${url}${m[2]}`);
+      replace(/(<(?:img|bake-image)\b[^>]*?\bsrc\s*=\s*)(["'])()([^"']+)\2/g, (m, url) => `${m[1]}${m[2]}${url}${m[2]}`);
+      replace(/(<(?:video|bake-view-video)\b[^>]*?\bposter\s*=\s*)(["'])()([^"']+)\2/g, (m, url) => `${m[1]}${m[2]}${url}${m[2]}`);
       // <video ... src="./clip.mp4">
-      out = out.replace(/(<video\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/g, (m0, head, q, spec, index) => {
+      out = out.replace(/(<(?:video|bake-view-video)\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/g, (m0, head, q, spec, index) => {
         if (!/^\.{1,2}\//.test(spec)) return m0;
         const loc = where(id, code, index);
         if (OTHER_MEDIA.test(spec) || !MEDIA_FILE.test(spec)) {
@@ -339,7 +340,7 @@ export function imageAssets(root: string, target: string) {
       const css = /\.css$/.test(file);
       if (css && !native) return null;
       if (!css && !/\.(tsrx|jsx|tsx)$/.test(file)) return null;
-      if (!/url\(|<img\b|<video\b/.test(code)) return null;
+      if (!/url\(|<(?:img|Image|bake-image|video|bake-view-video)\b/.test(code)) return null;
       const next = rewrite(code, file, css);
       return next === code ? null : { code: next, map: null };
     },

@@ -6,5 +6,5 @@ const handler$ = signal$(() => {});
 
 export function App() @{
   // bake-allow aot-signals -- the handle as a handler is what this fixture checks: the native build error for it
-  <button onClick={handler$}>Go</button>
+  <bake-container onClick={handler$}>Go</bake-container>
 }

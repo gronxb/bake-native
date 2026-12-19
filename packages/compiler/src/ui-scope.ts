@@ -123,14 +123,14 @@ export const UI_EXPORTS: string[] = ['TAB_ICONS'];
 /** @expo/ui Universal exports that @bake-native/octane/ui does not have yet (a later release): a clear
  *  build error instead of a missing export. */
 export const UI_LATER: Record<string, string> = {
-  Collapsible: 'a <details> element',
+  Collapsible: 'a Pressable and conditional content',
   FieldGroup: 'Column with your own section styles',
   Icon: 'an inline <svg>',
   List: 'Column, or List from @bake-native/octane',
   ListItem: 'Row',
   RNHostView: 'plain elements next to the Host (Universal components are elements on web and Windows)',
   OctaneView: 'plain elements next to the Host',
-  ScrollView: 'a <div> with overflow: auto',
+  ScrollView: 'ScrollView from @bake-native/octane',
   useNativeState: 'useState from octane (state is controlled from JS: value + onChangeText)',
 };
 

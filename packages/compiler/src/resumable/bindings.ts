@@ -1,7 +1,8 @@
-import { HANDLER_PRESS, TAG_ID, TEXT_TAG_SET } from '@bake-native/core/host';
+import { HANDLER_PRESS, resolveSignalTag, TAG_ID } from '@bake-native/core/host';
 
 export interface ResumableBakedNode {
   kind: number;
+  customTypeId?: number;
   handlers: number;
   text: string;
   children: ResumableBakedNode[];
@@ -11,6 +12,7 @@ export interface ResumablePlanNode {
   kind: string;
   type: string;
   slot: number;
+  props?: Record<string, unknown>;
   bindings?: [string, number][];
   children?: ResumablePlanNode[];
 }
@@ -76,7 +78,13 @@ export function matchBakedBindings(
   }
 
   function matchHost(node: ResumablePlanNode, actual: ResumableBakedNode, bakedIdx: number): boolean {
-    if (actual.kind !== TAG_ID[node.type]) return false;
+    try {
+      const { tag, customTypeId } = resolveSignalTag(node.type, node.props);
+      if (actual.kind !== tag || (actual.customTypeId ?? 0) !== customTypeId) return false;
+    } catch {
+      // Unknown or invalid custom tags cannot be adopted from a snapshot.
+      return false;
+    }
     for (const [key, slotIdx] of node.bindings ?? []) {
       if (key === 'onClick' || key === 'onPress') {
         if (!(actual.handlers & HANDLER_PRESS)) return false;
@@ -90,7 +98,7 @@ export function matchBakedBindings(
 
     // The host may collapse a single text child onto the element itself.
     const children = node.children ?? [];
-    if (children.length === 1 && !actual.children.length && (TEXT_TAG_SET.has(node.type) || actual.text !== '')) {
+    if (children.length === 1 && !actual.children.length && (actual.kind === TAG_ID.Text || actual.text !== '')) {
       const only = children[0];
       if (only.kind === 'text') return true;
       if (only.kind === 'slot') {
@@ -107,7 +115,7 @@ export function matchBakedBindings(
     for (let i = 0; i < 2; i++) {
       if (parent.children.length !== 1) return null;
       parent = parent.children[0];
-      if (parent.kind !== TAG_ID.div || parent.handlers) return null;
+      if (parent.kind !== TAG_ID.View || parent.handlers) return null;
       cursor++;
     }
   }
