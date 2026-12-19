@@ -1,3 +1,4 @@
+import { Pressable, Text, TextInput, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // The Octane version of ../react/src/App.tsx. Octane's handlers are the DOM's: onInput runs on
@@ -10,14 +11,14 @@ export function App() @{
   const [commits, setCommits] = useState({ field: 0, area: 0, value: '' });
   const commit = (name, value) => setCommits((c) => ({ ...c, [name]: c[name] + 1, value }));
 
-  <main class="page">
-    <input class="field" aria-label="Name" placeholder="Name" value={field}
-      onInput={(e) => setField(e.target.value)} onChange={(e) => commit('field', e.target.value)} />
-    <p class="mirror" data-testid="field-mirror">{'field: ' + field}</p>
-    <textarea class="area" aria-label="Notes" placeholder="Notes" value={area}
-      onInput={(e) => setArea(e.target.value)} onChange={(e) => commit('area', e.target.value)} />
-    <p class="mirror" data-testid="area-mirror">{'area: ' + area}</p>
-    <button type="button" class="done" aria-label="Done">Done</button>
-    <p class="mirror" data-testid="commits">{'commits: field ' + commits.field + ', area ' + commits.area + ', last ' + commits.value}</p>
-  </main>
+  <View class="page">
+    <TextInput class="field" testID="field" accessibilityLabel="Name" placeholder="Name" value={field}
+      onChangeText={setField} onChange={(e) => commit('field', e.target.value)} />
+    <Text class="mirror" testID="field-mirror">{'field: ' + field}</Text>
+    <TextInput multiline={true} class="area" testID="area" accessibilityLabel="Notes" placeholder="Notes" value={area}
+      onChangeText={setArea} onChange={(e) => commit('area', e.target.value)} />
+    <Text class="mirror" testID="area-mirror">{'area: ' + area}</Text>
+    <Pressable class="done" testID="done" accessibilityLabel="Done"><Text>Done</Text></Pressable>
+    <Text class="mirror" testID="commits">{'commits: field ' + commits.field + ', area ' + commits.area + ', last ' + commits.value}</Text>
+  </View>
 }

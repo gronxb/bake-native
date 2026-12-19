@@ -1,10 +1,9 @@
-html, body { margin: 0; }
-body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; }
-.page { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+.page { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; display: flex; flex-direction: column; gap: 8px; padding: 16px; }
 .field { height: 36px; padding: 0 8px; border: 1px solid #9ca3af; border-radius: 6px; font-size: 15px; }
-.list { height: 96px; overflow-y: auto; border: 1px solid #d1d5db; border-radius: 6px; }
-.row { height: 32px; padding: 0 8px; display: flex; align-items: center; }
-.pointer-parent { border: 1px solid #9ca3af; border-radius: 6px; padding: 4px; }
-.pointer-child { height: 32px; padding: 0 8px; display: flex; align-items: center; }
+.list { height: 96px;  border: 1px solid #d1d5db; border-radius: 6px; }
+.form { display: flex; flex-direction: column; gap: 6px; }
+.row { flex-shrink: 0; height: 32px; padding: 0 8px; display: flex; flex-direction: row; align-items: center; }
+.pointer-parent { display: flex; flex-direction: column; border: 1px solid #9ca3af; border-radius: 6px; padding: 4px; }
+.pointer-child { box-sizing: border-box; height: 32px; padding: 0 8px; display: flex; flex-direction: row; align-items: center; }
 .checks { display: flex; flex-direction: column; gap: 2px; }
 .check { margin: 0; font-size: 13px; line-height: 18px; }

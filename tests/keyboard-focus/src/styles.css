@@ -1,5 +1,4 @@
-body { margin: 0; font-family: sans-serif; }
-.page { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.page { font-family: sans-serif; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .status { margin: 0; height: 24px; }
 .field { height: 40px; padding: 0 8px; border: 1px solid #888888; font-size: 16px; }
 .tab { height: 44px; font-size: 16px; }

@@ -1,6 +1,4 @@
-html, body { margin: 0; }
-body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; }
-.page { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.page { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .title { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; }
 .note { margin: 0; color: #4b5563; }
 .action { height: 44px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 15px; }

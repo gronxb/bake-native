@@ -1,3 +1,4 @@
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 import { useKeyboardState } from '@bake-native/react';
 
@@ -34,50 +35,69 @@ export default function App() {
     return () => watcher.destroy();
   }, [open]);
   return (
-    <div className="page">
-      <h1 className="title">Close watcher</h1>
-      <p className="note">Open the panel, then press back: the panel closes and the screen stays.</p>
-      <button className="action" onClick={() => setOpen(true)}>
-        Open panel
-      </button>
-      <button className="action secondary" aria-pressed={keep} onClick={() => setKeep((k) => !k)}>
-        {keep ? 'Keep the panel: on' : 'Keep the panel: off'}
-      </button>
-      <p className="state">{open ? 'Panel open' : 'Panel closed'}</p>
-      <p className="count">{`Closed by back: ${closes}`}</p>
-      <p className="count">{`Kept on back: ${kept}`}</p>
+    <View className="page">
+      <Text accessibilityRole="heading" aria-level={1} className="title">
+        Close watcher
+      </Text>
+      <Text className="note">Open the panel, then press back: the panel closes and the screen stays.</Text>
+      <Pressable className="action" onPress={() => setOpen(true)} accessibilityLabel="Open panel">
+        <Text>Open panel</Text>
+      </Pressable>
+      <Pressable className="action secondary" aria-pressed={keep} onPress={() => setKeep((k) => !k)}>
+        <Text>{keep ? 'Keep the panel: on' : 'Keep the panel: off'}</Text>
+      </Pressable>
+      <Text className="state">{open ? 'Panel open' : 'Panel closed'}</Text>
+      <Text className="count">{`Closed by back: ${closes}`}</Text>
+      <Text className="count">{`Kept on back: ${kept}`}</Text>
       {open && (
-        <div className="panel" role="region" aria-label="Panel">
-          <p className="panel-title">Panel</p>
-          <p className="count">{kb.visible ? 'Keyboard: open' : 'Keyboard: closed'}</p>
-          <input className="panel-input" type="text" aria-label="Panel input" placeholder="Type in panel" />
-          <button className="action" onClick={() => setOpen(false)}>
-            Close panel
-          </button>
-        </div>
+        <View className="panel" role="region" accessibilityLabel="Panel">
+          <Text className="panel-title">Panel</Text>
+          <Text className="count">{kb.visible ? 'Keyboard: open' : 'Keyboard: closed'}</Text>
+          <TextInput
+            className="panel-input"
+            testID="panel-input"
+            accessibilityLabel="Panel input"
+            placeholder="Type in panel"
+          />
+          <Pressable className="action" onPress={() => setOpen(false)} accessibilityLabel="Close panel">
+            <Text>Close panel</Text>
+          </Pressable>
+        </View>
       )}
-      <div className="overflow-stage">
-        <button type="button" className="back-btn" onClick={() => setBackHits((n) => n + 1)}>
-          Back sibling
-        </button>
-        <div className="overflow-parent-visible">
-          <button type="button" className="overflow-child" onClick={() => setOverflowHits((n) => n + 1)}>
-            Overflow child
-          </button>
-        </div>
-      </div>
-      <p className="count">{`Overflow child: ${overflowHits}, Back sibling: ${backHits}`}</p>
-      <div className="overflow-stage">
-        <button type="button" className="back-btn" onClick={() => setClippedBackHits((n) => n + 1)}>
-          Behind clipped
-        </button>
-        <div className="overflow-parent-hidden">
-          <button type="button" className="overflow-child" onClick={() => setClippedHits((n) => n + 1)}>
-            Clipped child
-          </button>
-        </div>
-      </div>
-      <p className="count">{`Clipped child: ${clippedHits}, Behind clipped: ${clippedBackHits}`}</p>
-    </div>
+      <View className="overflow-stage">
+        <Pressable className="back-btn" onPress={() => setBackHits((n) => n + 1)} accessibilityLabel="Back sibling">
+          <Text>Back sibling</Text>
+        </Pressable>
+        <View className="overflow-parent-visible">
+          <Pressable
+            className="overflow-child"
+            onPress={() => setOverflowHits((n) => n + 1)}
+            accessibilityLabel="Overflow child"
+          >
+            <Text>Overflow child</Text>
+          </Pressable>
+        </View>
+      </View>
+      <Text className="count">{`Overflow child: ${overflowHits}, Back sibling: ${backHits}`}</Text>
+      <View className="overflow-stage">
+        <Pressable
+          className="back-btn"
+          onPress={() => setClippedBackHits((n) => n + 1)}
+          accessibilityLabel="Behind clipped"
+        >
+          <Text>Behind clipped</Text>
+        </Pressable>
+        <View className="overflow-parent-hidden">
+          <Pressable
+            className="overflow-child"
+            onPress={() => setClippedHits((n) => n + 1)}
+            accessibilityLabel="Clipped child"
+          >
+            <Text>Clipped child</Text>
+          </Pressable>
+        </View>
+      </View>
+      <Text className="count">{`Clipped child: ${clippedHits}, Behind clipped: ${clippedBackHits}`}</Text>
+    </View>
   );
 }

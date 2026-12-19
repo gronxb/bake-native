@@ -1,14 +1,12 @@
+import { Modal, Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Text, View } from '@bake-native/react';
 
-type DialogHandle = HTMLDialogElement & {
-  requestClose?: (returnValue?: string) => void;
-};
-
-function formatRect(el: HTMLElement | null): string {
-  if (!el) return '0x0@0,0';
-  const r = el.getBoundingClientRect();
-  return `${Math.round(r.width)}x${Math.round(r.height)}@${Math.round(r.x)},${Math.round(r.y)}`;
+type Box = { x: number; y: number; width: number; height: number };
+function frame({ x, y, width, height }: Box) {
+  return Math.round(width) + 'x' + Math.round(height) + '@' + Math.round(x) + ',' + Math.round(y);
+}
+function height(e: unknown) {
+  return Math.round((e as { currentTarget: Element }).currentTarget.getBoundingClientRect().height);
 }
 
 function MeasureButton({ label, measure }: { label: string; measure: () => void }) {
@@ -16,33 +14,26 @@ function MeasureButton({ label, measure }: { label: string; measure: () => void 
   const [up, setUp] = useState(0);
   return (
     <>
-      <button
+      <Pressable
         className="action secondary measure-action"
-        onPointerDown={(event) => setDown(Math.round(event.currentTarget.getBoundingClientRect().height))}
-        onPointerUp={(event) => setUp(Math.round(event.currentTarget.getBoundingClientRect().height))}
-        onClick={measure}
+        onPressIn={(event) => setDown(height(event))}
+        onPressOut={(event) => setUp(height(event))}
+        onPress={measure}
       >
-        {label}
-      </button>
-      <p className="status">{`${label} heights ${down}/${up}`}</p>
+        <Text>{label}</Text>
+      </Pressable>
+      <Text className="status">{`${label} heights ${down}/${up}`}</Text>
     </>
   );
 }
 
-// HTMLDialogElement.showModal(), close(), requestClose(), cancel/close events and <dialog open>
-// sheet separation (tests/e2e/modal-dialog). A modal opened via showModal() matches :modal (full
-// viewport width/height, inert page behind it, close requests fire cancel before close), while a
-// <dialog open> stays a content-sized sheet.
+// The full modal and content-sized sheet report their own border boxes.
 export default function App() {
-  const fullRef = useRef<DialogHandle | null>(null);
-  const topProbeRef = useRef<HTMLParagraphElement | null>(null);
-  const sheetRef = useRef<DialogHandle | null>(null);
-
+  const full = useRef<Box | null>(null);
+  const sheet = useRef<Box | null>(null);
   const [pageTaps, setPageTaps] = useState(0);
   const [paintHit, setPaintHit] = useState('none');
   const [blockCancel, setBlockCancel] = useState(false);
-  const blockCancelRef = useRef(blockCancel);
-  blockCancelRef.current = blockCancel;
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalReturn, setModalReturn] = useState('none');
@@ -67,187 +58,196 @@ export default function App() {
   };
 
   const measureFull = () => {
-    const dlg = fullRef.current;
-    if (!dlg) return;
-    const dr = dlg.getBoundingClientRect();
-    setFullFrame(`${Math.round(dr.width)}x${Math.round(dr.height)}@${Math.round(dr.x)},${Math.round(dr.y)}`);
-    const probe = topProbeRef.current;
-    if (probe) {
-      const pr = probe.getBoundingClientRect();
-      setFullSafeTop(Math.max(0, Math.round(pr.top - dr.top)));
-    }
+    if (full.current) setFullFrame(frame(full.current));
   };
-
   const measureSheet = () => {
-    setSheetFrame(formatRect(sheetRef.current));
+    if (sheet.current) setSheetFrame(frame(sheet.current));
   };
-
-  useEffect(() => {
-    const full = fullRef.current;
-    if (!full) return;
-    const onCancel = (e: Event) => {
-      setModalCancels((n) => n + 1);
-      if (blockCancelRef.current) {
-        e.preventDefault();
-      }
-    };
-    const onClose = () => {
-      setModalOpen(false);
-      const rv = full.returnValue;
-      setModalReturn(rv ? rv : 'none');
-    };
-    full.addEventListener('cancel', onCancel);
-    full.addEventListener('close', onClose);
-    return () => {
-      full.removeEventListener('cancel', onCancel);
-      full.removeEventListener('close', onClose);
-    };
-  }, []);
-
-  useEffect(() => {
-    const sheet = sheetRef.current;
-    if (!sheet) return;
-    const onClose = () => {
-      setSheetOpen(false);
-      setSheetCloses((n) => n + 1);
-    };
-    sheet.addEventListener('close', onClose);
-    return () => {
-      sheet.removeEventListener('close', onClose);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!modalOpen) return;
-    measureFull();
-    const id = setTimeout(measureFull, 50);
-    return () => clearTimeout(id);
-  }, [modalOpen]);
-
-  useEffect(() => {
-    if (!sheetOpen) return;
-    measureSheet();
-    const id = setTimeout(measureSheet, 50);
-    return () => clearTimeout(id);
-  }, [sheetOpen]);
-
   const openFullModal = () => {
     setDraft(note);
-    fullRef.current?.showModal();
     setModalOpen(true);
-    measureFull();
   };
-
   const requestCloseFull = () => {
-    fullRef.current?.requestClose?.('requested');
+    setModalCancels((n) => n + 1);
+    if (blockCancel) return;
+    setModalReturn('requested');
+    setModalOpen(false);
   };
-
   const closeFull = () => {
     setNote(draft);
-    fullRef.current?.close('done');
+    setModalReturn('done');
+    setModalOpen(false);
   };
-
   const closeSheet = () => {
     setSheetOpen(false);
     setSheetCloses((n) => n + 1);
   };
 
+  const active = modalOpen ? 'full' : sheetOpen ? 'sheet' : rnOpen ? 'rn' : null;
+  useEffect(() => {
+    if (import.meta.env.BAKE_TARGET !== 'web' || !active) return;
+    const trigger = document.getElementById('open-' + active);
+    const panel = document.getElementById('panel-' + active);
+    panel?.querySelector('button')?.focus();
+    return () => trigger?.focus();
+  }, [active]);
   return (
-    <div className="page">
-      <h1 className="title">Modal dialog</h1>
-      <button className="action secondary" onClick={() => setPageTaps((n) => n + 1)}>
-        Page tap
-      </button>
-      <p className="status">{`page taps: ${pageTaps}`}</p>
-      <button className="action secondary" aria-pressed={blockCancel} onClick={() => setBlockCancel((b) => !b)}>
-        {blockCancel ? 'Block cancel: on' : 'Block cancel: off'}
-      </button>
-      <button className="action" onClick={openFullModal}>
-        Open full modal
-      </button>
-      <button className="action" onClick={() => setSheetOpen(true)}>
-        Open sheet
-      </button>
-      <p className="status">{`modal status: ${modalOpen ? 'open' : 'closed'}`}</p>
-      <p className="status">{`modal return: ${modalReturn}`}</p>
-      <p className="status">{`Saved note: ${note || 'none'}`}</p>
-      <p className="status">{`modal cancels: ${modalCancels}`}</p>
-      <p className="status">{`sheet status: ${sheetOpen ? 'open' : 'closed'}`}</p>
-      <p className="status">{`sheet closes: ${sheetCloses}`}</p>
-      <p className="status">{`full frame: ${fullFrame}`}</p>
-      <p className="status">{`sheet frame: ${sheetFrame}`}</p>
-      <button className="action" onClick={() => setRnOpen(true)}>
-        Open RN modal
-      </button>
-      <p className="status">{`rn modal requests: ${rnRequests}`}</p>
-      <section className="paint-stage" aria-label="Paint order stage">
-        <button type="button" className="paint-abs" onClick={() => setPaintHit('abs')} aria-label="Absolute layer" />
-        <div className="paint-wrap">
-          <button
-            type="button"
-            className="paint-inner"
-            onClick={() => setPaintHit('inner')}
-            aria-label="Nested relative"
-          >
-            Nested relative
-          </button>
-        </div>
-      </section>
-      <p className="status" role="status">{`Paint hit: ${paintHit}`}</p>
+    <View className="page">
+      <Text accessibilityRole="heading" aria-level={1} className="title">
+        Modal dialog
+      </Text>
+      <Pressable className="action secondary" onPress={() => setPageTaps((n) => n + 1)} accessibilityLabel="Page tap">
+        <Text>Page tap</Text>
+      </Pressable>
+      <Text className="status">{`page taps: ${pageTaps}`}</Text>
+      <Pressable className="action secondary" aria-pressed={blockCancel} onPress={() => setBlockCancel((b) => !b)}>
+        <Text>{blockCancel ? 'Block cancel: on' : 'Block cancel: off'}</Text>
+      </Pressable>
+      <Pressable className="action" nativeID="open-full" onPress={openFullModal} accessibilityLabel="Open full modal">
+        <Text>Open full modal</Text>
+      </Pressable>
+      <Pressable
+        className="action"
+        nativeID="open-sheet"
+        onPress={() => setSheetOpen(true)}
+        accessibilityLabel="Open sheet"
+      >
+        <Text>Open sheet</Text>
+      </Pressable>
+      <Text className="status">{`modal status: ${modalOpen ? 'open' : 'closed'}`}</Text>
+      <Text className="status">{`modal return: ${modalReturn}`}</Text>
+      <Text className="status">{`Saved note: ${note || 'none'}`}</Text>
+      <Text className="status">{`modal cancels: ${modalCancels}`}</Text>
+      <Text className="status">{`sheet status: ${sheetOpen ? 'open' : 'closed'}`}</Text>
+      <Text className="status">{`sheet closes: ${sheetCloses}`}</Text>
+      <Text className="status">{`full frame: ${fullFrame}`}</Text>
+      <Text className="status">{`sheet frame: ${sheetFrame}`}</Text>
+      <Pressable
+        className="action"
+        nativeID="open-rn"
+        onPress={() => setRnOpen(true)}
+        accessibilityLabel="Open RN modal"
+      >
+        <Text>Open RN modal</Text>
+      </Pressable>
+      <Text className="status">{`rn modal requests: ${rnRequests}`}</Text>
+      <View className="paint-stage" accessibilityLabel="Paint order stage">
+        <Pressable className="paint-abs" onPress={() => setPaintHit('abs')} accessibilityLabel="Absolute layer" />
+        <View className="paint-wrap">
+          <Pressable className="paint-inner" onPress={() => setPaintHit('inner')} accessibilityLabel="Nested relative">
+            <Text>Nested relative</Text>
+          </Pressable>
+        </View>
+      </View>
+      <Text className="status" role="status">{`Paint hit: ${paintHit}`}</Text>
 
-      <Modal visible={rnOpen} onRequestClose={requestCloseRn}>
+      <Modal
+        nativeID="panel-rn"
+        visible={rnOpen}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') requestCloseRn();
+        }}
+        onRequestClose={requestCloseRn}
+      >
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
           <Text>RN modal open</Text>
+          <Pressable onPress={requestCloseRn}>
+            <Text>Request close</Text>
+          </Pressable>
           <Text testID="rn-requests">{`rn modal requests: ${rnRequests}`}</Text>
         </View>
       </Modal>
 
-      <dialog ref={fullRef} className="full-modal">
-        <div className="full-inner">
-          <p ref={topProbeRef} className="modal-title">
-            Full modal open
-          </p>
-          <p className="modal-info" data-testid="full-rect">
-            {`full frame: ${fullFrame}`}
-          </p>
-          <p className="modal-info" data-testid="full-safe-top">
-            {`safe top: ${fullSafeTop}`}
-          </p>
-          <p className="modal-info" data-testid="modal-cancels">
-            {`modal cancels: ${modalCancels}`}
-          </p>
-          <MeasureButton label="Measure full" measure={measureFull} />
-          <input
-            className="modal-note"
-            aria-label="Modal note"
-            placeholder="Modal note"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <button className="action modal-close" onClick={closeFull}>
-            Close full
-          </button>
-          <button className="action secondary" aria-pressed={blockCancel} onClick={() => setBlockCancel((b) => !b)}>
-            {blockCancel ? 'Modal block cancel: on' : 'Modal block cancel: off'}
-          </button>
-          <button className="action secondary" onClick={requestCloseFull}>
-            Request close
-          </button>
-        </div>
-      </dialog>
+      <Modal
+        visible={modalOpen}
+        onRequestClose={requestCloseFull}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') requestCloseFull();
+        }}
+      >
+        <View
+          nativeID="panel-full"
+          role="dialog"
+          aria-modal="true"
+          accessibilityLabel="Full modal"
+          className="full-modal"
+          onLayout={({ nativeEvent }) => {
+            full.current = nativeEvent.layout;
+            measureFull();
+          }}
+        >
+          <View className="full-inner">
+            <View onLayout={({ nativeEvent }) => setFullSafeTop(Math.round(nativeEvent.layout.y))}>
+              <Text className="modal-title">Full modal open</Text>
+            </View>
+            <Text className="modal-info" testID="full-rect">
+              {`full frame: ${fullFrame}`}
+            </Text>
+            <Text className="modal-info" testID="full-safe-top">
+              {`safe top: ${fullSafeTop}`}
+            </Text>
+            <Text className="modal-info" testID="modal-cancels">
+              {`modal cancels: ${modalCancels}`}
+            </Text>
+            <MeasureButton label="Measure full" measure={measureFull} />
+            <TextInput
+              className="modal-note"
+              accessibilityLabel="Modal note"
+              placeholder="Modal note"
+              value={draft}
+              testID="modal-note"
+              onChangeText={setDraft}
+            />
+            <Pressable className="action modal-close" onPress={closeFull} accessibilityLabel="Close full">
+              <Text>Close full</Text>
+            </Pressable>
+            <Pressable
+              className="action secondary"
+              aria-pressed={blockCancel}
+              onPress={() => setBlockCancel((b) => !b)}
+            >
+              <Text>{blockCancel ? 'Modal block cancel: on' : 'Modal block cancel: off'}</Text>
+            </Pressable>
+            <Pressable className="action secondary" onPress={requestCloseFull} accessibilityLabel="Request close">
+              <Text>Request close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
-      <dialog ref={sheetRef} open={sheetOpen} className="sheet-dialog">
-        <div className="sheet-inner">
-          <p className="sheet-title">Sheet dialog open</p>
-          <p className="status" data-testid="sheet-rect">
-            {`sheet frame: ${sheetFrame}`}
-          </p>
-          <MeasureButton label="Measure sheet" measure={measureSheet} />
-          <button className="action" onClick={closeSheet}>
-            Close sheet
-          </button>
-        </div>
-      </dialog>
-    </div>
+      <Modal
+        visible={sheetOpen}
+        transparent
+        onRequestClose={closeSheet}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') closeSheet();
+        }}
+      >
+        <View className="sheet-stage">
+          <View
+            nativeID="panel-sheet"
+            className="sheet-dialog"
+            role="dialog"
+            aria-modal="true"
+            accessibilityLabel="Sheet"
+            onLayout={({ nativeEvent }) => {
+              sheet.current = nativeEvent.layout;
+              measureSheet();
+            }}
+          >
+            <View className="sheet-inner">
+              <Text className="sheet-title">Sheet dialog open</Text>
+              <Text className="status" testID="sheet-rect">
+                {`sheet frame: ${sheetFrame}`}
+              </Text>
+              <MeasureButton label="Measure sheet" measure={measureSheet} />
+              <Pressable className="action" onPress={closeSheet} accessibilityLabel="Close sheet">
+                <Text>Close sheet</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }

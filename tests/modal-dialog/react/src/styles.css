@@ -1,25 +1,11 @@
-html, body { margin: 0; }
-body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; }
-.page { display: flex; flex-direction: column; gap: 5px; padding: 8px 16px; }
+.page { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; display: flex; flex-direction: column; gap: 5px; padding: 8px 16px; }
 .title { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
 .status { margin: 0; font-size: 12px; line-height: 16px; }
 .action { height: 34px; padding: 0 12px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 14px; }
 .secondary { background-color: #e5e7eb; color: #111827; }
-dialog:active .measure-action:active { height: 44px; background-color: #86efac; }
-.full-modal:modal {
-  width: 100vw;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  padding: 0;
-  background: #0f172a;
-  color: #f8fafc;
-}
-.full-modal::backdrop {
-  background: rgba(15, 23, 42, 0.45);
-}
+.measure-action:active { height: 44px; background-color: #86efac; }
+.full-modal { flex: 1; background-color: #0f172a; }
+.sheet-stage { flex: 1; justify-content: center; align-items: center; background-color: rgba(15, 23, 42, 0.45); }
 .full-inner {
   display: flex;
   flex-direction: column;
@@ -34,7 +20,7 @@ dialog:active .measure-action:active { height: 44px; background-color: #86efac; 
 .modal-close { background-color: #38bdf8; color: #0f172a; }
 .modal-note { height: 42px; padding: 0 14px; border: none; border-radius: 8px; background-color: #fff; color: #0f172a; font-size: 16px; }
 .sheet-dialog {
-  margin: 0 auto;
+  width: 280px;
   border: 1px solid #cbd5e1;
   border-radius: 16px;
   padding: 16px;

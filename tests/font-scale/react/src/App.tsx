@@ -19,9 +19,9 @@ function FontScaleReadings() {
 
   const fmt = (n: number) => Number(n.toFixed(3));
   return (
-    <div className="readings" data-testid="font-scale-readings">
+    <Text className="readings" testID="font-scale-readings">
       {`dims=${fmt(dimsScale)} pr=${fmt(prScale)} hook=${fmt(win.fontScale)}`}
-    </div>
+    </Text>
   );
 }
 
@@ -32,23 +32,23 @@ export default function App() {
 
   return (
     <View testID="font-scale-stage" className="stage">
-      <div data-testid="px-ref" className="px-ref" />
-      <div data-testid="rem-box" className="rem-box" />
+      <View testID="px-ref" className="px-ref" />
+      <View testID="rem-box" className="rem-box" />
       <Text testID="rn-rem-text" style={{ fontSize: 16, lineHeight: 24, color: '#0f172a' }}>
         RN numeric rem
       </Text>
-      <div data-testid="css-rem-text" className="css-rem-text">
+      <Text testID="css-rem-text" className="css-rem-text">
         CSS rem heading
-      </div>
-      <div data-testid="fixed-px-text" className="fixed-px-text">
+      </Text>
+      <Text testID="fixed-px-text" className="fixed-px-text">
         Fixed px label
-      </div>
+      </Text>
       {hydrated ? (
         <FontScaleReadings />
       ) : (
-        <div className="readings" data-testid="font-scale-readings">
+        <Text className="readings" testID="font-scale-readings">
           baked-first-frame
-        </div>
+        </Text>
       )}
     </View>
   );

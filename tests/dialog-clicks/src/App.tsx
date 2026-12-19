@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { Modal, Pressable, Text, View } from '@bake-native/react';
+import { useEffect, useState } from 'react';
 import './styles.css';
 
 // A transform-centered alert dialog as shadcn/ui draws it: a fixed overlay over the page, and
@@ -10,6 +11,12 @@ export default function App() {
   const [open, setOpen] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const [behind, setBehind] = useState(0);
+  useEffect(() => {
+    if (!open || import.meta.env.BAKE_TARGET !== 'web') return;
+    const card = document.getElementById('delete-card');
+    card?.querySelector('button')?.focus();
+    return () => document.getElementById('delete-file')?.focus();
+  }, [open]);
   const note = (name: string) => setLog((l) => [...l, name]);
   const openDialog = () => {
     setOpen(true);
@@ -20,49 +27,55 @@ export default function App() {
     setOpen(false);
   };
   return (
-    <main className="page">
-      <button type="button" className="button" onClick={() => setBehind((n) => n + 1)}>
-        Behind
-      </button>
-      <button type="button" className="button" onClick={openDialog}>
-        Delete file
-      </button>
-      {open && (
-        <>
-          <div className="overlay" aria-hidden="true" />
-          <div
-            className="content"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="dialog-title"
-            aria-describedby="dialog-description"
-          >
-            <h2 id="dialog-title" className="title">
-              Delete the file?
-            </h2>
-            <p id="dialog-description" className="description">
-              This removes it from every device.
-            </p>
-            <button type="button" className="button" onClick={() => note('plain')}>
-              Plain button
-            </button>
-            <div className="footer">
-              <button type="button" className="button" onClick={() => closeDialog('cancel')}>
-                Cancel
-              </button>
-              <button type="button" className="button" onClick={() => closeDialog('action')}>
-                Continue
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-      <p className="status" role="status">
+    <View className="page">
+      <Pressable className="button" onPress={() => setBehind((n) => n + 1)} accessibilityLabel="Behind">
+        <Text>Behind</Text>
+      </Pressable>
+      <Pressable nativeID="delete-file" className="button" onPress={openDialog} accessibilityLabel="Delete file">
+        <Text>Delete file</Text>
+      </Pressable>
+      <Modal
+        visible={open}
+        transparent
+        onRequestClose={() => closeDialog('cancel')}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') closeDialog('cancel');
+        }}
+      >
+        <View className="overlay" aria-hidden="true" />
+        <View
+          nativeID="delete-card"
+          className="content"
+          role="alertdialog"
+          aria-modal="true"
+          accessibilityLabel="Delete the file?"
+          aria-describedby="dialog-description"
+        >
+          <Text accessibilityRole="heading" aria-level={2} nativeID="dialog-title" className="title">
+            Delete the file?
+          </Text>
+          <Text nativeID="dialog-description" className="description">
+            This removes it from every device.
+          </Text>
+          <Pressable className="button" onPress={() => note('plain')} accessibilityLabel="Plain button">
+            <Text>Plain button</Text>
+          </Pressable>
+          <View className="footer">
+            <Pressable className="button" onPress={() => closeDialog('cancel')} accessibilityLabel="Cancel">
+              <Text>Cancel</Text>
+            </Pressable>
+            <Pressable className="button" onPress={() => closeDialog('action')} accessibilityLabel="Continue">
+              <Text>Continue</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+      <Text className="status" role="status">
         {'Log: ' + (log.length ? log.join(', ') : 'empty')}
-      </p>
-      <p className="status" role="status">
+      </Text>
+      <Text className="status" role="status">
         {'Behind pressed ' + behind}
-      </p>
-    </main>
+      </Text>
+    </View>
   );
 }
