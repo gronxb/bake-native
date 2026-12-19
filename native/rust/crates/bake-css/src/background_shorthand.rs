@@ -183,7 +183,7 @@ fn parse_single_layer(layer: &str) -> Option<ParsedLayer> {
             only.clone()
         }
         [origin, clip] => {
-            if origin != "padding-box" {
+            if origin == "text" || (image.is_some() && origin != "padding-box") {
                 return None;
             }
             clip.clone()
