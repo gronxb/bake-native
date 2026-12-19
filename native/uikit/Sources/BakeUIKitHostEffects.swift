@@ -7,12 +7,16 @@ import UIKit
 
 extension BakeUIKitHost {
   static let backgroundImageHook: BakeVNextBackgroundImage = { ctx, ptr, bytes, count, spec in
+    guard let ctx, let ptr else { return }
+    let ctxBits = UInt(bitPattern: ctx)
+    let ptrBits = UInt(bitPattern: ptr)
+    let url = BakeVNextPayloads.string(bytes, count)
+    let style = spec?.pointee ?? bake_bg_image_spec()
     MainActor.assumeIsolated {
-      guard let ctx, let ptr else { return }
-      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-      let view = bakeMountedView(ptr)
-      let url = BakeVNextPayloads.string(bytes, count)
-      let style = spec?.pointee ?? bake_bg_image_spec()
+      guard let ctxPtr = UnsafeMutableRawPointer(bitPattern: ctxBits),
+            let viewPtr = UnsafeMutableRawPointer(bitPattern: ptrBits) else { return }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctxPtr).takeUnretainedValue()
+      let view = bakeMountedView(viewPtr)
       if let box = view as? BakeView {
         box.applyBackgroundImage(url: url, spec: style, bundleDirectory: host.bundleDirectory)
       } else if let text = view as? BakeText {
