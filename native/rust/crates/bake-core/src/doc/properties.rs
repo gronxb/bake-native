@@ -24,6 +24,24 @@ impl<H: NativeHostConfig> Doc<H> {
             .unwrap_or(std::ptr::null_mut())
     }
 
+    /// Tree references also exist inside unmounted subtrees. Follow the parent
+    /// chain to distinguish those nodes from descendants of this document.
+    ///
+    /// # Safety
+    /// The document tree must be stable on the calling thread.
+    pub unsafe fn is_connected(&self, mut node: *mut Node) -> bool {
+        if node.is_null() || !self.owns_node(node) {
+            return false;
+        }
+        while !node.is_null() && (*node).attached_to_tree && !(*node).removed {
+            if node == self.root {
+                return true;
+            }
+            node = (*node).parent;
+        }
+        false
+    }
+
     pub fn owns_node(&self, node: *mut Node) -> bool {
         self.root == node || self.nodes.contains(&node)
     }

@@ -133,6 +133,7 @@ private:
   };
 
   facebook::jsi::Object makeNodeHandle(bake_node *node, bool is_root);
+  facebook::jsi::Object retainNodeHandle(bake_node *node);
   facebook::jsi::Object getOrCreateRootHandle();
   facebook::jsi::Object buildHydrationSubtree(bake_node *node);
   void ensureBakedIndex();
@@ -142,7 +143,10 @@ private:
   JsiEnv env_;
   bool hydration_taken_ = false;
   bool baked_index_built_ = false;
-  std::vector<bake_node *> baked_nodes_;
+  struct ReleaseNode {
+    void operator()(bake_node *node) const { bake_node_release_async(node); }
+  };
+  std::vector<std::unique_ptr<bake_node, ReleaseNode>> baked_nodes_;
   std::unordered_map<double, uint32_t> baked_key_to_idx_;
   std::unique_ptr<facebook::jsi::Object> root_handle_;
   uint32_t next_timer_id_ = 1;

@@ -133,15 +133,14 @@ impl<H: NativeHostConfig> Doc<H> {
             true
         };
 
-        let on_end = self.host.callbacks().on_motion_end;
-        let host_ctx = self.host.callbacks().ctx;
-        if let Some(cb) = on_end {
+        let hooks = self.hooks();
+        if let Some(cb) = hooks.on_motion_end {
             for c in &completions {
                 if !c.node.is_null() && !(*c.node).removed {
                     let mut name_z = c.name.clone();
                     name_z.push('\0');
                     cb(
-                        host_ctx,
+                        hooks.ctx,
                         c.node,
                         u8::from(c.is_animation),
                         name_z.as_ptr(),

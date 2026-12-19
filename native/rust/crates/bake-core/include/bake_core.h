@@ -40,6 +40,17 @@ typedef struct bake_node bake_node;
    author paint): draw no platform chrome, keep the picker on tap. The core sends the selected
    option's label to that control view with set_text, insets centering it as Chromium does. */
 #define BAKE_CUSTOM_TYPE_AUTHOR_CONTROL 7u
+#define BAKE_CUSTOM_TYPE_HEADER 8u
+#define BAKE_CUSTOM_TYPE_TABBAR 9u
+#define BAKE_CUSTOM_TYPE_CHECKBOX 10u
+#define BAKE_CUSTOM_TYPE_RADIO 11u
+#define BAKE_CUSTOM_TYPE_SELECT 12u
+#define BAKE_CUSTOM_TYPE_PROGRESS 13u
+#define BAKE_CUSTOM_TYPE_METER 14u
+#define BAKE_CUSTOM_TYPE_DATE 15u
+#define BAKE_CUSTOM_TYPE_TIME 16u
+#define BAKE_CUSTOM_TYPE_DATETIME 17u
+#define BAKE_CUSTOM_TYPE_COLOR 18u
 
 /* Style unit codes */
 #define BAKE_UNIT_POINT   0u

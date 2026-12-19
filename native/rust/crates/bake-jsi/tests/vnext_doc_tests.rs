@@ -282,6 +282,8 @@ fn reject_foreign_nodes_including_secondary_arguments() {
     unsafe {
         let ops = &*handle.ops;
         let node = (ops.create)(handle.ctx, Tag::View as u8);
+        assert_eq!((ops.is_live)(handle.ctx, foreign.root), 0);
+        assert_eq!((ops.is_live)(handle.ctx, node), 1);
         (ops.set_handlers)(handle.ctx, foreign.root, 7);
         (ops.insert)(handle.ctx, doc.root, foreign.root, null_mut());
         (ops.insert)(handle.ctx, doc.root, node, foreign.root);
@@ -291,7 +293,193 @@ fn reject_foreign_nodes_including_secondary_arguments() {
         assert!((*node).parent.is_null());
         assert_eq!((*foreign.root).handlers, 0);
         assert_eq!((ops.try_translate)(handle.ctx, null_mut(), 1., 1.), 0);
+        (ops.insert)(handle.ctx, doc.root, node, null_mut());
+        (ops.overlay)(handle.ctx, node, 0, 1, foreign.root);
+        assert!(!doc.overlays.is_open(node));
+        (ops.remove)(handle.ctx, doc.root, node);
+        assert_eq!((ops.is_live)(handle.ctx, node), 0);
         Doc::release_node_async(node);
         assert_eq!(doc.drain_release_queue(), 1);
+        assert_eq!((ops.is_live)(handle.ctx, node), 0);
     }
+}
+
+fn collect_until(rt: &BakeRuntime, doc: &mut Doc<MockHostConfig>, count: u32) {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while doc.live_nodes > count && Instant::now() < deadline {
+        rt.collect_garbage();
+        unsafe { doc.drain_release_queue() };
+    }
+    assert_eq!(doc.live_nodes, count);
+}
+
+fn runtime(doc: &mut Doc<MockHostConfig>) -> BakeRuntime {
+    unsafe { BakeRuntime::new(doc, &Default::default(), 320., 480., 1.) }
+}
+
+#[test]
+fn snapshot_index_handles_and_bound_setters_have_independent_lifetimes() {
+    for hydrate in [true, false] {
+        let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+        load_baked(&mut doc, &snapshot(), Some(42)).unwrap();
+        let rt = runtime(&mut doc);
+        eval(
+            &rt,
+            r#"
+            var b = __bn, n = b.bakedNode(0), move = b.bindTranslation(n);
+            b.remove(b.root(), n);
+        "#,
+        );
+        assert_eq!(doc.live_nodes, 2);
+        rt.collect_garbage();
+        eval(
+            &rt,
+            r#"
+            b.opacity(n, 0.4);
+            if (b.translate(n, 1, 2) || move(3, 4)) throw Error("detached translation");
+            n = null;
+        "#,
+        );
+        if hydrate {
+            eval(&rt, "b.takeHydrationTree();");
+            rt.collect_garbage();
+            unsafe { doc.drain_release_queue() };
+            assert_eq!(doc.live_nodes, 2);
+            eval(
+                &rt,
+                "if (move(5, 6)) throw Error('detached setter'); move = null;",
+            );
+            collect_until(&rt, &mut doc, 1);
+        } else {
+            eval(&rt, "move = null;");
+            rt.collect_garbage();
+            unsafe { doc.drain_release_queue() };
+            assert_eq!(doc.live_nodes, 2);
+            eval(
+                &rt,
+                "if (b.translate(b.bakedNode(0), 1, 2)) throw Error('index');",
+            );
+        }
+        drop(rt);
+        unsafe { doc.drain_release_queue() };
+        assert_eq!(doc.live_nodes, 1);
+    }
+}
+
+#[test]
+fn disconnected_nodes_cannot_take_focus_or_open_overlays() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, n = b.create(0), child = b.create(0);
+        b.attr(child, "style", "width: 20px");
+        b.insert(n, child);
+        b.focus(n, true); b.showModal(n);
+        b.focus(child, true); b.showPopover(child, true);
+        n = child = null;
+    "#,
+    );
+    assert!(doc.input.focused.is_null());
+    assert!(doc.overlays.entries.is_empty());
+    collect_until(&rt, &mut doc, 1);
+    eval(
+        &rt,
+        "var next = b.create(0); b.insert(b.root(), next); b.focus(next, true);",
+    );
+    assert_eq!(doc.input.focused, unsafe { (&(*doc.root).children)[0] });
+}
+
+#[test]
+fn overlay_dismissal_forgets_collected_focus_target() {
+    for close in [true, false] {
+        let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+        let rt = runtime(&mut doc);
+        eval(
+            &rt,
+            r#"
+            var b = __bn, root = b.root(), n = b.create(0), modal = b.create(0);
+            b.insert(root, n); b.insert(root, modal);
+            b.focus(n, true); b.showModal(modal); b.focus(modal, true);
+            b.remove(root, n); n = null;
+        "#,
+        );
+        collect_until(&rt, &mut doc, 2);
+        assert!(doc.overlays.entries[0].prev_focus.is_null());
+        if close {
+            unsafe { doc.request_close() };
+        } else {
+            eval(&rt, "b.hideOverlay(modal);");
+        }
+        assert!(doc.overlays.entries.is_empty());
+        assert_eq!(doc.input.focused, unsafe { (&(*doc.root).children)[0] });
+    }
+}
+
+#[test]
+fn first_js_commit_uses_the_runtime_viewport() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, n = b.create(0);
+        b.attr(n, "style", "width: 50%; height: 50%");
+        b.insert(b.root(), n); b.commit();
+        if (b.rect(n).width !== 160 || b.rect(n).height !== 240) throw Error("cold viewport");
+    "#,
+    );
+    assert_eq!((doc.viewport_w, doc.viewport_h), (320., 480.));
+    drop(rt);
+    let _other = unsafe { BakeRuntime::new(&mut *doc, &Default::default(), 1., 2., 1.) };
+    assert_eq!((doc.viewport_w, doc.viewport_h), (320., 480.));
+}
+
+#[test]
+fn invalid_and_self_insertion_anchors_leave_order_intact() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, root = b.root(), a = b.create(0), z = b.create(0), child = b.create(0);
+        b.insert(root, a); b.insert(root, z); b.insert(z, child);
+    "#,
+    );
+    let order = unsafe { (*doc.root).children.clone() };
+    for script in ["b.insert(root, a, child);", "b.insert(root, a, a);"] {
+        eval(&rt, script);
+        assert_eq!(unsafe { &(*doc.root).children }, &order);
+    }
+}
+
+#[test]
+fn custom_floats_reject_invalid_offsets_and_lengths() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, n = b.createCustom(501), buffer = new Float32Array([1,2]).buffer;
+        b.insert(b.root(), n); b.commit();
+        for (var bad of [0.5, -1, NaN, Infinity, -Infinity, 1e30, undefined, "1"]) {
+            if (b.customFloats(n, {buffer, byteOffset: bad, length: 1}) ||
+                b.customFloats(n, {buffer, byteOffset: 0, length: bad})) throw Error("accepted " + bad);
+        }
+        if (b.customFloats(n, {buffer: {}, byteOffset: 0, length: 1}) ||
+            b.customFloats(n, {buffer, byteOffset: 2, length: 1}) ||
+            b.customFloats(n, {buffer, byteOffset: 4, length: 2})) throw Error("invalid view");
+    "#,
+    );
+    let node = unsafe { (&(*doc.root).children)[0] };
+    assert!(unsafe { (*node).custom.as_ref().unwrap().floats.is_none() });
+    eval(
+        &rt,
+        "if (!b.customFloats(n, {buffer, byteOffset: 4, length: 1})) throw Error('valid slice');",
+    );
+    assert_eq!(
+        unsafe { (*node).custom.as_ref().unwrap().floats.as_deref() },
+        Some([2.].as_slice())
+    );
 }

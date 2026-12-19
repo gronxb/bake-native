@@ -15,7 +15,7 @@ pub fn kind(vk: u32, ctrl: Option<&ControlState>) -> Kind {
         VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA => Kind::TextInput,
         VIEW_KIND_SVG => Kind::Svg,
         VIEW_KIND_MODAL => Kind::Modal,
-        VIEW_KIND_CUSTOM | VIEW_KIND_VIDEO => Kind::Custom,
+        VIEW_KIND_CUSTOM | VIEW_KIND_VIDEO | VIEW_KIND_HEADER | VIEW_KIND_TABBAR => Kind::Custom,
         VIEW_KIND_CONTROL => match ctrl.map(|c| c.kind) {
             Some(ControlKind::Slider) => Kind::Slider,
             Some(ControlKind::Toggle | ControlKind::Checkbox | ControlKind::Radio) => Kind::Switch,
@@ -24,6 +24,30 @@ pub fn kind(vk: u32, ctrl: Option<&ControlState>) -> Kind {
         },
         _ => Kind::View,
     }
+}
+
+/// ControlPatch has a fixed set of broad kinds. Keep the subtype in the
+/// creation arguments, independent of optional custom payloads sent later.
+pub fn view_args(vk: u32, ctrl: Option<&ControlState>, custom: u32) -> (Kind, u32) {
+    use crate::custom_view::*;
+    let id = match vk {
+        VIEW_KIND_HEADER => CUSTOM_TYPE_HEADER,
+        VIEW_KIND_TABBAR => CUSTOM_TYPE_TABBAR,
+        VIEW_KIND_CONTROL => match ctrl.map(|c| c.kind) {
+            Some(ControlKind::Checkbox) => CUSTOM_TYPE_CHECKBOX,
+            Some(ControlKind::Radio) => CUSTOM_TYPE_RADIO,
+            Some(ControlKind::Select) => CUSTOM_TYPE_SELECT,
+            Some(ControlKind::Progress) => CUSTOM_TYPE_PROGRESS,
+            Some(ControlKind::Meter) => CUSTOM_TYPE_METER,
+            Some(ControlKind::Date) => CUSTOM_TYPE_DATE,
+            Some(ControlKind::Time) => CUSTOM_TYPE_TIME,
+            Some(ControlKind::DateTime) => CUSTOM_TYPE_DATETIME,
+            Some(ControlKind::Color) => CUSTOM_TYPE_COLOR,
+            _ => 0,
+        },
+        _ => custom,
+    };
+    (kind(vk, ctrl), id)
 }
 
 pub fn view_kind(k: Kind) -> u32 {
@@ -63,7 +87,11 @@ pub fn control(c: &ControlState) -> host::ControlPatch {
         multiline: c.multiline.into(),
         numeric_value: c.numeric_value,
         min: c.min,
-        max: c.max,
+        max: if c.kind == ControlKind::Slider && c.min == 0. && c.max == 0. {
+            100.
+        } else {
+            c.max
+        },
         step: c.step,
     }
 }
@@ -211,6 +239,24 @@ mod tests {
         };
         assert_eq!(host::ResolvedVisual::from(style::AppliedVisual::from(v)), v);
     }
+    #[test]
+    fn slider_defaults_only_apply_to_the_zero_pair() {
+        for (kind, min, max, expected) in [
+            (ControlKind::Slider, 0., 0., 100.),
+            (ControlKind::Slider, -5., 0., 0.),
+            (ControlKind::Slider, 0., 1., 1.),
+            (ControlKind::Meter, 0., 0., 0.),
+        ] {
+            let patch = control(&ControlState {
+                kind,
+                min,
+                max,
+                ..Default::default()
+            });
+            assert_eq!((patch.min, patch.max), (min, expected));
+        }
+    }
+
     #[test]
     fn primitive_kind_codes_round_trip() {
         for k in [

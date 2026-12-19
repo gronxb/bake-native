@@ -117,6 +117,7 @@ pub type VNextDoc = Doc<bake_host::CHostVTable>;
 pub struct Doc<H: NativeHostConfig = HostCallbacks> {
     pub present_canvas: Option<CanvasPresenter>,
     pub host: H,
+    hooks: Option<Box<HostCallbacks>>,
     pub text_cache: bake_services::TextMeasureCache,
     pub layout_runs: u64,
     pub styled_measure: Option<StyledMeasureFn>,
@@ -174,6 +175,7 @@ impl<H: NativeHostConfig> Doc<H> {
             text_cache: bake_services::TextMeasureCache::new(2048),
             layout_runs: 0,
             host,
+            hooks: None,
             styled_measure: None,
             styled_font_metrics: None,
             present_canvas: None,
@@ -211,6 +213,26 @@ impl<H: NativeHostConfig> Doc<H> {
         doc.root = root_ptr;
         doc.live_nodes = 1;
         doc
+    }
+
+    /// Install document callbacks without changing native view or event dispatch.
+    /// This table and its context replace the host's optional callback table together.
+    ///
+    /// # Safety
+    /// Install between commits. Keep the context alive for all callbacks, including
+    /// styled font measurement and canvas presentation, until replacement or drop.
+    pub unsafe fn set_hooks(&mut self, hooks: HostCallbacks) {
+        self.hooks = Some(Box::new(hooks));
+        self.invalidate_font_metrics();
+        for &node in &self.nodes {
+            if !(*node).removed && (*node).applied.background_image.take().is_some() {
+                mark_dirty(node, DIRTY_IMAGE);
+            }
+        }
+    }
+
+    fn hooks(&self) -> HostCallbacks {
+        self.hooks.as_deref().copied().unwrap_or_else(|| self.host.callbacks())
     }
 
     pub fn layout_dirty(&self) -> bool {

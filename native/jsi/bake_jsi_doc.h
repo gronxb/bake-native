@@ -14,6 +14,8 @@ enum { JSI_FOCUS, JSI_BLUR };
 enum { JSI_POPOVER, JSI_MODAL, JSI_HIDE };
 
 typedef struct JsiDocOps {
+  void (*init_viewport)(void *, float, float);
+  uint8_t (*is_live)(void *, bake_node *);
   bake_node *(*root)(void *);
   float (*font_scale)(void *);
   bake_node *(*create)(void *, uint8_t);

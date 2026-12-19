@@ -3,6 +3,7 @@
 #include "bake_jsi_internal.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <utility>
@@ -49,7 +50,8 @@ void JsiBridge::ensureBakedIndex() {
     bake_node *cur = stack.back();
     stack.pop_back();
     uint32_t idx = static_cast<uint32_t>(baked_nodes_.size());
-    baked_nodes_.push_back(cur);
+    bake_node_retain(cur);
+    baked_nodes_.push_back(std::unique_ptr<bake_node, ReleaseNode>(cur));
     baked_key_to_idx_[node_event_key(cur)] = idx;
     pushChildren(cur);
   }
@@ -58,6 +60,14 @@ void JsiBridge::ensureBakedIndex() {
 jsi::Object JsiBridge::makeNodeHandle(bake_node *node, bool is_root) {
   jsi::Object handle(rt_);
   handle.setNativeState(rt_, std::make_shared<detail::BakeNodeState>(node, is_root, finalizer_stats_));
+  return handle;
+}
+
+jsi::Object JsiBridge::retainNodeHandle(bake_node *node) {
+  auto state = std::make_shared<detail::BakeNodeState>(node, false, finalizer_stats_);
+  bake_node_retain(node);
+  jsi::Object handle(rt_);
+  handle.setNativeState(rt_, std::move(state));
   return handle;
 }
 
@@ -70,11 +80,8 @@ jsi::Object JsiBridge::getOrCreateRootHandle() {
 }
 
 jsi::Object JsiBridge::buildHydrationSubtree(bake_node *node) {
-  // Retain node for its single JS handle (tree ref + JS handle ref = 2).
-  bake_node_retain(node);
-
   jsi::Object entry(rt_);
-  entry.setProperty(rt_, "h", makeNodeHandle(node, false));
+  entry.setProperty(rt_, "h", retainNodeHandle(node));
   entry.setProperty(rt_, "kind", static_cast<double>(bake_node_kind(node)));
   entry.setProperty(rt_, "customType", static_cast<double>(bake_node_custom_type(node)));
   size_t text_len = 0;
@@ -286,11 +293,10 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             if (hydration_taken_ || count < 1 || !args[0].isNumber()) return jsi::Value::null();
             ensureBakedIndex();
             double raw = args[0].getNumber();
-            if (raw < 0) return jsi::Value::null();
-            size_t idx = static_cast<size_t>(raw);
-            if (idx >= baked_nodes_.size()) return jsi::Value::null();
-            // Borrowed (non-owning) handle: Doc keeps ownership until takeHydrationTree() or teardown.
-            return makeNodeHandle(baked_nodes_[idx], true);
+            if (!(raw >= 0 && raw < baked_nodes_.size() && std::trunc(raw) == raw))
+              return jsi::Value::null();
+            // The JS state can outlive the index, including through bindTranslation.
+            return retainNodeHandle(baked_nodes_[static_cast<size_t>(raw)].get());
           }));
 
   bnObj.setProperty(

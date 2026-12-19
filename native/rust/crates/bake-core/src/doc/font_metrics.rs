@@ -140,7 +140,7 @@ impl HostCallbacks {
 impl<H: NativeHostConfig> Doc<H> {
     /// The host's metrics for the font at `font_size` / `weight` ([`HostCallbacks::font_metrics`]).
     pub fn font_metrics(&self, font_size: f32, weight: u16) -> Option<HostFontMetrics> {
-        self.host.callbacks().query_font_metrics(font_size, weight)
+        self.hooks().query_font_metrics(font_size, weight)
     }
 
     /// `node`'s font metrics and the height of its line boxes (its `line-height`, or the
@@ -150,8 +150,7 @@ impl<H: NativeHostConfig> Doc<H> {
     /// # Safety
     /// `node` and its ancestors must be live.
     pub unsafe fn line_font(&self, node: *const Node) -> Option<(HostFontMetrics, f32)> {
-        self.host
-            .callbacks()
+        self.hooks()
             .query_line_font(self.styled_font_metrics, node)
     }
 
@@ -165,11 +164,12 @@ impl<H: NativeHostConfig> Doc<H> {
         max_lines: u8,
         max_w: f32,
     ) -> (f32, f32) {
-        if let Some(measure_fn) = self.host.callbacks().measure_text {
+        let hooks = self.hooks();
+        if let Some(measure_fn) = hooks.measure_text {
             let mut out_w = 0.0f32;
             let mut out_h = 0.0f32;
             measure_fn(
-                self.host.callbacks().ctx,
+                hooks.ctx,
                 text.as_ptr(),
                 text.len(),
                 font_size,
@@ -221,7 +221,7 @@ impl<H: NativeHostConfig> Doc<H> {
             bake_css::parse_font_family_list(families.trim()),
         ) {
             if let Some((w, _)) = measure(
-                self.host.callbacks().ctx,
+                self.hooks().ctx,
                 &families,
                 text,
                 font_size,

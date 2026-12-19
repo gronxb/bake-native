@@ -147,7 +147,7 @@ impl<C: Clock> PrefetchStore<C> {
         if (200..300).contains(&head.status) {
             *slot = Some(head);
         } else {
-            self.discard_unclaimed(id);
+            self.discard_one(id);
         }
         None
     }
@@ -179,7 +179,7 @@ impl<C: Clock> PrefetchStore<C> {
             return Some((sid, PrefetchEvent::Chunk(chunk)));
         }
         if buffered_bytes.saturating_add(chunk.len()) > MAX_PREFETCH_BUFFER_BYTES {
-            self.discard_unclaimed(id);
+            self.discard_one(id);
         } else {
             *buffered_bytes += chunk.len();
             chunks.push(chunk);
@@ -391,6 +391,22 @@ impl<C: Clock> PrefetchStore<C> {
         expired_count
     }
 
+    /// Drop speculative responses without interrupting streams already claimed by JS.
+    /// Only unfinished requests need transport cancellation. Keep the current generation.
+    #[must_use = "abort the returned transports"]
+    pub fn discard_unclaimed(&mut self) -> Vec<u64> {
+        let mut cancel = Vec::new();
+        for id in self.unclaimed_order.drain(..) {
+            if let Some(entry) = self.entries.remove(&id) {
+                self.discarded = self.discarded.saturating_add(1);
+                if matches!(entry.state, EntryState::InFlight { .. }) {
+                    cancel.push(id.0);
+                }
+            }
+        }
+        cancel
+    }
+
     /// Invalidates all unclaimed and in-flight entries and increments the store generation.
     ///
     /// Active unclaimed entries are counted as discarded; cumulative telemetry counters remain
@@ -441,7 +457,7 @@ impl<C: Clock> PrefetchStore<C> {
         }
     }
 
-    fn discard_unclaimed(&mut self, id: PrefetchId) {
+    fn discard_one(&mut self, id: PrefetchId) {
         self.entries.remove(&id);
         self.remove_unclaimed(id);
         self.discarded = self.discarded.saturating_add(1);
@@ -590,3 +606,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "prefetch_discard_tests.rs"]
+mod discard_tests;

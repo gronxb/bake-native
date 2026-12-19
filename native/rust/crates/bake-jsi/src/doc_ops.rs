@@ -33,6 +33,8 @@ type Ctx = *mut c_void;
 /// access without reentry, and supply valid, aligned borrowed buffers for each call.
 #[repr(C)]
 pub struct JsiDocOps {
+    pub init_viewport: unsafe extern "C" fn(Ctx, f32, f32),
+    pub is_live: unsafe extern "C" fn(Ctx, *mut Node) -> u8,
     pub root: unsafe extern "C" fn(Ctx) -> *mut Node,
     pub font_scale: unsafe extern "C" fn(Ctx) -> f32,
     pub create: unsafe extern "C" fn(Ctx, u8) -> *mut Node,
@@ -63,6 +65,8 @@ pub struct JsiDocOps {
 
 pub const fn ops_for<H: NativeHostConfig>() -> &'static JsiDocOps {
     &JsiDocOps {
+        init_viewport: init_viewport::<H>,
+        is_live: is_live::<H>,
         root: root::<H>,
         font_scale: font_scale::<H>,
         create: create::<H>,
@@ -133,6 +137,28 @@ unsafe fn live<H: NativeHostConfig>(doc: &Doc<H>, node: *mut Node) -> bool {
 unsafe fn owner<'a, H: NativeHostConfig>(ctx: Ctx, node: *mut Node) -> Option<&'a mut Doc<H>> {
     let doc = ctx.cast::<Doc<H>>().as_mut()?;
     live(doc, node).then_some(doc)
+}
+
+unsafe extern "C" fn init_viewport<H: NativeHostConfig>(ctx: Ctx, w: f32, h: f32) {
+    if let Some(doc) = ctx.cast::<Doc<H>>().as_mut()
+        && doc.viewport_w == 0.
+        && doc.viewport_h == 0.
+        && w.is_finite()
+        && h.is_finite()
+        && w > 0.
+        && h > 0.
+    {
+        doc.viewport_w = w;
+        doc.viewport_h = h;
+    }
+}
+
+unsafe extern "C" fn is_live<H: NativeHostConfig>(ctx: Ctx, node: *mut Node) -> u8 {
+    u8::from(
+        ctx.cast::<Doc<H>>()
+            .as_ref()
+            .is_some_and(|doc| live(doc, node)),
+    )
 }
 
 unsafe extern "C" fn root<H: NativeHostConfig>(ctx: Ctx) -> *mut Node {
@@ -341,7 +367,11 @@ unsafe extern "C" fn insert<H: NativeHostConfig>(
     let Some(doc) = owner::<H>(ctx, parent) else {
         return;
     };
-    if !live(doc, child) || child == doc.root || (!before.is_null() && !live(doc, before)) {
+    if !live(doc, child)
+        || child == doc.root
+        || before == child
+        || (!before.is_null() && (!live(doc, before) || (*before).parent != parent))
+    {
         return;
     }
     // A move must not make an ancestor its own descendant.
@@ -427,6 +457,9 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
     let Some(doc) = owner::<H>(ctx, node) else {
         return;
     };
+    if !doc.is_connected(node) {
+        return;
+    }
     match action {
         0 => doc.focus_node(node, visible != 0),
         1 if doc.input.focused == node => doc.focus_node(null_mut(), false),
@@ -456,7 +489,7 @@ unsafe extern "C" fn overlay<H: NativeHostConfig>(
     let Some(doc) = owner::<H>(ctx, node) else {
         return;
     };
-    if !source.is_null() && !live(doc, source) {
+    if !doc.is_connected(node) || (!source.is_null() && !doc.is_connected(source)) {
         return;
     }
     match action {

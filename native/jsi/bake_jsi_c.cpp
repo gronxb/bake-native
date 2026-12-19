@@ -1,6 +1,7 @@
 #include "bake_jsi_c.h"
 #include "bake_jsi.h"
 
+#include <cstdio>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -364,36 +365,40 @@ void bake_jsi_value_free(bake_jsi_value *v) {
 bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi_env_c *env,
                                                 float viewport_w, float viewport_h, float dpr) {
   if (!doc.ctx || !doc.ops) return nullptr;
-  auto *rt = new bake_jsi_runtime();
-  if (env) {
-    rt->env_c = *env;
-  } else {
-    std::memset(&rt->env_c, 0, sizeof(rt->env_c));
+  try {
+    auto rt = std::make_unique<bake_jsi_runtime>();
+    if (env) rt->env_c = *env;
+    auto cfg = hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build();
+    rt->hermes = facebook::hermes::makeHermesRuntime(cfg);
+
+    bake::JsiEnv jsi_env{};
+    jsi_env.ctx = rt.get();
+    jsi_env.schedule_timeout = c_schedule_timeout;
+    jsi_env.cancel_timeout = c_cancel_timeout;
+    jsi_env.request_raf = c_request_raf;
+    jsi_env.cancel_raf = c_cancel_raf;
+    jsi_env.now_ms = rt->env_c.now_ms ? c_now_ms : nullptr;
+    jsi_env.console_log = c_console_log;
+    jsi_env.on_commit = c_on_commit;
+    jsi_env.fetch_start = rt->env_c.fetch_start ? c_fetch_start : nullptr;
+    jsi_env.fetch_cancel = rt->env_c.fetch_cancel ? c_fetch_cancel : nullptr;
+    jsi_env.invoke_module = rt->env_c.invoke_module ? c_invoke_module : nullptr;
+    jsi_env.invoke_view_command = rt->env_c.invoke_view_command ? c_invoke_view_command : nullptr;
+    jsi_env.set_screen_group = rt->env_c.set_screen_group ? c_set_screen_group : nullptr;
+    jsi_env.platform_os = rt->env_c.platform_os ? rt->env_c.platform_os : "macos";
+    jsi_env.load_chunk = rt->env_c.load_chunk ? c_load_chunk : nullptr;
+    jsi_env.wake_main = rt->env_c.wake_main ? c_wake_main : nullptr;
+
+    rt->bridge = std::make_unique<bake::JsiBridge>(*rt->hermes, doc, jsi_env);
+    doc.ops->init_viewport(doc.ctx, viewport_w, viewport_h);
+    rt->bridge->install(viewport_w, viewport_h, dpr);
+    return rt.release();
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "Hermes initialization failed: %s\n", e.what());
+  } catch (...) {
+    std::fputs("Hermes initialization failed\n", stderr);
   }
-  auto cfg = hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build();
-  rt->hermes = facebook::hermes::makeHermesRuntime(cfg);
-
-  bake::JsiEnv jsi_env{};
-  jsi_env.ctx = rt;
-  jsi_env.schedule_timeout = c_schedule_timeout;
-  jsi_env.cancel_timeout = c_cancel_timeout;
-  jsi_env.request_raf = c_request_raf;
-  jsi_env.cancel_raf = c_cancel_raf;
-  jsi_env.now_ms = rt->env_c.now_ms ? c_now_ms : nullptr;
-  jsi_env.console_log = c_console_log;
-  jsi_env.on_commit = c_on_commit;
-  jsi_env.fetch_start = rt->env_c.fetch_start ? c_fetch_start : nullptr;
-  jsi_env.fetch_cancel = rt->env_c.fetch_cancel ? c_fetch_cancel : nullptr;
-  jsi_env.invoke_module = rt->env_c.invoke_module ? c_invoke_module : nullptr;
-  jsi_env.invoke_view_command = rt->env_c.invoke_view_command ? c_invoke_view_command : nullptr;
-  jsi_env.set_screen_group = rt->env_c.set_screen_group ? c_set_screen_group : nullptr;
-  jsi_env.platform_os = rt->env_c.platform_os ? rt->env_c.platform_os : "macos";
-  jsi_env.load_chunk = rt->env_c.load_chunk ? c_load_chunk : nullptr;
-  jsi_env.wake_main = rt->env_c.wake_main ? c_wake_main : nullptr;
-
-  rt->bridge = std::make_unique<bake::JsiBridge>(*rt->hermes, doc, jsi_env);
-  rt->bridge->install(viewport_w, viewport_h, dpr);
-  return rt;
+  return nullptr;
 }
 
 void bake_jsi_runtime_free(bake_jsi_runtime *rt) {

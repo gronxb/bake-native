@@ -18,6 +18,18 @@ pub const CUSTOM_TYPE_CANVAS: CustomViewTypeId = 6;
 /// Not a view type: the type a select's payload goes to the host with when its box is the
 /// author's (`appearance: none` or author paint), so the host draws its label as plain text.
 pub const CUSTOM_TYPE_AUTHOR_CONTROL: CustomViewTypeId = 7;
+/// View creation discriminators for native chrome and controls that share a host kind.
+pub const CUSTOM_TYPE_HEADER: CustomViewTypeId = 8;
+pub const CUSTOM_TYPE_TABBAR: CustomViewTypeId = 9;
+pub const CUSTOM_TYPE_CHECKBOX: CustomViewTypeId = 10;
+pub const CUSTOM_TYPE_RADIO: CustomViewTypeId = 11;
+pub const CUSTOM_TYPE_SELECT: CustomViewTypeId = 12;
+pub const CUSTOM_TYPE_PROGRESS: CustomViewTypeId = 13;
+pub const CUSTOM_TYPE_METER: CustomViewTypeId = 14;
+pub const CUSTOM_TYPE_DATE: CustomViewTypeId = 15;
+pub const CUSTOM_TYPE_TIME: CustomViewTypeId = 16;
+pub const CUSTOM_TYPE_DATETIME: CustomViewTypeId = 17;
+pub const CUSTOM_TYPE_COLOR: CustomViewTypeId = 18;
 pub const CUSTOM_TYPE_FIRST_USER: CustomViewTypeId = 100;
 
 /// Deterministic `CustomViewTypeId` from a view name (FNV-1a 32-bit over UTF-8 bytes, mapped into

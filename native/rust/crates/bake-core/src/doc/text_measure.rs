@@ -33,7 +33,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
     text_items: &'a RefCell<Vec<*mut Node>>,
 ) -> impl FnMut(*mut Node, MeasureWidth) -> (f32, f32) + 'a {
     let dpr = metrics.dpr;
-    let host = metrics.host.callbacks();
+    let host = metrics.callbacks();
     move |node_ptr, width_mode| {
         let n = &*node_ptr;
         if is_flex_text(n) {

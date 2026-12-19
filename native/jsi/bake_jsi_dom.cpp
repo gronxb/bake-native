@@ -1,5 +1,6 @@
 #include "bake_jsi_internal.h"
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <utility>
@@ -9,12 +10,22 @@ extern "C" {
 struct BakeGpu;
 BakeGpu *bake_gpu_new(char *, size_t);
 void bake_gpu_free(BakeGpu *);
-int bake_gpu_run(BakeGpu *, const uint8_t *, size_t, const uint8_t *, size_t, bake_node *, char *, size_t);
+int bake_gpu_run(BakeGpu *, const uint8_t *, size_t, const uint8_t *, size_t, JsiDocHandle, bake_node *, char *, size_t);
 }
 
 namespace bake::detail {
 
 namespace jsi = facebook::jsi;
+
+// Bound the conversion by both the backing buffer and the JS safe integer range.
+static bool bufferIndex(const jsi::Value &value, size_t limit, size_t &out) {
+  if (!value.isNumber()) return false;
+  double n = value.getNumber();
+  if (!std::isfinite(n) || n < 0 || n > 9007199254740991.0 || n > limit || std::trunc(n) != n)
+    return false;
+  out = static_cast<size_t>(n);
+  return true;
+}
 
 void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext ctx) {
   auto bind = [&](const char *name, unsigned arity, jsi::HostFunctionType fn) {
@@ -116,7 +127,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
   bindString("customPayload", JSI_CUSTOM_PAYLOAD);
 
   bind("gpu", 0,
-      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
         char message[1024] = {};
         auto gpu = std::shared_ptr<BakeGpu>(bake_gpu_new(message, sizeof(message)), bake_gpu_free);
         if (!gpu) throw jsi::JSError(rt, message);
@@ -124,19 +135,21 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
             rt,
             jsi::PropNameID::forAscii(rt, "gpuCommands"),
             5,
-            [gpu](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t n) -> jsi::Value {
+            [gpu, doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t n) -> jsi::Value {
               if (!n || !args[0].isString()) throw makeTypeError(rt, "Missing GPU commands");
               std::string json = args[0].getString(rt).utf8(rt);
               const uint8_t *data = nullptr;
               size_t length = 0;
               if (n >= 4 && args[1].isObject()) {
-                auto ab = args[1].getObject(rt).getArrayBuffer(rt);
-                double start = args[2].asNumber(), len = args[3].asNumber();
-                if (!(start >= 0 && len >= 0 && start + len <= ab.size(rt))) {
+                auto buffer = args[1].getObject(rt);
+                if (!buffer.isArrayBuffer(rt)) throw makeTypeError(rt, "Invalid GPU buffer");
+                auto ab = buffer.getArrayBuffer(rt);
+                size_t start;
+                if (!bufferIndex(args[2], ab.size(rt), start) ||
+                    !bufferIndex(args[3], ab.size(rt) - start, length)) {
                   throw makeTypeError(rt, "Invalid GPU upload range");
                 }
-                length = static_cast<size_t>(len);
-                if (length) data = ab.data(rt) + static_cast<size_t>(start);
+                if (length) data = ab.data(rt) + start;
               }
               char error[2048] = {};
               int result = bake_gpu_run(
@@ -145,6 +158,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
                   json.size(),
                   data,
                   length,
+                  doc,
                   n > 4 ? unwrapNode(rt, args[4]) : nullptr,
                   error,
                   sizeof(error));
@@ -160,17 +174,16 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
     jsi::Object typed = args[1].getObject(rt);
     if (typed.hasProperty(rt, "buffer")) {
       jsi::Value bufVal = typed.getProperty(rt, "buffer");
-      if (bufVal.isObject()) {
-        jsi::ArrayBuffer ab = bufVal.getObject(rt).getArrayBuffer(rt);
-        size_t byte_off = static_cast<size_t>(typed.getProperty(rt, "byteOffset").getNumber());
-        size_t elem_len = static_cast<size_t>(typed.getProperty(rt, "length").getNumber());
-        if (byte_off % alignof(float) == 0 && byte_off <= ab.size(rt) &&
-            elem_len <= (ab.size(rt) - byte_off) / sizeof(float)) {
-          const float *ptr = reinterpret_cast<const float *>(ab.data(rt) + byte_off);
-          uint8_t applied = doc.ops->set_custom_floats(doc.ctx, node, ptr, elem_len);
-          return jsi::Value(applied != 0);
-        }
-      }
+      if (!bufVal.isObject() || !bufVal.getObject(rt).isArrayBuffer(rt)) return jsi::Value(false);
+      auto ab = bufVal.getObject(rt).getArrayBuffer(rt);
+      auto offset = typed.getProperty(rt, "byteOffset");
+      auto length = typed.getProperty(rt, "length");
+      size_t byte_off, elem_len;
+      if (!bufferIndex(offset, ab.size(rt), byte_off) || byte_off % alignof(float) != 0 ||
+          !bufferIndex(length, (ab.size(rt) - byte_off) / sizeof(float), elem_len))
+        return jsi::Value(false);
+      auto ptr = elem_len ? reinterpret_cast<const float *>(ab.data(rt) + byte_off) : nullptr;
+      return jsi::Value(doc.ops->set_custom_floats(doc.ctx, node, ptr, elem_len) != 0);
     }
     if (typed.isArray(rt)) {
       jsi::Array arr = typed.asArray(rt);

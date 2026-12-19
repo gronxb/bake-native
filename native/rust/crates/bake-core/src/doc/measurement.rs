@@ -5,13 +5,18 @@ use bake_services::{MeasuredSize, TextMeasureCache, text_cache::TextMeasureKeyRe
 
 pub(super) struct Measurement<'a, H> {
     pub host: &'a mut H,
+    pub hooks: Option<&'a HostCallbacks>,
     pub cache: &'a mut TextMeasureCache,
     pub dpr: f32,
 }
 
 impl<H: NativeHostConfig> Measurement<'_, H> {
+    pub fn callbacks(&self) -> HostCallbacks {
+        self.hooks.copied().unwrap_or_else(|| self.host.callbacks())
+    }
+
     pub fn available(&self) -> bool {
-        self.host.supports_measure_text()
+        self.hooks.is_some_and(|h| h.measure_text.is_some()) || self.host.supports_measure_text()
     }
 
     pub fn measure(
@@ -61,7 +66,12 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             self.dpr,
         );
         let size = self.cache.get_or_measure_ref(key, || {
-            let s = self.host.measure_text(req);
+            let s =
+                if let Some(mut hooks) = self.hooks.copied().filter(|h| h.measure_text.is_some()) {
+                    NativeHostConfig::measure_text(&mut hooks, req)
+                } else {
+                    self.host.measure_text(req)
+                };
             MeasuredSize {
                 width: s.width,
                 height: s.height,
@@ -99,7 +109,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             return Some((s.width, s.height));
         }
         let (w, h) = callback(
-            self.host.callbacks().ctx,
+            self.callbacks().ctx,
             families,
             text,
             i.font_size,
@@ -124,6 +134,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) fn measurement(&mut self) -> Measurement<'_, H> {
         Measurement {
+            hooks: self.hooks.as_deref(),
             host: &mut self.host,
             cache: &mut self.text_cache,
             dpr: self.dpr,
@@ -177,6 +188,7 @@ mod tests {
         let mut host = MockHostConfig::new();
         let mut cache = TextMeasureCache::new(8);
         let mut m = Measurement {
+            hooks: None,
             host: &mut host,
             cache: &mut cache,
             dpr: 1.,

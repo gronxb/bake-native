@@ -131,7 +131,7 @@ pub struct Node {
     pub view: *mut c_void,
     pub view_attached: bool,
     // Some controls share a legacy view kind but need distinct native views.
-    pub(crate) host_kind: Option<bake_host::HostNodeKind>,
+    pub(crate) host_view_args: Option<(bake_host::HostNodeKind, u32)>,
     pub removed: bool,
 }
 
@@ -189,7 +189,7 @@ impl Node {
             attached_to_tree,
             view: std::ptr::null_mut(),
             view_attached: false,
-            host_kind: None,
+            host_view_args: None,
             removed: false,
         }
     }

@@ -666,3 +666,130 @@ fn warm_measurements_allocate_nothing() {
         assert_eq!(doc.text_cache.stats().hits, 1);
     }
 }
+
+#[test]
+fn layout_resize_preserves_absolute_pivot_in_pixels() {
+    unsafe {
+        let mut doc = direct();
+        let root = doc.root;
+        let parent = append(&mut doc, root, Tag::View);
+        let child = append(&mut doc, parent, Tag::View);
+        doc.set_attr(
+            child,
+            "style",
+            Some("height: 40px; transform: scale(2); transform-origin: 10px 0"),
+        );
+        for width in [100., 200., 80., 100.] {
+            doc.set_style(parent, StyleKey::Width, width, UNIT_POINT);
+            doc.commit(320., 480.);
+            let view = MockHostConfig::view_from_raw((*child).view);
+            let (matrix, ox, oy) = doc.host.views[&view].transform.unwrap();
+            assert_eq!(matrix.a, 2.);
+            assert_eq!((*child).applied.frame.unwrap().w, width as f32);
+            assert_eq!((ox * width as f32 / 100., oy), (10., 0.));
+        }
+    }
+}
+
+#[test]
+fn c_vtable_uses_document_hooks_for_metrics_paint_and_motion() {
+    use bake_core::{doc::HostCallbacks, style::AppliedBgImageSpec};
+    use std::ffi::c_void;
+
+    #[derive(Default)]
+    struct Trace {
+        measured: usize,
+        fonts: usize,
+        images: Vec<Vec<u8>>,
+        ended: Vec<Vec<u8>>,
+    }
+    unsafe extern "C" fn metrics(
+        ctx: *mut c_void,
+        _: f32,
+        _: u16,
+        a: *mut f32,
+        d: *mut f32,
+        h: *mut f32,
+    ) -> u8 {
+        (*ctx.cast::<Trace>()).fonts += 1;
+        (*a, *d, *h) = (12., 4., 18.);
+        1
+    }
+    unsafe extern "C" fn measure(
+        ctx: *mut c_void,
+        _: *const u8,
+        _: usize,
+        _: f32,
+        _: u16,
+        _: u8,
+        _: f32,
+        w: *mut f32,
+        h: *mut f32,
+    ) {
+        (*ctx.cast::<Trace>()).measured += 1;
+        (*w, *h) = (71., 18.);
+    }
+    unsafe extern "C" fn image(
+        ctx: *mut c_void,
+        _: *mut c_void,
+        url: *const u8,
+        len: usize,
+        _: *const AppliedBgImageSpec,
+    ) {
+        (*ctx.cast::<Trace>())
+            .images
+            .push(std::slice::from_raw_parts(url, len).to_vec());
+    }
+    unsafe extern "C" fn end(
+        ctx: *mut c_void,
+        _: *mut Node,
+        _: u8,
+        name: *const u8,
+        len: usize,
+        _: f64,
+    ) {
+        (*ctx.cast::<Trace>())
+            .ended
+            .push(std::slice::from_raw_parts(name, len).to_vec());
+    }
+
+    unsafe {
+        let mut trace = Trace::default();
+        let mut recorded = MockHostConfig::new();
+        recorded.with_c_vtable(|table| {
+            let mut doc = VNextDoc::new_with_host(*table, MockHostConfig::ROOT_ID.0 as _);
+            doc.set_hooks(HostCallbacks {
+                ctx: std::ptr::from_mut(&mut trace).cast(),
+                font_metrics: Some(metrics),
+                measure_text: Some(measure),
+                set_background_image: Some(image),
+                on_motion_end: Some(end),
+                ..Default::default()
+            });
+            assert_eq!(doc.font_metrics(16., 400).unwrap().ascent, 12.);
+            assert_eq!(trace.fonts, 1);
+            for _ in 0..2 {
+                assert_eq!(doc.measure_text_raw("probe", 16., 400, 1, 120.), (71., 18.));
+            }
+            assert_eq!(trace.measured, 1);
+            let root = doc.root;
+            let n = append(&mut doc, root, Tag::View);
+            doc.set_attr(
+                n,
+                "style",
+                Some(
+                    "height:40px; background-image:url(tile.png); transition: opacity 100ms linear",
+                ),
+            );
+            doc.set_style(n, StyleKey::Opacity, 0.25, UNIT_POINT);
+            doc.commit(320., 480.);
+            assert_eq!(trace.images, [b"tile.png".to_vec()]);
+            doc.set_style(n, StyleKey::Opacity, 0.75, UNIT_POINT);
+            doc.commit(320., 480.);
+            doc.tick_motion_and_flush(0.);
+            doc.tick_motion_and_flush(150.);
+            assert_eq!(trace.ended, [b"opacity".to_vec()]);
+        });
+        assert_eq!(recorded.views_created, 1);
+    }
+}

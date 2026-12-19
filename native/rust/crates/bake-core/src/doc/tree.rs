@@ -159,6 +159,9 @@ impl<H: NativeHostConfig> Doc<H> {
             if let Some(pos) = (*old_parent).children.iter().position(|&c| c == child) {
                 (*old_parent).children.remove(pos);
             }
+            if old_parent != parent {
+                (*child).list_slot_binding = crate::node::ListSlotBinding::Default;
+            }
             self.detach_view(child);
             self.detach_lifted_descendants_quiet(child);
             mark_dirty(old_parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
@@ -224,9 +227,8 @@ impl<H: NativeHostConfig> Doc<H> {
             self.detach_view(c);
             self.detach_subtree(c);
         }
-        self.overlays.remove_node(node);
-        self.input.clear_node(node);
-        self.motion.remove_node(node);
+        self.clear_node_references(node);
+        (*node).list_slot_binding = crate::node::ListSlotBinding::Default;
 
         (*node).parent = std::ptr::null_mut();
         (*node).removed = true;
@@ -295,7 +297,17 @@ impl<H: NativeHostConfig> Doc<H> {
         freed
     }
 
+    unsafe fn clear_node_references(&mut self, node: *mut Node) {
+        self.overlays.remove_node(node);
+        self.input.clear_node(node);
+        self.motion.remove_node(node);
+    }
+
     unsafe fn free_node_main_thread(&mut self, node: *mut Node) {
+        // Never-mounted handles reach the release queue without a tree detach.
+        if !(*node).removed {
+            self.clear_node_references(node);
+        }
         // JS can release an unmounted parent while keeping its children alive.
         if !(*node).children.is_empty() {
             self.clear_children(node);

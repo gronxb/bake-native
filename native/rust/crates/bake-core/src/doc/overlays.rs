@@ -118,7 +118,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let was_modal = self.overlays.is_modal(node);
         if let Some(prev_focus) = self.overlays.hide(node) {
-            if !prev_focus.is_null() && !(*prev_focus).removed {
+            if self.is_connected(prev_focus) {
                 self.focus_node(prev_focus, false);
             }
         }
@@ -152,7 +152,7 @@ impl<H: NativeHostConfig> Doc<H> {
                     mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
                 }
             }
-            if !restore_focus.is_null() && !(*restore_focus).removed {
+            if self.is_connected(restore_focus) {
                 self.focus_node(restore_focus, false);
             }
         }

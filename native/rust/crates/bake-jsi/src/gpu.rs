@@ -36,6 +36,7 @@ unsafe extern "C" fn bake_gpu_run(
     size: usize,
     data: *const u8,
     len: usize,
+    doc: crate::JsiDocHandle,
     node: *mut Node,
     error: *mut u8,
     cap: usize,
@@ -48,7 +49,7 @@ unsafe extern "C" fn bake_gpu_run(
     match (*gpu).run(std::slice::from_raw_parts(json, size), bytes) {
         Ok(None) => 0,
         Ok(Some(frame)) => {
-            if node.is_null() || (*node).removed || (*node).kind != Tag::Canvas {
+            if ((*doc.ops).is_live)(doc.ctx, node) == 0 || (*node).kind != Tag::Canvas {
                 return 0;
             }
             let Some(custom) = (*node).custom.as_mut() else {

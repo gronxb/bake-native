@@ -140,12 +140,12 @@ impl<H: NativeHostConfig> Doc<H> {
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
-        let host_kind = host_values::kind(vk, (*node).control.as_ref());
+        let args = host_values::view_args(vk, (*node).control.as_ref(), (*node).custom_type_id());
         let mut recreated_view = false;
         if !(*node).is_root
             && !(*node).view.is_null()
             && ((*node).applied.view_kind.is_some_and(|prev_vk| prev_vk != vk)
-                || (self.host.legacy().is_none() && (*node).host_kind != Some(host_kind)))
+                || (self.host.legacy().is_none() && (*node).host_view_args != Some(args)))
         {
             let old_view = (*node).view;
             for &c in &(*node).children {
@@ -171,11 +171,10 @@ impl<H: NativeHostConfig> Doc<H> {
         // never for built-in Select / NativeHeader / NativeTabBar / Input / Textarea / Video / Svg
         // that merely attach a `custom_payload`.
         if !(*node).is_root && (*node).view.is_null() {
-            let custom_tid = (*node).custom_type_id();
-            let use_custom = custom_tid != 0 && vk == VIEW_KIND_CUSTOM;
+            let use_custom = args.1 != 0 && vk == VIEW_KIND_CUSTOM;
             if self.host.supports(|h| h.create_view.is_some() || (use_custom && h.create_custom_view.is_some())) {
-                (*node).view = self.host.create_node_view(vk, custom_tid, host_kind);
-                (*node).host_kind = Some(host_kind);
+                (*node).view = self.host.create_node_view(vk, args.1, args.0);
+                (*node).host_view_args = Some(args);
                 stats.host_calls += 1;
             }
             (*node).applied.view_kind = Some(vk);
@@ -192,6 +191,10 @@ impl<H: NativeHostConfig> Doc<H> {
         } else {
             my_frame
         };
+        // The host retains percentage pivots, even for CSS lengths in pixels.
+        let resized = (*node).applied.frame.is_some_and(|old| {
+            old.w != exact_frame.w || old.h != exact_frame.h
+        });
         (*node).applied.snapped_origin = my_snapped_origin;
         if !(*node).is_root {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
@@ -306,13 +309,14 @@ impl<H: NativeHostConfig> Doc<H> {
                     .as_deref()
                     .and_then(extract_background_image);
                 if (*node).applied.background_image != bg_img {
-                    if let Some(f) = self.host.callbacks().set_background_image {
+                    let hooks = self.hooks();
+                    if let Some(f) = hooks.set_background_image {
                         match &bg_img {
                             Some((url, spec)) => {
                                 let mut nul = url.clone();
                                 nul.push('\0');
                                 f(
-                                    self.host.callbacks().ctx,
+                                    hooks.ctx,
                                     view,
                                     nul.as_ptr(),
                                     url.len(),
@@ -321,7 +325,7 @@ impl<H: NativeHostConfig> Doc<H> {
                             }
                             None => {
                                 f(
-                                    self.host.callbacks().ctx,
+                                    hooks.ctx,
                                     view,
                                     b"\0".as_ptr(),
                                     0,
@@ -336,7 +340,9 @@ impl<H: NativeHostConfig> Doc<H> {
             }
 
             // Transform
-            if ((dirty & (DIRTY_TRANSFORM | DIRTY_STYLE)) != 0 || transform_resolved_post_layout)
+            if ((dirty & (DIRTY_TRANSFORM | DIRTY_STYLE)) != 0 || transform_resolved_post_layout
+                || (resized && ((*node).computed.transform_origin_px_x != 0.
+                    || (*node).computed.transform_origin_px_y != 0.)))
                 && self.apply_view_transform(node, false)
             {
                 stats.host_calls += 1;
