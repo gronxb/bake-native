@@ -745,7 +745,7 @@ fn custom_property_values_validate_unreadable_syntax_and_unsupported_functions()
         ("x { --x: calc(10px)); }", "css-value"),
         ("x { --x: [1fr; }", "css-value"),
         (r#"x { --x: "unterminated; }"#, "css-value"),
-        (r"x { --x: 10px \; }", "css-value"),
+        ("x { --x: 10px \\\n; }", "css-value"),
         (r"x { --a: 10px \", "css-value"),
         (r#"x { --x: var(--a\", unknown-fn(1)); }"#, "css-value"),
         ("x { --x: var(); }", "css-value"),

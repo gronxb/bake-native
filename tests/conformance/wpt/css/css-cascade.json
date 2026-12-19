@@ -147,6 +147,28 @@
       "tree": { "tag": "div", "classes": ["a", "back"], "key": "target" },
       "inProfile": true,
       "expect": { "color": "rgb(11, 22, 33)", "--c": "rgb(11, 22, 33)" }
+    },
+    {
+      "name": "cascade layers: dotted sublayer names resolve to same layer as nested blocks",
+      "css": "@layer a.b, a; @layer a { .t { color: rgb(0, 128, 0); } } @layer a.b { #x.t { color: rgb(255, 0, 0); } }",
+      "tree": { "tag": "div", "id": "x", "classes": ["t"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
+      "name": "nested @media inside style rule merges with outer selector",
+      "css": ".box { padding-left: 4px; @media (min-width: 400px) { padding-left: 24px; } }",
+      "viewport": [800, 600],
+      "tree": { "tag": "div", "classes": ["box"], "key": "target" },
+      "inProfile": true,
+      "expect": { "padding-left": "24px" }
+    },
+    {
+      "name": "logical border-inline-start follows RTL direction",
+      "css": ".rtl { direction: rtl; border-inline-start: 3px solid rgb(12, 34, 56); }",
+      "tree": { "tag": "div", "classes": ["rtl"], "key": "target" },
+      "inProfile": true,
+      "expect": { "border-right-width": "3px", "border-right-color": "rgb(12, 34, 56)", "border-left-width": "0px" }
     }
   ]
 }

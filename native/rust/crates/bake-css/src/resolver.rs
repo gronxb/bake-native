@@ -248,6 +248,9 @@ impl StyleResolver {
                         .and_then(|p| layer_ranks.get(&scope_path_to_sheet(p, sheet_idx)).copied())
                         .unwrap_or(UNLAYERED)
                 };
+                if !rule.selectors.iter().any(|s| !s.compounds.iter().any(|c| c.never_matches)) {
+                    continue;
+                }
                 let ri = r.rules.len();
                 let start = r.decls.len();
                 r.important_opacity |= rule.declarations.iter().any(|d| d.prop == Some(Prop::Opacity) && d.important);

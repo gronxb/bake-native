@@ -18,6 +18,7 @@ interface ParsedRgba {
 const RGBA_RE = /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/;
 const COLOR_SRGB_RE = /^color\(srgb\s+([+-]?[0-9.]+)\s+([+-]?[0-9.]+)\s+([+-]?[0-9.]+)(?:\s*\/\s*([+-]?[0-9.]+))?\)$/;
 const OKLCH_RE = /^oklch\(\s*([+-]?[0-9.]+)\s+([+-]?[0-9.]+)\s+([+-]?[0-9.]+)(?:\s*\/\s*([+-]?[0-9.]+))?\s*\)$/;
+const OKLAB_RE = /^oklab\(\s*([+-]?[0-9.]+)\s+([+-]?[0-9.]+)\s+([+-]?[0-9.]+)(?:\s*\/\s*([+-]?[0-9.]+))?\s*\)$/;
 const PX_RE = /^(-?[0-9]+(?:\.[0-9]+)?)px$/;
 const NUM_RE = /^-?[0-9]+(?:\.[0-9]+)?$/;
 
@@ -25,10 +26,7 @@ function linearToSrgb(c: number): number {
   return Math.abs(c) <= 0.0031308 ? c * 12.92 : Math.sign(c) * (1.055 * Math.abs(c) ** (1 / 2.4) - 0.055);
 }
 
-function oklchToRgba(l: number, c: number, hDeg: number, a: number): ParsedRgba {
-  const rad = (hDeg * Math.PI) / 180;
-  const oa = c * Math.cos(rad);
-  const ob = c * Math.sin(rad);
+function oklabToRgba(l: number, oa: number, ob: number, a: number): ParsedRgba {
   const l_ = l + 0.3963377774 * oa + 0.2158037573 * ob;
   const m_ = l - 0.1055613458 * oa - 0.0638541728 * ob;
   const s_ = l - 0.0894841775 * oa - 1.291485548 * ob;
@@ -44,6 +42,11 @@ function oklchToRgba(l: number, c: number, hDeg: number, a: number): ParsedRgba 
     b: Math.max(0, Math.min(1, b)) * 255,
     a,
   };
+}
+
+function oklchToRgba(l: number, c: number, hDeg: number, a: number): ParsedRgba {
+  const rad = (hDeg * Math.PI) / 180;
+  return oklabToRgba(l, c * Math.cos(rad), c * Math.sin(rad), a);
 }
 
 export function parseCssRgba(value: string): ParsedRgba | null {
@@ -69,6 +72,10 @@ export function parseCssRgba(value: string): ParsedRgba | null {
   const ok = OKLCH_RE.exec(s);
   if (ok) {
     return oklchToRgba(Number(ok[1]), Number(ok[2]), Number(ok[3]), ok[4] === undefined ? 1 : Number(ok[4]));
+  }
+  const oklab = OKLAB_RE.exec(s);
+  if (oklab) {
+    return oklabToRgba(Number(oklab[1]), Number(oklab[2]), Number(oklab[3]), oklab[4] === undefined ? 1 : Number(oklab[4]));
   }
   return null;
 }

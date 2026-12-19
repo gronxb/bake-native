@@ -104,6 +104,74 @@ pub(crate) fn restore_registered_initials(
     }
 }
 
+/// Validates a resolved custom property value against a CSS Properties & Values Level 1 `@property`
+/// `syntax` descriptor (`*`, `<color>`, `<length>`, `<percentage>`, `<length-percentage>`,
+/// `<number>`, `<integer>`, `<angle>`, `<custom-ident>`, and `|` combinators).
+pub(crate) fn matches_syntax(syntax: &str, value: &str) -> bool {
+    let syntax = text::trim(syntax);
+    let value = text::trim(value);
+    if syntax == "*" {
+        return true;
+    }
+    if value.is_empty() {
+        return false;
+    }
+    for alt in syntax.split('|') {
+        let alt = text::trim(alt);
+        if alt.is_empty() {
+            continue;
+        }
+        let ok = match alt {
+            "*" => true,
+            "<color>" => crate::colors::parse(value).is_some() || text::lower(value) == "currentcolor",
+            "<length>" => crate::lengths::parse_math_len(value).is_some_and(|e| !e.has_pct()),
+            "<percentage>" => crate::lengths::parse_math_len(value).is_some_and(|e| e.has_pct()),
+            "<length-percentage>" => crate::lengths::parse_math_len(value).is_some(),
+            "<number>" => text::parse_double(value).is_some(),
+            "<integer>" => value.parse::<i64>().is_ok(),
+            "<angle>" => {
+                let low = text::lower(value);
+                ["deg", "rad", "grad", "turn"].iter().any(|u| {
+                    low.strip_suffix(u).is_some_and(|n| text::parse_double(n).is_some())
+                })
+            }
+            "<custom-ident>" => !value.chars().any(char::is_whitespace),
+            literal if !literal.starts_with('<') => value == literal,
+            _ => true,
+        };
+        if ok {
+            return true;
+        }
+    }
+    false
+}
+
+/// Enforces `@property` syntax validation on custom properties assigned on this element:
+/// values that do not match the registered syntax fall back to their pre-own value
+/// (inherited value for `inherits: true`, or `initial-value` for `inherits: false`).
+pub(crate) fn validate_registered_customs(
+    registered: &FxHashMap<String, RegisteredProperty>,
+    fallbacks: &[(String, Option<String>)],
+    custom: &mut HashMap<String, String>,
+) {
+    for (name, fallback) in fallbacks {
+        let Some(prop) = registered.get(name) else { continue };
+        let invalid = custom
+            .get(name)
+            .is_some_and(|val| !matches_syntax(&prop.syntax, val));
+        if invalid {
+            match fallback {
+                Some(fb) => {
+                    custom.insert(name.clone(), fb.clone());
+                }
+                None => {
+                    custom.remove(name);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,5 +207,20 @@ mod tests {
         let mut child_map = HashMap::from([("--box-c".to_owned(), "rgb(255, 0, 0)".to_owned())]);
         prepare_inherited_customs(&reg, &mut child_map);
         assert_eq!(child_map.get("--box-c").map(String::as_str), Some("rgb(1, 2, 3)"));
+    }
+
+    #[test]
+    fn matches_syntax_validates_typed_custom_properties() {
+        assert!(matches_syntax("<length>", "16px"));
+        assert!(!matches_syntax("<length>", "50%"));
+        assert!(!matches_syntax("<length>", "not-a-length"));
+        assert!(matches_syntax("<length-percentage>", "50%"));
+        assert!(matches_syntax("<color>", "rgb(10, 20, 30)"));
+        assert!(!matches_syntax("<color>", "12px"));
+        assert!(matches_syntax("<number>", "1.5"));
+        assert!(!matches_syntax("<integer>", "1.5"));
+        assert!(matches_syntax("<integer>", "-4"));
+        assert!(matches_syntax("<angle>", "45deg"));
+        assert!(matches_syntax("<length> | auto", "auto"));
     }
 }

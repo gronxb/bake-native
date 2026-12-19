@@ -76,6 +76,21 @@
       "tree": { "tag": "div", "classes": ["a"], "key": "target" },
       "inProfile": true,
       "expect": { "padding-top": "44px" }
+    },
+    {
+      "name": "vmin and vmax resolve against viewport min/max dimensions",
+      "css": ".a { width: 10vmin; height: 10vmax; }",
+      "viewport": [800, 600],
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "width": "60px", "height": "80px" }
+    },
+    {
+      "name": "calc() with nested min/max and division preserves floating precision",
+      "css": ".a { width: calc(max(10px, 20px) + min(30px, 12px) / 2); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "width": "26px" }
     }
   ]
 }

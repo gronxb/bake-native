@@ -91,6 +91,20 @@
       },
       "inProfile": true,
       "expect": { "color": "rgb(30, 60, 90)" }
+    },
+    {
+      "name": "@property type-checks assigned value and falls back to inherited/initial on mismatch",
+      "css": "@property --size { syntax: \"<length>\"; inherits: false; initial-value: 14px; } .a { --size: not-a-length; width: var(--size); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": false,
+      "expect": { "width": "14px" }
+    },
+    {
+      "name": "var() fallback containing commas preserves entire fallback value",
+      "css": ".a { color: var(--unset, rgb(12, 34, 56)); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(12, 34, 56)" }
     }
   ]
 }
