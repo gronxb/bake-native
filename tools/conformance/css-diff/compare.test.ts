@@ -7,6 +7,7 @@ import {
   parseChromiumXfailManifest,
   renderDomTreeToHtml,
 } from './compare.ts';
+import { auditLayoutDiff, compareLayoutCase, layoutRectsMatch } from './layout.ts';
 
 describe('css-diff pure comparator & manifest audit', () => {
   test('cssValuesMatch tolerates 1/255 color rounding and 0.05px length rounding', () => {
@@ -99,5 +100,36 @@ describe('css-diff pure comparator & manifest audit', () => {
     expect(a).toEqual(b);
     const ids = new Set(a.map((c) => c.id));
     expect(ids.size).toBe(a.length);
+  });
+
+  test('layoutRectsMatch and auditLayoutDiff enforce tolerance, hidden null, and zero-stale xfails', () => {
+    expect(layoutRectsMatch(null, null)).toBe(true);
+    expect(layoutRectsMatch([0, 0, 100, 40], null)).toBe(false);
+    expect(layoutRectsMatch([10.4, 20, 99.6, 40], [10, 20, 100, 40], 1)).toBe(true);
+    expect(layoutRectsMatch([11.5, 20, 100, 40], [10, 20, 100, 40], 1)).toBe(false);
+
+    const outcome = compareLayoutCase(
+      {
+        id: 'layout/sample',
+        css: '',
+        viewport: [400, 300],
+        tree: { tag: 'div', key: 'a' },
+        expect: { a: [0, 0, 50, 20], gone: null },
+      },
+      { a: [0, 0, 50, 20], gone: null },
+      { a: [0, 0, 50.5, 20], gone: null },
+    );
+    expect(outcome.passed).toBe(true);
+
+    const audit = auditLayoutDiff(
+      [
+        outcome,
+        { id: 'layout/broken', passed: false, diffs: [{ key: 'a', chromium: [0, 0, 50, 20], bakeCore: [0, 0, 10, 20] }] },
+      ],
+      [{ id: 'layout/sample', phase: '4', reason: 'stale' }],
+    );
+    expect(audit.ok).toBe(false);
+    expect(audit.staleXfails.map((x) => x.id)).toEqual(['layout/sample']);
+    expect(audit.unexpectedFailures.map((f) => f.id)).toEqual(['layout/broken']);
   });
 });

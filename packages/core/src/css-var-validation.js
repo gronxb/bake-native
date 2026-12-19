@@ -11,7 +11,6 @@ const SAFE_AREA_ENVS = new Set([
 
 const WIDE_KEYWORDS = new Set(['initial', 'inherit', 'unset', 'revert', 'revert-layer']);
 
-const COLOR4_UNSUPPORTED = new Set(['oklch', 'oklab', 'lab', 'lch']);
 const FILTER_UNSUPPORTED = new Set(['sepia', 'invert', 'hue-rotate']);
 
 const SUPPORTED_CSS_FUNCTIONS = new Set([
@@ -28,6 +27,10 @@ const SUPPORTED_CSS_FUNCTIONS = new Set([
   'hsl',
   'hsla',
   'hwb',
+  'oklch',
+  'oklab',
+  'lab',
+  'lch',
   'light-dark',
   'color',
   'color-mix',
@@ -163,27 +166,6 @@ function splitTopLevelCommas(s) {
   return parts;
 }
 
-function parseMixOperand(raw) {
-  const words = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length < 1 || words.length > 2) return null;
-  const parsePct = (tok) => {
-    if (!tok.endsWith('%')) return null;
-    const n = Number(tok.slice(0, -1));
-    return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
-  };
-  const isKw = (tok) => tok === 'currentcolor' || tok === 'transparent';
-  if (words.length === 1) return isKw(words[0]) ? { kw: words[0], pct: null } : null;
-  if (isKw(words[0])) {
-    const pct = parsePct(words[1]);
-    return pct === null ? null : { kw: words[0], pct };
-  }
-  if (isKw(words[1])) {
-    const pct = parsePct(words[0]);
-    return pct === null ? null : { kw: words[1], pct };
-  }
-  return null;
-}
-
 function isSupportedColorMix(args) {
   const parts = splitTopLevelCommas(args);
   if (parts.length !== 3) return false;
@@ -195,12 +177,7 @@ function isSupportedColorMix(args) {
     : POLAR_MIX_SPACES.has(space) &&
       (method.length === 2 || (method.length === 4 && HUE_MODES.has(method[2]) && method[3] === 'hue'));
   if (!validMethod) return false;
-  const op1 = parseMixOperand(parts[1]);
-  const op2 = parseMixOperand(parts[2]);
-  if (!op1 || !op2 || op1.kw === op2.kw) return false;
-  const p1 = op1.pct ?? (op2.pct !== null ? 100 - op2.pct : 50);
-  const p2 = op2.pct ?? (op1.pct !== null ? 100 - op1.pct : 50);
-  return p1 + p2 > 0;
+  return parts[1].trim().length > 0 && parts[2].trim().length > 0;
 }
 
 function findBadUnit(raw) {
@@ -354,24 +331,21 @@ function checkOneFunction(fn, args, allowUrl) {
     if (parts.length > 1) return checkFunctions(parts.slice(1).join(','), allowUrl);
     return null;
   }
-  if (COLOR4_UNSUPPORTED.has(fn)) {
-    return `\`${fn}()\` is not parsed at runtime in inline styles; use hex, rgb(), or hsl()`;
-  }
   if (FILTER_UNSUPPORTED.has(fn)) {
     return `\`${fn}()\` is not supported on native targets`;
   }
   if (fn === 'color-mix') {
     const lowerArgs = args.toLowerCase();
     if (!lowerArgs.includes('var(') && !isSupportedColorMix(args)) {
-      return '`color-mix()` is only supported at runtime for `currentcolor` mixed with `transparent`';
+      return 'invalid or unsupported `color-mix()` interpolation syntax';
     }
     return checkFunctions(args, allowUrl);
   }
   if (fn === 'color') {
     const lowerArgs = args.trim().toLowerCase();
     const space = lowerArgs.split(/\s+/)[0] ?? '';
-    if (space !== 'srgb' && !lowerArgs.includes('var(')) {
-      return `\`color(${space || '...'})\` is not supported on native targets; use sRGB hex, rgb(), or hsl()`;
+    if (space !== 'srgb' && space !== 'srgb-linear' && !lowerArgs.includes('var(')) {
+      return `\`color(${space || '...'})\` is not supported on native targets; use sRGB hex, rgb(), hsl(), or oklch()`;
     }
     return checkFunctions(args, allowUrl);
   }

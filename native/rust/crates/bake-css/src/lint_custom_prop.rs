@@ -8,8 +8,8 @@
 //! - Unbalanced parentheses/brackets, stray braces `{`/`}`, unterminated strings, or stray `;`
 //! - Unsupported `env(...)` variables (anything outside `safe-area-inset-*`)
 //! - Invalid `var(...)` syntax (`var()`, `var(not-custom)`)
-//! - Unlowered CSS Color 4/5 functions (`oklch()`, `oklab()`, `lab()`, `lch()`, non-transparent
-//!   `color-mix()`, unsupported `color(<space> ...)`) and unknown CSS functions
+//! - Invalid CSS Color 4/5 functions (`oklch()`, `oklab()`, `lab()`, `lch()`, `color-mix()`,
+//!   unsupported `color(<space> ...)`) and unknown CSS functions
 //! - When the custom property is not statically referenced by any `var(--name)` in the linted
 //!   sources: `color(display-p3 ...)`, unsupported length units (`ch`, `lh`, `cqw`, ...), and
 //!   unsupported filter functions (`sepia()`, `invert()`, `hue-rotate()`).
@@ -67,14 +67,36 @@ pub(crate) fn blank_comments(b: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Adds the `--name: value` declarations of `css` to `vars`.
+/// Adds the `--name: value` declarations (and `@property --name { initial-value: ... }`) of `css` to `vars`.
 pub fn collect_vars(css: &str, vars: &mut Vars) {
     let b = blank_comments(css.as_bytes());
     let s = text::decode(&b);
     let bytes = s.as_bytes();
     let mut i = 0;
     while i + 2 < bytes.len() {
-        let boundary = i == 0 || matches!(bytes[i - 1], b'{' | b';' | b' ' | b'\n' | b'\t' | b'\r');
+        let boundary = i == 0 || matches!(bytes[i - 1], b'{' | b';' | b' ' | b'\n' | b'\t' | b'\r' | b'}');
+        if boundary && bytes[i] == b'@' && s[i..].len() >= 9 && s[i..i + 9].eq_ignore_ascii_case("@property") {
+            let after = i + 9;
+            if after < bytes.len() && text::is_ws(bytes[after]) {
+                if let Some(open) = s[after..].find('{').map(|o| after + o) {
+                    let close = crate::syntax::matching_brace(bytes, open, bytes.len());
+                    if close < bytes.len() {
+                        let prelude = &s[after..open];
+                        let body = &s[open + 1..close];
+                        if let Some(reg) = crate::registered_props::parse_property_rule(prelude, body)
+                            && let Some(init) = reg.initial_value
+                        {
+                            let list = vars.entry(reg.name).or_default();
+                            if !list.contains(&init) {
+                                list.push(init);
+                            }
+                        }
+                        i = close + 1;
+                        continue;
+                    }
+                }
+            }
+        }
         if boundary && bytes[i] == b'-' && bytes[i + 1] == b'-' {
             let mut j = i + 2;
             while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'-' || bytes[j] == b'_') {
@@ -153,8 +175,8 @@ const SUPPORTED_FUNCTIONS: &[&str] = &[
     "var", "env", "attr",
     // Math
     "calc", "-webkit-calc", "min", "max", "clamp",
-    // Colors (color-mix and color are validated further below)
-    "rgb", "rgba", "hsl", "hsla", "hwb", "light-dark", "color", "color-mix",
+    // Colors (oklch/oklab/lab/lch/color-mix/color are validated further below)
+    "rgb", "rgba", "hsl", "hsla", "hwb", "oklch", "oklab", "lab", "lch", "light-dark", "color", "color-mix",
     // Images & gradients
     "url", "linear-gradient", "radial-gradient", "conic-gradient",
     // Transforms
@@ -523,12 +545,19 @@ fn check_one_function(
             None
         }
         "url" => None,
-        "oklch" | "oklab" | "lab" | "lch" => Some(("css-value", decl())),
+        "oklch" | "oklab" | "lab" | "lch" => {
+            let lower_args = text::lower(args);
+            if !lower_args.contains("var(") {
+                let expr = format!("{fn_name}({args})");
+                if crate::colors::parse_color(&expr, crate::types::ColorScheme::Light).is_none() {
+                    return Some(("css-value", decl()));
+                }
+            }
+            check_functions(prop_name, args, raw_value, is_referenced)
+        }
         "color-mix" => {
             let lower_args = text::lower(args);
-            if !lower_args.contains("var(")
-                && crate::colors_mix::parse_currentcolor_transparent_mix(&lower_args).is_none()
-            {
+            if !lower_args.contains("var(") && crate::colors_modern::parse_color_mix(args).is_none() {
                 return Some(("css-value", decl()));
             }
             check_functions(prop_name, args, raw_value, is_referenced)
@@ -542,7 +571,7 @@ fn check_one_function(
                 }
                 return None;
             }
-            if space != "srgb" && !lower_args.contains("var(") {
+            if !matches!(space, "srgb" | "srgb-linear") && !lower_args.contains("var(") {
                 return Some(("css-value", decl()));
             }
             check_functions(prop_name, args, raw_value, is_referenced)
@@ -633,8 +662,12 @@ mod tests {
             "var(--_2ch)",
             "url(data:image/svg+xml;base64,PHN2Zz4=)",
             "calc(var(--radius) * 0.6)",
+            "oklch(0.6 0.2 250)",
+            "oklab(0.6 0.1 -0.1)",
             "color-mix(in oklab, currentcolor 50%, transparent)",
+            "color-mix(in srgb, red, blue)",
             "color(srgb 1 0 0 / 50%)",
+            "color(srgb-linear 0.5 0.5 0.5)",
             r#""a; b { c } (unbalanced""#,
             "",
             "initial",
@@ -642,12 +675,12 @@ mod tests {
             assert_eq!(check("--ok", ok, false), None, "{ok}");
         }
         for bad in [
-            "oklch(0.6 0.2 250)",
-            "color-mix(in srgb, red, blue)",
+            "oklch(bogus)",
+            "color-mix(in bogus, red, blue)",
             "color(rec2020 1 0 0)",
             "unknown-fn(1)",
-            r#"(\") oklch(0.6 0.2 250)"#,
-            r#"var(--a\", oklch(0.6 0.2 250))"#,
+            r#"(\") unknown-fn(1)"#,
+            r#"var(--a\", unknown-fn(1))"#,
             "rgb(1, 2",
             "[1fr",
             "{bad}",

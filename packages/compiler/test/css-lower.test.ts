@@ -48,7 +48,7 @@ describe('css/lower', () => {
     assert.equal(withoutSourceMarks(css), '.box { color: red; }');
   });
 
-  test('lowers oklch colors, @supports, @property, color-mix tokens, @layer, and escaped quotes', () => {
+  test('preserves native @layer, @property, oklch, and color-mix while wrapping baseline, folding @supports, and normalizing escaped quotes', () => {
     const css = [
       markSource('baseline.css', '.ctrl { color: black; }'),
       markSource(
@@ -73,9 +73,15 @@ describe('css/lower', () => {
     });
     assert.equal(res.lowered, true);
     assert.equal(res.layers, true);
-    assert.doesNotMatch(res.css, /@layer\b|@property\b|oklch\(|color-mix\(/);
-    assert.match(res.css, /--bake-mix-1:/);
-    assert.match(res.css, /--tw-ring:\s*rgb\(255, 255, 255\)/);
+    // Native engine features stay standard CSS (no :not(#_...) or --bake-mix-N hacks).
+    assert.match(res.css, /^@layer bake-controls;/);
+    assert.match(res.css, /@layer bake-controls \{\s*\.ctrl \{ color: black; \}\s*\}/);
+    assert.match(res.css, /@layer base, utilities;/);
+    assert.match(res.css, /@property --tw-ring/);
+    assert.match(res.css, /oklch\(0\.6 0\.2 250\)/);
+    assert.match(res.css, /color-mix\(in oklab, var\(--primary\) 50%, transparent\)/);
+    assert.doesNotMatch(res.css, /:not\(#_/);
+    assert.doesNotMatch(res.css, /--bake-mix-/);
     assert.match(res.css, /\.flex-ok/);
     assert.doesNotMatch(res.css, /\.flex-no/);
     assert.match(res.css, /@supports not \(-bake-native: true\)/);
@@ -127,17 +133,17 @@ describe('css/lower', () => {
     assert.equal(settleBaselineLayer(p, withAuthorLayer), withAuthorLayer);
   });
 
-  test('handles wildcard webOnly, property:value entries, nested :is/:not stripping, token cycles, and source locations', () => {
+  test('handles wildcard webOnly, property:value entries, nested :is/:not stripping, and source locations inside @layer', () => {
     const css = [
       markSource(
         'theme.css',
         `
-:root { --a: var(--b); --b: var(--a); --ok: #ff0000; --alias: var(--ok); }
+:root { --ok: #ff0000; --alias: var(--ok); }
 .dark { --ok: #0000ff; }
 @layer { .anon { color: color-mix(in srgb, var(--alias) 50%, white); background-color: color-mix(in srgb, var(--ok) 50%, white); } }
 @layer outer.inner {
   .item { color: red; font-size: 12px !important; }
-  .bad-mix { color: color-mix(in srgb, var(--a) 50%, white); }
+  .bad-mix { color: color-mix(in bogus, var(--ok) 50%, white); }
   :is(.group:hover-custom) > .child { display: flex; cursor: grab; opacity: 1; }
 }
 `,
@@ -163,13 +169,13 @@ describe('css/lower', () => {
             kind: 'd',
             message: 'cursor',
           });
-        if (line.includes('color-mix('))
+        if (line.includes('color-mix(in bogus'))
           findings.push({
             line: idx + 1,
-            column: line.indexOf('color-mix(') + 1,
+            column: line.indexOf('color-mix(in bogus') + 1,
             id: 'c',
             kind: 'v',
-            message: 'cyclic mix',
+            message: 'invalid mix',
           });
       });
       return findings;
@@ -181,14 +187,14 @@ describe('css/lower', () => {
     });
     assert.equal(res.lowered, true);
     assert.equal(res.layers, true);
-    // Alias token --alias derives --bake-mix-1 in :root; multi-rule token --ok derives --bake-mix-2 in both :root and .dark.
-    assert.equal(res.css.match(/--bake-mix-1:/g)?.length, 1);
-    assert.equal(res.css.match(/--bake-mix-2:/g)?.length, 2);
-    // Split rule for !important gets reversed layer rank specificity.
+    // Native @layer blocks and valid color-mix() stay untouched without synthetic --bake-mix-N vars.
+    assert.match(res.css, /@layer outer\.inner/);
+    assert.doesNotMatch(res.css, /:not\(#_/);
+    assert.doesNotMatch(res.css, /--bake-mix-/);
     assert.match(res.css, /font-size:\s*12px !important/);
     // Wildcard pseudo inside :is(...) dropped cleanly.
     assert.doesNotMatch(res.css, /:hover-custom/);
-    // Cyclic color-mix could not be derived and retains accurate file/selector source location.
+    // Unresolved lint finding retains accurate file/selector source location.
     assert.equal(res.findings?.length, 1);
     assert.equal(res.findings?.[0].file, 'theme.css');
     assert.equal(res.findings?.[0].selector, '.bad-mix');
