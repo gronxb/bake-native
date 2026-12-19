@@ -447,7 +447,7 @@ impl Doc {
                         total_w += *lead_space_w + *edge_l + *ml + *w + *mr + *edge_r;
                         let parent_box = ensure_ancestors(ancestors);
                         let ab = *baseline;
-                        let bl = (*mt + *h + *mb - *baseline).max(0.0);
+                        let bl = *mt + *h + *mb - *baseline;
                         chunk_vspecs.push(IfcChunkVSpec {
                             parent_box,
                             va: *va,

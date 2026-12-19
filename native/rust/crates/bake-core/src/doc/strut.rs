@@ -165,7 +165,7 @@ impl Doc {
             let (base_up, base_down) = self.inline_item_line_extents(c)?;
             let (item_up, item_down) = if va == bake_css::CssVerticalAlign::Baseline {
                 (base_up, base_down)
-            } else {
+            } else if is_uncontrolled_atomic_inline(cn) {
                 let mt = dim_px_or_zero(cn.computed.margin_top);
                 let mb = dim_px_or_zero(cn.computed.margin_bottom);
                 let total_h = base_up + base_down;
@@ -185,6 +185,20 @@ impl Doc {
                 );
                 let shifted_up = shifted_border + mt;
                 (shifted_up, total_h - shifted_up)
+            } else {
+                // Non-atomic `display: inline` child: vertical margins do not apply (CSS 2.2 §8.3).
+                let own_lh = self.line_font(c).map_or(cn.computed.inherited.line_height, |(_, l)| l);
+                let delta = crate::layout::vertical_align::vertical_align_delta(
+                    va,
+                    va_len,
+                    base_up,
+                    base_down,
+                    own_lh,
+                    parent_fs,
+                    (sm.ascent, sm.descent),
+                    self.dpr,
+                );
+                (base_up - delta, base_down + delta)
             };
             up = up.max(item_up);
             down = down.max(item_down);

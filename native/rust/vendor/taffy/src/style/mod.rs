@@ -1692,7 +1692,7 @@ mod tests {
             item_is_replaced: false,
             item_is_compressible_replaced: false,
             bake_inline: false,
-        bake_unclamped_baseline: false,
+            bake_unclamped_baseline: false,
             box_sizing: Default::default(),
             #[cfg(feature = "float_layout")]
             float: Default::default(),

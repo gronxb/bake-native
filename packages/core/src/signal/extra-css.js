@@ -158,8 +158,13 @@ export function encodeExtraInlineCssWithDeps(style, deps) {
       continue;
     }
     if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k)) {
-      if (k === 'verticalAlign' && typeof v === 'number') {
-        if (Number.isFinite(v)) extraCss += `vertical-align:${v === 0 ? '0' : `${v}px`};`;
+      if (k === 'verticalAlign') {
+        if (typeof v === 'number') {
+          if (Number.isFinite(v)) extraCss += `vertical-align:${v === 0 ? '0' : `${v}px`};`;
+        } else if (typeof v === 'string') {
+          const trimmed = v.trim();
+          if (trimmed) extraCss += `vertical-align:${trimmed};`;
+        }
       } else if (!k.startsWith('--') || checkRuntimeCssVar(k, v)) {
         extraCss += `${toCssPropName(k)}:${v};`;
       }

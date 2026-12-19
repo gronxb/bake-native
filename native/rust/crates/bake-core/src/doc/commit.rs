@@ -726,6 +726,8 @@ impl Doc {
             if (*node).line_box {
                 computed_for_layout.padding_top = Dim::Point(0.0);
                 computed_for_layout.padding_bottom = Dim::Point(0.0);
+                computed_for_layout.margin_top = Dim::Point(0.0);
+                computed_for_layout.margin_bottom = Dim::Point(0.0);
                 computed_for_layout.border_width_top = 0.0;
                 computed_for_layout.border_width_bottom = 0.0;
             }

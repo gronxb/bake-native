@@ -7,12 +7,12 @@ use super::inline::{
     atomic_inline_label, flex_text_offset, inline_role, is_block_container_for_inline,
     is_inline_level_child, text_first_baseline, InlineRole,
 };
-use super::vertical_align::vertical_align_baseline_shift;
+use super::vertical_align::{vertical_align_baseline_shift, vertical_align_delta};
 use crate::doc::{HostCallbacks, StyledFontMetricsFn};
 use crate::node::Node;
 use crate::tags::{
-    Tag, DISPLAY_CONTENTS, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, VIEW_KIND_SCROLL,
-    VIEW_KIND_TEXT, VIEW_KIND_VIEW,
+    Tag, DISPLAY_CONTENTS, DISPLAY_INLINE, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX,
+    VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
 };
 
 /// Width constraint passed to the text measure callback so `MinContent` measures
@@ -461,20 +461,59 @@ pub(super) fn apply_node_vertical_align(
                     .query_node_font_metrics(env.styled_font_metrics, layout_parent)
             }
             .map(|pm| (pm.ascent, pm.descent));
-            let own_line_h = unsafe { env.host.query_line_font(env.styled_font_metrics, node_ptr) }
-                .map_or(node_ref.computed.inherited.line_height, |(_, lh)| lh);
-            let shifted = vertical_align_baseline_shift(
-                va,
-                va_length,
-                base_b,
-                out.size.height,
-                mt,
-                mb,
-                own_line_h,
-                p_inh.font_size,
-                p_metrics,
-                env.dpr,
-            );
+            let shifted = if node_ref.computed.display == DISPLAY_INLINE && !is_replaced {
+                // Non-atomic `display: inline` box (leaf text or inline container): CSS 2.2 §10.8.1
+                // aligns by the element's own font line-box bounds (ignoring vertical margins and
+                // children's bounding height), matching `inline_ifc` line-box alignment.
+                let own_font = unsafe { env.host.query_line_font(env.styled_font_metrics, node_ptr) };
+                let (own_above, own_below, own_lh) = match own_font {
+                    Some((m, lh)) => {
+                        let ab = m.baseline_in(lh, env.dpr);
+                        (ab, lh - ab, lh)
+                    }
+                    None => {
+                        let lh = if node_ref.computed.inherited.line_height > 0.0 {
+                            node_ref.computed.inherited.line_height
+                        } else {
+                            out.size.height
+                        };
+                        (base_b, lh - base_b, lh)
+                    }
+                };
+                if matches!(va, CssVerticalAlign::TextTop | CssVerticalAlign::TextBottom)
+                    && p_metrics.is_none()
+                {
+                    base_b
+                } else {
+                    let delta = vertical_align_delta(
+                        va,
+                        va_length,
+                        own_above,
+                        own_below,
+                        own_lh,
+                        p_inh.font_size,
+                        p_metrics.unwrap_or((0.0, 0.0)),
+                        env.dpr,
+                    );
+                    base_b - delta
+                }
+            } else {
+                let own_line_h =
+                    unsafe { env.host.query_line_font(env.styled_font_metrics, node_ptr) }
+                        .map_or(node_ref.computed.inherited.line_height, |(_, lh)| lh);
+                vertical_align_baseline_shift(
+                    va,
+                    va_length,
+                    base_b,
+                    out.size.height,
+                    mt,
+                    mb,
+                    own_line_h,
+                    p_inh.font_size,
+                    p_metrics,
+                    env.dpr,
+                )
+            };
             out.baselines.first = Some(shifted);
         }
     }

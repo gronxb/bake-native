@@ -191,6 +191,10 @@ describe('extra-css', () => {
     expect(encodeExtraInlineCss({ verticalAlign: 4 })).toBe('vertical-align:4px;');
     expect(encodeExtraInlineCss({ verticalAlign: 0 })).toBe('vertical-align:0;');
     expect(encodeExtraInlineCss({ verticalAlign: Number.NaN })).toBe('');
+    expect(encodeExtraInlineCss({ verticalAlign: Number.POSITIVE_INFINITY })).toBe('');
+    expect(encodeExtraInlineCss({ verticalAlign: true })).toBe('');
+    expect(encodeExtraInlineCss({ verticalAlign: {} })).toBe('');
+    expect(encodeExtraInlineCss({ verticalAlign: '   ' })).toBe('');
     expect(encodeExtraInlineCss('vertical-align: middle; display: inline-block;')).toBe('vertical-align:middle;');
   });
 });

@@ -70,6 +70,16 @@ const isOneToTwo = (pred) => isMulti(2, pred);
 const isOneToFour = (pred) => isMulti(4, pred);
 
 const UNSUPPORTED_BORDER_STYLES = new Set(['dashed', 'dotted', 'double', 'groove', 'ridge', 'inset', 'outset']);
+const VERTICAL_ALIGN_KEYWORDS = new Set([
+  'baseline',
+  'sub',
+  'super',
+  'text-top',
+  'text-bottom',
+  'middle',
+  'top',
+  'bottom',
+]);
 const NON_COLOR_BORDER_KEYWORDS = new Set([
   'none',
   'hidden',
@@ -221,6 +231,7 @@ const INLINE_STYLE_RULES = {
     const s = v.trim().toLowerCase();
     return s === 'normal' || (CSS_NONNEG_NUMBER.test(s) && Number.isFinite(Number(s))) || CSS_NONNEG_LENGTH.test(s);
   },
+  verticalAlign: (v) => isLength(v) || (typeof v === 'string' && VERTICAL_ALIGN_KEYWORDS.has(v.trim().toLowerCase())),
   color: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),
   backgroundColor: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),
   borderColor: (v) => typeof v === 'string' && CSS_COLOR.test(v.trim()),

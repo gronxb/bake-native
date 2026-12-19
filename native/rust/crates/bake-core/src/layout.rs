@@ -533,9 +533,10 @@ impl LayoutEngine for TaffyLayout {
                             | bake_css::CssVerticalAlign::Top
                             | bake_css::CssVerticalAlign::Bottom
                     );
-                    let clipped_iblk = style.display == DISPLAY_INLINE_BLOCK
+                    let clipped_iblk_or_replaced = (style.display == DISPLAY_INLINE_BLOCK
+                        || unsafe { is_inline_replaced(&*node_ptr) })
                         && (style.overflow_x != 0 || style.overflow_y != 0);
-                    if has_shifted_va || clipped_iblk {
+                    if has_shifted_va || clipped_iblk_or_replaced {
                         ts.bake_unclamped_baseline = true;
                     }
                 }
