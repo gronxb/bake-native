@@ -1,0 +1,248 @@
+//! [`BakeCssBackend`]: adapts BakeNative's built-in `bake-css` engine to [`CssBackend`].
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use bake_css::{
+    ComputedStyle as CssComputed, CssElement, ElementState, InvalidationIndex, MediaEnvironment,
+    PseudoElement, Rgba, SafeAreaInsets, StyleResolver, StyleSheet,
+};
+use roxmltree::Node as XmlNode;
+
+use super::backend::{CssBackend, CssBackendResolver, CssSvgSession};
+use super::element::NodeCssHandle;
+use crate::node::Node;
+
+/// Built-in zero-dependency `bake-css` backend.
+pub struct BakeCssBackend;
+
+impl CssBackend for BakeCssBackend {
+    type Sheet = StyleSheet;
+    type Resolver = StyleResolver;
+    const NAME: &'static str = "bake-css";
+
+    fn parse_sheet(css: &str) -> Self::Sheet {
+        StyleSheet::new(css)
+    }
+
+    fn build_resolver(sheets: &[&Self::Sheet], env: MediaEnvironment) -> Self::Resolver {
+        StyleResolver::new(sheets, env)
+    }
+}
+
+impl CssBackendResolver for StyleResolver {
+    type SvgSession<'a> = BakeCssSvgSession<'a>;
+
+    fn html_style(&self) -> &CssComputed {
+        StyleResolver::html_style(self)
+    }
+
+    fn body_style(&self) -> &CssComputed {
+        StyleResolver::body_style(self)
+    }
+
+    fn root_style(&self) -> &CssComputed {
+        StyleResolver::root_style(self)
+    }
+
+    fn canvas_background(&self) -> Rgba {
+        StyleResolver::canvas_background(self)
+    }
+
+    fn reads_safe_area(&self) -> bool {
+        StyleResolver::reads_safe_area(self)
+    }
+
+    fn set_safe_area(&mut self, insets: SafeAreaInsets) {
+        self.environment.safe_area = insets;
+    }
+
+    fn has_container_queries(&self) -> bool {
+        StyleResolver::has_container_queries(self)
+    }
+
+    fn invalidation(&self) -> &InvalidationIndex {
+        StyleResolver::invalidation(self)
+    }
+
+    fn has_pseudo_rules(&self) -> bool {
+        StyleResolver::has_pseudo_rules(self)
+    }
+
+    fn has_pseudo_rules_for(&self, pe: PseudoElement) -> bool {
+        StyleResolver::has_pseudo_rules_for(self, pe)
+    }
+
+    fn resolve_node_shared(
+        &self,
+        node: *const Node,
+        parent: &Arc<CssComputed>,
+    ) -> (Arc<CssComputed>, bool) {
+        let handle = NodeCssHandle(node);
+        StyleResolver::resolve_shared(self, &handle, parent)
+    }
+
+    fn resolve_node_style_attribute(
+        &self,
+        node: *const Node,
+        style_attr: &str,
+        parent: Option<&CssComputed>,
+    ) -> CssComputed {
+        let handle = NodeCssHandle(node);
+        StyleResolver::resolve_style_attribute(self, &handle, style_attr, parent)
+    }
+
+    fn resolve_pseudo(
+        &self,
+        node: *const Node,
+        pe: PseudoElement,
+        base_style: &CssComputed,
+    ) -> Option<CssComputed> {
+        let handle = NodeCssHandle(node);
+        StyleResolver::resolve_pseudo(self, &handle, pe, base_style)
+    }
+
+    fn begin_svg_session<'a>(
+        &'a self,
+        _svg_root_id: usize,
+        host_svg: Option<NodeCssHandle>,
+    ) -> Self::SvgSession<'a> {
+        BakeCssSvgSession { resolver: self, host_svg }
+    }
+}
+
+pub struct BakeCssSvgSession<'a> {
+    resolver: &'a StyleResolver,
+    host_svg: Option<NodeCssHandle>,
+}
+
+impl CssSvgSession for BakeCssSvgSession<'_> {
+    fn resolve_root_inline(
+        &mut self,
+        svg: XmlNode<'_, '_>,
+        combined_inline: &str,
+        parent: &CssComputed,
+    ) -> CssComputed {
+        let part = match self.host_svg {
+            Some(h) => Part::Host(h),
+            None => Part::xml(svg, None),
+        };
+        self.resolver.resolve_style_attribute(&part, combined_inline, Some(parent))
+    }
+
+    fn resolve_descendant(
+        &mut self,
+        node: XmlNode<'_, '_>,
+        parent: &Arc<CssComputed>,
+    ) -> Arc<CssComputed> {
+        let part = Part::xml(node, self.host_svg);
+        if let Some(inline) = node.attribute("style") {
+            Arc::new(self.resolver.resolve_style_attribute(&part, inline, Some(parent)))
+        } else {
+            self.resolver.resolve_shared(&part, parent).0
+        }
+    }
+}
+
+#[derive(Clone)]
+enum Part<'a, 'input> {
+    Xml {
+        node: XmlNode<'a, 'input>,
+        classes: Vec<String>,
+        host_svg: Option<NodeCssHandle>,
+    },
+    Host(NodeCssHandle),
+}
+
+impl<'a, 'input> Part<'a, 'input> {
+    fn xml(node: XmlNode<'a, 'input>, host_svg: Option<NodeCssHandle>) -> Self {
+        let classes = node
+            .attribute("class")
+            .unwrap_or("")
+            .split_ascii_whitespace()
+            .map(str::to_owned)
+            .collect();
+        Self::Xml { node, classes, host_svg }
+    }
+}
+
+impl CssElement for Part<'_, '_> {
+    fn tag(&self) -> &str {
+        match self {
+            Self::Xml { node, .. } => node.tag_name().name(),
+            Self::Host(h) => h.tag(),
+        }
+    }
+
+    fn classes(&self) -> &[String] {
+        match self {
+            Self::Xml { classes, .. } => classes,
+            Self::Host(h) => h.classes(),
+        }
+    }
+
+    fn id(&self) -> Option<&str> {
+        match self {
+            Self::Xml { node, .. } => node.attribute("id"),
+            Self::Host(h) => h.id(),
+        }
+    }
+
+    fn attribute(&self, name: &str) -> Option<Cow<'_, str>> {
+        match self {
+            Self::Xml { node, .. } => node.attribute(name).map(Cow::Borrowed),
+            Self::Host(h) => h.attribute(name),
+        }
+    }
+
+    fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Xml { node, host_svg, .. } => match node.parent_element() {
+                // Hand off at the root `<svg>` element to the live DOM `NodeCssHandle` so
+                // descendant selectors like `.parent .icon-blue`, `svg.active path`, and
+                // `:hover` / `@container` queries match against the real document tree.
+                Some(parent) if parent.parent_element().is_none() => {
+                    host_svg.map(Self::Host).or_else(|| Some(Self::xml(parent, *host_svg)))
+                }
+                Some(parent) => Some(Self::xml(parent, *host_svg)),
+                None => host_svg.and_then(|h| h.parent()).map(Self::Host),
+            },
+            Self::Host(h) => h.parent().map(Self::Host),
+        }
+    }
+
+    fn previous_sibling(&self) -> Option<Self> {
+        match self {
+            Self::Xml { node, host_svg, .. } => node.prev_sibling_element().map(|n| Self::xml(n, *host_svg)),
+            Self::Host(h) => h.previous_sibling().map(Self::Host),
+        }
+    }
+
+    fn next_sibling(&self) -> Option<Self> {
+        match self {
+            Self::Xml { node, host_svg, .. } => node.next_sibling_element().map(|n| Self::xml(n, *host_svg)),
+            Self::Host(h) => h.next_sibling().map(Self::Host),
+        }
+    }
+
+    fn first_child(&self) -> Option<Self> {
+        match self {
+            Self::Xml { node, host_svg, .. } => node.first_element_child().map(|n| Self::xml(n, *host_svg)),
+            Self::Host(h) => h.first_child().map(Self::Host),
+        }
+    }
+
+    fn state(&self) -> ElementState {
+        match self {
+            Self::Xml { .. } => ElementState::NONE,
+            Self::Host(h) => h.state(),
+        }
+    }
+
+    fn container_query_size(&self, name: Option<&str>) -> Option<(f64, f64, bool)> {
+        match self {
+            Self::Xml { host_svg, .. } => host_svg.and_then(|h| h.container_query_size(name)),
+            Self::Host(h) => h.container_query_size(name),
+        }
+    }
+}

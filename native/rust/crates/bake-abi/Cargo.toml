@@ -11,6 +11,7 @@ crate-type = ["rlib", "staticlib"]
 
 [features]
 hermes = ["dep:bake-jsi"]
+css-stylo = ["bake-core/css-stylo"]
 
 [dependencies]
 bake-core = { path = "../bake-core" }

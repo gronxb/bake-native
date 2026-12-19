@@ -2,123 +2,21 @@
 //! rules, inherited HTML ancestor SVG properties, `var(--*)` custom properties,
 //! and strip host-owned root opacity before sending XML to the host, keeping the
 //! original payload for theme and style changes.
+use super::backend::{CssBackend, CssBackendResolver, CssSvgSession};
 use super::svg_xml::{
     apply_xml_edits, escape_xml_attr, format_css_number, format_hex_rgba, has_modern_color_fn, has_var_fn,
     inline_style_declares, kebab_attr_name, resolve_declared_paint, resolve_presentation_attr, rewrite_inline_style,
     strip_root_svg_opacity,
 };
-use super::{CssComputed, CssElement, CssEngine, NodeCssHandle, StyleContext};
+use super::{CssComputed, CssEngine, NodeCssHandle, StyleContext};
 use crate::node::{DIRTY_CUSTOM, Node};
 use crate::style_keys::{StyleKey, UNIT_PERCENT, UNIT_POINT};
-use bake_css::{ElementState, RareGroup, SvgStyle, is_valid_property_value};
+use bake_css::{RareGroup, SvgStyle, is_valid_property_value};
 use roxmltree::{Document, Node as XmlNode};
 use std::borrow::Cow;
 use std::fmt::Write;
 use std::ops::Range;
 use std::sync::Arc;
-
-#[derive(Clone)]
-enum Part<'a, 'input> {
-    Xml {
-        node: XmlNode<'a, 'input>,
-        classes: Vec<String>,
-        host_svg: Option<NodeCssHandle>,
-    },
-    Host(NodeCssHandle),
-}
-
-impl<'a, 'input> Part<'a, 'input> {
-    fn xml(node: XmlNode<'a, 'input>, host_svg: Option<NodeCssHandle>) -> Self {
-        let classes = node
-            .attribute("class")
-            .unwrap_or("")
-            .split_ascii_whitespace()
-            .map(str::to_owned)
-            .collect();
-        Self::Xml { node, classes, host_svg }
-    }
-}
-
-impl CssElement for Part<'_, '_> {
-    fn tag(&self) -> &str {
-        match self {
-            Self::Xml { node, .. } => node.tag_name().name(),
-            Self::Host(h) => h.tag(),
-        }
-    }
-
-    fn classes(&self) -> &[String] {
-        match self {
-            Self::Xml { classes, .. } => classes,
-            Self::Host(h) => h.classes(),
-        }
-    }
-
-    fn id(&self) -> Option<&str> {
-        match self {
-            Self::Xml { node, .. } => node.attribute("id"),
-            Self::Host(h) => h.id(),
-        }
-    }
-
-    fn attribute(&self, name: &str) -> Option<Cow<'_, str>> {
-        match self {
-            Self::Xml { node, .. } => node.attribute(name).map(Cow::Borrowed),
-            Self::Host(h) => h.attribute(name),
-        }
-    }
-
-    fn parent(&self) -> Option<Self> {
-        match self {
-            Self::Xml { node, host_svg, .. } => match node.parent_element() {
-                // Hand off at the root `<svg>` element to the live DOM `NodeCssHandle` so
-                // descendant selectors like `.parent .icon-blue`, `svg.active path`, and
-                // `:hover` / `@container` queries match against the real document tree.
-                Some(parent) if parent.parent_element().is_none() => {
-                    host_svg.map(Self::Host).or_else(|| Some(Self::xml(parent, *host_svg)))
-                }
-                Some(parent) => Some(Self::xml(parent, *host_svg)),
-                None => host_svg.and_then(|h| h.parent()).map(Self::Host),
-            },
-            Self::Host(h) => h.parent().map(Self::Host),
-        }
-    }
-
-    fn previous_sibling(&self) -> Option<Self> {
-        match self {
-            Self::Xml { node, host_svg, .. } => node.prev_sibling_element().map(|n| Self::xml(n, *host_svg)),
-            Self::Host(h) => h.previous_sibling().map(Self::Host),
-        }
-    }
-
-    fn next_sibling(&self) -> Option<Self> {
-        match self {
-            Self::Xml { node, host_svg, .. } => node.next_sibling_element().map(|n| Self::xml(n, *host_svg)),
-            Self::Host(h) => h.next_sibling().map(Self::Host),
-        }
-    }
-
-    fn first_child(&self) -> Option<Self> {
-        match self {
-            Self::Xml { node, host_svg, .. } => node.first_element_child().map(|n| Self::xml(n, *host_svg)),
-            Self::Host(h) => h.first_child().map(Self::Host),
-        }
-    }
-
-    fn state(&self) -> ElementState {
-        match self {
-            Self::Xml { .. } => ElementState::NONE,
-            Self::Host(h) => h.state(),
-        }
-    }
-
-    fn container_query_size(&self, name: Option<&str>) -> Option<(f64, f64, bool)> {
-        match self {
-            Self::Xml { host_svg, .. } => host_svg.and_then(|h| h.container_query_size(name)),
-            Self::Host(h) => h.container_query_size(name),
-        }
-    }
-}
 
 fn has_kebab_attr(node: XmlNode<'_, '_>, kebab_name: &str) -> bool {
     node.attributes()
@@ -277,7 +175,7 @@ fn record_element_edits(
     }
 }
 
-impl CssEngine {
+impl<B: CssBackend> CssEngine<B> {
     pub(crate) fn sync_inline_svg(
         &self,
         node: &mut Node,
@@ -341,8 +239,9 @@ impl CssEngine {
         let (resolver, doc_root) = self.pick(cx)?;
         let doc = Document::parse(xml).ok()?;
         let svg = doc.root_element();
+        let mut session = resolver.begin_svg_session(svg.id().get_usize(), host_svg);
 
-        let root_style = self.resolve_root_svg_style(svg, host_svg, root, parent_css.unwrap_or(doc_root), resolver);
+        let root_style = self.resolve_root_svg_style(svg, host_svg, root, parent_css.unwrap_or(doc_root), &mut session);
         let mut edits: Vec<(Range<usize>, Option<String>)> = Vec::new();
 
         let root_has_color =
@@ -357,12 +256,7 @@ impl CssEngine {
                 ancestors.pop();
             }
             let parent = &ancestors.last()?.1;
-            let part = Part::xml(node, host_svg);
-            let style = if let Some(inline) = node.attribute("style") {
-                Arc::new(resolver.resolve_style_attribute(&part, inline, Some(parent)))
-            } else {
-                resolver.resolve_shared(&part, parent).0
-            };
+            let style = session.resolve_descendant(node, parent);
             let overrides = collect_declared_overrides(&style, true);
             record_element_edits(xml, node, &style, &overrides, &[], &mut edits);
             if node.first_element_child().is_some() {
@@ -373,13 +267,13 @@ impl CssEngine {
         apply_xml_edits(xml, &mut edits).map(String::into_boxed_str)
     }
 
-    fn resolve_root_svg_style(
+    fn resolve_root_svg_style<S: CssSvgSession>(
         &self,
         svg: XmlNode<'_, '_>,
         host_svg: Option<NodeCssHandle>,
         root: &Arc<CssComputed>,
         parent_style: &Arc<CssComputed>,
-        resolver: &bake_css::StyleResolver,
+        session: &mut S,
     ) -> Arc<CssComputed> {
         let Some(xml_inline) = svg.attribute("style").map(str::trim).filter(|s| !s.is_empty()) else {
             return root.clone();
@@ -395,11 +289,7 @@ impl CssEngine {
             Some(ni) => Cow::Owned(format!("{xml_inline};{ni}")),
             None => Cow::Borrowed(xml_inline),
         };
-        let part = match host_svg {
-            Some(h) => Part::Host(h),
-            None => Part::xml(svg, None),
-        };
-        let mut computed = resolver.resolve_style_attribute(&part, &combined, Some(parent_style.as_ref()));
+        let mut computed = session.resolve_root_inline(svg, &combined, parent_style.as_ref());
         if !inline_style_declares(&combined, "color") && computed.color != root.color {
             computed.color = root.color;
         }
