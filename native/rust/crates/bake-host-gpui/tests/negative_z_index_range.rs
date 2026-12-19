@@ -75,7 +75,7 @@ fn sibling_front_card_blocks_pointer_and_click_from_negative_z_range_behind_it()
         range_events
     );
     assert!(
-        host.doc.input.focused.is_null(),
+        host.document().input.focused.is_null(),
         "z-index: -1 range behind front card must not receive focus"
     );
 }
@@ -136,7 +136,7 @@ fn non_stacking_wrapper_lifts_negative_z_range_behind_itself_and_blocks_touches(
         range_events
     );
     assert!(
-        host.doc.input.focused.is_null(),
+        host.document().input.focused.is_null(),
         "lifted z-index: -1 range behind wrapper must not receive focus"
     );
 }
@@ -195,7 +195,7 @@ fn stacking_context_parent_allows_hitting_uncovered_visible_negative_z_range_chi
         range_events
     );
     assert!(
-        !host.doc.input.focused.is_null(),
+        !host.document().input.focused.is_null(),
         "uncovered z-index: -1 range inside a stacking context should be focusable on click"
     );
 }

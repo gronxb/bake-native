@@ -67,6 +67,27 @@ fn json(raw: &str, empty: &str) -> Result<JsiValue, serde_json::Error> {
         .map(|v| crate::plugin::decode_jsi_value(&v))
 }
 
+fn remove_owned_cancel(
+    pending: &mut std::collections::HashMap<u32, Arc<AtomicBool>>,
+    id: u32,
+    owner: &Arc<AtomicBool>,
+) {
+    if pending.get(&id).is_some_and(|flag| Arc::ptr_eq(flag, owner)) {
+        pending.remove(&id);
+    }
+}
+
+#[test]
+fn stale_worker_cannot_remove_reused_fetch_id() {
+    let old = Arc::new(AtomicBool::new(true));
+    let new = Arc::new(AtomicBool::new(false));
+    let mut pending = std::collections::HashMap::from([(1, new.clone())]);
+    remove_owned_cancel(&mut pending, 1, &old);
+    assert!(Arc::ptr_eq(&pending[&1], &new));
+    remove_owned_cancel(&mut pending, 1, &new);
+    assert!(pending.is_empty());
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fetch(
     st: &SharedHostState,
@@ -107,7 +128,7 @@ pub(super) fn fetch(
             },
         );
         if let Ok(mut map) = cancels.lock() {
-            map.remove(&req_id);
+            remove_owned_cancel(&mut map, req_id, &cancel);
         }
         match res {
             Ok(()) => {
@@ -294,7 +315,7 @@ fn handle_http_stream_module(
                     },
                 );
                 if let Ok(mut map) = cancels.lock() {
-                    map.remove(&stream_id);
+                    remove_owned_cancel(&mut map, stream_id, &cancel);
                 }
                 match res {
                     Ok(()) => {

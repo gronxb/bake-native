@@ -51,12 +51,12 @@ impl BakeDesktopHost {
     }
 
     pub(super) fn apply_decoded_image_result(&mut self, src: &str, result: &Result<(f32, f32), String>) {
-        unsafe fn collect(node: *mut Node, src: &str, out: &mut Vec<*mut Node>) {
+        unsafe fn collect(node: *mut Node, src: &str, out: &mut Vec<u64>) {
             if node.is_null() || (*node).removed {
                 return;
             }
             if (*node).effective_view_kind() == VIEW_KIND_IMAGE && (*node).image_src.as_deref() == Some(src) {
-                out.push(node);
+                out.push(u64::from((*node).layout_id));
             }
             for &c in &(*node).children {
                 collect(c, src, out);
@@ -64,8 +64,8 @@ impl BakeDesktopHost {
         }
         let mut matched = Vec::new();
         unsafe { collect(self.doc.root, src, &mut matched) };
-        for node_ptr in matched {
-            let key = node_ptr as usize;
+        for key in matched {
+            let Some(node_ptr) = self.live_image(key, src) else { continue };
             if self
                 .decoded_image_notified
                 .get(&key)
@@ -99,6 +99,13 @@ impl BakeDesktopHost {
                 }
             }
         }
+    }
+
+    pub(super) fn live_image(&self, id: u64, src: &str) -> Option<*mut Node> {
+        let node = self.live_node(id)?;
+        let image = unsafe { &*node };
+        (image.effective_view_kind() == VIEW_KIND_IMAGE && image.image_src.as_deref() == Some(src))
+            .then_some(node)
     }
 
     fn spawn_async_media_decode(&self, src: String) {
@@ -145,7 +152,7 @@ impl BakeDesktopHost {
         let mut nodes = Vec::new();
         let mut bg_urls = Vec::new();
         unsafe { walk(self.doc.root, &mut nodes, &mut bg_urls) };
-        let live: HashSet<usize> = nodes.iter().map(|&(n, _)| n as usize).collect();
+        let live: HashSet<u64> = nodes.iter().map(|&(n, _)| unsafe { u64::from((*n).layout_id) }).collect();
         self.synced_images.retain(|k, _| live.contains(k));
         self.decoded_image_notified.retain(|k, _| live.contains(k));
 
@@ -157,7 +164,7 @@ impl BakeDesktopHost {
 
         let mut events = Vec::new();
         for (node_ptr, src_opt) in nodes {
-            let key = node_ptr as usize;
+            let key = unsafe { u64::from((*node_ptr).layout_id) };
             let Some(src) = src_opt else {
                 self.synced_images.remove(&key);
                 self.decoded_image_notified.remove(&key);
@@ -187,7 +194,7 @@ impl BakeDesktopHost {
                         unsafe { self.doc.set_intrinsic_size(node_ptr, nw, nh) };
                         if has_load {
                             events.push(ImageEvent::Load {
-                                node: node_ptr,
+                                id: key, src,
                                 w: nw,
                                 h: nh,
                             });
@@ -196,7 +203,7 @@ impl BakeDesktopHost {
                     MediaCacheEntry::Failed(msg) => {
                         self.decoded_image_notified.insert(key, src.clone());
                         if has_load {
-                            events.push(ImageEvent::Error { node: node_ptr, msg });
+                            events.push(ImageEvent::Error { id: key, src, msg });
                         }
                     }
                     MediaCacheEntry::Pending => {}
@@ -216,7 +223,7 @@ impl BakeDesktopHost {
                         unsafe { self.doc.set_intrinsic_size(node_ptr, nw, nh) };
                         if has_load {
                             events.push(ImageEvent::Load {
-                                node: node_ptr,
+                                id: key, src,
                                 w: nw,
                                 h: nh,
                             });
@@ -226,7 +233,7 @@ impl BakeDesktopHost {
                         self.media_cache.set_failed(&src, msg.clone());
                         self.decoded_image_notified.insert(key, src.clone());
                         if has_load {
-                            events.push(ImageEvent::Error { node: node_ptr, msg });
+                            events.push(ImageEvent::Error { id: key, src, msg });
                         }
                     }
                 }

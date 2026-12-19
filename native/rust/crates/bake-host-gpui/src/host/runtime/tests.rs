@@ -225,4 +225,21 @@ fn native_list_scroll_recycles_the_same_slots_for_paint_and_hit_testing() {
         .unwrap();
     assert_eq!(rec.bounds.y, 0.);
     assert_eq!(host.views_created(), 9);
+    // The final command wins even when the first asks for the current offset.
+    for list_last in [false, true] {
+        unsafe {
+            if list_last {
+                host.doc.scroll_to(list, 0., 100., false);
+                host.doc.list_scroll_to(list, 2000., false);
+            } else {
+                host.doc.list_scroll_to(list, 2000., false);
+                host.doc.scroll_to(list, 0., 100., false);
+            }
+        }
+        host.commit_current();
+        let expected = if list_last { 2000. } else { 100. };
+        assert_eq!(unsafe { (*list).scroll_y }, expected);
+        let scene = crate::scene::vnext_scene::build_scene(&host.doc.host);
+        assert_eq!(scene.nodes[1].scroll, (0., expected));
+    }
 }

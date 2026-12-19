@@ -5,8 +5,11 @@ use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, HANDLER_SCROLL, HANDLER_WHEE
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 
 impl BakeDesktopHost {
-    fn dispatch_wheel(&mut self, hit: *mut Node, x: f32, y: f32, delta_x: f32, delta_y: f32) -> bool {
-        let Some(rt) = &self.runtime else { return false };
+    /// Return the hit to scroll, or None if JS cancelled or removed it.
+    fn dispatch_wheel(
+        &self, hit: *mut Node, x: f32, y: f32, delta_x: f32, delta_y: f32,
+    ) -> Option<*mut Node> {
+        let Some(rt) = &self.runtime else { return Some(hit) };
         let mut cur = hit;
         while !cur.is_null() {
             if (unsafe { (*cur).handlers } & HANDLER_WHEEL) != 0 {
@@ -29,14 +32,16 @@ impl BakeDesktopHost {
                     ("buttons".to_owned(), JsiValue::Number(0.0)),
                     ("cancelable".to_owned(), JsiValue::Bool(true)),
                 ]);
-                return (rt.dispatch_event_flags(cur, "wheel", 0.0, Some(&payload)) & 2) != 0;
+                let id = unsafe { u64::from((*hit).layout_id) };
+                let flags = rt.dispatch_event_flags(cur, "wheel", 0.0, Some(&payload));
+                return if flags & 2 != 0 { None } else { self.live_node(id) };
             }
             if self.doc.overlays.is_modal(cur) {
                 break;
             }
             cur = unsafe { (*cur).parent };
         }
-        false
+        Some(hit)
     }
 
     /// Route a scroll wheel delta at `(x, y)` to the nearest ancestor `List` or `ScrollView`.
@@ -47,19 +52,18 @@ impl BakeDesktopHost {
             return false;
         };
 
-        let mut cur = unsafe { self.hit_test_desktop(x, y) };
+        let hit = unsafe { self.hit_test_desktop(x, y) };
 
         if let Some(top_modal) = self.doc.overlays.top_modal() {
-            if cur == top_modal && !unsafe { Self::is_point_inside_top_layer_frame(top_modal, x, y) } {
+            if hit == top_modal && !unsafe { Self::is_point_inside_top_layer_frame(top_modal, x, y) } {
                 return false;
             }
         }
 
-        if self.dispatch_wheel(cur, x, y, delta_x, delta_y) {
+        let Some(mut cur) = self.dispatch_wheel(hit, x, y, delta_x, delta_y) else {
             self.commit_current();
             return true;
-        }
-
+        };
         while !cur.is_null() {
             if self.scroll_container_by(cur, delta_x, delta_y) {
                 return true;
@@ -98,7 +102,7 @@ impl BakeDesktopHost {
                     vl.last_synced_scroll = vl.scroll_offset;
                     unsafe {
                         self.doc.set_list_content_size(cur, cw, ch);
-                        self.doc.set_scroll_offset(cur, sx, sy);
+                        self.set_live_scroll(cur, sx, sy);
                         let slots = (*cur).children.clone();
                         for (i, slot) in slots.into_iter().enumerate() {
                             match vl.slot_to_row.get(i).copied().flatten() {
@@ -123,10 +127,12 @@ impl BakeDesktopHost {
             if !moved && events.is_empty() {
                 return false;
             }
+            let id = unsafe { u64::from((*cur).layout_id) };
             let handlers = unsafe { (*cur).handlers };
             let bind_only = (handlers & HANDLER_LIST_BIND_ONLY) != 0;
             if let Some(rt) = &self.runtime {
                 for ev in events {
+                    let Some(cur) = self.live_node(id) else { break };
                     match ev {
                         SlotEvent::Bind { slot_index, row_pos } => {
                             let packed = (slot_index as f64) * 16777216.0 + (row_pos as f64);
@@ -138,7 +144,7 @@ impl BakeDesktopHost {
                         SlotEvent::Unbind { .. } => {}
                     }
                 }
-                if moved && !bind_only && (handlers & HANDLER_SCROLL) != 0 {
+                if moved && !bind_only && (handlers & HANDLER_SCROLL) != 0 && let Some(cur) = self.live_node(id) {
                     if let Some((sx, sy, cw, ch, vw, vh, is_at_end)) = scroll_info {
                         let payload = JsiValue::Object(vec![
                             ("x".to_owned(), JsiValue::Number(sx as f64)),
@@ -154,7 +160,7 @@ impl BakeDesktopHost {
                 }
             }
             self.commit_current();
-            return moved;
+            return moved || self.live_node(id).is_none();
         }
         if vk == VIEW_KIND_SCROLL {
             let (_, (max_x, max_y)) = unsafe { self.doc.node_scroll_metrics(cur) };
@@ -162,7 +168,7 @@ impl BakeDesktopHost {
             let next_x = (cur_x + delta_x).clamp(0.0, max_x.max(0.0));
             let next_y = (cur_y + delta_y).clamp(0.0, max_y.max(0.0));
             if next_x != cur_x || next_y != cur_y {
-                unsafe { self.doc.set_scroll_offset(cur, next_x, next_y) };
+                unsafe { self.set_live_scroll(cur, next_x, next_y) };
                 if let Some(rt) = &self.runtime {
                     let payload = JsiValue::Object(vec![
                         ("x".to_owned(), JsiValue::Number(next_x as f64)),
@@ -191,7 +197,7 @@ impl BakeDesktopHost {
                 let prev_y = unsafe { (*root).scroll_y };
                 let next_y = (prev_y + delta_y).clamp(0.0, max_y);
                 if (next_y - prev_y).abs() > 0.01 {
-                    unsafe { self.doc.set_scroll_offset(root, 0.0, next_y) };
+                    unsafe { self.set_live_scroll(root, 0.0, next_y) };
                     self.notify_page_scroll(next_y);
                     return true;
                 }

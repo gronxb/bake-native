@@ -148,11 +148,10 @@ impl BakeDesktopHost {
         }
 
         let focused = self.doc.input.focused;
-        let is_composing = !focused.is_null()
-            && self
-                .text_edits
-                .get(&(focused as usize))
-                .is_some_and(|e| e.marked_range.is_some());
+        let id = unsafe { focused.as_ref().map(|n| u64::from(n.layout_id)) };
+        let is_composing = id
+            .and_then(|id| self.text_edits.get(&id))
+            .is_some_and(|e| e.marked_range.is_some());
         let (norm_key, code, key_code) = normalize_key_info(key, key_char);
 
         let mut js_handled = false;
@@ -188,9 +187,11 @@ impl BakeDesktopHost {
             return handled;
         }
 
-        if focused.is_null() {
-            return KeyDownOutcome::default();
-        }
+        let Some(id) = id else { return KeyDownOutcome::default() };
+        let Some(focused) = self.live_node(id) else {
+            self.commit_current();
+            return handled;
+        };
 
         let is_text = unsafe { Self::is_text_control(focused) };
         if is_text {
@@ -217,7 +218,7 @@ impl BakeDesktopHost {
                     "a" => {
                         let ed = self
                             .text_edits
-                            .entry(focused as usize)
+                            .entry(id)
                             .or_insert_with(|| TextEditState::at_end(&val));
                         ed.select_all(&val);
                         self.sync_control_selection(focused);
@@ -227,7 +228,7 @@ impl BakeDesktopHost {
                     "c" => {
                         let sel = self
                             .text_edits
-                            .get(&(focused as usize))
+                            .get(&(id))
                             .map(|ed| ed.selected_text(&val).to_owned())
                             .unwrap_or_default();
                         if !sel.is_empty() {
@@ -239,7 +240,7 @@ impl BakeDesktopHost {
                     "x" => {
                         let sel = self
                             .text_edits
-                            .get(&(focused as usize))
+                            .get(&(id))
                             .map(|ed| ed.selected_text(&val).to_owned())
                             .unwrap_or_default();
                         if !sel.is_empty() {
@@ -248,7 +249,7 @@ impl BakeDesktopHost {
                             if !read_only {
                                 let ed = self
                                     .text_edits
-                                    .entry(focused as usize)
+                                    .entry(id)
                                     .or_insert_with(|| TextEditState::at_end(&val));
                                 if ed.backspace(&mut val, false) {
                                     self.commit_text_mutation(focused, val, true);
@@ -269,7 +270,7 @@ impl BakeDesktopHost {
                             if !paste_text.is_empty() {
                                 let ed = self
                                     .text_edits
-                                    .entry(focused as usize)
+                                    .entry(id)
                                     .or_insert_with(|| TextEditState::at_end(&val));
                                 if ed.insert_text(&mut val, &paste_text, max_len) {
                                     self.commit_text_mutation(focused, val, true);
@@ -283,7 +284,7 @@ impl BakeDesktopHost {
                         if !read_only {
                             let ed = self
                                 .text_edits
-                                .entry(focused as usize)
+                                .entry(id)
                                 .or_insert_with(|| TextEditState::at_end(&val));
                             if ed.undo(&mut val) {
                                 self.commit_text_mutation(focused, val, true);
@@ -300,7 +301,7 @@ impl BakeDesktopHost {
                 "ArrowLeft" => {
                     let ed = self
                         .text_edits
-                        .entry(focused as usize)
+                        .entry(id)
                         .or_insert_with(|| TextEditState::at_end(&val));
                     if cfg!(target_os = "macos") && primary {
                         ed.move_home(&val, shift, multiline);
@@ -314,7 +315,7 @@ impl BakeDesktopHost {
                 "ArrowRight" => {
                     let ed = self
                         .text_edits
-                        .entry(focused as usize)
+                        .entry(id)
                         .or_insert_with(|| TextEditState::at_end(&val));
                     if cfg!(target_os = "macos") && primary {
                         ed.move_end(&val, shift, multiline);
@@ -328,7 +329,7 @@ impl BakeDesktopHost {
                 "ArrowUp" if multiline => {
                     let ed = self
                         .text_edits
-                        .entry(focused as usize)
+                        .entry(id)
                         .or_insert_with(|| TextEditState::at_end(&val));
                     ed.move_up(&val, shift);
                     self.sync_control_selection(focused);
@@ -338,7 +339,7 @@ impl BakeDesktopHost {
                 "ArrowDown" if multiline => {
                     let ed = self
                         .text_edits
-                        .entry(focused as usize)
+                        .entry(id)
                         .or_insert_with(|| TextEditState::at_end(&val));
                     ed.move_down(&val, shift);
                     self.sync_control_selection(focused);
@@ -348,7 +349,7 @@ impl BakeDesktopHost {
                 "Home" => {
                     let ed = self
                         .text_edits
-                        .entry(focused as usize)
+                        .entry(id)
                         .or_insert_with(|| TextEditState::at_end(&val));
                     ed.move_home(&val, shift, multiline);
                     self.sync_control_selection(focused);
@@ -358,7 +359,7 @@ impl BakeDesktopHost {
                 "End" => {
                     let ed = self
                         .text_edits
-                        .entry(focused as usize)
+                        .entry(id)
                         .or_insert_with(|| TextEditState::at_end(&val));
                     ed.move_end(&val, shift, multiline);
                     self.sync_control_selection(focused);
@@ -369,7 +370,7 @@ impl BakeDesktopHost {
                     if !read_only {
                         let ed = self
                             .text_edits
-                            .entry(focused as usize)
+                            .entry(id)
                             .or_insert_with(|| TextEditState::at_end(&val));
                         if cfg!(target_os = "macos") && primary && ed.anchor == ed.cursor {
                             ed.move_home(&val, true, multiline);
@@ -388,7 +389,7 @@ impl BakeDesktopHost {
                     if !read_only {
                         let ed = self
                             .text_edits
-                            .entry(focused as usize)
+                            .entry(id)
                             .or_insert_with(|| TextEditState::at_end(&val));
                         if ed.delete_forward(&mut val, word_mod) {
                             self.commit_text_mutation(focused, val, true);
@@ -404,7 +405,7 @@ impl BakeDesktopHost {
                     if multiline && !read_only && (shift || !js_handled) {
                         let ed = self
                             .text_edits
-                            .entry(focused as usize)
+                            .entry(id)
                             .or_insert_with(|| TextEditState::at_end(&val));
                         if ed.insert_text(&mut val, "\n", max_len) {
                             self.commit_text_mutation(focused, val, true);
@@ -415,7 +416,7 @@ impl BakeDesktopHost {
                         // Return commits a single-line field: `change` when it was edited since
                         // its last commit, then `submit`.
                         let edited =
-                            commit_value(&mut self.focused_value_on_entry, focused as usize, &val);
+                            commit_value(&mut self.focused_value_on_entry, id, &val);
                         if let Some(rt) = &self.runtime {
                             let changed = edited.is_some_and(|value| {
                                 rt.dispatch_event(
@@ -426,13 +427,11 @@ impl BakeDesktopHost {
                                 )
                             });
                             let extra = JsiValue::String(val);
-                            let ok = rt.dispatch_event(focused, "submit", 0.0, Some(&extra))
-                                || rt.dispatch_event(
-                                    focused,
-                                    "press",
-                                    0.0,
-                                    Some(&keyboard_press()),
-                                );
+                            let ok = self.live_node(id).is_some_and(|node| {
+                                rt.dispatch_event(node, "submit", 0.0, Some(&extra))
+                            }) || self.live_node(id).is_some_and(|node| {
+                                rt.dispatch_event(node, "press", 0.0, Some(&keyboard_press()))
+                            });
                             if ok || changed || js_handled {
                                 self.commit_current();
                                 return handled;

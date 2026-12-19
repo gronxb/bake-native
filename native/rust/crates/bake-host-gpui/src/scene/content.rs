@@ -19,7 +19,7 @@ pub(super) unsafe fn build_node_content(
     node: *mut Node,
     n: &Node,
     vk: u32,
-    text_edits: &HashMap<usize, TextEditState>,
+    text_edits: &HashMap<u64, TextEditState>,
     scale_x: f32,
     scale_y: f32,
     font_scale: f32,
@@ -190,7 +190,7 @@ unsafe fn build_control_content(
     doc: &Doc,
     node: *mut Node,
     n: &Node,
-    text_edits: &HashMap<usize, TextEditState>,
+    text_edits: &HashMap<u64, TextEditState>,
     scale_x: f32,
     scale_y: f32,
     font_scale: f32,
@@ -205,7 +205,7 @@ unsafe fn build_control_content(
         return PaintContent::Box;
     }
     let focused = doc.input.focused == node;
-    let edit = text_edits.get(&(node as usize));
+    let edit = text_edits.get(&u64::from(n.layout_id));
     let (cursor_utf8, selection_utf8, marked_utf8) = if let Some(ed) = edit {
         let sel = ed.selection_range(&ctrl.value);
         let cur = crate::text_edit::clamp_char_boundary(&ctrl.value, ed.cursor);

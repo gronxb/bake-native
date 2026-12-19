@@ -45,9 +45,12 @@ pub struct GpuiRetainedView {
     pub control: Option<OwnedControlPatch>,
     pub custom: Option<OwnedCustomPayload>,
     pub sticky: Option<StickyConstraint>,
+    /// Current viewport position, independent of the last programmatic request.
+    pub scroll_offset: (f32, f32),
     pub scroll_to: Option<(f32, f32, bool)>,
     pub list_config: Option<ListConfig>,
     pub(crate) list: Option<Box<GpuiVirtualListState>>,
+    /// Both APIs write this single main-axis request for lists.
     pub list_scroll_to: Option<(f32, bool)>,
     pub handlers: Option<(NodeId, u32)>,
     pub a11y: Option<OwnedA11y>,
@@ -71,6 +74,7 @@ impl GpuiRetainedView {
             control: None,
             custom: None,
             sticky: None,
+            scroll_offset: (0., 0.),
             scroll_to: None,
             list_config: None,
             list: None,
@@ -147,6 +151,13 @@ impl GpuiNativeHost {
         self.view(Self::view_from_raw(node.view))
     }
 
+    pub(crate) fn record_scroll(&mut self, node: &bake_core::node::Node) {
+        let id = Self::view_from_raw(node.view);
+        if let Some(Some(view)) = self.views.get_mut(id.0) {
+            view.scroll_offset = (node.scroll_x, node.scroll_y);
+        }
+    }
+
     pub(crate) fn list_slot(&mut self, raw: *mut c_void) -> Option<&mut GpuiRetainedView> {
         let view = self.views.get_mut(Self::view_from_raw(raw).0)?.as_mut()?;
         (view.kind == HostNodeKind::List).then_some(view)
@@ -210,6 +221,7 @@ impl GpuiNativeHost {
                     list.scroll_to(offset, len);
                 }
             }
+            view.scroll_offset = if list.horizontal { (list.scroll_offset, 0.) } else { (0., list.scroll_offset) };
         }
     }
 
@@ -381,7 +393,14 @@ impl NativeHostConfig for GpuiNativeHost {
     }
 
     fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool) {
-        self.view_mut(view).scroll_to = Some((x, y, animated));
+        let state = self.view_mut(view);
+        if state.kind == HostNodeKind::List {
+            let horizontal = state.list_config.is_some_and(|cfg| cfg.horizontal != 0);
+            self.list_scroll_to(view, if horizontal { x } else { y }, animated);
+        } else {
+            state.scroll_to = Some((x, y, animated));
+            state.scroll_offset = (x, y);
+        }
     }
 
     fn set_list_config(&mut self, view: Self::View, cfg: &ListConfig) {
@@ -401,6 +420,7 @@ impl NativeHostConfig for GpuiNativeHost {
                 state.frame.h
             };
             list.scroll_to(offset, len);
+            state.scroll_offset = if list.horizontal { (list.scroll_offset, 0.) } else { (0., list.scroll_offset) };
         }
     }
 

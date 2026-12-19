@@ -6,7 +6,7 @@
 use bake_core::doc::CommitStats;
 use bake_core::node::Node;
 use bake_core::style_keys::HANDLER_LIST_BIND_ONLY;
-use bake_core::tags::VIEW_KIND_LIST;
+use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use bake_jsi::JsiValue;
 
 use crate::a11y::{A11yAnnouncement, DesktopA11yNode, build_desktop_a11y_tree};
@@ -55,7 +55,8 @@ impl BakeDesktopHost {
             let mut mutated = list_mutated;
             for ev in img_events {
                 match ev {
-                    ImageEvent::Load { node, w: nw, h: nh } => {
+                    ImageEvent::Load { id, src, w: nw, h: nh } => {
+                        let Some(node) = self.live_image(id, &src) else { continue };
                         let payload = JsiValue::Object(vec![
                             ("naturalWidth".to_owned(), JsiValue::Number(nw as f64)),
                             ("naturalHeight".to_owned(), JsiValue::Number(nh as f64)),
@@ -64,7 +65,8 @@ impl BakeDesktopHost {
                             mutated = true;
                         }
                     }
-                    ImageEvent::Error { node, msg } => {
+                    ImageEvent::Error { id, src, msg } => {
+                        let Some(node) = self.live_image(id, &src) else { continue };
                         let payload = JsiValue::Object(vec![
                             ("error".to_owned(), JsiValue::String(msg)),
                         ]);
@@ -92,10 +94,21 @@ impl BakeDesktopHost {
             last_stats = unsafe { self.doc.commit(w, h) };
             let _ = self.sync_virtual_lists();
         }
+        let doc = &self.doc;
+        self.text_edits.retain(|&id, _| unsafe {
+            Self::is_descendant_of(doc.node_by_id(id), doc.root)
+        });
         if let Some(tree) = self.a11y_tree() {
             self.a11y_tracker.observe(&tree);
         }
         last_stats
+    }
+
+    /// User scrolls update both the DOM geometry and the retained paint table,
+    /// without enqueueing a new programmatic request.
+    pub(super) unsafe fn set_live_scroll(&mut self, node: *mut Node, x: f32, y: f32) {
+        self.doc.set_scroll_offset(node, x, y);
+        self.doc.host.record_scroll(&*node);
     }
 
     fn clamp_root_scroll(&mut self) {
@@ -110,7 +123,7 @@ impl BakeDesktopHost {
             if cur_y > max_y + 0.01 || cur_y < 0.0 {
                 let clamped_y = cur_y.clamp(0.0, max_y);
                 let cur_x = (*root).scroll_x;
-                self.doc.set_scroll_offset(root, cur_x, clamped_y);
+                self.set_live_scroll(root, cur_x, clamped_y);
             }
         }
     }
@@ -120,22 +133,29 @@ impl BakeDesktopHost {
     /// and virtual content size back to `bake-core`, and dispatch any `(Bind | Unbind)` events.
     /// Returns `true` if any slot event mutated the JS document and requires another commit pass.
     pub fn sync_virtual_lists(&mut self) -> bool {
-        unsafe fn collect_lists(node: *mut Node, out: &mut Vec<*mut Node>) {
+        unsafe fn collect_lists(
+            node: *mut Node,
+            host: &mut crate::native_host::GpuiNativeHost,
+            out: &mut Vec<*mut Node>,
+        ) {
             if node.is_null() || (*node).removed {
                 return;
             }
-            if (*node).effective_view_kind() == VIEW_KIND_LIST {
-                out.push(node);
+            match (*node).effective_view_kind() {
+                VIEW_KIND_LIST => out.push(node),
+                VIEW_KIND_SCROLL => host.record_scroll(&*node),
+                _ if (*node).is_root => host.record_scroll(&*node),
+                _ => {}
             }
             for &c in &(*node).children {
-                collect_lists(c, out);
+                collect_lists(c, host, out);
             }
         }
 
         let mut list_nodes = Vec::new();
-        unsafe { collect_lists(self.doc.root, &mut list_nodes) };
+        unsafe { collect_lists(self.doc.root, &mut self.doc.host, &mut list_nodes) };
 
-        let mut pending_dispatches: Vec<(*mut Node, u32, Vec<SlotEvent>)> = Vec::new();
+        let mut pending_dispatches = Vec::new();
 
         for node in list_nodes {
             unsafe {
@@ -191,7 +211,7 @@ impl BakeDesktopHost {
                 } else {
                     (node_scroll - vl.last_synced_scroll).abs() > 1e-3
                 };
-                if scroll_changed {
+                if requested.is_none() && scroll_changed {
                     events.extend(vl.scroll_to(node_scroll, vp_len));
                 }
 
@@ -214,7 +234,7 @@ impl BakeDesktopHost {
                 let (cw, ch) = vl.content_extent(frame.w, frame.h);
                 self.doc.set_list_content_size(node, cw, ch);
                 let (sx, sy) = if horiz { (vl.scroll_offset, 0.0) } else { (0.0, vl.scroll_offset) };
-                self.doc.set_scroll_offset(node, sx, sy);
+                self.set_live_scroll(node, sx, sy);
                 vl.last_synced_scroll = vl.scroll_offset;
 
                 let slots = (*node).children.clone();
@@ -235,16 +255,17 @@ impl BakeDesktopHost {
 
                 self.doc.host.list_slot((*node).view).unwrap().list = Some(vl);
                 if !events.is_empty() {
-                    pending_dispatches.push((node, (*node).handlers, events));
+                    pending_dispatches.push((u64::from((*node).layout_id), (*node).handlers, events));
                 }
             }
         }
 
         let mut mutated = false;
         if let Some(rt) = &self.runtime {
-            for (node, handlers, events) in pending_dispatches {
+            for (id, handlers, events) in pending_dispatches {
                 let bind_only = (handlers & HANDLER_LIST_BIND_ONLY) != 0;
                 for ev in events {
+                    let Some(node) = self.live_node(id) else { break };
                     match ev {
                         SlotEvent::Bind { slot_index, row_pos } => {
                             let packed = (slot_index as f64) * 16777216.0 + (row_pos as f64);
@@ -417,18 +438,21 @@ impl BakeDesktopHost {
             return 0;
         }
         let now = self.state.now_ms();
-        let completions = unsafe { self.doc.tick_motion(now) };
+        let completions: Vec<_> = unsafe { self.doc.tick_motion(now) }.into_iter()
+            .filter_map(|c| unsafe { c.node.as_ref().map(|n| (u64::from(n.layout_id), c)) })
+            .collect();
         self.commit_current();
         if !completions.is_empty() {
             if let Some(rt) = &self.runtime {
-                for c in &completions {
+                for (id, c) in &completions {
+                    let Some(node) = self.live_node(*id) else { continue };
                     let ev_type = if c.is_animation {
                         "animationend"
                     } else {
                         "transitionend"
                     };
                     let extra = JsiValue::String(c.name.clone());
-                    rt.dispatch_event(c.node, ev_type, c.elapsed_ms, Some(&extra));
+                    rt.dispatch_event(node, ev_type, c.elapsed_ms, Some(&extra));
                 }
             }
             self.commit_current();

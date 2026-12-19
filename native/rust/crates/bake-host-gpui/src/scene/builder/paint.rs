@@ -183,7 +183,7 @@ pub(super) unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: Vis
         raw_f,
         (sticky_dx, sticky_dy),
         transform.matrix.into(),
-        (transform.origin_x, transform.origin_y),
+        n.direct_transform_origin.unwrap_or_else(|| n.computed.transform_origin_pct(raw_f.w, raw_f.h)),
     );
     let world_box = transform_aabb(raw_f.w, raw_f.h, world_mat);
     let (record_bounds, record_transform, scale_x, scale_y) =

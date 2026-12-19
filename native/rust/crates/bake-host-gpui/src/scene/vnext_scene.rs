@@ -138,11 +138,7 @@ pub fn build_scene(host: &GpuiNativeHost) -> SceneTree<'_> {
                 viewport_len: if state.horizontal { frame.w } else { frame.h },
                 content_size: state.content_extent(frame.w, frame.h),
             });
-        let scroll = match list {
-            Some(l) if l.state.horizontal => (l.state.scroll_offset, 0.),
-            Some(l) => (0., l.state.scroll_offset),
-            None => view.scroll_to.map_or((0., 0.), |(x, y, _)| (x, y)),
-        };
+        let scroll = view.scroll_offset;
         let opacity = view.paint_opacity();
         let world_opacity = parent.opacity * opacity;
         nodes.push(SceneNode {

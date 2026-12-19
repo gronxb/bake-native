@@ -85,17 +85,17 @@ impl BakeDesktopHost {
     /// `pointerdown`, `pointerup` and the click on `target` itself, the click's point being
     /// `(x, y)`, with focus moved first as a click on it moves it.
     fn dispatch_click_sequence(&mut self, target: *mut Node, x: f32, y: f32) -> bool {
+        let id = unsafe { u64::from((*target).layout_id) };
         let focus = unsafe { self.nearest_focusable_ancestor(target) };
         self.set_focus_with_events(focus, false);
         let nearest = |mask: u32| unsafe {
-            let mut cur = target;
+            let Some(mut cur) = self.live_node(id) else { return std::ptr::null_mut() };
             while !cur.is_null() && ((*cur).handlers & mask) == 0 {
                 cur = (*cur).parent;
             }
             cur
         };
         let listening = nearest(HANDLER_POINTER);
-        let pressable = nearest(HANDLER_PRESS);
         let scroll = if self.doc.root.is_null() {
             (0.0, 0.0)
         } else {
@@ -115,14 +115,11 @@ impl BakeDesktopHost {
                 rt.dispatch_event(listening, "pointerup", 1.0, Some(&up));
             }
         }
+        let Some(target) = self.live_node(id) else { return false };
+        let pressable = nearest(HANDLER_PRESS);
         if let Some(dirty) = self.activate_checkable_control(target, false) {
             return dirty;
         }
-        let pressable = if pressable.is_null() {
-            nearest(HANDLER_PRESS)
-        } else {
-            pressable
-        };
         let handled = !pressable.is_null()
             && self
                 .runtime

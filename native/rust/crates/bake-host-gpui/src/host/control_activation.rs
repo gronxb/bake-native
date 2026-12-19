@@ -69,13 +69,10 @@ impl BakeDesktopHost {
         target: *mut Node,
         keyboard: bool,
     ) -> Option<bool> {
-        let is_live = move |doc_root: *mut Node| -> bool {
-            !target.is_null()
-                && !unsafe { find_live_node(doc_root, |n| std::ptr::eq(n, target)) }.is_null()
-        };
-        if !is_live(self.doc.root) {
+        if target.is_null() || unsafe { find_live_node(self.doc.root, |n| std::ptr::eq(n, target)) }.is_null() {
             return None;
         }
+        let id = unsafe { u64::from((*target).layout_id) };
         let (kind, was_checked, disabled, prev_a11y_checked) = unsafe {
             let ctrl = (*target).control.as_ref()?;
             if !is_checkable_control_kind(ctrl.kind) {
@@ -125,7 +122,7 @@ impl BakeDesktopHost {
         let default_prevented = (flags & 2) != 0;
 
         if default_prevented {
-            if plan.state_changed && is_live(self.doc.root) {
+            if plan.state_changed && let Some(target) = self.live_node(id) {
                 let gen_after = unsafe {
                     (*target)
                         .control
@@ -146,14 +143,14 @@ impl BakeDesktopHost {
             return Some(true);
         }
 
-        if plan.state_changed && is_live(self.doc.root) {
+        if plan.state_changed && let Some(target) = self.live_node(id) {
             let bool_str = JsiValue::String(
                 if plan.next_checked { "true" } else { "false" }.to_owned(),
             );
             if let Some(rt) = &self.runtime {
                 rt.dispatch_event(target, "input", next_num, Some(&bool_str));
             }
-            if is_live(self.doc.root) {
+            if let Some(target) = self.live_node(id) {
                 if let Some(rt) = &self.runtime {
                     rt.dispatch_event(target, "change", next_num, Some(&bool_str));
                 }

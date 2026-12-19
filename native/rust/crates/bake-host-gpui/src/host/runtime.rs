@@ -65,7 +65,7 @@ impl BakeDesktopHost {
             sheet_focus: Default::default(),
             focus_report: Default::default(),
             pointer_down: false,
-            pointer_over: 0,
+            pointer_over: None,
             touch_action_lock: 0,
             visibility_sent: true,
             pending_host_events: Vec::new(),
@@ -184,6 +184,7 @@ impl BakeDesktopHost {
         self.active_screen_group = None;
         self.active_screen_params_json = None;
         self.synced_images.clear();
+        self.bundle_image_sizes = None;
         self.decoded_image_notified.clear();
         self.media_cache = SharedMediaCache::default();
         self.text_edits.clear();
@@ -191,7 +192,7 @@ impl BakeDesktopHost {
         self.a11y_tracker = A11yLiveTracker::default();
         self.sheet_focus = Default::default();
         self.pointer_down = false;
-        self.pointer_over = 0;
+        self.pointer_over = None;
         self.touch_action_lock = 0;
         self.visibility_sent = true;
         self.pending_host_events.clear();
@@ -488,5 +489,7 @@ impl BakeDesktopHost {
 }
 
 mod hermes;
+#[cfg(test)]
+mod regressions;
 #[cfg(test)]
 mod tests;

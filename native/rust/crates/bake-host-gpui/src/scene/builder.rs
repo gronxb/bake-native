@@ -65,7 +65,7 @@ unsafe fn top_layer_parent_origin(node: *const Node) -> (f32, f32) {
 /// Build a flat GPU-ready paint list directly from `bake-core`'s laid-out `Doc`.
 pub unsafe fn build_scene_frame(
     doc: &Doc,
-    text_edits: &HashMap<usize, TextEditState>,
+    text_edits: &HashMap<u64, TextEditState>,
 ) -> SceneFrame {
     build_scene_frame_split(doc, text_edits, true)
 }
@@ -74,7 +74,7 @@ pub unsafe fn build_scene_frame(
 /// above a modal) when the desktop window renders them in a full-window overlay above the titlebar.
 pub unsafe fn build_scene_frame_split(
     doc: &Doc,
-    text_edits: &HashMap<usize, TextEditState>,
+    text_edits: &HashMap<u64, TextEditState>,
     include_modal_overlays: bool,
 ) -> SceneFrame {
     let mut scene = SceneFrame {
@@ -217,7 +217,7 @@ pub unsafe fn build_scene_frame_split(
 /// overlays stacked above the first modal) spanning `(0, 0, window_w, window_h)` above GPUI chrome.
 pub unsafe fn build_modal_overlay_scene(
     doc: &Doc,
-    text_edits: &HashMap<usize, TextEditState>,
+    text_edits: &HashMap<u64, TextEditState>,
     window_w: f32,
     window_h: f32,
 ) -> SceneFrame {
@@ -265,7 +265,7 @@ unsafe fn visit_overlay_entry(
     is_modal: bool,
     entry_vp: Frame,
     page_bg: u32,
-    text_edits: &HashMap<usize, TextEditState>,
+    text_edits: &HashMap<u64, TextEditState>,
     out: &mut Vec<PaintRecord>,
     overlay_chrome: &mut Vec<PaintRecord>,
 ) {
@@ -297,7 +297,7 @@ unsafe fn visit_overlay_entry(
 
 struct VisitEnv<'a> {
     doc: &'a Doc,
-    text_edits: &'a HashMap<usize, TextEditState>,
+    text_edits: &'a HashMap<u64, TextEditState>,
     out: &'a mut Vec<PaintRecord>,
     chrome_out: &'a mut Vec<PaintRecord>,
     /// The viewport this layer is laid out in, which a `position: fixed` box and viewport-pinned

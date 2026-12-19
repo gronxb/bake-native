@@ -26,7 +26,6 @@ impl BakeDesktopHost {
         self.state.bundle_dir = self.bundle_dir.clone();
         let wake_target = std::sync::Arc::new(self.state.host_handle.clone());
         let wake_ctx = std::sync::Arc::as_ptr(&wake_target) as *mut c_void;
-        self.worker_wake_target = Some(wake_target);
         let state_ptr: *mut SharedHostState = &mut *self.state;
         let jsi_env = JsiEnvC {
             ctx: state_ptr as *mut c_void,
@@ -150,7 +149,10 @@ impl BakeDesktopHost {
             }
         }
         rt.eval_bundle(bundle_bytes, source_url)?;
+        // On error the local runtime drops before its wake context. On success
+        // join the previous runtime's workers while their context is still alive.
         self.runtime = Some(rt);
+        self.worker_wake_target = Some(wake_target);
         self.flush_due_timers();
         self.commit_current();
         self.views_created_on_adopt = self.views_created().saturating_sub(before);

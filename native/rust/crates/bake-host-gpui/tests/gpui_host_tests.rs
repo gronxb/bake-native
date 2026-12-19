@@ -29,7 +29,7 @@ fn baked_image_reserves_its_bundle_aspect_ratio_before_decode() {
     host.set_bundle_dir(Some(dir.clone()));
     host.load_baked_first_frame(&baked, None).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
-    let image = unsafe { (&(*host.doc.root).children)[0] };
+    let image = unsafe { (&(*host.document().root).children)[0] };
     let frame = unsafe { (*image).applied.frame.unwrap() };
     assert_eq!((frame.w, frame.h), (60.0, 40.0));
 }
@@ -1209,7 +1209,7 @@ fn gpui_sticky_header_hit_test_while_scrolled_and_scroll_clamp_on_back_navigatio
         host.handle_scroll(190.0, 300.0, 0.0, 120.0),
         "tall Settings view must scroll down"
     );
-    let root_sy = unsafe { (*host.doc.root).scroll_y };
+    let root_sy = unsafe { (*host.document().root).scroll_y };
     assert!(root_sy >= 100.0, "expected root scroll_y >= 100, got {root_sy}");
 
     // Verify bounding_client_rect of sticky header stays at y = 0 when scrolled
@@ -1251,7 +1251,7 @@ fn gpui_sticky_header_hit_test_while_scrolled_and_scroll_clamp_on_back_navigatio
             .any(|r| matches!(&r.content, PaintContent::Text { text, .. } if text == "VIEW:MAIN")),
         "clicking sticky Back while scrolled must navigate back to MAIN"
     );
-    let post_back_sy = unsafe { (*host.doc.root).scroll_y };
+    let post_back_sy = unsafe { (*host.document().root).scroll_y };
     assert!(
         post_back_sy.abs() < 0.5,
         "returning to shorter MAIN view must clamp root scroll_y back to 0, got {post_back_sy}"
@@ -1482,7 +1482,7 @@ fn gpui_visual_viewport_and_keyboard_prevent_default_and_keyup() {
     // 3. Focus input by clicking inside it
     let _ = host.build_scene(640.0, 480.0, 2.0);
     host.handle_click(50.0, 18.0);
-    assert!(!host.doc.input.focused.is_null(), "input should be focused");
+    assert!(!host.document().input.focused.is_null(), "input should be focused");
 
     // 4. Allowed printable key 'c' dispatches keydown + mutates value to "abc" + keyup fires
     assert!(host.handle_key_down_with_char("c", false, Some("c")));
@@ -1496,7 +1496,7 @@ fn gpui_visual_viewport_and_keyboard_prevent_default_and_keyup() {
     assert!(host.handle_key_down_with_char("backspace", false, None));
     assert!(host.handle_key_down_with_char("enter", false, None));
     let val = unsafe {
-        (*host.doc.input.focused)
+        (*host.document().input.focused)
             .control
             .as_ref()
             .map(|c| c.value.clone())
@@ -1606,8 +1606,8 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
         .expect("eval modal_dialog");
 
     // 1. showModal() sets has_modal() and root_scroll_locked()
-    assert!(host.doc.has_modal(), "dialog.showModal() must set has_modal()");
-    assert!(unsafe { host.doc.root_scroll_locked() }, "modal must lock root scroll");
+    assert!(host.document().has_modal(), "dialog.showModal() must set has_modal()");
+    assert!(unsafe { host.document().root_scroll_locked() }, "modal must lock root scroll");
 
     // 2. Full-window modal scene paints ::backdrop (rgba(0,0,0,0.5) => 0x80000000) BEFORE dialog
     let modal_scene = host.build_modal_scene(400.0, 534.0);
@@ -1641,11 +1641,11 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
         "inert page behind modal must not receive clicks, logs={:?}",
         host.logs()
     );
-    assert!(host.doc.has_modal(), "clicking ::backdrop must NOT light-dismiss modal");
+    assert!(host.document().has_modal(), "clicking ::backdrop must NOT light-dismiss modal");
 
     // 4. Scrolling behind modal must NOT scroll document root
     assert!(!host.handle_scroll(10.0, 10.0, 0.0, 120.0));
-    assert_eq!(unsafe { (*host.doc.root).scroll_y }, 0.0);
+    assert_eq!(unsafe { (*host.document().root).scroll_y }, 0.0);
 
     // 5. Clicking the button INSIDE the modal fires modal_btn_clicked
     let btn_rec = modal_scene
@@ -1666,22 +1666,22 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
     // 6. First Escape dispatches closerequest -> onCancel calls preventDefault() -> modal stays open
     assert!(host.handle_key_down("escape", false));
     assert!(host.logs().iter().any(|(_, m)| m == "cancel:prevented"));
-    assert!(host.doc.has_modal(), "preventDefault() on cancel must keep modal open");
+    assert!(host.document().has_modal(), "preventDefault() on cancel must keep modal open");
 
     // 7. Second Escape dispatches closerequest -> JS closes modal
     assert!(host.handle_key_down("escape", false));
     assert!(host.logs().iter().any(|(_, m)| m == "cancel:closed"));
-    assert!(!host.doc.has_modal(), "second Escape must close modal");
-    host.doc.clear_modal_viewport();
+    assert!(!host.document().has_modal(), "second Escape must close modal");
+    unsafe { host.document_mut().clear_modal_viewport() };
 
     // 8. Non-modal `<dialog open>` renders as a sheet with soft dim (0x33000000) and click-outside dismiss
     let sheet_node = unsafe {
-        let page = (&(*host.doc.root).children)[0];
+        let page = (&(*host.document().root).children)[0];
         (&(*page).children)[2]
     };
-    unsafe { host.doc.set_attr(sheet_node, "open", Some("")) };
+    unsafe { host.document_mut().set_attr(sheet_node, "open", Some("")) };
     let sheet_scene = host.build_scene(400.0, 500.0, 2.0);
-    assert!(!host.doc.has_modal());
+    assert!(!host.document().has_modal());
     assert!(
         sheet_scene.records.iter().any(|r| r.bg_argb == 0x3300_0000),
         "non-modal <dialog open> sheet should paint soft backdrop dim"
@@ -1893,7 +1893,7 @@ fn render_dev_overlay(app_css: &str) -> (Vec<String>, f32) {
             unsafe { walk(c, depth + 1, out, topbar) };
         }
     }
-    let dialog = unsafe { (*host.doc.root).children.iter().copied().find(|&c| (*c).kind == Tag::Dialog) }
+    let dialog = unsafe { (*host.document().root).children.iter().copied().find(|&c| (*c).kind == Tag::Dialog) }
         .expect("the overlay mounts a dialog in the root");
     let mut out = Vec::new();
     let mut topbar = 0;
@@ -1930,7 +1930,8 @@ fn gpui_dev_overlay_looks_the_same_whatever_css_the_app_ships() {
 fn gpui_inner_scroller_sticky_bottom_and_z_order() {
     let mut host = BakeDesktopHost::new(400.0, 800.0, 2.0);
     unsafe {
-        host.doc.load_stylesheet(
+        let doc = host.document_mut();
+        doc.load_stylesheet(
             r#"
             .scroller {
               width: 320px;
@@ -1957,27 +1958,27 @@ fn gpui_inner_scroller_sticky_bottom_and_z_order() {
             "#,
         );
 
-        let scroller = host.doc.create_node(Tag::Div);
-        host.doc.set_class_list(scroller, "scroller");
+        let scroller = doc.create_node(Tag::Div);
+        doc.set_class_list(scroller, "scroller");
 
-        let hdr = host.doc.create_node(Tag::Div);
-        host.doc.set_class_list(hdr, "sticky-hdr");
-        host.doc.insert_node(scroller, hdr, std::ptr::null_mut());
+        let hdr = doc.create_node(Tag::Div);
+        doc.set_class_list(hdr, "sticky-hdr");
+        doc.insert_node(scroller, hdr, std::ptr::null_mut());
 
         let mut rows = Vec::new();
         for _ in 0..6 {
-            let row = host.doc.create_node(Tag::Div);
-            host.doc.set_class_list(row, "row");
-            host.doc.insert_node(scroller, row, std::ptr::null_mut());
+            let row = doc.create_node(Tag::Div);
+            doc.set_class_list(row, "row");
+            doc.insert_node(scroller, row, std::ptr::null_mut());
             rows.push(row);
         }
 
-        let foot = host.doc.create_node(Tag::Div);
-        host.doc.set_class_list(foot, "sticky-foot");
-        host.doc.insert_node(scroller, foot, std::ptr::null_mut());
+        let foot = doc.create_node(Tag::Div);
+        doc.set_class_list(foot, "sticky-foot");
+        doc.insert_node(scroller, foot, std::ptr::null_mut());
 
-        host.doc.insert_node(host.doc.root, scroller, std::ptr::null_mut());
-        host.doc.commit(400.0, 800.0);
+        doc.insert_node(doc.root, scroller, std::ptr::null_mut());
+        doc.commit(400.0, 800.0);
 
         let scroller_ptr = scroller as usize;
         let hdr_ptr = hdr as usize;
@@ -2210,15 +2211,15 @@ fn gpui_shadcn_tw_animate_css_minified_var_enter_animation_plays_smoothly() {
     );
 
     // Tick at t=0ms -> starts at opacity ~0 and translateY = +4px
-    unsafe { host.doc.tick_motion(1000.0) };
-    let card_ptr = unsafe { (&(*host.doc.root).children)[0] };
+    unsafe { host.document_mut().tick_motion(1000.0) };
+    let card_ptr = unsafe { (&(*host.document().root).children)[0] };
     let op0 = unsafe { (*card_ptr).computed.opacity };
     let ty0 = unsafe { (*card_ptr).computed.transform.ty };
     assert!(op0 < 0.05, "at t=0ms opacity must start near 0, got {op0}");
     assert!((ty0 - 4.0).abs() < 0.5, "at t=0ms translateY must start at ~4px, got {ty0}");
 
     // Tick at t=100ms (mid-animation of 200ms) -> intermediate opacity and translateY
-    unsafe { host.doc.tick_motion(1100.0) };
+    unsafe { host.document_mut().tick_motion(1100.0) };
     let op_mid = unsafe { (*card_ptr).computed.opacity };
     let ty_mid = unsafe { (*card_ptr).computed.transform.ty };
     assert!(
@@ -2231,7 +2232,7 @@ fn gpui_shadcn_tw_animate_css_minified_var_enter_animation_plays_smoothly() {
     );
 
     // Tick at t=250ms (completed) -> settled at opacity=1, translateY=0, no active motion
-    unsafe { host.doc.tick_motion(1250.0) };
+    unsafe { host.document_mut().tick_motion(1250.0) };
     let op_end = unsafe { (*card_ptr).computed.opacity };
     let ty_end = unsafe { (*card_ptr).computed.transform.ty };
     assert!((op_end - 1.0).abs() < 0.01, "at t=250ms opacity must settle at 1, got {op_end}");
@@ -2769,7 +2770,7 @@ fn gpui_test_tap_scrolls_only_to_reach_an_offscreen_target() {
          .gap { height: 186px; } .btn { height: 28px; width: 120px; } .tall { height: 2000px; }",
     );
     unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         let page = doc.create_node(Tag::Div);
         doc.set_class_list(page, "page");
         doc.insert_node(doc.root, page, std::ptr::null_mut());
@@ -2789,7 +2790,7 @@ fn gpui_test_tap_scrolls_only_to_reach_an_offscreen_target() {
     host.commit_current();
     host.run_test_action("tap", Some("visible-btn"), None).expect("tap visible");
     host.commit_current();
-    let root = host.doc.root;
+    let root = host.document().root;
     assert_eq!(unsafe { (*root).scroll_y }, 0.0, "an on-screen target is tapped without scrolling");
 
     host.run_test_action("tap", Some("far-btn"), None).expect("tap far");
@@ -2813,7 +2814,7 @@ fn gpui_overflow_hidden_clips_the_elements_own_text_to_its_padding_box() {
          .free { display: block; width: 40px; height: 20px; white-space: nowrap; }",
     );
     unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         for (modal, label) in [(false, "PageClose"), (true, "ModalClose")] {
             let holder = doc.create_node(Tag::Div);
             doc.set_class_list(holder, "dlg");
@@ -2976,7 +2977,7 @@ fn gpui_wheel_reaches_the_nearest_listener_before_the_scroll_and_can_be_canceled
     let wheels = |host: &BakeDesktopHost| {
         host.logs().iter().filter_map(|(_, m)| m.strip_prefix("wheel=").map(str::to_owned)).collect::<Vec<_>>()
     };
-    let scroll_y = |host: &BakeDesktopHost| unsafe { (*host.doc.root).scroll_y };
+    let scroll_y = |host: &BakeDesktopHost| unsafe { (*host.document().root).scroll_y };
 
     // Canceled: the listener hears it, the page does not scroll.
     assert!(host.handle_scroll(20.0, 20.0, 0.0, 40.0));
@@ -3045,15 +3046,15 @@ fn gpui_inner_scroller_clamps_at_its_end_and_chains_to_the_page() {
     );
     host.boot_hermes_and_eval(js.as_bytes(), "gpui_clamp.js").expect("eval");
     host.build_scene(320.0, 480.0, 1.0);
-    let root = host.doc.root;
+    let root = host.document().root;
     let sc = unsafe {
         let page = (&(*root).children)[0];
         (&(*page).children)[0]
     };
     // ScrollView.scrollToEnd requests a position beyond the last row.
-    unsafe { host.doc.scroll_to(sc, 0.0, 1_000_000.0, false) };
+    unsafe { host.document_mut().scroll_to(sc, 0.0, 1_000_000.0, false) };
     assert_eq!(unsafe { (*sc).scroll_y }, 200.0);
-    unsafe { host.doc.scroll_to(sc, 0.0, -10.0, false) };
+    unsafe { host.document_mut().scroll_to(sc, 0.0, -10.0, false) };
     assert_eq!(unsafe { (*sc).scroll_y }, 0.0);
     assert!(host.handle_scroll(50.0, 50.0, 0.0, 150.0));
     assert_eq!(unsafe { (*sc).scroll_y }, 150.0);
@@ -3069,10 +3070,10 @@ fn gpui_inner_scroller_clamps_at_its_end_and_chains_to_the_page() {
 fn legacy_select_has_no_native_picker_or_options_menu() {
     let mut host = BakeDesktopHost::new(380., 600., 1.);
     let select = unsafe {
-        let root = host.doc.root;
-        let node = host.doc.create_node(Tag::Select);
-        host.doc.set_custom_payload(node, r#"{"options":[{"value":"a","label":"Apple"}]}"#);
-        host.doc.insert_node(root, node, std::ptr::null_mut());
+        let root = host.document().root;
+        let node = host.document_mut().create_node(Tag::Select);
+        host.document_mut().set_custom_payload(node, r#"{"options":[{"value":"a","label":"Apple"}]}"#);
+        host.document_mut().insert_node(root, node, std::ptr::null_mut());
         node
     };
     let scene = host.build_scene(380., 600., 1.);
@@ -3091,7 +3092,7 @@ fn programmatic_inner_scroll_stops_at_the_end_of_the_padding_box() {
          .rows { height: 680px; }",
     );
     unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         let list = doc.create_node(Tag::Div);
         let rows = doc.create_node(Tag::Div);
         doc.set_attr(list, "data-testid", Some("list"));
@@ -3114,7 +3115,7 @@ fn scrolling_rows_clip_to_the_padding_box_inside_the_list_border() {
          .rows { height: 600px; background-color: blue; }",
     );
     let list = unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         let list = doc.create_node(Tag::Div);
         let rows = doc.create_node(Tag::Div);
         doc.set_class_list(list, "list");
@@ -3125,7 +3126,7 @@ fn scrolling_rows_clip_to_the_padding_box_inside_the_list_border() {
     };
     host.commit_current();
     for offset in [0.0, 100.0] {
-        unsafe { host.doc.set_scroll_offset(list, 0.0, offset) };
+        unsafe { host.document_mut().set_scroll_offset(list, 0.0, offset) };
         let scene = host.build_scene(390.0, 844.0, 1.0);
         let clip = scene.records[1].clip_rect.expect("rows have a scroll clip");
         assert_eq!((clip.x, clip.y, clip.w, clip.h), (3.0, 3.0, 384.0, 194.0));
@@ -3144,7 +3145,7 @@ fn viewport_fixed_button_escapes_scroller_and_hits_above_later_content() {
          .over { position: absolute; z-index: 2; top: 780px; left: 360px; width: 20px; height: 48px; }",
     );
     let (list, fab, page, over) = unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         let root = doc.root;
         let mut add = |parent, class| {
             let child = doc.create_node(Tag::Div);
@@ -3160,8 +3161,9 @@ fn viewport_fixed_button_escapes_scroller_and_hits_above_later_content() {
     host.commit_current();
     for (outer, inner) in [(0.0, 0.0), (120.0, 200.0)] {
         unsafe {
-            host.doc.set_scroll_offset(host.doc.root, 0.0, outer);
-            host.doc.set_scroll_offset(list, 0.0, inner);
+            let root = host.document().root;
+            host.document_mut().set_scroll_offset(root, 0.0, outer);
+            host.document_mut().set_scroll_offset(list, 0.0, inner);
         }
         let scene = host.build_scene(390.0, 844.0, 1.0);
         let at = |node| scene.records.iter().position(|r| r.node_ptr == node as usize).unwrap();
@@ -3169,9 +3171,9 @@ fn viewport_fixed_button_escapes_scroller_and_hits_above_later_content() {
         assert_eq!((button.bounds.x, button.bounds.y), (326.0, 780.0));
         assert!(at(page) < at(fab) && at(fab) < at(over));
         assert_eq!(scene.records.iter().filter(|r| r.node_ptr == fab as usize).count(), 1);
-        assert_eq!(unsafe { host.doc.hit_test(350.0, 800.0) }, fab);
+        assert_eq!(unsafe { host.document().hit_test(350.0, 800.0) }, fab);
         if outer == 0.0 {
-            assert_eq!(unsafe { host.doc.hit_test(365.0, 800.0) }, over);
+            assert_eq!(unsafe { host.document().hit_test(365.0, 800.0) }, over);
         }
     }
 }
@@ -3188,7 +3190,7 @@ fn translatez_transform_establishes_fixed_containing_block_in_gpui_scene() {
          .later { position: relative; height: 20px }",
     );
     let (card, badge, tail, later) = unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         let root = doc.root;
         let mut add = |parent, class| {
             let child = doc.create_node(Tag::Div);
@@ -3205,7 +3207,8 @@ fn translatez_transform_establishes_fixed_containing_block_in_gpui_scene() {
     };
     host.commit_current();
     for scroll_y in [0.0f32, 60.0] {
-        unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, scroll_y) };
+        let root = host.document().root;
+        unsafe { host.document_mut().set_scroll_offset(root, 0.0, scroll_y) };
         let scene = host.build_scene(390.0, 844.0, 1.0);
         let at = |node| scene.records.iter().position(|r| r.node_ptr == node as usize).unwrap();
         let rec = &scene.records[at(badge)];
@@ -3214,7 +3217,7 @@ fn translatez_transform_establishes_fixed_containing_block_in_gpui_scene() {
         // `.card` is a stacking context (paints above in-flow `.tail`) and traps `.badge`
         // inside its own subtree (before later positioned `.later`), not lifted to root.
         assert!(at(tail) < at(card) && at(card) < at(badge) && at(badge) < at(later));
-        assert_eq!(unsafe { host.doc.hit_test(50.0, 136.0 - scroll_y) }, badge);
+        assert_eq!(unsafe { host.document().hit_test(50.0, 136.0 - scroll_y) }, badge);
     }
 }
 

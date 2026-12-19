@@ -56,6 +56,7 @@ impl BakeDesktopHost {
             ClickRoute::Chrome(invoke) => self.dispatch_chrome_invoke(invoke),
             ClickRoute::Node { hit, light_dismiss } => {
                 if let Some(popover) = light_dismiss {
+                    let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
                     unsafe { self.doc.hide_overlay(popover) };
                     if let Some(rt) = &self.runtime {
                         rt.dispatch_event(popover, "dismiss", 0.0, None);
@@ -63,12 +64,9 @@ impl BakeDesktopHost {
                     self.commit_current();
                     // What was under the press is still there unless closing the popover
                     // removed it.
-                    let live = !hit.is_null()
-                        && !unsafe { find_live_node(self.doc.root, |n| std::ptr::eq(n, hit)) }.is_null();
-                    if !live {
-                        return true;
+                    if let Some(hit) = id.and_then(|id| self.live_node(id)) {
+                        self.dispatch_click_on_hit(hit, x, y);
                     }
-                    self.dispatch_click_on_hit(hit, x, y);
                     return true;
                 }
                 self.dispatch_click_on_hit(hit, x, y)
@@ -81,15 +79,10 @@ impl BakeDesktopHost {
             self.set_focus_with_events(std::ptr::null_mut(), false);
             return false;
         }
-        let focus_target = unsafe { self.nearest_focusable_ancestor(hit) };
-        if !focus_target.is_null() {
-            self.set_focus_with_events(focus_target, false);
-            if unsafe { Self::is_text_control(focus_target) } {
-                self.place_caret_at_point_on_node(focus_target, x, y, false, 1);
-            }
-        } else {
-            self.set_focus_with_events(std::ptr::null_mut(), false);
-        }
+        let Some(hit) = self.focus_pointer_hit(hit, x, y) else {
+            self.commit_current();
+            return true;
+        };
         if let Some(dirty) = self.activate_checkable_control(hit, false) {
             if !dirty {
                 self.commit_current();

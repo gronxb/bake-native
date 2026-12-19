@@ -224,15 +224,17 @@ impl BakeDesktopHost {
         if target.is_null() {
             return None;
         }
+        let id = unsafe { u64::from((*target).layout_id) };
         let (old_x, old_y) = unsafe { ((*target).scroll_x, (*target).scroll_y) };
         unsafe {
             if (*target).is_root {
-                self.doc.set_scroll_offset(target, x, y);
+                self.set_live_scroll(target, x, y);
             } else {
                 self.doc.scroll_to(target, x, y, false);
             }
         }
         self.commit_current();
+        let target = self.live_node(id)?;
         let offset = unsafe { ((*target).scroll_x, (*target).scroll_y) };
         if target == self.doc.root {
             if offset.1 != old_y {
@@ -265,14 +267,16 @@ impl BakeDesktopHost {
                 if node.is_null() {
                     return Err(format!("tap: no element matching {spec}"));
                 }
+                let id = unsafe { u64::from((*node).layout_id) };
                 let vh = self.doc.viewport_h.max(1.0);
                 let (mut x, mut y, w, h) = abs_doc_rect(node);
                 if y + h > vh || y < 0.0 {
                     let desired = (y - vh * 0.4).max(0.0);
                     unsafe {
-                        self.doc.set_scroll_offset(self.doc.root, 0.0, desired);
+                        self.set_live_scroll(self.doc.root, 0.0, desired);
                     }
                     self.commit_current();
+                    let Some(node) = self.live_node(id) else { return Ok(()) };
                     let rect = abs_doc_rect(node);
                     x = rect.0;
                     y = rect.1;
@@ -283,7 +287,7 @@ impl BakeDesktopHost {
                 self.handle_pointer_up(cx, cy);
                 let handled = self.handle_click(cx, cy);
                 if !handled {
-                    let mut cur = node;
+                    let Some(mut cur) = self.live_node(id) else { return Ok(()) };
                     while !cur.is_null() {
                         let mask = unsafe { (*cur).handlers };
                         if (mask & HANDLER_PRESS) != 0 {
@@ -314,7 +318,9 @@ impl BakeDesktopHost {
                 if node.is_null() {
                     return Err(format!("fill: no element matching {spec}"));
                 }
+                let id = unsafe { u64::from((*node).layout_id) };
                 self.set_focus_with_events(node, false);
+                let Some(node) = self.live_node(id) else { return Ok(()) };
                 self.commit_text_mutation(node, value.unwrap_or("").to_owned(), true);
                 self.commit_current();
                 Ok(())

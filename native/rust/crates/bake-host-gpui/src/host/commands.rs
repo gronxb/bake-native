@@ -254,7 +254,10 @@ impl BakeDesktopHost {
                         }
                         pass_processed += 1;
                     }
-                    HostCommand::ImageDecoded { src, result } => {
+                    HostCommand::ImageDecoded { epoch, src, result } => {
+                        if epoch != self.state.host_handle.epoch {
+                            continue;
+                        }
                         self.apply_decoded_image_result(&src, &result);
                         pass_processed += 1;
                     }

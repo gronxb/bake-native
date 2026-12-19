@@ -20,7 +20,6 @@ mod click;
 
 use super::BakeDesktopHost;
 use super::pointer_stream::{PointerRecipient, pointer_recipient};
-use super::test_bridge::find_live_node;
 
 enum SheetHit {
     Target(*mut Node),
@@ -292,6 +291,20 @@ impl BakeDesktopHost {
         std::ptr::null_mut()
     }
 
+    fn focus_pointer_hit(&mut self, hit: *mut Node, x: f32, y: f32) -> Option<*mut Node> {
+        let id = unsafe { u64::from((*hit).layout_id) };
+        let target = unsafe { self.nearest_focusable_ancestor(hit) };
+        let focus_id = unsafe { target.as_ref().map(|n| u64::from(n.layout_id)) };
+        self.set_focus_with_events(target, false);
+        let hit = self.live_node(id)?;
+        if let Some(field) = focus_id.and_then(|id| self.live_node(id))
+            && field == self.doc.input.focused && unsafe { Self::is_text_control(field) }
+        {
+            self.place_caret_at_point_on_node(field, x, y, false, 1);
+        }
+        Some(hit)
+    }
+
     /// Route a pointer-down at logical `(x, y)`.
     pub fn handle_pointer_down(&mut self, x: f32, y: f32) -> bool {
         self.pointer_down = true;
@@ -301,24 +314,15 @@ impl BakeDesktopHost {
         let prev_focused = self.doc.input.focused;
         unsafe { self.doc.input.set_active(hit) };
         let mut changed = prev_active != hit;
+        let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
         let over = self.nearest_pointer_node(hit);
-        if self.report_pointer_over(over, x, y, false) {
-            changed = true;
-        }
-        if !hit.is_null() {
-            let focus_target = unsafe { self.nearest_focusable_ancestor(hit) };
-            if !focus_target.is_null() {
-                self.set_focus_with_events(focus_target, false);
-                if unsafe { Self::is_text_control(focus_target) } {
-                    self.place_caret_at_point_on_node(focus_target, x, y, false, 1);
-                    changed = true;
-                }
-            } else if !prev_focused.is_null() {
-                self.set_focus_with_events(std::ptr::null_mut(), false);
-            }
-            if self.doc.input.focused != prev_focused {
-                changed = true;
-            }
+        changed |= self.report_pointer_over(over, x, y, false).unwrap_or(false);
+        if let Some(id) = id {
+            let Some(hit) = self.live_node(id).and_then(|hit| self.focus_pointer_hit(hit, x, y)) else {
+                self.commit_current();
+                return true;
+            };
+            changed |= self.doc.input.focused != prev_focused || self.focused_is_text_input();
             let listening = self.nearest_pointer_node(hit);
             if self.send_pointer_stream_event("pointerdown", listening, false, x, y, 1) {
                 changed = true;
@@ -341,12 +345,14 @@ impl BakeDesktopHost {
         unsafe { self.doc.input.set_hover(hit) };
         let mut changed = prev_hover != hit || self.hovered_cursor_style() != prev_cursor;
         let over = self.nearest_pointer_node(hit);
-        if self.report_pointer_over(over, x, y, pressed) {
-            changed = true;
-        }
+        let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
+        let dispatched = self.report_pointer_over(over, x, y, pressed);
+        changed |= dispatched.unwrap_or(false);
 
         let target = if !self.doc.input.pointer_capture.is_null() {
             self.doc.input.pointer_capture
+        } else if dispatched.is_some() {
+            id.and_then(|id| self.live_node(id)).unwrap_or_default()
         } else {
             hit
         };
@@ -405,16 +411,16 @@ impl BakeDesktopHost {
         std::ptr::null_mut()
     }
 
-    fn report_pointer_over(&mut self, over: *mut Node, x: f32, y: f32, pressed: bool) -> bool {
-        if over as usize == self.pointer_over {
-            return false;
+    /// None means no JS ran, so an existing hit remains valid.
+    fn report_pointer_over(&mut self, over: *mut Node, x: f32, y: f32, pressed: bool) -> Option<bool> {
+        let id = unsafe { over.as_ref().map(|n| u64::from(n.layout_id)) };
+        if id == self.pointer_over {
+            return None;
         }
-        self.pointer_over = over as usize;
+        self.pointer_over = id;
+        let rt = self.runtime.as_ref()?;
         let payload = self.pointer_event_value(x, y, if pressed { 1 } else { 0 });
-        match &self.runtime {
-            Some(rt) => rt.dispatch_event(over, "pointerover", 1.0, Some(&payload)),
-            None => false,
-        }
+        Some(rt.dispatch_event(over, "pointerover", 1.0, Some(&payload)))
     }
 
     /// The mouse left the host's area: `:hover` clears and the pointer is over no node.
@@ -422,9 +428,7 @@ impl BakeDesktopHost {
         let prev_hover = self.doc.input.hovered;
         unsafe { self.doc.input.set_hover(std::ptr::null_mut()) };
         let mut changed = !prev_hover.is_null();
-        if self.report_pointer_over(std::ptr::null_mut(), x, y, false) {
-            changed = true;
-        }
+        changed |= self.report_pointer_over(std::ptr::null_mut(), x, y, false).unwrap_or(false);
         if changed {
             self.commit_current();
         }
