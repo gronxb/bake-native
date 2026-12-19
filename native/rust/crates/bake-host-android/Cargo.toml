@@ -18,8 +18,6 @@ hermes = ["dep:bake-jsi"]
 # The runtime AAR (tools/build-android-aar): built as a staticlib and linked with Hermes
 # into one libbakenative.so that exports only JNI_OnLoad, which registers the JNI functions (src/natives.rs).
 runtime-aar = ["hermes"]
-# Opt-in Firefox Stylo 0.26.0 CSS engine (replaces bake-css parser/selector/cascade).
-css-stylo = ["bake-core/css-stylo"]
 
 [dependencies]
 bake-core = { path = "../bake-core" }

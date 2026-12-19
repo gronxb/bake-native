@@ -17,12 +17,7 @@ use super::element::NodeCssHandle;
 use crate::node::Node;
 
 /// Default CSS backend selected at compile time.
-#[cfg(not(feature = "css-stylo"))]
 pub type DefaultCssBackend = super::bake_css_backend::BakeCssBackend;
-
-/// Default CSS backend selected at compile time (`css-stylo` feature).
-#[cfg(feature = "css-stylo")]
-pub type DefaultCssBackend = super::stylo_backend::StyloBackend;
 
 /// A swappable CSS stylesheet parser and resolver factory.
 pub trait CssBackend: 'static {
@@ -31,7 +26,7 @@ pub trait CssBackend: 'static {
     /// Compiled cascade resolver for a set of author sheets and a [`MediaEnvironment`].
     type Resolver: CssBackendResolver;
 
-    /// Stable human-readable backend name (e.g. `"bake-css"`, `"stylo"`).
+    /// Stable human-readable backend name (e.g. `"bake-css"`).
     const NAME: &'static str;
 
     /// Parse or store one trimmed author stylesheet.
@@ -239,36 +234,5 @@ mod tests {
         let computed = engine.resolve_node(node, None).unwrap();
         assert_eq!(computed.padding.top, bake_css::Length::Px(12.0));
         assert!((computed.opacity - 0.75).abs() < 1e-6);
-    }
-
-    #[cfg(feature = "css-stylo")]
-    #[test]
-    fn bake_css_and_stylo_backends_are_side_by_side_swappable() {
-        use crate::css_bridge::stylo_backend::StyloBackend;
-
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
-        let node = unsafe { doc.create_node(Tag::Div) };
-        unsafe { doc.set_class_list(node, "card") };
-
-        let css = ":root { --pad: 14px; } .card { padding: var(--pad); opacity: 0.6; vertical-align: middle; }";
-        let mut bake_eng = CssEngine::<BakeCssBackend>::with_backend();
-        let mut stylo_eng = CssEngine::<StyloBackend>::with_backend();
-        assert_eq!(bake_eng.backend_name(), "bake-css");
-        assert_eq!(stylo_eng.backend_name(), "stylo");
-
-        bake_eng.set_environment(400.0, 800.0, false, 2.0);
-        stylo_eng.set_environment(400.0, 800.0, false, 2.0);
-        bake_eng.add_stylesheet(css);
-        stylo_eng.add_stylesheet(css);
-        bake_eng.ensure_resolver();
-        stylo_eng.ensure_resolver();
-
-        let a = bake_eng.resolve_node(node, None).unwrap();
-        let b = stylo_eng.resolve_node(node, None).unwrap();
-        assert_eq!(a.padding.top, bake_css::Length::Px(14.0));
-        assert_eq!(b.padding.top, bake_css::Length::Px(14.0));
-        assert_eq!(a.vertical_align, bake_css::CssVerticalAlign::Middle);
-        assert_eq!(b.vertical_align, bake_css::CssVerticalAlign::Middle);
-        assert!((a.opacity - b.opacity).abs() < 1e-5);
     }
 }
