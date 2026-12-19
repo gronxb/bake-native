@@ -119,7 +119,7 @@ function SwiftSlider(p) @{
     min={props.min ?? 0}
     max={props.max ?? 1}
     step={props.step}
-    modifiers={S.common(props, props.disabled)}
+    modifiers={[...S.common(props, props.disabled), ...(props.accessibilityLabel != null ? [S.accessibilityLabel(props.accessibilityLabel)] : [])]}
     onValueChange={(e) => props.onValueChange?.(e.value)}
   ></swiftui-slider>
 }

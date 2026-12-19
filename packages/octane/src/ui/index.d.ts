@@ -81,6 +81,7 @@ export declare function Switch(props: ToggleProps): unknown;
 export declare function Checkbox(props: ToggleProps): unknown;
 
 export interface SliderProps {
+  accessibilityLabel?: string;
   value?: number;
   onValueChange?: (value: number) => void;
   min?: number;

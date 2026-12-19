@@ -2,29 +2,20 @@ import { useNativeHost } from './host-target.js';
 import { createContext, createElement, useContext, useEffect, useRef, useState } from 'react';
 import { imageFit, imageSource, safeAreaStyle, viewRefCallback } from '@bake-native/core/host';
 import { checked } from './checked.js';
+import { applyA11yProps, applyHostProps } from './host-attributes.js';
 import { validatePrimitiveProp } from './primitives.contract.js';
 import { nativeLayout, useHostLayout } from './layout-event.js';
 import { hostStyle, styleKind } from './style.js';
 
-// The View defaults (primitives.css), inline on the elements that have no class in that sheet:
-// Pressable (a button) and Image.
+export { applyA11yProps };
+
+// Image supplies its box defaults inline.
 const box = {
   boxSizing: 'border-box',
   display: 'flex',
   flexDirection: 'column',
   borderStyle: 'solid',
   borderWidth: 0,
-};
-const button = {
-  ...box,
-  appearance: 'none',
-  backgroundColor: 'transparent',
-  borderRadius: 0,
-  textAlign: 'start',
-  paddingTop: 0,
-  paddingRight: 0,
-  paddingBottom: 0,
-  paddingLeft: 0,
 };
 const insideText = createContext(false);
 const native = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ !== 'web';
@@ -37,7 +28,7 @@ const view = styleKind('View', undefined);
 const writtenView = styleKind('View', { isolation: 'isolate' });
 const blockText = styleKind('Text', undefined);
 const inlineText = styleKind('Text', undefined);
-const pressable = styleKind('Pressable', button);
+const pressable = styleKind('Pressable', undefined);
 const images = new Map();
 function image(fit) {
   let kind = images.get(fit);
@@ -47,63 +38,6 @@ function image(fit) {
 const viewTag = native ? 'bake-container' : 'div';
 const textTag = native ? 'bake-text' : 'span';
 const imageTag = native ? 'bake-image' : 'img';
-const roleNames = { header: 'heading', image: 'img', adjustable: 'slider' };
-const ARIA_PASSTHROUGH = [
-  'aria-label',
-  'aria-describedby',
-  'aria-description',
-  'aria-disabled',
-  'aria-checked',
-  'aria-pressed',
-  'aria-expanded',
-  'aria-selected',
-  'aria-current',
-  'aria-busy',
-  'aria-invalid',
-  'aria-required',
-  'aria-haspopup',
-  'aria-live',
-  'aria-modal',
-  'aria-level',
-  'aria-valuemin',
-  'aria-valuemax',
-  'aria-valuenow',
-  'aria-valuetext',
-];
-
-export function applyA11yProps(host, props) {
-  let value;
-  if (typeof (value = props['aria-hidden']) === 'boolean' || value === 'true' || value === 'false')
-    host['aria-hidden'] = String(value);
-  if (props.accessibilityElementsHidden === true || props.importantForAccessibility === 'no-hide-descendants')
-    host['aria-hidden'] = 'true';
-  if (typeof (value = props.nativeID) === 'string') host.id = value;
-  if (typeof (value = props.testID) === 'string') host['data-testid'] = value;
-  if (typeof (value = props.accessibilityLabel) === 'string') host['aria-label'] = value;
-  if (typeof (value = props.accessibilityHint) === 'string') host['aria-description'] = value;
-  if (typeof (value = props.accessibilityRole) === 'string') host.role = roleNames[value] ?? value;
-  else if (typeof (value = props.role) === 'string') host.role = roleNames[value] ?? value;
-  if ((value = props.accessibilityState) != null && typeof value === 'object') {
-    for (const key of Object.keys(value)) {
-      const flag = value[key];
-      if (typeof flag === 'boolean' || flag === 'mixed') host['aria-' + key] = String(flag);
-    }
-  }
-  if ((value = props.accessibilityValue) != null && typeof value === 'object') {
-    if (typeof value.min === 'number') host['aria-valuemin'] = String(value.min);
-    if (typeof value.max === 'number') host['aria-valuemax'] = String(value.max);
-    if (typeof value.now === 'number') host['aria-valuenow'] = String(value.now);
-    if (typeof value.text === 'string') host['aria-valuetext'] = value.text;
-  }
-  if (typeof (value = props.accessibilityLiveRegion) === 'string' && value !== 'none') {
-    host['aria-live'] = value;
-  }
-  for (let i = 0; i < ARIA_PASSTHROUGH.length; i++) {
-    const k = ARIA_PASSTHROUGH[i];
-    const v = props[k];
-    if (v !== undefined && v !== null) host[k] = typeof v === 'string' ? v : String(v);
-  }
-}
 
 // The host element's props for a primitive's props. Where the adapter checks (checked.js), a prop
 // the primitive does not have or a value of the wrong type throws first. Where it does not, only
@@ -117,7 +51,8 @@ function attributes(kind, props, marker) {
   let value;
   if (typeof (value = props.className) === 'string') host.className = marker ? marker + ' ' + value : value;
   else if (marker) host.className = marker;
-  applyA11yProps(host, props);
+  if (kind.name === 'Image') applyA11yProps(host, props);
+  else applyHostProps(host, props);
   return host;
 }
 
@@ -167,9 +102,8 @@ function viewHost(props) {
     const host = children !== undefined ? { style, children } : { style };
     let value;
     if ((value = props.className) !== undefined && typeof value === 'string') host.className = value;
-    applyA11yProps(host, props);
+    applyHostProps(host, props);
     if (props.onLayout != null) nativeLayout(host, props.onLayout);
-    if (typeof props.onKeyDown === 'function') host.onKeyDown = props.onKeyDown;
     if (written) host.ref = viewRefCallback(ref);
     return host;
   }
@@ -177,7 +111,6 @@ function viewHost(props) {
   const written = ref != null && isRef(ref);
   const host = attributes(written ? writtenView : view, props);
   if (props.onLayout != null) nativeLayout(host, props.onLayout);
-  if (typeof props.onKeyDown === 'function') host.onKeyDown = props.onKeyDown;
   if (written) host.ref = viewRefCallback(ref);
   if (props.children !== undefined) host.children = props.children;
   return host;
@@ -218,6 +151,21 @@ function makePressEvent(event) {
   };
 }
 
+function compose(first, second) {
+  if (!first) return second;
+  if (!second) return first;
+  return (event) => {
+    first(event);
+    second(event);
+  };
+}
+
+function applyPress(host, onPress) {
+  if (typeof onPress === 'function') {
+    host.onClick = compose(host.onClick, (event) => onPress(makePressEvent(event)));
+  }
+}
+
 function textHost(props) {
   // primitives.css tells a Text inside a Text apart with a selector.
   if (!checked) {
@@ -226,20 +174,14 @@ function textHost(props) {
     const host = children !== undefined ? { style, children } : { style };
     let value;
     if ((value = props.className) !== undefined && typeof value === 'string') host.className = value;
-    applyA11yProps(host, props);
+    applyHostProps(host, props);
     applyLineClamp(host, props.numberOfLines);
-    if (typeof props.onPress === 'function') {
-      const onPress = props.onPress;
-      host.onClick = (event) => onPress(makePressEvent(event));
-    }
+    applyPress(host, props.onPress);
     return host;
   }
   const host = attributes(blockText, props);
   applyLineClamp(host, props.numberOfLines);
-  if (typeof props.onPress === 'function') {
-    const onPress = props.onPress;
-    host.onClick = (event) => onPress(makePressEvent(event));
-  }
+  applyPress(host, props.onPress);
   if (props.children !== undefined) host.children = props.children;
   return host;
 }
@@ -273,7 +215,7 @@ function imageHost(props) {
 
 // Without its layout observer, which is a hook on the web.
 function pressableAttributes(props, direct = false) {
-  const host = attributes(pressable, props);
+  const host = attributes(pressable, props, direct ? undefined : 'bake-pressable');
   if (direct) {
     host.role ??= 'button';
     host.accessibilityRole = host.role;
@@ -284,25 +226,15 @@ function pressableAttributes(props, direct = false) {
     host.disabled = disabled;
     host['aria-disabled'] = String(disabled);
   }
-  const onPress = props.onPress;
-  if (disabled !== true && typeof onPress === 'function') {
-    host.onClick = (event) => {
-      const native = event?.nativeEvent ?? event;
-      onPress({
-        type: 'press',
-        nativeEvent: {
-          locationX: native?.offsetX,
-          locationY: native?.offsetY,
-          pageX: native?.pageX,
-          pageY: native?.pageY,
-          timestamp: native?.timeStamp,
-        },
-      });
-    };
+  if (disabled === true) {
+    delete host.onClick;
+    delete host.onKeyDown;
+    delete host.onKeyUp;
+  } else {
+    applyPress(host, props.onPress);
+    if (typeof props.onPressIn === 'function') host.onPointerDown = compose(host.onPointerDown, props.onPressIn);
+    if (typeof props.onPressOut === 'function') host.onPointerUp = compose(host.onPointerUp, props.onPressOut);
   }
-  if (disabled !== true && typeof props.onPressIn === 'function') host.onPointerDown = props.onPressIn;
-  if (disabled !== true && typeof props.onPressOut === 'function') host.onPointerUp = props.onPressOut;
-  if (disabled !== true && typeof props.onKeyDown === 'function') host.onKeyDown = props.onKeyDown;
   if (props.children !== undefined) host.children = props.children;
   return host;
 }
@@ -354,7 +286,6 @@ function useWebView(props) {
   const written = isRef(ref);
   const host = attributes(written ? writtenView : view, props, 'bake-view');
   useHostLayout(host, props.onLayout);
-  if (typeof props.onKeyDown === 'function') host.onKeyDown = props.onKeyDown;
   if (written) host.ref = hostRef(ref, host.ref);
   return host;
 }
@@ -387,10 +318,7 @@ function useTextElement(props, writer) {
   const nested = useContext(insideText);
   const host = attributes(nested ? inlineText : blockText, props, nested ? undefined : 'bake-text');
   if (writer) host.ref = viewRefCallback(writer);
-  if (typeof props.onPress === 'function') {
-    const onPress = props.onPress;
-    host.onClick = (event) => onPress(makePressEvent(event));
-  }
+  applyPress(host, props.onPress);
   if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {
     host.style = {
       ...(host.style || {}),
@@ -486,8 +414,8 @@ function PressableDynamic(props) {
     cancelPointer();
     if (origUp) origUp(e);
   };
-  host.onPointerCancel = cancelPointer;
-  host.onPointerLeave = cancelPointer;
+  host.onPointerCancel = compose(cancelPointer, host.onPointerCancel);
+  host.onPointerLeave = compose(cancelPointer, host.onPointerLeave);
   if (!direct) useHostLayout(host, props.onLayout);
   return createElement(direct ? 'bake-container' : 'button', host);
 }

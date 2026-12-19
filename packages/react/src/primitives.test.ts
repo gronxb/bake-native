@@ -90,12 +90,36 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   assert.deepEqual(
     [...rules.keys()],
     [
+      ':where(.bake-pressable)',
       ':where(.bake-view[data-bake-virtual])::after',
       ':where(bake-container, .bake-view, .bn-view)',
       ':where(bake-text:not(bake-text bake-text), .bake-text)',
       ':where(bake-textinput, .bake-textinput)',
     ],
   );
+  assert.deepEqual(rules.get(':where(.bake-pressable)'), [
+    'appearance:none',
+    'background-color:transparent',
+    'border-radius:0',
+    'border:0 solid',
+    'box-sizing:border-box',
+    'display:flex',
+    'flex-direction:column',
+    'padding:0',
+    'text-align:start',
+  ]);
+  const html = renderToStaticMarkup(
+    h(Pressable, {
+      className: 'flex-row p-4 bg-blue-500',
+      id: 'open',
+      'aria-controls': 'menu',
+      'data-state': 'closed',
+    }),
+  );
+  assert.match(html, /class="bake-pressable flex-row p-4 bg-blue-500"/);
+  assert.match(html, /aria-controls="menu"/);
+  assert.match(html, /data-state="closed"/);
+  assert.doesNotMatch(html, /style=/);
   // A web scrollport List reserves its full virtual scroll range via ::after rather than a
   // spacer child <div>, keeping child indices 1:1 with native <bake-list>.
   assert.deepEqual(rules.get(':where(.bake-view[data-bake-virtual])::after'), [
@@ -147,7 +171,7 @@ test('aria-hidden on a View hides its subtree as on a div; other values are refu
   );
   assert.match(renderToStaticMarkup(h(View, { 'aria-hidden': 'false' })), /aria-hidden="false"/);
   assert.throws(() => renderToStaticMarkup(h(View, { 'aria-hidden': 1 })), /aria-hidden must be a boolean/);
-  assert.throws(() => renderToStaticMarkup(h(Text, { 'aria-hidden': true })), /Unsupported Text prop "aria-hidden"/);
+  assert.match(renderToStaticMarkup(h(Text, { 'aria-hidden': true })), /aria-hidden="true"/);
 });
 
 test('native activation updates the RN screen, then disabling the button removes its listener', () => {

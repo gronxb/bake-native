@@ -122,7 +122,10 @@ export function Slider(p) {
     min: p.min ?? 0,
     max: p.max ?? 1,
     step: p.step,
-    modifiers: S.common(p, p.disabled),
+    modifiers: [
+      ...S.common(p, p.disabled),
+      ...(p.accessibilityLabel != null ? [S.accessibilityLabel(p.accessibilityLabel)] : []),
+    ],
     onValueChange: p.onValueChange && ((e) => p.onValueChange(e.value)),
   });
 }

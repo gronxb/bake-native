@@ -223,7 +223,7 @@ export function PickerItem(props) @{
   } @else if (WEB) {
     <option value={key}>{props.label}</option>
   } @else {
-    <bake-text value={key}>{props.label}</bake-text>
+    <bake-text data-value={key}>{props.label}</bake-text>
   }
 }
 

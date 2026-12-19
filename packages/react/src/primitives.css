@@ -15,6 +15,10 @@
 }
 
 @supports not (-bake-native: true) {
+  :where(.bake-pressable) {
+    appearance: none; background-color: transparent; border: 0 solid; border-radius: 0;
+    padding: 0; text-align: start; display: flex; flex-direction: column; box-sizing: border-box;
+  }
   /* The web List reserves its scroll range without inserting a child. */
   :where(.bake-view[data-bake-virtual])::after {
     content: ""; display: block; width: 1px; height: var(--bake-virtual-height, 0px); flex-shrink: 0;

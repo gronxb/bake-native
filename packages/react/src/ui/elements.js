@@ -147,6 +147,7 @@ export function Switch(p) {
 function RangeSlider(p) {
   return h('bake-slider', {
     className: 'bake-ui-range',
+    'aria-label': p.accessibilityLabel,
     min: String(p.min ?? 0),
     max: String(p.max ?? 1),
     step: p.step == null ? 'any' : String(p.step),
@@ -178,6 +179,7 @@ function CssSlider(p) {
     {
       className: cls('bake-ui-slider', p.disabled && 'bake-ui-disabled'),
       role: 'slider',
+      'aria-label': p.accessibilityLabel,
       // The value a range input has of its own: read by assistive technology, moved by its keys.
       'aria-valuemin': min,
       'aria-valuemax': max,
@@ -201,7 +203,7 @@ function CssSlider(p) {
         if (p.disabled) return;
         if (web) {
           const rect = e.currentTarget.getBoundingClientRect();
-          box.current = { x: rect.left + window.scrollX, width: rect.width };
+          box.current = { x: rect.left + e.pageX - e.clientX, width: rect.width };
         }
         e.currentTarget.setPointerCapture?.(e.pointerId);
         move(e);
@@ -264,7 +266,7 @@ export function PickerItem(p) {
   const key = String(p.value);
   if (ctx?.label) return ctx.selected === key ? p.label : null;
   ctx?.values.set(key, p.value);
-  return h(web ? 'option' : 'bake-text', { value: key }, p.label);
+  return web ? h('option', { value: key }, p.label) : h('bake-text', { 'data-value': key }, p.label);
 }
 
 export function TextInput(p) {

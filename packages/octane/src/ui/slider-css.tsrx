@@ -21,7 +21,7 @@ export function CssSlider(props) @{
   const at = (e) => {
     if (WEB) {
       const r = e.currentTarget.getBoundingClientRect();
-      box.current = { x: r.left + window.scrollX, width: r.width };
+      box.current = { x: r.left + e.pageX - e.clientX, width: r.width };
     }
     const { x, width } = box.current;
     if (!(width > 0)) return;
@@ -31,6 +31,7 @@ export function CssSlider(props) @{
   <SliderTrack
     class={cls('bake-ui-slider', props.disabled ? 'bake-ui-disabled' : '')}
     role="slider"
+    aria-label={props.accessibilityLabel}
     aria-valuemin={min}
     aria-valuemax={max}
     aria-valuenow={value}

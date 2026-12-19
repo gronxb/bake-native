@@ -1,6 +1,7 @@
+import { hostAttributes, textAttributes } from './host-attributes.js';
 import { useRef } from 'octane';
-import { imageFit, imageSource, viewRefCallback, writtenStyle } from '@bake-native/core/host';
-import { keepMark, mapAriaFlag, mapAriaHidden, mapRole, octaneStyle, wrapPressHandler } from './style.js';
+import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
+import { keepMark, mapRole, octaneStyle } from './style.js';
 import { useWebLayout } from './hooks.tsrx';
 
 function webImageStyle(props) {
@@ -45,20 +46,17 @@ export function BakeNativeContainerWeb(props) @{
     ref={combinedRef}
     class={cls}
     style={style}
-    id={props.nativeID}
-    data-testid={props.testID}
-    aria-label={props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole)}
-    aria-hidden={mapAriaHidden(props['aria-hidden'])}
-    aria-busy={mapAriaFlag(props.accessibilityState, 'busy')}
-    aria-checked={mapAriaFlag(props.accessibilityState, 'checked')}
-    aria-disabled={mapAriaFlag(props.accessibilityState, 'disabled')}
-    aria-expanded={mapAriaFlag(props.accessibilityState, 'expanded')}
-    aria-selected={mapAriaFlag(props.accessibilityState, 'selected')}
-    aria-current={props['aria-current']}
-    onKeyDown={props.onKeyDown}
+    {...hostAttributes(props)}
   >{props.children}</div>
+}
+
+export function ForwardedViewWeb(p) @{
+  <BakeNativeContainerWeb {...p.input} style={p.style}>{p.children}</BakeNativeContainerWeb>
+}
+
+export function BakeNativeSafeAreaViewWeb(props) @{
+  const style = safeAreaStyle(octaneStyle(props.style), props.edges);
+  <BakeNativeContainerWeb {...props} style={style}>{props.children}</BakeNativeContainerWeb>
 }
 
 export function BakeNativeTextWeb(props) @{
@@ -66,17 +64,7 @@ export function BakeNativeTextWeb(props) @{
   <span
     class={cls}
     style={webTextStyle(props)}
-    id={props.nativeID}
-    data-testid={props.testID}
-    aria-label={props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole)}
-    aria-busy={mapAriaFlag(props.accessibilityState, 'busy')}
-    aria-checked={mapAriaFlag(props.accessibilityState, 'checked')}
-    aria-disabled={mapAriaFlag(props.accessibilityState, 'disabled')}
-    aria-expanded={mapAriaFlag(props.accessibilityState, 'expanded')}
-    aria-selected={mapAriaFlag(props.accessibilityState, 'selected')}
-    onClick={props.onPress === undefined ? undefined : wrapPressHandler(props.onPress, false)}
+    {...textAttributes(props)}
   >{props.children}</span>
 }
 

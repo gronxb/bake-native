@@ -9,6 +9,7 @@ const CSS = import.meta.env.BAKE_TARGET === 'web' || import.meta.env.BAKE_TARGET
 function RangeSlider(props) @{
   <bake-slider
     class="bake-ui-range"
+    aria-label={props.accessibilityLabel}
     min={String(props.min ?? 0)}
     max={String(props.max ?? 1)}
     step={props.step == null ? 'any' : String(props.step)}

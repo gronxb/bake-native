@@ -3,7 +3,7 @@
 // The primitives on a native target. primitives.css carries the View and Text defaults there, so
 // an element sends only its own style (primitives.test.ts covers the web, where they are inline).
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 
 // The build defines the target; primitives.js reads it when it loads.
 globalThis.__BAKE_TARGET__ = 'ios';
@@ -115,7 +115,7 @@ test('View and Text send their own style and no defaults', () => {
   root.dispose();
 });
 
-test('a View with a ref adds its stacking context; Pressable keeps its defaults inline', () => {
+test('a View with a ref adds its stacking context; Pressable sends only author styles', () => {
   const { root, batches } = nativeRoot();
   root.render(
     () =>
@@ -132,21 +132,7 @@ test('a View with a ref adds its stacking context; Pressable keeps its defaults 
   assert.equal(type, 'bake-container');
   assert.equal(button.role, 'button');
   assert.equal(button.accessibilityRole, 'button');
-  assert.deepEqual(button.style, {
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    borderStyle: 'solid',
-    borderWidth: 0,
-    appearance: 'none',
-    backgroundColor: 'transparent',
-    borderRadius: 4,
-    textAlign: 'start',
-    paddingTop: 0,
-    paddingRight: 0,
-    paddingBottom: 0,
-    paddingLeft: 0,
-  });
+  assert.deepEqual(button.style, { borderRadius: 4 });
   root.dispose();
 });
 
@@ -433,5 +419,99 @@ test('CustomView delivers native custom events (barcodeScanned, permission) thro
     root.dispose();
   } finally {
     globalThis.__bn = prevBn;
+  }
+});
+
+const eventNames = [
+  'onPointerDown',
+  'onPointerMove',
+  'onPointerUp',
+  'onPointerCancel',
+  'onPointerEnter',
+  'onPointerLeave',
+  'onAnimationStart',
+  'onAnimationEnd',
+  'onTransitionEnd',
+  'onScroll',
+  'onWheel',
+  'onKeyDown',
+  'onKeyUp',
+  'onFocus',
+  'onBlur',
+  'onClick',
+];
+const className = 'flex-row p-4 bg-blue-500';
+const attrs = {
+  id: 'item',
+  tabIndex: 0,
+  role: 'tab',
+  'aria-controls': 'panel',
+  'aria-labelledby': 'title',
+  'aria-owns': 'child',
+  'aria-orientation': 'vertical',
+  'aria-hidden': 'false',
+  'aria-activedescendant': 'child',
+  'data-state': 'open',
+  'data-testid': 'tab',
+  'data-extra': 'extra',
+};
+
+test('native host calls forward standard events and attributes without inline button defaults', () => {
+  const handlers = Object.fromEntries(eventNames.map((name) => [name, () => {}]));
+  for (const Component of [View, SafeAreaView, Text, Pressable]) {
+    const host = Component.$$bakeHost({ className, ...attrs, ...handlers });
+    for (const [key, value] of Object.entries({ ...attrs, ...handlers })) assert.equal(host[key], value, key);
+    assert.equal(host.className, className);
+    if (Component === Pressable) assert.equal(host.style, undefined);
+  }
+  const calls = [];
+  const button = Pressable.$$bakeHost({
+    onPointerDown: () => calls.push('down'),
+    onPressIn: () => calls.push('in'),
+    onPointerUp: () => calls.push('up'),
+    onPressOut: () => calls.push('out'),
+    onPress: () => calls.push('press'),
+    onClick: () => calls.push('click'),
+  });
+  button.onPointerDown({});
+  button.onPointerUp({});
+  button.onClick({});
+  assert.deepEqual(calls.sort(), ['click', 'down', 'in', 'out', 'press', 'up']);
+});
+
+test('dynamic Pressable keeps user pointer handlers and cancels pending long presses', () => {
+  vi.useFakeTimers();
+  const { root, batches } = nativeRoot((name) => /^on[A-Z]/.test(name) && { type: name, priority: 'discrete' });
+  try {
+    const seen = [];
+    const handlers = Object.fromEntries(eventNames.map((name) => [name, () => seen.push(name)]));
+    root.render(
+      () =>
+        h(Pressable, {
+          ...handlers,
+          onPressIn: () => seen.push('in'),
+          onPressOut: () => seen.push('out'),
+          onLongPress: () => seen.push('long'),
+          style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }),
+        }),
+      {},
+    );
+    const fire = (type) =>
+      root.dispatchEvent(batches[0].commands.find((c) => c.op === 'event' && c.type === type).listener.id, {});
+    for (const end of ['onPointerCancel', 'onPointerLeave', 'onPointerUp']) {
+      fire('onPointerDown');
+      fire(end);
+      vi.advanceTimersByTime(600);
+      assert.deepEqual(
+        seen.splice(0).sort(),
+        ['in', 'onPointerDown', end, ...(end === 'onPointerUp' ? ['out'] : [])].sort(),
+      );
+    }
+    fire('onPointerDown');
+    vi.advanceTimersByTime(600);
+    assert.deepEqual(seen.sort(), ['in', 'long', 'onPointerDown']);
+  } finally {
+    root.dispose();
+    vi.useRealTimers();
   }
 });

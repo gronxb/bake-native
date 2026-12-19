@@ -12,8 +12,8 @@
 //   <Text class="name">{name}</Text>            →   <bake-text class="name">{name}</bake-text>
 //
 // (`div` and `span` on the web.) A use is rewritten only when the component would do nothing more
-// than pass it on: every attribute is one of `class`, `style`, `nativeID`, `testID` and
-// `accessibilityLabel`, written by name. Anything else keeps the component, which the fail-closed
+// than pass it on: every attribute is a named host prop or a direct
+// alias like `nativeID`, with no conflicting names. Anything else keeps the component, which the fail-closed
 // checks still see: a spread, a `ref` (the View's ViewRef), a `key`, `children` as an attribute,
 // an attribute the component does not take, a namespace import (`<Bake.View>`), `Image`. A file
 // that uses the imported name anywhere but in a tag (`const Box = View`, a local `View`) is left
@@ -36,9 +36,38 @@ const ATTRIBUTES: Record<string, string> = {
   class: 'class',
   style: 'style',
   nativeID: 'id',
+  accessibilityHint: 'aria-description',
+  accessibilityRole: 'role',
   testID: 'data-testid',
   accessibilityLabel: 'aria-label',
 };
+
+const STANDARD_ATTRIBUTES = new Set([
+  'id',
+  'tabIndex',
+  'role',
+  'onPointerDown',
+  'onPointerMove',
+  'onPointerUp',
+  'onPointerCancel',
+  'onPointerEnter',
+  'onPointerLeave',
+  'onAnimationStart',
+  'onAnimationEnd',
+  'onTransitionEnd',
+  'onScroll',
+  'onWheel',
+  'onKeyDown',
+  'onKeyUp',
+  'onFocus',
+  'onBlur',
+  'onClick',
+]);
+
+function hostAttribute(name: string): string | undefined {
+  if (Object.hasOwn(ATTRIBUTES, name)) return ATTRIBUTES[name];
+  if (STANDARD_ATTRIBUTES.has(name) || name.startsWith('data-') || name.startsWith('aria-')) return name;
+}
 
 const RN_STYLE_KEYS = new Set([
   'paddingHorizontal',
@@ -81,9 +110,41 @@ function isPassThroughStyle(attr: any): boolean {
   return false;
 }
 
+// Inline accessibility values can join the host plan without evaluating a
+// getter twice. Other expressions still go through the component.
+function valueFields(attribute: any) {
+  const obj = attribute.value?.expression;
+  if (obj?.type !== 'ObjectExpression') return null;
+  const fields: { name: string; value: any }[] = [];
+  for (const prop of obj.properties) {
+    if (prop.type !== 'Property' || prop.computed || prop.method || prop.kind !== 'init') return null;
+    const key = prop.key.name ?? prop.key.value;
+    if (!['min', 'max', 'now', 'text'].includes(key)) return null;
+    fields.push({ name: 'aria-value' + key, value: prop.value });
+  }
+  return fields;
+}
+
 function passesThrough(opening: any): boolean {
+  const targets = new Set<string>();
   for (const a of opening.attributes ?? []) {
-    if (a.type !== 'JSXAttribute' || a.name?.type !== 'JSXIdentifier' || !Object.hasOwn(ATTRIBUTES, a.name.name))
+    if (a.type !== 'JSXAttribute' || a.name?.type !== 'JSXIdentifier') return false;
+    if (a.name.name === 'accessibilityValue') {
+      const fields = valueFields(a);
+      if (!fields) return false;
+      for (const { name } of fields) {
+        if (targets.has(name)) return false;
+        targets.add(name);
+      }
+      continue;
+    }
+    const target = hostAttribute(a.name.name);
+    if (!target || targets.has(target)) return false;
+    targets.add(target);
+    if (
+      a.name.name === 'accessibilityRole' &&
+      (typeof a.value?.value !== 'string' || ['header', 'image', 'adjustable'].includes(a.value.value))
+    )
       return false;
     if (a.name.name === 'style' && !isPassThroughStyle(a)) return false;
   }
@@ -99,7 +160,33 @@ export function passThroughViews(program: any) {
   return analyzeViews(program).hosts;
 }
 
-function analyzeViews(program: any) {
+// A host plan lists its listeners by name even when the value is undefined.
+// Drop an explicitly disabled platform binding before Octane creates the plan.
+function omittedOnTarget(attr: any, target: string): boolean {
+  if (attr.type !== 'JSXAttribute' || attr.name?.name !== 'onWheel') return false;
+  const expr = attr.value?.expression;
+  if (
+    expr?.type !== 'ConditionalExpression' ||
+    expr.consequent?.operator !== 'void' ||
+    expr.consequent.argument?.value !== 0
+  )
+    return false;
+  const test = expr.test;
+  if (test?.type !== 'BinaryExpression' || test.operator !== '===' || test.right?.value !== target) return false;
+  const env = test.left?.object;
+  return (
+    test.left?.property?.name === 'BAKE_TARGET' &&
+    !test.left.computed &&
+    env?.property?.name === 'env' &&
+    !env.computed &&
+    env.object?.type === 'MetaProperty' &&
+    env.object.meta?.name === 'import' &&
+    env.object.property?.name === 'meta'
+  );
+}
+
+function analyzeViews(program: any, target?: string) {
+  const omitted: any[] = [];
   const locals = new Map<string, ViewComponent>();
   const bindings = new Set<string>();
   for (const s of program.body) {
@@ -132,6 +219,9 @@ function analyzeViews(program: any) {
       return;
     }
     if (n.type === 'JSXElement' && n.openingElement?.name?.type === 'JSXIdentifier') {
+      if (target && /^bake-/.test(n.openingElement.name.name)) {
+        for (const attr of n.openingElement.attributes) if (omittedOnTarget(attr, target)) omitted.push(attr);
+      }
       const name = n.openingElement.name.name;
       if (name === 'svg') return;
       uses.push(n);
@@ -156,7 +246,7 @@ function analyzeViews(program: any) {
       hosts.push({ element, component });
     else if (!imported) aliases.push({ element, component });
   }
-  return { hosts, aliases };
+  return { hosts, aliases, omitted };
 }
 
 /**
@@ -172,10 +262,12 @@ export function lowerViews(
   if (!code.includes('<')) return null;
   const parsed = parseSync(file, code, { lang: 'tsrx' });
   if (parsed.errors?.length) return null;
-  const { hosts, aliases } = analyzeViews(parsed.program);
-  if (!hosts.length && !aliases.length) return null;
+  const { hosts, aliases, omitted } = analyzeViews(parsed.program, target);
+  if (!hosts.length && !aliases.length && !omitted.length) return null;
   const kind = target === 'web' ? 'web' : 'native';
   const edits = aliasEdits(aliases, code, parsed.program);
+  for (const attr of omitted)
+    edits.push([attr.start, attr.end, code.slice(attr.start, attr.end).replace(/[^\n]/g, '')]);
   for (const { element, component } of hosts) {
     const opening = element.openingElement;
     const tag = HOST[component][kind];
@@ -183,7 +275,14 @@ export function lowerViews(
     edits.push([opening.name.start, opening.name.end, tag + marker]);
     if (element.closingElement) edits.push([element.closingElement.name.start, element.closingElement.name.end, tag]);
     for (const a of opening.attributes) {
-      const to = ATTRIBUTES[a.name.name];
+      if (a.name.name === 'accessibilityValue') {
+        const fields = valueFields(a)!;
+        const text = fields.map(({ name, value }) => name + '={' + code.slice(value.start, value.end) + '}').join(' ');
+        const lines = code.slice(a.start, a.end).split('\n').length - text.split('\n').length;
+        edits.push([a.start, a.end, text + '\n'.repeat(lines)]);
+        continue;
+      }
+      const to = hostAttribute(a.name.name)!;
       if (to !== a.name.name) edits.push([a.name.start, a.name.end, to]);
     }
   }

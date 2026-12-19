@@ -80,6 +80,7 @@ export declare function Switch(props: ToggleProps): ReactNode;
 export declare function Checkbox(props: ToggleProps): ReactNode;
 
 export interface SliderProps {
+  accessibilityLabel?: string;
   value?: number;
   onValueChange?: (value: number) => void;
   min?: number;

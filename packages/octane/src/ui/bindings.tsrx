@@ -87,6 +87,7 @@ export function SliderTrack(p) @{
     <div
       class={p.class}
       role={p.role}
+      aria-label={p['aria-label']}
       aria-valuemin={p['aria-valuemin']}
       aria-valuemax={p['aria-valuemax']}
       aria-valuenow={p['aria-valuenow']}
@@ -102,6 +103,7 @@ export function SliderTrack(p) @{
     <bake-container
       class={p.class}
       role={p.role}
+      aria-label={p['aria-label']}
       aria-valuemin={p['aria-valuemin']}
       aria-valuemax={p['aria-valuemax']}
       aria-valuenow={p['aria-valuenow']}

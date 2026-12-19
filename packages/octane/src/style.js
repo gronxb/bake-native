@@ -110,7 +110,7 @@ export function octaneStyle(style, defaults) {
   flattenLoose(style, own);
   const flat = defaults ? Object.assign({}, defaults, own) : own;
   const result = {};
-  // A default edge (Pressable zeroes each padding edge) yields to any padding or margin the style sets.
+  // A default edge yields to any padding or margin the style sets.
   let hasSpacing = defaults !== undefined && (own.padding != null || own.margin != null);
   let hasShadow = false;
   for (const k in flat) {
