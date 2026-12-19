@@ -15,11 +15,11 @@ internal class BakeActivePress(
 
     fun down(id: Int, rawX: Float, rawY: Float, xDp: Float, yDp: Float): Boolean {
         clear()
-        if (!update(xDp, yDp, true)) return false
+        // Unmatched presses still have live state: a pointerdown listener may add a class.
+        pending = update(xDp, yDp, true)
         primary = id
-        pending = true
         drag.onDown(rawX, rawY)
-        return true
+        return pending
     }
 
     // Allow Android to choose the original target before :active can resize or hide it.

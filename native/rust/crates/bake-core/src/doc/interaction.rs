@@ -92,18 +92,15 @@ impl Doc {
     /// original chain, even if stylesheets or the element under the finger have changed.
     /// The host commits when this returns true, independently of JS event subscriptions.
     pub unsafe fn set_touch_active(&mut self, x: f32, y: f32, down: bool) -> bool {
-        let mut hit = std::ptr::null_mut();
-        if down {
-            let target = self.hit_test(x, y);
-            if self.css.tests_active(target) {
-                hit = target;
-            }
-        }
+        let hit = if down { self.hit_test(x, y) } else { std::ptr::null_mut() };
         if self.input.active == hit {
             return false;
         }
+        // A listener may add a class or stylesheet during pointerdown. The index filters
+        // immediate commits only; the live state must exist for that listener's restyle.
+        let commit = self.css.tests_active(self.input.active) || self.css.tests_active(hit);
         self.input.set_active(hit);
-        true
+        commit
     }
 
     pub unsafe fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {

@@ -16,8 +16,51 @@ fn a_touch_that_matches_neither_an_author_rule_nor_the_ua_link_rule_is_not_claim
         let f = doc.node_rect(target);
         assert_eq!(doc.hit_test(f.x + 1.0, f.y + 1.0), target);
         assert!(!doc.set_touch_active(f.x + 1.0, f.y + 1.0, true));
-        assert!(doc.input.active.is_null());
+        assert_eq!(doc.input.active, target);
         assert!(!doc.set_touch_active(0.0, 0.0, false));
+        assert!(doc.input.active.is_null());
+    }
+}
+
+#[test]
+fn a_pointerdown_listener_can_add_a_matching_class_while_pressed() {
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks::default(), null_mut());
+        doc.load_stylesheet("div { width: 100px; height: 60px } .armed:active { width: 160px }");
+        let target = doc.create_node(Tag::Div);
+        let root = doc.root;
+        doc.insert_node(root, target, null_mut());
+        doc.commit(320.0, 640.0);
+        let f = doc.node_rect(target);
+        assert!(!doc.set_touch_active(f.x + 1.0, f.y + 1.0, true));
+        doc.set_class_list(target, "armed");
+        doc.commit(320.0, 640.0);
+        assert_eq!(doc.node_rect(target).w, 160.0);
+        assert!(doc.set_touch_active(0.0, 0.0, false));
+        doc.commit(320.0, 640.0);
+        assert_eq!(doc.node_rect(target).w, 100.0);
+    }
+}
+
+#[test]
+fn active_inside_nth_child_of_requests_an_immediate_style_update() {
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks::default(), null_mut());
+        doc.load_stylesheet(
+            "div { width: 100px; height: 60px } div:nth-child(1 of :active) { width: 160px }",
+        );
+        let target = doc.create_node(Tag::Div);
+        let root = doc.root;
+        doc.insert_node(root, target, null_mut());
+        doc.commit(320.0, 640.0);
+        let f = doc.node_rect(target);
+        assert_eq!(f.w, 100.0);
+        assert!(doc.set_touch_active(f.x + 1.0, f.y + 1.0, true));
+        doc.commit(320.0, 640.0);
+        assert_eq!(doc.node_rect(target).w, 160.0);
+        assert!(doc.set_touch_active(0.0, 0.0, false));
+        doc.commit(320.0, 640.0);
+        assert_eq!(doc.node_rect(target).w, 100.0);
     }
 }
 

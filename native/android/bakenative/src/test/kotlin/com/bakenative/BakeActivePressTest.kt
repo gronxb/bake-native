@@ -40,7 +40,20 @@ class BakeActivePressTest {
         press.clear()
         assertFalse(press.down(3, 10f, 10f, -5f, 5f))
         press.up(3)
-        assertEquals(listOf(true, false, true, false, true), sequence)
+        assertEquals(listOf(true, false, true, false, true, false), sequence)
+    }
+
+    @Test
+    fun aListenerCanMakeThePressRelevantBeforeRelease() {
+        var armed = false
+        var commits = 0
+        val press = BakeActivePress(8, { commits++ }) { _, _, _ -> armed }
+        assertFalse(press.down(1, 10f, 10f, 5f, 5f))
+        press.flushDown()
+        assertEquals(0, commits)
+        armed = true
+        press.up(1)
+        assertEquals(1, commits)
     }
 
     @Test

@@ -147,7 +147,19 @@ impl InvalidationIndex {
                             self.active_keys.push(key);
                         }
                     }
-                    PseudoClass::NthChild { .. } => self.add_structural(c),
+                    PseudoClass::NthChild { of, .. } => {
+                        self.add_structural(c);
+                        if let Some(list) = of {
+                            // A sibling entering or leaving the filtered list changes ordinals.
+                            self.siblings = true;
+                            for inner in list {
+                                for ic in &inner.compounds {
+                                    self.add_relational(ic);
+                                }
+                                self.add(inner);
+                            }
+                        }
+                    }
                     // Directionality comes from the nearest ancestor's `dir`: a change there
                     // restyles the subtree.
                     PseudoClass::Dir(_) => {

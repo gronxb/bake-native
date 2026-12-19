@@ -522,8 +522,11 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
     }
     val down = ev.actionMasked == MotionEvent.ACTION_DOWN
     // Retain otherwise unclaimed downs so a CSS-only target also sees release/cancel.
-    return handled || activated ||
+    val keep = handled || activated ||
         keepsUnclaimedPress(down, handled, down && imeState.tapDownFocusedEdit != null, down && imeState.tapDownOverPopover)
+    // No owner means Android won't deliver a terminal event to this root.
+    if (down && !keep) activePress.clear()
+    return keep
 }
 
 /**
