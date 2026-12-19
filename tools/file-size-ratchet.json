@@ -10,7 +10,6 @@
   "native/rust/crates/bake-host-gpui/src/a11y_macos/element.rs": 969,
   "native/rust/crates/bake-host-gpui/src/a11y_macos/mapping.rs": 837,
   "native/rust/crates/bake-host-gpui/src/dialogs.rs": 1139,
-  "native/rust/crates/bake-host-gpui/src/element/text_paint.rs": 860,
   "native/rust/crates/bake-host-gpui/src/fonts/backend.rs": 864,
   "native/rust/crates/bake-host-gpui/src/fonts/mac_ct.rs": 821,
   "native/rust/crates/bake-host-gpui/src/plugin.rs": 818,

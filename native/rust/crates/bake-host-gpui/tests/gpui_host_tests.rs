@@ -5,9 +5,14 @@ use bake_host_gpui::{
     PaintContent, SlotEvent,
 };
 use bake_core::baked::{compute_hbc_identity, encode_baked_from_doc};
-use bake_core::doc::{Doc, HostCallbacks};
+use bake_core::doc::Doc;
+use bake_host_gpui::native_host::GpuiNativeHost;
 use bake_core::style_keys::{HANDLER_PRESS, HANDLER_SCROLL, StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
+
+fn snapshot_doc() -> Box<Doc<GpuiNativeHost>> {
+    Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID)
+}
 
 #[test]
 fn baked_image_reserves_its_bundle_aspect_ratio_before_decode() {
@@ -18,7 +23,7 @@ fn baked_image_reserves_its_bundle_aspect_ratio_before_decode() {
         r#"{"assets":{"banner.png":{"width":120,"height":80}}}"#,
     ).unwrap();
     let baked = unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = snapshot_doc();
         let image = doc.create_node(Tag::Img);
         doc.set_image_source(image, "asset://banner.png");
         doc.set_attr(image, "width", Some("60"));
@@ -61,7 +66,7 @@ fn gpui_cold_start_baked_adopt_zero_views_and_scene_build() {
 
     // 1. Produce a binary `.baked` payload matching `js_bytes`
     let baked = unsafe {
-        let mut build_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut build_doc = snapshot_doc();
         let box_n = build_doc.create_node(Tag::View);
         build_doc.set_style(box_n, StyleKey::Display, 0.0, UNIT_POINT);
         build_doc.set_style(box_n, StyleKey::FlexDirection, 0.0, UNIT_POINT);
@@ -2502,8 +2507,6 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
 #[test]
 fn gpui_screen_resolution_kv_rules_and_fail_closed() {
     use bake_core::baked::{compute_hbc_identity, encode_baked_from_doc};
-    use bake_core::doc::{Doc, HostCallbacks};
-    use std::ffi::c_void;
 
     let tmp_root = std::env::temp_dir().join(format!(
         "bake-gpui-screen-test-{}",
@@ -2542,7 +2545,7 @@ fn gpui_screen_resolution_kv_rules_and_fail_closed() {
     let hbc_id = compute_hbc_identity(bundle_bytes);
 
     let make_baked = |texts: &[&str]| -> Vec<u8> {
-        let mut doc = Doc::new(HostCallbacks::default(), 1 as *mut c_void);
+        let mut doc = snapshot_doc();
         unsafe {
             for &t in texts {
                 let n = doc.create_node(Tag::Text);
@@ -3459,7 +3462,7 @@ fn gpui_resumable_qrl_zero_hydration_click_without_app_main() {
 
     let boot_bytes = boot_js.as_bytes();
     let baked = unsafe {
-        let mut build_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut build_doc = snapshot_doc();
         let box_n = build_doc.create_node(Tag::View);
         build_doc.set_style(box_n, StyleKey::Display, 0.0, UNIT_POINT);
         build_doc.set_style(box_n, StyleKey::Width, 200.0, UNIT_POINT);
@@ -3687,7 +3690,7 @@ fn gpui_baked_first_frame_and_live_js_follow_font_scale() {
     use bake_core::style_keys::UNIT_REM;
 
     let css = ".rem-box { width: 10rem; height: 2rem; } .px-box { width: 100px; height: 20px; }";
-    let mut build_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+    let mut build_doc = snapshot_doc();
     unsafe {
         build_doc.load_stylesheet(css);
         let root = build_doc.root;

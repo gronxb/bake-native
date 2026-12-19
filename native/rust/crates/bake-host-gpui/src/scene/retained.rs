@@ -1,6 +1,6 @@
 //! Paint-order snapshot for the retained desktop host. A snapshot borrows the
 //! payloads until paint finishes, so no string or run array needs to be copied.
-use bake_core::style::Frame as Bounds;
+use bake_core::style::{Frame as Bounds, Transform2D as Matrix};
 use bake_host::{Frame, HostNodeKind, ListConfig, Transform2D};
 
 use super::geometry::{intersect, transform_aabb, world_transform};
@@ -58,9 +58,11 @@ impl ListGeometry<'_> {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct PaintContext {
-    world: Transform2D,
+/// Geometry shared by document paint and host-only snapshots. The caller supplies
+/// the unsnapped layout frame when available and the layer clip for fixed boxes.
+#[derive(Clone, Copy)]
+pub(super) struct PaintContext {
+    pub world: Matrix,
     opacity: f32,
     clip: Option<Bounds>,
     accumulated: (f32, f32),
@@ -68,40 +70,79 @@ struct PaintContext {
     viewport: (f32, f32),
 }
 
+pub(super) struct Placement {
+    pub world: Matrix,
+    pub bounds: Bounds,
+    pub clip: Option<Bounds>,
+    pub opacity: f32,
+    pub world_opacity: f32,
+    pub transform: GpuiTransform,
+    shift: (f32, f32),
+}
+
 impl PaintContext {
-    fn place(&self, view: &GpuiRetainedView, frame: Frame) -> (Transform2D, (f32, f32)) {
+    pub fn root(world: Matrix, clip: Option<Bounds>, scroll: (f32, f32)) -> Self {
+        Self {
+            world,
+            opacity: 1.,
+            clip,
+            accumulated: scroll,
+            nearest: scroll,
+            viewport: clip.map_or((0., 0.), |vp| (vp.w, vp.h)),
+        }
+    }
+
+    pub fn place(self, view: &GpuiRetainedView, frame: Bounds, fixed_clip: Option<Bounds>) -> Placement {
+        let mut clip = self.clip;
         let shift = view.sticky.map_or((0., 0.), |s| {
             if s.edge_mask & 16 != 0 {
+                clip = fixed_clip;
                 self.accumulated
             } else {
-                s.offset_for_scroll(
-                    self.nearest.0,
-                    self.nearest.1,
-                    self.viewport.0,
-                    self.viewport.1,
-                )
+                s.offset_for_scroll(self.nearest.0, self.nearest.1, self.viewport.0, self.viewport.1)
             }
         });
         let transform = view.paint_transform();
-        let Frame { x, y, w, h } = frame;
         let world = world_transform(
-            self.world.into(),
-            Bounds { x, y, w, h },
-            shift,
-            transform.matrix.into(),
+            self.world, frame, shift, transform.matrix.into(),
             (transform.origin_x, transform.origin_y),
         );
-        (world.into(), shift)
+        let opacity = view.paint_opacity();
+        Placement {
+            world,
+            bounds: transform_aabb(frame.w, frame.h, world),
+            opacity,
+            world_opacity: self.opacity * opacity,
+            transform,
+            clip,
+            shift,
+        }
     }
+
+    pub fn children(
+        self, placed: &Placement, scroll: (f32, f32), scrollport: Option<(f32, f32)>,
+        clip: Option<Bounds>,
+    ) -> Self {
+        let (dx, dy) = placed.shift;
+        Self {
+            world: translated(placed.world, -scroll.0, -scroll.1),
+            opacity: placed.world_opacity,
+            clip,
+            accumulated: (self.accumulated.0 - dx + scroll.0, self.accumulated.1 - dy + scroll.1),
+            nearest: if scrollport.is_some() { scroll } else { (self.nearest.0 - dx, self.nearest.1 - dy) },
+            viewport: scrollport.unwrap_or(self.viewport),
+        }
+    }
+}
+
+pub(super) fn translated(world: Matrix, tx: f32, ty: f32) -> Matrix {
+    Matrix::multiply(world, Matrix { tx, ty, ..Matrix::IDENTITY })
 }
 
 /// Snapshot only reachable slots. No commit, layout, callback or document access.
 pub fn build_scene(host: &GpuiNativeHost) -> SceneTree<'_> {
     let root = GpuiNativeHost::ROOT_ID;
-    let initial = PaintContext {
-        opacity: 1.,
-        ..Default::default()
-    };
+    let initial = PaintContext::root(Matrix::IDENTITY, None, (0., 0.));
     let mut pending = vec![(root, initial, None)];
     let mut nodes: Vec<SceneNode<'_>> = Vec::new();
     while let Some((id, parent, slot)) = pending.pop() {
@@ -116,13 +157,9 @@ pub fn build_scene(host: &GpuiNativeHost) -> SceneTree<'_> {
             (frame.x, frame.y) = pos;
             row = list.state.slot_to_row[index];
         }
-        let (world, shift) = parent.place(view, frame);
-        let bounds = transform_aabb(frame.w, frame.h, world.into());
-        let clip = if view.sticky.is_some_and(|s| s.edge_mask & 16 != 0) {
-            None
-        } else {
-            parent.clip
-        };
+        let Frame { x, y, w, h } = frame;
+        let placed = parent.place(view, Bounds { x, y, w, h }, None);
+        let Placement { world, bounds, clip, opacity, world_opacity, transform, .. } = placed;
         let scrollport = matches!(view.kind, HostNodeKind::ScrollView | HostNodeKind::List);
         let content_clip = if scrollport || view.visual.overflow_clip {
             Some(clip.map_or(bounds, |c| intersect(c, bounds)))
@@ -139,14 +176,12 @@ pub fn build_scene(host: &GpuiNativeHost) -> SceneTree<'_> {
                 content_size: state.content_extent(frame.w, frame.h),
             });
         let scroll = view.scroll_offset;
-        let opacity = view.paint_opacity();
-        let world_opacity = parent.opacity * opacity;
         nodes.push(SceneNode {
             id,
             view,
-            transform: view.paint_transform(),
+            transform,
             opacity,
-            world,
+            world: world.into(),
             bounds,
             world_opacity,
             clip,
@@ -158,32 +193,7 @@ pub fn build_scene(host: &GpuiNativeHost) -> SceneTree<'_> {
         if view.children.is_empty() {
             continue;
         }
-        let child = PaintContext {
-            world: Transform2D::multiply(
-                world,
-                Transform2D {
-                    tx: -scroll.0,
-                    ty: -scroll.1,
-                    ..Transform2D::IDENTITY
-                },
-            ),
-            opacity: world_opacity,
-            clip: content_clip,
-            accumulated: (
-                parent.accumulated.0 - shift.0 + scroll.0,
-                parent.accumulated.1 - shift.1 + scroll.1,
-            ),
-            nearest: if scrollport {
-                scroll
-            } else {
-                (parent.nearest.0 - shift.0, parent.nearest.1 - shift.1)
-            },
-            viewport: if scrollport {
-                (frame.w, frame.h)
-            } else {
-                parent.viewport
-            },
-        };
+        let child = parent.children(&placed, scroll, scrollport.then_some((w, h)), content_clip);
         // Preserve slot indices before sorting. Reverse both insertion and
         // sort direction because this is a LIFO stack.
         let start = pending.len();
@@ -262,6 +272,22 @@ mod tests {
             .unwrap();
         assert_eq!((last.bounds.x, last.bounds.y), (40., 5.));
         assert_eq!(host.commit_count(), 1);
+    }
+
+    #[test]
+    fn fixed_box_escapes_scrollport_and_keeps_the_unsnapped_layer_frame() {
+        let mut host = GpuiNativeHost::new();
+        let id = host.create_view(HostNodeKind::View, 0);
+        host.set_sticky(id, Some(&StickyConstraint { edge_mask: 16, ..Default::default() }));
+        let viewport = Bounds { x: 0., y: 0., w: 320., h: 480. };
+        let clip = Bounds { w: 40., h: 20., ..viewport };
+        let parent = PaintContext::root(translated(Matrix::IDENTITY, -5., -30.), Some(clip), (5., 30.));
+        let frame = Bounds { x: 2.25, y: 4.5, w: 20.5, h: 12. };
+        let placed = parent.place(host.view(id).unwrap(), frame, Some(viewport));
+        assert_eq!(placed.bounds, frame);
+        assert_eq!(placed.clip, Some(viewport));
+        let child = parent.children(&placed, (0., 0.), None, placed.clip);
+        assert_eq!(child.accumulated, (0., 0.));
     }
 
     #[test]

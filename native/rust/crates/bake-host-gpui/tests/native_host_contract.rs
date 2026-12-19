@@ -197,6 +197,16 @@ fn direct_gpu_writes_are_visible_before_commit_without_layout() {
             assert_eq!((node.bounds.x, node.bounds.y, node.bounds.w, node.bounds.h), (tx, 0., 100., 60.));
             assert_eq!(node.opacity, opacity);
             assert_eq!(node.world_opacity, opacity);
+            let frame = bake_host_gpui::scene::build_scene_frame(&doc, &Default::default());
+            if opacity == 0. {
+                assert!(frame.records.is_empty());
+            } else {
+                assert_eq!(frame.records.len(), 1);
+                let record = &frame.records[0];
+                assert_eq!(record.bounds, node.bounds);
+                assert_eq!(record.opacity, node.world_opacity);
+                assert_eq!(record.bg_argb, node.view.visual.bg_argb);
+            }
             assert_eq!(doc.layout_runs, before);
             assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
             assert_eq!(doc.layout_runs, before);

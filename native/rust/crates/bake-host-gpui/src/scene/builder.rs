@@ -4,13 +4,15 @@ use std::collections::HashMap;
 
 use crate::host::DesktopDoc as Doc;
 use bake_core::events::paint_children;
+use bake_core::paint_order::lifted_parent_offset;
 use bake_core::node::Node;
 use bake_core::style::{Frame, Transform2D};
 use bake_core::tags::Tag;
 
 use crate::text_edit::TextEditState;
 
-use super::geometry::{center_rect_in_viewport, composite_argb_over, make_backdrop_record};
+use super::geometry::{center_rect_in_viewport, composite_argb_over, layer_record};
+use super::retained::PaintContext;
 use super::{OpacityGroup, PaintRecord, SceneFrame};
 mod paint;
 use paint::visit_node;
@@ -47,21 +49,6 @@ pub unsafe fn compute_sheet_bounds(sheet: *const Node, vp: Frame) -> Frame {
     center_rect_in_viewport(f.w, f.h, vp)
 }
 
-/// Inverse of `bake-core`'s `taffy_frame_relative_to_parent` for top-layer entries so nested
-/// `<dialog>` / `[popover]` nodes always paint at their exact viewport/modal-viewport frame.
-unsafe fn top_layer_parent_origin(node: *const Node) -> (f32, f32) {
-    let mut ox = 0.0f32;
-    let mut oy = 0.0f32;
-    let mut cur = (*node).parent;
-    while !cur.is_null() && !(*cur).is_root {
-        let f = (*cur).applied.frame.unwrap_or_default();
-        ox += f.x;
-        oy += f.y;
-        cur = (*cur).parent;
-    }
-    (ox, oy)
-}
-
 /// Build a flat GPU-ready paint list directly from `bake-core`'s laid-out `Doc`.
 pub unsafe fn build_scene_frame(
     doc: &Doc,
@@ -86,235 +73,114 @@ pub unsafe fn build_scene_frame_split(
         return scene;
     }
 
-    let vp = Frame {
-        x: 0.0,
-        y: 0.0,
-        w: doc.viewport_w,
-        h: doc.viewport_h,
-    };
+    let vp = Frame { w: scene.width, h: scene.height, ..Frame::default() };
+    let mut env = VisitEnv::new(doc, text_edits, &mut scene.records, vp);
+    let sheet = find_open_sheet_node(doc);
+    let scroll = ((*doc.root).scroll_x, (*doc.root).scroll_y);
+    let mut page = VisitState::layer(vp, env.page_bg, scroll);
+    page.parent_bg_solid = true;
+    page.skip_node = sheet.unwrap_or_default();
+    paint::visit_children(&mut env, doc.root, page);
+    env.flush_chrome();
 
-    let open_sheet = find_open_sheet_node(doc);
-    let skip_sheet = open_sheet.unwrap_or(std::ptr::null_mut());
-
-    let root_sx = (*doc.root).scroll_x;
-    let root_sy = (*doc.root).scroll_y;
-    let root_transform = Transform2D {
-        a: 1.0,
-        b: 0.0,
-        c: 0.0,
-        d: 1.0,
-        tx: -root_sx,
-        ty: -root_sy,
-    };
-    let mut chrome_records: Vec<PaintRecord> = Vec::new();
-
-    // Walk normal tree (skipping open top-layer nodes and open non-modal <dialog open> sheet)
-    let page_bg = composite_argb_over(
-        (*doc.root).computed.background_color,
-        if doc.dark_mode { 0xFF00_0000 } else { 0xFFFF_FFFF },
-    );
-    let mut env = VisitEnv {
-        doc,
-        text_edits,
-        out: &mut scene.records,
-        chrome_out: &mut chrome_records,
-        viewport: vp,
-    };
-    for child in paint_children(doc.root, &doc.overlays) {
-        if !doc.overlays.is_open(child) && child != skip_sheet {
-            let mut parent = root_transform;
-            if (*child).parent != doc.root {
-                // A lifted fixed box still has a DOM-parent-relative layout frame.
-                let (x, y) = top_layer_parent_origin(child);
-                parent.tx += x;
-                parent.ty += y;
-            }
-            visit_node(
-                &mut env,
-                child,
-                VisitState {
-                    parent_transform: parent,
-                    acc_scroll: (root_sx, root_sy),
-                    nearest_scroll: (root_sx, root_sy),
-                    nearest_scroll_vp: (doc.viewport_w, doc.viewport_h),
-                    clip: Some(vp),
-                    rounded_clip: None,
-                    parent_opacity: 1.0,
-                    parent_bg_argb: page_bg,
-                    parent_bg_solid: true,
-                    parent_opacity_group: None,
-                    parent_group_has_bg: false,
-                    skip_node: skip_sheet,
-                },
-            );
-        }
+    if let Some(sheet) = sheet {
+        let bounds = compute_sheet_bounds(sheet, vp);
+        let frame = (*sheet).applied.frame.unwrap_or_default();
+        env.overlay(sheet, (bounds.x - frame.x, bounds.y - frame.y), 0x3300_0000);
+        env.flush_chrome();
     }
-
-    // Paint viewport-pinned native <Header> / <TabBar> chrome above normal scrolled content
-    scene.records.extend(chrome_records);
-
-    // Paint non-modal `<dialog open>` as a content-sized sheet with a soft backdrop dim
-    if let Some(sheet) = open_sheet {
-        let sheet_bg = composite_argb_over(0x3300_0000, page_bg);
-        scene.records.push(make_backdrop_record(vp, 0x3300_0000));
-        let sb = compute_sheet_bounds(sheet, vp);
-        let raw_f = (*sheet).applied.frame.unwrap_or_default();
-        let sheet_mat = Transform2D {
-            a: 1.0,
-            b: 0.0,
-            c: 0.0,
-            d: 1.0,
-            tx: sb.x - raw_f.x,
-            ty: sb.y - raw_f.y,
-        };
-        let mut sheet_chrome: Vec<PaintRecord> = Vec::new();
-        let mut sheet_env = VisitEnv {
-            doc,
-            text_edits,
-            out: &mut scene.records,
-            chrome_out: &mut sheet_chrome,
-            viewport: vp,
-        };
-        visit_node(&mut sheet_env, sheet, VisitState::overlay(sheet_mat, vp, sheet_bg));
-        scene.records.extend(sheet_chrome);
-    }
-
-    // Walk top-layer overlays/modals in stack order (or only non-modal overlays below the first modal)
-    let first_modal_idx = doc.overlays.entries.iter().position(|e| e.is_modal);
-    let end_idx = if include_modal_overlays {
-        doc.overlays.entries.len()
-    } else {
-        first_modal_idx.unwrap_or(doc.overlays.entries.len())
-    };
-    let mut overlay_chrome: Vec<PaintRecord> = Vec::new();
-    for entry in &doc.overlays.entries[..end_idx] {
-        if !entry.node.is_null() && !(*entry.node).removed {
-            let entry_vp = if entry.is_modal {
-                doc.modal_viewport()
-                    .map(|(mw, mh)| Frame { x: 0.0, y: 0.0, w: mw, h: mh })
-                    .unwrap_or(vp)
-            } else {
-                vp
-            };
-            visit_overlay_entry(
-                doc,
-                entry.node,
-                entry.is_modal,
-                entry_vp,
-                page_bg,
-                text_edits,
-                &mut scene.records,
-                &mut overlay_chrome,
-            );
-        }
-    }
-    scene.records.extend(overlay_chrome);
-
+    env.overlays(if include_modal_overlays { Layers::All } else { Layers::BelowModal });
     scene
 }
 
-/// Build the full-window top-layer modal overlay scene (including `::backdrop` quads and any
-/// overlays stacked above the first modal) spanning `(0, 0, window_w, window_h)` above GPUI chrome.
+/// Paint from the first modal through the top of the stack above the desktop titlebar.
 pub unsafe fn build_modal_overlay_scene(
     doc: &Doc,
     text_edits: &HashMap<u64, TextEditState>,
-    window_w: f32,
-    window_h: f32,
+    width: f32,
+    height: f32,
 ) -> SceneFrame {
-    let mut scene = SceneFrame {
-        width: window_w,
-        height: window_h,
-        records: Vec::new(),
-    };
-    let Some(first_modal_idx) = doc.overlays.entries.iter().position(|e| e.is_modal) else {
-        return scene;
-    };
-    let vp = Frame {
-        x: 0.0,
-        y: 0.0,
-        w: window_w,
-        h: window_h,
-    };
-    let mut overlay_chrome: Vec<PaintRecord> = Vec::new();
-    let page_bg = composite_argb_over(
-        (*doc.root).computed.background_color,
-        if doc.dark_mode { 0xFF00_0000 } else { 0xFFFF_FFFF },
-    );
-    for entry in &doc.overlays.entries[first_modal_idx..] {
-        if !entry.node.is_null() && !(*entry.node).removed {
-            visit_overlay_entry(
-                doc,
-                entry.node,
-                entry.is_modal,
-                vp,
-                page_bg,
-                text_edits,
-                &mut scene.records,
-                &mut overlay_chrome,
-            );
-        }
+    let mut scene = SceneFrame { width, height, records: Vec::new() };
+    if !doc.root.is_null() && !doc.overlays.entries.is_empty() {
+        let vp = Frame { w: width, h: height, ..Frame::default() };
+        VisitEnv::new(doc, text_edits, &mut scene.records, vp).overlays(Layers::ModalAndAbove);
     }
-    scene.records.extend(overlay_chrome);
     scene
 }
 
-#[allow(clippy::too_many_arguments)]
-unsafe fn visit_overlay_entry(
-    doc: &Doc,
-    entry_node: *mut Node,
-    is_modal: bool,
-    entry_vp: Frame,
-    page_bg: u32,
-    text_edits: &HashMap<u64, TextEditState>,
-    out: &mut Vec<PaintRecord>,
-    overlay_chrome: &mut Vec<PaintRecord>,
-) {
-    let backdrop_argb = doc.backdrop_argb(entry_node, is_modal);
-    let entry_bg = if ((backdrop_argb >> 24) & 0xFF) > 0 {
-        out.push(make_backdrop_record(entry_vp, backdrop_argb));
-        composite_argb_over(backdrop_argb, page_bg)
-    } else {
-        page_bg
-    };
-    let (ox, oy) = top_layer_parent_origin(entry_node);
-    let top_mat = Transform2D {
-        a: 1.0,
-        b: 0.0,
-        c: 0.0,
-        d: 1.0,
-        tx: ox,
-        ty: oy,
-    };
-    let mut env = VisitEnv {
-        doc,
-        text_edits,
-        out,
-        chrome_out: overlay_chrome,
-        viewport: entry_vp,
-    };
-    visit_node(&mut env, entry_node, VisitState::overlay(top_mat, entry_vp, entry_bg));
+enum Layers {
+    All,
+    BelowModal,
+    ModalAndAbove,
 }
 
 struct VisitEnv<'a> {
     doc: &'a Doc,
     text_edits: &'a HashMap<u64, TextEditState>,
     out: &'a mut Vec<PaintRecord>,
-    chrome_out: &'a mut Vec<PaintRecord>,
-    /// The viewport this layer is laid out in, which a `position: fixed` box and viewport-pinned
-    /// chrome clip to: the page's, or for a modal the modal viewport (the desktop window, titlebar
-    /// included, when the window paints modals above its titlebar).
+    chrome_out: Vec<PaintRecord>,
     viewport: Frame,
+    page_bg: u32,
+}
+
+impl<'a> VisitEnv<'a> {
+    unsafe fn new(
+        doc: &'a Doc,
+        text_edits: &'a HashMap<u64, TextEditState>,
+        out: &'a mut Vec<PaintRecord>,
+        viewport: Frame,
+    ) -> Self {
+        let page_bg = composite_argb_over(
+            (*doc.root).computed.background_color,
+            if doc.dark_mode { 0xFF00_0000 } else { 0xFFFF_FFFF },
+        );
+        Self { doc, text_edits, out, chrome_out: Vec::new(), viewport, page_bg }
+    }
+
+    fn flush_chrome(&mut self) {
+        self.out.append(&mut self.chrome_out);
+    }
+
+    unsafe fn overlays(&mut self, layers: Layers) {
+        let entries = &self.doc.overlays.entries;
+        let first_modal = entries.iter().position(|e| e.is_modal).unwrap_or(entries.len());
+        let stack = match layers {
+            Layers::All => &entries[..],
+            Layers::BelowModal => &entries[..first_modal],
+            Layers::ModalAndAbove => &entries[first_modal..],
+        };
+        let page = self.viewport;
+        for entry in stack {
+            if entry.node.is_null() || (*entry.node).removed {
+                continue;
+            }
+            // In a combined scene only the modal itself gets the modal viewport.
+            self.viewport = if entry.is_modal && matches!(layers, Layers::All) {
+                self.doc.modal_viewport().map_or(page, |(w, h)| Frame { w, h, ..page })
+            } else {
+                page
+            };
+            let offset = lifted_parent_offset(entry.node, self.doc.root);
+            self.overlay(entry.node, offset, self.doc.backdrop_argb(entry.node, entry.is_modal));
+        }
+        self.flush_chrome();
+    }
+
+    unsafe fn overlay(&mut self, node: *mut Node, (tx, ty): (f32, f32), backdrop: u32) {
+        if backdrop >> 24 != 0 {
+            self.out.push(layer_record(self.viewport, backdrop));
+        }
+        let bg = composite_argb_over(backdrop, self.page_bg);
+        let mut state = VisitState::layer(self.viewport, bg, (0., 0.));
+        state.geometry.world = Transform2D { tx, ty, ..Transform2D::IDENTITY };
+        visit_node(self, node, state);
+    }
 }
 
 #[derive(Clone, Copy)]
 struct VisitState {
-    parent_transform: Transform2D,
-    acc_scroll: (f32, f32),
-    nearest_scroll: (f32, f32),
-    nearest_scroll_vp: (f32, f32),
-    clip: Option<Frame>,
+    geometry: PaintContext,
     rounded_clip: Option<(Frame, [f32; 4])>,
-    parent_opacity: f32,
     parent_bg_argb: u32,
     parent_bg_solid: bool,
     parent_opacity_group: Option<OpacityGroup>,
@@ -323,15 +189,11 @@ struct VisitState {
 }
 
 impl VisitState {
-    fn overlay(parent_transform: Transform2D, vp: Frame, parent_bg_argb: u32) -> Self {
+    fn layer(vp: Frame, parent_bg_argb: u32, scroll: (f32, f32)) -> Self {
+        let world = Transform2D { tx: -scroll.0, ty: -scroll.1, ..Transform2D::IDENTITY };
         Self {
-            parent_transform,
-            acc_scroll: (0.0, 0.0),
-            nearest_scroll: (0.0, 0.0),
-            nearest_scroll_vp: (vp.w, vp.h),
-            clip: Some(vp),
+            geometry: PaintContext::root(world, Some(vp), scroll),
             rounded_clip: None,
-            parent_opacity: 1.0,
             parent_bg_argb,
             parent_bg_solid: false,
             parent_opacity_group: None,

@@ -319,6 +319,21 @@ pub fn parse_tabbar_paint(
     })
 }
 
+pub(super) fn header(doc: &Doc, node: &Node, root_sy: f32) -> Option<HeaderPaint> {
+    let payload = node.custom.as_ref()?.payload.as_deref()?;
+    let height = node.applied.frame.unwrap_or_default().h;
+    let bounds = header_bar_bounds(payload, height, doc.viewport_w, root_sy);
+    parse_header_paint(node as *const Node as usize, payload, bounds, root_sy, doc.dark_mode)
+}
+
+pub(super) fn tabbar(doc: &Doc, node: &Node) -> Option<(Frame, TabBarPaint)> {
+    let payload = node.custom.as_ref()?.payload.as_deref()?;
+    let height = node.applied.frame.unwrap_or_default().h;
+    let bounds = tabbar_bounds(height, doc.viewport_w, doc.viewport_h);
+    let bar = parse_tabbar_paint(node as *const Node as usize, payload, bounds, doc.dark_mode)?;
+    Some((bounds, bar))
+}
+
 /// Collect active `<Header>` and `<TabBar>` interactive rects directly from `Doc` for hit-testing.
 pub unsafe fn collect_chrome_from_doc(doc: &Doc) -> (Vec<HeaderPaint>, Vec<TabBarPaint>) {
     let mut headers = Vec::new();
@@ -337,23 +352,10 @@ pub unsafe fn collect_chrome_from_doc(doc: &Doc) -> (Vec<HeaderPaint>, Vec<TabBa
         if node.is_null() || (*node).removed || (*node).computed.is_hidden() {
             return;
         }
-        let vk = (*node).effective_view_kind();
-        if vk == VIEW_KIND_HEADER {
-            if let Some(payload) = (*node).custom.as_ref().and_then(|c| c.payload.as_deref()) {
-                let raw_f = (*node).applied.frame.unwrap_or_default();
-                let bar_bounds = header_bar_bounds(payload, raw_f.h, doc.viewport_w, root_sy);
-                if let Some(hp) = parse_header_paint(node as usize, payload, bar_bounds, root_sy, doc.dark_mode) {
-                    headers.push(hp);
-                }
-            }
-        } else if vk == VIEW_KIND_TABBAR {
-            if let Some(payload) = (*node).custom.as_ref().and_then(|c| c.payload.as_deref()) {
-                let raw_f = (*node).applied.frame.unwrap_or_default();
-                let bar_bounds = tabbar_bounds(raw_f.h, doc.viewport_w, doc.viewport_h);
-                if let Some(tp) = parse_tabbar_paint(node as usize, payload, bar_bounds, doc.dark_mode) {
-                    tabbars.push(tp);
-                }
-            }
+        match (*node).effective_view_kind() {
+            VIEW_KIND_HEADER => headers.extend(header(doc, &*node, root_sy)),
+            VIEW_KIND_TABBAR => tabbars.extend(tabbar(doc, &*node).map(|(_, bar)| bar)),
+            _ => {}
         }
         for &c in &(*node).children {
             walk(doc, c, root_sy, headers, tabbars);

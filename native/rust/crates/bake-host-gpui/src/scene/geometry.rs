@@ -20,7 +20,7 @@ pub(super) fn intersect(a: Frame, b: Frame) -> Frame {
 }
 
 /// Compose the local box origin and scroll adjustment with a CSS transform.
-/// Both host setters and the legacy scene supply transform origins in percent.
+/// Host setters supply transform origins in percent.
 pub(super) fn world_transform(
     parent: Transform2D,
     frame: Frame,
@@ -93,7 +93,7 @@ pub(super) fn composite_argb_over(src: u32, dst: u32) -> u32 {
     0xFF00_0000 | (r << 16) | (g << 8) | b
 }
 
-pub(super) fn make_backdrop_record(vp: Frame, bg_argb: u32) -> PaintRecord {
+pub(super) fn layer_record(vp: Frame, bg_argb: u32) -> PaintRecord {
     PaintRecord {
         node_ptr: 0,
         tag: Tag::View,
@@ -303,7 +303,7 @@ mod tests {
     use super::*;
 
     fn empty_record() -> PaintRecord {
-        make_backdrop_record(Frame::default(), 0)
+        layer_record(Frame::default(), 0)
     }
 
     #[test]
