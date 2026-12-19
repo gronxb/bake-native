@@ -1,12 +1,19 @@
 import { createRequire } from 'node:module';
 import type { InlineConfig, UserConfig } from 'vite';
 import { mergeViteConfig } from './config.ts';
+import { rnCompatPlugin } from './rn-compat-plugin.ts';
 import type { PostcssModule, ViteBundlerTools } from './types.ts';
 
 /** Keep the Vite dependency lazy for commands that don't compile an app. */
-export async function createViteTools(options: UserConfig = {}): Promise<ViteBundlerTools> {
+export async function createViteTools(
+  { reactNativeCompat, ...options }: UserConfig & { reactNativeCompat?: boolean } = {},
+): Promise<ViteBundlerTools> {
   const vite = await import('vite');
-  const configure = (base: InlineConfig): InlineConfig => mergeViteConfig(options, base, vite.mergeConfig);
+  const configure = (base: InlineConfig): InlineConfig => {
+    const config = mergeViteConfig(options, base, vite.mergeConfig);
+    config.plugins = [rnCompatPlugin({ reactNativeCompat }), ...(config.plugins ?? [])];
+    return config;
+  };
   return {
     parseAst: vite.parseAst,
     build: (base = {}) => vite.build(configure(base)),

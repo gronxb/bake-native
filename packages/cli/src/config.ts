@@ -279,6 +279,12 @@ export type BakeScreensConfig = readonly string[] | Readonly<Record<string, Bake
 export interface BakeConfig {
   /** Select the app renderer package (e.g. 'react', 'octane', or a custom renderer) when multiple entries exist. */
   renderer?: string;
+  /**
+   * Alias Tier 1 named imports from `react-native` to `@bake-native/react` (default false).
+   * Unsupported symbols, namespace/default imports, internal paths and unsupported native
+   * libraries fail the build. Set this option through `defineConfig`.
+   */
+  reactNativeCompat?: boolean;
   /** Inline Vite options for all targets. Bake installs its own plugins and controls the entry and output. */
   vite?: BakeViteOptions;
   /** Octane compiler options for .tsrx components. */
@@ -492,7 +498,13 @@ export interface BakeAndroidConfig {
   minSdk?: number;
 }
 
-/** Types the config; returns it unchanged. */
+/** Forward the compatibility option through the Vite settings shared by all build targets. */
 export function defineConfig(config: BakeConfig): BakeConfig {
-  return config;
+  if (!Object.hasOwn(config, 'reactNativeCompat')) return config;
+  const { reactNativeCompat, vite, ...rest } = config;
+  if (reactNativeCompat !== undefined && typeof reactNativeCompat !== 'boolean')
+    throw new TypeError('reactNativeCompat must be a boolean');
+  if (vite !== undefined && (!vite || typeof vite !== 'object' || Array.isArray(vite)))
+    throw new TypeError('vite must be an object');
+  return { ...rest, vite: { ...vite, reactNativeCompat } };
 }

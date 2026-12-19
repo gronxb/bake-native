@@ -16,6 +16,8 @@ export type ManagedViteBuildKey = (typeof MANAGED_VITE_BUILD_KEYS)[number];
 
 /** User-facing `vite` options accepted in `bake.config.ts`. */
 export type BakeViteOptions = Omit<UserConfig, 'root' | 'build'> & {
+  /** Forwarded by Bake's defineConfig and consumed before merging Vite options. */
+  reactNativeCompat?: boolean;
   build?: Omit<NonNullable<UserConfig['build']>, ManagedViteBuildKey>;
 };
 
