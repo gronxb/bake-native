@@ -3,7 +3,15 @@ package com.bakenative.vnext
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.MetricAffectingSpan
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.ProgressBar
+import android.widget.RadioButton
 import android.widget.SeekBar
+import android.widget.Spinner
+import com.bakenative.BakeHeaderView
+import com.bakenative.BakeTabBarView
+import org.json.JSONArray
 import com.bakenative.BakeImageView
 import com.bakenative.HANDLER_LOAD
 import com.bakenative.HANDLER_FOCUS
@@ -37,6 +45,96 @@ class AndroidBatchRegistryTest {
         onResolveFetch = { _, _, _, _, _ -> },
         onNativeCommit = { commits++ },
     ).also { it.rootViewProvider = { root } }
+
+    // Rust's document_builtin_batches_match_android_registry_fixture verifies the full wire data.
+    private fun replayBuiltins(index: Int) {
+        val resource = requireNotNull(javaClass.getResourceAsStream("/android-builtins.json"))
+        val batch = resource.bufferedReader().use { JSONArray(it.readText()).getJSONArray(index) }
+        val ops = batch.getJSONArray(0)
+        val ints = batch.getJSONArray(1)
+        val floats = batch.getJSONArray(2)
+        val strings = batch.getJSONArray(3)
+        host.flushCommitBatch(
+            ByteArray(ops.length()) { ops.getInt(it).toByte() },
+            IntArray(ints.length()) { ints.getInt(it) },
+            FloatArray(floats.length()) { floats.getDouble(it).toFloat() },
+            Array(strings.length()) { strings.getString(it) },
+        )
+    }
+
+    @Test
+    fun documentChromeSurvivesMovesAndReleasesExactlyOnce() {
+        val titles = mutableListOf<String>()
+        host.onHeaderUpdated = { titles.add(it.headerTitleText) }
+        replayBuiltins(0)
+        val header = root.getChildAt(0) as BakeHeaderView
+        val tabs = root.getChildAt(1) as BakeTabBarView
+        assertEquals("Inbox", header.headerTitleText)
+        assertEquals(1, tabs.childCount)
+        host.removeChild(root, header)
+        host.insertChild(root, header, 0)
+        replayBuiltins(1)
+        assertEquals(listOf("Inbox", "Mail"), titles)
+        assertEquals(1, host.headerViewCount)
+        assertEquals(1, host.tabBarViewCount)
+        replayBuiltins(2)
+        assertEquals(0, root.childCount)
+        assertEquals(0, host.headerViewCount)
+        assertEquals(0, host.tabBarViewCount)
+        replayBuiltins(0)
+        host.batchRegistry.reset()
+        assertEquals(0, host.headerViewCount)
+        assertEquals(0, host.tabBarViewCount)
+    }
+
+    @Test
+    fun documentControlsKeepTheirWidgetsAcrossValueOnlyUpdates() {
+        replayBuiltins(0)
+        fun widget(index: Int) = (root.getChildAt(index) as BakeControlView).getChildAt(0)
+        val checkbox = widget(2) as CheckBox
+        val radio = widget(3) as RadioButton
+        val select = widget(4) as Spinner
+        val progress = widget(5) as ProgressBar
+        val meter = widget(6) as ProgressBar
+        assertEquals(BakeControlView.KIND_PROGRESS, (progress.parent as BakeControlView).declaredKind)
+        assertEquals(BakeControlView.KIND_METER, (meter.parent as BakeControlView).declaredKind)
+        val slider = widget(11) as SeekBar
+        assertTrue(checkbox.isChecked)
+        assertFalse(radio.isChecked)
+        assertFalse(radio.isEnabled)
+        assertEquals("b", select.selectedItem)
+        assertFalse(select.isEnabled)
+        assertEquals(250, progress.progress)
+        assertEquals(750, meter.progress)
+        assertFalse(meter.isEnabled)
+        assertEquals(250, slider.progress)
+        replayBuiltins(1)
+        assertFalse(checkbox.isChecked)
+        assertTrue(radio.isChecked && radio.isEnabled)
+        assertEquals("a", select.selectedItem)
+        assertTrue(select.isEnabled)
+        assertEquals(500, progress.progress)
+        assertFalse(progress.isEnabled)
+        assertEquals(125, meter.progress)
+        assertTrue(meter.isEnabled)
+        assertEquals(800, slider.progress)
+    }
+
+    @Test
+    fun documentPickerValuesReachNativeButtons() {
+        replayBuiltins(0)
+        listOf(
+            BakeControlView.KIND_DATE to "2026-12-20",
+            BakeControlView.KIND_TIME to "13:42",
+            BakeControlView.KIND_DATETIME to "2026-12-20T13:42",
+            BakeControlView.KIND_COLOR to "#123456",
+        ).forEachIndexed { i, (kind, value) ->
+            val control = root.getChildAt(i + 7) as BakeControlView
+            assertEquals(kind, control.declaredKind)
+            val button = control.getChildAt(0) as Button
+            assertEquals(value, button.contentDescription)
+        }
+    }
 
     @Test
     fun oneFlushConfiguresARealRecyclerAndReleasesItsSlot() {

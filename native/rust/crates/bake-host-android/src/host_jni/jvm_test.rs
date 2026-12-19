@@ -86,8 +86,13 @@ fn batch(env: &mut JNIEnv, host: &JObject) -> PackedCommitBatch {
         env.get_int_array_region(ints, 0, &mut out.ints)?;
         env.get_float_array_region(floats, 0, &mut out.floats)?;
         for i in 0..env.get_array_length(&strings)? {
-            let s = JString::from(env.get_object_array_element(&strings, i)?);
-            out.strings.push(env.get_string(&s)?.into());
+            // get_string also creates temporary class refs during type checking.
+            out.strings.push(
+                env.with_local_frame(4, |env| -> jni::errors::Result<String> {
+                    let s = JString::from(env.get_object_array_element(&strings, i)?);
+                    Ok(env.get_string(&s)?.into())
+                })?,
+            );
         }
         Ok(out)
     })
@@ -269,6 +274,9 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         );
         inst.reset_document(&mut env).unwrap();
         assert!(inst.doc.host.sink.failure().is_none());
+        let batches =
+            crate::vnext::tests::builtins::commits(&mut inst.doc, |_| batch(&mut env, &host));
+        crate::vnext::tests::builtins::check(&batches);
     }
 }
 

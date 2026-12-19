@@ -103,6 +103,10 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
             val hasPress = hasHandlerFlag(mask, HANDLER_PRESS)
             val hasChange = hasHandlerFlag(mask, HANDLER_CHANGE)
             val hasInput = hasHandlerFlag(mask, HANDLER_INPUT)
+            view.onPick = if (nodePtr != 0L && (hasInput || hasChange)) { value ->
+                if (hasInput) onDispatchEvent(nodePtr, "input", 0.0, value)
+                if (hasChange && viewNodePtrs[view] == nodePtr) onDispatchEvent(nodePtr, "change", 0.0, value)
+            } else null
             view.setControlPressHandler(
                 if (nodePtr != 0L) {
                     { isChecked ->

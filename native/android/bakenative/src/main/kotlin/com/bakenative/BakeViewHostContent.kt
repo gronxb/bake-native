@@ -148,7 +148,10 @@ internal fun BakeViewHost.setCustomPayloadImpl(view: View, customTypeId: Int, pa
             onHeaderUpdated?.invoke(view)
         }
         is BakeTabBarView -> view.applyTabBarPayload(payload)
-        is BakeControlView -> view.applySelectPayload(payload, customTypeId == CUSTOM_TYPE_AUTHOR_CONTROL)
+        is BakeControlView -> when (view.declaredKind) {
+            BakeControlView.KIND_NONE, BakeControlView.KIND_SELECT, BakeControlView.KIND_SLIDER ->
+                view.applySelectPayload(payload, customTypeId == CUSTOM_TYPE_AUTHOR_CONTROL)
+        }
         is BakeVideoView -> {
             view.bundleAssetPrefix = bundleAssetPrefix
             view.bundleDir = bundleDir

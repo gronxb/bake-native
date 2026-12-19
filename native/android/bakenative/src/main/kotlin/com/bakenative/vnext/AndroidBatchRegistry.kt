@@ -5,6 +5,19 @@ import android.view.View
 import com.bakenative.CUSTOM_TYPE_VIDEO
 import com.bakenative.CUSTOM_TYPE_CONTROL
 import com.bakenative.CUSTOM_TYPE_AUTHOR_CONTROL
+import com.bakenative.CUSTOM_TYPE_HEADER
+import com.bakenative.CUSTOM_TYPE_TABBAR
+import com.bakenative.CUSTOM_TYPE_CHECKBOX
+import com.bakenative.CUSTOM_TYPE_RADIO
+import com.bakenative.CUSTOM_TYPE_SELECT
+import com.bakenative.CUSTOM_TYPE_PROGRESS
+import com.bakenative.CUSTOM_TYPE_METER
+import com.bakenative.CUSTOM_TYPE_DATE
+import com.bakenative.CUSTOM_TYPE_TIME
+import com.bakenative.CUSTOM_TYPE_DATETIME
+import com.bakenative.CUSTOM_TYPE_COLOR
+import com.bakenative.VIEW_KIND_HEADER
+import com.bakenative.VIEW_KIND_TABBAR
 import com.bakenative.VIEW_KIND_VIDEO
 import com.bakenative.BakeSvgView
 import com.bakenative.BakeControlView
@@ -122,11 +135,26 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
             HostNodeKind.ScrollView -> host.createView(VIEW_KIND_SCROLL)
             HostNodeKind.List -> host.createView(VIEW_KIND_LIST)
             HostNodeKind.TextInput -> host.createView(VIEW_KIND_INPUT)
-            HostNodeKind.Switch, HostNodeKind.Slider, HostNodeKind.ActivityIndicator -> host.createView(VIEW_KIND_CONTROL)
+            HostNodeKind.Switch -> host.createControlView(when (customType) {
+                CUSTOM_TYPE_CHECKBOX -> BakeControlView.KIND_CHECKBOX
+                CUSTOM_TYPE_RADIO -> BakeControlView.KIND_RADIO
+                else -> BakeControlView.KIND_TOGGLE
+            })
+            HostNodeKind.Slider -> host.createControlView(BakeControlView.KIND_SLIDER)
+            HostNodeKind.ActivityIndicator -> host.createControlView(BakeControlView.KIND_SPINNER)
             HostNodeKind.Modal -> host.createView(VIEW_KIND_MODAL)
             HostNodeKind.Svg -> host.createView(VIEW_KIND_SVG)
             HostNodeKind.WebView -> host.createCustomView(VIEW_KIND_CUSTOM, BakeWebView.CUSTOM_TYPE_ID)
             HostNodeKind.Custom -> when (customType) {
+                CUSTOM_TYPE_HEADER -> host.createView(VIEW_KIND_HEADER)
+                CUSTOM_TYPE_TABBAR -> host.createView(VIEW_KIND_TABBAR)
+                CUSTOM_TYPE_SELECT -> host.createControlView(BakeControlView.KIND_SELECT)
+                CUSTOM_TYPE_PROGRESS -> host.createControlView(BakeControlView.KIND_PROGRESS)
+                CUSTOM_TYPE_METER -> host.createControlView(BakeControlView.KIND_METER)
+                CUSTOM_TYPE_DATE -> host.createControlView(BakeControlView.KIND_DATE)
+                CUSTOM_TYPE_TIME -> host.createControlView(BakeControlView.KIND_TIME)
+                CUSTOM_TYPE_DATETIME -> host.createControlView(BakeControlView.KIND_DATETIME)
+                CUSTOM_TYPE_COLOR -> host.createControlView(BakeControlView.KIND_COLOR)
                 CUSTOM_TYPE_VIDEO -> host.createView(VIEW_KIND_VIDEO)
                 CUSTOM_TYPE_CONTROL, CUSTOM_TYPE_AUTHOR_CONTROL -> host.createView(VIEW_KIND_CONTROL)
                 else -> host.createCustomView(VIEW_KIND_CUSTOM, customType)
@@ -232,7 +260,11 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         val target = resolve(view)
         with(patch) {
             val control = when (kind) {
-                ControlKind.None -> return
+                // The wire patch only carries broad kinds. Creation owns the widget subtype.
+                ControlKind.None -> {
+                    if (target !is BakeControlView || target.declaredKind == BakeControlView.KIND_NONE) return
+                    target.declaredKind
+                }
                 ControlKind.TextInput -> {
                     require(target is BakeTextInput) { "Expected TextInput at view $view" }
                     target.applyEditMode(multiline != 0, readOnly != 0)
@@ -241,7 +273,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                     target.applySecureTextEntry(secure != 0)
                     return target.applyControlValue(value, disabled != 0)
                 }
-                ControlKind.Switch -> BakeControlView.KIND_TOGGLE
+                ControlKind.Switch -> (target as? BakeControlView)?.declaredKind ?: BakeControlView.KIND_TOGGLE
                 ControlKind.Slider -> {
                     require(target is BakeControlView) { "Expected Slider at view $view" }
                     target.setSliderRange(min, max, step)

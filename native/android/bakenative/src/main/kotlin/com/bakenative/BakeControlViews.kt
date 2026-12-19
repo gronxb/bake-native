@@ -3,13 +3,10 @@ package com.bakenative
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
-import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.CompoundButton
 import android.widget.FrameLayout
@@ -18,7 +15,6 @@ import android.widget.RadioButton
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.Switch
-import android.widget.TextView
 import org.json.JSONObject
 import kotlin.math.max
 
@@ -83,7 +79,9 @@ class BakeSwitchView(context: Context) : Switch(context), BakeFramedView {
  * Switch (`Toggle`), CheckBox (`Checkbox`), SeekBar (`Slider`), Spinner (`Select`/`Picker`),
  * indeterminate ProgressBar (`ActivityIndicator`), and horizontal ProgressBar (`Progress`/`Meter`).
  */
-class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
+class BakeControlView internal constructor(context: Context, internal val declaredKind: Int) :
+    FrameLayout(context), BakeFramedView {
+    constructor(context: Context) : this(context, KIND_NONE)
     private val boxBackground = BakeBoxDrawable()
 
     /** Each side's border width, px, when they differ (after `applyVisual`). */
@@ -99,6 +97,10 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         const val KIND_PROGRESS = 5
         const val KIND_SPINNER = 6
         const val KIND_METER = 7
+        internal const val KIND_DATE = 8
+        internal const val KIND_TIME = 9
+        internal const val KIND_DATETIME = 10
+        internal const val KIND_COLOR = 11
         const val KIND_RADIO = 12
 
         /** Whether a control at CSS `opacity` is invisible (drawn through nothing, not alpha 0). */
@@ -121,8 +123,7 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
     private var sliderMin = 0.0
     private var sliderMax = 100.0
     private var sliderStep = 0.0
-    private var selectValues = ArrayList<String>()
-    private var selectLabels = ArrayList<String>()
+    private var selectValues: List<String> = emptyList()
     private var pendingSelectValue: String? = null
 
     /**
@@ -152,6 +153,15 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
     private var onSelectChangeListener: ((Int, String) -> Unit)? = null
     private var outerHasPress = false
     private var outerGenericPress: (() -> Unit)? = null
+    internal var onPick: ((String) -> Unit)? = null
+
+    init {
+        if (declaredKind != KIND_NONE) ensureChildForKind(declaredKind)
+    }
+
+    internal fun dismissPicker() {
+        (childControl as? BakePickerButton)?.dismissPicker()
+    }
 
     internal fun setControlPressHandler(listener: ((Boolean) -> Boolean)?) {
         onControlPressListener = listener
@@ -242,13 +252,10 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         suppressEvents = true
         try {
             when (c) {
-                is Switch -> if (c.isChecked != checked) c.isChecked = checked
-                is CheckBox -> if (c.isChecked != checked) c.isChecked = checked
-                is RadioButton -> if (c.isChecked != checked) c.isChecked = checked
+                is CompoundButton -> if (c.isChecked != checked) c.isChecked = checked
+                is BakePickerButton -> c.applyValue(value)
                 is SeekBar -> {
                     val v = numericValue.takeIf { it.isFinite() } ?: value.toDoubleOrNull() ?: 0.0
-                    if (v > sliderMax) sliderMax = v
-                    if (v < sliderMin) sliderMin = v
                     val prog = BakeControlLogic.sliderValueToProgress(v, sliderMin, sliderMax)
                     if (c.progress != prog) c.progress = prog
                 }
@@ -275,40 +282,21 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         if (!payloadJson.startsWith("{")) return
         try {
             val obj = JSONObject(payloadJson)
-            if (obj.has("options")) {
+            if (obj.has("options") && declaredKind != KIND_SLIDER) {
                 ensureChildForKind(KIND_SELECT)
                 setAuthorAppearance(authorAppearance)
                 val parsed = BakeControlLogic.parseSelectPayload(obj, pendingSelectValue)
-                selectValues.clear()
-                selectLabels.clear()
-                selectValues.addAll(parsed.values)
-                selectLabels.addAll(parsed.labels)
+                selectValues = parsed.values
                 val spinner = childControl as? Spinner ?: return
                 suppressEvents = true
-                val adapter = object : ArrayAdapter<String>(
-                    context,
-                    android.R.layout.simple_spinner_item,
-                    selectLabels,
-                ) {
-                    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                        val v = super.getView(position, convertView, parent)
-                        if (v is TextView) {
-                            v.isSingleLine = true
-                            v.ellipsize = TextUtils.TruncateAt.END
-                            v.gravity = Gravity.CENTER_VERTICAL
-                            v.setPadding(v.paddingLeft, 0, v.paddingRight, 0)
-                            v.includeFontPadding = false
-                        }
-                        return v
-                    }
-                }
-                adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-                spinner.adapter = adapter
+                spinner.adapter = BakeSelectAdapter(context, parsed.labels)
                 if (parsed.selectedIndex < selectValues.size) spinner.setSelection(parsed.selectedIndex, false)
                 suppressEvents = false
                 spinner.forceLayout()
                 layoutChildNow()
-            } else if (obj.has("min") || obj.has("max") || obj.has("step") || (activeKind == KIND_SLIDER && obj.has("value"))) {
+            } else if (declaredKind != KIND_SELECT &&
+                (obj.has("min") || obj.has("max") || obj.has("step") || (activeKind == KIND_SLIDER && obj.has("value")))
+            ) {
                 ensureChildForKind(KIND_SLIDER)
                 val parsed = BakeControlLogic.parseSliderPayload(obj, sliderMin, sliderMax, sliderStep)
                 sliderMin = parsed.min
@@ -354,6 +342,8 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         removeAllViews()
         authorLabel = null
         val created: View = when (effectiveKind) {
+            KIND_DATE, KIND_TIME, KIND_DATETIME, KIND_COLOR ->
+                BakePickerButton(context, effectiveKind) { onPick?.invoke(it) }
             KIND_CHECKBOX -> object : CheckBox(context) {
                 override fun performClick(): Boolean {
                     if (!isEnabled || !this@BakeControlView.isEnabled) return false

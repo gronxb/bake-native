@@ -199,6 +199,9 @@ class BakeViewHost(
 
     fun createView(viewKind: Int): View = createViewImpl(viewKind)
 
+    internal fun createControlView(kind: Int) =
+        BakeControlView(context, kind).also { viewsCreated++ }
+
     fun createCustomView(viewKind: Int, customTypeId: Int): View = createCustomViewImpl(viewKind, customTypeId)
 
     fun insertChild(parent: View, child: View, index: Int) {

@@ -7,6 +7,19 @@ use bake_services::{
 
 type Bridge = AndroidHostBridge<RecordingAndroidSink>;
 
+pub(crate) mod builtins;
+
+#[test]
+fn document_builtin_batches_match_android_registry_fixture() {
+    let mut doc = bake_core::doc::Doc::new_with_host(
+        Bridge::new(RecordingAndroidSink::default()),
+        AndroidViewId::ROOT,
+    );
+    let batches = builtins::commits(&mut doc, |host| host.sink.batches.last().unwrap().clone());
+    assert_eq!(doc.host.sink.batches.len(), 3);
+    builtins::check(&batches);
+}
+
 #[test]
 fn wire_layout_for_recycled_lists_and_handlers() {
     let mut host = Bridge::new(RecordingAndroidSink::default());

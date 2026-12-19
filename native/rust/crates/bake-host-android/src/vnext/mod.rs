@@ -13,4 +13,4 @@ pub use jni_sink::{AndroidHostServices, JniAndroidSink};
 pub use recording::{RecordingAndroidSink, SinkEvent};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -20,6 +20,13 @@ internal fun BakeViewHost.unregisterViewImpl(id: Int) {
     if (id >= 0 && id < viewsById.size) {
         val view = viewsById[id]
         if (view != null) {
+            // A detach can be a move. Count live chrome until the slot is retired.
+            if (view is BakeHeaderView) headerViewCount--
+            if (view is BakeTabBarView) tabBarViewCount--
+            if (view is BakeControlView) {
+                view.onPick = null
+                view.dismissPicker()
+            }
             if (view is BakeImageView) view.releaseCallbacks()
             if (view is BakeScroll) {
                 view.scrollLimit = null
@@ -74,14 +81,8 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
         VIEW_KIND_TEXTAREA -> BakeTextArea(context)
         VIEW_KIND_SVG -> BakeSvgView(context)
         VIEW_KIND_CONTROL -> BakeControlView(context)
-        VIEW_KIND_HEADER -> {
-            headerViewCount++
-            BakeHeaderView(context)
-        }
-        VIEW_KIND_TABBAR -> {
-            tabBarViewCount++
-            BakeTabBarView(context)
-        }
+        VIEW_KIND_HEADER -> BakeHeaderView(context).also { headerViewCount++ }
+        VIEW_KIND_TABBAR -> BakeTabBarView(context).also { tabBarViewCount++ }
         VIEW_KIND_MODAL -> BakeModalView(context)
         VIEW_KIND_VIDEO -> BakeVideoView(context).apply {
             bundleAssetPrefix = this@createViewImpl.bundleAssetPrefix
@@ -189,7 +190,6 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
 }
 
 internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
-    decrementChromeCounts(child)
     if (parent is BakeRecyclerList) {
         listSlotParents.remove(child)
         if (deferListSync) {
@@ -206,19 +206,6 @@ internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
         child.findFocus()?.let { focused -> batchRegistry.afterBatch { focused.clearFocus() } }
     }
     (child.parent as? ViewGroup)?.removeView(child)
-}
-
-private fun BakeViewHost.decrementChromeCounts(view: View) {
-    if (headerViewCount == 0 && tabBarViewCount == 0) return
-    when (view) {
-        is BakeHeaderView -> if (headerViewCount > 0) headerViewCount--
-        is BakeTabBarView -> if (tabBarViewCount > 0) tabBarViewCount--
-        is ViewGroup -> {
-            for (i in 0 until view.childCount) {
-                decrementChromeCounts(view.getChildAt(i))
-            }
-        }
-    }
 }
 
 internal fun BakeViewHost.setFrameImpl(view: View, xDp: Float, yDp: Float, wDp: Float, hDp: Float) {
