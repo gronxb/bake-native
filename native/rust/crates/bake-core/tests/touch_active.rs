@@ -1,0 +1,62 @@
+use bake_core::doc::{Doc, HostCallbacks};
+use bake_core::ffi::bake_doc_set_touch_active;
+use bake_core::tags::Tag;
+use bake_css::ElementState;
+use std::ptr::null_mut;
+
+#[test]
+fn touch_activates_the_hit_and_ancestors_without_handlers_and_releases_outside() {
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks::default(), null_mut());
+        doc.load_stylesheet(
+            ".outer { width: 160px; height: 80px } .hit { width: 40px; height: 32px }
+             .outer:active .hit:active { width: 80px }",
+        );
+        let outer = doc.create_node(Tag::Div);
+        let hit = doc.create_node(Tag::Div);
+        let root = doc.root;
+        doc.insert_node(root, outer, null_mut());
+        doc.insert_node(outer, hit, null_mut());
+        doc.set_class_list(outer, "outer");
+        doc.set_class_list(hit, "hit");
+        doc.commit(320.0, 640.0);
+        let f = doc.node_rect(hit);
+        assert_eq!(f.w, 40.0);
+        assert_eq!(bake_doc_set_touch_active(&mut *doc, f.x + 2.0, f.y + 2.0, 1), 1);
+        assert_eq!(doc.input.active, hit);
+        doc.commit(320.0, 640.0);
+        assert_eq!(doc.node_rect(hit).w, 80.0);
+        assert_eq!(bake_doc_set_touch_active(&mut *doc, -10.0, -10.0, 0), 1);
+        doc.commit(320.0, 640.0);
+        assert_eq!(doc.node_rect(hit).w, 40.0);
+        assert!(!(*outer).element_state.contains(ElementState::ACTIVE));
+        assert_eq!(bake_doc_set_touch_active(&mut *doc, 0.0, 0.0, 0), 0);
+        assert_eq!(bake_doc_set_touch_active(null_mut(), 0.0, 0.0, 1), 0);
+    }
+}
+
+#[test]
+fn moving_or_removing_a_pressed_subtree_never_leaves_an_active_ancestor() {
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks::default(), null_mut());
+        doc.load_stylesheet("div { width: 70px; height: 60px } div:active { color: red }");
+        let [a, b, child, hit] = [(); 4].map(|_| doc.create_node(Tag::Div));
+        let root = doc.root;
+        doc.insert_node(root, a, null_mut());
+        doc.insert_node(root, b, null_mut());
+        doc.insert_node(a, child, null_mut());
+        doc.insert_node(child, hit, null_mut());
+        doc.commit(320.0, 640.0);
+        let f = doc.node_rect(hit);
+        assert!(doc.set_touch_active(f.x + 1.0, f.y + 1.0, true));
+        assert_eq!(doc.input.active, hit);
+        assert!((*a).element_state.contains(ElementState::ACTIVE));
+        doc.insert_node(b, child, null_mut());
+        assert!(!(*a).element_state.contains(ElementState::ACTIVE));
+        assert!((*b).element_state.contains(ElementState::ACTIVE));
+        doc.remove_node(b, child);
+        assert!(doc.input.active.is_null());
+        assert!(!(*b).element_state.contains(ElementState::ACTIVE));
+        assert!(!(*root).element_state.contains(ElementState::ACTIVE));
+    }
+}

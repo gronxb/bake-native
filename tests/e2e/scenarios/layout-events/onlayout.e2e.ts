@@ -1,6 +1,17 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 
+test(
+  'a press activates the target and its ancestors until release',
+  { tags: scenarioTags('layout-events-react') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'layout-events-react');
+    await expect(screen.getByText('Press widths 0/0')).toBeVisible();
+    await screen.getByRole('button', 'Probe active').tap();
+    await expect(screen.getByText('Press widths 208/144')).toBeVisible();
+  },
+);
+
 // tests/layout-events/react: a Pressable 85.25 × 24.5 px, 2.5 px from the left and 1.25 px below a
 // 12.5 px spacer, inside a box with 7.25 px of padding and a 3 px border, itself inside a scrolling
 // box. Its onLayout writes "x,y,width,height" and counts the events on screen.

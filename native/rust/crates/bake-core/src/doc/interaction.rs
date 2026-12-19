@@ -88,6 +88,22 @@ impl Doc {
         hit_test(self.root, &self.overlays, x, y)
     }
 
+    /// Primary touch in viewport CSS pixels. A release or cancellation always clears the
+    /// original chain, even if stylesheets or the element under the finger have changed.
+    /// The host commits when this returns true, independently of JS event subscriptions.
+    pub unsafe fn set_touch_active(&mut self, x: f32, y: f32, down: bool) -> bool {
+        let hit = if down && self.css.tests_active() {
+            self.hit_test(x, y)
+        } else {
+            std::ptr::null_mut()
+        };
+        if self.input.active == hit {
+            return false;
+        }
+        self.input.set_active(hit);
+        true
+    }
+
     pub unsafe fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {
         if self.external_header == external_header && self.external_tabbar == external_tabbar {
             return;

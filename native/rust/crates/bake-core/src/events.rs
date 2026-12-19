@@ -52,7 +52,8 @@ impl InputState {
             self.hovered = std::ptr::null_mut();
         }
         if self.active == node {
-            self.active = std::ptr::null_mut();
+            // The parent chain is still intact during detach. Clear it before losing the hit.
+            self.set_active(std::ptr::null_mut());
         }
         if self.focused == node {
             self.focused = std::ptr::null_mut();

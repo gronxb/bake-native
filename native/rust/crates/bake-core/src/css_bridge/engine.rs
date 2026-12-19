@@ -292,6 +292,16 @@ impl<B: CssBackend> CssEngine<B> {
         Some((index, std::mem::take(&mut self.relational_keys_stale)))
     }
 
+    /// Skip touch hit testing on pages whose selectors cannot observe a press.
+    pub(crate) fn tests_active(&self) -> bool {
+        let scoped = self.scopes.iter().flat_map(|s| [&s.window, &s.modal]);
+        [&self.window, &self.modal]
+            .into_iter()
+            .chain(scoped)
+            .flatten()
+            .any(|b| b.resolver.invalidation().tests_state(ElementState::ACTIVE))
+    }
+
     /// True when any active stylesheet rule is inside an `@container` block.
     pub fn has_container_queries(&self) -> bool {
         let scoped = self.scopes.iter().flat_map(|s| [&s.window, &s.modal]);

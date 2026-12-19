@@ -6,6 +6,8 @@ export default function App() {
   const [reading, setReading] = useState('Pending');
   const [count, setCount] = useState(0);
   const [wideMath, setWideMath] = useState(true);
+  const [pressedWidth, setPressedWidth] = useState(0);
+  const [releasedWidth, setReleasedWidth] = useState(0);
   const [mathVals, setMathVals] = useState([0, 0, 0, 0, 0]);
   // The bake renders the first screen in a made-up window, so the ratio is read after the first
   // commit (first-screen-read).
@@ -55,6 +57,19 @@ export default function App() {
         </div>
       </View>
       <Text nativeID="math-reading">Math {mathVals.join('/')}</Text>
+      <div id="press-area">
+        <button
+          type="button"
+          id="press-probe"
+          onPointerDown={(event) => setPressedWidth(Math.round(event.currentTarget.getBoundingClientRect().width))}
+          onClick={(event) => setReleasedWidth(Math.round(event.currentTarget.getBoundingClientRect().width))}
+        >
+          Probe active
+        </button>
+      </div>
+      <Text>
+        Press widths {pressedWidth}/{releasedWidth}
+      </Text>
     </View>
   );
 }

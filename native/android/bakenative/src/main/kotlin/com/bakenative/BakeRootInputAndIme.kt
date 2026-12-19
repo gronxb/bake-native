@@ -459,17 +459,31 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
     ev: MotionEvent,
     callSuper: (MotionEvent) -> Boolean,
 ): Boolean {
-    if (panVisualViewport(ev, callSuper)) return true
+    if (panVisualViewport(ev, callSuper)) {
+        activePress.clear()
+        return true
+    }
+    var activated = false
     when (ev.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
             imeState.tapDownFocusedEdit = rootView?.findFocus() as? EditText
             imeState.tapDownOverPopover = lightDismiss.down()
             imeState.tapOutsideTracker.onDown(ev.rawX, ev.rawY)
+            if (density > 0f && (ev.buttonState == 0 || ev.isButtonPressed(MotionEvent.BUTTON_PRIMARY))) {
+                activated = activePress.down(
+                    ev.getPointerId(0), ev.rawX, ev.rawY,
+                    (ev.x - pageScrollView.x) / density, (ev.y - pageScrollView.y) / density,
+                )
+            }
         }
         MotionEvent.ACTION_MOVE -> {
             imeState.tapOutsideTracker.onMove(ev.rawX, ev.rawY)
+            activePress.move(ev.rawX, ev.rawY)
         }
+        MotionEvent.ACTION_POINTER_UP -> activePress.up(ev.getPointerId(ev.actionIndex))
+        MotionEvent.ACTION_UP -> activePress.clear()
         MotionEvent.ACTION_CANCEL -> {
+            activePress.clear()
             imeState.tapDownFocusedEdit = null
             imeState.tapOutsideTracker.onCancel()
         }
@@ -506,7 +520,8 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
         }
     }
     val down = ev.actionMasked == MotionEvent.ACTION_DOWN
-    return handled ||
+    // Retain otherwise unclaimed downs so a CSS-only target also sees release/cancel.
+    return handled || activated ||
         keepsUnclaimedPress(down, handled, down && imeState.tapDownFocusedEdit != null, down && imeState.tapDownOverPopover)
 }
 

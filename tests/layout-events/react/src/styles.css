@@ -9,3 +9,5 @@
 #math-calc { width: calc(100% - min(40px, 20%)); height: 8px; }
 #math-pad { box-sizing: border-box; width: 100%; padding-left: max(12px, min(10%, 24px)); }
 #math-pad-child { width: 100%; height: 8px; }
+#press-probe { box-sizing: border-box; width: 144px; height: 42px; }
+#press-area:active #press-probe:active { width: 208px; background-color: #16a34a; }

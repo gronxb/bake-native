@@ -291,22 +291,9 @@ impl BakeDesktopHost {
             if self.doc.input.focused != prev_focused {
                 changed = true;
             }
-            let payload = self.pointer_event_value(x, y, 1);
-            let mut cur = hit;
-            while !cur.is_null() {
-                let mask = unsafe { (*cur).handlers };
-                if (mask & HANDLER_POINTER) != 0 {
-                    if let Some(rt) = &self.runtime {
-                        if rt.dispatch_event(cur, "pointerdown", 1.0, Some(&payload)) {
-                            changed = true;
-                        }
-                    }
-                    break;
-                }
-                if self.doc.overlays.is_modal(cur) {
-                    break;
-                }
-                cur = unsafe { (*cur).parent };
+            let listening = self.nearest_pointer_node(hit);
+            if self.send_pointer_stream_event("pointerdown", listening, false, x, y, 1) {
+                changed = true;
             }
         } else if !prev_focused.is_null() {
             self.set_focus_with_events(std::ptr::null_mut(), false);
@@ -363,6 +350,12 @@ impl BakeDesktopHost {
             PointerRecipient::CaptureOnly => std::ptr::null_mut(),
             PointerRecipient::Nobody => return false,
         };
+        // A listener can read geometry synchronously. Resolve the new :active state before
+        // entering JS without running image/list callbacks that could change the target.
+        if matches!(name, "pointerdown" | "pointerup") && self.runtime.is_some() {
+            let (w, h) = (self.doc.viewport_w, self.doc.viewport_h);
+            unsafe { self.doc.commit(w, h) };
+        }
         let payload = self.pointer_event_value(x, y, buttons);
         match &self.runtime {
             Some(rt) => rt.dispatch_event(node, name, 1.0, Some(&payload)),

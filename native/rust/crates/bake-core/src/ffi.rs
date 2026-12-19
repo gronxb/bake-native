@@ -305,10 +305,12 @@ pub unsafe extern "C" fn bake_doc_set_stylesheet(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_doc_hit_test(doc: *const Doc, x: f32, y: f32) -> *mut Node {
-    if doc.is_null() {
-        return std::ptr::null_mut();
-    }
-    (*doc).hit_test(x, y)
+    doc.as_ref().map_or(std::ptr::null_mut(), |d| d.hit_test(x, y))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_doc_set_touch_active(doc: *mut Doc, x: f32, y: f32, down: u8) -> u8 {
+    u8::from(doc.as_mut().is_some_and(|d| d.set_touch_active(x, y, down != 0)))
 }
 
 #[unsafe(no_mangle)]
@@ -411,11 +413,7 @@ pub unsafe extern "C" fn bake_node_computed_style(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_doc_has_active_motion(doc: *const Doc) -> u8 {
-    if doc.is_null() || (*doc).motion.is_empty() {
-        0
-    } else {
-        1
-    }
+    u8::from(doc.as_ref().is_some_and(|d| !d.motion.is_empty()))
 }
 
 #[unsafe(no_mangle)]
