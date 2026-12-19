@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import {
   Avatar,
   AvatarFallback,
@@ -38,7 +39,7 @@ export function Inbox() {
   }
   const [vote, setVote] = useState('');
   return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+    <View className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
       <Card className="w-full min-w-0 lg:flex-1 p-4">
         <Item className="bg-[#ece5ff]">
           <Avatar>
@@ -122,13 +123,13 @@ export function Inbox() {
       </Card>
       <Card className="w-full min-w-0 lg:flex-1 p-5">
         {vote ? (
-          <div role="status">
-            <p>You chose {vote}</p>
-          </div>
+          <View role="status">
+            <Text>You chose {vote}</Text>
+          </View>
         ) : (
           <Poll vote={setVote} />
         )}
       </Card>
-    </div>
+    </View>
   );
 }

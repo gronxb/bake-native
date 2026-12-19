@@ -1,3 +1,4 @@
+import { View } from '@bake-native/react';
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
@@ -15,19 +16,19 @@ const alertVariants = cva('relative flex flex-col w-full gap-0.5 rounded-lg bord
 });
 
 function Alert({ className, variant, ...props }: React.ComponentProps<'div'> & VariantProps<typeof alertVariants>) {
-  return <div data-slot="alert" role="alert" className={cn(alertVariants({ variant }), className)} {...props} />;
+  return <View role="alert" className={cn(alertVariants({ variant }), className)} children={props.children} />;
 }
 
 function AlertTitle({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div data-slot="alert-title" className={cn('font-medium', className)} {...props} />;
+  return <View className={cn('font-medium', className)} children={props.children} />;
 }
 
 function AlertDescription({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div data-slot="alert-description" className={cn('text-sm text-muted-foreground', className)} {...props} />;
+  return <View className={cn('text-sm text-muted-foreground', className)} children={props.children} />;
 }
 
 function AlertAction({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div data-slot="alert-action" className={cn('absolute top-2 right-2', className)} {...props} />;
+  return <View className={cn('absolute top-2 right-2', className)} children={props.children} />;
 }
 
 export { Alert, AlertTitle, AlertDescription, AlertAction };

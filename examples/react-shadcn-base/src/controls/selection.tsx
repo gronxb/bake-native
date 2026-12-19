@@ -1,3 +1,4 @@
+import { Pressable, View } from '@bake-native/react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { cn } from 'cn';
@@ -13,9 +14,9 @@ function Group({ defaultValue, children, className, role }: Part & { defaultValu
   const [value, choose] = useState(defaultValue);
   return (
     <Selection.Provider value={{ value, choose }}>
-      <div role={role} className={cn('flex gap-3', className)}>
+      <View role={role} className={cn('flex flex-row gap-3', className)}>
         {children}
-      </div>
+      </View>
     </Selection.Provider>
   );
 }
@@ -32,15 +33,15 @@ export function Tabs({
 }) {
   return (
     <Selection.Provider value={{ value, choose: onValueChange }}>
-      <div className={cn('flex flex-col', className)}>{children}</div>
+      <View className={cn('flex flex-col', className)}>{children}</View>
     </Selection.Provider>
   );
 }
 export function TabsList({ className, children }: Part) {
   return (
-    <div role="tablist" className={cn('flex gap-1 rounded-xl p-1', className)}>
+    <View role="tablist" className={cn('flex flex-row gap-1 rounded-xl p-1', className)}>
       {children}
-    </div>
+    </View>
   );
 }
 type Option = { value: string; children?: ReactNode };
@@ -48,24 +49,24 @@ export function TabsTrigger({ children, value }: Option) {
   const group = useSelection();
   const selected = value === group.value;
   return (
-    <button
+    <Pressable
       role="tab"
       aria-selected={selected}
       className={cn(
         'h-9 min-w-0 flex-1 rounded-lg text-sm font-medium',
         selected ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground',
       )}
-      onClick={() => group.choose(value)}
+      onPress={() => group.choose(value)}
     >
       {children}
-    </button>
+    </Pressable>
   );
 }
 export function TabsContent({ children, value }: Option) {
   return useSelection().value === value ? (
-    <div role="tabpanel" aria-label={value}>
+    <View role="tabpanel" aria-label={value}>
       {children}
-    </div>
+    </View>
   ) : null;
 }
 export function ToggleGroup({
@@ -80,20 +81,20 @@ export function ToggleGroup({
 }) {
   return (
     <Selection.Provider value={{ value: value[0], choose: (v) => onValueChange([v]) }}>
-      <div className="flex gap-2">{children}</div>
+      <View className="flex flex-row gap-2">{children}</View>
     </Selection.Provider>
   );
 }
 export function ToggleGroupItem({ children, value }: Option) {
   const group = useSelection();
   return (
-    <button
+    <Pressable
       aria-pressed={value === group.value}
       className={cn('h-9 rounded-lg border px-3', value === group.value ? 'bg-secondary' : 'bg-card')}
-      onClick={() => group.choose(value)}
+      onPress={() => group.choose(value)}
     >
       {children}
-    </button>
+    </Pressable>
   );
 }
 export function RadioGroup(props: Part & { defaultValue: string }) {
@@ -103,11 +104,11 @@ export function RadioGroupItem({ value, 'aria-label': label }: Option & { 'aria-
   const group = useSelection();
   const checked = group.value === value;
   return (
-    <button
+    <Pressable
       role="radio"
       aria-label={label}
       aria-checked={checked}
-      onClick={() => group.choose(value)}
+      onPress={() => group.choose(value)}
       className={cn('size-4 rounded-full border', checked ? 'border-4 border-primary' : 'border-input')}
     />
   );
@@ -116,21 +117,21 @@ type Checkable = { 'aria-label': string; defaultChecked?: boolean; onCheckedChan
 export function Checkbox({ defaultChecked, onCheckedChange, 'aria-label': label }: Checkable) {
   const [checked, check] = useState(!!defaultChecked);
   return (
-    <button
+    <Pressable
       role="checkbox"
       aria-label={label}
       aria-checked={checked}
-      onClick={() => {
+      onPress={() => {
         check(!checked);
         onCheckedChange?.(!checked);
       }}
       className={cn(
-        'flex size-5 items-center justify-center rounded border',
+        'flex flex-row size-5 items-center justify-center rounded border',
         checked ? 'border-primary bg-primary text-white' : 'border-input',
       )}
     >
       {checked && <Check size={15} />}
-    </button>
+    </Pressable>
   );
 }
 export function Switch({
@@ -143,28 +144,28 @@ export function Switch({
   'aria-label': string;
 }) {
   return (
-    <button
+    <Pressable
       aria-label={label}
       role="switch"
       aria-checked={checked}
-      onClick={() => check(!checked)}
+      onPress={() => check(!checked)}
       className={cn(
-        'flex h-5 w-9 items-center rounded-full p-0.5',
+        'flex flex-row h-5 w-9 items-center rounded-full p-0.5',
         checked ? 'justify-end bg-primary' : 'justify-start bg-input',
       )}
     >
-      <span className="size-4 rounded-full bg-white" />
-    </button>
+      <View className="size-4 rounded-full bg-white" />
+    </Pressable>
   );
 }
 export const ProgressLabel = panel('text-sm font-medium');
 export function Progress({ value, max, children }: { value: number; max: number; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-3">
+    <View className="flex flex-col gap-3">
       {children}
-      <div className="h-1.5 rounded-full bg-muted">
-        <div className="h-full rounded-full bg-primary" style={{ width: (100 * value) / max + '%' }} />
-      </div>
-    </div>
+      <View className="h-1.5 rounded-full bg-muted">
+        <View className="h-full rounded-full bg-primary" style={{ width: `${(100 * value) / max}%` }} />
+      </View>
+    </View>
   );
 }

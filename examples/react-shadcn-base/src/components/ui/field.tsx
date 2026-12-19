@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { useMemo } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
@@ -6,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 
 function FieldSet({ className, ...props }: React.ComponentProps<'fieldset'>) {
-  return <fieldset data-slot="field-set" className={cn('flex flex-col gap-4', className)} {...props} />;
+  return <View role="group" className={cn('flex flex-col gap-4', className)} children={props.children} />;
 }
 
 function FieldLegend({
@@ -15,17 +16,15 @@ function FieldLegend({
   ...props
 }: React.ComponentProps<'legend'> & { variant?: 'legend' | 'label' }) {
   return (
-    <legend
-      data-slot="field-legend"
-      data-variant={variant}
+    <Text
       className={cn('mb-1.5 font-medium', variant === 'label' ? 'text-sm' : 'text-base', className)}
-      {...props}
+      children={props.children}
     />
   );
 }
 
 function FieldGroup({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div data-slot="field-group" className={cn('flex w-full flex-col gap-5', className)} {...props} />;
+  return <View className={cn('flex w-full flex-col gap-5', className)} children={props.children} />;
 }
 
 const fieldVariants = cva('flex w-full gap-2', {
@@ -46,43 +45,33 @@ function Field({
   orientation = 'vertical',
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof fieldVariants>) {
-  return (
-    <div
-      role="group"
-      data-slot="field"
-      data-orientation={orientation}
-      className={cn(fieldVariants({ orientation }), className)}
-      {...props}
-    />
-  );
+  return <View role="group" className={cn(fieldVariants({ orientation }), className)} children={props.children} />;
 }
 
 function FieldContent({ className, ...props }: React.ComponentProps<'div'>) {
-  return (
-    <div data-slot="field-content" className={cn('flex flex-1 flex-col gap-0.5 leading-snug', className)} {...props} />
-  );
+  return <View className={cn('flex flex-1 flex-col gap-0.5 leading-snug', className)} children={props.children} />;
 }
 
 function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>) {
-  return <Label data-slot="field-label" className={cn('flex w-fit gap-2 leading-snug', className)} {...props} />;
+  return (
+    <Label data-slot="field-label" className={cn('flex flex-row w-fit gap-2 leading-snug', className)} {...props} />
+  );
 }
 
 function FieldTitle({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
-      data-slot="field-label"
-      className={cn('flex w-fit items-center gap-2 text-sm font-medium', className)}
-      {...props}
+    <View
+      className={cn('flex flex-row w-fit items-center gap-2 text-sm font-medium', className)}
+      children={props.children}
     />
   );
 }
 
 function FieldDescription({ className, ...props }: React.ComponentProps<'p'>) {
   return (
-    <p
-      data-slot="field-description"
+    <Text
       className={cn('text-left text-sm leading-normal font-normal text-muted-foreground', className)}
-      {...props}
+      children={props.children}
     />
   );
 }
@@ -95,22 +84,14 @@ function FieldSeparator({
   children?: React.ReactNode;
 }) {
   return (
-    <div
-      data-slot="field-separator"
-      data-content={!!children}
-      className={cn('relative -my-2 h-5 text-sm', className)}
-      {...props}
-    >
+    <View className={cn('relative -my-2 h-5 text-sm', className)}>
       <Separator className="absolute inset-0 top-1/2" />
       {children && (
-        <span
-          className="relative mx-auto flex flex-col w-fit bg-background px-2 text-muted-foreground"
-          data-slot="field-separator-content"
-        >
+        <View className="relative mx-auto flex flex-col w-fit bg-background px-2 text-muted-foreground">
           {children}
-        </span>
+        </View>
       )}
-    </div>
+    </View>
   );
 }
 
@@ -138,9 +119,16 @@ function FieldError({
     }
 
     return (
-      <ul className="ml-4 flex list-disc flex-col gap-1">
-        {uniqueErrors.map((error, index) => error?.message && <li key={index}>{error.message}</li>)}
-      </ul>
+      <View role="list" className="ml-4 flex list-disc flex-col gap-1">
+        {uniqueErrors.map(
+          (error, index) =>
+            error?.message && (
+              <View role="listitem" key={index}>
+                {error.message}
+              </View>
+            ),
+        )}
+      </View>
     );
   }, [children, errors]);
 
@@ -149,14 +137,9 @@ function FieldError({
   }
 
   return (
-    <div
-      role="alert"
-      data-slot="field-error"
-      className={cn('text-sm font-normal text-destructive', className)}
-      {...props}
-    >
+    <View role="alert" className={cn('text-sm font-normal text-destructive', className)}>
       {content}
-    </div>
+    </View>
   );
 }
 

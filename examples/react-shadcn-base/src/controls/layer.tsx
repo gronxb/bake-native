@@ -1,3 +1,4 @@
+import { Modal, Pressable, View } from '@bake-native/react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { cn } from 'cn';
 import { panel, Trigger, type TriggerProps, type Part } from './parts';
@@ -40,14 +41,18 @@ export function Content({ children, className, 'aria-label': label }: Part) {
   const layer = useLayer();
   if (!layer.open) return null;
   return (
-    <dialog
-      open
-      aria-label={label}
-      onClose={() => layer.set(false)}
-      className="absolute inset-0 m-auto max-h-[90vh] w-[90%] max-w-sm overflow-y-auto rounded-2xl border bg-card p-0 text-foreground shadow-xl"
-    >
-      <div className={cn('flex flex-col gap-3 p-5', className)}>{children}</div>
-    </dialog>
+    <Modal visible transparent aria-label={label} onRequestClose={() => layer.set(false)}>
+      <View className="flex-1 items-center justify-center bg-black/30">
+        <View
+          className={cn(
+            'max-h-[90vh] w-[90%] max-w-sm flex-col gap-3 overflow-y-auto rounded-2xl border bg-card p-5 text-foreground shadow-xl',
+            className,
+          )}
+        >
+          {children}
+        </View>
+      </View>
+    </Modal>
   );
 }
 export const Title = panel('text-lg font-semibold'),
@@ -71,7 +76,7 @@ export const AlertDialog = Popup,
   AlertDialogContent = Content,
   AlertDialogTitle = Title,
   AlertDialogDescription = Description,
-  AlertDialogFooter = panel('flex justify-end gap-3');
+  AlertDialogFooter = panel('flex flex-row justify-end gap-3');
 export function AlertDialogCancel({ children }: Part) {
   return <Close className="border">{children}</Close>;
 }
@@ -92,53 +97,44 @@ export function DrawerContent({ children }: Part) {
   const layer = useLayer();
   if (!layer.open) return null;
   return (
-    <dialog
-      open
-      className="absolute inset-x-0 bottom-0 top-auto m-0 w-full rounded-t-2xl bg-card p-5"
-      onClose={() => layer.set(false)}
-    >
-      {children}
-    </dialog>
+    <Modal visible transparent onRequestClose={() => layer.set(false)}>
+      <View className="flex-1 justify-end bg-black/30">
+        <View className="w-full rounded-t-2xl bg-card p-5">{children}</View>
+      </View>
+    </Modal>
   );
 }
 export function SheetContent({ children, side = 'right' }: Part & { side?: 'left' | 'right' }) {
   const layer = useLayer();
   if (!layer.open) return null;
   const content = (
-    <div className="flex flex-col gap-4">
+    <View className="flex flex-col gap-4">
       {children}
       <Close className="border">{side === 'left' ? 'Close menu' : 'Close library'}</Close>
-    </div>
+    </View>
   );
   const className = cn(
     'absolute inset-y-0 m-0 h-full w-4/5 overflow-y-auto bg-card p-5',
     side === 'left' ? 'left-0 right-auto' : 'right-0 left-auto',
   );
-  if (import.meta.env.BAKE_TARGET === 'windows' || import.meta.env.BAKE_TARGET === 'mac') {
-    return (
-      <div
-        className="absolute inset-0 z-50 bg-black/30"
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) layer.set(false);
-        }}
-      >
-        <div className={className}>{content}</div>
-      </div>
-    );
-  }
   return (
-    <dialog open className={className} onClose={() => layer.set(false)}>
-      {content}
-    </dialog>
+    <Modal visible transparent onRequestClose={() => layer.set(false)}>
+      <View className="relative flex-1 bg-black/30">
+        <Pressable accessibilityLabel="Dismiss" className="absolute inset-0" onPress={() => layer.set(false)} />
+        <View className={className}>{content}</View>
+      </View>
+    </Modal>
   );
 }
 export const SidebarProvider = panel('flex flex-col'),
   SidebarContent = panel('flex flex-col gap-1 p-2'),
   ScrollArea = panel('overflow-y-auto');
 export function Sidebar({ children, className }: Part & { collapsible: string }) {
-  return <aside className={cn('flex flex-col rounded-xl bg-muted', className)}>{children}</aside>;
+  return (
+    <View role="complementary" className={cn('flex flex-col rounded-xl bg-muted', className)}>
+      {children}
+    </View>
+  );
 }
 export const Popover = Popup,
   PopoverTrigger = Open;

@@ -1,13 +1,12 @@
+import { Text, View } from '@bake-native/react';
 import * as React from 'react';
-import { mergeProps } from '@base-ui/react/merge-props';
-import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 
 import { Separator } from '@/components/ui/separator';
 
 function ItemGroup({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div role="list" data-slot="item-group" className={cn('flex w-full flex-col gap-4', className)} {...props} />;
+  return <View role="list" className={cn('flex w-full flex-col gap-4', className)} children={props.children} />;
 }
 
 function ItemSeparator({ className, ...props }: React.ComponentProps<typeof Separator>) {
@@ -15,7 +14,7 @@ function ItemSeparator({ className, ...props }: React.ComponentProps<typeof Sepa
 }
 
 const itemVariants = cva(
-  'flex w-full flex-wrap items-center rounded-lg border text-sm transition-colors duration-100 outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50',
+  'flex flex-row w-full flex-wrap items-center rounded-lg border text-sm transition-colors duration-100 outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50',
   {
     variants: {
       variant: {
@@ -40,27 +39,12 @@ function Item({
   className,
   variant = 'default',
   size = 'default',
-  render,
   ...props
-}: useRender.ComponentProps<'div'> & VariantProps<typeof itemVariants>) {
-  return useRender({
-    defaultTagName: 'div',
-    props: mergeProps<'div'>(
-      {
-        className: cn(itemVariants({ variant, size, className })),
-      },
-      props,
-    ),
-    render,
-    state: {
-      slot: 'item',
-      variant,
-      size,
-    },
-  });
+}: React.ComponentProps<'div'> & VariantProps<typeof itemVariants>) {
+  return <View className={cn(itemVariants({ variant, size, className }))} children={props.children} />;
 }
 
-const itemMediaVariants = cva('flex shrink-0 items-center justify-center gap-2', {
+const itemMediaVariants = cva('flex flex-row shrink-0 items-center justify-center gap-2', {
   variants: {
     variant: {
       default: 'bg-transparent',
@@ -78,63 +62,52 @@ function ItemMedia({
   variant = 'default',
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof itemMediaVariants>) {
-  return (
-    <div
-      data-slot="item-media"
-      data-variant={variant}
-      className={cn(itemMediaVariants({ variant, className }))}
-      {...props}
-    />
-  );
+  return <View className={cn(itemMediaVariants({ variant, className }))} children={props.children} />;
 }
 
 function ItemContent({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div data-slot="item-content" className={cn('flex flex-1 flex-col gap-1', className)} {...props} />;
+  return <View className={cn('flex flex-1 flex-col gap-1', className)} children={props.children} />;
 }
 
 function ItemTitle({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
-      data-slot="item-title"
+    <View
       className={cn(
-        'line-clamp-1 flex w-fit items-center gap-2 text-sm leading-snug font-medium underline-offset-4',
+        'line-clamp-1 flex flex-row w-fit items-center gap-2 text-sm leading-snug font-medium underline-offset-4',
         className,
       )}
-      {...props}
+      children={props.children}
     />
   );
 }
 
 function ItemDescription({ className, ...props }: React.ComponentProps<'p'>) {
   return (
-    <p
-      data-slot="item-description"
+    <Text
       className={cn('line-clamp-2 text-left text-sm leading-normal font-normal text-muted-foreground', className)}
-      {...props}
+      children={props.children}
     />
   );
 }
 
 function ItemActions({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div data-slot="item-actions" className={cn('flex items-center gap-2', className)} {...props} />;
+  return <View className={cn('flex flex-row items-center gap-2', className)} children={props.children} />;
 }
 
 function ItemHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
-      data-slot="item-header"
-      className={cn('flex basis-full items-center justify-between gap-2', className)}
-      {...props}
+    <View
+      className={cn('flex flex-row basis-full items-center justify-between gap-2', className)}
+      children={props.children}
     />
   );
 }
 
 function ItemFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
-      data-slot="item-footer"
-      className={cn('flex basis-full items-center justify-between gap-2', className)}
-      {...props}
+    <View
+      className={cn('flex flex-row basis-full items-center justify-between gap-2', className)}
+      children={props.children}
     />
   );
 }

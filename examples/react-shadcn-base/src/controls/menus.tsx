@@ -1,9 +1,10 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { Linking, Share } from '@bake-native/react';
 import { toast } from './messages';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { panel, type Part } from './parts';
 import { Close, Content, Open, Popup, useLayer } from './layer';
-export const Menubar = panel('flex items-center rounded-lg border p-0.5');
+export const Menubar = panel('flex flex-row items-center rounded-lg border p-0.5');
 export const MenubarMenu = Popup,
   MenubarTrigger = Open,
   DropdownMenu = Popup,
@@ -12,9 +13,9 @@ export const MenubarMenu = Popup,
 export function Menu({ children }: Part) {
   return (
     <Content className="gap-1 p-3">
-      <div role="menu" className="flex flex-col gap-1">
+      <View role="menu" className="flex flex-col gap-1">
         {children}
-      </div>
+      </View>
       <Close className="border">Cancel</Close>
     </Content>
   );
@@ -25,16 +26,16 @@ export const MenubarContent = Menu,
 export function Item({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   const layer = useLayer();
   return (
-    <button
+    <Pressable
       role="menuitem"
       className="rounded-lg px-3 py-3 text-left active:bg-secondary"
-      onClick={() => {
+      onPress={() => {
         layer.set(false);
         onClick();
       }}
     >
       {children}
-    </button>
+    </Pressable>
   );
 }
 export const MenubarItem = Item,
@@ -42,23 +43,10 @@ export const MenubarItem = Item,
   ContextMenuItem = Item;
 export function ContextMenuTrigger({ children, className }: Part) {
   const { set } = useLayer();
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const stop = () => clearTimeout(timer.current);
-  useEffect(() => stop, []);
   return (
-    <div
-      className={className}
-      onClick={() => set(true)}
-      onPointerDown={() => {
-        stop();
-        timer.current = setTimeout(() => set(true), 500);
-      }}
-      onPointerUp={stop}
-      onPointerCancel={stop}
-      onPointerMove={stop}
-    >
+    <Pressable className={className} onPress={() => set(true)} onLongPress={() => set(true)}>
       {children}
-    </div>
+    </Pressable>
   );
 }
 export const HoverCard = Popup;
@@ -68,18 +56,18 @@ export function HoverCardTrigger({ children, className }: Part & { href: string 
 export function HoverCardContent({ children }: Part) {
   return (
     <Content>
-      <p>{children}</p>
+      <Text>{children}</Text>
       <Close className="border">Done</Close>
     </Content>
   );
 }
-export const NavigationMenu = panel('flex'),
-  NavigationMenuList = panel('flex gap-4'),
-  NavigationMenuItem = panel('flex');
+export const NavigationMenu = panel('flex flex-row'),
+  NavigationMenuList = panel('flex flex-row gap-4'),
+  NavigationMenuItem = panel('flex flex-row');
 export function NavigationMenuLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <button
-      onClick={async () => {
+    <Pressable
+      onPress={async () => {
         try {
           if (import.meta.env.BAKE_TARGET === 'android') await Share.share({ message: href });
           else await Linking.openURL(href);
@@ -90,6 +78,6 @@ export function NavigationMenuLink({ href, children }: { href: string; children:
       className="py-2 font-medium text-primary"
     >
       {children}
-    </button>
+    </Pressable>
   );
 }

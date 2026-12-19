@@ -1,3 +1,4 @@
+import { View } from '@bake-native/react';
 import {
   Combobox,
   ComboboxInput,
@@ -45,7 +46,7 @@ export function Preferences() {
   return (
     <Card className="gap-3 p-4 lg:p-6">
       <CardTitle className="text-xl">Creative brief</CardTitle>
-      <div className="flex flex-col gap-2 lg:gap-4">
+      <View className="flex flex-col gap-2 lg:gap-4">
         <Field>
           <FieldLabel htmlFor="name">Project name</FieldLabel>
           <Input
@@ -74,11 +75,11 @@ export function Preferences() {
             </ComboboxContent>
           </Combobox>
         </Field>
-        <div className="flex gap-4">
+        <View className="flex flex-row gap-4">
           <Field className="flex-1">
             <FieldLabel htmlFor="delivery">Delivery</FieldLabel>
             <Select defaultValue="Digital">
-              <SelectTrigger id="delivery" className="w-full">
+              <SelectTrigger aria-label="Delivery" id="delivery" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -92,17 +93,17 @@ export function Preferences() {
           </Field>
           <Field className="flex-1">
             <FieldLabel htmlFor="scale">Scale</FieldLabel>
-            <NativeSelect id="scale" className="w-full">
+            <NativeSelect aria-label="Scale" id="scale" className="w-full">
               <NativeSelectOption>1x</NativeSelectOption>
               <NativeSelectOption>2x</NativeSelectOption>
             </NativeSelect>
           </Field>
-        </div>
+        </View>
         <Field>
           <Label htmlFor="notes">Notes</Label>
-          <Textarea id="notes" placeholder="Add a handoff note" />
+          <Textarea aria-label="Notes" id="notes" placeholder="Add a handoff note" />
         </Field>
-        <RadioGroup defaultValue="team" className="flex">
+        <RadioGroup defaultValue="team" className="flex flex-row">
           <Label>
             <RadioGroupItem aria-label="Team" value="team" />
             Team
@@ -131,7 +132,7 @@ export function Preferences() {
             <AlertDescription>This draft stays open until you leave.</AlertDescription>
           </Alert>
         )}
-      </div>
+      </View>
       <Accordion>
         <AccordionItem value="access">
           <AccordionTrigger>Access code</AccordionTrigger>

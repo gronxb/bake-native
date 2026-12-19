@@ -1,6 +1,5 @@
+import { View } from '@bake-native/react';
 import * as React from 'react';
-import { mergeProps } from '@base-ui/react/merge-props';
-import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 
@@ -34,13 +33,9 @@ function Attachment({
     state?: 'idle' | 'uploading' | 'processing' | 'error' | 'done';
   }) {
   return (
-    <div
-      data-slot="attachment"
-      data-state={state}
-      data-size={size}
-      data-orientation={orientation}
+    <View
       className={cn(attachmentVariants({ size, orientation }), state === 'error' && 'border-destructive/30', className)}
-      {...props}
+      children={props.children}
     />
   );
 }
@@ -51,56 +46,47 @@ function AttachmentMedia({
   ...props
 }: React.ComponentProps<'div'> & { variant?: 'icon' | 'image' }) {
   return (
-    <div
-      data-slot="attachment-media"
-      data-variant={variant}
+    <View
       className={cn(
-        'relative flex aspect-square w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-foreground',
+        'relative flex flex-row aspect-square w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-foreground',
         variant === 'image' && '[&_img]:size-full [&_img]:object-cover',
         className,
       )}
-      {...props}
+      children={props.children}
     />
   );
 }
 
 function AttachmentContent({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
-      data-slot="attachment-content"
+    <View
       className={cn('flex max-w-full min-w-0 flex-1 flex-col leading-tight', className)}
-      {...props}
+      children={props.children}
     />
   );
 }
 
 function AttachmentTitle({ className, ...props }: React.ComponentProps<'span'>) {
   return (
-    <span
-      data-slot="attachment-title"
+    <View
       className={cn('flex flex-col max-w-full min-w-0 truncate font-medium', className)}
-      {...props}
+      children={props.children}
     />
   );
 }
 
 function AttachmentDescription({ className, ...props }: React.ComponentProps<'span'>) {
   return (
-    <span
-      data-slot="attachment-description"
+    <View
       className={cn('mt-0.5 flex flex-col min-w-0 truncate text-xs text-muted-foreground', 'max-w-full', className)}
-      {...props}
+      children={props.children}
     />
   );
 }
 
 function AttachmentActions({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
-      data-slot="attachment-actions"
-      className={cn('relative z-20 flex shrink-0 items-center', className)}
-      {...props}
-    />
+    <View className={cn('relative z-20 flex flex-row shrink-0 items-center', className)} children={props.children} />
   );
 }
 
@@ -116,26 +102,13 @@ function AttachmentAction({ className, variant, size = 'icon-xs', ...props }: Re
   );
 }
 
-function AttachmentTrigger({ className, render, type, ...props }: useRender.ComponentProps<'button'>) {
-  return useRender({
-    defaultTagName: 'button',
-    props: mergeProps<'button'>(
-      {
-        type: render ? type : (type ?? 'button'),
-        className: cn('absolute inset-0 z-10 outline-none', className),
-      },
-      props,
-    ),
-    render,
-    state: {
-      slot: 'attachment-trigger',
-    },
-  });
+function AttachmentTrigger({ className, ...props }: React.ComponentProps<'button'>) {
+  return <Button variant="ghost" className={cn('absolute inset-0 z-10 outline-none', className)} {...props} />;
 }
 
 function AttachmentGroup({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div data-slot="attachment-group" className={cn('flex min-w-0 gap-3 overflow-x-auto py-1', className)} {...props} />
+    <View className={cn('flex flex-row min-w-0 gap-3 overflow-x-auto py-1', className)} children={props.children} />
   );
 }
 

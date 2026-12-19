@@ -5,7 +5,6 @@ body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); backgrou
   position: absolute; left: 0; top: 0; width: 280px; height: 360px; border-radius: 20px;
   display: flex; flex-direction: column; justify-content: flex-end; padding: 20px; box-sizing: border-box;
   color: #ffffff; font-size: 28px; font-weight: 700;
-  touch-action: none;
   transition: transform 260ms ease-out;
 }
 .card.dragging { transition: none; }
@@ -15,11 +14,13 @@ body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); backgrou
 .log { font-size: 13px; color: #334155; }
 .reset { padding: 8px 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-size: 14px; }
 .reset:hover { background: #e2e8f0; }
-.reset:focus-visible { border-color: #2563eb; }
-.actions { display: flex; align-items: center; gap: 10px; }
+.reset:focus { border-color: #2563eb; }
+.actions { display: flex; flex-direction: row; align-items: center; gap: 10px; }
 .inline-kick { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.inline-kick-track { width: 120px; height: 28px; display: flex; align-items: center; }
+.inline-kick-track { width: 120px; height: 28px; display: flex; flex-direction: row; align-items: center; }
 .inline-kick-box {
   width: 48px; height: 24px; border-radius: 6px; background: #0ea5e9;
   transition: transform 160ms linear, opacity 160ms linear;
 }
+
+@supports not (-bake-native: true) { .card { touch-action: none; } }

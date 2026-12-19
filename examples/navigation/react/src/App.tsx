@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { useState } from 'react';
 import { Header } from '@bake-native/react/ui';
 import '../../src/styles.css';
@@ -33,31 +34,33 @@ export default function App() {
         }}
       />
       {mode === 'transparent' && (
-        <div className="hero">
-          <h2>Under the bar</h2>
-        </div>
+        <View className="hero">
+          <Text accessibilityRole="heading" className="heading">
+            Under the bar
+          </Text>
+        </View>
       )}
-      <div className="mode">
-        <button className={mode === 'large' ? 'on' : ''} onClick={() => setMode('large')}>
+      <View className="mode">
+        <Pressable className={mode === 'large' ? 'action on' : 'action'} onPress={() => setMode('large')}>
           Large title
-        </button>
-        <button className={mode === 'inline' ? 'on' : ''} onClick={() => setMode('inline')}>
+        </Pressable>
+        <Pressable className={mode === 'inline' ? 'action on' : 'action'} onPress={() => setMode('inline')}>
           Inline
-        </button>
-        <button className={mode === 'transparent' ? 'on' : ''} onClick={() => setMode('transparent')}>
+        </Pressable>
+        <Pressable className={mode === 'transparent' ? 'action on' : 'action'} onPress={() => setMode('transparent')}>
           Transparent
-        </button>
-      </div>
+        </Pressable>
+      </View>
       {PEOPLE.map((p) => (
-        <div className="row" key={p.id}>
-          <div className="avatar" style={{ background: p.color }}>
+        <View className="row" key={p.id}>
+          <View className="avatar" style={{ backgroundColor: p.color }}>
             {p.name[0]}
-          </div>
-          <div>
-            <div className="name">{p.name}</div>
-            <div className="sub">{'Tap ★ in the bar · ' + starred}</div>
-          </div>
-        </div>
+          </View>
+          <View>
+            <View className="name">{p.name}</View>
+            <View className="sub">{'Tap ★ in the bar · ' + starred}</View>
+          </View>
+        </View>
       ))}
     </>
   );

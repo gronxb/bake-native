@@ -1,3 +1,4 @@
+import { ScrollView, Text, type ScrollViewHandle } from '@bake-native/react';
 import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import {
@@ -26,7 +27,7 @@ function Vote() {
   const [choice, set] = useState('');
   return choice ? (
     <>
-      <p>You chose {choice}</p>
+      <Text>You chose {choice}</Text>
       <Button onClick={() => set('')}>Vote again</Button>
     </>
   ) : (
@@ -43,7 +44,7 @@ function Thread() {
             <MessageScrollerContent>
               {Array.from({ length: count }, (_, i) => (
                 <MessageScrollerItem key={i}>
-                  <p className="rounded-lg bg-secondary p-3">Reply {i + 1}</p>
+                  <Text className="rounded-lg bg-secondary p-3">Reply {i + 1}</Text>
                 </MessageScrollerItem>
               ))}
             </MessageScrollerContent>

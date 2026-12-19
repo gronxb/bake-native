@@ -1,3 +1,4 @@
+import { ScrollView, Text, TextInput, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // Inner scroll containers, the same on every target: a header above a vertical list
@@ -14,41 +15,41 @@ const CHIPS = Array.from({ length: 8 }, (_, i) => i + 1);
 export function App() @{
   const [top, setTop] = useState(0);
 
-  <main class="page">
-    <header class="head">
-      <h1 class="title">Inner scroll</h1>
-      <p class="status" data-testid="status">{'list scrollTop ' + top}</p>
-    </header>
-    <section class="list" data-testid="list" onScroll={(e) => setTop(Math.round(e.target.scrollTop))}>
+  <View accessibilityRole="main" class="page">
+    <View accessibilityRole="banner" class="head">
+      <Text accessibilityRole="heading" class="title">Inner scroll</Text>
+      <Text class="status" testID="status">{'list scrollTop ' + top}</Text>
+    </View>
+    <ScrollView class="list" testID="list" onScroll={(e) => setTop(Math.round(e.target.scrollTop))}>
       @for (const r of ROWS; key r) {
-        <div class="row">
-          <span class="row-n">{String(r)}</span>
-          <span class="row-label">{'Row ' + r}</span>
-        </div>
+        <View class="row">
+          <Text class="row-n">{String(r)}</Text>
+          <Text class="row-label">{'Row ' + r}</Text>
+        </View>
       }
-    </section>
-    <div class="strip" data-testid="strip">
+    </ScrollView>
+    <ScrollView horizontal class="strip" testID="strip">
       @for (const c of CARDS; key c) {
-        <div class="card">{'Card ' + c}</div>
+        <View class="card">{'Card ' + c}</View>
       }
-    </div>
-    <section class="panel" data-testid="panel">
-      <p class="panel-text">A panel that scrolls on its own, with a strip of chips inside it.</p>
-      <div class="chips">
+    </ScrollView>
+    <ScrollView class="panel" testID="panel">
+      <Text class="panel-text">A panel that scrolls on its own, with a strip of chips inside it.</Text>
+      <ScrollView horizontal class="chips">
         @for (const c of CHIPS; key c) {
-          <span class="chip">{'Chip ' + c}</span>
+          <Text class="chip">{'Chip ' + c}</Text>
         }
-      </div>
+      </ScrollView>
       @for (const r of [1, 2, 3, 4, 5, 6]; key r) {
-        <p class="panel-text">{'Paragraph ' + r + ' of the panel, long enough to wrap onto a second line.'}</p>
+        <Text class="panel-text">{'Paragraph ' + r + ' of the panel, long enough to wrap onto a second line.'}</Text>
       }
-      <input class="field" data-testid="panel-field" placeholder="A field at the bottom" />
-    </section>
-    <div class="spacer">The page scrolls past this block.</div>
-    <section class="tail" data-testid="tail">
+      <TextInput class="field" testID="panel-field" placeholder="A field at the bottom" />
+    </ScrollView>
+    <View class="spacer">The page scrolls past this block.</View>
+    <ScrollView class="tail" testID="tail">
       @for (const r of [1, 2, 3, 4, 5, 6, 7, 8]; key r) {
-        <div class="tail-row">{'Tail row ' + r}</div>
+        <View class="tail-row">{'Tail row ' + r}</View>
       }
-    </section>
-  </main>
+    </ScrollView>
+  </View>
 }

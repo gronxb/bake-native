@@ -1,3 +1,4 @@
+import { Text } from '@bake-native/react';
 import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import {
@@ -53,7 +54,7 @@ function Draft({ kind }: { kind: 'input' | 'textarea' | 'group' | 'field' | 'lab
           <InputGroupInput {...attrs} />
         </InputGroup>
       )}
-      <p>{value ? 'Preview: ' + value : 'No draft yet'}</p>
+      <Text>{value ? 'Preview: ' + value : 'No draft yet'}</Text>
       <Button variant="outline" disabled={!value} onClick={() => set('')}>
         Clear draft
       </Button>

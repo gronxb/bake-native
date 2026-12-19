@@ -1,3 +1,4 @@
+import { Image, Text, View } from '@bake-native/react';
 import photoPng from './images/photo.png';
 import photoJpg from './images/photo.jpg';
 import photoWebp from './images/photo.webp';
@@ -7,9 +8,12 @@ import tileUrl from './images/tile.png';
 import './styles.css';
 
 // The React version of tests/images (src/App.tsrx): images from bundle assets only
-// (deterministic, no network), plus text over a background image and a lazy image below the first
+// (deterministic, no network), plus text over a background image and an image below the first
 // screen. src/images is a copy of the Octane app's (bake build copies assets from inside the
 // project only), imported: a React screen names its assets by import.
+const STRIP = [0, 1, 2, 3];
+const TILES = Array.from({ length: 12 }, (_, i) => i);
+const BACKDROP = Array.from({ length: 320 }, (_, i) => i);
 const DOT =
   'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2216%22%3E%3Crect width=%2224%22 height=%2216%22 fill=%22%2300897b%22/%3E%3Ccircle cx=%2212%22 cy=%228%22 r=%226%22 fill=%22%23ffffff%22/%3E%3C/svg%3E';
 const APNG_DOT =
@@ -17,67 +21,88 @@ const APNG_DOT =
 
 export default function App() {
   return (
-    <main className="page img-demo">
-      <h2 className="demo-title">Images</h2>
-      <div className="img-row">
-        <img className="img-natural" src={photoPng} alt="natural" />
-        <img src={photoPng} width="60" alt="width attribute" />
-        <img src={photoPng} width="90" height="30" alt="both attributes" />
-      </div>
-      <div className="img-row">
-        <img className="fit contain" src={photoPng} alt="contain" />
-        <img className="fit cover" src={photoPng} alt="cover" />
-        <img className="fit none" src={photoPng} alt="none" />
-        <img className="fit scale-down" src={photoPng} alt="scale-down" />
-      </div>
-      <div className="img-row">
-        <img className="fit cover pos-a" src={photoPng} alt="right bottom" />
-        <img className="fit none pos-b" src={photoPng} alt="20% 80%" />
-        <img className="fit contain pos-c" src={tallGif} alt="left" />
-        <img className="round" src={photoJpg} alt="rounded" />
-      </div>
-      <div className="img-row">
-        <img className="fmt" src={photoJpg} alt="jpeg" />
-        <img className="fmt" src={photoWebp} alt="webp" />
-        <img className="fmt" src={tallGif} alt="gif" />
-        <img src={badgeSvg} alt="svg" />
-        <img src={DOT} alt="data url" />
-        <img src={tileUrl} width="32" alt="imported" />
-      </div>
-      <div className="img-narrow">
-        <img className="fluid" src={photoPng} width="120" height="80" alt="fluid" />
-      </div>
-      <div className="img-row">
-        <div className="bg bg-cover"></div>
-        <div className="bg bg-contain"></div>
-        <div className="bg bg-tile"></div>
-        <div className="bg bg-x"></div>
-        <div className="bg bg-pos"></div>
-      </div>
-      <p className="bg-text">Text over a background image</p>
-      <div className="scroll-strip" data-testid="scroll-media-strip">
-        <img src={DOT} width="48" height="32" alt="scroll svg" />
-        <img src={APNG_DOT} width="32" height="32" alt="animated apng" />
-        <div className="scroll-pad" />
-      </div>
-      <p className="inline-media-line">
-        <span>InlineStart</span>
-        <span className="inline-flex-icon">
-          <img src={DOT} width="24" height="16" alt="inline flex icon" />
-        </span>
-        <span className="inline-block-icon">
-          <img src={DOT} width="24" height="16" alt="inline block icon" />
-        </span>
-        <span>InlineEnd</span>
-      </p>
-      <div className="inline-media-box">
-        <div className="inline-media-hdr">Inline badge</div>
-        <span className="inline-flex-badge" data-testid="inline-flex-badge">
-          <img src={DOT} width="16" height="16" alt="badge icon" />
-          <span>Chip</span>
-        </span>
-      </div>
-      <div className="svg-fill-stage" data-testid="svg-fill-stage">
+    <View accessibilityRole="main" className="page img-demo">
+      <Text accessibilityRole="heading" className="demo-title">
+        Images
+      </Text>
+      <View className="img-row">
+        <Image className="img-natural" source={photoPng} alt="natural" />
+        <Image source={photoPng} alt="width attribute" style={{ width: 60 }} />
+        <Image resizeMode="stretch" source={photoPng} alt="both attributes" style={{ width: 90, height: 30 }} />
+      </View>
+      <View className="img-row">
+        <Image resizeMode="contain" className="fit contain" source={photoPng} alt="contain" />
+        <Image className="fit cover" source={photoPng} alt="cover" />
+        <Image resizeMode="center" className="fit none" source={photoPng} alt="none" />
+        <Image className="fit scale-down" source={photoPng} alt="scale-down" />
+      </View>
+      <View className="img-row">
+        <Image className="fit cover pos-a" source={photoPng} alt="right bottom" />
+        <Image resizeMode="center" className="fit none pos-b" source={photoPng} alt="20% 80%" />
+        <Image resizeMode="contain" className="fit contain pos-c" source={tallGif} alt="left" />
+        <Image className="round" source={photoJpg} alt="rounded" />
+      </View>
+      <View className="img-row">
+        <Image className="fmt" source={photoJpg} alt="jpeg" />
+        <Image className="fmt" source={photoWebp} alt="webp" />
+        <Image className="fmt" source={tallGif} alt="gif" />
+        <Image source={badgeSvg} alt="svg" />
+        <Image source={DOT} alt="data url" />
+        <Image source={tileUrl} alt="imported" style={{ width: 32 }} />
+      </View>
+      <View className="img-narrow">
+        <Image className="fluid" source={photoPng} alt="fluid" />
+      </View>
+      <View className="img-row">
+        <Image className="bg" source={photoPng} alt="" />
+        <Image className="bg bg-contain" resizeMode="contain" source={photoPng} alt="" />
+        <View aria-hidden="true" className="bg">
+          <View className="tiles">
+            {TILES.map((i) => (
+              <Image key={i} className="tile" source={tileUrl} alt="" />
+            ))}
+          </View>
+        </View>
+        <View aria-hidden="true" className="bg bg-x">
+          {STRIP.map((i) => (
+            <Image key={i} className="tile" source={tileUrl} alt="" />
+          ))}
+        </View>
+        <View aria-hidden="true" className="bg bg-pos">
+          <Image className="badge" source={badgeSvg} alt="" />
+        </View>
+      </View>
+      <View className="bg-text">
+        <View aria-hidden="true" className="pattern">
+          {BACKDROP.map((i) => (
+            <Image key={i} className="small-tile" source={tileUrl} alt="" />
+          ))}
+        </View>
+        <Text className="caption">Text over a background image</Text>
+      </View>
+      <View className="scroll-strip" testID="scroll-media-strip">
+        <Image source={DOT} alt="scroll svg" style={{ width: 48, height: 32 }} />
+        <Image source={APNG_DOT} alt="animated apng" style={{ width: 32, height: 32 }} />
+        <View className="scroll-pad" />
+      </View>
+      <View className="inline-media-line">
+        <Text>InlineStart</Text>
+        <View className="inline-flex-icon">
+          <Image source={DOT} alt="inline flex icon" style={{ width: 24, height: 16 }} />
+        </View>
+        <View className="inline-block-icon">
+          <Image source={DOT} alt="inline block icon" style={{ width: 24, height: 16 }} />
+        </View>
+        <Text>InlineEnd</Text>
+      </View>
+      <View className="inline-media-box">
+        <View className="inline-media-hdr">Inline badge</View>
+        <View className="inline-flex-badge" testID="inline-flex-badge">
+          <Image source={DOT} alt="badge icon" style={{ width: 16, height: 16 }} />
+          <Text>Chip</Text>
+        </View>
+      </View>
+      <View className="svg-fill-stage" testID="svg-fill-stage">
         <svg className="svg-fill-class" data-testid="svg-fill-class" width="36" height="36" viewBox="0 0 36 36">
           <rect width="36" height="36" />
         </svg>
@@ -87,12 +112,12 @@ export default function App() {
         <svg data-testid="svg-fill-var-child" width="36" height="36" viewBox="0 0 36 36">
           <path className="svg-fill-child-var" fill="#000000" d="M0 0h36v36H0z" />
         </svg>
-      </div>
-      <p className="svg-fill-sentinel" data-testid="svg-fill-sentinel">
+      </View>
+      <Text className="svg-fill-sentinel" testID="svg-fill-sentinel">
         SVG fill swatches
-      </p>
-      <div className="spacer"></div>
-      <img className="lazy" src={photoJpg} width="120" height="80" loading="lazy" alt="lazy" />
-    </main>
+      </Text>
+      <View className="spacer"></View>
+      <Image source={photoJpg} alt="lazy" style={{ width: 120, height: 80 }} />
+    </View>
   );
 }

@@ -1,17 +1,25 @@
-import type { ComponentProps } from 'react';
+import { Pressable, type PressableProps } from '@bake-native/react';
 import type { VariantProps } from 'class-variance-authority';
-import { cn } from 'cn';
 import { buttonVariants } from './button-variants';
 
 export { buttonVariants };
-export function Button({
-  className,
-  variant,
-  size,
-  type = 'button',
-  ...props
-}: ComponentProps<'button'> & VariantProps<typeof buttonVariants>) {
+type Props = Omit<PressableProps, 'onClick'> &
+  VariantProps<typeof buttonVariants> & {
+    onClick?: () => void;
+    type?: 'button' | 'submit' | 'reset';
+  };
+export function Button({ className, variant, size, type: _type, onClick, ...props }: Props) {
   return (
-    <button data-slot="button" type={type} className={cn(buttonVariants({ variant, size, className }))} {...props} />
+    <Pressable
+      className={buttonVariants({ variant, size, className })}
+      onPress={onClick}
+      children={props.children}
+      disabled={props.disabled}
+      role={props.role}
+      aria-label={props['aria-label']}
+      aria-pressed={props['aria-pressed']}
+      aria-checked={props['aria-checked']}
+      aria-current={props['aria-current']}
+    />
   );
 }

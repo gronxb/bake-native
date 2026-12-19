@@ -1,5 +1,4 @@
-import { mergeProps } from '@base-ui/react/merge-props';
-import { useRender } from '@base-ui/react/use-render';
+import { View } from '@bake-native/react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 
@@ -23,30 +22,25 @@ function ButtonGroup({
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof buttonGroupVariants>) {
   return (
-    <div
+    <View
       role="group"
-      data-slot="button-group"
-      data-orientation={orientation}
       className={cn(buttonGroupVariants({ orientation }), className)}
-      {...props}
+      children={props.children}
+      aria-label={props['aria-label']}
     />
   );
 }
 
-function ButtonGroupText({ className, render, ...props }: useRender.ComponentProps<'div'>) {
-  return useRender({
-    defaultTagName: 'div',
-    props: mergeProps<'div'>(
-      {
-        className: cn('flex items-center gap-2 rounded-lg border bg-muted px-2.5 text-sm font-medium', className),
-      },
-      props,
-    ),
-    render,
-    state: {
-      slot: 'button-group-text',
-    },
-  });
+function ButtonGroupText({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <View
+      className={cn(
+        'flex flex-row items-center gap-2 rounded-lg border bg-muted px-2.5 text-sm font-medium',
+        className,
+      )}
+      children={props.children}
+    />
+  );
 }
 
 function ButtonGroupSeparator({

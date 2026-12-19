@@ -1,3 +1,4 @@
+import { Text } from '@bake-native/react';
 import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import {
@@ -25,7 +26,7 @@ function Counter() {
         </Button>
         <Button onClick={() => set(n + 1)}>Add seat</Button>
       </ButtonGroup>
-      <p>Seats: {n}</p>
+      <Text>Seats: {n}</Text>
     </>
   );
 }
@@ -36,7 +37,7 @@ function Favorite() {
       <Toggle aria-label="Favorite" onPressedChange={save}>
         <Star size={18} />
       </Toggle>
-      <p>{saved ? 'In favorites' : 'Not saved'}</p>
+      <Text>{saved ? 'In favorites' : 'Not saved'}</Text>
     </>
   );
 }
@@ -57,7 +58,7 @@ function Alignment() {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <p>Aligned {value[0].toLowerCase()}</p>
+      <Text>Aligned {value[0].toLowerCase()}</Text>
     </>
   );
 }
@@ -105,7 +106,7 @@ function Action() {
       <Button disabled variant="outline">
         Locked
       </Button>
-      <p>{done ? 'Design approved' : 'Awaiting review'}</p>
+      <Text>{done ? 'Design approved' : 'Awaiting review'}</Text>
     </>
   );
 }

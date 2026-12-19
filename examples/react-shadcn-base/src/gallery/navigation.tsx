@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import {
@@ -43,7 +44,7 @@ function Pages() {
   const [page, set] = useState(1);
   return (
     <>
-      <p>Page {page} of 3</p>
+      <Text>Page {page} of 3</Text>
       <Pagination>
         <PaginationContent>
           {[1, 2, 3].map((i) => (
@@ -53,7 +54,7 @@ function Pages() {
                 aria-label={'Page ' + i}
                 isActive={page === i}
                 onClick={(e) => {
-                  e.preventDefault();
+                  if (import.meta.env.BAKE_TARGET === 'web') e.preventDefault();
                   set(i);
                 }}
               >
@@ -89,11 +90,11 @@ function Crumbs() {
 function ReadingOrder() {
   const rtl = useDirection() === 'rtl';
   return (
-    <div className={rtl ? 'flex flex-row-reverse justify-between' : 'flex justify-between'}>
-      <span>Start</span>
-      <span>{rtl ? 'Right to left' : 'Left to right'}</span>
-      <span>End</span>
-    </div>
+    <View className={rtl ? 'flex flex-row-reverse justify-between' : 'flex flex-row justify-between'}>
+      <Text>Start</Text>
+      <Text>{rtl ? 'Right to left' : 'Left to right'}</Text>
+      <Text>End</Text>
+    </View>
   );
 }
 function Direction() {
@@ -120,7 +121,7 @@ function Rail() {
           </SidebarContent>
         </Sidebar>
       </SidebarProvider>
-      <p>Viewing {folder}</p>
+      <Text>Viewing {folder}</Text>
     </>
   );
 }
@@ -144,9 +145,9 @@ export const navigation = {
   'scroll-area': (
     <ScrollArea className="h-48 rounded-lg border">
       {Array.from({ length: 20 }, (_, i) => (
-        <p className="border-b p-3" key={i}>
+        <Text className="border-b p-3" key={i}>
           Revision {i + 1}
-        </p>
+        </Text>
       ))}
     </ScrollArea>
   ),
