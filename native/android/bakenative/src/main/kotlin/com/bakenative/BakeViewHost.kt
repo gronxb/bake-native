@@ -7,6 +7,9 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewConfiguration
+import com.bakenative.vnext.AndroidBatchRegistry
+import com.bakenative.vnext.BakeCommitBatchApplier
+import com.bakenative.vnext.DecodedTransform2D
 import java.io.File
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
@@ -131,6 +134,25 @@ class BakeViewHost(
     }
 
     internal fun readStorageScalar(key: String): String? = readStorageScalarImpl(key)
+
+    private val batchApplier by lazy(LazyThreadSafetyMode.NONE) {
+        BakeCommitBatchApplier(AndroidBatchRegistry(this))
+    }
+
+    @JvmName("flushCommitBatch")
+    internal fun flushCommitBatch(ops: ByteArray, ints: IntArray, floats: FloatArray, strings: Array<String>) {
+        batchApplier.flushCommitBatch(ops, ints, floats, strings)
+    }
+
+    @JvmName("setTransformDirect")
+    internal fun setTransformDirect(
+        view: Long, a: Float, b: Float, c: Float, d: Float, tx: Float, ty: Float, ox: Float, oy: Float,
+    ) {
+        batchApplier.setTransformDirect(view, DecodedTransform2D(a, b, c, d, tx, ty), ox, oy)
+    }
+
+    @JvmName("setOpacityDirect")
+    internal fun setOpacityDirect(view: Long, opacity: Float) = batchApplier.setOpacityDirect(view, opacity)
 
     @JvmName("registerView")
     internal fun registerView(view: View): Int = registerViewImpl(view)

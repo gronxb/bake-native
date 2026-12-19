@@ -1,0 +1,200 @@
+package com.bakenative.vnext
+
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
+import android.util.LongSparseArray
+import android.view.View
+import com.bakenative.BakeControlView
+import com.bakenative.BakeRecyclerList
+import com.bakenative.BakeStickyHelper
+import com.bakenative.BakeTextInput
+import com.bakenative.BakeViewHost
+import com.bakenative.BakeWebView
+import com.bakenative.VIEW_KIND_CONTROL
+import com.bakenative.VIEW_KIND_CUSTOM
+import com.bakenative.VIEW_KIND_IMAGE
+import com.bakenative.VIEW_KIND_INPUT
+import com.bakenative.VIEW_KIND_LIST
+import com.bakenative.VIEW_KIND_MODAL
+import com.bakenative.VIEW_KIND_SCROLL
+import com.bakenative.VIEW_KIND_SVG
+import com.bakenative.VIEW_KIND_TEXT
+import com.bakenative.VIEW_KIND_VIEW
+import com.bakenative.setA11yImpl
+import com.bakenative.setBackdropBlurImpl
+
+/** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
+internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
+    private val slots = LongSparseArray<Int>()
+
+    private fun resolve(id: Long): View {
+        if (id == 1L) return requireNotNull(host.rootViewProvider?.invoke()) { "Missing Android root" }
+        val slot = requireNotNull(slots[id]) { "Unknown Android view $id" }
+        return requireNotNull(host.viewsById[slot]) { "Released Android view $id" }
+    }
+
+    override fun commit(apply: () -> Unit) {
+        val deferred = host.deferListSync
+        host.deferListSync = true
+        try {
+            apply()
+        } finally {
+            host.deferListSync = deferred
+        }
+        if (!deferred) host.flushPendingListUpdates()
+        host.onCommit()
+    }
+
+    override fun createView(view: Long, kind: HostNodeKind, customType: Int) {
+        require(view != 0L && view != 1L && slots[view] == null) { "Invalid or duplicate Android view $view" }
+        val target = when (kind) {
+            HostNodeKind.Root, HostNodeKind.View -> host.createView(VIEW_KIND_VIEW)
+            HostNodeKind.Text -> host.createView(VIEW_KIND_TEXT)
+            HostNodeKind.Image -> host.createView(VIEW_KIND_IMAGE)
+            HostNodeKind.ScrollView -> host.createView(VIEW_KIND_SCROLL)
+            HostNodeKind.List -> host.createView(VIEW_KIND_LIST)
+            HostNodeKind.TextInput -> host.createView(VIEW_KIND_INPUT)
+            HostNodeKind.Switch, HostNodeKind.Slider, HostNodeKind.ActivityIndicator -> host.createView(VIEW_KIND_CONTROL)
+            HostNodeKind.Modal -> host.createView(VIEW_KIND_MODAL)
+            HostNodeKind.Svg -> host.createView(VIEW_KIND_SVG)
+            HostNodeKind.WebView -> host.createCustomView(VIEW_KIND_CUSTOM, BakeWebView.CUSTOM_TYPE_ID)
+            HostNodeKind.Custom -> host.createCustomView(VIEW_KIND_CUSTOM, customType)
+        }
+        slots.put(view, host.registerView(target))
+    }
+
+    override fun releaseView(view: Long) {
+        val slot = requireNotNull(slots[view]) { "Cannot release Android view $view" }
+        slots.remove(view)
+        host.unregisterView(slot)
+    }
+
+    override val lists = object : BakeListAdapter {
+        private fun list(id: Long) = requireNotNull(resolve(id) as? BakeRecyclerList) { "Expected List at view $id" }
+
+        override fun setListConfig(view: Long, config: DecodedListConfig) {
+            val target = list(view)
+            host.setListFlags(target, config.flags)
+            host.setListConfig(target, config.itemCount, config.itemHeight, config.horizontal != 0)
+        }
+
+        override fun listScrollTo(view: Long, offset: Float, animated: Boolean) {
+            // The recycler picks its axis after queued config changes have taken effect.
+            host.setScrollTo(list(view), offset, offset, animated)
+        }
+    }
+
+    override fun insertChild(parent: Long, child: Long, index: Int) =
+        host.insertChild(resolve(parent), resolve(child), index)
+
+    override fun removeChild(parent: Long, child: Long) = host.removeChild(resolve(parent), resolve(child))
+
+    override fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float) =
+        host.setFrame(resolve(view), x, y, w, h)
+
+    override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) =
+        host.setScrollTo(resolve(view), x, y, animated)
+
+    override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) =
+        setTransformDirect(view, transform, ox, oy)
+
+    override fun setTransformDirect(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) {
+        with(transform) { host.setTransformMatrix(resolve(view), a, b, c, d, tx, ty, ox, oy) }
+    }
+
+    override fun setOpacityDirect(view: Long, opacity: Float) {
+        resolve(view).alpha = opacity
+    }
+
+    override fun setVisual(view: Long, visual: DecodedVisual) {
+        val target = resolve(view)
+        with(visual) {
+            val (tl, tr, br, bl) = radius
+            // Mirror host_jni/encode.rs encode_visual_flags for the existing host painter.
+            val style = borderStyle or ((backgroundClip and 1) shl 8) or ((borderCurve and 14) shl 8)
+            host.setVisual(
+                target, bgArgb, tl, tr, br, bl, borderWidth, borderArgb, opacity,
+                if (overflowClip) 1 else 0, shadow.elevation, zIndex, style,
+            )
+            val (top, right, bottom, left) = borderWidths
+            if (top != right || right != bottom || bottom != left) {
+                host.applyBorderWidths(target, top, right, bottom, left)
+            }
+            with(shadow) { host.applyShadow(target, colorArgb, offsetX, offsetY, radius, opacity) }
+            with(gradient) {
+                val (c0, c1, c2, c3) = colors
+                val (s0, s1, s2, s3) = stops
+                host.applyGradient(target, angleDeg, stopCount, c0, c1, c2, c3, s0, s1, s2, s3)
+            }
+            host.setBackdropBlurImpl(target, backdropBlur)
+            if (Build.VERSION.SDK_INT >= 31) {
+                val blur = filterBlur * host.density
+                target.setRenderEffect(if (blur > 0f) RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL) else null)
+            }
+        }
+    }
+
+    override fun setSticky(view: Long, sticky: DecodedStickyConstraint?) {
+        val target = resolve(view)
+        if (sticky == null) return BakeStickyHelper.setSticky(target, null)
+        with(sticky) {
+            host.applySticky(
+                target, edgeMask, insetTop, insetRight, insetBottom, insetLeft,
+                flowX, flowY, flowW, flowH, limitX, limitY, limitW, limitH,
+            )
+        }
+    }
+
+    override fun setText(view: Long, runs: DecodedTextRuns) = host.applyBatchText(resolve(view), runs)
+
+    override fun setImage(view: Long, image: DecodedImage) {
+        with(image) {
+            val (top, right, bottom, left) = insets
+            host.setImage(resolve(view), src, objectFit, posXPct, posXPx, posYPct, posYPx, top, right, bottom, left)
+        }
+    }
+
+    override fun setControl(view: Long, patch: DecodedControlPatch) {
+        val target = resolve(view)
+        with(patch) {
+            val control = when (kind) {
+                ControlKind.None -> return
+                ControlKind.TextInput -> {
+                    require(target is BakeTextInput) { "Expected TextInput at view $view" }
+                    target.applyEditMode(multiline != 0, readOnly != 0)
+                    target.applyPlaceholder(placeholder)
+                    target.applyPlaceholderColor(placeholderArgb != 0, placeholderArgb)
+                    target.applySecureTextEntry(secure != 0)
+                    return target.applyControlValue(value, disabled != 0)
+                }
+                ControlKind.Switch -> BakeControlView.KIND_TOGGLE
+                ControlKind.Slider -> {
+                    require(target is BakeControlView) { "Expected Slider at view $view" }
+                    target.setSliderRange(min, max, step)
+                    BakeControlView.KIND_SLIDER
+                }
+                ControlKind.ActivityIndicator -> BakeControlView.KIND_SPINNER
+                ControlKind.Modal -> {
+                    target.visibility = if (checked != 0) View.VISIBLE else View.GONE
+                    return
+                }
+            }
+            host.setControl(target, control, value, checked != 0, disabled != 0, numericValue)
+        }
+    }
+
+    override fun setCustom(view: Long, payload: DecodedCustomPayload) {
+        val target = resolve(view)
+        host.setCustomPayload(target, payload.customTypeId, payload.utf8)
+        host.setCustomFloats(target, payload.customTypeId, payload.floats.toFloatArray(), payload.accentArgb)
+    }
+
+    override fun setHandlers(view: Long, nodeId: Long, mask: Int) = host.setHandlers(resolve(view), nodeId, mask)
+
+    override fun setA11y(view: Long, a11y: DecodedA11y) {
+        with(a11y) { host.setA11yImpl(resolve(view), role, headingLevel, flags, label, value, testId, hint) }
+    }
+
+    override fun setFocus(view: Long, focused: Boolean) = host.setFocus(resolve(view), focused)
+}

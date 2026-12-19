@@ -220,6 +220,12 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         onSelectChangeListener = listener
     }
 
+    internal fun setSliderRange(min: Double, max: Double, step: Double) {
+        if (min.isFinite()) sliderMin = min
+        if (max.isFinite()) sliderMax = max
+        sliderStep = if (step.isFinite() && step > 0.0) step else 0.0
+    }
+
     fun applyControl(
         controlKind: Int,
         value: String,

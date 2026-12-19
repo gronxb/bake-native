@@ -22,7 +22,8 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
         else -> Layout.Alignment.ALIGN_NORMAL
     }
     val runs = resolvedRuns
-    val desiredSource: CharSequence = if (runs != null && runs.size > 1) {
+    val styled = styledText
+    val desiredSource: CharSequence = styled ?: if (runs != null && runs.size > 1) {
         BakeFontRegistry.toSpannable(textValue, runs)
     } else {
         textValue
@@ -71,13 +72,11 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
         return b.build()
     }
     val clampLines = if (maxLines > 0) maxLines else if (textOverflow == 1) 1 else 0
-    val layoutText = if (runs != null && runs.size > 1) textValue else withExplicitHyphenBreaks(textValue)
-    val layoutSource: CharSequence = if (runs != null && runs.size > 1) {
-        BakeFontRegistry.toSpannable(layoutText, runs)
-    } else {
-        layoutText
-    }
-    val sl = if (clampLines > 0 && textOverflow == 1) {
+    val layoutText = if (styled != null || (runs != null && runs.size > 1)) textValue else withExplicitHyphenBreaks(textValue)
+    val layoutSource = if (layoutText === textValue) desiredSource else layoutText
+    val sl = if (styled != null) {
+        buildLayout(styled, clampLines, textOverflow == 1)
+    } else if (clampLines > 0 && textOverflow == 1) {
         // Wrap at word boundaries first, then clamp to `clampLines` with a trailing `…`,
         // matching Chromium `-webkit-line-clamp` (and GPUI `wrap_text_lines`).
         val unclamped = buildLayout(layoutSource, 0, false)
@@ -162,7 +161,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         val contentW = max(1, (w - insetLeftPx - insetRightPx).roundToInt())
         val contentH = (h - insetTopPx - insetBottomPx).coerceAtLeast(0f)
         val runs = resolvedRuns
-        val hasMixedRuns = runs != null && runs.size > 1
+        val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
         if (directMeasuredWidthPx != contentW) {
             directMeasuredWidthPx = contentW
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
@@ -236,7 +235,10 @@ private fun BakeText.drawMultiLineLayout(
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
     val lineStep = if (lineHeightPx > 0f) lineHeightPx else textH
-    if (textDirection == 0 && textAlign != 3) {
+    if (styledText != null) {
+        canvas.translate(insetLeftPx, insetTopPx)
+        sl.draw(canvas)
+    } else if (textDirection == 0 && textAlign != 3) {
         val src = sl.text
         for (i in 0 until sl.lineCount) {
             val start = sl.getLineStart(i)

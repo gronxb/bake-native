@@ -1,0 +1,138 @@
+package com.bakenative.vnext
+
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.MetricAffectingSpan
+import android.widget.SeekBar
+import com.bakenative.BakeControlView
+import com.bakenative.BakeRecyclerList
+import com.bakenative.BakeText
+import com.bakenative.BakeTextInput
+import com.bakenative.BakeView
+import com.bakenative.BakeViewHost
+import com.bakenative.ensureLayout
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AndroidBatchRegistryTest {
+    private val root = BakeView(RuntimeEnvironment.getApplication())
+    private var commits = 0
+    private val host = BakeViewHost(
+        context = root.context,
+        onDispatchEvent = { _, _, _, _ -> },
+        onFireTimer = {},
+        onFireRaf = { _, _ -> },
+        onResolveFetch = { _, _, _, _, _ -> },
+        onNativeCommit = { commits++ },
+    ).also { it.rootViewProvider = { root } }
+
+    @Test
+    fun oneFlushConfiguresARealRecyclerAndReleasesItsSlot() {
+        // IDs with identical low words must resolve to different host slots.
+        host.flushCommitBatch(
+            byteArrayOf(1, 1, 3, 3, 5, 14, 15),
+            intArrayOf(
+                2, 0, 4, 0, 2, 1, 0, 0,
+                1, 0, 2, 0, 0, 2, 0, 2, 1, 0,
+                2, 0, 2, 0, 40, 1, 1, 2, 0, 0,
+            ),
+            floatArrayOf(0f, 0f, 50f, 50f, 50f, 150f), emptyArray(),
+        )
+        val list = root.getChildAt(0) as BakeRecyclerList
+        assertEquals(1, commits)
+        assertFalse(host.deferListSync)
+        assertTrue(host.pendingListSyncs.isEmpty())
+        assertFalse(list.hasFixedSize())
+        assertEquals(40, list.adapter!!.itemCount)
+        assertEquals(150f, list.currentScrollOffsetDp().first, 1f)
+        val row = host.viewsById[1] as BakeView
+        host.setOpacityDirect(0x1_00000002L, 0.375f)
+        host.setTransformDirect(0x1_00000002L, 1f, 0f, 0f, 1f, 3f, -4f, 50f, 50f)
+        assertEquals(0.375f, row.alpha, 0.001f)
+        assertEquals(3f * host.density, row.translationX, 0.001f)
+        assertEquals(-4f * host.density, row.translationY, 0.001f)
+        assertEquals(1, commits)
+
+        host.flushCommitBatch(
+            byteArrayOf(4, 2, 4, 2, 1),
+            intArrayOf(2, 0, 2, 1, 2, 1, 1, 0, 2, 0, 2, 0, 3, 0, 1, 0),
+            floatArrayOf(), emptyArray(),
+        )
+        assertEquals(2, commits)
+        assertEquals(0, root.childCount)
+        assertTrue(host.activeLists.isEmpty())
+        assertTrue(host.viewsById[0] is BakeText)
+        assertThrows(IllegalArgumentException::class.java) { host.setOpacityDirect(2, 0f) }
+    }
+
+    @Test
+    fun invalidWireAndWrongListTargetsRestoreCommitState() {
+        host.flushCommitBatch(byteArrayOf(1), intArrayOf(2, 0, 0, 0), floatArrayOf(), emptyArray())
+        assertThrows(IllegalArgumentException::class.java) {
+            host.flushCommitBatch(byteArrayOf(2, 1), intArrayOf(2, 0), floatArrayOf(), emptyArray())
+        }
+        assertTrue(host.viewsById[0] is BakeView)
+        assertThrows(IllegalArgumentException::class.java) {
+            host.flushCommitBatch(byteArrayOf(15), intArrayOf(2, 0, 1), floatArrayOf(20f), emptyArray())
+        }
+        assertFalse(host.deferListSync)
+        assertEquals(1, commits)
+    }
+
+    @Test
+    fun stylesUseUtf16OffsetsAndEmptyRunsClearTheView() {
+        host.flushCommitBatch(
+            byteArrayOf(1, 8, 17),
+            intArrayOf(
+                2, 0, 1, 0, 2, 0, 2, 1, 0, 0, 0, 0,
+                -1, 400, 0, 0, -65536, 700, 1, 1,
+                2, 0, 0, 0, 0,
+            ),
+            floatArrayOf(0f, 0f, 0f, 0f, 12f, 0f, 18f, 18f, 1f, 22f),
+            arrayOf("🌄", "", "가", "serif", "label", "", "title", "hint"),
+        )
+        val text = host.viewsById.single() as BakeText
+        assertEquals("🌄가", text.textValue)
+        assertEquals("title", text.tag)
+        assertEquals("hint", text.createAccessibilityNodeInfo().hintText)
+        val source = text.ensureLayout(200).text as Spanned
+        val span = source.getSpans(2, 3, MetricAffectingSpan::class.java).single()
+        assertEquals(2, source.getSpanStart(span))
+        val paint = TextPaint()
+        span.updateDrawState(paint)
+        assertEquals(-65536, paint.color)
+        assertEquals(18f * host.density, paint.textSize, 0.001f)
+        assertTrue(paint.isUnderlineText)
+        host.flushCommitBatch(byteArrayOf(8), intArrayOf(2, 0, 0, 0, 0, 0, 0, 0), FloatArray(4), emptyArray())
+        assertEquals("", text.textValue)
+        assertNull(text.styledText)
+    }
+
+    @Test
+    fun controlPatchesUseNativeWidgetKindsAndSliderBounds() {
+        val registry = AndroidBatchRegistry(host)
+        registry.createView(2, HostNodeKind.TextInput, 0)
+        val patch = DecodedControlPatch(
+            ControlKind.TextInput, "5", "value", -1, 0, 0, 1, 0, 1, 5.0, 2.0, 8.0, 0.25,
+        )
+        registry.setControl(2, patch)
+        val input = host.viewsById[0] as BakeTextInput
+        assertEquals("5", input.text.toString())
+        assertEquals("value", input.hint)
+        assertTrue(input.isMultiline)
+        assertNull(input.keyListener)
+        registry.setControl(2, patch.copy(readOnly = 0, multiline = 0))
+        assertFalse(input.isMultiline)
+        assertNotNull(input.keyListener)
+        registry.createView(3, HostNodeKind.Slider, 0)
+        registry.setControl(3, patch.copy(kind = ControlKind.Slider))
+        val slider = (host.viewsById[1] as BakeControlView).getChildAt(0) as SeekBar
+        assertEquals(slider.max / 2, slider.progress)
+    }
+}

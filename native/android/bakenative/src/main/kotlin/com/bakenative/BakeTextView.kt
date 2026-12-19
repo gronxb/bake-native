@@ -89,6 +89,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     private var hasAppliedText: Boolean = false
     internal val density: Float = context.resources.displayMetrics.density
     internal var staticLayout: StaticLayout? = null
+    internal var styledText: CharSequence? = null
     internal var layoutWidthPx: Int = -1
     internal var layoutDirty: Boolean = true
     internal var canUseDirectSingleLine: Boolean = false
@@ -371,7 +372,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         insetBottomPx: Float = 0f,
         insetLeftPx: Float = 0f,
     ) {
-        val textChanged = !hasAppliedText || textValue != str
+        val textChanged = !hasAppliedText || textValue != str || styledText != null
+        styledText = null
         val fontChanged = !hasAppliedText ||
             lastFontSizePx != fontSizePx ||
             lastWeight != weight ||
