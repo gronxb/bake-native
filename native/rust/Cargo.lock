@@ -512,7 +512,9 @@ version = "0.2.0"
 dependencies = [
  "bake-core",
  "bake-css",
+ "bake-host",
  "bake-jsi",
+ "bake-services",
  "bake-svg",
  "bake-text",
  "bake-text-windows",

@@ -44,6 +44,8 @@ use crate::virtual_list::GpuiVirtualListState;
 
 pub use console_sink::{ConsoleSink, system_console_sink};
 pub(crate) use handle::BundleSource;
+#[cfg(test)]
+pub(crate) use handle::HostCommand;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use handle::WakeSignal;
 pub use handle::{

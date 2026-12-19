@@ -27,6 +27,8 @@ default = []
 
 [dependencies]
 bake-core = { path = "../bake-core" }
+bake-host = { path = "../bake-host" }
+bake-services = { path = "../bake-services" }
 bake-jsi = { path = "../bake-jsi" }
 bake-css = { path = "../bake-css" }
 bake-text = { path = "../bake-text" }

@@ -30,6 +30,7 @@ mod mask;
 mod mask_text;
 mod mask_text_logic;
 mod modules;
+pub mod native_host;
 pub mod net;
 pub mod platform;
 pub mod plugin;

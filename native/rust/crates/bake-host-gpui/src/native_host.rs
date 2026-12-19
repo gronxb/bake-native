@@ -1,0 +1,334 @@
+//! Retained desktop target for `Doc<GpuiNativeHost>`. Paint borrows the live table,
+//! including GPU-only writes made between commits.
+use std::ffi::c_void;
+
+use bake_host::{
+    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
+    NativeHostConfig, NodeId, OwnedA11y, OwnedControlPatch, OwnedCustomPayload, OwnedHttpReq,
+    OwnedImage, OwnedModuleCall, OwnedTextRuns, ResolvedA11y, ResolvedImage, ResolvedTextRuns,
+    ResolvedVisual, Size, StickyConstraint, TextMeasureReq, Transform2D,
+};
+use bake_services::TimerScheduler;
+
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GpuiViewId(pub usize);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct GpuiTransform {
+    pub matrix: Transform2D,
+    pub origin_x: f32,
+    pub origin_y: f32,
+}
+
+/// The table owns every variable-length payload. No pointers into the document
+/// survive a setter, so a paint pass only needs the root ID and this table.
+#[derive(Debug)]
+pub struct GpuiRetainedView {
+    pub kind: HostNodeKind,
+    pub custom_type: u32,
+    pub parent: Option<GpuiViewId>,
+    pub children: Vec<GpuiViewId>,
+    pub frame: Frame,
+    pub visual: ResolvedVisual,
+    pub transform: GpuiTransform,
+    pub transform_direct: Option<GpuiTransform>,
+    pub opacity_direct: Option<f32>,
+    pub text_runs: Option<OwnedTextRuns>,
+    pub image: Option<OwnedImage>,
+    pub control: Option<OwnedControlPatch>,
+    pub custom: Option<OwnedCustomPayload>,
+    pub sticky: Option<StickyConstraint>,
+    pub scroll_to: Option<(f32, f32, bool)>,
+    pub list_config: Option<ListConfig>,
+    pub list_scroll_to: Option<(f32, bool)>,
+    pub handlers: Option<(NodeId, u32)>,
+    pub a11y: Option<OwnedA11y>,
+    pub focused: bool,
+}
+
+impl GpuiRetainedView {
+    fn new(kind: HostNodeKind, custom_type: u32) -> Self {
+        Self {
+            kind,
+            custom_type,
+            parent: None,
+            children: Vec::new(),
+            frame: Frame::ZERO,
+            visual: ResolvedVisual::default(),
+            transform: GpuiTransform::default(),
+            transform_direct: None,
+            opacity_direct: None,
+            text_runs: None,
+            image: None,
+            control: None,
+            custom: None,
+            sticky: None,
+            scroll_to: None,
+            list_config: None,
+            list_scroll_to: None,
+            handlers: None,
+            a11y: None,
+            focused: false,
+        }
+    }
+
+    pub fn paint_transform(&self) -> GpuiTransform {
+        self.transform_direct.unwrap_or(self.transform)
+    }
+
+    pub fn paint_opacity(&self) -> f32 {
+        self.opacity_direct.unwrap_or(self.visual.opacity)
+    }
+}
+
+#[derive(Debug)]
+pub enum DesktopRequest {
+    Http(OwnedHttpReq),
+    Module(OwnedModuleCall),
+}
+
+pub struct GpuiNativeHost {
+    views: Vec<Option<GpuiRetainedView>>,
+    free: Vec<GpuiViewId>,
+    commits: u64,
+    requests: Vec<DesktopRequest>,
+    pub timers: TimerScheduler<u64>,
+}
+
+impl Default for GpuiNativeHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GpuiNativeHost {
+    pub const ROOT_ID: GpuiViewId = GpuiViewId(1);
+
+    pub fn new() -> Self {
+        Self {
+            views: vec![None, Some(GpuiRetainedView::new(HostNodeKind::Root, 0))],
+            free: Vec::new(),
+            commits: 0,
+            requests: Vec::new(),
+            timers: TimerScheduler::new(),
+        }
+    }
+
+    /// A zero-copy snapshot. Traverse children from ROOT_ID in paint order.
+    /// Released slots may be reused by a later mutation.
+    pub fn render_state(&self) -> &[Option<GpuiRetainedView>] {
+        &self.views
+    }
+
+    pub fn view(&self, id: GpuiViewId) -> Option<&GpuiRetainedView> {
+        self.views.get(id.0)?.as_ref()
+    }
+
+    fn view_mut(&mut self, id: GpuiViewId) -> &mut GpuiRetainedView {
+        self.views[id.0].as_mut().expect("live GPUI view")
+    }
+
+    /// Counts tree commits only. Direct writes are visible without a commit.
+    pub fn commit_count(&self) -> u64 {
+        self.commits
+    }
+
+    /// Platform work in submission order, owned until the desktop loop takes it.
+    pub fn drain_requests(&mut self) -> impl Iterator<Item = DesktopRequest> + '_ {
+        self.requests.drain(..)
+    }
+}
+
+impl NativeHostConfig for GpuiNativeHost {
+    type View = GpuiViewId;
+
+    fn view_to_raw(view: Self::View) -> *mut c_void {
+        std::ptr::without_provenance_mut(view.0)
+    }
+
+    fn view_from_raw(raw: *mut c_void) -> Self::View {
+        GpuiViewId(raw.addr())
+    }
+
+    fn null_view() -> Self::View {
+        GpuiViewId(0)
+    }
+
+    fn create_view(&mut self, kind: HostNodeKind, custom_type: u32) -> Self::View {
+        let state = Some(GpuiRetainedView::new(kind, custom_type));
+        if let Some(id) = self.free.pop() {
+            self.views[id.0] = state;
+            id
+        } else {
+            let id = GpuiViewId(self.views.len());
+            self.views.push(state);
+            id
+        }
+    }
+
+    fn release_view(&mut self, view: Self::View) {
+        if view == Self::ROOT_ID {
+            return;
+        }
+        let Some(old) = self.views.get_mut(view.0).and_then(Option::take) else {
+            return;
+        };
+        if let Some(parent) = old.parent {
+            self.view_mut(parent).children.retain(|&c| c != view);
+        }
+        for child in old.children {
+            self.view_mut(child).parent = None;
+        }
+        self.free.push(view);
+    }
+
+    fn insert_child(&mut self, parent: Self::View, child: Self::View, index: u32) {
+        if let Some(previous) = self.view_mut(child).parent.replace(parent) {
+            self.view_mut(previous).children.retain(|&c| c != child);
+        }
+        let children = &mut self.view_mut(parent).children;
+        children.insert((index as usize).min(children.len()), child);
+    }
+
+    fn remove_child(&mut self, parent: Self::View, child: Self::View) {
+        if self.view(child).is_some_and(|c| c.parent == Some(parent)) {
+            self.view_mut(parent).children.retain(|&c| c != child);
+            self.view_mut(child).parent = None;
+        }
+    }
+
+    fn set_frame(&mut self, view: Self::View, x: f32, y: f32, w: f32, h: f32) {
+        self.view_mut(view).frame = Frame::new(x, y, w, h);
+    }
+
+    fn set_visual(&mut self, view: Self::View, visual: &ResolvedVisual) {
+        let state = self.view_mut(view);
+        state.visual = *visual;
+        state.opacity_direct = None;
+    }
+
+    fn set_transform(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {
+        let state = self.view_mut(view);
+        state.transform = GpuiTransform {
+            matrix: *t,
+            origin_x: ox,
+            origin_y: oy,
+        };
+        state.transform_direct = None;
+    }
+
+    #[inline]
+    fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {
+        self.view_mut(view).transform_direct = Some(GpuiTransform {
+            matrix: *t,
+            origin_x: ox,
+            origin_y: oy,
+        });
+    }
+
+    #[inline]
+    fn set_opacity_direct(&mut self, view: Self::View, opacity: f32) {
+        self.view_mut(view).opacity_direct = Some(opacity);
+    }
+
+    fn set_text(&mut self, view: Self::View, runs: &ResolvedTextRuns) {
+        // SAFETY: Doc lends the run array and its strings for this call.
+        self.view_mut(view).text_runs = Some(unsafe { OwnedTextRuns::from_raw(runs) });
+    }
+
+    fn set_image(&mut self, view: Self::View, img: &ResolvedImage) {
+        // SAFETY: Doc keeps the source string live through this copy.
+        self.view_mut(view).image = Some(unsafe { OwnedImage::from_raw(img) });
+    }
+
+    fn set_control(&mut self, view: Self::View, patch: &ControlPatch) {
+        // SAFETY: Doc lends both control strings until this method returns.
+        self.view_mut(view).control = Some(unsafe { OwnedControlPatch::from_raw(patch) });
+    }
+
+    fn set_custom(&mut self, view: Self::View, payload: &CustomPayload) {
+        // SAFETY: Doc lends the text and float slice for this call.
+        self.view_mut(view).custom = Some(unsafe { OwnedCustomPayload::from_raw(payload) });
+    }
+
+    fn set_sticky(&mut self, view: Self::View, sticky: Option<&StickyConstraint>) {
+        self.view_mut(view).sticky = sticky.copied();
+    }
+
+    fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool) {
+        self.view_mut(view).scroll_to = Some((x, y, animated));
+    }
+
+    fn set_list_config(&mut self, view: Self::View, cfg: &ListConfig) {
+        self.view_mut(view).list_config = Some(*cfg);
+    }
+
+    fn list_scroll_to(&mut self, view: Self::View, offset: f32, animated: bool) {
+        self.view_mut(view).list_scroll_to = Some((offset, animated));
+    }
+
+    fn set_handlers(&mut self, view: Self::View, node_id: NodeId, mask: u32) {
+        self.view_mut(view).handlers = Some((node_id, mask));
+    }
+
+    fn set_a11y(&mut self, view: Self::View, a11y: &ResolvedA11y) {
+        // SAFETY: Doc lends the accessibility strings for this call.
+        self.view_mut(view).a11y = Some(unsafe { OwnedA11y::from_raw(a11y) });
+    }
+
+    fn set_focus(&mut self, view: Self::View, focused: bool) {
+        self.view_mut(view).focused = focused;
+    }
+
+    fn on_commit_end(&mut self) {
+        self.commits += 1;
+    }
+
+    fn measure_text(&mut self, req: &TextMeasureReq) -> Size {
+        // SAFETY: Both strings are borrowed from Doc's current measurement.
+        let (text, family) = unsafe { (req.text_str(), req.font_family_str()) };
+        if let Some((w, h)) = crate::text_measure::measure(
+            text,
+            (!family.is_empty()).then_some(family),
+            req.font_size,
+            req.weight,
+            req.max_lines,
+            req.max_width,
+        ) {
+            return Size::new(w, h);
+        }
+        // Same headless fallback as the desktop host before a shaper is installed.
+        let width = |s: &str| crate::host::estimate_text_width(s, req.font_size, req.weight);
+        let lines = crate::host::wrap_text_lines(text, req.max_width, req.max_lines, true, width);
+        let mut w = lines.iter().map(|line| width(line)).fold(0., f32::max);
+        if req.max_width > 0. {
+            w = w.min(req.max_width);
+        }
+        Size::new(
+            w.ceil(),
+            lines.len().max(1) as f32 * (req.font_size * 1.25).ceil().max(1.),
+        )
+    }
+
+    fn request_frame(&mut self) {
+        // Zero denotes a document frame, distinct from JS-supplied callback IDs.
+        self.timers.request_frame(0);
+    }
+
+    fn start_http(&mut self, req: &HttpReq) {
+        // SAFETY: Copy the request's borrowed buffers before queueing it.
+        self.requests
+            .push(DesktopRequest::Http(unsafe { OwnedHttpReq::from_raw(req) }));
+    }
+
+    fn invoke_module(&mut self, call: &ModuleCall) {
+        // SAFETY: Copy the call's borrowed strings before queueing it.
+        self.requests.push(DesktopRequest::Module(unsafe {
+            OwnedModuleCall::from_raw(call)
+        }));
+    }
+}
+
+#[cfg(test)]
+mod tests;
