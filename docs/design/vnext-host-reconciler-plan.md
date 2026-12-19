@@ -24,7 +24,7 @@ We will move BakeNative to one zero-hop `NativeHostConfig` trait (`bake-host`) a
 | 0+1A | `bake-host` (`NativeHostConfig`, `CHostVTable`, `MockHostConfig`, 0-hop oracle) + `bake-services` (`TextMeasureCache`, `PrefetchStore`, `TimerScheduler`, model oracles) | `ceda0583c` | Done |
 | 1B-1 | `bake-core` `Doc<H: NativeHostConfig>`, `Node::doc` type erasure, `TextMeasureCache` integration, core 0-hop/0-layout/`.baked` oracles | `15582c3bb` | Done |
 | 1B-Oracle | `@tanstack/oracles` 0-gap suite for `packages/core/src/style.js` + 4 defect fixes | `f63dfd06e` | Done |
-| 1B-2 | Remove 20 HTML/IFC/table/fieldset/picker/offset-metrics modules, shrink `tags.rs` to 14 primitives, sync `bake-css/src/support.rs` and `native-support.json` | pending | Waiting on user policy sign-off (4 items) |
+| 1B-2 | Remove 20 HTML/IFC/table/fieldset/picker/offset-metrics modules, shrink `tags.rs` to 14 primitives, sync `bake-css/src/support.rs` and `native-support.json`, remove CSS WPT/Chromium diff suites | `c233f4806` (`AGENTS.md`) | Approved (2026-12-19); queued behind 1B-1 review fixes |
 | 2 | `bake-host-gpui` `bake-services::PrefetchStore` migration + static `impl NativeHostConfig` adapter + Web DOM adapter | pending | In progress (2A GPUI Codex 6.3 Astra) |
 | 3 | iOS UIKit (`CHostVTable`, drop `apple_extras`) + Android Views (JNI batch + `RecyclerView`); Mac mini `4127b76d-0bec-414b-8189-66a29380afa7` for Apple builds | pending | Queued |
 | 4 | `@bake-native/react` RN Tier 1 drop-in (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, 0-hop `Animated`, `reactNativeCompat`) + `@bake-native/octane` sync | pending | In progress (4A React Tier 1 Codex 6.3 Astra) |
