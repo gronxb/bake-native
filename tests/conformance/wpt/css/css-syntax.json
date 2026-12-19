@@ -1,0 +1,84 @@
+{
+  "$comment": "W3C CSS Syntax Module Level 3 conformance cases for bake-css.",
+  "spec": "css-syntax-3",
+  "suite": "css-syntax",
+  "cases": [
+    {
+      "name": "comments between tokens and inside values",
+      "css": "/* lead */ .a /* mid */ { color: /* before */ rgb(10, /* g */ 20, 30) /* after */; }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(10, 20, 30)" }
+    },
+    {
+      "name": "hex escape with trailing single space in class selector",
+      "css": ".a\\31  { color: rgb(1, 2, 3); }",
+      "tree": { "tag": "div", "classes": ["a1"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(1, 2, 3)" }
+    },
+    {
+      "name": "escaped colon and brackets in utility class selector",
+      "css": ".hover\\:w-\\[50\\%\\] { width: 48px; }",
+      "tree": { "tag": "div", "classes": ["hover:w-[50%]"], "key": "target" },
+      "inProfile": true,
+      "expect": { "width": "48px" }
+    },
+    {
+      "name": "CDO and CDC tokens at top level are ignored",
+      "css": "<!-- .a { color: rgb(11, 22, 33); } -->",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(11, 22, 33)" }
+    },
+    {
+      "name": "string containing braces and semicolons inside attribute selector",
+      "css": "[data-x=\"a{b};c\"] { color: rgb(4, 5, 6); }",
+      "tree": { "tag": "div", "attrs": { "data-x": "a{b};c" }, "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(4, 5, 6)" }
+    },
+    {
+      "name": "trailing declaration without semicolon",
+      "css": ".a { width: 20px; height: 30px }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "width": "20px", "height": "30px" }
+    },
+    {
+      "name": "invalid declaration value falls back to prior valid declaration",
+      "css": ".a { color: rgb(10, 20, 30); color: not-a-color; }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": false,
+      "expect": { "color": "rgb(10, 20, 30)" }
+    },
+    {
+      "name": "quoted string with escaped quote inside content does not break block parsing",
+      "css": ".a { --label: \"he said \\\"hi\\\" }\"; color: rgb(7, 8, 9); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(7, 8, 9)" }
+    },
+    {
+      "name": "hex escape with trailing newline in class selector (CSS Syntax 3 §4.3.7)",
+      "css": ".a\\31\n{ color: rgb(9, 8, 7); }",
+      "tree": { "tag": "div", "classes": ["a1"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(9, 8, 7)" }
+    },
+    {
+      "name": "unclosed string at newline terminates as bad-string and recovers next declaration (CSS Syntax 3 §4.3.5)",
+      "css": ".a { --bad: \"unterminated\ncolor: rgb(12, 34, 56); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": false,
+      "expect": { "color": "rgb(12, 34, 56)" }
+    },
+    {
+      "name": "escaped brace inside selector does not open declaration block (CSS Syntax 3 §4.3.7)",
+      "css": ".a\\{b { color: rgb(15, 25, 35); }",
+      "tree": { "tag": "div", "classes": ["a{b"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(15, 25, 35)" }
+    }
+  ]
+}

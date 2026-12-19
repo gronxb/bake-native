@@ -1,0 +1,81 @@
+{
+  "$comment": "W3C CSS Values and Units Level 3/4 conformance cases for bake-css.",
+  "spec": "css-values-4",
+  "suite": "css-values",
+  "cases": [
+    {
+      "name": "em and rem resolve against element and root font sizes",
+      "css": "html { font-size: 20px; } .a { font-size: 10px; width: 2em; height: 2rem; }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "font-size": "10px", "width": "20px", "height": "40px" }
+    },
+    {
+      "name": "vw and vh resolve against viewport dimensions",
+      "css": ".a { width: 25vw; height: 50vh; }",
+      "viewport": [800, 600],
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "width": "200px", "height": "300px" }
+    },
+    {
+      "name": "calc() respects operator precedence and parentheses",
+      "css": ".a { width: calc(10px + 5px * 4); height: calc((10px + 5px) * 4); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "width": "30px", "height": "60px" }
+    },
+    {
+      "name": "min(), max(), clamp() evaluate nested mixed absolute units",
+      "css": ".a { width: clamp(20px, 5rem, 60px); height: max(10px, min(2rem, 24px)); }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "width": "60px", "height": "24px" }
+    },
+    {
+      "name": "unitless line-height inherits as factor while px line-height inherits as absolute length",
+      "css": ".p1 { font-size: 10px; line-height: 1.5; } .c1 { font-size: 20px; } .p2 { font-size: 10px; line-height: 15px; } .c2 { font-size: 20px; }",
+      "tree": {
+        "tag": "div",
+        "children": [
+          { "tag": "div", "classes": ["p1"], "children": [{ "tag": "div", "classes": ["c1"], "key": "target" }] }
+        ]
+      },
+      "inProfile": true,
+      "expect": { "line-height": "30px" }
+    },
+    {
+      "name": "px line-height inherits fixed px value across different child font-size",
+      "css": ".p { font-size: 10px; line-height: 15px; } .c { font-size: 20px; }",
+      "tree": {
+        "tag": "div",
+        "classes": ["p"],
+        "children": [{ "tag": "div", "classes": ["c"], "key": "target" }]
+      },
+      "inProfile": true,
+      "expect": { "line-height": "15px" }
+    },
+    {
+      "name": "overflow-x visible paired with overflow-y auto normalizes overflow-x to auto (CSS Overflow 3)",
+      "css": ".a { overflow-x: visible; overflow-y: auto; }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "overflow-x": "auto", "overflow-y": "auto" }
+    },
+    {
+      "name": "border-width computes to 0px when border-style is none",
+      "css": ".a { border-top-width: 8px; border-top-style: none; border-bottom-width: 4px; border-bottom-style: solid; }",
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "border-top-width": "0px", "border-bottom-width": "4px" }
+    },
+    {
+      "name": "env(safe-area-inset-top) resolves from viewport safe area",
+      "css": ".a { padding-top: env(safe-area-inset-top, 4px); }",
+      "safeArea": [44, 0, 34, 0],
+      "tree": { "tag": "div", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "padding-top": "44px" }
+    }
+  ]
+}

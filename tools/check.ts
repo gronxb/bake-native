@@ -621,7 +621,7 @@ const STEPS = {
         'run',
         'packages/cli/test/fail-closed.test.ts',
         'packages/cli/test/fail-closed-support-sync.test.ts',
-        'tools/conformance/manifest.test.ts',
+        'tools/conformance',
         'tools/globals-audit.test.ts',
         'tools/globals-audit/surface-audit.test.ts',
         'packages/compiler/test',
