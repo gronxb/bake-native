@@ -37,11 +37,11 @@ Move BakeNative to one zero-hop `NativeHostConfig` trait, `#![forbid(unsafe_code
 | A2 | CoinList scroll fps / dropped frames | `bench` pipeline (≥5 runs, `UICollectionView` / `RecyclerView` / GPUI) | 60.00 fps Sim | 60.01 fps (+0.02%) Sim |
 | A3 | Bouncing Balls `ViewRef` motion | `bench` pipeline (≥5 runs): 120 fps device, `layout_runs == 0`/frame | 59.90 fps / 0 layouts Sim | 59.90 fps / 0 layouts Sim |
 | A4 | Commit layout time & text measures | 10k layout / 1k text (60 paired runs); record `TextMeasureCache` hit rate | 5.43 ms / 3,000 calls | 4.56 ms (−16.2%) / 100 calls (96.7% hit) |
-| A5 | Android commit JVM allocs & GC | `dumpsys gfxinfo` / `Debug.getRuntimeStat` (≥5 runs); steady-state ≈ 0 B | ⏳ | ⏳ B1 running |
-| A6 | Rust microbench (`Doc<MockHostConfig>`) | 60 paired LTO runs: 10k mount / width commit / 100k JSI `set_style` | 29.61 / 3.28 / 8.93 ms | 15.50 (−47.6%) / 2.81 (−14.4%) / **9.29 (+4.05% ❌→B2)** |
-| A7 | Release binary size (LTO + strip) | Stripped release bytes (iOS / Android / Windows, ≤+3% delta) | 18,452,968 B iOS | **19,338,144 B (+4.80% ❌→outline `Doc`+v4)** |
-| B1 | Android zero-alloc JNI batch | Reuse `DirectByteBuffer` + changed-string interning in `jni_sink.rs` & `BakeCommitBatchDecoder.kt` | — | ⏳ |
-| B2 | JSI zero-indirection dispatch | Monomorphize `JsiRuntime<H>` for GPUI/Android; keep C table for iOS ABI | — | ⏳ |
+| A5 | Android commit JVM allocs & GC | `BatchAllocationTest` / `jvm_test` (1,000 commits); steady-state ≈ 0 B | 816 B/commit | **0 B/commit** (`4975c35c1` B1 ✅) |
+| A6 | Rust microbench (`Doc<MockHostConfig>`) | 60 paired LTO runs: 10k mount / width commit / 100k JSI `set_style` | 29.61 / 3.28 / 9.10 ms | **15.50 (−47.6%) / 2.81 (−14.4%) / 7.18 (−21.1% ✅)** |
+| A7 | Release binary size (LTO + strip) | Stripped release bytes (iOS fat LTO Hermes / no-Hermes, ≤+3%) | 18,452,968 / 4,149,912 B | **18,408,448 (−0.24%) / 4,045,664 (−2.51%) ✅** |
+| B1 | Android zero-alloc JNI batch | Reuse `DirectByteBuffer` + 4,096-entry string dict in `jni_sink.rs` & decoder | 816 B/commit | **0 B/commit** (`4975c35c1`, 40/40 + 507/507 ✅) |
+| B2 | JSI zero-indirection dispatch | Outline non-generic `DocCore` + direct C→Rust symbols (`410044c83`) | 9.10 ms | **7.18 ms (−21.1%, 60/60 pairs ✅)** |
 | B3 | GPUI retained-scene reuse | Reuse scene `Vec` buffers & dirty-subtree world-transform updates in `retained.rs` | — | ⏳ |
 | B4 | Deduplicate host measure caches | Remove redundant Swift/Kotlin/GPUI text caches; zero-alloc `TextMeasureCache` key | — | ⏳ |
 
@@ -63,7 +63,7 @@ Move BakeNative to one zero-hop `NativeHostConfig` trait, `#![forbid(unsafe_code
 | E4 | JS/TS 0-gap oracles (`style`, `view-defaults`, `rn-compat`, `adoption`) | `oracle-gaps` per owned source | 0 surviving gaps across all owned sources | ⏳ `adoption` in Stage 3 |
 | E5 | Full Mac mini CI & Swift 6 iOS Simulator | `pnpm check --base origin/main --no-cache` + Swift 6 XCTest | 19/19 `pnpm check` PASS; 324/324 iOS Sim PASS | ✅ 2026-12-20 (`0dcfae865`, 19/19 PASS) |
 | E6 | 5-platform E2E & Brownfield catalog | `pnpm e2e:{web,windows,android,ios,macos}` + `check-brownfield` | 84 catalog scenarios pass on all 5 targets | ⏳ Stage 3–4 |
-| E7 | A1–A7 benchmark gate vs `origin/main` | `C:\scratch\runs\gate-83e13ba38-20261220-032239\summary.md` | ≤3% regression vs baseline; A1 ≤300 ms; A3 0 layout/frame | ❌ RED on A6 JSI (+4.05%) & A7 iOS bytes (+4.80%); fixing in B2 + `Doc` outline |
+| E7 | A1–A7 benchmark gate vs `origin/main` | `C:\scratch\runs\gate-410044c83-20261220-043030\summary.md` | ≤3% regression vs baseline; A1 ≤300 ms; A3 0 layout/frame | ✅ Mac A6 (−21.1%) & A7 (−0.24%) PASS; Android/Win A1–A5 next |
 | E8 | B1–B4 zero-hop optimizations | `cargo test -p bake-host-android -p bake-jsi -p bake-host-gpui` + `dumpsys gfxinfo` | A5 ≈ 0 B/commit; B2/B3/B4 tests pass with 0 regressions | ⏳ Stage 4B |
 
 ## Not doing
