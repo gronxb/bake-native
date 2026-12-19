@@ -18,13 +18,14 @@ use taffy::prelude::{
 use fieldset::Fieldset;
 use inline::{css_declares_display, inline_block_justify_self};
 use measure::{apply_leaf_baselines, measure_leaf_node};
-use style_map::{cell_content_style, to_taffy_style};
+use style_map::{cell_content_style, justify_self_to_taffy, to_taffy_style};
 
 use crate::node::Node;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style::{Frame, StyleComputed};
 use crate::tags::{
-    Tag, DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_BLOCK,
+    Tag, DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE,
+    DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX,
 };
 
 pub use inline::{inline_role, is_inline_text, line_inline_box, InlineRole};
@@ -344,11 +345,14 @@ impl LayoutEngine for TaffyLayout {
         h: f32,
     ) {
         let mut ts = to_taffy_style(style, css, is_root, is_top_layer, inline, w, h);
-        // Inline replaced elements (`<img style="display: inline">`, `<svg style="display: inline">`)
-        // shrink-to-fit inside a block container just like `inline-block`. Conversely, a grid item
-        // (walking past `display: contents` wrappers) whose inline display was not blockified via
-        // CSS must not inherit synthetic inline `justify_self`, so grid items still stretch to
-        // their tracks.
+        // Reconcile CSS `justify-self` with synthetic inline shrink-to-fit alignment:
+        // - Inside a grid container (walking past `display: contents` wrappers), items are
+        //   blockified, so drop synthetic inline alignment and apply real CSS `justify-self`
+        //   resolved against the grid container's writing direction.
+        // - Outside a grid container, re-resolve physical `left`/`right` against the parent's
+        //   writing direction, and keep synthetic inline shrink-to-fit alignment for in-flow
+        //   inline-level boxes (including inline replaced `<img>`/`<svg>`), which ignore CSS
+        //   `justify-self` per CSS Box Alignment 3 §6.1.1.
         if let Some(&node_ptr) = self.tree.get_node_context(id) {
             if !node_ptr.is_null() {
                 // SAFETY: node_ptr and its ancestors are live while syncing styles.
@@ -359,18 +363,32 @@ impl LayoutEngine for TaffyLayout {
                     {
                         layout_parent = (*layout_parent).parent;
                     }
+                    let parent_rtl = !layout_parent.is_null()
+                        && (*layout_parent).computed.inherited.direction == 1;
                     if !layout_parent.is_null()
                         && (*layout_parent).computed.display == DISPLAY_GRID
                     {
-                        // `to_taffy_style` does not map CSS `justify-self`, so any `ts.justify_self`
-                        // here is synthetic inline shrink-to-fit alignment; clear it for grid items.
-                        ts.justify_self = None;
-                    } else if ts.justify_self.is_none()
-                        && !is_top_layer
-                        && !matches!(style.position, POSITION_ABSOLUTE | POSITION_FIXED)
-                        && is_inline_replaced(&*node_ptr)
-                    {
-                        ts.justify_self = Some(inline_block_justify_self(style));
+                        ts.justify_self = justify_self_to_taffy(style.justify_self, parent_rtl);
+                    } else {
+                        if matches!(style.justify_self, 10 | 11) {
+                            ts.justify_self =
+                                justify_self_to_taffy(style.justify_self, parent_rtl);
+                        }
+                        if !is_top_layer
+                            && !matches!(style.position, POSITION_ABSOLUTE | POSITION_FIXED)
+                        {
+                            let is_inline_level = inline == InlineRole::Text
+                                || matches!(
+                                    style.display,
+                                    DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX
+                                )
+                                || (inline == InlineRole::Paragraph
+                                    && style.display == DISPLAY_INLINE)
+                                || is_inline_replaced(&*node_ptr);
+                            if is_inline_level {
+                                ts.justify_self = Some(inline_block_justify_self(style));
+                            }
+                        }
                     }
                 }
             }

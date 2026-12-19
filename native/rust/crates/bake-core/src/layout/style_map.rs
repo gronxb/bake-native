@@ -40,6 +40,7 @@ pub(super) fn split_styles(fieldset: Style, legend: Style) -> (Style, Style, Sty
         flex_shrink: 1.0,
         flex_basis: Dimension::auto(),
         align_self: None,
+        justify_self: None,
         ..fieldset.clone()
     };
     let outer = Style {
@@ -85,6 +86,7 @@ pub(super) fn cell_content_style(cell: &Style) -> Style {
         flex_shrink: 1.0,
         flex_basis: Dimension::auto(),
         align_self: None,
+        justify_self: None,
         item_is_table: false,
         bake_inline: false,
         ..cell.clone()
@@ -186,6 +188,26 @@ fn css_sizing_keyword_dim(css: Option<&CssComputed>, prop: &str) -> Option<Dimen
         "fit-content" | "-webkit-fit-content" => Some(Dimension::fit_content()),
         "min-content" | "-webkit-min-content" => Some(Dimension::min_content()),
         "max-content" | "-webkit-max-content" => Some(Dimension::max_content()),
+        _ => None,
+    }
+}
+
+/// Maps `StyleComputed::justify_self` to a Taffy `AlignSelf`, resolving physical
+/// `left`/`right` keywords against the alignment container's writing direction.
+pub(super) fn justify_self_to_taffy(code: u8, container_rtl: bool) -> Option<AlignSelf> {
+    match code {
+        0 => None,
+        1 => Some(AlignSelf::STRETCH),
+        2 => Some(AlignSelf::START),
+        3 => Some(AlignSelf::END),
+        4 => Some(AlignSelf::CENTER),
+        5 => Some(AlignSelf::BASELINE),
+        6 => Some(AlignSelf::NORMAL),
+        7 => Some(AlignSelf::LAST_BASELINE),
+        8 => Some(AlignSelf::SELF_START),
+        9 => Some(AlignSelf::SELF_END),
+        10 => Some(if container_rtl { AlignSelf::END } else { AlignSelf::START }),
+        11 => Some(if container_rtl { AlignSelf::START } else { AlignSelf::END }),
         _ => None,
     }
 }
@@ -365,6 +387,8 @@ pub(super) fn to_taffy_style(
         7 => Some(AlignSelf::LAST_BASELINE),
         _ => None,
     };
+
+    ts.justify_self = justify_self_to_taffy(s.justify_self, s.inherited.direction == 1);
 
     ts.align_content = match s.align_content {
         0 => AlignContent::NORMAL,
@@ -603,10 +627,31 @@ mod tests {
         let mut cell = Style::default();
         cell.padding.left = LengthPercentage::length(8.0);
         cell.border.left = LengthPercentage::length(1.0);
+        cell.justify_self = Some(AlignSelf::END);
         cell.item_is_table = true;
         let inner = cell_content_style(&cell);
         assert_eq!(inner.padding.left, LengthPercentage::length(8.0));
         assert_eq!(inner.border, Rect::zero());
+        assert_eq!(inner.justify_self, None);
         assert!(!inner.item_is_table);
+    }
+
+    #[test]
+    fn justify_self_to_taffy_maps_all_codes_for_ltr_and_rtl() {
+        assert_eq!(justify_self_to_taffy(0, false), None);
+        assert_eq!(justify_self_to_taffy(1, false), Some(AlignSelf::STRETCH));
+        assert_eq!(justify_self_to_taffy(2, false), Some(AlignSelf::START));
+        assert_eq!(justify_self_to_taffy(3, false), Some(AlignSelf::END));
+        assert_eq!(justify_self_to_taffy(4, false), Some(AlignSelf::CENTER));
+        assert_eq!(justify_self_to_taffy(5, false), Some(AlignSelf::BASELINE));
+        assert_eq!(justify_self_to_taffy(6, false), Some(AlignSelf::NORMAL));
+        assert_eq!(justify_self_to_taffy(7, false), Some(AlignSelf::LAST_BASELINE));
+        assert_eq!(justify_self_to_taffy(8, false), Some(AlignSelf::SELF_START));
+        assert_eq!(justify_self_to_taffy(9, false), Some(AlignSelf::SELF_END));
+        // Physical left / right flip logical start / end under RTL containers.
+        assert_eq!(justify_self_to_taffy(10, false), Some(AlignSelf::START));
+        assert_eq!(justify_self_to_taffy(10, true), Some(AlignSelf::END));
+        assert_eq!(justify_self_to_taffy(11, false), Some(AlignSelf::END));
+        assert_eq!(justify_self_to_taffy(11, true), Some(AlignSelf::START));
     }
 }

@@ -34,6 +34,8 @@ test('formats colors, enums, units, params, and byte sizes', () => {
     '#112233',
   );
   assert.equal(formatStyleValue({ name: 'flexDirection', unit: UNIT_POINT, unitName: 'pt', value: 1 }), 'column');
+  assert.equal(formatStyleValue({ name: 'justifySelf', unit: UNIT_POINT, unitName: 'pt', value: 3 }), 'end');
+  assert.equal(formatStyleValue({ name: 'justifySelf', unit: UNIT_POINT, unitName: 'pt', value: 10 }), 'left');
   assert.equal(formatStyleValue({ name: 'width', unit: UNIT_PERCENT, unitName: '%', value: 50 }), '50%');
   assert.equal(formatStyleValue({ name: 'height', unit: UNIT_AUTO, unitName: 'auto', value: 0 }), 'auto');
   assert.equal(formatStyleValue({ name: 'fontWeight', unit: UNIT_POINT, unitName: 'pt', value: 700 }), '700');

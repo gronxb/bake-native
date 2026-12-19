@@ -1753,6 +1753,33 @@ test('style-keys maps dvh/svh/lvh to UNIT_VH and dvw/svw/lvw to UNIT_VW', () => 
   assert.deepEqual(m.get(STYLE_KEY.maxWidth), { value: 80, unit: UNIT_VW });
 });
 
+test('style-keys encodes inline justifySelf keywords matching bake-core codes', () => {
+  const cases = [
+    ['auto', 0],
+    ['stretch', 1],
+    ['start', 2],
+    ['flex-start', 2],
+    ['end', 3],
+    ['flex-end', 3],
+    ['center', 4],
+    ['baseline', 5],
+    ['first baseline', 5],
+    ['normal', 6],
+    ['last baseline', 7],
+    ['last-baseline', 7],
+    ['self-start', 8],
+    ['self-end', 9],
+    ['left', 10],
+    ['right', 11],
+  ];
+  for (const [val, expected] of cases) {
+    const m = encodePropsStyles({ style: { justifySelf: val } });
+    assert.deepEqual(m.get(STYLE_KEY.justifySelf), { value: expected, unit: UNIT_POINT }, `justifySelf: ${val}`);
+  }
+  const fromCssString = encodePropsStyles({ style: 'justify-self: end' });
+  assert.deepEqual(fromCssString.get(STYLE_KEY.justifySelf), { value: 3, unit: UNIT_POINT });
+});
+
 test('signal-driver separates <dialog open> sheet from showModal(), supports returnValue, requestClose, and cancel preventDefault', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);

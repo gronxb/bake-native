@@ -33,6 +33,8 @@ export default function App() {
   const [dynamicClamped, setDynamicClamped] = useState(true);
   const [showMask, setShowMask] = useState(false);
   const [maskRose, setMaskRose] = useState(false);
+  const [showJustifySelf, setShowJustifySelf] = useState(false);
+  const [dynamicEnd, setDynamicEnd] = useState(true);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -158,6 +160,14 @@ export default function App() {
           >
             Show mask
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowJustifySelf(true);
+            }}
+          >
+            Justify-self
+          </button>
         </div>
         {showKeepAll && (
           <div className="keep-all-section">
@@ -258,6 +268,32 @@ export default function App() {
               Retint mask
             </button>
             <span data-testid="mask-status">{maskRose ? 'mask:rose' : 'mask:blue'}</span>
+          </div>
+        )}
+        {showJustifySelf && (
+          <div className="justify-self-section">
+            <div className="justify-self-grid" data-testid="grid-js-container">
+              <div className="js-box js-start" data-testid="grid-js-start" />
+              <div className="js-box js-center" data-testid="grid-js-center" />
+              <div className="js-box js-end" data-testid="grid-js-end" />
+              <div
+                data-testid="grid-js-inline-end"
+                style={{ justifySelf: 'end', width: 60, height: 20, backgroundColor: '#7c3aed' }}
+              />
+              <div className="js-auto-end" data-testid="grid-js-auto-end">
+                <div className="js-auto-inner" />
+              </div>
+              <div className={`js-box ${dynamicEnd ? 'js-end' : 'js-start'}`} data-testid="grid-js-dynamic" />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDynamicEnd((v) => !v);
+              }}
+            >
+              Toggle justify-self
+            </button>
+            <span data-testid="justify-self-status">{dynamicEnd ? 'js:end' : 'js:start'}</span>
           </div>
         )}
       </main>

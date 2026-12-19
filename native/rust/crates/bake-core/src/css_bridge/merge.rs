@@ -9,9 +9,10 @@ use bake_css::{
 
 use super::convert::{
     align_to_u8, border_style_to_u8, count_grid_tracks, cursor_to_u8,
-    extract_box_shadow_and_ring, gradient_from_css, justify_to_u8, len_to_dim, length_to_pct_px,
-    object_fit_to_u8, overflow_to_u8, parse_blur_from_css_str, resolve_border_radius,
-    resolve_line_height, rgba_to_argb, transform_from_css_ops, white_space_to_u8,
+    extract_box_shadow_and_ring, gradient_from_css, justify_self_to_u8, justify_to_u8, len_to_dim,
+    length_to_pct_px, object_fit_to_u8, overflow_to_u8, parse_blur_from_css_str,
+    resolve_border_radius, resolve_line_height, rgba_to_argb, transform_from_css_ops,
+    white_space_to_u8,
 };
 use crate::sticky::{
     POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY,
@@ -428,7 +429,7 @@ pub fn merge_css_and_inline(
         align_content: align_to_u8(css.align_content, 0),
         justify_content: justify_to_u8(css.justify_content, default_justify_content),
         justify_items: align_to_u8(css.justify_items, 0),
-        justify_self: align_to_u8(css.justify_self, 0),
+        justify_self: justify_self_to_u8(css.justify_self),
         gap: None,
         row_gap: match css.row_gap {
             bake_css::Length::Px(v) if v != 0.0 => Some(v as f32),

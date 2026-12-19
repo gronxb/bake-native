@@ -241,6 +241,24 @@ pub(super) fn align_to_u8(a: CssAlign, default: u8) -> u8 {
     }
 }
 
+pub(super) fn justify_self_to_u8(a: CssAlign) -> u8 {
+    match a {
+        CssAlign::Auto => 0,
+        CssAlign::Stretch => 1,
+        CssAlign::FlexStart | CssAlign::Start => 2,
+        CssAlign::FlexEnd | CssAlign::End => 3,
+        CssAlign::Center => 4,
+        CssAlign::Baseline => 5,
+        CssAlign::Normal => 6,
+        CssAlign::LastBaseline => 7,
+        CssAlign::SelfStart => 8,
+        CssAlign::SelfEnd => 9,
+        CssAlign::Left => 10,
+        CssAlign::Right => 11,
+        CssAlign::SpaceBetween | CssAlign::SpaceAround | CssAlign::SpaceEvenly => 0,
+    }
+}
+
 pub(super) fn justify_to_u8(a: CssAlign, default: u8) -> u8 {
     match a {
         CssAlign::FlexStart | CssAlign::Start | CssAlign::Left => 0,
@@ -487,5 +505,23 @@ mod tests {
         assert_eq!(white_space_to_u8(CssWhiteSpace::PreLine, CssTextWrap::Auto), 4);
         assert_eq!(border_style_to_u8("dashed"), 1);
         assert_eq!(border_style_to_u8("hidden"), 3);
+    }
+
+    #[test]
+    fn justify_self_to_u8_preserves_distinct_css_align_semantics() {
+        assert_eq!(justify_self_to_u8(CssAlign::Auto), 0);
+        assert_eq!(justify_self_to_u8(CssAlign::Stretch), 1);
+        assert_eq!(justify_self_to_u8(CssAlign::Start), 2);
+        assert_eq!(justify_self_to_u8(CssAlign::FlexStart), 2);
+        assert_eq!(justify_self_to_u8(CssAlign::End), 3);
+        assert_eq!(justify_self_to_u8(CssAlign::FlexEnd), 3);
+        assert_eq!(justify_self_to_u8(CssAlign::Center), 4);
+        assert_eq!(justify_self_to_u8(CssAlign::Baseline), 5);
+        assert_eq!(justify_self_to_u8(CssAlign::Normal), 6);
+        assert_eq!(justify_self_to_u8(CssAlign::LastBaseline), 7);
+        assert_eq!(justify_self_to_u8(CssAlign::SelfStart), 8);
+        assert_eq!(justify_self_to_u8(CssAlign::SelfEnd), 9);
+        assert_eq!(justify_self_to_u8(CssAlign::Left), 10);
+        assert_eq!(justify_self_to_u8(CssAlign::Right), 11);
     }
 }
