@@ -423,21 +423,16 @@ impl<'a> Linter<'a> {
                 let name = text::lower(&self.str(i + 1, name_end));
                 let condition = text::trim(&self.str(name_end, prelude_end)).to_owned();
                 if !is_block {
-                    if name != "import" && name != "charset" {
+                    if name != "import" && name != "charset" && name != "layer" {
                         self.report(DiagnosticKind::AtRule, "css-at-rule", i, format!("@{name}"));
                     }
                     i = next;
                     continue;
                 }
                 match name.as_str() {
-                    "media" => {
-                        self.media_condition(&condition, i);
-                        self.rules(prelude_end + 1, close)
-                    }
-                    "container" => {
-                        self.container_condition(&condition, i);
-                        self.rules(prelude_end + 1, close)
-                    }
+                    "media" => { self.media_condition(&condition, i); self.rules(prelude_end + 1, close); }
+                    "container" => { self.container_condition(&condition, i); self.rules(prelude_end + 1, close); }
+                    "layer" => self.rules(prelude_end + 1, close),
                     "keyframes" | "-webkit-keyframes" => self.keyframes(prelude_end + 1, close),
                     "supports" => match native_gate(&condition) {
                         Some(true) => self.rules(prelude_end + 1, close),
@@ -515,14 +510,9 @@ impl<'a> Linter<'a> {
                 let name = text::lower(&rest[..name_len]);
                 let condition = text::trim(&rest[name_len..]).to_owned();
                 match name.as_str() {
-                    "media" => {
-                        self.media_condition(&condition, p_at);
-                        self.style_rule(selector, p_at, body.0, body.1);
-                    }
-                    "container" => {
-                        self.container_condition(&condition, p_at);
-                        self.style_rule(selector, p_at, body.0, body.1);
-                    }
+                    "media" => { self.media_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
+                    "container" => { self.container_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
+                    "layer" => self.style_rule(selector, p_at, body.0, body.1),
                     "supports" => match native_gate(&condition) {
                         Some(true) => self.style_rule(selector, p_at, body.0, body.1),
                         Some(false) => {} // web only

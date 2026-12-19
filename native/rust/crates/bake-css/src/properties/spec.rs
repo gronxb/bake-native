@@ -9,6 +9,8 @@ pub(crate) enum Wide {
     Inherit,
     Initial,
     Unset,
+    Revert,
+    RevertLayer,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -87,7 +89,9 @@ pub(crate) fn wide(t: &str) -> Option<Wide> {
     match t {
         "inherit" => Some(Wide::Inherit),
         "initial" => Some(Wide::Initial),
-        "unset" | "revert" | "revert-layer" => Some(Wide::Unset),
+        "unset" => Some(Wide::Unset),
+        "revert" => Some(Wide::Revert),
+        "revert-layer" => Some(Wide::RevertLayer),
         _ => None,
     }
 }

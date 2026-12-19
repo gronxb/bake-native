@@ -17,41 +17,6 @@
       "reason": "CssParser::scan_prelude ignores backslash escapes outside strings so \\{ prematurely ends the selector prelude (fixed by cssparser migration)"
     },
     {
-      "spec": "css-cascade-5",
-      "suite": "css-cascade",
-      "test": "revert rolls back author declaration to UA origin (CSS Cascade 4 §7.3.2)",
-      "phase": "phase-2",
-      "reason": "properties/spec.rs currently maps revert to Wide::Unset instead of rolling back to the UA origin"
-    },
-    {
-      "spec": "css-cascade-5",
-      "suite": "css-cascade",
-      "test": "cascade layers: later layer beats earlier layer regardless of selector specificity (CSS Cascade 5 §6.4)",
-      "phase": "phase-2",
-      "reason": "bake-css currently unwraps @layer without tracking layer rank (compiler lowers @layer via specificity boosting)"
-    },
-    {
-      "spec": "css-cascade-5",
-      "suite": "css-cascade",
-      "test": "cascade layers: unlayered rule beats layered rule with higher specificity (CSS Cascade 5 §6.4)",
-      "phase": "phase-2",
-      "reason": "bake-css currently unwraps @layer without distinguishing unlayered vs layered rules"
-    },
-    {
-      "spec": "css-cascade-5",
-      "suite": "css-cascade",
-      "test": "cascade layers: !important reverses layer precedence (CSS Cascade 5 §6.4)",
-      "phase": "phase-2",
-      "reason": "bake-css currently unwraps @layer without reversing layer rank for !important declarations"
-    },
-    {
-      "spec": "css-cascade-5",
-      "suite": "css-cascade",
-      "test": "revert-layer rolls back to previous cascade layer (CSS Cascade 5 §7.3.3)",
-      "phase": "phase-2",
-      "reason": "properties/spec.rs maps revert-layer to Wide::Unset and resolver does not track per-layer cascade slots"
-    },
-    {
       "spec": "selectors-4",
       "suite": "css-selectors",
       "test": ":nth-child(2 of .hi) filters counted siblings (Selectors 4 §14.3.1)",

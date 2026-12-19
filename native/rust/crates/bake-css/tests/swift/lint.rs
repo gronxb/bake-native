@@ -170,7 +170,7 @@ fn approximations_are_errors() {
         ("@media (inverted-colorz: none) { .a { color: red } }", "css-media-feature"),
         ("@media (min-widht: 10px) { .a { color: red } }", "css-media-feature"),
         ("@container style(--x: 1) { .a { color: red } }", "css-container-feature"),
-        ("@layer base { .a { color: red } }", "css-at-rule"),
+        ("@scope (.card) { .a { color: red } }", "css-at-rule"),
         ("@supports (display: grid) { .a { color: red } }", "css-supports"),
         // var() is checked with every value the custom property is declared with.
         (":root { --d: table } .a { display: var(--d) }", "css-display-table"),

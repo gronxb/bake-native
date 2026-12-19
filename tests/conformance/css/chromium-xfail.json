@@ -3,21 +3,6 @@
   "format": 1,
   "entries": [
     {
-      "id": "cascade/revert-to-ua-origin",
-      "phase": "phase-2",
-      "reason": "properties/spec.rs currently maps revert to Wide::Unset instead of rolling back to UA origin"
-    },
-    {
-      "id": "cascade/layers-precedence-over-specificity",
-      "phase": "phase-2",
-      "reason": "bake-css does not yet track native @layer rank in the cascade"
-    },
-    {
-      "id": "cascade/revert-layer-rollback",
-      "phase": "phase-2",
-      "reason": "bake-css does not yet implement per-layer rollback for revert-layer"
-    },
-    {
       "id": "values/overflow-clip-paired-with-scroll",
       "phase": "phase-4",
       "reason": "bake-css normalizes clip+scroll to hidden per CSS Overflow 3 §3.1 text, whereas Blink getComputedStyle currently preserves clip"

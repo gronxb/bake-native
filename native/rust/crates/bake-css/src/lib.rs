@@ -31,6 +31,7 @@ mod images;
 mod inline;
 mod invalidation;
 mod json;
+mod layers;
 mod lengths;
 mod lint;
 mod lint_custom_prop;

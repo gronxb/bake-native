@@ -121,7 +121,12 @@ impl StyleResolver {
                 }
                 tested += 1;
                 if self.containers_match(e.rule, el) && selectors::matches(&e.selector, el) {
-                    let m = Match { rule: e.rule, specificity: e.specificity, user_agent: e.user_agent };
+                    let m = Match {
+                        rule: e.rule,
+                        specificity: e.specificity,
+                        layer_rank: e.layer_rank,
+                        user_agent: e.user_agent,
+                    };
                     if e.simple && memo_key.is_some() {
                         simple_found.push(m);
                     }
@@ -150,7 +155,11 @@ impl StyleResolver {
             }
         });
         out.sort_by(|a, b| {
-            b.user_agent.cmp(&a.user_agent).then(a.specificity.cmp(&b.specificity)).then(a.rule.cmp(&b.rule))
+            b.user_agent
+                .cmp(&a.user_agent)
+                .then(a.layer_rank.cmp(&b.layer_rank))
+                .then(a.specificity.cmp(&b.specificity))
+                .then(a.rule.cmp(&b.rule))
         });
         out
     }

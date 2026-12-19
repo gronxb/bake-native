@@ -16,6 +16,7 @@ use crate::element::{El, NoElement, Page};
 use crate::fxhash::FxHashMap;
 use crate::inline::{self, InlineValue};
 use crate::invalidation::InvalidationIndex;
+use crate::layers::{LayerTree, Specificity, UNLAYERED, scope_path_to_sheet};
 use crate::media;
 use crate::motion::KeyframesRule;
 use crate::properties::{Prop, Spec};
@@ -35,12 +36,14 @@ struct ActiveRule {
     start: usize,
     end: usize,
     containers: Vec<crate::media::ContainerQuery>,
+    layer_rank: u32,
 }
 
 struct Entry {
     rule: usize,
     selector: Arc<ComplexSelector>,
-    specificity: i64,
+    specificity: Specificity,
+    layer_rank: u32,
     user_agent: bool,
     /// Hashes of ids/classes/tags that must appear on some ancestor (Bloom-filter fast reject).
     ancestor_hashes: Vec<u64>,
@@ -52,7 +55,8 @@ struct Entry {
 #[derive(Clone, Copy)]
 struct Match {
     rule: usize,
-    specificity: i64,
+    specificity: Specificity,
+    layer_rank: u32,
     user_agent: bool,
 }
 
@@ -209,7 +213,16 @@ impl StyleResolver {
         };
         let mut all: Vec<&StyleSheet> = vec![ua];
         all.extend(sheets.iter().copied().filter(|s| !std::ptr::eq(*s, ua)));
-        for sheet in all {
+        let mut layer_tree = LayerTree::default();
+        for (sheet_idx, sheet) in all.iter().enumerate() {
+            if sheet.origin == Origin::Author {
+                for path in &sheet.layer_order {
+                    layer_tree.declare_path(&scope_path_to_sheet(path, sheet_idx));
+                }
+            }
+        }
+        let layer_ranks = layer_tree.ranks();
+        for (sheet_idx, sheet) in all.iter().enumerate() {
             for k in &sheet.keyframes {
                 r.keyframes.insert(k.name.clone(), k.clone());
             }
@@ -218,6 +231,14 @@ impl StyleResolver {
                 if !rule.media.iter().all(|m| media::matches(m, &environment)) {
                     continue;
                 }
+                let layer_rank = if ua {
+                    UNLAYERED
+                } else {
+                    rule.layer
+                        .as_deref()
+                        .and_then(|p| layer_ranks.get(&scope_path_to_sheet(p, sheet_idx)).copied())
+                        .unwrap_or(UNLAYERED)
+                };
                 let ri = r.rules.len();
                 let start = r.decls.len();
                 r.important_opacity |= rule.declarations.iter().any(|d| d.prop == Some(Prop::Opacity) && d.important);
@@ -226,7 +247,7 @@ impl StyleResolver {
                 if !rule.containers.is_empty() {
                     r.has_container_queries = true;
                 }
-                r.rules.push(ActiveRule { start, end: r.decls.len(), containers: rule.containers.clone() });
+                r.rules.push(ActiveRule { start, end: r.decls.len(), containers: rule.containers.clone(), layer_rank });
                 for sel in &rule.selectors {
                     if sel.compounds.iter().any(|c| c.never_matches) {
                         continue;
@@ -239,6 +260,7 @@ impl StyleResolver {
                         rule: ri,
                         selector: Arc::new(sel.clone()),
                         specificity: sel.specificity,
+                        layer_rank,
                         user_agent: ua,
                         ancestor_hashes: matching::required_hashes(sel),
                         simple: rule.containers.is_empty()
@@ -298,14 +320,23 @@ impl StyleResolver {
             self.pseudo_entries
                 .iter()
                 .filter(|(p, e)| *p == pe && self.containers_match(e.rule, &el) && selectors::matches(&e.selector, &el))
-                .map(|(_, e)| Match { rule: e.rule, specificity: e.specificity, user_agent: e.user_agent })
+                .map(|(_, e)| Match {
+                    rule: e.rule,
+                    specificity: e.specificity,
+                    layer_rank: e.layer_rank,
+                    user_agent: e.user_agent,
+                })
                 .collect()
         });
         if matched.is_empty() {
             return None;
         }
         matched.sort_by(|a, b| {
-            b.user_agent.cmp(&a.user_agent).then(a.specificity.cmp(&b.specificity)).then(a.rule.cmp(&b.rule))
+            b.user_agent
+                .cmp(&a.user_agent)
+                .then(a.layer_rank.cmp(&b.layer_rank))
+                .then(a.specificity.cmp(&b.specificity))
+                .then(a.rule.cmp(&b.rule))
         });
         Some(self.compute_matched_ex(&el, matched, &[], Some(style), true))
     }

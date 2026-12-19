@@ -79,7 +79,7 @@ rules! {
     "css-forgiving-selector" => ":is() / :where() with an entry the engine cannot parse",
         "the unparsable entry would be dropped silently", "remove or fix the entry";
     "css-nth-of" => ":nth-child(An+B of S)", "the `of S` filter is ignored", "a class on the elements you count";
-    "css-at-rule" => "at-rules other than @media, @container, @keyframes and @supports (-bake-native)", "the engine skips them",
+    "css-at-rule" => "at-rules other than @media, @container, @layer, @keyframes and @supports (-bake-native)", "the engine skips them",
         "wrap web-only rules in @supports not (-bake-native: true)";
     "css-font-face-remote" => "@font-face src: url() of a remote font (http:, https:, //)", "native hosts load fonts only from the app bundle, before the first frame",
         "the font file in the app (url(./fonts/brand.woff2)): bake build bundles it";
