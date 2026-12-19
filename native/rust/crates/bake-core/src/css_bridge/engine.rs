@@ -1,58 +1,68 @@
-//! Author stylesheet storage, media environment tracking, and lazy `StyleResolver` lifecycle.
+//! Author stylesheet storage, media environment tracking, and lazy backend resolver lifecycle.
 
 use std::sync::Arc;
 
 use bake_css::{
     ColorScheme, ComputedStyle as CssComputed, CssDirection, ElementState, MediaEnvironment,
-    PseudoElement, Rgba, SafeAreaInsets, StyleResolver, StyleSheet,
+    PseudoElement, Rgba, SafeAreaInsets,
 };
 
+use super::backend::{CssBackend, CssBackendResolver, DefaultCssBackend};
 use super::convert::{len_to_dim, overflow_to_u8, rgba_to_argb};
-use super::element::NodeCssHandle;
 use super::scope::{Built, ScopeEntry, StyleContext};
 use crate::node::Node;
 use crate::style::Dim;
 
 /// One author stylesheet, in cascade order. A keyed sheet (`CssEngine::set_stylesheet`) is
 /// replaced or removed in place under its key; `raw` is its trimmed source text.
-pub(super) struct SheetEntry {
+pub(super) struct SheetEntry<B: CssBackend> {
     pub(super) key: Option<String>,
     pub(super) raw: String,
-    pub(super) sheet: StyleSheet,
+    pub(super) sheet: B::Sheet,
 }
 
-impl SheetEntry {
+impl<B: CssBackend> SheetEntry<B> {
     fn new(key: Option<&str>, trimmed: &str) -> Self {
         Self {
             key: key.map(str::to_owned),
             raw: trimmed.to_owned(),
-            sheet: StyleSheet::new(trimmed),
+            sheet: B::parse_sheet(trimmed),
         }
     }
 }
 
-/// Manages author stylesheets and the lazily rebuilt `bake-css` `StyleResolver`s: the
-/// document's, in the window's environment and the modal layer's, and each style scope's
-/// ([`super::scope`]).
-pub struct CssEngine {
-    pub(super) sheets: Vec<SheetEntry>,
+/// Manages author stylesheets and the lazily rebuilt CSS resolvers for the document (window
+/// and modal environments) and each isolated style scope ([`super::scope`]).
+///
+/// Generic over [`CssBackend`], defaulting to [`DefaultCssBackend`] (`BakeCssBackend` unless
+/// compiled with `--features css-stylo`).
+pub struct CssEngine<B: CssBackend = DefaultCssBackend> {
+    pub(super) sheets: Vec<SheetEntry<B>>,
     has_style_attrs: bool,
     relational_keys_stale: bool,
-    pub(super) window: Option<Built>,
+    pub(super) window: Option<Built<B>>,
     env: MediaEnvironment,
-    pub(super) modal: Option<Built>,
+    pub(super) modal: Option<Built<B>>,
     modal_env: Option<MediaEnvironment>,
-    pub(super) scopes: Vec<ScopeEntry>,
+    pub(super) scopes: Vec<ScopeEntry<B>>,
 }
 
-impl Default for CssEngine {
+impl<B: CssBackend> Default for CssEngine<B> {
     fn default() -> Self {
-        Self::new()
+        Self::with_backend()
     }
 }
 
-impl CssEngine {
+impl CssEngine<DefaultCssBackend> {
+    /// Create a [`CssEngine`] backed by the compile-time [`DefaultCssBackend`].
     pub fn new() -> Self {
+        Self::with_backend()
+    }
+}
+
+impl<B: CssBackend> CssEngine<B> {
+    /// Create a [`CssEngine`] backed by an explicit [`CssBackend`] `B`.
+    pub fn with_backend() -> Self {
         Self {
             sheets: Vec::new(),
             has_style_attrs: false,
@@ -63,6 +73,11 @@ impl CssEngine {
             modal_env: None,
             scopes: Vec::new(),
         }
+    }
+
+    /// Name of the active [`CssBackend`] (`"bake-css"`, `"stylo"`, etc.).
+    pub fn backend_name(&self) -> &'static str {
+        B::NAME
     }
 
     pub fn is_empty(&self) -> bool {
@@ -132,14 +147,14 @@ impl CssEngine {
             self.env.safe_area = next;
             // Window attachment can supply the first nonzero insets after layout. Keep
             // styles that never read them, but let future matches see the new values.
-            let reads_safe_area = |b: &Option<Built>| b.as_ref().is_some_and(|b| b.resolver.reads_safe_area());
+            let reads_safe_area = |b: &Option<Built<B>>| b.as_ref().is_some_and(|b| b.resolver.reads_safe_area());
             if self.modal.is_none()
                 && !reads_safe_area(&self.window)
                 && !self.scopes.iter().any(|s| reads_safe_area(&s.window))
             {
                 for b in std::iter::once(&mut self.window).chain(self.scopes.iter_mut().map(|s| &mut s.window)) {
                     if let Some(b) = b.as_mut() {
-                        b.resolver.environment.safe_area = next;
+                        b.resolver.set_safe_area(next);
                     }
                 }
                 return false;
@@ -205,7 +220,7 @@ impl CssEngine {
         self.invalidate_resolvers();
     }
 
-    fn sheet_refs(&self) -> Vec<&StyleSheet> {
+    fn sheet_refs(&self) -> Vec<&B::Sheet> {
         self.sheets.iter().map(|s| &s.sheet).collect()
     }
 
@@ -268,7 +283,7 @@ impl CssEngine {
         }
     }
 
-    fn resolver(&self) -> Option<&StyleResolver> {
+    fn resolver(&self) -> Option<&B::Resolver> {
         self.window.as_ref().map(|b| &b.resolver)
     }
 
@@ -287,7 +302,7 @@ impl CssEngine {
             .any(|b| b.as_ref().is_some_and(|b| b.resolver.has_container_queries()))
     }
 
-    /// Resolve a node's `bake-css` style under `parent_css` (using style-sharing when possible),
+    /// Resolve a node's CSS style under `parent_css` (using style-sharing when possible),
     /// including any inline `style="..."` attribute declarations (`background`, `background-image`, `--*`, etc.).
     pub fn resolve_node(
         &self,
@@ -297,7 +312,7 @@ impl CssEngine {
         self.resolve_node_ex(node, parent_css, StyleContext::default())
     }
 
-    /// Resolve a node's `bake-css` style with the resolver for `cx`: the document's or a style
+    /// Resolve a node's CSS style with the resolver for `cx`: the document's or a style
     /// scope's, in the window's environment or the modal layer's. With no `parent_css` the node
     /// inherits from that resolver's root.
     pub fn resolve_node_ex(
@@ -308,16 +323,15 @@ impl CssEngine {
     ) -> Option<Arc<CssComputed>> {
         let (resolver, root_style) = self.pick(cx)?;
         let parent = parent_css.unwrap_or(root_style);
-        let handle = NodeCssHandle(node);
         let inline_attr = unsafe { (*node).get_attr("style") };
         if let Some(style_str) = inline_attr {
             if !style_str.trim().is_empty() {
                 let computed =
-                    resolver.resolve_style_attribute(&handle, style_str, Some(parent.as_ref()));
+                    resolver.resolve_node_style_attribute(node, style_str, Some(parent.as_ref()));
                 return Some(Arc::new(computed));
             }
         }
-        let (arc, _reads_parent) = resolver.resolve_shared(&handle, parent);
+        let (arc, _reads_parent) = resolver.resolve_node_shared(node, parent);
         Some(arc)
     }
 
@@ -347,12 +361,12 @@ impl CssEngine {
         self.with_resolver(|r| rgba_to_argb(r.canvas_background()))
     }
 
-    fn with_resolver<T>(&self, f: impl FnOnce(&StyleResolver) -> T) -> T {
+    fn with_resolver<T>(&self, f: impl FnOnce(&B::Resolver) -> T) -> T {
         match self.resolver() {
             Some(resolver) => f(resolver),
             None => {
                 let refs = self.sheet_refs();
-                f(&StyleResolver::new(&refs, self.env))
+                f(&B::build_resolver(&refs, self.env))
             }
         }
     }
@@ -420,8 +434,7 @@ impl CssEngine {
         if !resolver.has_pseudo_rules_for(pe) {
             return None;
         }
-        let handle = NodeCssHandle(node);
-        resolver.resolve_pseudo(&handle, pe, base_style).map(Arc::new)
+        resolver.resolve_pseudo(node, pe, base_style).map(Arc::new)
     }
 
     /// Resolve a pseudo-element's (e.g. `::backdrop`) background color ARGB for `node`.
@@ -429,10 +442,9 @@ impl CssEngine {
         if node.is_null() {
             return None;
         }
-        let handle = NodeCssHandle(node);
-        let resolve_with = |resolver: &StyleResolver| -> Option<u32> {
+        let resolve_with = |resolver: &B::Resolver| -> Option<u32> {
             let base_style = unsafe { (*node).css_computed.as_deref() }.unwrap_or_else(|| resolver.root_style());
-            let pseudo = resolver.resolve_pseudo(&handle, pe, base_style)?;
+            let pseudo = resolver.resolve_pseudo(node, pe, base_style)?;
             if let Some(bg) = pseudo.background_color {
                 Some(rgba_to_argb(bg))
             } else if pseudo.declared.contains_key("background-color") {
@@ -449,7 +461,7 @@ impl CssEngine {
             resolve_with(resolver)
         } else if cx.scope.is_none() && !self.sheets.is_empty() {
             let refs = self.sheet_refs();
-            let resolver = StyleResolver::new(&refs, self.env);
+            let resolver = B::build_resolver(&refs, self.env);
             resolve_with(&resolver)
         } else {
             None
@@ -463,7 +475,7 @@ mod tests {
 
     #[test]
     fn set_environment_and_safe_area_detect_meaningful_changes() {
-        let mut engine = CssEngine::new();
+        let mut engine = CssEngine::<DefaultCssBackend>::new();
         assert!(engine.set_environment(390.0, 844.0, false, 2.0));
         assert!(!engine.set_environment(390.2, 844.2, false, 2.005));
         assert!(engine.set_environment(390.0, 844.0, true, 2.0));

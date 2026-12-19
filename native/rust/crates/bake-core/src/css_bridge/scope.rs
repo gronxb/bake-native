@@ -10,8 +10,9 @@
 
 use std::sync::Arc;
 
-use bake_css::{ComputedStyle as CssComputed, MediaEnvironment, StyleResolver};
+use bake_css::{ComputedStyle as CssComputed, MediaEnvironment};
 
+use super::backend::{CssBackend, CssBackendResolver};
 use super::engine::{CssEngine, SheetEntry};
 use crate::node::Node;
 
@@ -27,32 +28,32 @@ pub struct StyleContext {
 }
 
 /// A resolver and the style of its document root, which a scope root inherits from.
-pub(super) struct Built {
-    pub(super) resolver: StyleResolver,
+pub(super) struct Built<B: CssBackend> {
+    pub(super) resolver: B::Resolver,
     pub(super) root: Arc<CssComputed>,
 }
 
-impl Built {
-    pub(super) fn new(sheets: &[SheetEntry], key: Option<&str>, env: MediaEnvironment) -> Self {
-        let refs: Vec<_> = sheets
+impl<B: CssBackend> Built<B> {
+    pub(super) fn new(sheets: &[SheetEntry<B>], key: Option<&str>, env: MediaEnvironment) -> Self {
+        let refs: Vec<&B::Sheet> = sheets
             .iter()
             .filter(|s| key.is_none() || s.key.as_deref() == key)
             .map(|s| &s.sheet)
             .collect();
-        let resolver = StyleResolver::new(&refs, env);
+        let resolver = B::build_resolver(&refs, env);
         let root = Arc::new(resolver.root_style().clone());
         Self { resolver, root }
     }
 }
 
 /// A registered scope and its resolvers, built on demand and dropped with the document's.
-pub(super) struct ScopeEntry {
+pub(super) struct ScopeEntry<B: CssBackend> {
     pub(super) key: String,
-    pub(super) window: Option<Built>,
-    pub(super) modal: Option<Built>,
+    pub(super) window: Option<Built<B>>,
+    pub(super) modal: Option<Built<B>>,
 }
 
-impl CssEngine {
+impl<B: CssBackend> CssEngine<B> {
     /// The scope for `key`, registered on first use. Registering changes no style by itself.
     pub fn style_scope(&mut self, key: &str) -> u16 {
         if let Some(at) = self.scope_index(key) {
@@ -90,7 +91,7 @@ impl CssEngine {
 
     /// The resolver for `cx` and the root style the top of its tree inherits from. The modal
     /// layer falls back to the window's resolver until its own is built.
-    pub(super) fn pick(&self, cx: StyleContext) -> Option<(&StyleResolver, &Arc<CssComputed>)> {
+    pub(super) fn pick(&self, cx: StyleContext) -> Option<(&B::Resolver, &Arc<CssComputed>)> {
         let (window, modal) = match cx.scope {
             Some(at) => {
                 let scope = self.scopes.get(at as usize)?;
