@@ -147,13 +147,15 @@ export default function App() {
       <Text className="mirror" testID="area-mirror">
         {'area: ' + area}
       </Text>
-      <Text className="mirror" testID="edits">
-        {'Edits' + edits}
-      </Text>
-      <Text className="mirror" testID="actions">
-        {'Blurs ' + blurs + ' sent ' + (sent || '-')}
-      </Text>
-      <Text className="mirror">{'Committed names: ' + (changes.join(', ') || 'none')}</Text>
+      <View className="actions">
+        <Text className="mirror" testID="edits">
+          {'Edits' + edits}
+        </Text>
+        <Text className="mirror" testID="actions">
+          {'Blurs ' + blurs + ' sent ' + (sent || '-')}
+        </Text>
+        <Text className="mirror">{'Committed names: ' + (changes.join(', ') || 'none')}</Text>
+      </View>
       <TextInput
         className="field"
         ref={traitsRef}
