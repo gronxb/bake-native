@@ -153,7 +153,7 @@ useEffect(() => {
 
 ## Draw SVG and measure views [#element-apis]
 
-Inline `<svg>` supports paths, shapes, gradients, clipping, masks, `<svg-text>` (so `<text>` remains the UI text primitive), and `currentColor`.
+Inline `<svg>` supports paths, shapes, gradients, clipping, masks, SVG `<text>` (`<svg-text>` rolling out with lowercase intrinsics), and `currentColor`.
 Avoid filters, patterns, markers and embedded `<image>` elements.
 
 Use `onLayout` on `<View>` to read layout coordinates (`x`, `y`, `width`, `height`) after layout commits.
