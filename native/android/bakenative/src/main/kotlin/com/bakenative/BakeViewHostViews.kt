@@ -17,6 +17,10 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
         view.scrollLimit = null
         view.setScrollDetailHandler(null)
     }
+    if (view is BakeText) {
+        view.directLine = null
+        view.measuredLines = null
+    }
     if (view is BakeTextInput) view.setFocusHandlers(null, null)
     if (view is BakeRecyclerList) {
         activeLists.remove(view)
@@ -40,7 +44,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
 internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
     viewsCreated++
     return when (viewKind) {
-        VIEW_KIND_TEXT -> BakeText(context)
+        VIEW_KIND_TEXT -> BakeText(context).also { it.measuredLines = measurer.lines }
         VIEW_KIND_SCROLL -> BakeScroll(context).apply {
             setScrollDetailHandler { xDp, yDp, heightDp ->
                 onDispatchHostEvent(

@@ -184,6 +184,7 @@ final class BakeFontFaceRegistry {
     let path = bundleDirectory?.standardizedFileURL.path
     if path == registeredBundlePath { return }
     registeredBundlePath = path
+    BakeTextLines.shared.clear()
     rulesByFamily.removeAll(keepingCapacity: true)
     ctFontCache.removeAll(keepingCapacity: true)
     glyphCoverageCache.removeAll(keepingCapacity: true)
@@ -645,13 +646,13 @@ final class BakeFontFaceRegistry {
         fallbackFont: fallbackFont,
         fontVariantNumeric: fontVariantNumeric
       ) else { return (0, 1, false) }
-      let attr = built.attributed as CFAttributedString
-      let advance = BakeTextMeasure.advance(CTLineCreateWithAttributedString(attr))
+      let shaped = BakeTextLines.shared.paragraph(built.attributed, scale: scale)
+      let advance = BakeTextMeasure.advance(shaped.line)
       let singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
       guard let limitW, Float(singleW) > limitW else { return (singleW, 1, false) }
       if limitW <= 0.5 { return (0, 1, false) }
       if lineBudget == 1 { return (CGFloat(limitW), 1, false) }
-      let ts = CTTypesetterCreateWithAttributedString(attr)
+      let ts = shaped.typesetter
       let total = (p as NSString).length
       var start = 0
       var count = 0

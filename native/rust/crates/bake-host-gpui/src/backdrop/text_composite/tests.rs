@@ -56,7 +56,7 @@ fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
     let sc = canvas.full_scissor();
     composite_text_with_bake_text(
         &mut canvas,
-        &MockMaskBackend,
+        &bake_text::TextCache::new(Arc::new(MockMaskBackend)),
         "Hi",
         &["system-ui".to_owned()],
         10.0,
@@ -151,14 +151,14 @@ fn bake_text_backend_backdrop_forwards_rtl_and_trims_trailing_spaces() {
         }
     }
 
-    let backend = RecordingRtlBackend {
+    let backend = Arc::new(RecordingRtlBackend {
         calls: Mutex::new(Vec::new()),
-    };
+    });
     let mut canvas = BackdropCanvas::new(0, 0, 64, 32, 0xFFFF_FFFF);
     let sc = canvas.full_scissor();
     composite_text_with_bake_text(
         &mut canvas,
-        &backend,
+        &bake_text::TextCache::new(backend.clone()),
         "שלום ",
         &["system-ui".to_owned()],
         10.0,
@@ -192,8 +192,7 @@ fn bake_text_backend_backdrop_forwards_rtl_and_trims_trailing_spaces() {
         vec![
             ("שלום ".to_owned(), true),
             ("שלום".to_owned(), true),
-            ("שלום".to_owned(), true),
         ],
-        "expected wrapping, alignment measure, and paint calls to forward rtl=true with trimmed align/paint slices",
+        "wrapping shapes the whole RTL line, alignment and paint share its trimmed slice",
     );
 }

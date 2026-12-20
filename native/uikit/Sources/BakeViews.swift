@@ -181,6 +181,7 @@ enum BakeFontRegistry {
   private static func invalidateCaches() {
     bakeFontCache.removeAll(keepingCapacity: true)
     bakeCTFontAttrsCache.removeAll(keepingCapacity: true)
+    BakeTextLines.shared.clear()
   }
 }
 

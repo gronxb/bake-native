@@ -297,6 +297,8 @@ enum BakeTextLayoutLogic {
     availWidth: CGFloat,
     primaryFont: CTFont,
     fullAttributed: NSAttributedString? = nil,
+    fullTypesetter: CTTypesetter? = nil,
+    shapedLine: (NSAttributedString) -> CTLine = { CTLineCreateWithAttributedString($0) },
     makeAttributed: (String) -> NSAttributedString
   ) -> (displayed: String, clampedPrefix: String?) {
     guard rawMaxLines > 0, ellipsis, !str.isEmpty, availWidth.isFinite, availWidth > 1 else {
@@ -308,12 +310,12 @@ enum BakeTextLayoutLogic {
     let attr = fullAttributed ?? makeAttributed(str)
     let snapTolerance: Double = 0.55
     if maxLines == 1 && !str.contains("\n") {
-      let fullLine = CTLineCreateWithAttributedString(attr)
+      let fullLine = shapedLine(attr)
       if CTLineGetTypographicBounds(fullLine, nil, nil, nil) <= Double(availWidth) + snapTolerance {
         return (str, nil)
       }
     }
-    let typesetter = CTTypesetterCreateWithAttributedString(attr)
+    let typesetter = fullTypesetter ?? CTTypesetterCreateWithAttributedString(attr)
     var lineStart = 0
     var lastStart = 0
     var lastEnd = 0
@@ -323,7 +325,7 @@ enum BakeTextLayoutLogic {
         let remLen = totalLen - lineStart
         let remStr = nsStr.substring(with: NSRange(location: lineStart, length: remLen))
         if !remStr.contains("\n") {
-          let remLine = CTLineCreateWithAttributedString(makeAttributed(remStr))
+          let remLine = shapedLine(makeAttributed(remStr))
           if CTLineGetTypographicBounds(remLine, nil, nil, nil) <= Double(availWidth) + snapTolerance {
             return (str, nil)
           }
@@ -355,7 +357,7 @@ enum BakeTextLayoutLogic {
       )
     let limit = Double(availWidth) + 0.01
     while !last.isEmpty {
-      let line = CTLineCreateWithAttributedString(makeAttributed(last))
+      let line = shapedLine(makeAttributed(last))
       let w = CTLineGetTypographicBounds(line, nil, nil, nil) + ellAdv
       if w <= limit { break }
       last.removeLast()

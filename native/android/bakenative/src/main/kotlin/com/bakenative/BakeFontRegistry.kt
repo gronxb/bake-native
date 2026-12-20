@@ -184,6 +184,7 @@ internal object BakeFontRegistry {
         manifestRules.clear()
         rulesByFamily.clear()
         typefaceCache.clear()
+        BakeTextLines.fontsChanged()
         for (r in rules) {
             manifestRules.add(r)
             rulesByFamily.getOrPut(r.familyLower) { ArrayList() }.add(r)

@@ -146,6 +146,10 @@ impl TextLayout {
     pub fn paragraph(&self) -> &Paragraph {
         &self.paragraph
     }
+    /// Raw advance of the shaped glyphs before tab expansion or line fitting.
+    pub fn glyph_advance(&self) -> f64 {
+        self.advances.iter().sum()
+    }
     /// Soft wrap opportunities (UTF-16 offsets where a line may start).
     pub fn break_opportunities(&self) -> &[usize] {
         &self.breaks().all
@@ -256,7 +260,7 @@ impl TextLayout {
     }
 
     /// Width of `start..end` as one piece of a line (tabs advance from `start`), nothing trimmed.
-    pub(crate) fn piece_width(&self, start: usize, end: usize) -> f64 {
+    pub fn piece_width(&self, start: usize, end: usize) -> f64 {
         self.range_width(start, end, end)
     }
 
@@ -528,11 +532,8 @@ impl TextLayout {
                 // the line's origin), so it is never drawn. The glyphs end the line's box; white
                 // space the line's `width` counts (preserved, `pre`) is on their left. Tab stops
                 // are not applied right to left (the line is one piece).
-                let mut end = line.end;
-                while end > line.start && (self.text[end - 1] == 0x0A || hangs(self.text[end - 1])) {
-                    end -= 1;
-                }
-                let visible = if end > line.start { self.piece_width(line.start, end) } else { 0.0 };
+                let end = self.trim_end(line.start, line.end, |c| c == 0x0A || hangs(c));
+                let visible = self.piece_width(line.start, end);
                 let x = line.x + (line.width - visible).max(0.0);
                 pieces.push(LineBox { end, x, width: visible, ..line });
                 continue;

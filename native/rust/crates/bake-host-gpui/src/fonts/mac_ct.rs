@@ -167,8 +167,28 @@ unsafe extern "C" {
     fn CTRunGetAttributes(run: CTRunRef) -> CFDictionaryRef;
 }
 
+// Font identities are stable for the lifetime of this registry. Point size (including
+// raster scale), requested variations and numeric features are resolved by font_for.
+#[derive(Hash, PartialEq, Eq)]
+struct LineKey {
+    runs: Vec<(String, CTFontRef)>,
+    spacing: u32,
+    rtl: bool,
+}
+
+struct OwnedLine(CTLineRef);
+
+impl Drop for OwnedLine {
+    fn drop(&mut self) {
+        unsafe { CFRelease(self.0) }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct CtFaceCache {
+    lines: HashMap<LineKey, OwnedLine>,
+    #[cfg(test)]
+    shape_count: usize,
     descriptors: HashMap<PathBuf, Option<CTFontDescriptorRef>>,
     fonts: HashMap<(PathBuf, u32, u32, u8), Option<CTFontRef>>,
     glyph_coverage: HashMap<(PathBuf, u32), bool>,

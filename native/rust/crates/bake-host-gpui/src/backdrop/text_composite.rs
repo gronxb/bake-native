@@ -497,7 +497,7 @@ pub(crate) fn composite_record_text(
             svg_cache,
             window,
         );
-        if let Some(backend) = bake_text::TextSystem::installed() {
+        if let Some(cache) = bake_text::TextSystem::installed_cache() {
             let mut families: Vec<String> = (**font_family).clone();
             if let Some(def) = default_font {
                 if !families.iter().any(|f| f.eq_ignore_ascii_case(def)) {
@@ -509,7 +509,7 @@ pub(crate) fn composite_record_text(
             }
             composite_text_with_bake_text(
                 canvas,
-                &*backend,
+                &cache,
                 text,
                 &families,
                 *font_size,
@@ -548,7 +548,7 @@ pub(crate) fn composite_record_text(
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn composite_text_with_bake_text(
     canvas: &mut BackdropCanvas,
-    backend: &dyn bake_text::TextBackend,
+    cache: &bake_text::TextCache,
     text: &str,
     families: &[String],
     font_size: f32,
@@ -593,11 +593,16 @@ fn composite_text_with_bake_text(
         font_synthesis_style,
         font_variant_numeric,
         letter_spacing: f64::from(letter_spacing),
-        color: bake_css::Rgba { r, g, b, a },
+        color: bake_css::Rgba::BLACK,
         scale: s,
         ..bake_text::TextStyle::default()
     };
-    let fm = backend.device_font_metrics(&style);
+    let fm = cache.backend().device_font_metrics(&style);
+    let mut measure_style = style.clone();
+    if !rtl {
+        measure_style.letter_spacing = 0.0;
+    }
+    let measure = |seg: &str| crate::fonts::line_advance(cache, seg, &measure_style, rtl);
     let asc_r = bake_text::round_device(fm.ascent.abs(), s) as f32;
     let desc_r = bake_text::round_device(fm.descent.abs(), s) as f32;
     let natural_lh = (asc_r + desc_r).max(1.0);
@@ -614,29 +619,7 @@ fn composite_text_with_bake_text(
         preserve_spaces,
         nowrap,
         word_break,
-        |seg| {
-            if rtl {
-                let u16s: Vec<u16> = seg.encode_utf16().collect();
-                if u16s.is_empty() {
-                    0.0
-                } else {
-                    backend
-                        .shape_directed(
-                            &u16s,
-                            &[bake_text::ShapeRun {
-                                range: 0..u16s.len(),
-                                style: &style,
-                            }],
-                            true,
-                        )
-                        .advances
-                        .iter()
-                        .sum::<f64>() as f32
-                }
-            } else {
-                bake_text::single_line_width(backend, seg, &style) as f32
-            }
-        },
+        measure,
     );
     let y_start = if center_y && wrapped.len() <= 1 {
         ((content_h - lh_f * (wrapped.len() as f32)) * 0.5).max(0.0)
@@ -661,25 +644,7 @@ fn composite_text_with_bake_text(
             full_line.as_ref()
         };
         let paint_str = crate::fonts::line_paint_slice(full_line.as_ref(), text_align, *has_ell, preserve_spaces, rtl);
-        let line_w = if align_str.is_empty() {
-            0.0
-        } else if rtl {
-            let align_u16: Vec<u16> = align_str.encode_utf16().collect();
-            backend
-                .shape_directed(
-                    &align_u16,
-                    &[bake_text::ShapeRun {
-                        range: 0..align_u16.len(),
-                        style: &style,
-                    }],
-                    true,
-                )
-                .advances
-                .iter()
-                .sum::<f64>() as f32
-        } else {
-            bake_text::single_line_width(backend, align_str, &style) as f32
-        };
+        let line_w = measure(align_str);
         let x_off = match text_align {
             1 => ((content_w - line_w) * 0.5).max(0.0),
             2 => (content_w - line_w).max(0.0),
@@ -688,20 +653,12 @@ fn composite_text_with_bake_text(
         let x_pos = content_x + x_off;
         let y_pos = content_y + y_start + lh_f * (idx as f32);
         let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
-        let utf16: Vec<u16> = paint_str.encode_utf16().collect();
-        if utf16.is_empty() {
+        if paint_str.is_empty() {
             continue;
         }
-        let shaped = backend.shape_directed(
-            &utf16,
-            &[bake_text::ShapeRun {
-                range: 0..utf16.len(),
-                style: &style,
-            }],
-            rtl,
-        );
-        if let Some(masks) = backend.glyph_mask(
-            &shaped.paragraph,
+        let shaped = crate::fonts::mask_block(cache, paint_str, &style, rtl, false);
+        if let Some(masks) = cache.backend().glyph_mask(
+            shaped.paragraph(),
             (f64::from(x_pos) * s, f64::from(target_baseline) * s),
             s,
             color_rgba,

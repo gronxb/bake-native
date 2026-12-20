@@ -187,6 +187,25 @@ impl TextBackend for Recording {
 }
 
 #[test]
+fn unchanged_measure_and_draw_share_the_shaped_paragraph() {
+    let _g = lock();
+    let backend = Arc::new(Recording::default());
+    let cache = TextCache::new(backend.clone());
+    let font = style(16.0, 400, Rgba::BLACK);
+    let get = || cache.get(vec![TextRun::new("AV office ", font.clone())], block_of(&font));
+    let measured = get();
+    let (_, h) = measured.measure(Some(240.0));
+    let layout = measured.layout();
+    assert_eq!(layout.glyph_advance(), layout.piece_width(0, layout.utf16().len()));
+    get().draw((0.0, 0.0, 240.0, h), PaintTarget(std::ptr::null_mut()));
+    assert_eq!(backend.shapes.load(SeqCst), 1);
+    assert_eq!(backend.drawn.lock().unwrap().len(), 1);
+    drop(measured);
+    cache.clear();
+    assert_eq!(backend.released.load(SeqCst), 1);
+}
+
+#[test]
 fn paint_change_reuses_layout_and_lines_and_draws_new_paint() {
     let _g = lock();
     let backend = Arc::new(Recording::default());

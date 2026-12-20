@@ -20,6 +20,15 @@ impl CtFaceCache {
             let f = self.font_for(face, point_size, weight, font_variant_numeric)?;
             resolved.push((s.as_str(), f));
         }
+        let key = (resolved.iter().map(|(s, _)| s.len()).sum::<usize>() <= 4096).then(|| LineKey {
+            runs: resolved.iter().map(|&(s, font)| (s.to_owned(), font)).collect(),
+            spacing: letter_spacing_px.to_bits(),
+            rtl,
+        });
+        // Both callers own (+1) their result and release it after reading the line.
+        if let Some(hit) = key.as_ref().and_then(|k| self.lines.get(k)) {
+            return Some(unsafe { CFRetain(hit.0) });
+        }
         unsafe {
             let astr = CFAttributedStringCreateMutable(std::ptr::null(), 0);
             if astr.is_null() {
@@ -87,7 +96,20 @@ impl CtFaceCache {
             }
             let line = CTLineCreateWithAttributedString(astr);
             CFRelease(astr);
-            if line.is_null() { None } else { Some(line) }
+            if line.is_null() {
+                return None;
+            }
+            #[cfg(test)]
+            {
+                self.shape_count += 1;
+            }
+            if let Some(key) = key {
+                if self.lines.len() >= 128 {
+                    self.lines.clear();
+                }
+                self.lines.insert(key, OwnedLine(CFRetain(line)));
+            }
+            Some(line)
         }
     }
 
@@ -301,4 +323,23 @@ impl CtFaceCache {
             })
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn text_measure_and_raster_share_the_same_core_text_line() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
+    let css = r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf");"#;
+    let faces = bake_text::FontFaceSet::from_manifest_css(&[css.into()], &dir);
+    let face = faces.match_family("Sample", 400.0, false, 100.0)[0];
+    let runs = vec![("AV office".to_owned(), face.clone())];
+    let mut cache = CtFaceCache::default();
+    let width = cache.measure_runs_width_directed(&runs, 16.0, 400, false, 0).unwrap();
+    let paint = |cache: &mut CtFaceCache, scale| {
+        cache.raster_runs(&runs, 16.0, 400, 0xff123456, CssFontSmoothing::Auto, scale, 0, 0.0, false, 0).unwrap()
+    };
+    assert_eq!(paint(&mut cache, 1.0).advance, width);
+    assert_eq!(cache.shape_count, 1);
+    paint(&mut cache, 2.0);
+    assert_eq!(cache.shape_count, 2);
 }

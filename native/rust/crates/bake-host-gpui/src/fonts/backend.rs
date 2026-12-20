@@ -39,7 +39,6 @@ fn bake_text_style(
     font_synthesis_style: bool,
     letter_spacing: f32,
     font_variant_numeric: u8,
-    color: bake_css::Rgba,
     scale: f64,
 ) -> bake_text::TextStyle {
     bake_text::TextStyle {
@@ -51,7 +50,6 @@ fn bake_text_style(
         font_synthesis_style,
         font_variant_numeric,
         letter_spacing: f64::from(letter_spacing),
-        color,
         scale: scale.max(1.0),
         ..bake_text::TextStyle::default()
     }
@@ -79,12 +77,6 @@ pub(crate) fn line_metrics_with_backend(
         true,
         0.0,
         0,
-        bake_css::Rgba {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 1.0,
-        },
         s,
     );
     let fm = backend.device_font_metrics(&style);
@@ -103,7 +95,7 @@ pub(crate) fn line_metrics_with_backend(
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn measure_line_width_with_backend(
-    backend: &dyn bake_text::TextBackend,
+    cache: &bake_text::TextCache,
     line: &str,
     families: &[String],
     default_font: Option<&str>,
@@ -114,7 +106,7 @@ pub(crate) fn measure_line_width_with_backend(
     scale: f64,
 ) -> f32 {
     measure_line_width_directed_with_backend(
-        backend,
+        cache,
         line,
         families,
         default_font,
@@ -132,7 +124,7 @@ pub(crate) fn measure_line_width_with_backend(
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn measure_line_width_directed_with_backend(
-    backend: &dyn bake_text::TextBackend,
+    cache: &bake_text::TextCache,
     line: &str,
     families: &[String],
     default_font: Option<&str>,
@@ -156,30 +148,47 @@ pub(crate) fn measure_line_width_directed_with_backend(
         true,
         0.0,
         font_variant_numeric,
-        bake_css::Rgba {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 1.0,
-        },
         scale,
     );
-    if !rtl {
-        return bake_text::single_line_width(backend, line, &style) as f32;
+    line_advance(cache, line, &style, rtl)
+}
+
+// A glyph mask receives its color separately. Use one neutral paint for both consumers,
+// retaining synthesis flags because DirectWrite selects the drawing face from them.
+pub(crate) fn mask_block(
+    cache: &bake_text::TextCache,
+    line: &str,
+    style: &bake_text::TextStyle,
+    rtl: bool,
+    has_ell: bool,
+) -> bake_text::TextBlock {
+    let block = bake_text::BlockStyle { text: style.clone(), rtl, ..Default::default() };
+    let mut runs = vec![bake_text::TextRun::new(line, style.clone())];
+    if has_ell {
+        let (ellipsis, _) = cache.ellipsis(style);
+        runs.push(bake_text::TextRun::new(ellipsis, bake_text::TextStyle {
+            ellipsis: true, letter_spacing: 0.0, ..style.clone()
+        }));
     }
-    let utf16: Vec<u16> = line.encode_utf16().collect();
-    if utf16.is_empty() {
+    cache.get(runs, block)
+}
+
+pub(crate) fn line_advance(
+    cache: &bake_text::TextCache,
+    line: &str,
+    style: &bake_text::TextStyle,
+    rtl: bool,
+) -> f32 {
+    if line.is_empty() {
         return 0.0;
     }
-    let shaped = backend.shape_directed(
-        &utf16,
-        &[bake_text::ShapeRun {
-            range: 0..utf16.len(),
-            style: &style,
-        }],
-        true,
-    );
-    shaped.advances.iter().sum::<f64>() as f32
+    let block = mask_block(cache, line, style, rtl, false);
+    let layout = block.layout();
+    if rtl {
+        layout.glyph_advance() as f32
+    } else {
+        layout.piece_width(0, layout.utf16().len()) as f32
+    }
 }
 
 /// Slice of a wrapped line passed to rasterization so trailing spaces stripped from alignment
@@ -204,7 +213,7 @@ pub(crate) fn line_paint_slice(
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn ellipsis_spec_with_backend(
-    backend: &dyn bake_text::TextBackend,
+    cache: &bake_text::TextCache,
     families: &[String],
     default_font: Option<&str>,
     font_size: f32,
@@ -222,15 +231,9 @@ pub(crate) fn ellipsis_spec_with_backend(
         true,
         0.0,
         0,
-        bake_css::Rgba {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 1.0,
-        },
         scale,
     );
-    let (s, w) = bake_text::ellipsis(backend, &style);
+    let (s, w) = cache.ellipsis(&style);
     (s, w as f32)
 }
 
@@ -240,7 +243,7 @@ pub(crate) fn ellipsis_spec_with_backend(
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn measure_wrapped_with_backend(
-    backend: &dyn bake_text::TextBackend,
+    cache: &bake_text::TextCache,
     text: &str,
     families: &[String],
     default_font: Option<&str>,
@@ -254,7 +257,7 @@ pub(crate) fn measure_wrapped_with_backend(
     scale: f64,
 ) -> (f32, f32) {
     let (_, _, line_h) = line_metrics_with_backend(
-        backend,
+        cache.backend().as_ref(),
         families,
         default_font,
         font_size,
@@ -281,7 +284,7 @@ pub(crate) fn measure_wrapped_with_backend(
         // `text_measure::measure` and `wrap_text_lines_styled`.
         if !clamp_w.is_finite()
             || measure_line_width_with_backend(
-                backend,
+                cache,
                 para,
                 families,
                 default_font,
@@ -297,7 +300,7 @@ pub(crate) fn measure_wrapped_with_backend(
         }
         let mut measure = |s: &str| -> f32 {
             measure_line_width_with_backend(
-                backend,
+                cache,
                 s,
                 families,
                 default_font,
@@ -316,7 +319,7 @@ pub(crate) fn measure_wrapped_with_backend(
     let mut max_line_w = 0.0f32;
     for l in &lines {
         let w = measure_line_width_with_backend(
-            backend,
+            cache,
             l,
             families,
             default_font,
@@ -360,7 +363,7 @@ pub(crate) fn measure_wrapped_with_backend(
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn raster_line_with_backend(
-    backend: &dyn bake_text::TextBackend,
+    cache: &bake_text::TextCache,
     line: &str,
     has_ell: bool,
     families: &[String],
@@ -406,48 +409,16 @@ pub(crate) fn raster_line_with_backend(
         font_synthesis_style,
         letter_spacing,
         font_variant_numeric,
-        mask_color,
         s,
     );
-    let mut utf16: Vec<u16> = line.encode_utf16().collect();
-    let base_len = utf16.len();
-    let ell_style = if has_ell {
-        let (ell_str, _) = bake_text::ellipsis(backend, &style);
-        utf16.extend(ell_str.encode_utf16());
-        Some(bake_text::TextStyle {
-            ellipsis: true,
-            letter_spacing: 0.0,
-            ..style.clone()
-        })
-    } else {
-        None
-    };
-    if utf16.is_empty() {
-        return None;
-    }
-    let fm = backend.device_font_metrics(&style);
+    let shaped = mask_block(cache, line, &style, rtl, has_ell);
+    let fm = shaped.layout().metrics();
     let asc = bake_text::round_device(fm.ascent.abs(), s) as f32;
     let desc = bake_text::round_device(fm.descent.abs(), s) as f32;
-    let mut shape_runs: Vec<bake_text::ShapeRun<'_>> = Vec::with_capacity(2);
-    if base_len > 0 {
-        shape_runs.push(bake_text::ShapeRun {
-            range: 0..base_len,
-            style: &style,
-        });
-    }
-    if let Some(ref es) = ell_style {
-        if utf16.len() > base_len {
-            shape_runs.push(bake_text::ShapeRun {
-                range: base_len..utf16.len(),
-                style: es,
-            });
-        }
-    }
-    let shaped = backend.shape_directed(&utf16, &shape_runs, rtl);
-    let advance: f32 = shaped.advances.iter().sum::<f64>() as f32;
+    let advance = shaped.layout().glyph_advance() as f32;
     let sub_x = f64::from(quarter_x.min(3)) * 0.25;
-    let masks = backend.glyph_mask(
-        &shaped.paragraph,
+    let masks = cache.backend().glyph_mask(
+        shaped.paragraph(),
         (sub_x, 0.0),
         s,
         [mask_color.r, mask_color.g, mask_color.b, mask_color.a],
