@@ -399,3 +399,72 @@ fn clicking_overflowing_child_inside_open_sheet_hits_child_instead_of_sibling_be
         .collect();
     assert_eq!(hits, ["sheet-over", "sheet-back"]);
 }
+
+#[test]
+fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
+    let mut host = BakeDesktopHost::new(320., 480., 1.);
+    host.load_stylesheet(
+        "bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; width: 100vw; height: 100vh }
+         .outside { position: absolute; inset: 0; z-index: -1 }
+         .inside { width: 50px; height: 50px }",
+    );
+    let js = format!(
+        r#"
+        function layer(level) {{
+            var m = __bn.create({modal});
+            __bn.attr(m, "data-bake-level", level);
+            __bn.insert(__bn.root(), m, null);
+            var outside = __bn.create({view});
+            __bn.className(outside, "outside");
+            __bn.handlers(outside, {press});
+            __bn.insert(m, outside, null);
+            var inside = __bn.create({view});
+            __bn.className(inside, "inside");
+            __bn.insert(m, inside, null);
+            __bn.showModal(m);
+            return outside;
+        }}
+        var a = layer("2"), b = layer("1");
+        globalThis.__bnDispatch = function(key, type) {{
+            if (type === "press") console.log(key === __bn.key(a) ? "outside A" : "outside B");
+            return 1;
+        }};
+        __bn.commit();
+        "#,
+        modal = Tag::Modal as u32, view = Tag::View as u32, press = HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "outside.js").expect("eval");
+    host.build_scene(320., 480., 1.);
+    let first = host.doc.overlays.top_modal().unwrap();
+    let calls = |host: &BakeDesktopHost| host.logs().iter()
+        .filter(|(_, s)| s.starts_with("outside ")).map(|(_, s)| s.clone()).collect::<Vec<_>>();
+    host.handle_pointer_down(80., 20.);
+    host.handle_pointer_up(80., 20.);
+    host.handle_click(80., 20.);
+    assert_eq!(calls(&host), ["outside A"]);
+    assert_eq!(host.doc.overlays.top_modal(), Some(first));
+
+    host.handle_pointer_down(80., 20.);
+    unsafe { host.doc.set_attr(first, "data-bake-level", Some("0")) };
+    host.commit_current();
+    assert_ne!(host.doc.overlays.top_modal(), Some(first));
+    host.handle_pointer_up(80., 20.);
+    host.handle_click(80., 20.);
+    assert_eq!(calls(&host), ["outside A"], "swapped blocker fired");
+
+    host.handle_pointer_down(80., 20.);
+    host.handle_pointer_move(120., 20., true);
+    host.handle_pointer_up(80., 20.);
+    host.handle_click(80., 20.);
+    assert_eq!(calls(&host), ["outside A"], "returning drag fired");
+
+    host.handle_pointer_down(49., 20.);
+    host.handle_pointer_up(51., 20.);
+    host.handle_click(51., 20.);
+    assert_eq!(calls(&host), ["outside A"], "inside to outside fired");
+    host.handle_pointer_down(80., 20.);
+    host.handle_pointer_up(80., 20.);
+    host.handle_click(80., 20.);
+    assert_eq!(calls(&host), ["outside A", "outside B"]);
+    assert_eq!(host.doc.overlays.entries.len(), 2);
+}

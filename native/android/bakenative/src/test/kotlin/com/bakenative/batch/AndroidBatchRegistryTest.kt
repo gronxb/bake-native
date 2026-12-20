@@ -111,6 +111,35 @@ class AndroidBatchRegistryTest {
     }
 
     @Test
+    fun fixedGeometryCannotRaiseAnOrdinaryBatchChildAboveTheLastPaintedSibling() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.setContentView(root)
+        val main = shadowOf(Looper.getMainLooper())
+        main.idle()
+        val batch = host.batchRegistry
+        val paint = DecodedVisual(resolved = true, opacity = 1f)
+        var pressed = 0L
+        batch.commit {
+            for (id in 2L..3L) {
+                batch.createView(id, HostNodeKind.View, 0)
+                batch.setFrame(id, 0f, 0f, 100f, 100f)
+                batch.setVisual(id, paint)
+                batch.insertChild(1, id, (id - 2).toInt())
+                host.resolveView(id)!!.setOnClickListener { pressed = id }
+            }
+        }
+        // A geometry-only update neither repaints nor changes the sibling order.
+        batch.commit { batch.setSticky(2, DecodedStickyConstraint(edgeMask = 16)) }
+        main.idle()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(100, 100, action, 10f, 10f, 0)
+            try { root.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        main.idle()
+        assertEquals(3L, pressed)
+    }
+
+    @Test
     fun flattenedDescendantInvalidatesTheRecordingParent() {
         var redraws = 0
         val owner = object : BakeView(root.context) {
