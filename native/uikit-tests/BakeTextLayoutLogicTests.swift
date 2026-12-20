@@ -132,6 +132,52 @@ final class BakeTextLayoutLogicTests: XCTestCase {
 
   #if canImport(UIKit)
   @MainActor
+  func testOverflowingSingleLinePaintsFromStartUnlessClipped() {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 36, height: 24))
+    var meta = bake_text_meta()
+    meta.font_size = 14
+    meta.weight = 500
+    meta.line_height = 24
+    meta.max_lines = 1
+    meta.text_align = 1
+    label.applyText("Controls", meta: meta)
+    label.clipsToBounds = false
+    let pad = label.computeTextOverflowPadding()
+    XCTAssertGreaterThan(pad.right, 0)
+    XCTAssertEqual(pad.left, 0)
+    label.clipsToBounds = true
+    XCTAssertEqual(label.computeTextOverflowPadding().left, 0)
+    XCTAssertEqual(label.computeTextOverflowPadding().right, 0)
+  }
+
+  @MainActor
+  func testSystemHeadingUsesChromiumBaselineAtDeviceScale() {
+    let font = UIFont.systemFont(ofSize: 22, weight: .bold) as CTFont
+    let m = BakeTextMeasure.metrics(font, scale: 3)
+    let line = BakeTextLayoutLogic.blinkFirstLineBaseline(
+      ascent: m.ascent, descent: m.descent, normalLineHeight: m.normalLineHeight,
+      metaLineHeight: 28, insetTop: 0, scale: 3
+    )
+    XCTAssertEqual(line.baselineY * 3, 67, accuracy: 0.001)
+  }
+
+  @MainActor
+  func testInstalledFamilyUsesTheSameMeasureForCanvasAndWrapping() throws {
+    let registry = BakeFontFaceRegistry()
+    func measure(_ width: Float, _ lines: Int) throws -> (Float, Float) {
+      try XCTUnwrap(registry.measureStyledText(
+        familiesCSV: "Helvetica Neue, Helvetica, Arial, sans-serif", text: "on my way",
+        fontSize: 15, weight: 400, italic: false, maxLines: lines, maxW: width, scale: 3,
+        defaultFamily: nil, fallbackFont: UIFont.systemFont(ofSize: 15) as CTFont
+      ))
+    }
+    let canvas = try measure(.infinity, 1)
+    let bubble = try measure(ceil(canvas.0), 0)
+    XCTAssertEqual(bubble.0, canvas.0)
+    XCTAssertEqual(bubble.1, canvas.1)
+  }
+
+  @MainActor
   func testClippingSuppressesGlyphAndUnderlineOverflowButKeepsShadows() {
     let label = BakeText(frame: CGRect(x: 0, y: 0, width: 160, height: 20))
     var meta = bake_text_meta()

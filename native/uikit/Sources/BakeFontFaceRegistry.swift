@@ -309,6 +309,10 @@ final class BakeFontFaceRegistry {
         if !sawDefault { return true }
       } else if let defLower, lower == defLower {
         sawDefault = true
+      } else if lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system" {
+        return false
+      } else if !sawDefault, Self.resolveInstalledPlatformFont(family: fam, size: 12) != nil {
+        return true
       }
     }
     return false

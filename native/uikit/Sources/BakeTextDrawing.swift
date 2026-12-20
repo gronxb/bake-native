@@ -28,7 +28,7 @@ extension BakeText {
         defaultFamily: BakeFontRegistry.defaultFamily,
         text: rawText
       )
-    let padding = BakeTextOverflowPadding.forShadows(
+    var padding = BakeTextOverflowPadding.forShadows(
       textShadows, clamped: clampedPrefix != nil, hasEffects: effectsOverlay != nil,
       requiresCoreText: hasCustomFace || needsCoreTextTypography
     )
@@ -51,8 +51,6 @@ extension BakeText {
     let isSingle: Bool
     if rawText.utf8.contains(0x0A) {
       isSingle = false
-    } else if lastMaxLines == 1 {
-      isSingle = true
     } else {
       var probeAttrs: [NSAttributedString.Key: Any] = [.font: activeCTFont]
       if meta.direction == 1 {
@@ -64,6 +62,15 @@ extension BakeText {
       let rawW = CGFloat(CTLineGetTypographicBounds(probeLine, nil, nil, nil))
       let hasTracking = abs(meta.letter_spacing) > 0.01
       let probeW = hasTracking ? max(0, rawW + CGFloat(CTLineGetGlyphCount(probeLine)) * CGFloat(meta.letter_spacing)) : rawW
+      // A non-wrapping line may paint into the padding and past the label's backing store.
+      if lastMaxLines == 1, !lastEllipsis, probeW > availW {
+        let excess = ceil(max(0, probeW - availW - (meta.direction == 1 ? contentInsets.left : contentInsets.right)))
+        padding = BakeTextOverflowPadding(
+          left: padding.left + (meta.direction == 1 ? excess : 0), top: padding.top,
+          right: padding.right + (meta.direction == 1 ? 0 : excess), bottom: padding.bottom,
+          forceOverlay: padding.forceOverlay
+        )
+      }
       isSingle = BakeTextLayoutLogic.isSingleLineFit(
         hasNewline: false,
         maxLines: lastMaxLines,
@@ -320,7 +327,7 @@ extension BakeText {
       )
       if fitsSingleLine {
         let lineX = BakeTextLayoutLogic.alignedLineX(
-          alignment: alignKind,
+          alignment: lastMaxLines == 1 && lineW > availW ? (meta.direction == 1 ? .right : .left) : alignKind,
           insetLeft: contentInsets.left,
           availWidth: availW,
           lineWidth: lineW
