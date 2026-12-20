@@ -156,6 +156,7 @@ internal fun BakeViewHost.setCustomPayloadImpl(view: View, customTypeId: Int, pa
             view.bundleDir = bundleDir
             view.applyVideoPayload(payload)
         }
+        is BakeText -> view.setInlineAccessibility(payload)
         is BakeTextInput -> view.applyPayload(payload)
         is BakeNativeCustomView -> view.applyCustomPayload(payload)
     }

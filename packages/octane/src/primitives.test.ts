@@ -592,6 +592,8 @@ for (const target of ['windows', 'web']) {
         root.render(ScrollView, { class: 'list', style });
         const host = commands.find((c) => c.op === 'create').props;
         assert.equal(host.style.flexShrink, style?.flexShrink);
+        assert.equal(host.style.boxSizing, undefined);
+        if (target === 'web') assert.equal(host['data-bn-view'], '');
       } finally {
         root.unmount();
       }

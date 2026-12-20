@@ -31,6 +31,7 @@ macro_rules! host_methods {
 host_methods! {
     common {
         resolve_view: "resolveView", "(J)Landroid/view/View;",
+        set_custom_payload: "setCustomPayload", "(Landroid/view/View;ILjava/lang/String;)V",
         present_canvas: "presentCanvas", "(Landroid/view/View;IILjava/nio/ByteBuffer;)V",
         set_backdrop_blur: "setBackdropBlur", "(Landroid/view/View;F)V",
         apply_effects_bitmap: "applyEffectsBitmap", "(Landroid/view/View;FFFFIILjava/nio/ByteBuffer;)V",

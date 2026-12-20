@@ -213,6 +213,34 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
 }
 
 #[test]
+fn canvas_only_commit_notifies_the_presenter() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let mut commits = Vec::<CommitStats>::new();
+    let env = JsiEnvC {
+        ctx: std::ptr::from_mut(&mut commits).cast(),
+        on_commit: Some(committed),
+        ..Default::default()
+    };
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 320., 480., 1.) };
+    eval(&rt, "var b = __bn, canvas = b.createCustom(6); b.insert(b.root(), canvas); b.commit();");
+    commits.clear();
+    unsafe {
+        use bake_core::{custom_view::CanvasFrame, node::{mark_dirty, DIRTY_CUSTOM}};
+        let canvas = *(&(*doc.root).children).last().unwrap();
+        (*canvas).custom.as_mut().unwrap().canvas = Some(CanvasFrame {
+            width: 1, height: 1, rgba: vec![255, 0, 0, 255],
+        }.into());
+        mark_dirty(canvas, DIRTY_CUSTOM);
+    }
+    eval(&rt, "b.commit();");
+    assert_eq!(commits.len(), 1, "a frame without layout must reach the presenter");
+    assert_eq!(commits[0].host_calls, 0);
+    assert_eq!(commits[0].layout_ms, 0.);
+    eval(&rt, "b.commit();");
+    assert_eq!(commits.len(), 1);
+}
+
+#[test]
 fn legacy_history() {
     let mut created = 0usize;
     let host = HostCallbacks {

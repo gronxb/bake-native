@@ -1,3 +1,4 @@
+import { cssScale } from '../../support/css-box.ts';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
@@ -44,7 +45,8 @@ test(
     // Send invite: above the keyboard, or brought up by a drag on the Dialog.
     const send = screen.getByRole('button', 'Send invite').first();
     if (mobile) {
-      const box = await reachAboveKeyboard(screen, send, top, { from: top - 120, to: top - 320 });
+      const unit = await cssScale(platform, device);
+      const box = await reachAboveKeyboard(screen, send, top, { from: top - 120 * unit, to: top - 320 * unit });
       expect(
         box.y + box.height,
         `Send invite is above the keyboard or a drag brings it there (top ${top})`,

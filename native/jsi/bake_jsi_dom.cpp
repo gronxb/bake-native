@@ -294,7 +294,9 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
           jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
         bake_commit_stats stats{};
         bool motion = doc.ops->commit_current(doc.ctx, &stats) != 0;
-        if (on_commit && (stats.host_calls > 0 || stats.layout_ms > 0.0 || motion)) {
+        // A canvas frame or inline accessibility change can require a host
+        // refresh without layout or a packed view mutation. Idle commits stay silent.
+        if (on_commit && (stats.nodes_visited || stats.host_calls || stats.layout_ms > 0.0 || motion)) {
           on_commit(env_ctx, stats);
         }
         jsi::Object out(rt);

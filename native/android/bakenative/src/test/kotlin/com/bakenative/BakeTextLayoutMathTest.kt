@@ -119,6 +119,12 @@ class BakeTextLayoutMathTest {
     }
 
     @Test
+    fun overflowingNoWrapLineStartsAtThePaddingEdge() {
+        assertEquals(20f, BakeTextLayoutMath.computeLineOrigin(20f, 140, 148f, 1, 0f, false, true), 0f)
+        assertEquals(24f, BakeTextLayoutMath.computeLineOrigin(20f, 148, 140f, 1, 0f, false, true), 0f)
+    }
+
+    @Test
     fun lineOriginDecorationAndRtlOffsetMath() {
         // Pre-API-35 shifts start left by half tracking, decorationStartX compensates back
         val originPre35 = BakeTextLayoutMath.computeLineOrigin(10f, 100, 40f, textAlign = 1, letterSpacingPx = 4f, adjustPreApi35Tracking = true)

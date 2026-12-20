@@ -235,15 +235,7 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
         // into the paragraph's coordinates, including changes to geometry alone.
         if n.kind == Tag::Text {
             let previous = s.paint.inline_accessibility.get(&key);
-            let mut json = String::new();
-            if !n.text_fragments().is_empty() {
-                let frame = n.applied.frame.unwrap_or_default();
-                if let Some(tree) = bake_core::a11y::build_a11y_snapshot(
-                    ptr, -frame.x - c.transform.tx, -frame.y - c.transform.ty, doc.input.focused,
-                ) && tree.children.iter().any(has_accessible_run) {
-                    tree.write_json(&mut json);
-                }
-            }
+            let json = bake_core::a11y::inline_accessibility(ptr, doc.input.focused);
             if previous.map(String::as_str).unwrap_or_default() != json {
                 host.set_custom(n.view, &bake_host::CustomPayload {
                     utf8_ptr: json.as_ptr(),
@@ -272,10 +264,4 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
     s.paint.boxes = boxes;
     s.paint.labels = labels;
     s.paint.inline_accessibility = inline_accessibility;
-}
-
-fn has_accessible_run(node: &bake_core::a11y::AxNodeSnapshot) -> bool {
-    use bake_core::a11y::AxRole;
-    !node.test_id.is_empty() || !matches!(node.role, AxRole::Text | AxRole::Generic)
-        || node.children.iter().any(has_accessible_run)
 }

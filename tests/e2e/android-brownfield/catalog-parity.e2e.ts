@@ -1,3 +1,4 @@
+import { androidScale, cssBox } from '../support/css-box.ts';
 import { expect } from 'e2e';
 import { PNG } from 'pngjs';
 import { test } from '../android/fixtures.ts';
@@ -10,10 +11,9 @@ async function displayMetrics(adb: any) {
   const sizeOut = await adb.shell('wm size');
   const densityOut = await adb.shell('wm density');
   const sizeMatch = sizeOut.match(/Override size:\s*(\d+)x(\d+)/) ?? sizeOut.match(/Physical size:\s*(\d+)x(\d+)/);
-  const densityMatch = densityOut.match(/Override density:\s*(\d+)/) ?? densityOut.match(/Physical density:\s*(\d+)/);
   const widthPx = sizeMatch ? Number(sizeMatch[1]) : 1080;
   const heightPx = sizeMatch ? Number(sizeMatch[2]) : 0;
-  const dpi = densityMatch ? Number(densityMatch[1]) : 420;
+  const dpi = androidScale(densityOut) * 160;
   return { widthPx, heightPx, dpi, densityScale: dpi / 160 };
 }
 
@@ -78,9 +78,10 @@ test.describe('android brownfield v2 catalog parity', () => {
         screen.getByText('Scaffold an app, mount a component, and the .tsrx essentials.', { exact: true }),
       ).toBeVisible();
 
-      const b1 = (await quickStart.boundingBox())!;
-      const b2 = (await coreApis.boundingBox())!;
-      const b3 = (await tsrxVsTsx.boundingBox())!;
+      const { densityScale: unit } = await displayMetrics(adb);
+      const b1 = cssBox((await quickStart.boundingBox())!, unit);
+      const b2 = cssBox((await coreApis.boundingBox())!, unit);
+      const b3 = cssBox((await tsrxVsTsx.boundingBox())!, unit);
       expect(b1.width).toBeGreaterThan(50);
       expect(b1.height).toBeGreaterThan(10);
       expect(b1.y).toBeLessThan(b2.y);
@@ -195,15 +196,7 @@ test.describe('android brownfield v2 catalog parity', () => {
       await expect(showcasePill).toBeVisible();
       const showcasePillBox = (await showcasePill.boundingBox())!;
       const showcasePng = PNG.sync.read(await adb.screencap());
-      // Adjust box scaling if locator reported dp instead of physical px
-      const pxScale = showcasePillBox.x < 400 && showcasePng.width > 700 ? densityScale : 1;
-      const physShowcaseBox = {
-        x: showcasePillBox.x * pxScale,
-        y: showcasePillBox.y * pxScale,
-        width: showcasePillBox.width * pxScale,
-        height: showcasePillBox.height * pxScale,
-      };
-      assertPillPixels(showcasePng, physShowcaseBox, densityScale);
+      assertPillPixels(showcasePng, showcasePillBox, densityScale);
       if (await hasScreenshotBaseline(adb, metrics)) {
         await expect(showcasePill).toHaveScreenshot('brownfield-showcase-pill.png', { maxDiffPixelRatio: 0.05 });
       }
@@ -214,14 +207,7 @@ test.describe('android brownfield v2 catalog parity', () => {
       await expect(coinPill).toBeVisible();
       const coinPillBox = (await coinPill.boundingBox())!;
       const coinPng = PNG.sync.read(await adb.screencap());
-      const coinScale = coinPillBox.x < 400 && coinPng.width > 700 ? densityScale : 1;
-      const physCoinBox = {
-        x: coinPillBox.x * coinScale,
-        y: coinPillBox.y * coinScale,
-        width: coinPillBox.width * coinScale,
-        height: coinPillBox.height * coinScale,
-      };
-      assertPillPixels(coinPng, physCoinBox, densityScale);
+      assertPillPixels(coinPng, coinPillBox, densityScale);
     },
   );
 });

@@ -1,3 +1,4 @@
+import { cssBox, cssScale } from '../../support/css-box.ts';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { isMobile } from '../../support/platform.ts';
@@ -34,15 +35,16 @@ for (const id of ['images', 'images-react'] as const) {
       expect(round.width, `the rounded photo is ${round.width} x ${round.height}`).toBeGreaterThan(round.height);
 
       if (id === 'images-react') {
+        const unit = await cssScale(platform, device);
         const scrollSvg = screen.getByRole('image', 'scroll svg');
         await expect(scrollSvg).toBeVisible();
-        const svgBox = (await scrollSvg.boundingBox())!;
+        const svgBox = cssBox((await scrollSvg.boundingBox())!, unit);
         expect(svgBox.width).toBeGreaterThan(20);
         expect(svgBox.height).toBeGreaterThan(15);
 
         const apng = screen.getByRole('image', 'animated apng');
         await expect(apng).toBeVisible();
-        const apngBox = (await apng.boundingBox())!;
+        const apngBox = cssBox((await apng.boundingBox())!, unit);
         expect(apngBox.width).toBeGreaterThan(20);
         expect(apngBox.height).toBeGreaterThan(20);
 
@@ -59,10 +61,10 @@ for (const id of ['images', 'images-react'] as const) {
         await expect(blockIcon).toBeVisible();
         await expect(inlineEnd).toBeVisible();
 
-        const startBox = (await inlineStart.boundingBox())!;
-        const flexIconBox = (await flexIcon.boundingBox())!;
-        const blockIconBox = (await blockIcon.boundingBox())!;
-        const endBox = (await inlineEnd.boundingBox())!;
+        const startBox = cssBox((await inlineStart.boundingBox())!, unit);
+        const flexIconBox = cssBox((await flexIcon.boundingBox())!, unit);
+        const blockIconBox = cssBox((await blockIcon.boundingBox())!, unit);
+        const endBox = cssBox((await inlineEnd.boundingBox())!, unit);
 
         expect(
           Math.abs(flexIconBox.y - startBox.y),
@@ -91,7 +93,7 @@ for (const id of ['images', 'images-react'] as const) {
         const badge = screen.getByTestId('inline-flex-badge');
         await scrollPageUntilVisible(screen, mobile, badge);
         await expect(badge).toBeVisible();
-        const badgeBox = (await badge.boundingBox())!;
+        const badgeBox = cssBox((await badge.boundingBox())!, unit);
         expect(
           badgeBox.width,
           `inline-flex icon+text badge in a 280px block container must shrink-to-fit, got ${JSON.stringify(badgeBox)}`,

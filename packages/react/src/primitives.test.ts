@@ -183,7 +183,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     'border-width:0',
     'box-sizing:border-box',
     'display:block',
-    'font-family:system-ui',
+    'font-family:var(--font-sans, system-ui)',
     'font-size:0.875rem',
     'white-space:pre-wrap',
   ]);

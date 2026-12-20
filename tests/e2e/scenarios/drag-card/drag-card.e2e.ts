@@ -1,3 +1,4 @@
+import { cssBox, cssScale } from '../../support/css-box.ts';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 
@@ -10,7 +11,7 @@ for (const scenario of ['drag-card', 'drag-card-react'] as const)
       await openScenario({ app, device, platform }, scenario);
       await expect(screen.getByText(/^Card 1/).first()).toBeVisible();
       await expect(screen.getByText('Drag the card').first()).toBeVisible();
-      const box = (await screen.getByTestId('top-card').first().boundingBox())!;
+      const box = cssBox((await screen.getByTestId('top-card').first().boundingBox())!, await cssScale(platform, device));
       expect(box.width).toBeGreaterThan(200);
       expect(box.height).toBeGreaterThan(250);
       await screen.getByText('Start over').first().tap();
@@ -29,7 +30,7 @@ for (const scenario of ['drag-card', 'drag-card-react'] as const)
       const target = screen.getByTestId('inline-kick-target').first();
       const trackBefore = (await track.boundingBox())!;
       const before = (await target.boundingBox())!;
-      expect(before.width).toBeGreaterThan(20);
+      expect(cssBox(before, await cssScale(platform, device)).width).toBeGreaterThan(20);
       const scale = before.width / 48;
       expect(Math.abs(before.x - trackBefore.x)).toBeLessThan(6 * scale);
 

@@ -34,6 +34,9 @@ internal class ImeInsetsGate {
     fun end(owner: Any? = animation, currentPx: Int? = null): Boolean {
         if (animation !== owner) return false
         animation = null
+        // A cancelled prepare can deliver onEnd before onStart. Its transient
+        // height is not a settled resize and must not synthesize a JS phase.
+        if (owner != null && !started && currentPx != null) return false
         val report = started || currentPx != settledPx
         settledPx = currentPx
         started = false

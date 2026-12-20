@@ -1,3 +1,4 @@
+import { cssBox, cssScale } from '../../support/css-box.ts';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
@@ -37,8 +38,9 @@ for (const react of [false, true]) {
       // The rows may sit under the keyboard: matched, not necessarily in view.
       await expect(screen.getByRole('button', 'Open checkout-api')).toHaveCount(1);
       await expect(screen.getByRole('button', 'Open media-resizer')).toHaveCount(0);
-      const box = await clear.boundingBox();
-      if (!box) throw new Error('The Clear button needs a box');
+      const raw = await clear.boundingBox();
+      if (!raw) throw new Error('The Clear button needs a box');
+      const box = cssBox(raw, await cssScale(platform, device));
       // The icon (12 px) and the label side by side: wider than the label alone, as tall as a line.
       expect(box.width).toBeGreaterThan(40);
       expect(box.height).toBeGreaterThan(12);

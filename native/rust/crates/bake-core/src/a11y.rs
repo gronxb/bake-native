@@ -2,7 +2,9 @@
 //! Maps DOM/RN nodes and ARIA/accessibility attributes onto a lightweight platform-neutral
 //! tree consumable by VoiceOver, TalkBack, UIA, GPUI accessibility, and `bake inspect a11y`.
 
+mod inline;
 mod json;
+pub use inline::inline_accessibility;
 pub(crate) mod name;
 mod role;
 mod snapshot;

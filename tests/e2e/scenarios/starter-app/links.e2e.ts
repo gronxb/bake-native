@@ -1,3 +1,4 @@
+import { cssBox, cssScale } from '../../support/css-box.ts';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { isMobile } from '../../support/platform.ts';
@@ -21,6 +22,7 @@ test(
   { tags: scenarioTags('starter-app') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'starter-app');
+    const unit = await cssScale(platform, device);
     const titles: Array<{ x: number; y: number; width: number; height: number; scrolledBefore: boolean }> = [];
     for (const [title, body] of CARDS) {
       if (platform === 'ios') {
@@ -30,7 +32,7 @@ test(
         const needsScroll = isMobile(platform) && !(await card.isVisible());
         if (needsScroll) await scrollPageUntilVisible(screen, true, card);
         await expect(card).toBeVisible();
-        const box = (await card.boundingBox())!;
+        const box = cssBox((await card.boundingBox())!, unit);
         expect(box.width, `${title} has a width`).toBeGreaterThan(50);
         expect(box.height, `${title} has a height`).toBeGreaterThan(10);
         titles.push({ ...box, scrolledBefore: needsScroll });
@@ -42,10 +44,10 @@ test(
       if (needsScroll) await scrollPageUntilVisible(screen, true, description);
       await expect(heading).toBeVisible();
       await expect(description).toBeVisible();
-      const box = (await heading.boundingBox())!;
+      const box = cssBox((await heading.boundingBox())!, unit);
       expect(box.width, `${title} has a width`).toBeGreaterThan(50);
       expect(box.height, `${title} has a height`).toBeGreaterThan(10);
-      const text = (await description.boundingBox())!;
+      const text = cssBox((await description.boundingBox())!, unit);
       expect(text.y, `${title}: the description starts under the title's top`).toBeGreaterThan(box.y);
       titles.push({ ...box, scrolledBefore: needsScroll });
     }

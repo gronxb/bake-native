@@ -14,6 +14,7 @@ use std::{
 
 #[derive(Default)]
 pub(crate) struct MediaCache {
+    inline: HashMap<usize, String>,
     images: HashMap<usize, (String, AppliedBgImageSpec)>,
     frames: HashMap<usize, Weak<CanvasFrame>>,
 }
@@ -23,6 +24,7 @@ impl MediaCache {
         *self = Self::default()
     }
     pub(crate) fn remove(&mut self, id: usize) {
+        self.inline.remove(&id);
         self.images.remove(&id);
         self.frames.remove(&id);
     }
@@ -30,6 +32,48 @@ impl MediaCache {
 
 pub(crate) unsafe fn sync(inst: &AndroidDirectInstance, env: &mut JNIEnv, n: &Node) {
     let id = n.view.addr();
+    if n.kind == bake_core::tags::Tag::Text {
+        let json = bake_core::a11y::inline_accessibility(n, inst.doc.input.focused);
+        if inst
+            .media
+            .borrow()
+            .inline
+            .get(&id)
+            .map_or("", String::as_str)
+            != json
+        {
+            let target = inst.view(env, n.view);
+            let target = env.auto_local(target);
+            if target.is_null() {
+                return;
+            }
+            let Ok(payload) = env.new_string(&json) else {
+                return;
+            };
+            let payload = env.auto_local(payload);
+            if env
+                .call_method_unchecked(
+                    inst.host_ref.as_obj(),
+                    METHODS.get().unwrap().set_custom_payload,
+                    ReturnType::Primitive(Primitive::Void),
+                    &[
+                        JValue::Object(&target).as_jni(),
+                        JValue::Int(0).as_jni(),
+                        JValue::Object(&payload).as_jni(),
+                    ],
+                )
+                .is_err()
+            {
+                return;
+            }
+            let mut cache = inst.media.borrow_mut();
+            if json.is_empty() {
+                cache.inline.remove(&id);
+            } else {
+                cache.inline.insert(id, json);
+            }
+        }
+    }
     let image = n.applied.background_image.as_ref();
     let frame = n.custom.as_ref().and_then(|c| c.canvas.as_ref());
     let (image_changed, frame_changed) = {

@@ -32,6 +32,21 @@ class BakeRootImeLogicTest {
     }
 
     @Test
+    fun cancelledPreparationDoesNotSettleAnIntermediateKeyboardHeight() {
+        val gate = ImeInsetsGate()
+        val cancelled = Any()
+        val actual = Any()
+        gate.prepare(cancelled)
+        assertFalse(gate.end(cancelled, 640))
+        assertFalse(gate.isAnimating)
+        gate.prepare(actual)
+        assertTrue(gate.start(actual, 640))
+        assertTrue(gate.end(actual, 640))
+        assertFalse(gate.reportsChange(0, 640))
+        assertTrue(gate.reportsChange(640, 720))
+    }
+
+    @Test
     fun imeInsetsGateSuppressesChangesWhileAnimating() {
         val gate = ImeInsetsGate()
         assertFalse(gate.isAnimating)

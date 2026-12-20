@@ -131,6 +131,47 @@ class OverlayInputTest {
     }
 
     @Test
+    fun modalDragRevealsControlsUnderTheKeyboardAndKeepsThePageStill() {
+        val modal = BakeModalView(activity)
+        val container = BakeModalDialogContainer(activity, android.view.View(activity), { modal }, root = root)
+        val field = BakeTextInput(activity)
+        modal.addView(field)
+        container.addView(modal)
+        val dialog = Dialog(activity)
+        dialog.setContentView(container)
+        dialog.show()
+        try {
+            root.modalState.dialog = dialog
+            root.modalState.container = container
+            shadowOf(Looper.getMainLooper()).idle()
+            dialog.window!!.decorView.layout(0, 0, 600, 1000)
+            container.layout(0, 0, 600, 1000)
+            modal.applyFrame(0, 0, 600, 1000)
+            field.layout(0, 80, 500, 150)
+            assertTrue(field.requestFocus())
+            root.imeBottomInsetPx = 400
+            assertTrue(container.isAttachedToWindow)
+            assertEquals(1000, container.rootView.height)
+            assertTrue(root.computeImeOverlapPx() >= 400)
+            fun touch(action: Int, y: Float) {
+                val e = MotionEvent.obtain(1L, 2L, action, 100f, y, 0)
+                try { container.dispatchTouchEvent(e) } finally { e.recycle() }
+            }
+            touch(MotionEvent.ACTION_DOWN, 480f)
+            touch(MotionEvent.ACTION_MOVE, 280f)
+            touch(MotionEvent.ACTION_UP, 280f)
+            assertEquals(200, container.scrollY)
+            root.updateImeKeyboardAvoidance(400)
+            assertEquals(200, container.scrollY)
+            assertEquals(0, root.pageScrollView.scrollY)
+            root.updateImeKeyboardAvoidance(0)
+            assertEquals(0, container.scrollY)
+        } finally {
+            dialog.dismiss()
+        }
+    }
+
+    @Test
     fun modalOnlyPansWhenTheFocusedFieldIsObscured() {
         val container = FrameLayout(activity)
         val field = BakeTextInput(activity)

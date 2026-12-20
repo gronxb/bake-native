@@ -212,15 +212,13 @@ export function ScrollView(props) @{
   const elRef = useRef(null);
   if (WEB) useWebLayout(elRef, props.onLayout);
   const dir = props.horizontal ? 'row' : 'column';
-  const scrollStyle = octaneStyle(
-    [{ flexGrow: 1, overflow: 'scroll', flexDirection: dir }, props.style],
-    WEB ? WEB_VIEW_DEFAULTS : undefined,
-  );
+  const scrollStyle = octaneStyle([{ flexGrow: 1, overflow: 'scroll', flexDirection: dir }, props.style]);
   const cls = props.class ?? props.className;
   const hasContentStyle = props.contentContainerStyle != null;
   @if (WEB) {
     <div
       ref={elRef}
+      data-bn-view=""
       class={cls}
       style={scrollStyle}
       id={props.nativeID}

@@ -324,6 +324,7 @@ private fun BakeText.lineOrigin(width: Int, advance: Float): Float =
         width = width,
         advance = advance,
         textAlign = textAlign,
+        noWrap = maxLines == 1 && textOverflow == 0,
         letterSpacingPx = lastLetterSpacingPx,
         adjustPreApi35Tracking = Build.VERSION.SDK_INT < 35,
     )

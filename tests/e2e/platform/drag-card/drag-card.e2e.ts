@@ -1,3 +1,4 @@
+import { cssBox, cssScale } from '../../support/css-box.ts';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { MACOS_NO_POINTER_GESTURE, only } from '../../support/platform.ts';
@@ -14,8 +15,9 @@ for (const scenario of ['drag-card', 'drag-card-react'] as const)
 
       const cardLoc = screen.getByTestId('top-card').first();
       const box = (await cardLoc.boundingBox())!;
-      expect(box.width).toBeGreaterThan(200);
-      expect(box.height).toBeGreaterThan(250);
+      const size = cssBox(box, await cssScale(platform, device));
+      expect(size.width).toBeGreaterThan(200);
+      expect(size.height).toBeGreaterThan(250);
 
       const cx = box.x + box.width * 0.5;
       const cy = box.y + box.height * 0.5;

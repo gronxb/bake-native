@@ -55,6 +55,9 @@ internal fun BakeViewHost.setA11yImpl(
     view.contentDescription = if (pane) null else config.contentDescription
 
     view.accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun getAccessibilityNodeProvider(host: View) =
+            (host as? BakeText)?.inlineProvider ?: super.getAccessibilityNodeProvider(host)
+
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host, info)
             if (pane) info.paneTitle = host.accessibilityPaneTitle

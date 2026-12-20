@@ -85,6 +85,10 @@ impl<H: NativeHostConfig> Doc<H> {
         // edges in cumulative document space (matching Chromium's `ToPixelSnappedRect` at `self.dpr`).
         let is_list_slot = !(*node).parent.is_null()
             && (*(*node).parent).effective_view_kind() == VIEW_KIND_LIST;
+        // The host reparents a modal into its own window. Its CSSOM frame stays
+        // parent-relative, but the host frame and scroll origin start at the window.
+        let window_modal = self.overlays.modal_viewport().is_some() && self.overlays.is_modal(node);
+        let snapped_origin = if window_modal { (0., 0.) } else { snapped_origin };
         let (my_frame, my_doc_origin, my_snapped_origin, emit_frame) = if (*node).is_root {
             let rf = Frame {
                 x: 0.0,
@@ -246,7 +250,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }
 
         // Compute scrollport-relative frame for sticky constraints & child traversal (RC-12)
-        let my_in_scroll = if (*node).is_root {
+        let my_in_scroll = if window_modal {
+            Frame { x: my_doc_origin.0, y: my_doc_origin.1, ..my_frame }
+        } else if (*node).is_root {
             Frame {
                 x: 0.0,
                 y: 0.0,
@@ -274,7 +280,9 @@ impl<H: NativeHostConfig> Doc<H> {
             let view = (*node).view;
             // Compute sticky/fixed constraint upfront. Clear obsolete constraints BEFORE `set_visual`
             // so native hosts drop sticky Z floors before resetting `translationZ`/`zPosition` to 0.
-            let sticky = if (*node).computed.position == POSITION_FIXED && has_fixed_cb_ancestor(node) {
+            let sticky = if window_modal
+                || ((*node).computed.position == POSITION_FIXED && has_fixed_cb_ancestor(node))
+            {
                 None
             } else {
                 let sticky_limit = if (*node).computed.position == POSITION_FIXED {

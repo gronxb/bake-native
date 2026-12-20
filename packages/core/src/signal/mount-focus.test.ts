@@ -2,6 +2,31 @@ import { expect, test } from 'vitest';
 import { createMockHost } from './mock-host.js';
 import { createSignalSession } from './signal-driver.js';
 
+test('a declarative modal enters the top layer only after its parent connects', () => {
+  const host = createMockHost();
+  const connected = [];
+  const session = createSignalSession({
+    ...host,
+    showModal(handle) {
+      connected.push(handle.parent?.parent === host.root());
+    },
+  });
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'View' },
+        { op: 'create', id: 2, type: 'bake-modal', props: { visible: true, open: true } },
+        { op: 'insert', id: 2, parent: 1 },
+        { op: 'insert', id: 1 },
+      ],
+    },
+    { dispatchEvent() {} },
+    (id) => ({ id }),
+  );
+  expect(connected).toEqual([true]);
+  session.dispose();
+});
+
 function harness() {
   const host = createMockHost();
   const focused = [];

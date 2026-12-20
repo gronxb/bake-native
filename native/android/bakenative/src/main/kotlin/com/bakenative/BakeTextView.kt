@@ -95,6 +95,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var measuredDirectW: Float = 0f
     internal var directMeasuredWidthPx: Int = -1
     internal var explicitA11yLabel: String? = null
+    internal var inlineProvider: InlineTextProvider? = null
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES

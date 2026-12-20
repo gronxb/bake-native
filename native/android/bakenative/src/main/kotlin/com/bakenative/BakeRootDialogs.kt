@@ -40,13 +40,18 @@ internal class BakeModalDialogContainer(
     private val backdrop: View,
     private val hoistedViewProvider: () -> View?,
     private val activePress: BakeActivePress? = null,
+    private val root: BakeNativeRootView? = null,
 ) : BakeView(context) {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (root?.panVisualViewport(ev, this) { super.dispatchTouchEvent(it) } == true) {
+            if (activePress?.owns(BakePressSurface.MODAL) == true) activePress.clear()
+            return true
+        }
         val press = activePress ?: return super.dispatchTouchEvent(ev)
         val dialog = hoistedViewProvider() ?: return super.dispatchTouchEvent(ev)
         // Use the pre-transform origin. Core applies the dialog transform in its hit test.
         return press.dispatchPress(
-            ev, BakePressSurface.MODAL, dialog.left.toFloat(), dialog.top.toFloat(), resources.displayMetrics.density,
+            ev, BakePressSurface.MODAL, dialog.left.toFloat(), (dialog.top - scrollY).toFloat(), resources.displayMetrics.density,
         ) { super.dispatchTouchEvent(ev) }
     }
 
@@ -207,6 +212,7 @@ private fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backdr
             backdrop = newBackdrop,
             hoistedViewProvider = { modalState.hoistedView },
             activePress = activePress,
+            root = this,
         ).apply {
             clipChildren = false
             clipToPadding = false
