@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { test, vi } from 'vitest';
+import { onTestFinished, test, vi } from 'vitest';
 import { SUPPORT } from '@bake-native/compiler';
 import { lowerViews } from '../../octane/compiler/lower-views.ts';
 import { builtInViews } from '../src/build-plugins.ts';
@@ -33,6 +35,9 @@ for (const target of ['ios', 'web']) {
     const css = cssSources(root, target === 'web').check.transform.handler;
     const sheet = join(root, 'src', 'theme.css');
     for (const tag of SUPPORT.elements.authoring) {
+      assert.throws(() => css(`${tag} {}`, sheet), {
+        message: `${sheet}:1: ${tag} is a primitive, use a class selector.`,
+      });
       const rule = `@media (width > 1px) { .page > :is(.other, ${tag}:hover) { color: red } }`;
       assert.throws(() => css(rule, sheet), /use a class selector/);
       assert.doesNotThrow(() => css(rule, join(root, 'node_modules/ui/styles.css')));
@@ -68,5 +73,24 @@ test('only app JSX references to imported primitives suggest their lowercase equ
     assert.match(warn.mock.calls[0][0], /prefer <view> to <Box>/);
   } finally {
     warn.mockRestore();
+  }
+});
+
+test('a symlinked app root recognizes resolved Vite module IDs for markup and CSS', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-linked-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, 'linked');
+  const real = mkdtempSync(join(dir, 'project-'));
+  symlinkSync(real, root, 'junction');
+  const app = join(real, 'App.tsrx');
+  const sheet = join(real, 'theme.css');
+  writeFileSync(app, source('<view><text>Home</text></view>'));
+  writeFileSync(sheet, 'view {}');
+  for (const target of ['ios', 'web']) {
+    const transform = builtInViews(target, lowerViews, { root }).transform.handler;
+    const result = transform(source('<view><text>Home</text></view>'), realpathSync(app));
+    assert.ok(result?.code.includes(target === 'web' ? '<span>Home</span>' : '<bake-text>Home</bake-text>'));
+    const css = cssSources(root, target === 'web').check.transform.handler;
+    assert.throws(() => css('view {}', realpathSync(sheet)), /use a class selector/);
   }
 });

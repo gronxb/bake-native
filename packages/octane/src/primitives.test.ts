@@ -11,7 +11,7 @@ import { compile } from 'octane/compiler';
 import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
 import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { lowerViews } from '../compiler/lower-views.ts';
-import { octaneRenderer } from './octane-renderer.js';
+import { createTestRoot } from '../test/host-commands.js';
 import { pressableChildren } from './pressable-children.js';
 import { StyleSheet, mapRole, octaneStyle, wrapNativeLayoutHandler, wrapPressHandler } from './style.js';
 import { Alert, AppState, Dimensions, Linking, PixelRatio, Platform, Share } from '@bake-native/core';
@@ -420,6 +420,20 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
 });
 
 const nativeTargets = ['ios', 'android', 'mac', 'windows'] as const;
+function compileNative(code: string, id: string) {
+  return compile(code, id, {
+    mode: 'client',
+    hmr: false,
+    renderer: {
+      id: 'native',
+      target: 'universal',
+      text: 'host',
+      module: 'bake:renderer',
+      capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
+    },
+  });
+}
+
 async function buildNativeTemplates(target: string, entries: string[]) {
   const output = await viteBuild({
     logLevel: 'silent',
@@ -431,17 +445,7 @@ async function buildNativeTemplates(target: string, entries: string[]) {
         name: 'compile-tsrx-native',
         transform(code, id) {
           if (!id.endsWith('.tsrx')) return null;
-          const compiled = compile(lowerViews(code, id, target)?.code ?? code, id, {
-            mode: 'client',
-            hmr: false,
-            renderer: {
-              id: 'native',
-              target: 'universal',
-              text: 'host',
-              module: 'bake:renderer',
-              capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
-            },
-          });
+          const compiled = compileNative(lowerViews(code, id, target)?.code ?? code, id);
           return { code: compiled.code, map: null };
         },
       },
@@ -549,6 +553,10 @@ const attrs = {
 
 // Compile both target branches against Octane's universal driver to inspect their host props and dispatch events.
 async function loadPrimitives(target: string, entry: string) {
+  return import(await primitiveModule(target, entry));
+}
+
+async function primitiveModule(target: string, entry: string) {
   const [chunk] = await buildNativeTemplates(target, [entry]);
   const linked = chunk.code
     .replace(/import ["']@bake-native\/core\/ui\.css["'];?/g, '')
@@ -560,27 +568,61 @@ async function loadPrimitives(target: string, entry: string) {
           : specifier;
       return keyword + ' ' + JSON.stringify(import.meta.resolve(id));
     });
-  return import('data:text/javascript,' + encodeURIComponent(linked));
+  return (
+    'data:text/javascript,' + encodeURIComponent(entry === 'list' ? linked + '\nexport { BakeList as List };' : linked)
+  );
 }
 
-function createTestRoot() {
-  const commands = [];
-  const root = octaneRenderer.createRoot(
-    {
-      id: 'native',
-      events: { classify: (type) => (/^on[A-Z]/.test(type) ? { type, priority: 'discrete' } : null) },
-      updates: { classify: () => 'update' },
-      getPublicInstance: (_, id) => ({ id }),
-      prepareBatch: (_, batch) => ({
-        apply: () => {
-          commands.push(...batch.commands);
-        },
-        abort() {},
-      }),
-    },
-    { scheduleMicrotask: queueMicrotask },
-  );
-  return { root, commands };
+for (const [name, tag, component, attrs] of [
+  ['static pressable', 'pressable', 'Pressable', 'class="action"'],
+  ['dynamic pressable', 'pressable', 'Pressable', 'class={props.cls} onPress={props.press}'],
+  ['pressable ref', 'pressable', 'Pressable', 'ref={props.ref}'],
+  ['pressable spread', 'pressable', 'Pressable', '{...props.rest}'],
+  ['list', 'list', 'List', 'data={["row"]} itemHeight={40} renderItem={({item}) => item}'],
+  ['svg with svg-text', 'svg', 'Svg', 'width="32"'],
+]) {
+  test(name + ' emits identical lowered source, Octane code and native host commands', async () => {
+    const file = '/app/src/App.tsrx';
+    const lower = (name: string) => {
+      const child = tag === 'svg' ? '<svg-text x="1">Title</svg-text>' : '';
+      const source = `export function App(props) @{ <${name} ${attrs}>${child}</${name}> }`;
+      return lowerViews(source, file, 'ios')!.code;
+    };
+    const a = lower(tag);
+    const b = lower(component);
+    assert.equal(a, b);
+    const code = compileNative(a, file).code;
+    const other = compileNative(b, file).code;
+    assert.equal(code, other);
+    const primitives = tag === 'svg' ? '' : await primitiveModule('ios', tag === 'list' ? 'list' : 'components');
+    // Each root allocates its own listener ID range. Isolate mounts to compare even those IDs verbatim.
+    function render(js: string) {
+      const linked = js
+        .replaceAll('bake:renderer', import.meta.resolve('octane/universal/native'))
+        .replaceAll('@bake-native/octane', primitives);
+      return execFileSync(process.execPath, ['--input-type=module'], {
+        cwd: here,
+        input: `
+          import assert from 'node:assert/strict';
+          import { serialize } from 'node:v8';
+          import { createTestRoot } from '../test/host-commands.js';
+          ${linked}
+          const { root, commands } = createTestRoot();
+          const ref = { current: null };
+          root.render(App, { cls: 'dynamic', press() {}, ref, rest: { class: 'spread' } });
+          assert.ok(commands.some(c => c.op === 'create'));
+          if (${attrs.startsWith('ref=')}) assert.ok(ref.current);
+          if (${name === 'dynamic pressable'}) {
+            root.render(App, { cls: 'updated', press() {} });
+            assert.ok(commands.some(c => c.op === 'update'));
+          }
+          process.stdout.write(serialize(commands));
+          root.unmount();
+        `,
+      });
+    }
+    assert.deepEqual(render(code), render(other));
+  });
 }
 
 for (const target of ['windows', 'web']) {

@@ -1,6 +1,6 @@
-import { isAppSource } from './app-source.ts';
+import { appSourcePath } from './app-source.ts';
 import { rmSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildWebBundle, createFindingLedger } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import { htmlSourceIssues, markSource, markupIssues, parseSync, refineLine, webIntl } from '@bake-native/compiler';
@@ -35,8 +35,8 @@ function sharedHtml(root: string, errors: BuildFinding[], templates: Map<string,
       order: 'pre',
       filter: { id: /\.(?:[jt]sx|tsrx)$/ },
       handler(code: string, id: string) {
-        if (!isAppSource(root, id)) return;
-        const file = relative(root, id).replaceAll('\\', '/');
+        const file = appSourcePath(root, id);
+        if (!file) return;
         if (file.endsWith('.tsrx')) templates.set(id, code);
         errors.push(...htmlSourceIssues(file, code, file.endsWith('.tsrx') ? intrinsic : undefined));
       },

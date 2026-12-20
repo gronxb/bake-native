@@ -1,4 +1,4 @@
-import { isAppSource } from './app-source.ts';
+import { appSourcePath } from './app-source.ts';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { vitePostcss } from '@bake-native/bundler-vite';
 import { basename, join, matchesGlob, normalize, relative, sep } from 'node:path';
@@ -401,7 +401,7 @@ export function builtInViews(
         if (!lowerViews) return null;
         const file = id.split('?')[0];
         if (!file.endsWith('.tsrx')) return null;
-        const app = opts && isAppSource(opts.root, file);
+        const app = opts && appSourcePath(opts.root, file);
         const lowered = lowerViews(
           code,
           file,
