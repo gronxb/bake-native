@@ -118,8 +118,11 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     'border-radius:0',
     'border:0 solid',
     'box-sizing:border-box',
+    'color:inherit',
     'display:flex',
     'flex-direction:column',
+    'font:inherit',
+    'margin:0',
     'padding:0',
     'text-align:start',
   ]);

@@ -91,7 +91,7 @@ internal fun computeBackdropCaptureBounds(
 /**
  * Draw-time suppression set used while [refreshBackdropBlur] snapshots [snapshotRoot].
  *
- * Skipping foreground views in `draw` / `drawChild` avoids mutating `View.visibility` during
+ * Skipping foreground views in `draw` / `dispatchDraw` avoids mutating `View.visibility` during
  * `dispatchDraw`, which would otherwise trigger synchronous `clearFocus()`, JS `blur` dispatch,
  * touch cancellation, or mid-traversal `DecorView` mutations.
  */
@@ -99,6 +99,17 @@ internal object BackdropCaptureSuppression {
     private var hidden: Set<View>? = null
 
     fun isHidden(view: View): Boolean = hidden?.contains(view) == true
+
+    // Let Android dispatch normally except where a foreground child (including a plain
+    // Android View) must be omitted. Stable Z sorting preserves index order for ties.
+    fun childrenForCapture(parent: ViewGroup): List<View>? {
+        val excluded = hidden ?: return null
+        if ((0 until parent.childCount).none { parent.getChildAt(it) in excluded }) return null
+        return (0 until parent.childCount).mapNotNull { index ->
+            val child = parent.getChildAt(index)
+            child.takeIf { it !in excluded && (it.visibility == View.VISIBLE || it.animation != null) }
+        }.sortedBy { it.z }
+    }
 
     fun <T> withHidden(views: Set<View>, block: () -> T): T {
         val prev = hidden

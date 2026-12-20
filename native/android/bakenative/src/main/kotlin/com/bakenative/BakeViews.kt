@@ -530,20 +530,19 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         // Core positions children directly via setFrame.
     }
 
-    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
-        !BackdropCaptureSuppression.isHidden(child) && super.drawChild(canvas, child, drawingTime)
-
     override fun dispatchDraw(canvas: Canvas) {
-        if (box.overflowClip && width > 0 && height > 0) {
-            val save = canvas.save()
-            val sx = scrollX.toFloat()
-            val sy = scrollY.toFloat()
-            box.clipChildren(canvas, sx, sy, width.toFloat(), height.toFloat())
+        if (BackdropCaptureSuppression.isHidden(this)) return
+        val clip = box.overflowClip && width > 0 && height > 0
+        val save = if (clip) canvas.save() else 0
+        if (clip) box.clipChildren(canvas, scrollX.toFloat(), scrollY.toFloat(), width.toFloat(), height.toFloat())
+        val children = BackdropCaptureSuppression.childrenForCapture(this)
+        if (children == null) {
             super.dispatchDraw(canvas)
-            canvas.restoreToCount(save)
         } else {
-            super.dispatchDraw(canvas)
+            val time = drawingTime
+            for (child in children) super.drawChild(canvas, child, time)
         }
+        if (clip) canvas.restoreToCount(save)
     }
 
     override fun onDraw(canvas: Canvas) {

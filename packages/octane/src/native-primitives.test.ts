@@ -70,6 +70,14 @@ test('alias lowering respects SVG children, existing controls, bindings and comp
   assert.equal(lowerViews(app('<div>{"<view />"}</div>'), file, 'ios'), null);
 });
 
+test('web Pressable inherits typography and resets button margins at zero specificity', () => {
+  const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8');
+  const rule = /:where\(\.bake-pressable\)\s*\{([^}]*)\}/.exec(css);
+  assert.ok(rule);
+  const declarations = rule[1].split(';').map((entry) => entry.trim());
+  for (const entry of ['font: inherit', 'color: inherit', 'margin: 0']) assert.ok(declarations.includes(entry), entry);
+});
+
 test('View UA CSS has only the shared three declarations and never overlays author signals', () => {
   const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8').replace(/\s+/g, ' ');
   assert.ok(css.includes(formatViewUaCss(':where([data-bn-view])')));
