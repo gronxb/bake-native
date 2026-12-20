@@ -31,7 +31,7 @@ const startupStages = [
     artifact: 'frame.baked',
     title: 'Bake the first screen',
     body: 'Save the view tree and CSS at build time.',
-    nodeTag: 'View · Text · Pressable',
+    nodeTag: 'view · text · pressable',
     state: 'build',
   },
   {
@@ -52,33 +52,27 @@ const startupStages = [
   },
 ] as const;
 
-const heroReactSource = `import { useState } from 'react';
-import { Pressable, Text, View } from '@bake-native/react';
-
-export function OrderBar() {
+const heroReactSource = `export function OrderBar() {
   const [n, setN] = useState(1);
   return (
-    <View className="flex items-center gap-3">
-      <Text>{n} × Pack · \${n * 24}</Text>
-      <Pressable onPress={() => setN(n + 1)}>
-        <Text>Add</Text>
-      </Pressable>
-    </View>
+    <view className="flex items-center gap-3">
+      <text>{n} × Pack · \${n * 24}</text>
+      <pressable onPress={() => setN(n + 1)}>
+        <text>Add</text>
+      </pressable>
+    </view>
   );
 }`;
 
-const heroOctaneSource = `import { useState } from 'octane';
-import { Pressable, Text, View } from '@bake-native/octane';
-
-export function OrderBar() @{
+const heroOctaneSource = `export function OrderBar() @{
   const [n, setN] = useState(1);
 
-  <View class="flex items-center gap-3">
-    <Text>{n + ' × Pack · $' + n * 24}</Text>
-    <Pressable onPress={() => setN(n + 1)}>
-      <Text>Add</Text>
-    </Pressable>
-  </View>
+  <view class="flex items-center gap-3">
+    <text>{n + ' × Pack · $' + n * 24}</text>
+    <pressable onPress={() => setN(n + 1)}>
+      <text>Add</text>
+    </pressable>
+  </view>
 }`;
 
 const uikitMountSource = `import BakeNativeKit
@@ -149,8 +143,7 @@ npx bake add acme/haptics@1.0.0`;
 const registryConfigLineSource = `// bake.config.ts
 registries: { acme: 'https://modules.example.com/r' }`;
 
-const scanCheckoutSource = `import { Pressable, Text, View } from '@bake-native/react';
-import { Haptics } from '../native/haptics/Haptics.native'; // [!code ++]
+const scanCheckoutSource = `import { Haptics } from '../native/haptics/Haptics.native'; // [!code ++]
 import { BarcodeScanner } from '../native/views/generated/BarcodeScanner'; // [!code ++]
 
 export function ScanCheckout({ onCode }: { onCode: (v: string) => void }) {
@@ -159,16 +152,16 @@ export function ScanCheckout({ onCode }: { onCode: (v: string) => void }) {
     onCode(code);
   }
   return (
-    <View className="grid gap-3">
+    <view className="grid gap-3">
       <BarcodeScanner // [!code ++]
         className="aspect-video rounded-xl"
         active
         onScan={(e) => handleScan(e.value)}
       />
-      <Pressable onPress={() => Haptics.impact('light')}> {/* [!code ++] */}
-        <Text>Tap feedback</Text>
-      </Pressable>
-    </View>
+      <pressable onPress={() => Haptics.impact('light')}> {/* [!code ++] */}
+        <text>Tap feedback</text>
+      </pressable>
+    </view>
   );
 }`;
 
