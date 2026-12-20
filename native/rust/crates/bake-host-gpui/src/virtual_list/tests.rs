@@ -184,3 +184,18 @@ fn prepend_shifts_heights_and_scroll_to_index_uses_measured_offsets() {
     assert_eq!(inv.row_height(2), 100.0);
     assert_eq!(inv.scroll_offset, 100.0);
 }
+
+#[test]
+fn recycled_slot_keeps_row_and_content_offset_on_the_scroll_axis() {
+    for horizontal in [false, true] {
+        let mut list = GpuiVirtualListState::new(100, 10., horizontal, 8);
+        let len = list.viewport_len(30., 40.);
+        assert_eq!(len, if horizontal { 30. } else { 40. });
+        list.scroll_to(105., len);
+        let slot = list.row_to_slot[&10];
+        let content = if horizontal { (100., 0.) } else { (0., 100.) };
+        assert_eq!(list.slot_placement(slot, len), Some((10, content)));
+        assert_eq!(list.scroll_xy(), if horizontal { (105., 0.) } else { (0., 105.) });
+        assert_eq!(list.slot_placement(8, len), None);
+    }
+}

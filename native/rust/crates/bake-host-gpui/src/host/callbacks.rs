@@ -13,7 +13,7 @@ use bake_jsi::{BakeJsiValueRaw, JsiValue};
 
 use crate::dev_client::{HostFrame, console_level_name};
 
-use super::handle::{DesktopModuleResult, PendingTimer, SharedHostState};
+use super::handle::{DesktopModuleResult, SharedHostState};
 
 pub(super) unsafe extern "C" fn gpui_schedule_timeout(
     ctx: *mut c_void,
@@ -22,28 +22,23 @@ pub(super) unsafe extern "C" fn gpui_schedule_timeout(
     repeat: u8,
 ) {
     let st = &mut *(ctx as *mut SharedHostState);
-    let now = st.now_ms();
-    st.timers.push(PendingTimer {
-        id,
-        fire_at_ms: now + delay_ms.max(0.0),
-        delay_ms: delay_ms.max(0.0),
-        repeat: repeat != 0,
-    });
+    let delay = delay_ms.max(0.);
+    st.timers.schedule(id, st.now_ms() + delay, (repeat != 0).then_some(delay));
 }
 
 pub(super) unsafe extern "C" fn gpui_cancel_timeout(ctx: *mut c_void, id: u32) {
     let st = &mut *(ctx as *mut SharedHostState);
-    st.timers.retain(|t| t.id != id);
+    st.timers.cancel(id);
 }
 
 pub(super) unsafe extern "C" fn gpui_request_raf(ctx: *mut c_void, id: u32) {
     let st = &mut *(ctx as *mut SharedHostState);
-    st.rafs.push(id);
+    st.timers.request_frame(id);
 }
 
 pub(super) unsafe extern "C" fn gpui_cancel_raf(ctx: *mut c_void, id: u32) {
     let st = &mut *(ctx as *mut SharedHostState);
-    st.rafs.retain(|&x| x != id);
+    st.timers.cancel_frame(id);
 }
 
 pub(super) unsafe extern "C" fn gpui_now_ms(ctx: *mut c_void) -> f64 {

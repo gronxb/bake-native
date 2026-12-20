@@ -7,19 +7,8 @@ use gpui::{Bounds, Corners, FontWeight, GlyphId, Hsla, PathBuilder, Pixels, Poin
 
 #[inline]
 pub fn preblend_argb_over_backdrop(fg_argb: u32, backdrop_argb: u32, group_opacity: f32) -> u32 {
-    let p = group_opacity.clamp(0.0, 1.0);
-    let q = 1.0 - p;
-    let a = (fg_argb >> 24) & 0xFF;
-    let fr = ((fg_argb >> 16) & 0xFF) as f32;
-    let fg = ((fg_argb >> 8) & 0xFF) as f32;
-    let fb = (fg_argb & 0xFF) as f32;
-    let br = ((backdrop_argb >> 16) & 0xFF) as f32;
-    let bg = ((backdrop_argb >> 8) & 0xFF) as f32;
-    let bb = (backdrop_argb & 0xFF) as f32;
-    let r = (p * fr + q * br).round().clamp(0.0, 255.0) as u32;
-    let g = (p * fg + q * bg).round().clamp(0.0, 255.0) as u32;
-    let b = (p * fb + q * bb).round().clamp(0.0, 255.0) as u32;
-    (a << 24) | (r << 16) | (g << 8) | b
+    (fg_argb & 0xff00_0000)
+        | crate::scene::blend_rgb(fg_argb, backdrop_argb, group_opacity.clamp(0., 1.))
 }
 
 #[inline]
@@ -88,13 +77,9 @@ pub(super) fn inset_bounds(b: Bounds<Pixels>, insets: [f32; 4]) -> Bounds<Pixels
 }
 
 pub(super) fn inset_corners(c: Corners<Pixels>, insets: [f32; 4]) -> Corners<Pixels> {
-    let [t, r, b, l] = insets.map(|v| v.max(0.0));
-    Corners {
-        top_left: px((f32::from(c.top_left) - t.max(l)).max(0.0)),
-        top_right: px((f32::from(c.top_right) - t.max(r)).max(0.0)),
-        bottom_right: px((f32::from(c.bottom_right) - b.max(r)).max(0.0)),
-        bottom_left: px((f32::from(c.bottom_left) - b.max(l)).max(0.0)),
-    }
+    let radii = [c.top_left, c.top_right, c.bottom_right, c.bottom_left].map(f32::from);
+    let [top_left, top_right, bottom_right, bottom_left] = crate::radii::inset_radii(radii, insets).map(px);
+    Corners { top_left, top_right, bottom_right, bottom_left }
 }
 
 pub(crate) fn compute_object_fit_box(

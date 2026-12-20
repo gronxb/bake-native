@@ -29,7 +29,7 @@ impl<'a> SceneTree<'a> {
         Some(ListGeometry {
             config: view.list_config?,
             state,
-            viewport_len: if state.horizontal { view.frame.w } else { view.frame.h },
+            viewport_len: state.viewport_len(view.frame.w, view.frame.h),
             content_size: state.content_extent(view.frame.w, view.frame.h),
         })
     }
@@ -96,6 +96,12 @@ pub(super) struct Placement {
     pub world_opacity: f32,
     pub transform: GpuiTransform,
     shift: (f32, f32),
+}
+
+impl Placement {
+    pub(super) fn clipped_to(&self, bounds: Bounds) -> Bounds {
+        self.clip.map_or(bounds, |clip| super::geometry::intersect(clip, bounds))
+    }
 }
 
 impl PaintContext {

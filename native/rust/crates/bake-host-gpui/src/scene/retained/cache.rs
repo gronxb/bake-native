@@ -7,7 +7,6 @@ use super::{
     Bounds, GpuiNativeHost, GpuiRetainedView, GpuiViewId, Matrix, PaintContext, SceneNode,
     SceneTree,
 };
-use crate::scene::geometry::intersect;
 use bake_host::HostNodeKind;
 
 #[derive(Default)]
@@ -114,16 +113,12 @@ impl Buffer {
             if let Some(parent) = parent {
                 let container = host.view(self.nodes[parent].id).unwrap();
                 if let (Some(_), Some(list)) = (container.list_config, container.list.as_deref()) {
-                    let len = if list.horizontal {
-                        container.frame.w
-                    } else {
-                        container.frame.h
-                    };
-                    let Some(pos) = list.slot_content_offset(slot, len) else {
+                    let len = list.viewport_len(container.frame.w, container.frame.h);
+                    let Some((bound, pos)) = list.slot_placement(slot, len) else {
                         continue;
                     };
                     (frame.x, frame.y) = pos;
-                    row = list.slot_to_row[slot];
+                    row = Some(bound);
                 }
             }
             let i = self.nodes.len();
@@ -225,7 +220,7 @@ impl Buffer {
         let p = context.place(view, frame, None);
         let scrollport = matches!(view.kind, HostNodeKind::ScrollView | HostNodeKind::List);
         let content_clip = if scrollport || view.visual.overflow_clip {
-            Some(p.clip.map_or(p.bounds, |c| intersect(c, p.bounds)))
+            Some(p.clipped_to(p.bounds))
         } else {
             p.clip
         };

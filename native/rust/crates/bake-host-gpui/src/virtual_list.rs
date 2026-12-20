@@ -39,6 +39,12 @@ pub struct GpuiListConfig {
     pub inverted: bool,
 }
 
+impl From<bake_host::ListConfig> for GpuiListConfig {
+    fn from(cfg: bake_host::ListConfig) -> Self {
+        Self::from_node_fields(cfg.item_count as usize, cfg.item_height, cfg.horizontal != 0, cfg.flags)
+    }
+}
+
 impl GpuiListConfig {
     pub fn from_node_fields(count: usize, item_height: f32, horizontal: bool, flags: u32) -> Self {
         Self {
@@ -460,16 +466,24 @@ impl GpuiVirtualListState {
         events
     }
 
+    pub(crate) fn viewport_len(&self, w: f32, h: f32) -> f32 {
+        if self.horizontal { w } else { h }
+    }
+
+    pub(crate) fn scroll_xy(&self) -> (f32, f32) {
+        if self.horizontal { (self.scroll_offset, 0.) } else { (0., self.scroll_offset) }
+    }
+
     /// Content-space origin `(x, y)` (before subtracting `scroll_offset`) for a bound slot.
     /// Reported directly to `bake-core` via `set_list_slot_layout`.
     pub fn slot_content_offset(&self, slot_index: usize, viewport_len: f32) -> Option<(f32, f32)> {
-        let row = *self.slot_to_row.get(slot_index)?.as_ref()?;
+        self.slot_placement(slot_index, viewport_len).map(|(_, offset)| offset)
+    }
+
+    pub(crate) fn slot_placement(&self, slot: usize, viewport_len: f32) -> Option<(usize, (f32, f32))> {
+        let row = self.slot_to_row.get(slot).copied().flatten()?;
         let pos = self.row_content_offset(row, viewport_len);
-        if self.horizontal {
-            Some((pos, 0.0))
-        } else {
-            Some((0.0, pos))
-        }
+        Some((row, if self.horizontal { (pos, 0.) } else { (0., pos) }))
     }
 
     /// Visual offset (relative to the list viewport origin) for a bound slot.

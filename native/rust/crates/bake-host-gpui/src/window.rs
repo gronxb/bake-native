@@ -58,8 +58,8 @@ impl TickA11ySyncTracker {
         }
     }
 
-    fn should_sync_now(&mut self, rendered_recently: bool) -> bool {
-        if self.pending && !rendered_recently {
+    fn should_sync_now(&mut self, wait_for_frame: bool) -> bool {
+        if self.pending && !wait_for_frame {
             self.pending = false;
             true
         } else {
@@ -212,10 +212,13 @@ impl BakeGpuiView {
                         let visual_dirty = h.take_visual_dirty();
                         was_animating = motion_remaining > 0;
                         let host_changed = cmds > 0 || fired > 0 || ticked_motion || font_scale_changed;
-                        a11y_sync_tracker.note_host_change(host_changed);
+                        a11y_sync_tracker.note_host_change(host_changed || visual_dirty);
+                        // An idle visible window may not have drawn for seconds.
+                        // Only occlusion permits publishing ahead of a Mac frame.
+                        let wait_for_frame = view.a11y_bridge.is_some() && h.window_visible();
                         let a11y_sync = if (view.a11y_bridge.is_some()
                             || view.win_a11y_bridge.is_some())
-                            && a11y_sync_tracker.should_sync_now(rendered_recently)
+                            && a11y_sync_tracker.should_sync_now(rendered_recently || wait_for_frame)
                         {
                             let page_top = if view.show_titlebar {
                                 TITLEBAR_HEIGHT
@@ -260,14 +263,17 @@ impl BakeGpuiView {
                     };
                     if let Some((tree, announcements)) = a11y_sync {
                         if let Some(bridge) = view.a11y_bridge.as_mut() {
-                            bridge.sync(tree.clone(), &announcements);
-                        }
-                        if let Some(bridge) = view.win_a11y_bridge.as_mut() {
+                            bridge.sync(tree, &announcements);
+                        } else if let Some(bridge) = view.win_a11y_bridge.as_mut() {
                             bridge.sync(tree, &announcements);
                         }
                     }
                     if should_notify {
                         cx.notify();
+                        #[cfg(target_os = "macos")]
+                        if let Some(bridge) = &view.a11y_bridge {
+                            bridge.request_display();
+                        }
                     }
                     delay
                 }) {
@@ -461,11 +467,20 @@ impl Render for BakeGpuiView {
             )
         };
         if let Some((tree, announcements)) = a11y_sync {
-            if let Some(bridge) = self.a11y_bridge.as_mut() {
-                bridge.sync(tree.clone(), &announcements);
-            }
             if let Some(bridge) = self.win_a11y_bridge.as_mut() {
                 bridge.sync(tree, &announcements);
+            } else {
+                #[cfg(target_os = "macos")]
+                if let Some(bridge) = &mut self.a11y_bridge {
+                    // GPUI drains deferred effects after drawing and submitting
+                    // the frame, even when there is no following display tick.
+                    bridge.stage(tree, announcements);
+                    cx.defer_in(window, |view, _, _| {
+                        if let Some(bridge) = &mut view.a11y_bridge {
+                            bridge.publish_frame();
+                        }
+                    });
+                }
             }
         }
         if should_quit {

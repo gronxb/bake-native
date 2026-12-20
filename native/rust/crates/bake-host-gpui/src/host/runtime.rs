@@ -147,8 +147,7 @@ impl BakeDesktopHost {
             module.cancel_subscriptions(&st.host_handle);
         }
         st.sockets.clear();
-        st.timers.clear();
-        st.rafs.clear();
+        st.timers = Default::default();
         st.last_commit = CommitStats::default();
         st.prefetch.cancel_all();
         for cancels in [&st.fetch_cancels, &st.stream_cancels] {

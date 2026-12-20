@@ -26,7 +26,6 @@ pub use geometry::{
 #[cfg(test)]
 pub(crate) use box_paint::border_insets_for_padding_box;
 use box_paint::paint_with_opacity;
-use crate::radii::clamp_css_radii;
 pub(crate) use geometry::{argb_to_hsla, font_weight_for_gpui_family, snapped_box};
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use geometry::raw_glyph_id;
@@ -117,18 +116,11 @@ fn paint_record(
 ) {
     let general_xform = rec.has_general_transform();
     let aabb = rec.world_aabb();
-    let bounds = if general_xform {
-        Bounds {
-            origin: point(origin.x + px(aabb.x), origin.y + px(aabb.y)),
-            size: size(px(aabb.w.max(0.0)), px(aabb.h.max(0.0))),
-        }
-    } else {
-        Bounds {
-            origin: point(origin.x + px(rec.bounds.x), origin.y + px(rec.bounds.y)),
-            size: size(px(rec.bounds.w.max(0.0)), px(rec.bounds.h.max(0.0))),
-        }
+    let bounds = Bounds {
+        origin: point(origin.x + px(aabb.x), origin.y + px(aabb.y)),
+        size: size(px(aabb.w.max(0.0)), px(aabb.h.max(0.0))),
     };
-    let clamped_r = clamp_css_radii(rec.radius, rec.bounds.w.max(0.0), rec.bounds.h.max(0.0));
+    let clamped_r = rec.clamped_radii();
     let corners = Corners {
         top_left: px(clamped_r[0]),
         top_right: px(clamped_r[1]),

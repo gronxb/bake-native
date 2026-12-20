@@ -14,7 +14,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use super::cache::AxElementCache;
 use super::mapping::point_in_frame;
 use super::objc_ffi::{
-    AxElementData, MainThreadA11yHost, NSPoint, ViewA11yState, class_addMethod, ns_string,
+    AxElementData, NSPoint, ViewA11yState, class_addMethod, ns_string,
     object_getClass, register_main_thread_host, registry, screen_point_to_view_top_left,
     sync_view_state, unregister_main_thread_host,
 };
@@ -140,6 +140,7 @@ unsafe fn install_gpui_view_a11y_methods(ns_view: *mut Object) {
 pub struct MacA11yBridge {
     ns_view: usize,
     state: Arc<Mutex<ViewA11yState>>,
+    pending: Option<(Option<DesktopA11yNode>, Vec<A11yAnnouncement>)>,
 }
 
 impl MacA11yBridge {
@@ -148,7 +149,7 @@ impl MacA11yBridge {
         host_handle: DesktopHostHandle,
         host: Weak<RefCell<BakeDesktopHost>>,
         content_y_offset: f32,
-        show_titlebar: bool,
+        _show_titlebar: bool,
     ) -> Option<Self> {
         let Ok(wh) = HasWindowHandle::window_handle(window) else {
             return None;
@@ -175,19 +176,28 @@ impl MacA11yBridge {
         if let Ok(mut reg) = registry().lock() {
             reg.insert(key, state.clone());
         }
-        register_main_thread_host(
-            key,
-            MainThreadA11yHost {
-                host,
-                content_y_offset,
-                show_titlebar,
-                post_notifications: true,
-            },
-        );
-        Some(Self {
-            ns_view: key,
-            state,
-        })
+        register_main_thread_host(key, host);
+        Some(Self { ns_view: key, state, pending: None })
+    }
+
+    /// GPUI stops its display link while occluded. Ask the backing layer to
+    /// display on the main loop, after GPUI has processed the invalidation.
+    pub(crate) fn request_display(&self) {
+        unsafe {
+            let view = self.ns_view as *mut Object;
+            let layer: *mut Object = msg_send![view, layer];
+            let _: () = msg_send![layer, setNeedsDisplay];
+        }
+    }
+
+    pub(crate) fn stage(&mut self, tree: Option<DesktopA11yNode>, announcements: Vec<A11yAnnouncement>) {
+        self.pending = Some((tree, announcements));
+    }
+
+    pub(crate) fn publish_frame(&mut self) {
+        if let Some((tree, announcements)) = self.pending.take() {
+            self.sync(tree, &announcements);
+        }
     }
 
     pub fn sync(
@@ -195,7 +205,8 @@ impl MacA11yBridge {
         tree: Option<DesktopA11yNode>,
         announcements: &[A11yAnnouncement],
     ) {
-        sync_view_state(self.ns_view, &self.state, tree, announcements, false, true);
+        self.pending = None;
+        sync_view_state(self.ns_view, &self.state, tree, announcements);
     }
 }
 

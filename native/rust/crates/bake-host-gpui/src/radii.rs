@@ -23,6 +23,13 @@ pub(crate) fn clamp_css_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
     out.map(|v| v * scale)
 }
 
+/// A circular clip must fit inside both adjacent borders.
+pub(crate) fn inset_radii(radii: [f32; 4], insets: [f32; 4]) -> [f32; 4] {
+    let [t, r, b, l] = insets.map(|v| v.max(0.));
+    let widths = [l.max(t), r.max(t), r.max(b), l.max(b)];
+    std::array::from_fn(|i| (radii[i] - widths[i]).max(0.))
+}
+
 /// Elliptical corner radii (tl, tr, br, bl, each [horizontal, vertical]) scaled down together
 /// until adjacent radii fit each side (CSS Backgrounds 3 §5.5).
 pub(crate) fn clamp_css_radii_xy(r: [[f32; 2]; 4], w: f32, h: f32) -> [[f32; 2]; 4] {
@@ -44,6 +51,11 @@ mod tests {
         // Sum on width = 120 > 60 -> factor 0.5
         let clamped = clamp_css_radii([80.0, 40.0, 40.0, 80.0], 60.0, 100.0);
         assert_eq!(clamped, [40.0, 20.0, 20.0, 40.0]);
+    }
+
+    #[test]
+    fn circular_clip_uses_the_larger_adjacent_border() {
+        assert_eq!(inset_radii([9., 8., 3., 7.], [1., 4., 2., -1.]), [8., 4., 0., 5.]);
     }
 
     #[test]

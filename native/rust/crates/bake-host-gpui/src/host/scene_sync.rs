@@ -20,10 +20,14 @@ use super::BakeDesktopHost;
 use super::handle::ImageEvent;
 
 impl BakeDesktopHost {
-    pub fn set_viewport(&mut self, w: f32, h: f32, dpr: f32) {
-        let changed = (self.doc.viewport_w - w).abs() > 0.5
+    fn viewport_changed(&self, w: f32, h: f32, dpr: f32) -> bool {
+        (self.doc.viewport_w - w).abs() > 0.5
             || (self.doc.viewport_h - h).abs() > 0.5
-            || (self.doc.dpr - dpr).abs() > 0.01;
+            || (self.doc.dpr - dpr).abs() > 0.01
+    }
+
+    pub fn set_viewport(&mut self, w: f32, h: f32, dpr: f32) {
+        let changed = self.viewport_changed(w, h, dpr);
         self.doc.viewport_w = w;
         self.doc.viewport_h = h;
         self.doc.dpr = dpr;
@@ -161,10 +165,8 @@ impl BakeDesktopHost {
             unsafe {
                 let Some(slot) = self.doc.host.list_slot((*node).view) else { continue };
                 let Some(config) = slot.list_config else { continue };
-                let horiz = config.horizontal != 0;
-                let cfg = GpuiListConfig::from_node_fields(
-                    config.item_count as usize, config.item_height, horiz, config.flags,
-                );
+                let cfg = GpuiListConfig::from(config);
+                let horiz = cfg.horizontal;
                 let requested = slot.list_scroll_to.take();
                 let frame = (*node).applied.frame.unwrap_or_default();
                 let vp_len = if horiz { frame.w } else { frame.h };
@@ -229,30 +231,7 @@ impl BakeDesktopHost {
                     }
                 }
 
-                // Sync virtual content size, clamped scroll offset, and exact bound/unbound slot
-                // coordinates back to `bake-core` for layout dump, a11y frames, and hit-testing.
-                let (cw, ch) = vl.content_extent(frame.w, frame.h);
-                self.doc.set_list_content_size(node, cw, ch);
-                let (sx, sy) = if horiz { (vl.scroll_offset, 0.0) } else { (0.0, vl.scroll_offset) };
-                self.set_live_scroll(node, sx, sy);
-                vl.last_synced_scroll = vl.scroll_offset;
-
-                let slots = (*node).children.clone();
-                for (slot_idx, slot) in slots.into_iter().enumerate() {
-                    match vl.slot_to_row.get(slot_idx).copied().flatten() {
-                        Some(row) => {
-                            let (cx, cy) = vl
-                                .slot_content_offset(slot_idx, vp_len)
-                                .unwrap_or((0.0, row as f32 * vl.item_height));
-                            self.doc
-                                .set_list_slot_layout(slot, u32::try_from(row).ok(), cx, cy);
-                        }
-                        None => {
-                            self.doc.set_list_slot_layout(slot, None, 0.0, 0.0);
-                        }
-                    }
-                }
-
+                self.sync_list_geometry(node, &mut vl, frame);
                 self.doc.host.list_slot((*node).view).unwrap().list = Some(vl);
                 if !events.is_empty() {
                     pending_dispatches.push((u64::from((*node).layout_id), (*node).handlers, events));
@@ -261,27 +240,47 @@ impl BakeDesktopHost {
         }
 
         let mut mutated = false;
-        if let Some(rt) = &self.runtime {
-            for (id, handlers, events) in pending_dispatches {
-                let bind_only = (handlers & HANDLER_LIST_BIND_ONLY) != 0;
-                for ev in events {
-                    let Some(node) = self.live_node(id) else { break };
-                    match ev {
-                        SlotEvent::Bind { slot_index, row_pos } => {
-                            let packed = (slot_index as f64) * 16777216.0 + (row_pos as f64);
-                            if rt.dispatch_event(node, "bind", packed, None) {
-                                mutated = true;
-                            }
-                        }
-                        SlotEvent::Unbind { slot_index } if !bind_only => {
-                            if rt.dispatch_event(node, "unbind", slot_index as f64, None) {
-                                mutated = true;
-                            }
-                        }
-                        SlotEvent::Unbind { .. } => {}
-                    }
-                }
+        for (id, handlers, events) in pending_dispatches {
+            mutated |= self.dispatch_slot_events(id, handlers, events);
+        }
+        mutated
+    }
+
+    /// Wheel and programmatic scroll must publish the same row coordinates to
+    /// hit testing, accessibility and the retained scene before calling JS.
+    pub(super) unsafe fn sync_list_geometry(
+        &mut self,
+        node: *mut Node,
+        list: &mut GpuiVirtualListState,
+        frame: bake_core::style::Frame,
+    ) -> (f32, f32) {
+        let viewport = list.viewport_len(frame.w, frame.h);
+        let (w, h) = list.content_extent(frame.w, frame.h);
+        self.doc.set_list_content_size(node, w, h);
+        let (x, y) = list.scroll_xy();
+        self.set_live_scroll(node, x, y);
+        list.last_synced_scroll = list.scroll_offset;
+        for (i, slot) in (*node).children.clone().into_iter().enumerate() {
+            if let Some((row, (x, y))) = list.slot_placement(i, viewport) {
+                self.doc.set_list_slot_layout(slot, row.try_into().ok(), x, y);
+            } else {
+                self.doc.set_list_slot_layout(slot, None, 0., 0.);
             }
+        }
+        (w, h)
+    }
+
+    pub(super) fn dispatch_slot_events(&self, id: u64, handlers: u32, events: Vec<SlotEvent>) -> bool {
+        let Some(rt) = &self.runtime else { return false };
+        let mut mutated = false;
+        for event in events {
+            let Some(node) = self.live_node(id) else { break };
+            let (name, value) = match event {
+                SlotEvent::Bind { slot_index, row_pos } => ("bind", slot_index as f64 * 16777216. + row_pos as f64),
+                SlotEvent::Unbind { slot_index } if handlers & HANDLER_LIST_BIND_ONLY == 0 => ("unbind", slot_index as f64),
+                SlotEvent::Unbind { .. } => continue,
+            };
+            mutated |= rt.dispatch_event(node, name, value, None);
         }
         mutated
     }
@@ -298,10 +297,7 @@ impl BakeDesktopHost {
         dpr: f32,
         include_modal_overlays: bool,
     ) -> SceneFrame {
-        if (self.doc.viewport_w - w).abs() > 0.5
-            || (self.doc.viewport_h - h).abs() > 0.5
-            || (self.doc.dpr - dpr).abs() > 0.01
-        {
+        if self.viewport_changed(w, h, dpr) {
             self.set_viewport(w, h, dpr);
         }
         self.commit_current();
@@ -330,7 +326,7 @@ impl BakeDesktopHost {
     }
 
     pub fn has_visible_native_header(&self) -> bool {
-        !unsafe { collect_chrome_from_doc(&self.doc) }.0.is_empty()
+        !self.chrome_headers().is_empty()
     }
 
     pub fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {
@@ -394,37 +390,20 @@ impl BakeDesktopHost {
     // ---- Timers, rAFs, CSS motion & diagnostics ----
 
     pub fn flush_due_timers(&mut self) -> usize {
-        let now = self.state.now_ms();
-        let mut fired = 0;
-        let mut due = Vec::new();
-        let mut remaining = Vec::new();
-        for mut t in self.state.timers.drain(..) {
-            if t.fire_at_ms <= now {
-                due.push(t.id);
-                if t.repeat {
-                    t.fire_at_ms = now + t.delay_ms.max(1.0);
-                    remaining.push(t);
-                }
-            } else {
-                remaining.push(t);
-            }
+        let due = self.state.timers.tick(self.state.now_ms());
+        let Some(rt) = &self.runtime else { return 0 };
+        for event in &due {
+            rt.fire_timer(event.payload);
         }
-        self.state.timers = remaining;
-        if let Some(rt) = &self.runtime {
-            for id in due {
-                rt.fire_timer(id);
-                fired += 1;
-            }
-        }
-        fired
+        due.len()
     }
 
     pub fn flush_rafs(&mut self) -> usize {
         let now = self.state.now_ms();
-        let rafs: Vec<u32> = std::mem::take(&mut self.state.rafs);
+        let rafs = self.state.timers.drain_frames();
         let count = rafs.len() + self.doc.host.timers.drain_frames().len();
         if let Some(rt) = &self.runtime {
-            for id in rafs {
+            for (_, id) in rafs {
                 rt.fire_raf(id, now);
             }
         }
@@ -465,23 +444,15 @@ impl BakeDesktopHost {
     }
 
     pub fn has_pending_rafs(&self) -> bool {
-        !self.state.rafs.is_empty() || self.doc.host.timers.has_pending_frames()
+        self.state.timers.has_frames() || self.doc.host.timers.has_pending_frames()
     }
 
     pub fn has_pending_timers_or_rafs(&self) -> bool {
-        !self.state.timers.is_empty() || self.has_pending_rafs()
+        self.state.timers.next_deadline().is_some() || self.has_pending_rafs()
     }
 
     pub fn ms_until_next_timer(&self) -> Option<f64> {
-        if self.state.timers.is_empty() {
-            return None;
-        }
-        let now = self.state.now_ms();
-        self.state
-            .timers
-            .iter()
-            .map(|t| (t.fire_at_ms - now).max(0.0))
-            .fold(None, |acc: Option<f64>, v| Some(acc.map_or(v, |a| a.min(v))))
+        self.state.timers.next_deadline().map(|due| (due - self.state.now_ms()).max(0.))
     }
 
     /// Auto-detect the page's top background color (ARGB) so the integrated custom titlebar

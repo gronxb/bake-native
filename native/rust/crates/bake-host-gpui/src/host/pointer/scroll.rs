@@ -1,6 +1,5 @@
 //! Deliver wheel events and synchronize page, scrollport and recycled list offsets.
 use super::{BakeDesktopHost, JsiValue, Node, filter_scroll_for_touch_action};
-use crate::virtual_list::SlotEvent;
 use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, HANDLER_SCROLL, HANDLER_WHEEL};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 
@@ -87,77 +86,35 @@ impl BakeDesktopHost {
         if vk == VIEW_KIND_LIST {
             let raw = unsafe { (*cur).view };
             let frame = unsafe { (*cur).applied.frame.unwrap_or_default() };
-            let (moved, events, scroll_info) =
-                if let Some(mut vl) = self.doc.host.list_slot(raw).and_then(|slot| slot.list.take()) {
-                    let vp_len = if vl.horizontal { frame.w } else { frame.h };
-                    let delta = if vl.horizontal { delta_x } else { delta_y };
-                    let (moved, events) = vl.scroll_by_checked(delta, vp_len);
-                    let (sx, sy) = if vl.horizontal {
-                        (vl.scroll_offset, 0.0)
-                    } else {
-                        (0.0, vl.scroll_offset)
-                    };
-                    let (cw, ch) = vl.content_extent(frame.w, frame.h);
-                    let is_at_end = vl.is_at_bottom(vp_len);
-                    vl.last_synced_scroll = vl.scroll_offset;
-                    unsafe {
-                        self.doc.set_list_content_size(cur, cw, ch);
-                        self.set_live_scroll(cur, sx, sy);
-                        let slots = (*cur).children.clone();
-                        for (i, slot) in slots.into_iter().enumerate() {
-                            match vl.slot_to_row.get(i).copied().flatten() {
-                                Some(row) => {
-                                    let (cx, cy) = vl
-                                        .slot_content_offset(i, vp_len)
-                                        .unwrap_or((0.0, row as f32 * vl.item_height));
-                                    self.doc
-                                        .set_list_slot_layout(slot, u32::try_from(row).ok(), cx, cy);
-                                }
-                                None => {
-                                    self.doc.set_list_slot_layout(slot, None, 0.0, 0.0);
-                                }
-                            }
-                        }
-                    }
-                    self.doc.host.list_slot(raw).unwrap().list = Some(vl);
-                    (moved, events, Some((sx, sy, cw, ch, frame.w, frame.h, is_at_end)))
-                } else {
-                    (false, Vec::new(), None)
-                };
+            let Some(mut list) = self.doc.host.list_slot(raw).and_then(|slot| slot.list.take()) else {
+                return false;
+            };
+            let vp_len = list.viewport_len(frame.w, frame.h);
+            let delta = if list.horizontal { delta_x } else { delta_y };
+            let (moved, events) = list.scroll_by_checked(delta, vp_len);
+            let (sx, sy) = list.scroll_xy();
+            let is_at_end = list.is_at_bottom(vp_len);
+            let (cw, ch) = unsafe { self.sync_list_geometry(cur, &mut list, frame) };
+            self.doc.host.list_slot(raw).unwrap().list = Some(list);
             if !moved && events.is_empty() {
                 return false;
             }
             let id = unsafe { u64::from((*cur).layout_id) };
             let handlers = unsafe { (*cur).handlers };
-            let bind_only = (handlers & HANDLER_LIST_BIND_ONLY) != 0;
-            if let Some(rt) = &self.runtime {
-                for ev in events {
-                    let Some(cur) = self.live_node(id) else { break };
-                    match ev {
-                        SlotEvent::Bind { slot_index, row_pos } => {
-                            let packed = (slot_index as f64) * 16777216.0 + (row_pos as f64);
-                            rt.dispatch_event(cur, "bind", packed, None);
-                        }
-                        SlotEvent::Unbind { slot_index } if !bind_only => {
-                            rt.dispatch_event(cur, "unbind", slot_index as f64, None);
-                        }
-                        SlotEvent::Unbind { .. } => {}
-                    }
-                }
-                if moved && !bind_only && (handlers & HANDLER_SCROLL) != 0 && let Some(cur) = self.live_node(id) {
-                    if let Some((sx, sy, cw, ch, vw, vh, is_at_end)) = scroll_info {
-                        let payload = JsiValue::Object(vec![
-                            ("x".to_owned(), JsiValue::Number(sx as f64)),
-                            ("y".to_owned(), JsiValue::Number(sy as f64)),
-                            ("contentWidth".to_owned(), JsiValue::Number(cw as f64)),
-                            ("contentHeight".to_owned(), JsiValue::Number(ch as f64)),
-                            ("viewportWidth".to_owned(), JsiValue::Number(vw as f64)),
-                            ("viewportHeight".to_owned(), JsiValue::Number(vh as f64)),
-                            ("isAtEnd".to_owned(), JsiValue::Bool(is_at_end)),
-                        ]);
-                        rt.dispatch_event(cur, "scroll", sy as f64, Some(&payload));
-                    }
-                }
+            self.dispatch_slot_events(id, handlers, events);
+            if moved && handlers & HANDLER_LIST_BIND_ONLY == 0 && handlers & HANDLER_SCROLL != 0
+                && let Some(rt) = &self.runtime && let Some(cur) = self.live_node(id)
+            {
+                let payload = JsiValue::Object(vec![
+                    ("x".to_owned(), JsiValue::Number(sx as f64)),
+                    ("y".to_owned(), JsiValue::Number(sy as f64)),
+                    ("contentWidth".to_owned(), JsiValue::Number(cw as f64)),
+                    ("contentHeight".to_owned(), JsiValue::Number(ch as f64)),
+                    ("viewportWidth".to_owned(), JsiValue::Number(frame.w as f64)),
+                    ("viewportHeight".to_owned(), JsiValue::Number(frame.h as f64)),
+                    ("isAtEnd".to_owned(), JsiValue::Bool(is_at_end)),
+                ]);
+                rt.dispatch_event(cur, "scroll", sy as f64, Some(&payload));
             }
             self.commit_current();
             return moved || self.live_node(id).is_none();

@@ -243,3 +243,43 @@ fn native_list_scroll_recycles_the_same_slots_for_paint_and_hit_testing() {
         assert_eq!(scene.nodes[1].scroll, (0., expected));
     }
 }
+
+#[test]
+fn timer_and_frame_batches_allow_cancellation_and_nested_requests() {
+    let mut host = BakeDesktopHost::new(320., 240., 1.);
+    host.boot_hermes_and_eval(br#"
+        var interval = setInterval(function () {
+            console.log("interval");
+            clearInterval(interval);
+            clearTimeout(later);
+            setTimeout(function () { console.log("nested"); }, 0);
+        }, 0);
+        var later = setTimeout(function () { console.log("cancelled"); }, 0);
+        requestAnimationFrame(function () {
+            console.log("first frame");
+            cancelAnimationFrame(other);
+            requestAnimationFrame(function () { console.log("next frame"); });
+        });
+        var other = requestAnimationFrame(function () { console.log("cancelled"); });
+    "#, "timers.js").unwrap();
+    // Boot already ran the first timer batch.
+    host.flush_rafs();
+    let messages = |h: &BakeDesktopHost| h.logs().iter().map(|(_, s)| s.clone()).collect::<Vec<_>>();
+    assert_eq!(messages(&host), ["interval", "first frame"]);
+    host.flush_due_timers();
+    host.flush_rafs();
+    assert_eq!(messages(&host), ["interval", "first frame", "nested", "next frame"]);
+    assert!(!host.has_pending_timers_or_rafs());
+}
+
+#[test]
+fn reload_discards_pending_js_timers_and_frames_before_ids_are_reused() {
+    let mut host = BakeDesktopHost::new(320., 240., 1.);
+    let js = b"setInterval(function(){}, 60000); requestAnimationFrame(function(){});";
+    host.boot_hermes_and_eval(js, "old.js").unwrap();
+    assert!(host.ms_until_next_timer().is_some() && host.has_pending_rafs());
+    host.reset_document();
+    assert!(!host.has_pending_timers_or_rafs());
+    host.boot_hermes_and_eval(b"clearInterval(setInterval(function(){}, 0)); cancelAnimationFrame(requestAnimationFrame(function(){}));", "new.js").unwrap();
+    assert!(!host.has_pending_timers_or_rafs());
+}

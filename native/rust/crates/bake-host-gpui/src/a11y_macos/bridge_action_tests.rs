@@ -153,7 +153,7 @@ fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
 }
 
 #[test]
-fn attached_ax_actions_update_elements_synchronously_and_fallback_when_borrowed() {
+fn attached_ax_actions_commit_before_frame_publication_and_queue_when_borrowed() {
     autoreleasepool(|| {
         use std::rc::Rc;
 
@@ -200,15 +200,9 @@ fn attached_ax_actions_update_elements_synchronously_and_fallback_when_borrowed(
             last_announcement_count: 0,
         }));
         registry().lock().unwrap().insert(view_key, state.clone());
-        register_main_thread_host(
-            view_key,
-            MainThreadA11yHost {
-                host: Rc::downgrade(&host),
-                content_y_offset: 0.0,
-                show_titlebar: false,
-                post_notifications: false,
-            },
-        );
+        register_main_thread_host(view_key, Rc::downgrade(&host));
+        // Use a null notification target with the real cache and frame handoff.
+        let mut bridge = MacA11yBridge { ns_view: 0, state: state.clone(), pending: None };
 
         let (root_el, cb_el) = unsafe {
             let mut st = state.lock().unwrap();
@@ -234,15 +228,21 @@ fn attached_ax_actions_update_elements_synchronously_and_fallback_when_borrowed(
             let is_ax_el: BOOL = msg_send![cb_el, isKindOfClass: class!(NSAccessibilityElement)];
             assert_eq!(is_ax_el, YES);
 
-            // 1. Pressing checkbox updates element state synchronously without draining commands.
+            // 1. Press commits immediately. Cached elements follow the displayed frame.
             assert_eq!(ns_num_i64(msg_send![cb_el, accessibilityValue]), 0);
             let ok: BOOL = msg_send![cb_el, accessibilityPerformPress];
             assert_eq!(ok, YES);
-            assert_eq!(ns_num_i64(msg_send![cb_el, accessibilityValue]), 1);
             assert!(host.borrow_mut().take_visual_dirty());
+            let tree = host.borrow().a11y_tree_in_window(0.);
+            assert_eq!(tree.as_ref().unwrap().find_by_test_id("sync-cb").unwrap().checked, Some(true));
+            bridge.stage(tree, vec![]);
+            host.borrow_mut().build_scene(320., 200., 1.);
+            assert_eq!(ns_num_i64(msg_send![cb_el, accessibilityValue]), 0, "AX must wait for paint");
+            bridge.publish_frame();
+            assert_eq!(ns_num_i64(msg_send![cb_el, accessibilityValue]), 1);
             assert_eq!(host.borrow_mut().drain_host_commands().0, 0);
 
-            // 2. Page scroll action updates scroll offset and AX tree synchronously.
+            // 2. Page scroll moves the document before the AX frame changes.
             let scroll_before = (*host.borrow().doc.root).scroll_y;
             let before_bottom_y = state
                 .lock()
@@ -259,6 +259,8 @@ fn attached_ax_actions_update_elements_synchronously_and_fallback_when_borrowed(
             let _: () = msg_send![root_el, accessibilityPerformAction: scroll_action];
             let scroll_after = (*host.borrow().doc.root).scroll_y;
             assert!(scroll_after > scroll_before);
+            bridge.stage(host.borrow().a11y_tree_in_window(0.), vec![]);
+            bridge.publish_frame();
             let updated_bottom_y = state
                 .lock()
                 .unwrap()

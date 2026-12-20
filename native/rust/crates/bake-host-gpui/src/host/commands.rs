@@ -157,6 +157,10 @@ impl BakeDesktopHost {
         }
     }
 
+    pub(crate) fn window_visible(&self) -> bool {
+        self.visibility_sent
+    }
+
     /// Notify JS Page Visibility (`document.visibilityState` / `visibilitychange`) of a visibility
     /// transition. Duplicate states are ignored; transitions before Hermes boots are queued and
     /// flushed right after the initial commit.

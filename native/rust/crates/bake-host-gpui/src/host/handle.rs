@@ -15,6 +15,7 @@ use bake_core::doc::CommitStats;
 use bake_jsi::JsiValue;
 use gpui::{SharedString, WindowTextSystem};
 
+use super::timers::JsTimers;
 use crate::dev_client::{HostFrame, ServerFrame};
 use crate::image_picker::ImagePicker;
 use crate::modules::guard_module_call;
@@ -400,8 +401,7 @@ pub type DesktopModuleHandler =
 
 pub(super) struct SharedHostState {
     pub(super) logs: Vec<(i32, String)>,
-    pub(super) timers: Vec<PendingTimer>,
-    pub(super) rafs: Vec<u32>,
+    pub(super) timers: JsTimers,
     pub(super) storage: HashMap<String, JsiValue>,
     pub(super) clipboard: String,
     pub(super) started_at: Option<Instant>,
@@ -443,8 +443,7 @@ impl Default for SharedHostState {
         };
         Self {
             logs: Vec::new(),
-            timers: Vec::new(),
-            rafs: Vec::new(),
+            timers: JsTimers::default(),
             storage: HashMap::new(),
             clipboard: String::new(),
             started_at: None,

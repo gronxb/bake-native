@@ -7,7 +7,7 @@ use bake_core::tags::{
     VIEW_KIND_SVG, VIEW_KIND_TABBAR, VIEW_KIND_VIDEO,
 };
 
-use crate::radii::clamp_css_radii;
+use crate::radii::inset_radii;
 use crate::scene::chrome;
 use crate::scene::content::{PaintScale, build_node_content, has_subpixel_transform, paint_effects};
 use crate::scene::geometry::{
@@ -161,13 +161,13 @@ pub(super) unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: Vis
         subpixel_transform,
         content,
     };
-    if let Some(rc) = st.rounded_clip {
-        if !record.has_general_transform() {
-            apply_rounded_clip_to_radius(record.bounds, &mut record.radius, rc);
-        }
+    let general = record.has_general_transform();
+    let mut rounded_clip = st.rounded_clip;
+    if !general && let Some(rc) = rounded_clip {
+        apply_rounded_clip_to_radius(record.bounds, &mut record.radius, rc);
     }
-    let next_rounded_clip = if visual.overflow_clip {
-        let padding_box = if record.has_general_transform() {
+    if visual.overflow_clip {
+        let padding_box = if general {
             world_box
         } else if record.border_is_ring {
             record.bounds
@@ -181,45 +181,24 @@ pub(super) unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: Vis
                 h: (f.h - t - b).max(0.0),
             }
         };
-        record.content_clip = Some(effective_clip.map_or(padding_box, |c| intersect(c, padding_box)));
-        if !record.has_general_transform() && record.radius.iter().any(|&r| r > 0.0) {
-            let clamped =
-                clamp_css_radii(record.radius, record.bounds.w.max(0.0), record.bounds.h.max(0.0));
-            let inner = if record.border_is_ring {
-                clamped
-            } else {
-                let [t, r, b, l] = record.border_widths.map(|w| w.max(0.0));
-                [
-                    (clamped[0] - l.max(t)).max(0.0),
-                    (clamped[1] - r.max(t)).max(0.0),
-                    (clamped[2] - r.max(b)).max(0.0),
-                    (clamped[3] - l.max(b)).max(0.0),
-                ]
-            };
-            if inner.iter().any(|&r| r > 0.0) {
-                Some((padding_box, inner))
-            } else {
-                st.rounded_clip
+        record.content_clip = Some(placed.clipped_to(padding_box));
+        if !general && record.radius.iter().any(|&r| r > 0.) {
+            let outer = record.clamped_radii();
+            let inner = if record.border_is_ring { outer } else { inset_radii(outer, record.border_widths) };
+            if inner.iter().any(|&r| r > 0.) {
+                rounded_clip = Some((padding_box, inner));
             }
-        } else {
-            st.rounded_clip
         }
-    } else {
-        st.rounded_clip
-    };
-    let next_clip = if let Some(clip) = record.content_clip {
-        Some(clip)
-    } else if vk == VIEW_KIND_LIST {
-        Some(effective_clip.map_or(world_box, |c| intersect(c, world_box)))
-    } else {
-        effective_clip
-    };
+    }
+    let next_clip = record.content_clip
+        .or_else(|| (vk == VIEW_KIND_LIST).then(|| placed.clipped_to(world_box)))
+        .or(effective_clip);
     env.out.push(record);
 
     let scrollport = matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST).then_some((raw_f.w, raw_f.h));
     let mut child = VisitState {
         geometry: st.geometry.children(&placed, (n.scroll_x, n.scroll_y), scrollport, next_clip),
-        rounded_clip: next_rounded_clip,
+        rounded_clip,
         parent_bg_argb: effective_bg_argb,
         parent_bg_solid: next_bg_solid,
         parent_opacity_group: opacity_group,
@@ -228,7 +207,7 @@ pub(super) unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: Vis
     };
     if vk == VIEW_KIND_LIST && let Some(list) = view.list.as_deref() {
         // Slot positions already include list scroll. Replace only the parent translation.
-        let len = if list.horizontal { raw_f.w } else { raw_f.h };
+        let len = list.viewport_len(raw_f.w, raw_f.h);
         for (index, &slot) in n.children.iter().enumerate() {
             let Some((x, y)) = list.slot_visual_offset_in_viewport(index, len) else {
                 continue;

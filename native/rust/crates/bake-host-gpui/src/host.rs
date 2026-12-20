@@ -32,6 +32,7 @@ mod slider_seek;
 mod test_bridge;
 mod text;
 mod text_commit;
+mod timers;
 
 use std::collections::HashMap;
 use std::ffi::CString;

@@ -22,7 +22,7 @@ pub use builder::{
     find_open_sheet_node,
 };
 pub use chrome::{collect_chrome_from_doc, parse_css_color, parse_header_paint, parse_tabbar_paint};
-pub(crate) use geometry::resolve_physical_text_align;
+pub(crate) use geometry::{blend_rgb, resolve_physical_text_align};
 
 #[derive(Debug, Clone)]
 pub struct BgImagePaint {
@@ -237,6 +237,10 @@ pub struct PaintRecord {
 }
 
 impl PaintRecord {
+    pub(crate) fn clamped_radii(&self) -> [f32; 4] {
+        crate::radii::clamp_css_radii(self.radius, self.bounds.w.max(0.), self.bounds.h.max(0.))
+    }
+
     /// True when the border is not `none` and at least one side has positive width and non-zero alpha.
     pub fn has_visible_border(&self) -> bool {
         self.border_style != 3

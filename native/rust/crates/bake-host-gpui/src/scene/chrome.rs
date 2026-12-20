@@ -21,12 +21,7 @@ pub fn parse_css_color(raw: Option<&str>, dark_mode: bool) -> Option<u32> {
     } else {
         ColorScheme::Light
     };
-    let c = bake_css::parse_color(s, scheme)?;
-    let a = (c.a * 255.0).round().clamp(0.0, 255.0) as u32;
-    let r = (c.r * 255.0).round().clamp(0.0, 255.0) as u32;
-    let g = (c.g * 255.0).round().clamp(0.0, 255.0) as u32;
-    let b = (c.b * 255.0).round().clamp(0.0, 255.0) as u32;
-    Some((a << 24) | (r << 16) | (g << 8) | b)
+    bake_css::parse_color(s, scheme).map(crate::control_paint::argb)
 }
 
 fn value_as_opt_string(v: Option<&Value>) -> Option<String> {
@@ -47,34 +42,40 @@ fn value_as_opt_string(v: Option<&Value>) -> Option<String> {
     }
 }
 
-fn parse_header_items_raw(v: Option<&Value>) -> Vec<(String, String, Option<String>, Option<String>, bool)> {
-    let Some(arr) = v.and_then(|x| x.as_array()) else {
-        return Vec::new();
-    };
-    let mut out = Vec::with_capacity(arr.len());
-    for item in arr {
-        let Some(obj) = item.as_object() else {
-            continue;
+fn nonempty(v: Option<&Value>) -> Option<String> {
+    v?.as_str().filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+fn header_items(value: Option<&Value>, bounds: Frame, right: bool) -> Vec<HeaderItemPaint> {
+    let Some(items) = value.and_then(Value::as_array) else { return Vec::new() };
+    let y = bounds.y + ((bounds.h - 34.) * 0.5).max(2.);
+    let mut x = if right { bounds.x + bounds.w - 12. } else { bounds.x + 12. };
+    let mut out = Vec::with_capacity(items.len());
+    for i in 0..items.len() {
+        let item = &items[if right { items.len() - 1 - i } else { i }];
+        let Some(obj) = item.as_object() else { continue };
+        let title = obj.get("title").and_then(Value::as_str).unwrap_or("").to_owned();
+        let system_image = nonempty(obj.get("systemImage"));
+        let w = if system_image.as_deref().and_then(lookup_header_icon_path).is_some() {
+            36.
+        } else {
+            (title.chars().count() as f32 * 8. + 16.).max(36.)
         };
-        let title = obj
-            .get("title")
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .to_owned();
-        let system_image = obj
-            .get("systemImage")
-            .and_then(|x| x.as_str())
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned);
-        let id = obj
-            .get("id")
-            .and_then(|x| x.as_str())
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| title.clone());
-        let badge = value_as_opt_string(obj.get("badge"));
-        let disabled = obj.get("disabled").and_then(|x| x.as_bool()).unwrap_or(false);
-        out.push((id, title, system_image, badge, disabled));
+        if right {
+            x -= w;
+        }
+        out.push(HeaderItemPaint {
+            id: nonempty(obj.get("id")).unwrap_or_else(|| title.clone()),
+            title,
+            system_image,
+            badge: value_as_opt_string(obj.get("badge")),
+            disabled: obj.get("disabled").and_then(Value::as_bool).unwrap_or(false),
+            hit_bounds: Frame { x, y, w, h: 34. },
+        });
+        x += if right { -6. } else { w + 6. };
+    }
+    if right {
+        out.reverse();
     }
     out
 }
@@ -154,53 +155,6 @@ pub fn parse_header_paint(
         });
     let divider_argb = if dark_mode { 0x1FFFFFFF } else { 0x1F000000 };
 
-    let pad_x = 12.0f32;
-    let btn_h = 34.0f32;
-    let item_y = bounds.y + ((bounds.h - btn_h) * 0.5).max(2.0);
-    let item_width = |title: &str, sys_img: Option<&str>| -> f32 {
-        let has_icon = sys_img.is_some_and(|n| lookup_header_icon_path(n).is_some());
-        if has_icon {
-            36.0
-        } else if !title.is_empty() {
-            (title.chars().count() as f32 * 8.0 + 16.0).max(36.0)
-        } else {
-            36.0
-        }
-    };
-
-    let mut left_items = Vec::new();
-    let mut lx = bounds.x + pad_x;
-    for (id, item_title, sys_img, badge, disabled) in parse_header_items_raw(obj.get("leftItems")) {
-        let iw = item_width(&item_title, sys_img.as_deref());
-        left_items.push(HeaderItemPaint {
-            id,
-            title: item_title,
-            system_image: sys_img,
-            badge,
-            disabled,
-            hit_bounds: Frame { x: lx, y: item_y, w: iw, h: btn_h },
-        });
-        lx += iw + 6.0;
-    }
-
-    let raw_right = parse_header_items_raw(obj.get("rightItems"));
-    let mut right_items = Vec::with_capacity(raw_right.len());
-    let mut rx = bounds.x + bounds.w - pad_x;
-    for (id, item_title, sys_img, badge, disabled) in raw_right.into_iter().rev() {
-        let iw = item_width(&item_title, sys_img.as_deref());
-        rx -= iw;
-        right_items.push(HeaderItemPaint {
-            id,
-            title: item_title,
-            system_image: sys_img,
-            badge,
-            disabled,
-            hit_bounds: Frame { x: rx, y: item_y, w: iw, h: btn_h },
-        });
-        rx -= 6.0;
-    }
-    right_items.reverse();
-
     Some(HeaderPaint {
         node_ptr,
         bounds,
@@ -214,8 +168,8 @@ pub fn parse_header_paint(
         tint_argb,
         title_argb,
         divider_argb,
-        left_items,
-        right_items,
+        left_items: header_items(obj.get("leftItems"), bounds, false),
+        right_items: header_items(obj.get("rightItems"), bounds, true),
     })
 }
 
@@ -260,37 +214,14 @@ pub fn parse_tabbar_paint(
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_owned();
-        let id = m
-            .get("id")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| title.clone());
+        let id = nonempty(m.get("id")).unwrap_or_else(|| title.clone());
         let badge = value_as_opt_string(m.get("badge"));
         let disabled = m.get("disabled").and_then(|v| v.as_bool()).unwrap_or(false);
-        let sys_img = m
-            .get("systemImage")
-            .or_else(|| m.get("icon"))
-            .and_then(|v| v.as_str())
-            .and_then(lookup_header_icon_path)
-            .map(ToOwned::to_owned);
-        let sel_sys_img = m
-            .get("selectedSystemImage")
-            .and_then(|v| v.as_str())
-            .and_then(lookup_header_icon_path)
-            .map(ToOwned::to_owned);
-        let icon_path = m
-            .get("iconPath")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .or(sys_img);
-        let selected_icon_path = m
-            .get("selectedIconPath")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .or(sel_sys_img);
+        let icon = |name: Option<&Value>| {
+            name?.as_str().and_then(lookup_header_icon_path).map(str::to_owned)
+        };
+        let icon_path = nonempty(m.get("iconPath")).or_else(|| icon(m.get("systemImage").or_else(|| m.get("icon"))));
+        let selected_icon_path = nonempty(m.get("selectedIconPath")).or_else(|| icon(m.get("selectedSystemImage")));
         items.push(TabBarItemPaint {
             selected: id == selected_id,
             id,
@@ -395,7 +326,9 @@ mod tests {
         assert_eq!(expanded.right_items.len(), 2);
         assert_eq!(expanded.right_items[0].id, "Save");
         assert_eq!(expanded.right_items[1].badge.as_deref(), Some("3"));
-        assert!(expanded.right_items[0].hit_bounds.x < expanded.right_items[1].hit_bounds.x);
+        assert_eq!(expanded.left_items[0].hit_bounds.x, 12.);
+        assert_eq!(expanded.right_items[1].hit_bounds.x, 340.);
+        assert_eq!(expanded.right_items[0].hit_bounds.x, 286.);
 
         let collapsed = parse_header_paint(7, payload, bounds, 30.0, true).expect("collapsed");
         assert!(collapsed.collapsed);

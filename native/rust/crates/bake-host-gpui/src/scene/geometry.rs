@@ -67,16 +67,17 @@ pub(super) fn composite_argb_over(src: u32, dst: u32) -> u32 {
     if sa >= 1.0 {
         return src;
     }
-    let sr = ((src >> 16) & 0xFF) as f32;
-    let sg = ((src >> 8) & 0xFF) as f32;
-    let sb = (src & 0xFF) as f32;
-    let dr = ((dst >> 16) & 0xFF) as f32;
-    let dg = ((dst >> 8) & 0xFF) as f32;
-    let db = (dst & 0xFF) as f32;
-    let r = (sr * sa + dr * (1.0 - sa)).round().clamp(0.0, 255.0) as u32;
-    let g = (sg * sa + dg * (1.0 - sa)).round().clamp(0.0, 255.0) as u32;
-    let b = (sb * sa + db * (1.0 - sa)).round().clamp(0.0, 255.0) as u32;
-    0xFF00_0000 | (r << 16) | (g << 8) | b
+    blend_rgb(src, dst, sa) | 0xff00_0000
+}
+
+/// Blend color channels only. The caller chooses the output alpha.
+pub(crate) fn blend_rgb(src: u32, dst: u32, opacity: f32) -> u32 {
+    let channel = |shift: u32| {
+        let fg = ((src >> shift) & 255) as f32;
+        let bg = ((dst >> shift) & 255) as f32;
+        ((fg * opacity + bg * (1. - opacity)).round() as u8 as u32) << shift
+    };
+    channel(16) | channel(8) | channel(0)
 }
 
 pub(super) fn layer_record(vp: Frame, bg_argb: u32) -> PaintRecord {
@@ -153,60 +154,21 @@ pub(super) fn classify_world_transform(
     raw_h: f32,
     world_mat: Transform2D,
 ) -> (Frame, Transform2D, f32, f32) {
-    let is_pure_translate = (world_mat.a - 1.0).abs() <= 1e-4
-        && world_mat.b.abs() <= 1e-4
-        && world_mat.c.abs() <= 1e-4
-        && (world_mat.d - 1.0).abs() <= 1e-4;
-    let is_axis_pos_scale = !is_pure_translate
-        && world_mat.b.abs() <= 1e-4
-        && world_mat.c.abs() <= 1e-4
-        && world_mat.a > 0.0
-        && world_mat.d > 0.0;
-
-    if is_pure_translate {
-        (
-            Frame {
-                x: world_mat.tx,
-                y: world_mat.ty,
-                w: raw_w,
-                h: raw_h,
-            },
-            Transform2D::IDENTITY,
-            1.0,
-            1.0,
-        )
-    } else if is_axis_pos_scale {
-        (
-            Frame {
-                x: world_mat.tx,
-                y: world_mat.ty,
-                w: raw_w * world_mat.a,
-                h: raw_h * world_mat.d,
-            },
-            Transform2D {
-                a: world_mat.a,
-                b: 0.0,
-                c: 0.0,
-                d: world_mat.d,
-                tx: 0.0,
-                ty: 0.0,
-            },
-            world_mat.a,
-            world_mat.d,
-        )
-    } else {
-        (
-            Frame {
-                x: 0.0,
-                y: 0.0,
-                w: raw_w,
-                h: raw_h,
-            },
-            world_mat,
-            1.0,
-            1.0,
-        )
+    let local = Frame { w: raw_w, h: raw_h, ..Frame::default() };
+    let Transform2D { a, b, c, d, tx, ty } = world_mat;
+    if !(b.abs() <= 1e-4 && c.abs() <= 1e-4 && a > 0. && d > 0.) {
+        return (local, world_mat, 1., 1.);
     }
+    let bounds = Frame { x: tx, y: ty, ..local };
+    if (a - 1.).abs() <= 1e-4 && (d - 1.).abs() <= 1e-4 {
+        return (bounds, Transform2D::IDENTITY, 1., 1.);
+    }
+    (
+        Frame { w: raw_w * a, h: raw_h * d, ..bounds },
+        Transform2D { a, d, ..Transform2D::IDENTITY },
+        a,
+        d,
+    )
 }
 
 /// Propagate matching corner radii from a rounded overflow-clipping ancestor into a flush child box.
@@ -216,37 +178,15 @@ pub(super) fn apply_rounded_clip_to_radius(
     rounded_clip: (Frame, [f32; 4]),
 ) {
     let (cf, cr) = rounded_clip;
-    if (bounds.x - cf.x).abs() <= 0.5
-        && (bounds.y - cf.y).abs() <= 0.5
-        && cr[0] > 0.0
-        && bounds.w >= cr[0]
-        && bounds.h >= cr[0]
-    {
-        radius[0] = radius[0].max(cr[0]);
-    }
-    if ((bounds.x + bounds.w) - (cf.x + cf.w)).abs() <= 0.5
-        && (bounds.y - cf.y).abs() <= 0.5
-        && cr[1] > 0.0
-        && bounds.w >= cr[1]
-        && bounds.h >= cr[1]
-    {
-        radius[1] = radius[1].max(cr[1]);
-    }
-    if ((bounds.x + bounds.w) - (cf.x + cf.w)).abs() <= 0.5
-        && ((bounds.y + bounds.h) - (cf.y + cf.h)).abs() <= 0.5
-        && cr[2] > 0.0
-        && bounds.w >= cr[2]
-        && bounds.h >= cr[2]
-    {
-        radius[2] = radius[2].max(cr[2]);
-    }
-    if (bounds.x - cf.x).abs() <= 0.5
-        && ((bounds.y + bounds.h) - (cf.y + cf.h)).abs() <= 0.5
-        && cr[3] > 0.0
-        && bounds.w >= cr[3]
-        && bounds.h >= cr[3]
-    {
-        radius[3] = radius[3].max(cr[3]);
+    let left = (bounds.x - cf.x).abs() <= 0.5;
+    let right = ((bounds.x + bounds.w) - (cf.x + cf.w)).abs() <= 0.5;
+    let top = (bounds.y - cf.y).abs() <= 0.5;
+    let bottom = ((bounds.y + bounds.h) - (cf.y + cf.h)).abs() <= 0.5;
+    let flush = [left && top, right && top, right && bottom, left && bottom];
+    for (i, r) in cr.into_iter().enumerate() {
+        if flush[i] && r > 0. && bounds.w >= r && bounds.h >= r {
+            radius[i] = radius[i].max(r);
+        }
     }
 }
 

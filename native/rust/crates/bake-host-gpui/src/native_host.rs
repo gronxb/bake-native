@@ -224,17 +224,8 @@ impl GpuiNativeHost {
             let Some(cfg) = view.list_config else {
                 continue;
             };
-            let config = GpuiListConfig::from_node_fields(
-                cfg.item_count as usize,
-                cfg.item_height,
-                cfg.horizontal != 0,
-                cfg.flags,
-            );
-            let len = if config.horizontal {
-                view.frame.w
-            } else {
-                view.frame.h
-            };
+            let config = GpuiListConfig::from(cfg);
+            let len = if config.horizontal { view.frame.w } else { view.frame.h };
             let pool = view.children.len();
             let fresh = view.list.is_none();
             let list = view
@@ -246,7 +237,7 @@ impl GpuiNativeHost {
                     list.scroll_to(offset, len);
                 }
             }
-            view.scroll_offset = if list.horizontal { (list.scroll_offset, 0.) } else { (0., list.scroll_offset) };
+            view.scroll_offset = list.scroll_xy();
         }
     }
 
@@ -436,13 +427,9 @@ impl NativeHostConfig for GpuiNativeHost {
         state.list_scroll_to = Some((offset, animated));
         // Live slots rebind after measurement so JS receives each bind/unbind.
         if !desktop && let Some(list) = &mut state.list {
-            let len = if list.horizontal {
-                state.frame.w
-            } else {
-                state.frame.h
-            };
+            let len = list.viewport_len(state.frame.w, state.frame.h);
             list.scroll_to(offset, len);
-            state.scroll_offset = if list.horizontal { (list.scroll_offset, 0.) } else { (0., list.scroll_offset) };
+            state.scroll_offset = list.scroll_xy();
         }
     }
 
