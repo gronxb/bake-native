@@ -1,3 +1,4 @@
+import { Element } from '../../host-views/Element.tsrx';
 import { Modal, Pressable, Text, View } from '@bake-native/octane';
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
 import { place, focusDialog, readOffsets } from './floating.js';
@@ -85,7 +86,7 @@ export function App() @{
         <View class="offset-stage" testID="offset-stage">
           <View class="offset-wrap" onLayout={measure('wrap')}>
             <View class="offset-box" testID="offset-box" onLayout={measure('box')} nativeID="offset-box">
-              <bake-container class="bounds" ref={probe} />
+              <Element class="bounds" ref={probe} />
             </View>
           </View>
         </View>

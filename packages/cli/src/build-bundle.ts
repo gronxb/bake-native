@@ -223,6 +223,7 @@ export async function bundleNative(
   const resumableVendorSplit = Boolean(react && opts.resumable && opts.bake && !bakeExcluded(opts));
   const refreshEntryFile = react && refreshRuntime ? join(dirname(refreshRuntime), 'refresh-native.js') : undefined;
 
+  const views = octane && compiler?.lowerViews ? [builtInViews(target, compiler.lowerViews, opts)] : [];
   const bundle = (caps: NativeCapabilities) => {
     modules = movedModules(opts.root);
     builtins = nodeBuiltinImports(opts.root);
@@ -259,7 +260,7 @@ export async function bundleNative(
               ...stylePlugins,
               fonts.plugin,
               ...(direct ? directExclude(opts.root, opts.direct) : []),
-              ...(octane && compiler?.lowerViews ? [builtInViews(target, compiler.lowerViews)] : []),
+              ...views,
               octane?.({
                 ...opts.compiler,
                 hmr: isHmr ? 'vite' : false,

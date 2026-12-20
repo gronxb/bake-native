@@ -1,6 +1,7 @@
 {
   "$comment": "Fail closed: the one list of what native targets (ios, android, mac, windows) support in markup and JS. Read by `bake build` (markup and global checks), the Rust engine (bake-css-lint checks the first commit against it; bake-core tests compare it with what the core handles) and tools/native-support.ts (docs/content/docs/reference/support.mdx and native-globals.d.ts). Anything not listed is an error. CSS lives in Rust (native/rust/crates/bake-css/src/support.rs). Edit here, then run `pnpm support-list` (pnpm check fails until you do).",
   "elements": {
+    "authoring": ["view", "text", "pressable", "image", "scroll-view", "list", "input", "switch", "slider", "spinner", "modal", "svg", "webview", "custom"],
     "supported": {
       "svg": { "svg": true }, "g": { "svg": true }, "path": { "svg": true }, "rect": { "svg": true }, "circle": { "svg": true },
       "ellipse": { "svg": true }, "line": { "svg": true }, "polyline": { "svg": true }, "polygon": { "svg": true },

@@ -407,3 +407,8 @@ export function useWindowDimensions(): {
 };
 export { List } from './list.js';
 export type { ListHandle, ListProps, ListRenderItem, ListScrollEvent } from './list.js';
+export { Slider, type SliderProps } from './ui/index.js';
+export const Svg: 'svg';
+export type WebViewProps = import('@bake-native/core/host').WebViewProps &
+  Pick<ViewProps, 'style' | 'className' | 'nativeID' | 'testID' | 'accessibilityLabel'>;
+export function WebView(props: WebViewProps): ReactElement;

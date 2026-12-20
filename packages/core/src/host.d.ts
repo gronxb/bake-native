@@ -438,3 +438,20 @@ export declare function listStyle(style: any): any;
 export declare function scrollContentBackground(visibility: any): any;
 export declare function webStyle(mods: any): Record<string, any>;
 export declare function find(mods: any, type: string): any;
+
+export interface WebViewProps {
+  uri?: string;
+  html?: string;
+  baseUrl?: string;
+  backgroundColor?: string;
+  javaScriptEnabled?: boolean;
+  onLoad?: () => void;
+  onError?: (error: { message: string }) => void;
+  onMessage?: (data: string) => void;
+}
+export declare function webViewProps<T extends WebViewProps>(props: T): Omit<T, 'uri' | 'onLoad' | 'onError'> & {
+  sourceUrl?: string;
+  onLoadEnd?: WebViewProps['onLoad'];
+  onLoadError?: WebViewProps['onError'];
+};
+export declare const webViewSpec: Parameters<typeof customViewBindings>[0] & { name: string };

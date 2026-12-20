@@ -54,10 +54,10 @@ test('a shared registry tracks optional and required calls across native chunks'
   const { manifest } = buildProject({
     'src/App.tsrx': `import { NativeModuleRegistry } from '@bake-native/octane';
       export function App() @{
-        <bake-container onClick={() => {
+        <view onClick={() => {
           NativeModuleRegistry.get<{ track(): void }>('Analytics')?.track();
           import('./later').then(m => m.run());
-        }}>Hello</bake-container>
+        }}>Hello</view>
       }`,
     'src/later.ts': `import { NativeModuleRegistry } from '@bake-native/octane';
       export function run() {
@@ -81,10 +81,10 @@ test('a spec-exported NativeModuleRegistry.getEnforcing handle tracks per-member
     `,
     'src/App.tsrx': `import { Greeter } from '../native/greeter/Greeter.native';
       export function App() @{
-        <bake-container onClick={() => {
+        <view onClick={() => {
           Greeter.hello('Ada');
           import('./later').then(m => m.run());
-        }}>Hello</bake-container>
+        }}>Hello</view>
       }`,
     'src/later.ts': `import { Greeter } from '../native/greeter/Greeter.native';
       export function run() {
@@ -105,7 +105,7 @@ test('only a lazy chunk using WebSocket requires a socket-capable host, not fetc
         dependencies: { '@bake-native/octane': 'workspace:*', octane: '*' },
       }),
       'src/App.tsrx': `export function App() @{
-        <bake-container onClick={() => import('./network.js').then(m => m.run())}>Connect</bake-container>
+        <view onClick={() => import('./network.js').then(m => m.run())}>Connect</view>
       }`,
       'src/network.js': `export function run() { ${action} }`,
     });
@@ -135,9 +135,9 @@ test(
       'src/App.tsrx': `import { useState } from 'octane';
 export function App() @{
   const [count, setCount] = useState(0);
-  <bake-container>
-    <bake-container onClick={() => setCount(count + 1)}>{'Count ' + count}</bake-container>
-  </bake-container>
+  <view>
+    <view onClick={() => setCount(count + 1)}>{'Count ' + count}</view>
+  </view>
 }
 `,
       'bake.config.ts': "export default { targets: ['mac'], resumable: false };",
@@ -164,11 +164,11 @@ export function App() @{
   const runB = () => {
     import('./feature-b.js').then((m) => setLabel(m.runB()));
   };
-  <bake-container>
-    <bake-text>{label}</bake-text>
-    <bake-container onClick={runA}>Run A</bake-container>
-    <bake-container onClick={runB}>Run B</bake-container>
-  </bake-container>
+  <view>
+    <text>{label}</text>
+    <view onClick={runA}>Run A</view>
+    <view onClick={runB}>Run B</view>
+  </view>
 }
 `,
     'src/feature-a.js': `export function runA() { return 'Loaded Feature A'; }\n`,
@@ -218,10 +218,10 @@ export function App() @{
   const wake = () => {
     import('./feature.js').then((m) => setLabel(m.answer()));
   };
-  <bake-container>
-    <bake-text>{label}</bake-text>
-    <bake-container onClick={wake}>Wake Now</bake-container>
-  </bake-container>
+  <view>
+    <text>{label}</text>
+    <view onClick={wake}>Wake Now</view>
+  </view>
 }
 `,
               'src/feature.js': `export function answer() { return 'Resumed ' + (20 + 22); }\n`,
@@ -320,12 +320,12 @@ export function App() @{
   const load = () => {
     import('./feature.js').then((m) => setStatus(m.greeting()));
   };
-  <bake-container>
-    <bake-text>{'Count: ' + count}</bake-text>
-    <bake-text>{status}</bake-text>
-    <bake-container onClick={inc}>Increment</bake-container>
-    <bake-container onClick={load}>Load Feature</bake-container>
-  </bake-container>
+  <view>
+    <text>{'Count: ' + count}</text>
+    <text>{status}</text>
+    <view onClick={inc}>Increment</view>
+    <view onClick={load}>Load Feature</view>
+  </view>
 }
 `,
         'src/feature.js': `export function greeting() { return 'Hello From Lazy Chunk'; }\n`,
@@ -385,12 +385,12 @@ const items = ['Tea', 'Coffee'];
 export function App() @{
   const [count, setCount] = useState(2);
   const [status, setStatus] = useState('Ready');
-  <bake-container>
-    <bake-container>@for (const item of items; key item) { <bake-text>{item}</bake-text> }</bake-container>
-    <bake-text>{'Count: ' + count}</bake-text>
-    <bake-text>{status}</bake-text>
-    <bake-container onClick={() => { setCount(0); setStatus(JSON.stringify({ count })); }}>Reset</bake-container>
-  </bake-container>
+  <view>
+    <view>@for (const item of items; key item) { <text>{item}</text> }</view>
+    <text>{'Count: ' + count}</text>
+    <text>{status}</text>
+    <view onClick={() => { setCount(0); setStatus(JSON.stringify({ count })); }}>Reset</view>
+  </view>
 }`,
   }, undefined);
   assert.equal(manifest.resumableQrl, 1);
@@ -411,11 +411,11 @@ test('a row that captures component state updates with the rest of the screen', 
 const items = ['Tea', 'Coffee'];
 export function App() @{
   const [count, setCount] = useState(0);
-  <bake-container>
-    <bake-container>@for (const item of items; key item) { <bake-text>{item + ': ' + count}</bake-text> }</bake-container>
-    <bake-text>{'Count: ' + count}</bake-text>
-    <bake-container onClick={() => setCount(count + 1)}>Increment</bake-container>
-  </bake-container>
+  <view>
+    <view>@for (const item of items; key item) { <text>{item + ': ' + count}</text> }</view>
+    <text>{'Count: ' + count}</text>
+    <view onClick={() => setCount(count + 1)}>Increment</view>
+  </view>
 }`,
   }, 'interaction');
   assert.equal(manifest.resumableQrl, undefined);
@@ -441,12 +441,12 @@ test(
         'src/App.tsrx': `import { useState } from 'octane';
 export function App() @{
   const [open, setOpen] = useState(false);
-  <bake-container>
-    <bake-container onClick={() => setOpen(!open)}>Toggle</bake-container>
+  <view>
+    <view onClick={() => setOpen(!open)}>Toggle</view>
     @if (open) {
-      <bake-text>Expanded Panel</bake-text>
+      <text>Expanded Panel</text>
     }
-  </bake-container>
+  </view>
 }
 `,
       },
@@ -492,13 +492,13 @@ export function App() @{
   const loadOther = () => {
     import('./other.js').then((m) => setStatus(m.other()));
   };
-  <bake-container>
-    <bake-text>{'Count: ' + count}</bake-text>
-    <bake-text>{status}</bake-text>
-    <bake-container onClick={inc}>Increment</bake-container>
-    <bake-container onClick={load}>Load Feature</bake-container>
-    <bake-container onClick={loadOther}>Load Other</bake-container>
-  </bake-container>
+  <view>
+    <text>{'Count: ' + count}</text>
+    <text>{status}</text>
+    <view onClick={inc}>Increment</view>
+    <view onClick={load}>Load Feature</view>
+    <view onClick={loadOther}>Load Other</view>
+  </view>
 }
 `,
       'src/feature.js': `export function greeting() { return ${JSON.stringify(greeting)}; }\n`,
@@ -629,7 +629,7 @@ test(
 export function App() @{
   const [label, setLabel] = useState('Baked Only');
   useEffect(() => { setLabel('Effect Ran'); }, []);
-  <bake-text>{label}</bake-text>
+  <text>{label}</text>
 }
 `,
         deps: { '@bake-native/octane': 'workspace:*', octane: '*' },
@@ -958,34 +958,34 @@ export function App() @{ <RouterProvider router={appRouter} /> }
 import { setScreenGroup } from '@bake-native/octane';
 export function HomeScreen() @{
   const [count, setCount] = useState(0);
-  <bake-container>
-    <bake-text>Home QRL Screen</bake-text>
-    <bake-text>{'Count: ' + count}</bake-text>
-    <bake-container onClick={() => setCount(count + 1)}>Increment</bake-container>
-    <bake-container onClick={() => setScreenGroup('auth')}>Go Checkout</bake-container>
-  </bake-container>
+  <view>
+    <text>Home QRL Screen</text>
+    <text>{'Count: ' + count}</text>
+    <view onClick={() => setCount(count + 1)}>Increment</view>
+    <view onClick={() => setScreenGroup('auth')}>Go Checkout</view>
+  </view>
 }
 `,
         'src/screens/Orders.tsrx': `import { useState } from 'octane';
 const items = ['Tea', 'Coffee'];
 export function OrdersScreen() @{
   const [orders, setOrders] = useState(10);
-  <bake-container>
-    <bake-text>Basket</bake-text>
+  <view>
+    <text>Basket</text>
     @for (const item of items; key item) {
-      <bake-container><bake-text>{item}</bake-text></bake-container>
+      <view><text>{item}</text></view>
     }
-    <bake-text>{'Orders: ' + orders}</bake-text>
-    <bake-container onClick={() => setOrders(orders + 1)}>Bump Orders</bake-container>
-  </bake-container>
+    <text>{'Orders: ' + orders}</text>
+    <view onClick={() => setOrders(orders + 1)}>Bump Orders</view>
+  </view>
 }
 `,
         'src/screens/Checkout.tsrx': `import { setScreenGroup } from '@bake-native/octane';
 export function CheckoutScreen() @{
-  <bake-container>
-    <bake-text>Checkout Ready</bake-text>
-    <bake-container onClick={() => setScreenGroup('public')}>Back</bake-container>
-  </bake-container>
+  <view>
+    <text>Checkout Ready</text>
+    <view onClick={() => setScreenGroup('public')}>Back</view>
+  </view>
 }
 `,
       },
@@ -1057,7 +1057,7 @@ test.each(['react', 'octane'])(
   { timeout: 60_000 },
   (renderer) => {
     const react = renderer === 'react';
-    const ext = react ? 'tsx' : 'tsrx';
+    const [ext, box] = react ? ['tsx', 'bake-container'] : ['tsrx', 'view'];
     const component = (name: string, props: string, body: string, setup = '') =>
       `export function ${name}(${props}) ${react ? '{ ' + setup + ' return ' + body + '; }' : '@{ ' + setup + ' ' + body + ' }'}`;
     const binding = `@bake-native/${renderer}-router`;
@@ -1080,7 +1080,7 @@ test.each(['react', 'octane'])(
 import { Photo } from './Photo';
 ${component(
   'OpenPhoto', '',
-  `<bake-container onClick={() => router.replace('/photo/$id', { params: { id: '7' } })}>{state.current.path === '/' && state.index === 0 ? 'Open photo' : 'Wrong root'}</bake-container>`,
+  `<${box} onClick={() => router.replace('/photo/$id', { params: { id: '7' } })}>{state.current.path === '/' && state.index === 0 ? 'Open photo' : 'Wrong root'}</${box}>`,
   'const router = useRouter(); const state = useRouterState();',
 )}
 ${component('Home', '', '<OpenPhoto />')}
@@ -1090,7 +1090,7 @@ ${component('App', '', '<RouterProvider router={appRouter} />')}
       ['src/Photo.' + ext]: `import { useIsFocused, useRouter, useRouterState } from '${binding}';
 ${component(
   'Photo', '',
-  `<bake-container onClick={() => router.reset('/')}>{focused ? 'Photo ' + id : 'Paused'}</bake-container>`,
+  `<${box} onClick={() => router.reset('/')}>{focused ? 'Photo ' + id : 'Paused'}</${box}>`,
   'const router = useRouter(); const focused = useIsFocused(); const id = useRouterState(s => s.current.params.id);',
 )}
 `,

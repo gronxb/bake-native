@@ -1,4 +1,4 @@
-import { Image, List, Pressable, Switch, Text, TextInput, View } from '@bake-native/octane';
+import { Image, List, Switch, Text, TextInput, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 const marker = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2216%22%3E%3Crect width=%2224%22 height=%2216%22 fill=%22%2300897b%22/%3E%3C/svg%3E';
@@ -11,9 +11,9 @@ export function App() @{
 
   <View class="page">
     <Text aria-level={1} class="title">Shipping</Text>
-    <bake-container class="heading" role="heading" aria-level={3}>
-      <Pressable class="trigger" testID="returns-trigger" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} accessibilityLabel="What is your return policy?"><Text>What is your return policy?</Text></Pressable>
-    </bake-container>
+    <view class="heading" role="heading" aria-level={3}>
+      <pressable class="trigger" testID="returns-trigger" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} accessibilityLabel="What is your return policy?"><Text>What is your return policy?</Text></pressable>
+    </view>
     @if (open) {
       <Text>Returns are free within 30 days.</Text>
     }

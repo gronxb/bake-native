@@ -14,7 +14,7 @@ export function Checkbox(props) @{
     onPress={() => props.onCheckedChange?.(!props.checked)}
   >
     @if (props.checked) {
-      <View class="flex flex-row items-center justify-center text-current transition-none [&>svg]:size-3.5">
+      <View class="flex flex-row items-center justify-center text-current transition-none [&>[viewBox]]:size-3.5">
         <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M20 6 9 17l-5-5" />
         </svg>

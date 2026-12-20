@@ -1,7 +1,10 @@
+import { isAppSource } from './app-source.ts';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { vitePostcss } from '@bake-native/bundler-vite';
 import { basename, join, matchesGlob, normalize, relative, sep } from 'node:path';
 import {
   UI_SCOPE,
+  checkPrimitiveSelectors,
   hostElementTest,
   importLine,
   parseSync as parseTsrx,
@@ -378,8 +381,16 @@ export function builtInViews(
     file: string,
     target: string,
     markWebViews?: boolean,
+    authoring?: { warn?: (message: string) => void; checkCss: (css: string) => void } | null,
   ) => { code: string; count: number } | null,
+  opts?: Record<string, any>,
 ) {
+  const warnings = new Set<string>();
+  function warn(message: string) {
+    if (warnings.has(message)) return;
+    warnings.add(message);
+    console.warn('warning: ' + message);
+  }
   return {
     name: 'bake-built-in-views',
     enforce: 'pre',
@@ -390,7 +401,19 @@ export function builtInViews(
         if (!lowerViews) return null;
         const file = id.split('?')[0];
         if (!file.endsWith('.tsrx')) return null;
-        const lowered = lowerViews(code, file, target, target === 'web');
+        const app = opts && isAppSource(opts.root, file);
+        const lowered = lowerViews(
+          code,
+          file,
+          target,
+          target === 'web',
+          app
+            ? {
+                warn: opts.vite?.reactNativeCompat ? undefined : warn,
+                checkCss: (css) => checkPrimitiveSelectors(css, file, vitePostcss),
+              }
+            : null,
+        );
         return lowered ? { code: lowered.code, map: null } : null;
       },
     },

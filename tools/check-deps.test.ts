@@ -207,7 +207,12 @@ test('cli bundles CLI-only code and core has zero runtime dependencies', () => {
   assert.deepEqual(
     rules({
       name: '@bake-native/compiler',
-      dependencies: { '@bake-native/core': 'workspace:*', '@tsrx/oxc': '0.24.0', 'magic-string': '0.30.21' },
+      dependencies: {
+        '@bake-native/core': 'workspace:*',
+        '@tsrx/oxc': '0.24.0',
+        'magic-string': '0.30.21',
+        'postcss-selector-parser': '7.2.1',
+      },
     }),
     [],
   );

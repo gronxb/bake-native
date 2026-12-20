@@ -79,7 +79,7 @@
     -webkit-font-smoothing: antialiased;
   }
   button,
-  input {
+  .bake-textinput {
     font: inherit;
     color: inherit;
     background-color: transparent;

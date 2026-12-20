@@ -19,6 +19,9 @@
       "types": "./src/index.d.ts",
       "default": "./src/index.js"
     },
+    "./jsx-runtime": {
+      "types": "./src/intrinsics.d.ts"
+    },
     "./screens": {
       "types": "./src/screen-stack.d.ts",
       "default": "./src/screen-stack.tsrx"

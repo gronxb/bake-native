@@ -1,6 +1,8 @@
 {
   "extends": "@bake-native/core/tsconfig.native.json",
   "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "@bake-native/octane",
     "types": [
       "@bake-native/octane/native-globals"
     ]

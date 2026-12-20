@@ -537,7 +537,7 @@ test('bake check accepts a host function without a spec and enforces an existing
   mkdirSync(join(root, 'src'));
   writeFileSync(
     join(root, 'src/App.tsrx'),
-    "import { useEffect } from 'octane';\nimport { NativeModuleRegistry } from '@bake-native/octane';\n\nexport function App() @{\n  useEffect(() => { NativeModuleRegistry.getEnforcing('Vibration').vibrate([200]); }, []);\n  <bake-text>{'hi'}</bake-text>\n}\n",
+    "import { useEffect } from 'octane';\nimport { NativeModuleRegistry } from '@bake-native/octane';\n\nexport function App() @{\n  useEffect(() => { NativeModuleRegistry.getEnforcing('Vibration').vibrate([200]); }, []);\n  <text>{'hi'}</text>\n}\n",
   );
   // A junction: a Windows directory symlink needs developer mode.
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');

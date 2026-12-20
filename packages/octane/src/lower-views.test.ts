@@ -203,7 +203,7 @@ test('AOT reports component fallbacks inside a host row and leaves host and SVG 
       <view>
         <text>{r.name}</text>
         <text numberOfLines={2}>{r.name}</text>
-        <svg><text>title</text></svg>
+        <svg><svg-text>title</svg-text></svg>
         <input type="range" />
       </view>
     }
@@ -227,6 +227,8 @@ for (const [tag, props, value] of [
   ['text', 'numberOfLines={2}', '{props.cls}'],
   ['image', 'source={props.src}', '"box"'],
   ['scroll-view', '', '{props.cls}'],
+  ['pressable', 'onPress={props.press}', '"box"'],
+  ['pressable', 'onPress={props.press}', '{props.cls}'],
 ]) {
   test(`scoped CSS reaches the class prop on a <${tag}> component fallback`, () => {
     const source = screen(
@@ -293,8 +295,8 @@ export function App(props) @{
   );
 });
 
-test('a file without the package, or one that does not parse, is left alone', () => {
-  assert.equal(lower(`export function App() @{\n  <div class="row" />\n}\n`), null);
+test('a shared HTML tag is rejected and syntax errors are left to the parser', () => {
+  assert.throws(() => lower(`export function App() @{\n  <div class="row" />\n}\n`), /element-div/);
   assert.equal(
     lower(`import { View } from '@bake-native/octane';\n\nexport function App() @{\n  <View class="row"\n}\n`),
     null,
@@ -317,12 +319,14 @@ test('standard attributes and listeners lower by name, alias conflicts stay on t
 });
 
 test('platform-guarded wheel bindings are absent from iOS host plans', () => {
+  const host = (source: string, target: string) =>
+    lowerViews(source, fileURLToPath(new URL('./components.tsrx', import.meta.url)), target);
   const source = screen(
     `<bake-container onWheel={import.meta.env.BAKE_TARGET === 'ios' ? void 0 : props.wheel} onClick={props.click} />`,
   );
-  assert.equal(lower(source, 'ios').code, screen('<bake-container  onClick={props.click} />'));
-  assert.equal(lower(source, 'windows'), null);
-  assert.equal(lower(screen('<bake-container onWheel={props.wheel} />'), 'ios'), null);
+  assert.equal(host(source, 'ios').code, screen('<bake-container  onClick={props.click} />'));
+  assert.equal(host(source, 'windows'), null);
+  assert.equal(host(screen('<bake-container onWheel={props.wheel} />'), 'ios'), null);
   assert.equal(
     lower(screen('<View accessibilityRole="progressbar" aria-valuenow={props.value} />')).code,
     screen('<bake-container role="progressbar" aria-valuenow={props.value} />'),

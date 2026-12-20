@@ -48,7 +48,7 @@ export function App() @{
   const pick = Math.random();
   const price = new Intl.NumberFormat('en').format(12);
   const name = host.props.name ?? 'there';
-  <bake-text>{name + year + pick + price}</bake-text>
+  <text>{name + year + pick + price}</text>
 }
 `,
   });
@@ -64,7 +64,7 @@ export function App() @{
 });
 
 test('a root prop without a default fails the bake; with one, and reads moved to an effect, it bakes', () => {
-  const missing = bake({ 'src/App.tsrx': `export function App({ name }) @{\n  <bake-text>{'Hi ' + name}</bake-text>\n}\n` });
+  const missing = bake({ 'src/App.tsrx': `export function App({ name }) @{\n  <text>{'Hi ' + name}</text>\n}\n` });
   assert.equal(missing.ok, false);
   assert.deepEqual(missing.reads, [
     [
@@ -78,7 +78,7 @@ test('a root prop without a default fails the bake; with one, and reads moved to
 export function App({ name = 'Guest' }) @{
   const [now, setNow] = useState(0);
   useEffect(() => setNow(Date.now()), []);
-  <bake-text>{name + now}</bake-text>
+  <text>{name + now}</text>
 }
 `,
   });
@@ -129,7 +129,7 @@ export function App() {
 test('Strong also fails a read in module initialization', () => {
   const r = bake({
     'bake.config.ts': "export default { compiler: { strong: true }, targets: ['mac'] };",
-    'src/App.tsrx': `const first = Date.now();\nexport function App() @{\n  <bake-text>{first}</bake-text>\n}\n`,
+    'src/App.tsrx': `const first = Date.now();\nexport function App() @{\n  <text>{first}</text>\n}\n`,
   });
   assert.equal(r.ok, false);
   assert.deepEqual(r.reads, [['src/App.tsrx', 1, 'the first render reads Date.now()']]);

@@ -1,4 +1,4 @@
-import { CUSTOM_TYPE } from '@bake-native/core/host';
+import { NativeChoice } from '../../host-views/NativeChoice.tsrx';
 import { Pressable, Switch, Text, TextInput, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Picker, Slider } from '@bake-native/octane/ui';
@@ -16,13 +16,7 @@ function Choice(props) @{
       <Text>{props.checked ? '● ' + props.label : '○ ' + props.label}</Text>
     </Pressable>
   } @else {
-    <bake-custom customTypeId={props.role === 'radio' ? CUSTOM_TYPE.Radio : CUSTOM_TYPE.Checkbox}
-      role={props.role} aria-label={props.label} data-testid={props.testID}
-      checked={props.checked} onClick={(event) => {
-        if (props.onActivate(event.target.checked) === false) event.preventDefault();
-      }}
-      onChange={props.onValueChange ? (event) => props.onValueChange(event.target.checked) : undefined}
-    />
+    <NativeChoice {...props} />
   }
 }
 

@@ -621,7 +621,7 @@ function cliApp(t, deps, { calls = true } = {}) {
   mkdirSync(join(a.root, 'src'));
   writeFileSync(
     join(a.root, 'src/App.tsrx'),
-    `import { useEffect } from 'octane';\nimport { NativeModuleRegistry } from '@bake-native/octane';\n\nexport function App() @{\n  useEffect(() => { ${calls ? "NativeModuleRegistry.getEnforcing('Core').ping();" : ''} }, []);\n  <bake-text>{'hi'}</bake-text>\n}\n`,
+    `import { useEffect } from 'octane';\nimport { NativeModuleRegistry } from '@bake-native/octane';\n\nexport function App() @{\n  useEffect(() => { ${calls ? "NativeModuleRegistry.getEnforcing('Core').ping();" : ''} }, []);\n  <text>{'hi'}</text>\n}\n`,
   );
   symlinkSync(join(repo, 'node_modules'), join(a.root, 'node_modules'), 'junction');
   return a;

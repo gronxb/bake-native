@@ -153,7 +153,10 @@ export function Pressable(props) @{
   @if (WEB) {
     <button
       {...handlers}
-      ref={elRef}
+      ref={props.ref == null ? elRef : (node) => {
+        elRef.current = node;
+        if (node?.style) return viewRefCallback(props.ref)(node);
+      }}
       type="button"
       class={cls ? 'bake-pressable ' + cls : 'bake-pressable'}
       style={style}

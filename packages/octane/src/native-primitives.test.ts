@@ -15,6 +15,7 @@ import {
   VIEW_UA_DECLARATIONS,
 } from '@bake-native/core/host';
 import { transform } from '@bake-native/core';
+import { SUPPORT } from 'bake-native/compiler';
 import { lowerViews } from '../compiler/lower-views.ts';
 import { octaneStyle } from './style.js';
 import { primitiveName } from './native-primitives.js';
@@ -22,6 +23,7 @@ import { primitiveName } from './native-primitives.js';
 const pairs = {
   view: 'View',
   text: 'Text',
+  pressable: 'Pressable',
   image: 'Image',
   'scroll-view': 'ScrollView',
   list: 'List',
@@ -31,13 +33,14 @@ const pairs = {
   spinner: 'ActivityIndicator',
   modal: 'Modal',
   svg: 'Svg',
-  webview: 'BakeWebView',
+  webview: 'WebView',
   custom: 'CustomView',
 };
 const file = '/app/src/App.tsrx';
 const app = (body: string) => `export function App(props) @{\n  ${body}\n}`;
 
 test('each spelling selects the canonical primitive and compiles without hand-written imports', () => {
+  assert.deepEqual(SUPPORT.elements.authoring, Object.keys(pairs));
   for (const [alias, component] of Object.entries(pairs)) {
     assert.equal(primitiveName(alias), component);
     assert.equal(primitiveName(component), component);
@@ -45,6 +48,9 @@ test('each spelling selects the canonical primitive and compiles without hand-wr
       const lower = (tag: string) => lowerViews(app(`<${tag} />`), file, target)?.code ?? app(`<${tag} />`);
       const code = lower(alias);
       assert.equal(code, lower(component), alias);
+      if (!['view', 'text', 'svg'].includes(alias)) {
+        assert.ok(code.startsWith(`import { ${component} as Bake${component} } from "@bake-native/octane";`), code);
+      }
       assert.equal(code.split('\n').length, 3);
       assert.doesNotThrow(() => compile(code, file, { mode: 'client', hmr: false }));
     }
@@ -57,17 +63,29 @@ test('alias lowering respects SVG children, existing controls, bindings and comp
   const source =
     `import { Slider } from './local';\n` +
     app(`<view ref={props.ref}>
-    <svg><text>label</text><image href="a" /></svg>
+    <svg><svg-text>label</svg-text><path d="M0 0" /></svg>
     <input type="text" /><Slider /><input onChangeText={props.change} />
     <text numberOfLines={2}>body</text>
   </view>`);
   const result = lowerViews(source, file, 'ios')!.code;
-  assert.match(result, /<svg><text>label<\/text><image href="a" \/><\/svg>/);
+  assert.match(result, /<svg><text>label<\/text><path d="M0 0" \/><\/svg>/);
   assert.match(result, /<BakeTextInput type="text" \/><Slider \/>/);
   assert.match(result, /<BakeView ref=\{props.ref\}>/);
   assert.match(result, /<BakeTextInput onChangeText=/);
   assert.match(result, /<BakeText numberOfLines=\{2\}>body<\/BakeText>/);
-  assert.equal(lowerViews(app('<div>{"<view />"}</div>'), file, 'ios'), null);
+  assert.equal(lowerViews(app('<Local>{"<view />"}</Local>'), file, 'ios'), null);
+});
+
+test('refs and spread props keep pressable on the component path', () => {
+  for (const target of ['web', 'ios']) {
+    const code = lowerViews(
+      app('<pressable ref={props.ref} {...props.rest} onPress={props.press} />'),
+      file,
+      target,
+    )!.code;
+    assert.match(code, /<BakePressable ref=\{props.ref\} \{\.\.\.props.rest\} onPress=\{props.press\} \/>/);
+    assert.doesNotThrow(() => compile(code, file, { mode: 'client', hmr: false }));
+  }
 });
 
 test('web Pressable inherits typography and resets button margins at zero specificity', () => {
@@ -154,7 +172,7 @@ test('lowercase pass-through tags preserve the direct $ signal host template', a
   assert.equal(host._stats.styleCalls, styleCalls);
 });
 
-test('the web bundle includes both View paths and the other twelve aliases', () => {
+test('the web bundle includes both View paths and the other thirteen aliases', () => {
   const root = mkdtempSync(join(tmpdir(), 'bake-octane-aliases-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -164,7 +182,7 @@ test('the web bundle includes both View paths and the other twelve aliases', () 
   writeFileSync(
     join(root, 'src/App.tsrx'),
     app(`<view>
-    <view className="wrapped"><text>label</text><image source="icon.png" /></view>
+    <view className="wrapped"><pressable><text>label</text></pressable><image source="icon.png" /></view>
     <scroll-view><input /><switch /><slider /><spinner /></scroll-view>
     <list data={[]} itemHeight={40} renderItem={() => null} />
     <modal visible={false}><svg><path d="M0 0" /></svg></modal>

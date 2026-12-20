@@ -4,6 +4,7 @@ import { createElement as h, createRef, useLayoutEffect, useState } from 'react'
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { transform } from '@bake-native/core';
+import { Slider, Svg, WebView } from './index.js';
 import { createSignalViewRefs } from '../../core/src/signal/view-ref.js';
 import { reactRenderer } from './native-reconciler.js';
 import { Image, Pressable, Text, View } from './primitives.js';
@@ -479,4 +480,12 @@ test('Text accepts onPress, Pressable supports onLongPress/delayLongPress, and M
     () => renderToStaticMarkup(h(Pressable, { delayLongPress: -1 })),
     /delayLongPress must be a non-negative finite number/,
   );
+});
+
+test('the renderer root exposes the slider, inline SVG and URL-based WebView', () => {
+  assert.match(renderToStaticMarkup(h(Slider, { accessibilityLabel: 'Volume' })), /aria-label="Volume"/);
+  assert.equal(renderToStaticMarkup(h(Svg, null, h('circle', { r: 4 }))), '<svg><circle r="4"></circle></svg>');
+  const frame = renderToStaticMarkup(h(WebView, { uri: 'https://example.com', javaScriptEnabled: false }));
+  assert.match(frame, /<iframe .*src="https:\/\/example\.com"/);
+  assert.match(frame, /sandbox=""/);
 });
