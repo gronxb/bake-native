@@ -4,6 +4,8 @@
 // what stays a component, and that it moves no line.
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { compile } from 'octane/compiler';
+import { checkSource } from '../compiler/aot-check.ts';
 import { intrinsicComponent } from '../compiler/primitive-aliases.ts';
 import { lowerViews } from '../compiler/lower-views.ts';
 
@@ -175,7 +177,85 @@ export function App() @{
   );
 });
 
-test('a file with a scoped <style> block is left alone', () => {
+test('AOT reports component fallbacks inside a host row and leaves host and SVG children alone', () => {
+  const source = screen(
+    `  <section>
+    @for (const r of props.rows; key r.id) {
+      <view>
+        <text>{r.name}</text>
+        <text numberOfLines={2}>{r.name}</text>
+        <svg><text>title</text></svg>
+        <input type="range" />
+      </view>
+    }
+    @for (const r of props.rows; key r.id) {
+      <view><image source={r.logo} /></view>
+    }
+  </section>`,
+    '',
+  );
+  assert.deepEqual(
+    checkSource(source).map(({ line, column, rule, message }) => [line, column, rule, message]),
+    [
+      [8, 9, 'aot-template-program', 'component <text> inside a `@for` row.'],
+      [14, 13, 'aot-template-program', 'component <image> inside a `@for` row.'],
+    ],
+  );
+});
+
+for (const [tag, props, value] of [
+  ['view', 'ref={props.ref}', '"box"'],
+  ['text', 'numberOfLines={2}', '{props.cls}'],
+  ['image', 'source={props.src}', '"box"'],
+  ['scroll-view', '', '{props.cls}'],
+]) {
+  test(`scoped CSS reaches the class prop on a <${tag}> component fallback`, () => {
+    const source = screen(
+      `  <>
+    <${tag} ${props} class=${value} />
+    <style>.box { color: red; }</style>
+  </>`,
+      '',
+    );
+    const { code } = compile(lower(source).code, '/app/src/App.tsrx', {
+      mode: 'client',
+      hmr: false,
+      renderer: {
+        id: 'native',
+        target: 'universal',
+        text: 'host',
+        module: 'bake:renderer',
+        capabilities: ['scoped-styles', 'class-name-alias', 'signal-bindings'],
+      },
+    });
+    const hash = /\.box\.(tsrx-[\da-f]+)/.exec(code)?.[1];
+    assert.ok(hash);
+    const binding = /\[\s*"set",\s*"class",\s*([^\]]+)\]/.exec(code)?.[1];
+    assert.ok(binding?.includes(hash), `expected ${hash} in class prop ${binding}`);
+    assert.ok(binding.includes(value === '"box"' ? 'box' : 'props.cls'));
+  });
+}
+
+test('web aliases only receive the enclosing scope and keep explicit style() calls intact', () => {
+  const source = screen(
+    `  <view class="outer">
+    <text class={style("box")} numberOfLines={2} />
+    <image className={props.cls} />
+    <style>.box { color: red; }</style>
+  </view>`,
+    '',
+  );
+  const lowered = lower(source, 'web').code;
+  assert.match(lowered, /<BakeView class="outer">/);
+  assert.match(lowered, /<BakeText class=\{style\("box"\)\}/);
+  const { code } = compile(lowered, '/app/src/App.tsrx', { mode: 'client', hmr: false });
+  const hash = /\.box\.(tsrx-[\da-f]+)/.exec(code)?.[1];
+  assert.ok(hash);
+  assert.ok(code.includes(hash + ' box'));
+  assert.match(code, new RegExp(`className['"]?: "${hash} " \\+ .*props\\.cls`));
+});
+
+test('imported components in a file with a scoped <style> block are left alone', () => {
   // Octane adds the block's scope class to a template's host elements and not to a component's
   // `class` prop, so the rewrite would change which of the block's rules match.
   assert.equal(

@@ -57,6 +57,20 @@ async function checkJsx(source: string, filename = 'src/App.tsx') {
 }
 
 describe('react compiler fail-closed checks', () => {
+  test('SVG diagnostics point at the authored attributes and handlers', async () => {
+    const { errors } = await checkJsx(`export const icon = <svg viewBox="0 0 8 8" onClick={() => {}}>
+  <text numberOfLines="2" />
+  <path d="M0 0" onMouseEnter={() => {}} />
+</svg>`);
+    assert.deepEqual(
+      errors.map(({ line, column, id, subject }) => [line, column, id, subject]),
+      [
+        [2, 9, 'attribute-unknown', 'numberOfLines'],
+        [3, 18, 'event-onMouse', 'onMouseEnter'],
+      ],
+    );
+  });
+
   test('checks intrinsic callback refs and object refs passed through props', async () => {
     const res = await checkJsx(`
       import { createElement, useCallback, useRef } from 'react';
