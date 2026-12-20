@@ -14,6 +14,9 @@ use super::objc_ffi::{
 pub(super) unsafe fn register_actions(decl: &mut ClassDecl) {
     extern "C" fn ax_perform_press(this: &Object, _sel: Sel) -> BOOL {
         unsafe {
+            if get_data(this).is_some_and(|d| super::select::open(this, d)) {
+                return YES;
+            }
             let Some((ns_view, host_handle, node_key, action)) =
                 get_data(this).filter(|d| !d.disabled).map(|d| {
                     let action = press_action_for(d.role, d.pressed);
@@ -29,6 +32,9 @@ pub(super) unsafe fn register_actions(decl: &mut ClassDecl) {
 
     extern "C" fn ax_perform_show_menu(this: &Object, _sel: Sel) -> BOOL {
         unsafe {
+            if get_data(this).is_some_and(|d| super::select::open(this, d)) {
+                return YES;
+            }
             let Some((ns_view, host_handle, node_key, action)) =
                 get_data(this).filter(|d| !d.disabled).map(|d| {
                     // A control that pops a menu up opens it; any other node opens its context

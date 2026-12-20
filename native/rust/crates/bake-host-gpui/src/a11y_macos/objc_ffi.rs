@@ -152,6 +152,11 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
+pub(super) fn select_payload(d: &AxElementData) -> Option<String> {
+    let host = MAIN_THREAD_HOSTS.with(|m| m.borrow().get(&d.ns_view)?.upgrade())?;
+    host.try_borrow().ok()?.select_payload(d.node_key)
+}
+
 pub(super) fn register_main_thread_host(ns_view: usize, entry: MainThreadA11yHost) {
     MAIN_THREAD_HOSTS.with(|m| {
         m.borrow_mut().insert(ns_view, entry);

@@ -49,6 +49,7 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
         let mut decl = ClassDecl::new("BakeA11yElement", class!(NSAccessibilityElement))
             .expect("register BakeA11yElement");
         decl.add_ivar::<*mut c_void>("_data");
+        super::select::register(&mut decl);
 
         extern "C" fn dealloc(this: &mut Object, _sel: Sel) {
             unsafe {
@@ -149,6 +150,9 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                 let Some(d) = get_data(this) else {
                     return std::ptr::null_mut();
                 };
+                if d.role == "combobox" && let Some(options) = super::select::options(d) {
+                    return ns_string(options.selected_label(&d.value));
+                }
                 match resolve_ax_value(
                     d.role,
                     &d.label,
@@ -297,7 +301,7 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                 let node_key = d.node_key;
                 let role = d.role;
                 let next = match role {
-                    "textbox" | "searchbox" | "combobox" => {
+                    "textbox" | "searchbox" => {
                         let is_str: BOOL = msg_send![val, isKindOfClass: class!(NSString)];
                         if is_str == YES {
                             let utf8: *const c_char = msg_send![val, UTF8String];
@@ -360,6 +364,10 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                 let Some(d) = get_data(this) else {
                     return msg_send![class!(NSArray), array];
                 };
+                let menu: *mut Object = *this.get_ivar("_menu");
+                if !menu.is_null() {
+                    return msg_send![class!(NSArray), arrayWithObject: menu];
+                }
                 if d.children.is_empty() {
                     return msg_send![class!(NSArray), array];
                 }
@@ -396,6 +404,10 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
         // exposes text attributes on actual text fields.
         extern "C" fn ax_responds_to(this: &Object, _sel: Sel, selector: Sel) -> BOOL {
             unsafe {
+                // AppKit derives AXValue writability from the presence of the setter.
+                if selector == sel!(setAccessibilityValue:) && get_data(this).is_some_and(|d| d.role == "combobox") {
+                    return NO;
+                }
                 if (selector == sel!(accessibilityNumberOfCharacters)
                     || selector == sel!(accessibilitySelectedTextRange)
                     || selector == sel!(setAccessibilitySelectedTextRange:)

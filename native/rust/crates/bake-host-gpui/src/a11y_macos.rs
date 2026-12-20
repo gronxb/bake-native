@@ -14,6 +14,8 @@
 #[cfg(target_os = "macos")]
 mod actions;
 #[cfg(target_os = "macos")]
+mod select;
+#[cfg(target_os = "macos")]
 mod bridge;
 #[cfg(target_os = "macos")]
 mod cache;

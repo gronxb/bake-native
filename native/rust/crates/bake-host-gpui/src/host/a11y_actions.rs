@@ -19,6 +19,18 @@ use super::slider_seek::SliderSeek;
 use super::test_bridge::find_live_node;
 
 impl BakeDesktopHost {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn select_payload(&self, key: u64) -> Option<String> {
+        unsafe {
+            let node = find_live_node(self.doc.root, |n| node_key_of(n as *const Node as usize) == key);
+            let n = node.as_ref()?;
+            if n.control.as_ref()?.kind != ControlKind::Select {
+                return None;
+            }
+            n.custom.as_ref()?.payload.as_deref().map(str::to_owned)
+        }
+    }
+
     /// Perform a semantic accessibility action (`"invoke"`, `"toggle"`, `"focus"`, `"setValue"`,
     /// a page step `"scrollUp"` / `"scrollDown"` / `"scrollLeft"` / `"scrollRight"`, or
     /// `"scrollIntoView"`) on a live node identified by its `node_key` from [`Self::a11y_tree`].

@@ -361,8 +361,10 @@ fn a_combobox_is_pressable_and_a_text_field_accepts_values() {
                 ns_str_to_option(msg_send![select as *mut Object, accessibilityRole]).as_deref(),
                 Some("AXPopUpButton")
             );
-            let typed: BOOL = msg_send![field as *mut Object, respondsToSelector: sel!(setAccessibilityValue:)];
-            assert_eq!(typed, YES, "a text field still takes text");
+            let editable: BOOL = msg_send![select as *mut Object, respondsToSelector: sel!(setAccessibilityValue:)];
+            assert_eq!(editable, NO, "a pop-up only accepts its menu options");
+            let writable: BOOL = msg_send![field as *mut Object, respondsToSelector: sel!(setAccessibilityValue:)];
+            assert_eq!(writable, YES);
             let pressable: BOOL = msg_send![select as *mut Object, respondsToSelector: sel!(accessibilityPerformPress)];
             assert_eq!(pressable, YES);
         }
