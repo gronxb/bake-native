@@ -61,10 +61,13 @@ extension BakeUIKitHost {
     )
     view.accessibilityElementsHidden = descriptor.accessibilityElementsHidden
     view.accessibilityViewIsModal = descriptor.accessibilityViewIsModal
-    if descriptor.containerKind == .semanticGroup {
-      view.accessibilityContainerType = .semanticGroup
-    } else if view.accessibilityContainerType == .semanticGroup {
-      view.accessibilityContainerType = .none
+    switch descriptor.containerKind {
+    case .list: view.accessibilityContainerType = .list
+    case .semanticGroup: view.accessibilityContainerType = .semanticGroup
+    case .none:
+      if view.accessibilityContainerType == .semanticGroup || view.accessibilityContainerType == .list {
+        view.accessibilityContainerType = .none
+      }
     }
 
     // Native text inputs keep UIKit's native traits and value for XCUITest (`toHaveValue`).
@@ -110,7 +113,14 @@ extension BakeUIKitHost {
     )
     let isLeafRole = descriptor.isAccessibilityElement(in: context)
     view.isAccessibilityElement = isLeafRole && (view as? BakeText)?.accessibilityElements == nil
-    view.accessibilityLabel = descriptor.resolvedLabel(isAccessibilityElement: isLeafRole)
+    let label = descriptor.resolvedLabel(isAccessibilityElement: isLeafRole)
+    if uiTraits.contains(.header), let label, (1...6).contains(descriptor.headingLevel) {
+      view.accessibilityAttributedLabel = NSAttributedString(
+        string: label, attributes: [.accessibilityTextHeadingLevel: NSNumber(value: descriptor.headingLevel)]
+      )
+    } else {
+      view.accessibilityLabel = label
+    }
     // A heading that became a leaf before this button was made one would hide it.
     if descriptor.shouldOpenParentHeading(isAccessibilityElement: isLeafRole), let heading = view.superview {
       Self.openHeading(heading)

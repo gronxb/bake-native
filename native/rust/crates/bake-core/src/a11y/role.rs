@@ -272,10 +272,28 @@ impl AxRole {
         if node.is_custom(crate::custom_view::CUSTOM_TYPE_TABBAR) {
             return Self::TabList;
         }
+        // Pointer and scroll listeners alone do not imply activation. A label
+        // with a forwarding press belongs to the control it names.
+        if node.kind == Tag::View
+            && node.handlers & crate::style_keys::HANDLER_PRESS != 0
+            && !super::names_another(node)
+        {
+            return Self::Button;
+        }
+        if node.kind == Tag::Text && (1..=6).contains(&node.a11y.heading_level) {
+            return Self::Heading;
+        }
         if node.kind == Tag::Text && !node.children.is_empty() {
             return Self::Generic;
         }
         Self::from_tag(node.kind)
+    }
+
+    pub(super) fn level(self, node: &Node) -> u8 {
+        match self {
+            Self::Heading | Self::ListItem | Self::Row => node.a11y.heading_level,
+            _ => 0,
+        }
     }
 
     pub fn from_tag(tag: Tag) -> Self {
@@ -332,6 +350,10 @@ pub(super) fn role_name_from_author_only(role: AxRole) -> bool {
             | AxRole::ScrollView
     )
 }
+
+#[cfg(test)]
+#[path = "primitive_tests.rs"]
+mod primitive_tests;
 
 #[cfg(test)]
 mod tests {

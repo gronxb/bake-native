@@ -23,6 +23,12 @@ test('the web lint recognizes only inputs that lower to TextInput on native', ()
   assert.equal(lower(screen('  <input type="checkbox" />')), null);
 });
 
+test('Text with a level uses the web component and keeps native role inference in core', () => {
+  const source = screen('<Text aria-level={props.level}>Shipping</Text>');
+  assert.equal(lower(source, 'web'), null);
+  assert.match(lower(source).code, /<bake-text aria-level=/);
+});
+
 test('a pass-through View and Text become the host elements of the target', () => {
   const source = screen(`  <View class="row" nativeID={props.id} testID="row" accessibilityLabel={props.label}>
     <Text class="name" style={{ color: props.color }}>{props.name}</Text>

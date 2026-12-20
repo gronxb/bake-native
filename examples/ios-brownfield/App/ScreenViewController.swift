@@ -751,6 +751,10 @@ enum E2EAccessibility {
       }
     }
     if let l = o.accessibilityLabel { d["label"] = l }
+    if let label = o.accessibilityAttributedLabel, label.length > 0,
+       let level = label.attribute(.accessibilityTextHeadingLevel, at: 0, effectiveRange: nil) as? NSNumber {
+      d["level"] = level
+    }
     if let v = o.accessibilityValue { d["value"] = v }
     if let i = (o as? UIAccessibilityIdentification)?.accessibilityIdentifier, !i.isEmpty { d["identifier"] = i }
     if !children.isEmpty { d["children"] = children }

@@ -242,7 +242,10 @@ function analyzeViews(program: any, target?: string) {
     const imported = locals.get(name);
     const component = imported ?? (bindings.has(name) && /^[A-Z]/.test(name) ? undefined : intrinsicComponent(opening));
     if (!component) continue;
-    if (!scoped && (component === 'View' || component === 'Text') && passesThrough(opening))
+    // Web Text infers a heading from aria-level. A bare span cannot do that.
+    const needsTextRole =
+      target === 'web' && component === 'Text' && opening.attributes.some((a: any) => a.name?.name === 'aria-level');
+    if (!scoped && !needsTextRole && (component === 'View' || component === 'Text') && passesThrough(opening))
       hosts.push({ element, component });
     else if (!imported) aliases.push({ element, component });
   }
