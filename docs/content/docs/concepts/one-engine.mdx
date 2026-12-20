@@ -13,11 +13,12 @@ Cross-platform UI usually forces a bad choice: separate OS layout engines drift,
 ## 14 native primitives, real OS views
 
 Every native target runs the exact same Rust CSS cascade (`bake-css`), vendored Taffy layout engine, and unified accessibility tree (`a11y.rs`).
-Instead of emulating HTML document tags, BakeNative targets **14 core primitives** (`View`, `Text`, `Image`, `ScrollView`, `List`, `TextInput`, `Switch`, `Slider`, `ActivityIndicator`, `Modal`, `Svg`, `WebView`, `Custom`, `Root`).
+Instead of emulating HTML document tags, BakeNative targets **14 core primitives** (`<view>`, `<text>`, `<image>`, `<scroll-view>`, `<list>`, `<input>`, `<switch>`, `<slider>`, `<spinner>`, `<modal>`, `<svg>`, `<webview>`, `<custom>`, `Root`).
 All 14 primitives share a W3C CSS subset and light/dark system colors (`Canvas`, `ButtonFace`, `LinkText`, `CanvasText`, `Field`, `Highlight`).
 
-HTML document tags (`<div>`, `<span>`, `<button>`, `<p>`, `<input>`) fail closed on both web and native with replacement hints.
-Run `bake migrate-primitives` to rewrite existing screens automatically.
+Lowercase tags (`<view>`, `<text>`, `<pressable>`) are the default zero-import syntax, while imported `View`, `Text`, and `Pressable` components act as zero-overhead wrappers.
+Lowercase tags work in Octane today and are rolling out to React via `jsxImportSource`; until then, React screens use the imported wrappers.
+HTML document tags (`<div>`, `<span>`, `<button>`, `<p>`) fail closed on both web and native; run `bake migrate-primitives` to rewrite existing screens.
 
 `bake-core` pushes `DIRTY_A11Y` updates straight to VoiceOver (iOS), Android `View` accessibility, and desktop windows—preserving native IME, momentum scrolling, and screen readers.
 
@@ -36,14 +37,16 @@ JavaScript writes live `bake_node*` handles directly (`__bn.*`), and a 14-bit di
 
 <DirectFastPathDiagram />
 
-### Use built-in views first [#use-built-in-views-first]
+### Use built-in primitives first [#use-built-in-views-first]
 
-`@bake-native/react` and `@bake-native/octane` export the same built-in primitives (`View`, `Text`, `Image`, `Pressable`, `ScrollView`, `TextInput`, `Switch`, `Modal`, [`List`](/docs/guides/lists)).
-They also re-export shared platform APIs (`StyleSheet`, `Platform`, `Dimensions`, `Linking`).
+Use lowercase intrinsic primitives (`<view>`, `<text>`, `<image>`, `<pressable>`, `<scroll-view>`, `<list>`) directly with no imports.
+Imported PascalCase components (`View`, `Text`, `Image`, `Pressable`, `ScrollView`, [`List`](/docs/guides/lists)) from `@bake-native/react` or `@bake-native/octane` act as thin wrappers.
+Both packages also export shared platform APIs (`StyleSheet`, `Platform`, `Dimensions`, `Linking`).
 
 | Choice | Best for | What you gain | Trade-off |
 |---|---|---|---|
-| **Core primitives** (`View`, `Text`, `Pressable`, `Image`, `List`) | All shared screens, Tailwind / [shadcn/ui](/docs/guides/shadcn), long lists, 60–120 FPS motion | Identical node tree across 5 platforms, fixed-box `<Text>` zero-layout skip, `ViewRef` GPU motion, native recycled lists | HTML document tags are rejected; use `bake migrate-primitives` to convert legacy markup |
+| **Intrinsic primitives** (`<view>`, `<text>`, `<pressable>`, `<image>`, `<list>`) | All shared screens, Tailwind / [shadcn/ui](/docs/guides/shadcn), long lists, 60–120 FPS motion | Zero-import authoring, identical node tree across 5 platforms, fixed-box `<text>` zero-layout skip, `ViewRef` GPU motion, native recycled lists | HTML document tags are rejected; use `bake migrate-primitives` to convert legacy markup |
+| **Wrapper components** (`View`, `Text`, `Pressable`, `Modal`) | React Native migrations, explicit component composition, `StyleSheet` ergonomics | Thin wrappers over the same core primitives with identical runtime output | Extra import line compared to lowercase intrinsic tags |
 | **Universal UI & SwiftUI** (`@bake-native/*/ui`, `ui/swift-ui`) | Platform navigation bars, tab bars, pickers, bottom sheets, iOS-native forms | Native OS chrome (`Header`, `TabBar`, `BottomSheet`, SwiftUI views) | `ui/swift-ui` targets Apple platforms (iOS & macOS) only |
 
 ### What a built-in view costs [#what-a-built-in-view-costs]
