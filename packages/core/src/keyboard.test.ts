@@ -270,3 +270,51 @@ test('keyboard scroll follows the animation in both directions and restores the 
   assert.equal(frame('move', 150, 0, 0.5), 200);
   assert.equal(frame('didHide', 0, 0, 0), 40);
 });
+
+test('late web keyboard subscription samples the current visual viewport before resize', () => {
+  const env = globalThis as Record<string, unknown>;
+  const visualViewport = Object.assign(new EventTarget(), { height: 508, offsetTop: 0 });
+  env.window = { innerHeight: 844, visualViewport };
+  env.__bnPlatform = 'web';
+  try {
+    const heights: number[] = [];
+    Keyboard.addListener('change', (event) => heights.push(event.height));
+    assert.equal(Keyboard.getHeight(), 336);
+    visualViewport.dispatchEvent(new Event('resize'));
+    assert.equal(Keyboard.getHeight(), 336);
+    visualViewport.offsetTop = 30;
+    visualViewport.dispatchEvent(new Event('scroll'));
+    visualViewport.height = 800;
+    visualViewport.dispatchEvent(new Event('resize'));
+    assert.deepEqual(heights, [336, 306, 0]);
+  } finally {
+    delete env.window;
+    delete env.__bnPlatform;
+  }
+});
+
+test('native reads stay live while phase subscriptions leave motion off', () => {
+  const env = globalThis as Record<string, unknown>;
+  const bits = new Set<number>();
+  let height = 100;
+  env.__bn = {
+    observeKeyboard: (bit: number, on: boolean) => (on ? bits.add(bit) : bits.delete(bit)),
+    keyboardState: () => ({ height, state: 'move' }),
+  };
+  try {
+    assert.equal(Keyboard.getHeight(), 100);
+    assert.equal(bits.size, 0);
+    const phase = Keyboard.addListener('keyboardDidShow', () => {});
+    assert.deepEqual([...bits], [2]);
+    const motion = Keyboard.addListener('change', () => {});
+    assert.equal(bits.has(1), true);
+    motion.remove();
+    assert.deepEqual([...bits], [2]);
+    phase.remove();
+    height = 336;
+    assert.equal(Keyboard.getState().height, 336);
+    assert.equal(bits.size, 0);
+  } finally {
+    delete env.__bn;
+  }
+});

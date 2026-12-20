@@ -90,22 +90,30 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
     state: String,
     overlapPx: Int = computeImeOverlapPx(),
     targetOverlapPx: Int = overlapPx,
-    progress: Float? = null,
+    progress: Float,
     durationMs: Long = 0L,
 ) {
-    val payload = buildKeyboardEventPayload(
-        state = state,
-        overlapPx = overlapPx,
-        targetOverlapPx = targetOverlapPx,
-        imeBottomInsetPx = imeBottomInsetPx,
-        windowSafeBottomPx = windowSafeBottomPx,
-        ignoresSafeArea = ignoresSafeArea,
-        density = density,
-        progress = progress,
-        durationMs = durationMs,
-    )
-    if (!imeState.keyboardEventDeduplicator.shouldEmit(state, payload)) return
-    sendHostEventValue("__bakeKeyboard", payload)
+    if (nativeHandle == 0L) return
+    if (host.batchRegistry.applying) {
+        host.batchRegistry.afterBatch { emitKeyboardEvent(state, overlapPx, targetOverlapPx, progress, durationMs) }
+        return
+    }
+    val phase = when (state) {
+        "didShow" -> 1
+        "willShow" -> 2
+        "willHide" -> 3
+        "move" -> 4
+        else -> 0
+    }
+    val visible = overlapPx > 0 || imeBottomInsetPx > 0 || (phase == 2 && targetOverlapPx > 0)
+    val observed = withDeferredListSync {
+        nativeKeyboardFrame(
+            nativeHandle, (overlapPx / density).toDouble(), (targetOverlapPx / density).toDouble(),
+            if (ignoresSafeArea) (windowSafeBottomPx / density).toDouble() else 0.0,
+            progress.toDouble(), durationMs.toDouble(), phase, visible,
+        )
+    }
+    if (observed) sendHostEventValue("__bakeKeyboard", null)
 }
 
 internal fun BakeNativeRootView.updateImeKeyboardAvoidanceImpl(

@@ -324,7 +324,7 @@ internal fun BakeNativeRootView.notifyJsViewportChange() {
 }
 
 internal fun BakeNativeRootView.emitVisualViewportIfChangedImpl() {
-    if (!hermesStarted) return
+    if (!hermesStarted || nativeHandle == 0L) return
     val (effW, effH) = computeViewportSizePx(width, height, effectiveSafeInsetsPx())
     val wDp = if (effW > 0) effW.toFloat() / density else viewportWDp
     val baseHDp = if (effH > 0) effH.toFloat() / density else viewportHDp
@@ -334,8 +334,14 @@ internal fun BakeNativeRootView.emitVisualViewportIfChangedImpl() {
     val pageLeftDp = pageScrollView.scrollX.toFloat() / density
     val pageTopDp = pageScrollView.scrollY.toFloat() / density
     val offsetTopDp = (-imePanOffsetPx / density).coerceAtLeast(0f)
-    val payload = visualViewportTracker.updateIfChanged(wDp, visHDp, offsetTopDp, pageLeftDp, pageTopDp) ?: return
-    sendHostEventValue("__bakeVisualViewport", payload)
+    if (host.batchRegistry.applying) {
+        host.batchRegistry.afterBatch { emitVisualViewportIfChanged() }
+        return
+    }
+    if (nativeVisualViewport(nativeHandle, wDp.toDouble(), visHDp.toDouble(), offsetTopDp.toDouble(),
+            pageLeftDp.toDouble(), pageTopDp.toDouble())) {
+        sendHostEventValue("__bakeVisualViewport", null)
+    }
 }
 
 internal fun BakeNativeRootView.syncViewportForSize(w: Int, h: Int) {

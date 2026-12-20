@@ -121,14 +121,18 @@ export function syncAttributes(bn, handle, meta, props) {
     if (next !== prev) {
       const strVal =
         k === 'open' && meta.kind === TAG_ID.Modal && next === true ? '' : next === true ? 'true' : String(next);
-      if (canAttr) bn.attr(handle, k, strVal);
+      if (k === 'data-bake-ime' && bn.bindKeyboard) {
+        const [kind, offset, closed = 0] = strVal.split(':').map(Number);
+        bn.bindKeyboard(handle, kind, offset, closed);
+      } else if (canAttr) bn.attr(handle, k, strVal);
       meta.attrs.set(k, next);
     }
   }
   for (const k of [...meta.attrs.keys()]) {
     if (k === '__switchChecked') continue;
     if (!nextKeys.has(k)) {
-      if (canAttr) bn.attr(handle, k, null);
+      if (k === 'data-bake-ime' && bn.bindKeyboard) bn.bindKeyboard(handle, 0, 0, 0);
+      else if (canAttr) bn.attr(handle, k, null);
       meta.attrs.delete(k);
     }
   }

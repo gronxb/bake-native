@@ -391,13 +391,22 @@ export function useWindowDimensions() {
 }
 
 export function useKeyboardState() {
+  return useKeyboardFrame(true, false);
+}
+
+// Explicit views bind to Doc. Scrollers and toolbars observe only mounting and settlement.
+export function useKeyboardFrame(enabled, component, phases = false) {
+  const direct = component && typeof globalThis.__bn?.bindKeyboard === 'function';
   const [kb, setKb] = useState(() => Keyboard.getState());
   useEffect(() => {
-    setKb(Keyboard.getState());
-    const sub = Keyboard.addListener('change', () => setKb(Keyboard.getState()));
-    return () => sub.remove();
-  }, []);
-  return kb;
+    if (!enabled || (direct && !phases)) return;
+    const sync = () => setKb(Keyboard.getState());
+    sync();
+    const names = direct ? ['keyboardWillShow', 'keyboardWillHide', 'keyboardDidShow', 'keyboardDidHide'] : ['change'];
+    const subs = names.map((name) => Keyboard.addListener(name, sync));
+    return () => subs.forEach((sub) => sub.remove());
+  }, [enabled, direct, phases]);
+  return component ? { kb, direct } : kb;
 }
 
 function readBasePaddingBottom(style) {
@@ -413,7 +422,7 @@ export const KeyboardAvoidingView = forwardRef(function KeyboardAvoidingView(
   { behavior = 'padding', keyboardVerticalOffset = 0, enabled = true, contentContainerStyle, style, children, ...rest },
   ref,
 ) {
-  const kb = useKeyboardState();
+  const { kb, direct } = useKeyboardFrame(enabled, true);
   useEffect(() => {
     if (!enabled) return;
     return Keyboard._acquireManualAvoidance();
@@ -421,12 +430,14 @@ export const KeyboardAvoidingView = forwardRef(function KeyboardAvoidingView(
 
   const offset =
     typeof keyboardVerticalOffset === 'number' && Number.isFinite(keyboardVerticalOffset) ? keyboardVerticalOffset : 0;
-  const pad = enabled ? Math.max(0, Math.round((kb.height - offset) * 100) / 100) : 0;
+  const pad = enabled && !direct ? Math.max(0, Math.round((kb.height - offset) * 100) / 100) : 0;
 
   if (behavior === 'position') {
-    const innerStyle =
-      pad > 0 ? [contentContainerStyle, { transform: `translateY(${-pad}px)` }] : contentContainerStyle;
-    return createElement(View, { ...rest, ref, style }, createElement(View, { style: innerStyle }, children));
+    return createElement(View, { ...rest, ref, style }, createElement(View, {
+      ref: Keyboard._webLift(-pad),
+      style: contentContainerStyle,
+      'data-bake-ime': enabled && direct ? `3:${offset}` : undefined,
+    }, children));
   }
 
   let mergedStyle = style;
@@ -439,14 +450,17 @@ export const KeyboardAvoidingView = forwardRef(function KeyboardAvoidingView(
       mergedStyle = [style, { paddingBottom: readBasePaddingBottom(style) + pad }];
     }
   }
-  return createElement(View, { ...rest, ref, style: mergedStyle }, children);
+  return createElement(View, {
+    ...rest, ref, style: mergedStyle,
+    'data-bake-ime': enabled && direct ? `${behavior === 'height' ? 2 : 1}:${offset}` : undefined,
+  }, children);
 });
 
 export const KeyboardStickyView = forwardRef(function KeyboardStickyView(
   { offset, enabled = true, style, children, ...rest },
   ref,
 ) {
-  const kb = useKeyboardState();
+  const { kb, direct } = useKeyboardFrame(enabled, true);
   useEffect(() => {
     if (!enabled) return;
     return Keyboard._acquireManualAvoidance();
@@ -454,9 +468,11 @@ export const KeyboardStickyView = forwardRef(function KeyboardStickyView(
 
   const closed = typeof offset?.closed === 'number' && Number.isFinite(offset.closed) ? offset.closed : 0;
   const opened = typeof offset?.opened === 'number' && Number.isFinite(offset.opened) ? offset.opened : 0;
-  const translateY = enabled
+  const translateY = enabled && !direct
     ? Math.round((-(kb.height - opened * kb.progress) + closed * (1 - kb.progress)) * 100) / 100
     : 0;
-  const mergedStyle = translateY !== 0 ? [style, { transform: `translateY(${translateY}px)` }] : style;
-  return createElement(View, { ...rest, ref, style: mergedStyle }, children);
+  return createElement(View, {
+    ...rest, ref: Keyboard._webLift(translateY, ref), style,
+    'data-bake-ime': enabled && direct ? `4:${opened}:${closed}` : undefined,
+  }, children);
 });

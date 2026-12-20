@@ -38,19 +38,27 @@ extension BakeNativeRootView {
   }
 
   private func emitKeyboardEvent(_ spec: BakeKeyboardEventSpec) {
-    let bottomInset = cssSafeInsets().bottom
-    let payload = BakeKeyboardAvoidanceLogic.makeEventPayload(
-      state: spec.state,
-      height: spec.height,
-      targetHeight: spec.targetHeight,
-      bottomInset: bottomInset,
-      progress: spec.progress,
-      durationMs: spec.durationMs
-    )
-    // Keyboard notifications arrive inside a UIKit animation transaction. The JS
-    // layout already describes this frame, including a newly mounted toolbar.
+    if host.applyingPatch {
+      host.enqueueCommand { [weak self] in self?.emitKeyboardEvent(spec) }
+      return
+    }
+    guard let doc else { return }
+    let phase: UInt8
+    switch spec.state {
+    case "didShow": phase = 1
+    case "willShow": phase = 2
+    case "willHide": phase = 3
+    case "move": phase = 4
+    default: phase = 0
+    }
+    let visible = spec.height > 0.5 || (phase == 2 && spec.targetHeight > 0.5)
     UIView.performWithoutAnimation {
-      sendHostEventValue("__bakeKeyboard", payload: payload)
+      if bake_native_doc_keyboard(
+        doc, Double(spec.height), Double(spec.targetHeight), Double(self.cssSafeInsets().bottom),
+        spec.progress, spec.durationMs, phase, visible
+      ) {
+        self.sendHostEventValue("__bakeKeyboard", payload: nil)
+      }
     }
   }
 

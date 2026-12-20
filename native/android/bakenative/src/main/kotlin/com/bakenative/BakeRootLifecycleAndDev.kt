@@ -239,10 +239,10 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
             val overlap = computeImeOverlapPx()
             emitKeyboardEvent(
-                state = if (overlap > 0) "didShow" else "didHide",
+                state = if (overlap > 0 || imeBottomInsetPx > 0) "didShow" else "didHide",
                 overlapPx = overlap,
                 targetOverlapPx = overlap,
-                progress = if (overlap > 0) 1f else 0f,
+                progress = if (overlap > 0 || imeBottomInsetPx > 0) 1f else 0f,
             )
             emitVisualViewportIfChanged()
         }

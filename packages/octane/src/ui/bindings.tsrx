@@ -3,6 +3,7 @@ const WEB = import.meta.env.BAKE_TARGET === 'web';
 export function Box(p) @{
   @if (WEB) {
     <div
+      ref={p.webRef}
       class={p.class}
       style={p.style}
       hidden={p.hidden}
@@ -16,6 +17,7 @@ export function Box(p) @{
     >{p.children}</div>
   } @else {
     <bake-container
+      data-bake-ime={p['data-bake-ime']}
       class={p.class}
       style={p.style}
       hidden={p.hidden}

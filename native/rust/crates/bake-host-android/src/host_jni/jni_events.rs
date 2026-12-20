@@ -407,3 +407,24 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeHasAc
         JNI_TRUE
     }
 }
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame<'local>(
+    _env: JNIEnv<'local>, _thiz: JClass<'local>, handle: jlong, height: jdouble, target: jdouble,
+    inset: jdouble, progress: jdouble, duration: jdouble, phase: jint, visible: jboolean,
+) -> jboolean {
+    let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else { return JNI_FALSE };
+    let _fonts = inst.services.enter();
+    inst.doc.keyboard_frame(bake_core::doc::KeyboardFrame {
+        height, target, inset, progress, duration, phase: phase as u8, visible: visible != JNI_FALSE,
+    }).into()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeVisualViewport<'local>(
+    _env: JNIEnv<'local>, _thiz: JClass<'local>, handle: jlong, w: jdouble, h: jdouble,
+    offset: jdouble, left: jdouble, top: jdouble,
+) -> jboolean {
+    let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else { return JNI_FALSE };
+    inst.doc.keyboard.set_visual([w, h, offset, left, top]).into()
+}

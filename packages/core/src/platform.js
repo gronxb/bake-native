@@ -1,5 +1,6 @@
 // Shared React Native-compatible platform APIs for both `@bake-native/react` and `@bake-native/octane`.
 
+import { createKeyboardBridge } from './keyboard.js';
 import { recordRead } from './first-screen.js';
 import { float32Decimal, hostViewport } from './host-metrics.js';
 import { NativeModuleRegistry } from './native.js';
@@ -136,11 +137,13 @@ export const Dimensions = {
         lastNotifiedDims = readDimensions().window;
       }
       dimListeners.add(handler);
+      globalThis.__bn?.observeKeyboard?.(8, true);
     }
     return {
       remove() {
         dimListeners.delete(handler);
         if (dimListeners.size === 0) {
+          globalThis.__bn?.observeKeyboard?.(8, false);
           lastNotifiedDims = null;
         }
       },
@@ -493,159 +496,9 @@ export const BackHandler = {
   },
 };
 
-const KEYBOARD_HOST_EVENT = '__bakeKeyboard';
-const KEYBOARD_STATE_TO_EVENT = {
-  willShow: 'keyboardWillShow',
-  didShow: 'keyboardDidShow',
-  willHide: 'keyboardWillHide',
-  didHide: 'keyboardDidHide',
-  move: 'keyboardMove',
-};
-
-const kbListeners = new Map();
-let kbWindow = null;
-let kbState = Object.freeze({
-  visible: false,
-  height: 0,
-  targetHeight: 0,
-  bottomInset: 0,
-  progress: 0,
-  duration: 0,
-  state: 'didHide',
-});
-let kbAttachedHostMap = null;
-let kbWebAttached = false;
+const keyboardBridge = createKeyboardBridge({ readDimensions, detectOs });
 let kbManualAvoidanceRefs = 0;
 let kbExplicitMode = null;
-
-function finiteNum(v, fallback = 0) {
-  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
-}
-
-function normalizeKeyboardPayload(raw) {
-  let obj = raw;
-  if (typeof obj === 'string') {
-    try {
-      obj = JSON.parse(obj);
-    } catch {
-      return null;
-    }
-  }
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
-  const state =
-    obj.state === 'willShow' ||
-    obj.state === 'didShow' ||
-    obj.state === 'willHide' ||
-    obj.state === 'didHide' ||
-    obj.state === 'move'
-      ? obj.state
-      : finiteNum(obj.height, 0) > 0
-        ? 'didShow'
-        : 'didHide';
-  const height = Math.max(0, finiteNum(obj.height, kbState.height));
-  const targetHeight = Math.max(0, finiteNum(obj.targetHeight, height));
-  const bottomInset = Math.max(0, finiteNum(obj.bottomInset, kbState.bottomInset));
-  const progress = Math.min(1, Math.max(0, finiteNum(obj.progress, height > 0 ? 1 : 0)));
-  const duration = Math.max(0, finiteNum(obj.duration, 0));
-  const visible =
-    typeof obj.visible === 'boolean' ? obj.visible : height > 0 || (state === 'willShow' && targetHeight > 0);
-  return Object.freeze({
-    visible,
-    height,
-    targetHeight,
-    bottomInset,
-    progress,
-    duration,
-    state,
-  });
-}
-
-function dispatchKeyboardPayload(raw) {
-  const next = normalizeKeyboardPayload(raw);
-  if (!next) return;
-  // adjustResize can move the keyboard top while the overlap stays at zero.
-  const win = readDimensions().window;
-  if (
-    (!next.visible || (kbWindow?.width === win.width && kbWindow.height === win.height)) &&
-    next.state === kbState.state &&
-    next.height === kbState.height &&
-    next.targetHeight === kbState.targetHeight &&
-    next.bottomInset === kbState.bottomInset &&
-    next.progress === kbState.progress &&
-    next.visible === kbState.visible &&
-    next.duration === kbState.duration
-  ) {
-    return;
-  }
-  kbState = next;
-  kbWindow = win;
-  const event = {
-    ...next,
-    endCoordinates: {
-      width: win.width,
-      height: next.height,
-      screenX: 0,
-      screenY: Math.max(0, win.height - next.height),
-    },
-  };
-  const specific = KEYBOARD_STATE_TO_EVENT[next.state];
-  if (specific) {
-    const set = kbListeners.get(specific);
-    if (set) {
-      for (const fn of [...set]) {
-        try {
-          fn(event);
-        } catch (err) {
-          globalThis.console?.error?.(err);
-        }
-      }
-    }
-  }
-  const changeSet = kbListeners.get('change');
-  if (changeSet) {
-    for (const fn of [...changeSet]) {
-      try {
-        fn(event);
-      } catch (err) {
-        globalThis.console?.error?.(err);
-      }
-    }
-  }
-}
-
-function ensureKeyboardBridge() {
-  const hostMap = (globalThis.__bakeHostListeners ??= new Map());
-  if (kbAttachedHostMap !== hostMap) {
-    let set = hostMap.get(KEYBOARD_HOST_EVENT);
-    if (!set) hostMap.set(KEYBOARD_HOST_EVENT, (set = new Set()));
-    set.add(dispatchKeyboardPayload);
-    kbAttachedHostMap = hostMap;
-  }
-  if (!kbWebAttached && typeof globalThis.window !== 'undefined' && detectOs() === 'web') {
-    const vv = globalThis.window.visualViewport;
-    if (vv && typeof vv.addEventListener === 'function') {
-      kbWebAttached = true;
-      const syncWebKeyboard = () => {
-        const innerH = globalThis.window.innerHeight || 0;
-        const vvH = vv.height || innerH;
-        const rawOverlap = Math.max(0, Math.round((innerH - vvH - (vv.offsetTop || 0)) * 100) / 100);
-        // Ignore tiny browser chrome / address-bar deltas (< 80px) on desktop/mobile web.
-        const height = rawOverlap >= 80 ? rawOverlap : 0;
-        dispatchKeyboardPayload({
-          state: height > 0 ? 'didShow' : 'didHide',
-          height,
-          targetHeight: height,
-          bottomInset: 0,
-          progress: height > 0 ? 1 : 0,
-          duration: 0,
-          visible: height > 0,
-        });
-      };
-      vv.addEventListener('resize', syncWebKeyboard);
-      vv.addEventListener('scroll', syncWebKeyboard);
-    }
-  }
-}
 
 function syncNativeAvoidanceMode() {
   const mode = kbExplicitMode ?? (kbManualAvoidanceRefs > 0 ? 'manual' : 'auto');
@@ -657,6 +510,7 @@ function syncNativeAvoidanceMode() {
 }
 
 export const Keyboard = {
+  ...keyboardBridge,
   dismiss() {
     try {
       const dismissFn = nativeFn('Keyboard', 'dismiss');
@@ -671,46 +525,13 @@ export const Keyboard = {
       }
     }
   },
-  isVisible() {
-    ensureKeyboardBridge();
-    return kbState.visible;
-  },
-  getHeight() {
-    ensureKeyboardBridge();
-    return kbState.height;
-  },
-  getState() {
-    ensureKeyboardBridge();
-    return kbState;
-  },
   setAvoidanceMode(mode) {
     kbExplicitMode = mode === 'manual' ? 'manual' : 'auto';
     syncNativeAvoidanceMode();
   },
-  addListener(eventName, handler) {
-    ensureKeyboardBridge();
-    if (typeof eventName !== 'string' || typeof handler !== 'function') {
-      return { remove() {} };
-    }
-    let set = kbListeners.get(eventName);
-    if (!set) kbListeners.set(eventName, (set = new Set()));
-    set.add(handler);
-    return {
-      remove() {
-        set.delete(handler);
-      },
-    };
-  },
-  removeAllListeners(eventName) {
-    if (typeof eventName === 'string') {
-      kbListeners.delete(eventName);
-    } else {
-      kbListeners.clear();
-    }
-  },
   _syncScroll: syncKeyboardScroll,
   _acquireManualAvoidance() {
-    ensureKeyboardBridge();
+    keyboardBridge.getState();
     let released = false;
     kbManualAvoidanceRefs += 1;
     if (kbManualAvoidanceRefs === 1 && kbExplicitMode === null) {
@@ -725,25 +546,10 @@ export const Keyboard = {
       }
     };
   },
-  _dispatch(payload) {
-    ensureKeyboardBridge();
-    dispatchKeyboardPayload(payload);
-  },
   _resetForTest() {
-    kbListeners.clear();
     kbManualAvoidanceRefs = 0;
     kbExplicitMode = null;
-    kbAttachedHostMap = null;
-    kbWindow = null;
-    kbState = Object.freeze({
-      visible: false,
-      height: 0,
-      targetHeight: 0,
-      bottomInset: 0,
-      progress: 0,
-      duration: 0,
-      state: 'didHide',
-    });
+    keyboardBridge._resetForTest();
   },
 };
 

@@ -27,6 +27,8 @@ import {
   CustomView,
   Dimensions,
   ImageBackground,
+  KeyboardAvoidingView,
+  KeyboardStickyView,
   Modal,
   Platform,
   Pressable,
@@ -83,6 +85,41 @@ test('hydrateRoot adopts baked tree with viewsCreatedOnAdopt === 0 and dispatche
   assert.equal(live.dispatch(liveBn.key(pressNode), 'press', 0), 1);
   assert.equal(txtNode.text, 'Count: 1');
   assert.equal(liveBn._stats.nodesCreated, 0);
+});
+
+test('keyboard views bind once, preserve user styles and release on disable', () => {
+  const bindings: number[][] = [];
+  const bn = Object.assign(createMockHost(), {
+    bindKeyboard: (_node: unknown, ...values: number[]) => bindings.push(values),
+  });
+  const env = globalThis as Record<string, unknown>;
+  const previous = env.__bn;
+  env.__bn = bn;
+  onTestFinished(() => {
+    env.__bn = previous;
+  });
+  const root = createRenderer(bn).createRoot();
+  const tree = (enabled: boolean) =>
+    React.createElement(
+      KeyboardAvoidingView,
+      { enabled, behavior: 'position', keyboardVerticalOffset: 24 },
+      React.createElement(KeyboardStickyView, {
+        enabled,
+        offset: { opened: 8, closed: 2 },
+        style: { transform: 'translateY(7px)' },
+      }),
+    );
+  root.render(tree(true));
+  root.render(tree(true));
+  assert.deepEqual(bindings.sort(), [
+    [3, 24, 0],
+    [4, 8, 2],
+  ]);
+  root.render(tree(false));
+  assert.deepEqual(bindings.slice(2), [
+    [0, 0, 0],
+    [0, 0, 0],
+  ]);
 });
 
 test('a dynamic Pressable uses a View on an injected host and respects disabled updates', () => {

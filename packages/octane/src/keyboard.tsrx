@@ -7,7 +7,7 @@ import { Box } from './ui/bindings.tsrx';
 import { useEffect, useRef, useState } from 'octane';
 import { FocusedInput, Keyboard, KeyboardController } from '@bake-native/core';
 import { keyboardPhaseListener, settledKeyboardHeight } from '@bake-native/core/host';
-import { useKeyboardState } from './hooks.tsrx';
+import { useKeyboardFrame, useKeyboardState } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 
@@ -83,14 +83,14 @@ export function KeyboardAwareScrollView(props) @{
   const enabled = props.enabled !== false;
   const bottomOffset = props.bottomOffset ?? 0;
   const extra = props.extraKeyboardSpace ?? 0;
-  const kb = useKeyboardState();
+  const { kb, direct } = useKeyboardFrame(enabled, true, true);
   const field = useFocusedField();
   useEffect(() => {
     if (!enabled) return;
     return Keyboard._acquireManualAvoidance();
   }, [enabled]);
   const open = enabled && kb.visible;
-  const pad = open ? settledKeyboardHeight(kb) + bottomOffset + extra : 0;
+  const pad = open && !direct ? settledKeyboardHeight(kb) + bottomOffset + extra : 0;
   useEffect(() => {
     const el = scrollRef.current;
     if (el) Keyboard._syncScroll(session.current, el, field, open ? kb : null, bottomOffset, props.disableScrollOnKeyboardHide);
@@ -109,7 +109,7 @@ export function KeyboardAwareScrollView(props) @{
     </div>
   } @else {
     <bake-scroll ref={scrollRef} class={props.class ?? props.className} data-testid={props.testID} style={outer}>
-      <bake-container class={props.contentContainerClass ?? props.contentContainerClassName} style={inner}>{props.children}</bake-container>
+      <bake-container data-bake-ime={direct && enabled ? `6:${bottomOffset + extra}` : undefined} class={props.contentContainerClass ?? props.contentContainerClassName} style={inner}>{props.children}</bake-container>
     </bake-scroll>
   }
 }
@@ -190,14 +190,14 @@ function run(callback, action) {
  *  and a Done button that hides the keyboard (see @bake-native/react's KeyboardToolbar). */
 export function KeyboardToolbar(props) @{
   const enabled = props.enabled !== false;
-  const kb = useKeyboardState();
+  const { kb, direct } = useKeyboardFrame(enabled, true, true);
   const field = useFocusedField();
   useEffect(() => {
     if (!enabled) return;
     return Keyboard._acquireManualAvoidance();
   }, [enabled]);
   const testID = props.testID ?? 'keyboard-toolbar';
-  const opened = typeof props.offset?.opened === 'number' ? props.offset.opened : 0;
+  const opened = Number.isFinite(props.offset?.opened) ? props.offset.opened : 0;
   const lift = Math.max(0, kb.height - opened);
   const canPrev = field != null && KeyboardController.canFocus('prev');
   const canNext = field != null && KeyboardController.canFocus('next');
@@ -208,7 +208,9 @@ export function KeyboardToolbar(props) @{
       role="toolbar"
       aria-label="Keyboard toolbar"
       data-testid={testID}
-      style={{ ...BAR, ...props.style, transform: `translateY(${-lift}px)` }}
+      data-bake-ime={direct ? `5:${opened}` : undefined}
+      webRef={WEB ? Keyboard._webLift(-lift) : undefined}
+      style={{ ...BAR, ...props.style }}
     >
       @if (showArrows) {
         <>

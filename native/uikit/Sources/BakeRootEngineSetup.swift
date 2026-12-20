@@ -292,6 +292,11 @@ extension BakeNativeRootView {
       host.installDocumentHooks(doc: doc)
     }
     host.docPtr = doc
+    // A fresh document can mount while the keyboard is already open.
+    if let doc, keyboardCurrentRenderedH > 0 {
+      let height = Double(keyboardCurrentRenderedH)
+      _ = bake_native_doc_keyboard(doc, height, height, Double(cssSafeInsets().bottom), 1, 0, 1, true)
+    }
     syncEnvironment()
   }
 

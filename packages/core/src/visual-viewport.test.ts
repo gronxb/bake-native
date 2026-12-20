@@ -251,3 +251,23 @@ test('installVisualViewport is idempotent unless force=true (which detaches the 
   assert.deepEqual(seen, [500]);
   assert.equal(vv3.height, 400);
 });
+
+test('a late viewport reader samples without subscribing, once listeners release observation', () => {
+  const { g, vv, host } = sandbox();
+  let height = 508;
+  const observeKeyboard = vi.fn();
+  g.__bn = { observeKeyboard, visualViewportState: () => ({ height }) };
+  assert.equal(vv.height, 508);
+  assert.equal(observeKeyboard.mock.calls.length, 0);
+  const resize = vi.fn();
+  vv.addEventListener('resize', resize, { once: true });
+  height = 500;
+  host(null);
+  assert.equal(resize.mock.calls.length, 1);
+  assert.deepEqual(observeKeyboard.mock.calls, [
+    [4, true],
+    [4, false],
+  ]);
+  height = 844;
+  assert.equal(vv.height, 844);
+});
