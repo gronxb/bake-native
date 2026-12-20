@@ -34,12 +34,13 @@ extension BakeUIKitHost {
     @MainActor func paragraph(_ p: String, lineBudget: Int) -> (w: CGFloat, lines: Int, wrapped: Bool) {
       if p.isEmpty { return (0, 1, false) }
       let a = CFAttributedStringCreate(nil, p as CFString, ctAttrs)!
-      let advance = BakeTextMeasure.advance(CTLineCreateWithAttributedString(a))
+      let shaped = BakeTextLines.shared.paragraph(a as NSAttributedString, scale: scale)
+      let advance = BakeTextMeasure.advance(shaped.line)
       let singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
       guard let limitW, Float(singleW) > limitW else { return (singleW, 1, false) }
       if limitW <= 0.5 { return (0, 1, false) }
       if lineBudget == 1 { return (CGFloat(limitW), 1, false) }
-      let ts = CTTypesetterCreateWithAttributedString(a)
+      let ts = shaped.typesetter
       let total = (p as NSString).length
       var start = 0
       var count = 0

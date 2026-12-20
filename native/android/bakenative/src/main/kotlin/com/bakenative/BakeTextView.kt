@@ -93,7 +93,14 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var layoutDirty: Boolean = true
     internal var canUseDirectSingleLine: Boolean = false
     internal var measuredDirectW: Float = 0f
+    internal var measuredLines: BakeTextLines? = null
+    internal var directLine: android.graphics.text.MeasuredText? = null
+    private var fontGeneration = BakeTextLines.fontGeneration
     internal var directMeasuredWidthPx: Int = -1
+        set(value) {
+            field = value
+            if (value < 0) directLine = null
+        }
     internal var explicitA11yLabel: String? = null
     internal var inlineProvider: InlineTextProvider? = null
 
@@ -199,7 +206,15 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         if (shadowChanged || offsetChanged) (parent as? View)?.invalidate()
     }
 
+    internal fun refreshFontIfNeeded() {
+        if (fontGeneration == BakeTextLines.fontGeneration || styledText != null) return
+        refreshResolvedFont()
+        layoutDirty = true
+        directMeasuredWidthPx = -1
+    }
+
     private fun refreshResolvedFont() {
+        fontGeneration = BakeTextLines.fontGeneration
         val w = if (lastWeight > 0) lastWeight else 400
         val resolved = if (fontFamilies.isNotEmpty()) {
             BakeFontRegistry.resolve(fontFamilies, w, lastItalic, fontSynthesis, textValue)

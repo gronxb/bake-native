@@ -48,6 +48,7 @@ internal object BakeTypefaceCache {
         val tf = runCatching { Typeface.createFromAsset(assets, assetPath) }.getOrNull() ?: return
         bundledFamilyTypefaces[family] = tf
         puaGlyphCache.clear()
+        BakeTextLines.fontsChanged()
     }
 
     @Synchronized
@@ -92,6 +93,7 @@ internal object BakeTypefaceCache {
     fun currentDefaultFamily(): String = defaultFamily ?: "sans-serif"
 
     private fun rebuildBaseLocked() {
+        BakeTextLines.fontsChanged()
         cache.clear()
         customHasBoldFace = false
         customHasItalicFace = false

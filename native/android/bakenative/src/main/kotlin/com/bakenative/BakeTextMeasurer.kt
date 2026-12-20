@@ -16,6 +16,8 @@ internal class BakeTextMeasurer(
     private val density: Float,
     textLocale: Locale? = null,
 ) {
+    val lines = BakeTextLines()
+
     // Rust caches layout sizes. Reuse the paint needed to shape a miss.
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
         hinting = Paint.HINTING_OFF
@@ -49,8 +51,11 @@ internal class BakeTextMeasurer(
         paint.textSize = fontSizeDp * density
         paint.typeface = face
         fun advance(start: Int, end: Int): Float {
-            val width = paint.getRunAdvance(text, start, end, start, end, false, end)
-            return if (width > 0f) width else paint.measureText(text, start, end)
+            val width = if (start == 0 && end == text.length && runs == null) {
+                lines.line(text, paint)?.getWidth(0, end)
+            } else null
+            val exact = width ?: paint.getRunAdvance(text, start, end, start, end, false, end)
+            return if (exact > 0f) exact else paint.measureText(text, start, end)
         }
         var widestPx = 0f
         var start = 0

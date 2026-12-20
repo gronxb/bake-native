@@ -18,7 +18,7 @@ use bake_text::{ChainEntry, FontFaceSet};
 #[cfg(any(test, target_os = "macos"))]
 use bake_text::FontFace;
 
-pub(crate) use backend::line_paint_slice;
+pub(crate) use backend::{line_advance, line_paint_slice, mask_block};
 #[cfg(not(target_os = "macos"))]
 use backend::{
     ellipsis_spec_with_backend, line_metrics_with_backend,
@@ -211,10 +211,10 @@ impl AppFontRegistry {
         weight: u16,
         italic: bool,
     ) -> Option<(f32, f32, f32)> {
-        let backend = bake_text::TextSystem::installed()?;
+        let cache = bake_text::TextSystem::installed_cache()?;
         let scale = bake_text::TextSystem::device_scale();
         Some(line_metrics_with_backend(
-            &*backend,
+            cache.backend().as_ref(),
             families,
             default_font,
             font_size,
@@ -338,10 +338,10 @@ impl AppFontRegistry {
         rtl: bool,
         font_variant_numeric: u8,
     ) -> Option<f32> {
-        let backend = bake_text::TextSystem::installed()?;
+        let cache = bake_text::TextSystem::installed_cache()?;
         let scale = bake_text::TextSystem::device_scale();
         Some(measure_line_width_directed_with_backend(
-            &*backend,
+            &cache,
             line,
             families,
             default_font,
@@ -377,11 +377,11 @@ impl AppFontRegistry {
         weight: u16,
         italic: bool,
     ) -> Option<f32> {
-        let backend = bake_text::TextSystem::installed()?;
+        let cache = bake_text::TextSystem::installed_cache()?;
         let scale = bake_text::TextSystem::device_scale();
         Some(
             ellipsis_spec_with_backend(
-                &*backend,
+                &cache,
                 families,
                 default_font,
                 font_size,
@@ -508,10 +508,10 @@ impl AppFontRegistry {
         word_break: u8,
         font_variant_numeric: u8,
     ) -> Option<(f32, f32)> {
-        let backend = bake_text::TextSystem::installed()?;
+        let cache = bake_text::TextSystem::installed_cache()?;
         let scale = bake_text::TextSystem::device_scale();
         Some(measure_wrapped_with_backend(
-            &*backend,
+            &cache,
             text,
             families,
             default_font,
@@ -594,9 +594,9 @@ impl AppFontRegistry {
         rtl: bool,
         font_variant_numeric: u8,
     ) -> Option<RasterizedLine> {
-        let backend = bake_text::TextSystem::installed()?;
+        let cache = bake_text::TextSystem::installed_cache()?;
         raster_line_with_backend(
-            &*backend,
+            &cache,
             line,
             has_ell,
             families,

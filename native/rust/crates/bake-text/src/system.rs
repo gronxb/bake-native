@@ -54,9 +54,14 @@ impl TextSystem {
         DEVICE_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// The cache and its matching backend, read together across backend replacements.
+    pub fn installed_cache() -> Option<Arc<TextCache>> {
+        CACHE.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// The text cache over the installed backend. Panics when none is installed.
     pub fn cache() -> Arc<TextCache> {
-        CACHE.read().unwrap_or_else(|e| e.into_inner()).clone().expect("bake-text: no TextBackend installed (call TextSystem::install at startup)")
+        Self::installed_cache().expect("bake-text: no TextBackend installed (call TextSystem::install at startup)")
     }
 
     /// The process-wide cache's stats (None: no backend installed yet).

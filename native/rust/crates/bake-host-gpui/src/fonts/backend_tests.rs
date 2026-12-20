@@ -92,19 +92,20 @@ fn bake_text_helpers_measure_wrap_and_rasterize_straight_bgra_with_synthesis_fla
         }
     }
 
-    let backend = RecordingBackend {
+    let backend = std::sync::Arc::new(RecordingBackend {
         seen_synth: Mutex::new(Vec::new()),
         seen_fvn: Mutex::new(Vec::new()),
         seen_runs: Mutex::new(Vec::new()),
         seen_origins: Mutex::new(Vec::new()),
         seen_mask_colors: Mutex::new(Vec::new()),
-    };
+    });
+    let cache = bake_text::TextCache::new(backend.clone());
 
     let fams = resolve_bake_text_families(&["Bake Face".into()], Some("Bake Parity Sans"));
     assert_eq!(fams.as_slice(), &["Bake Face", "Bake Parity Sans"]);
 
     let (asc, desc, lh) = line_metrics_with_backend(
-        &backend,
+        backend.as_ref(),
         &["Bake Face".into()],
         Some("Bake Parity Sans"),
         20.0,
@@ -117,7 +118,7 @@ fn bake_text_helpers_measure_wrap_and_rasterize_straight_bgra_with_synthesis_fla
     let tnum_zero = bake_css::FontVariantNumeric::TABULAR_NUMS.bits()
         | bake_css::FontVariantNumeric::SLASHED_ZERO.bits();
     let (w_space, h_space) = measure_wrapped_with_backend(
-        &backend,
+        &cache,
         "2. ",
         &["Bake Face".into()],
         Some("Bake Parity Sans"),
@@ -134,7 +135,7 @@ fn bake_text_helpers_measure_wrap_and_rasterize_straight_bgra_with_synthesis_fla
     assert_eq!(*backend.seen_fvn.lock().unwrap().last().unwrap(), tnum_zero);
 
     let (w, h) = measure_wrapped_with_backend(
-        &backend,
+        &cache,
         "abcdefghij",
         &["Bake Face".into()],
         Some("Bake Parity Sans"),
@@ -151,7 +152,7 @@ fn bake_text_helpers_measure_wrap_and_rasterize_straight_bgra_with_synthesis_fla
     assert_eq!(h, 60.0);
 
     let rl = raster_line_with_backend(
-        &backend,
+        &cache,
         "Hi",
         true,
         &["Bake Face".into()],
@@ -280,11 +281,12 @@ fn directed_measure_and_raster_forward_rtl_and_trim_aligned_trailing_spaces() {
         }
     }
 
-    let backend = DirectedBackend {
+    let backend = std::sync::Arc::new(DirectedBackend {
         seen_rtl: Mutex::new(Vec::new()),
-    };
+    });
+    let cache = bake_text::TextCache::new(backend.clone());
     let w_rtl = measure_line_width_directed_with_backend(
-        &backend,
+        &cache,
         "שלום",
         &["system-ui".into()],
         None,
@@ -297,7 +299,7 @@ fn directed_measure_and_raster_forward_rtl_and_trim_aligned_trailing_spaces() {
     );
     assert_eq!(w_rtl, 44.0);
     let rl = raster_line_with_backend(
-        &backend,
+        &cache,
         "שלום",
         false,
         &["system-ui".into()],
@@ -317,7 +319,7 @@ fn directed_measure_and_raster_forward_rtl_and_trim_aligned_trailing_spaces() {
     )
     .expect("RTL rasterized line");
     assert_eq!(rl.advance, 44.0);
-    assert_eq!(*backend.seen_rtl.lock().unwrap(), vec![true, true]);
+    assert_eq!(*backend.seen_rtl.lock().unwrap(), vec![true]);
 
     // Trailing spaces are trimmed for RTL lines without ellipsis (all alignments when spaces
     // collapse, and center/right when spaces are preserved to match `align_str`).
@@ -328,4 +330,43 @@ fn directed_measure_and_raster_forward_rtl_and_trim_aligned_trailing_spaces() {
     assert_eq!(line_paint_slice("שלום  ", 2, false, true, true), "שלום");
     assert_eq!(line_paint_slice("שלום  ", 2, true, false, true), "שלום  ");
     assert_eq!(line_paint_slice("Hello ", 2, false, false, false), "Hello ");
+}
+
+#[cfg(windows)]
+#[test]
+fn text_measure_and_mask_share_directwrite_layout_until_eviction() {
+    use bake_text::TextCache;
+    let cache = TextCache::new(std::sync::Arc::new(bake_text_windows::DirectWriteBackend::new().unwrap()));
+    let label = "AV office sample";
+    let measure = |width| crate::text_measure::measure_cached(&cache, label, None, 16.0, 400, 0, width, 1.0);
+    let scale = 1.0;
+    let wide = measure(320.0);
+    let paint = |text, size, weight, scale| {
+        raster_line_with_backend(
+            &cache, text, false, &[], None, size, weight, false, true, true,
+            0xff123456, 0xff123456, scale, 1, 0.0, false, 0,
+        ).unwrap()
+    };
+    assert_eq!(cache.stats().misses, 1);
+    let image = paint(label, 16.0, 400, scale);
+    assert!((wide.0 - image.advance).abs() < 0.016);
+    assert_eq!(cache.stats().hits, 1);
+    assert_eq!(cache.stats().misses, 1);
+    // Width invalidates the line fit. Unbroken glyphs are independent of that fit.
+    assert!(measure(48.0).1 > wide.1);
+    assert_eq!(cache.stats().misses, 1);
+    paint("changed", 16.0, 400, scale);
+    paint(label, 17.0, 400, scale);
+    paint(label, 16.0, 700, scale);
+    paint(label, 16.0, 400, scale + 1.0);
+    assert_eq!(cache.stats().misses, 5);
+    let held = mask_block(&cache, label, &bake_text::TextStyle::default(), false, false);
+    let weak = std::sync::Arc::downgrade(held.layout());
+    drop(held);
+    cache.clear();
+    assert!(weak.upgrade().is_none());
+    assert_eq!(cache.stats().entries, 0);
+    let misses = cache.stats().misses;
+    measure(320.0);
+    assert_eq!(cache.stats().misses, misses + 1);
 }

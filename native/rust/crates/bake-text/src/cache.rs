@@ -371,7 +371,7 @@ impl TextCache {
     }
 
     /// An inserted ellipsis depends on the font, while the surrounding text may change every commit.
-    pub(crate) fn ellipsis(&self, style: &TextStyle) -> (&'static str, f64) {
+    pub fn ellipsis(&self, style: &TextStyle) -> (&'static str, f64) {
         if !counters::caching() {
             return ellipsis(self.backend.as_ref(), style);
         }

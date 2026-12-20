@@ -148,17 +148,21 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
     if (textValue.isNotEmpty()) {
         val contentW = max(1, (w - insetLeftPx - insetRightPx).roundToInt())
         val contentH = (h - insetTopPx - insetBottomPx).coerceAtLeast(0f)
+        refreshFontIfNeeded()
         val runs = resolvedRuns
         val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
         if (directMeasuredWidthPx != contentW) {
+            directLine = null
             directMeasuredWidthPx = contentW
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
                 // measureText rounds up to a whole pixel, shifting aligned text.
                 val end = textValue.length
-                val tw = paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
+                val shaped = measuredLines?.line(textValue, paint)
+                val tw = shaped?.getWidth(0, end) ?: paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
                 val tolPx = (3f * density).roundToInt().coerceAtLeast(2)
                 measuredDirectW = tw
                 canUseDirectSingleLine = tw <= contentW + tolPx || (maxLines == 1 && textOverflow == 0)
+                if (canUseDirectSingleLine) directLine = shaped
             } else {
                 canUseDirectSingleLine = false
             }
@@ -189,20 +193,19 @@ private fun BakeText.drawDirectSingleLine(
     val lineBoxH = if (lineHeightPx > 0f && contentH <= lineHeightPx) lineHeightPx else contentH
     val baselineY = chromiumBaseline(insetTopPx, lineBoxH, ascentPx, textH)
     val drawX = lineOrigin(contentW, measuredDirectW)
-    if (box.overflowClip) {
-        val save = canvas.save()
-        canvas.clipRect(insetLeftPx, insetTopPx, w - insetRightPx, h - insetBottomPx)
-        drawTextWithShadows(canvas) { c, p, ox, oy ->
+    val save = if (box.overflowClip) canvas.save() else -1
+    if (save >= 0) canvas.clipRect(insetLeftPx, insetTopPx, w - insetRightPx, h - insetBottomPx)
+    val line = directLine
+    val end = textValue.length
+    drawTextWithShadows(canvas) { c, p, ox, oy ->
+        if (line != null) {
+            c.drawTextRun(line, 0, end, 0, end, drawX + ox, baselineY + oy, false, p)
+        } else {
             c.drawText(textValue, drawX + ox, baselineY + oy, p)
         }
-        drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
-        canvas.restoreToCount(save)
-    } else {
-        drawTextWithShadows(canvas) { c, p, ox, oy ->
-            c.drawText(textValue, drawX + ox, baselineY + oy, p)
-        }
-        drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
     }
+    drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
+    if (save >= 0) canvas.restoreToCount(save)
 }
 
 private fun BakeText.drawMultiLineLayout(

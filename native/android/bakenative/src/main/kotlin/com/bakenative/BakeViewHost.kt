@@ -40,7 +40,7 @@ class BakeViewHost(
     internal val density: Float = context.resources.displayMetrics.density
     internal val backdropBlurViews = LinkedHashSet<BakeView>()
     internal val touchSlopPx: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val measurer = BakeTextMeasurer(
+    internal val measurer = BakeTextMeasurer(
         density,
         context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },
     )
