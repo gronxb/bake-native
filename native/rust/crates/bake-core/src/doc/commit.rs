@@ -136,6 +136,7 @@ impl<H: NativeHostConfig> Doc<H> {
             );
         }
 
+        self.sync_overlay_focus();
         self.host.on_commit_end();
         stats
     }

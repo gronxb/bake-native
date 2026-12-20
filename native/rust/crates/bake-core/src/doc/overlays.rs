@@ -100,25 +100,69 @@ impl DocCore {
         mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
     }
 
+    pub(super) unsafe fn configure_overlay(&mut self, node: *mut Node, before: Option<*mut Node>) {
+        if (*node).get_attr("data-bake-level").is_none() { return; }
+        let Some(entry) = self.overlays.entries.iter_mut().find(|e| e.node == node) else { return };
+        entry.explicit = true;
+        entry.is_modal = (*node).get_attr("data-bake-pass").is_none();
+        entry.trap = entry.is_modal && (*node).a11y.modal;
+        let level = |n: *mut Node| (*n).get_attr("data-bake-level")
+            .and_then(|s| s.parse::<f64>().ok()).filter(|x| x.is_finite()).unwrap_or(0.);
+        self.overlays.entries.sort_unstable_by(|a,b| level(a.node).total_cmp(&level(b.node))
+            .then(a.sequence.cmp(&b.sequence)));
+        let after = self.overlays.focus_scope();
+        if before != after {
+            let focused = self.input.focused;
+            if let Some(old) = self.overlays.entries.iter_mut().find(|e| Some(e.node) == before) {
+                old.last_focus = focused;
+            }
+            self.overlays.pending_focus = Some(std::ptr::null_mut());
+        }
+        self.dirty_ranks();
+    }
+
+    pub(super) unsafe fn dirty_ranks(&self) {
+        for e in &self.overlays.entries {
+            mark_dirty(e.node, DIRTY_VISUAL);
+        }
+    }
+
     pub unsafe fn show_modal(&mut self, node: *mut Node) {
         if node.is_null() || (*node).removed {
             return;
         }
         let prev = self.input.focused;
+        let before = self.overlays.focus_scope();
         self.overlays.show_modal(node, prev);
+        self.configure_overlay(node, before);
         (*node).element_state = (*node).element_state.union(bake_css::ElementState::MODAL);
         self.mark_subtree_dirty_for_modal(node);
     }
 }
 
 impl<H: NativeHostConfig> Doc<H> {
+    pub(super) unsafe fn sync_overlay_focus(&mut self) {
+        let Some(opener) = self.overlays.pending_focus.take() else { return };
+        let root = self.overlays.focus_scope().unwrap_or(self.root);
+        let live = crate::events::collect_focus_order(root);
+        let last = self.overlays.entries.iter().find(|e| e.node == root).map(|e| e.last_focus);
+        let target = [Some(opener), last, live.first().copied()].into_iter().flatten()
+            .find(|n| live.contains(n)).unwrap_or_default();
+        self.focus_node(target, false);
+    }
+
     pub unsafe fn hide_overlay(&mut self, node: *mut Node) {
         if node.is_null() {
             return;
         }
         let was_modal = self.overlays.is_modal(node);
+        let explicit = self.overlays.entries.iter().any(|e| e.node == node && e.explicit);
+        let restore = self.overlays.focus_scope() == Some(node);
         if let Some(prev_focus) = self.overlays.hide(node) {
-            if self.is_connected(prev_focus) {
+            self.dirty_ranks();
+            if explicit {
+                if restore { self.overlays.pending_focus = Some(prev_focus); }
+            } else if self.is_connected(prev_focus) {
                 self.focus_node(prev_focus, false);
             }
         }
@@ -194,6 +238,7 @@ impl DocCore {
     /// Resolved `::backdrop` ARGB color for the top open overlay (0 if none).
     pub unsafe fn overlay_backdrop_argb(&self) -> u32 {
         match self.overlays.entries.last() {
+            Some(entry) if entry.explicit => 0,
             Some(entry) => self.backdrop_argb(entry.node, entry.is_modal),
             None => 0,
         }
@@ -217,6 +262,10 @@ impl DocCore {
 
     /// Host view pointer of the topmost open modal overlay, or NULL if none.
     pub fn top_modal_view(&self) -> *mut c_void {
+        // A window for a lower blocker would cover the pass-through layer above it.
+        if self.overlays.entries.last().is_some_and(|e| e.explicit && !e.is_modal) {
+            return std::ptr::null_mut();
+        }
         let Some(node) = self.overlays.top_modal() else {
             return std::ptr::null_mut();
         };
@@ -298,7 +347,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let Some(top) = self.overlays.entries.last().copied() else {
             return false;
         };
-        if !top.light_dismiss && !top.is_modal {
+        if top.explicit || (!top.light_dismiss && !top.is_modal) {
             return false;
         }
         self.hide_overlay(top.node);

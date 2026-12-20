@@ -137,7 +137,7 @@ export const primitiveProps = {
     'hidesWhenStopped',
   ],
   // As ModalProps: no ref, onLayout, animationType or onShow (none of them reach the modal).
-  Modal: [...common, 'visible', 'transparent', 'onRequestClose', 'onDismiss', 'onKeyDown'],
+  Modal: [...common, 'level', 'trapFocus', 'passThrough', 'backdropColor', 'onPressOutside', 'visible', 'transparent', 'onRequestClose', 'onDismiss', 'onKeyDown'],
 };
 
 const roles = [

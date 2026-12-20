@@ -2,8 +2,8 @@
 // `@bake-native/octane`). All components share `@bake-native/core/host` (`hostStyle`) and
 // strict fail-closed prop validation (`primitives.contract.js`) across web and native targets.
 
-import { createElement, forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { customViewBindings, spinWebElement, submitOnKey, webSpinnerStyle } from '@bake-native/core/host';
+import { createElement, forwardRef, useCallback, useLayoutEffect, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { overlayOptions, syncOverlay, customViewBindings, spinWebElement, submitOnKey, webSpinnerStyle } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
 import { Image, Pressable, View, applyA11yProps } from './primitives.js';
@@ -269,9 +269,12 @@ export const Switch = forwardRef(function Switch(props, ref) {
 });
 
 // Only a View takes a ref: a ref on a Modal fails in checked builds.
+export function Overlay(props) {
+  return createElement(Modal, { transparent: true, passThrough: true, trapFocus: false, ...props });
+}
 export function Modal(props) {
   validateComponentProps('Modal', props);
-  const { visible = false, transparent = false, onRequestClose, onDismiss, onKeyDown, children } = props;
+  const { visible = false, onRequestClose, onDismiss, onKeyDown, children } = props;
   const prevVisibleRef = useRef(visible);
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -282,14 +285,24 @@ export function Modal(props) {
     prevVisibleRef.current = visible;
   }, [visible]);
   const isNative = useNativeHost();
+  const ref = useRef(null);
+  const options = overlayOptions(props);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (visible && el) return () => syncOverlay(el, null);
+  }, [visible]);
+  useLayoutEffect(() => {
+    if (visible && ref.current) syncOverlay(ref.current, options);
+  });
   if (!visible) return null;
   const tag = isNative ? 'bake-modal' : 'div';
   const hostProps = buildHostProps('Modal', modalKind, props, null, {
     marker: !isNative && 'bake-view',
-    extraStyle: [transparent ? { backgroundColor: 'transparent' } : { backgroundColor: '#ffffff' }],
+    extraStyle: [{ backgroundColor: options.color }],
   });
   hostProps.style = {
     ...hostProps.style,
+    ...(props.backdropColor != null ? { backgroundColor: options.color } : {}),
     display: 'flex',
     flexDirection: 'column',
     boxSizing: 'border-box',
@@ -307,10 +320,27 @@ export function Modal(props) {
     zIndex: hostProps.style?.zIndex ?? 1000,
   };
   if (onKeyDown) hostProps.onKeyDown = onKeyDown;
-  if (isNative) {
+  hostProps['aria-modal'] = options.trapFocus ? 'true' : undefined;
+  hostProps.tabIndex = -1;
+  hostProps['data-bake-pass'] = options.passThrough ? 'true' : undefined;
+  if (!isNative) {
+    hostProps.ref = ref;
+    hostProps.style.pointerEvents = options.passThrough ? 'none' : 'auto';
+    hostProps.style.overscrollBehavior = 'contain';
+  } else {
+    hostProps['data-bake-level'] = String(options.level);
+    hostProps['data-bake-listen'] = onRequestClose ? 'true' : undefined;
     hostProps.visible = true;
     hostProps.open = true;
     if (onRequestClose) hostProps.onRequestClose = onRequestClose;
+    if (!options.passThrough && props.onPressOutside) {
+      // A sibling behind the content never receives a bubbled press from a child.
+      const hit = createElement('bake-container', {
+        style: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: -1 },
+        tabIndex: -1, 'aria-hidden': 'true', onClick: () => props.onPressOutside(),
+      });
+      return createElement(tag, hostProps, hit, children);
+    }
   }
   return createElement(tag, hostProps, children);
 }

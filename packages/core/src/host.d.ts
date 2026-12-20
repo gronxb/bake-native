@@ -1,3 +1,10 @@
+export declare function overlayOptions(props: object): {
+  level: number;
+  passThrough: boolean;
+  trapFocus: boolean;
+  color: string;
+};
+export declare function syncOverlay(element: object | null, options: object | null): void;
 type NativeCallback<E> = ((event: E) => void) | { handleEvent(event: E): void };
 export declare class NativeListenerList<E = unknown> {
   constructor(onEmpty?: () => void);

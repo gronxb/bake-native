@@ -17,6 +17,7 @@ export {
   KeyboardAvoidingView,
   KeyboardStickyView,
   Modal,
+  Overlay,
   ScrollView,
   Switch,
   TextInput,

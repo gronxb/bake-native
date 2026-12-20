@@ -38,3 +38,59 @@ fn hoisted_modal_uses_window_coordinates_even_under_an_offset_parent() {
         assert_eq!((restored.x, restored.y), (-20., -1200.));
     }
 }
+
+#[test]
+fn explicit_layers_reorder_pass_hits_and_restore_focus() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet("bake-modal {position:fixed; inset:0; width:100vw; height:100dvh; margin:0}");
+        let make = |doc: &mut bake_core::doc::Doc<bake_host::MockHostConfig>, level| {
+            let node = doc.create_node(Tag::Modal);
+            doc.set_attr(node, "data-bake-level", Some(level));
+            doc.set_attr(node, "aria-modal", Some("true"));
+            doc.insert_node(doc.root, node, null_mut());
+            doc.show_modal(node);
+            node
+        };
+        let trigger = doc.create_node(Tag::View);
+        doc.set_attr(trigger, "tabindex", Some("0"));
+        doc.insert_node(doc.root, trigger, null_mut());
+        doc.focus_node(trigger, false);
+        let first = make(&mut doc, "2");
+        let button = doc.create_node(Tag::View);
+        doc.set_attr(button, "tabindex", Some("0"));
+        doc.insert_node(first, button, null_mut());
+        doc.commit(320., 400.);
+        assert_eq!(doc.input.focused, button);
+        assert_eq!(doc.focus_next(true), button);
+        let second = make(&mut doc, "1");
+        doc.commit(320., 400.);
+        assert_eq!(doc.overlays.top_modal(), Some(first));
+        doc.set_attr(first, "data-bake-level", Some("1"));
+        doc.commit(320., 400.);
+        assert_eq!(doc.overlays.top_modal(), Some(second));
+        assert!(doc.root_scroll_locked());
+        assert!(!doc.dismiss_top_overlay());
+        doc.set_attr(second, "data-bake-pass", Some("true"));
+        doc.commit(320., 400.);
+        assert_eq!(doc.hit_test(10., 10.), first);
+        assert_eq!(doc.overlays.focus_scope(), Some(first));
+        doc.remove_node(doc.root, first);
+        doc.commit(320., 400.);
+        assert_eq!(doc.input.focused, trigger);
+        assert!(!doc.root_scroll_locked());
+        assert!(!doc.overlays.is_open(first));
+        assert_ne!(doc.hit_test(10., 10.), second);
+
+        doc.load_stylesheet(".anchor { position:fixed; top:40px; left:30px; width:80px; height:20px; anchor-name:--a }
+            .menu { position:fixed; position-anchor:--a; top:anchor(bottom); left:anchor(left); width:90px; height:24px }");
+        doc.set_class_list(trigger, "anchor");
+        let menu = doc.create_node(Tag::View);
+        doc.set_class_list(menu, "menu");
+        doc.insert_node(second, menu, null_mut());
+        doc.commit(320., 400.);
+        let rect = doc.node_rect(menu);
+        assert_eq!((rect.x, rect.y), (30., 60.));
+        assert_eq!(doc.hit_test(45., 70.), menu);
+    }
+}

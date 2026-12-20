@@ -69,13 +69,17 @@ pub(super) fn link(n: &Node, item: &mut PaintItem) {
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn update_paint(&mut self, node: *mut Node, resized: bool) -> u32 {
         let mut vis = build_applied_visual(&*node);
-        if let Some(rank) = self.overlays.top_layer_rank(node) {
+        let top_layer = self.overlays.top_layer_rank(node);
+        if let Some(rank) = top_layer {
             vis.z_index = 100_000 + (rank as i32) * 10;
+            if (*node).get_attr("data-bake-pass").is_some() {
+                vis.border_curve |= 0x08; // existing box-none flag, children remain interactive
+            }
         }
         let n = &mut *node;
         let old = n.applied.visual.replace(vis);
         let v: ResolvedVisual = vis.into();
-        let flat = flatten(n, &v);
+        let flat = top_layer.is_none() && flatten(n, &v);
         let s = &n.computed;
         let colors = if v.border_width > 0. {
             [s.border_color_top, s.border_color_right, s.border_color_bottom, s.border_color_left]

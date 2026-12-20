@@ -1,3 +1,4 @@
+export { overlayOptions, syncOverlay } from './web-overlay.js';
 // Framework-agnostic host & adapter contract shared by BakeNative renderers (`@bake-native/react`,
 // `@bake-native/octane`, and future renderers), `@bake-native/router-core`, and `bake-native`.
 export { BATCH_DIGEST, createBatchWriter } from './batch-wire.js';

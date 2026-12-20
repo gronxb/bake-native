@@ -37,6 +37,8 @@ export {
   KeyboardAvoidingView,
   KeyboardStickyView,
   Modal,
+  Overlay,
+  type OverlayProps,
   Pressable,
   ScrollView,
   Switch,

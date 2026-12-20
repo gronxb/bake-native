@@ -1,0 +1,245 @@
+/**
+ * Overlay and Modal share the input policy in overlay.js. Check the order at every
+ * mutation, the recipient at release and close, and the active focus and scroll scope.
+ *
+ * <Overlay visible level={1}/> // passes outside hits to a lower Modal
+ * <Modal visible onPressOutside={fn}/> // one outside tap calls fn and keeps it open
+ * <Modal visible trapFocus/> // Tab wraps and removal restores a live opener
+ * BackHandler.addEventListener('hardwareBackPress', fn) // runs after layers and IME
+ * <Modal visible backdropColor="red"/> // red background, children still scroll
+ *
+ * Why can two identical looking stacks deliver different taps? A replacement between
+ * down and up is a different show, even at the same level. We compare both endpoints
+ * and the original show. The BakeNative level rule gives each live show a place in
+ * the stack. RN Modal and Lynx pass-through determine its hit region. APG Dialog
+ * requires a live focus destination and background containment. RN BackHandler
+ * runs in reverse registration order only after the IME and layers decline.
+ *
+ * Enumerate small stacks, every endpoint pair and every two-listener response.
+ * Two identities let the model predict each order by comparing levels alone. Focus
+ * expectations use a ring. Actual DOM geometry and native color conversion are
+ * checked separately by the catalog tests.
+ */
+import { oracleProperty, differs, pass, type Observation } from '@tanstack/oracles';
+import * as policy from './overlay.js';
+
+function record(observe: (key: string, value: unknown) => void, read: () => unknown) {
+  try {
+    observe('result', read());
+  } catch (error) {
+    observe('result', String(error));
+  }
+}
+const flags = [false, true];
+const pairs = flags.flatMap((a) => flags.map((b) => [a, b]));
+const stacks = pairs.map((pair) => pair.map((passThrough, id) => ({ id, passThrough })));
+type Stack = (typeof stacks)[number];
+const check = (law: string) => (_: unknown, trace: readonly Observation[], expected: unknown) =>
+  differs('result', law, trace[0]?.value, expected) ?? pass;
+function wrong(law: string, enumerated: number, name: string, value: unknown) {
+  return {
+    law,
+    name,
+    history: { enumerated },
+    corrupt: (trace: readonly Observation[]) => trace.map((o) => ({ ...o, value })),
+  };
+}
+
+oracleProperty<number[], unknown>({
+  id: 'O1',
+  owns: ['packages/core/src/overlay.js'],
+  law: {
+    statement:
+      'For every show, hide, level change and detach the active order is ascending level then latest show, excluding hidden and detached nodes.',
+    authority: 'BakeNative Explicit Overlay level > latest show',
+    limits: 'Two identities, three levels and a reshow.',
+  },
+  histories: [0, 1, -1].flatMap((level) => [1, 0].map((first) => [first, level])),
+  model([first, level]) {
+    const other = 1 - first;
+    return [[first], [first, other], level > 0 ? [other, first] : [first, other], [other], [other, first], [first]];
+  },
+  driver([first, level], observe) {
+    record(observe, () => {
+      const active = new Map<number, { id: number; level: number }>();
+      const states = [];
+      for (const [id, n] of [
+        [first, 0],
+        [1 - first, 0],
+        [first, level],
+        [first, null],
+        [first, 0],
+        [1 - first, null],
+      ] as const) {
+        policy.update(active, id, n === null ? null : { id, level: n });
+        states.push(policy.ordered(active.values()).map((v: { id: number }) => v.id));
+      }
+      return states;
+    });
+  },
+  check: check('O1'),
+  calibrations: [
+    wrong('O1', 0, 'document order', [[1], [0, 1], [0, 1], [0], [0, 1], [1]]),
+    wrong('O1', 0, 'retained detach', [[1], [1, 0], [1, 0], [0], [0, 1], [0, 1]]),
+  ],
+});
+const ends = [-1, 0, 1];
+oracleProperty<{ stack: Stack; down: number; up: number; drag: boolean; swap: boolean; listen: boolean }, unknown>({
+  id: 'O2',
+  owns: ['packages/core/src/overlay.js'],
+  law: {
+    statement:
+      'For every press and release, children keep hits, pass-through misses fall through and only an uninterrupted tap outside the same highest blocker at both ends fires once without hiding.',
+    authority: 'RN Modal explicit visibility and Lynx overlay pass-through',
+    limits: 'Drag threshold and pointer capture are adapter inputs.',
+  },
+  histories: [true, false].flatMap((listen) =>
+    stacks.flatMap((stack) =>
+      ends.flatMap((down) =>
+        ends.flatMap((up) => pairs.map(([drag, swap]) => ({ stack, down, up, drag, swap, listen }))),
+      ),
+    ),
+  ),
+  model({ stack, down, up, drag, swap, listen }) {
+    const barrier = !stack[1].passThrough ? 1 : !stack[0].passThrough ? 0 : -1;
+    return [
+      Math.max(down, barrier),
+      Math.max(up, barrier),
+      listen && !drag && !swap && Math.max(down, up) < barrier ? [barrier] : [],
+      [0, 1],
+    ];
+  },
+  driver({ stack, down, up, drag, swap, listen }, observe) {
+    record(observe, () => {
+      const calls: number[] = [];
+      const layers = stack.map((x) => ({ ...x, onPressOutside: listen ? () => calls.push(x.id) : undefined }));
+      const start = policy.route(layers, layers[down]);
+      const endLayers = swap ? layers.map((x) => ({ ...x })) : layers;
+      const end = policy.route(endLayers, endLayers[up]);
+      policy.release(start, end, drag);
+      return [start?.layer?.id ?? -1, end?.layer?.id ?? -1, calls, layers.map((x) => x.id)];
+    });
+  },
+  check: check('O2'),
+  calibrations: [
+    wrong('O2', 0, 'auto-hide', [1, 1, [1], [0]]),
+    wrong('O2', 0, 'double fire', [1, 1, [1, 1], [0, 1]]),
+    wrong('O2', 0, 'leak', [-1, -1, [], [0, 1]]),
+    wrong('O2', 8, 'outside to inside', [1, 1, [1], [0, 1]]),
+    wrong('O2', 24, 'inside to outside', [1, 1, [1], [0, 1]]),
+  ],
+});
+oracleProperty<{ live: boolean; lower: boolean; reverse: boolean; index: number }, unknown>({
+  id: 'O3',
+  owns: ['packages/core/src/overlay.js'],
+  law: {
+    statement:
+      'For every show, hide, detach and Tab in either direction, reject trapping pass-through, cycle in the highest trap and restore a live opener or the next trap’s last focus or the root’s first focus.',
+    authority: 'WAI-ARIA APG Dialog (Modal) Pattern and BakeNative Overlay',
+    limits: 'Two scopes with three live targets, hidden and detached targets absent.',
+  },
+  histories: pairs.flatMap(([live, lower]) =>
+    flags.flatMap((reverse) => [0, 1, 2].map((index) => ({ live, lower, reverse, index }))),
+  ),
+  model({ live, lower, reverse, index }) {
+    return [true, 1, 4, reverse ? [6, 4, 5][index] : [5, 6, 4][index], live ? 2 : lower ? 3 : 1];
+  },
+  driver({ live, lower, reverse, index }, observe) {
+    record(observe, () => {
+      let rejected = false;
+      try {
+        policy.trap(true, true);
+      } catch {
+        rejected = true;
+      }
+      const layers = [
+        { id: 0, trapFocus: lower },
+        { id: 1, trapFocus: policy.trap(false, true) },
+        { id: 2, trapFocus: policy.trap(true, false) },
+      ];
+      const ring = [4, 5, 6];
+      const scope = policy.scope(layers);
+      layers.splice(1, 1);
+      return [
+        rejected,
+        scope?.id,
+        policy.restore(ring, null, null),
+        policy.cycle(ring, ring[index], reverse),
+        policy.restore(live ? [1, 2, 3] : [1, 3], 2, policy.scope(layers) ? 3 : null),
+      ];
+    });
+  },
+  check: check('O3'),
+  calibrations: [
+    wrong('O3', 0, 'Tab escaped', [true, 1, 4, 1, 1]),
+    wrong('O3', 12, 'ignored opener', [true, 1, 4, 5, 1]),
+    wrong('O3', 0, 'dead opener', [true, 1, 4, 5, 2]),
+  ],
+});
+oracleProperty<{ stack: Stack; listen: boolean[]; answers: boolean[]; ime: boolean }, unknown>({
+  id: 'O4',
+  owns: ['packages/core/src/overlay.js'],
+  law: {
+    statement:
+      'For every Back or Escape, IME consumes first, then the highest blocker or listener without hiding, then BackHandler newest first until true, then the host.',
+    authority: 'RN Modal.onRequestClose, BackHandler LIFO and desktop Escape parity',
+    limits: 'Composition status supplied by the host.',
+  },
+  histories: stacks.flatMap((stack) =>
+    pairs.flatMap((listen) => pairs.flatMap((answers) => flags.map((ime) => ({ stack, listen, answers, ime })))),
+  ),
+  model({ stack, listen, answers, ime }) {
+    const eligible = stack.filter((x) => listen[x.id] || !x.passThrough).at(-1);
+    if (ime) return [true, [], [0, 1]];
+    if (eligible) return [true, listen[eligible.id] ? [eligible.id] : [], [0, 1]];
+    return [answers.includes(true), answers[1] ? [3] : [3, 2], [0, 1]];
+  },
+  driver({ stack, listen, answers, ime }, observe) {
+    record(observe, () => {
+      const calls: number[] = [];
+      const layers = stack.map((x) => ({ ...x, onRequestClose: listen[x.id] ? () => calls.push(x.id) : undefined }));
+      const handlers = answers.map((a, i) => () => {
+        calls.push(2 + i);
+        return a;
+      });
+      return [policy.close(layers, handlers, ime), calls, layers.map((x) => x.id)];
+    });
+  },
+  check: check('O4'),
+  calibrations: [
+    wrong('O4', 96, 'FIFO', [false, [2, 3], [0, 1]]),
+    wrong('O4', 0, 'behind modal', [false, [3, 2], [0, 1]]),
+    wrong('O4', 24, 'bypass top', [true, [0], [0, 1]]),
+    wrong('O4', 25, 'close during composition', [true, [1], [0, 1]]),
+  ],
+});
+oracleProperty<{ stack: Stack; color: string | undefined; transparent: boolean }, unknown>({
+  id: 'O5',
+  owns: ['packages/core/src/overlay.js'],
+  law: {
+    statement:
+      'For every active stack only a blocker locks background scroll, inner scrolling stays enabled and explicit backdropColor is shared by Chromium and native.',
+    authority: 'WAI-ARIA APG Modal interaction and Chromium parity',
+    limits: 'Compares CSS paint inputs. E2E samples pixels.',
+  },
+  histories: stacks.flatMap((stack) =>
+    ['red', 'transparent', undefined].flatMap((color) => flags.map((transparent) => ({ stack, color, transparent }))),
+  ),
+  model({ stack, color, transparent }) {
+    return [stack.some((x) => !x.passThrough), false, color ?? (transparent ? 'transparent' : '#ffffff')];
+  },
+  driver({ stack, color, transparent }, observe) {
+    record(observe, () => {
+      return [
+        policy.locked(stack, null),
+        policy.locked(stack, stack[1]),
+        policy.backdrop({ backdropColor: color, transparent }),
+      ];
+    });
+  },
+  check: check('O5'),
+  calibrations: [
+    wrong('O5', 6, 'unlock lower blocker', [false, false, 'red']),
+    wrong('O5', 0, 'lock child', [true, true, 'red']),
+  ],
+});

@@ -26,6 +26,7 @@ import { createElementCommands } from './element-commands.js';
 import { createHydrationAdoptionSession } from './hydration-diagnostics.js';
 import { createCommitScheduler } from './commit-scheduler.js';
 import { createDirectMutations } from './direct-mutations.js';
+import { bindOverlayClose } from './overlay-close.js';
 import { createEventDispatcher, EVENT_TO_MASK, MEDIA_EVENTS } from './events.js';
 import { isCheckableRec, isTextFieldRec } from './input-props.js';
 import { isControlLabel, popoverRecord } from './focus-tree.js';
@@ -156,17 +157,14 @@ export function createSignalSession(bn, opts = {}) {
     bn,
     store.bindToggle,
     subtrees,
-    (rec, open) => {
-      // An open <bake-modal> takes Android's back and Escape (events.js, `overlay` close entries).
-      if (open) events.api.pushCloseEntry({ kind: 'overlay', id: rec.id });
-      else events.api.removeCloseEntry({ kind: 'overlay', id: rec.id });
-    },
+    (rec, open, props) => overlayClose.modal(rec, open, props),
   );
   const scheduler = createCommitScheduler(bn, () => events.schedulePostBatchFlush());
   const { scheduleDirectCommit, hasPendingChanges } = scheduler;
 
   const events = createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit);
-  const { layoutListeners, ariaModalNodes, removeCloseForNode, syncCloseTargets } = events;
+  const overlayClose = bindOverlayClose(events);
+  const { layoutListeners, ariaModalNodes, removeCloseForNode } = events;
   const unwatchPointerDown = watchDocumentPointerDown(() => updateHandlerMask(rootRec));
   if (hasDocumentPointerDown()) updateHandlerMask(rootRec);
 
@@ -538,7 +536,7 @@ export function createSignalSession(bn, opts = {}) {
         const rec = store.create(c.id, type, props, kind, customTypeId, prev);
         rec.handlerMask |= defaultHandlers(rec);
         if (rec.listeners?.has('layout') || rec.listeners?.has('parentlayout')) layoutListeners.add(rec);
-        if (props['aria-modal'] === 'true' || props['aria-modal'] === true) ariaModalNodes.add(rec);
+        if (props['data-bake-level'] == null && String(props['aria-modal']) === 'true') ariaModalNodes.add(rec);
         if (parent) attachSubtree(parent, rec, nextSibling);
         break;
       }
@@ -549,7 +547,7 @@ export function createSignalSession(bn, opts = {}) {
         const before = c.before != null ? nodes.get(c.before) : null;
         if (!child) break;
         attachSubtree(parent, child, before);
-        if (child.modalOpen) syncCloseTargets();
+        if (child.modalOpen) overlayClose.modal(child, true, child.props);
         break;
       }
       case 'remove': {
@@ -564,7 +562,7 @@ export function createSignalSession(bn, opts = {}) {
           if (idx >= 0) siblings.splice(idx, 1);
         }
         child.parent = null;
-        if (child.modalOpen) syncCloseTargets();
+        if (child.modalOpen) overlayClose.modal(child, false);
         if (child.handle && parent.handle && !child.portalHost) {
           bn.remove(parent.handle, child.handle);
           unmountPortalsInSubtree(child);
@@ -615,7 +613,7 @@ export function createSignalSession(bn, opts = {}) {
           }
         } else {
           const nextProps = c.props || {};
-          if (nextProps['aria-modal'] === 'true' || nextProps['aria-modal'] === true) ariaModalNodes.add(rec);
+          if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true') ariaModalNodes.add(rec);
           else ariaModalNodes.delete(rec);
           applyProps(rec, nextProps, false, adoption);
           // A button that starts or stops naming a popover starts or stops hearing presses.
@@ -757,10 +755,12 @@ export function createSignalSession(bn, opts = {}) {
     byKey,
     rootRec,
     ...events.api,
+    dispatchFromNative: overlayClose.dispatch,
     /** Call when retiring this session and its native host. */
     dispose() {
       scheduler.dispose();
       unwatchPointerDown();
+      overlayClose.dispose();
       events.dispose();
     },
     scheduleAfterCommit,

@@ -622,7 +622,9 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       rec.modalOpen = Boolean(props.open ?? props.visible);
       if (rec.modalOpen && typeof bn.showModal === 'function') bn.showModal(h);
       else if (!rec.modalOpen && typeof bn.hideOverlay === 'function') bn.hideOverlay(h);
-      onModalOpen?.(rec, rec.modalOpen);
+      onModalOpen?.(rec, rec.modalOpen, props);
+    } else if (rec.modalOpen) {
+      onModalOpen?.(rec, true, props);
     }
 
     // Inline text prop (some compiled templates pass `text` directly)

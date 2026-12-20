@@ -210,7 +210,11 @@ unsafe fn hit_test_children_and_self(
 ) -> *mut Node {
     let n = &*node;
     // pointer-events: 0=auto, 1=none, 2=box-none, 3=box-only
-    let pe = n.computed.inherited.pointer_events;
+    let pe = if n.kind == crate::tags::Tag::Modal && n.get_attr("data-bake-pass").is_some() {
+        2
+    } else {
+        n.computed.inherited.pointer_events
+    };
     if pe != 3 && let Some(p) = &n.paragraph {
         if let Some(target) = p.hit(n, px, py) {
             return target;
@@ -586,7 +590,7 @@ unsafe fn active_modal_focus_scope(
     overlays: &OverlayStack,
     focused: *mut Node,
 ) -> *mut Node {
-    if let Some(m) = overlays.top_modal() {
+    if let Some(m) = overlays.focus_scope() {
         return m;
     }
     let mut cur = focused;
