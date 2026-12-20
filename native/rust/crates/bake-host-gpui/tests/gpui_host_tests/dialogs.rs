@@ -1,6 +1,68 @@
 use super::*;
 
 #[test]
+fn gpui_modal_contains_wheels_but_allows_its_inner_scroll_view_to_move() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet(
+        r#"
+        .outer { width: 320px; height: 300px; overflow-y: auto; flex-shrink: 0; }
+        .modal { position: fixed; inset: 0; width: 320px; height: 480px;
+                 display: flex; flex-direction: column; margin: 0; padding: 0; border: none; }
+        .body { height: 60px; }
+        .inner { width: 200px; height: 100px; overflow-y: auto; }
+        .tall { height: 900px; flex-shrink: 0; }
+        "#,
+    );
+    // A renderer Modal has no showModal() entry in the document's overlay stack.
+    let js = format!(
+        r#"
+        function add(parent, tag, name) {{
+            var node = __bn.create(tag);
+            __bn.className(node, name);
+            __bn.insert(parent, node, null);
+            return node;
+        }}
+        var outer = add(__bn.root(), {scroll}, "outer");
+        __bn.handlers(outer, {wheel});
+        var modal = add(outer, {modal}, "modal");
+        __bn.attr(modal, "open", "");
+        add(modal, {view}, "body");
+        var inner = add(modal, {scroll}, "inner");
+        add(inner, {view}, "tall");
+        add(outer, {view}, "tall");
+        add(__bn.root(), {view}, "tall");
+        globalThis.__bnDispatch = function(key, type) {{
+            if (type === "wheel") console.log("outer wheel");
+            return 0;
+        }};
+        __bn.commit();
+        "#,
+        view = Tag::View as u32,
+        scroll = Tag::ScrollView as u32,
+        modal = Tag::Modal as u32,
+        wheel = bake_core::style_keys::HANDLER_WHEEL,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "modal_wheel.js").expect("eval");
+    host.build_scene(320.0, 480.0, 1.0);
+    let root = host.document().root;
+    let outer = unsafe { (&(*root).children)[0] };
+    let modal = unsafe { (&(*outer).children)[0] };
+    let inner = unsafe { (&(*modal).children)[1] };
+    assert!(!host.document().overlays.is_modal(modal));
+    assert!(!unsafe { host.document().root_scroll_locked() });
+    assert!(unsafe { host.document().node_scroll_metrics(outer).1.1 } > 0.0);
+    assert!(unsafe { host.document().content_height() } > 480.0);
+
+    assert!(!host.handle_scroll(20.0, 20.0, 0.0, 40.0), "modal body");
+    assert!(host.handle_scroll(20.0, 90.0, 0.0, 40.0));
+    assert_eq!(unsafe { (*inner).scroll_y }, 40.0);
+    assert!(host.handle_scroll(20.0, 90.0, 0.0, 1000.0));
+    assert!(!host.handle_scroll(20.0, 90.0, 0.0, 40.0), "inner at end");
+    assert_eq!(unsafe { ((*outer).scroll_y, (*root).scroll_y) }, (0.0, 0.0));
+    assert!(!host.logs().iter().any(|(_, msg)| msg == "outer wheel"));
+}
+
+#[test]
 fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
     let mut host = BakeDesktopHost::new(400.0, 500.0, 2.0);
     host.load_stylesheet(

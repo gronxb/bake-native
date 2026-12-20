@@ -127,7 +127,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
   const tag = isNative ? 'bake-scroll' : 'div';
   const hostProps = buildHostProps('ScrollView', scrollKind, props, innerRef, {
     marker: !isNative && 'bake-view',
-    extraStyle: { flexGrow: 1, flexShrink: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
+    extraStyle: { flexGrow: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
   });
   useHostLayout(hostProps, props.onLayout);
   if (onScroll) hostProps.onScroll = onScroll;

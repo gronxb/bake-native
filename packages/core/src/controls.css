@@ -2,7 +2,8 @@
    each baseline rule at type specificity so author styles can override it.
    The native class opts into the browser's own button or text field. */
 @supports not (-bake-native: true) {
-  button:where(:not(.native)) {
+  /* Pressable inherits typography and supplies its own zero-specificity reset. */
+  button:where(:not(.native):not(.bake-pressable)) {
     appearance: none;
     -webkit-appearance: none;
     font-family: inherit;
@@ -10,9 +11,6 @@
     line-height: normal;
     color: inherit;
     margin: 0;
-  }
-  /* Pressable supplies its own zero-specificity box and background. */
-  button:where(:not(.native):not(.bake-pressable)) {
     background-color: rgba(127, 127, 127, 0.16);
     border: 1px solid rgba(127, 127, 127, 0.32);
     border-radius: 6px;

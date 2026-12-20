@@ -10,6 +10,7 @@ import { Image, Pressable, Text, View } from './primitives.js';
 import {
   ActivityIndicator,
   Modal,
+  ScrollView,
   TextInput,
   TouchableHighlight,
   TouchableOpacity,
@@ -56,6 +57,22 @@ test('Image leaves fit and borders to author classes unless resizeMode is explic
   assert.match(html, /class="bake-image none"/);
   assert.doesNotMatch(html, /style=/);
   assert.match(renderToStaticMarkup(h(Image, { resizeMode: 'center' })), /object-fit:scale-down/);
+});
+
+test('ScrollView leaves flex-shrink to author CSS unless supplied in style', () => {
+  assert.doesNotMatch(renderToStaticMarkup(h(ScrollView, { className: 'list' })), /flex-shrink/);
+  assert.match(renderToStaticMarkup(h(ScrollView, { style: { flexShrink: 0 } })), /flex-shrink:0/);
+});
+
+test('web button typography leaves Pressable free to inherit font size and line height', () => {
+  const css = readFileSync(new URL('../../core/src/controls.css', import.meta.url), 'utf8');
+  const buttonRules = [...css.matchAll(/^\s*(button[^{]*)\{([^}]*)\}/gm)].filter(([, , body]) =>
+    /(?:font-size|line-height)\s*:/.test(body),
+  );
+  assert.ok(buttonRules.length > 0);
+  for (const [rule, selector] of buttonRules) {
+    assert.match(selector, /:not\(\.bake-pressable\)/, rule);
+  }
 });
 
 test('primitives.css uses native text tags and zero-specificity web defaults', () => {

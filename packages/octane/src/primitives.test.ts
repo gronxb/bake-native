@@ -584,6 +584,20 @@ function createTestRoot() {
 }
 
 for (const target of ['windows', 'web']) {
+  test(target + ' ScrollView leaves flex-shrink to author CSS unless supplied in style', async () => {
+    const { ScrollView } = await loadPrimitives(target, 'components');
+    for (const style of [undefined, { flexShrink: 0 }]) {
+      const { commands, root } = createTestRoot();
+      try {
+        root.render(ScrollView, { class: 'list', style });
+        const host = commands.find((c) => c.op === 'create').props;
+        assert.equal(host.style.flexShrink, style?.flexShrink);
+      } finally {
+        root.unmount();
+      }
+    }
+  });
+
   test(target + ' Image keeps the default fit out of inline styles and maps center to scale-down', async () => {
     const { Image } = await loadPrimitives(target, 'view');
     for (const resizeMode of [undefined, 'center']) {

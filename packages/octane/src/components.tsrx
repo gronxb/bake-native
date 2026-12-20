@@ -213,7 +213,7 @@ export function ScrollView(props) @{
   if (WEB) useWebLayout(elRef, props.onLayout);
   const dir = props.horizontal ? 'row' : 'column';
   const scrollStyle = octaneStyle(
-    [{ flexGrow: 1, flexShrink: 1, overflow: 'scroll', flexDirection: dir }, props.style],
+    [{ flexGrow: 1, overflow: 'scroll', flexDirection: dir }, props.style],
     WEB ? WEB_VIEW_DEFAULTS : undefined,
   );
   const cls = props.class ?? props.className;

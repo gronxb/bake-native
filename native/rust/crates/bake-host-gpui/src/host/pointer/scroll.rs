@@ -1,7 +1,7 @@
 //! Deliver wheel events and synchronize page, scrollport and recycled list offsets.
 use super::{BakeDesktopHost, JsiValue, Node, filter_scroll_for_touch_action};
 use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, HANDLER_SCROLL, HANDLER_WHEEL};
-use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
+use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_MODAL, VIEW_KIND_SCROLL};
 
 impl BakeDesktopHost {
     /// Return the hit to scroll, or None if JS cancelled or removed it.
@@ -35,7 +35,7 @@ impl BakeDesktopHost {
                 let flags = rt.dispatch_event_flags(cur, "wheel", 0.0, Some(&payload));
                 return if flags & 2 != 0 { None } else { self.live_node(id) };
             }
-            if self.doc.overlays.is_modal(cur) {
+            if self.doc.overlays.is_modal(cur) || unsafe { (*cur).effective_view_kind() } == VIEW_KIND_MODAL {
                 break;
             }
             cur = unsafe { (*cur).parent };
@@ -67,8 +67,9 @@ impl BakeDesktopHost {
             if self.scroll_container_by(cur, delta_x, delta_y) {
                 return true;
             }
-            if self.doc.overlays.is_modal(cur) {
-                break;
+            if self.doc.overlays.is_modal(cur) || unsafe { (*cur).effective_view_kind() } == VIEW_KIND_MODAL {
+                // Renderer modals also contain scroll chaining, even without showModal().
+                return false;
             }
             cur = unsafe { (*cur).parent };
         }
