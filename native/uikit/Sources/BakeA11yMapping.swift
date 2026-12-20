@@ -20,6 +20,7 @@ struct BakeA11yTraitFlags: OptionSet, Hashable, Sendable {
 /// Platform-independent container semantics for VoiceOver / assistive technologies.
 enum BakeA11yContainerKind: Equatable, Sendable {
   case none
+  case list
   case semanticGroup
 }
 
@@ -164,7 +165,11 @@ struct BakeA11yDescriptor: Equatable, Sendable {
     self.accessibilityElementsHidden = isHidden
     self.accessibilityViewIsModal = isModal
     // A dialog is a group VoiceOver names as it enters it (the dialog's accessible name).
-    self.containerKind = (input.role == 15 || input.role == 16) ? .semanticGroup : .none
+    self.containerKind = switch input.role {
+    case 13: .list
+    case 15, 16: .semanticGroup
+    default: .none
+    }
     self.overrideNativeControlTraits = (input.role == 7 || input.role == 9)
     self.isClickable = isClickable
     self.isDisabled = isDisabled

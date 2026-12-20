@@ -128,6 +128,31 @@ final class A11yRoleTests: XCTestCase {
     }
   }
 
+  func testListIsAContainerUntilItsRoleChanges() {
+    let view = apply(role: 13, flags: 0, label: "Options")
+    XCTAssertFalse(view.isAccessibilityElement)
+    XCTAssertEqual(view.accessibilityContainerType, .list)
+    _ = apply(role: 0, flags: 0, label: "", to: view)
+    XCTAssertEqual(view.accessibilityContainerType, .none)
+  }
+
+  func testHeadingLevelFollowsTheLabelAndClearsWhenTextIsReused() throws {
+    let host = BakeUIKitHost()
+    let text = BakeText(frame: .zero)
+    let heading = BakeA11yDescriptor(input: BakeA11yPropsInput(role: 4, headingLevel: 1, label: "Shipping"))
+    host.applyA11y(view: text, descriptor: heading)
+    XCTAssertTrue(text.isAccessibilityElement)
+    XCTAssertTrue(text.accessibilityTraits.contains(.header))
+    let label = try XCTUnwrap(text.accessibilityAttributedLabel)
+    XCTAssertEqual(label.string, "Shipping")
+    XCTAssertEqual(label.attribute(.accessibilityTextHeadingLevel, at: 0, effectiveRange: nil) as? Int, 1)
+
+    _ = apply(role: 3, flags: 0, label: "Plain", to: text, host: host)
+    XCTAssertFalse(text.accessibilityTraits.contains(.header))
+    XCTAssertEqual(text.accessibilityLabel, "Plain")
+    XCTAssertNil(text.accessibilityAttributedLabel?.attribute(.accessibilityTextHeadingLevel, at: 0, effectiveRange: nil))
+  }
+
   /// Calibration: a heading of text alone is one element.
   func testAHeadingOfTextIsALeaf() {
     let host = BakeUIKitHost()
