@@ -45,7 +45,7 @@ export const PAGE_SWIPE_MS = 600;
 export async function scrollPageUntilVisible(
   screen: ScrollScreen,
   touch: boolean,
-  target: Pick<Locator, 'isVisible' | 'toString'>,
+  target: Pick<Locator, 'isVisible'> & { toString(): string },
   { direction = 'down', timeout = 30000 }: { direction?: ScrollDirection; timeout?: number } = {},
   now: () => number = Date.now,
 ): Promise<void> {

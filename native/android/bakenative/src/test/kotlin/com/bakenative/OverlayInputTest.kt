@@ -2,10 +2,13 @@ package com.bakenative
 
 import android.app.Activity
 import android.app.Dialog
+import android.graphics.Insets
 import android.graphics.Rect
 import android.os.Looper
 import android.view.MotionEvent
+import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import org.junit.Assert.*
 import org.junit.Test
@@ -95,6 +98,100 @@ class OverlayInputTest {
         assertNull(list.createAccessibilityNodeInfo().contentDescription)
         root.host.setText(title, "Other", 0, 16f, 400, 1, 0)
         assertEquals("Projects", list.createAccessibilityNodeInfo().contentDescription)
+    }
+
+    @Test
+    fun keyboardInsetsLeaveFixedBarAndItsAccessibilityBoundsInPlace() {
+        activity.setContentView(root)
+        val bar = BakeView(activity)
+        root.pageScrollView.addView(bar)
+        root.host.setA11y(bar, 0, 0, 0, "", "", "raw-bar")
+        shadowOf(Looper.getMainLooper()).idle()
+        val page = root.pageScrollView
+        bar.applyFrame(0, page.height - 40, page.width, page.height)
+        fun bounds(): Rect {
+            val node = bar.createAccessibilityNodeInfo()
+            assertEquals("raw-bar", node.viewIdResourceName)
+            return Rect().also { node.getBoundsInScreen(it) }
+        }
+        val before = bounds()
+        assertEquals(40, before.height())
+        root.applyImeWindowInsets(WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, 300))
+            .setVisible(WindowInsets.Type.ime(), true).build())
+        root.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(300, root.imeBottomInsetPx)
+        assertEquals(before, bounds())
+        assertEquals(0, page.scrollY)
+    }
+
+    @Test
+    fun toolbarButtonKeepsItsIdentityWhenTheLastFieldDisablesIt() {
+        val next = BakeView(activity)
+        val id = "keyboard-toolbar-next-field"
+        activity.setContentView(next)
+        for (disabled in listOf(false, true, false)) {
+            root.host.setHandlers(next, 2L, if (disabled) 0 else HANDLER_PRESS)
+            root.host.setA11y(next, 1, 0, if (disabled) A11Y_DISABLED else A11Y_CLICKABLE, "Next field", "", id)
+            val node = next.createAccessibilityNodeInfo()
+            assertEquals("android.widget.Button", node.className)
+            assertEquals("Next field", node.contentDescription)
+            assertEquals(id, node.viewIdResourceName)
+            assertEquals(!disabled, node.isEnabled)
+        }
+    }
+
+    @Test
+    fun modalTitleTapEndsEditingInItsOwnWindow() = checkTitleTap(sheet = false)
+
+    @Test
+    fun sheetTitleTapEndsEditingInItsOwnWindow() = checkTitleTap(sheet = true)
+
+    private fun checkTitleTap(sheet: Boolean) {
+        activity.setContentView(root)
+        root.layout(0, 0, 600, 1000)
+        val panel = BakeModalView(activity)
+        val field = BakeTextInput(activity)
+        panel.addView(field)
+        panel.applyFrame(0, 0, 600, 1000)
+        if (sheet) root.presentOrUpdateSheetDialog(panel) else root.presentOrUpdateModalDialog(panel, 0)
+        val dialog = checkNotNull(if (sheet) root.sheetState.dialog else root.modalState.dialog)
+        try {
+            shadowOf(Looper.getMainLooper()).idle()
+            val decor = dialog.window!!.decorView
+            decor.layout(0, 0, 600, 1000)
+            panel.applyFrame(0, 0, 600, 1000)
+            field.layout(0, 180, 500, 250)
+            assertTrue(field.requestFocus())
+            val ime = field.context.getSystemService(InputMethodManager::class.java)
+            ime.showSoftInput(field, 0)
+            assertTrue(shadowOf(ime).isSoftInputVisible)
+            fun touch(action: Int, y: Float): Boolean {
+                val event = MotionEvent.obtain(10L, 11L, action, 50f, y, 0)
+                return try { dialog.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            fun tap() {
+                assertTrue("retain the unclaimed title press", touch(MotionEvent.ACTION_DOWN, 40f))
+                touch(MotionEvent.ACTION_UP, 40f)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            touch(MotionEvent.ACTION_DOWN, 40f)
+            touch(MotionEvent.ACTION_MOVE, 140f)
+            touch(MotionEvent.ACTION_UP, 140f)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("a drag is not a tap", field.hasFocus())
+            root.host.preventedDownTime = 10L
+            tap()
+            assertTrue("preventDefault keeps focus", field.hasFocus())
+            assertTrue(shadowOf(ime).isSoftInputVisible)
+            root.host.preventedDownTime = Long.MIN_VALUE
+            tap()
+            assertFalse("title tap ends editing", field.hasFocus())
+            assertFalse(shadowOf(ime).isSoftInputVisible)
+            assertTrue(dialog.isShowing)
+        } finally {
+            if (sheet) root.dismissSheetDialog(false) else root.dismissModalDialog(false)
+        }
     }
 
     @Test

@@ -347,11 +347,27 @@ internal inline fun BakeActivePress.dispatchPress(
 internal fun BakeNativeRootView.dispatchTouchEventImpl(
     ev: MotionEvent,
     callSuper: (MotionEvent) -> Boolean,
+): Boolean = dispatchEditingTouch(this, ev) {
+    activePress.dispatchPress(ev, BakePressSurface.PAGE, pageScrollView.x, pageScrollView.y, density) {
+        val childHandled = callSuper(ev)
+        // A press no element sent reaches the page's pointerdown listeners after the elements.
+        host.routePagePointerDown(ev)
+        childHandled
+    }
+}
+
+/** Dialog windows dispatch independently of the page. Track focus and dismiss in the receiving window. */
+internal inline fun BakeNativeRootView.dispatchEditingTouch(
+    source: View,
+    ev: MotionEvent,
+    dispatch: () -> Boolean,
 ): Boolean {
+    val page = source === this
+    val windowRoot = source.rootView
     when (ev.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
-            imeState.tapDownFocusedEdit = rootView?.findFocus() as? EditText
-            imeState.tapDownOverPopover = lightDismiss.down()
+            imeState.tapDownFocusedEdit = windowRoot.findFocus() as? EditText
+            imeState.tapDownOverPopover = page && lightDismiss.down()
             imeState.tapOutsideTracker.onDown(ev.rawX, ev.rawY)
         }
         MotionEvent.ACTION_MOVE -> imeState.tapOutsideTracker.onMove(ev.rawX, ev.rawY)
@@ -360,22 +376,14 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
             imeState.tapOutsideTracker.onCancel()
         }
     }
-    val handled = activePress.dispatchPress(ev, BakePressSurface.PAGE, pageScrollView.x, pageScrollView.y, density) {
-        val childHandled = callSuper(ev)
-        // A press no element sent reaches the page's pointerdown listeners after the elements.
-        host.routePagePointerDown(ev)
-        val down = ev.actionMasked == MotionEvent.ACTION_DOWN
-        childHandled || keepsUnclaimedPress(
-            down, childHandled, down && imeState.tapDownFocusedEdit != null, down && imeState.tapDownOverPopover,
-        )
-    }
+    val handled = dispatch()
     if (ev.actionMasked == MotionEvent.ACTION_UP) {
         val prevFocused = imeState.tapDownFocusedEdit
         val wasTap = imeState.tapOutsideTracker.consumeWasTap()
         imeState.tapDownFocusedEdit = null
-        if (wasTap) lightDismiss.tap(ev.x, ev.y, pageScrollView.x, pageScrollView.y, density)
+        if (wasTap && page) lightDismiss.tap(ev.x, ev.y, pageScrollView.x, pageScrollView.y, density)
         // A press whose pointerdown default the page prevented keeps the focus where it is.
-        if (wasTap && prevFocused != null && rootView?.findFocus() === prevFocused &&
+        if (wasTap && prevFocused != null && windowRoot.findFocus() === prevFocused &&
             !host.pointerDownPrevented(ev.downTime)
         ) {
             prevFocused.getLocationOnScreen(imeState.tapHitLoc)
@@ -390,13 +398,17 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
             if (!inside) {
                 // View posts performClick on ACTION_UP. Let a toolbar click transfer
                 // focus before deciding whether this tap should dismiss the IME.
-                post {
-                    if (rootView?.findFocus() === prevFocused) dismissKeyboardForUserInteraction(this)
+                source.post {
+                    if (source.isAttachedToWindow && windowRoot.findFocus() === prevFocused) {
+                        dismissKeyboardForUserInteraction(source)
+                    }
                 }
             }
         }
     }
-    return handled
+    return handled || keepsUnclaimedPress(
+        ev.actionMasked == MotionEvent.ACTION_DOWN, handled, imeState.tapDownFocusedEdit != null, imeState.tapDownOverPopover,
+    )
 }
 
 /**

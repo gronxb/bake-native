@@ -4,7 +4,7 @@ import type { Locator } from 'e2e';
  * Waits until `locator` has stopped moving (a scroll's momentum has ended, a keyboard has finished
  * riding up) and gives its box: two reads in a row that agree, not a fixed pause.
  */
-export async function atRest(locator: Locator, timeout = 8000) {
+export async function atRest(locator: Pick<Locator, 'boundingBox'>, timeout = 8000) {
   const deadline = Date.now() + timeout;
   let last = await locator.boundingBox();
   for (;;) {

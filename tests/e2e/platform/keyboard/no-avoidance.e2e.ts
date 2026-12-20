@@ -23,23 +23,36 @@ for (const [id, opener, field, action] of [
       const title = opener
         ? screen.getByText(opener === 'Open sheet' ? 'Sheet dialog open' : 'Full modal open')
         : screen.getByTestId('status');
-      const targets = opener
-        ? [title, input, button]
-        : [title, screen.getByTestId('raw-page'), screen.getByTestId('raw-bar'), button];
-      const measure = () => Promise.all(targets.map((target) => atRest(target)));
+      const bar = screen.getByTestId('raw-bar');
+      // Android marks a view behind the IME invisible. The regular snapshot drops it,
+      // but the raw accessibility node still carries its actual screen bounds.
+      const coveredBar = {
+        async boundingBox() {
+          const { nodes } = await device!.unstable_raw.client.capture.snapshot({ raw: true });
+          const matches = nodes.filter((node) => node.identifier === 'raw-bar');
+          expect(matches).toHaveLength(1);
+          return matches[0].rect ?? null;
+        },
+      };
+      const measure = (keyboardOpen: boolean) => {
+        const footer = keyboardOpen && platform === 'android' ? coveredBar : bar;
+        const targets = opener ? [title, input, button] : [title, screen.getByTestId('raw-page'), footer, button];
+        return Promise.all(targets.map((target) => atRest(target)));
+      };
       const scale = await cssScale(platform, device);
       const keyboard = (shown: boolean) => expect.poll(() => device!.isKeyboardShown(), { timeout: 15000 }).toBe(shown);
       await keyboard(false);
-      const before = await measure();
+      const before = await measure(false);
       await input.tap();
       await keyboard(true);
-      const after = await measure();
+      const after = await measure(true);
       for (const [i, box] of after.entries()) {
         for (const key of ['x', 'y', 'width', 'height'] as const)
           expect(Math.abs(box[key] - before[i][key]) / scale, `target ${i} ${key}`).toBeLessThanOrEqual(1);
       }
       await title.tap();
       await keyboard(false);
+      if (!opener) await expect(bar).toBeVisible();
       await button.tap();
       if (opener) await expect(input).toBeHidden();
       else await expect(screen.getByText('Deploys 1 / second empty')).toBeVisible();
