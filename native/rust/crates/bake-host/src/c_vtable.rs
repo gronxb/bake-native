@@ -3,11 +3,25 @@
 use std::ffi::c_void;
 
 use crate::config::NativeHostConfig;
+use crate::paint::{PaintItem, PaintSpan};
 use crate::types::{
     ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct PaintProperties {
+    pub opacity: f32,
+    pub filter_blur: f32,
+    pub backdrop_blur: f32,
+    pub z_index: i32,
+    pub border_curve: u8,
+    pub background_clip: u8,
+    pub overflow_clip: u8,
+    pub flat: u8,
+}
 
 /// C ABI function-pointer table with a 1:1 mapping to [`NativeHostConfig`].
 ///
@@ -100,6 +114,12 @@ pub struct CHostVTable {
     pub request_frame: Option<unsafe extern "C" fn(ctx: *mut c_void)>,
     pub start_http: Option<unsafe extern "C" fn(ctx: *mut c_void, req: *const HttpReq)>,
     pub invoke_module: Option<unsafe extern "C" fn(ctx: *mut c_void, call: *const ModuleCall)>,
+    pub apply_paint: Option<
+        unsafe extern "C" fn(
+            ctx: *mut c_void, view: *mut c_void, properties: *const PaintProperties,
+            items: *const PaintItem, count: u32, bytes: usize, index: u32,
+        ),
+    >,
 }
 
 impl Default for CHostVTable {
@@ -131,6 +151,7 @@ impl Default for CHostVTable {
             request_frame: None,
             start_http: None,
             invoke_module: None,
+            apply_paint: None,
         }
     }
 }
@@ -138,6 +159,46 @@ impl Default for CHostVTable {
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 impl NativeHostConfig for CHostVTable {
     type View = *mut c_void;
+
+    fn with_link(
+        &mut self, parent: Self::View, child: Self::View, index: u32,
+        record: impl FnOnce(&mut PaintItem),
+    ) {
+        let Some(apply) = self.apply_paint else {
+            return self.insert_child(parent, child, index);
+        };
+        let mut item = PaintItem::default();
+        record(&mut item);
+        unsafe { apply(self.ctx, parent, std::ptr::null(), &item, 1, size_of::<PaintItem>(), index) }
+    }
+
+    fn with_paint(
+        &mut self, view: Self::View, v: &ResolvedVisual, span: PaintSpan,
+        record: impl FnOnce(&mut [u32]),
+    ) {
+        let Some(apply) = self.apply_paint else {
+            return self.set_visual(view, v);
+        };
+        let props = PaintProperties {
+            opacity: v.opacity,
+            filter_blur: v.filter_blur,
+            backdrop_blur: v.backdrop_blur,
+            z_index: v.z_index,
+            border_curve: v.border_curve,
+            background_clip: v.background_clip,
+            overflow_clip: v.overflow_clip.into(),
+            flat: span.flat.into(),
+        };
+        // One slot has at most clip, shadow, fill, gradient, border and four stops.
+        let mut storage = [0u32; 5 * 16 + 4 * 2];
+        let Some(words) = span.words().and_then(|n| storage.get_mut(..n)) else { return };
+        if span.count != 0 {
+            record(words);
+        }
+        unsafe {
+            apply(self.ctx, view, &props, words.as_ptr().cast(), span.count, size_of_val(words), 0)
+        }
+    }
 
     fn supports_transform(&self) -> bool {
         self.set_transform.is_some()

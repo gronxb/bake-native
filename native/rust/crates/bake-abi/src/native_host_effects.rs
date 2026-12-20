@@ -12,8 +12,9 @@ type Typography = unsafe extern "C" fn(Ptr, Ptr, Str, usize, u8, Str, usize, u8,
 #[derive(Default)]
 pub(super) struct PaintCache {
     boxes: HashMap<(u64, usize), (BoxEffectSpec, f32)>,
-    // Keep the original visual so a later core visual update also refreshes the override.
-    visuals: HashMap<(u64, usize), (bake_core::style::AppliedVisual, f32, bool)>,
+    // A resize or a per-edge color change replaces local paint even when
+    // AppliedVisual is unchanged. Rebind overrides to the new recording.
+    visuals: HashMap<(u64, usize), (bake_core::style::AppliedVisual, f32, bool, u64)>,
     labels: HashMap<(u64, usize), TextStyle>,
     inline_accessibility: HashMap<(u64, usize), String>,
 }
@@ -214,7 +215,7 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
         { c.backdrop_blur.max(0.) } else { 0. };
         let previous = s.paint.visuals.get(&key);
         if let Some(base) = n.applied.visual {
-            let next = (base, radius, captured);
+            let next = (base, radius, captured, n.paint_records);
             let active = radius > 0. || captured;
             if (active && previous != Some(&next))
                 || (!active && previous.is_some_and(|prev| prev.0 == base))
@@ -222,7 +223,10 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
                 let mut visual = ResolvedVisual::from(base);
                 visual.backdrop_blur = radius;
                 if captured { visual.opacity = 0.; }
-                host.set_visual(n.view, &visual);
+                host.with_paint(n.view, &visual, bake_host::paint::PaintSpan {
+                    flat: n.paint_span.flat,
+                    ..Default::default()
+                }, |_| {});
             }
             if active { visuals.insert(key, next); }
         }

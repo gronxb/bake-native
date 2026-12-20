@@ -91,7 +91,8 @@ func bakeGradientLayer(
   let stops = gradient.stops
   result.colors = [colors.0, colors.1, colors.2, colors.3].prefix(count).map { bakeColor($0).cgColor }
   result.locations = [stops.0, stops.1, stops.2, stops.3].prefix(count).map { NSNumber(value: $0) }
-  let points = bakeGradientPoints(angleDeg: gradient.angle_deg)
+  let points = bakeAuxState(for: view, create: false)?.gradientPoints
+    ?? bakeGradientPoints(angleDeg: gradient.angle_deg)
   result.startPoint = points.start
   result.endPoint = points.end
   result.isHidden = false
@@ -372,8 +373,9 @@ func bakeSyncShapeBorder(
   borderOverlayLayer: inout CAShapeLayer?
 ) {
   let (tl, tr, br, bl) = visual.cornerRadii
-  let uniformRadius = visual.hasUniformCornerRadii
-  if !uniformRadius && (tl > 0 || tr > 0 || br > 0 || bl > 0) {
+  let elliptical = bakeAuxState(for: view, create: false)?.verticalRadii != nil
+  let uniformRadius = visual.hasUniformCornerRadii && !elliptical
+  if elliptical || !uniformRadius && (tl > 0 || tr > 0 || br > 0 || bl > 0) {
     view.layer.cornerRadius = 0
     if cornerMaskLayer == nil {
       cornerMaskLayer = CAShapeLayer()
@@ -432,6 +434,7 @@ func bakeSyncShapeBorder(
 func bakeLayoutShapeBorder(
   in bounds: CGRect,
   visual: bake_applied_visual,
+  vertical: SIMD4<Float>? = nil,
   cornerMaskLayer: CAShapeLayer?,
   borderOverlayLayer: CAShapeLayer?
 ) {
@@ -440,7 +443,12 @@ func bakeLayoutShapeBorder(
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     mask.frame = bounds
-    mask.path = bakeRoundedRectPath(in: bounds, tl: tl, tr: tr, br: br, bl: bl)
+    if let y = vertical {
+      mask.path = bakeEllipticalRoundedRectPath(in: bounds, (tl, CGFloat(y.x)), (tr, CGFloat(y.y)),
+                                              (br, CGFloat(y.z)), (bl, CGFloat(y.w)))
+    } else {
+      mask.path = bakeRoundedRectPath(in: bounds, tl: tl, tr: tr, br: br, bl: bl)
+    }
     CATransaction.commit()
   }
 

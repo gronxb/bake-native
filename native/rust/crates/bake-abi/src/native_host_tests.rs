@@ -27,7 +27,7 @@ fn apple_payload_layout() {
     assert_eq!(size_of::<TextMeasureReq>(), 56);
     assert_eq!(size_of::<HttpReq>(), 80);
     assert_eq!(size_of::<ModuleCall>(), 56);
-    assert_eq!(size_of::<CHostVTable>(), 208);
+    assert_eq!(size_of::<CHostVTable>(), 216);
     assert_eq!(size_of::<Request>(), 120);
     assert_eq!(size_of::<Head>(), 48);
     assert_eq!(size_of::<Callbacks>(), 48);

@@ -52,6 +52,26 @@ pub trait NativeHostConfig {
         self.set_visual(view, visual);
         None
     }
+    /// Arena hosts record in place. Synchronous hosts consume the completed
+    /// span before returning, without a second host call to finish the write.
+    fn with_paint(
+        &mut self, view: Self::View, visual: &ResolvedVisual, span: crate::paint::PaintSpan,
+        record: impl FnOnce(&mut [u32]),
+    ) {
+        if let Some(words) = self.reserve_paint(view, visual, span) {
+            record(words);
+        }
+    }
+
+    fn with_link(
+        &mut self, parent: Self::View, child: Self::View, index: u32,
+        record: impl FnOnce(&mut crate::paint::PaintItem),
+    ) {
+        if let Some(item) = self.link_slot(parent, child, index) {
+            record(item);
+        }
+    }
+
     fn supports_transform(&self) -> bool {
         true
     }

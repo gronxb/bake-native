@@ -108,6 +108,15 @@ final class BakeNativeUIKitHost {
         }
       }
     }
+    table.apply_paint = { ctx, ptr, properties, items, count, bytes, index in
+      let address = UInt(bitPattern: items)
+      withPayload(ctx, ptr, properties) { owner, v, props in
+        guard bytes >= 0, bytes <= Int32.max, let start = UnsafeRawPointer(bitPattern: address),
+              let span = BakePaintSpan(UnsafeRawBufferPointer(start: start, count: bytes), count: count)
+        else { return }
+        owner.applyPaint(span, to: v, properties: props?.pointee, index: Int(index))
+      }
+    }
     table.set_visual = { ctx, ptr, visual in
       withPayload(ctx, ptr, visual) { owner, v, visual in
         guard let visual else { return }
@@ -130,7 +139,10 @@ final class BakeNativeUIKitHost {
     table.set_transform_direct = { ctx, ptr, transform, ox, oy in
       guard let matrix = transform?.pointee else { return }
       withMountedView(ctx, ptr) { _, v in
-        BakeNativeUIKitHost.withoutAnimations { BakeNativeUIKitHost.transform(v, matrix, ox, oy) }
+        BakeNativeUIKitHost.withoutAnimations {
+          (v as? BakeView)?.flatPaint = false
+          BakeNativeUIKitHost.transform(v, matrix, ox, oy)
+        }
       }
     }
     table.set_opacity_direct = { ctx, ptr, opacity in
@@ -138,6 +150,7 @@ final class BakeNativeUIKitHost {
         BakeNativeUIKitHost.withoutAnimations {
           if let box = v as? BakeView {
             (box as? BakeHostLeaf)?.directOpacity = opacity
+            box.flatPaint = false
             box.applyDirectOpacity(opacity)
           } else {
             v.layer.opacity = opacity

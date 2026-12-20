@@ -1,8 +1,88 @@
-#if canImport(UIKit)
 @testable import BakeNativeKit
 import CBakeNativeRust
-import UIKit
+import Foundation
 import XCTest
+
+final class BakePaintSpanTests: XCTestCase {
+  func testFixedStrideAndSlotIdentityAcrossUnknownItems() throws {
+    XCTAssertEqual(MemoryLayout<BakePaintItem>.stride, 64)
+    XCTAssertEqual(MemoryLayout<BakePaintItem>.alignment, 4)
+    XCTAssertEqual(MemoryLayout<BakePaintProperties>.stride, 20)
+    var words = [UInt32](repeating: 0, count: 9 * 16 + 5)
+    let tags: [UInt32] = [3, 1, 254, 2, 4, 5, 6, 7, 8]
+    for (i, tag) in tags.enumerated() {
+      words[i * 16] = tag
+      words[i * 16 + 2] = UInt32(i)
+      words[i * 16 + 3] = 9
+      words[i * 16 + 8] = 77
+      words[i * 16 + 9] = 2
+    }
+    words[8] = Float(70).bitPattern
+    words[9] = Float(55).bitPattern
+    words[24] = 0xffabcdef
+    words[49] = 0x03020100
+    words[56..<64] = [0xffff0000, 0xff00ff00, 0xff0000ff, 0xff888888,
+                      Float(1).bitPattern, Float(2).bitPattern, Float(3).bitPattern, Float(4).bitPattern]
+    words[72] = 0xff334455
+    words[75] = Float(3).bitPattern
+    words[86] = Float(100).bitPattern
+    words[87] = Float(80).bitPattern
+    words[88] = Float(-10).bitPattern
+    words[89] = 0
+    words[90] = Float(110).bitPattern
+    words[91] = Float(80).bitPattern
+    words[92] = 4
+    words[93] = 2
+    words[145..<149] = [0, 0xff0000ff, Float(1).bitPattern, 0xff00ff00]
+    try words.withUnsafeBytes { bytes in
+      let span = try XCTUnwrap(BakePaintSpan(bytes, count: 9))
+      for (i, tag) in tags.enumerated() {
+        let item = span.item(at: i)
+        XCTAssertEqual(item.tag, tag)
+        XCTAssertEqual(item.node_id.0, UInt32(i))
+        XCTAssertEqual(item.node_id.1, 9)
+        let record = UnsafeRawBufferPointer(rebasing: bytes[i * 64..<(i + 1) * 64])
+        let link = BakePaintSpan(record, count: 1)?.linkedSlot
+        XCTAssertEqual(link, tag >= 6 && tag <= 8 ? (2 << 32) + 77 : nil)
+      }
+      let box = try XCTUnwrap(span.box())
+      XCTAssertEqual(box.style.bg_argb, 0xffabcdef)
+      XCTAssertEqual(box.style.radius_tl, 70)
+      XCTAssertEqual(box.vertical?.x, 55)
+      XCTAssertEqual(box.edges?.colors, SIMD4(0xffff0000, 0xff00ff00, 0xff0000ff, 0xff888888))
+      XCTAssertEqual(box.edges?.widths, SIMD4(1, 2, 3, 4))
+      XCTAssertEqual((0..<4).map { box.edges?.kind($0) }, [0, 1, 2, 3])
+      XCTAssertEqual(box.style.shadow.radius, 6)
+      XCTAssertEqual(box.style.gradient.colors.1, 0xff00ff00)
+      XCTAssertEqual(box.style.gradient.stops.1, 1)
+      XCTAssertEqual(try XCTUnwrap(box.gradient).start.x, -0.1, accuracy: 0.0001)
+      XCTAssertEqual(try XCTUnwrap(box.gradient).end.x, 1.1, accuracy: 0.0001)
+      XCTAssertNil(BakePaintSpan(bytes, count: .max))
+      for size in 0..<(9 * 64) {
+        XCTAssertNil(BakePaintSpan(UnsafeRawBufferPointer(rebasing: bytes.prefix(size)), count: 9))
+      }
+      XCTAssertNil(BakePaintSpan(UnsafeRawBufferPointer(rebasing: bytes.dropLast(4)), count: 9)?.box())
+    }
+    for (offset, stops) in [(UInt32(1), UInt32(2)), (.max - 3, 2), (4, .max), (0, 1)] {
+      words[92] = offset
+      words[93] = stops
+      words.withUnsafeBytes { XCTAssertNil(BakePaintSpan($0, count: 9)?.box()) }
+    }
+  }
+
+  func testLoneCornerIsNotLimitedToHalfTheShortSide() {
+    let bounds = CGRect(x: 0, y: 0, width: 100, height: 80)
+    let path = bakeRoundedRectPath(in: bounds, tl: 70, tr: 0, br: 0, bl: 0)
+    XCTAssertFalse(path.contains(CGPoint(x: 40, y: 1)))
+    XCTAssertTrue(path.contains(CGPoint(x: 70, y: 1)))
+    var start = CGPoint.zero
+    path.applyWithBlock { if $0.pointee.type == .moveToPoint { start = $0.pointee.points[0] } }
+    XCTAssertEqual(start, CGPoint(x: 70, y: 0))
+  }
+}
+
+#if canImport(UIKit)
+import UIKit
 
 @MainActor
 final class BakeNativePaintTests: XCTestCase {
@@ -42,6 +122,141 @@ final class BakeNativePaintTests: XCTestCase {
     return try XCTUnwrap(offset >= 0 && offset + 4 <= data.count ? Array(data[offset..<offset + 4]) : nil)
   }
 
+  func testInvalidGradientCannotPartiallyReplaceRetainedLayers() throws {
+    let services = BakeUIKitHost()
+    let host = services.nativeHost
+    let view = BakeView(frame: CGRect(x: 0, y: 0, width: 100, height: 80))
+    var p = BakePaintProperties()
+    p.opacity = 1
+    var words = [UInt32](repeating: 0, count: 4 * 16 + 4)
+    words[0] = 1
+    words[8] = 0xff112233
+    words[16] = 254
+    words[32] = 2
+    words[33] = 0x03020100
+    words[40..<48] = [0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff,
+                      Float(2).bitPattern, Float(4).bitPattern, Float(6).bitPattern, Float(8).bitPattern]
+    words[48] = 5
+    words[54] = Float(100).bitPattern
+    words[55] = Float(80).bitPattern
+    words[58] = Float(100).bitPattern
+    words[59] = Float(80).bitPattern
+    words[61] = 2
+    words[64..<68] = [0, 0xff000000, Float(1).bitPattern, 0xffffffff]
+    func apply(_ length: Int) {
+      words.withUnsafeBytes { bytes in
+        host.makeVTable().apply_paint?(Unmanaged.passUnretained(host).toOpaque(),
+          Unmanaged.passUnretained(view).toOpaque(), &p, bytes.baseAddress?.assumingMemoryBound(to: BakePaintItem.self),
+          4, length, 0)
+      }
+    }
+    apply(272)
+    let gradient = try XCTUnwrap(view.layer.sublayers?.compactMap { $0 as? CAGradientLayer }.first)
+    let layers = try XCTUnwrap(bakeAuxState(for: view, create: false)?.edgeLayers)
+    XCTAssertEqual(gradient.endPoint, CGPoint(x: 1, y: 1))
+    XCTAssertEqual(layers.count, 4)
+    XCTAssertEqual(layers[0].fillColor, bakeColor(0xffff0000).cgColor)
+    XCTAssertEqual(layers[1].lineWidth, 4)
+    XCTAssertEqual(layers[2].lineCap, .round)
+    XCTAssertTrue(layers[3].isHidden)
+    words[8] = 0xff445566
+    words[65] = 0xffff0000
+    for length in [252, 268] {
+      p.opacity = 0.2
+      apply(length)
+      XCTAssertEqual(view.alpha, 1)
+      XCTAssertEqual(view.backgroundColor, bakeColor(0xff112233))
+    }
+    apply(272)
+    XCTAssertEqual(view.backgroundColor, bakeColor(0xff445566))
+    XCTAssertTrue(gradient.superlayer === view.layer)
+    XCTAssertEqual((gradient.colors as? [CGColor])?.first, bakeColor(0xffff0000).cgColor)
+    XCTAssertTrue(layers[0] === bakeAuxState(for: view, create: false)?.edgeLayers?.first)
+  }
+
+  func testCoreCornerMaskAndFlatSlotKeepCoordinatesHitsAndFocus() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    let root = BakeNativeRootView(frame: window.bounds)
+    window.addSubview(root)
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true; root.destroy() }
+    let parent = try add("panel", to: root)
+    let child = try add("target", to: root, parent: parent)
+    bake_native_node_set_attr(child, "aria-label", 10, "Target", 6)
+    bake_native_node_set_handlers(child, UInt32(BAKE_HANDLER_PRESS))
+    let css = """
+      .panel {width:100px;height:80px;border-top-left-radius:70px;background-color:red}
+      .target {width:30px;height:20px;margin-left:50px;margin-top:40px}
+      """
+    try commit(root, css)
+    let panel = try XCTUnwrap(try view(parent) as? BakeView)
+    let target = try view(child)
+    let slot = bake_native_node_view(parent)
+    XCTAssertTrue(panel.flatPaint)
+    XCTAssertFalse(panel.layer.allowsGroupOpacity)
+    let path = try XCTUnwrap((panel.layer.mask as? CAShapeLayer)?.path)
+    XCTAssertFalse(path.contains(CGPoint(x: 40, y: 1)))
+    XCTAssertTrue(path.contains(CGPoint(x: 70, y: 1)))
+    let context = try XCTUnwrap(CGContext(data: nil, width: 100, height: 80, bitsPerComponent: 8,
+      bytesPerRow: 400, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.translateBy(x: 0, y: 80)
+    context.scaleBy(x: 1, y: -1)
+    panel.layer.render(in: context)
+    let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+    XCTAssertEqual(pixels[400 + 40 * 4 + 3], 0)
+    XCTAssertEqual(pixels[400 + 70 * 4 + 3], 255)
+    let field = UITextField(frame: .zero)
+    target.addSubview(field)
+    XCTAssertTrue(field.becomeFirstResponder())
+    for clip in [true, false] {
+      try commit(root, css + (clip ? ".panel { overflow:hidden }" : ""))
+      XCTAssertEqual(panel.flatPaint, !clip)
+      XCTAssertEqual(panel.clipsToBounds, clip)
+      XCTAssertEqual(bake_native_node_view(parent), slot)
+      XCTAssertTrue(try view(child) === target)
+      XCTAssertEqual(target.accessibilityLabel, "Target")
+      XCTAssertEqual(target.convert(.zero as CGPoint, to: panel), CGPoint(x: 50, y: 40))
+      XCTAssertTrue(panel.hitTest(CGPoint(x: 60, y: 50), with: nil) === target)
+      XCTAssertTrue(field.isFirstResponder)
+    }
+  }
+
+  private static var recordings = 0
+
+  func testDirectWritesNeverRecordOrLayout() throws {
+    let services = BakeUIKitHost()
+    let root = BakeView()
+    var table = services.nativeHost.makeVTable()
+    defer { withExtendedLifetime(services) {} }
+    Self.recordings = 0
+    table.apply_paint = { ctx, view, props, items, count, bytes, index in
+      if props != nil && count > 0 {
+        MainActor.assumeIsolated { BakeNativePaintTests.recordings += 1 }
+      }
+      let owner = Unmanaged<BakeNativeUIKitHost>.fromOpaque(ctx!).takeUnretainedValue()
+      let apply = MainActor.assumeIsolated { owner.makeVTable().apply_paint }
+      apply?(ctx, view, props, items, count, bytes, index)
+    }
+    let doc = try XCTUnwrap(bake_native_doc_new(&table, Unmanaged.passUnretained(root).toOpaque()))
+    defer { bake_native_doc_free(doc) }
+    let node = try XCTUnwrap(bake_native_node_create(doc, 0))
+    bake_native_node_insert(bake_native_doc_root(doc), node, nil)
+    _ = bake_native_doc_commit(doc, 320, 480)
+    let box = try XCTUnwrap(try view(node) as? BakeView)
+    XCTAssertGreaterThan(Self.recordings, 0)
+    Self.recordings = 0
+    for value: Float in [0.4, 1, 0.7] {
+      var transform = BakeTransform2D(a: 2, b: 0, c: 0, d: 2, tx: value * 10, ty: 0)
+      bake_native_node_set_transform_direct(doc, node, &transform, 50, 50)
+      bake_native_node_set_opacity_direct(doc, node, value)
+      XCTAssertEqual(bake_native_doc_commit(doc, 320, 480).layout_ms, 0)
+      XCTAssertEqual(box.layer.opacity, value)
+      XCTAssertEqual(box.layer.transform.m41, CGFloat(transform.tx))
+      XCTAssertFalse(box.flatPaint)
+      XCTAssertEqual(Self.recordings, 0)
+    }
+  }
+
   func testBlurIncludesChildPaintAndRestoresLiveChildOnReset() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
@@ -73,6 +288,16 @@ final class BakeNativePaintTests: XCTestCase {
     XCTAssertEqual(try view(box).backgroundColor, .clear)
     XCTAssertEqual(try pixel(image, 20, 20), [54, 54, 54, 255])
     XCTAssertEqual(try pixel(image, 44, 20), [0, 0, 255, 255])
+  }
+
+  func testBackdropSurvivesSizeOnlyPaint() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let box = try add("glass", to: root)
+    for width in [80, 120] {
+      try commit(root, ".glass {width:\(width)px;height:50px;backdrop-filter:blur(8px)}")
+      XCTAssertEqual(bakeBackdropBlurRadius(of: try view(box)), 8)
+    }
   }
 
   func testBackdropClipsToRoundedBoxAndClearsOnHideResetAndRemoval() throws {
