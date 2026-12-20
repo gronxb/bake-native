@@ -20,7 +20,10 @@ impl DocCore {
         (*child).parent = parent;
         let children = &mut (*parent).children;
         let index = if before.is_null() {
-            children.len()
+            // Appends precede the generated ::after box.
+            children.len() - usize::from(children.last().is_some_and(|&c| {
+                (*c).generated == Some(crate::node::GeneratedKind::After)
+            }))
         } else {
             children.iter().position(|&c| c == before).unwrap_or(children.len())
         };

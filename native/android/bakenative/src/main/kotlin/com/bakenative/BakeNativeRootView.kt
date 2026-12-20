@@ -60,6 +60,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             currentColorArgb: Int = 0,
         ): ByteArray? = nativeRasterizeSvgImage(xml, widthPx, heightPx, viewportWidthCss, viewportHeightCss, currentColorArgb)
 
+        internal fun blurBackdropMirror(rgba: java.nio.ByteBuffer, widthPx: Int, heightPx: Int, sigmaPx: Float) =
+            nativeBlurBackdropMirror(rgba, widthPx, heightPx, sigmaPx)
+
+        @JvmStatic private external fun nativeBlurBackdropMirror(rgba: java.nio.ByteBuffer, widthPx: Int, heightPx: Int, sigmaPx: Float)
         @JvmStatic private external fun nativeRasterizeSvgViewport(
             xml: String, widthPx: Int, heightPx: Int, viewportWidthCss: Float, viewportHeightCss: Float, scale: Float, currentColorArgb: Int,
         ): ByteArray?
@@ -147,6 +151,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var decorOuterScrimView: BakeDecorOuterScrimView? = null
     internal var decorOuterScrimSyncPosted: Boolean = false
     internal var isDispatchingDraw: Boolean = false
+    internal var backdropBlurDirty = false
+    internal var capturingBackdropBlur = false
     internal var lastOverlayBackdropArgb: Int = 0
 
     internal val motionFrameCallback = Choreographer.FrameCallback { onMotionFrameTick(it) }

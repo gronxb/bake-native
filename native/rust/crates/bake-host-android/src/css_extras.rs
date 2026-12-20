@@ -19,7 +19,8 @@ use bake_core::text_extras::{
     inherited_font_variant_numeric, inherited_underline_offset, placeholder_color_argb,
     rgba_to_argb_u32,
 };
-use bake_css::CssShadow;
+use bake_css::{CssFilterOp, CssShadow};
+use bake_core::tags::VIEW_KIND_VIEW;
 use jni::JNIEnv;
 use jni::objects::JValue;
 use jni::signature::{Primitive, ReturnType};
@@ -121,6 +122,7 @@ fn format_text_shadows(shadows: &[CssShadow]) -> String {
 pub(crate) unsafe fn sync_android_css_extras(inst: &AndroidDirectInstance) {
     for id in inst.services.released.borrow_mut().drain(..) {
         inst.media.borrow_mut().remove(id);
+        inst.backdrop_blur_cache.borrow_mut().remove(&id);
         inst.effects_cache.borrow_mut().remove(&id);
         inst.text_extras_cache.borrow_mut().remove(&id);
         inst.list_prepend_seq_cache.borrow_mut().remove(&id);
@@ -147,6 +149,7 @@ unsafe fn walk_node(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: *mut N
     if !n.is_root && !n.view.is_null() {
         media::sync(inst, env, n);
         sync_box_effects(inst, env, node, dpr);
+        sync_backdrop_blur(inst, env, node);
         sync_text_extras(inst, env, node);
         if n.effective_view_kind() == VIEW_KIND_LIST {
             sync_list_commands_for_view(inst, env, n);
@@ -155,6 +158,62 @@ unsafe fn walk_node(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: *mut N
 
     for &child in &n.children {
         walk_node(inst, env, child, dpr);
+    }
+}
+
+unsafe fn sync_backdrop_blur(
+    inst: &AndroidDirectInstance,
+    env: &mut JNIEnv,
+    node: *mut Node,
+) {
+    let n = &*node;
+    if n.effective_view_kind() != VIEW_KIND_VIEW {
+        return;
+    }
+    let view_key = n.view as usize;
+    let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
+    let mut radius_dp: f32 = 0.0;
+    if !hidden {
+        if let Some(cs) = n.css_computed.as_deref() {
+            for op in &cs.fx.backdrop_filter {
+                if let CssFilterOp::Blur(r) = *op {
+                    let rf = r as f32;
+                    if rf.is_finite() && rf > 0.05 {
+                        radius_dp = radius_dp.hypot(rf);
+                    }
+                }
+            }
+        }
+    }
+    let bits = radius_dp.to_bits();
+    {
+        let cache = inst.backdrop_blur_cache.borrow();
+        match cache.get(&view_key).copied() {
+            Some(prev) if prev == bits => return,
+            None if radius_dp <= 0.05 => return,
+            _ => {}
+        }
+    }
+
+    let m = METHODS.get().unwrap();
+    let view = inst.view(env, n.view);
+    if view.is_null() { return; }
+    let v = env.auto_local(view);
+    let _ = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        m.set_backdrop_blur,
+        ReturnType::Primitive(Primitive::Void),
+        &[
+            JValue::Object(&v).as_jni(),
+            JValue::Float(radius_dp).as_jni(),
+        ],
+    );
+
+    let mut cache = inst.backdrop_blur_cache.borrow_mut();
+    if radius_dp <= 0.05 {
+        cache.remove(&view_key);
+    } else {
+        cache.insert(view_key, bits);
     }
 }
 

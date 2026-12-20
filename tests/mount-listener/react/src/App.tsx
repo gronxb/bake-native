@@ -74,6 +74,12 @@ export default function App() {
         </View>
         <Text role="paragraph" className="var-status">{`Theme: ${theme}, width: ${wide ? '160px' : '80px'}`}</Text>
       </bake-container>
+      <View className={wide ? 'paint-strip' : 'paint-strip effects-on'} testID="paint-strip">
+        <View className="split">
+          <View className="dark-half" />
+          <View className="glass" />
+        </View>
+      </View>
     </View>
   );
 }

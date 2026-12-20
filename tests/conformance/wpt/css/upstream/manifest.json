@@ -3,22 +3,22 @@
   "license": "BSD-3-Clause",
   "sourceRepository": "https://github.com/web-platform-tests/wpt.git",
   "wptSha": "df1ebcf9d013325feb6d4868180aec11cb851f38",
-  "supportedPropertyCount": 203,
+  "supportedPropertyCount": 277,
   "totals": {
-    "specs": 18,
-    "total": 7356,
-    "valid": 2748,
-    "invalid": 1969,
-    "computed": 2639
+    "specs": 20,
+    "total": 11096,
+    "valid": 4451,
+    "invalid": 2692,
+    "computed": 3953
   },
   "specs": [
     {
       "spec": "css-align",
       "file": "css-align.json",
-      "total": 334,
-      "valid": 95,
-      "invalid": 144,
-      "computed": 95
+      "total": 697,
+      "valid": 228,
+      "invalid": 242,
+      "computed": 227
     },
     {
       "spec": "css-animations",
@@ -31,10 +31,10 @@
     {
       "spec": "css-backgrounds",
       "file": "css-backgrounds.json",
-      "total": 318,
-      "valid": 115,
-      "invalid": 104,
-      "computed": 99
+      "total": 423,
+      "valid": 143,
+      "invalid": 124,
+      "computed": 156
     },
     {
       "spec": "css-box",
@@ -55,17 +55,17 @@
     {
       "spec": "css-display",
       "file": "css-display.json",
-      "total": 4,
-      "valid": 2,
-      "invalid": 0,
-      "computed": 2
+      "total": 76,
+      "valid": 33,
+      "invalid": 10,
+      "computed": 33
     },
     {
       "spec": "css-flexbox",
       "file": "css-flexbox.json",
-      "total": 205,
+      "total": 207,
       "valid": 76,
-      "invalid": 52,
+      "invalid": 54,
       "computed": 77
     },
     {
@@ -77,12 +77,20 @@
       "computed": 417
     },
     {
+      "spec": "css-grid",
+      "file": "css-grid.json",
+      "total": 823,
+      "valid": 288,
+      "invalid": 282,
+      "computed": 253
+    },
+    {
       "spec": "css-images",
       "file": "css-images.json",
-      "total": 858,
-      "valid": 438,
-      "invalid": 122,
-      "computed": 298
+      "total": 2800,
+      "valid": 1463,
+      "invalid": 330,
+      "computed": 1007
     },
     {
       "spec": "css-logical",
@@ -91,6 +99,14 @@
       "valid": 151,
       "invalid": 150,
       "computed": 156
+    },
+    {
+      "spec": "css-masking",
+      "file": "css-masking.json",
+      "total": 127,
+      "valid": 62,
+      "invalid": 44,
+      "computed": 21
     },
     {
       "spec": "css-overflow",
@@ -103,10 +119,10 @@
     {
       "spec": "css-position",
       "file": "css-position.json",
-      "total": 161,
-      "valid": 74,
+      "total": 163,
+      "valid": 75,
       "invalid": 40,
-      "computed": 47
+      "computed": 48
     },
     {
       "spec": "css-sizing",
@@ -119,10 +135,10 @@
     {
       "spec": "css-text",
       "file": "css-text.json",
-      "total": 147,
-      "valid": 55,
-      "invalid": 48,
-      "computed": 44
+      "total": 244,
+      "valid": 96,
+      "invalid": 67,
+      "computed": 81
     },
     {
       "spec": "css-text-decor",
@@ -151,10 +167,10 @@
     {
       "spec": "css-ui",
       "file": "css-ui.json",
-      "total": 10,
-      "valid": 2,
-      "invalid": 6,
-      "computed": 2
+      "total": 217,
+      "valid": 96,
+      "invalid": 46,
+      "computed": 75
     }
   ]
 }

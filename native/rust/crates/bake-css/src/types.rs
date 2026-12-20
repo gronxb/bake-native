@@ -547,7 +547,8 @@ keyword_enum!(
     CssIsolation { Auto = "auto", Isolate = "isolate" }
 );
 keyword_enum!(
-    /// Runtime outline styles. Author stylesheets exclude outlines.
+    /// `outline-style`. Native draws none / solid / dashed / dotted; the lint rejects
+    /// the rest (`css-outline-style`).
     CssOutlineStyle {
         None = "none", Auto = "auto", Dotted = "dotted", Dashed = "dashed", Solid = "solid", Double = "double",
         Groove = "groove", Ridge = "ridge", Inset = "inset", Outset = "outset",

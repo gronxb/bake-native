@@ -119,6 +119,7 @@ internal fun BakeNativeRootView.bindViewHost() {
             val h = nativeHandle
             if (h != 0L) nativeSetRootScrollOffset(h, xDp, yDp)
             if (scrimView.visibility == View.VISIBLE) scrimView.invalidate()
+            invalidateBackdropBlurs()
             if (!fitsContent) {
                 val effH = if (hDp > 0f) hDp else if (viewportHDp > 0f) viewportHDp else height.toFloat() / density
                 sendHostEventValue("scroll", linkedMapOf<String, Any?>("y" to yDp.toDouble(), "height" to effH.toDouble()))

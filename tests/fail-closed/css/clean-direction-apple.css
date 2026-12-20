@@ -1,0 +1,8 @@
+/* expect: (none)
+   target: ios, mac, android, windows, web
+   direction: rtl on every target (CoreText; Android; DirectWrite; the browser), with :dir()
+   and unicode-bidi: isolate. */
+.a { direction: rtl; }
+.c { --dir: rtl; direction: var(--dir); }
+.d:dir(rtl) { margin-inline-start: 4px; }
+.iso { unicode-bidi: isolate; }

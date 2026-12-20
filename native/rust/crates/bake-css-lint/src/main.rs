@@ -145,11 +145,9 @@ mod tests {
     fn unsupported_css_fails_closed_on_every_native_target() {
         for target in bake_css::NATIVE_TARGETS {
             assert_eq!(ids(target, ".a { display: table }"), ["css-display-table"], "{target}");
-            assert_eq!(ids(target, ".a { display: grid }"), ["css-display"], "{target}");
-            assert_eq!(ids(target, ".a::before { color: red }"), ["css-pseudo-element"], "{target}");
-            assert_eq!(ids(target, "@container (width > 1px) {}"), ["css-at-rule"], "{target}");
-            assert!(ids(target, "@layer base; @layer base { .a { outline: 2px solid red } }").is_empty(), "{target}");
-            assert_eq!(ids(target, ".a { filter: blur(2px) }"), ["css-filter-function"], "{target}");
+            assert_eq!(ids(target, "html:has(> svg) { color: red }"), ["css-pseudo-never"]);
+            assert!(ids(target, ".a:has(> svg)::before { display: grid }").is_empty());
+            assert!(ids(target, "@container (width > 1px) { .a { filter: blur(2px) } }").is_empty());
             assert!(ids(target, ".a { display: flex; color: red }").is_empty(), "{target}");
             // Web-only rules behind the native gate are left to the web.
             assert!(ids(target, "@supports not (-bake-native: true) { .a { display: table } }").is_empty(), "{target}");
@@ -196,14 +194,18 @@ mod tests {
         let f = supported_features();
         assert_eq!(f["inlineFormattingContext"], false);
         for target in bake_css::NATIVE_TARGETS {
-            assert_eq!(f["keywords"]["display"][target], json!(["none", "flex"]));
-            assert_eq!(f["keywords"]["position"][target], json!(["static", "relative", "absolute", "sticky"]));
+            let display = f["keywords"]["display"][target].as_array().unwrap();
+            for value in ["grid", "inline-grid", "flex", "contents", "block", "inline-block", "inline-flex"] {
+                assert!(display.contains(&json!(value)), "{value}");
+            }
+            assert!(!display.contains(&json!("inline")));
+            assert!(f["keywords"]["position"][target].as_array().unwrap().contains(&json!("fixed")));
         }
-        for name in ["grid-column", "justify-items", "mask-mode", "filter", "list-style", "field-sizing"] {
+        for name in ["mask-mode", "list-style", "vertical-align", "border-spacing", "float"] {
             assert!(!f["properties"].as_array().unwrap().contains(&json!(name)));
             assert!(f["keywords"].get(name).is_none());
         }
-        for name in ["outline", "outline-style", "outline-width", "outline-color", "outline-offset"] {
+        for name in ["grid-column", "justify-items", "filter", "field-sizing", "outline", "outline-style", "outline-width", "outline-color", "outline-offset"] {
             assert!(f["properties"].as_array().unwrap().contains(&json!(name)), "{name}");
         }
         assert_eq!(f["rules"].as_array().unwrap().len(), bake_css::RULES.len());

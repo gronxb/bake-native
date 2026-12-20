@@ -115,6 +115,8 @@ pub(crate) struct CachedFontLine {
 }
 
 pub struct SvgImageCache {
+    pub(crate) backdrops: crate::backdrop::BackdropCache,
+    pub(crate) page_backdrop_snapshot: Option<(gpui::Point<gpui::Pixels>, Vec<crate::scene::PaintRecord>)>,
     pub(crate) decorations: crate::decorations::DecorationCache,
     #[cfg(target_os = "macos")]
     pub(crate) glyphs: crate::mac_glyphs::GlyphCache,
@@ -135,6 +137,8 @@ pub struct SvgImageCache {
 impl Default for SvgImageCache {
     fn default() -> Self {
         Self {
+            backdrops: Default::default(),
+            page_backdrop_snapshot: None,
             decorations: Default::default(),
             canvases: HashMap::new(),
             #[cfg(target_os = "macos")]
@@ -233,6 +237,30 @@ impl SvgImageCache {
             shared_media: Some(shared),
             ..Default::default()
         }
+    }
+
+    /// Read-only check for whether `src` is already decoded and its natural pixel dimensions.
+    pub(crate) fn media_dimensions_if_ready(&self, src: &str) -> Option<(u32, u32)> {
+        let dims = |m: &DecodedMedia| match m {
+            DecodedMedia::Raster { width, height, .. } => (*width, *height),
+            DecodedMedia::Svg {
+                natural_w,
+                natural_h,
+                ..
+            } => (
+                (natural_w.round() as u32).max(1),
+                (natural_h.round() as u32).max(1),
+            ),
+        };
+        if let Some(shared) = &self.shared_media {
+            if let Some(MediaCacheEntry::Ready(m)) = shared.get(src) {
+                return Some(dims(&m));
+            }
+        }
+        self.media
+            .get(src)
+            .and_then(|opt| opt.as_ref())
+            .map(dims)
     }
 
     /// Non-blocking media lookup: checks the shared background-decoded cache first.
@@ -561,6 +589,55 @@ impl SvgImageCache {
         }
         self.svg_entries.insert(key, render_img.clone());
         Some(render_img)
+    }
+
+    pub(crate) fn raster_svg_bgra(
+        &mut self,
+        xml: &str,
+        css_w: f32,
+        css_h: f32,
+        px_w: u32,
+        px_h: u32,
+        current_color_argb: u32,
+    ) -> Option<(u32, u32, Vec<u8>)> {
+        if !(css_w > 0.0 && css_h > 0.0) || px_w == 0 || px_h == 0 {
+            return None;
+        }
+        let base_key: SvgBaseKey = (
+            xml.to_owned(),
+            css_w.to_bits(),
+            css_h.to_bits(),
+            px_w,
+            px_h,
+            current_color_argb,
+            0,
+        );
+        if let Some((w, h, base_bgra)) = self.svg_base_rasters.get(&base_key) {
+            return Some((*w, *h, base_bgra.clone()));
+        }
+        let svg = bake_svg::SvgElement::parse(xml)?;
+        let sx = (px_w as f64) / (css_w as f64);
+        let sy = (px_h as f64) / (css_h as f64);
+        let ca = ((current_color_argb >> 24) & 0xFF) as f64 / 255.0;
+        let cr = ((current_color_argb >> 16) & 0xFF) as f64 / 255.0;
+        let cg = ((current_color_argb >> 8) & 0xFF) as f64 / 255.0;
+        let cb = (current_color_argb & 0xFF) as f64 / 255.0;
+        let raster = bake_svg::rasterize(
+            &svg,
+            bake_svg::Size::new(css_w as f64, css_h as f64),
+            px_w,
+            px_h,
+            bake_svg::Transform::scale(sx, sy),
+            bake_svg::SvgRgba::new(cr, cg, cb, ca),
+        )?;
+        self.svg_rasterize_count += 1;
+        let base_bgra = straight_bgra(raster.data);
+        if self.svg_base_rasters.len() > 128 {
+            self.svg_base_rasters.clear();
+        }
+        self.svg_base_rasters
+            .insert(base_key, (raster.width, raster.height, base_bgra.clone()));
+        Some((raster.width, raster.height, base_bgra))
     }
 }
 

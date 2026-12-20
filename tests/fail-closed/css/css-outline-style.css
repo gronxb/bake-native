@@ -1,0 +1,2 @@
+/* expect: css-outline-style */
+.a { outline: 2px double red; }

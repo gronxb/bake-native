@@ -161,6 +161,28 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     private var bgImgDrawer: BakeBackgroundImageDrawer? = null
     internal var effectsOverlay: BakeEffectsOverlay? = null
+    internal var backdropBlur: BakeBackdropBlurState? = null
+
+    internal fun setBackdropBlurRadius(radiusDp: Float) {
+        if (radiusDp <= 0.05f) {
+            if (backdropBlur != null) {
+                backdropBlur = null
+                updateWillNotDraw()
+                invalidate()
+            }
+            return
+        }
+        val state = backdropBlur
+        if (state == null) {
+            backdropBlur = BakeBackdropBlurState(radiusDp)
+            updateWillNotDraw()
+            invalidate()
+        } else if (state.radiusDp != radiusDp) {
+            state.radiusDp = radiusDp
+            invalidate()
+        }
+    }
+
 
     private fun resyncGroupAlpha() {
         val current = alpha
@@ -346,7 +368,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         }
         if (translationZ != tz) translationZ = tz
         updateWillNotDraw()
-        if (box.hasDrawableContent || overflowClip) {
+        if (box.hasDrawableContent || overflowClip || backdropBlur != null) {
             invalidate()
         }
     }
@@ -433,7 +455,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     override fun draw(canvas: Canvas) {
-        if (groupAlpha == 0 || alpha <= 0f) return
+        if (BackdropCaptureSuppression.isHidden(this) || groupAlpha == 0 || alpha <= 0f) return
         if (groupAlpha == 255) {
             super.draw(canvas)
             return
@@ -480,7 +502,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         transitionGroupOverride ?: (super.isTransitionGroup() || hasVisualContent())
 
     private fun hasVisualContent() =
-        box.hasDrawableContent || bgImgDrawer?.hasBitmap == true || effectsOverlay?.isActive == true
+        backdropBlur != null || box.hasDrawableContent || bgImgDrawer?.hasBitmap == true || effectsOverlay?.isActive == true
 
     private fun updateWillNotDraw() {
         val needsDraw = groupAlpha != 255 || hasVisualContent()
@@ -508,6 +530,9 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         // Core positions children directly via setFrame.
     }
 
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
+        !BackdropCaptureSuppression.isHidden(child) && super.drawChild(canvas, child, drawingTime)
+
     override fun dispatchDraw(canvas: Canvas) {
         if (box.overflowClip && width > 0 && height > 0) {
             val save = canvas.save()
@@ -527,11 +552,13 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         if (w <= 0f || h <= 0f) return
         val ov = effectsOverlay
         if (ov != null && ov.isActive) {
+            backdropBlur?.draw(canvas, box, w, h)
             ov.draw(canvas)
             bgImgDrawer?.draw(canvas, box, w, h, resources.displayMetrics.density)
             return
         }
         box.drawShadow(canvas, w, h)
+        backdropBlur?.draw(canvas, box, w, h)
         box.drawBackground(canvas, w, h)
         bgImgDrawer?.draw(canvas, box, w, h, resources.displayMetrics.density)
         box.drawBorder(canvas, w, h)

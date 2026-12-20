@@ -1,2 +1,2 @@
 /* expect: css-mask */
-.a { mask: none; mask-image: url(icon.svg); -webkit-mask-size: cover; mask-position: center; mask-repeat: repeat; mask-mode: alpha; mask-composite: add; }
+.a { mask-image: url(icon.png); }

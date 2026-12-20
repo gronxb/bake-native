@@ -80,8 +80,8 @@
     },
     {
       "name": "logical and physical declarations follow cascade order in RTL",
-      "css": ".rtl { padding-inline-start: 20px; padding-right: 6px; }",
-      "tree": { "tag": "div", "classes": ["rtl"], "attrs": { "dir": "rtl" }, "key": "target" },
+      "css": ".rtl { direction: rtl; padding-inline-start: 20px; padding-right: 6px; }",
+      "tree": { "tag": "div", "classes": ["rtl"], "key": "target" },
       "inProfile": true,
       "expect": { "padding-right": "6px", "padding-left": "0px" }
     },
@@ -93,6 +93,69 @@
       "expect": { "font-weight": "700" }
     },
     {
+      "name": "cascade layers: later layer beats earlier layer regardless of selector specificity (CSS Cascade 5 §6.4)",
+      "css": "@layer base, theme; @layer base { #hero.box { color: rgb(255, 0, 0); } } @layer theme { div { color: rgb(0, 128, 0); } }",
+      "tree": { "tag": "div", "id": "hero", "classes": ["box"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
+      "name": "cascade layers: unlayered rule beats layered rule with higher specificity (CSS Cascade 5 §6.4)",
+      "css": "@layer theme { #hero.box { color: rgb(255, 0, 0); } } div { color: rgb(0, 0, 255); }",
+      "tree": { "tag": "div", "id": "hero", "classes": ["box"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 0, 255)" }
+    },
+    {
+      "name": "cascade layers: !important reverses layer precedence (CSS Cascade 5 §6.4)",
+      "css": "@layer base, theme; @layer base { div { color: rgb(255, 0, 0) !important; } } @layer theme { #hero { color: rgb(0, 0, 255) !important; } }",
+      "tree": { "tag": "div", "id": "hero", "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(255, 0, 0)" }
+    },
+    {
+      "name": "cascade layers: inline !important beats layered !important (CSS Cascade 5 §6.1)",
+      "css": "@layer base { div { color: rgb(12, 34, 56) !important; } }",
+      "tree": { "tag": "div", "style": { "color": "rgb(200, 0, 0) !important" }, "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(200, 0, 0)" }
+    },
+    {
+      "name": "cascade layers: nested sublayers rank before parent layer direct rules (CSS Cascade 5 §6.4.2)",
+      "css": "@layer outer { @layer inner { #x.a { color: rgb(255, 0, 0); } } div { color: rgb(0, 128, 0); } }",
+      "tree": { "tag": "div", "id": "x", "classes": ["a"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
+      "name": "cascade layers: anonymous layers stay distinct in source order",
+      "css": "@layer { #x { color: rgb(255, 0, 0); } } @layer { div { color: rgb(0, 90, 180); } }",
+      "tree": { "tag": "div", "id": "x", "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 90, 180)" }
+    },
+    {
+      "name": "revert-layer rolls back to previous cascade layer (CSS Cascade 5 §7.3.3)",
+      "css": "@layer base, theme; @layer base { .a { color: rgb(10, 20, 30); } } @layer theme { .a { color: rgb(200, 0, 0); } .a.back { color: revert-layer; } }",
+      "tree": { "tag": "div", "classes": ["a", "back"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(10, 20, 30)" }
+    },
+    {
+      "name": "revert-layer on custom property rolls back to earlier cascade layer",
+      "css": "@layer base, theme; @layer base { .a { --c: rgb(11, 22, 33); } } @layer theme { .a { --c: rgb(200, 0, 0); } .a.back { --c: revert-layer; color: var(--c); } }",
+      "tree": { "tag": "div", "classes": ["a", "back"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(11, 22, 33)", "--c": "rgb(11, 22, 33)" }
+    },
+    {
+      "name": "cascade layers: dotted sublayer names resolve to same layer as nested blocks",
+      "css": "@layer a.b, a; @layer a { .t { color: rgb(0, 128, 0); } } @layer a.b { #x.t { color: rgb(255, 0, 0); } }",
+      "tree": { "tag": "div", "id": "x", "classes": ["t"], "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(0, 128, 0)" }
+    },
+    {
       "name": "nested @media inside style rule merges with outer selector",
       "css": ".box { padding-left: 4px; @media (min-width: 400px) { padding-left: 24px; } }",
       "viewport": [800, 600],
@@ -102,8 +165,8 @@
     },
     {
       "name": "logical border-inline-start follows RTL direction",
-      "css": ".rtl { border-inline-start: 3px solid rgb(12, 34, 56); }",
-      "tree": { "tag": "div", "classes": ["rtl"], "attrs": { "dir": "rtl" }, "key": "target" },
+      "css": ".rtl { direction: rtl; border-inline-start: 3px solid rgb(12, 34, 56); }",
+      "tree": { "tag": "div", "classes": ["rtl"], "key": "target" },
       "inProfile": true,
       "expect": { "border-right-width": "3px", "border-right-color": "rgb(12, 34, 56)", "border-left-width": "0px" }
     }

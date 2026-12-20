@@ -1,0 +1,2 @@
+/* expect: css-tab-size */
+.a { tab-size: 5px; }

@@ -1,0 +1,2 @@
+/* expect: css-text-wrap */
+.a { text-wrap: stable; }

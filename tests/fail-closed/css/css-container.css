@@ -1,2 +1,0 @@
-/* expect: css-container */
-.a { container: card / inline-size; container-name: card; container-type: size; }

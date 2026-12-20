@@ -1,0 +1,4 @@
+/* expect: css-interaction-pseudo */
+/* target: android */
+.a::before:hover { color: red; }
+.b::after:focus-visible { color: blue; }

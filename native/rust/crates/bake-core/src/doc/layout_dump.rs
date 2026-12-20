@@ -165,7 +165,7 @@ impl DocCore {
                     continue;
                 }
                 let n = &*ptr;
-                if n.removed {
+                if n.removed || n.is_generated() {
                     continue;
                 }
                 let anon_text = is_text_run(n);
@@ -250,9 +250,9 @@ impl DocCore {
                 } else {
                     layout_dump_tag_and_role(n)
                 };
-                let has_elements = n.children.iter().any(|&c| !c.is_null() && !(*c).removed && !is_text_run(&*c));
+                let has_elements = n.children.iter().any(|&c| !c.is_null() && !(*c).removed && !(*c).is_generated() && !is_text_run(&*c));
                 if n.kind == Tag::View && !has_elements && (n.text.is_some() || n.children.iter().any(|&c| {
-                    !c.is_null() && !(*c).removed && (*c).text.as_deref().is_some_and(|t| !t.is_empty())
+                    !c.is_null() && !(*c).removed && !(*c).is_generated() && (*c).text.as_deref().is_some_and(|t| !t.is_empty())
                 })) {
                     role = "text";
                 }
@@ -299,7 +299,7 @@ impl DocCore {
                     // The node's text runs (or, for a folded control, its children's text) in order.
                     let mut buf = String::new();
                     for &c in &n.children {
-                        if !c.is_null() && !(*c).removed && (*c).kind == Tag::Text {
+                        if !c.is_null() && !(*c).removed && !(*c).is_generated() && (*c).kind == Tag::Text {
                             if let Some(ct) = (*c).text.as_deref() {
                                 if !ct.is_empty() && text_node_ptr == ptr as usize {
                                     text_node_ptr = c as usize;

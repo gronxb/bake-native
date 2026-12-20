@@ -75,7 +75,7 @@ impl CssElement for NodeCssHandle {
 
     fn first_child(&self) -> Option<Self> {
         unsafe {
-            (*self.0).children.first().copied().map(|c| NodeCssHandle(c))
+            (*self.0).children.iter().copied().find(|&c| !(*c).is_generated()).map(|c| NodeCssHandle(c))
         }
     }
 
@@ -87,7 +87,7 @@ impl CssElement for NodeCssHandle {
             }
             let kids = &(*p).children;
             let pos = kids.iter().position(|&c| c as *const Node == self.0)?;
-            kids[..pos].last().copied().map(|c| NodeCssHandle(c))
+            kids[..pos].iter().rev().copied().find(|&c| !(*c).is_generated()).map(|c| NodeCssHandle(c))
         }
     }
 
@@ -99,7 +99,7 @@ impl CssElement for NodeCssHandle {
             }
             let kids = &(*p).children;
             let pos = kids.iter().position(|&c| c as *const Node == self.0)?;
-            kids.get(pos + 1).copied().map(|c| NodeCssHandle(c))
+            kids[pos + 1..].iter().copied().find(|&c| !(*c).is_generated()).map(|c| NodeCssHandle(c))
         }
     }
 

@@ -1,0 +1,5 @@
+/* expect: css-unicode-bidi
+   target: windows, mac, ios, android
+   Embeddings, overrides and plaintext paragraphs are not implemented on any target. */
+.b { unicode-bidi: bidi-override; }
+.p { unicode-bidi: plaintext; }

@@ -120,7 +120,12 @@ impl DocCore {
                 resolved
             } else {
                 // Anonymous text inherits directly without matching element selectors.
-                let css_arc = if is_text_run(&*node) {
+                let css_arc = if (*node).is_generated() {
+                    if let Some(style) = (*node).pending_pseudo_css.take() {
+                        (*node).css_computed = Some(style);
+                    }
+                    (*node).css_computed.clone()
+                } else if is_text_run(&*node) {
                     (*node).css_computed = None;
                     None
                 } else {
@@ -353,7 +358,6 @@ impl DocCore {
             }
         }
 
-        let dirty_children = ((*node).dirty & DIRTY_CHILDREN) != 0;
 
         let my_inherited = (*node).computed.inherited;
         let my_clamp = line_clamp::node_child_clamp_context(&*node, &(*node).computed, parent_clamp);
@@ -377,6 +381,10 @@ impl DocCore {
             }
             None => None,
         };
+        if force_inherit || dirty & (DIRTY_STYLE | DIRTY_INHERIT | DIRTY_TEXT | DIRTY_CHILDREN) != 0 {
+            self.sync_pseudos(node, my_css.as_deref(), cx);
+        }
+        let dirty_children = ((*node).dirty & DIRTY_CHILDREN) != 0;
         if (*node).kind == Tag::TextInput {
             let next_ph = my_css.as_deref().and_then(|base_css| {
                 let ph = self.css.resolve_pseudo_style(

@@ -1,2 +1,2 @@
 /* expect: css-property */
-.a { unknown-property: red; cursor: grab; appearance: auto; position-area: bottom; outline: none; unicode-bidi: isolate; }
+.a { float: left }

@@ -77,6 +77,8 @@ pub struct Node {
     pub attributes: Vec<(String, String)>,
     pub element_state: ElementState,
     /// Cached `bake-css` computed style when stylesheets are active on the document.
+    pub generated: Option<GeneratedKind>,
+    pub(crate) pending_pseudo_css: Option<Arc<bake_css::ComputedStyle>>,
     pub css_computed: Option<Arc<bake_css::ComputedStyle>>,
     /// Laid-out content-box `(width, height)` for `@container` queries (`container-type != normal`).
     pub container_size: Option<(f32, f32)>,
@@ -161,6 +163,8 @@ impl Node {
             classes: Vec::new(),
             attributes: Vec::new(),
             element_state: ElementState::NONE,
+            generated: None,
+            pending_pseudo_css: None,
             css_computed: None,
             container_size: None,
             computed,
@@ -198,6 +202,10 @@ impl Node {
     }
 
     #[inline]
+    pub fn is_generated(&self) -> bool {
+        self.generated.is_some()
+    }
+
     pub fn list_slot_row(&self) -> Option<u32> {
         match self.list_slot_binding {
             ListSlotBinding::Bound { row, .. } => Some(row),
@@ -403,4 +411,12 @@ pub unsafe fn list_slot_offset(node: *const Node) -> (f32, f32) {
     } else {
         (0.0, along)
     }
+}
+
+/// Layout children that have no corresponding author node.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GeneratedKind {
+    Before,
+    AnonymousText,
+    After,
 }

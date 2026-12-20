@@ -1,2 +1,2 @@
 /* expect: css-pseudo-element */
-.a::before, .b::after, .c::marker, .d::first-line, .e::first-letter, .f::selection, .g::backdrop { color: red; }
+.a::first-line { color: red; }

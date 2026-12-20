@@ -47,6 +47,7 @@ internal class RootDevState {
     var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     var motionCallbackPosted: Boolean = false
     var intrinsicCommitPending: Boolean = false
+    var backdropBlurFn: (java.nio.ByteBuffer, Int, Int, Float) -> Unit = BakeNativeRootView::blurBackdropMirror
     var tickMotionForTest: ((Double) -> Int)? = null
 }
 
@@ -61,6 +62,39 @@ internal fun BakeNativeRootView.onAfterNativeMutation() {
         syncPinnedTabBar()
     }
     syncOverlayAndScrollLock()
+    invalidateBackdropBlurs()
+}
+
+internal fun BakeNativeRootView.invalidateBackdropBlurs() {
+    if (host.backdropBlurViews.isNotEmpty()) {
+        backdropBlurDirty = true
+        invalidate()
+    }
+}
+
+internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
+    if (capturingBackdropBlur || host.backdropBlurViews.isEmpty()) return
+    capturingBackdropBlur = true
+    try {
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val fallbackBg = when {
+            ((lastSyncedPageBg ushr 24) and 0xFF) > 0 -> lastSyncedPageBg
+            else -> if (isDark) Color.BLACK else Color.WHITE
+        }
+        val snapshot = host.backdropBlurViews.toList()
+        for (bv in snapshot) {
+            if (!bv.isAttachedToWindow) continue
+            refreshBackdropBlur(
+                target = bv,
+                snapshotRoot = pageScrollView,
+                fallbackBgArgb = fallbackBg,
+                density = density,
+                blurFn = devState.backdropBlurFn,
+            )
+        }
+    } finally {
+        capturingBackdropBlur = false
+    }
 }
 
 internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
@@ -72,6 +106,7 @@ internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
         jniTickMotion(h, nowMs)
     }
     updateFitsContentIfNeeded()
+    invalidateBackdropBlurs()
     if (remaining > 0) {
         if (decorOuterScrimView != null ||
             BakeStickyHelper.hasAnyFixed() ||
@@ -471,6 +506,10 @@ internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configurat
 internal fun BakeNativeRootView.dispatchDrawImpl(canvas: Canvas, callSuper: (Canvas) -> Unit) {
     isDispatchingDraw = true
     try {
+        if (backdropBlurDirty && !capturingBackdropBlur && host.backdropBlurViews.isNotEmpty()) {
+            backdropBlurDirty = false
+            refreshActiveBackdropBlurs()
+        }
         callSuper(canvas)
         if (!devState.firstDrawLogged) {
             devState.firstDrawLogged = true

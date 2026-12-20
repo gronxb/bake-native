@@ -20,6 +20,7 @@ mod layout_state;
 pub(crate) mod line_clamp;
 mod overlays;
 mod paint;
+mod pseudo;
 #[cfg(test)]
 mod perf;
 mod presentation;
@@ -149,6 +150,8 @@ pub struct DocCore {
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub layout: TaffyLayout,
     pub root: *mut Node,
+    // Generated leaves removed during cascade. The host releases them before painting.
+    retired_pseudos: Vec<*mut Node>,
     pub viewport_w: f32,
     pub viewport_h: f32,
     layout_state: LayoutState,
@@ -215,6 +218,7 @@ impl DocCore {
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
+            retired_pseudos: Vec::new(),
             viewport_w: 0.0,
             viewport_h: 0.0,
             layout_state: LayoutState::new(),
@@ -515,7 +519,8 @@ pub(crate) fn json_escape(s: &str, out: &mut String) {
 
 /// A string child of an element (the signal driver's text run, `data-bake-text`), not a `<Text>`.
 pub(crate) fn is_text_run(node: &Node) -> bool {
-    node.kind == Tag::Text && node.get_attr("data-bake-text").is_some()
+    node.kind == Tag::Text && (node.generated == Some(crate::node::GeneratedKind::AnonymousText)
+        || node.get_attr("data-bake-text").is_some())
 }
 
 /// A pointer as the layout dump writes it: the signed 64-bit integer with its bits, so a host reads

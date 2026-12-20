@@ -1,0 +1,2 @@
+/* expect: css-forgiving-selector */
+.a:where(.b, :bogus) { color: red; }

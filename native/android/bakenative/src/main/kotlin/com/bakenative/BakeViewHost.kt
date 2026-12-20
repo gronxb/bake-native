@@ -38,6 +38,7 @@ class BakeViewHost(
     }
 
     internal val density: Float = context.resources.displayMetrics.density
+    internal val backdropBlurViews = LinkedHashSet<BakeView>()
     internal val touchSlopPx: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val measurer = BakeTextMeasurer(
         density,
@@ -296,6 +297,13 @@ class BakeViewHost(
     }
 
     private fun clearEffectsBitmap(view: View) = clearEffectsBitmapImpl(view)
+
+    @Suppress("unused")
+    private fun setBackdropBlur(view: View, radiusDp: Float) {
+        val box = view as? BakeView ?: return
+        box.setBackdropBlurRadius(radiusDp)
+        if (radiusDp > 0.05f) backdropBlurViews.add(box) else backdropBlurViews.remove(box)
+    }
 
     private fun applyTextExtras(
         view: View, fontFamilyCsv: String, fontSynthesis: Int, textShadowSpec: String,

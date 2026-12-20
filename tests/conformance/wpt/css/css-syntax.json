@@ -32,6 +32,13 @@
       "expect": { "color": "rgb(11, 22, 33)" }
     },
     {
+      "name": "string containing braces and semicolons inside attribute selector",
+      "css": "[data-x=\"a{b};c\"] { color: rgb(4, 5, 6); }",
+      "tree": { "tag": "div", "attrs": { "data-x": "a{b};c" }, "key": "target" },
+      "inProfile": true,
+      "expect": { "color": "rgb(4, 5, 6)" }
+    },
+    {
       "name": "trailing declaration without semicolon",
       "css": ".a { width: 20px; height: 30px }",
       "tree": { "tag": "div", "classes": ["a"], "key": "target" },
@@ -82,7 +89,7 @@
     },
     {
       "name": "nested CSS rule with & and escaped & class preserves UTF-8 and specificity",
-      "css": ".카드 { color: rgb(10, 20, 30); &.라벨 { padding-left: 12px; } & > .\\&item { padding-top: 6px; } }",
+      "css": ".카드 { color: rgb(10, 20, 30); .라벨& { padding-left: 12px; } & > .\\&item { padding-top: 6px; } }",
       "tree": {
         "tag": "div",
         "classes": ["카드", "라벨"],

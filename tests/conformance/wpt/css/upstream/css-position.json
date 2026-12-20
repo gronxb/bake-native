@@ -4,10 +4,10 @@
   "wptSha": "df1ebcf9d013325feb6d4868180aec11cb851f38",
   "spec": "css-position",
   "counts": {
-    "total": 161,
-    "valid": 74,
+    "total": 163,
+    "valid": 75,
     "invalid": 40,
-    "computed": 47
+    "computed": 48
   },
   "cases": [
     {"kind":"computed","property":"bottom","value":"-40%","source":"css/css-position/parsing/bottom-computed.html"},
@@ -127,12 +127,14 @@
     {"kind":"valid","property":"left","value":"auto","source":"css/css-position/parsing/left-valid.html"},
     {"kind":"valid","property":"left","value":"calc(2em + 3ex)","source":"css/css-position/parsing/left-valid.html"},
     {"kind":"computed","property":"position","value":"absolute","source":"css/css-position/parsing/position-computed.html"},
+    {"kind":"computed","property":"position","value":"fixed","source":"css/css-position/parsing/position-computed.html"},
     {"kind":"computed","property":"position","value":"relative","source":"css/css-position/parsing/position-computed.html"},
     {"kind":"computed","property":"position","value":"static","source":"css/css-position/parsing/position-computed.html"},
     {"kind":"computed","property":"position","value":"sticky","source":"css/css-position/parsing/position-computed.html"},
     {"kind":"invalid","property":"position","value":"auto","source":"css/css-position/parsing/position-invalid.html"},
     {"kind":"invalid","property":"position","value":"static relative","source":"css/css-position/parsing/position-invalid.html"},
     {"kind":"valid","property":"position","value":"absolute","source":"css/css-position/parsing/position-valid.html"},
+    {"kind":"valid","property":"position","value":"fixed","source":"css/css-position/parsing/position-valid.html"},
     {"kind":"valid","property":"position","value":"relative","source":"css/css-position/parsing/position-valid.html"},
     {"kind":"valid","property":"position","value":"static","source":"css/css-position/parsing/position-valid.html"},
     {"kind":"valid","property":"position","value":"sticky","source":"css/css-position/parsing/position-valid.html"},

@@ -76,13 +76,7 @@ pub(crate) unsafe fn prepare_node_box_effects(
         n.computed.border_width_bottom,
         n.computed.border_width_left,
     ];
-    // Strip unsupported effects before both raster selection and outset calculation.
-    let mut cs_fx = css.map(|cs| cs.fx.clone()).unwrap_or_default();
-    if !cs_fx.filter.is_empty() || !cs_fx.backdrop_filter.is_empty() {
-        let fx = cs_fx.write();
-        fx.filter.clear();
-        fx.backdrop_filter.clear();
-    }
+    let cs_fx = css.map(|cs| cs.fx.clone()).unwrap_or_default();
     let needs_raster = ua_focus_ring
         || has_border_bg_clip(n.computed.background_clip, border_widths_raw)
         || css.is_some_and(|cs| {
@@ -180,28 +174,23 @@ mod tests {
     }
 
     #[test]
-    fn filters_neither_trigger_rasterization_nor_modify_outlines() {
+    fn filters_rasterize_and_preserve_backdrop_for_compositing() {
         use bake_css::CssFilterOp;
         let mut doc = test_doc();
         unsafe {
             let node = make_box_node(&mut doc, 32.0, 20.0, 0xFFFF0000, vec![]);
             let css = (*node).css_computed.as_mut().unwrap();
             let fx = Arc::make_mut(css).fx.write();
-            fx.filter.push(CssFilterOp::Blur(8.0));
-            fx.backdrop_filter.push(CssFilterOp::Opacity(0.0));
-            assert!(prepare_node_box_effects(node, false, false).is_none());
-
-            let css = (*node).css_computed.as_mut().unwrap();
-            let fx = Arc::make_mut(css).fx.write();
-            fx.outline_style = CssOutlineStyle::Solid;
-            fx.outline_width = 2.0;
+            fx.filter.push(CssFilterOp::Grayscale(1.0));
+            fx.backdrop_filter.push(CssFilterOp::Blur(4.0));
             let spec = prepare_node_box_effects(node, false, false).unwrap();
-            assert!(spec.css_effects.filter.is_empty());
-            assert!(spec.css_effects.backdrop_filter.is_empty());
-            assert_eq!(spec.css_effects.outline_style, CssOutlineStyle::Solid);
-            // Two pixels of outline plus the rasterizer's one-pixel AA margin.
-            assert_eq!(effects_outsets_for_spec(&spec, 1.0), [3.0; 4]);
-            assert_eq!((*node).css_computed.as_ref().unwrap().fx.filter.len(), 1);
+            assert_eq!(spec.css_effects.backdrop_filter, [CssFilterOp::Blur(4.0)]);
+            let image = rasterize_prepared_effects(&spec, 1.0).unwrap().bitmap;
+            let i = (image.width * 10 + 16) as usize * 4;
+            let pixel = &image.premul_rgba[i..i + 4];
+            assert_eq!(pixel[0], pixel[1]);
+            assert_eq!(pixel[1], pixel[2]);
+            assert_eq!(pixel[3], 255);
         }
     }
 

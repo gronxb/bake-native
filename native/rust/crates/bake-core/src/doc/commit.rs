@@ -80,6 +80,11 @@ impl<H: NativeHostConfig> Doc<H> {
             #[cfg(not(target_arch = "wasm32"))]
             let t0 = Instant::now();
             self.core.run_layout(&mut self.host, w, h);
+            // Container queries may have regenerated content in any layout pass.
+            for leaf in std::mem::take(&mut self.retired_pseudos) {
+                self.detach_view(leaf);
+                self.detach_subtree(leaf);
+            }
             #[cfg(not(target_arch = "wasm32"))]
             {
                 stats.layout_ms = t0.elapsed().as_secs_f64() * 1000.0;

@@ -1,7 +1,7 @@
 //! Root paint, overlay presentation, view queries and environment changes.
 use super::instance::AndroidDirectInstance;
 use jni::JNIEnv;
-use jni::objects::{JClass, JString};
+use jni::objects::{JByteBuffer, JClass, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jfloat, jint, jlong, jobject};
 
 use super::encode::{NODE_KEY_MASK, find_node_by_key, normalize_locale};
@@ -408,4 +408,95 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewF
         return std::ptr::null_mut();
     }
     inst.view(&mut env, (*node).view).into_raw()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _cls: JClass<'local>,
+    rgba_buf: JByteBuffer<'local>,
+    width_px: jint,
+    height_px: jint,
+    sigma_px: jfloat,
+) {
+    if rgba_buf.is_null() {
+        return;
+    }
+    let Some(needed) = backdrop_blur_byte_len(width_px, height_px, sigma_px) else {
+        return;
+    };
+    let Ok(ptr) = env.get_direct_buffer_address(&rgba_buf) else {
+        return;
+    };
+    let Ok(cap) = env.get_direct_buffer_capacity(&rgba_buf) else {
+        return;
+    };
+    if ptr.is_null() || cap < needed {
+        return;
+    }
+    let slice = std::slice::from_raw_parts_mut(ptr, needed);
+    let _ = blur_backdrop_mirror_slice(slice, width_px, height_px, sigma_px);
+}
+
+/// Validates backdrop blur parameters and returns the required RGBA byte count, if blur should run.
+pub(super) fn backdrop_blur_byte_len(width_px: i32, height_px: i32, sigma_px: f32) -> Option<usize> {
+    if width_px <= 0 || height_px <= 0 || !sigma_px.is_finite() || sigma_px <= 0.05 {
+        return None;
+    }
+    Some(
+        (width_px as usize)
+            .saturating_mul(height_px as usize)
+            .saturating_mul(4),
+    )
+}
+
+/// Runs mirror-edge premultiplied RGBA Gaussian blur in-place when parameters and buffer size are valid.
+pub(super) fn blur_backdrop_mirror_slice(
+    slice: &mut [u8],
+    width_px: i32,
+    height_px: i32,
+    sigma_px: f32,
+) -> bool {
+    let Some(needed) = backdrop_blur_byte_len(width_px, height_px, sigma_px) else {
+        return false;
+    };
+    if slice.len() < needed {
+        return false;
+    }
+    bake_core::paint_effects::blur_premul_rgba_mirror(
+        &mut slice[..needed],
+        width_px as u32,
+        height_px as u32,
+        sigma_px,
+    );
+    true
+}
+
+#[cfg(test)]
+mod blur_tests {
+    use super::*;
+
+    #[test]
+    fn backdrop_blur_mirror_validates_and_blurs_in_place() {
+        assert_eq!(backdrop_blur_byte_len(0, 10, 2.0), None);
+        assert_eq!(backdrop_blur_byte_len(10, 0, 2.0), None);
+        assert_eq!(backdrop_blur_byte_len(10, 10, 0.05), None);
+        assert_eq!(backdrop_blur_byte_len(10, 10, f32::NAN), None);
+        assert_eq!(backdrop_blur_byte_len(4, 3, 2.0), Some(48));
+
+        let mut short = vec![0u8; 8];
+        assert!(!blur_backdrop_mirror_slice(&mut short, 4, 4, 2.0));
+
+        // Single bright pixel in the center of a 5x5 RGBA buffer should spread after blur.
+        let mut rgba = vec![0u8; 5 * 5 * 4];
+        let center = (2 * 5 + 2) * 4;
+        rgba[center] = 255;
+        rgba[center + 3] = 255;
+        assert!(blur_backdrop_mirror_slice(&mut rgba, 5, 5, 1.5));
+        let neighbor = (2 * 5 + 1) * 4;
+        assert!(rgba[neighbor] > 0, "blur should spread energy to neighbor");
+        assert!(rgba[center] < 255, "blur should attenuate center impulse");
+    }
 }

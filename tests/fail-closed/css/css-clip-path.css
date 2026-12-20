@@ -1,2 +1,2 @@
 /* expect: css-clip-path */
-.a { clip-path: inset(50%); clip-path: none; clip-path: circle(50%); }
+.a { clip-path: circle(50%); }

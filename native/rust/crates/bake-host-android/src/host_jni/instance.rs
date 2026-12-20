@@ -55,6 +55,7 @@ pub(crate) struct AndroidDirectInstance {
     pub(super) screen_params_json: Option<String>,
 
     pub(crate) effects_cache: RefCell<HashMap<usize, crate::css_extras::CachedEffectsKey>>,
+    pub(crate) backdrop_blur_cache: RefCell<HashMap<usize, u32>>,
     pub(crate) text_extras_cache: RefCell<HashMap<usize, crate::css_extras::CachedTextExtras>>,
     pub(crate) list_prepend_seq_cache: RefCell<HashMap<usize, u32>>,
     pub(crate) list_scroll_index_seq_cache: RefCell<HashMap<usize, u32>>,
@@ -93,6 +94,7 @@ pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys
         screen_params_json: None,
         media: Default::default(),
         effects_cache: RefCell::new(HashMap::new()),
+        backdrop_blur_cache: RefCell::new(HashMap::new()),
         text_extras_cache: RefCell::new(HashMap::new()),
         list_prepend_seq_cache: RefCell::new(HashMap::new()),
         list_scroll_index_seq_cache: RefCell::new(HashMap::new()),
@@ -159,6 +161,7 @@ impl AndroidDirectInstance {
         drop(std::mem::replace(&mut self.doc, fresh));
         self.services = services;
         self.effects_cache.borrow_mut().clear();
+        self.backdrop_blur_cache.borrow_mut().clear();
         self.text_extras_cache.borrow_mut().clear();
         self.list_prepend_seq_cache.borrow_mut().clear();
         self.list_scroll_index_seq_cache.borrow_mut().clear();

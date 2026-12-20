@@ -144,15 +144,8 @@ pub(crate) fn parse_clip_path(raw: &str) -> Option<Spec> {
                     cs.len() == 2 && cs.iter().all(|c| lengths::spec(c, lengths::ANY).is_some())
                 })
         }
-        "path" => {
-            let parts = text::split_top_level(args, b',');
-            let path_tok = match parts.as_slice() {
-                [s] => s,
-                [rule, s] if matches!(text::lower(rule).as_str(), "nonzero" | "evenodd") => s,
-                _ => return None,
-            };
-            parse_quoted_string_exact(path_tok).is_some_and(|s| !s.trim().is_empty())
-        }
+        // No SVG path geometry parser for CSS clipping. A quoted string alone cannot validate it.
+        "path" => false,
         "rect" => {
             let tokens = text::components(args);
             let (sides, round) = split_at_keyword(&tokens, "round")?;
@@ -285,7 +278,7 @@ mod tests {
         assert!(parse_clip_path("circle(closest-side at 20% 30%)").is_some());
         assert!(parse_clip_path("ellipse(10px 20px at center)").is_some());
         assert!(parse_clip_path("polygon(evenodd, 0% 0%, 100% 0%, 50% 100%)").is_some());
-        assert!(parse_clip_path("path(nonzero, \"M 0 0 L 10 10 Z\")").is_some());
+        assert!(parse_clip_path("path(nonzero, \"M 0 0 L 10 10 Z\")").is_none());
         assert!(parse_clip_path("rect(0px 10px 20px auto round 4px)").is_some());
         assert!(parse_clip_path("xywh(0px 5px 100% 50%)").is_some());
 

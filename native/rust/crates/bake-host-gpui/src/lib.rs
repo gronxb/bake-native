@@ -18,6 +18,7 @@ mod decorations;
 mod effects;
 pub mod font_scale;
 mod fonts;
+mod backdrop;
 mod gradients;
 pub mod header_icons;
 pub mod host;

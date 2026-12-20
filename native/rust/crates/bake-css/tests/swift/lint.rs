@@ -19,22 +19,37 @@ fn ids_for(css: &str, target: &str) -> Vec<&'static str> {
 #[test]
 fn supported_sheet_is_clean() {
     let css = ":root { --gap: 8px }
-.a, .b > .c:active { display: flex; gap: var(--gap); margin: 0 auto !important; border: 1px solid red }
+.a, .b > .c:first-child { display: flex; gap: var(--gap); margin: 0 auto !important; border: 1px solid red }
 @supports not (-bake-native: true) { a:hover, button:focus-visible { color: blue } }
 @media (max-width: 600px) { .a { flex-direction: column } }
 @media (width >= 600px) and (prefers-color-scheme: dark) { .a { flex-direction: row } }
-button:disabled { opacity: 0.5 }
-.g { flex: 1; width: calc(100% - 2em); max-width: min(100%, 50%) }";
+button { appearance: auto; -webkit-font-smoothing: antialiased; cursor: pointer }
+.g { grid-column: 1 / span 2; width: calc(100% - 2em); max-width: min(100%, 50%) }";
     assert!(lint(css).is_empty(), "{:?}", lint(css));
 }
 
 #[test]
 fn escaped_characters_in_a_class_name_are_not_selector_syntax() {
     // Tailwind's `[&>[data-slot]:not(:has(~[data-slot]))]:rounded-r-lg` without the `:has()`.
-    let css = r".\[\&\>\[data-slot\]\:not\(\:has\(\~\[data-slot\]\)\)\]\:rounded-r-lg > .slot { color: red }
+    let css = r".\[\&\>\[data-slot\]\:not\(\:has\(\~\[data-slot\]\)\)\]\:rounded-r-lg > [data-slot] { color: red }
 .\:dir\(x\) { color: red }";
     assert!(lint(css).is_empty(), "{:?}", lint(css));
-    assert_eq!(ids(r".\:has\(x\):has(.y) { color: red }"), ["css-selector"]);
+    assert!(lint(r".\:has\(x\):has(.y) { color: red }").is_empty());
+    assert_eq!(ids(r"html.\:has\(x\):has(.y) { color: red }"), ["css-pseudo-never"]);
+}
+
+#[test]
+fn has_is_matched_except_on_the_document_element() {
+    for css in [".a:has(.b) { color: red }", ".a:has(> .b, + .c, ~ .d) { color: red }", ".a:not(:has(.b)) .c { color: red }"] {
+        assert!(lint(css).is_empty(), "{css}: {:?}", lint(css));
+    }
+    for css in ["html:has(.b) { color: red }", ":root:has(.b) { color: red }", "body:has(.b) { color: red }", "#root:has(.b) { color: red }"] {
+        assert_eq!(ids(css), ["css-pseudo-never"], "{css}");
+    }
+    // Nested `:has()` and pseudo-elements inside it are invalid selectors in Chromium.
+    for css in [".a:has(.b:has(.c)) { color: red }", ".a:has(.b::before) { color: red }"] {
+        assert_eq!(ids(css), ["css-selector"], "{css}");
+    }
 }
 
 #[test]
@@ -48,7 +63,7 @@ html:has(.d) { color: red }
 @font-face { font-family: x }
 .e { & .f { color: red } @starting-style { color: red } }";
     assert_eq!(messages(css), ["2:3 property", "3:3 value", "5:1 selector", "6:1 selector", "7:1 at-rule", "8:26 at-rule"]);
-    assert_eq!(ids(css), ["css-backdrop-filter", "css-value", "css-pseudo-element", "css-selector", "css-font-face-incomplete", "css-at-rule"]);
+    assert_eq!(ids(css), ["css-backdrop-filter", "css-value", "css-pseudo-element", "css-pseudo-never", "css-font-face-incomplete", "css-at-rule"]);
 }
 
 #[test]
@@ -71,36 +86,9 @@ fn native_gate() {
 }
 
 #[test]
-fn mask_properties_fail_closed() {
-    let masks = r#"
-.icon {
-  mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E");
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg/%3E");
-  mask-size: contain;
-  -webkit-mask-size: 24px 24px;
-  mask-position: center;
-  -webkit-mask-position: 50% 50%;
-  mask-repeat: no-repeat;
-  -webkit-mask-repeat: repeat-x;
-  mask-mode: alpha;
-  -webkit-mask-mode: luminance;
-}
-.grad {
-  mask-image: linear-gradient(to right, black, transparent);
-}
-.short {
-  mask: url("icon.svg") center / contain no-repeat alpha;
-  -webkit-mask: url("icon.svg") center / cover no-repeat;
-}
-.reset {
-  mask-image: none;
-  mask: none;
-}
-"#;
-    assert_eq!(ids(masks), ["css-mask"; 15]);
-    for name in ["mask-type", "mask-composite", "-webkit-mask-composite", "mask-border"] {
-        assert_eq!(ids(&format!(".a {{ {name}: var(--runtime) }}")), ["css-mask"]);
-    }
+fn box_masks_are_not_svg_mask_type() {
+    assert_eq!(ids(".a { mask-repeat: space; -webkit-mask: none }"), ["css-mask", "css-mask"]);
+    assert!(lint("mask { mask-type: alpha }").is_empty());
 }
 
 /// One input per approximation the runtime would make silently.
@@ -114,7 +102,7 @@ fn approximations_are_errors() {
         (".a { display: -webkit-box }", "css-display-legacy-box"),
         (".a { overflow: overlay }", "css-overflow-alias"),
         (".a { align-content: last baseline }", "css-align-value"),
-        (".a { justify-items: legacy left }", "css-grid"),
+        (".a { justify-items: legacy left }", "css-align-value"),
         (".a { justify-content: baseline }", "css-value"),
         (".a { border: 1px dashed red }", "css-border-style"),
         (".a { border-radius: 10px / 20px }", "css-border-radius-elliptical"),
@@ -122,8 +110,8 @@ fn approximations_are_errors() {
         (".a { text-decoration-line: overline }", "css-text-decoration"),
         (".a { text-transform: full-width }", "css-text-transform"),
         (".a { font-style: oblique 10deg }", "css-font-style-oblique"),
-        (".a { appearance: textfield }", "css-property"),
-        (".a { cursor: wait }", "css-property"),
+        (".a { appearance: textfield }", "css-appearance"),
+        (".a { cursor: wait }", "css-cursor"),
         (".a { list-style: hebrew }", "css-list-style"),
         (".a { list-style: disc inside }", "css-list-style"),
         (".a { list-style: url(bullet.png) }", "css-list-style"),
@@ -147,13 +135,13 @@ fn approximations_are_errors() {
         (".a { animation: spin 1s paused }", "css-animation-paused"),
         (".a { transition: width 1s }", "css-transition-property"),
         ("@keyframes k { from { width: 0 } }", "css-keyframes-property"),
-        (".a:where(.b, :bogus) { color: red }", "css-selector"),
+        (".a:where(.b, :bogus) { color: red }", "css-forgiving-selector"),
         (":host-context(.b) { color: red }", "css-pseudo-never"),
         (":dir(auto) { color: red }", "css-pseudo-never"),
-        (".a { unicode-bidi: plaintext }", "css-property"),
+        (".a { unicode-bidi: plaintext }", "css-unicode-bidi"),
         ("@media (inverted-colorz: none) { .a { color: red } }", "css-media-feature"),
         ("@media (min-widht: 10px) { .a { color: red } }", "css-media-feature"),
-        ("@container style(--x: 1) { .a { color: red } }", "css-at-rule"),
+        ("@container style(--x: 1) { .a { color: red } }", "css-container-feature"),
         ("@scope (.card) { .a { color: red } }", "css-at-rule"),
         ("@supports (display: grid) { .a { color: red } }", "css-supports"),
         // var() is checked with every value the custom property is declared with.
@@ -164,6 +152,26 @@ fn approximations_are_errors() {
         let d = &lint(css)[0];
         assert!(d.message.contains("Instead:") && d.message.ends_with(&format!("({id}).")), "{}", d.message);
     }
+}
+
+#[test]
+fn right_to_left_is_a_target_rule() {
+    // `:dir()`, `direction: rtl`, and `unicode-bidi: isolate` are supported on every native target.
+    for css in [
+        ":dir(rtl) { color: red }",
+        ":dir(ltr) { color: red }",
+        ".a { unicode-bidi: isolate }",
+        ".a { direction: ltr }",
+        ".a { direction: rtl }",
+        ":root { --d: rtl } .a { direction: var(--d) }",
+    ] {
+        for target in ["ios", "mac", "windows", "android"] {
+            assert!(ids_for(css, target).is_empty(), "{css} {target}");
+        }
+        assert!(ids(css).is_empty(), "{css}");
+    }
+    assert!(bake_css::RTL_PENDING_TARGETS.is_empty());
+    assert_eq!(bake_css::rule_targets("css-direction"), bake_css::RTL_PENDING_TARGETS);
 }
 
 #[test]
@@ -221,10 +229,13 @@ fn intrinsic_width_and_height_are_supported_on_every_target() {
 }
 
 #[test]
-fn sticky_and_variable_offsets_are_supported_on_every_target() {
+fn sticky_and_fixed_are_supported_on_every_target() {
     // Every host applies sticky positioning (UIKit, Android, GPUI desktop).
     for css in [
         ".a { position: sticky; top: 0 }",
+        ".a { position: -webkit-sticky; top: 0 }",
+        ".a { position: fixed; bottom: 0 }",
+        ".a { inset: 0; position: fixed }",
         ".a { position: var(--undeclared, sticky) }",
     ] {
         for target in ["ios", "mac", "windows", "android"] {
@@ -236,7 +247,8 @@ fn sticky_and_variable_offsets_are_supported_on_every_target() {
 
 #[test]
 fn interaction_pseudos_match_where_the_host_feeds_input() {
-    for css in [".a:hover { color: red }", ".a:focus { color: red }", ".a:active { color: red }", "button:disabled { color: blue }"] {
+    // The core matches :hover / :active / :focus* from raw input; every host feeds it.
+    for css in [".a:hover { color: red }", ".a:focus-within { color: red }", ".a:active { color: red }", "button:focus-visible { color: blue }", ".a:not(:hover) .b { color: red }"] {
         assert!(ids(css).is_empty(), "{css}");
         for target in ["windows", "ios", "mac", "android"] {
             assert!(ids_for(css, target).is_empty(), "{css} {target}");
@@ -244,7 +256,7 @@ fn interaction_pseudos_match_where_the_host_feeds_input() {
     }
     // A generated box has no interaction state of its own.
     for target in ["windows", "ios", "mac", "android"] {
-        assert_eq!(ids_for(".a::before:hover { color: red }", target), ["css-pseudo-element"], "{target}");
+        assert_eq!(ids_for(".a::before:hover { color: red }", target), ["css-interaction-pseudo"], "{target}");
     }
 }
 
@@ -277,6 +289,7 @@ fn css_c1_supported() {
         ".a { word-break: break-all } .b { word-break: keep-all } .c { word-break: break-word } .d { word-break: normal }",
         ".a { overflow-wrap: anywhere } .b { overflow-wrap: break-word } .c { word-wrap: break-word }",
         ".a { aspect-ratio: 16 / 9 } .b { aspect-ratio: 1 } .c { aspect-ratio: auto 4/3 } .d { aspect-ratio: auto }",
+        ".a::before { content: \"\\2022  \"; color: red } .a::after { content: attr(data-x) \" !\" } .b:before { content: '' }",
         ".a { pointer-events: none } .b { pointer-events: auto }",
     ] {
         assert!(lint(css).is_empty(), "{css}: {:?}", lint(css));
@@ -299,6 +312,10 @@ fn css_c1_errors() {
         (".a { aspect-ratio: -1 }", "css-value"),
         (".a { aspect-ratio: 1 / 2 / 3 }", "css-value"),
         (".a { aspect-ratio: auto auto }", "css-value"),
+        (".a::before { content: counter(x) }", "css-value"),
+        (".a::before { content: open-quote }", "css-value"),
+        (".a::before { content: url(a.png) }", "css-value"),
+        (".a::before { content: \"x\" / \"alt\" }", "css-value"),
         (".a::marker { color: red }", "css-pseudo-element"),
         (".a::first-letter { color: red }", "css-pseudo-element"),
         (".a::selection { color: red }", "css-pseudo-element"),
@@ -307,7 +324,7 @@ fn css_c1_errors() {
         (".a { text-underline-offset: 2ch }", "css-unit"),
         (".a { font-variant-numeric: normal tabular-nums }", "css-value"),
         (".a { font-variant-numeric: tabular-nums proportional-nums }", "css-value"),
-        (".a::before:hover { color: red }", "css-pseudo-element"),
+        (".a::before:hover { color: red }", "css-interaction-pseudo"),
         (".a::before .b { color: red }", "css-selector"),
         (".a { pointer-events: visiblePainted }", "css-value"),
         (".a { user-select: contain }", "css-property"),
@@ -340,21 +357,36 @@ fn typography_placeholder_and_list_style_positive_and_fail_closed() {
     assert!(lint(".a { font-variant-numeric: tabular-nums; }").is_empty());
     assert!(lint(".a { font-variant-numeric: oldstyle-nums proportional-nums slashed-zero; }").is_empty());
     assert!(lint(
-        "* { --tw-ordinal: initial; --tw-slashed-zero: initial; --tw-numeric-figure: initial; --tw-numeric-spacing: initial; --tw-numeric-fraction: initial; }
+        "*, ::before, ::after, ::backdrop, ::placeholder { --tw-ordinal: initial; --tw-slashed-zero: initial; --tw-numeric-figure: initial; --tw-numeric-spacing: initial; --tw-numeric-fraction: initial; }
          .tabular-nums { --tw-numeric-spacing: tabular-nums; font-variant-numeric: var(--tw-ordinal,) var(--tw-slashed-zero,) var(--tw-numeric-figure,) var(--tw-numeric-spacing,) var(--tw-numeric-fraction,); }"
     ).is_empty());
     assert_eq!(
-        ids("* { --tw-ordinal: initial; --tw-numeric-spacing: initial; }
+        ids("*, ::before, ::after { --tw-ordinal: initial; --tw-numeric-spacing: initial; }
              .bad { --tw-ordinal: ordinal; font-variant-numeric: var(--tw-ordinal,) var(--tw-numeric-spacing,); }"),
         ["css-font-variant-numeric"]
     );
     // 5 sequential var() slots with a nested var() on the 5th slot must NOT fail open on depth limit.
     assert_eq!(
-        ids("* { --tw-ordinal: initial; --tw-slashed-zero: initial; --tw-numeric-figure: initial; --tw-numeric-spacing: initial; --tw-numeric-fraction: initial; }
+        ids("*, ::before, ::after { --tw-ordinal: initial; --tw-slashed-zero: initial; --tw-numeric-figure: initial; --tw-numeric-spacing: initial; --tw-numeric-fraction: initial; }
              :root { --frac: diagonal-fractions; }
              .nested-bad { --tw-numeric-fraction: var(--frac); font-variant-numeric: var(--tw-ordinal,) var(--tw-slashed-zero,) var(--tw-numeric-figure,) var(--tw-numeric-spacing,) var(--tw-numeric-fraction,); }"),
         ["css-font-variant-numeric"]
     );
+    // Bare Tailwind composed utility (all optional var() slots unset -> empty fallback -> unset in Chromium).
+    assert!(lint(
+        "*, ::before, ::after { --tw-blur: initial; --tw-brightness: initial; --tw-contrast: initial; --tw-grayscale: initial; --tw-hue-rotate: initial; --tw-invert: initial; --tw-saturate: initial; --tw-sepia: initial; --tw-drop-shadow: initial; }
+         .filter { filter: var(--tw-blur,) var(--tw-brightness,) var(--tw-contrast,) var(--tw-grayscale,) var(--tw-hue-rotate,) var(--tw-invert,) var(--tw-saturate,) var(--tw-sepia,) var(--tw-drop-shadow,); }"
+    ).is_empty());
+    // Cartesian product > 64 combinations (3^4 = 81 valid prefix combos) must still catch an
+    // unsupported value in the 5th slot without failing open past the 64-entry cap.
+    assert_eq!(
+        ids(".a1 { --f1: blur(1px); --f2: brightness(1); --f3: contrast(1); --f4: saturate(1); }
+             .a2 { --f1: blur(2px); --f2: brightness(2); --f3: contrast(2); --f4: saturate(2); }
+             .a3 { --f5: sepia(1); }
+             .many { filter: var(--f1,) var(--f2,) var(--f3,) var(--f4,) var(--f5,); }"),
+        ["css-filter-function"]
+    );
+
     // Supported ::placeholder + CSS Color 5 color-mix() (currentcolor + transparent or concrete color).
     assert!(lint("::placeholder { opacity: 1; color: color-mix(in oklab, currentcolor 50%, transparent); }").is_empty());
     assert!(lint("::placeholder { color: color-mix(in oklab, currentcolor 50%, red); }").is_empty());
@@ -362,12 +394,12 @@ fn typography_placeholder_and_list_style_positive_and_fail_closed() {
     assert_eq!(ids("::placeholder { color: color-mix(in bogus, currentcolor 50%, red); }"), ["css-value"]);
     assert_eq!(ids("input::placeholder { font-size: 12px; }"), ["css-placeholder-property"]);
 
-    // List markers require real children, even for previously parsed marker types.
+    // List marker generation requires document layout.
     for kw in [
         "none", "disc", "circle", "square", "decimal", "decimal-leading-zero",
         "lower-alpha", "lower-latin", "upper-alpha", "upper-latin", "lower-roman", "upper-roman",
     ] {
-        assert_eq!(ids(&format!("ul {{ list-style-type: {kw}; }}")), ["css-list-style"], "{kw}");
+        assert_eq!(ids(&format!("ul {{ list-style-type: {kw}; }}")), ["css-list-style"]);
     }
     assert_eq!(ids("ul { list-style-type: armenian; }"), ["css-list-style"]);
     assert_eq!(ids("ul { list-style-type: \"-\"; }"), ["css-list-style"]);
@@ -379,6 +411,34 @@ fn typography_placeholder_and_list_style_positive_and_fail_closed() {
 #[test]
 fn svg_properties_validate_values_fail_closed() {
     let table: &[(&str, &[&str], &[(&str, &str)])] = &[
+        (
+            "clip-rule",
+            &["nonzero", "evenodd", "EvenOdd"],
+            &[("bogus", "css-value"), ("auto", "css-value"), ("none", "css-value"), ("nonzero evenodd", "css-value")],
+        ),
+        (
+            "dominant-baseline",
+            &[
+                "auto",
+                "alphabetic",
+                "middle",
+                "central",
+                "hanging",
+                "text-before-edge",
+                "text-top",
+                "text-after-edge",
+                "text-bottom",
+                "ideographic",
+                "mathematical",
+            ],
+            &[
+                ("use-script", "css-value"),
+                ("no-change", "css-value"),
+                ("reset-size", "css-value"),
+                ("baseline", "css-value"),
+                ("bogus", "css-value"),
+            ],
+        ),
         (
             "fill",
             &[
@@ -417,6 +477,46 @@ fn svg_properties_validate_values_fail_closed() {
             &[("none", "css-value"), ("auto", "css-value"), ("10px", "css-value"), ("opaque", "css-value"), ("0.5 0.5", "css-value")],
         ),
         (
+            "fill-rule",
+            &["nonzero", "evenodd", "NONZERO"],
+            &[("bogus", "css-value"), ("winding", "css-value"), ("auto", "css-value"), ("none", "css-value")],
+        ),
+        (
+            "mask-type",
+            &["luminance", "alpha", "ALPHA"],
+            &[("auto", "css-value"), ("none", "css-value"), ("match-source", "css-value"), ("bogus", "css-value")],
+        ),
+        (
+            "stop-color",
+            &[
+                "currentColor",
+                "transparent",
+                "#10b981",
+                "#fff",
+                "#11223380",
+                "red",
+                "rgb(16, 185, 129)",
+                "rgba(16, 185, 129, 0.5)",
+                "hsl(160 84% 39% / 50%)",
+            ],
+            &[
+                ("color(display-p3 1 0 0)", "css-color-p3"),
+                ("none", "css-value"),
+                ("url(#grad)", "css-value"),
+                ("context-fill", "css-value"),
+                ("hwb(0 0% 0%)", "css-value"),
+                ("light-dark(red, blue)", "css-value"),
+                ("Canvas", "css-value"),
+                ("bogus", "css-value"),
+                ("12px", "css-value"),
+            ],
+        ),
+        (
+            "stop-opacity",
+            &["0", "0.45", ".5", "1", "0%", "45%", "100%"],
+            &[("none", "css-value"), ("auto", "css-value"), ("5px", "css-value"), ("50%%", "css-value"), ("bogus", "css-value")],
+        ),
+        (
             "stroke",
             &[
                 "none",
@@ -439,6 +539,54 @@ fn svg_properties_validate_values_fail_closed() {
             ],
         ),
         (
+            "stroke-dasharray",
+            &["none", "0", "0 0", "4", "4 2", "4, 2", "4,2", "4, 2, 1", "4px 2.5px", "10% 5%", "1em 0.5rem", "1pt 2pc 0.1in 1cm 2mm 4q"],
+            &[
+                ("solid", "css-value"),
+                ("dashed", "css-value"),
+                ("auto", "css-value"),
+                ("-4 2", "css-value"),
+                ("4 -2px", "css-value"),
+                (",4", "css-value"),
+                ("4,", "css-value"),
+                ("4,,2", "css-value"),
+                ("none 4", "css-value"),
+                ("4vw 2vw", "css-value"),
+                ("calc(4px + 2px)", "css-value"),
+                ("2ex 2px", "css-unit"),
+                ("2ch 1ch", "css-unit"),
+            ],
+        ),
+        (
+            "stroke-dashoffset",
+            &["0", "4", "-4", "4.5px", "-2.5px", "10%", "-50%", "1em", "0.5rem", "1pt", "1pc", "0.1in", "1cm", "2mm", "4q"],
+            &[
+                ("none", "css-value"),
+                ("auto", "css-value"),
+                ("bogus", "css-value"),
+                ("4 2", "css-value"),
+                ("10vw", "css-value"),
+                ("calc(4px)", "css-value"),
+                ("2ch", "css-unit"),
+                ("2ex", "css-unit"),
+            ],
+        ),
+        (
+            "stroke-linecap",
+            &["butt", "round", "square", "ROUND"],
+            &[("miter", "css-value"), ("bevel", "css-value"), ("flat", "css-value"), ("none", "css-value"), ("bogus", "css-value")],
+        ),
+        (
+            "stroke-linejoin",
+            &["miter", "miter-clip", "round", "bevel", "BEVEL"],
+            &[("arcs", "css-value"), ("butt", "css-value"), ("square", "css-value"), ("none", "css-value"), ("bogus", "css-value")],
+        ),
+        (
+            "stroke-miterlimit",
+            &["1", "1.0", "4", "10.5", "+4"],
+            &[("0", "css-value"), ("0.5", "css-value"), ("0.99", "css-value"), ("-4", "css-value"), ("4px", "css-value"), ("4%", "css-value"), ("auto", "css-value"), ("bogus", "css-value")],
+        ),
+        (
             "stroke-opacity",
             &["0", "0.8", ".5", "1", "0%", "80%", "100%"],
             &[("none", "css-value"), ("auto", "css-value"), ("2px", "css-value"), ("bogus", "css-value")],
@@ -456,6 +604,11 @@ fn svg_properties_validate_values_fail_closed() {
                 ("2ch", "css-unit"),
                 ("2ex", "css-unit"),
             ],
+        ),
+        (
+            "text-anchor",
+            &["start", "middle", "end", "MIDDLE"],
+            &[("left", "css-value"), ("right", "css-value"), ("center", "css-value"), ("justify", "css-value"), ("bogus", "css-value")],
         ),
     ];
 

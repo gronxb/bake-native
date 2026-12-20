@@ -38,13 +38,13 @@ fn resolves_current_color_and_em() {
 fn other_images_are_not_supported() {
     assert_eq!(style("div { background-image: repeating-radial-gradient(red, blue) }", n("div")).bg.background_gradient, None);
     assert_eq!(style("div { background: url(a.png) #00f }", n("div")).background_color, Some(Rgba::rgb(0.0, 0.0, 1.0)));
-    // The native author profile permits a single linear gradient.
-    assert!(!lint(".a { background: url(a.png) #00f }").is_empty());
+    // One url() layer is drawn (every target).
+    assert!(lint(".a { background: url(a.png) #00f }").is_empty());
     assert!(!lint(".a { background: url(a.png), url(b.png) }").is_empty());
     assert!(!lint(".a { background-image: repeating-linear-gradient(red, blue 10px) }").is_empty());
     assert!(!lint(".a { background-image: linear-gradient(red, 30%, blue) }").is_empty(), "color hint");
-    assert!(!lint(".a { background-image: radial-gradient(circle at top left, red, blue 40px) }").is_empty());
-    assert!(!lint(".a { background-image: conic-gradient(from 45deg at 30% 60%, red, blue 90deg, red) }").is_empty());
+    assert!(lint(".a { background-image: radial-gradient(circle at top left, red, blue 40px) }").is_empty());
+    assert!(lint(".a { background-image: conic-gradient(from 45deg at 30% 60%, red, blue 90deg, red) }").is_empty());
     assert!(lint(".a { background: linear-gradient(135deg, #f0f, #0ff 60%) }").is_empty());
 }
 

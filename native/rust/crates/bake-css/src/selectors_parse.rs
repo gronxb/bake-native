@@ -120,7 +120,7 @@ pub(crate) enum BakePseudoElement {
 
 impl SelPseudoElement for BakePseudoElement {
     // Allow `:hover` etc. to parse after `::before` so runtime marks it never-matching and
-    // lint can identify the unsupported pseudo-element.
+    // lint reports the specific `css-interaction-pseudo` diagnostic instead of `css-selector`.
     fn accepts_state_pseudo_classes(&self) -> bool {
         true
     }

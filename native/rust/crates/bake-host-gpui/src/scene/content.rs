@@ -228,13 +228,6 @@ pub(super) unsafe fn paint_effects(
     content: &PaintContent,
 ) -> bake_css::Rare<bake_css::EffectsStyle> {
     let mut fx = n.css_computed.as_ref().map(|s| s.fx.clone()).unwrap_or_default();
-    // The shared shadow rasterizer can also run filters. Keep unsupported
-    // chains out of its input even for an unchecked runtime stylesheet.
-    if !fx.filter.is_empty() || !fx.backdrop_filter.is_empty() {
-        let paint = fx.write();
-        paint.filter.clear();
-        paint.backdrop_filter.clear();
-    }
     if matches!(content, PaintContent::Text { .. }) {
         inherit_text_shadow(n, &mut fx);
     }
@@ -293,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_box_shadows_without_forwarding_filter_chains() {
+    fn keeps_box_shadows_and_filter_chains() {
         unsafe {
             let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
             doc.set_stylesheet("test", ".box { box-shadow: 0 2px 3px red; filter: blur(5px); backdrop-filter: blur(4px); }");
@@ -303,7 +296,8 @@ mod tests {
             doc.commit(320., 480.);
             let fx = paint_effects(&*node, &PaintContent::Box);
             assert_eq!(fx.box_shadow.len(), 1);
-            assert!(fx.filter.is_empty() && fx.backdrop_filter.is_empty());
+            assert_eq!(fx.filter, [bake_css::CssFilterOp::Blur(5.0)]);
+            assert_eq!(fx.backdrop_filter, [bake_css::CssFilterOp::Blur(4.0)]);
         }
     }
 

@@ -1,3 +1,2 @@
 /* expect: css-selector */
-.a > > .b { color: red; }
-.a:where(.b, :bogus) { color: red; }
+.a > > .b { color: red }

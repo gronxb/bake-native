@@ -1,8 +1,8 @@
 /* expect: (none)
-   target: windows, mac, ios, android
    Supported CSS, and the escape hatches. */
 :root { --gap: 8px; --accent: #ff415a; }
 .row { display: flex; gap: var(--gap); color: var(--accent); border: 1px solid currentColor; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); grid-column: 1 / span 2; }
 .box { width: calc(100% - 2em); max-width: min(50%, 80%); position: absolute; inset: 0 auto auto 0; }
 @media (max-width: 600px) and (prefers-color-scheme: dark) { .row { flex-direction: column; } }
 @supports not (-bake-native: true) {
@@ -10,30 +10,35 @@
   ::selection { background: red; }
 }
 .list { overflow-y: auto; }
-.layer { position: relative; z-index: 2; } .under { z-index: -1; } /* stacking (Appendix E) */
+.layer { position: relative; z-index: 2; } .under { z-index: -1; isolation: isolate; } /* stacking (Appendix E) */
 .header { position: sticky; top: 0; } /* supported on every target */
-/* Order, baseline alignment. */
+.footer { position: fixed; bottom: 0; left: 0; right: 0; }
+/* Order, baseline alignment, grid areas and named lines. */
 .items { display: flex; align-items: baseline; } .items > .first { order: -1; align-self: first baseline; }
-.ends { display: flex; flex-wrap: wrap; align-items: last baseline; align-content: baseline; } .ends > .x { align-self: last baseline; }
+.page { display: grid; grid-template-areas: "hd hd" "nav main"; grid-template-columns: [full-start] 120px [content-start] 1fr [full-end]; }
+.page > header { grid-area: hd; } .page > aside { grid-row: nav-start / nav-end; grid-column: full-start / span content-start; }
+.cards { display: grid; grid-template: [top] "a b" 40px [mid] "c c" auto / repeat(2, [col] 1fr); grid-column: col 2 / span col; }
+/* Implicit tracks and auto-placement. */
+.flow { display: grid; grid-auto-rows: minmax(40px, auto) 20px; grid-auto-columns: 1fr; grid-auto-flow: column dense; }
+.ends { display: flex; flex-wrap: wrap; align-items: last baseline; align-content: baseline; } .ends > .x { align-self: last baseline; justify-self: last baseline; }
 /* Paint effects: supported on Windows (the default fixture target). */
-.card { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), inset 0 0 0 1px #ddd; }
+.card { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), inset 0 0 0 1px #ddd; outline: 2px dashed #36f; outline-offset: 2px; text-shadow: 0 1px 0 #fff; }
+.hero { background-image: radial-gradient(circle at top, #fff, #ccc); filter: blur(1px) brightness(1.1) contrast(1.2) grayscale(0.5) opacity(0.9) saturate(2) drop-shadow(0 2px 4px #0006); }
+.dial { background: conic-gradient(from 90deg, red, blue); }
 /* Interaction pseudo-classes and pointer-events, matched by the core on every native host. */
-.card:hover { color: red; } .card:active { color: blue; } button:focus { color: green; } button:disabled { color: black; }
+.card:hover { color: red; } .card:active { color: blue; } button:focus-visible { color: green; } .form:focus-within { color: black; }
 .overlay { pointer-events: none; } .overlay > .hit { pointer-events: auto; }
 /* The safe-area insets, anywhere a length goes. */
 :root { --safe-top: env(safe-area-inset-top); }
 .bar { padding: env(safe-area-inset-top) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .top { height: calc(56px + var(--safe-top)); margin-top: calc(-1 * env(safe-area-inset-top)); }
-.dock { padding-bottom: max(env(safe-area-inset-bottom), 12px); }
+.dock { padding-bottom: max(env(safe-area-inset-bottom), 12px); grid-template-columns: env(safe-area-inset-left) 1fr env(safe-area-inset-right); }
 @keyframes slide { from { transform: translateY(env(safe-area-inset-bottom)); } to { transform: none; } }
 /* Motion: compositor properties on the hosts, paint properties sampled by the core, and the
    transition names Chromium does not animate either (Tailwind's transition-colors list). */
 .fade { transition: opacity 150ms, transform 200ms ease-out; }
-.tint { transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to; transition-duration: 150ms; }
-.ring { transition: box-shadow 150ms, display 150ms, pointer-events 150ms; }
-@keyframes enter { from { opacity: var(--tw-enter-opacity, 1); transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0) scale3d(var(--tw-enter-scale, 1), var(--tw-enter-scale, 1), var(--tw-enter-scale, 1)) rotate(var(--tw-enter-rotate, 0)); } }
-@keyframes glow { 50% { color: red; border-color: blue; box-shadow: 0 0 8px red; } }
+.tint { transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to; transition-duration: 150ms; }
+.ring { transition: box-shadow 150ms, filter 150ms, display 150ms, pointer-events 150ms; }
+@keyframes enter { from { opacity: var(--tw-enter-opacity, 1); transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0) scale3d(var(--tw-enter-scale, 1), var(--tw-enter-scale, 1), var(--tw-enter-scale, 1)) rotate(var(--tw-enter-rotate, 0)); filter: blur(var(--tw-enter-blur, 0)); } }
+@keyframes glow { 50% { color: red; border-color: blue; outline-color: green; box-shadow: 0 0 8px red; } }
 .in { animation: enter 150ms, glow 1s infinite; }
-input::placeholder { color: #64748b; opacity: 0.8; }
-.icon { fill: red; stroke: black; stroke-width: 2px; fill-opacity: 0.5; stroke-opacity: 1; }
-.photo { object-fit: cover; object-position: center; }

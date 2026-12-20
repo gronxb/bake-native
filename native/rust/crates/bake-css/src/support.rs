@@ -11,6 +11,7 @@
 //! When a feature becomes supported on every native host, delete its rule (and its fixture in
 //! tests/fail-closed): the lint then accepts it and the generated docs list it.
 
+use crate::lengths;
 use crate::properties::{self, Prop};
 use crate::text;
 
@@ -28,7 +29,7 @@ pub fn message(rule: &Rule, what: &str) -> String {
 }
 
 /// Interaction pseudo-classes the core matches from raw host input.
-pub const INTERACTION_PSEUDOS: [&str; 3] = ["hover", "focus", "active"];
+pub const INTERACTION_PSEUDOS: [&str; 5] = ["hover", "focus", "focus-visible", "focus-within", "active"];
 
 /// Targets whose host feeds the core's input contract (`PointerInput`, `Key` to the core's
 /// focus, the schema README's "Input contract"): interaction pseudo-classes match there.
@@ -42,6 +43,9 @@ pub const EFFECTS_PENDING_TARGETS: [&str; 0] = [];
 /// Native targets that do not lay out `direction: rtl` yet (now empty: every native text backend
 /// shapes right-to-left paragraphs through [`bake_text`'s `shape_directed`]).
 pub const RTL_PENDING_TARGETS: [&str; 0] = [];
+
+/// Native targets whose host does not render `backdrop-filter: blur(...)` yet.
+pub const BACKDROP_BLUR_PENDING_TARGETS: [&str; 0] = [];
 
 /// The Android API level where `RenderEffect` was introduced (`filter: blur()` / `drop-shadow()`
 /// are now software-rasterized via `bake-core::paint_effects` on every supported API level, 29+).
@@ -101,6 +105,14 @@ pub(crate) fn clip_path_is_empty_inset(value: &str) -> bool {
     top + bottom >= 100.0 || left + right >= 100.0
 }
 
+/// A `filter` value with a function native does not draw.
+fn has_unsupported_filter(value: &str) -> bool {
+    let len = |t: &str| crate::lengths::parse_math_len(t).filter(|e| !e.has_pct()).map(|_| 0.0);
+    let col = |t: &str| crate::colors::parse(t).map(|_| crate::types::Rgba::rgb(0.0, 0.0, 0.0));
+    crate::effects::filters(value, &len, &col, crate::types::Rgba::rgb(0.0, 0.0, 0.0))
+        .is_some_and(|ops| ops.iter().any(|o| !o.is_supported()))
+}
+
 const TABLE_DISPLAYS: [&str; 10] = [
     "table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group",
     "table-column", "table-column-group", "table-caption",
@@ -118,37 +130,16 @@ pub(crate) fn is_bad_unit(unit: &str) -> bool {
 pub(crate) fn property_rule(name: &str) -> Option<&'static str> {
     let name = name.strip_prefix("-webkit-").unwrap_or(name);
     let id = match name {
-        "grid" | "justify-items" | "justify-self" | "place-items" | "place-self" => "css-grid",
-        n if n.starts_with("grid-") => "css-grid",
-        "container" | "container-name" | "container-type" => "css-container",
+        "user-select" | "caret-color" | "float" => "css-property",
+        "mask-type" => return None,
         "mask" => "css-mask",
         n if n.starts_with("mask-") => "css-mask",
-        "filter" => "css-filter-function",
-        "backdrop-filter" => "css-backdrop-filter",
-        "clip-path" => "css-clip-path",
         "mix-blend-mode" => "css-mix-blend-mode",
         "border-collapse" | "border-spacing" | "caption-side" | "table-layout" => "css-table",
         "list-style" => "css-list-style",
         n if n.starts_with("list-style-") => "css-list-style",
         "vertical-align" => "css-vertical-align",
-        "field-sizing" => "css-field-sizing",
-        // Family names are also checked against the parser's registered properties.
-        n if matches!(n.split('-').next(), Some("margin" | "padding" | "border" | "inset"
-            | "flex" | "font" | "animation" | "transition" | "background")) => return None,
-        "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height"
-        | "inline-size" | "block-size" | "min-inline-size" | "min-block-size" | "max-inline-size"
-        | "max-block-size" | "box-sizing" | "aspect-ratio" | "display" | "align-items" | "align-self"
-        | "align-content" | "justify-content" | "gap" | "row-gap" | "column-gap" | "order"
-        | "position" | "top" | "right" | "bottom" | "left" | "z-index" | "overflow" | "overflow-x"
-        | "overflow-y" | "color" | "box-shadow" | "opacity" | "visibility" | "pointer-events" | "touch-action"
-        | "outline" | "outline-style" | "outline-width" | "outline-color" | "outline-offset"
-        | "transform" | "transform-origin" | "translate" | "rotate" | "scale" | "line-height"
-        | "letter-spacing" | "text-align" | "text-decoration" | "text-decoration-line"
-        | "text-decoration-color" | "text-underline-offset" | "text-transform" | "text-overflow"
-        | "white-space" | "word-break" | "overflow-wrap" | "word-wrap" | "line-clamp" | "box-orient"
-        | "object-fit" | "object-position" | "fill" | "stroke" | "stroke-width" | "fill-opacity"
-        | "stroke-opacity" => return None,
-        _ => "css-property",
+        _ => return None,
     };
     Some(id)
 }
@@ -157,21 +148,16 @@ pub(crate) fn property_rule(name: &str) -> Option<&'static str> {
 /// `target`: the native target being built (None: checks that hold for every target).
 pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<(&'static str, String)> {
     let t = text::lower(text::trim(value));
-    let name = prop.name();
-    let decl = || format!("`{name}: {}`", text::trim(value));
-    if let Some(id) = property_rule(name) {
-        return Some((id, decl()));
+    if let Some(id) = property_rule(prop.name()) {
+        return Some((id, format!("{}: {value}", prop.name())));
     }
     if properties::wide(&t).is_some() {
         return None;
     }
+    let name = prop.name();
+    let decl = || format!("`{name}: {}`", text::trim(value));
     if let Some(unit) = bad_unit(&t) {
         return Some(("css-unit", format!("the unit `{unit}` (in {})", decl())));
-    }
-    if t.contains("anchor") && crate::syntax::collect_function_names(&t)
-        .iter().any(|f| matches!(f.as_str(), "anchor" | "anchor-size"))
-    {
-        return Some(("css-value", decl()));
     }
     if t.contains("display-p3") {
         return Some(("css-color-p3", decl()));
@@ -181,8 +167,8 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
     let id = match prop {
         P::Display => {
             let joined = words.join(" ");
-            if matches!(joined.as_str(), "flex" | "none") {
-                return None;
+            if matches!(joined.as_str(), "inline" | "inline flow") || words.contains(&"list-item") {
+                "css-display"
             } else if TABLE_DISPLAYS.contains(&joined.as_str()) {
                 "css-display-table"
             } else if joined.starts_with("ruby") {
@@ -192,21 +178,19 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
             } else if joined == "-webkit-box" || joined == "-webkit-inline-box" {
                 "css-display-legacy-box"
             } else {
-                "css-display"
+                return None;
             }
         }
-        P::Position if !matches!(t.as_str(), "static" | "relative" | "absolute" | "sticky") => "css-position",
-        P::BackgroundImage if t != "none" && !t.starts_with("linear-gradient(") => "css-value",
         P::OverflowX | P::OverflowY => match t.as_str() {
             "overlay" | "-webkit-paged-x" | "-webkit-paged-y" => "css-overflow-alias",
             _ => return None,
         },
-        P::AlignItems | P::AlignSelf | P::AlignContent | P::JustifyContent
+        P::AlignItems | P::AlignSelf | P::AlignContent | P::JustifyContent | P::JustifyItems | P::JustifySelf
             if words.len() > 1 && words.contains(&"legacy") =>
         {
             "css-align-value"
         }
-        P::AlignItems | P::AlignSelf if t.starts_with("space-") || t.contains(" space-") => {
+        P::AlignItems | P::AlignSelf | P::JustifyItems | P::JustifySelf if t.starts_with("space-") || t.contains(" space-") => {
             "css-align-value"
         }
         // `align-content: [first] baseline` packs like `start` (as in Chrome).
@@ -226,6 +210,17 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
         P::TextTransform if t == "full-width" || t == "full-size-kana" => "css-text-transform",
         P::TextAlign if t == "justify" => "css-text-justify",
         P::FontStyle if t.starts_with("oblique") => "css-font-style-oblique",
+        // Paint effects.
+        P::OutlineStyle if !matches!(t.as_str(), "none" | "solid" | "dashed" | "dotted") => "css-outline-style",
+        P::Filter if has_unsupported_filter(value) => "css-filter-function",
+        P::Appearance if !matches!(t.as_str(), "none" | "auto" | "button") => "css-appearance",
+        P::Cursor if !matches!(
+            t.as_str(),
+            "auto" | "default" | "pointer" | "text" | "not-allowed"
+            | "grab" | "grabbing" | "crosshair"
+            | "col-resize" | "row-resize" | "ew-resize" | "ns-resize"
+            | "none" | "copy" | "alias" | "context-menu"
+        ) => "css-cursor",
         P::FontVariantNumeric
             if properties::parse_font_variant_numeric(&t).is_some_and(|v| v.has_unsupported_native()) =>
         {
@@ -238,10 +233,14 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
         {
             "css-svg-paint-server"
         }
-        P::BackgroundRepeat if words.iter().any(|w| matches!(*w, "space" | "round")) => "css-background-repeat",
+        P::BackgroundRepeat | P::MaskRepeat if words.iter().any(|w| matches!(*w, "space" | "round")) => "css-background-repeat",
         P::BackgroundClip if !matches!(t.as_str(), "border-box" | "padding-box") => "css-background-clip",
+        P::TabSize if lengths::parse_number(&t).is_none() => "css-tab-size",
+        P::ClipPath if t != "none" && !clip_path_is_empty_inset(&t) => "css-clip-path",
+        P::TextIndent if !lengths::lin(&t).is_some_and(|l| l.is_zero()) => "css-text-indent",
         P::FontFeatureSettings if t != "normal" => "css-font-feature-settings",
         P::FontVariationSettings if t != "normal" => "css-font-variation-settings",
+        P::TextWrap if t == "stable" => "css-text-wrap",
         P::TextAlign if t == "-internal-th-center" => "css-value",
         // width / height: min-content, max-content and fit-content are laid out (bake-core
         // layout.rs, `css_sizing_keyword_dim`); stretch is not.
@@ -374,9 +373,11 @@ pub fn keyword_properties() -> Vec<&'static str> {
     [
         P::Display, P::Position, P::BoxSizing, P::OverflowX, P::OverflowY, P::Visibility, P::BorderTopStyle, P::TextAlign,
         P::TextDecorationLine, P::TextTransform, P::WhiteSpace, P::FontStyle, P::FlexDirection, P::FlexWrap, P::JustifyContent,
-        P::AlignItems, P::AlignSelf, P::AlignContent, P::FontSynthesisWeight, P::FontSynthesisStyle, P::WebkitFontSmoothing,
-        P::TextOverflow, P::WordBreak, P::OverflowWrap, P::PointerEvents, P::WebkitBoxOrient, P::BackgroundClip,
-        P::FontVariantNumeric, P::OutlineStyle,
+        P::AlignItems, P::AlignSelf, P::AlignContent, P::JustifyItems, P::JustifySelf, P::ListStyleType, P::Cursor, P::Appearance,
+        P::ColorScheme, P::FontSynthesisWeight, P::FontSynthesisStyle, P::WebkitFontSmoothing, P::VerticalAlign, P::GridAutoFlow,
+        P::TextOverflow, P::WordBreak, P::OverflowWrap, P::PointerEvents, P::UserSelect, P::TouchAction, P::Isolation, P::WebkitBoxOrient,
+        P::OutlineStyle, P::BackgroundClip, P::MaskMode, P::BorderCollapse, P::CaptionSide, P::FieldSizing, P::ContainerType,
+        P::FontVariantNumeric,
     ]
     .iter()
     .map(|p| p.name())
@@ -392,6 +393,8 @@ pub fn accepted_values(prop_name: &str, target: Option<&str>) -> Vec<&'static st
         .iter()
         .copied()
         .filter(|v| properties::wide(v).is_none())
+        // color-scheme ignores custom idents (as browsers do): list only the keywords.
+        .filter(|v| prop != Prop::ColorScheme || text::split_spaces(v).iter().all(|w| matches!(*w, "normal" | "light" | "dark" | "only")))
         .filter(|v| properties::parse(prop, v).is_some() && check_longhand(prop, v, target).is_none())
         .collect()
 }
@@ -408,7 +411,7 @@ mod tests {
         ("block flex", "flex"), ("inline flex", "inline-flex"), ("block grid", "grid"), ("inline grid", "inline-grid"),
         ("block flow list-item", "list-item"), ("list-item block", "list-item"), ("-webkit-nowrap", "nowrap"),
         ("-webkit-left", "left"), ("-webkit-right", "right"), ("-webkit-center", "center"), ("-webkit-auto", "start"),
-        ("first baseline", "baseline"), ("legacy", "normal"), ("safe center", "center"),
+        ("auto", "start"), ("first baseline", "baseline"), ("legacy", "normal"), ("safe center", "center"),
         ("unsafe center", "center"), ("italic", "italic"), ("-webkit-sticky", "sticky"),
         ("last baseline", "last-baseline"), ("dense", "row dense"),
         ("dense row", "row dense"), ("dense column", "column dense"),
@@ -450,10 +453,17 @@ mod tests {
         assert!(RTL_PENDING_TARGETS.is_empty());
         // Drawn by every host now (Android API 29+ and Windows included).
         for (prop, value) in [
+            ("filter", "blur(2px)"),
+            ("filter", "brightness(0.5) drop-shadow(0 1px 2px red)"),
             ("pointer-events", "none"),
             ("word-break", "break-all"),
             ("overflow-wrap", "anywhere"),
             ("box-shadow", "0 1px 2px red, inset 0 0 4px 1px blue"),
+            ("text-shadow", "0 1px 2px red"),
+            ("outline-style", "dashed"),
+            ("filter", "brightness(0.5) grayscale(1)"),
+            ("background-image", "radial-gradient(circle, red, blue)"),
+            ("background-image", "conic-gradient(red, blue)"),
         ] {
             let p = Prop::by_name(prop).unwrap();
             for t in NATIVE_TARGETS {
@@ -475,23 +485,74 @@ mod tests {
     }
 
     #[test]
-    fn rejected_names_are_excluded_even_for_resets() {
-        for prop in [Prop::FieldSizing, Prop::Filter, Prop::ClipPath, Prop::ListStyleType, Prop::JustifyItems] {
-            assert!(check_longhand(prop, "inherit", None).is_some());
-            assert!(!crate::supported_properties().contains(&prop.name()));
-            assert!(!keyword_properties().contains(&prop.name()));
+    fn cursor_values_supported_by_core_and_desktop_hosts() {
+        let p = Prop::Cursor;
+        for supported in [
+            "auto", "default", "pointer", "text", "not-allowed",
+            "grab", "grabbing", "crosshair", "col-resize", "row-resize",
+            "ew-resize", "ns-resize", "none", "copy", "alias", "context-menu",
+        ] {
+            for t in NATIVE_TARGETS {
+                assert_eq!(
+                    check_longhand(p, supported, Some(t)).map(|(id, _)| id),
+                    None,
+                    "cursor: {supported} on {t} should be supported"
+                );
+            }
+        }
+        for unsupported in ["wait", "progress", "help", "zoom-in", "zoom-out", "move", "cell"] {
+            for t in NATIVE_TARGETS {
+                assert_eq!(
+                    check_longhand(p, unsupported, Some(t)).map(|(id, _)| id),
+                    Some("css-cursor"),
+                    "cursor: {unsupported} on {t} must fail closed"
+                );
+            }
         }
     }
 
     #[test]
-    fn drag_surfaces_can_disable_native_panning() {
-        assert!(crate::lint::lint(".drag { touch-action: none; }").is_empty());
-        assert!(crate::supported_properties().contains(&"touch-action"));
-        assert!(!crate::lint::lint(".drag { touch-action: sideways; }").is_empty());
+    fn field_sizing_accepts_fixed_and_content_only() {
+        let p = Prop::FieldSizing;
+        for supported in ["fixed", "content"] {
+            for t in NATIVE_TARGETS {
+                assert_eq!(check_longhand(p, supported, Some(t)).map(|(id, _)| id), None);
+            }
+        }
+        assert!(crate::properties::parse(p, "auto").is_none());
     }
 
     #[test]
-    fn font_settings_fail_closed() {
+    fn tab_size_clip_path_text_indent_and_font_settings_fail_closed() {
+        // tab-size: non-negative number supported; lengths fail closed
+        assert!(crate::lint::lint("pre { tab-size: 4; }").is_empty());
+        assert!(crate::lint::lint("pre { tab-size: 0; }").is_empty());
+        assert_eq!(
+            crate::lint::lint("pre { tab-size: 16px; }").into_iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec!["css-tab-size"]
+        );
+
+        // clip-path: none and empty inset(>=50%) supported; non-empty shapes fail closed
+        assert!(crate::lint::lint(".a { clip-path: none; }").is_empty());
+        assert!(crate::lint::lint(".sr { clip-path: inset(50%); }").is_empty());
+        assert!(crate::lint::lint(".sr2 { clip-path: inset(50% 0 50% 0); }").is_empty());
+        assert_eq!(
+            crate::lint::lint(".b { clip-path: inset(10px); }").into_iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec!["css-clip-path"]
+        );
+        assert_eq!(
+            crate::lint::lint(".c { clip-path: circle(50%); }").into_iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec!["css-clip-path"]
+        );
+
+        // text-indent: 0 supported; non-zero fails closed
+        assert!(crate::lint::lint("table { text-indent: 0; }").is_empty());
+        assert!(crate::lint::lint("table { text-indent: 0px; }").is_empty());
+        assert_eq!(
+            crate::lint::lint("p { text-indent: 16px; }").into_iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec!["css-text-indent"]
+        );
+
         // font-feature-settings / font-variation-settings: normal/inherit supported; tags fail closed
         assert!(crate::lint::lint("html { font-feature-settings: var(--x, normal); font-variation-settings: var(--y, normal); }").is_empty());
         assert!(crate::lint::lint("code { font-feature-settings: inherit; font-variation-settings: inherit; }").is_empty());
@@ -502,6 +563,22 @@ mod tests {
         assert_eq!(
             crate::lint::lint("p { font-variation-settings: \"wght\" 600; }").into_iter().map(|d| d.id).collect::<Vec<_>>(),
             vec!["css-font-variation-settings"]
+        );
+
+        // appearance: button is CSS UI 4 compat-auto (identical to auto in Chromium); others fail closed
+        assert!(crate::lint::lint("button { appearance: button; }").is_empty());
+        assert_eq!(
+            crate::lint::lint("input { appearance: textfield; }").into_iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec!["css-appearance"]
+        );
+
+        // text-wrap: wrap/nowrap/balance/pretty supported; stable fails closed
+        for ok in ["wrap", "nowrap", "balance", "pretty"] {
+            assert!(crate::lint::lint(&format!("p {{ text-wrap: {ok}; }}")).is_empty(), "text-wrap: {ok}");
+        }
+        assert_eq!(
+            crate::lint::lint("p { text-wrap: stable; }").into_iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec!["css-text-wrap"]
         );
     }
 }

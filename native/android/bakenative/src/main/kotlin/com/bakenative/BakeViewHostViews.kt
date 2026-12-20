@@ -28,6 +28,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
         view.onScrollEvent = null
     }
     listSlotParents.remove(view)
+    if (view is BakeView) backdropBlurViews.remove(view)
     BakePointerPassThrough.clear(view)
     if (view is DefinedView<*>) view.setCustomEventEmitter(null)
     viewNodePtrs.remove(view)?.let { ptr ->

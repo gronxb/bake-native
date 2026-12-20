@@ -32,6 +32,7 @@ host_methods! {
     common {
         resolve_view: "resolveView", "(J)Landroid/view/View;",
         present_canvas: "presentCanvas", "(Landroid/view/View;IILjava/nio/ByteBuffer;)V",
+        set_backdrop_blur: "setBackdropBlur", "(Landroid/view/View;F)V",
         apply_effects_bitmap: "applyEffectsBitmap", "(Landroid/view/View;FFFFIILjava/nio/ByteBuffer;)V",
         clear_effects_bitmap: "clearEffectsBitmap", "(Landroid/view/View;)V",
         apply_text_extras: "applyTextExtras", "(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V",

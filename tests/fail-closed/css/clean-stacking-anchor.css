@@ -1,0 +1,8 @@
+/* expect: (none)
+   Stacking (z-index, isolation), the Popover API's top layer and anchor positioning. */
+.trigger { anchor-name: --menu; position: relative; z-index: 1; isolation: isolate; }
+.menu[popover] { inset: auto; margin: 0; position-anchor: --menu; top: calc(anchor(bottom) + 4px); left: anchor(left);
+  min-width: anchor-size(width); position-try-fallbacks: flip-block, flip-block flip-inline; }
+.menu:popover-open { display: flex; }
+.menu::backdrop { background: rgba(0, 0, 0, 0.1); }
+.tip { position: absolute; bottom: anchor(--menu top, 0px); right: anchor(--menu right); max-height: anchor-size(--menu height); z-index: -1; }
