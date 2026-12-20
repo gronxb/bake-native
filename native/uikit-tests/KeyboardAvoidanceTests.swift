@@ -44,6 +44,27 @@ final class KeyboardAvoidanceTests: XCTestCase {
     )
   }
 
+  func testDraggingAnOverlayFormKeepsEditingButDraggingThePageDismisses() {
+    let (window, root) = makeRoot(contentHeight: 1200)
+    defer { window.isHidden = true }
+    let overlay = UIView(frame: screen)
+    overlay.bakeIsHoistedOverlay = true
+    let form = BakeScrollView(frame: screen)
+    overlay.addSubview(form)
+    window.addSubview(overlay)
+    let input = field(root, y: 40, in: form)
+    XCTAssertTrue(input.becomeFirstResponder())
+    _ = form.gestureRecognizerShouldBegin(form.panGestureRecognizer)
+    form.scrollViewWillBeginDragging(form)
+    XCTAssertTrue(input.isFirstResponder)
+
+    root.pageContentView.addSubview(form)
+    XCTAssertTrue(input.becomeFirstResponder())
+    _ = form.gestureRecognizerShouldBegin(form.panGestureRecognizer)
+    form.scrollViewWillBeginDragging(form)
+    XCTAssertFalse(input.isFirstResponder)
+  }
+
   func testFocusedRemovalDefersKeyboardNotificationsAndHostEventsUntilAfterPatch() {
     final class Field: UITextField {
       var onRemoval: (() -> Void)?
