@@ -3,11 +3,7 @@
 //   node tools/check.ts [--quick] [--full] [--base <ref>] [--jobs N] [--keep-going] [--plan] [--only a,b] [--no-cache]
 //   (pnpm check)
 //
-// Stages (tools/check-plan.ts lists them with the areas they check):
-//   Signal Engine (bake-core, bake-jsi, bake-host-gpui, bench-build, bake_gpui_check, Signal Engine JS/React/Octane/RN
-//   tests, examples/rn-migration), Rust workspace + native C ABI check, Swift/Kotlin public API checks,
-//   Signal Engine Brownfield catalog check, legacy name & v2 regression check, repo rules, dependency rules,
-//   licenses, React unit tests, e2e helpers, web List, and the docs site build.
+// tools/check-plan.ts lists each stage and the areas it checks.
 //
 // Only the stages the change needs run: the paths changed since the merge base with --base
 // (default origin/main, env BAKE_CHECK_BASE) are put in areas (docs, js, rust, apple, Android /
@@ -544,6 +540,7 @@ const STEPS = {
       'build',
     ]),
   ],
+  'host-coupling': () => [step('host coupling', process.execPath, ['tools/host-coupling.ts', '--base', base])],
   // Checks over the whole repository that every change runs, whatever it touches.
   rules: () => [
     step('Signal schema matches the Rust core', 'node', ['tools/signal-schema.ts', '--check']),
@@ -557,19 +554,13 @@ const STEPS = {
           ]),
         ]
       : []),
-    // One vitest run for the repository-wide rules:
-    // - the Signal ABI and changeset rules;
-    // - rules that were prose, one table (tools/check-repo-rules.ts): no killing by name, the shared
-    //   agent-device daemon's transport, no fbjni or hand-written JNI, no JS compiled to native
-    //   code, no view flattening props;
-    // - LF in every checkout, core.autocrlf=true too (.gitattributes): generated files == their
-    //   generator (tools/line-endings.test.ts);
-    // - no tracker ids in tracked files (the tracker is private; tools/check-no-ticket-ids.ts).
+    // One Vitest run for repository-wide rules, including LF even with core.autocrlf=true.
     step('Signal ABI, changeset rules, repository rules, line endings, no tracker ids', vitest, [
       'run',
       'tools/signal-schema.test.ts',
       'tools/check-changeset.test.ts',
       'tools/check-repo-rules.test.ts',
+      'tools/host-coupling.test.ts',
       'tools/line-endings.test.ts',
       'tools/check-no-ticket-ids.test.ts',
     ]),
@@ -808,7 +799,7 @@ const stageKeys = (ids) => {
   const files = worktreeFiles(repo);
   return new Map(
     ids
-      .filter((id) => !STAGE[id].prereq && process.env.BAKE_CHECK_FAIL_STAGE !== id)
+      .filter((id) => !STAGE[id].prereq && !STAGE[id].reportOnly && process.env.BAKE_CHECK_FAIL_STAGE !== id)
       .map((id) => [id, stageKey({ id, steps: STEPS[id](), inputs: files, toolchain, repo })]),
   );
 };
@@ -937,7 +928,12 @@ async function runStage(id, state) {
         }
       } else {
         write(`$ ${s.cmd} ${s.args.join(' ')}\n`);
-        code = (await spawnLogged(s, log, false, STAGE_ENV[id], own)).code;
+        const result = await spawnLogged(s, log, STAGE[id].reportOnly, STAGE_ENV[id], own);
+        code = result.code;
+        if (STAGE[id].reportOnly && result.out) {
+          write(result.out);
+          console.log(result.out.trimEnd());
+        }
       }
       write(`◂ ${code === 0 ? 'ok' : `FAILED (exit ${code})`} ${secs(Date.now() - st)}  ${s.label}\n`);
       if (code !== 0) {
@@ -951,6 +947,10 @@ async function runStage(id, state) {
   }
   if (timer) clearTimeout(timer);
   await new Promise((r) => log.end(r));
+  if (STAGE[id].reportOnly && status !== 'ok' && !state.stopping) {
+    console.warn(`${id} report unavailable (${status}), see ${file}`);
+    status = 'ok';
+  }
   return { id, status, ms: Date.now() - started, start: started - t0, log: file };
 }
 

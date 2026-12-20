@@ -41,6 +41,18 @@ test('the rules stage needs nothing and starts first, so another stage failing c
   assert.ok(plan(['docs/content/docs/index.mdx'], { quick: true }).run.includes('rules'));
 });
 
+test('host coupling reports on native and JS changes even in quick checks, with no build prerequisites', () => {
+  const stage = STAGES.find((s) => s.id === 'host-coupling');
+  assert.ok(stage.reportOnly && !stage.needs && !stage.cargo);
+  for (const path of [
+    'native/rust/crates/bake-css/src/lib.rs',
+    'native/uikit/Sources/App.swift',
+    'packages/core/src/style.js',
+  ]) {
+    assert.ok(ran([path], { quick: true }).includes('host-coupling'), path);
+  }
+});
+
 test('JS only: no Rust tests and no Apple host tests; JS and signal-engine checks stay', () => {
   const p = plan(['packages/core/src/build.ts', 'examples/app/src/App.tsrx', 'tests/fail-closed/apps/x/src/App.tsrx']);
   assert.ok(!p.run.includes('rust'));
@@ -65,11 +77,11 @@ test('JS only: no Rust tests and no Apple host tests; JS and signal-engine check
 
 test('Android host and JNI changes select JVM tests. Windows-only changes skip them', () => {
   const p = plan(['native/android/bakenative/src/main/kotlin/com/bakenative/BakeNativeRootView.kt']);
-  assert.deepEqual(p.run, ['js-build', 'rules', 'brownfield', 'names', 'kotlin-api', 'android-host']);
+  assert.deepEqual(p.run, ['js-build', 'rules', 'host-coupling', 'brownfield', 'names', 'kotlin-api', 'android-host']);
   assert.ok(ran(['native/android/bakenative/src/test/kotlin/com/bakenative/BakeUnitTest.kt']).includes('android-host'));
   assert.ok(!ran(['native/rust/crates/bake-text-windows/src/lib.rs']).includes('android-host'));
   const q = plan(['native/rust/crates/bake-host-android/src/lib.rs']);
-  assert.deepEqual(q.run, ['js-build', 'rules', 'names', 'android-host', 'rust', 'licenses']);
+  assert.deepEqual(q.run, ['js-build', 'rules', 'host-coupling', 'names', 'android-host', 'rust', 'licenses']);
 });
 
 test('third-party notices: shipped crates, packages and the notices tool run the license check', () => {
@@ -121,6 +133,7 @@ test('Android / Windows e2e tests: the e2e helpers and kotlin-api, no Apple stag
   assert.deepEqual(ran(['tests/e2e/parity5/android.e2e.ts']), [
     'js-build',
     'rules',
+    'host-coupling',
     'brownfield',
     'names',
     'kotlin-api',
@@ -149,7 +162,10 @@ test('Rust core: signal-engine, rust, apple-host, apple-text, licenses, web-virt
     assert.deepEqual(
       ran([`native/rust/crates/${crate}/src/lib.rs`]),
       all.filter(
-        (s) => !['native-tools', 'deps', 'brownfield', 'swift-api', 'kotlin-api', 'docs', 'e2e-helpers', 'react'].includes(s),
+        (s) =>
+          !['native-tools', 'deps', 'brownfield', 'swift-api', 'kotlin-api', 'docs', 'e2e-helpers', 'react'].includes(
+            s,
+          ),
       ),
     );
   }

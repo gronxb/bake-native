@@ -1,0 +1,2935 @@
+{
+  "budget_rule": "<= origin/main and <= ae6821fde for every follow-up PR; 0-hop paths stay 0-hop",
+  "revisions": {
+    "origin_main": "f01f2bc65356bbe14bdc997ad2015a03eea2702e",
+    "branch": "ae6821fde4e03d811e43bcfe83146f6d8899024b"
+  },
+  "method": {
+    "kind": "Read-only inspection. Each row counts the named synchronous scenario on an already mounted clean node with changed values, stable viewport, no motion, no other pending work and warmed caches unless specified.",
+    "unit": "One directional application call across JS/JSI, C++/Rust, Swift/C++, Rust/Swift or JNI. Returns, ordinary Rust calls, Rust-to-Rust extern C callbacks, JVM service operations such as GetStringUTFChars/NewStringUTF, and allocation internals are excluded. Count JSI function invocation once. 0-hop denotes no thread handoff or intermediate reconciliation on the eligible direct path, not zero language boundaries.",
+    "scope": "Stop at host apply or JS dispatch entry. Exclude optional post-commit notification, later drawing, listener work, OS callbacks and follow-on events. Repeated counts depend on the actual event and changed node set. Counters cover explicit payload serialization and string conversions only. Register moves, typed field assignments and implementation-dependent copies inside runtimes are not wire copies.",
+    "unknown": "null means no exact end-to-end heap-byte count supported by the pinned sources. Scoped tests are assertions, not fresh measurements. Unknown budgets require like-for-like instrumentation before sign-off.",
+    "layout": "true means the named operation includes a solve. A measurement request inside a solve does not start another solve. Alternate paths are stated separately.",
+    "comparison": "Gate identical scenarios and endpoints. Baselines can already differ. A newly batched envelope may introduce copies while reducing JNI calls. Do not infer a passing budget from this inventory."
+  },
+  "paths": {
+    "viewref_transform_opacity": {
+      "ios": {
+        "origin_main": {
+          "scenario": "One eligible non-translation transform on a visible static leaf. Opacity counted independently below.",
+          "boundary_crossings_per_update": 3,
+          "crossings": [
+            "JS → C++ JSI transform",
+            "C++ → Rust bake_node_set_transform_direct_fast",
+            "Rust → Swift set_transform"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:63",
+            "native/jsi/bake_jsi_dom.cpp:134",
+            "native/rust/crates/bake-core/src/ffi.rs:589",
+            "native/rust/crates/bake-core/src/ffi.rs:605",
+            "native/rust/crates/bake-core/src/doc/properties.rs:139",
+            "native/rust/crates/bake-core/src/doc/properties.rs:172",
+            "native/rust/crates/bake-core/src/doc/properties.rs:193",
+            "native/uikit/Sources/BakeUIKitHostCallbacks.swift:166"
+          ],
+          "host_delivery": "Synchronous Swift callback",
+          "opacity": {
+            "scenario": "Setter only. Marks visual dirty, no immediate host call.",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "JS → C++ JSI opacity",
+              "C++ → Rust bake_node_set_opacity_direct"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:63",
+              "native/jsi/bake_jsi_dom.cpp:134",
+              "native/rust/crates/bake-core/src/ffi.rs:589",
+              "native/rust/crates/bake-core/src/ffi.rs:605",
+              "native/rust/crates/bake-core/src/doc/properties.rs:139",
+              "native/rust/crates/bake-core/src/doc/properties.rs:172",
+              "native/rust/crates/bake-core/src/doc/properties.rs:193",
+              "native/uikit/Sources/BakeUIKitHostCallbacks.swift:166"
+            ],
+            "through_explicit_commit": {
+              "scenario": "One changed opacity with a following JS commit, uniform border",
+              "boundary_crossings_per_update": 5,
+              "crossings": [
+                "JS → C++ JSI opacity",
+                "C++ → Rust bake_node_set_opacity_direct",
+                "JS → C++ JSI commit",
+                "C++ → Rust bake_doc_commit_current",
+                "Rust → Swift set_visual"
+              ],
+              "thread_hops": 0,
+              "serializations_or_copies": {
+                "wire_buffers": 0,
+                "string_conversions": 0,
+                "payload_bytes_copied": 0
+              },
+              "steady_state_allocations_bytes": null,
+              "layout_triggered": false,
+              "source_citations": [
+                "native/jsi/bake_jsi_dom.cpp:63",
+                "native/jsi/bake_jsi_dom.cpp:134",
+                "native/rust/crates/bake-core/src/ffi.rs:589",
+                "native/rust/crates/bake-core/src/ffi.rs:605",
+                "native/rust/crates/bake-core/src/doc/properties.rs:139",
+                "native/rust/crates/bake-core/src/doc/properties.rs:172",
+                "native/rust/crates/bake-core/src/doc/properties.rs:193",
+                "native/jsi/bake_jsi_dom.cpp:395",
+                "native/rust/crates/bake-core/src/ffi.rs:214",
+                "native/rust/crates/bake-core/src/doc/commit.rs:7",
+                "native/rust/crates/bake-core/src/doc/host_apply.rs:396",
+                "native/uikit/Sources/BakeUIKitHostCallbacks.swift:153"
+              ]
+            }
+          }
+        },
+        "branch": {
+          "scenario": "One eligible non-translation transform on a visible static leaf. Opacity counted independently below.",
+          "boundary_crossings_per_update": 3,
+          "crossings": [
+            "JS → C++ JSI transform",
+            "C++ → Rust JsiDocOps.transform_direct",
+            "Rust → Swift set_transform_direct"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:92",
+            "native/jsi/bake_jsi_dom.cpp:112",
+            "native/jsi/bake_jsi_dom.cpp:133",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:282",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:287",
+            "native/rust/crates/bake-core/src/doc/properties.rs:228",
+            "native/rust/crates/bake-core/src/doc/properties.rs:295",
+            "native/rust/crates/bake-core/src/doc/properties.rs:299",
+            "native/rust/crates/bake-core/src/doc/properties.rs:331",
+            "native/rust/crates/bake-core/src/doc/properties.rs:337",
+            "native/rust/crates/bake-core/tests/native_host_oracles.rs:221",
+            "native/rust/crates/bake-core/tests/native_host_oracles.rs:528",
+            "native/rust/crates/bake-host/src/c_vtable.rs:270",
+            "native/rust/crates/bake-host/src/c_vtable.rs:277",
+            "native/uikit/Sources/BakeNativeUIKitHost.swift:130",
+            "native/uikit/Sources/BakeNativeUIKitHost.swift:136"
+          ],
+          "host_delivery": "Synchronous Swift callback",
+          "opacity": {
+            "scenario": "One eligible changed opacity inside (0,1). Hidden, SVG and stacking-sensitive cases can defer.",
+            "boundary_crossings_per_update": 3,
+            "crossings": [
+              "JS → C++ JSI opacity",
+              "C++ → Rust JsiDocOps.opacity_direct",
+              "Rust → Swift set_opacity_direct"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:92",
+              "native/jsi/bake_jsi_dom.cpp:112",
+              "native/jsi/bake_jsi_dom.cpp:133",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:282",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:287",
+              "native/rust/crates/bake-core/src/doc/properties.rs:228",
+              "native/rust/crates/bake-core/src/doc/properties.rs:295",
+              "native/rust/crates/bake-core/src/doc/properties.rs:299",
+              "native/rust/crates/bake-core/src/doc/properties.rs:331",
+              "native/rust/crates/bake-core/src/doc/properties.rs:337",
+              "native/rust/crates/bake-core/tests/native_host_oracles.rs:221",
+              "native/rust/crates/bake-core/tests/native_host_oracles.rs:528",
+              "native/rust/crates/bake-host/src/c_vtable.rs:270",
+              "native/rust/crates/bake-host/src/c_vtable.rs:277",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:130",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:136"
+            ]
+          }
+        }
+      },
+      "android": {
+        "origin_main": {
+          "scenario": "One eligible non-translation transform on a visible static leaf. Opacity counted independently below.",
+          "boundary_crossings_per_update": 3,
+          "crossings": [
+            "JS → C++ JSI transform",
+            "C++ → Rust bake_node_set_transform_direct_fast",
+            "Rust → Kotlin JNI setTransformMatrix"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:63",
+            "native/jsi/bake_jsi_dom.cpp:134",
+            "native/rust/crates/bake-core/src/ffi.rs:589",
+            "native/rust/crates/bake-core/src/ffi.rs:605",
+            "native/rust/crates/bake-core/src/doc/properties.rs:139",
+            "native/rust/crates/bake-core/src/doc/properties.rs:172",
+            "native/rust/crates/bake-core/src/doc/properties.rs:193",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:372",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:381",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:396"
+          ],
+          "host_delivery": "Non-translation matrix. Eligible pure translations may be queued instead.",
+          "opacity": {
+            "scenario": "Setter only. Marks visual dirty, no immediate host call.",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "JS → C++ JSI opacity",
+              "C++ → Rust bake_node_set_opacity_direct"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:63",
+              "native/jsi/bake_jsi_dom.cpp:134",
+              "native/rust/crates/bake-core/src/ffi.rs:589",
+              "native/rust/crates/bake-core/src/ffi.rs:605",
+              "native/rust/crates/bake-core/src/doc/properties.rs:139",
+              "native/rust/crates/bake-core/src/doc/properties.rs:172",
+              "native/rust/crates/bake-core/src/doc/properties.rs:193",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:372",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:381",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:396"
+            ],
+            "through_explicit_commit": {
+              "scenario": "One changed opacity with a following JS commit, uniform border",
+              "boundary_crossings_per_update": 7,
+              "crossings": [
+                "JS → C++ JSI opacity",
+                "C++ → Rust bake_node_set_opacity_direct",
+                "JS → C++ JSI commit",
+                "C++ → Rust bake_doc_commit_current",
+                "Rust → Kotlin JNI setVisual",
+                "Rust → Kotlin JNI applyShadow",
+                "Rust → Kotlin JNI applyGradient"
+              ],
+              "thread_hops": 0,
+              "serializations_or_copies": {
+                "wire_buffers": 0,
+                "string_conversions": 0,
+                "payload_bytes_copied": 0
+              },
+              "steady_state_allocations_bytes": null,
+              "layout_triggered": false,
+              "source_citations": [
+                "native/jsi/bake_jsi_dom.cpp:63",
+                "native/jsi/bake_jsi_dom.cpp:134",
+                "native/rust/crates/bake-core/src/ffi.rs:589",
+                "native/rust/crates/bake-core/src/ffi.rs:605",
+                "native/rust/crates/bake-core/src/doc/properties.rs:139",
+                "native/rust/crates/bake-core/src/doc/properties.rs:172",
+                "native/rust/crates/bake-core/src/doc/properties.rs:193",
+                "native/jsi/bake_jsi_dom.cpp:395",
+                "native/rust/crates/bake-core/src/ffi.rs:214",
+                "native/rust/crates/bake-core/src/doc/commit.rs:7",
+                "native/rust/crates/bake-core/src/doc/host_apply.rs:396",
+                "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:248",
+                "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:268",
+                "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:285",
+                "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:299",
+                "native/rust/crates/bake-host-android/src/host_jni/methods.rs:99"
+              ]
+            }
+          }
+        },
+        "branch": {
+          "scenario": "One eligible non-translation transform on a visible static leaf. Opacity counted independently below.",
+          "boundary_crossings_per_update": 3,
+          "crossings": [
+            "JS → C++ JSI transform",
+            "C++ → Rust JsiDocOps.transform_direct",
+            "Rust → Kotlin JNI setTransformDirect"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:92",
+            "native/jsi/bake_jsi_dom.cpp:112",
+            "native/jsi/bake_jsi_dom.cpp:133",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:282",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:287",
+            "native/rust/crates/bake-core/src/doc/properties.rs:228",
+            "native/rust/crates/bake-core/src/doc/properties.rs:295",
+            "native/rust/crates/bake-core/src/doc/properties.rs:299",
+            "native/rust/crates/bake-core/src/doc/properties.rs:331",
+            "native/rust/crates/bake-core/src/doc/properties.rs:337",
+            "native/rust/crates/bake-core/tests/native_host_oracles.rs:221",
+            "native/rust/crates/bake-core/tests/native_host_oracles.rs:528",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:202",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:209",
+            "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:93",
+            "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:94",
+            "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:242",
+            "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:263",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:148",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:152",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/batch/AndroidBatchRegistry.kt:206",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/batch/AndroidBatchRegistry.kt:210"
+          ],
+          "host_delivery": "Direct method bypasses batch. Conflicting pending writes add one applyCommitBatch. Kotlin constructs DecodedTransform2D.",
+          "opacity": {
+            "scenario": "One eligible changed opacity inside (0,1). Hidden, SVG and stacking-sensitive cases can defer.",
+            "boundary_crossings_per_update": 3,
+            "crossings": [
+              "JS → C++ JSI opacity",
+              "C++ → Rust JsiDocOps.opacity_direct",
+              "Rust → Kotlin JNI setOpacityDirect"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:92",
+              "native/jsi/bake_jsi_dom.cpp:112",
+              "native/jsi/bake_jsi_dom.cpp:133",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:282",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:287",
+              "native/rust/crates/bake-core/src/doc/properties.rs:228",
+              "native/rust/crates/bake-core/src/doc/properties.rs:295",
+              "native/rust/crates/bake-core/src/doc/properties.rs:299",
+              "native/rust/crates/bake-core/src/doc/properties.rs:331",
+              "native/rust/crates/bake-core/src/doc/properties.rs:337",
+              "native/rust/crates/bake-core/tests/native_host_oracles.rs:221",
+              "native/rust/crates/bake-core/tests/native_host_oracles.rs:528",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:202",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:209",
+              "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:93",
+              "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:94",
+              "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:242",
+              "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:263",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:148",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:152",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/batch/AndroidBatchRegistry.kt:206",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/batch/AndroidBatchRegistry.kt:210"
+            ]
+          }
+        }
+      },
+      "gpui": {
+        "origin_main": {
+          "scenario": "One eligible non-translation transform on a visible static leaf. Opacity counted independently below.",
+          "boundary_crossings_per_update": 2,
+          "crossings": [
+            "JS → C++ JSI transform",
+            "C++ → Rust bake_node_set_transform_direct_fast"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:63",
+            "native/jsi/bake_jsi_dom.cpp:134",
+            "native/rust/crates/bake-core/src/ffi.rs:589",
+            "native/rust/crates/bake-core/src/ffi.rs:605",
+            "native/rust/crates/bake-core/src/doc/properties.rs:139",
+            "native/rust/crates/bake-core/src/doc/properties.rs:172",
+            "native/rust/crates/bake-core/src/doc/properties.rs:193",
+            "native/rust/crates/bake-host-gpui/src/host/runtime.rs:93",
+            "native/rust/crates/bake-host-gpui/src/scene/builder.rs:599"
+          ],
+          "host_delivery": "No transform setter installed. Scene reads document state.",
+          "opacity": {
+            "scenario": "Setter only. Marks visual dirty, no immediate host call.",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "JS → C++ JSI opacity",
+              "C++ → Rust bake_node_set_opacity_direct"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:63",
+              "native/jsi/bake_jsi_dom.cpp:134",
+              "native/rust/crates/bake-core/src/ffi.rs:589",
+              "native/rust/crates/bake-core/src/ffi.rs:605",
+              "native/rust/crates/bake-core/src/doc/properties.rs:139",
+              "native/rust/crates/bake-core/src/doc/properties.rs:172",
+              "native/rust/crates/bake-core/src/doc/properties.rs:193",
+              "native/rust/crates/bake-host-gpui/src/host/runtime.rs:93",
+              "native/rust/crates/bake-host-gpui/src/scene/builder.rs:599"
+            ],
+            "through_explicit_commit": {
+              "scenario": "One changed opacity with a following JS commit, uniform border",
+              "boundary_crossings_per_update": 4,
+              "crossings": [
+                "JS → C++ JSI opacity",
+                "C++ → Rust bake_node_set_opacity_direct",
+                "JS → C++ JSI commit",
+                "C++ → Rust bake_doc_commit_current"
+              ],
+              "thread_hops": 0,
+              "serializations_or_copies": {
+                "wire_buffers": 0,
+                "string_conversions": 0,
+                "payload_bytes_copied": 0
+              },
+              "steady_state_allocations_bytes": null,
+              "layout_triggered": false,
+              "source_citations": [
+                "native/jsi/bake_jsi_dom.cpp:63",
+                "native/jsi/bake_jsi_dom.cpp:134",
+                "native/rust/crates/bake-core/src/ffi.rs:589",
+                "native/rust/crates/bake-core/src/ffi.rs:605",
+                "native/rust/crates/bake-core/src/doc/properties.rs:139",
+                "native/rust/crates/bake-core/src/doc/properties.rs:172",
+                "native/rust/crates/bake-core/src/doc/properties.rs:193",
+                "native/jsi/bake_jsi_dom.cpp:395",
+                "native/rust/crates/bake-core/src/ffi.rs:214",
+                "native/rust/crates/bake-core/src/doc/commit.rs:7",
+                "native/rust/crates/bake-core/src/doc/host_apply.rs:396",
+                "native/rust/crates/bake-host-gpui/src/host/runtime.rs:93",
+                "native/rust/crates/bake-host-gpui/src/scene/builder.rs:599"
+              ]
+            }
+          }
+        },
+        "branch": {
+          "scenario": "One eligible non-translation transform on a visible static leaf. Opacity counted independently below.",
+          "boundary_crossings_per_update": 2,
+          "crossings": [
+            "JS → C++ JSI transform",
+            "C++ → Rust JsiDocOps.transform_direct"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:92",
+            "native/jsi/bake_jsi_dom.cpp:112",
+            "native/jsi/bake_jsi_dom.cpp:133",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:282",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:287",
+            "native/rust/crates/bake-core/src/doc/properties.rs:228",
+            "native/rust/crates/bake-core/src/doc/properties.rs:295",
+            "native/rust/crates/bake-core/src/doc/properties.rs:299",
+            "native/rust/crates/bake-core/src/doc/properties.rs:331",
+            "native/rust/crates/bake-core/src/doc/properties.rs:337",
+            "native/rust/crates/bake-core/tests/native_host_oracles.rs:221",
+            "native/rust/crates/bake-core/tests/native_host_oracles.rs:528",
+            "native/rust/crates/bake-host-gpui/src/native_host.rs:346",
+            "native/rust/crates/bake-host-gpui/src/native_host.rs:355",
+            "native/rust/crates/bake-host-gpui/tests/native_host_contract/perf.rs:82",
+            "native/rust/crates/bake-host-gpui/tests/native_host_contract/perf.rs:97",
+            "native/rust/crates/bake-host-gpui/tests/native_host_contract/perf.rs:101"
+          ],
+          "host_delivery": "Typed retained slot mutation",
+          "allocation_evidence": {
+            "scope": "Retained host mutation plus build_scene in warmed test including dirty leaf, excluding JSI",
+            "heap_allocations": 0,
+            "bytes": 0
+          },
+          "opacity": {
+            "scenario": "One eligible changed opacity inside (0,1). Hidden, SVG and stacking-sensitive cases can defer.",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "JS → C++ JSI opacity",
+              "C++ → Rust JsiDocOps.opacity_direct"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:92",
+              "native/jsi/bake_jsi_dom.cpp:112",
+              "native/jsi/bake_jsi_dom.cpp:133",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:282",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:287",
+              "native/rust/crates/bake-core/src/doc/properties.rs:228",
+              "native/rust/crates/bake-core/src/doc/properties.rs:295",
+              "native/rust/crates/bake-core/src/doc/properties.rs:299",
+              "native/rust/crates/bake-core/src/doc/properties.rs:331",
+              "native/rust/crates/bake-core/src/doc/properties.rs:337",
+              "native/rust/crates/bake-core/tests/native_host_oracles.rs:221",
+              "native/rust/crates/bake-core/tests/native_host_oracles.rs:528",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:346",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:355",
+              "native/rust/crates/bake-host-gpui/tests/native_host_contract/perf.rs:82",
+              "native/rust/crates/bake-host-gpui/tests/native_host_contract/perf.rs:97",
+              "native/rust/crates/bake-host-gpui/tests/native_host_contract/perf.rs:101"
+            ]
+          }
+        }
+      }
+    },
+    "prop_commit": {
+      "ios": {
+        "origin_main": {
+          "scenario": "One changed numeric borderRadius on a plain leaf plus JS commit, one visual, uniform border, unchanged geometry and extras",
+          "boundary_crossings_per_update": 5,
+          "crossings": [
+            "JS → C++ JSI style",
+            "C++ → Rust bake_node_set_style",
+            "JS → C++ JSI commit",
+            "C++ → Rust bake_doc_commit_current",
+            "Rust → Swift set_visual"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:34",
+            "native/rust/crates/bake-core/src/ffi.rs:554",
+            "native/rust/crates/bake-core/src/doc/properties.rs:15",
+            "native/rust/crates/bake-core/src/doc/properties.rs:74",
+            "native/rust/crates/bake-core/src/doc/properties.rs:103",
+            "native/jsi/bake_jsi_dom.cpp:395",
+            "native/rust/crates/bake-core/src/ffi.rs:214",
+            "native/rust/crates/bake-core/src/doc/commit.rs:7",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:396",
+            "native/uikit/Sources/BakeUIKitHostCallbacks.swift:153",
+            "native/uikit/Sources/BakeUIKitHost.swift:729",
+            "native/jsi/bake_jsi_c.cpp:66",
+            "native/rust/crates/bake-core/src/style_keys.rs:340",
+            "native/rust/crates/bake-core/src/style_keys.rs:366"
+          ],
+          "after_apply": "If on_commit is invoked add one C++ → Swift notification. Optional CSS extras and any additional callbacks are outside this one-payload unit.",
+          "background_fast_path": {
+            "scenario": "Changed live point background before caller commit. Android batch delivery includes explicit commit where needed.",
+            "boundary_crossings_per_update": 3,
+            "crossings": [
+              "JS → C++ JSI style",
+              "C++ → Rust bake_node_set_style",
+              "Rust → Swift set_visual"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:34",
+              "native/rust/crates/bake-core/src/ffi.rs:554",
+              "native/rust/crates/bake-core/src/doc/properties.rs:15",
+              "native/rust/crates/bake-core/src/doc/properties.rs:74",
+              "native/rust/crates/bake-core/src/doc/properties.rs:103",
+              "native/jsi/bake_jsi_dom.cpp:395",
+              "native/rust/crates/bake-core/src/ffi.rs:214",
+              "native/rust/crates/bake-core/src/doc/commit.rs:7",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:396",
+              "native/uikit/Sources/BakeUIKitHostCallbacks.swift:153"
+            ]
+          },
+          "fixed_box_text": {
+            "scenario": "One changed plain N-byte text, one run, default family, no text transformation, no label ancestor. Counts to setter return except queued Android, where explicit JS commit is included.",
+            "boundary_crossings_per_update": 3,
+            "crossings": [
+              "JS → C++ JSI text",
+              "C++ → Rust bake_node_set_text",
+              "Rust → Swift set_text"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "js_utf8_materializations": 1,
+              "node_owned_text_copies": 1,
+              "host": "One Swift text decode for plain run"
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:149",
+              "native/rust/crates/bake-core/src/ffi.rs:613",
+              "native/rust/crates/bake-core/src/doc/properties.rs:205",
+              "native/rust/crates/bake-core/src/doc/properties.rs:208",
+              "native/rust/crates/bake-core/src/doc/properties.rs:253",
+              "native/rust/crates/bake-core/src/doc/properties.rs:261",
+              "native/uikit/Sources/BakeUIKitHostCallbacks.swift:214"
+            ]
+          }
+        },
+        "branch": {
+          "scenario": "One changed numeric borderRadius on a plain leaf plus JS commit, one visual, uniform border, unchanged geometry and extras",
+          "boundary_crossings_per_update": 5,
+          "crossings": [
+            "JS → C++ JSI style",
+            "C++ → Rust bake_jsi_core_set_style",
+            "JS → C++ JSI commit",
+            "C++ → Rust JsiDocOps.commit_current",
+            "Rust → Swift set_visual"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:58",
+            "native/jsi/bake_jsi_dom.cpp:66",
+            "native/jsi/bake_jsi_dom.cpp:67",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:247",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:532",
+            "native/rust/crates/bake-core/src/doc/properties.rs:73",
+            "native/rust/crates/bake-core/src/doc/properties.rs:119",
+            "native/rust/crates/bake-core/src/doc/properties.rs:161",
+            "native/rust/crates/bake-core/src/doc/properties.rs:181",
+            "native/rust/crates/bake-core/src/doc/restyle.rs:62",
+            "native/rust/crates/bake-core/src/style_keys.rs:112",
+            "native/jsi/bake_jsi_dom.cpp:296",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:211",
+            "native/rust/crates/bake-core/src/doc/commit.rs:70",
+            "native/rust/crates/bake-core/src/doc/commit.rs:79",
+            "native/rust/crates/bake-core/src/doc/commit.rs:128",
+            "native/rust/crates/bake-core/src/doc/commit.rs:139",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:292",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:300",
+            "native/rust/crates/bake-host/src/c_vtable.rs:210",
+            "native/uikit/Sources/BakeNativeUIKitHost.swift:111",
+            "native/uikit/Sources/BakeNativeUIKitHost.swift:122",
+            "native/uikit/Sources/BakeUIKitHost.swift:357",
+            "native/jsi/bake_jsi_c.cpp:81",
+            "native/rust/crates/bake-core/src/style_keys.rs:340",
+            "native/rust/crates/bake-core/src/style_keys.rs:366",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:262",
+            "native/uikit/Sources/Host/BakeHostPayloads.swift:24"
+          ],
+          "after_apply": "If on_commit is invoked add one C++ → Swift notification. Optional CSS extras and any additional callbacks are outside this one-payload unit.",
+          "background_fast_path": {
+            "scenario": "Changed live point background before caller commit. Android batch delivery includes explicit commit where needed.",
+            "boundary_crossings_per_update": 4,
+            "crossings": [
+              "JS → C++ JSI style",
+              "C++ → Rust bake_jsi_core_set_style",
+              "C++ → Rust JsiDocOps.publish_background",
+              "Rust → Swift set_visual"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:58",
+              "native/jsi/bake_jsi_dom.cpp:66",
+              "native/jsi/bake_jsi_dom.cpp:67",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:247",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:532",
+              "native/rust/crates/bake-core/src/doc/properties.rs:73",
+              "native/rust/crates/bake-core/src/doc/properties.rs:119",
+              "native/rust/crates/bake-core/src/doc/properties.rs:161",
+              "native/rust/crates/bake-core/src/doc/properties.rs:181",
+              "native/rust/crates/bake-core/src/doc/restyle.rs:62",
+              "native/rust/crates/bake-core/src/style_keys.rs:112",
+              "native/jsi/bake_jsi_dom.cpp:296",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:211",
+              "native/rust/crates/bake-core/src/doc/commit.rs:70",
+              "native/rust/crates/bake-core/src/doc/commit.rs:79",
+              "native/rust/crates/bake-core/src/doc/commit.rs:128",
+              "native/rust/crates/bake-core/src/doc/commit.rs:139",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:292",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:300",
+              "native/rust/crates/bake-host/src/c_vtable.rs:210",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:111",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:122"
+            ]
+          },
+          "fixed_box_text": {
+            "scenario": "One changed plain N-byte text, one run, default family, no text transformation, no label ancestor. Counts to setter return except queued Android, where explicit JS commit is included.",
+            "boundary_crossings_per_update": 3,
+            "crossings": [
+              "JS → C++ JSI text",
+              "C++ → Rust JsiDocOps.set_string",
+              "Rust → Swift set_text"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "js_utf8_materializations": 1,
+              "node_owned_text_copies": 1,
+              "host": "One Swift text decode for plain run"
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:142",
+              "native/jsi/bake_jsi_dom.cpp:143",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:302",
+              "native/rust/crates/bake-core/src/doc/properties.rs:347",
+              "native/rust/crates/bake-core/src/doc/properties.rs:395",
+              "native/rust/crates/bake-core/src/doc/properties.rs:423",
+              "native/rust/crates/bake-core/src/doc/properties.rs:439",
+              "native/rust/crates/bake-core/src/doc/text_breaks.rs:33",
+              "native/rust/crates/bake-core/tests/native_host_oracles.rs:234",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:149",
+              "native/uikit/Sources/Host/BakeHostText.swift:66"
+            ]
+          },
+          "typed_conversion": "One field-wise visual conversion in Swift. No serialized buffer."
+        }
+      },
+      "android": {
+        "origin_main": {
+          "scenario": "One changed numeric borderRadius on a plain leaf plus JS commit, one visual, uniform border, unchanged geometry and extras",
+          "boundary_crossings_per_update": 7,
+          "crossings": [
+            "JS → C++ JSI style",
+            "C++ → Rust bake_node_set_style",
+            "JS → C++ JSI commit",
+            "C++ → Rust bake_doc_commit_current",
+            "Rust → Kotlin JNI setVisual",
+            "Rust → Kotlin JNI applyShadow",
+            "Rust → Kotlin JNI applyGradient"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:34",
+            "native/rust/crates/bake-core/src/ffi.rs:554",
+            "native/rust/crates/bake-core/src/doc/properties.rs:15",
+            "native/rust/crates/bake-core/src/doc/properties.rs:74",
+            "native/rust/crates/bake-core/src/doc/properties.rs:103",
+            "native/jsi/bake_jsi_dom.cpp:395",
+            "native/rust/crates/bake-core/src/ffi.rs:214",
+            "native/rust/crates/bake-core/src/doc/commit.rs:7",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:396",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:248",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:268",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:285",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:299",
+            "native/rust/crates/bake-host-android/src/host_jni/methods.rs:99",
+            "native/rust/crates/bake-host-android/src/host_jni/jsi_bridge.rs:32",
+            "native/rust/crates/bake-host-android/src/host_jni/jsi_bridge.rs:237",
+            "native/rust/crates/bake-host-android/src/css_extras.rs:131",
+            "native/jsi/bake_jsi_c.cpp:66",
+            "native/rust/crates/bake-core/src/style_keys.rs:340",
+            "native/rust/crates/bake-core/src/style_keys.rs:366",
+            "native/rust/crates/bake-host-android/src/host_jni/jsi_bridge.rs:242",
+            "native/rust/crates/bake-host-android/src/host_jni/methods.rs:235"
+          ],
+          "after_apply": "If on_commit is invoked add one C++ → Rust Android notification. Optional CSS extras and any additional callbacks are outside this one-payload unit. Main also invokes Rust → Kotlin JNI onCommit from the notification (+1 on the successful path). A nonuniform border adds applyBorderWidths (+1) during apply.",
+          "background_fast_path": {
+            "scenario": "Changed live point background before caller commit. Android batch delivery includes explicit commit where needed.",
+            "boundary_crossings_per_update": 5,
+            "crossings": [
+              "JS → C++ JSI style",
+              "C++ → Rust bake_node_set_style",
+              "Rust → Kotlin JNI setVisual",
+              "Rust → Kotlin JNI applyShadow",
+              "Rust → Kotlin JNI applyGradient"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:34",
+              "native/rust/crates/bake-core/src/ffi.rs:554",
+              "native/rust/crates/bake-core/src/doc/properties.rs:15",
+              "native/rust/crates/bake-core/src/doc/properties.rs:74",
+              "native/rust/crates/bake-core/src/doc/properties.rs:103",
+              "native/jsi/bake_jsi_dom.cpp:395",
+              "native/rust/crates/bake-core/src/ffi.rs:214",
+              "native/rust/crates/bake-core/src/doc/commit.rs:7",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:396",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:248",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:268",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:285",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:299",
+              "native/rust/crates/bake-host-android/src/host_jni/methods.rs:99"
+            ]
+          },
+          "fixed_box_text": {
+            "scenario": "One changed plain N-byte text, one run, default family, no text transformation, no label ancestor. Counts to setter return except queued Android, where explicit JS commit is included.",
+            "boundary_crossings_per_update": 3,
+            "crossings": [
+              "JS → C++ JSI text",
+              "C++ → Rust bake_node_set_text",
+              "Rust → Kotlin JNI setText"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "js_utf8_materializations": 1,
+              "node_owned_text_copies": 1,
+              "host": "One JNI new_string"
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:149",
+              "native/rust/crates/bake-core/src/ffi.rs:613",
+              "native/rust/crates/bake-core/src/doc/properties.rs:205",
+              "native/rust/crates/bake-core/src/doc/properties.rs:208",
+              "native/rust/crates/bake-core/src/doc/properties.rs:253",
+              "native/rust/crates/bake-core/src/doc/properties.rs:261",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks_content.rs:34",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks_content.rs:38"
+            ]
+          }
+        },
+        "branch": {
+          "scenario": "One changed numeric borderRadius on a plain leaf plus JS commit, one visual, uniform border, unchanged geometry and extras",
+          "boundary_crossings_per_update": 5,
+          "crossings": [
+            "JS → C++ JSI style",
+            "C++ → Rust bake_jsi_core_set_style",
+            "JS → C++ JSI commit",
+            "C++ → Rust JsiDocOps.commit_current",
+            "Rust → Kotlin JNI applyCommitBatch"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 1,
+            "ops": 1,
+            "ints": 19,
+            "floats": 22,
+            "string_ids": 0,
+            "pack_passes": 1,
+            "payload_bytes_copied": 165,
+            "envelope_bytes": 168,
+            "padding_bytes_not_copied": 3,
+            "extra_buffer_copy_to_java": 0,
+            "word_copies": 41,
+            "opcode_slice_copies": 1
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:58",
+            "native/jsi/bake_jsi_dom.cpp:66",
+            "native/jsi/bake_jsi_dom.cpp:67",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:247",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:532",
+            "native/rust/crates/bake-core/src/doc/properties.rs:73",
+            "native/rust/crates/bake-core/src/doc/properties.rs:119",
+            "native/rust/crates/bake-core/src/doc/properties.rs:161",
+            "native/rust/crates/bake-core/src/doc/properties.rs:181",
+            "native/rust/crates/bake-core/src/doc/restyle.rs:62",
+            "native/rust/crates/bake-core/src/style_keys.rs:112",
+            "native/jsi/bake_jsi_dom.cpp:296",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:211",
+            "native/rust/crates/bake-core/src/doc/commit.rs:70",
+            "native/rust/crates/bake-core/src/doc/commit.rs:79",
+            "native/rust/crates/bake-core/src/doc/commit.rs:128",
+            "native/rust/crates/bake-core/src/doc/commit.rs:139",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:292",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:300",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:156",
+            "native/rust/crates/bake-host-android/src/batch/wire.rs:75",
+            "native/rust/crates/bake-host-android/src/batch/wire.rs:106",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:86",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:253",
+            "native/rust/crates/bake-host-android/src/batch/direct.rs:52",
+            "native/rust/crates/bake-host-android/src/batch/direct.rs:73",
+            "native/rust/crates/bake-host-android/src/batch/direct.rs:77",
+            "native/rust/crates/bake-host-android/src/batch/direct.rs:80",
+            "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:90",
+            "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:168",
+            "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:177",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:137",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:141",
+            "native/android/bakenative/src/test/kotlin/com/bakenative/batch/BatchAllocationTest.kt:38",
+            "native/android/bakenative/src/test/kotlin/com/bakenative/batch/BatchAllocationTest.kt:49",
+            "native/rust/crates/bake-host-android/src/host_jni/jsi_bridge.rs:31",
+            "native/rust/crates/bake-host-android/src/host_jni/jsi_bridge.rs:256",
+            "native/rust/crates/bake-host-android/src/css_extras.rs:122",
+            "native/jsi/bake_jsi_c.cpp:81",
+            "native/rust/crates/bake-core/src/style_keys.rs:340",
+            "native/rust/crates/bake-core/src/style_keys.rs:366",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:262",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/batch/AndroidBatchRegistry.kt:218",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/batch/AndroidBatchRegistry.kt:119"
+          ],
+          "after_apply": "If on_commit is invoked add one C++ → Rust Android notification. Optional CSS extras and any additional callbacks are outside this one-payload unit.",
+          "allocation_evidence": {
+            "scope": "HotSpot warmed five-operation decoder fixture, 1000 commits after 10000 warm-ups, excludes JNI strings and real views",
+            "bytes_per_commit": 0
+          },
+          "background_fast_path": {
+            "scenario": "Changed live point background before caller commit. Android batch delivery includes explicit commit where needed.",
+            "boundary_crossings_per_update": 6,
+            "crossings": [
+              "JS → C++ JSI style",
+              "C++ → Rust bake_jsi_core_set_style",
+              "C++ → Rust JsiDocOps.publish_background",
+              "JS → C++ JSI commit",
+              "C++ → Rust JsiDocOps.commit_current",
+              "Rust → Kotlin JNI applyCommitBatch"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 1,
+              "ops": 1,
+              "ints": 19,
+              "floats": 22,
+              "string_ids": 0,
+              "pack_passes": 1,
+              "payload_bytes_copied": 165,
+              "envelope_bytes": 168,
+              "padding_bytes_not_copied": 3,
+              "extra_buffer_copy_to_java": 0,
+              "word_copies": 41,
+              "opcode_slice_copies": 1
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:58",
+              "native/jsi/bake_jsi_dom.cpp:66",
+              "native/jsi/bake_jsi_dom.cpp:67",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:247",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:532",
+              "native/rust/crates/bake-core/src/doc/properties.rs:73",
+              "native/rust/crates/bake-core/src/doc/properties.rs:119",
+              "native/rust/crates/bake-core/src/doc/properties.rs:161",
+              "native/rust/crates/bake-core/src/doc/properties.rs:181",
+              "native/rust/crates/bake-core/src/doc/restyle.rs:62",
+              "native/rust/crates/bake-core/src/style_keys.rs:112",
+              "native/jsi/bake_jsi_dom.cpp:296",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:211",
+              "native/rust/crates/bake-core/src/doc/commit.rs:70",
+              "native/rust/crates/bake-core/src/doc/commit.rs:79",
+              "native/rust/crates/bake-core/src/doc/commit.rs:128",
+              "native/rust/crates/bake-core/src/doc/commit.rs:139",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:292",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:300",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:156",
+              "native/rust/crates/bake-host-android/src/batch/wire.rs:75",
+              "native/rust/crates/bake-host-android/src/batch/wire.rs:106",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:86",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:253",
+              "native/rust/crates/bake-host-android/src/batch/direct.rs:52",
+              "native/rust/crates/bake-host-android/src/batch/direct.rs:73",
+              "native/rust/crates/bake-host-android/src/batch/direct.rs:77",
+              "native/rust/crates/bake-host-android/src/batch/direct.rs:80",
+              "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:90",
+              "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:168",
+              "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:177",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:137",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:141",
+              "native/android/bakenative/src/test/kotlin/com/bakenative/batch/BatchAllocationTest.kt:38",
+              "native/android/bakenative/src/test/kotlin/com/bakenative/batch/BatchAllocationTest.kt:49"
+            ]
+          },
+          "fixed_box_text": {
+            "scenario": "One changed plain N-byte text, one run, default family, no text transformation, no label ancestor. Counts to setter return except queued Android, where explicit JS commit is included.",
+            "boundary_crossings_per_update": 5,
+            "crossings": [
+              "JS → C++ JSI text",
+              "C++ → Rust JsiDocOps.set_string",
+              "JS → C++ JSI commit",
+              "C++ → Rust JsiDocOps.commit_current",
+              "Rust → Kotlin JNI applyCommitBatch"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "js_utf8_materializations": 1,
+              "node_owned_text_copies": 1,
+              "host": "One owned text and one empty family lane, two warm string IDs, zero new jstrings",
+              "buffer": {
+                "wire_buffers": 1,
+                "ops": 1,
+                "ints": 12,
+                "floats": 7,
+                "string_ids": 2,
+                "pack_passes": 1,
+                "payload_bytes_copied": 85,
+                "envelope_bytes": 88,
+                "padding_bytes_not_copied": 3,
+                "extra_buffer_copy_to_java": 0,
+                "word_copies": 21,
+                "opcode_slice_copies": 1
+              }
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:142",
+              "native/jsi/bake_jsi_dom.cpp:143",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:302",
+              "native/rust/crates/bake-core/src/doc/properties.rs:347",
+              "native/rust/crates/bake-core/src/doc/properties.rs:395",
+              "native/rust/crates/bake-core/src/doc/properties.rs:423",
+              "native/rust/crates/bake-core/src/doc/properties.rs:439",
+              "native/rust/crates/bake-core/src/doc/text_breaks.rs:33",
+              "native/rust/crates/bake-core/tests/native_host_oracles.rs:234",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:175",
+              "native/rust/crates/bake-host-android/src/batch/wire.rs:134",
+              "native/rust/crates/bake-host-android/src/batch/wire.rs:155",
+              "native/rust/crates/bake-host-android/src/batch/wire.rs:157",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:86",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:253",
+              "native/rust/crates/bake-host-android/src/batch/direct.rs:52",
+              "native/rust/crates/bake-host-android/src/batch/direct.rs:73",
+              "native/rust/crates/bake-host-android/src/batch/direct.rs:77",
+              "native/rust/crates/bake-host-android/src/batch/direct.rs:80",
+              "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:90",
+              "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:168",
+              "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:177",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:137",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:141",
+              "native/android/bakenative/src/test/kotlin/com/bakenative/batch/BatchAllocationTest.kt:38",
+              "native/android/bakenative/src/test/kotlin/com/bakenative/batch/BatchAllocationTest.kt:49",
+              "native/jsi/bake_jsi_dom.cpp:296",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:211",
+              "native/rust/crates/bake-core/src/doc/commit.rs:70",
+              "native/rust/crates/bake-core/src/doc/commit.rs:79",
+              "native/rust/crates/bake-core/src/doc/commit.rs:128",
+              "native/rust/crates/bake-core/src/doc/commit.rs:139",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:292",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:300",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/batch/AndroidBatchRegistry.kt:252"
+            ]
+          }
+        }
+      },
+      "gpui": {
+        "origin_main": {
+          "scenario": "One changed numeric borderRadius on a plain leaf plus JS commit, one visual, uniform border, unchanged geometry and extras",
+          "boundary_crossings_per_update": 4,
+          "crossings": [
+            "JS → C++ JSI style",
+            "C++ → Rust bake_node_set_style",
+            "JS → C++ JSI commit",
+            "C++ → Rust bake_doc_commit_current"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:34",
+            "native/rust/crates/bake-core/src/ffi.rs:554",
+            "native/rust/crates/bake-core/src/doc/properties.rs:15",
+            "native/rust/crates/bake-core/src/doc/properties.rs:74",
+            "native/rust/crates/bake-core/src/doc/properties.rs:103",
+            "native/jsi/bake_jsi_dom.cpp:395",
+            "native/rust/crates/bake-core/src/ffi.rs:214",
+            "native/rust/crates/bake-core/src/doc/commit.rs:7",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:396",
+            "native/rust/crates/bake-host-gpui/src/host/runtime.rs:93",
+            "native/rust/crates/bake-host-gpui/src/scene/builder.rs:599",
+            "native/rust/crates/bake-host-gpui/src/host/runtime.rs:530",
+            "native/jsi/bake_jsi_c.cpp:66",
+            "native/rust/crates/bake-core/src/style_keys.rs:340",
+            "native/rust/crates/bake-core/src/style_keys.rs:366",
+            "native/jsi/bake_jsi_dom.cpp:398"
+          ],
+          "after_apply": "If on_commit is invoked add one C++ → Rust GPUI notification. Optional CSS extras and any additional callbacks are outside this one-payload unit.",
+          "background_fast_path": {
+            "scenario": "Changed live point background before caller commit. Android batch delivery includes explicit commit where needed.",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "JS → C++ JSI style",
+              "C++ → Rust bake_node_set_style"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:34",
+              "native/rust/crates/bake-core/src/ffi.rs:554",
+              "native/rust/crates/bake-core/src/doc/properties.rs:15",
+              "native/rust/crates/bake-core/src/doc/properties.rs:74",
+              "native/rust/crates/bake-core/src/doc/properties.rs:103",
+              "native/jsi/bake_jsi_dom.cpp:395",
+              "native/rust/crates/bake-core/src/ffi.rs:214",
+              "native/rust/crates/bake-core/src/doc/commit.rs:7",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:396",
+              "native/rust/crates/bake-host-gpui/src/host/runtime.rs:93",
+              "native/rust/crates/bake-host-gpui/src/scene/builder.rs:599"
+            ]
+          },
+          "fixed_box_text": {
+            "scenario": "One changed plain N-byte text, one run, default family, no text transformation, no label ancestor. Counts to setter return except queued Android, where explicit JS commit is included.",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "JS → C++ JSI text",
+              "C++ → Rust bake_node_set_text"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "js_utf8_materializations": 1,
+              "node_owned_text_copies": 1,
+              "host": "No text callback installed"
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:149",
+              "native/rust/crates/bake-core/src/ffi.rs:613",
+              "native/rust/crates/bake-core/src/doc/properties.rs:205",
+              "native/rust/crates/bake-core/src/doc/properties.rs:208",
+              "native/rust/crates/bake-core/src/doc/properties.rs:253",
+              "native/rust/crates/bake-core/src/doc/properties.rs:261",
+              "native/rust/crates/bake-host-gpui/src/host/runtime.rs:93"
+            ]
+          },
+          "host_delivery": "No visual callback in HostCallbacks. Read from the document during scene build. A zero-host-call, zero-layout JS commit also tests bake_doc_has_active_motion (+1 C++ → Rust after apply)."
+        },
+        "branch": {
+          "scenario": "One changed numeric borderRadius on a plain leaf plus JS commit, one visual, uniform border, unchanged geometry and extras",
+          "boundary_crossings_per_update": 4,
+          "crossings": [
+            "JS → C++ JSI style",
+            "C++ → Rust bake_jsi_core_set_style",
+            "JS → C++ JSI commit",
+            "C++ → Rust JsiDocOps.commit_current"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi_dom.cpp:58",
+            "native/jsi/bake_jsi_dom.cpp:66",
+            "native/jsi/bake_jsi_dom.cpp:67",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:247",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:532",
+            "native/rust/crates/bake-core/src/doc/properties.rs:73",
+            "native/rust/crates/bake-core/src/doc/properties.rs:119",
+            "native/rust/crates/bake-core/src/doc/properties.rs:161",
+            "native/rust/crates/bake-core/src/doc/properties.rs:181",
+            "native/rust/crates/bake-core/src/doc/restyle.rs:62",
+            "native/rust/crates/bake-core/src/style_keys.rs:112",
+            "native/jsi/bake_jsi_dom.cpp:296",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:211",
+            "native/rust/crates/bake-core/src/doc/commit.rs:70",
+            "native/rust/crates/bake-core/src/doc/commit.rs:79",
+            "native/rust/crates/bake-core/src/doc/commit.rs:128",
+            "native/rust/crates/bake-core/src/doc/commit.rs:139",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:292",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:300",
+            "native/rust/crates/bake-host-gpui/src/native_host.rs:329",
+            "native/rust/crates/bake-host-gpui/src/host/runtime/hermes.rs:38",
+            "native/jsi/bake_jsi_c.cpp:81",
+            "native/rust/crates/bake-core/src/style_keys.rs:340",
+            "native/rust/crates/bake-core/src/style_keys.rs:366",
+            "native/rust/crates/bake-jsi/src/doc_ops.rs:262"
+          ],
+          "after_apply": "If on_commit is invoked add one C++ → Rust GPUI notification. Optional CSS extras and any additional callbacks are outside this one-payload unit.",
+          "background_fast_path": {
+            "scenario": "Changed live point background before caller commit. Android batch delivery includes explicit commit where needed.",
+            "boundary_crossings_per_update": 3,
+            "crossings": [
+              "JS → C++ JSI style",
+              "C++ → Rust bake_jsi_core_set_style",
+              "C++ → Rust JsiDocOps.publish_background"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:58",
+              "native/jsi/bake_jsi_dom.cpp:66",
+              "native/jsi/bake_jsi_dom.cpp:67",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:247",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:532",
+              "native/rust/crates/bake-core/src/doc/properties.rs:73",
+              "native/rust/crates/bake-core/src/doc/properties.rs:119",
+              "native/rust/crates/bake-core/src/doc/properties.rs:161",
+              "native/rust/crates/bake-core/src/doc/properties.rs:181",
+              "native/rust/crates/bake-core/src/doc/restyle.rs:62",
+              "native/rust/crates/bake-core/src/style_keys.rs:112",
+              "native/jsi/bake_jsi_dom.cpp:296",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:211",
+              "native/rust/crates/bake-core/src/doc/commit.rs:70",
+              "native/rust/crates/bake-core/src/doc/commit.rs:79",
+              "native/rust/crates/bake-core/src/doc/commit.rs:128",
+              "native/rust/crates/bake-core/src/doc/commit.rs:139",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:292",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:300",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:329"
+            ]
+          },
+          "fixed_box_text": {
+            "scenario": "One changed plain N-byte text, one run, default family, no text transformation, no label ancestor. Counts to setter return except queued Android, where explicit JS commit is included.",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "JS → C++ JSI text",
+              "C++ → Rust JsiDocOps.set_string"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "js_utf8_materializations": 1,
+              "node_owned_text_copies": 1,
+              "host": "One clone_into each for text and family with same run count"
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/jsi/bake_jsi_dom.cpp:142",
+              "native/jsi/bake_jsi_dom.cpp:143",
+              "native/rust/crates/bake-jsi/src/doc_ops.rs:302",
+              "native/rust/crates/bake-core/src/doc/properties.rs:347",
+              "native/rust/crates/bake-core/src/doc/properties.rs:395",
+              "native/rust/crates/bake-core/src/doc/properties.rs:423",
+              "native/rust/crates/bake-core/src/doc/properties.rs:439",
+              "native/rust/crates/bake-core/src/doc/text_breaks.rs:33",
+              "native/rust/crates/bake-core/tests/native_host_oracles.rs:234",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:359",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:370"
+            ]
+          },
+          "host_delivery": "Typed Rust set_visual assignment, no additional crossing."
+        }
+      }
+    },
+    "layout_apply": {
+      "ios": {
+        "origin_main": {
+          "scenario": "Taffy solve through one changed snapped frame on an existing leaf, no text or other payloads",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Rust → Swift set_frame"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": true,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/commit.rs:107",
+            "native/rust/crates/bake-core/src/layout.rs:192",
+            "native/rust/crates/bake-core/src/doc/host_lift.rs:61",
+            "native/uikit/Sources/BakeUIKitHostCallbacks.swift:98"
+          ],
+          "scale": "One call per changed frame"
+        },
+        "branch": {
+          "scenario": "Taffy solve through one changed snapped frame on an existing leaf, no text or other payloads",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Rust → Swift set_frame"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": true,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/commit.rs:82",
+            "native/rust/crates/bake-core/src/doc/layout_pass.rs:84",
+            "native/rust/crates/bake-core/src/layout.rs:140",
+            "native/rust/crates/bake-core/src/doc/host_lift.rs:61",
+            "native/rust/crates/bake-host/src/c_vtable.rs:203",
+            "native/uikit/Sources/BakeNativeUIKitHost.swift:103"
+          ],
+          "scale": "One call per changed frame"
+        }
+      },
+      "android": {
+        "origin_main": {
+          "scenario": "Taffy solve through one changed snapped frame on an existing leaf, no text or other payloads",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Rust → Kotlin JNI setFrame"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": true,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/commit.rs:107",
+            "native/rust/crates/bake-core/src/layout.rs:192",
+            "native/rust/crates/bake-core/src/doc/host_lift.rs:61",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks.rs:220"
+          ],
+          "scale": "One JNI call per changed frame"
+        },
+        "branch": {
+          "scenario": "Taffy solve through one changed snapped frame on an existing leaf, no text or other payloads",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Rust → Kotlin JNI applyCommitBatch"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 1,
+            "ops": 1,
+            "ints": 2,
+            "floats": 4,
+            "string_ids": 0,
+            "pack_passes": 1,
+            "payload_bytes_copied": 25,
+            "envelope_bytes": 28,
+            "padding_bytes_not_copied": 3,
+            "extra_buffer_copy_to_java": 0,
+            "word_copies": 6,
+            "opcode_slice_copies": 1
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": true,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/commit.rs:82",
+            "native/rust/crates/bake-core/src/doc/layout_pass.rs:84",
+            "native/rust/crates/bake-core/src/layout.rs:140",
+            "native/rust/crates/bake-core/src/doc/host_lift.rs:61",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:148",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:153",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/batch/AndroidBatchRegistry.kt:197",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:86",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:253",
+            "native/rust/crates/bake-host-android/src/batch/direct.rs:52",
+            "native/rust/crates/bake-host-android/src/batch/direct.rs:73",
+            "native/rust/crates/bake-host-android/src/batch/direct.rs:77",
+            "native/rust/crates/bake-host-android/src/batch/direct.rs:80",
+            "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:90",
+            "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:168",
+            "native/rust/crates/bake-host-android/src/batch/jni_sink.rs:177",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:137",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHost.kt:141",
+            "native/android/bakenative/src/test/kotlin/com/bakenative/batch/BatchAllocationTest.kt:38",
+            "native/android/bakenative/src/test/kotlin/com/bakenative/batch/BatchAllocationTest.kt:49"
+          ],
+          "scale": "One JNI call for F > 0 frames, envelope align4(F) + 24F, zero calls if empty",
+          "allocation_evidence": {
+            "scope": "HotSpot warmed five-operation decoder fixture, 1000 commits after 10000 warm-ups, excludes JNI strings and real views",
+            "bytes_per_commit": 0
+          }
+        }
+      },
+      "gpui": {
+        "origin_main": {
+          "scenario": "Taffy solve through one changed snapped frame on an existing leaf, no text or other payloads",
+          "boundary_crossings_per_update": 0,
+          "crossings": [],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": true,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/commit.rs:107",
+            "native/rust/crates/bake-core/src/layout.rs:192",
+            "native/rust/crates/bake-core/src/doc/host_lift.rs:61",
+            "native/rust/crates/bake-host-gpui/src/host/runtime.rs:93",
+            "native/rust/crates/bake-host-gpui/src/scene/builder.rs:504"
+          ],
+          "scale": "Scene builder consumes document directly"
+        },
+        "branch": {
+          "scenario": "Taffy solve through one changed snapped frame on an existing leaf, no text or other payloads",
+          "boundary_crossings_per_update": 0,
+          "crossings": [],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": true,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/commit.rs:82",
+            "native/rust/crates/bake-core/src/doc/layout_pass.rs:84",
+            "native/rust/crates/bake-core/src/layout.rs:140",
+            "native/rust/crates/bake-core/src/doc/host_lift.rs:61",
+            "native/rust/crates/bake-host-gpui/src/native_host.rs:324"
+          ],
+          "scale": "Rust set_frame writes retained frame"
+        }
+      }
+    },
+    "text_measure": {
+      "ios": {
+        "origin_main": {
+          "scenario": "One plain nonempty N-byte default-family measurement request during layout, cache miss if present",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Rust → Swift measure_text"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "cache_key_nonempty_utf8_copies": 0,
+            "cache_key_payload_bytes": 0,
+            "swift_string_decodes": 1,
+            "jni_new_string_calls": 0,
+            "backend_input": "Backend shaping and platform string storage costs vary"
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/layout.rs:192",
+            "native/rust/crates/bake-core/src/doc/text_measure.rs:251",
+            "native/rust/crates/bake-core/src/doc/text_measure.rs:259",
+            "native/uikit/Sources/BakeUIKitHostCallbacks.swift:386",
+            "native/uikit/Sources/BakeUIKitHostCallbacks.swift:388",
+            "native/uikit/Sources/BakeUIKitHostCallbacks.swift:400"
+          ],
+          "cache": "No TextMeasureCache in this core path. Host callback is invoked even on repeated requests. UIKit has its own dictionary after UTF-8 decoding.",
+          "host_callback": "Synchronous host service",
+          "hit": null
+        },
+        "branch": {
+          "scenario": "One plain nonempty N-byte default-family measurement request during layout, cache miss if present",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Rust → Swift measure_text"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "cache_key_nonempty_utf8_copies": 1,
+            "cache_key_payload_bytes": "N",
+            "swift_string_decodes": 1,
+            "jni_new_string_calls": 0,
+            "backend_input": "Backend shaping and platform string storage costs vary"
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/layout.rs:140",
+            "native/rust/crates/bake-core/src/doc/text_measure.rs:230",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:74",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:86",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:87",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:121",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:136",
+            "native/rust/crates/bake-services/src/text_cache.rs:108",
+            "native/rust/crates/bake-services/src/text_cache.rs:231",
+            "native/rust/crates/bake-services/src/text_cache.rs:284",
+            "native/rust/crates/bake-services/src/text_cache.rs:294",
+            "native/rust/crates/bake-host/src/c_vtable.rs:326",
+            "native/uikit/Sources/BakeNativeUIKitHost.swift:233",
+            "native/uikit/Sources/BakeNativeUIKitHost.swift:240",
+            "native/rust/crates/bake-core/src/doc.rs:213",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:120"
+          ],
+          "cache": "Shared TextMeasureCache, borrowed hit and owned miss key",
+          "host_callback": "Synchronous host service",
+          "hit": {
+            "scenario": "Identical borrowed key already cached, no host measurement",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": 0,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/layout.rs:140",
+              "native/rust/crates/bake-core/src/doc/text_measure.rs:230",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:74",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:86",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:87",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:121",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:136",
+              "native/rust/crates/bake-services/src/text_cache.rs:108",
+              "native/rust/crates/bake-services/src/text_cache.rs:231",
+              "native/rust/crates/bake-services/src/text_cache.rs:284",
+              "native/rust/crates/bake-services/src/text_cache.rs:294",
+              "native/rust/crates/bake-host/src/c_vtable.rs:326",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:233",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:240"
+            ],
+            "allocation_scope": "Borrowed key lookup only, excludes layout and host"
+          },
+          "styled": "Styled requests also key on callback, word break, numeric variant and families. Only successful styled measurements are inserted. Fallback and additional wrap probes are separate requests."
+        }
+      },
+      "android": {
+        "origin_main": {
+          "scenario": "One plain nonempty N-byte default-family measurement request during layout, cache miss if present",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Rust → Kotlin JNI measureText"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "cache_key_nonempty_utf8_copies": 0,
+            "cache_key_payload_bytes": 0,
+            "swift_string_decodes": 0,
+            "jni_new_string_calls": 1,
+            "backend_input": "Backend shaping and platform string storage costs vary"
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/layout.rs:192",
+            "native/rust/crates/bake-core/src/doc/text_measure.rs:251",
+            "native/rust/crates/bake-core/src/doc/text_measure.rs:259",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks_content.rs:333",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks_content.rs:341"
+          ],
+          "cache": "No TextMeasureCache in this core path. Host callback is invoked even on repeated requests.",
+          "host_callback": "Synchronous host service",
+          "hit": null
+        },
+        "branch": {
+          "scenario": "One plain nonempty N-byte default-family measurement request during layout, cache miss if present",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Rust → Kotlin JNI measureText"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "cache_key_nonempty_utf8_copies": 1,
+            "cache_key_payload_bytes": "N",
+            "swift_string_decodes": 0,
+            "jni_new_string_calls": 1,
+            "backend_input": "Backend shaping and platform string storage costs vary"
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/layout.rs:140",
+            "native/rust/crates/bake-core/src/doc/text_measure.rs:230",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:74",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:86",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:87",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:121",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:136",
+            "native/rust/crates/bake-services/src/text_cache.rs:108",
+            "native/rust/crates/bake-services/src/text_cache.rs:231",
+            "native/rust/crates/bake-services/src/text_cache.rs:284",
+            "native/rust/crates/bake-services/src/text_cache.rs:294",
+            "native/rust/crates/bake-host-android/src/host_jni/instance.rs:24",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:259",
+            "native/rust/crates/bake-host-android/src/batch/services.rs:65",
+            "native/rust/crates/bake-host-android/src/batch/services.rs:88",
+            "native/rust/crates/bake-host-android/src/batch/services.rs:113",
+            "native/rust/crates/bake-core/src/doc.rs:213",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:120"
+          ],
+          "cache": "Shared TextMeasureCache, borrowed hit and owned miss key",
+          "host_callback": "Synchronous host service",
+          "hit": {
+            "scenario": "Identical borrowed key already cached, no host measurement",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": 0,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/layout.rs:140",
+              "native/rust/crates/bake-core/src/doc/text_measure.rs:230",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:74",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:86",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:87",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:121",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:136",
+              "native/rust/crates/bake-services/src/text_cache.rs:108",
+              "native/rust/crates/bake-services/src/text_cache.rs:231",
+              "native/rust/crates/bake-services/src/text_cache.rs:284",
+              "native/rust/crates/bake-services/src/text_cache.rs:294",
+              "native/rust/crates/bake-host-android/src/host_jni/instance.rs:24",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:259",
+              "native/rust/crates/bake-host-android/src/batch/services.rs:65",
+              "native/rust/crates/bake-host-android/src/batch/services.rs:88",
+              "native/rust/crates/bake-host-android/src/batch/services.rs:113"
+            ],
+            "allocation_scope": "Borrowed key lookup only, excludes layout and host"
+          },
+          "styled": "Styled requests also key on callback, word break, numeric variant and families. Only successful styled measurements are inserted. Fallback and additional wrap probes are separate requests."
+        }
+      },
+      "gpui": {
+        "origin_main": {
+          "scenario": "One plain nonempty N-byte default-family measurement request during layout, cache miss if present",
+          "boundary_crossings_per_update": 0,
+          "crossings": [],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "cache_key_nonempty_utf8_copies": 0,
+            "cache_key_payload_bytes": 0,
+            "swift_string_decodes": 0,
+            "jni_new_string_calls": 0,
+            "backend_input": "Borrowed UTF-8 slice"
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/layout.rs:192",
+            "native/rust/crates/bake-core/src/doc/text_measure.rs:251",
+            "native/rust/crates/bake-core/src/doc/text_measure.rs:259",
+            "native/rust/crates/bake-host-gpui/src/host/runtime.rs:97",
+            "native/rust/crates/bake-host-gpui/src/host/text.rs:516"
+          ],
+          "cache": "No TextMeasureCache in this core path. Host callback is invoked even on repeated requests.",
+          "host_callback": "One same-language gpui_measure_text extern C function pointer on backend request, no cross-language call",
+          "hit": null
+        },
+        "branch": {
+          "scenario": "One plain nonempty N-byte default-family measurement request during layout, cache miss if present",
+          "boundary_crossings_per_update": 0,
+          "crossings": [],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "cache_key_nonempty_utf8_copies": 1,
+            "cache_key_payload_bytes": "N",
+            "swift_string_decodes": 0,
+            "jni_new_string_calls": 0,
+            "backend_input": "Borrowed UTF-8 slice"
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/layout.rs:140",
+            "native/rust/crates/bake-core/src/doc/text_measure.rs:230",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:74",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:86",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:87",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:121",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:136",
+            "native/rust/crates/bake-services/src/text_cache.rs:108",
+            "native/rust/crates/bake-services/src/text_cache.rs:231",
+            "native/rust/crates/bake-services/src/text_cache.rs:284",
+            "native/rust/crates/bake-services/src/text_cache.rs:294",
+            "native/rust/crates/bake-host-gpui/src/host/runtime.rs:87",
+            "native/rust/crates/bake-host-gpui/src/host/measurement.rs:34",
+            "native/rust/crates/bake-host-gpui/src/host/measurement.rs:234",
+            "native/rust/crates/bake-host-gpui/src/host/measurement.rs:248",
+            "native/rust/crates/bake-host-gpui/tests/native_host_contract/perf.rs:201",
+            "native/rust/crates/bake-core/src/doc.rs:213",
+            "native/rust/crates/bake-core/src/doc/measurement.rs:120"
+          ],
+          "cache": "Shared TextMeasureCache, borrowed hit and owned miss key",
+          "host_callback": "One same-language gpui_measure_text extern C function pointer on backend request, no cross-language call",
+          "hit": {
+            "scenario": "Identical borrowed key already cached, no host measurement",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": 0,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/layout.rs:140",
+              "native/rust/crates/bake-core/src/doc/text_measure.rs:230",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:74",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:86",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:87",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:121",
+              "native/rust/crates/bake-core/src/doc/measurement.rs:136",
+              "native/rust/crates/bake-services/src/text_cache.rs:108",
+              "native/rust/crates/bake-services/src/text_cache.rs:231",
+              "native/rust/crates/bake-services/src/text_cache.rs:284",
+              "native/rust/crates/bake-services/src/text_cache.rs:294",
+              "native/rust/crates/bake-host-gpui/src/host/runtime.rs:87",
+              "native/rust/crates/bake-host-gpui/src/host/measurement.rs:34",
+              "native/rust/crates/bake-host-gpui/src/host/measurement.rs:234",
+              "native/rust/crates/bake-host-gpui/src/host/measurement.rs:248",
+              "native/rust/crates/bake-host-gpui/tests/native_host_contract/perf.rs:201",
+              "native/rust/crates/bake-host-gpui/tests/native_host_contract/perf.rs:164"
+            ],
+            "allocation_scope": "Borrowed key lookup only, excludes layout and host",
+            "test": "MockHostConfig fixture asserts 18000 hits, 2000 misses and zero warmed allocations. No desktop shaping allocation claim."
+          },
+          "styled": "Styled requests also key on callback, word break, numeric variant and families. Only successful styled measurements are inserted. Fallback and additional wrap probes are separate requests."
+        }
+      }
+    },
+    "event_dispatch": {
+      "ios": {
+        "origin_main": {
+          "scenario": "One already-targeted scalar node event, live runtime, no extra object. Count to JS dispatcher entry.",
+          "boundary_crossings_per_update": 2,
+          "crossings": [
+            "Swift → C++ bake_jsi_dispatch_event",
+            "C++ → Hermes JS __bnDispatch"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "type_js_string_creations": 1,
+            "type_rust_cstring_copies": 0,
+            "jni_type_string_reads": 0,
+            "swift_withCString_borrows": 1,
+            "extra_payload_conversions": 0,
+            "physical_string_bytes": null
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi.h:33",
+            "native/jsi/bake_jsi_bridge.cpp:261",
+            "native/jsi/bake_jsi_bridge.cpp:267",
+            "native/jsi/bake_jsi_bridge.cpp:270",
+            "packages/core/src/host-runtime.js:908",
+            "native/jsi/bake_jsi_c.cpp:442",
+            "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:58",
+            "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:144",
+            "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:157",
+            "native/uikit/Sources/BakeControlViews.swift:215",
+            "native/uikit/Sources/BakeRootEngineSetup.swift:106",
+            "packages/core/src/host-runtime.js:909",
+            "packages/core/src/signal/events.js:748",
+            "packages/core/src/signal/events.js:852",
+            "packages/core/src/signal/events.js:1360"
+          ],
+          "target": "Existing handler supplies node pointer directly to JSI. No mandatory second Doc lookup.",
+          "variants": "Pointer, key, scroll and accessibility actions can synthesize multiple events or none. Apply the unit per delivered event. Structured extras require additional per-value conversions and possibly extra FFI calls. Target selection, host-wide notifications, microtasks and listener-triggered commits are separate.",
+          "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+        },
+        "branch": {
+          "scenario": "One already-targeted scalar node event, live runtime, no extra object. Count to JS dispatcher entry.",
+          "boundary_crossings_per_update": 2,
+          "crossings": [
+            "Swift → C++ bake_jsi_dispatch_event",
+            "C++ → Hermes JS __bnDispatch"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "type_js_string_creations": 1,
+            "type_rust_cstring_copies": 0,
+            "jni_type_string_reads": 0,
+            "swift_withCString_borrows": 1,
+            "extra_payload_conversions": 0,
+            "physical_string_bytes": null
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi.h:33",
+            "native/jsi/bake_jsi_bridge.cpp:261",
+            "native/jsi/bake_jsi_bridge.cpp:267",
+            "native/jsi/bake_jsi_bridge.cpp:270",
+            "packages/core/src/host-runtime.js:908",
+            "native/jsi/bake_jsi_c.cpp:455",
+            "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:64",
+            "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:152",
+            "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:167",
+            "native/uikit/Sources/BakeControlViews.swift:214",
+            "native/uikit/Sources/BakeRootEngineSetup.swift:114",
+            "native/uikit/Sources/BakeRootEngineSetup.swift:117",
+            "packages/core/src/host-runtime.js:909",
+            "packages/core/src/signal/events.js:700",
+            "packages/core/src/signal/events.js:804",
+            "packages/core/src/signal/events.js:1311"
+          ],
+          "target": "Existing handler supplies node pointer directly to JSI. No mandatory second Doc lookup.",
+          "variants": "Pointer, key, scroll and accessibility actions can synthesize multiple events or none. Apply the unit per delivered event. Structured extras require additional per-value conversions and possibly extra FFI calls. Target selection, host-wide notifications, microtasks and listener-triggered commits are separate.",
+          "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+        }
+      },
+      "android": {
+        "origin_main": {
+          "scenario": "One already-targeted scalar node event, live runtime, no extra object. Count to JS dispatcher entry.",
+          "boundary_crossings_per_update": 3,
+          "crossings": [
+            "Kotlin → Rust JNI nativeDispatchEventFlags",
+            "Rust → C++ bake_jsi_dispatch_event",
+            "C++ → Hermes JS __bnDispatch"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "type_js_string_creations": 1,
+            "type_rust_cstring_copies": 1,
+            "jni_type_string_reads": 1,
+            "swift_withCString_borrows": 0,
+            "extra_payload_conversions": 0,
+            "physical_string_bytes": null
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi.h:33",
+            "native/jsi/bake_jsi_bridge.cpp:261",
+            "native/jsi/bake_jsi_bridge.cpp:267",
+            "native/jsi/bake_jsi_bridge.cpp:270",
+            "packages/core/src/host-runtime.js:908",
+            "native/jsi/bake_jsi_c.cpp:442",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeNativeRootView.kt:416",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:116",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:460",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:517",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeScrollView.kt:175",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeScrollView.kt:192",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_events.rs:72",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_events.rs:79",
+            "native/rust/crates/bake-jsi/src/lib.rs:610",
+            "native/rust/crates/bake-jsi/src/lib.rs:613",
+            "packages/core/src/host-runtime.js:909",
+            "packages/core/src/signal/events.js:748",
+            "packages/core/src/signal/events.js:852",
+            "packages/core/src/signal/events.js:1360"
+          ],
+          "target": "JNI passes raw node pointer.",
+          "variants": "Pointer, key, scroll and accessibility actions can synthesize multiple events or none. Apply the unit per delivered event. Structured extras require additional per-value conversions and possibly extra FFI calls. Target selection, host-wide notifications, microtasks and listener-triggered commits are separate.",
+          "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+        },
+        "branch": {
+          "scenario": "One already-targeted scalar node event, live runtime, no extra object. Count to JS dispatcher entry.",
+          "boundary_crossings_per_update": 3,
+          "crossings": [
+            "Kotlin → Rust JNI nativeDispatchEventFlags",
+            "Rust → C++ bake_jsi_dispatch_event",
+            "C++ → Hermes JS __bnDispatch"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "type_js_string_creations": 1,
+            "type_rust_cstring_copies": 1,
+            "jni_type_string_reads": 1,
+            "swift_withCString_borrows": 0,
+            "extra_payload_conversions": 0,
+            "physical_string_bytes": null
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi.h:33",
+            "native/jsi/bake_jsi_bridge.cpp:261",
+            "native/jsi/bake_jsi_bridge.cpp:267",
+            "native/jsi/bake_jsi_bridge.cpp:270",
+            "packages/core/src/host-runtime.js:908",
+            "native/jsi/bake_jsi_c.cpp:455",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBindings.kt:142",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:116",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeWidgetHandlers.kt:35",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeWidgetHandlers.kt:93",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeScrollView.kt:175",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeScrollView.kt:192",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_events.rs:75",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_events.rs:85",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_events.rs:99",
+            "native/rust/crates/bake-jsi/src/lib.rs:610",
+            "native/rust/crates/bake-jsi/src/lib.rs:613",
+            "packages/core/src/host-runtime.js:909",
+            "packages/core/src/signal/events.js:700",
+            "packages/core/src/signal/events.js:804",
+            "packages/core/src/signal/events.js:1311"
+          ],
+          "target": "Doc resolves live node ID before dispatch.",
+          "variants": "Pointer, key, scroll and accessibility actions can synthesize multiple events or none. Apply the unit per delivered event. Structured extras require additional per-value conversions and possibly extra FFI calls. Target selection, host-wide notifications, microtasks and listener-triggered commits are separate.",
+          "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+        }
+      },
+      "gpui": {
+        "origin_main": {
+          "scenario": "One already-targeted scalar node event, live runtime, no extra object. Count to JS dispatcher entry.",
+          "boundary_crossings_per_update": 2,
+          "crossings": [
+            "Rust → C++ bake_jsi_dispatch_event",
+            "C++ → Hermes JS __bnDispatch"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "type_js_string_creations": 1,
+            "type_rust_cstring_copies": 1,
+            "jni_type_string_reads": 0,
+            "swift_withCString_borrows": 0,
+            "extra_payload_conversions": 0,
+            "physical_string_bytes": null
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi.h:33",
+            "native/jsi/bake_jsi_bridge.cpp:261",
+            "native/jsi/bake_jsi_bridge.cpp:267",
+            "native/jsi/bake_jsi_bridge.cpp:270",
+            "packages/core/src/host-runtime.js:908",
+            "native/jsi/bake_jsi_c.cpp:442",
+            "native/rust/crates/bake-host-gpui/src/host/keyboard.rs:172",
+            "native/rust/crates/bake-host-gpui/src/host/pointer.rs:391",
+            "native/rust/crates/bake-host-gpui/src/host/pointer.rs:732",
+            "native/rust/crates/bake-host-gpui/src/host/a11y_actions.rs:198",
+            "native/rust/crates/bake-jsi/src/lib.rs:610",
+            "native/rust/crates/bake-jsi/src/lib.rs:613",
+            "packages/core/src/host-runtime.js:909",
+            "packages/core/src/signal/events.js:748",
+            "packages/core/src/signal/events.js:852",
+            "packages/core/src/signal/events.js:1360"
+          ],
+          "target": "Rust host supplies the selected node.",
+          "variants": "Pointer, key, scroll and accessibility actions can synthesize multiple events or none. Apply the unit per delivered event. Structured extras require additional per-value conversions and possibly extra FFI calls. Target selection, host-wide notifications, microtasks and listener-triggered commits are separate.",
+          "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+        },
+        "branch": {
+          "scenario": "One already-targeted scalar node event, live runtime, no extra object. Count to JS dispatcher entry.",
+          "boundary_crossings_per_update": 2,
+          "crossings": [
+            "Rust → C++ bake_jsi_dispatch_event",
+            "C++ → Hermes JS __bnDispatch"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "type_js_string_creations": 1,
+            "type_rust_cstring_copies": 1,
+            "jni_type_string_reads": 0,
+            "swift_withCString_borrows": 0,
+            "extra_payload_conversions": 0,
+            "physical_string_bytes": null
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/jsi/bake_jsi.h:33",
+            "native/jsi/bake_jsi_bridge.cpp:261",
+            "native/jsi/bake_jsi_bridge.cpp:267",
+            "native/jsi/bake_jsi_bridge.cpp:270",
+            "packages/core/src/host-runtime.js:908",
+            "native/jsi/bake_jsi_c.cpp:455",
+            "native/rust/crates/bake-host-gpui/src/host/keyboard.rs:171",
+            "native/rust/crates/bake-host-gpui/src/host/pointer.rs:387",
+            "native/rust/crates/bake-host-gpui/src/host/pointer/scroll.rs:117",
+            "native/rust/crates/bake-host-gpui/src/host/a11y_actions.rs:214",
+            "native/rust/crates/bake-jsi/src/lib.rs:610",
+            "native/rust/crates/bake-jsi/src/lib.rs:613",
+            "packages/core/src/host-runtime.js:909",
+            "packages/core/src/signal/events.js:700",
+            "packages/core/src/signal/events.js:804",
+            "packages/core/src/signal/events.js:1311"
+          ],
+          "target": "Rust host supplies the selected node.",
+          "variants": "Pointer, key, scroll and accessibility actions can synthesize multiple events or none. Apply the unit per delivered event. Structured extras require additional per-value conversions and possibly extra FFI calls. Target selection, host-wide notifications, microtasks and listener-triggered commits are separate.",
+          "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+        }
+      }
+    },
+    "scroll_list_recycle": {
+      "ios": {
+        "origin_main": {
+          "scenario": "One offset report on an unanchored list, cached handle, no JS event. Additional independent units below.",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Swift → Rust bake_node_set_scroll_offset"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+            "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+            "native/uikit/Sources/BakeCollectionList.swift:214",
+            "native/uikit/Sources/BakeCollectionList.swift:370",
+            "native/uikit/Sources/BakeCollectionList.swift:580",
+            "native/uikit/Sources/BakeCollectionList.swift:600",
+            "native/uikit/Sources/BakeCollectionList.swift:749",
+            "native/uikit/Sources/BakeCollectionList.swift:750",
+            "native/uikit/Sources/BakeUIKitHostCallbacks.swift:299",
+            "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:20",
+            "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:29",
+            "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:191",
+            "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:170",
+            "native/rust/crates/bake-core/src/ffi.rs:692",
+            "native/rust/crates/bake-core/src/ffi.rs:762",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:33",
+            "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:25",
+            "native/uikit/Sources/BakeCollectionList.swift:174"
+          ],
+          "slot_report": {
+            "scenario": "One bind or unbind geometry report, ordinary slot, cached handle",
+            "boundary_crossings_per_update": 1,
+            "crossings": [
+              "Swift → Rust bake_node_set_list_slot_layout"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+              "native/uikit/Sources/BakeCollectionList.swift:214",
+              "native/uikit/Sources/BakeCollectionList.swift:370",
+              "native/uikit/Sources/BakeCollectionList.swift:580",
+              "native/uikit/Sources/BakeCollectionList.swift:600",
+              "native/uikit/Sources/BakeCollectionList.swift:749",
+              "native/uikit/Sources/BakeCollectionList.swift:750",
+              "native/uikit/Sources/BakeUIKitHostCallbacks.swift:299",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:20",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:29",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:191",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:170",
+              "native/rust/crates/bake-core/src/ffi.rs:692",
+              "native/rust/crates/bake-core/src/ffi.rs:762"
+            ]
+          },
+          "bind_event": {
+            "scenario": "One bind with packed numeric payload or enabled unbind, no extra fields",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "Swift → C++ bake_jsi_dispatch_event",
+              "C++ → Hermes JS __bnDispatch"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "type_js_string_creations": 1,
+              "type_rust_cstring_copies": 0,
+              "jni_type_string_reads": 0,
+              "swift_withCString_borrows": 1,
+              "extra_payload_conversions": 0,
+              "physical_string_bytes": null
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+              "native/uikit/Sources/BakeCollectionList.swift:214",
+              "native/uikit/Sources/BakeCollectionList.swift:370",
+              "native/uikit/Sources/BakeCollectionList.swift:580",
+              "native/uikit/Sources/BakeCollectionList.swift:600",
+              "native/uikit/Sources/BakeCollectionList.swift:749",
+              "native/uikit/Sources/BakeCollectionList.swift:750",
+              "native/uikit/Sources/BakeUIKitHostCallbacks.swift:299",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:20",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:29",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:191",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:170",
+              "native/rust/crates/bake-core/src/ffi.rs:692",
+              "native/rust/crates/bake-core/src/ffi.rs:762",
+              "native/jsi/bake_jsi.h:33",
+              "native/jsi/bake_jsi_bridge.cpp:261",
+              "native/jsi/bake_jsi_bridge.cpp:267",
+              "native/jsi/bake_jsi_bridge.cpp:270",
+              "packages/core/src/host-runtime.js:908",
+              "native/jsi/bake_jsi_c.cpp:442",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:58",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:144",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:157",
+              "native/uikit/Sources/BakeControlViews.swift:215",
+              "native/uikit/Sources/BakeRootEngineSetup.swift:106",
+              "packages/core/src/host-runtime.js:909",
+              "packages/core/src/signal/events.js:748",
+              "packages/core/src/signal/events.js:852",
+              "packages/core/src/signal/events.js:1360"
+            ],
+            "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+          },
+          "measured_extent": {
+            "scenario": "One local extent comparison from an already delivered frame, no geometry change",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+              "native/uikit/Sources/BakeCollectionList.swift:214",
+              "native/uikit/Sources/BakeCollectionList.swift:370",
+              "native/uikit/Sources/BakeCollectionList.swift:580",
+              "native/uikit/Sources/BakeCollectionList.swift:600",
+              "native/uikit/Sources/BakeCollectionList.swift:749",
+              "native/uikit/Sources/BakeCollectionList.swift:750",
+              "native/uikit/Sources/BakeUIKitHostCallbacks.swift:299",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:20",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:29",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:191",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:170",
+              "native/rust/crates/bake-core/src/ffi.rs:692",
+              "native/rust/crates/bake-core/src/ffi.rs:762"
+            ]
+          },
+          "scale": "Add one offset unit per report, one slot unit per reported placement including unbound slots and one event unit per emitted bind/unbind. Add layout_apply for new frames. Changed content size, additional geometry reports, event handlers and anchored scrolling may cause more work.",
+          "geometry_sync": "Device recycling and measurement stay local. A content size callback or cache miss is outside this unit.",
+          "full_geometry": "Each emitted content-size report adds one Swift → Rust bake_node_set_list_content_size. Slot placement and offset reports have change guards. Lookup misses and editor handles can require additional calls."
+        },
+        "branch": {
+          "scenario": "One offset report on an unanchored list, cached handle, no JS event. Additional independent units below.",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Swift → Rust bake_native_doc_set_scroll_offset"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+            "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+            "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+            "native/uikit/Sources/BakeCollectionList.swift:214",
+            "native/uikit/Sources/BakeCollectionList.swift:370",
+            "native/uikit/Sources/BakeCollectionList.swift:580",
+            "native/uikit/Sources/BakeCollectionList.swift:600",
+            "native/uikit/Sources/BakeCollectionList.swift:749",
+            "native/uikit/Sources/BakeCollectionList.swift:750",
+            "native/uikit/Sources/BakeNativeUIKitHost.swift:183",
+            "native/uikit/Sources/BakeNativeUIKitHost.swift:193",
+            "native/uikit/Sources/BakeUIKitHostList.swift:19",
+            "native/uikit/Sources/BakeUIKitHostList.swift:33",
+            "native/uikit/Sources/BakeUIKitHostList.swift:69",
+            "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:176",
+            "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:180",
+            "native/rust/crates/bake-abi/src/native_host.rs:253",
+            "native/rust/crates/bake-abi/src/native_host.rs:292",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:44",
+            "native/uikit/Sources/BakeUIKitHostList.swift:27",
+            "native/uikit/Sources/BakeCollectionList.swift:174"
+          ],
+          "slot_report": {
+            "scenario": "One bind or unbind geometry report, ordinary slot, cached handle",
+            "boundary_crossings_per_update": 1,
+            "crossings": [
+              "Swift → Rust bake_native_doc_set_list_slot_layout"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+              "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+              "native/uikit/Sources/BakeCollectionList.swift:214",
+              "native/uikit/Sources/BakeCollectionList.swift:370",
+              "native/uikit/Sources/BakeCollectionList.swift:580",
+              "native/uikit/Sources/BakeCollectionList.swift:600",
+              "native/uikit/Sources/BakeCollectionList.swift:749",
+              "native/uikit/Sources/BakeCollectionList.swift:750",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:183",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:193",
+              "native/uikit/Sources/BakeUIKitHostList.swift:19",
+              "native/uikit/Sources/BakeUIKitHostList.swift:33",
+              "native/uikit/Sources/BakeUIKitHostList.swift:69",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:176",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:180",
+              "native/rust/crates/bake-abi/src/native_host.rs:253",
+              "native/rust/crates/bake-abi/src/native_host.rs:292"
+            ]
+          },
+          "bind_event": {
+            "scenario": "One bind with packed numeric payload or enabled unbind, no extra fields",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "Swift → C++ bake_jsi_dispatch_event",
+              "C++ → Hermes JS __bnDispatch"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "type_js_string_creations": 1,
+              "type_rust_cstring_copies": 0,
+              "jni_type_string_reads": 0,
+              "swift_withCString_borrows": 1,
+              "extra_payload_conversions": 0,
+              "physical_string_bytes": null
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+              "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+              "native/uikit/Sources/BakeCollectionList.swift:214",
+              "native/uikit/Sources/BakeCollectionList.swift:370",
+              "native/uikit/Sources/BakeCollectionList.swift:580",
+              "native/uikit/Sources/BakeCollectionList.swift:600",
+              "native/uikit/Sources/BakeCollectionList.swift:749",
+              "native/uikit/Sources/BakeCollectionList.swift:750",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:183",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:193",
+              "native/uikit/Sources/BakeUIKitHostList.swift:19",
+              "native/uikit/Sources/BakeUIKitHostList.swift:33",
+              "native/uikit/Sources/BakeUIKitHostList.swift:69",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:176",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:180",
+              "native/rust/crates/bake-abi/src/native_host.rs:253",
+              "native/rust/crates/bake-abi/src/native_host.rs:292",
+              "native/jsi/bake_jsi.h:33",
+              "native/jsi/bake_jsi_bridge.cpp:261",
+              "native/jsi/bake_jsi_bridge.cpp:267",
+              "native/jsi/bake_jsi_bridge.cpp:270",
+              "packages/core/src/host-runtime.js:908",
+              "native/jsi/bake_jsi_c.cpp:455",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:64",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:152",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:167",
+              "native/uikit/Sources/BakeControlViews.swift:214",
+              "native/uikit/Sources/BakeRootEngineSetup.swift:114",
+              "native/uikit/Sources/BakeRootEngineSetup.swift:117",
+              "packages/core/src/host-runtime.js:909",
+              "packages/core/src/signal/events.js:700",
+              "packages/core/src/signal/events.js:804",
+              "packages/core/src/signal/events.js:1311"
+            ],
+            "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+          },
+          "measured_extent": {
+            "scenario": "One local extent comparison from an already delivered frame, no geometry change",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+              "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+              "native/uikit/Sources/BakeCollectionList.swift:214",
+              "native/uikit/Sources/BakeCollectionList.swift:370",
+              "native/uikit/Sources/BakeCollectionList.swift:580",
+              "native/uikit/Sources/BakeCollectionList.swift:600",
+              "native/uikit/Sources/BakeCollectionList.swift:749",
+              "native/uikit/Sources/BakeCollectionList.swift:750",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:183",
+              "native/uikit/Sources/BakeNativeUIKitHost.swift:193",
+              "native/uikit/Sources/BakeUIKitHostList.swift:19",
+              "native/uikit/Sources/BakeUIKitHostList.swift:33",
+              "native/uikit/Sources/BakeUIKitHostList.swift:69",
+              "native/uikit/Sources/BakeUIKitHostViewsAndHierarchy.swift:176",
+              "native/uikit/Sources/BakeUIKitHostEventsAndHandlers.swift:180",
+              "native/rust/crates/bake-abi/src/native_host.rs:253",
+              "native/rust/crates/bake-abi/src/native_host.rs:292"
+            ]
+          },
+          "scale": "Add one offset unit per report, one slot unit per reported placement including unbound slots and one event unit per emitted bind/unbind. Add layout_apply for new frames. Changed content size, additional geometry reports, event handlers and anchored scrolling may cause more work.",
+          "geometry_sync": "Device recycling and measurement stay local. A content size callback or cache miss is outside this unit.",
+          "full_geometry": "Each emitted content-size report adds one Swift → Rust bake_native_doc_set_list_content_size. Slot placement and offset reports have change guards. Lookup misses and editor handles can require additional calls."
+        }
+      },
+      "android": {
+        "origin_main": {
+          "scenario": "One offset report on an unanchored list, cached handle, no JS event. Additional independent units below.",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Kotlin → Rust JNI nativeSetScrollOffset"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+            "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:807",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1032",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1067",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1189",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1193",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:450",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs:184",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs:231",
+            "native/rust/crates/bake-host-android/src/host_jni/callbacks_content.rs:236",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:33",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:996",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1028",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1034",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs:250"
+          ],
+          "slot_report": {
+            "scenario": "One bind or unbind geometry report, ordinary slot, cached handle",
+            "boundary_crossings_per_update": 1,
+            "crossings": [
+              "Kotlin → Rust JNI nativeSetListSlotLayout"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:807",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1032",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1067",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1189",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1193",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:450",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs:184",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs:231",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks_content.rs:236"
+            ]
+          },
+          "bind_event": {
+            "scenario": "One bind with packed numeric payload or enabled unbind, no extra fields",
+            "boundary_crossings_per_update": 3,
+            "crossings": [
+              "Kotlin → Rust JNI nativeDispatchEventFlags",
+              "Rust → C++ bake_jsi_dispatch_event",
+              "C++ → Hermes JS __bnDispatch"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "type_js_string_creations": 1,
+              "type_rust_cstring_copies": 1,
+              "jni_type_string_reads": 1,
+              "swift_withCString_borrows": 0,
+              "extra_payload_conversions": 0,
+              "physical_string_bytes": null
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:807",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1032",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1067",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1189",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1193",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:450",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs:184",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs:231",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks_content.rs:236",
+              "native/jsi/bake_jsi.h:33",
+              "native/jsi/bake_jsi_bridge.cpp:261",
+              "native/jsi/bake_jsi_bridge.cpp:267",
+              "native/jsi/bake_jsi_bridge.cpp:270",
+              "packages/core/src/host-runtime.js:908",
+              "native/jsi/bake_jsi_c.cpp:442",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeNativeRootView.kt:416",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:116",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:460",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:517",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeScrollView.kt:175",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeScrollView.kt:192",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_events.rs:72",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_events.rs:79",
+              "native/rust/crates/bake-jsi/src/lib.rs:610",
+              "native/rust/crates/bake-jsi/src/lib.rs:613",
+              "packages/core/src/host-runtime.js:909",
+              "packages/core/src/signal/events.js:748",
+              "packages/core/src/signal/events.js:852",
+              "packages/core/src/signal/events.js:1360"
+            ],
+            "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+          },
+          "measured_extent": {
+            "scenario": "One local extent comparison from an already delivered frame, no geometry change",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:807",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1032",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1067",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1189",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:1193",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:450",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs:184",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_views.rs:231",
+              "native/rust/crates/bake-host-android/src/host_jni/callbacks_content.rs:236"
+            ]
+          },
+          "scale": "Add one offset unit per report, one slot unit per reported placement including unbound slots and one event unit per emitted bind/unbind. Add layout_apply for new frames. Changed content size, additional geometry reports, event handlers and anchored scrolling may cause more work.",
+          "geometry_sync": "Device recycling and measurement stay local. A content size callback or cache miss is outside this unit.",
+          "full_geometry": "One syncCoreGeometry with callbacks installed and S slots costs S+2 JNI application calls (nativeSetListContentSize, nativeSetScrollOffset, S × nativeSetListSlotLayout), before JS events."
+        },
+        "branch": {
+          "scenario": "One offset report on an unanchored list, cached handle, no JS event. Additional independent units below.",
+          "boundary_crossings_per_update": 1,
+          "crossings": [
+            "Kotlin → Rust JNI nativeSetScrollOffset"
+          ],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+            "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+            "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:419",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:634",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:648",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:733",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:743",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBindings.kt:72",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBindings.kt:94",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeWidgetHandlers.kt:25",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_geometry.rs:172",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_geometry.rs:230",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:216",
+            "native/rust/crates/bake-host-android/src/batch/bridge.rs:226",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:44",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:603",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:630",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:636",
+            "native/rust/crates/bake-host-android/src/host_jni/jni_geometry.rs:253",
+            "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostViews.kt:218"
+          ],
+          "slot_report": {
+            "scenario": "One bind or unbind geometry report, ordinary slot, cached handle",
+            "boundary_crossings_per_update": 1,
+            "crossings": [
+              "Kotlin → Rust JNI nativeSetListSlotLayout"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+              "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:419",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:634",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:648",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:733",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:743",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBindings.kt:72",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBindings.kt:94",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeWidgetHandlers.kt:25",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_geometry.rs:172",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_geometry.rs:230",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:216",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:226"
+            ]
+          },
+          "bind_event": {
+            "scenario": "One bind with packed numeric payload or enabled unbind, no extra fields",
+            "boundary_crossings_per_update": 3,
+            "crossings": [
+              "Kotlin → Rust JNI nativeDispatchEventFlags",
+              "Rust → C++ bake_jsi_dispatch_event",
+              "C++ → Hermes JS __bnDispatch"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "type_js_string_creations": 1,
+              "type_rust_cstring_copies": 1,
+              "jni_type_string_reads": 1,
+              "swift_withCString_borrows": 0,
+              "extra_payload_conversions": 0,
+              "physical_string_bytes": null
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+              "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:419",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:634",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:648",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:733",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:743",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBindings.kt:72",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBindings.kt:94",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeWidgetHandlers.kt:25",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_geometry.rs:172",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_geometry.rs:230",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:216",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:226",
+              "native/jsi/bake_jsi.h:33",
+              "native/jsi/bake_jsi_bridge.cpp:261",
+              "native/jsi/bake_jsi_bridge.cpp:267",
+              "native/jsi/bake_jsi_bridge.cpp:270",
+              "packages/core/src/host-runtime.js:908",
+              "native/jsi/bake_jsi_c.cpp:455",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBindings.kt:142",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt:116",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeWidgetHandlers.kt:35",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeWidgetHandlers.kt:93",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeScrollView.kt:175",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeScrollView.kt:192",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_events.rs:75",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_events.rs:85",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_events.rs:99",
+              "native/rust/crates/bake-jsi/src/lib.rs:610",
+              "native/rust/crates/bake-jsi/src/lib.rs:613",
+              "packages/core/src/host-runtime.js:909",
+              "packages/core/src/signal/events.js:700",
+              "packages/core/src/signal/events.js:804",
+              "packages/core/src/signal/events.js:1311"
+            ],
+            "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+          },
+          "measured_extent": {
+            "scenario": "One local extent comparison from an already delivered frame, no geometry change",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+              "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:419",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:634",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:648",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:733",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRecyclerList.kt:743",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBindings.kt:72",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootBindings.kt:94",
+              "native/android/bakenative/src/main/kotlin/com/bakenative/BakeWidgetHandlers.kt:25",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_geometry.rs:172",
+              "native/rust/crates/bake-host-android/src/host_jni/jni_geometry.rs:230",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:216",
+              "native/rust/crates/bake-host-android/src/batch/bridge.rs:226"
+            ]
+          },
+          "scale": "Add one offset unit per report, one slot unit per reported placement including unbound slots and one event unit per emitted bind/unbind. Add layout_apply for new frames. Changed content size, additional geometry reports, event handlers and anchored scrolling may cause more work.",
+          "geometry_sync": "Device recycling and measurement stay local. A content size callback or cache miss is outside this unit.",
+          "full_geometry": "One syncCoreGeometry with callbacks installed and S slots costs S+2 JNI application calls (nativeSetListContentSize, nativeSetScrollOffset, S × nativeSetListSlotLayout), before JS events."
+        }
+      },
+      "gpui": {
+        "origin_main": {
+          "scenario": "One offset report on an unanchored list, cached handle, no JS event. Additional independent units below.",
+          "boundary_crossings_per_update": 0,
+          "crossings": [],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+            "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+            "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:404",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:449",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:452",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:460",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:482",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:33",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:447"
+          ],
+          "slot_report": {
+            "scenario": "One bind or unbind geometry report, ordinary slot, cached handle",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:404",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:449",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:452",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:460",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:482"
+            ]
+          },
+          "bind_event": {
+            "scenario": "One bind with packed numeric payload or enabled unbind, no extra fields",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "Rust → C++ bake_jsi_dispatch_event",
+              "C++ → Hermes JS __bnDispatch"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "type_js_string_creations": 1,
+              "type_rust_cstring_copies": 1,
+              "jni_type_string_reads": 0,
+              "swift_withCString_borrows": 0,
+              "extra_payload_conversions": 0,
+              "physical_string_bytes": null
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:404",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:449",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:452",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:460",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:482",
+              "native/jsi/bake_jsi.h:33",
+              "native/jsi/bake_jsi_bridge.cpp:261",
+              "native/jsi/bake_jsi_bridge.cpp:267",
+              "native/jsi/bake_jsi_bridge.cpp:270",
+              "packages/core/src/host-runtime.js:908",
+              "native/jsi/bake_jsi_c.cpp:442",
+              "native/rust/crates/bake-host-gpui/src/host/keyboard.rs:172",
+              "native/rust/crates/bake-host-gpui/src/host/pointer.rs:391",
+              "native/rust/crates/bake-host-gpui/src/host/pointer.rs:732",
+              "native/rust/crates/bake-host-gpui/src/host/a11y_actions.rs:198",
+              "native/rust/crates/bake-jsi/src/lib.rs:610",
+              "native/rust/crates/bake-jsi/src/lib.rs:613",
+              "packages/core/src/host-runtime.js:909",
+              "packages/core/src/signal/events.js:748",
+              "packages/core/src/signal/events.js:852",
+              "packages/core/src/signal/events.js:1360"
+            ],
+            "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+          },
+          "measured_extent": {
+            "scenario": "One local extent comparison from an already delivered frame, no geometry change",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:19",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:50",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:49",
+              "native/rust/crates/bake-core/src/doc/host_apply.rs:645",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:404",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:449",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:452",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:460",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:482"
+            ]
+          },
+          "scale": "Add one offset unit per report, one slot unit per reported placement including unbound slots and one event unit per emitted bind/unbind. Add layout_apply for new frames. Changed content size, additional geometry reports, event handlers and anchored scrolling may cause more work.",
+          "geometry_sync": "One children Vec clone per cited full geometry loop, S pointer copies for S slots. Geometry and offset setters are Rust calls.",
+          "full_geometry": "Zero language crossings before dispatch, including content size and placement."
+        },
+        "branch": {
+          "scenario": "One offset report on an unanchored list, cached handle, no JS event. Additional independent units below.",
+          "boundary_crossings_per_update": 0,
+          "crossings": [],
+          "thread_hops": 0,
+          "serializations_or_copies": {
+            "wire_buffers": 0,
+            "string_conversions": 0,
+            "payload_bytes_copied": 0
+          },
+          "steady_state_allocations_bytes": null,
+          "layout_triggered": false,
+          "source_citations": [
+            "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+            "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+            "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+            "native/rust/crates/bake-host-gpui/src/native_host.rs:419",
+            "native/rust/crates/bake-host-gpui/src/native_host.rs:424",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:114",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:190",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:263",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:265",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:283",
+            "native/rust/crates/bake-core/src/doc/interaction.rs:44",
+            "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:259"
+          ],
+          "slot_report": {
+            "scenario": "One bind or unbind geometry report, ordinary slot, cached handle",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+              "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:419",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:424",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:114",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:190",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:263",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:265",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:283"
+            ]
+          },
+          "bind_event": {
+            "scenario": "One bind with packed numeric payload or enabled unbind, no extra fields",
+            "boundary_crossings_per_update": 2,
+            "crossings": [
+              "Rust → C++ bake_jsi_dispatch_event",
+              "C++ → Hermes JS __bnDispatch"
+            ],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "type_js_string_creations": 1,
+              "type_rust_cstring_copies": 1,
+              "jni_type_string_reads": 0,
+              "swift_withCString_borrows": 0,
+              "extra_payload_conversions": 0,
+              "physical_string_bytes": null
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+              "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:419",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:424",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:114",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:190",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:263",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:265",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:283",
+              "native/jsi/bake_jsi.h:33",
+              "native/jsi/bake_jsi_bridge.cpp:261",
+              "native/jsi/bake_jsi_bridge.cpp:267",
+              "native/jsi/bake_jsi_bridge.cpp:270",
+              "packages/core/src/host-runtime.js:908",
+              "native/jsi/bake_jsi_c.cpp:455",
+              "native/rust/crates/bake-host-gpui/src/host/keyboard.rs:171",
+              "native/rust/crates/bake-host-gpui/src/host/pointer.rs:387",
+              "native/rust/crates/bake-host-gpui/src/host/pointer/scroll.rs:117",
+              "native/rust/crates/bake-host-gpui/src/host/a11y_actions.rs:214",
+              "native/rust/crates/bake-jsi/src/lib.rs:610",
+              "native/rust/crates/bake-jsi/src/lib.rs:613",
+              "packages/core/src/host-runtime.js:909",
+              "packages/core/src/signal/events.js:700",
+              "packages/core/src/signal/events.js:804",
+              "packages/core/src/signal/events.js:1311"
+            ],
+            "listener_route": "__bnDispatch → signalSession.dispatchFromNative → root.dispatchEvent for bind or a registered listener function in the event phase. JS fan-out is outside the transport count."
+          },
+          "measured_extent": {
+            "scenario": "One local extent comparison from an already delivered frame, no geometry change",
+            "boundary_crossings_per_update": 0,
+            "crossings": [],
+            "thread_hops": 0,
+            "serializations_or_copies": {
+              "wire_buffers": 0,
+              "string_conversions": 0,
+              "payload_bytes_copied": 0
+            },
+            "steady_state_allocations_bytes": null,
+            "layout_triggered": false,
+            "source_citations": [
+              "native/rust/crates/bake-core/src/doc/interaction.rs:30",
+              "native/rust/crates/bake-core/src/doc/interaction.rs:61",
+              "native/rust/crates/bake-core/src/doc/layout_state.rs:42",
+              "native/rust/crates/bake-core/src/doc/host_content.rs:284",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:419",
+              "native/rust/crates/bake-host-gpui/src/native_host.rs:424",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:114",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:190",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:263",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:265",
+              "native/rust/crates/bake-host-gpui/src/host/scene_sync.rs:283"
+            ]
+          },
+          "scale": "Add one offset unit per report, one slot unit per reported placement including unbound slots and one event unit per emitted bind/unbind. Add layout_apply for new frames. Changed content size, additional geometry reports, event handlers and anchored scrolling may cause more work.",
+          "geometry_sync": "One children Vec clone per cited full geometry loop, S pointer copies for S slots. Geometry and offset setters are Rust calls.",
+          "full_geometry": "Zero language crossings before dispatch, including content size and placement."
+        }
+      }
+    }
+  }
+}
