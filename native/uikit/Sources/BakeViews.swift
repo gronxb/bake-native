@@ -307,6 +307,9 @@ internal final class BakeViewAuxState {
   var isFixedPosition: Bool = false
   var hasStickyConstraint: Bool = false
   var touchActionMask: UInt32 = 0
+  var gradientPoints: (start: CGPoint, end: CGPoint)?
+  var verticalRadii: SIMD4<Float>?
+  var edgeLayers: [CAShapeLayer]?
   var outerRingLayer: CAShapeLayer?
   var outerRingVisual: bake_applied_visual?
   var backdropBlurLayer: CALayer?

@@ -5,7 +5,7 @@ import UIKit
 @MainActor
 extension BakeText {
   func applyVisual(_ visual: bake_applied_visual) {
-    if let prev = lastVisual, prev.opacity == visual.opacity, prev.z_index == visual.z_index,
+    if visual.gradient.stop_count == 0, let prev = lastVisual, prev.opacity == visual.opacity, prev.z_index == visual.z_index,
        bakeVisualGeometryEqual(prev, visual) {
       lastVisual = visual
       if prev.bg_argb != visual.bg_argb {
@@ -73,6 +73,7 @@ extension BakeText {
     guard cleared || effectsOverlay != nil else { return }
     effectsOverlay?.removeFromSuperview()
     effectsOverlay = nil
+    bakeAuxState(for: self, create: false)?.edgeLayers?.forEach { $0.opacity = 1 }
     if let v = lastVisual {
       lastVisual = nil
       applyVisual(v)
@@ -88,6 +89,7 @@ extension BakeText {
     layer.shadowOpacity = 0
     gradientLayer?.isHidden = true
     borderOverlayLayer?.isHidden = true
+    bakeAuxState(for: self, create: false)?.edgeLayers?.forEach { $0.opacity = 0 }
     for sub in subviews where sub is BakeBorderRing {
       sub.isHidden = true
     }
@@ -202,7 +204,7 @@ extension BakeText {
 
   func updateCornerGeometry() {
     let visual = lastVisual
-    if visual?.hasUniformCornerRadii ?? true {
+    if cornerMaskLayer == nil, visual?.hasUniformCornerRadii ?? true {
       layer.cornerRadius = bakeClampedRadius(CGFloat(visual?.radius_tl ?? 0), bounds: bounds)
       layer.cornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
     }
@@ -215,6 +217,7 @@ extension BakeText {
       bakeLayoutShapeBorder(
         in: bounds,
         visual: visual,
+        vertical: bakeAuxState(for: self, create: false)?.verticalRadii,
         cornerMaskLayer: cornerMaskLayer,
         borderOverlayLayer: borderOverlayLayer
       )

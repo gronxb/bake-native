@@ -29,6 +29,24 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   var hasEffectsOverlay: Bool { effectsOverlay != nil || bakeAuxState(for: self, create: false)?.effectsHostLayer != nil }
   private var backgroundImage: BakeBackgroundImage?
   private var lastVisual: bake_applied_visual?
+  // Flatten compositing only. UIKit still owns the same coordinate space,
+  // hit testing and accessibility slot when this box becomes interactive.
+  var flatPaint = false {
+    didSet {
+      if oldValue != flatPaint { layer.allowsGroupOpacity = !flatPaint }
+    }
+  }
+
+  func applyPaintProperties(_ p: BakePaintProperties) {
+    flatPaint = p.flat != 0
+    lastVisual?.border_curve = p.border_curve
+    lastVisual?.filter_blur = p.filter_blur
+    if let visual = lastVisual {
+      let z = bakePaintLevel(visual)
+      bakeApplyZPosition(max(z, bakeHasStickyConstraint ? 10 : z), to: self)
+    }
+    applyDirectOpacity(p.opacity)
+  }
   private var directTransform: bake_transform2d?
   private var translationBase: CGPoint?
   private var directOriginX: CGFloat = 0.5
@@ -298,6 +316,11 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       }
       return
     }
+    applyPaint(visual, flat: flatPaint)
+  }
+
+  func applyPaint(_ visual: bake_applied_visual, flat: Bool) {
+    flatPaint = flat
     lastVisual = visual
     syncPointerInteraction()
     applyCommonVisual(self, visual, drawsGradient: true)
@@ -343,6 +366,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     guard cleared || effectsOverlay != nil else { return }
     effectsOverlay?.removeFromSuperview()
     effectsOverlay = nil
+    bakeAuxState(for: self, create: false)?.edgeLayers?.forEach { $0.opacity = 1 }
     if let v = lastVisual {
       lastVisual = nil
       applyVisual(v)
@@ -355,6 +379,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     layer.shadowOpacity = 0
     gradientLayer?.isHidden = true
     borderOverlayLayer?.isHidden = true
+    bakeAuxState(for: self, create: false)?.edgeLayers?.forEach { $0.opacity = 0 }
     bakePaddingBoxBackground(of: self)?.isHidden = true
     for sub in subviews where sub is BakeBorderRing {
       sub.isHidden = true
@@ -369,7 +394,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
 
   private func updateDecorationGeometry() {
     let visual = lastVisual
-    let uniformRadius = visual?.hasUniformCornerRadii ?? true
+    let uniformRadius = cornerMaskLayer == nil && (visual?.hasUniformCornerRadii ?? true)
     let clampedUniform = uniformRadius ? bakeClampedRadius(CGFloat(visual?.radius_tl ?? 0), bounds: bounds) : 0
     let curve: CALayerCornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
 
@@ -418,6 +443,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     bakeLayoutShapeBorder(
       in: bounds,
       visual: visual,
+      vertical: bakeAuxState(for: self, create: false)?.verticalRadii,
       cornerMaskLayer: cornerMaskLayer,
       borderOverlayLayer: borderOverlayLayer
     )

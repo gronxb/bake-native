@@ -111,13 +111,14 @@ impl<H: NativeHostConfig> Doc<H> {
         let view = H::view_from_raw(n.view);
         if properties_only {
             n.paint_span.flat = flat;
-            self.host.reserve_paint(
+            self.host.with_paint(
                 view,
                 v,
                 PaintSpan {
                     flat,
                     ..Default::default()
                 },
+                |_| {},
             );
             return 1;
         }
@@ -134,83 +135,87 @@ impl<H: NativeHostConfig> Doc<H> {
             flat,
         };
         n.paint_span = span;
-        let Some(words) = self.host.reserve_paint(view, v, span) else {
-            return 1;
-        };
-        self.core.paint_records += 1;
-        n.paint_records += 1;
-        let frame = n.applied.snapped_frame.unwrap_or_default();
-        let (w, h) = (frame.w, frame.h);
-        let id = u64::from(n.layout_id);
-        let base = PaintItem {
-            node_id: [id as u32, (id >> 32) as u32],
-            xywh: [0., 0., w, h],
-            ..Default::default()
-        };
-        let (items, content) = span.split(words).expect("host paint reservation");
-        let mut out = items.iter_mut();
-        let clip = out.next().unwrap();
-        *clip = PaintItem {
-            tag: CLIP_RECT,
+        self.host.with_paint(view, v, span, |words| {
+            self.core.paint_records += 1;
+            n.paint_records += 1;
+            record(n, v, span, words);
+        });
+        1
+    }
+}
+
+fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
+    let stops = span.content_bytes / 8;
+    let frame = n.applied.snapped_frame.unwrap_or_default();
+    let (w, h) = (frame.w, frame.h);
+    let id = u64::from(n.layout_id);
+    let base = PaintItem {
+        node_id: [id as u32, (id >> 32) as u32],
+        xywh: [0., 0., w, h],
+        ..Default::default()
+    };
+    let (items, content) = span.split(words).expect("host paint reservation");
+    let mut out = items.iter_mut();
+    let clip = out.next().unwrap();
+    *clip = PaintItem {
+        tag: CLIP_RECT,
+        ..base
+    };
+    for (pair, r) in clip.payload.chunks_exact_mut(2).zip(radii(v.radius, w, h)) {
+        pair.fill(r.to_bits());
+    }
+    if v.shadow.is_visible() {
+        let s = v.shadow;
+        *out.next().unwrap() = PaintItem {
+            tag: BOX_SHADOW,
+            payload: [
+                s.color_argb,
+                s.offset_x.to_bits(),
+                s.offset_y.to_bits(),
+                (s.radius * 0.5).to_bits(),
+                0,
+                0,
+                s.opacity.to_bits(),
+                s.elevation.to_bits(),
+            ],
             ..base
         };
-        for (pair, r) in clip.payload.chunks_exact_mut(2).zip(radii(v.radius, w, h)) {
-            pair.fill(r.to_bits());
+    }
+    let fill = out.next().unwrap();
+    *fill = PaintItem { tag: FILL, ..base };
+    fill.payload[0] = v.bg_argb;
+    if stops != 0 {
+        let g = v.gradient;
+        let (dx, cos) = g.angle_deg.to_radians().sin_cos();
+        let dy = -cos;
+        let r = (w * dx.abs() + h * dy.abs()) * 0.5;
+        let gradient = out.next().unwrap();
+        *gradient = PaintItem {
+            tag: GRADIENT,
+            ..base
+        };
+        gradient.payload[..4].copy_from_slice(
+            &[
+                w * 0.5 - r * dx,
+                h * 0.5 - r * dy,
+                w * 0.5 + r * dx,
+                h * 0.5 + r * dy,
+            ]
+            .map(f32::to_bits),
+        );
+        gradient.payload[5] = stops;
+        for (i, stop) in content.chunks_exact_mut(2).enumerate() {
+            stop.copy_from_slice(&[g.stops[i].to_bits(), g.colors[i]]);
         }
-        if shadow {
-            let s = v.shadow;
-            *out.next().unwrap() = PaintItem {
-                tag: BOX_SHADOW,
-                payload: [
-                    s.color_argb,
-                    s.offset_x.to_bits(),
-                    s.offset_y.to_bits(),
-                    (s.radius * 0.5).to_bits(),
-                    0,
-                    0,
-                    s.opacity.to_bits(),
-                    s.elevation.to_bits(),
-                ],
-                ..base
-            };
-        }
-        let fill = out.next().unwrap();
-        *fill = PaintItem { tag: FILL, ..base };
-        fill.payload[0] = v.bg_argb;
-        if stops != 0 {
-            let g = v.gradient;
-            let (dx, cos) = g.angle_deg.to_radians().sin_cos();
-            let dy = -cos;
-            let r = (w * dx.abs() + h * dy.abs()) * 0.5;
-            let gradient = out.next().unwrap();
-            *gradient = PaintItem {
-                tag: GRADIENT,
-                ..base
-            };
-            gradient.payload[..4].copy_from_slice(
-                &[
-                    w * 0.5 - r * dx,
-                    h * 0.5 - r * dy,
-                    w * 0.5 + r * dx,
-                    h * 0.5 + r * dy,
-                ]
-                .map(f32::to_bits),
-            );
-            gradient.payload[5] = stops;
-            for (i, stop) in content.chunks_exact_mut(2).enumerate() {
-                stop.copy_from_slice(&[g.stops[i].to_bits(), g.colors[i]]);
-            }
-        }
-        if border {
-            let item = out.next().unwrap();
-            *item = PaintItem {
-                tag: BORDER,
-                flags: u32::from_le_bytes([v.border_style & 15; 4]),
-                ..base
-            };
-            item.payload[..4].copy_from_slice(&n.paint_colors);
-            item.payload[4..].copy_from_slice(&v.border_widths.map(f32::to_bits));
-        }
-        1
+    }
+    if v.border_width > 0. {
+        let item = out.next().unwrap();
+        *item = PaintItem {
+            tag: BORDER,
+            flags: u32::from_le_bytes([v.border_style & 15; 4]),
+            ..base
+        };
+        item.payload[..4].copy_from_slice(&n.paint_colors);
+        item.payload[4..].copy_from_slice(&v.border_widths.map(f32::to_bits));
     }
 }

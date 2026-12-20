@@ -1,0 +1,260 @@
+import CBakeNativeRust
+import CoreGraphics
+import Foundation
+
+/// Borrowed for the duration of apply_paint. Stop offsets are bytes from
+/// the end of the items, never addresses or indices into the item array.
+struct BakePaintSpan {
+  private let bytes: UnsafeRawBufferPointer
+  let count: Int
+  private let content: Int
+  private static let stride = MemoryLayout<BakePaintItem>.stride
+
+  init?(_ bytes: UnsafeRawBufferPointer, count: UInt32) {
+    guard bytes.count <= Int32.max, bytes.count % 4 == 0,
+          UInt(bitPattern: bytes.baseAddress) % 4 == 0,
+          Int(count) <= bytes.count / Self.stride else { return nil }
+    self.bytes = bytes
+    self.count = Int(count)
+    content = self.count * Self.stride
+  }
+
+  func item(at index: Int) -> BakePaintItem {
+    precondition((0..<count).contains(index))
+    return bytes.load(fromByteOffset: index * Self.stride, as: BakePaintItem.self)
+  }
+
+  /// Only the core's single-item link callback carries a live child handle.
+  /// Text and image contents were bound to that same slot by set_text/set_image.
+  var linkedSlot: UInt? {
+    guard count == 1, bytes.count == content else { return nil }
+    let link = item(at: 0)
+    guard (6...8).contains(link.tag) else { return nil }
+    return UInt(link.payload.0) | UInt(link.payload.1) << 32
+  }
+
+  func box() -> BakeBoxPaint? {
+    var box = BakeBoxPaint()
+    for index in 0..<count {
+      let item = item(at: index)
+      let p = item.payload
+      switch item.tag {
+      case 1:
+        box.style.bg_argb = p.0
+      case 2:
+        box.border(item)
+      case 3:
+        box.style.radius_tl = Float(bitPattern: p.0)
+        box.style.radius_tr = Float(bitPattern: p.2)
+        box.style.radius_br = Float(bitPattern: p.4)
+        box.style.radius_bl = Float(bitPattern: p.6)
+        if p.0 != p.1 || p.2 != p.3 || p.4 != p.5 || p.6 != p.7 {
+          box.vertical = SIMD4(Float(bitPattern: p.1), Float(bitPattern: p.3),
+                               Float(bitPattern: p.5), Float(bitPattern: p.7))
+        }
+      case 4:
+        box.style.shadow.color_argb = p.0
+        box.style.shadow.offset_x = Float(bitPattern: p.1)
+        box.style.shadow.offset_y = Float(bitPattern: p.2)
+        box.style.shadow.radius = 2 * Float(bitPattern: p.3)
+        box.style.shadow.opacity = Float(bitPattern: p.6)
+        box.style.shadow.elevation = Float(bitPattern: p.7)
+      case 5:
+        let offset = Int(p.4), stops = Int(p.5)
+        guard offset % 4 == 0, (2...4).contains(stops),
+              offset + stops * 8 <= bytes.count - content else { return nil }
+        var colors = SIMD4<UInt32>.zero
+        var locations = SIMD4<Float>.zero
+        for i in 0..<stops {
+          let at = content + offset + i * 8
+          locations[i] = bytes.load(fromByteOffset: at, as: Float.self)
+          colors[i] = bytes.load(fromByteOffset: at + 4, as: UInt32.self)
+        }
+        box.style.gradient.stop_count = UInt8(stops)
+        box.style.gradient.colors = (colors.x, colors.y, colors.z, colors.w)
+        box.style.gradient.stops = (locations.x, locations.y, locations.z, locations.w)
+        let w = item.xywh.2, h = item.xywh.3
+        if w > 0, h > 0 {
+          box.gradient = (
+            CGPoint(x: CGFloat(Float(bitPattern: p.0) / w), y: CGFloat(Float(bitPattern: p.1) / h)),
+            CGPoint(x: CGFloat(Float(bitPattern: p.2) / w), y: CGFloat(Float(bitPattern: p.3) / h))
+          )
+        }
+      default:
+        continue
+      }
+    }
+    return box
+  }
+}
+
+struct BakeBoxPaint {
+  var style = bake_applied_visual()
+  var gradient: (start: CGPoint, end: CGPoint)?
+  var vertical: SIMD4<Float>?
+  var edges: BakePaintEdges?
+
+  mutating func border(_ item: BakePaintItem) {
+    let p = item.payload
+    let colors = SIMD4(p.0, p.1, p.2, p.3)
+    let widths = SIMD4(Float(bitPattern: p.4), Float(bitPattern: p.5),
+                       Float(bitPattern: p.6), Float(bitPattern: p.7))
+    let sides = BakePaintEdges(colors: colors, widths: widths, flags: item.flags)
+    var mask: UInt8 = 0
+    var firstWidth: Float = 0
+    for i in 0..<4 where widths[i] > 0 {
+      if mask == 0 {
+        firstWidth = widths[i]
+        style.border_argb = colors[i]
+        style.border_style = sides.kind(i)
+      } else if colors[i] != style.border_argb || sides.kind(i) != style.border_style
+                  || (style.border_style != 0 && firstWidth != widths[i]) {
+        edges = sides
+      }
+      mask |= 1 << i
+    }
+    style.border_widths = (widths.x, widths.y, widths.z, widths.w)
+    style.border_width = max(widths.x, widths.y, widths.z, widths.w)
+    style.border_style |= mask << 4
+    if edges != nil { style.border_argb = 0 }
+  }
+}
+
+struct BakePaintEdges {
+  let colors: SIMD4<UInt32>
+  let widths: SIMD4<Float>
+  let flags: UInt32
+
+  func kind(_ i: Int) -> UInt8 { UInt8(truncatingIfNeeded: flags >> (8 * i)) & 15 }
+}
+
+#if canImport(UIKit)
+import UIKit
+
+@MainActor
+extension BakeNativeUIKitHost {
+  func applyPaint(_ span: BakePaintSpan, to view: UIView, properties: BakePaintProperties?, index: Int) {
+    guard let p = properties else {
+      guard let slot = span.linkedSlot, let handle = UnsafeMutableRawPointer(bitPattern: slot) else { return }
+      services.insertChild(parent: view, child: bakeMountedView(handle), index: index)
+      return
+    }
+
+    guard var box = span.box() else { return }
+    if p.backdrop_blur > 0 || services.backdropBlurViews.count > 0 {
+      services.setBackdropBlur(CGFloat(p.backdrop_blur), on: view)
+    }
+    if span.count == 0 {
+      // CSS filter bitmaps and captured children are bound by applyEffects
+      // after commit. Changing their visibility must leave local paint intact.
+      if let leaf = view as? BakeHostLeaf {
+        leaf.visual?.opacity = p.opacity
+        leaf.directOpacity = nil
+      }
+      if let box = view as? BakeView {
+        box.applyPaintProperties(p)
+      } else {
+        if let label = view as? BakeText {
+          label.lastVisual?.opacity = p.opacity
+          label.lastVisual?.filter_blur = p.filter_blur
+        }
+        view.alpha = BakeDecorationLogic.clampedViewOpacity(p.opacity)
+        if bakeHasSuperlayerDecorations(view) { bakeLayoutOuterRing(of: view) }
+      }
+      return
+    }
+    box.style.border_curve = p.border_curve
+    box.style.background_clip = p.background_clip
+    box.style.overflow_clip = p.overflow_clip
+    box.style.z_index = p.z_index
+    box.style.opacity = p.opacity
+    box.style.filter_blur = p.filter_blur
+    if let leaf = view as? BakeHostLeaf {
+      leaf.visual = box.style
+      leaf.directOpacity = nil
+    }
+    let state = bakeAuxState(for: view, create: box.gradient != nil || box.vertical != nil || box.edges != nil)
+    state?.gradientPoints = box.gradient
+    state?.verticalRadii = box.vertical
+    if let target = view as? BakeView {
+      target.applyPaint(box.style, flat: p.flat != 0)
+    } else if let framed = view.bakeFramedView {
+      framed.applyVisual(box.style)
+    } else {
+      applyCommonVisual(view, box.style)
+    }
+    if box.edges != nil || state?.edgeLayers != nil {
+      state?.applyPaintEdges(box, to: view)
+    }
+  }
+}
+
+@MainActor
+extension BakeViewAuxState {
+  /// Partition the border ring at the four corner diagonals. Each side
+  /// reuses its own stroke layer, clipped to its share of the ring.
+  func applyPaintEdges(_ box: BakeBoxPaint, to view: UIView) {
+    guard let edges = box.edges else {
+      edgeLayers?.forEach { $0.removeFromSuperlayer() }
+      edgeLayers = nil
+      return
+    }
+    let bounds = view.bounds
+    let insets = bakeBorderInsets(box.style)
+    let inner = bounds.inset(by: insets)
+    let ring = bakeBorderRingPath(box.style, bounds: bounds)
+    func corners(_ b: CGRect) -> [CGPoint] {
+      [CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY),
+       CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.minX, y: b.maxY)]
+    }
+    let outerPoints = corners(bounds), innerPoints = corners(inner)
+    if edgeLayers == nil {
+      edgeLayers = (0..<4).map { _ in
+        let layer = CAShapeLayer()
+        layer.actions = bakeDisabledLayerActions
+        layer.zPosition = -999
+        layer.fillRule = .evenOdd
+        let mask = CAShapeLayer()
+        mask.actions = bakeDisabledLayerActions
+        layer.mask = mask
+        view.layer.addSublayer(layer)
+        return layer
+      }
+    }
+    let suppressed = (view as? BakeView)?.hasEffectsOverlay == true || (view as? BakeText)?.hasEffectsOverlay == true
+    for (i, layer) in (edgeLayers ?? []).enumerated() {
+      let kind = edges.kind(i)
+      let width = CGFloat(edges.widths[i])
+      let visible = width > 0 && kind != 3 && edges.colors[i] >> 24 != 0
+      layer.opacity = suppressed ? 0 : 1
+      layer.isHidden = !visible
+      if !visible { continue }
+      let next = (i + 1) % 4
+      let clip = CGMutablePath()
+      clip.addLines(between: [outerPoints[i], outerPoints[next], innerPoints[next], innerPoints[i]])
+      clip.closeSubpath()
+      layer.frame = bounds
+      layer.mask?.frame = bounds
+      (layer.mask as? CAShapeLayer)?.path = clip
+      let color = bakeColor(edges.colors[i]).cgColor
+      if kind == 1 || kind == 2 {
+        layer.fillColor = nil
+        layer.strokeColor = color
+        layer.lineWidth = width
+        layer.lineCap = kind == 1 ? .butt : .round
+        layer.lineDashPattern = kind == 1
+          ? [NSNumber(value: Double(3 * width)), NSNumber(value: Double(2 * width))]
+          : [0, NSNumber(value: Double(2 * width))]
+        let half = width / 2
+        let (tl, tr, br, bl) = box.style.cornerRadii
+        layer.path = bakeRoundedRectPath(in: bounds.insetBy(dx: half, dy: half),
+                                         tl: tl - half, tr: tr - half, br: br - half, bl: bl - half)
+      } else {
+        layer.fillColor = color
+        layer.strokeColor = nil
+        layer.path = ring
+      }
+    }
+  }
+}
+#endif

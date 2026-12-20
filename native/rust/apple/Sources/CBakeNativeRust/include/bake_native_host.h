@@ -2,6 +2,7 @@
 #define BAKE_NATIVE_HOST_H
 
 #include "bake_core.h"
+#include "paint.h"
 #include "bake_jsi_c.h"
 #include <stdbool.h>
 
@@ -169,6 +170,12 @@ typedef struct BakeModuleCall {
   size_t args_json_len;
 } BakeModuleCall;
 
+typedef struct BakePaintProperties {
+  float opacity, filter_blur, backdrop_blur;
+  int32_t z_index;
+  uint8_t border_curve, background_clip, overflow_clip, flat;
+} BakePaintProperties;
+
 typedef struct BakeCHostVTable {
   void *ctx;
   void *(*create_view)(void *, BakeHostNodeKind, uint32_t custom_type);
@@ -196,6 +203,10 @@ typedef struct BakeCHostVTable {
   void (*request_frame)(void *);
   void (*start_http)(void *, const BakeHttpReq *);
   void (*invoke_module)(void *, const BakeModuleCall *);
+  /* Borrowed for this call. NULL properties link one existing slot at index.
+   * Otherwise count items precede the stop bytes. Zero items retain local paint. */
+  void (*apply_paint)(void *, void *, const BakePaintProperties *, const BakePaintItem *,
+                      uint32_t count, size_t bytes, uint32_t index);
 } BakeCHostVTable;
 
 /* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed

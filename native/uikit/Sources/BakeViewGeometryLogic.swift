@@ -129,66 +129,7 @@ extension bake_applied_visual {
 
 /// Builds a clockwise rounded-rectangle `CGPath` with independent corner radii.
 func bakeRoundedRectPath(in rect: CGRect, tl: CGFloat, tr: CGFloat, br: CGFloat, bl: CGFloat) -> CGPath {
-  let w = rect.width.isFinite ? max(0, rect.width) : 0
-  let h = rect.height.isFinite ? max(0, rect.height) : 0
-  let maxR = min(w, h) * 0.5
-  let clampCorner = { (r: CGFloat) -> CGFloat in
-    r.isFinite ? min(max(0, r), maxR) : 0
-  }
-  let rTL = clampCorner(tl)
-  let rTR = clampCorner(tr)
-  let rBR = clampCorner(br)
-  let rBL = clampCorner(bl)
-
-  let minX = rect.minX
-  let minY = rect.minY
-  let maxX = rect.maxX
-  let maxY = rect.maxY
-
-  let path = CGMutablePath()
-  path.move(to: CGPoint(x: minX + rTL, y: minY))
-  path.addLine(to: CGPoint(x: maxX - rTR, y: minY))
-  if rTR > 0 {
-    path.addArc(
-      center: CGPoint(x: maxX - rTR, y: minY + rTR),
-      radius: rTR,
-      startAngle: -.pi / 2,
-      endAngle: 0,
-      clockwise: false
-    )
-  }
-  path.addLine(to: CGPoint(x: maxX, y: maxY - rBR))
-  if rBR > 0 {
-    path.addArc(
-      center: CGPoint(x: maxX - rBR, y: maxY - rBR),
-      radius: rBR,
-      startAngle: 0,
-      endAngle: .pi / 2,
-      clockwise: false
-    )
-  }
-  path.addLine(to: CGPoint(x: minX + rBL, y: maxY))
-  if rBL > 0 {
-    path.addArc(
-      center: CGPoint(x: minX + rBL, y: maxY - rBL),
-      radius: rBL,
-      startAngle: .pi / 2,
-      endAngle: .pi,
-      clockwise: false
-    )
-  }
-  path.addLine(to: CGPoint(x: minX, y: minY + rTL))
-  if rTL > 0 {
-    path.addArc(
-      center: CGPoint(x: minX + rTL, y: minY + rTL),
-      radius: rTL,
-      startAngle: .pi,
-      endAngle: 1.5 * .pi,
-      clockwise: false
-    )
-  }
-  path.closeSubpath()
-  return path
+  bakeEllipticalRoundedRectPath(in: rect, (tl, tl), (tr, tr), (br, br), (bl, bl))
 }
 
 /// The rect with elliptical corners (tl, tr, br, bl), scaled down together until adjacent radii
@@ -278,7 +219,7 @@ func bakePaddingBoxInnerRadii(
   _ outer: (CGFloat, CGFloat, CGFloat, CGFloat), edgeInsets i: BakeViewEdgeInsets, bounds: CGRect
 ) -> (BakeCornerRadii, BakeCornerRadii, BakeCornerRadii, BakeCornerRadii) {
   let c = { (r: CGFloat, x: CGFloat, y: CGFloat) -> BakeCornerRadii in
-    let clamped = bakeClampedRadius(r, bounds: bounds)
+    let clamped = r.isFinite ? max(0, r) : 0
     return (max(0, clamped - x), max(0, clamped - y))
   }
   return (
@@ -298,15 +239,14 @@ func bakePaddingBoxPath(_ visual: bake_applied_visual, edgeInsets: BakeViewEdgeI
 
 /// Builds the even-odd border ring path between the outer border box and the inner padding box.
 func bakeBorderRingPath(_ visual: bake_applied_visual, bounds: CGRect) -> CGPath {
-  let r = { (v: Float) in bakeClampedRadius(CGFloat(v), bounds: bounds) }
   let ring = CGMutablePath()
   ring.addPath(
     bakeRoundedRectPath(
       in: bounds,
-      tl: r(visual.radius_tl),
-      tr: r(visual.radius_tr),
-      br: r(visual.radius_br),
-      bl: r(visual.radius_bl)
+      tl: CGFloat(visual.radius_tl),
+      tr: CGFloat(visual.radius_tr),
+      br: CGFloat(visual.radius_br),
+      bl: CGFloat(visual.radius_bl)
     )
   )
   ring.addPath(bakePaddingBoxPath(visual, edgeInsets: bakeBorderEdgeInsets(visual), bounds: bounds))
@@ -316,11 +256,7 @@ func bakeBorderRingPath(_ visual: bake_applied_visual, bounds: CGRect) -> CGPath
 /// Builds the even-odd spread-only outer ring path extending outside `bounds` by `visual.border_width`.
 func bakeOuterRingPath(_ visual: bake_applied_visual, bounds: CGRect) -> CGPath {
   let w = visual.border_width.isFinite ? max(0, CGFloat(visual.border_width)) : 0
-  let clampR = { (v: Float) in bakeClampedRadius(CGFloat(v), bounds: bounds) }
-  let tl = clampR(visual.radius_tl)
-  let tr = clampR(visual.radius_tr)
-  let br = clampR(visual.radius_br)
-  let bl = clampR(visual.radius_bl)
+  let (tl, tr, br, bl) = visual.cornerRadii
   let spread = { (r: CGFloat) in r > 0 ? r + w : 0 }
   let ringPath = CGMutablePath()
   ringPath.addPath(

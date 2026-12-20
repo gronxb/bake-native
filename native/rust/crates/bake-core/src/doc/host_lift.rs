@@ -120,11 +120,10 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             if !(*c).view_attached || (*node).move_children {
                 if self.host.supports(|h| h.insert_child.is_some()) {
-                    if let Some(item) = self.host.link_slot(
+                    self.host.with_link(
                         H::view_from_raw((*node).view), H::view_from_raw((*c).view), attach_idx,
-                    ) {
-                        display_list::link(&*c, item);
-                    }
+                        |item| display_list::link(&*c, item),
+                    );
                     stats.host_calls += 1;
                 }
                 (*c).view_attached = true;

@@ -65,6 +65,7 @@ pub(crate) unsafe fn raw_c_vtable(host: &mut MockHostConfig) -> CHostVTable {
 fn build_c_vtable<const SCOPED: bool>(ctx: *mut c_void) -> CHostVTable {
     CHostVTable {
         ctx,
+        apply_paint: None,
         create_view: Some(Callbacks::<SCOPED>::create_view),
         release_view: Some(Callbacks::<SCOPED>::release_view),
         insert_child: Some(Callbacks::<SCOPED>::insert_child),

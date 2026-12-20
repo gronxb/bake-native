@@ -187,7 +187,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
 
   private func layoutImageContent() {
     let visual = lastVisual
-    let uniformRadius = visual?.hasUniformCornerRadii ?? true
+    let uniformRadius = cornerMaskLayer == nil && (visual?.hasUniformCornerRadii ?? true)
     let outerClamped = bakeClampedRadius(lastCornerRadius, bounds: bounds)
     let curve: CALayerCornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
     if uniformRadius {
@@ -198,6 +198,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
       bakeLayoutShapeBorder(
         in: bounds,
         visual: visual,
+        vertical: bakeAuxState(for: self, create: false)?.verticalRadii,
         cornerMaskLayer: cornerMaskLayer,
         borderOverlayLayer: borderOverlayLayer
       )
