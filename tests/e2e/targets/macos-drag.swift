@@ -1,0 +1,60 @@
+// Desktop locators report points relative to the entire window, including the title bar.
+// GPUI receives drags through the system pointer. Limit them to the foreground test window.
+import AppKit
+
+func fail(_ message: String) -> Never {
+  fputs(message + "\n", stderr)
+  exit(1)
+}
+
+let args = CommandLine.arguments
+let path = URL(fileURLWithPath: args[1]).resolvingSymlinksInPath().path
+let apps = NSWorkspace.shared.runningApplications.filter { $0.bundleURL?.resolvingSymlinksInPath().path == path }
+guard apps.count == 1, let app = apps.first else { fail("Expected one running test app at \(path)") }
+if !app.isActive {
+  app.activate(options: [])
+  let deadline = Date(timeIntervalSinceNow: 1)
+  while !app.isActive && Date() < deadline { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01)) }
+}
+
+let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+let frames = windows.compactMap { window -> CGRect? in
+  guard window[kCGWindowLayer as String] as? Int == 0,
+        window[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier,
+        let bounds = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
+  return CGRect(dictionaryRepresentation: bounds)
+}
+guard frames.count == 1, let frame = frames.first else { fail("Expected one visible test window") }
+let from = CGPoint(x: frame.minX + Double(args[2])!, y: frame.minY + Double(args[3])!)
+let to = CGPoint(x: frame.minX + Double(args[4])!, y: frame.minY + Double(args[5])!)
+guard frame.contains(from), frame.contains(to) else { fail("Drag outside test window") }
+
+var hit: AXUIElement?
+var owner: pid_t = 0
+guard app.isActive,
+      AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(from.x), Float(from.y), &hit) == .success,
+      let hit, AXUIElementGetPid(hit, &owner) == .success, owner == app.processIdentifier
+else { fail("The drag would start outside the focused test app") }
+
+func send(_ type: CGEventType, _ point: CGPoint) {
+  let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!
+  event.setIntegerValueField(.mouseEventClickState, value: 1)
+  event.post(tap: .cghidEventTap)
+}
+
+let duration = Double(args[6])! / 1000
+let steps = max(1, Int(ceil(duration * 60)))
+send(.mouseMoved, from)
+send(.leftMouseDown, from)
+Thread.sleep(forTimeInterval: Double(args[7])! / 1000)
+let start = ProcessInfo.processInfo.systemUptime
+for step in 1...steps {
+  let t = CGFloat(step) / CGFloat(steps)
+  Thread.sleep(forTimeInterval: max(0, start + duration * t - ProcessInfo.processInfo.systemUptime))
+  guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
+    send(.leftMouseUp, CGEvent(source: nil)!.location)
+    fail("The test window lost focus")
+  }
+  send(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t))
+}
+send(.leftMouseUp, to)

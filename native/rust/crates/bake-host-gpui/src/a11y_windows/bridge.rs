@@ -73,7 +73,7 @@ unsafe extern "system" fn uia_subclass_proc(
 
 pub struct WinA11yBridge {
     hwnd: usize,
-    shared: Arc<Mutex<WinA11yShared>>,
+    shared: Arc<WinA11yShared>,
     root_provider: IRawElementProviderSimple,
     subclass_ptr: Arc<AtomicUsize>,
     last_focused_key: Option<u64>,
@@ -96,13 +96,13 @@ impl WinA11yBridge {
         if hwnd_raw == 0 {
             return None;
         }
-        let shared = Arc::new(Mutex::new(WinA11yShared {
+        let shared = Arc::new(WinA11yShared {
             hwnd: hwnd_raw,
             content_y_offset,
             scale_factor: window.scale_factor(),
             host_handle,
-            tree: FlattenedUiaTree::default(),
-        }));
+            tree: Mutex::default(),
+        });
         let root_provider: IRawElementProviderSimple =
             BakeUiaRootProvider::new(shared.clone()).into();
         let owner_ptr = Arc::new(AtomicUsize::new(0));
@@ -146,13 +146,12 @@ impl WinA11yBridge {
             .unwrap_or_default();
         let next_focused = next_flat.focused_key;
 
-        let (prev_flat, structure_changed) = {
-            let Ok(mut st) = self.shared.lock() else {
+        let next_flat = Arc::new(next_flat);
+        let prev_flat = {
+            let Ok(mut current) = self.shared.tree.lock() else {
                 return;
             };
-            let prev = std::mem::replace(&mut st.tree, next_flat);
-            let struct_diff = has_structure_changed(&prev, &st.tree);
-            (prev, struct_diff)
+            std::mem::replace(&mut *current, next_flat.clone())
         };
 
         let clients = unsafe { UiaClientsAreListening().as_bool() };
@@ -163,12 +162,7 @@ impl WinA11yBridge {
         }
 
         // 1. Property-changed events on surviving nodes (value, toggle, expand, selection, range).
-        let prop_changes = {
-            let Ok(st) = self.shared.lock() else {
-                return;
-            };
-            diff_property_changes(&prev_flat, &st.tree)
-        };
+        let prop_changes = diff_property_changes(&prev_flat, &next_flat);
 
         for (key, change) in prop_changes {
             let (prop_id, old_v, new_v): (UIA_PROPERTY_ID, VARIANT, VARIANT) = match change {
@@ -208,7 +202,7 @@ impl WinA11yBridge {
         }
 
         // 2. Structure change event if nodes were added/removed/reparented.
-        if structure_changed {
+        if has_structure_changed(&prev_flat, &next_flat) {
             let _ = unsafe {
                 UiaRaiseStructureChangedEvent(
                     &self.root_provider,

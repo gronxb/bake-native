@@ -68,6 +68,7 @@ final class BakeOverlayContainerView: UIView {
 
 @MainActor
 final class BakeModalViewController: UIViewController {
+  let container = BakeOverlayContainerView()
   let scrimView = UIView()
   var onViewportChange: (@MainActor (CGSize, UIEdgeInsets) -> Void)?
   var onEscapeKey: (@MainActor () -> Void)?
@@ -90,6 +91,11 @@ final class BakeModalViewController: UIViewController {
     case .light: return .darkContent
     default: return .default
     }
+  }
+
+  override func loadView() {
+    view = container
+    container.onAccessibilityEscape = { [weak self] in self?.accessibilityPerformEscape() ?? false }
   }
 
   override func viewDidLoad() {

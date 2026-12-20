@@ -299,7 +299,7 @@ impl BakeDesktopHost {
 
     /// Route a pointer-down at logical `(x, y)`.
     pub fn handle_pointer_down(&mut self, x: f32, y: f32) -> bool {
-        self.pointer_down = true;
+        self.pressed_at = Some((x, y));
         let hit = unsafe { self.hit_test_desktop(x, y) };
         self.touch_action_lock = Self::resolve_touch_action_lock(hit);
         let prev_active = self.doc.input.active;
@@ -349,7 +349,10 @@ impl BakeDesktopHost {
             hit
         };
         let listening = self.nearest_pointer_node(target);
-        let in_press = self.pointer_down && pressed;
+        let in_press = self.pressed_at.is_some() && pressed;
+        if let Some(last) = &mut self.pressed_at {
+            *last = (x, y);
+        }
         if self.send_pointer_stream_event("pointermove", listening, in_press, x, y, if pressed { 1 } else { 0 }) {
             changed = true;
         }
@@ -449,12 +452,20 @@ impl BakeDesktopHost {
         changed
     }
 
+    /// Win32 can deliver a button-up at a different point from the last mouse move.
+    /// Deliver that final position while capture is still active, exactly once.
+    pub(crate) fn handle_mouse_release(&mut self, x: f32, y: f32) -> bool {
+        let moved = cfg!(target_os = "windows")
+            && self.pressed_at.is_some_and(|last| last != (x, y))
+            && self.handle_pointer_move(x, y, true);
+        self.handle_pointer_up(x, y) || moved
+    }
+
     /// Route a pointer-up at logical `(x, y)`.
     pub fn handle_pointer_up(&mut self, x: f32, y: f32) -> bool {
         // The release ends the press it belongs to: a node that captured the pointer hears it
         // wherever the mouse is.
-        let in_press = self.pointer_down;
-        self.pointer_down = false;
+        let in_press = self.pressed_at.take().is_some();
         self.touch_action_lock = 0;
         let hit = unsafe { self.hit_test_desktop(x, y) };
         let prev_active = self.doc.input.active;

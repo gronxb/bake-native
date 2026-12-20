@@ -126,7 +126,11 @@ public final class BakeNativeRootView: UIView {
   var overlayKeyboardPan: CGFloat = 0 {
     didSet {
       guard oldValue != overlayKeyboardPan else { return }
-      hoistedOverlayView?.bakeStickyOffset = CGPoint(x: 0, y: -overlayKeyboardPan)
+      if let overlay = hoistedOverlayView {
+        overlay.bakeStickyOffset = CGPoint(x: 0, y: -overlayKeyboardPan)
+      } else {
+        applyHoistedModalFrame()
+      }
       emitVisualViewportIfChanged()
     }
   }

@@ -664,10 +664,12 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
         }
 
         override fun onEnd(animation: WindowInsetsAnimation) {
-            if ((animation.typeMask and WindowInsets.Type.ime()) != 0) {
-                val activeInsets = imeOverlay()?.rootWindowInsets ?: rootWindowInsets
-                val endIme = activeInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: imeBottomInsetPx
-                if (!imeState.imeInsetsGate.end(animation, endIme)) return
+            val gate = imeState.imeInsetsGate
+            if (!gate.awaitFinalLayout(animation)) return
+            val surface = imeOverlay() ?: this@createImeWindowInsetsAnimationCallback
+            OneShotPreDrawListener.add(surface) {
+                val endIme = surface.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: imeBottomInsetPx
+                if (!gate.end(animation, endIme)) return@add
                 imeBottomInsetPx = endIme
                 val overlap = computeImeOverlapPx()
                 imeState.imeAnimTargetOverlapPx = overlap
@@ -681,6 +683,7 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
                 )
                 emitVisualViewportIfChanged()
             }
+            surface.invalidate()
         }
     }
 }

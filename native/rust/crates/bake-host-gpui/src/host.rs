@@ -91,7 +91,8 @@ pub struct BakeDesktopHost {
     sheet_focus: sheet_focus::SheetFocus<usize>,
     /// The node the page was last told has focus (an address the report holds a reference on).
     focus_report: focus_report::FocusReport<usize>,
-    pointer_down: bool,
+    /// Last sample of the primary press, until its release.
+    pressed_at: Option<(f32, f32)>,
     /// Generational ID of the last pointerover recipient.
     pointer_over: Option<u64>,
     touch_action_lock: u8,

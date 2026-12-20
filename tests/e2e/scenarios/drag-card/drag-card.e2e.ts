@@ -2,7 +2,6 @@ import { cssBox, cssScale } from '../../support/css-box.ts';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 
-// The drags themselves are in platform/drag-card/drag-card.e2e.ts.
 for (const scenario of ['drag-card', 'drag-card-react'] as const)
   test(
     scenario + ' shows the first card at full size and Start over keeps it',

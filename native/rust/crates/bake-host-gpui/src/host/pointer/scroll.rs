@@ -46,7 +46,7 @@ impl BakeDesktopHost {
     /// Route a scroll wheel delta at `(x, y)` to the nearest ancestor `List` or `ScrollView`.
     pub fn handle_scroll(&mut self, x: f32, y: f32, delta_x: f32, delta_y: f32) -> bool {
         let Some((delta_x, delta_y)) =
-            filter_scroll_for_touch_action(self.pointer_down, self.touch_action_lock, delta_x, delta_y)
+            filter_scroll_for_touch_action(self.pressed_at.is_some(), self.touch_action_lock, delta_x, delta_y)
         else {
             return false;
         };

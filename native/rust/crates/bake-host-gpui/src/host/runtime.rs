@@ -62,7 +62,7 @@ impl BakeDesktopHost {
             a11y_tracker: A11yLiveTracker::default(),
             sheet_focus: Default::default(),
             focus_report: Default::default(),
-            pointer_down: false,
+            pressed_at: None,
             pointer_over: None,
             touch_action_lock: 0,
             visibility_sent: true,
@@ -191,7 +191,7 @@ impl BakeDesktopHost {
         self.focused_value_on_entry = None;
         self.a11y_tracker = A11yLiveTracker::default();
         self.sheet_focus = Default::default();
-        self.pointer_down = false;
+        self.pressed_at = None;
         self.pointer_over = None;
         self.touch_action_lock = 0;
         self.visibility_sent = true;

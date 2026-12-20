@@ -56,10 +56,16 @@ pub(super) struct WinA11yShared {
     pub content_y_offset: f32,
     pub scale_factor: f32,
     pub host_handle: DesktopHostHandle,
-    pub tree: FlattenedUiaTree,
+    // Hold the mutex only to publish or acquire a snapshot. Win32, COM and
+    // waking the host can all re-enter the provider on the window thread.
+    pub tree: Mutex<Arc<FlattenedUiaTree>>,
 }
 
 impl WinA11yShared {
+    fn snapshot(&self) -> Option<Arc<FlattenedUiaTree>> {
+        self.tree.lock().ok().map(|tree| tree.clone())
+    }
+
     pub(super) fn hwnd(&self) -> HWND {
         HWND(self.hwnd as *mut c_void)
     }
@@ -144,11 +150,11 @@ fn make_runtime_id(node_key: u64) -> WinResult<*mut SAFEARRAY> {
     IRawElementProviderFragmentRoot
 )]
 pub(super) struct BakeUiaRootProvider {
-    shared: Arc<Mutex<WinA11yShared>>,
+    shared: Arc<WinA11yShared>,
 }
 
 impl BakeUiaRootProvider {
-    pub(super) fn new(shared: Arc<Mutex<WinA11yShared>>) -> Self {
+    pub(super) fn new(shared: Arc<WinA11yShared>) -> Self {
         Self { shared }
     }
 
@@ -183,19 +189,19 @@ impl IRawElementProviderSimple_Impl for BakeUiaRootProvider_Impl {
     }
 
     fn HostRawElementProvider(&self) -> WinResult<IRawElementProviderSimple> {
-        let hwnd = self.shared.lock().map(|s| s.hwnd()).unwrap_or_default();
+        let hwnd = self.shared.hwnd();
         unsafe { UiaHostProviderFromHwnd(hwnd) }
     }
 }
 
 impl IRawElementProviderFragment_Impl for BakeUiaRootProvider_Impl {
     fn Navigate(&self, direction: NavigateDirection) -> WinResult<IRawElementProviderFragment> {
-        let Ok(st) = self.shared.lock() else {
+        let Some(tree) = self.shared.snapshot() else {
             return Err(windows_core::Error::empty());
         };
         let target = match direction {
-            NavigateDirection_FirstChild => st.tree.roots.first().copied(),
-            NavigateDirection_LastChild => st.tree.roots.last().copied(),
+            NavigateDirection_FirstChild => tree.roots.first().copied(),
+            NavigateDirection_LastChild => tree.roots.last().copied(),
             _ => None,
         };
         match target {
@@ -210,10 +216,7 @@ impl IRawElementProviderFragment_Impl for BakeUiaRootProvider_Impl {
     }
 
     fn BoundingRectangle(&self) -> WinResult<UiaRect> {
-        let Ok(st) = self.shared.lock() else {
-            return Ok(UiaRect::default());
-        };
-        Ok(st.client_screen_rect())
+        Ok(self.shared.client_screen_rect())
     }
 
     fn GetEmbeddedFragmentRoots(&self) -> WinResult<*mut SAFEARRAY> {
@@ -232,11 +235,11 @@ impl IRawElementProviderFragment_Impl for BakeUiaRootProvider_Impl {
 impl IRawElementProviderFragmentRoot_Impl for BakeUiaRootProvider_Impl {
     fn ElementProviderFromPoint(&self, x: f64, y: f64) -> WinResult<IRawElementProviderFragment> {
         let hit = {
-            let Ok(st) = self.shared.lock() else {
+            let Some(tree) = self.shared.snapshot() else {
                 return Ok(self.to_interface());
             };
-            let (lx, ly) = st.screen_point_to_logical(x, y);
-            st.tree.hit_test(lx, ly)
+            let (lx, ly) = self.shared.screen_point_to_logical(x, y);
+            tree.hit_test(lx, ly)
         };
         match hit {
             Some(k) => Ok(self.node_provider(k)),
@@ -245,7 +248,7 @@ impl IRawElementProviderFragmentRoot_Impl for BakeUiaRootProvider_Impl {
     }
 
     fn GetFocus(&self) -> WinResult<IRawElementProviderFragment> {
-        let focused = self.shared.lock().ok().and_then(|s| s.tree.focused_key);
+        let focused = self.shared.snapshot().and_then(|tree| tree.focused_key);
         match focused {
             Some(k) => Ok(self.node_provider(k)),
             None => Err(windows_core::Error::empty()),
@@ -265,14 +268,14 @@ impl IRawElementProviderFragmentRoot_Impl for BakeUiaRootProvider_Impl {
     IValueProvider
 )]
 pub(super) struct BakeUiaNodeProvider {
-    pub shared: Arc<Mutex<WinA11yShared>>,
+    pub shared: Arc<WinA11yShared>,
     pub node_key: u64,
 }
 
 impl BakeUiaNodeProvider {
     fn snapshot(&self) -> Option<DesktopA11yNode> {
-        let st = self.shared.lock().ok()?;
-        st.tree.nodes.get(&self.node_key).map(|f| f.node.clone())
+        let tree = self.shared.snapshot()?;
+        tree.nodes.get(&self.node_key).map(|f| f.node.clone())
     }
 
     fn node_provider(&self, key: u64) -> IRawElementProviderFragment {
@@ -288,10 +291,7 @@ impl BakeUiaNodeProvider {
     }
 
     fn dispatch_action(&self, action: &str, value: Option<String>) {
-        if let Ok(st) = self.shared.lock() {
-            st.host_handle
-                .perform_a11y_action(self.node_key, action, value);
-        }
+        self.shared.host_handle.perform_a11y_action(self.node_key, action, value);
     }
 }
 
@@ -373,10 +373,10 @@ impl IRawElementProviderSimple_Impl for BakeUiaNodeProvider_Impl {
 
 impl IRawElementProviderFragment_Impl for BakeUiaNodeProvider_Impl {
     fn Navigate(&self, direction: NavigateDirection) -> WinResult<IRawElementProviderFragment> {
-        let Ok(st) = self.shared.lock() else {
+        let Some(tree) = self.shared.snapshot() else {
             return Err(windows_core::Error::empty());
         };
-        let Some(entry) = st.tree.nodes.get(&self.node_key) else {
+        let Some(entry) = tree.nodes.get(&self.node_key) else {
             return Err(windows_core::Error::empty());
         };
         match direction {
@@ -392,11 +392,11 @@ impl IRawElementProviderFragment_Impl for BakeUiaNodeProvider_Impl {
                 Some(ck) => Ok(self.node_provider(ck)),
                 None => Err(windows_core::Error::empty()),
             },
-            NavigateDirection_NextSibling => match st.tree.sibling_next(self.node_key) {
+            NavigateDirection_NextSibling => match tree.sibling_next(self.node_key) {
                 Some(nk) => Ok(self.node_provider(nk)),
                 None => Err(windows_core::Error::empty()),
             },
-            NavigateDirection_PreviousSibling => match st.tree.sibling_prev(self.node_key) {
+            NavigateDirection_PreviousSibling => match tree.sibling_prev(self.node_key) {
                 Some(pk) => Ok(self.node_provider(pk)),
                 None => Err(windows_core::Error::empty()),
             },
@@ -409,13 +409,13 @@ impl IRawElementProviderFragment_Impl for BakeUiaNodeProvider_Impl {
     }
 
     fn BoundingRectangle(&self) -> WinResult<UiaRect> {
-        let Ok(st) = self.shared.lock() else {
+        let Some(tree) = self.shared.snapshot() else {
             return Ok(UiaRect::default());
         };
-        let Some(entry) = st.tree.nodes.get(&self.node_key) else {
+        let Some(entry) = tree.nodes.get(&self.node_key) else {
             return Ok(UiaRect::default());
         };
-        Ok(st.frame_to_screen_rect(entry.node.frame))
+        Ok(self.shared.frame_to_screen_rect(entry.node.frame))
     }
 
     fn GetEmbeddedFragmentRoots(&self) -> WinResult<*mut SAFEARRAY> {
@@ -517,9 +517,8 @@ impl ISelectionItemProvider_Impl for BakeUiaNodeProvider_Impl {
     fn SelectionContainer(&self) -> WinResult<IRawElementProviderSimple> {
         let parent_key = self
             .shared
-            .lock()
-            .ok()
-            .and_then(|st| st.tree.nodes.get(&self.node_key)?.parent_key);
+            .snapshot()
+            .and_then(|tree| tree.nodes.get(&self.node_key)?.parent_key);
         match parent_key {
             Some(pk) => self.node_provider(pk).cast(),
             None => self.root_provider().cast(),
@@ -588,12 +587,12 @@ pub(super) fn test_root_provider(
     tree: FlattenedUiaTree,
     host_handle: DesktopHostHandle,
 ) -> IRawElementProviderFragmentRoot {
-    let shared = Arc::new(Mutex::new(WinA11yShared {
+    let shared = Arc::new(WinA11yShared {
         hwnd: 0,
         content_y_offset: 0.0,
         scale_factor: 1.0,
         host_handle,
-        tree,
-    }));
+        tree: Mutex::new(Arc::new(tree)),
+    });
     BakeUiaRootProvider::new(shared).into()
 }

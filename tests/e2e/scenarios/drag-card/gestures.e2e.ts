@@ -1,12 +1,11 @@
 import { cssBox, cssScale } from '../../support/css-box.ts';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { MACOS_NO_POINTER_GESTURE, only } from '../../support/platform.ts';
 
 for (const scenario of ['drag-card', 'drag-card-react'] as const)
   test(
     scenario + ' snaps back on short drag, advances on long drag, and resets cleanly',
-    { tags: scenarioTags(scenario), ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE) },
+    { tags: scenarioTags(scenario) },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, scenario);
 

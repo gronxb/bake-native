@@ -208,7 +208,7 @@ pub(super) fn register_pointer_handlers(
             let y: f32 = (ev.position.y - origin.y).into();
             let start = drag_up.borrow_mut().take();
             let mut h = host_up.borrow_mut();
-            let mut changed = h.handle_pointer_up(x, y);
+            let mut changed = h.handle_mouse_release(x, y);
             if let Some(s) = start {
                 if (!clamp_non_negative_y || y >= 0.0)
                     && is_within_click_slop(s, (x, y))

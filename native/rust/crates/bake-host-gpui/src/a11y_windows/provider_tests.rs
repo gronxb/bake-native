@@ -17,6 +17,46 @@ use super::providers::test_root_provider;
 use super::tree::FlattenedUiaTree;
 use crate::host::BakeDesktopHost;
 
+#[test]
+fn invoking_a_provider_releases_the_tree_before_waking_the_window() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Wake, Waker};
+
+    use super::providers::{BakeUiaNodeProvider, WinA11yShared};
+
+    struct Window {
+        shared: Arc<WinA11yShared>,
+        readable: AtomicBool,
+    }
+    impl Wake for Window {
+        fn wake(self: Arc<Self>) {
+            self.readable.store(self.shared.tree.try_lock().is_ok(), Ordering::SeqCst);
+        }
+    }
+
+    let host = BakeDesktopHost::new(390.0, 844.0, 1.0);
+    let shared = Arc::new(WinA11yShared {
+        hwnd: 0,
+        content_y_offset: 0.0,
+        scale_factor: 1.0,
+        host_handle: host.host_handle(),
+        tree: Mutex::default(),
+    });
+    let window = Arc::new(Window {
+        shared: shared.clone(),
+        readable: AtomicBool::new(false),
+    });
+    let waker = Waker::from(window.clone());
+    let wake = host.wake_signal();
+    let mut wait = std::pin::pin!(wake.notified_or(std::future::pending()));
+    assert!(wait.as_mut().poll(&mut Context::from_waker(&waker)).is_pending());
+
+    let invoke: IInvokeProvider = BakeUiaNodeProvider { shared, node_key: 7 }.into();
+    unsafe { invoke.Invoke().unwrap() };
+    assert!(window.readable.load(Ordering::SeqCst));
+}
+
 fn providers(host: &BakeDesktopHost) -> IRawElementProviderFragmentRoot {
     let tree = host.a11y_tree().expect("a live tree");
     test_root_provider(FlattenedUiaTree::from_root(&tree), host.host_handle())

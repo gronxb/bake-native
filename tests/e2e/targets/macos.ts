@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { defineEngine, EngineError } from '@e2e-dev/core/engine';
 import { desktop } from '@e2e-dev/desktop';
 import { macosApp } from '../control/desktop.ts';
 import { desktopLaunchFile } from '../support/desktop-launch.ts';
@@ -7,12 +11,29 @@ import { desktopLaunchFile } from '../support/desktop-launch.ts';
  * names another build). The engine starts it with fixed arguments, so each launch reads what to
  * open from the launch file.
  */
-export function macosTarget() {
+export function macosTarget(run = promisify(execFile)) {
+  const appPath = macosApp();
+  const { capabilities: _, ...base } = desktop();
   return {
     name: 'macos',
-    engine: desktop(),
+    engine: defineEngine({
+      ...base,
+      pointerActions: ['swipeTo', 'dragTo'],
+      async performAt(from, action, context) {
+        if (action.kind !== 'swipeTo' && action.kind !== 'dragTo')
+          throw new EngineError('UNSUPPORTED_CAPABILITY', action.kind, { retryable: false });
+        const duration = action.kind === 'swipeTo' ? (action.durationMs ?? 300) : 300;
+        const hold = action.kind === 'dragTo' ? 500 : 0;
+        const script = fileURLToPath(new URL('./macos-drag.swift', import.meta.url));
+        const args = [from.x, from.y, action.target.x, action.target.y, duration, hold].map(String);
+        await run('swift', [script, appPath, ...args], {
+          signal: context.signal,
+          timeout: context.timeoutMs,
+        });
+      },
+    }),
     app: {
-      appPath: macosApp(),
+      appPath,
       launchArguments: ['--args-file', desktopLaunchFile('macos')],
     },
   };
