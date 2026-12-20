@@ -1,5 +1,5 @@
 // Builds the full Octane gallery and the landing page's standalone counter.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,13 +11,24 @@ const appDir = join(docsDir, '..', 'examples', 'app');
 // execFileSync cannot start, and with corepack there may be no global pnpm at all.
 const pnpm = process.env.npm_execpath;
 const [cmd, prefix]: [string, string[]] = pnpm && /\.c?js$/.test(pnpm) ? [process.execPath, [pnpm]] : ['pnpm', []];
+
+// In Node-only hosts (e.g. Cloudflare Workers Builds) without `cargo` or a prebuilt BAKE_CSS_LINT,
+// skip the Rust CSS linter for the embedded docs web demos (CI lints examples/app with cargo).
+const hasCssLint = Boolean(process.env.BAKE_CSS_LINT) || spawnSync('cargo', ['--version'], { stdio: 'ignore' }).status === 0;
+const buildEnv = hasCssLint ? process.env : { ...process.env, BAKE_WEB_SKIP_CSS_LINT: '1' };
+if (!hasCssLint) {
+  console.log('copy-demo: cargo and BAKE_CSS_LINT unavailable, building docs web demos with BAKE_WEB_SKIP_CSS_LINT=1');
+}
+
 execFileSync(cmd, [...prefix, 'run', 'build:web'], {
   cwd: appDir,
+  env: buildEnv,
   stdio: 'inherit',
 });
 
 execFileSync(cmd, [...prefix, 'exec', 'bake', 'build', '--root', 'landing-counter', '--target', 'web'], {
   cwd: appDir,
+  env: buildEnv,
   stdio: 'inherit',
 });
 
