@@ -1,6 +1,6 @@
 //! Host callbacks write primitive lanes directly. A direct GPU override
 //! bypasses the lanes, but its target must be created on the platform first.
-use super::wire::{PackedCommitBatch, tag};
+use super::wire::PackedCommitBatch;
 use bake_host::{
     ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
     NodeId, ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
@@ -124,78 +124,68 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
             .next_id
             .checked_add(1)
             .expect("Android view IDs exhausted");
-        self.batch.begin(tag::CREATE_VIEW, view);
-        self.batch.ints.extend([kind as i32, custom_type as i32]);
+        self.batch.create_view(view, kind, custom_type);
         view
     }
 
     fn release_view(&mut self, view: AndroidViewId) {
         self.sink.forget_view(view);
-        self.batch.begin(tag::RELEASE_VIEW, view);
+        self.batch.release_view(view);
     }
 
     fn insert_child(&mut self, parent: AndroidViewId, child: AndroidViewId, index: u32) {
-        self.batch.begin(tag::INSERT_CHILD, parent);
-        self.batch.wide(child.0 as u64);
-        self.batch.ints.push(index as i32);
+        self.batch.insert_child(parent, child, index);
     }
 
     fn remove_child(&mut self, parent: AndroidViewId, child: AndroidViewId) {
-        self.batch.begin(tag::REMOVE_CHILD, parent);
-        self.batch.wide(child.0 as u64);
+        self.batch.remove_child(parent, child);
     }
 
     fn set_frame(&mut self, view: AndroidViewId, x: f32, y: f32, w: f32, h: f32) {
         if !self.creation_pending(view) {
             self.pending_geometry.push(view);
         }
-        self.batch.begin(tag::SET_FRAME, view);
-        self.batch.floats.extend([x, y, w, h]);
+        self.batch.set_frame(view, x, y, w, h);
     }
 
     fn set_visual(&mut self, view: AndroidViewId, visual: &ResolvedVisual) {
         if !self.creation_pending(view) {
             self.pending_visuals.push(view);
         }
-        self.batch.visual(view, visual);
+        self.batch.set_visual(view, visual);
     }
 
     fn set_transform(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32) {
         if !self.creation_pending(view) {
             self.pending_geometry.push(view);
         }
-        self.batch.begin(tag::SET_TRANSFORM, view);
-        self.batch
-            .floats
-            .extend([t.a, t.b, t.c, t.d, t.tx, t.ty, ox, oy]);
+        self.batch.set_transform(view, t, ox, oy);
     }
 
     // SAFETY: NativeHostConfig's borrowed payload contract covers each
     // synchronous copy, including nested runs and slices.
     fn set_text(&mut self, view: AndroidViewId, runs: &ResolvedTextRuns) {
-        unsafe { self.batch.text(view, runs) }
+        unsafe { self.batch.set_text(view, runs) }
     }
 
     fn set_image(&mut self, view: AndroidViewId, img: &ResolvedImage) {
-        unsafe { self.batch.image(view, img) }
+        unsafe { self.batch.set_image(view, img) }
     }
 
     fn set_control(&mut self, view: AndroidViewId, patch: &ControlPatch) {
-        unsafe { self.batch.control(view, patch) }
+        unsafe { self.batch.set_control(view, patch) }
     }
 
     fn set_custom(&mut self, view: AndroidViewId, payload: &CustomPayload) {
-        unsafe { self.batch.custom(view, payload) }
+        unsafe { self.batch.set_custom(view, payload) }
     }
 
     fn set_sticky(&mut self, view: AndroidViewId, sticky: Option<&StickyConstraint>) {
-        self.batch.sticky(view, sticky);
+        self.batch.set_sticky(view, sticky);
     }
 
     fn set_scroll_to(&mut self, view: AndroidViewId, x: f32, y: f32, animated: bool) {
-        self.batch.begin(tag::SET_SCROLL_TO, view);
-        self.batch.ints.push(animated.into());
-        self.batch.floats.extend([x, y]);
+        self.batch.set_scroll_to(view, x, y, animated);
         self.finish_command();
     }
 
@@ -214,35 +204,24 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     }
 
     fn set_list_config(&mut self, view: AndroidViewId, cfg: &ListConfig) {
-        self.batch.begin(tag::SET_LIST_CONFIG, view);
-        self.batch.ints.extend([
-            cfg.item_count as i32,
-            cfg.horizontal.into(),
-            cfg.flags as i32,
-        ]);
-        self.batch.floats.push(cfg.item_height);
+        self.batch.set_list_config(view, cfg);
     }
 
     fn list_scroll_to(&mut self, view: AndroidViewId, offset: f32, animated: bool) {
-        self.batch.begin(tag::LIST_SCROLL_TO, view);
-        self.batch.ints.push(animated.into());
-        self.batch.floats.push(offset);
+        self.batch.list_scroll_to(view, offset, animated);
         self.finish_command();
     }
 
     fn set_handlers(&mut self, view: AndroidViewId, node_id: NodeId, mask: u32) {
-        self.batch.begin(tag::SET_HANDLERS, view);
-        self.batch.wide(node_id.0 as u64);
-        self.batch.ints.push(mask as i32);
+        self.batch.set_handlers(view, node_id, mask);
     }
 
     fn set_a11y(&mut self, view: AndroidViewId, a11y: &ResolvedA11y) {
-        unsafe { self.batch.a11y(view, a11y) }
+        unsafe { self.batch.set_a11y(view, a11y) }
     }
 
     fn set_focus(&mut self, view: AndroidViewId, focused: bool) {
-        self.batch.begin(tag::SET_FOCUS, view);
-        self.batch.ints.push(focused.into());
+        self.batch.set_focus(view, focused);
         self.finish_command();
     }
 

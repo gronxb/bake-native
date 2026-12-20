@@ -1,25 +1,5 @@
 package com.bakenative.batch
 
-// bake-host-android/src/batch/wire.rs. Preserve unsigned words as Int/Long bit patterns.
-internal const val OP_CREATE_VIEW = 1
-internal const val OP_RELEASE_VIEW = 2
-internal const val OP_INSERT_CHILD = 3
-internal const val OP_REMOVE_CHILD = 4
-internal const val OP_SET_FRAME = 5
-internal const val OP_SET_VISUAL = 6
-internal const val OP_SET_TRANSFORM = 7
-internal const val OP_SET_TEXT = 8
-internal const val OP_SET_IMAGE = 9
-internal const val OP_SET_CONTROL = 10
-internal const val OP_SET_CUSTOM = 11
-internal const val OP_SET_STICKY = 12
-internal const val OP_SET_SCROLL_TO = 13
-internal const val OP_SET_LIST_CONFIG = 14
-internal const val OP_LIST_SCROLL_TO = 15
-internal const val OP_SET_HANDLERS = 16
-internal const val OP_SET_A11Y = 17
-internal const val OP_SET_FOCUS = 18
-
 // Ordinals are the bake-host discriminants. Android's view factory uses separate IDs.
 internal enum class HostNodeKind {
     View, Text, Image, ScrollView, List, TextInput, Switch, Slider,
