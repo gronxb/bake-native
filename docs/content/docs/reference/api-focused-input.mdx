@@ -17,6 +17,7 @@ Replace the root component in a [starter app](/docs/quick-start). The text shows
 ```tsx title="src/App.tsx"
 import { useEffect, useState } from 'react';
 import { FocusedInput } from '@bake-native/core';
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
 
 export default function App() {
   const [status, setStatus] = useState('Idle');
@@ -28,14 +29,14 @@ export default function App() {
   }, []);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
-      <p>{status}</p>
-      <input aria-label="Name" placeholder="Name" />
-      <input aria-label="City" placeholder="City" />
-      <button onPointerDown={e => e.preventDefault()} onClick={() => FocusedInput.current()?.blur()}>
-        Stop editing
-      </button>
-    </div>
+    <View style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+      <Text>{status}</Text>
+      <TextInput aria-label="Name" placeholder="Name" />
+      <TextInput aria-label="City" placeholder="City" />
+      <Pressable onPointerDown={e => e.preventDefault()} onPress={() => FocusedInput.current()?.blur()}>
+        <Text>Stop editing</Text>
+      </Pressable>
+    </View>
   );
 }
 ```
@@ -46,6 +47,7 @@ export default function App() {
 ```tsx title="src/App.tsrx"
 import { useEffect, useState } from 'octane';
 import { FocusedInput } from '@bake-native/core';
+import { Pressable, Text, TextInput, View } from '@bake-native/octane';
 
 export function App() @{
   const [status, setStatus] = useState('Idle');
@@ -56,14 +58,14 @@ export function App() @{
     return () => sub.remove();
   }, []);
 
-  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
-    <p>{status}</p>
-    <input aria-label="Name" placeholder="Name" />
-    <input aria-label="City" placeholder="City" />
-    <button onPointerDown={e => e.preventDefault()} onClick={() => FocusedInput.current()?.blur()}>
-      {'Stop editing'}
-    </button>
-  </div>
+  <View style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+    <Text>{status}</Text>
+    <TextInput aria-label="Name" placeholder="Name" />
+    <TextInput aria-label="City" placeholder="City" />
+    <Pressable onPointerDown={e => e.preventDefault()} onPress={() => FocusedInput.current()?.blur()}>
+      <Text>{'Stop editing'}</Text>
+    </Pressable>
+  </View>
 }
 ```
 

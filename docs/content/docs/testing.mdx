@@ -89,13 +89,13 @@ Use `within(node)` to scope queries to a subtree.
 | `getByRole(role, opts)` | Explicit `role` / `accessibilityRole` or implicit tag role (`button`, `textbox`, `switch`, `heading`), filterable by `name`, `checked`, `disabled`, `level`, `hidden`. |
 | `getByText(text, opts)` | Visible text content (`string`, `RegExp`, or predicate; supports `{ exact: false }`). |
 | `getByTestId(id)` | Either `testID` or `data-testid`. |
-| `getByLabelText(text)` | Associated `<label htmlFor>`, wrapping `<label>`, `aria-label`, or `accessibilityLabel`. |
-| `getByPlaceholderText(text)` | Input or `TextInput` `placeholder`. |
-| `getByDisplayValue(value)` | Current value of `<input>`, `<textarea>`, `<select>`, or `TextInput`. |
+| `getByLabelText(text)` | `aria-label`, `accessibilityLabel`, or `aria-labelledby`. |
+| `getByPlaceholderText(text)` | `TextInput` `placeholder`. |
+| `getByDisplayValue(value)` | Current value of `TextInput`. |
 
 ### Simulate events [#events]
 
-`fireEvent` dispatches through BakeNative's real Signal Engine event pipeline, respecting `disabled`, capture/bubble propagation, `<label>` forwarding, and controlled values.
+`fireEvent` dispatches through BakeNative's real Signal Engine event pipeline, respecting `disabled`, capture/bubble propagation, and controlled values.
 
 ```ts
 fireEvent.press(screen.getByRole('button', { name: 'Save' }));

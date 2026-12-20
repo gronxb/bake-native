@@ -142,7 +142,9 @@ If you declare `bakenative.package` in `package.json`, include `"Greeter"` in it
 In `src/App.tsx` or `src/App.tsrx`, import `showGreeting` from `./greeting`. Place this button inside the screen.
 
 ```tsx
-<button type="button" onClick={showGreeting}>Say hello</button>
+<Pressable accessibilityRole="button" onPress={showGreeting}>
+  <Text>Say hello</Text>
+</Pressable>
 ```
 
 [Rebuild and launch the app](/docs/quick-start#run-the-counter). Press **Say hello** to see **Hello, Ada**.

@@ -27,19 +27,20 @@ Use the registered family names in your stylesheet. Each preset provides weights
 Add `'geist-mono-italic'` for italic monospace text.
 
 ```css title="src/styles.css"
-h1 { font-family: "Geist"; font-weight: 700; }
-em { font-family: "Geist"; font-style: italic; }
-code { font-family: "Geist Mono"; }
+.receipt-title { font-family: "Geist"; font-weight: 700; }
+.receipt-status { font-family: "Geist"; font-style: italic; }
+.receipt-code { font-family: "Geist Mono"; }
 ```
 
-Place this sample inside your screen in `src/App.tsx` (React) or `src/App.tsrx` (Octane).
+Place this sample inside `src/App.tsx` (React) or `src/App.tsrx` (Octane) with `View` and `Text` imported from your renderer.
+Use `className` in React and `class` in Octane.
 
 ```tsx
-<section>
-  <h1>Receipts</h1>
-  <em>Paid</em>
-  <code>INV-001</code>
-</section>
+<View>
+  <Text accessibilityRole="heading" aria-level={1} className="receipt-title">Receipts</Text>
+  <Text className="receipt-status">Paid</Text>
+  <Text className="receipt-code">INV-001</Text>
+</View>
 ```
 
 [Run the app](/docs/quick-start#run-the-counter). Look for a bold **Receipts** heading, italic *Paid* and evenly spaced characters in `INV-001`.

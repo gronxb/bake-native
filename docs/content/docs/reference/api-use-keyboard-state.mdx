@@ -16,18 +16,18 @@ Replace the root component in your [starter app](/docs/quick-start). It prints t
 
 ```tsx title="src/App.tsx"
 import { Keyboard } from '@bake-native/core';
-import { useKeyboardState } from '@bake-native/react'; // [!code ++]
+import { Pressable, Text, TextInput, View, useKeyboardState } from '@bake-native/react'; // [!code ++]
 
 export default function App() {
   const keyboard = useKeyboardState(); // [!code ++]
   return (
-    <div>
-      <input aria-label="Message" placeholder="Message" />
-      <p>{keyboard.visible ? 'Visible' : 'Hidden'}</p>
-      <p>{'State: ' + keyboard.state}</p>
-      <p>{'Height: ' + Math.round(keyboard.height)}</p>
-      <button onClick={() => Keyboard.dismiss()}>Done</button>
-    </div>
+    <View>
+      <TextInput aria-label="Message" placeholder="Message" />
+      <Text>{keyboard.visible ? 'Visible' : 'Hidden'}</Text>
+      <Text>{'State: ' + keyboard.state}</Text>
+      <Text>{'Height: ' + Math.round(keyboard.height)}</Text>
+      <Pressable onPress={() => Keyboard.dismiss()}><Text>Done</Text></Pressable>
+    </View>
   );
 }
 ```
@@ -37,17 +37,17 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { Keyboard } from '@bake-native/core';
-import { useKeyboardState } from '@bake-native/octane'; // [!code ++]
+import { Pressable, Text, TextInput, View, useKeyboardState } from '@bake-native/octane'; // [!code ++]
 
 export function App() @{
   const keyboard = useKeyboardState(); // [!code ++]
-  <div>
-    <input aria-label="Message" placeholder="Message" />
-    <p>{keyboard.visible ? 'Visible' : 'Hidden'}</p>
-    <p>{'State: ' + keyboard.state}</p>
-    <p>{'Height: ' + Math.round(keyboard.height)}</p>
-    <button onClick={() => Keyboard.dismiss()}>{'Done'}</button>
-  </div>
+  <View>
+    <TextInput aria-label="Message" placeholder="Message" />
+    <Text>{keyboard.visible ? 'Visible' : 'Hidden'}</Text>
+    <Text>{'State: ' + keyboard.state}</Text>
+    <Text>{'Height: ' + Math.round(keyboard.height)}</Text>
+    <Pressable onPress={() => Keyboard.dismiss()}><Text>{'Done'}</Text></Pressable>
+  </View>
 }
 ```
 

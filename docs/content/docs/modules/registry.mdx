@@ -31,7 +31,9 @@ export async function showConnection() {
 In your React or Octane root component, import `showConnection` from `./connection` and add a button.
 
 ```tsx
-<button type="button" onClick={showConnection}>Check connection</button>
+<Pressable accessibilityRole="button" onPress={showConnection}>
+  <Text>Check connection</Text>
+</Pressable>
 ```
 
 ```npm

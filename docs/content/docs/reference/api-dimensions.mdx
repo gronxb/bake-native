@@ -27,9 +27,10 @@ Replace the root component so a button shows the result.
 
 ```tsx title="src/App.tsx"
 import { showSize } from './size'; // [!code ++]
+import { Pressable, Text } from '@bake-native/react';
 
 export default function App() {
-  return <button onClick={showSize}>Show size</button>;
+  return <Pressable onPress={showSize}><Text>Show size</Text></Pressable>;
 }
 ```
 
@@ -38,9 +39,10 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { showSize } from './size'; // [!code ++]
+import { Pressable, Text } from '@bake-native/octane';
 
 export function App() @{
-  <button onClick={showSize}>Show size</button>
+  <Pressable onPress={showSize}><Text>Show size</Text></Pressable>
 }
 ```
 

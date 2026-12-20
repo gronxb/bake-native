@@ -19,6 +19,7 @@ Replace the root component in your bundle.
 ```tsx title="src/App.tsx"
 import { useEffect, useState } from 'react';
 import { host } from '@bake-native/core'; // [!code ++]
+import { Pressable, Text, View } from '@bake-native/react';
 
 export default function App() {
   const [status, setStatus] = useState('Waiting');
@@ -30,10 +31,10 @@ export default function App() {
     if (typeof value === 'string') setStatus(value);
   }), []);
   return (
-    <div>
-      <h1>{status}</h1>
-      <button onClick={readInitial}>Read launch status</button>
-    </div>
+    <View>
+      <Text accessibilityRole="heading" aria-level={1}>{status}</Text>
+      <Pressable onPress={readInitial}><Text>Read launch status</Text></Pressable>
+    </View>
   );
 }
 ```
@@ -44,6 +45,7 @@ export default function App() {
 ```tsx title="src/App.tsrx"
 import { useEffect, useState } from 'octane';
 import { host } from '@bake-native/core'; // [!code ++]
+import { Pressable, Text, View } from '@bake-native/octane';
 
 export function App() @{
   const [status, setStatus] = useState('Waiting');
@@ -54,10 +56,10 @@ export function App() @{
   useEffect(() => host.on('orderStatus', value => { // [!code ++]
     if (typeof value === 'string') setStatus(value);
   }), []);
-  <div>
-    <h1>{status}</h1>
-    <button onClick={readInitial}>Read launch status</button>
-  </div>
+  <View>
+    <Text accessibilityRole="heading" aria-level={1}>{status}</Text>
+    <Pressable onPress={readInitial}><Text>Read launch status</Text></Pressable>
+  </View>
 }
 ```
 
