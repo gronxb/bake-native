@@ -1,8 +1,9 @@
+import { Pressable } from '@bake-native/octane';
 import { cva } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
 export const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50',
+  'flex flex-row shrink-0 items-center justify-center rounded-lg border border-transparent text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50',
   {
     variants: {
       variant: {
@@ -30,14 +31,14 @@ export const buttonVariants = cva(
 );
 
 export function Button(props) @{
-  <button
-    type="button"
+  <Pressable
+    accessibilityRole="button"
     data-slot="button"
     disabled={props.disabled}
-    aria-label={props['aria-label']}
+    accessibilityLabel={props['aria-label']}
     class={cn(buttonVariants({ variant: props.variant, size: props.size }), props.class)}
-    onClick={props.onClick}
+    onPress={props.onClick}
   >
     {props.children}
-  </button>
+  </Pressable>
 }

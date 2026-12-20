@@ -1,4 +1,8 @@
-@import "tailwindcss";
+/* Keep utilities unlayered so they override the primitive defaults on web. */
+@layer theme, base;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base) supports(not (-bake-native: true));
+@import "tailwindcss/utilities.css" source("./");
 
 /* Tailwind requires variant definitions at the top level. */
 @custom-variant dark (&:is(.dark *));

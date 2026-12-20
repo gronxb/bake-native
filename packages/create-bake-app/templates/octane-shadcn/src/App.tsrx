@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Badge } from './components/ui/badge.tsrx';
 import { Button } from './components/ui/button.tsrx';
@@ -9,17 +10,17 @@ export function App() @{
   const [count, setCount] = useState(0);
   const [dark, setDark] = useState(false);
 
-  <div class={dark ? 'dark min-h-screen bg-background text-foreground' : 'min-h-screen bg-background text-foreground'}>
-    <main class="mx-auto flex max-w-lg flex-col gap-5 px-6 py-12">
-      <div class="flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <h1 class="text-2xl font-semibold tracking-tight">{APP}</h1>
+  <View class={dark ? 'dark min-h-screen bg-background text-foreground' : 'min-h-screen bg-background text-foreground'}>
+    <View accessibilityRole="main" class="mx-auto flex w-full max-w-lg flex-col gap-5 px-6 py-12">
+      <View class="flex flex-row items-center justify-between gap-3">
+        <View class="flex flex-row items-center gap-2.5">
+          <Text accessibilityRole="heading" aria-level={1} class="text-2xl font-semibold tracking-tight">{APP}</Text>
           <Badge variant="secondary">shadcn/ui</Badge>
-        </div>
+        </View>
         <Button variant="outline" size="sm" onClick={() => setDark(!dark)}>
           {dark ? 'Light' : 'Dark'}
         </Button>
-      </div>
+      </View>
 
       <Card>
         <CardHeader>
@@ -28,12 +29,12 @@ export function App() @{
             Edit src/App.tsrx and src/styles.css to customize your app across every target.
           </CardDescription>
         </CardHeader>
-        <CardContent class="flex items-center justify-between gap-4">
-          <div class="flex flex-col gap-0.5">
-            <span class="text-sm font-medium">Counter</span>
-            <span class="text-xs text-muted-foreground">Shared UI across every target</span>
-          </div>
-          <span class="text-3xl font-semibold tracking-tight">{count}</span>
+        <CardContent class="flex flex-row items-center justify-between gap-4">
+          <View class="flex flex-col gap-0.5">
+            <Text class="text-sm font-medium">Counter</Text>
+            <Text class="text-xs text-muted-foreground">Shared UI across every target</Text>
+          </View>
+          <Text class="text-3xl font-semibold tracking-tight">{count}</Text>
         </CardContent>
         <CardFooter class="justify-end">
           <Button variant="outline" onClick={() => setCount(0)}>
@@ -42,6 +43,6 @@ export function App() @{
           <Button onClick={() => setCount(count + 1)}>Increment</Button>
         </CardFooter>
       </Card>
-    </main>
-  </div>
+    </View>
+  </View>
 }

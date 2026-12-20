@@ -1,4 +1,11 @@
-@import "tailwindcss" source("./");
+/* Keep utilities unlayered so they override the primitive defaults on web. */
+@layer theme, base;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base) supports(not (-bake-native: true));
+@import "tailwindcss/utilities.css" source("./");
+
+/* The table role is semantic. Text selection is a browser-only button behavior. */
+@source not inline("table select-none");
 
 /* Tailwind requires variant definitions at the top level. */
 @custom-variant dark (&:is(.dark *));
@@ -76,6 +83,7 @@
 }
 
 @supports not (-bake-native: true) {
+  .select-none { user-select: none; }
   @layer base {
     * {
       @apply border-border outline-ring/50;

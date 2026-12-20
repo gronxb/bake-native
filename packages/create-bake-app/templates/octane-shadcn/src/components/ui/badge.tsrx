@@ -1,8 +1,9 @@
+import { Text } from '@bake-native/octane';
 import { cva } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
 export const badgeVariants = cva(
-  'inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
+  'flex flex-row h-5 shrink-0 items-center justify-center gap-1 rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
   {
     variants: {
       variant: {
@@ -19,7 +20,7 @@ export const badgeVariants = cva(
 );
 
 export function Badge(props) @{
-  <span data-slot="badge" class={cn(badgeVariants({ variant: props.variant }), props.class)}>
+  <Text data-slot="badge" class={cn(badgeVariants({ variant: props.variant }), props.class)}>
     {props.children}
-  </span>
+  </Text>
 }
