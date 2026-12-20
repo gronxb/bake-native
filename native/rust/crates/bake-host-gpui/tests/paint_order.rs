@@ -219,3 +219,6 @@ fn z_index_auto_fixed_and_absolute_paint_and_hit_above_following_text_runs() {
     assert_eq!(unsafe { host.document().hit_test(30.0, 12.0) }, fixed_overlay);
     assert_eq!(unsafe { host.document().hit_test(30.0, 60.0) }, abs_overlay);
 }
+
+#[path = "paint_order/display_list.rs"]
+mod display_list;

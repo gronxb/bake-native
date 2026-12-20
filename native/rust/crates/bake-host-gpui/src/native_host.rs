@@ -1,5 +1,8 @@
 //! Retained desktop target for `Doc<GpuiNativeHost>`. Paint borrows the live table,
 //! including GPU-only writes made between commits.
+mod paint;
+pub use paint::{BoxPaint, LayerProperties, PaintList};
+use bake_host::paint::{PaintItem, PaintSpan};
 use crate::host::DesktopFonts;
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -36,7 +39,8 @@ pub struct GpuiRetainedView {
     pub parent: Option<GpuiViewId>,
     pub children: Vec<GpuiViewId>,
     pub frame: Frame,
-    pub visual: ResolvedVisual,
+    pub layer: LayerProperties,
+    paint: paint::SlotPaint,
     pub transform: GpuiTransform,
     pub transform_direct: Option<GpuiTransform>,
     pub opacity_direct: Option<f32>,
@@ -65,7 +69,8 @@ impl GpuiRetainedView {
             parent: None,
             children: Vec::new(),
             frame: Frame::ZERO,
-            visual: ResolvedVisual::default(),
+            layer: LayerProperties::from(&ResolvedVisual::default()),
+            paint: Default::default(),
             transform: GpuiTransform::default(),
             transform_direct: None,
             opacity_direct: None,
@@ -90,7 +95,7 @@ impl GpuiRetainedView {
     }
 
     pub fn paint_opacity(&self) -> f32 {
-        self.opacity_direct.unwrap_or(self.visual.opacity)
+        self.opacity_direct.unwrap_or(self.layer.opacity)
     }
 }
 
@@ -313,6 +318,15 @@ impl NativeHostConfig for GpuiNativeHost {
         self.list_changed(parent);
     }
 
+    fn can_move_children(&self) -> bool {
+        true
+    }
+
+    fn link_slot(&mut self, parent: Self::View, child: Self::View, index: u32) -> Option<&mut PaintItem> {
+        self.insert_child(parent, child, index);
+        Some(&mut self.view_mut(child).paint.link)
+    }
+
     fn remove_child(&mut self, parent: Self::View, child: Self::View) {
         if self.view(child).is_some_and(|c| c.parent == Some(parent)) {
             self.view_mut(parent).children.retain(|&c| c != child);
@@ -322,14 +336,40 @@ impl NativeHostConfig for GpuiNativeHost {
     }
 
     fn set_frame(&mut self, view: Self::View, x: f32, y: f32, w: f32, h: f32) {
-        self.view_mut(view).frame = Frame::new(x, y, w, h);
+        let slot = self.view_mut(view);
+        slot.frame = Frame::new(x, y, w, h);
+        // A frame change alone doesn't reattach the slot.
+        slot.paint.link.xywh = [x, y, w, h];
         self.list_changed(view);
     }
 
     fn set_visual(&mut self, view: Self::View, visual: &ResolvedVisual) {
         let state = self.view_mut(view);
-        state.visual = *visual;
+        state.layer = visual.into();
         state.opacity_direct = None;
+    }
+
+    fn reserve_paint(
+        &mut self, view: Self::View, visual: &ResolvedVisual, span: PaintSpan,
+    ) -> Option<&mut [u32]> {
+        let len = span.words()?;
+        if span.count == 0 && len != 0 {
+            return None;
+        }
+        let slot = if len == 0 {
+            self.gpu_mut(view)
+        } else {
+            self.view_mut(view)
+        };
+        slot.layer = visual.into();
+        slot.opacity_direct = None;
+        if len == 0 {
+            slot.paint.span.flat = span.flat;
+            return None;
+        }
+        slot.paint.span = span;
+        slot.paint.words.resize(len, 0);
+        Some(&mut slot.paint.words)
     }
 
     fn set_transform(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {
@@ -344,7 +384,9 @@ impl NativeHostConfig for GpuiNativeHost {
 
     #[inline]
     fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {
-        self.gpu_mut(view).transform_direct = Some(GpuiTransform {
+        let slot = self.gpu_mut(view);
+        slot.paint.span.flat = false;
+        slot.transform_direct = Some(GpuiTransform {
             matrix: *t,
             origin_x: ox,
             origin_y: oy,
@@ -353,7 +395,9 @@ impl NativeHostConfig for GpuiNativeHost {
 
     #[inline]
     fn set_opacity_direct(&mut self, view: Self::View, opacity: f32) {
-        self.gpu_mut(view).opacity_direct = Some(opacity);
+        let slot = self.gpu_mut(view);
+        slot.paint.span.flat = false;
+        slot.opacity_direct = Some(opacity);
     }
 
     fn set_text(&mut self, view: Self::View, runs: &ResolvedTextRuns) {

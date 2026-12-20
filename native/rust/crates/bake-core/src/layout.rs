@@ -78,6 +78,12 @@ impl TaffyLayout {
         self.env = env;
     }
 
+    /// Resolve a retained paint link using the layout tree's generational key.
+    /// Synthetic layout wrappers have no document node.
+    pub fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
+        self.tree.get_node_context(id).copied().filter(|ptr| !ptr.is_null())
+    }
+
     pub fn content_height(&self, id: LayoutNodeId) -> f32 {
         self.tree
             .layout(id)
