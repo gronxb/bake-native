@@ -167,17 +167,16 @@ final class BackgroundClipTests: XCTestCase {
   /// The inner radius is the outer radius less the border, at least 0 (CSS Backgrounds 3 §4.2).
   func testInnerRadiusIsTheOuterRadiusLessTheBorder() throws {
     let view = BakeView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+    bakeAuxState(for: view, create: true)?.borderPaint.contour = SIMD8(repeating: 6)
     view.applyVisual(visual(clip: 1, radius: 10))
     let bg = try XCTUnwrap(bakePaddingBoxBackground(of: view))
-    let r = bg.innerRadii(for: view.bounds)
-    XCTAssertEqual(r.0.x, 6)
-    XCTAssertEqual(r.0.y, 6)
-    XCTAssertEqual(r.2.x, 6)
+    view.layoutIfNeeded()
+    XCTAssertEqual(bg.layer.cornerRadius, 6)
     XCTAssertEqual(bg.frame, CGRect(x: 4, y: 4, width: 32, height: 32))
+    bakeAuxState(for: view, create: true)?.borderPaint.contour = .zero
     view.applyVisual(visual(clip: 1, radius: 3))
-    let small = try XCTUnwrap(bakePaddingBoxBackground(of: view)).innerRadii(for: view.bounds)
-    XCTAssertEqual(small.0.x, 0)
-    XCTAssertEqual(small.0.y, 0)
+    view.layoutIfNeeded()
+    XCTAssertEqual(bg.layer.cornerRadius, 0)
   }
   /// Every view kind that draws a background clips it to the padding box: the repro
   /// `<span style="border:4px solid transparent;background:red;background-clip:padding-box">x</span>`
@@ -291,6 +290,7 @@ final class BackgroundClipTests: XCTestCase {
     let view = BakeView(frame: CGRect(x: 0, y: 0, width: 60, height: 40))
     var v = visual(clip: 1, border: 8, radius: 10)
     v.border_widths = (2, 8, 2, 8)
+    bakeAuxState(for: view, create: true)?.borderPaint.contour = SIMD8(2, 8, 2, 8, 2, 8, 2, 8)
     view.applyVisual(v)
     let img = try render(view)
     let chromium: [((Int, Int), Int)] = [((8, 3), 33), ((8, 4), 128), ((8, 6), 208), ((8, 10), 255), ((9, 2), 156), ((7, 10), 0), ((10, 1), 0)]
@@ -307,6 +307,7 @@ final class BackgroundClipTests: XCTestCase {
       (view as! BakeFramedView).applyFrame(CGRect(x: 0, y: 0, width: 60, height: 40))
       var v = visual(clip: 1, border: 8, borderArgb: blue, radius: 0)
       v.border_widths = (2, 8, 2, 8)
+      bakeAuxState(for: view, create: true)?.borderPaint.unequal = true
       (view as! BakeFramedView).applyVisual(v)
       let img = try render(view)
       let isBlue = { (p: (UInt8, UInt8, UInt8)) in p.2 > 240 && p.0 < 15 }

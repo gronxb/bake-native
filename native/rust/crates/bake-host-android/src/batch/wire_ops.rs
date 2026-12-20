@@ -6,7 +6,7 @@ pub(super) mod tag {
     pub const INSERT_CHILD: u8 = 3;
     pub const REMOVE_CHILD: u8 = 4;
     pub const SET_FRAME: u8 = 5;
-    pub const SET_VISUAL: u8 = 6;
+    pub const APPLY_PAINT: u8 = 6;
     pub const SET_TRANSFORM: u8 = 7;
     pub const SET_TEXT: u8 = 8;
     pub const SET_IMAGE: u8 = 9;
@@ -50,43 +50,6 @@ impl PackedCommitBatch {
     pub(super) fn set_frame(&mut self, view: AndroidViewId, x: f32, y: f32, w: f32, h: f32) {
         self.begin(tag::SET_FRAME, view);
         self.floats.extend([x, y, w, h]);
-    }
-
-    pub(super) fn set_visual(&mut self, view: AndroidViewId, v: &ResolvedVisual) {
-        self.begin(tag::SET_VISUAL, view);
-        let shadow = v.shadow;
-        let gradient = v.gradient;
-        self.ints.extend([
-            v.bg_argb as i32,
-            v.border_curve.into(),
-            v.border_argb as i32,
-        ]);
-        self.ints.extend(v.border_colors.map(|c| c as i32));
-        self.ints.extend([
-            v.border_style.into(),
-            shadow.color_argb as i32,
-            gradient.stop_count.into(),
-        ]);
-        self.ints.extend(gradient.colors.map(|c| c as i32));
-        self.ints.extend([
-            v.overflow_clip.into(),
-            v.z_index,
-            v.background_clip.into(),
-        ]);
-        self.floats.extend(v.radius);
-        self.floats.push(v.border_width);
-        self.floats.extend(v.border_widths);
-        self.floats.extend([
-            v.opacity,
-            shadow.offset_x,
-            shadow.offset_y,
-            shadow.radius,
-            shadow.opacity,
-            shadow.elevation,
-            gradient.angle_deg,
-        ]);
-        self.floats.extend(gradient.stops);
-        self.floats.extend([v.filter_blur, v.backdrop_blur]);
     }
 
     #[inline(always)]

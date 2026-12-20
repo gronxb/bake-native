@@ -19,6 +19,8 @@ pub enum SinkEvent {
 /// font metrics and owned copies of OS requests.
 #[derive(Debug, Default)]
 pub struct RecordingAndroidSink {
+    #[cfg(test)]
+    pub direct: Option<Vec<u32>>,
     pub events: Vec<SinkEvent>,
     pub batches: Vec<PackedCommitBatch>,
     pub transforms: Vec<(AndroidViewId, Transform2D, f32, f32)>,
@@ -27,7 +29,23 @@ pub struct RecordingAndroidSink {
 }
 
 impl AndroidFlushSink for RecordingAndroidSink {
+    #[cfg(test)]
+    fn reserve_direct(&mut self, words: usize) -> Option<&mut [u32]> {
+        let buf = self.direct.as_mut()?;
+        let at = buf.len().max(2);
+        buf.resize(at + words, 0);
+        buf[0] = 254;
+        buf[1] = (buf.len() * 4) as u32;
+        Some(&mut buf[at..])
+    }
+
     fn flush_batch(&mut self, batch: &PackedCommitBatch) {
+        #[cfg(test)]
+        let mut batch = batch.clone();
+        #[cfg(test)]
+        if let Some(buf) = &mut self.direct {
+            batch.ops.splice(..0, buf.drain(..).flat_map(u32::to_ne_bytes));
+        }
         self.events.push(SinkEvent::Flush(batch.clone()));
         self.batches.push(batch.clone());
     }

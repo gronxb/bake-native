@@ -173,29 +173,21 @@ class StickyAndScrimTest {
     }
 
     @Test
-    fun positionedMenuSharesTheStickyLevelAndCoversFlowRowsUntilItReturnsToFlow() {
+    fun applyingStickyLeavesCoreChildOrderIntact() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().get()
         val host = createHost(activity)
-        val row = BakeText(activity)
+        val parent = BakeView(activity)
         val menu = BakeView(activity)
         val sticky = BakeView(activity)
+        host.insertChild(parent, sticky, 0)
+        host.insertChild(parent, menu, 1)
         host.applySticky(sticky, 1, 0f, 0f, 0f, 0f, 0f, 0f, 100f, 40f, 0f, 0f, 100f, 400f)
-        fun paint(view: View, positioned: Boolean, z: Int = 0) {
-            host.setVisual(view, Color.WHITE, 0f, 0f, 0f, 0f, 0f, 0, 1f, 0, 0f, z, if (positioned) 1 shl 10 else 0)
-        }
-        repeat(2) {
-            paint(menu, true)
-            assertEquals(sticky.translationZ, menu.translationZ, 0.01f)
-            assertTrue(menu.translationZ > row.translationZ)
-            paint(menu, true, 1)
-            assertTrue(menu.translationZ > sticky.translationZ)
-            paint(menu, false)
-            assertEquals(row.translationZ, menu.translationZ, 0.01f)
-        }
+        assertEquals(menu.z, sticky.z, 0f)
+        assertSame(menu, parent.getChildAt(1))
     }
 
     @Test
-    fun insertChildOnScrolledBakeScrollFlushesStickyFixedOffsetAndElevatesZ() {
+    fun insertChildOnScrolledBakeScrollFlushesStickyFixedOffsetWithoutElevatingZ() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()
         val host = createHost(activity)
         val density = activity.resources.displayMetrics.density
@@ -215,23 +207,18 @@ class StickyAndScrimTest {
         host.applySticky(fixedOverlay, edgeMask = 16, 0f, 0f, 0f, 0f, 0f, 0f, 400f, 800f, 0f, 0f, 400f, 2400f)
         host.setFrame(fixedOverlay, 0f, 0f, 400f / density, 800f / density)
 
-        val expectedMinZ = 10f * density
-        assertTrue(
-            "Fixed view translationZ should be elevated >= 10dp",
-            fixedOverlay.translationZ >= expectedMinZ,
-        )
-
+        assertEquals(0f, fixedOverlay.z, 0f)
         host.insertChild(rootContent, fixedOverlay, 0)
         assertEquals(250f, fixedOverlay.translationY, 0.5f)
 
-        // Subsequent applyVisual with zIndex = 0 must preserve sticky/fixed translationZ on BakeView and BakeText
+        // Subsequent applyVisual with zIndex = 0 keeps equal Z on BakeView and BakeText
         host.setVisual(fixedOverlay, Color.argb(64, 0, 0, 0), 0f, 0f, 0f, 0f, 0f, 0, 1f, 0, 0f, zIndex = 0)
-        assertEquals(expectedMinZ, fixedOverlay.translationZ, 0.01f)
+        assertEquals(0f, fixedOverlay.translationZ, 0.01f)
 
         val stickyLabel = BakeText(activity)
         host.applySticky(stickyLabel, edgeMask = 1, 0f, 0f, 0f, 0f, 0f, 100f / density, 400f / density, 40f / density, 0f, 0f, 400f / density, 2400f / density)
         host.setVisual(stickyLabel, Color.WHITE, 0f, 0f, 0f, 0f, 0f, 0, 1f, 0, 0f, zIndex = 0)
-        assertEquals(expectedMinZ, stickyLabel.translationZ, 0.01f)
+        assertEquals(0f, stickyLabel.translationZ, 0.01f)
     }
 
     @Test

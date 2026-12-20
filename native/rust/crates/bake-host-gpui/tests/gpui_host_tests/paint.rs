@@ -218,26 +218,25 @@ fn gpui_background_clip_padding_box_insets_the_background_by_the_border() {
     host.boot_hermes_and_eval(js.as_bytes(), "background_clip.js").expect("eval");
     let scene = host.build_scene(320.0, 480.0, 2.0);
     let rec = |i: usize| &scene.records[i];
-    let r = |i: usize| [rec(i).radius[0], rec(i).radius[1], rec(i).radius[2], rec(i).radius[3]];
 
     // border-box (the initial value): the background fills the border box.
     assert_eq!(rec(0).background_clip, 0);
-    assert_eq!(rec(0).padding_box(r(0)), None);
+    assert_eq!(rec(0).border.padding, None);
     // padding-box: inset 4px on every side, corners 10 - 4.
     assert_eq!(rec(1).background_clip, 1);
-    assert_eq!(rec(1).padding_box(r(1)), Some(([4.0; 4], [[6.0; 2]; 4])));
+    assert_eq!(rec(1).border.padding, Some(([4.0; 4], [[6.0; 2]; 4])));
     // A radius smaller than the border leaves square inner corners.
-    assert_eq!(rec(2).padding_box(r(2)), Some(([4.0; 4], [[0.0; 2]; 4])));
+    assert_eq!(rec(2).border.padding, Some(([4.0; 4], [[0.0; 2]; 4])));
     // Only the bottom border insets.
-    assert_eq!(rec(3).padding_box(r(3)), Some(([0.0, 0.0, 2.0, 0.0], [[0.0; 2]; 4])));
+    assert_eq!(rec(3).border.padding, Some(([0.0, 0.0, 2.0, 0.0], [[0.0; 2]; 4])));
     // A gradient is clipped the same way.
     assert!(rec(4).gradient.is_active());
-    assert_eq!(rec(4).padding_box(r(4)), Some(([4.0; 4], [[6.0; 2]; 4])));
+    assert_eq!(rec(4).border.padding, Some(([4.0; 4], [[6.0; 2]; 4])));
 
     // Calibration: padding-box without a border fills the whole box.
     let mut bare = rec(1).clone();
-    bare.border_widths = [0.0; 4];
-    assert_eq!(bare.padding_box(r(1)), None);
+    bare.border = bake_core::paint_effects::replay::BorderPaint::resolve([0.;4], bare.border_colors, bare.border_styles, false, true, [[10.;2];4], None);
+    assert_eq!(bare.border.padding, None);
 }
 
 /// `background-clip: padding-box` reaches the paint record of every view kind that draws a
@@ -287,7 +286,7 @@ fn gpui_background_clip_padding_box_on_every_view_kind() {
         assert_eq!(red.len(), kinds.len(), "{clip}: one red record per kind, got {}", red.len());
         for (rec, (name, _, _)) in red.iter().zip(kinds.iter()) {
             let want = (clip == "padding-box").then_some(([4.0; 4], [[0.0; 2]; 4]));
-            assert_eq!(rec.padding_box(rec.radius), want, "{name} ({clip})");
+            assert_eq!(rec.border.padding, want, "{name} ({clip})");
         }
     }
 }
@@ -312,7 +311,7 @@ fn gpui_background_clip_padding_box_unequal_borders_shape_each_axis() {
     host.boot_hermes_and_eval(js.as_bytes(), "unequal_borders.js").expect("eval");
     let scene = host.build_scene(320.0, 480.0, 2.0);
     let rec = scene.records.iter().find(|r| r.bg_argb == 0xFFFF_0000).expect("the box");
-    let (insets, radii) = rec.padding_box(rec.radius).expect("padding box");
+    let (insets, radii) = rec.border.padding.expect("padding box");
     assert_eq!(insets, [2.0, 8.0, 2.0, 8.0]);
     assert_eq!(radii, [[2.0, 8.0]; 4]);
     assert_ne!(radii, [[2.0, 2.0]; 4], "calibration: the wider border on both axes");

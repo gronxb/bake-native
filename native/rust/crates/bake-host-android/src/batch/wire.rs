@@ -25,6 +25,8 @@ pub struct PackedCommitBatch {
     pub ints: Vec<i32>,
     pub floats: Vec<f32>,
     pub strings: Vec<String>,
+    /// Offline sinks compare the logical calls with MockHostConfig. Never serialized to JNI.
+    pub(crate) trace: Vec<(AndroidViewId, ResolvedVisual)>,
 }
 
 impl PackedCommitBatch {
@@ -34,6 +36,7 @@ impl PackedCommitBatch {
 
     pub(super) fn clear(&mut self) {
         self.ops.clear();
+        self.trace.clear();
         self.ints.clear();
         self.floats.clear();
         self.strings.clear();

@@ -7,24 +7,18 @@ fn scale_to_fit(x: [f32; 4], y: [f32; 4], w: f32, h: f32) -> f32 {
         .min(fit(h, y[1] + y[2]))
 }
 
-pub(crate) fn clamp_css_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
-    if w <= 0.0 || h <= 0.0 {
-        return [0.0; 4];
-    }
-    let cap = w.max(h);
-    let out = r.map(|v| {
-        if v.is_finite() {
-            v.clamp(0.0, cap)
-        } else {
-            cap
-        }
-    });
-    let scale = scale_to_fit(out, out, w, h);
-    out.map(|v| v * scale)
+pub fn clamp_css_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
+    clamp_css_radii_xy(r.map(|v| [v; 2]), w, h).map(|pair| pair[0])
+}
+
+/// Spread rings leave sharp corners sharp.
+pub fn spread_radii(radii: [f32; 4], [t, r, b, l]: [f32; 4]) -> [f32; 4] {
+    let spread = [l.max(t), r.max(t), r.max(b), l.max(b)];
+    std::array::from_fn(|i| if radii[i] > 0. { radii[i] + spread[i] } else { 0. })
 }
 
 /// A circular clip must fit inside both adjacent borders.
-pub(crate) fn inset_radii(radii: [f32; 4], insets: [f32; 4]) -> [f32; 4] {
+pub fn inset_radii(radii: [f32; 4], insets: [f32; 4]) -> [f32; 4] {
     let [t, r, b, l] = insets.map(|v| v.max(0.));
     let widths = [l.max(t), r.max(t), r.max(b), l.max(b)];
     std::array::from_fn(|i| (radii[i] - widths[i]).max(0.))
@@ -32,7 +26,7 @@ pub(crate) fn inset_radii(radii: [f32; 4], insets: [f32; 4]) -> [f32; 4] {
 
 /// Elliptical corner radii (tl, tr, br, bl, each [horizontal, vertical]) scaled down together
 /// until adjacent radii fit each side (CSS Backgrounds 3 §5.5).
-pub(crate) fn clamp_css_radii_xy(r: [[f32; 2]; 4], w: f32, h: f32) -> [[f32; 2]; 4] {
+pub fn clamp_css_radii_xy(r: [[f32; 2]; 4], w: f32, h: f32) -> [[f32; 2]; 4] {
     if w <= 0.0 || h <= 0.0 {
         return [[0.0; 2]; 4];
     }
@@ -48,9 +42,15 @@ mod tests {
     #[test]
     fn clamp_css_radii_scales_proportionally_and_handles_zero_box() {
         assert_eq!(clamp_css_radii([10.0; 4], 0.0, 20.0), [0.0; 4]);
+        assert_eq!(clamp_css_radii([150., 50., 0., 0.], 100., 100.), [75., 25., 0., 0.]);
         // Sum on width = 120 > 60 -> factor 0.5
         let clamped = clamp_css_radii([80.0, 40.0, 40.0, 80.0], 60.0, 100.0);
         assert_eq!(clamped, [40.0, 20.0, 20.0, 40.0]);
+    }
+
+    #[test]
+    fn spread_only_expands_rounded_corners() {
+        assert_eq!(spread_radii([9., 8., 0., 7.], [1., 4., 2., 0.]), [10., 12., 0., 9.]);
     }
 
     #[test]

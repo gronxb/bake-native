@@ -130,7 +130,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   func applyVisual(_ visual: bake_applied_visual) {
     lastVisual = visual
-    applyCommonVisual(self, visual)
+    bakeApplyLayers(self, visual)
     if bakeAuxState(for: self, create: false)?.effectsHostLayer != nil {
       suppressNativeBoxPaintForEffects()
       bakeLayoutEffectsHostLayer(of: self)
@@ -166,7 +166,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   func clearEffectsBitmap() {
     guard bakeClearSuperlayerEffectsBitmap(of: self) else { return }
     if let v = lastVisual {
-      applyCommonVisual(self, v)
+      bakeApplyLayers(self, v)
     }
   }
 
@@ -195,7 +195,6 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     let key = ObjectIdentifier(view)
     if let constraint {
       stickyEntries[key] = StickyEntry(view: view, constraint: constraint)
-      bakeApplyZPosition(max(view.layer.zPosition, 10), to: view)
     } else {
       stickyEntries.removeValue(forKey: key)
       view.bakeStickyOffset = .zero

@@ -19,10 +19,14 @@ final class BakePaintSpanTests: XCTestCase {
     }
     words[8] = Float(70).bitPattern
     words[9] = Float(55).bitPattern
+    words[10..<16] = [2, 2, 3, 3, 4, 4].map { Float($0).bitPattern }[...]
+    words[17] = 4 // Separate edge layers
     words[24] = 0xffabcdef
+    words[31] = Float(4).bitPattern
     words[49] = 0x03020100
     words[56..<64] = [0xffff0000, 0xff00ff00, 0xff0000ff, 0xff888888,
                       Float(1).bitPattern, Float(2).bitPattern, Float(3).bitPattern, Float(4).bitPattern]
+    words[65] = 0xff334455
     words[72] = 0xff334455
     words[75] = Float(3).bitPattern
     words[86] = Float(100).bitPattern
@@ -47,12 +51,16 @@ final class BakePaintSpanTests: XCTestCase {
       }
       let box = try XCTUnwrap(span.box())
       XCTAssertEqual(box.style.bg_argb, 0xffabcdef)
-      XCTAssertEqual(box.style.radius_tl, 70)
+      let style = box.style
+      XCTAssertEqual([style.radius_tl, style.radius_tr, style.radius_br, style.radius_bl], [70, 2, 3, 4])
+      XCTAssertEqual(style.border_widths.3, 4)
+      XCTAssertEqual(style.shadow.color_argb, 0xff334455)
+      XCTAssertEqual(style.gradient.stop_count, 2)
       XCTAssertEqual(box.vertical?.x, 55)
       XCTAssertEqual(box.edges?.colors, SIMD4(0xffff0000, 0xff00ff00, 0xff0000ff, 0xff888888))
       XCTAssertEqual(box.edges?.widths, SIMD4(1, 2, 3, 4))
       XCTAssertEqual((0..<4).map { box.edges?.kind($0) }, [0, 1, 2, 3])
-      XCTAssertEqual(box.style.shadow.radius, 6)
+      XCTAssertEqual(box.style.shadow.radius, 3)
       XCTAssertEqual(box.style.gradient.colors.1, 0xff00ff00)
       XCTAssertEqual(box.style.gradient.stops.1, 1)
       XCTAssertEqual(try XCTUnwrap(box.gradient).start.x, -0.1, accuracy: 0.0001)
@@ -68,6 +76,24 @@ final class BakePaintSpanTests: XCTestCase {
       words[93] = stops
       words.withUnsafeBytes { XCTAssertNil(BakePaintSpan($0, count: 9)?.box()) }
     }
+  }
+
+  func testGradientEndpointsNormalizeAgainstEachBoxAxis() throws {
+    var words = [UInt32](repeating: 0, count: 20)
+    words[0] = 5
+    words[6] = Float(100).bitPattern
+    words[7] = Float(40).bitPattern
+    words[13] = 2
+    func points(_ endpoints: [Float]) throws -> (CGPoint, CGPoint) {
+      words[8..<12] = endpoints.map(\.bitPattern)[...]
+      return try words.withUnsafeBytes { try XCTUnwrap(BakePaintSpan($0, count: 1)?.box()?.gradient) }
+    }
+    let vertical = try points([50, 40, 50, 0])
+    XCTAssertEqual(vertical.0, CGPoint(x: 0.5, y: 1))
+    XCTAssertEqual(vertical.1, CGPoint(x: 0.5, y: 0))
+    let horizontal = try points([0, 20, 100, 20])
+    XCTAssertEqual(horizontal.0, CGPoint(x: 0, y: 0.5))
+    XCTAssertEqual(horizontal.1, CGPoint(x: 1, y: 0.5))
   }
 
   func testLoneCornerIsNotLimitedToHalfTheShortSide() {
@@ -122,6 +148,44 @@ final class BakeNativePaintTests: XCTestCase {
     return try XCTUnwrap(offset >= 0 && offset + 4 <= data.count ? Array(data[offset..<offset + 4]) : nil)
   }
 
+  func testBakeTextRoundedPillKeepsDescendersUnclipped() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let node = try add("pill", to: root, text: "gamma")
+    try commit(root, """
+      .pill {width:72px;height:20px;font-size:16px;line-height:20px;
+             border-radius:999px;background-color:#e5e5ea;overflow:visible}
+      """)
+    let label = try XCTUnwrap(try view(node) as? BakeText)
+    label.layoutIfNeeded()
+    XCTAssertFalse(label.clipsToBounds)
+    XCTAssertEqual(label.layer.cornerRadius, 10, accuracy: 0.01)
+    XCTAssertNotNil(label.layer.backgroundColor)
+    XCTAssertEqual(label.backgroundColor, .clear)
+    XCTAssertTrue(
+      label.subviews.contains { $0.frame.maxY > label.bounds.height },
+      "Expected overflow text overlay to extend below bounds for hanging descenders"
+    )
+  }
+
+  func testReinsertingMenuFollowsCoreOrderWithoutChangingLayerDepth() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let menu = try add("menu", to: root)
+    let row = try add("row", to: root, text: "Row")
+    for positioned in [true, false, true] {
+      let position = positioned ? "absolute" : "static"
+      try commit(root, ".menu {width:80px;height:30px;position:\(position)} .row {width:80px;height:30px}")
+      let overlay = try view(menu)
+      let text = try view(row)
+      let children = try XCTUnwrap(overlay.superview).subviews
+      let menuIndex = try XCTUnwrap(children.firstIndex(of: overlay))
+      let rowIndex = try XCTUnwrap(children.firstIndex(of: text))
+      XCTAssertEqual(menuIndex > rowIndex, positioned)
+      XCTAssertEqual(overlay.layer.zPosition, text.layer.zPosition)
+    }
+  }
+
   func testInvalidGradientCannotPartiallyReplaceRetainedLayers() throws {
     let services = BakeUIKitHost()
     let host = services.nativeHost
@@ -130,6 +194,8 @@ final class BakeNativePaintTests: XCTestCase {
     p.opacity = 1
     var words = [UInt32](repeating: 0, count: 4 * 16 + 4)
     words[0] = 1
+    words[1] = 4
+    words[15] = Float(8).bitPattern
     words[8] = 0xff112233
     words[16] = 254
     words[32] = 2

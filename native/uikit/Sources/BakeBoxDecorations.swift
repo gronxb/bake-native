@@ -7,31 +7,14 @@ protocol BakeDecorationView: UIView {}
 
 /// The border width of each side (`border_widths`: top, right, bottom, left).
 func bakeBorderInsets(_ visual: bake_applied_visual) -> UIEdgeInsets {
-  bakeBorderEdgeInsets(visual).uiEdgeInsets
+  let w = visual.border_widths
+  return UIEdgeInsets(top: CGFloat(w.0), left: CGFloat(w.3), bottom: CGFloat(w.2), right: CGFloat(w.1))
 }
 
-/// `background-clip: padding-box`: the padding box's insets from the border box (each side's
-/// border width), or nil when the background fills the border box.
 func bakePaddingBoxInsets(_ visual: bake_applied_visual) -> UIEdgeInsets? {
-  bakePaddingBoxEdgeInsets(visual)?.uiEdgeInsets
+  visual.background_clip == 1 && visual.border_width > 0 ? bakeBorderInsets(visual) : nil
 }
 
-/// The padding box's corner radii (tl, tr, br, bl) for a view of `bounds`: each outer radius,
-/// clamped to the view, less the left / right border horizontally and less the top / bottom
-/// border vertically, at least 0 (CSS Backgrounds 3 §4.2, as Chromium shapes it).
-func bakePaddingBoxInnerRadii(
-  _ outer: (CGFloat, CGFloat, CGFloat, CGFloat), insets i: UIEdgeInsets, bounds: CGRect
-) -> (BakeCornerRadii, BakeCornerRadii, BakeCornerRadii, BakeCornerRadii) {
-  bakePaddingBoxInnerRadii(outer, edgeInsets: BakeViewEdgeInsets(i), bounds: bounds)
-}
-
-/// The padding box of a view of `bounds` with `visual`, as a path in the view's coordinates.
-func bakePaddingBoxPath(_ visual: bake_applied_visual, insets: UIEdgeInsets, bounds: CGRect) -> CGPath {
-  bakePaddingBoxPath(visual, edgeInsets: BakeViewEdgeInsets(insets), bounds: bounds)
-}
-
-/// The border of `bakeHasUnequalSolidBorder`: the border box less the padding box (even-odd),
-/// filled with the border color, behind the view's content and over its background.
 final class BakeBorderRing: UIView, BakeDecorationView {
   override class var layerClass: AnyClass { CAShapeLayer.self }
   var visual = bake_applied_visual()
@@ -54,7 +37,8 @@ final class BakeBorderRing: UIView, BakeDecorationView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let ring = bakeBorderRingPath(visual, bounds: bounds)
+    guard let owner = superview else { return }
+    let ring = owner.bakeBorderPaint.ring(visual, bounds: bounds, edge: bounds.inset(by: bakeBorderInsets(visual)))
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     let shape = layer as! CAShapeLayer
@@ -92,7 +76,7 @@ func bakeGradientLayer(
   result.colors = [colors.0, colors.1, colors.2, colors.3].prefix(count).map { bakeColor($0).cgColor }
   result.locations = [stops.0, stops.1, stops.2, stops.3].prefix(count).map { NSNumber(value: $0) }
   let points = bakeAuxState(for: view, create: false)?.gradientPoints
-    ?? bakeGradientPoints(angleDeg: gradient.angle_deg)
+    ?? (start: CGPoint(x: 0.5, y: 1), end: CGPoint(x: 0.5, y: 0))
   result.startPoint = points.start
   result.endPoint = points.end
   result.isHidden = false
@@ -105,7 +89,7 @@ func bakeGradientLayer(
 @discardableResult
 func bakeSyncOuterRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
   let borderAlpha = (visual.border_argb >> 24) & 0xFF
-  guard bakeIsOuterRing(visual), visual.border_width > 0, borderAlpha > 0 else {
+  guard visual.border_curve & 2 != 0, visual.border_width > 0, borderAlpha > 0 else {
     if let state = bakeAuxState(for: view, create: false) {
       state.outerRingLayer?.removeFromSuperlayer()
       state.outerRingLayer = nil
@@ -150,7 +134,8 @@ func bakeLayoutOuterRing(of view: UIView) {
     return
   }
   let b = view.bounds
-  let ringPath = bakeOuterRingPath(visual, bounds: b)
+  let width = CGFloat(visual.border_width)
+  let ringPath = state.borderPaint.ring(visual, bounds: b, edge: b.insetBy(dx: -width, dy: -width))
 
   CATransaction.begin()
   CATransaction.setDisableActions(true)
@@ -205,7 +190,7 @@ func bakeHasSuperlayerDecorations(_ view: UIView) -> Bool {
 @discardableResult
 func bakeSyncBorderRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
   let existing = view.subviews.lazy.compactMap { $0 as? BakeBorderRing }.first
-  guard visual.border_width > 0, bakeHasUnequalSolidBorder(visual) else {
+  guard visual.border_argb >> 24 != 0, view.bakeBorderPaint.unequal else {
     existing?.removeFromSuperview()
     return false
   }
@@ -229,13 +214,9 @@ func bakePlaceBoxDecorations(of view: UIView) {
   }
 }
 
-/// The background of a `background-clip: padding-box` view: its color in the padding box, each
-/// corner `bakePaddingBoxInnerRadii`. It follows the
-/// view's size (autoresizing) and stays behind everything the view draws.
+/// Autoresizing padding-box layer behind the view's content.
 final class BakePaddingBoxBackground: UIView, BakeDecorationView {
   var insets: UIEdgeInsets = .zero
-  /// The view's own corner radii (tl, tr, br, bl), unclamped.
-  var outerRadii: (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
   private let cornerMask = CAShapeLayer()
 
   override init(frame: CGRect) {
@@ -249,11 +230,6 @@ final class BakePaddingBoxBackground: UIView, BakeDecorationView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
-  /// The inner radii (tl, tr, br, bl) for a view of `bounds`.
-  func innerRadii(for bounds: CGRect) -> (BakeCornerRadii, BakeCornerRadii, BakeCornerRadii, BakeCornerRadii) {
-    bakePaddingBoxInnerRadii(outerRadii, insets: insets, bounds: bounds)
-  }
-
   func place(in bounds: CGRect) {
     frame = bounds.inset(by: insets)
     setNeedsLayout()
@@ -261,16 +237,17 @@ final class BakePaddingBoxBackground: UIView, BakeDecorationView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let (tl, tr, br, bl) = innerRadii(for: superview?.bounds ?? bounds)
+    guard let owner = superview else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    if [tl, tr, br, bl].allSatisfy({ $0.x == tl.x && $0.y == tl.x }) {
+    let paint = owner.bakeBorderPaint
+    if paint.contour == SIMD8(repeating: paint.contour[0]) {
       layer.mask = nil
-      layer.cornerRadius = tl.x
+      layer.cornerRadius = CGFloat(paint.contour[0])
     } else {
       layer.cornerRadius = 0
       cornerMask.frame = bounds
-      cornerMask.path = bakeEllipticalRoundedRectPath(in: bounds, tl, tr, br, bl)
+      cornerMask.path = paint.path(in: bounds)
       layer.mask = cornerMask
     }
     CATransaction.commit()
@@ -295,7 +272,6 @@ func bakeSyncPaddingBoxBackground(_ view: UIView, _ visual: bake_applied_visual,
     return b
   }()
   bg.insets = insets
-  bg.outerRadii = visual.cornerRadii
   let bgAlpha = (visual.bg_argb >> 24) & 0xFF
   bg.backgroundColor = color && bgAlpha > 0 ? bakeColor(visual.bg_argb) : .clear
   bg.place(in: view.bounds)
@@ -314,7 +290,7 @@ func bakePaddingBoxBackground(of view: UIView) -> BakePaddingBoxBackground? {
 /// under every subview, so `BakeText` paints the padding box itself (`paddingBox` false).
 /// `drawsGradient`: the view draws a gradient background in the padding-box subview's layer.
 @MainActor
-func applyCommonVisual(_ view: UIView, _ visual: bake_applied_visual, paddingBox: Bool = true, drawsGradient: Bool = false) {
+func bakeApplyLayers(_ view: UIView, _ visual: bake_applied_visual, paddingBox: Bool = true, drawsGradient: Bool = false) {
   let bgAlpha = (visual.bg_argb >> 24) & 0xFF
   view.backgroundColor = bgAlpha > 0 ? bakeColor(visual.bg_argb) : .clear
   if paddingBox && bakeSyncPaddingBoxBackground(view, visual, color: !drawsGradient || visual.gradient.stop_count < 2) {
@@ -322,11 +298,10 @@ func applyCommonVisual(_ view: UIView, _ visual: bake_applied_visual, paddingBox
   }
   view.alpha = BakeDecorationLogic.clampedViewOpacity(visual.opacity)
   let r = CGFloat(max(visual.radius_tl, max(visual.radius_tr, max(visual.radius_br, visual.radius_bl))))
-  view.layer.cornerRadius = bakeClampedRadius(r, bounds: view.bounds)
+  view.layer.cornerRadius = r
   view.layer.cornerCurve = (visual.border_curve & 0x01) == 1 ? .continuous : .circular
   view.clipsToBounds = visual.overflow_clip != 0
-  let baseZ = bakePaintLevel(visual)
-  bakeApplyZPosition(max(baseZ, view.bakeHasStickyConstraint ? 10 : baseZ), to: view)
+  bakeApplyZPosition(CGFloat(visual.z_index), to: view)
   let borderStyleKind = visual.border_style & 0x0F
   let borderSides = (visual.border_style >> 4) & 0x0F
   let isAllSides = borderSides == 0 || borderSides == 0x0F
@@ -344,21 +319,10 @@ func applyCommonVisual(_ view: UIView, _ visual: bake_applied_visual, paddingBox
   } else {
     view.layer.borderWidth = 0
   }
-  let shadowAlphaByte = (visual.shadow.color_argb >> 24) & 0xFF
-  let hasShadow = (visual.shadow.opacity > 0 && shadowAlphaByte > 0
-    && (visual.shadow.radius > 0 || visual.shadow.offset_x != 0 || visual.shadow.offset_y != 0))
-    || visual.shadow.elevation > 0
-  if hasShadow {
-    // Strip alpha from shadowColor so CoreAnimation does not double-multiply with shadowOpacity.
-    let opaqueRgb = visual.shadow.color_argb | 0xFF00_0000
-    view.layer.shadowColor = bakeColor(opaqueRgb).cgColor
-    let resolvedOpacity: Float = visual.shadow.opacity > 0
-      ? visual.shadow.opacity
-      : (shadowAlphaByte > 0 ? Float(shadowAlphaByte) / 255.0 : 0.25)
-    view.layer.shadowOpacity = resolvedOpacity
-    // CSS box-shadow blur radius is 2 * Gaussian sigma; CALayer.shadowRadius is sigma.
-    let blur = visual.shadow.radius > 0 ? visual.shadow.radius : visual.shadow.elevation
-    view.layer.shadowRadius = CGFloat(blur) * 0.5
+  if visual.shadow.opacity > 0 {
+    view.layer.shadowColor = bakeColor(visual.shadow.color_argb | 0xFF00_0000).cgColor
+    view.layer.shadowOpacity = visual.shadow.opacity
+    view.layer.shadowRadius = CGFloat(visual.shadow.radius)
     view.layer.shadowOffset = CGSize(width: CGFloat(visual.shadow.offset_x), height: CGFloat(visual.shadow.offset_y))
   } else {
     view.layer.shadowOpacity = 0
@@ -386,7 +350,7 @@ func bakeSyncShapeBorder(
       view.layer.mask = nil
     }
     cornerMaskLayer = nil
-    view.layer.cornerRadius = bakeClampedRadius(tl, bounds: view.bounds)
+    view.layer.cornerRadius = tl
     view.layer.cornerCurve = (visual.border_curve & 0x01) == 1 ? .continuous : .circular
   }
 
@@ -394,9 +358,9 @@ func bakeSyncShapeBorder(
   let borderSides = (visual.border_style >> 4) & 0x0F
   let isAllSides = borderSides == 0 || borderSides == 0x0F
   let borderAlpha = (visual.border_argb >> 24) & 0xFF
-  let hasBorder = visual.border_width > 0 && borderAlpha > 0 && borderStyleKind != 3 && !bakeIsOuterRing(visual)
-  // An unequal solid border is the ring applyCommonVisual keeps (`BakeBorderRing`).
-  let needsShapeBorder = hasBorder && !bakeHasUnequalSolidBorder(visual)
+  let hasBorder = visual.border_width > 0 && borderAlpha > 0 && borderStyleKind != 3 && visual.border_curve & 2 == 0
+  // An unequal solid border is the ring bakeApplyLayers keeps (`BakeBorderRing`).
+  let needsShapeBorder = hasBorder && !view.bakeBorderPaint.unequal
     && (borderStyleKind == 1 || borderStyleKind == 2 || !uniformRadius || !isAllSides)
   if needsShapeBorder {
     view.layer.borderWidth = 0
@@ -413,17 +377,9 @@ func bakeSyncShapeBorder(
     let bw = CGFloat(visual.border_width)
     blayer.strokeColor = bakeColor(visual.border_argb).cgColor
     blayer.lineWidth = bw
-    switch borderStyleKind {
-    case 1:
-      blayer.lineCap = .butt
-      blayer.lineDashPattern = [NSNumber(value: Double(max(4, bw * 3))), NSNumber(value: Double(max(3, bw * 2)))]
-    case 2:
-      blayer.lineCap = .round
-      blayer.lineDashPattern = [NSNumber(value: Double(bw)), NSNumber(value: Double(max(2, bw * 2)))]
-    default:
-      blayer.lineCap = .butt
-      blayer.lineDashPattern = nil
-    }
+    blayer.lineCap = borderStyleKind == 2 ? .round : .butt
+    let dash = view.bakeBorderPaint.dash
+    blayer.lineDashPattern = dash.x > 0 ? [NSNumber(value: dash.x), NSNumber(value: dash.y)] : nil
   } else {
     borderOverlayLayer?.removeFromSuperlayer()
     borderOverlayLayer = nil
@@ -435,6 +391,7 @@ func bakeLayoutShapeBorder(
   in bounds: CGRect,
   visual: bake_applied_visual,
   vertical: SIMD4<Float>? = nil,
+  border: BakeBorderPaint,
   cornerMaskLayer: CAShapeLayer?,
   borderOverlayLayer: CAShapeLayer?
 ) {
@@ -461,13 +418,7 @@ func bakeLayoutShapeBorder(
     blayer.frame = bounds
     if isAllSides {
       let insetRect = bounds.insetBy(dx: inset, dy: inset)
-      blayer.path = bakeRoundedRectPath(
-        in: insetRect,
-        tl: max(0, tl - inset),
-        tr: max(0, tr - inset),
-        br: max(0, br - inset),
-        bl: max(0, bl - inset)
-      )
+      blayer.path = border.strokePath(in: insetRect)
     } else {
       let p = CGMutablePath()
       let w = bounds.width

@@ -25,7 +25,7 @@ func bakeDrawBackgroundImage(
 }
 
 func bakeBgOriginInsets(_ visual: bake_applied_visual?) -> UIEdgeInsets {
-  guard let visual, !bakeIsOuterRing(visual) else { return .zero }
+  guard let visual, visual.border_curve & 2 == 0 else { return .zero }
   return bakeBorderInsets(visual)
 }
 

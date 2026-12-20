@@ -350,8 +350,8 @@ mod tests {
                 .iter()
                 .find(|r| r.css_background.background_gradient.is_some())
                 .expect("gradient paint record");
-            assert!(!rec.has_visible_border(), "transparent border is not visible");
-            let origin_insets = crate::element::border_insets_for_padding_box(rec);
+            assert!(!rec.border.visible, "transparent border is not visible");
+            let origin_insets = rec.border.origin;
             assert_eq!(origin_insets, [4.0; 4]);
 
             // 1. Direct GPUI Decoration::Gradient path: 4px strip sits at y=4..8, not y=0..4.

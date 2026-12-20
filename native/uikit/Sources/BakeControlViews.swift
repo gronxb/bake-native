@@ -73,7 +73,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
   /// `paints_background`: a checkbox, radio, switch or slider with `appearance: auto`, a
   /// progress bar), as on Android (BakeControlView) and the GPUI host.
   func applyVisual(_ visual: bake_applied_visual) {
-    applyCommonVisual(self, visual)
+    bakeApplyLayers(self, visual)
     isUserInteractionEnabled = (visual.border_curve & 0x08) == 0
     // `opacity: 0` hides a control from sight only: Chromium still hit-tests it and exposes it to
     // accessibility (a transparent <select> laid over a drawn field opens the platform's menu).

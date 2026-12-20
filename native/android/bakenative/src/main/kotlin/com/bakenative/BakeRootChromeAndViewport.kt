@@ -649,7 +649,7 @@ internal fun BakeNativeRootView.syncPinnedTabBar() {
                     if (width > 0 && height > 0) layoutHostedTabBar(width, height)
                 }
                 if (bar.outlineProvider != null) bar.outlineProvider = null
-                val targetZ = max(hostView.page.z, BakeStickyHelper.stickyMinZPx(hostView)) + 32f * density
+                val targetZ = hostView.page.z + 32f * density
                 if (bar.translationZ != targetZ) bar.translationZ = targetZ
             }
             if (hostView.indexOfChild(bar) != hostView.childCount - 1) {

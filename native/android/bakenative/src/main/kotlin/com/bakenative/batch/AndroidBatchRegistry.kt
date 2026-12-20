@@ -3,6 +3,7 @@ package com.bakenative.batch
 import android.util.LongSparseArray
 import android.view.View
 import com.bakenative.BakeView
+import com.bakenative.setVisualImpl
 import com.bakenative.BakeBoxDrawable
 import com.bakenative.BakeImageView
 import com.bakenative.CUSTOM_TYPE_VIDEO
@@ -225,7 +226,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         }
     }
 
-    override fun setVisual(view: Long, visual: DecodedVisual) {
+    override fun applyPaint(view: Long, visual: DecodedPaint) {
         val target = resolve(view)
         if (visual.propertiesOnly) {
             setOpacityDirect(view, visual.opacity)
@@ -236,14 +237,12 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
             val (tl, tr, br, bl) = radius
             // Preserve the host painter's packed clip, curve and pass-through bits.
             val style = borderStyle or ((backgroundClip and 1) shl 8) or ((borderCurve and 14) shl 8)
-            host.setVisual(
+            host.setVisualImpl(
                 target, bgArgb, tl, tr, br, bl, borderWidth, borderArgb, opacity,
-                if (overflowClip) 1 else 0, shadow.elevation, zIndex, style,
+                if (overflowClip) 1 else 0, shadow.elevation, 0, style,
             )
             val (top, right, bottom, left) = borderWidths
-            if (top != right || right != bottom || bottom != left) {
-                host.applyBorderWidths(target, top, right, bottom, left)
-            }
+            host.applyBorderWidths(target, top, right, bottom, left)
             with(shadow) { host.applyShadow(target, colorArgb, offsetX, offsetY, radius, opacity) }
             with(gradient) {
                 val (c0, c1, c2, c3) = colors
@@ -260,10 +259,8 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                 else -> (target.background as? BakeBoxDrawable)?.box
             }
             box?.applyResolved(visual, host.density)
-            if (resolved) {
-                target.translationZ = -target.elevation
-                target.invalidate()
-            }
+            target.translationZ = -target.elevation
+            target.invalidate()
         }
     }
 

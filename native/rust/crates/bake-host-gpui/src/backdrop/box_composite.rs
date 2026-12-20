@@ -194,9 +194,9 @@ pub(super) fn composite_record_box(
     if !(bw > 0.0 && bh > 0.0) || rec.opacity <= 0.001 {
         return;
     }
-    let clamped_r = rec.clamped_radii();
-    let uniform_border = rec.uniform_border_color();
-    let has_border = rec.has_visible_border();
+    let clamped_r = rec.radius;
+    let uniform_border = rec.border.uniform;
+    let has_border = rec.border.visible;
     let has_effects = !rec.has_general_transform()
         && (has_box_effects(&rec.css_effects, rec.border_is_ring)
             || crate::gradients::needs_image(&rec.css_background));
@@ -265,7 +265,7 @@ pub(super) fn composite_record_box(
                 0
             },
             background: rec.bg_argb,
-            padding_clip: rec.padding_box(clamped_r).is_some(),
+            padding_clip: rec.border.padding.is_some(),
             sub_x: 0,
             sub_y: 0,
         };
@@ -341,21 +341,12 @@ pub(super) fn composite_record_box(
         let [t, r, b, l] = widths.map(|w| w.max(0.0));
         let rw = bw + l + r;
         let rh = bh + t + b;
-        let spread = |rad: f32, wa: f32, wb: f32| {
-            if rad > 0.0 { rad + wa.max(wb) } else { 0.0 }
-        };
-        let r_radii = [
-            spread(clamped_r[0], t, l),
-            spread(clamped_r[1], t, r),
-            spread(clamped_r[2], b, r),
-            spread(clamped_r[3], b, l),
-        ];
         let r_x0 = ((rec.bounds.x - l) * scale).round() as i32;
         let r_y0 = ((rec.bounds.y - t) * scale).round() as i32;
         let r_w = (rw * scale).round().max(1.0) as u32;
         let r_h = (rh * scale).round().max(1.0) as u32;
         let dec = Decoration::Rounded {
-            radii: r_radii,
+            radii: rec.ring_radii,
             widths,
             border: color,
             background: 0,
@@ -406,12 +397,13 @@ mod tests {
             text_color_argb: 0xFF00_0000,
             radius: [0.0; 4],
             radius_y: None,
+            border: Default::default(),
             border_widths: [0.0; 4],
             border_colors: [0; 4],
-            border_style: 0,
             border_styles: [0; 4],
             border_is_ring: false,
             ring_width: 0.0,
+            ring_radii: [0.; 4],
             ring_color_argb: 0,
             background_clip: 0,
             opacity,

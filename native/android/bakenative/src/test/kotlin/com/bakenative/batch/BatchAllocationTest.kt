@@ -6,9 +6,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BatchAllocationTest {
-    private val ops = byteArrayOf(5, 6, 7, 13, 17)
-    private val ints = IntArray(2 + 19 + 2 + 3 + 5)
-    private val floats = FloatArray(4 + 22 + 8 + 2)
+    private val ops = byteArrayOf(5, 7, 13, 17)
+    private val ints = IntArray(2 + 2 + 3 + 5)
+    private val floats = FloatArray(4 + 8 + 2)
     private val strings = arrayOf("label", "", "id", "")
 
     private val recorder = RecordingBatchSink(mutableListOf())
@@ -29,13 +29,16 @@ class BatchAllocationTest {
         override fun commit(apply: () -> Unit) = apply()
         override fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float) { total += x }
         override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) { total += transform.tx }
-        override fun setVisual(view: Long, visual: DecodedVisual) {
+        override fun applyPaint(view: Long, visual: DecodedPaint) {
             total += visual.opacity
             corner = visual.radius.first
-            if (visual.resolved) {
+            if (!visual.propertiesOnly) {
                 check(visual.bgArgb == -65536 && visual.radiusY.first == 70f)
                 check(visual.borderColors.third == -256 && visual.borderWidths.third == 3f)
-                check(visual.shadow.offsetX == -2f && visual.shadow.radius == 12f)
+                check(visual.stroke.first == 68.5f && visual.contour[0] == 66f)
+                check(visual.borderArgb == -256 && visual.borderWidth == 3f && visual.borderStyle == 0x40)
+                check(visual.shadow.colorArgb == 0x40000000)
+                check(visual.shadow.offsetX == -2f && visual.shadow.radius == 6f)
                 check(visual.endpoints.third == 100f && visual.gradient.colors.second == -1)
                 check(visual.slot == 8 && visual.slotId == view && visual.box.fourth == 80f)
             }
@@ -60,11 +63,18 @@ class BatchAllocationTest {
     @Test
     fun steadyStateAllocation() {
         val applier = BakeCommitBatchApplier(registry)
-        val buffer = fixtureBuffer(ops, ints, floats, strings)
-        applier.flushCommitBatch(buffer, ops.size, ints.size, floats.size, strings.size, 0, strings)
+        val lanes = fixtureBuffer(ops, ints, floats, strings)
+        val buffer = java.nio.ByteBuffer.allocateDirect(40 + lanes.capacity()).order(java.nio.ByteOrder.nativeOrder())
+        buffer.put(0, 254.toByte()).putInt(4, 40)
+        buffer.putInt(8, 1).putInt(12, 6).putLong(16, 2)
+        buffer.position(40)
+        lanes.rewind()
+        buffer.put(lanes)
+        buffer.rewind()
+        applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, 0, strings)
         val bytes = measure {
-            buffer.putFloat(8 + ints.size * 4, it.toFloat())
-            applier.flushCommitBatch(buffer, ops.size, ints.size, floats.size, strings.size, strings.size, null)
+            buffer.putFloat(44 + ints.size * 4, it.toFloat())
+            applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, strings.size, null)
         }
         println("bytes per commit = ${bytes / 1000.0}")
         assertEquals(0L, bytes)
@@ -90,21 +100,22 @@ class BatchAllocationTest {
     // E1. For every P1 native-endian span, unknown tags consume 64 bytes
     // and invalid content must fail before even the preceding frame applies.
     private fun paintBatch(): java.nio.ByteBuffer {
-        val buf = java.nio.ByteBuffer.allocateDirect(72 + 9 * 64 + 16).order(java.nio.ByteOrder.nativeOrder())
+        val buf = java.nio.ByteBuffer.allocateDirect(72 + 10 * 64 + 16).order(java.nio.ByteOrder.nativeOrder())
         buf.put(0, 254.toByte()).putInt(4, buf.capacity())
         buf.putInt(12, 5).putLong(16, 2L)
-        buf.putInt(44, 6).putLong(48, 2L).putInt(56, 9).putInt(60, 16).putFloat(64, 1f)
-        for ((i, tag) in intArrayOf(1, 2, 99, 3, 4, 5, 6, 7, 8).withIndex()) {
+        buf.putInt(44, 6).putLong(48, 2L).putInt(56, 10).putInt(60, 16).putFloat(64, 1f)
+        for ((i, tag) in intArrayOf(1, 2, 99, 3, 4, 5, 6, 7, 8, 9).withIndex()) {
             val p = 72 + i * 64
             buf.putInt(p, tag).putLong(p + 8, 0x100000002L)
             buf.putFloat(p + 24, 100f).putFloat(p + 28, 80f)
             when (tag) {
-                1 -> buf.putInt(p + 32, -65536)
+                1 -> buf.putInt(p + 4, 0x24000).putInt(p + 32, -65536).putFloat(p + 36, 68.5f).putFloat(p + 60, 3f)
                 2 -> buf.putInt(p + 40, -256).putFloat(p + 56, 3f)
                 3 -> buf.putFloat(p + 32, 70f).putFloat(p + 36, 70f)
-                4 -> buf.putFloat(p + 36, -2f).putFloat(p + 44, 6f)
+                4 -> buf.putInt(p + 4, 0x40000000).putFloat(p + 36, -2f).putFloat(p + 44, 6f)
                 5 -> buf.putFloat(p + 40, 100f).putInt(p + 52, 2)
                 6, 7, 8 -> buf.putLong(p + 32, 2L)
+                9 -> buf.putFloat(p + 32, 66f)
             }
         }
         buf.putFloat(buf.capacity() - 8, 1f).putInt(buf.capacity() - 4, -1)
@@ -138,14 +149,14 @@ class BatchAllocationTest {
         val buf = paintBatch()
         val box = com.bakenative.BakeBoxVisual()
         val target = object : BakeBatchSink by recorder {
-            override fun setVisual(view: Long, visual: DecodedVisual) {
+            override fun applyPaint(view: Long, visual: DecodedPaint) {
                 val (tl, tr, br, bl) = visual.radius
                 box.applyVisual(0, tl, tr, br, bl, 0f, 0, 0, false)
                 box.applyResolved(visual, 1f)
             }
         }
         BakeCommitBatchDecoder(target).decode(buf, buf.limit(), 0, 0, 0, 0, null)
-        assertEquals(70f, box.fillClampedRadii(100f, 80f)[0], 0f)
+        assertEquals(70f, box.radii[0], 0f)
     }
 
     // E5. For every warmed all-tag batch, the A5 allocation budget is zero.

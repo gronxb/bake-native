@@ -2,9 +2,9 @@
 //! machine without the JVM or the original document and its borrowed buffers.
 use super::wire::{DecodedBatchOp as Op, PackedCommitBatch, tag};
 use bake_host::{
-    ControlKind, Frame, GradientSpec, HostNodeKind, ListConfig, MockViewId, NodeId, OwnedA11y,
-    OwnedControlPatch, OwnedCustomPayload, OwnedImage, OwnedTextRun, OwnedTextRuns, ResolvedVisual,
-    ShadowSpec, StickyConstraint, Transform2D,
+    ControlKind, Frame, HostNodeKind, ListConfig, MockViewId, NodeId, OwnedA11y, OwnedControlPatch,
+    OwnedCustomPayload, OwnedImage, OwnedTextRun, OwnedTextRuns, ResolvedVisual, StickyConstraint,
+    Transform2D,
 };
 use std::slice::Iter;
 
@@ -18,73 +18,85 @@ pub fn decode_packed_batch(batch: &PackedCommitBatch) -> Vec<Op> {
         floats: batch.floats.iter(),
         strings: batch.strings.iter(),
     };
-    let ops = batch.ops.iter().map(|&tag| reader.op(tag)).collect();
-    assert_eq!(
-        (reader.ints.len(), reader.floats.len(), reader.strings.len()),
-        (0, 0, 0),
-        "trailing batch operands"
-    );
-    ops
-}
-
-/// Reconstruct the original logical trace for the Windows JNI fixtures.
-/// Only the fixture reader allocates. It rejects unmodelled decorations so
-/// the existing byte-for-byte Android builtins comparison remains exhaustive.
-#[cfg(all(test, windows))]
-pub(crate) fn fixture_lanes(batch: PackedCommitBatch) -> PackedCommitBatch {
-    use super::AndroidViewId;
+    let mut trace = batch.trace.iter();
+    let mut ops = Vec::new();
     let bytes = &batch.ops;
-    if bytes.first() != Some(&254) { return batch; }
-    let word = |i| u32::from_ne_bytes(bytes[i..i+4].try_into().unwrap());
-    let end = word(4) as usize;
-    let mut p = 8;
-    let mut out = PackedCommitBatch::default();
-    let mut r = Reader { ints: batch.ints.iter(), floats: batch.floats.iter(), strings: batch.strings.iter() };
-    for seq in 0..=bytes.len()-end {
+    let word = |i| u32::from_ne_bytes(bytes[i..i + 4].try_into().unwrap());
+    let end = if bytes.first() == Some(&254) {
+        word(4) as usize
+    } else {
+        0
+    };
+    let mut p = if end == 0 { 0 } else { 8 };
+    for seq in 0..=bytes.len() - end {
         while p < end && word(p) as usize == seq {
-            let view = AndroidViewId(word(p+8) as usize | ((word(p+12) as u64) << 32) as usize);
-            match word(p+4) {
+            let id =
+                |at| MockViewId((u64::from(word(at)) | u64::from(word(at + 4)) << 32) as usize);
+            let view = id(p + 8);
+            match word(p + 4) {
                 5 => {
-                    let [x,y,w,h] = std::array::from_fn(|i| f32::from_bits(word(p+16+i*4)));
-                    out.set_frame(view,x,y,w,h);
+                    let [x, y, w, h] =
+                        std::array::from_fn(|i| f32::from_bits(word(p + 16 + i * 4)));
+                    ops.push(Op::SetFrame {
+                        view,
+                        frame: Frame::new(x, y, w, h),
+                    });
                 }
                 6 => {
-                    assert_eq!((word(p+16),word(p+20)), (2,0));
-                    assert_eq!((word(p+32),word(p+96)), (3,1));
-                    let flags = word(p+28);
-                    out.set_visual(view, &ResolvedVisual {
-                        opacity: f32::from_bits(word(p+24)),
-                        overflow_clip: flags & 65536 != 0,
-                        border_curve: flags as u8,
-                        background_clip: (flags >> 8) as u8,
-                        radius: std::array::from_fn(|i| f32::from_bits(word(p+64+8*i))),
-                        bg_argb: word(p+128),
-                        ..Default::default()
+                    // The JNI builtins fixture contains only simple clip/fill pairs.
+                    assert_eq!((word(p + 16), word(p + 20)), (2, 0));
+                    assert_eq!((word(p + 32), word(p + 96)), (3, 1));
+                    let flags = word(p + 28);
+                    ops.push(Op::SetVisual {
+                        view,
+                        visual: ResolvedVisual {
+                            opacity: f32::from_bits(word(p + 24)),
+                            overflow_clip: flags & 65536 != 0,
+                            border_curve: flags as u8,
+                            background_clip: (flags >> 8) as u8,
+                            radius: std::array::from_fn(|i| f32::from_bits(word(p + 64 + 8 * i))),
+                            bg_argb: word(p + 128),
+                            ..Default::default()
+                        },
                     });
                     p += 128;
                 }
                 3 => {
-                    assert!((6..=8).contains(&word(p+32)));
-                    let child = AndroidViewId(word(p+64) as usize | ((word(p+68) as u64) << 32) as usize);
-                    out.insert_child(view, child, word(p+16));
+                    assert!((6..=8).contains(&word(p + 32)));
+                    ops.push(Op::InsertChild {
+                        parent: view,
+                        child: id(p + 64),
+                        index: word(p + 16),
+                    });
                     p += 64;
                 }
                 _ => panic!("unknown direct record"),
             }
             p += 32;
         }
-        if let Some(&tag) = bytes.get(end+seq) {
-            let ints = r.ints.as_slice();
-            let floats = r.floats.as_slice();
-            r.op(tag);
-            out.ops.push(tag);
-            out.ints.extend_from_slice(&ints[..ints.len()-r.ints.len()]);
-            out.floats.extend_from_slice(&floats[..floats.len()-r.floats.len()]);
+        match bytes.get(end + seq) {
+            Some(&tag::APPLY_PAINT) => {
+                let &(view, visual) = trace.next().unwrap();
+                ops.push(Op::SetVisual {
+                    view: MockViewId(view.0),
+                    visual,
+                });
+            }
+            Some(&tag) => ops.push(reader.op(tag)),
+            None => break,
         }
     }
-    assert_eq!((p,r.ints.len(),r.floats.len(),r.strings.len()),(end,0,0,0));
-    out.strings = batch.strings;
-    out
+    assert_eq!(
+        (
+            p,
+            trace.len(),
+            reader.ints.len(),
+            reader.floats.len(),
+            reader.strings.len()
+        ),
+        (end, 0, 0, 0, 0)
+    );
+    ops
 }
 
 struct Reader<'a> {
@@ -161,10 +173,6 @@ impl Reader<'_> {
                     frame: Frame::new(x, y, w, h),
                 }
             }
-            tag::SET_VISUAL => Op::SetVisual {
-                view,
-                visual: self.visual(),
-            },
             tag::SET_TRANSFORM => {
                 let [a, b, c, d] = self.quad();
                 let [tx, ty, ox, oy] = self.quad();
@@ -256,39 +264,6 @@ impl Reader<'_> {
                 focused: self.flag(),
             },
             _ => panic!("unknown Android batch opcode {tag}"),
-        }
-    }
-
-    fn visual(&mut self) -> ResolvedVisual {
-        ResolvedVisual {
-            bg_argb: self.int() as u32,
-            radius: self.quad(),
-            border_curve: self.byte(),
-            border_width: self.float(),
-            border_widths: self.quad(),
-            border_argb: self.int() as u32,
-            border_colors: std::array::from_fn(|_| self.int() as u32),
-            border_style: self.byte(),
-            opacity: self.float(),
-            shadow: ShadowSpec {
-                color_argb: self.int() as u32,
-                offset_x: self.float(),
-                offset_y: self.float(),
-                radius: self.float(),
-                opacity: self.float(),
-                elevation: self.float(),
-            },
-            gradient: GradientSpec {
-                angle_deg: self.float(),
-                stop_count: self.byte(),
-                colors: std::array::from_fn(|_| self.int() as u32),
-                stops: self.quad(),
-            },
-            overflow_clip: self.flag(),
-            z_index: self.int(),
-            filter_blur: self.float(),
-            backdrop_blur: self.float(),
-            background_clip: self.byte(),
         }
     }
 

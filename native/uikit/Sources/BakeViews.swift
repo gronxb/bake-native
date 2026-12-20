@@ -307,6 +307,7 @@ internal final class BakeViewAuxState {
   var isFixedPosition: Bool = false
   var hasStickyConstraint: Bool = false
   var touchActionMask: UInt32 = 0
+  var borderPaint = BakeBorderPaint()
   var gradientPoints: (start: CGPoint, end: CGPoint)?
   var verticalRadii: SIMD4<Float>?
   var edgeLayers: [CAShapeLayer]?
@@ -404,6 +405,10 @@ extension UIView {
   var bakeIsFixedPosition: Bool {
     get { bakeAuxState(for: self, create: false)?.isFixedPosition ?? false }
     set { bakeAuxState(for: self, create: true)?.isFixedPosition = newValue }
+  }
+
+  var bakeBorderPaint: BakeBorderPaint {
+    bakeAuxState(for: self, create: false)?.borderPaint ?? BakeBorderPaint()
   }
 
   var bakeHasStickyConstraint: Bool {

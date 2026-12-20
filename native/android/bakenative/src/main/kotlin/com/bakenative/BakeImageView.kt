@@ -193,11 +193,7 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
         box.applyVisual(bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle, overflowClip)
         if (alpha != opacity) alpha = opacity
         if (elevation != elevationPx) elevation = elevationPx
-        val tz = if (zIndex == 0 && BakeStickyHelper.hasActiveSticky(this)) {
-            BakeStickyHelper.stickyMinZPx(this)
-        } else {
-            zIndex.toFloat()
-        }
+        val tz = zIndex.toFloat()
         if (translationZ != tz) translationZ = tz
         invalidate()
     }
@@ -213,8 +209,7 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
         val ib = (h - insetBottomPx).coerceIn(it, h)
         if (ir > il && ib > it) {
             val save = canvas.save()
-            val insetMax = max(max(insetLeftPx, insetTopPx), max(insetRightPx, insetBottomPx))
-            box.clipToBounds(canvas, il, it, ir, ib, insetMax)
+            box.clipToBounds(canvas, il, it, ir, ib, true)
             super.onDraw(canvas)
             canvas.restoreToCount(save)
         }

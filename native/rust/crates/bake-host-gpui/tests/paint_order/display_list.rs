@@ -149,8 +149,8 @@ fn window_uses_span_edges_and_elliptical_clip_instead_of_visual_defaults() {
         let rec = &scene.records[0];
         assert_eq!(rec.bg_argb, 0xff123456);
         assert_eq!(rec.border_styles, [0, 1, 2, 3]);
-        assert_eq!(rec.uniform_border_color(), None);
-        assert_eq!(rec.padding_box(rec.radius).unwrap().1[0], [66., 49.]);
+        assert_eq!(rec.border.uniform, None);
+        assert_eq!(rec.border.padding.unwrap().1[0], [66., 49.]);
     }
 }
 

@@ -458,8 +458,8 @@ fn render_dev_overlay(app_css: &str) -> (Vec<String>, f32) {
             topbar_y = r.bounds.y;
         }
         out.push(format!(
-            "paint {:?} {:?} bg={:08x} radius={:?} border={:?}/{:?}/{} opacity={}",
-            r.tag, r.bounds, r.bg_argb, r.radius, r.border_widths, r.border_colors, r.border_style, r.opacity,
+            "paint {:?} {:?} bg={:08x} radius={:?} border={:?}/{:?}/{:?} opacity={}",
+            r.tag, r.bounds, r.bg_argb, r.radius, r.border_widths, r.border_colors, r.border_styles, r.opacity,
         ));
     }
     (out, topbar_y)

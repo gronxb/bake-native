@@ -12,7 +12,7 @@ pub(crate) mod builtins;
 #[test]
 fn document_builtin_batches_match_android_registry_fixture() {
     let mut doc = bake_core::doc::Doc::new_with_host(
-        Bridge::new(RecordingAndroidSink::default()),
+        Bridge::new(RecordingAndroidSink { direct: Some(vec![]), ..Default::default() }),
         AndroidViewId::ROOT,
     );
     let batches = builtins::commits(&mut doc, |host| host.sink.batches.last().unwrap().clone());
@@ -273,8 +273,6 @@ fn wire_layout_for_tree_and_view_mutations() {
         &[2, 0, -1, 0xaa00_ffffu32 as i32, 3], // custom
         &[2, 0, 0, 0, 0],                      // empty custom
         &[2, 0, 12, 3, i32::MIN + 1],          // accessibility
-        &[2, 0, 0xff00_ff00u32 as i32, 1, -1, 10, 11, 12, 13, 2], // visual
-        &[i32::MIN, 4, 14, 15, 16, 17, 1, -43, 3],
         &[2, 0, 1, 15, 2, 0, 0], // set and clear sticky
         &[2, 0],                 // transform
         &[2, 0, 1, 2, 0, 0],     // scroll and focus
@@ -288,8 +286,6 @@ fn wire_layout_for_tree_and_view_mutations() {
         &[0.; 4],
         &[0.25, 6., 0.75, -5., 4., 3., 2., 1.],      // image
         &[f32::MIN, 2., f32::MAX],                   // custom
-        &[1., 2., 3., 4., 5., 6., 7., 8., 9., 0.75], // visual
-        &[-2., -1., 10., 0.3, 22., 67., 0., 0.2, 0.4, 0.8, 0.9, 3.7],
         &[1., 2., 3., 4., 5., 6., 7., 8., 9., 10., 11., 12.], // sticky
         &[1., 2., 3., 4., 5., 6., 7., 8.],                    // transform
         &[15., 16.],                                          // scroll

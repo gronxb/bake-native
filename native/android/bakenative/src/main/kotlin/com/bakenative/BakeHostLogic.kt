@@ -3,10 +3,8 @@ package com.bakenative
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-internal const val BORDER_STYLE_POSITIONED_FLAG: Int = 1 shl 10
 internal const val BORDER_STYLE_PASSES_POINTER_FLAG: Int = 1 shl 11
 internal const val BORDER_STYLE_MASK: Int = 0x3ff
 internal const val LIST_BIND_SLOT_MULTIPLIER: Double = 16777216.0
@@ -38,26 +36,6 @@ internal fun computeFrameBoundsPx(
     out.right = r
     out.bottom = b
     return out
-}
-
-/**
- * CSS positioned siblings at z-index zero share the sticky level. Equal levels keep tree order,
- * including a menu following a sticky header.
- */
-internal fun computeVisualZLevel(borderStyle: Int, zIndex: Int, stickyMinZPx: Float): Int {
-    return if ((borderStyle and BORDER_STYLE_POSITIONED_FLAG) != 0 && zIndex >= 0) {
-        (ceil(stickyMinZPx) + zIndex).toInt()
-    } else {
-        zIndex
-    }
-}
-
-internal fun computeFallbackTranslationZ(
-    level: Int,
-    hasActiveSticky: Boolean,
-    stickyMinZPx: Float,
-): Float {
-    return if (level == 0 && hasActiveSticky) stickyMinZPx else level.toFloat()
 }
 
 internal sealed class StorageKeyRoute {

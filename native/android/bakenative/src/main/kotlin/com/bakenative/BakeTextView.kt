@@ -281,11 +281,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         box.applyVisual(bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle, overflowClip)
         applyOpacity(opacity)
         if (elevation != elevationPx) elevation = elevationPx
-        val tz = if (zIndex == 0 && BakeStickyHelper.hasActiveSticky(this)) {
-            BakeStickyHelper.stickyMinZPx(this)
-        } else {
-            zIndex.toFloat()
-        }
+        val tz = zIndex.toFloat()
         if (translationZ != tz) translationZ = tz
         invalidate()
     }
