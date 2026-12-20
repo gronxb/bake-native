@@ -68,8 +68,9 @@ body { margin: 0; background: #111018; color: #fff8ed; font-family: system-ui, s
 .reveal-glint { position: absolute; left: 34%; top: -26%; height: 150%; width: 32%; background-image: linear-gradient(90deg, transparent, rgba(191,249,255,0.45) 43%, rgba(255,255,252,0.76) 52%, transparent 88%); }
 .burst-spark { position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; pointer-events: none; }
 
+.card-room { touch-action: none; }
 @supports not (-bake-native: true) {
-  .card-room { touch-action: none; user-select: none; }
+  .card-room { user-select: none; }
 }
 
 .card-room.ember { background-image: linear-gradient(140deg, #b83f16, #111018 76%); }

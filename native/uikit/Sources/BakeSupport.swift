@@ -127,12 +127,32 @@ final class BakeDismissKeyboardTapGesture: BakeNativeTapGesture, UIGestureRecogn
       if v is UITextField || v is UITextView || v is BakeNativeCustomView {
         return false
       }
-      if v.gestureRecognizers?.contains(where: { $0 is BakePointerRecognizer }) == true {
-        return false
-      }
       cur = v.superview
     }
     return true
+  }
+
+  private var pointerDownPrevented = false
+
+  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    !pointerDownPrevented
+  }
+
+  override func reset() {
+    super.reset()
+    pointerDownPrevented = false
+  }
+
+  // An ordinary Pressable also listens for pointerdown. Only preventDefault()
+  // (e.g. on a keyboard toolbar button) asks to keep editing through this tap.
+  static func preventDismissal(from view: UIView?) {
+    var current = view
+    while let v = current {
+      for case let tap as BakeDismissKeyboardTapGesture in v.gestureRecognizers ?? [] {
+        tap.pointerDownPrevented = true
+      }
+      current = v.superview
+    }
   }
 }
 

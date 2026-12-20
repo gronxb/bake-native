@@ -600,7 +600,10 @@ final class BakeFontFaceRegistry {
     fallbackFont: CTFont,
     fontVariantNumeric: UInt8 = 0
   ) -> (Float, Float)? {
-    guard hasCustomMatch(familiesCSV: familiesCSV, defaultFamily: defaultFamily, text: text) else { return nil }
+    // Canvas asks for an unconstrained single line. Declining an installed
+    // family here would leave the read-only query with estimated glyph widths.
+    guard (maxLines == 1 && maxW.isInfinite)
+      || hasCustomMatch(familiesCSV: familiesCSV, defaultFamily: defaultFamily, text: text) else { return nil }
     guard let first = firstAvailableFont(
       familiesCSV: familiesCSV,
       size: fontSize,

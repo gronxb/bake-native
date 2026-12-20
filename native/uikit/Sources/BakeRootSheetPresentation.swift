@@ -150,12 +150,18 @@ extension BakeNativeRootView {
     return vc
   }
 
-  func syncOpenSheet(doc: OpaquePointer) {
+  /// Fixed modals belong to the page overlay, not a draggable UIKit sheet.
+  @discardableResult
+  func syncOpenSheet(doc: OpaquePointer) -> UIView? {
     guard let sheetPtr = bake_native_doc_open_sheet_view(doc), window != nil else {
       teardownOpenSheet(animated: UIView.areAnimationsEnabled)
-      return
+      return nil
     }
     let sheetView = Unmanaged<UIView>.fromOpaque(sheetPtr).takeUnretainedValue()
+    if sheetView.bakeIsFixedPosition {
+      teardownOpenSheet(animated: false)
+      return sheetView
+    }
     sheetView.isHidden = false
     let rawFrame = (sheetView.bakeLayoutFrame.width > 0 || sheetView.bakeLayoutFrame.height > 0)
       ? sheetView.bakeLayoutFrame
@@ -197,6 +203,7 @@ extension BakeNativeRootView {
         topVC.present(sheetVC, animated: UIView.areAnimationsEnabled)
       }
     }
+    return nil
   }
 }
 #endif

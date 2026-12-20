@@ -146,8 +146,12 @@ extension BakeUIKitHost {
 
     // 2. Pointer/Drag gesture on any view with HANDLER_POINTER
     if flags.wantsPointer {
-      view.bakeSetPointerHandler { [weak self] eventType, payload in
-        self?.onDispatchEvent?(node, eventType, 0, payload)
+      view.bakeSetPointerHandler { [weak self, weak view] eventType, payload in
+        guard let self else { return }
+        let flags = self.dispatchEventFlags(node, eventType, 0, payload)
+        if eventType == "pointerdown", BakeEventFlagDecoder.isDefaultPrevented(flags: flags) {
+          BakeDismissKeyboardTapGesture.preventDismissal(from: view)
+        }
       }
     } else {
       view.bakeSetPointerHandler(nil)

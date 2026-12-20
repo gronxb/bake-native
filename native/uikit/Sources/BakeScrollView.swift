@@ -39,6 +39,11 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   /// Marks `BakeNativeRootView.pageScrollView`.
   var isPageRootScroll: Bool = false
 
+  override var accessibilityElements: [Any]? {
+    get { super.accessibilityElements ?? bakeOverflowAccessibilityElements }
+    set { super.accessibilityElements = newValue }
+  }
+
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     bakeZOrderedHitTest(
       container: self,

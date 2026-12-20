@@ -2,6 +2,21 @@
 import CBakeNativeRust
 import UIKit
 
+extension UIView {
+  // UIKit skips zero-sized containers even when their children paint outside the box.
+  var bakeOverflowAccessibilityElements: [Any]? {
+    func paintsOutside(_ v: UIView) -> Bool {
+      v.bounds.isEmpty && !v.clipsToBounds && !v.isHidden && !v.accessibilityElementsHidden && !v.subviews.isEmpty
+    }
+    guard subviews.contains(where: paintsOutside) else { return nil }
+    // Present a raised popover before the content it covers, even when its
+    // empty anchor was attached after that content. Preserve ties in DOM order.
+    let frontFirst = subviews.sorted { $0.layer.zPosition > $1.layer.zPosition }
+    let children: [UIView] = frontFirst.flatMap { paintsOutside($0) ? $0.subviews : [$0] }
+    return children
+  }
+}
+
 // MARK: - BakeView (with Gradient, Per-Corner Radius, Dashed/Dotted Border)
 
 @MainActor
@@ -30,20 +45,8 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
-  // UIKit skips zero-sized containers even when their children paint outside the box.
   override var accessibilityElements: [Any]? {
-    get {
-      func paintsOutside(_ v: UIView) -> Bool {
-        v.bounds.isEmpty && !v.clipsToBounds && !v.isHidden && !v.accessibilityElementsHidden && !v.subviews.isEmpty
-      }
-      if let elements = super.accessibilityElements { return elements }
-      guard subviews.contains(where: paintsOutside) else { return nil }
-      // Present a raised popover before the content it covers, even when its
-      // empty anchor was attached after that content. Preserve ties in DOM order.
-      let frontFirst = subviews.sorted { $0.layer.zPosition > $1.layer.zPosition }
-      let children: [UIView] = frontFirst.flatMap { paintsOutside($0) ? $0.subviews : [$0] }
-      return children
-    }
+    get { super.accessibilityElements ?? bakeOverflowAccessibilityElements }
     set { super.accessibilityElements = newValue }
   }
 

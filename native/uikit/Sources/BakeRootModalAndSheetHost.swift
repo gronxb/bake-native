@@ -323,9 +323,7 @@ extension BakeNativeRootView {
     }
 
     // 2. Content-sized `UISheetPresentationController` for non-modal `<dialog open>`
-    if !hasModal {
-      syncOpenSheet(doc: doc)
-    }
+    let fixedModal = hasModal ? nil : syncOpenSheet(doc: doc)
 
     // 3. Non-modal top-layer popover (`bake_native_doc_top_overlay_view(doc) != nil && bake_native_doc_top_overlay_is_modal(doc) == 0`)
     let topPtr = bake_native_doc_top_overlay_view(doc)
@@ -337,7 +335,8 @@ extension BakeNativeRootView {
     let backdropArgb = bake_native_doc_overlay_backdrop_argb(doc)
     let backdropAlpha = (backdropArgb >> 24) & 0xFF
 
-    guard let topPtr, window != nil else {
+    let overlay = topPtr.map { Unmanaged<UIView>.fromOpaque($0).takeUnretainedValue() } ?? fixedModal
+    guard let overlayView = overlay, window != nil else {
       teardownOverlayBackdrop()
       if !hasModal {
         syncFixedScrimTopBand()
@@ -345,7 +344,6 @@ extension BakeNativeRootView {
       return
     }
 
-    let overlayView = Unmanaged<UIView>.fromOpaque(topPtr).takeUnretainedValue()
     let wantsScrim = backdropAlpha > 0 || (overlayView is BakeModalView) || overlayView.accessibilityViewIsModal
     let hostContainer: UIView? = presentedModalVC?.view ?? overlayHostContainer()
     guard wantsScrim, let hostContainer else {
@@ -366,7 +364,7 @@ extension BakeNativeRootView {
     container.isHidden = false
     scrim.frame = container.bounds
     scrim.backgroundColor = backdropAlpha > 0 ? bakeColor(backdropArgb) : UIColor.black.withAlphaComponent(0.4)
-    scrim.isHidden = false
+    scrim.isHidden = overlayView === fixedModal
 
     if hoistedOverlayView !== overlayView {
       restoreHoistedOverlay()
@@ -387,7 +385,9 @@ extension BakeNativeRootView {
       : overlayView.frame
     let viewportView: UIView = usesPageScrollView ? pageScrollView : pageContentView
     let inViewport: CGRect
-    if let origParent = hoistedOverlayOriginalParent, origParent.isDescendant(of: pageContentView) {
+    if overlayView === fixedModal {
+      inViewport = CGRect(origin: .zero, size: rawFrame.size)
+    } else if let origParent = hoistedOverlayOriginalParent, origParent.isDescendant(of: pageContentView) {
       let refContainer: UIView = usesPageScrollView ? pageScrollView : pageContentView
       inViewport = refContainer.convert(rawFrame, from: origParent)
     } else {
@@ -402,25 +402,7 @@ extension BakeNativeRootView {
     )
     let vpH = viewportView.bounds.height > 0 ? viewportView.bounds.height : viewportSize.height
     if vpH > 0 && inViewport.origin.y > 20 && abs((inViewport.origin.y + inViewport.height) - vpH) <= 24.0 {
-      let extraBottom = container.bounds.height - (rootOrigin.y + inViewport.origin.y + inViewport.height)
-      if extraBottom > 0.5 {
-        hoistedRect.size.height += extraBottom
-      }
-      // If a bottom-docked sheet's children overflow into the bottom safe-area strip (e.g. landscape
-      // `max-h-[80%]` against below-nav-bar height), expand upward while keeping bottom flush.
-      var maxChildBottom: CGFloat = 0
-      for sub in overlayView.subviews where !sub.isHidden {
-        maxChildBottom = max(maxChildBottom, sub.frame.maxY)
-      }
-      let bottomPad = max(safeAreaInsets.bottom, 16.0)
-      let neededH = maxChildBottom + bottomPad
-      if neededH > hoistedRect.size.height + 1.0 && hoistedRect.origin.y > 24.0 {
-        let grow = min(hoistedRect.origin.y - 24.0, neededH - hoistedRect.size.height)
-        if grow > 0.5 {
-          hoistedRect.origin.y -= grow
-          hoistedRect.size.height += grow
-        }
-      }
+      hoistedRect = fittedSheetFrame(overlayView, frame: hoistedRect, bottom: container.bounds.maxY)
     }
 
     overlayView.bakeStickyOffset = CGPoint(x: 0, y: -overlayKeyboardPan)
@@ -429,9 +411,48 @@ extension BakeNativeRootView {
     } else {
       bakeApplyFrame(overlayView, hoistedRect)
     }
+    if overlayView === fixedModal {
+      extendModalBackgrounds(in: overlayView, screen: container.bounds.offsetBy(dx: -rootOrigin.x, dy: -rootOrigin.y))
+    }
     overlayView.accessibilityViewIsModal = true
     container.bringSubviewToFront(overlayView)
     hostContainer.bringSubviewToFront(container)
+  }
+
+  // A height cap can leave actions below the sheet in landscape. Keep its
+  // bottom flush with the screen and make room for the actions above the inset.
+  private func fittedSheetFrame(_ sheet: UIView, frame: CGRect, bottom: CGFloat) -> CGRect {
+    var rect = frame
+    rect.size.height = max(rect.height, bottom - frame.minY)
+    var contentBottom: CGFloat = 0
+    for child in sheet.subviews where !child.isHidden {
+      contentBottom = max(contentBottom, child.frame.maxY)
+    }
+    let needed = contentBottom + max(safeAreaInsets.bottom, 16)
+    let grow = min(rect.minY - 24, needed - rect.height)
+    if grow > 0.5 {
+      rect.origin.y -= grow
+      rect.size.height += grow
+    }
+    return rect
+  }
+
+  // Follow viewport-sized wrappers to the authored scrim. Keep the dialog in
+  // the layout viewport, extending only the backdrop and a bottom-docked panel.
+  private func extendModalBackgrounds(in parent: UIView, screen: CGRect) {
+    for case let child as BakeView in parent.subviews {
+      let box = child.bakeLayoutFrame
+      guard abs(box.maxY - parent.bounds.maxY) < 0.5 else { continue }
+      if abs(box.minY) < 0.5 && abs(box.width - parent.bounds.width) < 0.5 {
+        if child.subviews.isEmpty {
+          child.applyFrame(screen)
+        } else {
+          extendModalBackgrounds(in: child, screen: screen)
+        }
+      } else if box.minY > 0, !child.subviews.isEmpty, !child.clipsToBounds {
+        child.applyFrame(fittedSheetFrame(child, frame: box, bottom: screen.maxY))
+      }
+    }
   }
 }
 #endif

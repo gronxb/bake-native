@@ -140,7 +140,7 @@ pub(crate) fn property_rule(name: &str) -> Option<&'static str> {
         | "max-block-size" | "box-sizing" | "aspect-ratio" | "display" | "align-items" | "align-self"
         | "align-content" | "justify-content" | "gap" | "row-gap" | "column-gap" | "order"
         | "position" | "top" | "right" | "bottom" | "left" | "z-index" | "overflow" | "overflow-x"
-        | "overflow-y" | "color" | "box-shadow" | "opacity" | "visibility" | "pointer-events"
+        | "overflow-y" | "color" | "box-shadow" | "opacity" | "visibility" | "pointer-events" | "touch-action"
         | "outline" | "outline-style" | "outline-width" | "outline-color" | "outline-offset"
         | "transform" | "transform-origin" | "translate" | "rotate" | "scale" | "line-height"
         | "letter-spacing" | "text-align" | "text-decoration" | "text-decoration-line"
@@ -481,6 +481,13 @@ mod tests {
             assert!(!crate::supported_properties().contains(&prop.name()));
             assert!(!keyword_properties().contains(&prop.name()));
         }
+    }
+
+    #[test]
+    fn drag_surfaces_can_disable_native_panning() {
+        assert!(crate::lint::lint(".drag { touch-action: none; }").is_empty());
+        assert!(crate::supported_properties().contains(&"touch-action"));
+        assert!(!crate::lint::lint(".drag { touch-action: sideways; }").is_empty());
     }
 
     #[test]

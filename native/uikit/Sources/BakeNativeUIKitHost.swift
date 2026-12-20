@@ -219,7 +219,9 @@ final class BakeNativeUIKitHost {
         if services.docPtr == nil {
           services.setFocus(v, focused: focused)
         } else {
-          services.enqueueCommand { [weak services, weak v] in
+          // Layout commands drain inside the renderer commit. Changing first responder
+          // can synchronously send blur/focus back into that same transaction.
+          DispatchQueue.main.async { [weak services, weak v] in
             if let v { services?.setFocus(v, focused: focused) }
           }
         }
