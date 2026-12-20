@@ -25,7 +25,14 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetTo
     let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
         return JNI_FALSE;
     };
-    u8::from(inst.doc.set_host_touch_active(x, y, surface as u8))
+    let changed = inst.doc.set_host_touch_active(x, y, surface as u8);
+    if surface != 0 {
+        // Android can post performClick after the active chain was cleared.
+        let hit = inst.doc.input.active;
+        inst.text_press.set((!hit.is_null() && (*hit).kind.is_text_host())
+            .then(|| u64::from((*hit).layout_id)));
+    }
+    u8::from(changed)
 }
 
 #[unsafe(no_mangle)]
@@ -88,6 +95,14 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
             }
             node
         };
+        let node = if ev_type.to_bytes() == b"press" {
+            let hit = inst.text_press.take().map_or(std::ptr::null_mut(), |id| inst.doc.node_by_id(id));
+            let mut parent = hit;
+            while !parent.is_null() && parent != node && (*parent).kind.is_text_host() {
+                parent = (*parent).parent;
+            }
+            if parent == node && (*node).kind.is_text_host() { hit } else { node }
+        } else { node };
         let extra_val = if !extra_obj.is_null() {
             let Ok(extra) = jobject_to_jsi_value(&mut env, &extra_obj, 0) else {
                 return 0;

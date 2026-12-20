@@ -14,7 +14,7 @@ fn ua(tag: &str) -> ComputedStyle {
 
 #[test]
 fn document_defaults() {
-    let r = StyleResolver::new(&[], env_test());
+    let r = StyleResolver::with_user_agent(crate::support::html_user_agent(), &[], env_test());
     assert_eq!(r.html_style().display, CssDisplay::Block);
     assert_eq!(r.html_style().font_size, 16.0);
     assert_eq!(r.html_style().color, Rgba::BLACK);

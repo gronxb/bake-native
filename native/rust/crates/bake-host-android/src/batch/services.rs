@@ -204,6 +204,32 @@ pub(crate) unsafe fn styled_measure(
     )
 }
 
+// Shape a cold inline run in one call. Reflow reuses the paragraph's advances.
+pub(crate) fn run_advances(
+    families: &[String], text: &str, size: f32, weight: u16, italic: bool, rtl: bool, numeric: u8,
+) -> Option<Vec<f32>> {
+    let service = CURRENT.with_borrow(Clone::clone)?;
+    service.call(|env, host| unsafe {
+        let family = env.new_string(families.join(","))?;
+        let string = env.new_string(text)?;
+        let result = env.call_method_unchecked(
+            host, METHODS.get().unwrap().run_advances, ReturnType::Array,
+            &[
+                JValue::Object(&family).as_jni(),
+                JValue::Object(&string).as_jni(),
+                JValue::Float(size).as_jni(),
+                JValue::Int(weight.into()).as_jni(),
+                JValue::Bool(italic.into()).as_jni(),
+                JValue::Bool(rtl.into()).as_jni(),
+                JValue::Int(numeric.into()).as_jni(),
+            ],
+        )?.l()?;
+        let mut widths = vec![0.; text.encode_utf16().count()];
+        env.get_float_array_region(JFloatArray::from(result), 0, &mut widths)?;
+        Ok(Some(widths))
+    })
+}
+
 pub(crate) unsafe fn font_metrics(
     _: *mut c_void,
     families: &[String],

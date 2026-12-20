@@ -99,6 +99,7 @@ pub struct Node {
     pub image_natural_size: Option<(f32, f32)>,
     pub custom: Option<CustomViewData>,
     pub control: Option<ControlState>,
+    pub(crate) paragraph: Option<Box<crate::doc::inline_text::ParagraphState>>,
     /// The text of a flex container is its anonymous flex item: the item's box from the content
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
@@ -179,6 +180,7 @@ impl Node {
             image_natural_size: None,
             custom: None,
             control: None,
+            paragraph: None,
             text_item_insets: [0.0; 4],
             shared_line_limit: None,
             a11y: A11yProps::default(),
@@ -290,7 +292,7 @@ impl Node {
             return VIEW_KIND_CONTROL;
         }
         let mut base = self.kind.host_view_kind();
-        if base == VIEW_KIND_TEXT
+        if base == VIEW_KIND_TEXT && self.paragraph.is_none()
             && (!self.children.is_empty()
                 || (self.text.as_deref().unwrap_or("").is_empty()
                     && matches!(

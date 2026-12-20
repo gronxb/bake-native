@@ -19,6 +19,13 @@ pub(crate) struct DesktopFonts {
 }
 
 impl DesktopFonts {
+    // Only defer the default face to GPUI when a window can actually measure it.
+    // A headless host still has the bundled face in its font registry.
+    fn window_font(&self) -> Option<&str> {
+        self.text_system.as_ref()?;
+        self.default_font_family.as_ref().map(|s| s.as_ref())
+    }
+
     pub(super) fn install(
         state: &SharedHostState,
         host: &mut crate::native_host::GpuiNativeHost,
@@ -80,7 +87,7 @@ pub(super) unsafe fn gpui_styled_font_metrics(
         return None;
     }
     let st = &*(ctx as *const DesktopFonts);
-    let default_font = st.default_font_family.as_ref().map(|s| s.as_ref());
+    let default_font = st.window_font();
     let mut reg = st.app_fonts.borrow_mut();
     let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
     if !use_bake_text_win && !reg.should_use_custom_faces(families, default_font, None, false) {
@@ -112,7 +119,7 @@ pub(super) unsafe fn gpui_styled_measure_text(
         return None;
     }
     let st = &*(ctx as *const DesktopFonts);
-    let default_font = st.default_font_family.as_ref().map(|s| s.as_ref());
+    let default_font = st.window_font();
     let mut reg = st.app_fonts.borrow_mut();
     let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
     if !use_bake_text_win && !reg.should_use_custom_faces(families, default_font, Some(text), false) {
@@ -337,6 +344,38 @@ impl DesktopFonts {
 mod tests {
     use super::*;
     use crate::native_host::GpuiNativeHost;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn headless_default_face_matches_chromium_wrapped_span() {
+        use bake_core::tags::Tag;
+        let mut host = crate::host::BakeDesktopHost::new(390., 844., 1.);
+        let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts");
+        let css = r#"font-family: "Bake Parity Sans"; src: url("BakeParitySans-Regular.ttf"); font-weight: 1 1000;"#;
+        *host.app_fonts().borrow_mut() = crate::fonts::AppFontRegistry::from_manifest_css(&[css.into()], &fonts);
+        host.set_default_font_family(Some("Bake Parity Sans".into()), true);
+        let doc = &mut host.doc;
+        unsafe {
+            doc.load_stylesheet("bake-text { font-family: 'Bake Parity Sans'; white-space: pre-wrap }
+                .outer { width: 148px; font-size: 16px; line-height: 26px } .bold { font-weight: 700 }");
+            let outer = doc.create_node(Tag::Text);
+            doc.set_class_list(outer, "outer");
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            for text in ["Hello ", "a long bold phrase", " world"] {
+                let n = doc.create_node(Tag::Text);
+                if text.starts_with('a') { doc.set_class_list(n, "bold"); }
+                doc.set_text(n, text);
+                doc.insert_node(outer, n, std::ptr::null_mut());
+            }
+            doc.commit(390., 844.);
+            let span = *(*outer).children.as_ptr().add(1);
+            let rect = (*span).applied.frame.unwrap();
+            // Chromium getBoundingClientRect relative to the paragraph on rn-parity-suite.
+            for (v, expected) in [rect.x, rect.y, rect.w, rect.h].into_iter().zip([0., 1., 129.765625, 50.]) {
+                assert!((v - expected).abs() <= 0.5, "{rect:?}");
+            }
+        }
+    }
 
     #[test]
     fn existing_document_hooks_see_refreshed_fonts() {

@@ -93,7 +93,7 @@ unsafe fn build_text_content(
 ) -> PaintContent {
     // Core commits the formatted display string and its resolved metrics together.
     let Some(runs) = &view.text_runs else { return PaintContent::Box };
-    let Some(run) = runs.runs.first() else { return PaintContent::Box };
+    let [run, ..] = runs.runs.as_slice() else { return PaintContent::Box };
     let text_css = n.css_computed.as_ref().or_else(|| {
         if !n.parent.is_null() {
             (*n.parent).css_computed.as_ref()
@@ -104,8 +104,26 @@ unsafe fn build_text_content(
     let font_family = text_css
         .map(|s| s.font_family.clone())
         .unwrap_or_else(|| std::sync::Arc::new(Vec::new()));
+    let fragments = n.text_fragments().iter().map(|fragment| {
+        let mut part = runs.runs[fragment.run].clone();
+        part.text.clone_from(&fragment.text);
+        part.font_size *= scale.font;
+        part.letter_spacing *= scale.x;
+        let families = if part.font_family.is_empty() {
+            font_family.clone()
+        } else {
+            std::sync::Arc::new(vec![part.font_family.clone()])
+        };
+        let mut frame = fragment.frame;
+        frame.x = (frame.x + runs.insets[3]) * scale.x;
+        frame.y = (frame.y + runs.insets[0]) * scale.y;
+        frame.w *= scale.x;
+        frame.h *= scale.y;
+        super::StyledFragment { frame, run: part, families }
+    }).collect();
     PaintContent::Text {
-        text: run.text.clone(),
+        text: runs.runs.iter().map(|r| r.text.as_str()).collect(),
+        fragments,
         color_argb: run.argb,
         font_size: run.font_size * scale.font,
         font_family,
@@ -298,6 +316,39 @@ mod tests {
             assert_eq!(fx.box_shadow.len(), 1);
             assert_eq!(fx.filter, [bake_css::CssFilterOp::Blur(5.0)]);
             assert_eq!(fx.backdrop_filter, [bake_css::CssFilterOp::Blur(4.0)]);
+        }
+    }
+
+    #[test]
+    fn wrapped_fragments_keep_their_own_face_and_color() {
+        unsafe {
+            let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+            doc.styled_measure = Some(|_, _, text, _, _, _, _, _, _, _| {
+                Some((text.chars().count() as f32 * 10., 20.))
+            });
+            doc.set_stylesheet("test", ".p { width: 100px; line-height: 20px; white-space: normal }
+                .red { color: red; font: italic 700 16px/20px TestFace; text-decoration: underline }");
+            let p = doc.create_node(Tag::Text);
+            doc.set_attr(p, "class", Some("p"));
+            doc.insert_node(doc.root, p, std::ptr::null_mut());
+            for (class, text) in [("", "Hi "), ("red", "my long text"), ("", " end")] {
+                let part = doc.create_node(Tag::Text);
+                doc.set_attr(part, "class", Some(class));
+                doc.set_text(part, text);
+                doc.insert_node(p, part, std::ptr::null_mut());
+            }
+            doc.commit(320., 480.);
+            let view = doc.host.retained(&*p).unwrap();
+            let PaintContent::Text { text, fragments, .. } =
+                build_text_content(&*p, view, PaintScale::new(1., 1.), 0) else { panic!("expected Text") };
+            assert_eq!(text, "Hi my long text end");
+            let red: Vec<_> = fragments.iter().filter(|f| f.run.argb == 0xffff0000).collect();
+            assert_eq!(red.len(), 2);
+            assert!(red[0].frame.x > red[1].frame.x && red[0].frame.y < red[1].frame.y);
+            for part in red {
+                assert_eq!(part.run.font_family, "TestFace");
+                assert_eq!((part.run.weight, part.run.italic, part.run.text_decoration), (700, 1, 1));
+            }
         }
     }
 

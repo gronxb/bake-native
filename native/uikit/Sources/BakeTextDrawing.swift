@@ -13,7 +13,7 @@ extension BakeText {
   /// ascender/descender, underline, or text-shadow extends beyond `bounds`.
   func computeTextOverflowPadding() -> BakeTextOverflowPadding {
     let needsCoreTextTypography = underlineOffset != nil || fontVariantNumeric != 0
-    guard !rawText.isEmpty,
+    guard !hasStyledRuns, !rawText.isEmpty,
           bounds.width > 0.5,
           bounds.height > 0.5,
           let f = font,

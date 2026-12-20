@@ -284,19 +284,24 @@ pub(super) fn apply_leaf_baselines(
     if node_ref.effective_view_kind() != VIEW_KIND_TEXT || node_ref.control.is_some() {
         return;
     }
+    let lp = |v: LengthPercentage| {
+        let raw = v.into_raw();
+        match raw.tag() {
+            taffy::CompactLength::LENGTH_TAG => raw.value(),
+            taffy::CompactLength::PERCENT_TAG => parent_w.map_or(0.0, |w| w * raw.value()),
+            _ => 0.0,
+        }
+    };
+    let top = lp(style.padding.top) + lp(style.border.top);
+    if let Some(p) = &node_ref.paragraph {
+        out.baselines.first = p.layout.first_baseline().map(|y| top + y as f32);
+        out.baselines.last = p.layout.last_baseline().map(|y| top + y as f32);
+        return;
+    }
     if let Some((metrics, line_h)) =
         unsafe { env.hooks.query_line_font(env.styled_font_metrics, text_ptr) }
     {
         let b = metrics.baseline_in(line_h, env.dpr);
-        let lp = |v: LengthPercentage| {
-            let raw = v.into_raw();
-            match raw.tag() {
-                taffy::CompactLength::LENGTH_TAG => raw.value(),
-                taffy::CompactLength::PERCENT_TAG => parent_w.map_or(0.0, |w| w * raw.value()),
-                _ => 0.0,
-            }
-        };
-        let top = lp(style.padding.top) + lp(style.border.top);
         let bottom = lp(style.padding.bottom) + lp(style.border.bottom);
         let lines = ((out.size.height - top - bottom) / line_h).round().max(1.0);
         let offset = if crate::doc::is_flex_text(node_ref) {

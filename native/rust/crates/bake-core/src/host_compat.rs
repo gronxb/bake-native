@@ -52,8 +52,12 @@ pub(crate) trait HostExtras: NativeHostConfig {
             m.letter_spacing,
             m.line_height,
         );
+        self.apply_runs(view, std::slice::from_ref(&run), m);
+    }
+
+    fn apply_runs(&mut self, view: *mut c_void, runs: &[ResolvedTextRun], m: AppliedTextMeta) {
         let runs = ResolvedTextRuns::from_slice(
-            std::slice::from_ref(&run),
+            runs,
             m.max_lines,
             m.text_align,
             m.text_overflow,
@@ -281,10 +285,15 @@ impl NativeHostConfig for HostCallbacks {
     }
     fn set_text(&mut self, view: Self::View, r: &ResolvedTextRuns) {
         let Some(f) = self.set_text else { return };
-        // Doc emits one run per legacy text view.
-        let Some(run) = (unsafe { r.runs() }).first() else {
-            return;
-        };
+        // The frozen legacy callback accepts one string and one style.
+        let [run, rest @ ..] = (unsafe { r.runs() }) else { return };
+        let mut joined = String::new();
+        if !rest.is_empty() {
+            joined.push_str(unsafe { run.text_str() });
+            for next in rest {
+                joined.push_str(unsafe { next.text_str() });
+            }
+        }
         let [inset_top, inset_right, inset_bottom, inset_left] = r.insets;
         let meta = AppliedTextMeta {
             argb: run.argb,
@@ -304,7 +313,8 @@ impl NativeHostConfig for HostCallbacks {
             inset_bottom,
             inset_left,
         };
-        unsafe { f(self.ctx, view, run.text_ptr, run.text_len, &meta) }
+        let text = if rest.is_empty() { unsafe { run.text_str() } } else { &joined };
+        unsafe { f(self.ctx, view, text.as_ptr(), text.len(), &meta) }
     }
     fn set_a11y(&mut self, view: Self::View, a: &ResolvedA11y) {
         if let Some(f) = self.set_a11y {

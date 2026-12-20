@@ -134,7 +134,17 @@ extension BakeUIKitHost {
     view.bakeTouchActionMask = flags.touchActionMask
 
     // 1. Press gesture (BakeView, BakeText, BakeImageView, BakeSvgView)
-    if let pressable = view as? BakePressableView {
+    if let text = view as? BakeText, flags.wantsPress {
+      text.setTextPressHandler { [weak self] gesture in
+        guard let self else { return }
+        var target = node
+        if let doc = self.docPtr, let root = self.rootView, gesture.state == .ended {
+          let point = gesture.location(in: root)
+          target = bake_native_doc_hit_test(doc, Float(point.x), Float(point.y)) ?? node
+        }
+        self.onDispatchEvent?(target, "press", 0, nil)
+      }
+    } else if let pressable = view as? BakePressableView {
       if flags.wantsPress {
         pressable.setPressHandler { [weak self] in
           self?.onDispatchEvent?(node, "press", 0, nil)

@@ -6,6 +6,8 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+#[path = "support/mono.rs"]
+mod mono;
 mod support;
 use support::mock_doc;
 use support::MockDoc as Doc;
@@ -20,6 +22,7 @@ const RECT_TOLERANCE_PX: f32 = 0.5;
 #[derive(Debug, Clone)]
 struct LayoutNodeSpec {
     tag: String,
+    text: Option<String>,
     key: Option<String>,
     id: Option<String>,
     classes: Vec<String>,
@@ -63,7 +66,8 @@ fn parse_node(v: &Value) -> LayoutNodeSpec {
         .and_then(Value::as_array)
         .map(|arr| arr.iter().map(parse_node).collect())
         .unwrap_or_default();
-    LayoutNodeSpec { tag, key, id, classes, attrs, children }
+    let text = v.get("text").and_then(Value::as_str).map(str::to_owned);
+    LayoutNodeSpec { tag, text, key, id, classes, attrs, children }
 }
 
 fn parse_viewport(v: Option<&Value>, default_vp: [f32; 2]) -> [f32; 2] {
@@ -134,6 +138,7 @@ fn load_xfails() -> BTreeSet<String> {
 fn tag_from_name(name: &str) -> Tag {
     match name {
         "div" => Tag::View,
+        "span" => Tag::Text,
         _ => panic!("unsupported layout fixture tag: {name}"),
     }
 }
@@ -146,6 +151,7 @@ unsafe fn build_subtree(
     key_paths: &mut BTreeMap<String, String>,
 ) {
     let node = doc.create_node(tag_from_name(&spec.tag));
+    if let Some(text) = &spec.text { doc.set_text(node, text); }
     if let Some(id) = &spec.id {
         doc.set_attr(node, "id", Some(id));
     }
@@ -200,6 +206,7 @@ fn run_case(case: &LayoutCase) -> Result<(), Vec<String>> {
     unsafe {
         let mut doc = mock_doc();
         doc.dpr = 1.0;
+        mono::install(&mut doc);
         // Fixtures describe regular block boxes. Keep their initial CSS local to the harness.
         doc.load_stylesheet(&format!(
             ":where(bake-container) {{ display:block; flex-direction:row; box-sizing:content-box }} {}",

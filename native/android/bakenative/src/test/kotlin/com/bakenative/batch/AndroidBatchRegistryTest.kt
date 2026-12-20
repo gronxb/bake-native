@@ -391,6 +391,10 @@ class AndroidBatchRegistryTest {
         assertEquals(-65536, paint.color)
         assertEquals(18f * host.density, paint.textSize, 0.001f)
         assertTrue(paint.isUnderlineText)
+        val heights = source.getSpans(0, source.length, android.text.style.LineHeightSpan::class.java).single()
+        val metrics = paint.fontMetricsInt
+        heights.chooseHeight(source, 0, source.length, 0, 0, metrics)
+        assertEquals(22f * host.density, (metrics.descent - metrics.ascent).toFloat(), 0.5f)
         host.flushCommitBatch(byteArrayOf(8), intArrayOf(2, 0, 0, 0, 0, 0, 0, 0), FloatArray(4), emptyArray())
         assertEquals("", text.textValue)
         assertNull(text.styledText)

@@ -13,6 +13,8 @@ mod host_apply;
 mod host_content;
 mod host_lift;
 mod interaction;
+pub(crate) mod inline_text;
+pub use inline_text::PaintFragment;
 mod layout_dump;
 mod layout_queries;
 mod layout_pass;
@@ -140,12 +142,16 @@ impl<H: NativeHostConfig> std::ops::DerefMut for Doc<H> {
     }
 }
 
+/// Shape one inline run into logical advances in UTF-16 order, before letter spacing.
+pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, bool, u8) -> Option<Vec<f32>>;
+
 /// Tree state and operations shared by all native hosts.
 pub struct DocCore {
     pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
     pub layout_runs: u64,
+    pub run_advances: Option<RunAdvancesFn>,
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub layout: TaffyLayout,
@@ -213,6 +219,7 @@ impl DocCore {
             text_cache: bake_services::TextMeasureCache::new(2048),
             layout_runs: 0,
             hooks,
+            run_advances: None,
             styled_measure: None,
             styled_font_metrics: None,
             present_canvas: None,

@@ -211,6 +211,12 @@ unsafe fn hit_test_children_and_self(
     let n = &*node;
     // pointer-events: 0=auto, 1=none, 2=box-none, 3=box-only
     let pe = n.computed.inherited.pointer_events;
+    if pe != 3 && let Some(p) = &n.paragraph {
+        if let Some(target) = p.hit(n, px, py) {
+            return target;
+        }
+        return if inside && pe != 1 && pe != 2 { node } else { std::ptr::null_mut() };
+    }
     let ordered = if pe != 3 {
         paint_children(node, overlays)
     } else {

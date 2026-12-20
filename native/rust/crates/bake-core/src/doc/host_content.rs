@@ -191,7 +191,14 @@ impl<H: NativeHostConfig> Doc<H> {
                 || (*node).applied.text_meta != Some(meta);
             if need_text {
                 if self.host.supports(|h| h.set_text.is_some()) {
-                    if let Some(bal) = (*node).balanced_text.as_deref() {
+                    if let Some(p) = &(*node).paragraph {
+                        let runs = p.resolved_runs();
+                        if runs.is_empty() {
+                            self.host.apply_text(view, "", text_measure::family(&*node), meta);
+                        } else {
+                            self.host.apply_runs(view, &runs, meta);
+                        }
+                    } else if let Some(bal) = (*node).balanced_text.as_deref() {
                         self.host
                             .apply_text(view, bal, text_measure::family(&*node), meta);
                     } else {

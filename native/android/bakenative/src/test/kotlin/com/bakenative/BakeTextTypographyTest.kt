@@ -31,6 +31,17 @@ class BakeTextTypographyTest {
     }
 
     @Test
+    fun paragraphAdvancesMatchSingleLineMeasurementAtFractionalDensity() {
+        val measurer = BakeTextMeasurer(2.625f)
+        val text = "Hello 🌄 world"
+        val widths = measurer.runAdvances("", text, 16f, 700, false, false, 0)
+        assertEquals(text.length, widths.size)
+        assertEquals(0f, widths[7], 0f)
+        val packed = measurer.measure(text, 16f, 700, 1, -1f)
+        assertEquals(Float.fromBits((packed ushr 32).toInt()), widths.sum(), 0.02f)
+    }
+
+    @Test
     fun mixedRunsAndSingleFaceShareLineBreaksAndClamping() {
         val measurer = BakeTextMeasurer(2.625f)
         val text = "one two\r\nthree four five"

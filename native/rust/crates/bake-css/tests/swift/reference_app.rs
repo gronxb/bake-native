@@ -205,7 +205,7 @@ fn performance() {
                 .collect(),
         ),
     );
-    let resolver = StyleResolver::new(&[&sheet], env(ColorScheme::Dark));
+    let resolver = StyleResolver::with_user_agent(crate::support::html_user_agent(), &[&sheet], env(ColorScheme::Dark));
     let mut count = 0usize;
     fn walk(r: &StyleResolver, t: &Tree, i: usize, p: &ComputedStyle, count: &mut usize) {
         let st = r.resolve::<_, &str>(&t.node(i), None, Some(p));

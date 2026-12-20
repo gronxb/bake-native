@@ -48,7 +48,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
             .setAlignment(align)
             .setIncludePad(false)
             .setTextDirection(if (textDirection == 1) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
-        if (lineHeightPx > 0f) {
+        if (styled == null && lineHeightPx > 0f) {
             val fm = paint.fontMetrics
             val naturalLineH = (fm.descent - fm.ascent).coerceAtLeast(1f)
             // Keep non-negative spacing when StaticLayout will be drawn line-by-line (RTL /

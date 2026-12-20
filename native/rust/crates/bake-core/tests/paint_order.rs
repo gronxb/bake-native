@@ -548,7 +548,7 @@ fn z_index_auto_absolute_paints_and_hits_above_following_text_runs_and_blocks() 
         doc.commit(390.0, 844.0);
 
         // Anonymous `#text` runs must NEVER inherit RN `position: relative` or lift out of parents.
-        for run in [under_div_text, under_p_text, direct_text, under_btn_text] {
+        for run in [under_div_text, under_p, direct_text, under_btn_text] {
             assert_eq!((*run).computed.position, bake_core::sticky::POSITION_STATIC);
             assert_eq!(
                 doc.host.views[&bake_host::MockViewId((*run).view as usize)].visual.unwrap().border_curve & 0x04,
@@ -557,7 +557,10 @@ fn z_index_auto_absolute_paints_and_hits_above_following_text_runs_and_blocks() 
             );
         }
         assert_eq!(parent(&doc, (*under_div_text).view).unwrap(), (*under_div).view);
-        assert_eq!(parent(&doc, (*under_p_text).view).unwrap(), (*under_p).view);
+        assert_eq!((*under_p_text).computed.position, bake_core::sticky::POSITION_STATIC);
+        assert!((*under_p_text).view.is_null());
+        let paragraph = &doc.host.views[&bake_host::MockViewId((*under_p).view as usize)];
+        assert_eq!(paragraph.text_runs.as_ref().unwrap().runs[0].text, "Under p ");
         assert_eq!(parent(&doc, (*under_btn_text).view).unwrap(), (*under_btn).view);
         assert_ne!(
             doc.host.views[&bake_host::MockViewId((*abs).view as usize)].visual.unwrap().border_curve & 0x04,

@@ -16,7 +16,7 @@ impl DocCore {
         for pass in 0..5 {
             {
                 let mut metrics = measurement::Measurement {
-                    hooks: self.hooks, host, cache: &mut self.text_cache, dpr,
+                    hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
                 };
                 let layout = &mut self.layout;
                 let clamps = {
@@ -54,7 +54,7 @@ impl DocCore {
         let mut items = std::mem::take(&mut *text_items.borrow_mut());
         items.sort_unstable();
         items.dedup();
-        let mut metrics = measurement::Measurement { hooks: self.hooks, host, cache: &mut self.text_cache, dpr };
+        let mut metrics = measurement::Measurement { hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr };
         let mut measure = text_measure::measurer(
             &mut metrics,
             self.styled_measure,
@@ -116,6 +116,20 @@ impl DocCore {
         eff_w: f32,
         eff_h: f32,
     ) {
+        let paragraph = inline_text::is_paragraph(&*node);
+        let changed = paragraph != (*node).paragraph.is_some();
+        if paragraph {
+            if changed || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
+                (*node).paragraph.get_or_insert_with(Box::default).refresh = true;
+                (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
+                self.layout.mark_dirty((*node).layout_id);
+                self.layout_state.invalidate();
+            }
+        } else if changed {
+            (*node).paragraph = None;
+            (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
+            self.layout_state.invalidate();
+        }
         // Flex and grid order depends on each child's computed style.
         let children_relaid = (*node)
             .children
@@ -125,12 +139,12 @@ impl DocCore {
             (*node).computed.display,
             DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
         );
-        if dirty_children
+        if changed || dirty_children
             || (is_ordered_container
                 && (((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid)
                 && (*node).children.iter().any(|&c| (*c).computed.order != 0))
         {
-            let child_lids = ordered_child_lids(node);
+            let child_lids = if paragraph { Vec::new() } else { ordered_child_lids(node) };
             self.layout.set_children((*node).layout_id, &child_lids);
         }
         if ((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid {

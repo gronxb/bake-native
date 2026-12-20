@@ -1,6 +1,7 @@
 //! `:modal` pseudo-class, Chromium `dialog:modal` / `dialog:modal::backdrop` UA styles,
 //! and author full-screen modal overrides.
 
+mod support;
 use std::borrow::Cow;
 
 use bake_css::*;
@@ -72,7 +73,7 @@ impl CssElement for ModalEl {
 #[test]
 fn modal_pseudo_matches_only_when_modal_state_set() {
     let sheet = StyleSheet::new("div { color: red } div:modal { color: blue }");
-    let resolver = StyleResolver::new(&[&sheet], MediaEnvironment::new(ColorScheme::Light, 390.0, 844.0));
+    let resolver = StyleResolver::with_user_agent(crate::support::html_user_agent(), &[&sheet], MediaEnvironment::new(ColorScheme::Light, 390.0, 844.0));
 
     let plain = ModalEl::new("div");
     let popover = ModalEl::new("div").state(ElementState::POPOVER_OPEN);
@@ -91,7 +92,7 @@ fn modal_pseudo_matches_only_when_modal_state_set() {
 fn dialog_modal_ua_styles_and_backdrop_match_chromium() {
     let sheet = StyleSheet::new("");
     let env = MediaEnvironment::new(ColorScheme::Light, 390.0, 844.0);
-    let resolver = StyleResolver::new(&[&sheet], env);
+    let resolver = StyleResolver::with_user_agent(crate::support::html_user_agent(), &[&sheet], env);
 
     // Closed <dialog> (no [open], not :modal) -> display: none
     let closed = ModalEl::new("dialog");
@@ -150,7 +151,7 @@ fn author_fullscreen_modal_overrides_ua_styles() {
         "#,
     );
     let env = MediaEnvironment::new(ColorScheme::Light, 390.0, 844.0);
-    let resolver = StyleResolver::new(&[&sheet], env);
+    let resolver = StyleResolver::with_user_agent(crate::support::html_user_agent(), &[&sheet], env);
 
     let full = ModalEl::new("dialog").class("full").state(ElementState::MODAL);
     let s = resolver.resolve::<_, &str>(&full, None, None);

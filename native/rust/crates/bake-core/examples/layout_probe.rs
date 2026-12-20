@@ -12,9 +12,13 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Read;
 
+#[path = "../tests/support/mono.rs"]
+mod mono;
+
 fn tag_from_name(name: &str) -> Tag {
     match name {
         "div" => Tag::View,
+        "span" => Tag::Text,
         _ => panic!("unsupported layout fixture tag: {name}"),
     }
 }
@@ -28,6 +32,7 @@ unsafe fn build_node(
 ) {
     let tag = v.get("tag").and_then(Value::as_str).unwrap_or("div");
     let node = doc.create_node(tag_from_name(tag));
+    if let Some(text) = v.get("text").and_then(Value::as_str) { doc.set_text(node, text); }
     if let Some(id) = v.get("id").and_then(Value::as_str) {
         doc.set_attr(node, "id", Some(id));
     }
@@ -73,6 +78,7 @@ fn main() {
         let dump = unsafe {
             let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
             doc.dpr = 1.0;
+            mono::install(&mut doc);
             // Fixtures describe regular block boxes. Keep their initial CSS local to the harness.
             doc.load_stylesheet(&format!(
                 ":where(bake-container) {{ display:block; flex-direction:row; box-sizing:content-box }} {css}"

@@ -44,7 +44,8 @@ enum BakeHostText {
   static func apply(_ runs: BakeResolvedTextRuns, to view: UIView) {
     guard let ptr = runs.runs_ptr, runs.runs_len > 0 else { return }
     if view is BakeHostLeaf || view is BakeText || view is BakeTextInput || view is BakeTextArea || view is BakeControlContainer {
-      let run = ptr.pointee
+      let buffer = UnsafeBufferPointer(start: ptr, count: runs.runs_len)
+      let run = buffer[0]
       var meta = bake_text_meta()
       meta.argb = run.argb
       meta.font_size = run.font_size
@@ -63,7 +64,29 @@ enum BakeHostText {
       else if let field = view as? BakeTextInput { field.applyTextStyle(meta) }
       else if let area = view as? BakeTextArea { area.applyTextStyle(meta) }
       else if let label = (view as? BakeControlContainer)?.authorLabel ?? view as? BakeText {
-        label.applyText(BakeHostPayloads.string(run.text_ptr, run.text_len), meta: meta)
+        if buffer.count == 1 {
+          label.applyText(BakeHostPayloads.string(run.text_ptr, run.text_len), meta: meta)
+        } else {
+          let value = NSMutableAttributedString()
+          for part in buffer {
+            let face = font(part.font_family_ptr, part.font_family_len, part.font_size, part.weight, part.italic)
+            var attrs = attributes(face, part.letter_spacing, part.line_height)
+            if let paragraph = attrs[.paragraphStyle] as? NSMutableParagraphStyle {
+              paragraph.alignment = BakeTextLayoutLogic.labelAlignment(
+                textAlign: runs.text_align, direction: runs.direction
+              ).nsTextAlignment
+              paragraph.baseWritingDirection = runs.direction == 1 ? .rightToLeft : .leftToRight
+              paragraph.lineBreakMode = runs.text_overflow == 1 ? .byTruncatingTail : .byWordWrapping
+            }
+            attrs[.foregroundColor] = bakeColor(part.argb)
+            if part.text_decoration & 1 != 0 { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+            if part.text_decoration & 2 != 0 { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            value.append(NSAttributedString(
+              string: BakeHostPayloads.string(part.text_ptr, part.text_len), attributes: attrs
+            ))
+          }
+          label.applyParagraph(value, meta: meta)
+        }
       } else { (view as? BakeControlContainer)?.applySpinnerColor(meta.argb) }
       return
     }

@@ -50,7 +50,32 @@ pub(super) struct TextPaintParams<'a> {
     pub ellipsis_cmap_glyph: Option<u32>,
 }
 
-impl TextPaintParams<'_> {
+impl<'a> TextPaintParams<'a> {
+    pub(super) fn fragment(&self, fragment: &'a crate::scene::StyledFragment) -> Self {
+        let run = &fragment.run;
+        let f = fragment.frame;
+        Self {
+            bounds: Bounds::new(self.bounds.origin + point(px(f.x), px(f.y)), size(px(f.w), px(f.h))),
+            text: &run.text,
+            color_argb: run.argb,
+            font_size: run.font_size,
+            font_family: &fragment.families,
+            font_weight: run.weight,
+            italic: run.italic != 0,
+            text_decoration: run.text_decoration,
+            letter_spacing: run.letter_spacing,
+            // Core has applied leading and alignment to this fragment's origin.
+            line_height: f.h,
+            text_align: 0,
+            insets: [0.; 4],
+            max_lines: 1,
+            nowrap: true,
+            preserve_spaces: true,
+            default_font: fragment.families.first().map(String::as_str).or(self.default_font),
+            ..*self
+        }
+    }
+
     fn colors(&self) -> (u32, u32, f32) {
         let group = self.rec.opacity_group.filter(|_| {
             self.rec.opacity_group_has_ancestor_bg || self.rec.bg_argb >> 24 != 0

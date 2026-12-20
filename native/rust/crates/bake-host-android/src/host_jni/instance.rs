@@ -22,6 +22,7 @@ pub(crate) type AndroidDoc = Doc<AndroidHost>;
 
 pub(super) fn document(sink: JniAndroidSink<AndroidServices>) -> Box<AndroidDoc> {
     let mut doc = Doc::new_with_host(AndroidHostBridge::new(sink), AndroidViewId::ROOT);
+    doc.run_advances = Some(services::run_advances);
     doc.styled_measure = Some(services::styled_measure);
     doc.styled_font_metrics = Some(services::font_metrics);
     doc
@@ -43,6 +44,7 @@ pub(crate) struct AndroidDirectInstance {
     #[cfg(feature = "hermes")]
     pub(super) worker_wake_target: Option<Box<AndroidWakeTarget>>,
     pub(crate) doc: Box<AndroidDoc>,
+    pub(super) text_press: std::cell::Cell<Option<u64>>,
     pub(crate) services: AndroidServices,
     pub(crate) host_ref: GlobalRef,
     pub(super) start_time: Instant,
@@ -84,6 +86,7 @@ pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys
         #[cfg(feature = "hermes")]
         worker_wake_target: None,
         doc: document(sink),
+        text_press: Default::default(),
         start_time: Instant::now(),
         last_commit: CommitStats::default(),
         pre_eval_scripts: Vec::new(),

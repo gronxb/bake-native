@@ -82,10 +82,18 @@ pub struct TabBarPaint {
 }
 
 #[derive(Debug, Clone)]
+pub struct StyledFragment {
+    pub frame: Frame,
+    pub run: bake_host::OwnedTextRun,
+    pub families: std::sync::Arc<Vec<String>>,
+}
+
+#[derive(Debug, Clone)]
 pub enum PaintContent {
     Box,
     Text {
         text: String,
+        fragments: Vec<StyledFragment>,
         color_argb: u32,
         font_size: f32,
         font_family: std::sync::Arc<Vec<String>>,

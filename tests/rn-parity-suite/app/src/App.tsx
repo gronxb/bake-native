@@ -17,11 +17,30 @@ const LIST_ITEMS = [
 ];
 
 export default function App() {
+  const [innerTaps, setInnerTaps] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
 
   return (
     <SafeAreaView style={styles.screen} testID="rn-safe-area">
       <View style={styles.container} testID="rn-container">
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text
+            style={{ width: 148, fontSize: 16, lineHeight: 26 }}
+            testID="rn-wrapped-text"
+          >
+            Hello{' '}
+            <Text
+              style={{ color: '#2563eb', fontWeight: '700' }}
+              testID="rn-wrapped-accent"
+              onPress={() => setInnerTaps((count) => count + 1)}
+            >
+              a long bold phrase
+            </Text>{' '}
+            world
+          </Text>
+          <Text testID="rn-wrapped-hit">Inner taps {innerTaps}</Text>
+        </View>
+
         {/* 1. View/Text defaults + flex: 1 + spacing shorthands + hairlineWidth */}
         <View style={styles.card} testID="rn-card-flex">
           <Text style={styles.heading} testID="rn-heading">

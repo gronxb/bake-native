@@ -83,7 +83,7 @@ fn wpt_css_conformance_suite() {
             let css = case["css"].as_str().expect("case css");
             let env = build_env(case);
             let sheet = StyleSheet::new(css);
-            let resolver = StyleResolver::new(&[&sheet], env);
+            let resolver = StyleResolver::with_user_agent(crate::support::html_user_agent(), &[&sheet], env);
             let tree = Tree::new(node_from_json(&case["tree"]));
             let target_key = case.get("targetKey").and_then(Value::as_str).unwrap_or("target");
             let computed = resolve_key(&resolver, &tree, target_key);

@@ -219,7 +219,7 @@ fn nested_css_element_and_direct_svg_and_nested_transitions_converge() {
         doc.insert_node(doc.root, direct_svg, std::ptr::null_mut());
 
         doc.commit(390.0, 844.0);
-        let text_view = (*text).view as usize;
+        let text_view = (*inner).view as usize;
         let svg_view = (*direct_svg).view as usize;
         assert_eq!(text_color(&doc, text_view), Some(0xFF1C_1917));
         assert_eq!(svg_color(&doc, svg_view), Some(0xFF1C_1917));

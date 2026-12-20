@@ -116,7 +116,7 @@ pub(super) unsafe fn share_lines(
     line_height: &mut impl FnMut(&Node) -> f32,
 ) -> bool {
     use crate::layout::LayoutEngine;
-    if node.children.is_empty() || !node.children.iter().all(|&ptr| {
+    if node.paragraph.is_some() || node.children.is_empty() || !node.children.iter().all(|&ptr| {
         let child = &*ptr;
         child.kind.is_text_host() && !declares_clamp(child)
             && node_participates_in_parent_clamp(child, &child.computed)

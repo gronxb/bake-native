@@ -1,8 +1,10 @@
 package com.bakenative.batch
 
+import android.graphics.Paint
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.view.View
 import com.bakenative.BakeFontRegistry
@@ -11,6 +13,7 @@ import com.bakenative.BakeTypefaceCache
 import com.bakenative.BakeViewHost
 import com.bakenative.FONT_SYNTHESIS_ALL
 import com.bakenative.parseCssFamilyList
+import kotlin.math.roundToInt
 
 private val emptyRun = DecodedTextRun("", "", 0xff000000.toInt(), 400, 0, 0, 16f, 0f, 0f)
 
@@ -37,6 +40,7 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
         styled.setSpan(RunSpan(run, density), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         start = end
     }
+    styled.setSpan(RunHeights, 0, styled.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
     view.styledText = styled
     view.layoutDirty = true
     view.directMeasuredWidthPx = -1
@@ -45,6 +49,7 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
 
 // Spans outlive the borrowed run, so capture only the drawing values.
 private class RunSpan(run: DecodedTextRun, density: Float) : MetricAffectingSpan() {
+    val lineHeight = (run.lineHeight * density).roundToInt()
     private val spacing = if (run.fontSize > 0f) run.letterSpacing / run.fontSize else 0f
     private val color = run.argb
     private val decoration = run.textDecoration
@@ -65,5 +70,19 @@ private class RunSpan(run: DecodedTextRun, density: Float) : MetricAffectingSpan
         paint.color = color
         paint.isUnderlineText = decoration and 1 != 0
         paint.isStrikeThruText = decoration and 2 != 0
+    }
+}
+
+// StaticLayout invokes this once per line with UTF-16 offsets into the styled string.
+private object RunHeights : LineHeightSpan {
+    override fun chooseHeight(
+        text: CharSequence, start: Int, end: Int, spanstartv: Int, v: Int, fm: Paint.FontMetricsInt,
+    ) {
+        val runs = (text as Spanned).getSpans(start, end, RunSpan::class.java)
+        val height = runs.maxOfOrNull { it.lineHeight } ?: return
+        if (height <= 0) return
+        val extra = height - (fm.descent - fm.ascent)
+        fm.ascent -= Math.floorDiv(extra, 2)
+        fm.descent = fm.ascent + height
     }
 }

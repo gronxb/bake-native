@@ -4,6 +4,48 @@
   "viewport": [400, 300],
   "cases": [
     {
+      "id": "layout/nested-text-break-inside-bold",
+      "spec": "CSS Text 3 §4, §5",
+      "css": "body { margin: 0 } .outer { display: block; width: 171px; font: 16px/24px FixtureMono } .bold { font-weight: 700; color: red }",
+      "tree": {
+        "tag": "span", "key": "outer", "classes": ["outer"],
+        "children": [
+          { "tag": "span", "key": "lead", "text": "Hello  " },
+          { "tag": "span", "key": "bold", "classes": ["bold"], "text": "  a long bold phrase" },
+          { "tag": "span", "key": "tail", "text": " world" }
+        ]
+      },
+      "expect": { "outer": [0, 0, 171, 48], "lead": [0, 1, 57.61, 21], "bold": [0, 1, 163.22, 45], "tail": [57.61, 25, 57.61, 21] }
+    },
+    {
+      "id": "layout/nested-text-taller-strut",
+      "spec": "CSS Inline 3 §3",
+      "css": "body { margin: 0 } .outer { display: block; width: 166px; font: 16px/24px FixtureMono } .large { font-size: 20px; line-height: 32px; font-weight: 700 }",
+      "tree": {
+        "tag": "span", "key": "outer", "classes": ["outer"],
+        "children": [
+          { "tag": "span", "key": "lead", "text": "Hi " },
+          { "tag": "span", "key": "large", "classes": ["large"], "text": "a long bold phrase" },
+          { "tag": "span", "key": "tail", "text": " world" }
+        ]
+      },
+      "expect": { "outer": [0, 0, 166, 64], "lead": [0, 7, 28.81, 21], "large": [0, 3, 160.81, 58], "tail": [72, 39, 57.61, 21] }
+    },
+    {
+      "id": "layout/nested-text-cross-run-space",
+      "spec": "CSS Text 3 §4.1",
+      "css": "body { margin: 0 } .outer { display: block; width: 87px; font: 16px/24px FixtureMono } .accent { color: blue; font-style: italic }",
+      "tree": {
+        "tag": "span", "key": "outer", "classes": ["outer"],
+        "children": [
+          { "tag": "span", "text": "one  " },
+          { "tag": "span", "key": "accent", "classes": ["accent"], "text": " two three" },
+          { "tag": "span", "key": "end", "text": "  end" }
+        ]
+      },
+      "expect": { "outer": [0, 0, 87, 48], "accent": [0, 1, 67.22, 45], "end": [48, 25, 38.41, 21] }
+    },
+    {
       "id": "layout/box-sizing-content-box",
       "spec": "CSS Box Sizing 3 §3",
       "css": "body { margin: 0 } .box { box-sizing: content-box; width: 100px; height: 40px; padding: 10px 15px; border: 5px solid black; }",

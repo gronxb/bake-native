@@ -1,0 +1,401 @@
+//! One Taffy leaf per Text paragraph. Descendant Text nodes retain DOM geometry
+//! and event identity, but never create competing host text views.
+use super::*;
+use bake_host::ResolvedTextRun;
+use bake_text::inline::{InlineBox, InlineItem, InlineLayout, InlineParagraph};
+use bake_text::{BlockStyle, LineHeight, TextAlign, TextStyle, WhiteSpace};
+use measurement::Measurement;
+
+mod shaping;
+use shaping::Advances;
+
+pub(super) unsafe fn is_paragraph(n: &Node) -> bool {
+    n.kind == Tag::Text
+        && !n.children.is_empty()
+        && n.children
+            .iter()
+            .any(|&c| (*c).text.is_some() || (*c).paragraph.is_some())
+        && !matches!(n.computed.display, DISPLAY_GRID | DISPLAY_INLINE_FLEX)
+        && !(n.computed.display == DISPLAY_FLEX
+            && (n.style.get(StyleKey::Display).is_some()
+                || n.css_computed
+                    .as_ref()
+                    .is_some_and(|s| s.declared.contains_key("display"))))
+        && n.children
+            .iter()
+            .all(|&c| (*c).kind == Tag::Text && ((*c).children.is_empty() || (*c).paragraph.is_some()))
+}
+
+#[derive(Default)]
+pub(crate) struct ParagraphState {
+    pub(crate) layout: InlineLayout,
+    shaped: Option<InlineParagraph>,
+    pub(super) refresh: bool,
+    width: Option<MeasureWidth>,
+    pub(super) handlers: u32,
+    runs: Vec<Run>,
+    boxes: Vec<(*mut Node, Option<usize>)>,
+    hits: Vec<(usize, LayoutNodeId, Frame)>,
+    paint: Vec<PaintFragment>,
+}
+
+#[derive(PartialEq)]
+struct Run {
+    node: *mut Node,
+    text: String,
+    item: usize,
+    nowrap: bool,
+}
+
+/// A visible range positioned by the paragraph's line boxes.
+pub struct PaintFragment {
+    pub run: usize,
+    pub text: String,
+    pub frame: Frame,
+    pub baseline: f32,
+}
+
+impl Node {
+    pub fn text_fragments(&self) -> &[PaintFragment] {
+        self.paragraph.as_ref().map_or(&[], |p| &p.paint)
+    }
+}
+
+impl ParagraphState {
+    pub(super) unsafe fn resolved_runs(&self) -> Vec<ResolvedTextRun> {
+        self.runs
+            .iter()
+            .map(|r| {
+                let n = &*r.node;
+                let m = build_applied_text_meta(n, [0.; 4]);
+                ResolvedTextRun::from_str(
+                    &r.text,
+                    text_measure::family(n),
+                    m.argb,
+                    m.font_size,
+                    m.weight,
+                    m.italic,
+                    m.text_decoration,
+                    m.letter_spacing,
+                    m.line_height,
+                )
+            })
+            .collect()
+    }
+
+    pub(crate) unsafe fn hit(&self, root: &Node, x: f32, y: f32) -> Option<*mut Node> {
+        // Resolve only against the live subtree. A removal can precede the next commit.
+        unsafe fn find(n: &Node, id: LayoutNodeId) -> Option<*mut Node> {
+            for &c in &n.children {
+                if (*c).layout_id == id {
+                    return Some(c);
+                }
+                if let Some(t) = find(&*c, id) {
+                    return Some(t);
+                }
+            }
+            None
+        }
+        // Box indices follow DOM preorder, even on lines where several boxes
+        // are still open and the line breaker emits their fragments outside in.
+        let &(_, id, _) = self
+            .hits
+            .iter()
+            .filter(|(_, _, f)| x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h)
+            .max_by_key(|(index, _, _)| *index)?;
+        find(root, id)
+    }
+}
+
+fn style(n: &Node, dpr: f32) -> BlockStyle {
+    let i = &n.computed.inherited;
+    let mut s = n.css_computed.as_deref().map(BlockStyle::from).unwrap_or_default();
+    s.text = TextStyle {
+        font_size: i.font_size.into(),
+        font_weight: i.font_weight.into(),
+        italic: i.font_style != 0,
+        letter_spacing: i.letter_spacing.into(),
+        scale: dpr.into(),
+        ..s.text
+    };
+    s.line_height = if i.line_height > 0. {
+        LineHeight::Px(i.line_height.into())
+    } else {
+        LineHeight::Normal
+    };
+    s.rtl = i.direction == 1;
+    s.text_align = match i.text_align {
+        1 => TextAlign::Center,
+        2 => TextAlign::Right,
+        _ => s.text_align,
+    };
+    s.white_space = match i.white_space {
+        1 => WhiteSpace::Nowrap,
+        2 => WhiteSpace::Pre,
+        3 => WhiteSpace::PreWrap,
+        4 => WhiteSpace::PreLine,
+        5 => WhiteSpace::BreakSpaces,
+        _ => WhiteSpace::Normal,
+    };
+    s
+}
+
+#[derive(Default)]
+struct Builder {
+    state: ParagraphState,
+    items: Vec<InlineItem>,
+    boxes: Vec<InlineBox>,
+    pending_space: Option<usize>,
+    has_text: bool,
+}
+
+impl Builder {
+    // Defer a collapsed space until the next visible scalar, preserving the
+    // font of the run that supplied it, even across empty spans.
+    fn push(&mut self, node: *mut Node, raw: &str, ws: WhiteSpace) {
+        let index = self.state.runs.len();
+        self.state.runs.push(Run {
+            node,
+            text: String::new(),
+            item: self.items.len(),
+            nowrap: !ws.wraps(),
+        });
+        let collapse = matches!(ws, WhiteSpace::Normal | WhiteSpace::Nowrap | WhiteSpace::PreLine);
+        let mut chars = raw.chars().peekable();
+        while let Some(mut c) = chars.next() {
+            if c == '\r' {
+                chars.next_if_eq(&'\n');
+                c = '\n';
+            }
+            if c == '\n' && !matches!(ws, WhiteSpace::Normal | WhiteSpace::Nowrap) {
+                self.pending_space = None;
+                self.has_text = false;
+            } else if collapse && matches!(c, ' ' | '\t' | '\n' | '\x0c') {
+                if self.has_text {
+                    self.pending_space.get_or_insert(index);
+                }
+                continue;
+            } else {
+                if let Some(i) = self.pending_space.take() {
+                    self.state.runs[i].text.push(' ');
+                }
+                self.has_text = true;
+            }
+            self.state.runs[index].text.push(c);
+        }
+    }
+
+    unsafe fn collect(&mut self, ptr: *mut Node, parent: Option<usize>, s: BlockStyle, dpr: f32) {
+        let n = &*ptr;
+        self.state.handlers |= n.handlers;
+        if let Some(raw) = n.text.as_deref() {
+            let transformed = apply_text_transform(raw, n.computed.inherited.text_transform);
+            self.push(ptr, &transformed, s.white_space);
+            self.items.push(InlineItem::Text {
+                text: String::new(),
+                style: s.text,
+                parent,
+                nowrap: !s.white_space.wraps(),
+            });
+        }
+        for &child in &n.children {
+            let c = &*child;
+            if c.computed.display == DISPLAY_NONE {
+                continue;
+            }
+            let index = self.boxes.len();
+            let cs = style(c, dpr);
+            self.state.boxes.push((child, parent));
+            self.boxes.push(InlineBox {
+                parent,
+                style: cs.text.clone(),
+                line_height: cs.line_height,
+                vertical_align: Default::default(),
+                margin: [0.; 2],
+                border: [0.; 2],
+                padding: [0.; 2],
+                block_edges: [0.; 2],
+            });
+            self.items.push(InlineItem::Open(index));
+            self.collect(child, Some(index), cs, dpr);
+            self.items.push(InlineItem::Close(index));
+        }
+    }
+}
+
+unsafe fn prepare(
+    ptr: *mut Node,
+    metrics: &mut Measurement<impl NativeHostConfig>,
+    styled: Option<StyledMeasureFn>,
+    font: Option<StyledFontMetricsFn>,
+) -> ParagraphState {
+    let root = &*ptr;
+    let block = style(root, metrics.dpr);
+    let mut b = Builder::default();
+    b.collect(ptr, None, block.clone(), metrics.dpr);
+    // A viewport or media change restyles every node. If only geometry
+    // changed, break the existing shaped paragraph at its new width.
+    let previous = (*ptr).paragraph.as_mut().unwrap();
+    if previous.runs == b.state.runs
+        && previous.boxes == b.state.boxes
+        && previous
+            .shaped
+            .as_ref()
+            .is_some_and(|p| p.block() == &block && p.boxes() == b.boxes)
+    {
+        b.state.shaped = previous.shaped.take();
+        return b.state;
+    }
+    for r in &b.state.runs {
+        if let InlineItem::Text { text, .. } = &mut b.items[r.item] {
+            text.clone_from(&r.text);
+        }
+    }
+    let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
+        let mut backend = Advances::default();
+        backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
+        backend.add_font(root, &block.text, metrics, font);
+        for (&(child, _), bx) in b.state.boxes.iter().zip(&b.boxes) {
+            backend.add_font(&*child, &bx.style, metrics, font);
+        }
+        for r in &b.state.runs {
+            backend.append(&*r.node, &r.text, metrics, styled);
+        }
+        Arc::new(backend)
+    });
+    b.state.shaped = Some(InlineParagraph::new(backend, b.items, b.boxes, block));
+    b.state
+}
+
+pub(super) unsafe fn layout(
+    ptr: *mut Node,
+    width: MeasureWidth,
+    metrics: &mut Measurement<impl NativeHostConfig>,
+    styled: Option<StyledMeasureFn>,
+    font: Option<StyledFontMetricsFn>,
+) -> (f32, f32) {
+    let old = (*ptr).paragraph.as_ref().unwrap();
+    if old.refresh || old.shaped.is_none() {
+        let prepared = prepare(ptr, metrics, styled, font);
+        (*ptr).paragraph = Some(Box::new(prepared));
+    }
+    let state = (*ptr).paragraph.as_mut().unwrap();
+    if state.width != Some(width) {
+        state.width = Some(width);
+        state.layout = layout_lines(
+            state.shaped.as_ref().unwrap(),
+            width,
+            (*ptr).computed.number_of_lines as usize,
+        );
+    }
+    (state.layout.width as f32, state.layout.height as f32)
+}
+
+fn layout_lines(paragraph: &InlineParagraph, width: MeasureWidth, limit: usize) -> InlineLayout {
+    let width = match width {
+        MeasureWidth::MaxContent => None,
+        MeasureWidth::MinContent => Some(0.),
+        MeasureWidth::Definite(w) => Some(w as f64),
+    };
+    let mut result = paragraph.layout(width, &[]);
+    if limit > 0 && result.lines.len() > limit {
+        result.lines.truncate(limit);
+        result.fragments.retain(|f| f.line < limit);
+        result.boxes.retain(|f| f.line < limit);
+        let last = result.lines[limit - 1];
+        result.height = last.top + last.height;
+    }
+    result
+}
+
+impl<H: NativeHostConfig> Doc<H> {
+    pub(super) unsafe fn place_paragraph(&mut self, ptr: *mut Node, frame: Frame, stats: &mut CommitStats) {
+        let [top, right, _, left] = self.text_insets(ptr);
+        let width = (frame.w - left - right).max(0.);
+        let styled = self.styled_measure;
+        let font = self.styled_font_metrics;
+        layout(
+            ptr,
+            MeasureWidth::Definite(width),
+            &mut self.measurement(),
+            styled,
+            font,
+        );
+        let p = (*ptr).paragraph.as_mut().unwrap();
+        let paragraph = p.shaped.as_ref().unwrap();
+        p.paint.clear();
+        p.hits.clear();
+        for f in &p.layout.fragments {
+            let run = p.runs.partition_point(|r| r.item < f.item);
+            p.paint.push(PaintFragment {
+                run,
+                text: paragraph.fragment_text(f),
+                baseline: f.baseline as f32,
+                frame: Frame {
+                    x: f.x as f32,
+                    y: (f.baseline - f.ascent) as f32,
+                    w: f.width as f32,
+                    h: (f.ascent + f.descent) as f32,
+                },
+            });
+        }
+        let mut bounds = vec![None; p.boxes.len()];
+        let mut lines = vec![0u8; p.boxes.len()];
+        for f in &p.layout.boxes {
+            let child = &*p.boxes[f.inline_box].0;
+            let mut rect = Frame {
+                x: left + f.x as f32,
+                y: top + f.y as f32,
+                w: f.width as f32,
+                h: f.height as f32,
+            };
+            if (*ptr).computed.number_of_lines > 0 {
+                let line = p.layout.lines[f.line];
+                rect.y = top + line.top as f32;
+                rect.h = line.height as f32;
+            }
+            if (*ptr).computed.text_overflow == 1 {
+                rect.w = rect.w.min((left + width - rect.x).max(0.));
+            }
+            if !is_text_run(child)
+                && !child.computed.is_hidden()
+                && !matches!(child.computed.inherited.pointer_events, 1 | 2)
+            {
+                p.hits.push((f.inline_box, child.layout_id, rect));
+            }
+            let line_count = &mut lines[f.inline_box];
+            *line_count = line_count.saturating_add(1);
+            let slot = &mut bounds[f.inline_box];
+            *slot = Some(union(*slot, rect));
+        }
+        for i in (0..p.boxes.len()).rev() {
+            let (child, parent) = p.boxes[i];
+            let mut rect = bounds[i].unwrap_or_default();
+            if let Some(parent) = parent {
+                let origin = bounds[parent].unwrap_or_default();
+                rect.x -= origin.x;
+                rect.y -= origin.y;
+            }
+            stats.host_calls += self.detach_view(child);
+            (*child).applied.frame = Some(rect);
+            let mut meta = build_applied_text_meta(&*child, [0.; 4]);
+            if meta.max_lines > 0 {
+                meta.max_lines = meta.max_lines.min(lines[i]);
+            }
+            (*child).applied.text_meta = Some(meta);
+            (*child).dirty = 0;
+        }
+    }
+}
+
+fn union(old: Option<Frame>, f: Frame) -> Frame {
+    let Some(o) = old else { return f };
+    let x = o.x.min(f.x);
+    let y = o.y.min(f.y);
+    Frame {
+        x,
+        y,
+        w: (o.x + o.w).max(f.x + f.w) - x,
+        h: (o.y + o.h).max(f.y + f.h) - y,
+    }
+}

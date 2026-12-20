@@ -57,6 +57,9 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         if n.shared_line_limit == Some(0) {
             return (0.0, 0.0);
         }
+        if n.paragraph.is_some() {
+            return inline_text::layout(node_ptr, width_mode, metrics, styled_measure, styled_font_metrics);
+        }
         if is_flex_text(n) {
             text_items.borrow_mut().push(node_ptr);
         }

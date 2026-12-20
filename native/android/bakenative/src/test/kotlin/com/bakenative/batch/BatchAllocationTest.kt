@@ -15,6 +15,11 @@ class BatchAllocationTest {
     private val registry = object : BakeViewRegistry, BakeViewMutations by recorder {
         override val lists = recorder
         var total = 0f
+        var textWidth = 0f
+        override fun setText(view: Long, runs: DecodedTextRuns) {
+            check(runs.runs.size == 2 && runs.runs[1].weight == 700)
+            textWidth = runs.runs[0].fontSize + runs.runs[1].fontSize
+        }
         override fun commit(apply: () -> Unit) = apply()
         override fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float) { total += x }
         override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) { total += transform.tx }
@@ -46,6 +51,23 @@ class BatchAllocationTest {
             applier.flushCommitBatch(buffer, ops.size, ints.size, floats.size, strings.size, strings.size, null)
         }
         println("bytes per commit = ${bytes / 1000.0}")
+        assertEquals(0L, bytes)
+    }
+
+    @Test
+    fun warmedMixedTextBatchReusesBothRunRecords() {
+        val applier = BakeCommitBatchApplier(registry)
+        val tags = byteArrayOf(5, 8)
+        val words = intArrayOf(2, 0, 2, 0, 2, 0, 0, 0, 0, 0, -1, 400, 0, 0, -65536, 700, 1, 1)
+        val values = FloatArray(14).apply { this[8] = 12f; this[11] = 18f }
+        val names = arrayOf("Hello ", "", "bold", "serif")
+        val buffer = fixtureBuffer(tags, words, values, names)
+        applier.flushCommitBatch(buffer, tags.size, words.size, values.size, names.size, 0, names)
+        val bytes = measure {
+            buffer.putFloat(4 + words.size * 4, it.toFloat() + 5f)
+            applier.flushCommitBatch(buffer, tags.size, words.size, values.size, names.size, names.size, null)
+        }
+        assertEquals(30f, registry.textWidth, 0f)
         assertEquals(0L, bytes)
     }
 }

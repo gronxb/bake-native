@@ -34,6 +34,18 @@ fn a_view_has_the_standard_box_defaults() {
 }
 
 #[test]
+fn native_ua_leaves_html_only_elements_at_initial_values() {
+    let tree = n("bake-container").kids(vec![n("h1").key("title"), n("li").key("item"), n("table").key("table")]);
+    let r = Rendered::new(&["bake-container { display: block }"], env_test(), tree);
+    assert_eq!(r.key("title").font_size, r.app().font_size);
+    assert_eq!(r.key("title").font_weight, r.app().font_weight);
+    for key in ["title", "item", "table"] {
+        assert_eq!(r.key(key).display, CssDisplay::Inline);
+        assert_eq!(r.key(key).margin, Edges::all(px(0.0)));
+    }
+}
+
+#[test]
 fn compat_defaults_are_author_styles() {
     let ua = style("", n("bake-container"));
     assert_eq!(ua.display, CssDisplay::Flex);

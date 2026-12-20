@@ -37,6 +37,7 @@ host_methods! {
         clear_effects_bitmap: "clearEffectsBitmap", "(Landroid/view/View;)V",
         apply_text_extras: "applyTextExtras", "(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V",
         apply_placeholder_color: "applyPlaceholderColor", "(Landroid/view/View;ZI)V",
+        run_advances: "runAdvances", "(Ljava/lang/String;Ljava/lang/String;FIZZI)[F",
         measure_styled_text: "measureStyledText", "(Ljava/lang/String;Ljava/lang/String;FIZIFII)J",
         styled_font_metrics: "styledFontMetrics", "(Ljava/lang/String;FIZI)[F",
         apply_list_prepend: "applyListPrepend", "(Landroid/view/View;II)V",

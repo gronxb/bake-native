@@ -6,6 +6,7 @@ use bake_services::{MeasuredSize, TextMeasureCache, text_cache::TextMeasureKeyRe
 pub(super) struct Measurement<'a, H> {
     pub host: &'a mut H,
     pub hooks: DocHooks,
+    pub run_advances: Option<RunAdvancesFn>,
     pub cache: &'a mut TextMeasureCache,
     pub dpr: f32,
 }
@@ -148,6 +149,7 @@ impl<H: NativeHostConfig> Doc<H> {
     pub(super) fn measurement(&mut self) -> Measurement<'_, H> {
         Measurement {
             hooks: self.hooks,
+            run_advances: self.run_advances,
             host: &mut self.host,
             cache: &mut self.core.text_cache,
             dpr: self.core.dpr,
@@ -202,6 +204,7 @@ mod tests {
         let mut cache = TextMeasureCache::new(8);
         let mut m = Measurement {
             hooks: DocHooks::default(),
+            run_advances: None,
             host: &mut host,
             cache: &mut cache,
             dpr: 1.,

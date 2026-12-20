@@ -267,23 +267,6 @@ impl LayoutEngine for TaffyLayout {
                     {
                         ts.display = Display::None;
                     }
-                    // Nested Text runs share a baseline. Explicit flex and grid containers
-                    // keep their author-specified layout, including the View UA defaults.
-                    if node.kind == crate::tags::Tag::Text
-                        && !node.children.is_empty()
-                        && matches!(style.display, DISPLAY_BLOCK | DISPLAY_INLINE | DISPLAY_FLEX)
-                        && node.style.get(crate::style_keys::StyleKey::Display).is_none()
-                        && (style.display != DISPLAY_FLEX
-                            || !css.is_some_and(|c| c.declared.contains_key("display")))
-                        && node.children.iter().all(|&child| (*child).kind.is_text_host())
-                    {
-                        ts.display = Display::Flex;
-                        ts.flex_direction = taffy::FlexDirection::Row;
-                        ts.align_items = taffy::AlignItems::BASELINE;
-                        if !matches!(style.inherited.white_space, 1 | 2) {
-                            ts.flex_wrap = taffy::FlexWrap::Wrap;
-                        }
-                    }
                     if style.display == DISPLAY_INLINE && node.kind.is_text_host()
                         && style.text_overflow == 1 && style.inherited.white_space == 1
                     {

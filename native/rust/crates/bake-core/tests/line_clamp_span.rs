@@ -345,7 +345,7 @@ fn short_runs_on_one_row_leave_one_line_for_a_nested_run() {
         let group = el(&mut doc, root, Tag::Text, "box");
         doc.set_attr(group, "style", Some("-webkit-line-clamp:2"));
         let first = text_run(&mut doc, group, "one");
-        let second = text_run(&mut doc, group, "two");
+        let second = text_run(&mut doc, group, "two ");
         let span = el(&mut doc, group, Tag::Text, "");
         let end = text_run(&mut doc, span, "three four five six seven eight nine ten");
         doc.commit(390.0, 844.0);
@@ -364,5 +364,85 @@ fn short_runs_on_one_row_leave_one_line_for_a_nested_run() {
         doc.commit(390.0, 844.0);
         assert_eq!((*end).applied.frame.unwrap().h, LINE_H);
         assert_eq!((*end).applied.text_meta.unwrap().max_lines, 1);
+    }
+}
+
+#[test]
+fn wrapped_bold_span_shares_both_lines_and_only_hits_its_fragments() {
+    unsafe {
+        let mut doc = make_doc(BASE_CSS);
+        let root = doc.root;
+        doc.dpr = 3.;
+        let outer = el(&mut doc, root, Tag::Text, "box");
+        doc.set_attr(outer, "style", Some("width:170px;white-space:normal"));
+        text_run(&mut doc, outer, "Hello  ");
+        let bold = text_el(&mut doc, outer, Tag::Text, "", "  a long bold phrase");
+        doc.set_attr(bold, "style", Some("font-weight:700;color:red"));
+        text_run(&mut doc, outer, " world");
+        doc.commit(390.0, 844.0);
+
+        // Exactly 17 advances fit "Hello a long bold". A flex item or a second
+        // space would move "bold" off line one. Line two is "phrase world".
+        assert_eq!((*outer).applied.frame.unwrap().h, 40.0);
+        let host = &doc.host.views[&bake_host::MockViewId((*outer).view as usize)];
+        let runs = &host.text_runs.as_ref().unwrap().runs;
+        assert_eq!(runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["Hello ", "a long bold phrase", " world"]);
+        assert_eq!((runs[1].weight, runs[1].argb), (700, 0xffff0000));
+        for (x, y, target) in [(65., 10., bold), (165., 10., bold), (55., 30., bold),
+                               (55., 10., outer), (75., 30., outer)] {
+            assert_eq!(doc.hit_test(x, y), target, "hit at ({x}, {y})");
+        }
+        doc.set_text(bold, " new");
+        doc.commit(390.0, 844.0);
+        assert_eq!((*outer).applied.frame.unwrap().h, 20.0);
+        assert_eq!(doc.hit_test(65., 10.), bold);
+        assert_eq!(doc.hit_test(105., 10.), outer);
+    }
+}
+
+#[test]
+fn deeper_span_wins_on_both_open_and_closing_lines() {
+    unsafe {
+        let mut doc = make_doc(BASE_CSS);
+        let root = doc.root;
+        let outer = el(&mut doc, root, Tag::Text, "box");
+        let parent = el(&mut doc, outer, Tag::Text, "");
+        text_run(&mut doc, parent, "Hi ");
+        let inner = text_el(&mut doc, parent, Tag::Text, "", "my long text");
+        text_run(&mut doc, parent, " end");
+        doc.commit(390., 844.);
+        assert_eq!(doc.hit_test(5., 10.), parent);
+        assert_eq!(doc.hit_test(35., 10.), inner);
+        assert_eq!(doc.hit_test(5., 30.), inner);
+        assert_eq!(doc.hit_test(55., 30.), parent);
+    }
+}
+
+#[test]
+fn reflow_reuses_utf16_advances_without_reentering_the_host() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    unsafe {
+        let mut doc = make_doc(BASE_CSS);
+        doc.run_advances = Some(|_, text, _, _, _, _, _| {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+            Some(text.encode_utf16().map(|c| if (0xdc00..=0xdfff).contains(&c) { 0. } else { CHAR_W }).collect())
+        });
+        let root = doc.root;
+        let paragraph = el(&mut doc, root, Tag::Text, "");
+        doc.set_attr(paragraph, "style", Some("display:block;width:100%;white-space:normal"));
+        text_run(&mut doc, paragraph, "🌄 ");
+        let child = text_el(&mut doc, paragraph, Tag::Text, "", "two three");
+        doc.commit(200., 480.);
+        assert_eq!((*paragraph).applied.frame.unwrap().h, LINE_H);
+        assert_eq!(CALLS.load(Ordering::Relaxed), 2);
+        doc.commit(200., 480.);
+        doc.commit(80., 480.);
+        assert_eq!((*paragraph).applied.frame.unwrap().h, 2. * LINE_H);
+        assert_eq!(doc.hit_test(5., 30.), child);
+        assert_eq!(CALLS.load(Ordering::Relaxed), 2);
+        doc.invalidate_font_metrics();
+        doc.commit(80., 480.);
+        assert_eq!(CALLS.load(Ordering::Relaxed), 4);
     }
 }

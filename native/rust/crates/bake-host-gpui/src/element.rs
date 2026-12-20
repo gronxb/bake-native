@@ -155,6 +155,7 @@ fn paint_record(
             PaintContent::Box => {}
             PaintContent::Text {
                 text,
+                fragments,
                 color_argb,
                 font_size,
                 font_family,
@@ -179,42 +180,43 @@ fn paint_record(
                 insets,
                 ..
             } => {
-                paint_text_content(
-                    &TextPaintParams {
-                        rec,
-                        bounds,
-                        text,
-                        color_argb: *color_argb,
-                        font_size: *font_size,
-                        font_family,
-                        font_weight: *font_weight,
-                        font_synthesis_weight: *font_synthesis_weight,
-                        font_synthesis_style: *font_synthesis_style,
-                        smoothing: *smoothing,
-                        italic: *italic,
-                        line_height: *line_height,
-                        text_align: *text_align,
-                        max_lines: *max_lines,
-                        ellipsis: *ellipsis,
-                        preserve_spaces: *preserve_spaces,
-                        nowrap: *nowrap,
-                        word_break: *word_break,
-                        rtl: *rtl,
-                        bg_argb: *bg_argb,
-                        text_decoration: *text_decoration,
-                        font_variant_numeric: *font_variant_numeric,
-                        underline_offset: *underline_offset,
-                        letter_spacing: *letter_spacing,
-                        insets: *insets,
-                        default_font,
-                        single_face_font,
-                        ellipsis_cmap_glyph,
-                    },
-                    app_fonts,
-                    svg_cache,
-                    window,
-                    cx,
-                );
+                let params = TextPaintParams {
+                    rec,
+                    bounds,
+                    text,
+                    color_argb: *color_argb,
+                    font_size: *font_size,
+                    font_family,
+                    font_weight: *font_weight,
+                    font_synthesis_weight: *font_synthesis_weight,
+                    font_synthesis_style: *font_synthesis_style,
+                    smoothing: *smoothing,
+                    italic: *italic,
+                    line_height: *line_height,
+                    text_align: *text_align,
+                    max_lines: *max_lines,
+                    ellipsis: *ellipsis,
+                    preserve_spaces: *preserve_spaces,
+                    nowrap: *nowrap,
+                    word_break: *word_break,
+                    rtl: *rtl,
+                    bg_argb: *bg_argb,
+                    text_decoration: *text_decoration,
+                    font_variant_numeric: *font_variant_numeric,
+                    underline_offset: *underline_offset,
+                    letter_spacing: *letter_spacing,
+                    insets: *insets,
+                    default_font,
+                    single_face_font,
+                    ellipsis_cmap_glyph,
+                };
+                if fragments.is_empty() {
+                    paint_text_content(&params, app_fonts, svg_cache, window, cx);
+                } else {
+                    for fragment in fragments {
+                        paint_text_content(&params.fragment(fragment), app_fonts, svg_cache, window, cx);
+                    }
+                }
             }
             PaintContent::Chart { points, line_color_argb } => {
                 paint_chart_content(rec, bounds, points, *line_color_argb, window);

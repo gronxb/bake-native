@@ -73,6 +73,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 needs_full_commit = true;
             }
             if (*node).is_root
+                || (*node).paragraph.is_some()
                 || (*node).view.is_null()
                 || (d & !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT)) != 0
                 || ((*node).applied.has_lift_candidate

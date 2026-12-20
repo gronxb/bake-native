@@ -13,6 +13,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var borderOverlayLayer: CAShapeLayer?
   var lastVisual: bake_applied_visual?
   var lastMeta: bake_text_meta?
+  private(set) var hasStyledRuns = false
   var rawText: String = ""
   var clampedPrefix: String?
   private var lastClampedWidth: CGFloat = -1
@@ -109,7 +110,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   private func refreshLineHeightModeIfNeeded() {
-    guard let meta = lastMeta, let f = font else { return }
+    guard !hasStyledRuns, let meta = lastMeta, let f = font else { return }
     let want = shouldApplyLineHeight(meta: meta, font: f, str: rawText)
     guard want != hasAppliedLineHeight else { return }
     lastMeta = nil
@@ -279,6 +280,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   override func drawText(in rect: CGRect) {
+    if hasStyledRuns {
+      super.drawText(in: rect.inset(by: contentInsets))
+      return
+    }
     if let ctx = UIGraphicsGetCurrentContext(),
        drawClampedWithCmapEllipsis(in: rect, ctx: ctx) || drawCoreText(in: rect, ctx: ctx)
     {
@@ -301,6 +306,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   private func refreshClampedTextIfNeeded() {
+    guard !hasStyledRuns else { return }
     guard lastMaxLines > 0, lastEllipsis, let meta = lastMeta, let f = font else { return }
     let availWidth = bounds.width - contentInsets.left - contentInsets.right
     guard availWidth > 1, abs(availWidth - lastClampedWidth) > 0.25 else { return }
@@ -319,7 +325,28 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     }
   }
 
+  func applyParagraph(_ value: NSAttributedString, meta: bake_text_meta) {
+    hasStyledRuns = true
+    lastMeta = meta
+    lastAttributedAttrs = nil
+    lastWasPlainText = false
+    clampedPrefix = nil
+    rawText = value.string
+    contentInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
+    lastMaxLines = meta.max_lines
+    lastEllipsis = meta.text_overflow == 1
+    numberOfLines = Int(meta.max_lines)
+    syncLineBreakMode()
+    updateOverflowTextLayer()
+    attributedText = value
+    setNeedsDisplay()
+  }
+
   func applyText(_ str: String, meta: bake_text_meta) {
+    if hasStyledRuns {
+      hasStyledRuns = false
+      lastMeta = nil
+    }
     let rawChanged = rawText != str
     rawText = str
     if let prev = lastMeta {
@@ -468,12 +495,17 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   func setPressHandler(_ handler: (@MainActor () -> Void)?) {
+    guard let handler else { setTextPressHandler(nil); return }
+    setTextPressHandler { _ in handler() }
+  }
+
+  func setTextPressHandler(_ handler: (@MainActor (UIGestureRecognizer) -> Void)?) {
     if let existing = tapGesture {
       removeGestureRecognizer(existing)
       tapGesture = nil
     }
     if let handler {
-      let g = BakeNativeTapGesture { _ in handler() }
+      let g = BakeNativeTapGesture(handler)
       addGestureRecognizer(g)
       tapGesture = g
       isUserInteractionEnabled = true

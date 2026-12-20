@@ -10,6 +10,9 @@ impl DocCore {
         self.layout_state.invalidate();
         let mut stack = vec![self.root];
         while let Some(node) = stack.pop() {
+            if let Some(p) = (*node).paragraph.as_mut() {
+                **p = Default::default();
+            }
             let n = &*node;
             stack.extend(n.children.iter().copied());
             if n.is_root || n.kind.is_text_host() || n.text.is_some() || n.control.is_some() {

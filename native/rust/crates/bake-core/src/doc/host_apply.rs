@@ -262,7 +262,13 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         };
 
-        self.update_balanced_text(node, vk, my_frame, &mut dirty);
+        if (*node).paragraph.is_some() {
+            if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
+                self.place_paragraph(node, my_frame, stats);
+            }
+        } else {
+            self.update_balanced_text(node, vk, my_frame, &mut dirty);
+        }
 
         if !(*node).is_root && !(*node).view.is_null() {
             let view = (*node).view;
@@ -369,6 +375,9 @@ impl<H: NativeHostConfig> Doc<H> {
 
             // Handlers (OR touch-action bits so native pan/scroll hosts honor `touch-action`)
             let mut eff_handlers = (*node).handlers | (*node).computed.touch_action_handler_bits();
+            if let Some(p) = &(*node).paragraph {
+                eff_handlers |= p.handlers;
+            }
             if vk == VIEW_KIND_SCROLL && matches!((*node).computed.inherited.pointer_events, 1 | 2) {
                 eff_handlers |= crate::style_keys::HANDLER_SCROLL_BOX_NONE;
             }
@@ -435,6 +444,10 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
+        if (*node).paragraph.is_some() {
+            (*node).dirty = 0;
+            return;
+        }
         // Recurse into children first so every child has its frame/visuals ready BEFORE attach (prewarm).
         // Reset scrollport coordinates when entering a scroll container (`VIEW_KIND_SCROLL | VIEW_KIND_LIST`),
         // using the scrollable content extent as the sticky limit box so sticky headers/labels remain

@@ -132,6 +132,33 @@ internal class BakeTextMeasurer(
     fun lineMetrics(text: String, fontSizeDp: Float, weight: Int): FloatArray =
         lineMetrics(BakeTypefaceCache.getForText(text, weight), fontSizeDp)
 
+    // Return logical advances indexed by UTF-16, including zero-width continuation units.
+    fun runAdvances(
+        families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,
+    ): FloatArray {
+        val resolved = BakeFontRegistry.resolve(parseCssFamilyList(families), weight, italic, FONT_SYNTHESIS_ALL, text)
+        val chars = text.toCharArray()
+        val widths = FloatArray(chars.size)
+        paint.textSize = size * density
+        paint.fontFeatureSettings = fontFeatureSettingsForNumeric(numeric)
+        fun shape(start: Int, end: Int, face: Typeface) {
+            paint.typeface = face
+            paint.getTextRunAdvances(chars, start, end - start, start, end - start, rtl, widths, start)
+        }
+        try {
+            val runs = resolved?.runs
+            if (runs.isNullOrEmpty()) {
+                shape(0, chars.size, resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic))
+            } else {
+                for (run in runs) shape(run.start, run.end, run.typeface)
+            }
+        } finally {
+            paint.fontFeatureSettings = null
+        }
+        for (i in widths.indices) widths[i] /= density
+        return widths
+    }
+
     fun measureStyled(
         fontFamilyCsv: String,
         text: String,
