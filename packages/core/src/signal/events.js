@@ -1,4 +1,5 @@
 import { dispatchSwiftUiEvent } from './swift-ui.js';
+import { flushNodeLayoutListeners } from './layout-events.js';
 import {
   TAG_ID,
   HANDLER_ANIMATION,
@@ -658,57 +659,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   }
 
   function flushLayoutListeners(root) {
-    if (layoutListeners.size === 0 || !root || typeof bn.rect !== 'function') return;
-    for (const rec of [...layoutListeners]) {
-      if (rec.destroyed || !rec.handle) continue;
-      const r = bn.rect(rec.handle);
-      if (!r) continue;
-      const x = Number(r.x) || 0;
-      const y = Number(r.y) || 0;
-      const width = Number(r.width) || 0;
-      const height = Number(r.height) || 0;
-      if (!(width > 0 || height > 0)) continue;
-      const prev = rec.lastLayout;
-      if (prev && prev.x === x && prev.y === y && prev.width === width && prev.height === height) {
-        continue;
-      }
-      const set = rec.listeners?.get('layout');
-      const parentSet = rec.listeners?.get('parentlayout');
-      if (set || parentSet) {
-        let allDelivered = true;
-        if (set) {
-          const layout = { x, y, width, height };
-          const ev = { x, y, width, height, nativeEvent: { layout } };
-          for (const lid of [...set]) {
-            try {
-              root.dispatchEvent(lid, ev);
-            } catch {
-              allDelivered = false;
-            }
-            if (disposed) return;
-          }
-        }
-        if (parentSet) {
-          const pr = rec.parent?.handle ? bn.rect(rec.parent.handle) : null;
-          const relX = pr ? x - (Number(pr.x) || 0) : x;
-          const relY = pr ? y - (Number(pr.y) || 0) : y;
-          const ev = { target: boundElementFn ? boundElementFn(rec.id) : null, x: relX, y: relY, width, height };
-          for (const lid of [...parentSet]) {
-            try {
-              root.dispatchEvent(lid, ev);
-            } catch {
-              allDelivered = false;
-            }
-            if (disposed) return;
-          }
-        }
-        if (allDelivered) {
-          rec.lastLayout = { x, y, width, height };
-        }
-      } else {
-        rec.lastLayout = { x, y, width, height };
-      }
-    }
+    flushNodeLayoutListeners({ bn, layoutListeners, root, boundElementFn, isDisposed: () => disposed });
   }
 
   const unwatchViewport = watchViewportChange(() => {

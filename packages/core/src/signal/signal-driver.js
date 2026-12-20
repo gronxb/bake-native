@@ -717,7 +717,7 @@ export function createSignalSession(bn, opts = {}) {
           const set = new Set([c.listener.id]);
           (rec.listeners ??= new Map()).set(evType, set);
           if (evType === 'layout' || evType === 'parentlayout') {
-            rec.lastLayout = null;
+            rec[evType === 'layout' ? 'lastLayout' : 'lastParentLayout'] = null;
             layoutListeners.add(rec);
           }
         }

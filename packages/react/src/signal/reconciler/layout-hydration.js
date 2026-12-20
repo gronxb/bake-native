@@ -23,9 +23,12 @@ export function linkHydrationChildren(state, bn, nodes, parentHandle) {
 
 export function collectChangedLayouts(state, bn) {
   const pending = [];
+  const hasLayoutFrame = typeof bn.layoutFrame === 'function';
   for (const handle of [...state.layoutEntries]) {
     const meta = state.metaByHandle.get(handle);
-    if (!meta || typeof meta.onLayout !== 'function') {
+    const hasLayout = meta && typeof meta.onLayout === 'function';
+    const hasParentLayout = meta && typeof meta.onParentLayout === 'function';
+    if (!hasLayout && !hasParentLayout) {
       state.layoutEntries.delete(handle);
       continue;
     }
@@ -35,17 +38,54 @@ export function collectChangedLayouts(state, bn) {
     const y = Number(r.y) || 0;
     const width = Number(r.width) || 0;
     const height = Number(r.height) || 0;
-    if (!(width > 0 || height > 0)) continue;
-    const prev = meta.lastLayout;
-    if (prev && prev.x === x && prev.y === y && prev.width === width && prev.height === height) {
-      continue;
+    if (hasLayout && (width > 0 || height > 0)) {
+      const prev = meta.lastLayout;
+      if (!prev || prev.x !== x || prev.y !== y || prev.width !== width || prev.height !== height) {
+        meta.lastLayout = { x, y, width, height };
+        const layout = { x, y, width, height };
+        pending.push({
+          fn: meta.onLayout,
+          ev: { x, y, width, height, nativeEvent: { layout } },
+        });
+      }
     }
-    meta.lastLayout = { x, y, width, height };
-    const layout = { x, y, width, height };
-    pending.push({
-      fn: meta.onLayout,
-      ev: { x, y, width, height, nativeEvent: { layout } },
-    });
+    if (hasParentLayout) {
+      const frame = hasLayoutFrame ? bn.layoutFrame(handle) : null;
+      let relX;
+      let relY;
+      let relW;
+      let relH;
+      if (frame) {
+        relX = Number(frame.x) || 0;
+        relY = Number(frame.y) || 0;
+        relW = Number(frame.width) || 0;
+        relH = Number(frame.height) || 0;
+      } else {
+        const parentHandle = state.parentOf.get(handle);
+        const pr = parentHandle ? bn.rect(parentHandle) : null;
+        relX = pr ? x - (Number(pr.x) || 0) : x;
+        relY = pr ? y - (Number(pr.y) || 0) : y;
+        relW = width;
+        relH = height;
+      }
+      if (relW > 0 || relH > 0) {
+        const prevParent = meta.lastParentLayout;
+        if (
+          !prevParent ||
+          prevParent.x !== relX ||
+          prevParent.y !== relY ||
+          prevParent.width !== relW ||
+          prevParent.height !== relH
+        ) {
+          const layout = { x: relX, y: relY, width: relW, height: relH };
+          meta.lastParentLayout = layout;
+          pending.push({
+            fn: meta.onParentLayout,
+            ev: { x: relX, y: relY, width: relW, height: relH, nativeEvent: { layout } },
+          });
+        }
+      }
+    }
   }
   return pending;
 }

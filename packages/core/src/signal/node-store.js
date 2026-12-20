@@ -34,6 +34,7 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
       lastValue: undefined,
       controlValue: undefined,
       lastLayout: null,
+      lastParentLayout: null,
       scrollLeft: 0,
       scrollTop: 0,
       modalOpen: false,

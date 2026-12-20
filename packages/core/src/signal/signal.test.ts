@@ -3738,3 +3738,53 @@ test('signal-driver updates inline lineHeight across unitless multiplier, explic
   apply({ op: 'update', id: 1, props: { style: { fontSize: 16, lineHeight: 'normal' } } });
   assert.deepEqual(session.getHandle(1).styles.get(STYLE_KEY.lineHeight), { value: 0, unit: UNIT_AUTO });
 });
+
+test('parentlayout prefers untransformed bn.layoutFrame and deduplicates independently from layout', async () => {
+  const bn = createMockHost();
+  let painted = { x: 53, y: 41, width: 180, height: 72 };
+  let frame = { x: 10, y: 8, width: 60, height: 24 };
+  bn.rect = () => painted;
+  bn.layoutFrame = () => frame;
+  const session = createSignalSession(bn);
+  const layoutEvents: any[] = [];
+  const parentEvents: any[] = [];
+  const root = {
+    dispatchEvent(lid: number, ev: any) {
+      if (lid === 1) layoutEvents.push(ev.nativeEvent.layout);
+      if (lid === 2) parentEvents.push({ x: ev.x, y: ev.y, width: ev.width, height: ev.height });
+    },
+  };
+  const elementFn = (id: number) => ({ id });
+
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'View', props: {} },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'event', id: 1, type: 'layout', listener: { id: 1 } },
+        { op: 'event', id: 1, type: 'parentlayout', listener: { id: 2 } },
+      ],
+    },
+    root,
+    elementFn,
+  );
+  await Promise.resolve();
+
+  assert.deepEqual(layoutEvents, [{ x: 53, y: 41, width: 180, height: 72 }]);
+  assert.deepEqual(parentEvents, [{ x: 10, y: 8, width: 60, height: 24 }]);
+
+  // Transform change updates painted rect only; parentlayout does not re-fire.
+  painted = { x: 70, y: 50, width: 180, height: 72 };
+  session.applyBatch({ commands: [] }, root, elementFn);
+  await Promise.resolve();
+  assert.equal(layoutEvents.length, 2);
+  assert.equal(parentEvents.length, 1);
+
+  // Layout frame change fires parentlayout without refiring layout.
+  frame = { x: 14, y: 8, width: 60, height: 24 };
+  session.applyBatch({ commands: [] }, root, elementFn);
+  await Promise.resolve();
+  assert.equal(layoutEvents.length, 2);
+  assert.equal(parentEvents.length, 2);
+  assert.deepEqual(parentEvents[1], { x: 14, y: 8, width: 60, height: 24 });
+});
