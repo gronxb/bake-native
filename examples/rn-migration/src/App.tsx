@@ -72,12 +72,12 @@ export default function App() {
         </View>
       </View>
 
-      {/* Search bar + Web HTML coexistence badge */}
+      {/* Search bar + BakeNative primitive badge */}
       <View style={styles.toolbar}>
         <TextInput style={styles.input} placeholder="Search ticker..." value={query} onChangeText={setQuery} />
-        <div className="web-badge" style={{ padding: '6px 10px', borderRadius: 6, backgroundColor: '#eef2ff' }}>
-          <span style={{ color: '#4338ca', fontSize: 12, fontWeight: '600' }}>Web+RN</span>
-        </div>
+        <View style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6, backgroundColor: '#eef2ff' }}>
+          <Text style={{ color: '#4338ca', fontSize: 12, fontWeight: '600' }}>Web+RN</Text>
+        </View>
       </View>
 
       {/* 5,000-row BakeNative List backed by native RecyclerView / UICollectionView / GPUI */}
