@@ -169,6 +169,15 @@ final class BakeFontFaceRegistry {
   private var ctFontCache: [String: CTFont] = [:]
   private var glyphCoverageCache: [String: Bool] = [:]
   private var registeredBundlePath: String?
+  private var lastFamilies: (csv: String, names: [String])?
+
+  // Layout probes the same inherited stack at multiple widths and font sizes.
+  private func families(_ csv: String) -> [String] {
+    if let lastFamilies, lastFamilies.csv == csv { return lastFamilies.names }
+    let names = parseCssFamilyList(csv)
+    lastFamilies = (csv, names)
+    return names
+  }
 
   /// Resets and parses `manifest.json#fonts` from `bundleDirectory`.
   func registerManifest(in bundleDirectory: URL?) {
@@ -280,7 +289,7 @@ final class BakeFontFaceRegistry {
   /// (`monospace`, `serif`) before the default one.
   func hasCustomMatch(familiesCSV: String, defaultFamily: String?, text: String? = nil) -> Bool {
     guard !familiesCSV.isEmpty else { return false }
-    let families = parseCssFamilyList(familiesCSV)
+    let families = families(familiesCSV)
     let defLower = defaultFamily?.lowercased()
     var sawDefault = false
     for fam in families {
@@ -394,7 +403,7 @@ final class BakeFontFaceRegistry {
     italic: Bool
   ) -> [(rule: BakeFontFaceRule?, platformFamily: String?)] {
     var chain: [(BakeFontFaceRule?, String?)] = []
-    for fam in parseCssFamilyList(familiesCSV) {
+    for fam in families(familiesCSV) {
       let lower = fam.lowercased()
       if let candidates = rulesByFamily[lower], !candidates.isEmpty {
         for r in matchCssFontFaces(candidates: candidates, targetWeight: Int(weight), italic: italic) {
@@ -537,6 +546,8 @@ final class BakeFontFaceRegistry {
         ) {
           resolvedEntries.append((nil, ct, pf))
         }
+        // A platform face accepts every remaining scalar via CoreText fallback.
+        if let last = resolvedEntries.last, last.rule == nil { break }
       }
     }
     guard !resolvedEntries.isEmpty else { return nil }

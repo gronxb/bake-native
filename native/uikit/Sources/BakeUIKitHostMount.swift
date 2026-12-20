@@ -47,7 +47,7 @@ extension BakeUIKitHost {
     v.bakeLayoutFrame = rect
     if let sui = portalHosts[ObjectIdentifier(v)]?.host {
       let anchored = CGRect(origin: .zero, size: rect.size)
-      if let framed = v as? BakeFramedView {
+      if let framed = v.bakeFramedView {
         framed.applyFrame(anchored)
       } else {
         bakeApplyFrame(v, anchored)
@@ -61,7 +61,7 @@ extension BakeUIKitHost {
     if v.bakeIsHoistedOverlay {
       if let offset = v.bakeHoistedOriginOffset {
         let shifted = rect.offsetBy(dx: offset.x, dy: offset.y)
-        if let framed = v as? BakeFramedView {
+        if let framed = v.bakeFramedView {
           framed.applyFrame(shifted)
         } else {
           bakeApplyFrame(v, shifted)
@@ -69,7 +69,7 @@ extension BakeUIKitHost {
       }
       return
     }
-    if let framed = v as? BakeFramedView {
+    if let framed = v.bakeFramedView {
       framed.applyFrame(rect)
     } else {
       bakeApplyFrame(v, rect)

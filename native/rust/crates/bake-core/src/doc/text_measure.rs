@@ -341,3 +341,39 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         (w, h)
     }
 }
+
+impl<H: NativeHostConfig> Doc<H> {
+    // A left/top positioned leaf that fits inside its containing block cannot
+    // move siblings or grow scroll overflow. Only its shrink-to-fit width changes.
+    pub(super) unsafe fn absolute_text_width(&mut self, node: *mut Node) -> Option<f32> {
+        let n = &*node;
+        let c = &n.computed;
+        if c.position != POSITION_ABSOLUTE || n.kind != Tag::Text || !n.view_attached
+            || n.dirty != 0 || self.layout_dirty() || !n.children.is_empty()
+            || n.applied.view_kind != Some(VIEW_KIND_TEXT) || n.text.as_deref()?.is_empty()
+            || !matches!(c.left, Dim::Point(_)) || !matches!(c.top, Dim::Point(_))
+            || c.right != Dim::Auto || c.bottom != Dim::Auto || c.width != Dim::Auto
+            || c.min_width != Dim::Auto || c.max_width != Dim::Auto || c.aspect_ratio.is_some()
+            || c.height != Dim::Auto || c.min_height != Dim::Auto || c.max_height != Dim::Auto
+            || c.margin_right != Dim::Point(0.) || !c.transform.is_identity() || is_flex_text(n)
+            || c.number_of_lines != 0 || c.inherited.letter_spacing != 0. || c.inherited.direction != 0
+            || n.shared_line_limit.is_some() || self.overlays.is_open(node)
+            || n.css_computed.as_ref().is_some_and(|s| !s.c1.anchor_name.is_empty() || s.c1.anchors.is_some())
+        {
+            return None;
+        }
+        let parent = n.parent.as_ref()?;
+        if containing_block_of(node, c.position) != n.parent || parent.computed.display == DISPLAY_GRID {
+            return None;
+        }
+        let frame = n.applied.frame?;
+        let limit = parent.applied.frame?.w - parent.computed.border_width_right - frame.x;
+        let [top, right, bottom, left] = self.layout.content_insets(n.layout_id);
+        let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
+        let (w, h) = measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(
+            node, MeasureWidth::MaxContent,
+        );
+        let width = w + (left + right);
+        (frame.x >= 0. && frame.w.max(width) <= limit && h + (top + bottom) == frame.h).then_some(width)
+    }
+}

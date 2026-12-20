@@ -92,6 +92,7 @@ pub struct Node {
 
     // Content & specialized payloads
     pub text: Option<Box<str>>,
+    pub(crate) pending_text_width: Option<f32>,
     /// Display-only line-balanced text computed for `text-wrap: balance | pretty` (DOM `text` stays untouched).
     pub balanced_text: Option<Box<str>>,
     pub image_src: Option<Box<str>>,
@@ -172,6 +173,7 @@ impl Node {
             direct_transform_origin: None,
             direct_opacity: None,
             text: None,
+            pending_text_width: None,
             balanced_text: None,
             image_src: None,
             image_natural_size: None,

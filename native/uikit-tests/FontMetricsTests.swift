@@ -124,6 +124,27 @@ final class HostFontMetricsTests: XCTestCase {
     XCTAssertEqual(b.w, tabularWidth, accuracy: 1.0)
   }
 
+  func testMissingFamilyMeasuresWithTheSameDefaultFaceAsDrawing() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    root.host.textScale = 3
+    bake_native_doc_set_environment(doc, 0, 3, 0, "en", 2)
+    let css = "bake-text { position:absolute; font-size:14px; font-family:MissingProbe, system-ui, sans-serif }"
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    let label = try XCTUnwrap(bake_native_node_create(doc, 1))
+    bake_native_node_set_text(label, "Enabled", 7)
+    bake_native_node_insert(bake_native_doc_root(doc), label, nil)
+    _ = bake_native_doc_commit(doc, 320, 480)
+    var frame = bake_frame()
+    bake_native_node_get_rect(label, &frame)
+    let (width, height) = root.host.measureDefaultFontText(
+      "Enabled", fontSize: 14, weight: 400, italic: false, maxLines: 0, maxW: .infinity, fontVariantNumeric: 0
+    )
+    XCTAssertEqual(frame.w, width, accuracy: 0.01)
+    XCTAssertEqual(frame.h, height, accuracy: 0.01)
+  }
+
   func testHostReportsChromiumsMetricsForItsMeasureFont() throws {
     let host = BakeUIKitHost()
     let cb = host.nativeHost.makeVTable()

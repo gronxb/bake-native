@@ -60,7 +60,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   private func syncPointerInteraction(ignoring removed: UIView? = nil) {
     // Preserve `isUserInteractionEnabled = false` on hidden portal roots (`BakeUIKitHost`).
     if isHidden && accessibilityElementsHidden { return }
-    let hasContentChildren = subviews.contains { $0 !== removed && !($0 is BakeDecorationView) }
+    let hasContentChildren = subviews.contains { $0 !== removed && !$0.bakeIsDecoration }
     isUserInteractionEnabled = !(bakePassesPointerThrough && !hasContentChildren)
   }
 
@@ -109,7 +109,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     super.didAddSubview(subview)
     if bakeIsSyncingNegativeZSubviewOrder(in: self) { return }
     if let count = plainSubviewCount {
-      plainSubviewCount = subview is BakeDecorationView ? nil : count + 1
+      plainSubviewCount = subview.bakeIsDecoration ? nil : count + 1
     }
     if let ov = effectsOverlay, subview !== ov {
       sendSubviewToBack(ov)
@@ -123,7 +123,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if let bl = borderOverlayLayer {
       layer.addSublayer(bl)
     }
-    if !(subview is BakeDecorationView) && (subview.layer.zPosition < 0 || bakeHasNegativeZContentSubview) {
+    if !subview.bakeIsDecoration && (subview.layer.zPosition < 0 || bakeHasNegativeZContentSubview) {
       bakeSyncNegativeZSubviewOrder(in: self)
     }
     syncPointerInteraction()

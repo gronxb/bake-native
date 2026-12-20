@@ -49,6 +49,7 @@ impl<H: NativeHostConfig> Doc<H> {
         stats: &mut CommitStats,
     ) {
         let mut dirty = (*node).dirty;
+        let text_width = (*node).pending_text_width.take();
         let lift_recheck = recheck_lifts
             && ((*node).applied.has_lift_candidate || crate::paint_order::can_lift(&*node));
         if !layout_ran && dirty == 0 && !lift_recheck {
@@ -93,9 +94,12 @@ impl<H: NativeHostConfig> Doc<H> {
             };
             (*node).applied.frame = Some(rf);
             (rf, (0.0, 0.0), (0.0, 0.0), rf)
-        } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 {
+        } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 || text_width.is_some() {
             let is_top_layer = self.overlays.is_open(node);
-            let raw = self.layout.frame((*node).layout_id);
+            let mut raw = self.layout.frame((*node).layout_id);
+            if !layout_ran && let Some(width) = text_width {
+                raw.w = width;
+            }
             let mut rel = taffy_frame_relative_to_parent(node, raw, is_top_layer);
             if !(*node).parent.is_null()
                 && (*(*node).parent).is_root

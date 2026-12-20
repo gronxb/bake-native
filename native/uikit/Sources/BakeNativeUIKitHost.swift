@@ -119,7 +119,7 @@ final class BakeNativeUIKitHost {
           leaf.visual = style
           leaf.directOpacity = nil
         }
-        if let framed = v as? BakeFramedView { framed.applyVisual(style) }
+        if let framed = v.bakeFramedView { framed.applyVisual(style) }
         else { applyCommonVisual(v, style) }
       }
     }

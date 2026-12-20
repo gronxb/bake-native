@@ -475,7 +475,7 @@ pub fn load_baked_with_params(
             }
             if let Some(t) = item.text {
                 let resolved = substitute_baked_params(t, &params);
-                doc.update_text(node, &resolved);
+                (*node).text = Some(resolved.into_owned().into_boxed_str());
             }
             if !item.floats.is_empty() {
                 doc.update_custom_floats(node, &item.floats);

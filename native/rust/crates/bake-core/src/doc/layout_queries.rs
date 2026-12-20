@@ -299,18 +299,17 @@ impl DocCore {
     /// width (its content, without its width limits) and lay it out with that as the limit, as
     /// Chromium does. Taffy's min and max sizes take only lengths.
     /// Collect line-clamp roots in the same walk for sharing after line wrapping.
-    pub(super) unsafe fn prepare_layout_limits<F>(
+    /// Share the same Taffy solver as layout_pass for intrinsic-width probes.
+    #[inline(never)]
+    pub(super) unsafe fn prepare_layout_limits(
         layout: &mut TaffyLayout,
         root: *mut Node,
         overlays: &OverlayStack,
         vw: f32,
         vh: f32,
-        measure: &mut F,
+        measure: &mut dyn FnMut(*mut Node, MeasureWidth) -> (f32, f32),
         first: bool,
-    ) -> Vec<*mut Node>
-    where
-        F: FnMut(*mut Node, MeasureWidth) -> (f32, f32) + ?Sized,
-    {
+    ) -> Vec<*mut Node> {
         let keyword = |css: &CssComputed, prop: &str| {
             let v = css.declared.get(prop)?.trim();
             let v = v.strip_prefix("-webkit-").unwrap_or(v);

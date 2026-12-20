@@ -284,7 +284,8 @@ extension BakeUIKitHost {
       }
       return
     }
-    if let container = parent as? BakeNativeChildContainer {
+    if type(of: parent) != BakeView.self, !(parent is BakeScrollView),
+       let container = parent as? BakeNativeChildContainer {
       let slot = container.contentView(forChildAt: index)
       if slot !== parent {
         insertChild(parent: slot, child: child, index: 0)
@@ -317,7 +318,7 @@ extension BakeUIKitHost {
           parent.addSubview(child)
         }
       }
-      if !(child is BakeDecorationView) && (child.layer.zPosition < 0 || parent.bakeHasNegativeZContentSubview) {
+      if !child.bakeIsDecoration && (child.layer.zPosition < 0 || parent.bakeHasNegativeZContentSubview) {
         bakeSyncNegativeZSubviewOrder(in: parent)
       }
       updateStickyOwners(in: child)

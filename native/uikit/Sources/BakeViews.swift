@@ -9,6 +9,26 @@ protocol BakeFramedView: AnyObject {
   func applyVisual(_ visual: bake_applied_visual)
 }
 
+// Resolve the built-in views without asking the Swift runtime to search
+// loaded images for each protocol conformance on the first commit.
+@MainActor
+extension UIView {
+  var bakeFramedView: BakeFramedView? {
+    if let box = self as? BakeView { return box }
+    if let text = self as? BakeText { return text }
+    if let svg = self as? BakeSvgView { return svg }
+    if let scroll = self as? BakeScrollView { return scroll }
+    return self as? BakeFramedView
+  }
+
+  var bakeIsDecoration: Bool {
+    if type(of: self) == BakeView.self || self is BakeText || self is BakeSvgView || self is BakeScrollView {
+      return false
+    }
+    return self is BakeDecorationView
+  }
+}
+
 @MainActor
 protocol BakePressableView: AnyObject {
   func setPressHandler(_ handler: (@MainActor () -> Void)?)

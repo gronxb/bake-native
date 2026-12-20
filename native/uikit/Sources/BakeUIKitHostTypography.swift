@@ -111,7 +111,7 @@ extension BakeUIKitHost {
       let names = BakeCStringWriter.decodeUTF8(family, length: count)
       let text = BakeCStringWriter.decodeUTF8(bytes, length: len)
       let bits = numeric & BakeFontVariantNumeric.supportedMask
-      let result = MainActor.assumeIsolated { () -> (Float, Float)? in
+      let result = MainActor.assumeIsolated { () -> (Float, Float) in
         if !names.isEmpty, let measured = BakeFontFaceRegistry.shared.measureStyledText(
           familiesCSV: names, text: text, fontSize: CGFloat(size), weight: weight,
           italic: italic != 0, maxLines: Int(lines), maxW: width, scale: Double(host.textScale),
@@ -119,13 +119,14 @@ extension BakeUIKitHost {
           fallbackFont: bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0, fontVariantNumeric: bits) as CTFont,
           fontVariantNumeric: bits
         ) { return measured }
-        guard bits != 0 else { return nil }
+        // A stack without a matching CSS face draws with the default font.
+        // Shape it here too, so a declined styled request does not retry just
+        // the first family through NSString.boundingRect.
         return host.measureDefaultFontText(
           text, fontSize: size, weight: weight, italic: italic != 0,
           maxLines: lines, maxW: width, fontVariantNumeric: bits
         )
       }
-      guard let result else { return false }
       (w.pointee, h.pointee) = result
       return true
     }

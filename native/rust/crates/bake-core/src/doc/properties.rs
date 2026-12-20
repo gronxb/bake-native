@@ -340,7 +340,12 @@ impl<H: NativeHostConfig> Doc<H> {
     /// # Safety
     /// A non-null node must be live and owned by this exclusively accessed document.
     pub unsafe fn set_text(&mut self, node: *mut Node, text: &str) {
-        if self.update_text(node, text) && self.host.supports(|h| h.set_text.is_some())
+        if node.is_null() || (*node).removed || (*node).text.as_deref() == Some(text) {
+            return;
+        }
+        (*node).text = Some(text.into());
+        (*node).pending_text_width = self.absolute_text_width(node);
+        if self.invalidate_text(node) && self.host.supports(|h| h.set_text.is_some())
             && let Some(meta) = (*node).applied.text_meta
         {
             let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
@@ -385,14 +390,7 @@ pub enum FloatUpdate {
 }
 
 impl DocCore {
-    pub(crate) unsafe fn update_text(&mut self, node: *mut Node, text: &str) -> bool {
-        if node.is_null() || (*node).removed {
-            return false;
-        }
-        if (*node).text.as_deref() == Some(text) {
-            return false;
-        }
-        (*node).text = Some(text.into());
+    unsafe fn invalidate_text(&mut self, node: *mut Node) -> bool {
         // Fixed-box `<Text>` layout skip: when width is explicit point/percent and height is explicit
         // logical point with no pending layout change, changing text cannot alter geometry — skip Taffy & measureText!
         let fixed_box = matches!((*node).computed.width, Dim::Point(_) | Dim::Percent(_))
@@ -438,9 +436,14 @@ impl DocCore {
         if fixed_box {
             mark_dirty(node, DIRTY_TEXT | DIRTY_A11Y);
         } else {
+            // A later viewport or style change must measure the new text.
             self.layout.mark_dirty((*node).layout_id);
-            self.layout_state.invalidate();
-            mark_dirty(node, DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_A11Y);
+            if (*node).pending_text_width.is_some() {
+                mark_dirty(node, DIRTY_TEXT | DIRTY_A11Y);
+            } else {
+                self.layout_state.invalidate();
+                mark_dirty(node, DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_A11Y);
+            }
         }
         false
     }
