@@ -78,28 +78,6 @@ impl DocCore {
         false
     }
 
-    pub unsafe fn show_popover(&mut self, node: *mut Node, light_dismiss: bool) {
-        self.show_popover_from(node, light_dismiss, std::ptr::null_mut());
-    }
-
-    /// `showPopover({ source })`: `source` (null: none) is the element that showed the popover,
-    /// which a light dismiss treats as part of it.
-    pub unsafe fn show_popover_from(&mut self, node: *mut Node, light_dismiss: bool, source: *mut Node) {
-        if node.is_null() || (*node).removed {
-            return;
-        }
-        let source = if source.is_null() || (*source).removed || (*source).doc != (*node).doc {
-            std::ptr::null_mut()
-        } else {
-            source
-        };
-        let prev = self.input.focused;
-        self.overlays.show_popover(node, light_dismiss, prev, source);
-        (*node).element_state = (*node).element_state.union(bake_css::ElementState::POPOVER_OPEN);
-        self.layout_state.invalidate();
-        mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
-    }
-
     pub(super) unsafe fn configure_overlay(&mut self, node: *mut Node, before: Option<*mut Node>) {
         if (*node).get_attr("data-bake-level").is_none() { return; }
         let Some(entry) = self.overlays.entries.iter_mut().find(|e| e.node == node) else { return };
@@ -170,7 +148,6 @@ impl<H: NativeHostConfig> Doc<H> {
         if !(*node).removed {
             (*node).element_state = (*node)
                 .element_state
-                .without(bake_css::ElementState::POPOVER_OPEN)
                 .without(bake_css::ElementState::MODAL);
             if was_modal {
                 self.mark_subtree_dirty_for_modal(node);
@@ -188,8 +165,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if !node.is_null() && !(*node).removed {
                 (*node).element_state = (*node)
                     .element_state
-                    .without(bake_css::ElementState::POPOVER_OPEN)
-                    .without(bake_css::ElementState::MODAL);
+                        .without(bake_css::ElementState::MODAL);
                 if was_modal {
                     self.mark_subtree_dirty_for_modal(node);
                 } else {
@@ -235,23 +211,8 @@ impl DocCore {
         !self.root.is_null() && (*self.root).computed.overflow_y == 1
     }
 
-    /// Resolved `::backdrop` ARGB color for the top open overlay (0 if none).
-    pub unsafe fn overlay_backdrop_argb(&self) -> u32 {
-        match self.overlays.entries.last() {
-            Some(entry) if entry.explicit => 0,
-            Some(entry) => self.backdrop_argb(entry.node, entry.is_modal),
-            None => 0,
-        }
-    }
-
-    /// Modals have a transparent backdrop unless explicitly styled.
-    pub unsafe fn backdrop_argb(&self, node: *mut Node, _is_modal: bool) -> u32 {
-        if node.is_null() || (*node).removed {
-            return 0;
-        }
-        if let Some(bg) = self.css.resolve_pseudo_bg_argb(node, bake_css::PseudoElement::Backdrop) {
-            return bg;
-        }
+    /// Reserved host query. Explicit layers paint their own background.
+    pub fn overlay_backdrop_argb(&self) -> u32 {
         0
     }
 
@@ -285,7 +246,7 @@ impl DocCore {
             .is_some_and(|e| e.is_modal && !e.node.is_null() && unsafe { !(*e.node).removed })
     }
 
-    /// Host view pointer of the topmost/last connected non-modal `<dialog open>` sheet, or NULL if none.
+    /// Host view pointer of the topmost/last connected BottomSheet, or NULL if none.
     pub fn open_sheet_view(&self) -> *mut c_void {
         unsafe { self.open_sheet_node().as_ref().map_or(std::ptr::null_mut(), |n| n.view) }
     }
@@ -325,29 +286,15 @@ impl DocCore {
         }
         (*entry.node).view
     }
-
-    /// The popover a press on `hit` (null: on nothing) light-dismisses, if any
-    /// (`OverlayStack::light_dismiss_target` over this document's tree).
-    pub unsafe fn light_dismiss_target(&self, hit: *const Node) -> Option<*mut Node> {
-        self.overlays.light_dismiss_target(hit, |mut node, ancestor| {
-            while !node.is_null() {
-                if node == ancestor {
-                    return true;
-                }
-                node = (*node).parent;
-            }
-            false
-        })
-    }
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// Dismiss the top open overlay if it is light-dismissable or modal. Returns `true` if dismissed.
+    /// Dismiss an uncontrolled host modal.
     pub unsafe fn dismiss_top_overlay(&mut self) -> bool {
         let Some(top) = self.overlays.entries.last().copied() else {
             return false;
         };
-        if top.explicit || (!top.light_dismiss && !top.is_modal) {
+        if top.explicit || !top.is_modal {
             return false;
         }
         self.hide_overlay(top.node);

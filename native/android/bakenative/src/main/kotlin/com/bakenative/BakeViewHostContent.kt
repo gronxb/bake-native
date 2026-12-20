@@ -285,18 +285,6 @@ internal fun BakeViewHost.dispatchHeaderItemPress(header: BakeHeaderView, itemId
     onDispatchEvent(nodePtr, "headeritem", 0.0, itemId)
 }
 
-internal fun BakeViewHost.dispatchDismissForView(view: View): Boolean {
-    val nodePtr = viewNodePtrs[view] ?: return false
-    onDispatchEvent(
-        nodePtr,
-        "toggle",
-        0.0,
-        linkedMapOf<String, Any?>("newState" to "closed", "oldState" to "open"),
-    )
-    onDispatchEvent(nodePtr, "dismiss", 0.0, null)
-    return true
-}
-
 internal fun BakeViewHost.dispatchDialogDismissForView(view: View): Boolean {
     val nodePtr = viewNodePtrs[view] ?: return false
     onDispatchEvent(nodePtr, "dismiss", 0.0, null)

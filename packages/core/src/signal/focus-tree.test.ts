@@ -1,7 +1,6 @@
 import { resolveSignalTag } from './tags.js';
 import { describe, expect, test } from 'vitest';
 import {
-  findElementById,
   findAutoFocus,
   findFirstFocusable,
   isAriaModalActive,
@@ -22,7 +21,6 @@ function makeRec(type, props = {}, children = []) {
     parent: null,
     destroyed: false,
     hiddenState: false,
-    popoverOpen: false,
   };
   for (const child of children) {
     child.parent = rec;
@@ -58,15 +56,12 @@ describe('focus-tree', () => {
     expect(isDisabledRec(makeRec('View', { role: 'button' }))).toBe(false);
   });
 
-  test('isRecConnectedToRoot and isAriaModalActive check ancestry, hiddenState, and popoverOpen', () => {
+  test('isRecConnectedToRoot and isAriaModalActive check ancestry and hiddenState', () => {
     const btn = makeRec('View', { role: 'button' });
-    const modal = makeRec('View', { 'aria-modal': 'true', popover: 'auto' }, [btn]);
+    const modal = makeRec('View', { 'aria-modal': 'true' }, [btn]);
     const root = makeRec('Root', {}, [modal]);
 
     expect(isRecConnectedToRoot(btn, root)).toBe(true);
-    expect(isAriaModalActive(modal, root)).toBe(false);
-
-    modal.popoverOpen = true;
     expect(isAriaModalActive(modal, root)).toBe(true);
 
     modal.hiddenState = true;
@@ -74,7 +69,7 @@ describe('focus-tree', () => {
     expect(isAriaModalActive(modal, root)).toBe(false);
   });
 
-  test('findFirstFocusable, labelControl, and findElementById traverse tree order', () => {
+  test('findFirstFocusable and labelControl traverse tree order', () => {
     const hiddenBtn = makeRec('View', { role: 'button' });
     hiddenBtn.hiddenState = true;
     const targetInput = makeRec('Custom', { id: 'agree', customTypeId: 10 });
@@ -83,7 +78,6 @@ describe('focus-tree', () => {
     const root = makeRec('Root', {}, [container]);
 
     expect(findFirstFocusable(root)).toBe(targetInput);
-    expect(findElementById(root, 'agree')).toBe(targetInput);
     expect(labelControl([label.children[0], label, container, root], root)).toBe(targetInput);
   });
 });

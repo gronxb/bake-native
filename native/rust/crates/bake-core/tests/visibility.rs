@@ -170,11 +170,12 @@ fn top_layer_popover_paints_above_author_z_index() {
         doc.insert_node(root, panel, std::ptr::null_mut());
 
         let pop = doc.create_node(Tag::View);
-        doc.set_attr(pop, "popover", Some("auto"));
         doc.set_class_list(pop, "pop");
         doc.insert_node(root, pop, std::ptr::null_mut());
 
-        doc.show_popover(pop, true);
+        doc.set_attr(pop, "data-bake-level", Some("0"));
+        doc.set_attr(pop, "data-bake-pass", Some("true"));
+        doc.show_modal(pop);
         doc.commit(390.0, 844.0);
 
         let panel_z = visual(&doc, panel).z_index;

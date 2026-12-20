@@ -171,9 +171,7 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
     assert_eq!(commits[0].layout_ms, 0.);
     assert_eq!(commits[0].host_calls, 0);
 
-    eval(&rt, "b.showPopover(custom, true, box);");
-    assert!(doc.overlays.is_open(custom));
-    eval(&rt, "b.hideOverlay(custom); b.showModal(custom);");
+    eval(&rt, "if (b.showPopover !== undefined) throw Error('unexpected popover API'); b.showModal(custom);");
     assert_eq!(doc.overlays.top_modal(), Some(custom));
     eval(&rt, "b.hideOverlay(custom);");
     assert!(!doc.overlays.is_open(custom));
@@ -340,14 +338,18 @@ fn reject_foreign_nodes_including_secondary_arguments() {
         doc_ops::bake_jsi_core_set_handlers(handle.ctx, foreign.root, 7);
         doc_ops::bake_jsi_core_insert(handle, doc.root, foreign.root, null_mut());
         doc_ops::bake_jsi_core_insert(handle, doc.root, node, foreign.root);
-        doc_ops::bake_jsi_core_overlay(handle, node, 0, 1, foreign.root);
+        doc_ops::bake_jsi_core_overlay(handle, node, 1);
         assert!(!doc.overlays.is_open(node));
         assert!((*doc.root).children.is_empty());
         assert!((*node).parent.is_null());
         assert_eq!((*foreign.root).handlers, 0);
         assert_eq!((ops.try_translate)(handle.ctx, null_mut(), 1., 1.), 0);
         doc_ops::bake_jsi_core_insert(handle, doc.root, node, null_mut());
-        doc_ops::bake_jsi_core_overlay(handle, node, 0, 1, foreign.root);
+        doc_ops::bake_jsi_core_overlay(handle, foreign.root, 1);
+        assert!(!doc.overlays.is_open(foreign.root));
+        doc_ops::bake_jsi_core_overlay(handle, node, 1);
+        assert!(doc.overlays.is_open(node));
+        doc_ops::bake_jsi_core_overlay(handle, node, 2);
         assert!(!doc.overlays.is_open(node));
         doc_ops::bake_jsi_core_remove(handle, doc.root, node);
         assert_eq!(doc_ops::bake_jsi_core_is_live(handle.ctx, node), 0);
@@ -496,7 +498,7 @@ fn disconnected_nodes_cannot_take_focus_or_open_overlays() {
         b.attr(child, "style", "width: 20px");
         b.insert(n, child);
         b.focus(n, true); b.showModal(n);
-        b.focus(child, true); b.showPopover(child, true);
+        b.focus(child, true); b.showModal(child);
         n = child = null;
     "#,
     );

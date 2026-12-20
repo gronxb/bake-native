@@ -1,4 +1,4 @@
-import { Modal, Overlay, ScrollView, Pressable, Text, View } from '@bake-native/react';
+import { BackHandler, Modal, Overlay, ScrollView, Pressable, Text, View } from '@bake-native/react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import './styles.css';
 
@@ -102,18 +102,17 @@ export default function App() {
     };
   }, [open]);
 
-  // CloseWatcher for modal dialog (Escape on web/desktop, Back on Android).
+  // BackHandler for modal dialog (Escape on web/desktop, Back on Android).
   useEffect(() => {
-    if (!open || typeof CloseWatcher !== 'function') return undefined;
-    const watcher = new CloseWatcher();
-    watcher.onclose = () => {
+    if (!open) return undefined;
+    return BackHandler.addEventListener('hardwareBackPress', () => {
       setOpen(false);
       setStatus('Dialog dismissed');
-    };
-    return () => watcher.destroy();
+      return true;
+    }).remove;
   }, [open]);
 
-  // Menu focus entry, restoration on close, and CloseWatcher dismissal.
+  // Menu focus entry, restoration on close, and BackHandler dismissal.
   useEffect(() => {
     if (!menu) return undefined;
     menuItemRefs.current.Copy?.focus?.();
@@ -123,13 +122,12 @@ export default function App() {
   }, [menu]);
 
   useEffect(() => {
-    if (!menu || typeof CloseWatcher !== 'function') return undefined;
-    const watcher = new CloseWatcher();
-    watcher.onclose = () => {
+    if (!menu) return undefined;
+    return BackHandler.addEventListener('hardwareBackPress', () => {
       setMenu(false);
       setStatus('Menu dismissed');
-    };
-    return () => watcher.destroy();
+      return true;
+    }).remove;
   }, [menu]);
 
   const chooseMenuItem = (id: string) => {

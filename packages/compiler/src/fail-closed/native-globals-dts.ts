@@ -235,16 +235,6 @@ interface AbortSignal extends EventTarget {
 declare var AbortSignal: { prototype: AbortSignal; abort(reason?: any): AbortSignal; timeout(ms: number): AbortSignal; any(signals: Iterable<AbortSignal>): AbortSignal };
 interface AbortController { readonly signal: AbortSignal; abort(reason?: any): void }
 declare var AbortController: { new (): AbortController; prototype: AbortController };
-// CloseWatcher (close-watcher.js): Android's back, Escape and other close requests. Unlike
-// Chromium, cancel is always cancelable and watchers are never grouped.
-interface CloseWatcherEvent { readonly type: 'cancel' | 'close'; readonly cancelable: boolean; readonly defaultPrevented: boolean; readonly target: CloseWatcher; preventDefault(): void }
-interface CloseWatcher {
-  oncancel: ((event: CloseWatcherEvent) => void) | null; onclose: ((event: CloseWatcherEvent) => void) | null;
-  requestClose(): void; close(): void; destroy(): void;
-  addEventListener(type: 'cancel' | 'close', listener: (event: CloseWatcherEvent) => void, options?: { once?: boolean; signal?: AbortSignal }): void;
-  removeEventListener(type: 'cancel' | 'close', listener: (event: CloseWatcherEvent) => void): void;
-}
-declare var CloseWatcher: { new (options?: { signal?: AbortSignal }): CloseWatcher; prototype: CloseWatcher };
 interface DOMExceptionConstants {
   readonly INDEX_SIZE_ERR: 1; readonly DOMSTRING_SIZE_ERR: 2; readonly HIERARCHY_REQUEST_ERR: 3; readonly WRONG_DOCUMENT_ERR: 4;
   readonly INVALID_CHARACTER_ERR: 5; readonly NO_DATA_ALLOWED_ERR: 6; readonly NO_MODIFICATION_ALLOWED_ERR: 7; readonly NOT_FOUND_ERR: 8;

@@ -6,8 +6,7 @@ import { only } from '../../support/platform.ts';
 import { VIEWPORT } from '../../support/viewport.ts';
 
 // A Dialog's and a bottom Sheet's scrim covers the whole screen and stays there while the page
-// behind is scrolled at, and the Sheet sits on the screen's bottom edge (examples/shadcn: both
-// are popovers in the top layer, the scrim their `::backdrop`, a fixed box with `inset: 0`).
+// behind is scrolled at. Both use Modal, with the Sheet on the screen's bottom edge.
 // Chromium is the reference. On iOS the page lies inside the navigation bar, the home indicator
 // and, in landscape, the safe areas on both sides: the scrim and the Sheet reach the screen's
 // edges through them, in portrait and in landscape (scrim-coverage.ts, modal-scrim.ts). On Android

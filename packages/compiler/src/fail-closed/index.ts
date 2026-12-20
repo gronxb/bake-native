@@ -16,12 +16,10 @@ export {
   globalAllowed,
   globalIssues,
   globalUsage,
-  POPOVER_MEMBERS,
   runtimeGlobals,
   scanBundleCapabilities,
   usesElementApi,
   usesPageElements,
-  usesPopover,
   usesViewRef,
   VIEW_REF_MEMBERS,
 } from './globals.ts';

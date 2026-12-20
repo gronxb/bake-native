@@ -1,3 +1,4 @@
+import { Modal } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // Interaction checks that parity5 (screens only) cannot make.
@@ -5,7 +6,7 @@ import { useState } from 'octane';
 //   the DOM first. A tap on an overlap hits the card painted on top (the later one in `order`),
 //   as in Chromium: tapping between "One" and "Two" reports "One"; between "Three" and "Two",
 //   "Two". The tap result is printed (data-testid="hit").
-// - A range slider made inside a <dialog> as it opens (the promo app's quantity
+// - A range slider made inside a Modal as it opens (the promo app's quantity
 //   slider). With min 1, max 5 and value 1 its thumb must be at the left end from the sheet's
 //   first frame (it was drawn mid-track on iOS); no input event fires by itself.
 export function App() @{
@@ -23,7 +24,7 @@ export function App() @{
     <p data-testid="hit">{'hit ' + hit}</p>
     <button class="open" data-testid="open" onClick={() => setOpen(true)}>Open sheet</button>
     <p data-testid="state">{'qty ' + qty + ', input events ' + inputs}</p>
-    <dialog open={open} aria-label="Quantity" onClose={() => setOpen(false)}>
+    <Modal visible={open} accessibilityLabel="Quantity" onRequestClose={() => setOpen(false)}>
       @if (open) {
         <div class="sheet">
           <p class="label">{'Quantity ' + qty}</p>
@@ -33,7 +34,7 @@ export function App() @{
           <button class="close" data-testid="close" onClick={() => setOpen(false)}>Close</button>
         </div>
       }
-    </dialog>
+    </Modal>
     <style>
       .page { display: flex; flex-direction: column; gap: 12px; padding: 16px; font-family: system-ui; }
       .stack { display: flex; width: 320px; }

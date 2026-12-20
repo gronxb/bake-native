@@ -106,11 +106,8 @@ internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
     updateFitsContentIfNeeded()
     invalidateBackdropBlurs()
     if (remaining > 0) {
-        if (decorOuterScrimView != null ||
-            BakeStickyHelper.hasAnyFixed() ||
-            ((lastOverlayBackdropArgb ushr 24) and 0xFF) != 0
-        ) {
-            syncDecorOuterScrim(lastOverlayBackdropArgb, motionActive = true)
+        if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
+            syncDecorOuterScrim(motionActive = true)
         }
         scheduleMotionFrameIfNeeded()
     } else {
@@ -448,9 +445,7 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
         Choreographer.getInstance().removeFrameCallback(motionFrameCallback)
         devState.motionCallbackPosted = false
     }
-    scrimView.update(0, null)
     removeDecorOuterScrim()
-    lastOverlayBackdropArgb = 0
     hostHeaderBar?.restore()
     hostHeaderBar = null
     hostHeaderLooked = false

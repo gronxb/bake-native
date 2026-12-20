@@ -78,13 +78,6 @@ input[type="color"] { box-sizing: border-box; border: 1px solid buttonborder; ba
 input[type="range"] { margin: 2px; padding: initial; border: initial; cursor: default; color: light-dark(#101010, #ffffff) }
 input:is([type="image"], [type="file"]) { padding: initial; background-color: initial; border: initial; cursor: default }
 details:not([open]) > :not(summary:first-of-type) { display: none }
-dialog:not([open]) { display: none }
-dialog { padding: 1em; border: solid; background-color: canvas; color: canvastext }
-dialog:modal { display: block; position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; overflow: auto; max-width: calc(100% - 6px - 2em); max-height: calc(100% - 6px - 2em) }
-dialog:modal::backdrop { background-color: rgba(0, 0, 0, 0.1) }
-[popover] { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 0.25em;
-  overflow: auto; color: canvastext; background-color: canvas }
-[popover]:not(:popover-open) { display: none }
 select { color: fieldtext; background-color: field; border: 1px solid light-dark(#767676, #858585); border-radius: 0;
   box-sizing: border-box; cursor: default; align-items: center; white-space: pre; }
 optgroup { font-weight: bolder }

@@ -50,6 +50,27 @@ import { StackSpacingMotion } from './motion/stack-spacing-motion';
 import { NorrowDemos } from './norrow-demos';
 import { TeaserVideo } from './teaser-video';
 
+function SupportTable({ columns, rows }: { columns: string[]; rows: string[][] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table>
+        <thead>
+          <tr>{columns.map((name) => <th key={name} scope="col">{name}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index}>
+              {row.map((value, column) => (
+                <td key={column}>{value.split('`').map((part, i) => i % 2 ? <code key={i}>{part}</code> : part)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function getMDXComponents(components?: MDXComponents) {
   return {
     ...defaultMdxComponents,
@@ -67,6 +88,7 @@ export function getMDXComponents(components?: MDXComponents) {
     BenchmarkDemo,
     BenchmarkUpdatedBanner,
     Callout,
+    SupportTable,
     Card,
     Cards,
     CodeBlock,

@@ -162,7 +162,7 @@ impl<'a> VisitEnv<'a> {
                 page
             };
             let offset = lifted_parent_offset(entry.node, self.doc.root);
-            self.overlay(entry.node, offset, self.doc.backdrop_argb(entry.node, entry.is_modal));
+            self.overlay(entry.node, offset, 0);
         }
         self.flush_chrome();
     }

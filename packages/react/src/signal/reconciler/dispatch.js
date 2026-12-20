@@ -71,7 +71,7 @@ export function invokeCaptureOnEntry(entry, evType, ev) {
 }
 
 export function invokeOnEntry(entry, evType, ev, ctx) {
-  const { targetMeta, isCheckbox, isDialogDismiss, isPopoverDismiss, rawChangeVal, parsed, payload, extra } = ctx;
+  const { targetMeta, isCheckbox, isDialogDismiss, rawChangeVal, parsed, payload, extra } = ctx;
   let handled = false;
   if (evType === 'press' || evType === 'click') {
     if (entry.onPress) {
@@ -201,11 +201,6 @@ export function invokeOnEntry(entry, evType, ev, ctx) {
         entry.onClose(ev);
         handled = true;
       }
-    } else if (isPopoverDismiss) {
-      if (entry.onToggle) {
-        entry.onToggle(ev);
-        handled = true;
-      }
     } else {
       if (entry.onRequestClose) {
         entry.onRequestClose(ev);
@@ -320,10 +315,6 @@ export function createDispatcher({ state, domContext, getPriority, setPriority, 
       const isCompositionEvent =
         evType === 'compositionstart' || evType === 'compositionupdate' || evType === 'compositionend';
       const isDialogDismiss = evType === 'dismiss' && targetMeta?.kind === TAG_ID.Modal;
-      const isPopoverDismiss =
-        evType === 'dismiss' &&
-        !isDialogDismiss &&
-        Boolean(targetMeta?.popoverOpen || targetMeta?.attrs?.has('popover'));
 
       const metaDetails = applyEventTargetMeta({
         evType,
@@ -331,7 +322,6 @@ export function createDispatcher({ state, domContext, getPriority, setPriority, 
         isCheckbox,
         isInputJson,
         isDialogDismiss,
-        isPopoverDismiss,
         parsed,
         payload,
         extra,
@@ -347,7 +337,6 @@ export function createDispatcher({ state, domContext, getPriority, setPriority, 
         isInputJson,
         isCompositionEvent,
         isDialogDismiss,
-        isPopoverDismiss,
         parsed,
         payload,
         extra,
@@ -361,7 +350,6 @@ export function createDispatcher({ state, domContext, getPriority, setPriority, 
         targetMeta,
         isCheckbox,
         isDialogDismiss: isDialogDismiss && !directEntry?.onRequestClose,
-        isPopoverDismiss,
         rawChangeVal: metaDetails.rawChangeVal,
         parsed,
         payload,

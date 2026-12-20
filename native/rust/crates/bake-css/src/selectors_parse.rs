@@ -203,8 +203,7 @@ impl<'i> SelParser<'i> for BakeSelectorParser {
             "active" => BakeNonTSPseudoClass::State(ElementState::ACTIVE, "active"),
             "focus" => BakeNonTSPseudoClass::State(ElementState::FOCUS, "focus"),
             "focus-visible" => BakeNonTSPseudoClass::State(ElementState::FOCUS_VISIBLE, "focus-visible"),
-            "popover-open" => BakeNonTSPseudoClass::State(ElementState::POPOVER_OPEN, "popover-open"),
-            "modal" => BakeNonTSPseudoClass::State(ElementState::MODAL, "modal"),
+            "popover-open" | "modal" => BakeNonTSPseudoClass::Never(low),
             "focus-within" => BakeNonTSPseudoClass::State(ElementState::FOCUS_WITHIN, "focus-within"),
             _ if NEVER_PSEUDOS.contains(&low.as_str()) || low.starts_with("-webkit-") => {
                 BakeNonTSPseudoClass::Never(low)

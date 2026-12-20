@@ -68,18 +68,15 @@ test('invokeCaptureOnEntry and invokeOnEntry route capture, change dedup, dismis
   assert.equal(invokeCaptureOnEntry({ onKeyDownCapture: () => calls.push('kdCap') }, 'keydown', {}), true);
   assert.equal(invokeCaptureOnEntry({}, 'keydown', {}), false);
 
-  // Dialog dismiss -> onClose; popover dismiss -> onToggle; modal dismiss -> onRequestClose + onClose
+  // Dialog dismiss -> onClose; modal dismiss -> onRequestClose + onClose
   const dlgEntry = { onClose: () => calls.push('dlgClose'), onRequestClose: () => calls.push('wrong') };
-  invokeOnEntry(dlgEntry, 'dismiss', {}, { isDialogDismiss: true, isPopoverDismiss: false });
-
-  const popEntry = { onToggle: () => calls.push('popToggle') };
-  invokeOnEntry(popEntry, 'dismiss', {}, { isDialogDismiss: false, isPopoverDismiss: true });
+  invokeOnEntry(dlgEntry, 'dismiss', {}, { isDialogDismiss: true });
 
   const modalEntry = {
     onRequestClose: () => calls.push('modalReqClose'),
     onClose: () => calls.push('modalClose'),
   };
-  invokeOnEntry(modalEntry, 'dismiss', {}, { isDialogDismiss: false, isPopoverDismiss: false });
+  invokeOnEntry(modalEntry, 'dismiss', {}, { isDialogDismiss: false });
 
   // load falls back to onCustomEvent with ev.detail populated
   const loadEv: any = {};
@@ -88,7 +85,7 @@ test('invokeCaptureOnEntry and invokeOnEntry route capture, change dedup, dismis
     extra: null,
   });
 
-  assert.deepEqual(calls, ['kdCap', 'dlgClose', 'popToggle', 'modalReqClose', 'modalClose', 'custom:1']);
+  assert.deepEqual(calls, ['kdCap', 'dlgClose', 'modalReqClose', 'modalClose', 'custom:1']);
 });
 
 test('createDispatcher runs capture -> target -> bubble, pointer capture routing, global resize, and return bitmask', () => {

@@ -156,7 +156,6 @@ describe('fail-closed SSOT (native-support.json) vs live runtime contract sync',
     const eventRuleByApi: Record<string, string> = {
       document: 'global-document-event',
       visualViewport: 'visual-viewport-event',
-      CloseWatcher: 'close-watcher-event',
       AbortSignal: 'abort-signal-event',
       WebSocket: 'websocket-event',
       FileReader: 'file-reader-event',

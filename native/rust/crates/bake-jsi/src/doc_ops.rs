@@ -511,17 +511,14 @@ pub unsafe extern "C" fn bake_jsi_core_overlay(
     handle: JsiDocHandle,
     node: *mut Node,
     action: u8,
-    light_dismiss: u8,
-    source: *mut Node,
 ) {
     let Some(doc) = core_owner(handle.ctx, node) else {
         return;
     };
-    if !doc.is_connected(node) || (!source.is_null() && !doc.is_connected(source)) {
+    if !doc.is_connected(node) {
         return;
     }
     match action {
-        0 => doc.show_popover_from(node, light_dismiss != 0, source),
         1 => doc.show_modal(node),
         2 => ((*handle.ops).hide_overlay)(handle.ctx, node),
         _ => {}

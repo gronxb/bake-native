@@ -168,7 +168,7 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
   test('enforces closed allow-list on document.documentElement / document.body (__bakePageHtml / __bakePageBody)', () => {
     const ok = parseAst(`
       globalThis.__bakePageHtml.classList.add('dark');
-      globalThis.__bakePageBody.style.overflow = 'hidden';
+      globalThis.__bakePageBody.style.backgroundColor = 'red';
       globalThis.__bakePageBody.setAttribute('data-open', '1');
       globalThis.__bakePageHtml.id = 'root';
     `);
@@ -208,8 +208,6 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       const n = f.name + f.webkitRelativePath;
       getComputedStyle(el).opacity;
       getComputedStyle(el, null).opacity;
-      const cw = new CloseWatcher();
-      cw.addEventListener('cancel', () => {});
       const ws = new WebSocket('wss://example.com');
       ws.addEventListener('message', () => {});
       const ac = new AbortController();

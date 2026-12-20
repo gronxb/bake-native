@@ -1,5 +1,5 @@
 // Closed-by-default `addEventListener` / `removeEventListener` event type checking on tracked
-// `CloseWatcher`, `WebSocket`, `FileReader`, `Worker`, and `AbortSignal` instances.
+// `WebSocket`, `FileReader`, `Worker`, and `AbortSignal` instances.
 import { issue } from '@bake-native/core/host';
 import { lit } from './ast-utils.ts';
 import { unwrap } from './binding-utils.ts';
@@ -14,7 +14,7 @@ export function apiEventListenerIssues(
   scopes: WeakMap<any, Set<string> | undefined>,
 ): any[] {
   const eventsByApi: Record<string, string[]> = SUPPORT.globals.eventsByApi ?? {};
-  const ctorNames = ['CloseWatcher', 'WebSocket', 'FileReader', 'Worker', 'AbortController', 'AbortSignal'] as const;
+  const ctorNames = ['WebSocket', 'FileReader', 'Worker', 'AbortController', 'AbortSignal'] as const;
   const freeSets = new Map<string, Set<any>>();
   let anyCtor = false;
   for (const name of ctorNames) {
@@ -45,7 +45,7 @@ export function apiEventListenerIssues(
     const u = unwrap(expr);
     if (!u) return null;
     if (u.type === 'NewExpression') {
-      for (const name of ['CloseWatcher', 'WebSocket', 'FileReader', 'Worker', 'AbortController']) {
+      for (const name of ['WebSocket', 'FileReader', 'Worker', 'AbortController']) {
         if (isFree(u.callee, name)) return name;
       }
     }

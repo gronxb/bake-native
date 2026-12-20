@@ -2,7 +2,7 @@
   "name": "@bake-native/test-close-watcher",
   "private": true,
   "type": "module",
-  "description": "A React screen with an in-app panel that a CloseWatcher closes: Android's back, Escape and Windows' Browser Back are close requests, and with no watcher back stays the host's. tests/e2e/platform/close-watcher drives it on every host with a close request.",
+  "description": "A BackHandler subscription closes the panel or keeps it open while changes are pending.",
   "dependencies": {
     "@bake-native/react": "*",
     "react": "*",

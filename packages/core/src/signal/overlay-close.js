@@ -4,18 +4,12 @@ import { observeBack, requestBack } from '../back-handler.js';
 // Back even with no visible layer. A declined request must keep that subscription.
 export function bindOverlayClose(events) {
   const { closeStack, removeCloseEntry, dispatchFromNative } = events.api;
-  const fallback = { kind: 'watcher', onRequestClose: requestBack };
-  let listening = false;
-  function enable() {
-    if (listening && !closeStack.includes(fallback)) {
+  const fallback = { kind: 'back', onRequestClose: requestBack };
+  const dispose = observeBack((enabled) => {
+    if (enabled) {
       closeStack.unshift(fallback);
       events.syncCloseTargets();
-    }
-  }
-  const dispose = observeBack((enabled) => {
-    listening = enabled;
-    if (enabled) enable();
-    else removeCloseEntry(fallback);
+    } else removeCloseEntry(fallback);
   });
   let show = 0;
   function modal(rec, open, props = rec.props) {
@@ -36,12 +30,5 @@ export function bindOverlayClose(events) {
     closeStack.splice(before < 0 ? closeStack.length : before, 0, entry);
     events.syncCloseTargets();
   }
-  function dispatch(root, element, close, key, type, payload, extra, media) {
-    try {
-      return dispatchFromNative(root, element, close, key, type, payload, extra, media);
-    } finally {
-      if (listening && (type === 'closerequest' || (type === 'dismiss' && key === 0))) enable();
-    }
-  }
-  return { modal, dispose, dispatch };
+  return { modal, dispose, dispatch: dispatchFromNative };
 }

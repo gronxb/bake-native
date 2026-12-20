@@ -33,12 +33,7 @@ pub(super) enum ClickRoute {
     DismissSheet(*mut Node),
     /// A bar button or tab of a painted header or tab bar.
     Chrome(ChromeInvoke),
-    /// A node of the page (null: none), after closing the light-dismiss popover the click is
-    /// outside of, if there is one.
-    Node {
-        hit: *mut Node,
-        light_dismiss: Option<*mut Node>,
-    },
+    Node { hit: *mut Node },
 }
 
 /// Map CSS cursor byte (`computed.inherited.cursor`) on a non-disabled node to `CursorStyle`.

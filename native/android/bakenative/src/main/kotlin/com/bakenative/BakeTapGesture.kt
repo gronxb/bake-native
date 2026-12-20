@@ -3,11 +3,7 @@ package com.bakenative
 import kotlin.math.abs
 
 /**
- * Whether a touch on a scrim is still a tap. On the web a touch is a `click` only when it is a
- * tap: a finger that travels past the touch slop is a drag (a scroll attempt, a swipe) and its
- * release clicks nothing, so a drag on a popover's `::backdrop` does not light-dismiss it. The
- * scrim views (`BakeOverlayScrimView`, `BakeDecorOuterScrimView`) close their popover on a
- * release only when this calls the touch a tap.
+ * A drag outside the page should not activate the fixed scrim when the finger lifts.
  */
 internal class BakeTapGesture(private val slopPx: Float) {
     private var downX = 0f

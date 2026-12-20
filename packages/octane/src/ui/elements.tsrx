@@ -1,5 +1,6 @@
+import { Modal } from '../components.tsrx';
 import { Box, BlockText, Label, Action } from './bindings.tsrx';
-import { createContext, useContext, useLayoutEffect, useRef } from 'octane';
+import { createContext, useContext } from 'octane';
 import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
 import '@bake-native/core/ui.css';
 
@@ -310,19 +311,14 @@ export function TextInput(props) @{
   }
 }
 
-// Native hosts present an open dialog in a separate sheet window. On the web
-// showModal makes the background inert and returns focus to the trigger on close.
 export function BottomSheet(props) @{
-  @if (import.meta.env.BAKE_TARGET === 'web') {
-    const ref = useRef(null);
-    useLayoutEffect(() => {
-      if (props.isPresented) ref.current.showModal();
-      else ref.current.close();
-    }, [props.isPresented]);
-    <dialog ref={ref} aria-label={props.accessibilityLabel} closedby="any"
-      onCancel={(event) => { event.preventDefault(); props.onIsPresentedChange(false); }}>
-      {props.children}
-    </dialog>
+  @if (WEB) {
+    const dismiss = () => props.onIsPresentedChange(false);
+    <Modal visible={props.isPresented}
+      backdropColor="rgba(0, 0, 0, 0.1)" onRequestClose={dismiss} onPressOutside={dismiss}
+      style={{ justifyContent: 'flex-end' }}>
+      <div role="dialog" aria-label={props.accessibilityLabel} style={{ backgroundColor: 'Canvas' }}>{props.children}</div>
+    </Modal>
   } @else if (props.isPresented) {
     <bake-modal role="dialog" open={true} aria-modal="true" aria-label={props.accessibilityLabel} onClose={() => props.onIsPresentedChange(false)}>
       {props.children}

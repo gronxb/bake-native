@@ -390,7 +390,7 @@ pub(crate) unsafe fn sticky_offset_for_node(node: *const Node) -> (f32, f32) {
     sc.offset_for_scroll(vp.x, vp.y, vp.w, vp.h)
 }
 
-const TOP_LAYER_STATES: ElementState = ElementState::POPOVER_OPEN.union(ElementState::MODAL);
+const TOP_LAYER_STATES: ElementState = ElementState::MODAL;
 
 /// Absolute origin of `node`'s parent in root coordinates.
 pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
@@ -405,7 +405,7 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
         let (lx, ly) = crate::node::list_slot_offset(cur);
         let sx = if viewport_fixed { 0.0 } else { (*cur).scroll_x };
         let sy = if viewport_fixed { 0.0 } else { (*cur).scroll_y };
-        // The stored frame is relative to the DOM parent, but a top-layer popover or modal
+        // The stored frame is relative to the DOM parent, but a top-layer layer
         // does not inherit transforms or scroll offsets from that parent.
         if in_top_layer {
             x += f.x;
@@ -443,7 +443,7 @@ fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
 
 /// Composes `node`'s local border-box coordinates `[0, w] x [0, h]` into root logical coordinates,
 /// including ancestor and self 2D affine transforms (`rotate()`, `scale()`, `skew()`, `translate()`),
-/// scroll offsets, sticky offsets, virtualized list slot offsets, top-layer popovers, and fixed positioning.
+/// scroll offsets, sticky offsets, virtualized list slot offsets, overlays, and fixed positioning.
 unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
     let f = (*node).applied.frame.unwrap_or_default();
     let (sdx, sdy) = sticky_offset_for_node(node);

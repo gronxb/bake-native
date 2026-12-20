@@ -31,7 +31,7 @@ import {
   flattenStyle,
   parseColor,
 } from './style-keys.js';
-import { installCloseWatcher } from '../close-watcher.js';
+import { BackHandler } from '../platform.js';
 import {
   BAKED_MAGIC,
   BAKED_VERSION,
@@ -722,7 +722,7 @@ test('a renderer batch absorbs pending direct writes and measures layout after t
   const measuredAt: number[] = [];
   bn.rect = () => ({ x: 0, y: 0, width: 10, height: 10 });
   try {
-    session.setRootOverflow('hidden');
+    session.scheduleDirectCommit();
     session.applyBatch(
       {
         commands: [
@@ -755,8 +755,8 @@ test('a failed batch releases the scheduler for subsequent direct writes', async
     };
     assert.throws(() => session.applyBatch({ commands: [] }, {}, assert.fail), /commit failed/);
     bn.commit = commit;
-    session.setRootOverflow('hidden');
-    session.setRootOverflow('auto');
+    session.scheduleDirectCommit();
+    session.scheduleDirectCommit();
     assert.equal(bn._stats.commits, 0);
     await Promise.resolve();
     assert.equal(bn._stats.commits, 1);
@@ -851,7 +851,7 @@ test('retiring a host during onLayout stops the current measurement pass', async
   assert.equal(measurements, 1);
 });
 
-test('signal-driver chains __bnOnViewportChange for onLayout and handles native toggle scrim dismiss', () => {
+test('signal-driver chains __bnOnViewportChange for onLayout', () => {
   const prevHook = globalThis.__bnOnViewportChange;
   let prevCalls = 0;
   globalThis.__bnOnViewportChange = () => {
@@ -871,18 +871,9 @@ test('signal-driver chains __bnOnViewportChange for onLayout and handles native 
     };
 
     const layoutEvents = [];
-    const toggleEvents = [];
     const root = {
       dispatchEvent(lid, ev) {
         if (lid === 101) layoutEvents.push({ x: ev.x, y: ev.y, width: ev.width, height: ev.height });
-        if (lid === 202) {
-          toggleEvents.push({
-            newState: ev.newState,
-            oldState: ev.oldState,
-            target: ev.target,
-            currentTarget: ev.currentTarget,
-          });
-        }
       },
     };
 
@@ -892,9 +883,6 @@ test('signal-driver chains __bnOnViewportChange for onLayout and handles native 
           { op: 'create', id: 1, type: 'View', props: {} },
           { op: 'insert', id: 1, parent: null },
           { op: 'event', id: 1, type: 'layout', listener: { id: 101 } },
-          { op: 'create', id: 2, type: 'View', props: { popover: 'auto' } },
-          { op: 'insert', id: 2, parent: null },
-          { op: 'event', id: 2, type: 'toggle', listener: { id: 202 } },
         ],
       },
       root,
@@ -909,42 +897,6 @@ test('signal-driver chains __bnOnViewportChange for onLayout and handles native 
     globalThis.__bnOnViewportChange(390, 844);
     assert.equal(prevCalls, 1, 'previous __bnOnViewportChange must be preserved');
     assert.deepEqual(layoutEvents, [{ x: 0, y: 56, width: 390, height: 788 }]);
-
-    // Open popover, then native scrim dismiss dispatches toggle with JSON payload
-    session.showPopover(2, true);
-    const popRec = session.nodes.get(2);
-    assert.equal(popRec.popoverOpen, true);
-    toggleEvents.length = 0;
-
-    const popKey = session.keyForId(2);
-    session.dispatchFromNative(
-      root,
-      elementFn,
-      null,
-      popKey,
-      'toggle',
-      0,
-      JSON.stringify({ newState: 'closed', oldState: 'open' }),
-    );
-    assert.equal(popRec.popoverOpen, false);
-    assert.equal(toggleEvents.length, 1);
-    assert.equal(toggleEvents[0].newState, 'closed');
-    assert.equal(toggleEvents[0].oldState, 'open');
-    assert.equal(toggleEvents[0].target, elementFn(2));
-    assert.equal(toggleEvents[0].currentTarget, elementFn(2));
-
-    // Also verify string "closed" payload
-    session.showPopover(2, true);
-    assert.equal(popRec.popoverOpen, true);
-    toggleEvents.length = 0;
-
-    session.dispatchFromNative(root, elementFn, null, popKey, 'toggle', 0, 'closed');
-    assert.equal(popRec.popoverOpen, false);
-    assert.equal(toggleEvents.length, 1);
-    assert.equal(toggleEvents[0].newState, 'closed');
-    assert.equal(toggleEvents[0].oldState, 'open');
-    assert.equal(toggleEvents[0].target, elementFn(2));
-    assert.equal(toggleEvents[0].currentTarget, elementFn(2));
   } finally {
     globalThis.__bnOnViewportChange = prevHook;
   }
@@ -981,7 +933,7 @@ test('dialog autofocus follows the last input method across reopens', async () =
   }
 });
 
-test('signal-driver defers onLayout, aria-modal focus, and popover toggle to microtask without re-entrancy', async () => {
+test('signal-driver defers onLayout and aria-modal focus to microtask without re-entrancy', async () => {
   let nextKey = 1;
   const rootHandle = { __root: true, key: nextKey++ };
   const focused = [];
@@ -998,7 +950,6 @@ test('signal-driver defers onLayout, aria-modal focus, and popover toggle to mic
     handlers: () => {},
     commit: () => {},
     focus: (h) => focused.push(h.key),
-    showPopover: () => {},
     hideOverlay: () => {},
     rect: () => ({ x: 0, y: 0, width: 390, height: 740 }),
   };
@@ -1031,9 +982,6 @@ test('signal-driver defers onLayout, aria-modal focus, and popover toggle to mic
         { op: 'create', id: 3, type: 'View', props: { role: 'button' } },
         { op: 'insert', id: 3, parent: 2 },
         { op: 'event', id: 3, type: 'focus', listener: { id: 102 } },
-        { op: 'create', id: 4, type: 'View', props: { popover: 'auto' } },
-        { op: 'insert', id: 4, parent: 1 },
-        { op: 'event', id: 4, type: 'toggle', listener: { id: 103 } },
       ],
     },
     root,
@@ -1050,49 +998,6 @@ test('signal-driver defers onLayout, aria-modal focus, and popover toggle to mic
   assert.equal(events.filter((e) => e.lid === 101).length, 1);
   assert.equal(events.filter((e) => e.lid === 102).length, 1);
   assert.equal(focused.length, 1);
-
-  // togglePopover must NOT fire toggle synchronously (avoids re-entering useEffect flush)
-  events.length = 0;
-  session.togglePopover(4, true, true);
-  assert.equal(events.length, 0);
-  await Promise.resolve();
-  assert.equal(events.filter((e) => e.lid === 103 && e.ev.newState === 'open').length, 1);
-});
-
-test('a popover shown from a source hands the host that source, which light dismiss spares', () => {
-  const shows = [];
-  const bn = { ...createMockHost(), showPopover: (h, ld, source) => shows.push([h._key, ld, source?._key ?? null]) };
-  const session = createSignalSession(bn);
-  const root = { dispatchEvent() {} };
-  session.applyBatch(
-    {
-      commands: [
-        { op: 'create', id: 1, type: 'View', props: {} },
-        { op: 'insert', id: 1, parent: null },
-        { op: 'create', id: 2, type: 'View', props: { role: 'button' } },
-        { op: 'insert', id: 2, parent: 1 },
-        { op: 'create', id: 3, type: 'View', props: { popover: 'auto' } },
-        { op: 'insert', id: 3, parent: 1 },
-      ],
-    },
-    root,
-    (id) => ({ id }),
-  );
-  const [trigger, menu] = [session.getHandle(2)._key, session.getHandle(3)._key];
-  session.showPopover(3, true, 2);
-  session.hideOverlay(3);
-  session.togglePopover(3, true, true, 2);
-  session.hideOverlay(3);
-  // No source, or one that is not a node of the page: none.
-  session.showPopover(3, true);
-  session.hideOverlay(3);
-  session.togglePopover(3, true, true, 99);
-  assert.deepEqual(shows, [
-    [menu, true, trigger],
-    [menu, true, trigger],
-    [menu, true, null],
-    [menu, true, null],
-  ]);
 });
 
 test('a list requests only bind events until an unbind listener is installed', () => {
@@ -1879,188 +1784,6 @@ test('style-keys encodes inline justifySelf keywords matching bake-core codes', 
   assert.deepEqual(fromCssString.get(STYLE_KEY.justifySelf), { value: 3, unit: UNIT_POINT });
 });
 
-test('signal-driver separates an open sheet sheet from showModal(), supports returnValue, requestClose, and cancel preventDefault', () => {
-  const bn = createMockHost();
-  const session = createSignalSession(bn);
-  const log = [];
-  let preventNextCancel = false;
-  const elements = new Map();
-  const elementFn = (id) => {
-    if (!elements.has(id)) elements.set(id, { id });
-    return elements.get(id);
-  };
-  const root = {
-    dispatchEvent(lid, ev) {
-      log.push({ lid, type: ev.type, cancelable: ev.cancelable });
-      if (lid === 101 && preventNextCancel) ev.preventDefault();
-    },
-  };
-
-  session.applyBatch(
-    {
-      commands: [
-        { op: 'create', id: 1, type: 'View', props: { role: 'button' } },
-        { op: 'insert', id: 1, parent: null },
-        { op: 'create', id: 2, type: 'Modal', props: { role: 'dialog', open: true } },
-        { op: 'insert', id: 2, parent: null },
-        { op: 'event', id: 2, type: 'close', listener: { id: 102 } },
-        { op: 'event', id: 2, type: 'cancel', listener: { id: 101 } },
-        { op: 'event', id: 2, type: 'toggle', listener: { id: 103 } },
-        { op: 'create', id: 3, type: 'Modal', props: { role: 'dialog' } },
-        { op: 'insert', id: 3, parent: null },
-        { op: 'create', id: 4, type: 'View', props: { role: 'button' } },
-        { op: 'insert', id: 4, parent: 3 },
-        { op: 'event', id: 3, type: 'cancel', listener: { id: 101 } },
-        { op: 'event', id: 3, type: 'close', listener: { id: 102 } },
-      ],
-    },
-    root,
-    elementFn,
-  );
-
-  // an open sheet MUST NOT call bn.showModal, only set the "open" attribute
-  const sheetHandle = session.getHandle(2);
-  assert.equal(bn._stats.showModalCalls, 0);
-  assert.equal(sheetHandle.modalOpen, false);
-  assert.equal(sheetHandle.attrs.get('open'), '');
-  assert.equal(session.isDialogOpen(2), true);
-
-  // Native dismiss on an open sheet sheet fires ONLY 'close' (not 'cancel' or 'toggle')
-  log.length = 0;
-  const dismissFlags = session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'dismiss', 0, '');
-  assert.equal(dismissFlags, 1);
-  assert.deepEqual(log, [{ lid: 102, type: 'close', cancelable: false }]);
-  assert.equal(sheetHandle.attrs.has('open'), false);
-  assert.equal(session.isDialogOpen(2), false);
-
-  // Focus trigger button, then open modal dialog via showDialogModal
-  session.focus(1);
-  assert.equal(session.activeElementId, 1);
-
-  const modalHandle = session.getHandle(3);
-  session.showDialogModal(3);
-  assert.equal(bn._stats.showModalCalls, 1);
-  assert.equal(modalHandle.modalOpen, true);
-  assert.equal(modalHandle.attrs.get('open'), '');
-  assert.equal(session.isDialogOpen(3), true);
-  assert.equal(session.activeElementId, 4, 'focus moves to first focusable descendant');
-
-  // Re-rendering modal dialog without `open` prop preserves native `open` attr while modal is open
-  session.applyBatch(
-    {
-      commands: [{ op: 'update', id: 3, props: { 'data-state': 'active' } }],
-    },
-    root,
-    elementFn,
-  );
-  assert.equal(modalHandle.attrs.get('open'), '');
-
-  // requestCloseDialog when onCancel calls preventDefault() keeps dialog open
-  log.length = 0;
-  preventNextCancel = true;
-  assert.equal(session.requestCloseDialog(3, 'ignored'), false);
-  assert.deepEqual(log, [{ lid: 101, type: 'cancel', cancelable: true }]);
-  assert.equal(session.isDialogOpen(3), true);
-  assert.equal(session.getDialogReturnValue(3), '');
-
-  // requestCloseDialog when NOT prevented closes dialog, records returnValue, restores focus, fires cancel -> close
-  log.length = 0;
-  preventNextCancel = false;
-  assert.equal(session.requestCloseDialog(3, 'confirmed'), true);
-  assert.deepEqual(log, [
-    { lid: 101, type: 'cancel', cancelable: true },
-    { lid: 102, type: 'close', cancelable: false },
-  ]);
-  assert.equal(session.isDialogOpen(3), false);
-  assert.equal(session.getDialogReturnValue(3), 'confirmed');
-  assert.equal(modalHandle.modalOpen, false);
-  assert.equal(modalHandle.attrs.has('open'), false);
-  assert.equal(session.activeElementId, 1, 'focus restored to previous active element');
-
-  // setDialogReturnValue + closeDialog direct path
-  session.setDialogReturnValue(3, 'preset');
-  assert.equal(session.getDialogReturnValue(3), 'preset');
-  session.showDialogModal(3);
-  log.length = 0;
-  session.closeDialog(3, 'ok');
-  assert.equal(session.getDialogReturnValue(3), 'ok');
-  assert.deepEqual(log, [{ lid: 102, type: 'close', cancelable: false }]);
-});
-
-test('signal-driver unified LIFO closeStack interleaves CloseWatcher, a modal dialog, and popover', () => {
-  const bn = createMockHost();
-  const session = createSignalSession(bn);
-  const g = {};
-  const closeRequestFallback = installCloseWatcher(g, null, session);
-  const events = [];
-  let blockModalCancel = false;
-  const elementFn = (id) => ({ id });
-  const root = {
-    dispatchEvent(lid, ev) {
-      events.push(`${lid}:${ev.type}`);
-      if (lid === 201 && blockModalCancel) ev.preventDefault();
-    },
-  };
-
-  session.applyBatch(
-    {
-      commands: [
-        { op: 'create', id: 1, type: 'Modal', props: { role: 'dialog' } },
-        { op: 'insert', id: 1, parent: null },
-        { op: 'event', id: 1, type: 'cancel', listener: { id: 201 } },
-        { op: 'event', id: 1, type: 'close', listener: { id: 202 } },
-        { op: 'create', id: 2, type: 'View', props: { popover: 'auto' } },
-        { op: 'insert', id: 2, parent: null },
-        { op: 'event', id: 2, type: 'toggle', listener: { id: 203 } },
-      ],
-    },
-    root,
-    elementFn,
-  );
-
-  // Stack order: watcher1 -> modal dialog -> watcher2 -> popover
-  const w1 = new g.CloseWatcher();
-  w1.onclose = () => events.push('w1:close');
-
-  session.showDialogModal(1);
-
-  const w2 = new g.CloseWatcher();
-  w2.onclose = () => events.push('w2:close');
-
-  session.showPopover(2, true);
-
-  // 1. Popover on top closes first
-  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
-  assert.deepEqual(events, ['203:toggle']);
-
-  // 2. watcher2 closes next
-  events.length = 0;
-  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
-  assert.deepEqual(events, ['w2:close']);
-
-  // 3. modal dialog with preventDefault() STILL consumes closerequest (returns 1) and stays open
-  events.length = 0;
-  blockModalCancel = true;
-  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
-  assert.deepEqual(events, ['201:cancel']);
-  assert.equal(session.isDialogOpen(1), true);
-
-  // 4. modal dialog without preventDefault() closes and pops off stack
-  events.length = 0;
-  blockModalCancel = false;
-  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
-  assert.deepEqual(events, ['201:cancel', '202:close']);
-  assert.equal(session.isDialogOpen(1), false);
-
-  // 5. watcher1 closes last
-  events.length = 0;
-  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
-  assert.deepEqual(events, ['w1:close']);
-
-  // 6. Empty stack returns 0 (not handled)
-  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 0);
-});
-
 test('moving focus from JS tells the focus listener even when the host sends no focus event', () => {
   // macOS / Windows (GPUI) focus a field without echoing a focus event: KeyboardController's
   // next field is found from the field the listener last heard of.
@@ -2092,13 +1815,11 @@ test('an open <bake-modal> (React Native Modal) takes close requests until it is
   // newest close entry first; the modal stays open until the app hides it, as in React Native.
   const bn = createMockHost();
   const session = createSignalSession(bn);
-  const g = {};
-  const closeRequestFallback = installCloseWatcher(g, null, session);
   const events = [];
   const elementFn = (id) => ({ id });
   const root = { dispatchEvent: (lid, ev) => events.push(`${lid}:${ev.type}`) };
   const closeRequest = () =>
-    session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, '');
+    session.dispatchFromNative(root, elementFn, null, 0, 'closerequest', 0, '');
 
   session.applyBatch(
     {
@@ -2111,13 +1832,6 @@ test('an open <bake-modal> (React Native Modal) takes close requests until it is
     root,
     elementFn,
   );
-  const watcher = new g.CloseWatcher();
-  watcher.onclose = () => events.push('watcher:close');
-
-  // The newer watcher first, then the modal, which keeps taking requests while it is open.
-  assert.equal(closeRequest(), 1);
-  assert.deepEqual(events, ['watcher:close']);
-  events.length = 0;
   assert.equal(closeRequest(), 1);
   assert.equal(closeRequest(), 1);
   assert.deepEqual(events, ['301:requestclose', '301:requestclose']);
@@ -2158,7 +1872,7 @@ test('an open Octane <bake-modal> gets the close request as close', () => {
   assert.deepEqual(events, ['302:close']);
 });
 
-test('Android predictive back: BakeCloseRequest.setHasTargets tracks CloseWatcher, auto popover, and <bake-modal> without blocking manual popovers', () => {
+test('Android predictive back tracks BackHandler and visible Modal subscriptions', () => {
   const calls = [];
   const bn = createMockHost({ platform: 'android' });
   bn.invokeModule = (mod, method, args) => {
@@ -2166,18 +1880,12 @@ test('Android predictive back: BakeCloseRequest.setHasTargets tracks CloseWatche
     return null;
   };
   const session = createSignalSession(bn);
-  const g = {};
-  const closeRequestFallback = installCloseWatcher(g, null, session);
   const elementFn = (id) => ({ id });
   const root = { dispatchEvent() {} };
 
   session.applyBatch(
     {
       commands: [
-        { op: 'create', id: 1, type: 'View', props: { popover: 'auto' } },
-        { op: 'insert', id: 1, parent: null },
-        { op: 'create', id: 2, type: 'View', props: { popover: 'manual' } },
-        { op: 'insert', id: 2, parent: null },
         { op: 'create', id: 3, type: 'bake-modal', props: { visible: false, open: false } },
         { op: 'insert', id: 3, parent: null },
       ],
@@ -2187,32 +1895,10 @@ test('Android predictive back: BakeCloseRequest.setHasTargets tracks CloseWatche
   );
   assert.deepEqual(calls, [], 'idle screen registers no back callback');
 
-  // Manual popover never enables back interception.
-  session.showPopover(2, false);
-  assert.deepEqual(calls, []);
-  session.hideOverlay(2);
-  assert.deepEqual(calls, []);
-
-  // CloseWatcher enables on open, stays enabled while cancel prevents default, and disables on close.
-  const w = new g.CloseWatcher();
-  let keep = true;
-  w.oncancel = (e) => {
-    if (keep) e.preventDefault();
-  };
-  assert.deepEqual(calls, [['BakeCloseRequest', 'setHasTargets', true]]);
-
-  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
-  assert.deepEqual(calls, [['BakeCloseRequest', 'setHasTargets', true]], 'kept watcher stays registered');
-
-  // Auto popover stacked on top does not redundantly re-register, and closing it leaves watcher registered.
-  session.showPopover(1, true);
+  const sub = BackHandler.addEventListener('hardwareBackPress', () => false);
+  assert.equal(session.dispatchFromNative(root, elementFn, null, 0, 'closerequest', 0, ''), 0);
   assert.equal(calls.length, 1);
-  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
-  assert.equal(calls.length, 1, 'watcher is still on stack');
-
-  // Closing the last watcher immediately unregisters back interception.
-  keep = false;
-  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
+  sub.remove();
   assert.deepEqual(calls, [
     ['BakeCloseRequest', 'setHasTargets', true],
     ['BakeCloseRequest', 'setHasTargets', false],
@@ -2230,9 +1916,10 @@ test('Android predictive back: BakeCloseRequest.setHasTargets tracks CloseWatche
 
   // dispose() clears any active target.
   calls.length = 0;
-  new g.CloseWatcher();
+  const active = BackHandler.addEventListener('hardwareBackPress', () => true);
   assert.deepEqual(calls, [['BakeCloseRequest', 'setHasTargets', true]]);
   session.dispose();
+  active.remove();
   assert.deepEqual(calls, [
     ['BakeCloseRequest', 'setHasTargets', true],
     ['BakeCloseRequest', 'setHasTargets', false],
@@ -2247,29 +1934,24 @@ test('BakeCloseRequest.setHasTargets is skipped off Android and tolerates older 
     return null;
   };
   const iosSession = createSignalSession(iosBn);
-  const iosG = {};
-  installCloseWatcher(iosG, null, iosSession);
-  const wIos = new iosG.CloseWatcher();
-  wIos.destroy();
+  BackHandler.addEventListener('hardwareBackPress', () => true).remove();
+  iosSession.dispose();
   assert.deepEqual(iosCalls, []);
 
-  // Older Android host that throws on unknown module must not break CloseWatcher.
+  // Older Android host that throws on unknown module must not break BackHandler.
   const oldBn = createMockHost({ platform: 'android' });
   oldBn.invokeModule = () => {
     throw new Error('unknown Android module call: BakeCloseRequest.setHasTargets');
   };
   const oldSession = createSignalSession(oldBn);
-  const oldG = {};
-  const fallback = installCloseWatcher(oldG, null, oldSession);
-  const wOld = new oldG.CloseWatcher();
   let closed = false;
-  wOld.onclose = () => {
-    closed = true;
-  };
+  const sub = BackHandler.addEventListener('hardwareBackPress', () => (closed = true));
   assert.equal(
-    oldSession.dispatchFromNative({ dispatchEvent() {} }, (id) => ({ id }), fallback, 0, 'closerequest', 0, ''),
+    oldSession.dispatchFromNative({ dispatchEvent() {} }, (id) => ({ id }), null, 0, 'closerequest', 0, ''),
     1,
   );
+  sub.remove();
+  oldSession.dispose();
   assert.equal(closed, true);
 });
 

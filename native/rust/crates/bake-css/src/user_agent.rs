@@ -29,8 +29,4 @@ input:is([type="image"], [type="file"]) { padding: initial; background-color: in
 [dir]:dir(ltr) { direction: ltr }
 [dir]:dir(rtl) { direction: rtl }
 [dir] { unicode-bidi: isolate }
-[popover] { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 0.25em;
-  overflow: auto; color: canvastext; background-color: canvas }
-[popover]:not(:popover-open) { display: none }
-::backdrop { position: fixed; inset: 0 }
 "#;

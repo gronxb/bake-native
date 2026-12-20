@@ -97,10 +97,8 @@ internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
         val hasModal = h != 0L && jniHasModal(h)
         val topModal = if (hasModal) jniTopModalView(h) else null
         val backdropArgb = if (h != 0L) jniOverlayBackdropArgb(h) else 0
-        lastOverlayBackdropArgb = backdropArgb
         if (hasModal && topModal != null) {
             dismissSheetDialog(notifyJs = false)
-            scrimView.update(0, null)
             removeDecorOuterScrim()
             presentOrUpdateModalDialog(topModal, backdropArgb)
             return
@@ -110,7 +108,6 @@ internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
         }
         val openSheet = if (h != 0L) jniOpenSheetView(h) else null
         if (openSheet != null) {
-            scrimView.update(0, null)
             removeDecorOuterScrim()
             presentOrUpdateSheetDialog(openSheet)
             return
@@ -118,13 +115,7 @@ internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
         if (sheetState.dialog != null || sheetState.hoistedView != null) {
             dismissSheetDialog(notifyJs = false)
         }
-        val topOverlay = if (h != 0L && ((backdropArgb ushr 24) and 0xFF) != 0) {
-            jniTopOverlayView(h)
-        } else {
-            null
-        }
-        scrimView.update(backdropArgb, topOverlay)
-        syncDecorOuterScrim(backdropArgb)
+        syncDecorOuterScrim()
     } finally {
         modalState.syncing = false
     }

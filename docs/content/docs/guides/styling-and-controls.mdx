@@ -137,19 +137,46 @@ Use BakeNative's root primitive controls (`Switch`, `ActivityIndicator`, `TextIn
 
 ### Back button and close requests [#back-and-close-requests]
 
-Route Android Back, desktop Escape/Cmd+`.`, and iOS hardware/VoiceOver Escape through `CloseWatcher`:
+Replace `<dialog>` and `showModal()` with a controlled [Modal](/docs/reference/api-modal). Use the same props in React and Octane.
+
+```tsx
+<Modal
+  visible={open}
+  backdropColor="rgba(0, 0, 0, 0.4)"
+  onPressOutside={() => setOpen(false)}
+  onRequestClose={() => setOpen(false)}
+>
+  <Pressable onPress={() => setOpen(false)} style={{ backgroundColor: 'white', padding: 24 }}>
+    <Text>Close</Text>
+  </Pressable>
+</Modal>
+```
+
+`backdropColor` replaces `::backdrop`. Remove writes to `document.body.style.overflow`. A visible modal locks background scrolling.
+
+For a floating panel that lets presses through, replace `popover` and `popovertarget` with state and `Overlay`.
+
+```tsx
+<Pressable onPress={() => setOpen(!open)}><Text>Toggle tip</Text></Pressable>
+<Overlay visible={open} onRequestClose={() => setOpen(false)}>
+  <Text>Changes save automatically.</Text>
+</Overlay>
+```
+
+For an inline panel, replace `CloseWatcher` with `BackHandler`. Import it from the same renderer package as `Modal`.
 
 ```tsx
 useEffect(() => {
   if (!open) return;
-  const watcher = new CloseWatcher();
-  watcher.onclose = () => setOpen(false);
-  return () => watcher.destroy();
+  const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+    setOpen(false);
+    return true;
+  });
+  return () => subscription.remove();
 }, [open]);
 ```
 
-- Native `<Modal>` handles back/swipe directly through `onRequestClose`; ARIA modals (`role="dialog" aria-modal="true"`) receive Android Back as Escape `keydown`.
-- Unlike Chromium, `cancel` is always cancelable and unactivated watchers consume one close request each.
+The topmost blocking layer receives the close request first. Without an active layer handling it, subscriptions run newest first until one returns `true`.
 
 ## Draw SVG and measure views [#element-apis]
 

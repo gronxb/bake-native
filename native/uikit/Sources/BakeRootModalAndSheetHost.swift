@@ -29,10 +29,6 @@ extension BakeNativeRootView {
     let scrim = UIView()
     scrim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     scrim.isAccessibilityElement = false
-    let tap = BakeNativeTapGesture { [weak self] _ in
-      self?.handleScrimTap()
-    }
-    scrim.addGestureRecognizer(tap)
     container.addSubview(scrim)
 
     let dismissKb = BakeDismissKeyboardTapGesture { [weak container] _ in
@@ -42,13 +38,11 @@ extension BakeNativeRootView {
 
     overlayContainerView = container
     scrimView = scrim
-    scrimTapGesture = tap
     overlayDismissKeyboardTap = dismissKb
     return (container, scrim)
   }
 
-  /// A close request (Escape, VoiceOver's escape): the newest close watcher (an open Radix
-  /// layer, an aria-modal dialog) handles it. Returns whether one did.
+  /// Escape and VoiceOver escape go to the active layer, then BackHandler.
   @discardableResult
   func dispatchCloseRequest() -> Bool {
     guard let rt = runtime else { return false }
@@ -58,55 +52,6 @@ extension BakeNativeRootView {
     updateMotionLink()
     schedulePostCommitChromeSync()
     return flags != 0
-  }
-
-  private func handleScrimTap() {
-    guard let doc else { return }
-    guard bake_native_doc_top_overlay_is_modal(doc) == 0 else { return }
-    let topPtr = bake_native_doc_top_overlay_view(doc)
-    let topNode: OpaquePointer? = topPtr.flatMap { ptr in
-      let v = Unmanaged<UIView>.fromOpaque(ptr).takeUnretainedValue()
-      return host.findNode(for: v)
-    }
-    if bake_native_doc_dismiss_top_overlay(doc) != 0 {
-      overlayDismissed(doc: doc, node: topNode)
-    }
-  }
-
-  /// A press in the page outside a light-dismiss popover with no scrim (a transparent `::backdrop`
-  /// lets presses through): the popover the core names closes, and the press goes on.
-  func lightDismiss(at point: CGPoint) {
-    let openAtStart = lightDismissOpenAtStart
-    lightDismissOpenAtStart = nil
-    guard let doc, bake_native_doc_top_overlay_view(doc) != nil, bake_native_doc_top_overlay_is_modal(doc) == 0 else { return }
-    let view = hitTest(point, with: nil)
-    // A press on the scrim is the scrim's (handleScrimTap).
-    if let view, let container = overlayContainerView, view.isDescendant(of: container) { return }
-    BakeLightDismiss(
-      node: { [host] in host.findNode(for: $0) },
-      target: { bake_native_doc_light_dismiss_target(doc, $0) },
-      dismiss: { [weak self] popover in
-        bake_native_node_hide_overlay(popover)
-        self?.overlayDismissed(doc: doc, node: popover)
-      }
-    ).press(on: view, openAtStart: openAtStart)
-  }
-
-  /// After a light dismiss: the page hears the popover close, and the screen commits without it.
-  private func overlayDismissed(doc: OpaquePointer, node: OpaquePointer?) {
-    if let node {
-      host.onDispatchEvent?(node, "toggle", 0, ["newState": "closed", "oldState": "open"])
-      host.onDispatchEvent?(node, "dismiss", 0, nil)
-    }
-    var stats = bake_commit_stats()
-    bake_native_doc_commit_current(doc, &stats)
-    let settled = settlePendingLayoutUpdates(doc: doc)
-    metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
-    metrics.lastHostCalls = stats.host_calls + settled.host_calls
-    if !fitsContent && bake_native_doc_has_modal(doc) == 0 {
-      syncOpenSheet(doc: doc)
-    }
-    schedulePostCommitChromeSync()
   }
 
   private func restoreHoistedOverlay() {
@@ -231,7 +176,7 @@ extension BakeNativeRootView {
   func syncOverlayBackdrop() {
     guard !fitsContent, let doc else { return }
 
-    // 1. Full-screen `.overFullScreen` modal for `dialog.showModal()` (`bake_native_doc_has_modal(doc) != 0`)
+    // 1. Full-screen presentation for Modal.
     let hasModal = bake_native_doc_has_modal(doc) != 0
     if hasModal, let modalPtr = bake_native_doc_top_modal_view(doc), window != nil {
       if bake_native_doc_open_sheet_view(doc) == nil {
@@ -299,10 +244,10 @@ extension BakeNativeRootView {
       teardownModalOverlay()
     }
 
-    // 2. Content-sized `UISheetPresentationController` for non-modal `<dialog open>`
+    // 2. Content-sized presentation for BottomSheet.
     let fixedModal = hasModal ? nil : syncOpenSheet(doc: doc)
 
-    // 3. Non-modal top-layer popover (`bake_native_doc_top_overlay_view(doc) != nil && bake_native_doc_top_overlay_is_modal(doc) == 0`)
+    // 3. Pass-through Overlay above the current presentation.
     let topPtr = bake_native_doc_top_overlay_view(doc)
     let topIsModal = bake_native_doc_top_overlay_is_modal(doc) != 0
     if topIsModal {

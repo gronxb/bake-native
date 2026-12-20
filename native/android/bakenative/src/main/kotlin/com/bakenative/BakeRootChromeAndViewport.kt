@@ -378,7 +378,7 @@ internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
     }
     emitVisualViewportIfChanged()
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
-        syncDecorOuterScrim(lastOverlayBackdropArgb)
+        syncDecorOuterScrim()
     }
 }
 
@@ -387,7 +387,7 @@ internal fun BakeNativeRootView.onSizeChangedImpl(w: Int, h: Int) {
     syncViewportForSize(w, h)
     emitVisualViewportIfChanged()
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
-        syncDecorOuterScrim(lastOverlayBackdropArgb)
+        syncDecorOuterScrim()
     }
 }
 
@@ -514,7 +514,7 @@ internal fun BakeNativeRootView.syncHeaderChrome() {
         val overlay = pinnedHeader ?: BakeHeaderView(context).also {
             it.pinnedToRoot = true
             it.setHeaderItemHandler(::dispatchHeaderAction)
-            addView(it, indexOfChild(scrimView).takeIf { index -> index >= 0 } ?: childCount)
+            addView(it)
             pinnedHeader = it
         }
         overlay.applyHeaderPayload(hdr.lastPayload)
@@ -661,8 +661,7 @@ internal fun BakeNativeRootView.syncPinnedTabBar() {
                 (bar.parent as? BakePageContainer)?.hostedTabBar = null
                 (bar.parent as? ViewGroup)?.removeView(bar)
                 restoreUnpinnedTabBarAppearance(bar)
-                val insertIdx = indexOfChild(scrimView).let { if (it >= 0) it else childCount }
-                addView(bar, insertIdx)
+                addView(bar)
             }
         }
     }
@@ -707,10 +706,5 @@ internal fun BakeNativeRootView.layoutRootChildren(w: Int, h: Int) {
         bar!!.applyPinnedFrame(0, h - layout.tabHeightPx, w, h, layout.tabBottomPadPx, layout.effLeftPx, layout.effRightPx)
     } else if (tabBarHostView != null) {
         layoutHostedTabBar(w, h)
-    }
-    if (scrimView.left != 0 || scrimView.top != 0 ||
-        scrimView.right != w || scrimView.bottom != h
-    ) {
-        scrimView.layout(0, 0, w, h)
     }
 }

@@ -11,12 +11,6 @@ function isButton(rec) {
   return rec.type === 'swiftui-button' || rec.props?.role === 'button' || rec.props?.accessibilityRole === 'button';
 }
 
-// The popover activation model accepts semantic button records.
-export function popoverRecord(rec) {
-  if (rec.props?.role === 'form') return { id: rec.id, type: 'form', props: rec.props };
-  return isButton(rec) ? { id: rec.id, type: 'button', props: rec.props } : rec;
-}
-
 function isControl(rec) {
   return isButton(rec) || rec.kind === TAG_ID.Switch || isValueControl(rec);
 }
@@ -52,8 +46,6 @@ export function isAriaModalActive(rec, rootRec) {
   if (!rec || rec.destroyed || rec.hiddenState) return false;
   const am = rec.props?.['aria-modal'];
   if (am !== true && am !== 'true') return false;
-  const pop = rec.props?.popover;
-  if (pop !== undefined && pop !== false && pop !== null && !rec.popoverOpen) return false;
   return isRecConnectedToRoot(rec, rootRec);
 }
 
@@ -101,17 +93,4 @@ export function labelControl(path, rootRec) {
     }
     if (labelable(rec) || rec.props.role === 'link') return;
   }
-}
-
-// The connected element with this `id` attribute, first in tree order.
-export function findElementById(rootRec, id) {
-  const find = (parent) => {
-    for (const child of parent.children) {
-      if (child.destroyed) continue;
-      if (child.props?.id === id) return child;
-      const nested = find(child);
-      if (nested) return nested;
-    }
-  };
-  return find(rootRec);
 }
