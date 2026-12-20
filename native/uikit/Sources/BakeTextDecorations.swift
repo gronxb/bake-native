@@ -15,7 +15,7 @@ extension BakeText {
       return
     }
     lastVisual = visual
-    applyCommonVisual(self, visual, paddingBox: false)
+    bakeApplyLayers(self, visual, paddingBox: false)
     // `background-clip: padding-box`: drawn under the text in `draw(_:)` (a subview would cover
     // the text, which the label draws into its own layer).
     paddingBoxInsets = bakePaddingBoxInsets(visual)
@@ -190,14 +190,14 @@ extension BakeText {
   /// The gradient's frame: the border box, or the padding box (its corners masked) with
   /// `background-clip: padding-box`.
   func layoutGradient(_ gl: CAGradientLayer) {
-    guard let insets = paddingBoxInsets, let v = lastVisual else {
+    guard let insets = paddingBoxInsets, lastVisual != nil else {
       gl.frame = bounds
       gl.mask = nil
       return
     }
     gl.frame = bounds.inset(by: insets)
     gradientMask.frame = gl.bounds
-    gradientMask.path = bakePaddingBoxPath(v, insets: insets, bounds: bounds)
+    gradientMask.path = bakeBorderPaint.path(in: bounds.inset(by: insets))
     gradientMask.setAffineTransform(CGAffineTransform(translationX: -insets.left, y: -insets.top))
     gl.mask = gradientMask
   }
@@ -205,7 +205,7 @@ extension BakeText {
   func updateCornerGeometry() {
     let visual = lastVisual
     if cornerMaskLayer == nil, visual?.hasUniformCornerRadii ?? true {
-      layer.cornerRadius = bakeClampedRadius(CGFloat(visual?.radius_tl ?? 0), bounds: bounds)
+      layer.cornerRadius = CGFloat(visual?.radius_tl ?? 0)
       layer.cornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
     }
     // Keep `clipsToBounds == false` when a uniform `border-radius` pill has `overflow: visible`:
@@ -218,6 +218,7 @@ extension BakeText {
         in: bounds,
         visual: visual,
         vertical: bakeAuxState(for: self, create: false)?.verticalRadii,
+        border: bakeBorderPaint,
         cornerMaskLayer: cornerMaskLayer,
         borderOverlayLayer: borderOverlayLayer
       )

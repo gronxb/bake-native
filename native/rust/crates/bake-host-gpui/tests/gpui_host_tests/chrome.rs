@@ -65,12 +65,12 @@ fn gpui_gradients_multiline_text_pointer_hover_and_titlebar_bg_detection() {
     // 1. Page background auto-detection for integrated titlebar matches dark shell (#09090b)
     assert_eq!(host.detect_page_background_argb(), 0xFF09090B);
 
-    // 2. Gradient + border_style propagated to SceneFrame PaintRecord
+    // 2. Gradient + border styles propagated to SceneFrame PaintRecord
     let banner_rec = &scene.records[1];
     assert!(banner_rec.gradient.is_active());
     assert_eq!(banner_rec.gradient.colors[0], 0xFFFF5500);
     assert_eq!(banner_rec.gradient.colors[1], 0xFF5500FF);
-    assert_eq!(banner_rec.border_style, 1);
+    assert_eq!(banner_rec.border_styles, [1; 4]);
 
     // 3. Multiline text measured across multiple lines (> 2 lines tall at 16px -> >= 40px)
     let txt_rec = &scene.records[2];

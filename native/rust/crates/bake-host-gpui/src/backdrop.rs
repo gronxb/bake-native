@@ -274,7 +274,7 @@ pub(crate) fn paint_backdrop_blur(
         render_img
     };
 
-    let clamped_r = target.clamped_radii();
+    let clamped_r = target.radius;
     let raw_paint_bounds = Bounds {
         origin: point(origin.x + px(target.bounds.x), origin.y + px(target.bounds.y)),
         size: size(px(target.bounds.w), px(target.bounds.h)),

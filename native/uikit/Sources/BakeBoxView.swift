@@ -41,10 +41,6 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     flatPaint = p.flat != 0
     lastVisual?.border_curve = p.border_curve
     lastVisual?.filter_blur = p.filter_blur
-    if let visual = lastVisual {
-      let z = bakePaintLevel(visual)
-      bakeApplyZPosition(max(z, bakeHasStickyConstraint ? 10 : z), to: self)
-    }
     applyDirectOpacity(p.opacity)
   }
   private var directTransform: bake_transform2d?
@@ -238,7 +234,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       case .affine(let affine):
         layer.transform = CATransform3DMakeAffineTransform(affine)
       }
-      if (lastVisual.map(bakeIsOuterRing) ?? false) || bakeHasSuperlayerDecorations(self) {
+      if bakeHasSuperlayerDecorations(self) {
         bakeLayoutOuterRing(of: self)
       }
       return
@@ -273,7 +269,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       }
       layer.transform = CATransform3DMakeAffineTransform(affine)
     }
-    if (lastVisual.map(bakeIsOuterRing) ?? false) || bakeHasSuperlayerDecorations(self) {
+    if bakeHasSuperlayerDecorations(self) {
       bakeLayoutOuterRing(of: self)
     }
   }
@@ -310,8 +306,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         bakeLayoutOuterRing(of: self)
       }
       if prev.z_index != visual.z_index {
-        let baseZ = bakePaintLevel(visual)
-        bakeApplyZPosition(max(baseZ, bakeHasStickyConstraint ? 10 : baseZ), to: self)
+        bakeApplyZPosition(CGFloat(visual.z_index), to: self)
         bakeLayoutOuterRing(of: self)
       }
       return
@@ -323,7 +318,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     flatPaint = flat
     lastVisual = visual
     syncPointerInteraction()
-    applyCommonVisual(self, visual, drawsGradient: true)
+    bakeApplyLayers(self, visual, drawsGradient: true)
 
     gradientLayer = bakeGradientLayer(for: visual, on: self, reusing: gradientLayer, z: -1000)
 
@@ -395,7 +390,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   private func updateDecorationGeometry() {
     let visual = lastVisual
     let uniformRadius = cornerMaskLayer == nil && (visual?.hasUniformCornerRadii ?? true)
-    let clampedUniform = uniformRadius ? bakeClampedRadius(CGFloat(visual?.radius_tl ?? 0), bounds: bounds) : 0
+    let uniformCornerRadius = uniformRadius ? CGFloat(visual?.radius_tl ?? 0) : 0
     let curve: CALayerCornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
 
     if let ov = effectsOverlay {
@@ -405,7 +400,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if let bgv = backgroundImage?.view {
       bgv.frame = bounds
       bgv.borderInsets = bakeBgOriginInsets(visual)
-      bgv.layer.cornerRadius = clampedUniform
+      bgv.layer.cornerRadius = uniformCornerRadius
       bgv.layer.cornerCurve = curve
       bgv.setNeedsDisplay()
       sendSubviewToBack(bgv)
@@ -414,7 +409,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     guard let visual else { return }
 
     if uniformRadius {
-      layer.cornerRadius = clampedUniform
+      layer.cornerRadius = uniformCornerRadius
       layer.cornerCurve = curve
     }
 
@@ -432,7 +427,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       } else {
         layer.insertSublayer(gl, at: 0)
         gl.frame = bounds
-        gl.cornerRadius = clampedUniform
+        gl.cornerRadius = uniformCornerRadius
         gl.cornerCurve = curve
       }
       CATransaction.commit()
@@ -444,6 +439,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       in: bounds,
       visual: visual,
       vertical: bakeAuxState(for: self, create: false)?.verticalRadii,
+      border: bakeBorderPaint,
       cornerMaskLayer: cornerMaskLayer,
       borderOverlayLayer: borderOverlayLayer
     )

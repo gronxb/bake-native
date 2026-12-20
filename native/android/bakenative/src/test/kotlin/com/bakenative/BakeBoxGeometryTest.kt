@@ -43,161 +43,32 @@ class BakeBoxGeometryTest {
     }
 
     @Test
-    fun decodeBorderStyleFlagsHandlesKindsSidesPaddingClipAndRing() {
-        val defaultAll = decodeBorderStyleFlags(borderStyle = 0, borderWidthPx = 4f)
-        assertEquals(0, defaultAll.borderStyleKind)
-        assertEquals(0x0F, defaultAll.borderSidesMask)
-        assertFalse(defaultAll.borderIsRing)
-        assertFalse(defaultAll.paddingBoxClip)
-        assertTrue(defaultAll.solidBorder)
-        assertEquals(4f, defaultAll.leftWidth, 0f)
-        assertEquals(4f, defaultAll.topWidth, 0f)
-        assertEquals(4f, defaultAll.rightWidth, 0f)
-        assertEquals(4f, defaultAll.bottomWidth, 0f)
+    fun applyingBorderStyleResetsSidesPaddingClipAndRing() {
+        val box = BakeBoxVisual()
+        fun apply(style: Int, width: Float) {
+            box.applyVisual(0, 0f, 0f, 0f, 0f, width, -1, style, false)
+        }
+        apply(0, 4f)
+        assertEquals(0, box.borderStyleKind)
+        assertEquals(0x0F, box.borderSidesMask)
+        assertFalse(box.borderIsRing)
+        assertFalse(box.paddingBoxClip)
+        assertArrayEquals(floatArrayOf(4f, 4f, 4f, 4f), box.paddingBoxInsets(), 0f)
 
-        // Dashed (1), top+left sides (1 | 8 = 9 -> 0x90), padding-box clip (0x100)
-        val dashedSubset = decodeBorderStyleFlags(borderStyle = 0x191, borderWidthPx = 3f)
-        assertEquals(1, dashedSubset.borderStyleKind)
-        assertEquals(9, dashedSubset.borderSidesMask)
-        assertFalse(dashedSubset.borderIsRing)
-        assertTrue(dashedSubset.paddingBoxClip)
-        assertFalse(dashedSubset.solidBorder)
-        assertEquals(3f, dashedSubset.leftWidth, 0f)
-        assertEquals(3f, dashedSubset.topWidth, 0f)
-        assertEquals(0f, dashedSubset.rightWidth, 0f)
-        assertEquals(0f, dashedSubset.bottomWidth, 0f)
+        // Dashed top and left sides with padding-box clipping.
+        apply(0x191, 3f)
+        assertEquals(1, box.borderStyleKind)
+        assertEquals(9, box.borderSidesMask)
+        assertFalse(box.borderIsRing)
+        assertTrue(box.paddingBoxClip)
+        assertArrayEquals(floatArrayOf(3f, 3f, 0f, 0f), box.paddingBoxInsets(), 0f)
 
-        // Padding-box clip requires sidesRaw != 0 and borderWidthPx > 0
-        assertFalse(decodeBorderStyleFlags(borderStyle = 0x100, borderWidthPx = 4f).paddingBoxClip)
-        assertFalse(decodeBorderStyleFlags(borderStyle = 0x1F0, borderWidthPx = 0f).paddingBoxClip)
-
-        // Ring bit (0x200) takes precedence over padding-box clip bit (0x100)
-        val ring = decodeBorderStyleFlags(borderStyle = 0x3F0, borderWidthPx = 2f)
-        assertTrue(ring.borderIsRing)
-        assertFalse(ring.paddingBoxClip)
-    }
-
-    @Test
-    fun computeClampedRadiiClampsToHalfMinSideAndAppliesInset() {
-        val radii = floatArrayOf(30f, 30f, 10f, 10f, 5f, 5f, 0f, 0f)
-        val out = FloatArray(8)
-        val res = computeClampedRadii(radii, w = 100f, h = 40f, inset = 4f, out = out)
-        assertSame(out, res)
-        // maxR = 40 * 0.5 - 4 = 16; radii - inset = [26, 26, 6, 6, 1, 1, -4, -4]
-        assertArrayEquals(floatArrayOf(16f, 16f, 6f, 6f, 1f, 1f, 0f, 0f), res, 1e-5f)
-    }
-
-    @Test
-    fun computePaddingBoxRadiiSubtractsAdjacentBordersAndClamps() {
-        val radii = floatArrayOf(12f, 12f, 10f, 10f, 4f, 4f, 50f, 50f)
-        // w=100, h=40 -> outer clamped to max 20: [12, 12, 10, 10, 4, 4, 20, 20]
-        // sideWidths: left=2, top=6, right=8, bottom=10
-        val inner = computePaddingBoxRadii(radii, w = 100f, h = 40f, sideWidths = floatArrayOf(2f, 6f, 8f, 10f))
-        assertArrayEquals(
-            floatArrayOf(
-                10f, 6f,   // TL: x-l, y-t
-                2f, 4f,    // TR: x-r, y-t
-                0f, 0f,    // BR: max(0, 4-8), max(0, 4-10)
-                18f, 10f,  // BL: x-l, y-b
-            ),
-            inner,
-            1e-5f,
-        )
-    }
-
-    @Test
-    fun computeRingOuterRadiiExpandsRoundedCornersAndKeepsSharpCornersZero() {
-        val inner = floatArrayOf(8f, 8f, 0f, 0f, 4f, 4f, 0f, 0f)
-        val outer = computeRingOuterRadii(inner, borderWidthPx = 3f)
-        assertArrayEquals(floatArrayOf(11f, 11f, 0f, 0f, 7f, 7f, 0f, 0f), outer, 1e-5f)
-    }
-
-    @Test
-    fun hasUnequalBorderSidesDetectsDifferingPositiveWidthsOnly() {
-        assertFalse(hasUnequalBorderSides(floatArrayOf(0f, 0f, 0f, 0f)))
-        assertFalse(hasUnequalBorderSides(floatArrayOf(2f, 2f, 2f, 2f)))
-        assertFalse(hasUnequalBorderSides(floatArrayOf(0f, 3f, 0f, 3f)))
-        assertTrue(hasUnequalBorderSides(floatArrayOf(2f, 8f, 2f, 8f)))
-        assertTrue(hasUnequalBorderSides(floatArrayOf(0f, 1f, 4f, 0f)))
-    }
-
-    @Test
-    fun isCircleFillMatchesSquareToleranceAndRadiusThreshold() {
-        assertTrue(isCircleFill(40f, 40f, 20f))
-        assertTrue(isCircleFill(40f, 40f, 999f))
-        assertTrue(isCircleFill(40f, 40.5f, 19.6f))
-        assertFalse(isCircleFill(40f, 42f, 20f))
-        assertFalse(isCircleFill(40f, 40f, 12f))
-        assertFalse(isCircleFill(0f, 0f, 0f))
-    }
-
-    @Test
-    fun computeShadowSpecHandlesAlphaModesAndBlurSigma() {
-        // Transparent color -> inactive
-        val zero = computeShadowSpec(0x00112233, 0f, 4f, 8f, 0.5f)
-        assertFalse(zero.active)
-        assertEquals(0, zero.effectiveAlpha)
-        assertEquals(0f, zero.blurSigmaPx, 0f)
-
-        // Opaque color scaled by opacity
-        val opaque = computeShadowSpec(0xFF0F172A.toInt(), 0f, 6f, 12f, 0.25f)
-        assertTrue(opaque.active)
-        assertEquals(64, opaque.effectiveAlpha)
-        assertEquals(0x400F172A, opaque.effectiveColorArgb)
-        assertEquals(6f, opaque.blurSigmaPx, 1e-5f)
-
-        // Pre-multiplied alpha matching opacity within 0.015 avoids double-multiplying
-        val preAlpha = computeShadowSpec(0x40000000, 0f, 2f, 0.4f, 64f / 255f)
-        assertTrue(preAlpha.active)
-        assertEquals(64, preAlpha.effectiveAlpha)
-        assertEquals(0.5f, preAlpha.blurSigmaPx, 1e-5f)
-
-        // Distinct non-opaque alpha multiplies with opacity
-        val combined = computeShadowSpec(0x80123456.toInt(), 3f, 0f, 0f, 0.25f)
-        assertTrue(combined.active)
-        assertEquals(32, combined.effectiveAlpha)
-        assertEquals(0x20123456, combined.effectiveColorArgb)
-        assertEquals(0f, combined.blurSigmaPx, 0f)
-
-        // Zero radius and zero offset -> inactive even with alpha
-        assertFalse(computeShadowSpec(0xFF000000.toInt(), 0f, 0f, 0f, 1f).active)
-    }
-
-    @Test
-    fun computeBorderDashIntervalsMatchesDashedDottedAndSolid() {
-        assertNull(computeBorderDashIntervals(0, 4f))
-        assertNull(computeBorderDashIntervals(3, 4f))
-        assertArrayEquals(floatArrayOf(12f, 8f), computeBorderDashIntervals(1, 4f), 1e-5f)
-        assertArrayEquals(floatArrayOf(2f, 2f), computeBorderDashIntervals(1, 0.5f), 1e-5f)
-        assertArrayEquals(floatArrayOf(4f, 6f), computeBorderDashIntervals(2, 4f), 1e-5f)
-        assertArrayEquals(floatArrayOf(1f, 2f), computeBorderDashIntervals(2, 0.5f), 1e-5f)
-    }
-
-    @Test
-    fun computeLinearGradientEndpointsMatchesCssAngles() {
-        val toTop = computeLinearGradientEndpoints(0f, 100f, 200f)
-        assertEquals(50f, toTop.x0, 1e-4f)
-        assertEquals(200f, toTop.y0, 1e-4f)
-        assertEquals(50f, toTop.x1, 1e-4f)
-        assertEquals(0f, toTop.y1, 1e-4f)
-
-        val toRight = computeLinearGradientEndpoints(90f, 100f, 200f)
-        assertEquals(0f, toRight.x0, 1e-4f)
-        assertEquals(100f, toRight.y0, 1e-4f)
-        assertEquals(100f, toRight.x1, 1e-4f)
-        assertEquals(100f, toRight.y1, 1e-4f)
-
-        val toBottom = computeLinearGradientEndpoints(180f, 100f, 200f)
-        assertEquals(50f, toBottom.x0, 1e-4f)
-        assertEquals(0f, toBottom.y0, 1e-4f)
-        assertEquals(50f, toBottom.x1, 1e-4f)
-        assertEquals(200f, toBottom.y1, 1e-4f)
-
-        val diag = computeLinearGradientEndpoints(45f, 100f, 100f)
-        assertEquals(0f, diag.x0, 1e-3f)
-        assertEquals(100f, diag.y0, 1e-3f)
-        assertEquals(100f, diag.x1, 1e-3f)
-        assertEquals(0f, diag.y1, 1e-3f)
+        // Core clears the padding bit for zero widths and spread rings.
+        apply(0, 0f)
+        assertFalse(box.paddingBoxClip)
+        apply(0x2F0, 2f)
+        assertTrue(box.borderIsRing)
+        assertFalse(box.paddingBoxClip)
     }
 
     @Test

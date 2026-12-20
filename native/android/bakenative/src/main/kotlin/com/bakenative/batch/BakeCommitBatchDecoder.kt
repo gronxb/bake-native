@@ -17,7 +17,6 @@ internal class BakeCommitBatchDecoder(
     private val sticky = DecodedStickyConstraint()
     private val list = DecodedListConfig()
     private val a11y = DecodedA11y()
-    private val visual = DecodedVisual()
     private val patch = DecodedControlPatch()
     private val pool = ArrayList<DecodedTextRun>()
     private val runs = ArrayList<DecodedTextRun>()
@@ -114,7 +113,7 @@ internal class BakeCommitBatchDecoder(
             if (index == input.ops) break
             op = index
             val tag = input.tag(index)
-            require(tag in OP_CREATE_VIEW..OP_SET_FOCUS) { "op $op unknown Android batch opcode $tag" }
+            require(tag in OP_CREATE_VIEW..OP_SET_FOCUS && tag != OP_APPLY_PAINT) { "op $op unknown Android batch opcode $tag" }
             val view = wide()
             when (tag) {
                 OP_CREATE_VIEW -> {
@@ -137,7 +136,6 @@ internal class BakeCommitBatchDecoder(
                     val p = takeFloats(4)
                     sink?.setFrame(view, input.float(p), input.float(p + 1), input.float(p + 2), input.float(p + 3))
                 }
-                OP_SET_VISUAL -> visual(view, sink)
                 OP_SET_TRANSFORM -> {
                     val p = takeFloats(8)
                     if (sink != null) {
@@ -249,41 +247,6 @@ internal class BakeCommitBatchDecoder(
         require(i == input.ints && f == input.floats && s == input.ids) {
             "trailing batch operands: ${input.ints - i} ints, ${input.floats - f} floats, ${input.ids - s} strings"
         }
-    }
-
-    private fun visual(view: Long, sink: BakeBatchSink?) {
-        visual.bgArgb = int()
-        visual.borderCurve = byte()
-        visual.borderArgb = int()
-        visual.borderColors.first = int()
-        visual.borderColors.second = int()
-        visual.borderColors.third = int()
-        visual.borderColors.fourth = int()
-        visual.borderStyle = byte()
-        visual.shadow.colorArgb = int()
-        visual.gradient.stopCount = byte()
-        visual.gradient.colors.first = int()
-        visual.gradient.colors.second = int()
-        visual.gradient.colors.third = int()
-        visual.gradient.colors.fourth = int()
-        visual.overflowClip = flag()
-        visual.zIndex = int()
-        visual.backgroundClip = byte()
-        // The final two floats are reserved by the shared wire format.
-        val p = takeFloats(22)
-        if (sink == null) return
-        quad(visual.radius, p)
-        visual.borderWidth = input.float(p + 4)
-        quad(visual.borderWidths, p + 5)
-        visual.opacity = input.float(p + 9)
-        visual.shadow.offsetX = input.float(p + 10)
-        visual.shadow.offsetY = input.float(p + 11)
-        visual.shadow.radius = input.float(p + 12)
-        visual.shadow.opacity = input.float(p + 13)
-        visual.shadow.elevation = input.float(p + 14)
-        visual.gradient.angleDeg = input.float(p + 15)
-        quad(visual.gradient.stops, p + 16)
-        sink.setVisual(view, visual)
     }
 
     private fun text(view: Long, sink: BakeBatchSink?) {

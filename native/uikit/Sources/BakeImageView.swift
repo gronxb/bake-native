@@ -152,7 +152,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
 
   func applyVisual(_ visual: bake_applied_visual) {
     lastVisual = visual
-    applyCommonVisual(self, visual)
+    bakeApplyLayers(self, visual)
     lastCornerRadius = CGFloat(max(visual.radius_tl, max(visual.radius_tr, max(visual.radius_br, visual.radius_bl))))
     bakeSyncShapeBorder(
       on: self,
@@ -188,10 +188,10 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
   private func layoutImageContent() {
     let visual = lastVisual
     let uniformRadius = cornerMaskLayer == nil && (visual?.hasUniformCornerRadii ?? true)
-    let outerClamped = bakeClampedRadius(lastCornerRadius, bounds: bounds)
+    let outerRadius = lastCornerRadius
     let curve: CALayerCornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
     if uniformRadius {
-      layer.cornerRadius = outerClamped
+      layer.cornerRadius = outerRadius
       layer.cornerCurve = curve
     }
     if let visual {
@@ -199,6 +199,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
         in: bounds,
         visual: visual,
         vertical: bakeAuxState(for: self, create: false)?.verticalRadii,
+        border: bakeBorderPaint,
         cornerMaskLayer: cornerMaskLayer,
         borderOverlayLayer: borderOverlayLayer
       )
@@ -208,7 +209,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
       spec: currentSpec,
       bounds: bounds,
       naturalSize: currentDecoded?.naturalSize,
-      outerCornerRadius: outerClamped
+      outerCornerRadius: outerRadius
     )
     contentClipView.frame = layout.clipFrame
     contentClipView.layer.cornerRadius = layout.clipCornerRadius

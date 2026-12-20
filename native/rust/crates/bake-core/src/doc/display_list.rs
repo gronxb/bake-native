@@ -1,25 +1,8 @@
 //! Record a dirty slot into the host's final arena. Subtree properties and
 //! child links can change independently of the slot's local drawing commands.
 use super::*;
+use crate::paint_effects::radii::{clamp_css_radii, spread_radii};
 use bake_host::{ResolvedVisual, paint::*};
-
-fn radii(mut r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
-    let mut scale = 1f32;
-    for (side, sum) in [
-        (w, r[0] + r[1]),
-        (h, r[1] + r[2]),
-        (w, r[2] + r[3]),
-        (h, r[3] + r[0]),
-    ] {
-        if sum > side {
-            scale = scale.min(side.max(0.) / sum);
-        }
-    }
-    for x in &mut r {
-        *x *= scale;
-    }
-    r
-}
 
 fn flatten(n: &Node, v: &ResolvedVisual) -> bool {
     n.kind == Tag::View
@@ -80,7 +63,9 @@ impl<H: NativeHostConfig> Doc<H> {
         let colors = if v.border_width > 0. {
             [s.border_color_top, s.border_color_right, s.border_color_bottom, s.border_color_left]
         } else { [0; 4] };
-        let box_changed = resized || n.paint_colors != colors;
+        let ring = (s.ring_width, s.ring_color);
+        let box_changed = resized || n.paint_colors != colors || n.paint_ring != ring;
+        n.paint_ring = ring;
         n.paint_colors = colors;
         if old == Some(vis) && !box_changed && flat == n.paint_span.flat {
             return 0;
@@ -130,7 +115,8 @@ impl<H: NativeHostConfig> Doc<H> {
         let shadow = v.shadow.is_visible();
         let border = v.border_width > 0.;
         let span = PaintSpan {
-            count: 2 + shadow as u32 + border as u32 + (stops > 0) as u32,
+            count: 2 + shadow as u32 + border as u32 + (stops > 0) as u32
+                + (border && v.radius != [0.; 4]) as u32 + (n.paint_ring.0 > 0.) as u32,
             content_bytes: stops * 8,
             flat,
         };
@@ -161,18 +147,20 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
         tag: CLIP_RECT,
         ..base
     };
-    for (pair, r) in clip.payload.chunks_exact_mut(2).zip(radii(v.radius, w, h)) {
+    let corners = clamp_css_radii(v.radius, w, h);
+    for (pair, r) in clip.payload.chunks_exact_mut(2).zip(corners) {
         pair.fill(r.to_bits());
     }
     if v.shadow.is_visible() {
         let s = v.shadow;
         *out.next().unwrap() = PaintItem {
             tag: BOX_SHADOW,
+            flags: shadow_color(s.color_argb, s.opacity, s.elevation),
             payload: [
                 s.color_argb,
                 s.offset_x.to_bits(),
                 s.offset_y.to_bits(),
-                (s.radius * 0.5).to_bits(),
+                (if s.radius > 0. { s.radius * 0.5 } else { s.elevation }).to_bits(),
                 0,
                 0,
                 s.opacity.to_bits(),
@@ -184,6 +172,28 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
     let fill = out.next().unwrap();
     *fill = PaintItem { tag: FILL, ..base };
     fill.payload[0] = v.bg_argb;
+    // A stroke is centered on its path. Keep its radii and dash lengths in
+    // logical units alongside the fill so adapters need only convert units.
+    let width = v.border_width;
+    let ring = v.border_curve & 2 != 0;
+    if width > 0. {
+        let unequal = v.border_widths.iter().any(|&w| w > 0. && w != width);
+        let split = (0..4).any(|i| v.border_widths[i] > 0. && n.paint_colors[i] != v.border_argb);
+        let active = n.paint_colors.iter().position(|&c| c == v.border_argb).unwrap_or(0);
+        fill.flags = u32::from(!ring && unequal && v.border_style & 15 == 0)
+            | (u32::from(!ring && v.background_clip == 1) << 1)
+            | (u32::from(split) << 2)
+            | (u32::from(v.border_style) << 8)
+            | ((active as u32) << 16);
+        fill.payload[7] = width.to_bits();
+        fill.payload[1..5].copy_from_slice(&corners.map(|r| (r - width * 0.5).max(0.).to_bits()));
+        let dash = match v.border_style & 15 {
+            1 => [width * 3., width * 2.],
+            2 => [width, width * 2.],
+            _ => [0.; 2],
+        };
+        fill.payload[5..7].copy_from_slice(&dash.map(f32::to_bits));
+    }
     if stops != 0 {
         let g = v.gradient;
         let (dx, cos) = g.angle_deg.to_radians().sin_cos();
@@ -205,7 +215,7 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
         );
         gradient.payload[5] = stops;
         for (i, stop) in content.chunks_exact_mut(2).enumerate() {
-            stop.copy_from_slice(&[g.stops[i].to_bits(), g.colors[i]]);
+            stop.copy_from_slice(&[g.stops[i].clamp(0., 1.).to_bits(), g.colors[i]]);
         }
     }
     if v.border_width > 0. {
@@ -217,5 +227,49 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
         };
         item.payload[..4].copy_from_slice(&n.paint_colors);
         item.payload[4..].copy_from_slice(&v.border_widths.map(f32::to_bits));
+        if v.radius != [0.; 4] {
+            let contour = out.next().unwrap();
+            *contour = PaintItem { tag: BORDER_CONTOUR, ..base };
+            let edge = if ring {
+                spread_radii(corners, [width; 4]).map(|r| [r; 2])
+            } else {
+                crate::paint_effects::replay::inner_corners(corners.map(|r| [r; 2]), v.border_widths)
+            };
+            contour.payload = std::array::from_fn(|i| edge[i / 2][i % 2].to_bits());
+        }
+    }
+    let (width, color) = n.paint_ring;
+    if width > 0. {
+        let item = out.next().unwrap();
+        *item = PaintItem { tag: OUTER_RING, ..base };
+        item.payload[0] = color;
+        item.payload[1] = width.to_bits();
+        item.payload[2..6].copy_from_slice(&spread_radii(corners, [width; 4]).map(f32::to_bits));
+    }
+}
+
+// CSS shadows can carry the same alpha in both fields. Apply it only once.
+fn shadow_color(color: u32, opacity: f32, elevation: f32) -> u32 {
+    let alpha = (color >> 24) as f32;
+    let effective = if opacity <= 0. && elevation > 0. {
+        if alpha == 0. { 64. } else { alpha }
+    } else if alpha != 255. && (alpha / 255. - opacity).abs() < 0.015 {
+        alpha
+    } else {
+        alpha * opacity.clamp(0., 1.)
+    };
+    (effective.round() as u32) << 24 | (color & 0x00ff_ffff)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shadow_color;
+
+    #[test]
+    fn shadow_alpha_is_applied_once() {
+        assert_eq!(shadow_color(0x80112233, 0.5, 0.), 0x80112233);
+        assert_eq!(shadow_color(0x80112233, 0.25, 0.), 0x20112233);
+        assert_eq!(shadow_color(0xff112233, 0.5, 0.), 0x80112233);
+        assert_eq!(shadow_color(0, 0., 2.), 0x40000000);
     }
 }

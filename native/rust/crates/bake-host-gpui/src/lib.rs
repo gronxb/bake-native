@@ -32,7 +32,7 @@ pub mod net;
 pub mod platform;
 pub mod plugin;
 pub mod prefetch;
-mod radii;
+use bake_core::paint_effects::radii;
 pub mod scene;
 pub mod text_edit;
 pub mod text_measure;

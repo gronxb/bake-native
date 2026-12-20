@@ -84,7 +84,7 @@ class AndroidBatchRegistryTest {
         val bounds = child.left to child.top
         val w = 100f * host.density
         val h = 80f * host.density
-        assertEquals(70f * host.density, child.box.fillClampedRadii(w,h)[0], 0f)
+        assertEquals(70f * host.density, child.box.radii[0], 0f)
         host.setOpacityDirect(2, 0.5f)
         assertFalse(child.flatPaint)
         assertSame(child, host.resolveView(2))
@@ -238,29 +238,11 @@ class AndroidBatchRegistryTest {
     }
 
     @Test
-    fun reservedVisualFloatsDoNotAffectPaintingOrTheNextFrame() {
-        val floats = FloatArray(22)
-        floats[9] = 1f
-        floats[20] = 8f
-        floats[21] = 16f
-        host.flushCommitBatch(
-            byteArrayOf(1, 6, 5),
-            intArrayOf(2, 0, 0, 0, 2, 0, android.graphics.Color.RED) + IntArray(16) + intArrayOf(2, 0),
-            floats + floatArrayOf(0f, 0f, 30f, 20f), emptyArray(),
-        )
-        val view = host.resolveView(2) as BakeView
-        assertEquals(android.graphics.Color.RED, view.currentBackgroundArgb())
-        assertNull(view.effectsOverlay)
-        assertEquals((30f * host.density).toInt(), view.width)
-        assertEquals((20f * host.density).toInt(), view.height)
-    }
-
-    @Test
-    fun truncatedVisualIsRejectedBeforeViewCreation() {
+    fun legacyVisualTagIsRejectedBeforeViewCreation() {
         assertThrows(IllegalArgumentException::class.java) {
             host.flushCommitBatch(
                 byteArrayOf(1, 6), intArrayOf(2, 0, 0, 0, 2, 0) + IntArray(17),
-                FloatArray(21), emptyArray(),
+                FloatArray(22), emptyArray(),
             )
         }
         assertNull(host.resolveView(2))

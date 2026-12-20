@@ -62,21 +62,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     XCTAssertEqual(module.method, "")
   }
 
-  func testResolvedPaintAndImageUseClockwiseEdges() {
-    var visual = BakeResolvedVisual()
-    visual.radius = (1, 2, 3, 4)
-    visual.border_widths = (5, 6, 7, 8)
-    visual.opacity = 0.375
-    visual.overflow_clip = true
-    visual.shadow.color_argb = 0xff010203
-    visual.gradient.stop_count = 2
-    let result = BakeHostPayloads.visual(visual)
-    XCTAssertEqual([result.radius_tl, result.radius_tr, result.radius_br, result.radius_bl], [1, 2, 3, 4])
-    XCTAssertEqual(result.border_widths.3, 8)
-    XCTAssertEqual(result.opacity, 0.375)
-    XCTAssertEqual(result.overflow_clip, 1)
-    XCTAssertEqual(result.shadow.color_argb, 0xff010203)
-    XCTAssertEqual(result.gradient.stop_count, 2)
+  func testResolvedImageUsesClockwiseEdges() {
     var image = BakeResolvedImage()
     image.insets = (8, 7, 6, 5)
     image.pos_x_pct = 0.75
@@ -113,19 +99,32 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     defer { withExtendedLifetime(parent) {} }
     let table = owner.makeVTable()
     let ptr = Unmanaged.passUnretained(box).toOpaque()
-    var visual = BakeResolvedVisual()
-    visual.opacity = 1
-    visual.overflow_clip = true
-    visual.border_curve = 0x02
-    visual.border_width = 2
-    visual.border_argb = 0xff0000ff
-    table.set_visual?(table.ctx, ptr, &visual)
+    var properties = BakePaintProperties()
+    properties.opacity = 1
+    properties.overflow_clip = 1
+    properties.border_curve = 0x02
+    var border = BakePaintItem()
+    border.tag = 2
+    let width = Float(2).bitPattern
+    border.payload = (0xff0000ff, 0xff0000ff, 0xff0000ff, 0xff0000ff, width, width, width, width)
+    var fill = BakePaintItem()
+    fill.tag = 1
+    fill.flags = 0xf000
+    fill.payload.7 = width
+    let paint = try XCTUnwrap(table.apply_paint)
+    XCTAssertNil(table.set_visual)
+    [fill, border].withUnsafeBufferPointer {
+      paint(table.ctx, ptr, &properties, $0.baseAddress, 2, 2 * MemoryLayout<BakePaintItem>.stride, 0)
+    }
+    XCTAssertTrue(box.clipsToBounds)
     let ring = try XCTUnwrap(bakeAuxState(for: box, create: false)?.outerRingLayer)
     XCTAssertTrue(ring.superlayer === parent.layer)
     table.set_opacity_direct?(table.ctx, ptr, 0.25)
     XCTAssertEqual(box.layer.opacity, 0.25)
     XCTAssertEqual(ring.opacity, 0.25)
-    table.set_visual?(table.ctx, ptr, &visual)
+    [fill, border].withUnsafeBufferPointer {
+      paint(table.ctx, ptr, &properties, $0.baseAddress, 2, 2 * MemoryLayout<BakePaintItem>.stride, 0)
+    }
     XCTAssertEqual(box.layer.opacity, 1)
     XCTAssertEqual(ring.opacity, 1)
   }
@@ -393,9 +392,11 @@ final class BakeNativeUIKitHostTests: XCTestCase {
       if subtype == BAKE_CUSTOM_TYPE_HEADER { XCTAssertTrue(bakeMountedView(ptr) is BakeHeaderView) }
       if subtype == BAKE_CUSTOM_TYPE_TABBAR { XCTAssertTrue(bakeMountedView(ptr) is BakeTabBarView) }
       table.set_frame?(table.ctx, ptr, 10, 20, 120, 80)
-      var visual = BakeResolvedVisual()
-      visual.opacity = 0.8
-      table.set_visual?(table.ctx, ptr, &visual)
+      var properties = BakePaintProperties()
+      properties.opacity = 0.8
+      var fill = BakePaintItem()
+      fill.tag = 1
+      table.apply_paint?(table.ctx, ptr, &properties, &fill, 1, MemoryLayout<BakePaintItem>.stride, 0)
       var matrix = BakeTransform2D(a: 2, b: 0, c: 0, d: 3, tx: 4, ty: 5)
       table.set_transform?(table.ctx, ptr, &matrix, 25, 75)
       table.set_opacity_direct?(table.ctx, ptr, 0.4)

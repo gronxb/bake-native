@@ -797,3 +797,76 @@ fn e3_empty_box_repaint_avoids_invalid_arithmetic() {
         assert_eq!(status & SW_INVALID, 0);
     }
 }
+
+#[test]
+fn rounded_border_records_the_padding_contour_and_stroke() {
+    use bake_host::paint::*;
+    let mut doc = mock_doc();
+    unsafe {
+        let root = doc.root;
+        doc.load_stylesheet(".box {box-sizing:border-box;width:60px;height:40px;border:solid blue;
+            border-width:2px 8px;border-radius:10px;background-clip:padding-box}");
+        let node = div(&mut doc, root, "box");
+        doc.commit(240., 240.);
+        let id = bake_host::MockViewId((*node).view.addr());
+        let (items, _) = (*node).paint_span.split_ref(&doc.host.paint[&id]).unwrap();
+        let fill = items.iter().find(|item| item.tag == FILL).unwrap();
+        assert_eq!(fill.flags, 0xf003);
+        assert_eq!(f32::from_bits(fill.payload[7]), 8.);
+        assert_eq!(fill.payload[1..5], [6f32.to_bits(); 4]);
+        let edge = items.iter().find(|item| item.tag == BORDER_CONTOUR).unwrap();
+        assert_eq!(edge.payload.map(f32::from_bits), [2., 8., 2., 8., 2., 8., 2., 8.]);
+    }
+}
+
+#[test]
+fn padding_clip_is_suppressed_for_empty_borders_and_spread_rings() {
+    use bake_host::paint::*;
+    let mut doc = mock_doc();
+    unsafe {
+        let root = doc.root;
+        doc.load_stylesheet(".box {width:60px;height:40px;border-radius:10px;background-clip:padding-box}
+            .ring {box-shadow:0 0 0 2px blue}");
+        let empty = div(&mut doc, root, "box");
+        let ring = div(&mut doc, root, "box ring");
+        doc.commit(240., 240.);
+        for node in [empty, ring] {
+            let id = bake_host::MockViewId((*node).view.addr());
+            let (items, _) = (*node).paint_span.split_ref(&doc.host.paint[&id]).unwrap();
+            let fill = items.iter().find(|item| item.tag == FILL).unwrap();
+            assert_eq!(fill.flags & 2, 0);
+            let edge = items.iter().find(|item| item.tag == BORDER_CONTOUR);
+            if node == ring {
+                assert_eq!(edge.unwrap().payload.map(f32::from_bits), [12.; 8]);
+            } else {
+                assert!(edge.is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn changing_only_a_spread_ring_updates_its_contour_without_replacing_the_border() {
+    use bake_core::paint_effects::display::PaintList;
+    let mut doc = mock_doc();
+    unsafe {
+        let root = doc.root;
+        doc.load_stylesheet(".box {width:60px;height:40px;border:1px solid red;border-radius:10px}
+            .thin {box-shadow:0 0 0 2px blue} .wide {box-shadow:0 0 0 5px green}");
+        let node = div(&mut doc, root, "box thin");
+        for (classes, width, color, radius) in [
+            ("box thin", 2., 0xff0000ff, 12.),
+            ("box wide", 5., 0xff008000, 15.),
+            ("box", 0., 0, 0.),
+        ] {
+            doc.set_attr(node, "class", Some(classes));
+            doc.commit(240., 240.);
+            let id = bake_host::MockViewId((*node).view.addr());
+            let paint = PaintList::borrow((*node).paint_span, &doc.host.paint[&id]).unwrap().box_paint().unwrap();
+            assert_eq!(paint.widths, [1.; 4]);
+            assert_eq!(paint.colors, [0xffff0000; 4]);
+            assert_eq!((paint.ring_width, paint.ring_color), (width, color));
+            assert_eq!(paint.outer_radii(false), [radius; 4]);
+        }
+    }
+}

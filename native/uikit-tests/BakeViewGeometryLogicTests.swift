@@ -44,93 +44,25 @@ final class BakeViewGeometryLogicTests: XCTestCase {
     XCTAssertEqual(bakeFontCacheKey(size: .infinity, weight: 400, italic: false), minKey)
   }
 
-  func testClampedRadiusEdgeCases() {
-    let box = CGRect(x: 0, y: 0, width: 100, height: 40)
-    XCTAssertEqual(bakeClampedRadius(12, bounds: box), 12)
-    XCTAssertEqual(bakeClampedRadius(999, bounds: box), 20)
-    XCTAssertEqual(bakeClampedRadius(0, bounds: box), 0)
-    XCTAssertEqual(bakeClampedRadius(-5, bounds: box), 0)
-    XCTAssertEqual(bakeClampedRadius(.nan, bounds: box), 0)
-    XCTAssertEqual(bakeClampedRadius(.infinity, bounds: box), 0)
-    // Zero-sized bounds keep raw positive radius unclamped (matches UIKit initial layout).
-    XCTAssertEqual(bakeClampedRadius(12, bounds: .zero), 12)
-  }
-
-  func testEllipticalRoundedRectPathScalesOversizedRadiiToFitBounds() {
-    let rect = CGRect(x: 0, y: 0, width: 100, height: 50)
-    // Sum of top radii is 160 > 100 and left radii is 100 > 50 -> factor f = 0.5.
-    let path = bakeEllipticalRoundedRectPath(in: rect, (80, 50), (80, 50), (80, 50), (80, 50))
-    let bbox = path.boundingBoxOfPath
-    XCTAssertEqual(bbox.minX, 0, accuracy: 0.5)
-    XCTAssertEqual(bbox.minY, 0, accuracy: 0.5)
-    XCTAssertEqual(bbox.maxX, 100, accuracy: 0.5)
-    XCTAssertEqual(bbox.maxY, 50, accuracy: 0.5)
-
-    // Zero bounds and NaN/Inf radii produce a valid empty path without NaN.
-    let emptyPath = bakeEllipticalRoundedRectPath(in: .zero, (.nan, .infinity), (10, 10), (-4, 5), (0, 0))
-    XCTAssertFalse(emptyPath.boundingBoxOfPath.origin.x.isNaN)
-    XCTAssertFalse(emptyPath.boundingBoxOfPath.size.width.isNaN)
-  }
-
-  func testRoundedRectPathClampsCornersAndHandlesZeroBounds() {
-    let rect = CGRect(x: 10, y: 20, width: 80, height: 40)
-    let path = bakeRoundedRectPath(in: rect, tl: 50, tr: .nan, br: -3, bl: 10)
-    let bbox = path.boundingBoxOfPath
-    XCTAssertEqual(bbox.minX, 10, accuracy: 0.5)
-    XCTAssertEqual(bbox.minY, 20, accuracy: 0.5)
-    XCTAssertEqual(bbox.maxX, 90, accuracy: 0.5)
-    XCTAssertEqual(bbox.maxY, 60, accuracy: 0.5)
-  }
-
-  func testBorderPaddingBoxUnequalBorderAndOuterRingLogic() {
-    var vis = bake_applied_visual()
-    vis.border_width = 8
-    vis.border_widths = (2, 8, 2, 8)
-    vis.border_argb = 0xFF00_0000
-    vis.border_style = 0 // solid
-    vis.background_clip = 1 // padding-box
-    vis.radius_tl = 12
-    vis.radius_tr = 12
-    vis.radius_br = 12
-    vis.radius_bl = 12
-
-    XCTAssertTrue(bakeHasUnequalSolidBorder(vis))
-    let insets = bakeBorderEdgeInsets(vis)
-    XCTAssertEqual(insets, BakeViewEdgeInsets(top: 2, left: 8, bottom: 2, right: 8))
-    XCTAssertEqual(bakePaddingBoxEdgeInsets(vis), insets)
-
-    let (tl, tr, br, bl) = bakePaddingBoxInnerRadii((12, 12, 12, 12), edgeInsets: insets, bounds: CGRect(x: 0, y: 0, width: 100, height: 40))
-    XCTAssertEqual(tl.x, 4)
-    XCTAssertEqual(tl.y, 10)
-    XCTAssertEqual(tr.x, 4)
-    XCTAssertEqual(br.y, 10)
-    XCTAssertEqual(bl.x, 4)
-
-    // Dashed border is never an unequal solid border.
-    vis.border_style = 1
-    XCTAssertFalse(bakeHasUnequalSolidBorder(vis))
-
-    // Equal widths are not unequal.
-    vis.border_style = 0
-    vis.border_widths = (4, 4, 4, 4)
-    XCTAssertFalse(bakeHasUnequalSolidBorder(vis))
-
-    // Outer ring bit (0x02) and paint level bit (0x04).
-    XCTAssertFalse(bakeIsOuterRing(vis))
-    XCTAssertEqual(bakePaintLevel(vis), 0)
-    vis.border_curve = 0x06
-    vis.z_index = 2
-    XCTAssertTrue(bakeIsOuterRing(vis))
-    XCTAssertEqual(bakePaintLevel(vis), 12)
-    vis.z_index = -1
-    XCTAssertEqual(bakePaintLevel(vis), -1)
-
-    let outerPath = bakeOuterRingPath(vis, bounds: CGRect(x: 0, y: 0, width: 60, height: 30))
-    let outerBox = outerPath.boundingBoxOfPath
-    XCTAssertEqual(outerBox.minX, -8, accuracy: 0.5)
-    XCTAssertEqual(outerBox.minY, -8, accuracy: 0.5)
-    XCTAssertEqual(outerBox.width, 76, accuracy: 0.5)
-    XCTAssertEqual(outerBox.height, 46, accuracy: 0.5)
+  func testDisplayListContourBuildsTheBorderAndPaddingPaths() throws {
+    var words = [UInt32](repeating: 0, count: 32)
+    words[0] = 1
+    words[1] = 1
+    words[16] = 9
+    words[24..<32] = [2, 8, 2, 8, 2, 8, 2, 8].map { Float($0).bitPattern }[...]
+    let edge = try words.withUnsafeBytes { bytes in
+      try XCTUnwrap(BakePaintSpan(bytes, count: 2)?.box()?.borderPaint)
+    }
+    XCTAssertTrue(edge.unequal)
+    let rect = CGRect(x: 8, y: 2, width: 44, height: 36)
+    let path = edge.path(in: rect)
+    XCTAssertEqual(path.boundingBoxOfPath, rect)
+    XCTAssertFalse(path.contains(CGPoint(x: 8.1, y: 2.1)))
+    XCTAssertTrue(path.contains(CGPoint(x: 8.1, y: 10)))
+    let bounds = CGRect(x: 0, y: 0, width: 60, height: 40)
+    let ring = edge.ring(bake_applied_visual(), bounds: bounds, edge: rect)
+    XCTAssertTrue(ring.contains(CGPoint(x: 5, y: 20), using: .evenOdd))
+    XCTAssertFalse(ring.contains(CGPoint(x: 30, y: 20), using: .evenOdd))
   }
 
   func testTransformOriginPivotMathAndStickyResolution() {
@@ -186,7 +118,7 @@ final class BakeViewGeometryLogicTests: XCTestCase {
     XCTAssertFalse(BakeViewTransformMath.transformsEqual(scale2, scaleDifferent))
   }
 
-  func testUniformRadiiPathsGradientPointsAndStructEquality() {
+  func testUniformRadiiPathsAndStructEquality() {
     var vis = bake_applied_visual()
     vis.radius_tl = 8
     vis.radius_tr = 8
@@ -202,27 +134,6 @@ final class BakeViewGeometryLogicTests: XCTestCase {
     vis.border_widths = (2, 4, 2, 4)
     vis.border_argb = 0xFF00_0000
     vis.background_clip = 1
-    let bounds = CGRect(x: 0, y: 0, width: 100, height: 50)
-    let pbInsets = bakePaddingBoxEdgeInsets(vis)!
-    let pbPath = bakePaddingBoxPath(vis, edgeInsets: pbInsets, bounds: bounds)
-    XCTAssertEqual(pbPath.boundingBoxOfPath, CGRect(x: 4, y: 2, width: 92, height: 46))
-
-    let ringPath = bakeBorderRingPath(vis, bounds: bounds)
-    XCTAssertEqual(ringPath.boundingBoxOfPath, bounds)
-
-    // Gradient start/end points at cardinal angles (0 deg = bottom->top, 90 deg = left->right).
-    let (s0, e0) = bakeGradientPoints(angleDeg: 0)
-    XCTAssertEqual(s0.x, 0.5, accuracy: 1e-4)
-    XCTAssertEqual(s0.y, 1.0, accuracy: 1e-4)
-    XCTAssertEqual(e0.x, 0.5, accuracy: 1e-4)
-    XCTAssertEqual(e0.y, 0.0, accuracy: 1e-4)
-
-    let (s90, e90) = bakeGradientPoints(angleDeg: 90)
-    XCTAssertEqual(s90.x, 0.0, accuracy: 1e-4)
-    XCTAssertEqual(s90.y, 0.5, accuracy: 1e-4)
-    XCTAssertEqual(e90.x, 1.0, accuracy: 1e-4)
-    XCTAssertEqual(e90.y, 0.5, accuracy: 1e-4)
-
     // Visual geometry equality ignores opacity (layer-only) and catches geometry/decoration deltas.
     var vis2 = vis
     XCTAssertTrue(bakeVisualGeometryEqual(vis, vis2))

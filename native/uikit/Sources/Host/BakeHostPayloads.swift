@@ -21,24 +21,6 @@ enum BakeHostPayloads {
     ))
   }
 
-  static func visual(_ v: BakeResolvedVisual) -> bake_applied_visual {
-    var result = bake_applied_visual()
-    result.bg_argb = v.bg_argb
-    (result.radius_tl, result.radius_tr, result.radius_br, result.radius_bl) = v.radius
-    result.border_curve = v.border_curve
-    result.border_width = v.border_width
-    result.border_widths = v.border_widths
-    result.border_argb = v.border_argb
-    result.border_style = v.border_style
-    result.opacity = v.opacity
-    result.shadow = v.shadow
-    result.gradient = v.gradient
-    result.overflow_clip = v.overflow_clip ? 1 : 0
-    result.z_index = v.z_index
-    result.background_clip = v.background_clip
-    return result
-  }
-
   static func image(_ img: BakeResolvedImage) -> bake_image_spec {
     var spec = bake_image_spec()
     spec.object_fit = img.object_fit

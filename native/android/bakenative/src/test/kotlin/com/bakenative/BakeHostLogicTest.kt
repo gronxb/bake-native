@@ -33,22 +33,6 @@ class BakeHostLogicTest {
     }
 
     @Test
-    fun computeVisualZLevelAndFallbackTranslationZ() {
-        // Positioned flag lifts non-negative zIndex by ceil(stickyMinZPx).
-        assertEquals(4, computeVisualZLevel(BORDER_STYLE_POSITIONED_FLAG, 0, 3.2f))
-        assertEquals(9, computeVisualZLevel(BORDER_STYLE_POSITIONED_FLAG, 5, 3.2f))
-        // Negative zIndex stays negative even with positioned flag.
-        assertEquals(-1, computeVisualZLevel(BORDER_STYLE_POSITIONED_FLAG, -1, 4f))
-        // Unpositioned keeps zIndex unchanged.
-        assertEquals(2, computeVisualZLevel(0, 2, 10f))
-
-        // Fallback translationZ promotes level=0 views when sticky is active.
-        assertEquals(2.5f, computeFallbackTranslationZ(0, hasActiveSticky = true, stickyMinZPx = 2.5f), 0f)
-        assertEquals(0f, computeFallbackTranslationZ(0, hasActiveSticky = false, stickyMinZPx = 2.5f), 0f)
-        assertEquals(7f, computeFallbackTranslationZ(7, hasActiveSticky = true, stickyMinZPx = 2.5f), 0f)
-    }
-
-    @Test
     fun parseStorageKeyRoutesKvSecurePrefsAndInvalid() {
         assertEquals(StorageKeyRoute.Kv("default", "token"), parseStorageKey("kv:default/token"))
         assertEquals(StorageKeyRoute.Kv("store1", "a/b/c"), parseStorageKey("kv:store1/a/b/c"))

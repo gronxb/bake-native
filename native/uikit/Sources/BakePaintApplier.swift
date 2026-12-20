@@ -41,6 +41,20 @@ struct BakePaintSpan {
       switch item.tag {
       case 1:
         box.style.bg_argb = p.0
+        box.borderPaint.unequal = item.flags & 1 != 0
+        box.style.background_clip = UInt8((item.flags >> 1) & 1)
+        box.split = item.flags & 4 != 0
+        box.style.border_style = UInt8(truncatingIfNeeded: item.flags >> 8)
+        box.activeSide = Int((item.flags >> 16) & 3)
+        box.style.border_width = Float(bitPattern: p.7)
+        box.borderPaint.stroke = SIMD4(Float(bitPattern: p.1), Float(bitPattern: p.2),
+                                       Float(bitPattern: p.3), Float(bitPattern: p.4))
+        box.borderPaint.dash = SIMD2(Float(bitPattern: p.5), Float(bitPattern: p.6))
+      case 9:
+        box.borderPaint.contour = SIMD8(Float(bitPattern: p.0), Float(bitPattern: p.1),
+                                        Float(bitPattern: p.2), Float(bitPattern: p.3),
+                                        Float(bitPattern: p.4), Float(bitPattern: p.5),
+                                        Float(bitPattern: p.6), Float(bitPattern: p.7))
       case 2:
         box.border(item)
       case 3:
@@ -53,11 +67,11 @@ struct BakePaintSpan {
                                Float(bitPattern: p.5), Float(bitPattern: p.7))
         }
       case 4:
-        box.style.shadow.color_argb = p.0
+        box.style.shadow.color_argb = item.flags
         box.style.shadow.offset_x = Float(bitPattern: p.1)
         box.style.shadow.offset_y = Float(bitPattern: p.2)
-        box.style.shadow.radius = 2 * Float(bitPattern: p.3)
-        box.style.shadow.opacity = Float(bitPattern: p.6)
+        box.style.shadow.radius = Float(bitPattern: p.3)
+        box.style.shadow.opacity = Float(item.flags >> 24) / 255
         box.style.shadow.elevation = Float(bitPattern: p.7)
       case 5:
         let offset = Int(p.4), stops = Int(p.5)
@@ -90,33 +104,24 @@ struct BakePaintSpan {
 
 struct BakeBoxPaint {
   var style = bake_applied_visual()
+  var borderPaint = BakeBorderPaint()
   var gradient: (start: CGPoint, end: CGPoint)?
   var vertical: SIMD4<Float>?
   var edges: BakePaintEdges?
+  var split = false
+  var activeSide = 0
 
   mutating func border(_ item: BakePaintItem) {
     let p = item.payload
     let colors = SIMD4(p.0, p.1, p.2, p.3)
     let widths = SIMD4(Float(bitPattern: p.4), Float(bitPattern: p.5),
                        Float(bitPattern: p.6), Float(bitPattern: p.7))
-    let sides = BakePaintEdges(colors: colors, widths: widths, flags: item.flags)
-    var mask: UInt8 = 0
-    var firstWidth: Float = 0
-    for i in 0..<4 where widths[i] > 0 {
-      if mask == 0 {
-        firstWidth = widths[i]
-        style.border_argb = colors[i]
-        style.border_style = sides.kind(i)
-      } else if colors[i] != style.border_argb || sides.kind(i) != style.border_style
-                  || (style.border_style != 0 && firstWidth != widths[i]) {
-        edges = sides
-      }
-      mask |= 1 << i
-    }
     style.border_widths = (widths.x, widths.y, widths.z, widths.w)
-    style.border_width = max(widths.x, widths.y, widths.z, widths.w)
-    style.border_style |= mask << 4
-    if edges != nil { style.border_argb = 0 }
+    if split {
+      edges = BakePaintEdges(colors: colors, widths: widths, flags: item.flags)
+    } else {
+      style.border_argb = colors[activeSide]
+    }
   }
 }
 
@@ -164,16 +169,15 @@ extension BakeNativeUIKitHost {
       return
     }
     box.style.border_curve = p.border_curve
-    box.style.background_clip = p.background_clip
     box.style.overflow_clip = p.overflow_clip
-    box.style.z_index = p.z_index
     box.style.opacity = p.opacity
     box.style.filter_blur = p.filter_blur
     if let leaf = view as? BakeHostLeaf {
       leaf.visual = box.style
       leaf.directOpacity = nil
     }
-    let state = bakeAuxState(for: view, create: box.gradient != nil || box.vertical != nil || box.edges != nil)
+    let state = bakeAuxState(for: view, create: box.gradient != nil || box.vertical != nil || box.style.border_width > 0)
+    state?.borderPaint = box.borderPaint
     state?.gradientPoints = box.gradient
     state?.verticalRadii = box.vertical
     if let target = view as? BakeView {
@@ -181,7 +185,7 @@ extension BakeNativeUIKitHost {
     } else if let framed = view.bakeFramedView {
       framed.applyVisual(box.style)
     } else {
-      applyCommonVisual(view, box.style)
+      bakeApplyLayers(view, box.style)
     }
     if box.edges != nil || state?.edgeLayers != nil {
       state?.applyPaintEdges(box, to: view)
@@ -202,7 +206,7 @@ extension BakeViewAuxState {
     let bounds = view.bounds
     let insets = bakeBorderInsets(box.style)
     let inner = bounds.inset(by: insets)
-    let ring = bakeBorderRingPath(box.style, bounds: bounds)
+    let ring = box.borderPaint.ring(box.style, bounds: bounds, edge: inner)
     func corners(_ b: CGRect) -> [CGPoint] {
       [CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY),
        CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.minX, y: b.maxY)]
@@ -242,13 +246,9 @@ extension BakeViewAuxState {
         layer.strokeColor = color
         layer.lineWidth = width
         layer.lineCap = kind == 1 ? .butt : .round
-        layer.lineDashPattern = kind == 1
-          ? [NSNumber(value: Double(3 * width)), NSNumber(value: Double(2 * width))]
-          : [0, NSNumber(value: Double(2 * width))]
+        layer.lineDashPattern = [NSNumber(value: borderPaint.dash.x), NSNumber(value: borderPaint.dash.y)]
         let half = width / 2
-        let (tl, tr, br, bl) = box.style.cornerRadii
-        layer.path = bakeRoundedRectPath(in: bounds.insetBy(dx: half, dy: half),
-                                         tl: tl - half, tr: tr - half, br: br - half, bl: bl - half)
+        layer.path = borderPaint.strokePath(in: bounds.insetBy(dx: half, dy: half))
       } else {
         layer.fillColor = color
         layer.strokeColor = nil

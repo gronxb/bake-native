@@ -1,10 +1,11 @@
 //! Pure geometry, color compositing, opacity-group, transform classification, and clip math
 //! for the GPUI scene builder. No `bake-core` DOM traversal or GPUI window dependency.
 
+pub(crate) use bake_core::paint_effects::replay::{blend_rgb, composite_argb_over};
 use bake_core::style::{Frame, GradientSpec, ShadowSpec, Transform2D};
 use bake_core::tags::Tag;
 
-use super::{OpacityGroup, PaintContent, PaintRecord};
+use super::{PaintContent, PaintRecord};
 
 pub(super) fn intersect(a: Frame, b: Frame) -> Frame {
     let x1 = a.x.max(b.x);
@@ -59,27 +60,6 @@ pub(super) fn transform_aabb(w: f32, h: f32, m: Transform2D) -> Frame {
     }
 }
 
-pub(super) fn composite_argb_over(src: u32, dst: u32) -> u32 {
-    let sa = ((src >> 24) & 0xFF) as f32 / 255.0;
-    if sa <= 0.0 {
-        return dst;
-    }
-    if sa >= 1.0 {
-        return src;
-    }
-    blend_rgb(src, dst, sa) | 0xff00_0000
-}
-
-/// Blend color channels only. The caller chooses the output alpha.
-pub(crate) fn blend_rgb(src: u32, dst: u32, opacity: f32) -> u32 {
-    let channel = |shift: u32| {
-        let fg = ((src >> shift) & 255) as f32;
-        let bg = ((dst >> shift) & 255) as f32;
-        ((fg * opacity + bg * (1. - opacity)).round() as u8 as u32) << shift
-    };
-    channel(16) | channel(8) | channel(0)
-}
-
 pub(super) fn layer_record(vp: Frame, bg_argb: u32) -> PaintRecord {
     PaintRecord {
         node_ptr: 0,
@@ -96,12 +76,13 @@ pub(super) fn layer_record(vp: Frame, bg_argb: u32) -> PaintRecord {
         text_color_argb: 0,
         radius: [0.0; 4],
         radius_y: None,
+        border: Default::default(),
         border_widths: [0.0; 4],
         border_colors: [0; 4],
-        border_style: 0,
         border_styles: [0; 4],
         border_is_ring: false,
         ring_width: 0.0,
+        ring_radii: [0.; 4],
         ring_color_argb: 0,
         background_clip: 0,
         opacity: 1.0,
@@ -115,40 +96,6 @@ pub(super) fn layer_record(vp: Frame, bg_argb: u32) -> PaintRecord {
         dark_mode: false,
         subpixel_transform: false,
         content: PaintContent::Box,
-    }
-}
-
-/// Resolve the next opacity-group state for a node given its own opacity/background and parent state.
-pub(super) fn resolve_opacity_group(
-    parent_opacity_group: Option<OpacityGroup>,
-    parent_group_has_bg: bool,
-    parent_bg_argb: u32,
-    parent_bg_solid: bool,
-    node_opacity: f32,
-    own_bg_alpha: u32,
-) -> (Option<OpacityGroup>, bool, bool) {
-    if let Some(g) = parent_opacity_group {
-        (
-            Some(OpacityGroup {
-                backdrop_argb: g.backdrop_argb,
-                group_opacity: g.group_opacity,
-                inner_opacity: (g.inner_opacity * node_opacity).clamp(0.0, 1.0),
-            }),
-            parent_group_has_bg,
-            parent_group_has_bg || own_bg_alpha > 0,
-        )
-    } else if node_opacity < 0.999 && parent_bg_solid && ((parent_bg_argb >> 24) & 0xFF) == 0xFF {
-        (
-            Some(OpacityGroup {
-                backdrop_argb: parent_bg_argb,
-                group_opacity: node_opacity,
-                inner_opacity: 1.0,
-            }),
-            false,
-            own_bg_alpha > 0,
-        )
-    } else {
-        (None, false, false)
     }
 }
 
@@ -173,25 +120,6 @@ pub(super) fn classify_world_transform(
         a,
         d,
     )
-}
-
-/// Propagate matching corner radii from a rounded overflow-clipping ancestor into a flush child box.
-pub(super) fn apply_rounded_clip_to_radius(
-    bounds: Frame,
-    radius: &mut [f32; 4],
-    rounded_clip: (Frame, [f32; 4]),
-) {
-    let (cf, cr) = rounded_clip;
-    let left = (bounds.x - cf.x).abs() <= 0.5;
-    let right = ((bounds.x + bounds.w) - (cf.x + cf.w)).abs() <= 0.5;
-    let top = (bounds.y - cf.y).abs() <= 0.5;
-    let bottom = ((bounds.y + bounds.h) - (cf.y + cf.h)).abs() <= 0.5;
-    let flush = [left && top, right && top, right && bottom, left && bottom];
-    for (i, r) in cr.into_iter().enumerate() {
-        if flush[i] && r > 0. && bounds.w >= r && bounds.h >= r {
-            radius[i] = radius[i].max(r);
-        }
-    }
 }
 
 /// Compute the centered viewport rect for a sheet of `(w, h)` inside viewport `vp`.
@@ -232,10 +160,6 @@ pub(crate) fn resolve_physical_text_align(
 mod tests {
     use super::*;
 
-    fn empty_record() -> PaintRecord {
-        layer_record(Frame::default(), 0)
-    }
-
     #[test]
     fn intersect_overlapping_and_disjoint_rects() {
         let a = Frame { x: 10.0, y: 20.0, w: 100.0, h: 80.0 };
@@ -269,42 +193,6 @@ mod tests {
     }
 
     #[test]
-    fn composite_argb_over_handles_opaque_transparent_and_half_alpha() {
-        assert_eq!(composite_argb_over(0x00FF_0000, 0xFF10_2030), 0xFF10_2030);
-        assert_eq!(composite_argb_over(0xFFFF_0000, 0xFF10_2030), 0xFFFF_0000);
-        // ~50% white over black -> mid-grey
-        let blended = composite_argb_over(0x80FF_FFFF, 0xFF00_0000);
-        assert_eq!((blended >> 24) & 0xFF, 0xFF);
-        let r = (blended >> 16) & 0xFF;
-        assert!((127..=129).contains(&r));
-    }
-
-    #[test]
-    fn resolve_opacity_group_starts_nests_and_skips_non_solid() {
-        // Non-solid parent cannot open a pre-blended opacity group
-        let (grp, anc_bg, next_bg) = resolve_opacity_group(None, false, 0xFFFF_FFFF, false, 0.5, 0xFF);
-        assert!(grp.is_none());
-        assert!(!anc_bg && !next_bg);
-
-        // Solid opaque parent opens an opacity group at node_opacity < 1
-        let (grp, anc_bg, next_bg) = resolve_opacity_group(None, false, 0xFFFF_FFFF, true, 0.5, 0xFF);
-        let g = grp.expect("should create group");
-        assert_eq!(g.backdrop_argb, 0xFFFF_FFFF);
-        assert!((g.group_opacity - 0.5).abs() < 1e-6);
-        assert!((g.inner_opacity - 1.0).abs() < 1e-6);
-        assert!(!anc_bg);
-        assert!(next_bg);
-
-        // Nested child multiplies inner_opacity and inherits ancestor_bg
-        let (grp2, anc_bg2, next_bg2) = resolve_opacity_group(Some(g), next_bg, 0xFF11_2233, true, 0.4, 0);
-        let g2 = grp2.expect("should keep group");
-        assert_eq!(g2.backdrop_argb, 0xFFFF_FFFF);
-        assert!((g2.inner_opacity - 0.4).abs() < 1e-6);
-        assert!(anc_bg2);
-        assert!(next_bg2);
-    }
-
-    #[test]
     fn classify_world_transform_distinguishes_translate_scale_and_general() {
         let t = Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 15.0, ty: 25.0 };
         let (b, mat, sx, sy) = classify_world_transform(100.0, 50.0, t);
@@ -323,54 +211,6 @@ mod tests {
         assert_eq!((b.x, b.y, b.w, b.h), (0.0, 0.0, 100.0, 50.0));
         assert_eq!(mat, rot);
         assert_eq!((sx, sy), (1.0, 1.0));
-    }
-
-    #[test]
-    fn apply_rounded_clip_to_radius_inherits_flush_corners_only() {
-        let clip = Frame { x: 10.0, y: 10.0, w: 100.0, h: 100.0 };
-        let mut r = [0.0; 4];
-        // Flush top strip: inherits TL & TR, not BR & BL
-        let top_bar = Frame { x: 10.0, y: 10.0, w: 100.0, h: 30.0 };
-        apply_rounded_clip_to_radius(top_bar, &mut r, (clip, [12.0, 12.0, 12.0, 12.0]));
-        assert_eq!(r, [12.0, 12.0, 0.0, 0.0]);
-    }
-
-    #[test]
-    fn uniform_border_color_distinguishes_mixed_and_transparent_sides() {
-        let mut r = empty_record();
-        assert!(!r.has_visible_border());
-        assert_eq!(r.uniform_border_color(), Some(0));
-
-        r.border_widths = [1.0, 0.0, 1.0, 0.0];
-        r.border_colors = [0xFFE5_E5E5, 0, 0xFFE5_E5E5, 0];
-        assert!(r.has_visible_border());
-        assert_eq!(r.uniform_border_color(), Some(0xFFE5_E5E5));
-
-        r.border_widths = [1.0, 0.0, 0.0, 3.0];
-        r.border_colors = [0xFFE5_E5E5, 0, 0, 0x0000_0000];
-        assert!(r.has_visible_border());
-        assert_eq!(r.uniform_border_color(), None);
-
-        r.border_colors = [0xFFE5_E5E5, 0, 0, 0xFF25_63EB];
-        assert!(r.has_visible_border());
-        assert_eq!(r.uniform_border_color(), None);
-
-        r.border_colors = [0; 4];
-        assert!(!r.has_visible_border());
-        assert_eq!(r.uniform_border_color(), Some(0));
-    }
-
-    #[test]
-    fn padding_box_subtracts_border_widths_from_radii() {
-        let mut r = empty_record();
-        r.background_clip = 1;
-        r.border_widths = [2.0, 4.0, 2.0, 4.0];
-        let (insets, radii) = r.padding_box([10.0, 10.0, 3.0, 1.0]).expect("padding_box");
-        assert_eq!(insets, [2.0, 4.0, 2.0, 4.0]);
-        assert_eq!(radii, [[6.0, 8.0], [6.0, 8.0], [0.0, 1.0], [0.0, 0.0]]);
-
-        r.border_is_ring = true;
-        assert!(r.padding_box([10.0; 4]).is_none());
     }
 
     #[test]

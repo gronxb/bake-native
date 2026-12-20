@@ -13,8 +13,6 @@ internal class BakeViewTransformState(
     var originXPct: Float = 50f,
     var originYPct: Float = 50f,
     var sticky: BakeStickyConstraint? = null,
-    var stickyElevatedZ: Boolean = false,
-    var savedTranslationZ: Float = 0f,
     var useMatrix: Boolean = false,
     var mA: Float = 1f,
     var mB: Float = 0f,
@@ -25,7 +23,6 @@ internal class BakeViewTransformState(
 )
 
 internal object BakeStickyHelper {
-    private const val STICKY_DEFAULT_Z_DP = 10f
     private val states = WeakHashMap<View, BakeViewTransformState>()
     private val stickyViews = WeakHashMap<View, BakeViewTransformState>()
     private val fixedViews = java.util.Collections.newSetFromMap(WeakHashMap<View, Boolean>())
@@ -42,7 +39,6 @@ internal object BakeStickyHelper {
 
     fun hasAnyFixed(): Boolean = fixedViews.isNotEmpty()
 
-    fun stickyMinZPx(view: View): Float = STICKY_DEFAULT_Z_DP * view.resources.displayMetrics.density
 
     fun hasStickyInSubtree(view: View): Boolean {
         if (stickyViews.isEmpty()) return false
@@ -220,23 +216,7 @@ internal object BakeStickyHelper {
                 view.translationX = st.baseTxPx
                 view.translationY = st.baseTyPx
             }
-            if (st.stickyElevatedZ) {
-                val minZ = stickyMinZPx(view)
-                if (view.translationZ == minZ) {
-                    view.translationZ = st.savedTranslationZ
-                }
-                st.stickyElevatedZ = false
-                st.savedTranslationZ = 0f
-            }
             return
-        }
-        val minZ = stickyMinZPx(view)
-        if (view.translationZ < minZ) {
-            if (!st.stickyElevatedZ) {
-                st.savedTranslationZ = view.translationZ
-                st.stickyElevatedZ = true
-            }
-            view.translationZ = minZ
         }
         refreshEnclosingScrolls(view)
     }

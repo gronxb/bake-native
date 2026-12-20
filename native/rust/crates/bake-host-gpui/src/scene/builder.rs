@@ -12,7 +12,8 @@ use crate::text_edit::TextEditState;
 
 use super::geometry::{center_rect_in_viewport, composite_argb_over, layer_record};
 use super::retained::PaintContext;
-use super::{OpacityGroup, PaintRecord, SceneFrame};
+use bake_core::paint_effects::replay::PaintBackdrop;
+use super::{ PaintRecord, SceneFrame};
 mod paint;
 use paint::visit_node;
 
@@ -79,7 +80,7 @@ pub unsafe fn build_scene_frame_split(
     let sheet = find_open_sheet_node(doc);
     let scroll = ((*doc.root).scroll_x, (*doc.root).scroll_y);
     let mut page = VisitState::layer(vp, env.page_bg, scroll);
-    page.parent_bg_solid = true;
+    page.backdrop.solid = true;
     page.skip_node = sheet.unwrap_or_default();
     paint::visit_children(&mut env, doc.root, page);
     env.flush_chrome();
@@ -182,10 +183,7 @@ impl<'a> VisitEnv<'a> {
 struct VisitState {
     geometry: PaintContext,
     rounded_clip: Option<(Frame, [f32; 4])>,
-    parent_bg_argb: u32,
-    parent_bg_solid: bool,
-    parent_opacity_group: Option<OpacityGroup>,
-    parent_group_has_bg: bool,
+    backdrop: PaintBackdrop,
     skip_node: *mut Node,
 }
 
@@ -195,10 +193,7 @@ impl VisitState {
         Self {
             geometry: PaintContext::root(world, Some(vp), scroll),
             rounded_clip: None,
-            parent_bg_argb,
-            parent_bg_solid: false,
-            parent_opacity_group: None,
-            parent_group_has_bg: false,
+            backdrop: PaintBackdrop { color: parent_bg_argb, ..Default::default() },
             skip_node: std::ptr::null_mut(),
         }
     }

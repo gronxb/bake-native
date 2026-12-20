@@ -9,7 +9,7 @@ internal interface BakeViewMutations {
     fun insertChild(parent: Long, child: Long, index: Int)
     fun removeChild(parent: Long, child: Long)
     fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float)
-    fun setVisual(view: Long, visual: DecodedVisual)
+    fun applyPaint(view: Long, visual: DecodedPaint)
     fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float)
     fun setText(view: Long, runs: DecodedTextRuns)
     fun setImage(view: Long, image: DecodedImage)

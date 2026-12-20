@@ -5,7 +5,7 @@ import java.nio.ByteBuffer
 /** The first pass checks record sizes and indirect references only. The
  * second consumes the payload into one borrowed, reusable drawing state. */
 internal class BakePaintApplier {
-    private val state = DecodedVisual(resolved = true)
+    private val state = DecodedPaint()
 
     fun record(bytes: ByteBuffer, at: Int, limit: Int, sink: BakeBatchSink?): Int {
         val view = bytes.wide(at + 8)
@@ -25,7 +25,7 @@ internal class BakePaintApplier {
                 }
                 return start + 64
             }
-            OP_SET_VISUAL -> Unit
+            OP_APPLY_PAINT -> Unit
             else -> throw IllegalArgumentException("Unknown direct record")
         }
         val count = bytes.getInt(at + 16)
@@ -50,7 +50,9 @@ internal class BakePaintApplier {
             state.flat = flags and 0x20000 != 0
             state.propertiesOnly = count == 0
             state.overflowClip = flags and 0x10000 != 0
-            state.backgroundClip = (flags ushr 8) and 1
+            state.backgroundClip = 0
+            state.split = false
+            state.activeSide = 0
             state.borderCurve = flags and 11 // child order already includes positioned zero
             state.bgArgb = 0
             state.borderWidth = 0f
@@ -59,6 +61,11 @@ internal class BakePaintApplier {
             state.borderWidths.clear()
             state.radius.clear()
             state.radiusY.clear()
+            state.contour.fill(0f)
+            state.stroke.clear()
+            state.unequal = false
+            state.dash = 0f
+            state.gap = 0f
             state.shadow.colorArgb = 0
             state.shadow.elevation = 0f
             state.shadow.opacity = 0f
@@ -70,7 +77,7 @@ internal class BakePaintApplier {
                 item(bytes, p, content)
                 p += 64
             }
-            sink.setVisual(view, state)
+            sink.applyPaint(view, state)
         }
         return content + size
     }
@@ -95,31 +102,27 @@ internal class BakePaintApplier {
     private fun item(bytes: ByteBuffer, at: Int, content: Int) {
         val p = at + 32
         when (val tag = bytes.getInt(at)) {
-            1 -> state.bgArgb = bytes.getInt(p)
+            1 -> {
+                state.bgArgb = bytes.getInt(p)
+                val flags = bytes.getInt(at + 4)
+                state.unequal = flags and 1 != 0
+                state.backgroundClip = (flags ushr 1) and 1
+                state.split = flags and 4 != 0
+                state.borderStyle = (flags ushr 8) and 255
+                state.activeSide = (flags ushr 16) and 3
+                state.borderWidth = bytes.getFloat(p + 28)
+                bytes.quad(p + 4, state.stroke)
+                state.dash = bytes.getFloat(p + 20)
+                state.gap = bytes.getFloat(p + 24)
+            }
+            9 -> for (i in 0..7) state.contour[i] = bytes.getFloat(p + i * 4)
             2 -> {
                 bytes.quad(p + 16, state.borderWidths)
-                var mask = 0
-                for (side in 0..3) {
-                    val w = when (side) {
-                        0 -> state.borderWidths.first
-                        1 -> state.borderWidths.second
-                        2 -> state.borderWidths.third
-                        else -> state.borderWidths.fourth
-                    }
-                    val color = bytes.getInt(p + 4 * side)
-                    if (w > 0f) {
-                        mask = mask or (1 shl side)
-                        state.borderWidth = maxOf(state.borderWidth, w)
-                        if (state.borderArgb ushr 24 == 0) state.borderArgb = color
-                    }
-                    when (side) {
-                        0 -> state.borderColors.first = color
-                        1 -> state.borderColors.second = color
-                        2 -> state.borderColors.third = color
-                        3 -> state.borderColors.fourth = color
-                    }
-                }
-                state.borderStyle = (bytes.getInt(at + 4) and 15) or (mask shl 4)
+                state.borderArgb = bytes.getInt(p + 4 * state.activeSide)
+                state.borderColors.first = bytes.getInt(p)
+                state.borderColors.second = bytes.getInt(p + 4)
+                state.borderColors.third = bytes.getInt(p + 8)
+                state.borderColors.fourth = bytes.getInt(p + 12)
             }
             3 -> {
                 state.radius.first = bytes.getFloat(p)
@@ -133,10 +136,10 @@ internal class BakePaintApplier {
             }
             4 -> {
                 val shadow = state.shadow
-                shadow.colorArgb = bytes.getInt(p)
+                shadow.colorArgb = bytes.getInt(at + 4)
                 shadow.offsetX = bytes.getFloat(p + 4)
                 shadow.offsetY = bytes.getFloat(p + 8)
-                shadow.radius = 2f * bytes.getFloat(p + 12)
+                shadow.radius = bytes.getFloat(p + 12)
                 shadow.opacity = bytes.getFloat(p + 24)
                 shadow.elevation = bytes.getFloat(p + 28)
             }

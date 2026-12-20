@@ -105,16 +105,6 @@ struct BakeViewEdgeInsets: Equatable, Sendable {
 /// A corner's horizontal and vertical radius.
 typealias BakeCornerRadii = (x: CGFloat, y: CGFloat)
 
-/// Clamps a raw corner radius to half the shorter side of `bounds` when `bounds` is non-empty.
-@inline(__always)
-func bakeClampedRadius(_ raw: CGFloat, bounds: CGRect) -> CGFloat {
-  guard raw.isFinite, raw > 0 else { return 0 }
-  if bounds.width.isFinite, bounds.height.isFinite, bounds.width > 0, bounds.height > 0 {
-    return min(raw, min(bounds.width, bounds.height) * 0.5)
-  }
-  return raw
-}
-
 extension bake_applied_visual {
   var cornerRadii: (tl: CGFloat, tr: CGFloat, br: CGFloat, bl: CGFloat) {
     (CGFloat(radius_tl), CGFloat(radius_tr), CGFloat(radius_br), CGFloat(radius_bl))
@@ -132,24 +122,11 @@ func bakeRoundedRectPath(in rect: CGRect, tl: CGFloat, tr: CGFloat, br: CGFloat,
   bakeEllipticalRoundedRectPath(in: rect, (tl, tl), (tr, tr), (br, br), (bl, bl))
 }
 
-/// The rect with elliptical corners (tl, tr, br, bl), scaled down together until adjacent radii
-/// fit each side (CSS Backgrounds 3 §5.5).
+/// The display list supplies fitted horizontal and vertical corner radii.
 func bakeEllipticalRoundedRectPath(
   in rect: CGRect, _ tl: BakeCornerRadii, _ tr: BakeCornerRadii, _ br: BakeCornerRadii, _ bl: BakeCornerRadii
 ) -> CGPath {
-  let w = rect.width.isFinite ? max(0, rect.width) : 0
-  let h = rect.height.isFinite ? max(0, rect.height) : 0
-  let clean = { (c: BakeCornerRadii) -> BakeCornerRadii in
-    c.x.isFinite && c.y.isFinite && c.x > 0 && c.y > 0 ? c : (0, 0)
-  }
-  let ctl = clean(tl)
-  let ctr = clean(tr)
-  let cbr = clean(br)
-  let cbl = clean(bl)
-  let fit = { (len: CGFloat, sum: CGFloat) -> CGFloat in sum > len ? len / sum : 1 }
-  let f = min(fit(w, ctl.x + ctr.x), fit(w, cbl.x + cbr.x), fit(h, ctl.y + cbl.y), fit(h, ctr.y + cbr.y))
-  let s = { (c: BakeCornerRadii) -> BakeCornerRadii in c.x > 0 && c.y > 0 ? (c.x * f, c.y * f) : (0, 0) }
-  let (a, b, c, d) = (s(ctl), s(ctr), s(cbr), s(cbl))
+  let (a, b, c, d) = (tl, tr, br, bl)
   let path = CGMutablePath()
   // A quarter ellipse: a unit arc scaled by the radii about the corner's center.
   func corner(_ r: BakeCornerRadii, cx: CGFloat, cy: CGFloat, from: CGFloat) {
@@ -176,115 +153,31 @@ func bakeEllipticalRoundedRectPath(
   return path
 }
 
-/// The border width of each side (`border_widths`: top, right, bottom, left).
-func bakeBorderEdgeInsets(_ visual: bake_applied_visual) -> BakeViewEdgeInsets {
-  let w = visual.border_widths
-  return BakeViewEdgeInsets(
-    top: w.0.isFinite ? CGFloat(max(0, w.0)) : 0,
-    left: w.3.isFinite ? CGFloat(max(0, w.3)) : 0,
-    bottom: w.2.isFinite ? CGFloat(max(0, w.2)) : 0,
-    right: w.1.isFinite ? CGFloat(max(0, w.1)) : 0
-  )
-}
+struct BakeBorderPaint {
+  var contour = SIMD8<Float>.zero
+  var stroke = SIMD4<Float>.zero
+  var dash = SIMD2<Float>.zero
+  var unequal = false
 
-/// `background-clip: padding-box`: the padding box's insets from the border box (each side's
-/// border width), or nil when the background fills the border box.
-func bakePaddingBoxEdgeInsets(_ visual: bake_applied_visual) -> BakeViewEdgeInsets? {
-  guard visual.background_clip == 1, visual.border_width > 0 else { return nil }
-  let i = bakeBorderEdgeInsets(visual)
-  return i.sum > 0 ? i : nil
-}
-
-/// A solid border whose sides are not all as wide (`border-width: 2px 8px`): drawn as the ring
-/// between the border box and the padding box (`BakeBorderRing`), as a layer border and a stroked
-/// path draw one width only.
-func bakeHasUnequalSolidBorder(_ visual: bake_applied_visual) -> Bool {
-  let w = visual.border_widths
-  let present = [w.0, w.1, w.2, w.3].filter { $0 > 0 }
-  return (visual.border_style & 0x0F) == 0 && (visual.border_argb >> 24) & 0xFF > 0
-    && present.contains { $0 != present[0] }
-}
-
-/// Bit 1 (`0x02`) of `visual.border_curve` marks a spread-only `box-shadow` ring (Tailwind `ring-*`),
-/// which paints OUTSIDE the element's border box and is not clipped by the element's own `overflow: hidden`.
-@inline(__always)
-func bakeIsOuterRing(_ visual: bake_applied_visual) -> Bool {
-  (visual.border_curve & 0x02) != 0
-}
-
-/// The padding box's corner radii (tl, tr, br, bl) for a view of `bounds`: each outer radius,
-/// clamped to the view, less the left / right border horizontally and less the top / bottom
-/// border vertically, at least 0 (CSS Backgrounds 3 §4.2, as Chromium shapes it).
-func bakePaddingBoxInnerRadii(
-  _ outer: (CGFloat, CGFloat, CGFloat, CGFloat), edgeInsets i: BakeViewEdgeInsets, bounds: CGRect
-) -> (BakeCornerRadii, BakeCornerRadii, BakeCornerRadii, BakeCornerRadii) {
-  let c = { (r: CGFloat, x: CGFloat, y: CGFloat) -> BakeCornerRadii in
-    let clamped = r.isFinite ? max(0, r) : 0
-    return (max(0, clamped - x), max(0, clamped - y))
+  func path(in bounds: CGRect) -> CGPath {
+    func corner(_ i: Int) -> BakeCornerRadii {
+      (CGFloat(contour[i]), CGFloat(contour[i + 1]))
+    }
+    return bakeEllipticalRoundedRectPath(in: bounds, corner(0), corner(2), corner(4), corner(6))
   }
-  return (
-    c(outer.0, i.left, i.top),
-    c(outer.1, i.right, i.top),
-    c(outer.2, i.right, i.bottom),
-    c(outer.3, i.left, i.bottom)
-  )
-}
 
-/// The padding box of a view of `bounds` with `visual`, as a path in the view's coordinates.
-func bakePaddingBoxPath(_ visual: bake_applied_visual, edgeInsets: BakeViewEdgeInsets, bounds: CGRect) -> CGPath {
-  let outer = (CGFloat(visual.radius_tl), CGFloat(visual.radius_tr), CGFloat(visual.radius_br), CGFloat(visual.radius_bl))
-  let (tl, tr, br, bl) = bakePaddingBoxInnerRadii(outer, edgeInsets: edgeInsets, bounds: bounds)
-  return bakeEllipticalRoundedRectPath(in: edgeInsets.inset(bounds), tl, tr, br, bl)
-}
+  func strokePath(in bounds: CGRect) -> CGPath {
+    bakeRoundedRectPath(in: bounds, tl: CGFloat(stroke.x), tr: CGFloat(stroke.y),
+                        br: CGFloat(stroke.z), bl: CGFloat(stroke.w))
+  }
 
-/// Builds the even-odd border ring path between the outer border box and the inner padding box.
-func bakeBorderRingPath(_ visual: bake_applied_visual, bounds: CGRect) -> CGPath {
-  let ring = CGMutablePath()
-  ring.addPath(
-    bakeRoundedRectPath(
-      in: bounds,
-      tl: CGFloat(visual.radius_tl),
-      tr: CGFloat(visual.radius_tr),
-      br: CGFloat(visual.radius_br),
-      bl: CGFloat(visual.radius_bl)
-    )
-  )
-  ring.addPath(bakePaddingBoxPath(visual, edgeInsets: bakeBorderEdgeInsets(visual), bounds: bounds))
-  return ring
-}
-
-/// Builds the even-odd spread-only outer ring path extending outside `bounds` by `visual.border_width`.
-func bakeOuterRingPath(_ visual: bake_applied_visual, bounds: CGRect) -> CGPath {
-  let w = visual.border_width.isFinite ? max(0, CGFloat(visual.border_width)) : 0
-  let (tl, tr, br, bl) = visual.cornerRadii
-  let spread = { (r: CGFloat) in r > 0 ? r + w : 0 }
-  let ringPath = CGMutablePath()
-  ringPath.addPath(
-    bakeRoundedRectPath(
-      in: bounds.insetBy(dx: -w, dy: -w),
-      tl: spread(tl),
-      tr: spread(tr),
-      br: spread(br),
-      bl: spread(bl)
-    )
-  )
-  ringPath.addPath(bakeRoundedRectPath(in: bounds, tl: tl, tr: tr, br: br, bl: bl))
-  return ringPath
-}
-
-/// Positioned siblings share the sticky level at z-index zero, so ties follow tree order.
-func bakePaintLevel(_ visual: bake_applied_visual) -> CGFloat {
-  let aboveFlow = visual.border_curve & 0x04 != 0 && visual.z_index >= 0
-  return CGFloat(visual.z_index) + (aboveFlow ? 10 : 0)
-}
-
-/// Computes normalized `CAGradientLayer` start and end points from a CSS linear-gradient angle in degrees.
-func bakeGradientPoints(angleDeg: Float) -> (start: CGPoint, end: CGPoint) {
-  let deg = angleDeg.isFinite ? Double(angleDeg) : 0
-  let rad = deg * .pi / 180.0
-  let dx = sin(rad) * 0.5
-  let dy = -cos(rad) * 0.5
-  return (CGPoint(x: 0.5 - dx, y: 0.5 - dy), CGPoint(x: 0.5 + dx, y: 0.5 + dy))
+  func ring(_ visual: bake_applied_visual, bounds: CGRect, edge: CGRect) -> CGPath {
+    let (tl, tr, br, bl) = visual.cornerRadii
+    let path = CGMutablePath()
+    path.addPath(bakeRoundedRectPath(in: bounds, tl: tl, tr: tr, br: br, bl: bl))
+    path.addPath(self.path(in: edge))
+    return path
+  }
 }
 
 func bakeVisualGeometryEqual(_ a: bake_applied_visual, _ b: bake_applied_visual) -> Bool {
@@ -306,7 +199,6 @@ func bakeVisualGeometryEqual(_ a: bake_applied_visual, _ b: bake_applied_visual)
     && a.shadow.opacity == b.shadow.opacity
     && a.shadow.elevation == b.shadow.elevation
     && a.gradient.stop_count == b.gradient.stop_count
-    && a.gradient.angle_deg == b.gradient.angle_deg
     && a.gradient.colors.0 == b.gradient.colors.0
     && a.gradient.colors.1 == b.gradient.colors.1
     && a.gradient.colors.2 == b.gradient.colors.2

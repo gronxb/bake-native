@@ -180,20 +180,7 @@ pub enum PaintContent {
     },
 }
 
-/// CSS `opacity < 1` stacking-context compositing state when the group sits over a known solid
-/// opaque backdrop `D`.
-///
-/// Painting foreground content (text, borders, child boxes) directly over an already-faded group
-/// background `p*B + (1-p)*D` with alpha `p` double-blends the background. Pre-blending foreground
-/// RGB as `p*F + (1-p)*D` and painting at `inner_opacity * a_f` yields
-/// `p * [c*F + (1-c)*a_b*B] + (1 - p*(c + (1-c)*a_b)) * D`, which is algebraically identical to an
-/// offscreen compositing group for every alpha `a_b`, `a_f` and glyph AA coverage `c`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct OpacityGroup {
-    pub backdrop_argb: u32,
-    pub group_opacity: f32,
-    pub inner_opacity: f32,
-}
+pub use bake_core::paint_effects::replay::OpacityGroup;
 
 #[derive(Debug, Clone)]
 pub struct PaintRecord {
@@ -219,9 +206,9 @@ pub struct PaintRecord {
     pub(crate) text_color_argb: u32,
     pub radius: [f32; 4],        // tl, tr, br, bl
     pub radius_y: Option<[f32; 4]>, // separate vertical radii for elliptical clips
+    pub border: bake_core::paint_effects::replay::BorderPaint,
     pub border_widths: [f32; 4], // t, r, b, l
     pub border_colors: [u32; 4], // t, r, b, l (ARGB)
-    pub border_style: u8,
     pub border_styles: [u8; 4],
     /// True when the border was extracted from a spread-only `box-shadow` (Tailwind `ring-*`),
     /// which paints outside `bounds` with spread corner radius instead of inside the border box.
@@ -229,8 +216,9 @@ pub struct PaintRecord {
     /// Outer spread-only ring width / color when the element ALSO has an explicit CSS `border`
     /// (e.g. Tailwind `border focus-visible:ring-3 focus-visible:ring-ring/50`).
     pub ring_width: f32,
+    pub ring_radii: [f32; 4],
     pub ring_color_argb: u32,
-    /// `background-clip`: 0 border-box, 1 padding-box ([`PaintRecord::padding_box`]).
+    /// `background-clip`: 0 border-box, 1 padding-box.
     pub background_clip: u8,
     pub opacity: f32,
     pub opacity_group: Option<OpacityGroup>,
@@ -251,65 +239,7 @@ pub struct PaintRecord {
 impl PaintRecord {
     pub(crate) fn elliptical_radii(&self) -> Option<[[f32; 2]; 4]> {
         let y = self.radius_y?;
-        Some(crate::radii::clamp_css_radii_xy(
-            std::array::from_fn(|i| [self.radius[i], y[i]]),
-            self.bounds.w,
-            self.bounds.h,
-        ))
-    }
-
-    pub(crate) fn clamped_radii(&self) -> [f32; 4] {
-        crate::radii::clamp_css_radii(self.radius, self.bounds.w.max(0.), self.bounds.h.max(0.))
-    }
-
-    /// True when the border is not `none` and at least one side has positive width and non-zero alpha.
-    pub fn has_visible_border(&self) -> bool {
-        (0..4).any(|i| self.border_styles[i] != 3
-            && self.border_widths[i] > 0.0 && self.border_colors[i] >> 24 != 0)
-    }
-
-    /// Returns `Some(color)` when every border side with positive width shares the same ARGB
-    /// color (including `0` when no side has a border), or `None` when sides have mixed colors
-    /// (for example `border-top: 1px solid #ccc; border-left: 3px solid transparent;`).
-    pub fn uniform_border_color(&self) -> Option<u32> {
-        if self.border_styles != [self.border_style; 4] {
-            return None;
-        }
-        let mut found: Option<u32> = None;
-        for i in 0..4 {
-            if self.border_widths[i] > 0.0 {
-                let c = self.border_colors[i];
-                match found {
-                    None => found = Some(c),
-                    Some(prev) if prev != c => return None,
-                    _ => {}
-                }
-            }
-        }
-        Some(found.unwrap_or(0))
-    }
-
-    /// With `background-clip: padding-box` and a border: the background's insets from the border
-    /// box (top, right, bottom, left: the border widths) and its corner radii (tl, tr, br, bl, each
-    /// [horizontal, vertical]): the outer radius, clamped to the box, less the left / right border
-    /// horizontally and less the top / bottom border vertically, at least 0 (CSS Backgrounds 3
-    /// §4.2, as Chromium shapes it). None when the background fills the border box.
-    pub fn padding_box(&self, clamped_radii: [f32; 4]) -> Option<([f32; 4], [[f32; 2]; 4])> {
-        let [t, r, b, l] = self.border_widths.map(|w| w.max(0.0));
-        if self.border_is_ring || self.background_clip != 1 || t + r + b + l <= 0.0 {
-            return None;
-        }
-        let outer = self.elliptical_radii().unwrap_or_else(|| clamped_radii.map(|r| [r, r]));
-        let inner = |[rx, ry]: [f32; 2], x: f32, y: f32| [(rx - x).max(0.0), (ry - y).max(0.0)];
-        Some((
-            [t, r, b, l],
-            [
-                inner(outer[0], l, t),
-                inner(outer[1], r, t),
-                inner(outer[2], r, b),
-                inner(outer[3], l, b),
-            ],
-        ))
+        Some(std::array::from_fn(|i| [self.radius[i], y[i]]))
     }
 
     /// True when the record carries rotation, skew, or reflection requiring transformed painting.
