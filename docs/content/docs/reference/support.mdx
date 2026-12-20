@@ -40,107 +40,107 @@ Not supported (a build error):
 
 | Element | Why | Instead |
 | --- | --- | --- |
-| `<a>` | native targets do not render HTML document tags | Text with a link role and a press handler |
-| `<abbr>` | native targets do not render HTML document tags | Text |
-| `<address>` | native targets do not render HTML document tags | View |
-| `<article>` | native targets do not render HTML document tags | View |
-| `<aside>` | native targets do not render HTML document tags | View |
-| `<b>` | native targets do not render HTML document tags | Text |
-| `<blockquote>` | native targets do not render HTML document tags | Text |
-| `<br>` | native targets do not render HTML document tags | a newline in Text |
-| `<button>` | native targets do not render HTML document tags | Pressable or a View with a button role and a press handler |
-| `<canvas>` | native targets do not render HTML document tags | a Custom canvas view |
-| `<caption>` | native targets do not render HTML document tags | Text |
-| `<cite>` | native targets do not render HTML document tags | Text |
-| `<code>` | native targets do not render HTML document tags | Text |
-| `<dd>` | native targets do not render HTML document tags | Text |
-| `<del>` | native targets do not render HTML document tags | Text |
-| `<details>` | native targets do not render HTML document tags | a View with explicit expanded state |
-| `<dfn>` | native targets do not render HTML document tags | Text |
-| `<dialog>` | native targets do not render HTML document tags | Modal |
-| `<div>` | native targets do not render HTML document tags | View |
-| `<dl>` | native targets do not render HTML document tags | List or a View containing rows |
-| `<dt>` | native targets do not render HTML document tags | Text |
-| `<em>` | native targets do not render HTML document tags | Text |
-| `<fieldset>` | native targets do not render HTML document tags | a View group with an accessible label |
-| `<figcaption>` | native targets do not render HTML document tags | Text |
-| `<figure>` | native targets do not render HTML document tags | View |
-| `<footer>` | native targets do not render HTML document tags | View |
-| `<form>` | native targets do not render HTML document tags | a View with explicit submit handling |
-| `<h1>` | native targets do not render HTML document tags | Text |
-| `<h2>` | native targets do not render HTML document tags | Text |
-| `<h3>` | native targets do not render HTML document tags | Text |
-| `<h4>` | native targets do not render HTML document tags | Text |
-| `<h5>` | native targets do not render HTML document tags | Text |
-| `<h6>` | native targets do not render HTML document tags | Text |
-| `<header>` | native targets do not render HTML document tags | View |
-| `<hgroup>` | native targets do not render HTML document tags | View |
-| `<hr>` | native targets do not render HTML document tags | a View with a border |
-| `<i>` | native targets do not render HTML document tags | Text |
-| `<img>` | native targets do not render HTML document tags | Image |
-| `<input>` | native targets do not render HTML document tags | TextInput, Switch or Slider |
-| `<kbd>` | native targets do not render HTML document tags | Text |
-| `<label>` | native targets do not render HTML document tags | Text and an accessible label on the control |
-| `<legend>` | native targets do not render HTML document tags | Text |
-| `<li>` | native targets do not render HTML document tags | View |
-| `<main>` | native targets do not render HTML document tags | View |
-| `<mark>` | native targets do not render HTML document tags | Text |
-| `<menu>` | native targets do not render HTML document tags | List or a View containing rows |
-| `<meter>` | native targets do not render HTML document tags | a Custom meter control |
-| `<nav>` | native targets do not render HTML document tags | View |
-| `<ol>` | native targets do not render HTML document tags | List or a View containing rows |
-| `<optgroup>` | native targets do not render HTML document tags | a Custom picker or a List of pressable rows |
-| `<option>` | native targets do not render HTML document tags | a Custom picker or a List of pressable rows |
-| `<p>` | native targets do not render HTML document tags | Text |
-| `<pre>` | native targets do not render HTML document tags | Text |
-| `<progress>` | native targets do not render HTML document tags | ActivityIndicator or a Custom progress control |
-| `<s>` | native targets do not render HTML document tags | Text |
-| `<samp>` | native targets do not render HTML document tags | Text |
-| `<search>` | native targets do not render HTML document tags | View |
-| `<section>` | native targets do not render HTML document tags | View |
-| `<select>` | native targets do not render HTML document tags | a Custom picker or a List of pressable rows |
-| `<small>` | native targets do not render HTML document tags | Text |
-| `<span>` | native targets do not render HTML document tags | Text |
-| `<strike>` | native targets do not render HTML document tags | Text |
-| `<strong>` | native targets do not render HTML document tags | Text |
-| `<summary>` | native targets do not render HTML document tags | Text |
-| `<table>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
-| `<tbody>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
-| `<td>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
-| `<textarea>` | native targets do not render HTML document tags | TextInput with multiline enabled |
-| `<tfoot>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
-| `<th>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
-| `<thead>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
-| `<time>` | native targets do not render HTML document tags | Text |
-| `<tr>` | native targets do not render HTML document tags | View flex rows with explicit cell widths |
-| `<u>` | native targets do not render HTML document tags | Text |
-| `<ul>` | native targets do not render HTML document tags | List or a View containing rows |
-| `<var>` | native targets do not render HTML document tags | Text |
-| `<video>` | native targets do not render HTML document tags | a Custom video view |
-| `<picture>` | native targets do not select between &lt;picture> sources by media query or format | Image with a source |
-| `<source>` | native targets do not select a media source | one source on the Custom video view |
-| `<track>` | text tracks (captions, subtitles) are not rendered on native targets | draw captions yourself from timeupdate (event.target.currentTime) |
-| `<bake-video>` | the video player is a custom view | a Custom video view |
-| `<audio>` | &lt;audio> is not supported on native targets | a native audio module |
-| `<iframe>` | native targets cannot embed documents | WebView |
-| `<embed>` | native targets cannot embed documents | a native module |
-| `<object>` | native targets cannot embed documents | a native module |
-| `<col>` | table layout reads no column elements: column widths and backgrounds from &lt;col> are not laid out or painted | widths and backgrounds on the cells |
-| `<colgroup>` | table layout reads no column elements: column widths and backgrounds from &lt;colgroup> are not laid out or painted | widths and backgrounds on the cells |
-| `<ins>` | native targets do not render HTML document tags | underlined Text |
-| `<sub>` | the native user-agent styles give it no vertical-align | Text with a smaller font-size and vertical-align: sub |
-| `<sup>` | the native user-agent styles give it no vertical-align | Text with a smaller font-size and vertical-align: super |
-| `<q>` | native user-agent styles do not generate automatic quotation marks for &lt;q> | write the quotation marks in the text |
-| `<datalist>` | input suggestions are not shown on native targets | a Custom picker |
-| `<output>` | form association is not implemented | Text |
-| `<slot>` | there is no shadow DOM | children props |
-| `<template>` | there is no DOM to clone templates into | a component |
-| `<pattern>` | SVG patterns are not drawn | a gradient or plain shapes |
-| `<filter>` | SVG filters are not drawn | plain shapes, gradients or opacity |
-| `<marker>` | SVG markers are not drawn | draw the arrowheads as shapes |
-| `<textPath>` | SVG text on a path is not drawn | &lt;text> with x / y positions |
-| `<image>` | embedded raster images inside &lt;svg> are not drawn on native targets | vector shapes, or an Image next to the Svg |
-| `<foreignObject>` | SVG foreignObject is not drawn | a View over the Svg |
+| `<a>` | native targets do not render HTML document tags | Pressable with a link role and router navigation, e.g. `<Pressable role="link" onPress={openRoute}><Text>Home</Text></Pressable>` |
+| `<abbr>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<address>` | native targets do not render HTML document tags | View, e.g. `<View>{children}</View>` |
+| `<article>` | native targets do not render HTML document tags | a landmark View, e.g. `<View accessibilityRole="article">{children}</View>` |
+| `<aside>` | native targets do not render HTML document tags | a landmark View, e.g. `<View accessibilityRole="complementary">{children}</View>` |
+| `<b>` | native targets do not render HTML document tags | bold Text, e.g. `<Text style={{ fontWeight: "bold" }}>Important</Text>` |
+| `<blockquote>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<br>` | native targets do not render HTML document tags | a newline in Text, e.g. `<Text>One{"\n"}Two</Text>` |
+| `<button>` | native targets do not render HTML document tags | Pressable with an explicit handler, e.g. `<Pressable onPress={save}><Text>Save</Text></Pressable>` |
+| `<canvas>` | native targets do not render HTML document tags | a registered CustomView for Canvas, e.g. `<CustomView customTypeId={6} />` |
+| `<caption>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<cite>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<code>` | native targets do not render HTML document tags | monospaced Text, e.g. `<Text style={{ fontFamily: "monospace" }}>{code}</Text>` |
+| `<dd>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<del>` | native targets do not render HTML document tags | struck-through Text, e.g. `<Text style={{ textDecorationLine: "line-through" }}>Old</Text>` |
+| `<details>` | native targets do not render HTML document tags | a View with explicit expanded state, e.g. `<View>{expanded && <Text>Details</Text>}</View>` |
+| `<dfn>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<dialog>` | native targets do not render HTML document tags | Modal, e.g. `<Modal visible={open} onRequestClose={close}><Text>Confirm</Text></Modal>` |
+| `<div>` | native targets do not render HTML document tags | View, e.g. `<View>{children}</View>` |
+| `<dl>` | native targets do not render HTML document tags | List or View rows with explicit markers, e.g. `<View><Text>1. First item</Text></View>` |
+| `<dt>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<em>` | native targets do not render HTML document tags | italic Text, e.g. `<Text style={{ fontStyle: "italic" }}>Note</Text>` |
+| `<fieldset>` | native targets do not render HTML document tags | a labelled View group, e.g. `<View role="group" aria-label="Contact">{fields}</View>` |
+| `<figcaption>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<figure>` | native targets do not render HTML document tags | View, e.g. `<View>{children}</View>` |
+| `<footer>` | native targets do not render HTML document tags | a landmark View, e.g. `<View accessibilityRole="contentinfo">{children}</View>` |
+| `<form>` | native targets do not render HTML document tags | a View with explicit submit handling, e.g. `<View role="form"><Pressable onPress={submit}><Text>Send</Text></Pressable></View>` |
+| `<h1>` | native targets do not render HTML document tags | Text with heading level 1, e.g. `<Text accessibilityRole="heading" aria-level={1}>Title</Text>` |
+| `<h2>` | native targets do not render HTML document tags | Text with heading level 2, e.g. `<Text accessibilityRole="heading" aria-level={2}>Title</Text>` |
+| `<h3>` | native targets do not render HTML document tags | Text with heading level 3, e.g. `<Text accessibilityRole="heading" aria-level={3}>Title</Text>` |
+| `<h4>` | native targets do not render HTML document tags | Text with heading level 4, e.g. `<Text accessibilityRole="heading" aria-level={4}>Title</Text>` |
+| `<h5>` | native targets do not render HTML document tags | Text with heading level 5, e.g. `<Text accessibilityRole="heading" aria-level={5}>Title</Text>` |
+| `<h6>` | native targets do not render HTML document tags | Text with heading level 6, e.g. `<Text accessibilityRole="heading" aria-level={6}>Title</Text>` |
+| `<header>` | native targets do not render HTML document tags | a landmark View, e.g. `<View accessibilityRole="banner">{children}</View>` |
+| `<hgroup>` | native targets do not render HTML document tags | View, e.g. `<View>{children}</View>` |
+| `<hr>` | native targets do not render HTML document tags | a View with a border, e.g. `<View role="separator" style={{ borderTopWidth: 1 }} />` |
+| `<i>` | native targets do not render HTML document tags | italic Text, e.g. `<Text style={{ fontStyle: "italic" }}>Note</Text>` |
+| `<img>` | native targets do not render HTML document tags | Image with one selected source, e.g. `<Image source={url} alt="Portrait" />` |
+| `<input>` | native targets do not render HTML document tags | TextInput for text, Switch or Slider for other controls, e.g. `<TextInput value={name} onChangeText={setName} />` |
+| `<kbd>` | native targets do not render HTML document tags | monospaced Text, e.g. `<Text style={{ fontFamily: "monospace" }}>{code}</Text>` |
+| `<label>` | native targets do not render HTML document tags | Text and an accessible label on the control, e.g. `<TextInput aria-label="Email" />` |
+| `<legend>` | native targets do not render HTML document tags | Text and a labelled group, e.g. `<View role="group" aria-label="Billing"><Text>Billing</Text>{fields}</View>` |
+| `<li>` | native targets do not render HTML document tags | List or View rows with explicit markers, e.g. `<View><Text>1. First item</Text></View>` |
+| `<main>` | native targets do not render HTML document tags | a landmark View, e.g. `<View accessibilityRole="main">{children}</View>` |
+| `<mark>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<menu>` | native targets do not render HTML document tags | List or View rows with explicit markers, e.g. `<View><Text>1. First item</Text></View>` |
+| `<meter>` | native targets do not render HTML document tags | a registered CustomView meter, e.g. `<CustomView customTypeId={meterId} customPayload={value} />` |
+| `<nav>` | native targets do not render HTML document tags | a landmark View, e.g. `<View accessibilityRole="navigation">{children}</View>` |
+| `<ol>` | native targets do not render HTML document tags | List or View rows with explicit markers, e.g. `<View><Text>1. First item</Text></View>` |
+| `<optgroup>` | native targets do not render HTML document tags | a native picker or a List of Pressable choices, e.g. `<Pressable onPress={choose}><Text>Blue</Text></Pressable>` |
+| `<option>` | native targets do not render HTML document tags | a native picker or a List of Pressable choices, e.g. `<Pressable onPress={choose}><Text>Blue</Text></Pressable>` |
+| `<p>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<pre>` | native targets do not render HTML document tags | monospaced Text, e.g. `<Text style={{ fontFamily: "monospace" }}>{code}</Text>` |
+| `<progress>` | native targets do not render HTML document tags | ActivityIndicator for indeterminate progress, e.g. `<ActivityIndicator />` |
+| `<s>` | native targets do not render HTML document tags | struck-through Text, e.g. `<Text style={{ textDecorationLine: "line-through" }}>Old</Text>` |
+| `<samp>` | native targets do not render HTML document tags | monospaced Text, e.g. `<Text style={{ fontFamily: "monospace" }}>{code}</Text>` |
+| `<search>` | native targets do not render HTML document tags | View, e.g. `<View>{children}</View>` |
+| `<section>` | native targets do not render HTML document tags | View, e.g. `<View>{children}</View>` |
+| `<select>` | native targets do not render HTML document tags | a native picker or a List of Pressable choices, e.g. `<Pressable onPress={choose}><Text>Blue</Text></Pressable>` |
+| `<small>` | native targets do not render HTML document tags | smaller Text with explicit sizing, e.g. `<Text style={{ fontSize: 10 }}>2</Text>` |
+| `<span>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<strike>` | native targets do not render HTML document tags | struck-through Text, e.g. `<Text style={{ textDecorationLine: "line-through" }}>Old</Text>` |
+| `<strong>` | native targets do not render HTML document tags | bold Text, e.g. `<Text style={{ fontWeight: "bold" }}>Important</Text>` |
+| `<summary>` | native targets do not render HTML document tags | Pressable to toggle the details, e.g. `<Pressable aria-expanded={expanded} onPress={toggle}><Text>Details</Text></Pressable>` |
+| `<table>` | native targets do not render HTML document tags | View flex rows with explicit cell widths, e.g. `<View style={{ flexDirection: "row" }}><Text style={{ width: 80 }}>Item</Text></View>` |
+| `<tbody>` | native targets do not render HTML document tags | View flex rows with explicit cell widths, e.g. `<View style={{ flexDirection: "row" }}><Text style={{ width: 80 }}>Item</Text></View>` |
+| `<td>` | native targets do not render HTML document tags | a View with explicit cell width, e.g. `<View style={{ width: 80 }}><Text>Item</Text></View>` |
+| `<textarea>` | native targets do not render HTML document tags | multiline TextInput, e.g. `<TextInput multiline value={note} onChangeText={setNote} />` |
+| `<tfoot>` | native targets do not render HTML document tags | View flex rows with explicit cell widths, e.g. `<View style={{ flexDirection: "row" }}><Text style={{ width: 80 }}>Item</Text></View>` |
+| `<th>` | native targets do not render HTML document tags | a View with explicit cell width, e.g. `<View style={{ width: 80 }}><Text>Item</Text></View>` |
+| `<thead>` | native targets do not render HTML document tags | View flex rows with explicit cell widths, e.g. `<View style={{ flexDirection: "row" }}><Text style={{ width: 80 }}>Item</Text></View>` |
+| `<time>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<tr>` | native targets do not render HTML document tags | View flex rows with explicit cell widths, e.g. `<View style={{ flexDirection: "row" }}><Text style={{ width: 80 }}>Item</Text></View>` |
+| `<u>` | native targets do not render HTML document tags | underlined Text, e.g. `<Text style={{ textDecorationLine: "underline" }}>Added</Text>` |
+| `<ul>` | native targets do not render HTML document tags | List or View rows with explicit markers, e.g. `<View><Text>1. First item</Text></View>` |
+| `<var>` | native targets do not render HTML document tags | Text, e.g. `<Text>Hello</Text>` |
+| `<video>` | native targets do not render HTML document tags | a CustomView registered for video with one source, e.g. `<CustomView customTypeId={2} customPayload={{ src: url }} />` |
+| `<picture>` | native targets do not select between &lt;picture> sources by media query or format | Image with one selected source, e.g. `<Image source={url} alt="Portrait" />` |
+| `<source>` | native targets do not select a media source | a CustomView registered for video with one source, e.g. `<CustomView customTypeId={2} customPayload={{ src: url }} />` |
+| `<track>` | text tracks (captions, subtitles) are not rendered on native targets | Text captions updated from playback time, e.g. `<Text>{caption}</Text>` |
+| `<bake-video>` | the video player is a custom view | a CustomView registered for video with one source, e.g. `<CustomView customTypeId={2} customPayload={{ src: url }} />` |
+| `<audio>` | &lt;audio> is not supported on native targets | a native audio module triggered by Pressable, e.g. `<Pressable onPress={playAudio}><Text>Play</Text></Pressable>` |
+| `<iframe>` | native targets cannot embed documents | a native WebView, e.g. `<WebView uri={url} />` |
+| `<embed>` | native targets cannot embed documents | a native WebView, e.g. `<WebView uri={url} />` |
+| `<object>` | native targets cannot embed documents | a native WebView, e.g. `<WebView uri={url} />` |
+| `<col>` | table layout reads no column elements: column widths and backgrounds from &lt;col> are not laid out or painted | a View with explicit cell width, e.g. `<View style={{ width: 80 }}><Text>Item</Text></View>` |
+| `<colgroup>` | table layout reads no column elements: column widths and backgrounds from &lt;colgroup> are not laid out or painted | a View with explicit cell width, e.g. `<View style={{ width: 80 }}><Text>Item</Text></View>` |
+| `<ins>` | native targets do not render HTML document tags | underlined Text, e.g. `<Text style={{ textDecorationLine: "underline" }}>Added</Text>` |
+| `<sub>` | the native user-agent styles give it no vertical-align | smaller Text with explicit sizing, e.g. `<Text style={{ fontSize: 10 }}>2</Text>` |
+| `<sup>` | the native user-agent styles give it no vertical-align | smaller Text with explicit sizing, e.g. `<Text style={{ fontSize: 10 }}>2</Text>` |
+| `<q>` | native user-agent styles do not generate automatic quotation marks for &lt;q> | Text with explicit quotation marks, e.g. `<Text>"Hello"</Text>` |
+| `<datalist>` | input suggestions are not shown on native targets | a native picker or a List of Pressable choices, e.g. `<Pressable onPress={choose}><Text>Blue</Text></Pressable>` |
+| `<output>` | form association is not implemented | Text, e.g. `<Text>Hello</Text>` |
+| `<slot>` | there is no shadow DOM | a View component with children, e.g. `<View>{children}</View>` |
+| `<template>` | there is no DOM to clone templates into | a View component with children, e.g. `<View>{children}</View>` |
+| `<pattern>` | SVG patterns are not drawn | plain SVG shapes, e.g. `<svg><path d="M0 0 L8 4 L0 8 Z" /></svg>` |
+| `<filter>` | SVG filters are not drawn | plain SVG shapes, e.g. `<svg><path d="M0 0 L8 4 L0 8 Z" /></svg>` |
+| `<marker>` | SVG markers are not drawn | plain SVG shapes, e.g. `<svg><path d="M0 0 L8 4 L0 8 Z" /></svg>` |
+| `<textPath>` | SVG text on a path is not drawn | positioned SVG text, e.g. `<svg><text x="0" y="12">Label</text></svg>` |
+| `<image>` | embedded raster images inside &lt;svg> are not drawn on native targets | Image next to the SVG, e.g. `<Image source={url} alt="Photo" />` |
+| `<foreignObject>` | SVG foreignObject is not drawn | a View over the SVG, e.g. `<View style={{ position: "absolute" }}>{content}</View>` |
 
 Any other tag is an error too (`element-unknown`).
 

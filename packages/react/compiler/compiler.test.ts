@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
+import { SUPPORT } from 'bake-native/compiler';
 import { describe, test } from 'vitest';
 import * as checkedHost from '../src/checked-host.js';
 import { reactChecks } from './compiler.ts';
@@ -810,6 +811,16 @@ export function callOptClone(getEl, props) {
     assert.ok(allCss.includes('--x:'), `expected --x in styles, got: ${allCss}`);
     assert.ok(!allCss.includes('; color: red'), `must not split injected semicolon into valid declaration: ${allCss}`);
     assert.ok(!allCss.includes('--gap:'), `dynamic --gap should not emit static value: ${allCss}`);
+  });
+
+  test('reports the manifest guidance for every rejected HTML element', async () => {
+    const tags = Object.keys(SUPPORT.elements.unsupported).filter(
+      (tag) => !SUPPORT.elements.unsupported[tag].svg && !tag.startsWith('bake-'),
+    );
+    const source = 'export const example = <>' + tags.map((tag) => '<' + tag + ' />').join('') + '</>';
+    const { errors } = await checkJsx(source);
+    assert.deepEqual(errors.map((error) => error.id), tags.map((tag) => 'element-' + tag));
+    for (const error of errors) assert.ok(error.message.includes(SUPPORT.elements.unsupported[error.subject].instead));
   });
 
   test('rejects HTML paragraphs and inline line-through tags on native', async () => {

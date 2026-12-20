@@ -1,8 +1,8 @@
 import { rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { buildWebBundle, createFindingLedger } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
-import { webIntl } from '@bake-native/compiler';
+import { htmlSourceIssues, webIntl } from '@bake-native/compiler';
 import { LOCK_FILE, verifyModules } from '@bake-native/codegen';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
 import { failClosed, throwErrors, type BuildFinding, webChecks } from './build-checks.ts';
@@ -22,6 +22,24 @@ import { baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
 import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
+
+/** Run only for bake check, before the renderers introduce their own browser markup. */
+function sharedHtml(root: string, errors: BuildFinding[], intrinsic?: (opening: any) => string | undefined) {
+  return {
+    name: 'bake-shared-html',
+    enforce: 'pre',
+    transform: {
+      order: 'pre',
+      filter: { id: /\.(?:[jt]sx|tsrx)$/ },
+      handler(code: string, id: string) {
+        if (id.startsWith('\0')) return;
+        const file = relative(root, id).replaceAll('\\', '/');
+        if (isAbsolute(file) || /^(?:\.\.\/|\.bake\/)|(?:^|\/)node_modules\//.test(file)) return;
+        errors.push(...htmlSourceIssues(file, code, file.endsWith('.tsrx') ? intrinsic : undefined));
+      },
+    },
+  };
+}
 
 /**
  * The web target's plugins and what they collect, for `bake build` (`mode: 'build'`) and for the
@@ -61,6 +79,7 @@ export function webPlugins(
     ...(ledger ? [ledger.reset] : []),
     tsconfigPathsPlugin(opts.root),
     own(platform.plugin),
+    ...(opts.checkOnly && checks ? [sharedHtml(opts.root, checks.errors, rendererCompiler?.intrinsicComponent)] : []),
     nativeSpecModules(opts.root, { dev }),
     own(removed.plugin),
     own(moved.plugin),

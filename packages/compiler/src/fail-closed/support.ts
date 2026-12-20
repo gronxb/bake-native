@@ -1,10 +1,31 @@
 // Shared support metadata, system modules, view elements, and inline SVG CSS rules.
 import { checkElement, issue } from '@bake-native/core/host';
+import { parseSync } from '@tsrx/oxc/parser';
+import { walkAst } from './ast-utils.ts';
 import { readCoreJson } from '../package-root.ts';
 
 export { checkElement };
 
 export const SUPPORT: any = /* @__PURE__ */ readCoreJson('src/native-support.json');
+
+/** Lint shared source before web lowering introduces DOM tags for the primitives themselves. */
+export function htmlSourceIssues(file: string, source: string, intrinsic?: (opening: any) => string | undefined) {
+  const findings: { file: string; line: number; column: number; id: string; subject: string; message: string }[] = [];
+  if (!source.includes('<') || /\.web\.[^.]+$/.test(file)) return findings;
+  const parsed = parseSync(file, source);
+  if (parsed.errors.length) return findings; // The renderer reports syntax errors.
+  walkAst(parsed.program, (node) => {
+    if (node.type !== 'JSXOpeningElement' || node.name.type !== 'JSXIdentifier') return;
+    const tag = node.name.name;
+    const entry = SUPPORT.elements.unsupported[tag];
+    if (!Object.hasOwn(SUPPORT.elements.unsupported, tag) || entry.svg || tag.startsWith('bake-') || intrinsic?.(node))
+      return;
+    const [issue] = checkElement(tag, [], [], 'web');
+    const before = source.slice(0, node.start);
+    findings.push({ file, line: before.split('\n').length, column: node.start - before.lastIndexOf('\n'), ...issue });
+  });
+  return findings;
+}
 
 /** The framework units of the system modules (keyed by their old subpath, @bake-native/octane/clipboard, ...) in native-support.json. */
 export const SYSTEM_MODULES: Record<string, any> = /* @__PURE__ */ (() =>
