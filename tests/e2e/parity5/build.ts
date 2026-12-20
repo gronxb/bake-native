@@ -25,6 +25,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { stampInputs } from './inputs.ts';
 import { checkFreeSimulator } from '../agent-device-runner.ts';
 import { IOS_APP_STAMP, checkInstalled, writeStamp } from './app-stamp.ts';
 import { defaultHermesc } from '../../../packages/cli/dist/internal.js';
@@ -64,14 +65,17 @@ const roots = Object.fromEntries([...variants, ...mutated].map((v) => [v, makeVa
 console.log(`parity5 variants: ${Object.keys(roots).join(', ')}`);
 
 if (targets.includes('web')) {
-  for (const v of variants.filter((x) => onTarget(x, 'web')))
+  for (const v of variants.filter((x) => onTarget(x, 'web'))) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'web']);
+    stampInputs(roots[v], 'web');
+  }
 }
 
 if (targets.includes('mac')) {
   for (const v of [...variants, ...mutated].filter((x) => onTarget(x, 'mac'))) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'mac', '--hermesc', hermesc]);
     cpSync(join(roots[v], 'fonts'), join(roots[v], 'dist/mac/fonts'), { recursive: true });
+    stampInputs(roots[v], 'mac');
   }
   const targetDir = process.env.CARGO_TARGET_DIR
     ? resolve(process.env.CARGO_TARGET_DIR)
@@ -111,6 +115,7 @@ if (targets.includes('ios')) {
   run(join(repo, 'examples/ios-brownfield/build-octane.sh'), [], {
     env: { ...process.env, BAKE_EXAMPLES: list, BAKE_EXTRA_EXAMPLES: embed, HERMESC: hermesc },
   });
+  for (const v of [...variants, ...mutated]) if (onTarget(v, 'ios')) stampInputs(roots[v], 'ios');
   // This build's stamp, in the app and next to the build: the iOS leg checks the installed app
   // against it before the run and before every cell (app-stamp.ts).
   const stamp = writeStamp(join(repo, 'examples/ios-brownfield/App/OctaneBundle'), IOS_APP_STAMP);
@@ -148,6 +153,7 @@ if (targets.includes('windows')) {
   )) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'windows', '--hermesc', hermesc], { env });
     cpSync(join(roots[v], 'fonts'), join(roots[v], 'dist/windows/fonts'), { recursive: true });
+    stampInputs(roots[v], 'windows');
   }
   const targetDir = process.env.CARGO_TARGET_DIR
     ? resolve(process.env.CARGO_TARGET_DIR)
@@ -193,6 +199,7 @@ if (targets.includes('android')) {
   )) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'android', '--hermesc', hermesc], { env });
     cpSync(join(roots[v], 'fonts'), join(roots[v], 'dist/android/fonts'), { recursive: true });
+    stampInputs(roots[v], 'android');
   }
 }
 

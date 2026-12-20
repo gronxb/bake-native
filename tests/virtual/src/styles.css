@@ -1,0 +1,5 @@
+.row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; height: 48px; padding: 0 12px; border-bottom: 1px solid #eee; box-sizing: border-box; }
+.page { display: flex; flex-direction: column; font-family: system-ui; }
+.bar { display: flex; flex-direction: row; gap: 8px; padding: 8px 12px; }
+.label { font-weight: 500; }
+.value { color: #666; }

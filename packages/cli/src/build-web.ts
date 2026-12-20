@@ -1,11 +1,11 @@
 import { rmSync } from 'node:fs';
-import { isAbsolute, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { buildWebBundle, createFindingLedger } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
-import { htmlSourceIssues, webIntl } from '@bake-native/compiler';
+import { htmlSourceIssues, markSource, markupIssues, parseSync, refineLine, webIntl } from '@bake-native/compiler';
 import { LOCK_FILE, verifyModules } from '@bake-native/codegen';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
-import { failClosed, throwErrors, type BuildFinding, webChecks } from './build-checks.ts';
+import { sourcePosition, failClosed, throwErrors, type BuildFinding, webChecks } from './build-checks.ts';
 import {
   type BuildTools,
   movedModules,
@@ -18,13 +18,15 @@ import {
   tsconfigPathsPlugin,
   appViews,
 } from './build-bundle.ts';
-import { baselineLayer, devBaselineLayer } from './build-css.ts';
+import { checkStyles } from './build-sources.ts';
+import { NATIVE_RENDERER } from './toolchain.js';
+import { cssSources, baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
 import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
 
-/** Run only for bake check, before the renderers introduce their own browser markup. */
-function sharedHtml(root: string, errors: BuildFinding[], intrinsic?: (opening: any) => string | undefined) {
+/** Check shared sources before the renderers introduce their own browser markup. */
+function sharedHtml(root: string, errors: BuildFinding[], templates: Map<string, string>, intrinsic?: (opening: any) => string | undefined) {
   return {
     name: 'bake-shared-html',
     enforce: 'pre',
@@ -35,6 +37,7 @@ function sharedHtml(root: string, errors: BuildFinding[], intrinsic?: (opening: 
         if (id.startsWith('\0')) return;
         const file = relative(root, id).replaceAll('\\', '/');
         if (isAbsolute(file) || /^(?:\.\.\/|\.bake\/)|(?:^|\/)node_modules\//.test(file)) return;
+        if (file.endsWith('.tsrx') && !file.endsWith('.web.tsrx')) templates.set(id, code);
         errors.push(...htmlSourceIssues(file, code, file.endsWith('.tsrx') ? intrinsic : undefined));
       },
     },
@@ -49,7 +52,7 @@ function sharedHtml(root: string, errors: BuildFinding[], intrinsic?: (opening: 
 export function webPlugins(
   opts: Record<string, any>,
   gen: string,
-  { octane, parseAst, react, compiler: rendererCompiler, adapter, postcss }: BuildTools,
+  { octane, parseAst, react, compiler: rendererCompiler, adapter, postcss, compile }: BuildTools,
   mode: 'build' | 'dev',
 ) {
   const dev = mode === 'dev';
@@ -68,6 +71,47 @@ export function webPlugins(
   }
   const jsx = react?.reactChecks(opts.root, 'web', appViews(opts.root));
   const sources = noticeSources(gen);
+  const styles = cssSources(opts.root, true);
+  const templates = new Map<string, string>();
+  const support = {
+    name: 'bake-web-support',
+    generateBundle: {
+      order: 'post',
+      handler(this: { getFileName(ref: string): string }, _: unknown, bundle: Record<string, any>) {
+        if (!checks) return;
+        const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
+        const inline = [...(jsx?.styles ?? [])];
+        // DOM output has lost the host plans. Recompile the app's live Octane modules for
+        // analysis only, using the same universal plans and support table as native.
+        for (const id of new Set<string>(chunks.flatMap((chunk) => chunk.moduleIds))) {
+          const source = templates.get(id);
+          if (!source || !compile) continue;
+          const lowered = rendererCompiler?.lowerViews?.(source, id, 'native')?.code ?? source;
+          const plan = compile(lowered, id, {
+            mode: 'client',
+            hmr: false,
+            renderer: { id: 'native', ...NATIVE_RENDERER },
+          });
+          const where = sourcePosition(plan, opts.root, dirname(id));
+          const { program, errors } = parseSync(id + '.ts', plan.code);
+          if (errors.length) throw new Error(errors[0].message);
+          styles.collectScoped(program, id, source);
+          const found = markupIssues(program, 'web', { code: plan.code, postcss });
+          for (const issue of found.issues) {
+            const pos = where(issue.start);
+            checks.errors.push({ ...pos, ...issue, line: refineLine(source, pos.line, issue) });
+          }
+          for (const st of found.styles) inline.push({ ...where(st.start), css: st.css });
+        }
+        // Vite's intermediate asset references have no extension. Lint the resolved
+        // relative URLs, leaving the actual web output to Vite.
+        const marked = [...styles.bundled]
+          .map(([file, css]) => markSource(file, css.replace(/__VITE_ASSET__([\w$]+?)__/g, (_, ref) => './' + this.getFileName(ref))))
+          .join('\n');
+        checkStyles(opts, 'web', postcss, styles, inline, marked, chunks, checks.errors);
+      },
+    },
+  };
   // Screen.web.tsx before Screen.tsx (platform-files.ts).
   // Disable FS caches on persistent Vite dev servers so created/deleted platform overrides take effect.
   const platform = platformFiles(opts.root, 'web', { cache: !dev });
@@ -79,13 +123,14 @@ export function webPlugins(
     ...(ledger ? [ledger.reset] : []),
     tsconfigPathsPlugin(opts.root),
     own(platform.plugin),
-    ...(opts.checkOnly && checks ? [sharedHtml(opts.root, checks.errors, rendererCompiler?.intrinsicComponent)] : []),
+    ...(checks ? [sharedHtml(opts.root, checks.errors, templates, rendererCompiler?.intrinsicComponent)] : []),
     nativeSpecModules(opts.root, { dev }),
     own(removed.plugin),
     own(moved.plugin),
     own(ui.plugin),
     own(images.plugin),
     pureModules(adapter),
+    ...(!dev ? [...styles.plugins, support] : []),
     ...(baseline ? [baseline.plugin] : baselineLayer(postcss)),
     ...(octane && rendererCompiler?.lowerViews ? [builtInViews('web', rendererCompiler.lowerViews)] : []),
     compiler,

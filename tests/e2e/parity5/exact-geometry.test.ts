@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { onTestFinished, test } from 'vitest';
+import { exactGeometry } from './exact-geometry.ts';
+import { inputFailures, sourceStamp, stampInputs } from './inputs.ts';
+
+const box = { path: '0/1', rect: [1, 2, 30, 40], sel: '#title' };
+const roles = new Set(['control']);
+
+test('raw bounds retain every fractional difference, including carried positions', () => {
+  const child = { ...box, path: '0/1/0' };
+  const web = [box, child];
+  assert.equal(exactGeometry(web, web, roles).ok, true);
+  const diff = exactGeometry(
+    web.map((n) => ({ ...n, rect: [1.001, 2, 30, 40] })),
+    web,
+    roles,
+  );
+  assert.equal(diff.ok, false);
+  assert.deepEqual(
+    diff.differences,
+    web.map(({ path, sel }) => ({ path, sel, field: 'rect.x', native: 1.001, web: 1 })),
+  );
+});
+
+test('clip, transform and nonidentity ancestor flags are independent of bounds', () => {
+  const web = { ...box, clipRect: [0, 0, 10, 10], transform: [1, 0, 0, 1, 0, 0] };
+  assert.equal(exactGeometry([box], [web], roles).ok, true);
+  const native = { ...web, transformed: true, clipRect: null, transform: [1, 0, 0, 1, 1, 0] };
+  assert.deepEqual(
+    exactGeometry([native], [web], roles).differences.map((d) => d.field),
+    ['clipRect', 'transform[4]', 'transformed'],
+  );
+});
+
+test('malformed or empty geometry cannot pass', () => {
+  for (const rect of [[], [0, NaN, 0, 0]]) {
+    const bad = { ...box, rect };
+    assert.equal(exactGeometry([bad], [bad], roles).ok, false);
+  }
+  assert.equal(exactGeometry([], [], roles).ok, false);
+});
+
+test('viewport, DPR and source must all agree without rounding', () => {
+  const web = { viewport: [390, 844], scale: 2 };
+  assert.deepEqual(inputFailures(web, web, 'same', 'same'), []);
+  assert.equal(inputFailures({ viewport: [390.1, 843.9], scale: 2.01 }, web, 'old', 'new').length, 4);
+});
+
+test('rebuilding one target after a font change leaves detectable stale output', () => {
+  const root = mkdtempSync(join(tmpdir(), 'parity-inputs-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['dist/web', 'dist/mac', 'fonts']) mkdirSync(join(root, dir), { recursive: true });
+  const font = join(root, 'fonts/Geist.ttf');
+  writeFileSync(font, 'original');
+  stampInputs(root, 'web');
+  stampInputs(root, 'mac');
+  const stamp = (target: string) => sourceStamp(join(root, 'dist', target));
+  assert.equal(stamp('web'), stamp('mac'));
+  writeFileSync(font, 'changed');
+  stampInputs(root, 'mac');
+  assert.notEqual(stamp('web'), stamp('mac'));
+});

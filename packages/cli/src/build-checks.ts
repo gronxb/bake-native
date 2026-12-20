@@ -205,7 +205,8 @@ export function webOnlyReport(dropped: any[]): { entry: string; css: string[] }[
  *  and only a preview has nothing to send. */
 export function lintCSS({ sources, target, androidMinSdk }: any): any[] {
   if (!sources?.length) return [];
-  const input = { sources, target, ...(androidMinSdk !== undefined && { androidMinSdk }) };
+  // No native platform on a web build. The linter's portable mode checks shared rules.
+  const input = { sources, target: target === 'web' ? undefined : target, ...(androidMinSdk !== undefined && { androidMinSdk }) };
   const out = execTool(nativeTool('bake-css-lint'), [], { input: JSON.stringify(input) });
   return JSON.parse(out);
 }
