@@ -14,7 +14,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.ViewTreeObserver
-import android.widget.EditText
 import org.json.JSONObject
 import java.io.File
 import kotlin.system.exitProcess
@@ -43,7 +42,6 @@ internal class RootDevState {
     var registeredLifecycleApp: Application? = null
     var displayListener: DisplayManager.DisplayListener? = null
     var lastDisplayRotation: Int = -1
-    var globalFocusChangeListener: ViewTreeObserver.OnGlobalFocusChangeListener? = null
     var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     var motionCallbackPosted: Boolean = false
     var intrinsicCommitPending: Boolean = false
@@ -249,18 +247,6 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
         devState.globalLayoutListener = listener
         viewTreeObserver.addOnGlobalLayoutListener(listener)
     }
-    if (devState.globalFocusChangeListener == null) {
-        val focusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
-            if (newFocus is EditText) {
-                post {
-                    updateImeKeyboardAvoidance()
-                    emitVisualViewportIfChanged()
-                }
-            }
-        }
-        devState.globalFocusChangeListener = focusListener
-        viewTreeObserver.addOnGlobalFocusChangeListener(focusListener)
-    }
     backDispatcher.onAttached()
     if (devState.displayListener == null) {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
@@ -312,12 +298,6 @@ internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
     }
     devState.displayListener = null
     devState.lastDisplayRotation = -1
-    devState.globalFocusChangeListener?.let { listener ->
-        if (viewTreeObserver.isAlive) {
-            viewTreeObserver.removeOnGlobalFocusChangeListener(listener)
-        }
-    }
-    devState.globalFocusChangeListener = null
 }
 
 internal fun BakeNativeRootView.connectDevServerImpl(address: String, build: Long): Boolean {

@@ -437,7 +437,7 @@ internal fun BakeViewHost.invokeBuiltinModuleTyped(
         "HttpStream.abort" -> abortHttpStreamTyped(args)
         "Crypto.aesGcmEncrypt" -> aesGcmEncryptTyped(args)
         "Crypto.aesGcmDecrypt" -> aesGcmDecryptTyped(args)
-        "Keyboard.dismiss", "Keyboard.isVisible", "Keyboard.getHeight", "Keyboard.setAvoidanceMode" -> {
+        "Keyboard.dismiss", "Keyboard.isVisible", "Keyboard.getHeight" -> {
             arrayOf(1, onKeyboardCommand?.invoke(method, args))
         }
         "BakeCloseRequest.setHasTargets" -> {

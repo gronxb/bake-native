@@ -88,35 +88,17 @@ test('Keyboard receives __bakeKeyboard host events and updates state + endCoordi
   subDidHide.remove();
 });
 
-test('Keyboard ref-counted manual avoidance toggles native setAvoidanceMode cleanly and dismiss calls host', () => {
+test('Keyboard exposes dismissal without a global avoidance mode', () => {
   const calls: Array<[string, unknown?]> = [];
   (globalThis as Record<string, unknown>).__bnModules = {
     Keyboard: {
       dismiss: () => calls.push(['dismiss']),
-      setAvoidanceMode: (mode: string) => calls.push(['setAvoidanceMode', mode]),
     },
   };
 
-  const release1 = Keyboard._acquireManualAvoidance();
-  const release2 = Keyboard._acquireManualAvoidance();
-  assert.deepEqual(calls, [['setAvoidanceMode', 'manual']]);
-
-  release1();
-  // Second holder is still mounted — must remain manual.
-  assert.deepEqual(calls, [['setAvoidanceMode', 'manual']]);
-
-  release2();
-  assert.deepEqual(calls, [
-    ['setAvoidanceMode', 'manual'],
-    ['setAvoidanceMode', 'auto'],
-  ]);
-
-  // Idempotent double release does not emit extra calls.
-  release2();
-  assert.equal(calls.length, 2);
-
+  assert.equal('setAvoidanceMode' in Keyboard, false);
   Keyboard.dismiss();
-  assert.deepEqual(calls[2], ['dismiss']);
+  assert.deepEqual(calls, [['dismiss']]);
 });
 
 /** A native runtime's text-field bridge (host-runtime.js __bakeTextFields) over plain handles. */

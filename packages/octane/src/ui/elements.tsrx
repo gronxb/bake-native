@@ -1,7 +1,6 @@
 import { Box, BlockText, Label, Action } from './bindings.tsrx';
 import { createContext, useContext, useLayoutEffect, useRef } from 'octane';
 import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
-import { useKeyboardState } from '../hooks.tsrx';
 import '@bake-native/core/ui.css';
 
 // @bake-native/octane/ui as elements and CSS (ui.css): every component on web, Windows and Android, and
@@ -316,14 +315,12 @@ export function TextInput(props) @{
 export function BottomSheet(props) @{
   @if (import.meta.env.BAKE_TARGET === 'web') {
     const ref = useRef(null);
-    const kb = useKeyboardState();
     useLayoutEffect(() => {
       if (props.isPresented) ref.current.showModal();
       else ref.current.close();
     }, [props.isPresented]);
     <dialog ref={ref} aria-label={props.accessibilityLabel} closedby="any"
-      onCancel={(event) => { event.preventDefault(); props.onIsPresentedChange(false); }}
-      style={{ bottom: kb.height + 'px', maxHeight: 'calc(90vh - ' + kb.height + 'px)' }}>
+      onCancel={(event) => { event.preventDefault(); props.onIsPresentedChange(false); }}>
       {props.children}
     </dialog>
   } @else if (props.isPresented) {

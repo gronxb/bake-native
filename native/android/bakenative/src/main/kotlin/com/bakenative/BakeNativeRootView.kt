@@ -124,10 +124,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal var imeBottomInsetPx: Int = 0
-    internal var imePanOffsetPx: Float = 0f
-    internal var imePanByUser = false
     internal val tapTouchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
-    internal val visualPanDrag by lazy { BakeVerticalDrag(tapTouchSlopPx.toFloat()) }
     internal val visualViewportTracker = VisualViewportTracker()
     internal var measuredContentHeightDp: Float = 0f
     internal val moduleSubscriptions = mutableMapOf<String, BakeNativeSubscription>()

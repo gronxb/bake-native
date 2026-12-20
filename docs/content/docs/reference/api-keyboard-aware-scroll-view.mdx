@@ -93,15 +93,14 @@ When focus moves to another field, the view scrolls again so that field stays vi
 In React, a `ref` reaches the scroll view's element.
 
 While the keyboard shows, the content gets bottom padding equal to the keyboard height plus `bottomOffset` and `extraKeyboardSpace`. That lets the last field scroll above the keyboard.
-While enabled, the view switches the host to [manual keyboard avoidance](/docs/reference/api-keyboard#avoidance), so the host does not also move the page.
 
-If your app called `Keyboard.setAvoidanceMode`, your choice wins instead. When the view unmounts or is disabled, and no other keyboard helper still needs manual avoidance, the host goes back to automatic avoidance.
+Put the submit button inside the scroller so users can scroll to it while typing. Leave a fixed title outside.
 
 ## Platform differences [#platforms]
 
 macOS and Windows report no keyboard, so the view scrolls like an ordinary scroll view.
 
-On the web, the keyboard height is estimated from `visualViewport`, so only mobile browsers report it. Desktop browsers report no keyboard.
+On the web, BakeNative estimates keyboard height from `visualViewport`. It ignores overlaps below 80 pixels.
 
 <Cards>
   <Card title="KeyboardAvoidingView" href="/docs/reference/api-keyboard-avoiding-view" description="Keep a short form above the keyboard." />

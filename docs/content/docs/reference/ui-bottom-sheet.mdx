@@ -11,6 +11,8 @@ On macOS, use a [dialog](/docs/guides/styling-and-controls#controls) instead. Th
 
 ## Usage [#usage]
 
+On iOS, SwiftUI handles the keyboard for the `Column` inside the sheet. On Android and web, wrap the field and **Done** in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view).
+
 Replace the root component in your [starter app](/docs/quick-start). The parent holds both the name and the open state.
 
 <FrameworkTabs label="Edit a name">
@@ -18,7 +20,15 @@ Replace the root component in your [starter app](/docs/quick-start). The parent 
 
 ```tsx title="src/App.tsx"
 import { useState } from 'react';
+import { KeyboardAvoidingView } from '@bake-native/react'; // [!code ++]
 import { BottomSheet, Button, Column, Host, Text, TextInput } from '@bake-native/react/ui';
+
+function SheetBody({ children }: { children: React.ReactNode }) {
+  if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac') {
+    return <Column spacing={12}>{children}</Column>;
+  }
+  return <KeyboardAvoidingView style={{ gap: 12 }}>{children}</KeyboardAvoidingView>;
+}
 
 export default function App() {
   const [name, setName] = useState('Ada');
@@ -30,11 +40,11 @@ export default function App() {
         <Button label="Edit name" onPress={() => setOpen(true)} />
       </Column>
       <BottomSheet isPresented={open} onIsPresentedChange={setOpen} accessibilityLabel="Edit name">
-        <Column spacing={12}>
+        <SheetBody>
           <Text>Display name</Text>
           <TextInput accessibilityLabel="Display name" value={name} onChangeText={setName} />
           <Button label="Done" onPress={() => setOpen(false)} />
-        </Column>
+        </SheetBody>
       </BottomSheet>
     </Host>
   );
@@ -46,7 +56,16 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { useState } from 'octane';
+import { KeyboardAvoidingView } from '@bake-native/octane'; // [!code ++]
 import { BottomSheet, Button, Column, Host, Text, TextInput } from '@bake-native/octane/ui';
+
+function SheetBody(props) @{
+  @if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac') {
+    <Column spacing={12}>{props.children}</Column>
+  } @else {
+    <KeyboardAvoidingView style={{ gap: 12 }}>{props.children}</KeyboardAvoidingView>
+  }
+}
 
 export function App() @{
   const [name, setName] = useState('Ada');
@@ -57,11 +76,11 @@ export function App() @{
       <Button label="Edit name" onPress={() => setOpen(true)} />
     </Column>
     <BottomSheet isPresented={open} onIsPresentedChange={setOpen} accessibilityLabel="Edit name">
-      <Column spacing={12}>
+      <SheetBody>
         <Text>Display name</Text>
         <TextInput accessibilityLabel="Display name" value={name} onChangeText={setName} />
         <Button label="Done" onPress={() => setOpen(false)} />
-      </Column>
+      </SheetBody>
     </BottomSheet>
   </Host>
 }

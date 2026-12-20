@@ -592,10 +592,6 @@ export function KeyboardAvoidingView(props) @{
       ? props.keyboardVerticalOffset
       : 0;
   const { kb, direct } = useKeyboardFrame(enabled, true);
-  useEffect(() => {
-    if (!enabled) return;
-    return Keyboard._acquireManualAvoidance();
-  }, [enabled]);
   const pad = enabled && !direct ? Math.max(0, Math.round((kb.height - offset) * 100) / 100) : 0;
   @if (behavior === 'position') {
     <ForwardedView input={props} style={octaneStyle(props.style)}>
@@ -620,10 +616,6 @@ export function KeyboardAvoidingView(props) @{
 export function KeyboardStickyView(props) @{
   const enabled = props.enabled !== false;
   const { kb, direct } = useKeyboardFrame(enabled, true);
-  useEffect(() => {
-    if (!enabled) return;
-    return Keyboard._acquireManualAvoidance();
-  }, [enabled]);
   const closed = typeof props.offset?.closed === 'number' && Number.isFinite(props.offset.closed) ? props.offset.closed : 0;
   const opened = typeof props.offset?.opened === 'number' && Number.isFinite(props.offset.opened) ? props.offset.opened : 0;
   const translateY = enabled && !direct

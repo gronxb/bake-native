@@ -333,12 +333,11 @@ internal fun BakeNativeRootView.emitVisualViewportIfChangedImpl() {
     val visHDp = (baseHDp - overlapDp).coerceAtLeast(0f)
     val pageLeftDp = pageScrollView.scrollX.toFloat() / density
     val pageTopDp = pageScrollView.scrollY.toFloat() / density
-    val offsetTopDp = (-imePanOffsetPx / density).coerceAtLeast(0f)
     if (host.batchRegistry.applying) {
         host.batchRegistry.afterBatch { emitVisualViewportIfChanged() }
         return
     }
-    if (nativeVisualViewport(nativeHandle, wDp.toDouble(), visHDp.toDouble(), offsetTopDp.toDouble(),
+    if (nativeVisualViewport(nativeHandle, wDp.toDouble(), visHDp.toDouble(), 0.0,
             pageLeftDp.toDouble(), pageTopDp.toDouble())) {
         sendHostEventValue("__bakeVisualViewport", null)
     }

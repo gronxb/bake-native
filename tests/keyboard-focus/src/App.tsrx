@@ -13,7 +13,7 @@ export function App() @{
   const [second, setSecond] = useState('');
   const [secondHidden, setSecondHidden] = useState(false);
   @if (screen === 'fields') {
-    <View class="page">
+    <View class="page" testID="raw-page">
       <Text class="status" testID="status">{'Deploys ' + deploys + ' / second ' + (secondHidden ? 'hidden' : second || 'empty')}</Text>
       <TextInput class="field" testID="first" accessibilityLabel="Search services" placeholder="Search services"
         onKeyDown={(e) => { if (e.key === 'Enter') setScreen('next'); }} />
@@ -22,6 +22,9 @@ export function App() @{
         onKeyDown={(e) => { if (e.key === 'Enter') setSecondHidden(true); }} />
       <Pressable class="tab" testID="deploys" onPress={() => setDeploys(deploys + 1)} accessibilityLabel="Deploys"><Text>Deploys</Text></Pressable>
       <View class="blank" testID="blank"><Text>Nothing to focus here</Text></View>
+      <View testID="raw-bar" style={{ position: 'fixed', bottom: 0, left: 0, right: 0 }}>
+        <TextInput class="field" accessibilityLabel="Raw message" />
+      </View>
     </View>
   } @else {
     <View class="page">

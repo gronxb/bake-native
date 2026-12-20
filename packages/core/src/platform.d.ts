@@ -111,8 +111,6 @@ export type KeyboardEventName =
   | 'keyboardMove'
   | 'change';
 
-export type KeyboardAvoidanceMode = 'auto' | 'manual';
-
 export interface KeyboardCoordinates {
   readonly width: number;
   readonly height: number;
@@ -139,7 +137,6 @@ export interface KeyboardStatic {
   isVisible(): boolean;
   getHeight(): number;
   getState(): KeyboardState;
-  setAvoidanceMode(mode: KeyboardAvoidanceMode): void;
   addListener(eventName: KeyboardEventName, handler: (event: KeyboardEvent) => void): EventSubscription;
   removeAllListeners(eventName?: KeyboardEventName): void;
 }

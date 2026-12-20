@@ -152,30 +152,17 @@ final class BakeRootLayoutLogicTests: XCTestCase {
         rawHeight: 785,
         usesPageScrollView: false,
         adjustedTopInset: 96,
-        adjustedBottomInset: 336,
-        keyboardBottomInset: 336
+        adjustedBottomInset: 336
       ),
       785
     )
 
-    // Keyboard bottom inset is excluded from baseBottom; nav-bar top + tabBar bottom remain subtracted.
     XCTAssertEqual(
       BakeRootLayoutLogic.jsViewportHeight(
         rawHeight: 844,
         usesPageScrollView: true,
         adjustedTopInset: 98,
-        adjustedBottomInset: 336,
-        keyboardBottomInset: 336
-      ),
-      746
-    )
-    XCTAssertEqual(
-      BakeRootLayoutLogic.jsViewportHeight(
-        rawHeight: 844,
-        usesPageScrollView: true,
-        adjustedTopInset: 98,
-        adjustedBottomInset: 84,
-        keyboardBottomInset: 0
+        adjustedBottomInset: 84
       ),
       662
     )
@@ -185,8 +172,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
       BakeRootLayoutLogic.pageScrollBottomInset(
         contentInsetAdjustmentIsNever: true,
         scrollViewSafeAreaBottom: 34,
-        tabBarBottomInset: 84,
-        keyboardBottomInset: 0
+        tabBarBottomInset: 84
       ),
       84
     )
@@ -194,10 +180,9 @@ final class BakeRootLayoutLogicTests: XCTestCase {
       BakeRootLayoutLogic.pageScrollBottomInset(
         contentInsetAdjustmentIsNever: false,
         scrollViewSafeAreaBottom: 34,
-        tabBarBottomInset: 84,
-        keyboardBottomInset: 300
+        tabBarBottomInset: 84
       ),
-      266
+      50
     )
   }
 
@@ -209,8 +194,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
         rawWidth: 0,
         rawHeight: 844,
         keyboardOverlap: 0,
-        scrollOffset: .zero,
-        totalPan: 0
+        scrollOffset: .zero
       )
     )
 
@@ -218,34 +202,31 @@ final class BakeRootLayoutLogicTests: XCTestCase {
       rawWidth: 390,
       rawHeight: 785,
       keyboardOverlap: 300,
-      scrollOffset: CGPoint(x: -10, y: 120.456),
-      totalPan: 40.124
+      scrollOffset: CGPoint(x: -10, y: 120.456)
     )
     let s2 = BakeVisualViewportSnapshot.make(
       rawWidth: 390,
       rawHeight: 785,
       keyboardOverlap: 300,
-      scrollOffset: CGPoint(x: 0, y: 120.459),
-      totalPan: 40.121
+      scrollOffset: CGPoint(x: 0, y: 120.459)
     )
     let s3 = BakeVisualViewportSnapshot.make(
       rawWidth: 390,
       rawHeight: 785,
       keyboardOverlap: 336,
-      scrollOffset: CGPoint(x: 0, y: 120.456),
-      totalPan: 40.124
+      scrollOffset: CGPoint(x: 0, y: 120.456)
     )
 
     XCTAssertNotNil(s1)
-    XCTAssertEqual(s1, s2, "sub-hundredth pan/scroll noise rounds to equal snapshots")
+    XCTAssertEqual(s1, s2, "sub-hundredth scroll noise rounds to equal snapshots")
     XCTAssertNotEqual(s1, s3, "keyboard height change produces a distinct snapshot")
 
     let payload = s1!.payloadDictionary()
     XCTAssertEqual(payload["width"] as? Double, 390)
     XCTAssertEqual(payload["height"] as? Double, 485)
-    XCTAssertEqual(payload["offsetTop"] as? Double, 40.12)
+    XCTAssertEqual(payload["offsetTop"] as? Double, 0)
     XCTAssertEqual(payload["pageLeft"] as? Double, 0)
-    XCTAssertEqual(payload["pageTop"] as? Double, 160.58)
+    XCTAssertEqual(payload["pageTop"] as? Double, 120.46)
     XCTAssertEqual(payload["scale"] as? Double, 1.0)
   }
 
@@ -554,61 +535,9 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     )
   }
 
-  // MARK: - Keyboard Avoidance Logic
-
-  func testKeyboardOverlapModeGatingAndExclusions() {
-    XCTAssertEqual(BakeKeyboardAvoidanceLogic.normalizeModuleMode(nil), "auto")
-    XCTAssertEqual(BakeKeyboardAvoidanceLogic.normalizeModuleMode("AUTO"), "auto")
-    XCTAssertEqual(BakeKeyboardAvoidanceLogic.normalizeModuleMode("Manual"), "manual")
-    XCTAssertEqual(BakeKeyboardAvoidanceLogic.normalizeModuleMode("other"), "auto")
-
+  func testKeyboardOverlapAndPayload() {
     XCTAssertEqual(BakeKeyboardAvoidanceLogic.computeOverlap(keyboardMinYInView: 508, referenceMaxY: 844), 336)
     XCTAssertEqual(BakeKeyboardAvoidanceLogic.computeOverlap(keyboardMinYInView: 900, referenceMaxY: 844), 0)
-
-    XCTAssertTrue(
-      BakeKeyboardAvoidanceLogic.shouldAvoid(
-        mode: "auto",
-        hasKeyboardRect: true,
-        keyboardOverlap: 336,
-        fitsContent: false,
-        hasWindow: true,
-        hasActiveOverlayOrModal: false,
-        isInsideModal: false
-      )
-    )
-
-    XCTAssertFalse(
-      BakeKeyboardAvoidanceLogic.shouldAvoid(
-        mode: "manual",
-        hasKeyboardRect: true,
-        keyboardOverlap: 336,
-        fitsContent: false,
-        hasWindow: true,
-        hasActiveOverlayOrModal: false,
-        isInsideModal: false
-      )
-    )
-
-    XCTAssertEqual(
-      BakeKeyboardAvoidanceLogic.clampScrollOffsetY(
-        savedOffsetY: 999,
-        contentHeight: 1200,
-        adjustedTopInset: 20,
-        adjustedBottomInset: 300,
-        scrollBoundsHeight: 800
-      ),
-      700
-    )
-    XCTAssertEqual(
-      BakeKeyboardAvoidanceLogic.clampScrollOffsetY(
-        savedOffsetY: -200,
-        contentHeight: 1200,
-        adjustedTopInset: 20,
-        adjustedBottomInset: 300,
-        scrollBoundsHeight: 800
-      ),
-      -20
-    )
 
     let payload = BakeKeyboardAvoidanceLogic.makeEventPayload(
       state: "willShow",
@@ -621,87 +550,9 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(payload["state"] as? String, "willShow")
     XCTAssertEqual(payload["targetHeight"] as? Double, 336)
     XCTAssertEqual(payload["duration"] as? Double, 250)
-
-    // Modal / overlay / zero-overlap exclusions.
-    XCTAssertFalse(
-      BakeKeyboardAvoidanceLogic.shouldAvoid(
-        mode: "auto",
-        hasKeyboardRect: true,
-        keyboardOverlap: 0,
-        fitsContent: false,
-        hasWindow: true,
-        hasActiveOverlayOrModal: false,
-        isInsideModal: false
-      )
-    )
-    XCTAssertFalse(
-      BakeKeyboardAvoidanceLogic.shouldAvoid(
-        mode: "auto",
-        hasKeyboardRect: true,
-        keyboardOverlap: 336,
-        fitsContent: false,
-        hasWindow: true,
-        hasActiveOverlayOrModal: true,
-        isInsideModal: false
-      )
-    )
-    XCTAssertFalse(
-      BakeKeyboardAvoidanceLogic.shouldAvoid(
-        mode: "auto",
-        hasKeyboardRect: true,
-        keyboardOverlap: 336,
-        fitsContent: false,
-        hasWindow: true,
-        hasActiveOverlayOrModal: false,
-        isInsideModal: true
-      )
-    )
   }
 
-  func testKeyboardFixedBoxPanFlowScrollAndTransitionSteps() {
-    // Fixed bottom composer (y=754..844, field at y=766) with keyboard top at 508 -> pan = 336.
-    XCTAssertEqual(
-      BakeKeyboardAvoidanceLogic.computeFixedBoxPan(
-        keyboardTopUnpanned: 508,
-        boxMaxYUnpanned: 844,
-        fieldMinYUnpanned: 766
-      ),
-      336
-    )
-    // Never pans the field past the top edge (clamped by fieldMinYUnpanned).
-    XCTAssertEqual(
-      BakeKeyboardAvoidanceLogic.computeFixedBoxPan(
-        keyboardTopUnpanned: 200,
-        boxMaxYUnpanned: 844,
-        fieldMinYUnpanned: 100
-      ),
-      100
-    )
-
-    // In-flow field covered by keyboard scrolls up; already visible field returns nil.
-    let targetY = BakeKeyboardAvoidanceLogic.computeFlowScrollTargetY(
-      keyboardMinYInView: 508,
-      fieldFrameInView: CGRect(x: 16, y: 600, width: 358, height: 40),
-      currentOffsetY: 0,
-      contentHeight: 1400,
-      adjustedTopInset: 0,
-      adjustedBottomInset: 336,
-      scrollBoundsHeight: 844
-    )
-    XCTAssertEqual(targetY ?? -1, 212, accuracy: 0.5)
-
-    XCTAssertNil(
-      BakeKeyboardAvoidanceLogic.computeFlowScrollTargetY(
-        keyboardMinYInView: 508,
-        fieldFrameInView: CGRect(x: 16, y: 120, width: 358, height: 40),
-        currentOffsetY: 0,
-        contentHeight: 1400,
-        adjustedTopInset: 0,
-        adjustedBottomInset: 336,
-        scrollBoundsHeight: 844
-      )
-    )
-
+  func testKeyboardTransitionSteps() {
     // Duplicate notification at current height is a no-op.
     XCTAssertNil(
       BakeKeyboardAvoidanceLogic.planTransition(

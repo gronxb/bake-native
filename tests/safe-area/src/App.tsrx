@@ -1,6 +1,6 @@
 import { useState } from 'octane';
 import { Header } from '@bake-native/octane/ui';
-import { Pressable, SafeAreaView, Text, TextInput, View } from '@bake-native/octane';
+import { Pressable, SafeAreaView, KeyboardStickyView, Text, TextInput, View } from '@bake-native/octane';
 
 // env(safe-area-inset-*) on a screen drawn edge to edge (the host's `edgeToEdge` option on iOS,
 // a transparent title bar with automatic insets off on macOS). The header's color reaches under
@@ -36,8 +36,8 @@ export function App() @{
         <View class="row" testID={'row-' + r}>{'Row ' + r}</View>
       }
     </View>
-    <View accessibilityRole="form" class="composer" testID="composer">
+    <KeyboardStickyView accessibilityRole="form" class="composer" testID="composer">
       <TextInput class="field" testID="field" placeholder="Message" />
-    </View>
+    </KeyboardStickyView>
   </View>
 }

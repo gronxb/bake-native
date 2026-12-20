@@ -1,4 +1,5 @@
 // Global usage detection, runtime global allow-list, element API detection, and globalIssues.
+import { keyboardIssues } from './keyboard.ts';
 import { issue } from '@bake-native/core/host';
 import { walkAst } from './ast-utils.ts';
 import { deadBranches } from './dead-branches.ts';
@@ -222,10 +223,10 @@ export function globalIssues(
   outRefs?: FreeReference[],
 ): any[] {
   const g = SUPPORT.globals;
-  const out: any[] = [];
+  const out: any[] = keyboardIssues(program);
   const dead = deadBranches(program);
   const deadRanges: [number, number][] = dead.size ? [...dead].map((d) => [d.start, d.end]) : [];
-  const isDead = (pos: number): boolean => deadRanges.length > 0 && deadRanges.some(([a, b]) => pos >= a && pos < b);
+  const isDead = (pos: number): boolean => deadRanges.some(([a, b]) => pos >= a && pos < b);
   const scopes = new WeakMap<any, Set<string> | undefined>();
   const guardedPaths = new WeakMap<any, Set<string>>();
   const refs = freeReferences(program, undefined, scopes, guardedPaths, predeclared);

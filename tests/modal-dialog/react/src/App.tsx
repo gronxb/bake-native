@@ -240,6 +240,7 @@ export default function App() {
               <Text className="status" testID="sheet-rect">
                 {`sheet frame: ${sheetFrame}`}
               </Text>
+              <TextInput className="modal-note" accessibilityLabel="Sheet note" placeholder="Sheet note" />
               <MeasureButton label="Measure sheet" measure={measureSheet} />
               <Pressable className="action" onPress={closeSheet} accessibilityLabel="Close sheet">
                 <Text>Close sheet</Text>

@@ -1,7 +1,6 @@
 import { useNativeHost } from '../host-target.js';
 import { createContext, createElement as h, useContext, useLayoutEffect, useRef } from 'react';
 import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
-import { useKeyboardState } from '../components.js';
 import { sliderKeyValue, snap } from './slider-values.js';
 
 const PickerContext = createContext(null);
@@ -314,7 +313,6 @@ export function TextInput(p) {
 // showModal makes the background inert and returns focus to the trigger on close.
 function WebSheet({ isPresented, onIsPresentedChange, accessibilityLabel, children }) {
   const ref = useRef(null);
-  const { height } = useKeyboardState();
   useLayoutEffect(() => {
     if (isPresented) ref.current.showModal();
     else ref.current.close();
@@ -329,7 +327,6 @@ function WebSheet({ isPresented, onIsPresentedChange, accessibilityLabel, childr
         event.preventDefault();
         onIsPresentedChange(false);
       },
-      style: { bottom: height, maxHeight: `calc(90vh - ${height}px)` },
     },
     children,
   );

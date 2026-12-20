@@ -23,7 +23,8 @@ test('rn-doctor classifies react-native symbols, FlatList replacement, unsupport
     );
     writeFileSync(
       join(dir, 'src/App.tsx'),
-      `import { View, Text, FlatList, Animated, PanResponder } from 'react-native';
+      `import { View, Text, FlatList, Animated, KeyboardAvoidingView, Keyboard as K, PanResponder } from 'react-native';
+K.setAvoidanceMode('auto');
 import { FlashList } from '@legendapp/list';
 import { Check } from 'lucide-react-native';
 export default function App() { return null; }
@@ -34,6 +35,8 @@ export default function App() { return null; }
     assert.equal(report.filesScanned, 1);
 
     const bySym = (s: string) => report.findings.find((f) => f.symbol === s);
+    assert.match(bySym('Keyboard.setAvoidanceMode')!.guidance, /KeyboardStickyView/);
+    assert.match(bySym('KeyboardAvoidingView')!.guidance, /KeyboardAvoidingView/);
     assert.equal(bySym('View')?.severity, 'migrate');
     assert.match(bySym('View')!.guidance, /@bake-native\/react/);
     assert.equal(bySym('Text')?.severity, 'migrate');

@@ -40,23 +40,12 @@ extension BakeNativeRootView {
       container?.endEditing(true)
     }
     container.addGestureRecognizer(dismissKb)
-    installKeyboardPan(in: container)
 
     overlayContainerView = container
     scrimView = scrim
     scrimTapGesture = tap
     overlayDismissKeyboardTap = dismissKb
     return (container, scrim)
-  }
-
-  private func installKeyboardPan(in container: BakeOverlayContainerView) {
-    container.canPan = { [weak self, weak container] in
-      guard let self, self.keyboardOverlap > 0, self.keyboardAvoidanceMode != "manual",
-            let overlay = self.hoistedOverlayView ?? self.hoistedModalView,
-            overlay.superview === container else { return false }
-      return self.findFirstResponder(in: overlay) != nil
-    }
-    container.addGestureRecognizer(UIPanGestureRecognizer(target: overlayPanTarget, action: BakeNativeTargetAction.selector))
   }
 
   /// A close request (Escape, VoiceOver's escape): the newest close watcher (an open Radix
@@ -126,7 +115,6 @@ extension BakeNativeRootView {
       hoistedOverlayOriginalParent = nil
       return
     }
-    overlayKeyboardPan = 0
     v.bakeIsHoistedOverlay = false
     v.accessibilityViewIsModal = hoistedOverlayPrevA11yModal
     if v.superview === overlayContainerView {
@@ -189,7 +177,7 @@ extension BakeNativeRootView {
       : modalView.frame
     // With a modal viewport the core already emits window coordinates. Keep forwarding
     // later frame changes through the same host path, including keyboard resizes.
-    modalView.bakeHoistedOriginOffset = CGPoint(x: 0, y: -overlayKeyboardPan)
+    modalView.bakeHoistedOriginOffset = .zero
     modalView.bakeStickyOffset = .zero
     host.applyFrame(modalView, rawFrame)
   }
@@ -199,7 +187,6 @@ extension BakeNativeRootView {
       hoistedModalOriginalParent = nil
       return
     }
-    overlayKeyboardPan = 0
     v.bakeIsHoistedOverlay = false
     v.bakeHoistedOriginOffset = nil
     v.accessibilityViewIsModal = hoistedModalPrevA11yModal
@@ -263,7 +250,6 @@ extension BakeNativeRootView {
           self?.dispatchCloseRequest()
         }
         presentedModalVC = vc
-        installKeyboardPan(in: vc.container)
         observeActivePress(in: vc.view, surface: .modal)
         return vc
       }()
@@ -397,7 +383,7 @@ extension BakeNativeRootView {
       hoistedRect = fittedSheetFrame(overlayView, frame: hoistedRect, bottom: container.bounds.maxY)
     }
 
-    overlayView.bakeStickyOffset = CGPoint(x: 0, y: -overlayKeyboardPan)
+    overlayView.bakeStickyOffset = .zero
     if let framed = overlayView as? BakeFramedView {
       framed.applyFrame(hoistedRect)
     } else {

@@ -18,9 +18,7 @@ import { only } from '../../support/platform.ts';
 //   buttons above the keyboard too, which put its title under the bar.)
 // - Once the keyboard is down the Dialog is back where it was and the field still has what was
 //   typed.
-// - Send invite, under the keyboard or not, is reachable: a drag pans the visual viewport first
-//   (even under the Dialog's scroll lock), and a tap on Send invite where the drag left it
-//   reaches it (the host and the core agree on where the panned Dialog is).
+// - A drag scrolls the form independently of the title and the locked page.
 //
 // The reveal of a covered field and the invite itself, on every target, are
 // scenarios/shadcn/invite-dialog.e2e.ts.
@@ -91,11 +89,11 @@ test(
     await expect(field, 'the field still shows the typed value').toHaveValue(EMAIL);
 
     // Focused again, Send invite takes a tap where the Dialog shows it: above the keyboard, or
-    // after a slow drag up on the Dialog (the visual viewport pans first).
+    // after a slow drag up inside the form.
     await field.tap();
     await keyboard(true);
     const again = await keyboardTop(device!);
-    const reach = await reachAboveKeyboard(screen, send, again, { from: again - 120, to: again - 320 });
+    const reach = await reachAboveKeyboard(screen, send, again, { from: again - 32, to: again - 288 });
     expect(reach.y + reach.height, `Send invite is above the keyboard (top ${again})`).toBeLessThanOrEqual(again);
     await send.tap();
     await expect(screen.getByText(EMAIL + ' joins as member.').first()).toBeVisible();

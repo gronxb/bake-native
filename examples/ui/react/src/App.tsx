@@ -1,4 +1,4 @@
-import { Text as CoreText, View } from '@bake-native/react';
+import { KeyboardAvoidingView, Text as CoreText, View } from '@bake-native/react';
 import { useState } from 'react';
 import {
   Host,
@@ -33,6 +33,13 @@ import '../../src/styles.css';
 // target, written against @bake-native/react/ui only. State lives here: each control shows the
 // value it is given and reports a change through its callback.
 const DEFAULT_TAB = 'controls';
+
+function SheetBody({ children }: { children: React.ReactNode }) {
+  if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac') {
+    return <Column spacing={12}>{children}</Column>;
+  }
+  return <KeyboardAvoidingView style={{ gap: 12 }}>{children}</KeyboardAvoidingView>;
+}
 
 export default function App() {
   const [tab, setTab] = useState(DEFAULT_TAB);
@@ -95,7 +102,7 @@ export default function App() {
             </Row>
           </Column>
           <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} accessibilityLabel="Edit name">
-            <Column spacing={12}>
+            <SheetBody>
               <Text>Display name</Text>
               <TextInput
                 value={name}
@@ -105,7 +112,7 @@ export default function App() {
                 onSubmitEditing={() => setSheet(false)}
               />
               <Button label="Done" onPress={() => setSheet(false)} />
-            </Column>
+            </SheetBody>
           </BottomSheet>
         </Host>
       ) : (

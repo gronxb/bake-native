@@ -12,6 +12,7 @@ type Diagnostic = Finding & { source: string; start: number };
 
 // Only the CLI depends on the compiler. Keep the adapter build independent of its build output.
 interface Compiler {
+  globalIssues(program: ESTree.Program): { id: string; subject: string; message: string; start: number }[];
   parseSync(file: string, code: string): { program: ESTree.Program | null };
   classifyRnImport(
     source: string,
@@ -42,12 +43,19 @@ function hasCandidate(code: string, excluded: Compiler['UNSUPPORTED_RN_PACKAGES'
 export function checkRnCompatImports(code: string, id: string, options: Options) {
   const diagnostics: Diagnostic[] = [];
   const file = id.split(/[?#]/, 1)[0];
-  if (dependency.test(file) || !/\.(?:[jt]sx?|mjs)$/i.test(file) || !/\b(?:import|export)\b/.test(code))
+  if (dependency.test(file) || !/\.(?:[jt]sx?|[cm][jt]s|tsrx)$/i.test(file) || !/\b(?:import|export)\b/.test(code))
     return { diagnostics, shouldAlias: false };
 
   const { parseSync, classifyRnImport, UNSUPPORTED_RN_PACKAGES } = loadCompiler();
-  if (!hasCandidate(code, UNSUPPORTED_RN_PACKAGES)) return { diagnostics, shouldAlias: false };
+  const keyboard = /setAvoidanceMode|KeyboardAvoidanceMode/.test(code);
+  if (!keyboard && !hasCandidate(code, UNSUPPORTED_RN_PACKAGES)) return { diagnostics, shouldAlias: false };
   const { program } = parseSync(file, code);
+  if (keyboard && program) {
+    for (const i of loadCompiler().globalIssues(program)) {
+      if (i.id === 'keyboard-avoidance-removed')
+        diagnostics.push({ code: i.id, source: i.subject, message: i.message, instead: '', start: i.start });
+    }
+  }
   let alias = false;
   for (const stmt of program?.body ?? []) {
     const names: string[] = [];

@@ -24,19 +24,18 @@ final class ActivePressTests: XCTestCase {
     XCTAssertEqual(root.pressPoint(CGPoint(x: 30, y: 46), in: root, surface: .modal), CGPoint(x: 18, y: 14))
   }
 
-  func testKeyboardPanMovesThePresentedDialogAndItsPressOriginUntilHide() {
+  func testKeyboardKeepsDialogAndPressOriginInPlace() {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     defer { root.destroy() }
     let modal = BakeModalView(frame: root.bounds)
     modal.bakeLayoutFrame = modal.frame
     modal.bakeIsHoistedOverlay = true
     root.hoistedModalView = modal
-    root.keyboardOverlap = 300
-    root.overlayKeyboardPan = 160
+    root.handleKeyboardFrameChange(kbScreenRect: CGRect(x: 0, y: 544, width: 390, height: 300), duration: 0)
     root.teardownOverlayBackdrop()
     root.applyHoistedModalFrame()
-    XCTAssertEqual(modal.frame.minY, -160)
-    XCTAssertEqual(root.pressPoint(CGPoint(x: 40, y: 280), in: root, surface: .modal), CGPoint(x: 40, y: 440))
+    XCTAssertEqual(modal.frame, root.bounds)
+    XCTAssertEqual(root.pressPoint(CGPoint(x: 40, y: 280), in: root, surface: .modal), CGPoint(x: 40, y: 280))
     root.handleKeyboardWillHide()
     XCTAssertEqual(modal.frame, root.bounds)
   }

@@ -32,17 +32,6 @@ extension BakeNativeRootView {
         self?.handleKeyboardFrameChange(kbScreenRect: kbRect, duration: duration, curve: curve)
       }
     }
-    editingBeganObservers = [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification].map { name in
-      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-        let field = note.object as? UIView
-        MainActor.assumeIsolated {
-          self?.host.afterPatch { [weak self, weak field] in
-            guard let self, let field, field.isDescendant(of: self) else { return }
-            self.avoidKeyboard(for: field)
-          }
-        }
-      }
-    }
     keyboardHideObserver = NotificationCenter.default.addObserver(
       forName: UIResponder.keyboardWillHideNotification,
       object: nil,
@@ -188,10 +177,6 @@ extension BakeNativeRootView {
       NotificationCenter.default.removeObserver(obs)
       keyboardHideObserver = nil
     }
-    for obs in editingBeganObservers {
-      NotificationCenter.default.removeObserver(obs)
-    }
-    editingBeganObservers.removeAll()
     for obs in visibilityObservers {
       NotificationCenter.default.removeObserver(obs)
     }

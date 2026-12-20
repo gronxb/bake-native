@@ -32,7 +32,7 @@ const styles = StyleSheet.create({
 ```
 
 Import supported components directly from `@bake-native/react`.
-BakeNative does not alias `react-native` or automatically install third-party native libraries.
+BakeNative rejects `react-native` imports by default. Enable `reactNativeCompat: true` to alias supported named imports.
 
 [Launch the screen](/docs/quick-start#run-the-counter) on two targets. Type your name and press **Clear**.
 The same `onPress` handler should restore **Hello, friend** on each.
@@ -79,6 +79,32 @@ For a short row of cards, use [a horizontal ScrollView](/docs/guides/lists#horiz
 
 Keep the current text in state and pass the setter to `onChangeText`, as in the greeting example.
 Use `onSubmitEditing` for a search action. Check keyboard behavior on the phone you plan to support.
+
+### Keep a form above the keyboard [#keyboard]
+
+```tsx
+import { KeyboardAvoidingView, Text, TextInput, View } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  return (
+    <View style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+      <KeyboardAvoidingView
+        behavior="padding" // [!code ++]
+        style={{ flex: 1, justifyContent: 'flex-end', padding: 16 }}
+      >
+        <Text>Type a message</Text>
+        <TextInput aria-label="Message" placeholder="Message" />
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+```
+
+<TeaserVideo video="apiKeyboardAvoidingViewAndroid" caption="Android 14, React: the message field rises above the keyboard and returns after Return." />
+
+Remove any `Keyboard.setAvoidanceMode` call and `KeyboardAvoidanceMode` type import.
+For longer forms, [use a scrolling form](/docs/reference/api-keyboard-aware-scroll-view) so users can reach the last field.
+In an existing Android app, set `android:windowSoftInputMode="adjustNothing"` on the activity to keep its window at full height.
 
 ### Animations [#from-a-tap-to-a-native-update]
 

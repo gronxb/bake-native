@@ -57,7 +57,7 @@ export default function App() {
 
   return (
     <View className="screen">
-      <View className="top">
+      <View className="top" testID="keyboard-header">
         <Text accessibilityRole="heading" aria-level={1} className="title">
           Keyboard
         </Text>

@@ -460,7 +460,7 @@ extension BakeUIKitHost {
       }
       return .sync(false)
 
-    case "Keyboard.dismiss", "Keyboard.isVisible", "Keyboard.getHeight", "Keyboard.setAvoidanceMode":
+    case "Keyboard.dismiss", "Keyboard.isVisible", "Keyboard.getHeight":
       if let res = onKeyboardCommand?(method, args) {
         return .sync(res)
       }

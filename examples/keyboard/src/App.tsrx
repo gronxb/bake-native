@@ -70,7 +70,7 @@ export function App() @{
     'Phases: ' + phases.starts + ' start, ' + phases.ends + ' end, ' + (phases.animated ? 'animated' : 'no frames');
 
   <View class="screen">
-    <View class="top">
+    <View class="top" testID="keyboard-header">
       <Text accessibilityRole="heading" class="title">{'Keyboard'}</Text>
       <Text class="readout" testID="kb-status">{status}</Text>
       <Text class="readout" testID="kb-phases">{phaseText}</Text>

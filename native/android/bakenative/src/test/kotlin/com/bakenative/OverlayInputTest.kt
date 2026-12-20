@@ -124,6 +124,8 @@ class OverlayInputTest {
         try {
             val window = checkNotNull(root.sheetState.dialog?.window)
             assertTrue(window.isFloating)
+            assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING,
+                window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
             assertEquals(WindowManager.LayoutParams.WRAP_CONTENT, window.attributes.height)
         } finally {
             root.dismissSheetDialog(notifyJs = false)
@@ -131,9 +133,9 @@ class OverlayInputTest {
     }
 
     @Test
-    fun modalDragRevealsControlsUnderTheKeyboardAndKeepsThePageStill() {
+    fun modalDragDoesNotPanTheDialogOrPage() {
         val modal = BakeModalView(activity)
-        val container = BakeModalDialogContainer(activity, android.view.View(activity), { modal }, root = root)
+        val container = BakeModalDialogContainer(activity, android.view.View(activity), { modal })
         val field = BakeTextInput(activity)
         modal.addView(field)
         container.addView(modal)
@@ -160,11 +162,7 @@ class OverlayInputTest {
             touch(MotionEvent.ACTION_DOWN, 480f)
             touch(MotionEvent.ACTION_MOVE, 280f)
             touch(MotionEvent.ACTION_UP, 280f)
-            assertEquals(200, container.scrollY)
-            root.updateImeKeyboardAvoidance(400)
-            assertEquals(200, container.scrollY)
             assertEquals(0, root.pageScrollView.scrollY)
-            root.updateImeKeyboardAvoidance(0)
             assertEquals(0, container.scrollY)
         } finally {
             dialog.dismiss()
@@ -172,7 +170,7 @@ class OverlayInputTest {
     }
 
     @Test
-    fun modalOnlyPansWhenTheFocusedFieldIsObscured() {
+    fun modalStaysPutEvenWhenTheFocusedFieldIsObscured() {
         val container = FrameLayout(activity)
         val field = BakeTextInput(activity)
         container.addView(field)
@@ -184,12 +182,11 @@ class OverlayInputTest {
         container.layout(0, 0, 600, 1000)
         field.layout(0, 120, 500, 180)
         assertTrue(field.requestFocus())
-        root.updateImeKeyboardAvoidance(400)
+        root.imeBottomInsetPx = 400
         assertEquals(0, container.scrollY)
         field.layout(0, 820, 500, 880)
-        root.updateImeKeyboardAvoidance(400)
-        assertTrue(container.scrollY >= 280)
-        root.updateImeKeyboardAvoidance(0)
+        root.emitVisualViewportIfChanged()
+        assertEquals(820, field.top)
         assertEquals(0, container.scrollY)
         dialog.dismiss()
     }

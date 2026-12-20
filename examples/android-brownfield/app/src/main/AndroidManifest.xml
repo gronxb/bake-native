@@ -48,7 +48,7 @@
             android:theme="@style/Theme.Brownfield.NativeScreen"
             android:exported="false"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustNothing" />
         <!-- Native preset launcher for multi-screen catalog rows (`screenPresets`). -->
         <activity
             android:name=".ScreenLauncherActivity"

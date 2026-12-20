@@ -1,5 +1,5 @@
 import { Header } from '@bake-native/react/ui';
-import { SafeAreaView, Text, TextInput, View } from '@bake-native/react';
+import { SafeAreaView, KeyboardStickyView, Text, TextInput, View } from '@bake-native/react';
 import '../../src/styles.css';
 
 // The React version of tests/safe-area (src/App.tsrx), on the same stylesheet:
@@ -25,9 +25,9 @@ export default function App() {
           </View>
         ))}
       </View>
-      <View accessibilityRole="form" className="composer" testID="composer">
+      <KeyboardStickyView accessibilityRole="form" className="composer" testID="composer">
         <TextInput className="field" testID="field" placeholder="Message" />
-      </View>
+      </KeyboardStickyView>
     </View>
   );
 }

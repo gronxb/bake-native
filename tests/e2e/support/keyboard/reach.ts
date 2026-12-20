@@ -11,8 +11,7 @@ export function coveredByKeyboard(box: Box | null | undefined, top: number) {
 
 /**
  * The resting box of `locator` once it is above the keyboard whose top edge is `top`: as it is,
- * or after one slow drag up on the screen from `from` to `to` (the visual viewport pans first,
- * as in Chromium). A control the keyboard covers entirely has no box until the drag.
+ * or after one slow drag up inside the form from `from` to `to`. A control the keyboard covers entirely has no box until the drag.
  */
 export async function reachAboveKeyboard(
   screen: Screen,

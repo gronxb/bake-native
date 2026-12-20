@@ -16,9 +16,6 @@ import android.widget.EditText
 import androidx.core.view.OneShotPreDrawListener
 
 internal class RootImeState(touchSlopPx: Int) {
-    var visualPanStartPx: Float? = null
-    var visualPanning: Boolean = false
-    var keyboardAvoidanceMode: String = "auto"
     var imeAnimTargetOverlapPx: Int = 0
     val imeInsetsGate = ImeInsetsGate()
     val keyboardEventDeduplicator = KeyboardEventDeduplicator()
@@ -30,9 +27,7 @@ internal class RootImeState(touchSlopPx: Int) {
 
 private fun BakeNativeRootView.imeOverlay(): ViewGroup? =
     modalState.container?.takeIf { modalState.dialog?.isShowing == true }
-        ?: sheetState.container?.takeIf {
-            sheetState.dialog?.run { isShowing && window?.isFloating == false } == true
-        }
+        ?: sheetState.container?.takeIf { sheetState.dialog?.isShowing == true }
 
 internal fun BakeNativeRootView.computeImeOverlapPx(overrideImePx: Int? = null): Int {
     val activeModal = imeOverlay()?.takeIf { it.height > 0 && it.isAttachedToWindow }
@@ -63,7 +58,7 @@ internal fun BakeNativeRootView.computeImeOverlapPx(overrideImePx: Int? = null):
     )
 }
 
-internal fun BakeNativeRootView.handleKeyboardModuleCallTyped(method: String, args: List<Any?>): Any? {
+internal fun BakeNativeRootView.handleKeyboardModuleCallTyped(method: String): Any? {
     return when (method) {
         "dismiss" -> {
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -77,11 +72,6 @@ internal fun BakeNativeRootView.handleKeyboardModuleCallTyped(method: String, ar
         }
         "isVisible" -> imeBottomInsetPx > 0 || computeImeOverlapPx() > 0
         "getHeight" -> computeKeyboardHeightDpRounded(computeImeOverlapPx(), density)
-        "setAvoidanceMode" -> {
-            imeState.keyboardAvoidanceMode = normalizeKeyboardAvoidanceMode(args.firstOrNull())
-            updateImeKeyboardAvoidance()
-            true
-        }
         else -> null
     }
 }
@@ -116,93 +106,6 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
     if (observed) sendHostEventValue("__bakeKeyboard", null)
 }
 
-internal fun BakeNativeRootView.updateImeKeyboardAvoidanceImpl(
-    explicitOverlapPx: Int? = null,
-    explicitFocused: View? = null,
-) {
-    val modal = imeOverlay()
-    if (modal != null) {
-        val field = modal.findFocus() as? EditText
-        val overlap = explicitOverlapPx ?: computeImeOverlapPx()
-        if (field == null || overlap == 0 || imeState.keyboardAvoidanceMode == "manual") {
-            imePanByUser = false
-            modal.scrollTo(0, 0)
-            return
-        }
-        if (imePanByUser) {
-            modal.scrollTo(0, modal.scrollY.coerceIn(0, overlap))
-            return
-        }
-        val bottom = run {
-            val bounds = Rect()
-            field.getDrawingRect(bounds)
-            modal.offsetDescendantRectToMyCoords(field, bounds)
-            bounds.bottom.toFloat()
-        }
-        val (_, pan) = computeImeKeyboardAvoidance(
-            modal.height, 0, overlap, bottom, 0, 12f * density,
-        )
-        modal.scrollTo(0, (-pan).toInt())
-        return
-    }
-    if (fitsContent) return
-    if (imeState.keyboardAvoidanceMode == "manual") {
-        imePanByUser = false
-        if (imePanOffsetPx != 0f) {
-            imePanOffsetPx = 0f
-            pageScrollView.translationY = 0f
-        }
-        return
-    }
-    val overlapPx = explicitOverlapPx ?: computeImeOverlapPx()
-    val focused = explicitFocused ?: findFocus()
-    if (overlapPx <= 0 || height <= 0 || focused !is EditText) {
-        imePanByUser = false
-        if (imePanOffsetPx != 0f) {
-            imePanOffsetPx = 0f
-            pageScrollView.translationY = 0f
-        }
-        return
-    }
-    if (imePanByUser) {
-        setImePan(dragVisualPan(imePanOffsetPx, 0f, overlapPx))
-        return
-    }
-    val effBottomPx = effectiveSafeInsetsPx()[2]
-    val rootLoc = IntArray(2)
-    val focusLoc = IntArray(2)
-    getLocationInWindow(rootLoc)
-    focused.getLocationInWindow(focusLoc)
-    val focusedBottomUntranslated = (focusLoc[1] - rootLoc[1] + focused.height).toFloat() - imePanOffsetPx
-    val contentH = pageScrollView.getChildAt(0)?.height ?: 0
-    val availScroll = if (!pageScrollView.scrollLocked) {
-        (contentH - pageScrollView.height - pageScrollView.scrollY).coerceAtLeast(0)
-    } else {
-        0
-    }
-    val (scrollBy, panPx) = computeImeKeyboardAvoidance(
-        rootHeightPx = height,
-        effBottomInsetPx = effBottomPx,
-        imeOverlapPx = overlapPx,
-        focusedBottomUntranslatedPx = focusedBottomUntranslated,
-        availScrollPx = availScroll,
-        marginPx = 12f * density,
-    )
-    if (scrollBy > 0) {
-        pageScrollView.scrollBy(0, scrollBy)
-    }
-    if (panPx != imePanOffsetPx) {
-        imePanOffsetPx = panPx
-        pageScrollView.translationY = panPx
-    }
-}
-
-internal fun BakeNativeRootView.setImePan(panPx: Float) {
-    if (panPx == imePanOffsetPx) return
-    imePanOffsetPx = panPx
-    pageScrollView.translationY = panPx
-}
-
 private fun windowImeState(insets: WindowInsets?): Pair<Int, Boolean> {
     if (Build.VERSION.SDK_INT < 30 || insets == null) return 0 to false
     val bottomPx = insets.getInsets(WindowInsets.Type.ime()).bottom
@@ -211,7 +114,6 @@ private fun windowImeState(insets: WindowInsets?): Pair<Int, Boolean> {
 }
 
 internal fun BakeNativeRootView.reconcileImeAfterModalDismiss() {
-    imePanByUser = false
     val prevIme = imeBottomInsetPx
     val nextIme = windowImeBottomPx()
     imeBottomInsetPx = nextIme
@@ -219,7 +121,6 @@ internal fun BakeNativeRootView.reconcileImeAfterModalDismiss() {
     if (prevIme > 0 && nextIme == 0) {
         val overlap = computeImeOverlapPx()
         imeState.imeAnimTargetOverlapPx = overlap
-        updateImeKeyboardAvoidance(overlap)
         emitKeyboardEvent(
             state = "didHide",
             overlapPx = overlap,
@@ -416,89 +317,6 @@ internal fun BakeNativeRootView.dismissSoftKeyboardOnEscape(event: KeyEvent, foc
     return false
 }
 
-/**
- * A vertical drag pans the visual viewport while the keyboard covers a locked page and nothing
- * under the finger scrolls that way (`dragVisualPan`). Returns whether it took the event: the
- * children had a cancel when it began.
- */
-internal fun BakeNativeRootView.panVisualViewport(
-    ev: MotionEvent,
-    surface: ViewGroup,
-    callSuper: (MotionEvent) -> Boolean,
-): Boolean {
-    when (ev.actionMasked) {
-        MotionEvent.ACTION_DOWN -> {
-            imeState.visualPanning = false
-            imeState.visualPanStartPx = null
-            if (surface.findFocus() is EditText && (surface !== this || pageScrollView.scrollLocked) &&
-                computeImeOverlapPx() > 0
-            ) {
-                visualPanDrag.down(ev.rawX, ev.rawY)
-                imeState.visualPanStartPx = if (surface === this) imePanOffsetPx else -surface.scrollY.toFloat()
-            }
-            return false
-        }
-        MotionEvent.ACTION_MOVE -> {
-            val start = imeState.visualPanStartPx ?: return false
-            val dy = ev.rawY - visualPanDrag.downY
-            val covered = computeImeOverlapPx()
-            if (!imeState.visualPanning) {
-                if (!visualPanDrag.isVertical(ev.rawX, ev.rawY) || !visualPanHasRoom(start, dy, covered)) return false
-                // A drag up moves the content down: a scroller under the finger that can goes first.
-                if (scrollsUnder(surface, ev.x, ev.y, if (dy < 0) 1 else -1)) {
-                    imeState.visualPanStartPx = null
-                    return false
-                }
-                imeState.visualPanning = true
-                imePanByUser = true
-                val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
-                callSuper(cancel)
-                cancel.recycle()
-            }
-            val pan = dragVisualPan(start, dy, covered)
-            if (surface === this) setImePan(pan) else surface.scrollTo(0, (-pan).toInt())
-            emitVisualViewportIfChanged()
-            return true
-        }
-        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-            imeState.visualPanStartPx = null
-            if (!imeState.visualPanning) return false
-            imeState.visualPanning = false
-            imeState.tapDownFocusedEdit = null
-            imeState.tapOutsideTracker.onCancel()
-            return true
-        }
-    }
-    return imeState.visualPanning
-}
-
-/** Whether a view under `(x, y)` (in `group`'s coordinates) other than the locked page can
- *  scroll in `direction`. */
-private fun BakeNativeRootView.scrollsUnder(group: ViewGroup, x: Float, y: Float, direction: Int): Boolean {
-    val local = FloatArray(2)
-    return firstChildInReversePaintOrder(group) { c ->
-        if (c.visibility != View.VISIBLE) return@firstChildInReversePaintOrder false
-        if (!transformPointToChildLocal(group, c, x, y, local)) return@firstChildInReversePaintOrder false
-        val childIsBake = c is BakeView
-        val childClips = !childIsBake || c.clipsHitTesting()
-        val inChild = BakeHitTestLogic.isPointInBox(local[0], local[1], c.width, c.height)
-        if (!BakeHitTestLogic.shouldDispatchToChild(
-                visible = true,
-                inChildBounds = inChild,
-                childIsBakeContainer = childIsBake,
-                childClipsHitTest = childClips,
-                childPassesPointerThrough = BakePointerPassThrough.isPassThrough(c),
-            )
-        ) {
-            return@firstChildInReversePaintOrder false
-        }
-        if (inChild && c !== pageScrollView && !BakePointerPassThrough.isPassThrough(c) && c.canScrollVertically(direction)) {
-            return@firstChildInReversePaintOrder true
-        }
-        c is ViewGroup && scrollsUnder(c, local[0], local[1], direction)
-    }
-}
-
 /** Android dispatch chooses the native recipient before the CSS commit can move it. */
 internal inline fun BakeActivePress.dispatchPress(
     ev: MotionEvent, surface: BakePressSurface, originX: Float, originY: Float, density: Float,
@@ -530,10 +348,6 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
     ev: MotionEvent,
     callSuper: (MotionEvent) -> Boolean,
 ): Boolean {
-    if (panVisualViewport(ev, this, callSuper)) {
-        if (activePress.owns(BakePressSurface.PAGE)) activePress.clear()
-        return true
-    }
     when (ev.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
             imeState.tapDownFocusedEdit = rootView?.findFocus() as? EditText
@@ -602,17 +416,17 @@ internal fun BakeNativeRootView.applyImeWindowInsets(insets: WindowInsets, rootI
     if (!imeState.imeInsetsGate.reportsChange(prevIme, nextIme)) return
     // A non-animated IME resize (e.g. numeric to text) delivers insets before
     // adjustResize shrinks the form. Measure only the overlap left after layout.
-    OneShotPreDrawListener.add(this) {
+    OneShotPreDrawListener.add(imeOverlay() ?: this) {
         if (imeBottomInsetPx != nextIme || !imeState.imeInsetsGate.reportsChange(prevIme, nextIme)) return@add
         imeState.imeInsetsGate.end(currentPx = nextIme)
         val overlap = computeImeOverlapPx()
-        updateImeKeyboardAvoidance(overlap)
         emitKeyboardEvent(
             state = if (overlap > 0 || imeBottomInsetPx > 0) "didShow" else "didHide",
             overlapPx = overlap,
             targetOverlapPx = overlap,
             progress = if (overlap > 0 || imeBottomInsetPx > 0) 1f else 0f,
         )
+        emitVisualViewportIfChanged()
     }
 }
 
@@ -658,7 +472,6 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
             val imeAnim = runningAnimations.firstOrNull { imeState.imeInsetsGate.acceptsProgress(it) } ?: return insets
             imeBottomInsetPx = insets.getInsets(WindowInsets.Type.ime()).bottom
             val overlap = computeImeOverlapPx()
-            updateImeKeyboardAvoidance()
             val frac = computeImeAnimationProgress(imeAnim.interpolatedFraction, showing)
             emitKeyboardEvent(
                 state = "move",
@@ -681,7 +494,6 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
                 imeBottomInsetPx = endIme
                 val overlap = computeImeOverlapPx()
                 imeState.imeAnimTargetOverlapPx = overlap
-                updateImeKeyboardAvoidance()
                 emitKeyboardEvent(
                     state = if (overlap > 0 || imeBottomInsetPx > 0) "didShow" else "didHide",
                     overlapPx = overlap,

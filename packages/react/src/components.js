@@ -423,10 +423,6 @@ export const KeyboardAvoidingView = forwardRef(function KeyboardAvoidingView(
   ref,
 ) {
   const { kb, direct } = useKeyboardFrame(enabled, true);
-  useEffect(() => {
-    if (!enabled) return;
-    return Keyboard._acquireManualAvoidance();
-  }, [enabled]);
 
   const offset =
     typeof keyboardVerticalOffset === 'number' && Number.isFinite(keyboardVerticalOffset) ? keyboardVerticalOffset : 0;
@@ -461,10 +457,6 @@ export const KeyboardStickyView = forwardRef(function KeyboardStickyView(
   ref,
 ) {
   const { kb, direct } = useKeyboardFrame(enabled, true);
-  useEffect(() => {
-    if (!enabled) return;
-    return Keyboard._acquireManualAvoidance();
-  }, [enabled]);
 
   const closed = typeof offset?.closed === 'number' && Number.isFinite(offset.closed) ? offset.closed : 0;
   const opened = typeof offset?.opened === 'number' && Number.isFinite(offset.opened) ? offset.opened : 0;

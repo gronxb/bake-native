@@ -238,33 +238,7 @@ class BakeRootImeLogicTest {
     }
 
     @Test
-    fun imeKeyboardAvoidanceSplitsShiftBetweenScrollAndClampedPan() {
-        assertEquals(0 to 0f, computeImeKeyboardAvoidance(800, 0, 0, 770f, 50, 12f))
-        assertEquals(0 to 0f, computeImeKeyboardAvoidance(0, 0, 300, 770f, 50, 12f))
-        assertEquals(0 to 0f, computeImeKeyboardAvoidance(800, 0, 300, 400f, 0, 12f))
-
-        val (scrollOnly, panZero) = computeImeKeyboardAvoidance(800, 0, 300, 600f, 200, 12f)
-        assertEquals(112, scrollOnly)
-        assertEquals(0f, panZero, 0.001f)
-
-        val (scrollPartial, panPartial) = computeImeKeyboardAvoidance(800, 0, 300, 770f, 100, 12f)
-        assertEquals(100, scrollPartial)
-        assertEquals(-182f, panPartial, 0.001f)
-
-        // Pan is capped at -imeOverlapPx even if field extends past root bottom.
-        val (scrollNone, panCapped) = computeImeKeyboardAvoidance(800, 0, 200, 950f, 0, 12f)
-        assertEquals(0, scrollNone)
-        assertEquals(-200f, panCapped, 0.001f)
-    }
-
-    @Test
-    fun avoidanceModeHeightAndAnimationProgressHelpers() {
-        assertEquals("manual", normalizeKeyboardAvoidanceMode("MANUAL"))
-        assertEquals("manual", normalizeKeyboardAvoidanceMode("manual"))
-        assertEquals("auto", normalizeKeyboardAvoidanceMode("auto"))
-        assertEquals("auto", normalizeKeyboardAvoidanceMode("other"))
-        assertEquals("auto", normalizeKeyboardAvoidanceMode(null))
-
+    fun heightAndAnimationProgressHelpers() {
         assertEquals(156.25, computeKeyboardHeightDpRounded(3125, 20f), 0.0001)
         assertEquals(0.0, computeKeyboardHeightDpRounded(300, 0f), 0.0001)
 

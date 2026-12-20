@@ -2,6 +2,7 @@ import { Picker } from '@bake-native/react/ui';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAwareScrollView,
   Image,
   Modal,
   Pressable,
@@ -79,7 +80,7 @@ export function ProductSheet({
     >
       <Pressable className="sheet-backdrop" accessibilityLabel="Dismiss" onPress={onClose} />
       {p && (
-        <View className="sheet">
+        <KeyboardAwareScrollView className="sheet" style={{ flexGrow: 0 }} bottomOffset={96}>
           <View className="tile hero-tile">
             <Photo art={p.art} />
           </View>
@@ -161,7 +162,7 @@ export function ProductSheet({
               <Text>{'Add to bag · ' + money(total)}</Text>
             </Pressable>
           </View>
-        </View>
+        </KeyboardAwareScrollView>
       )}
     </Modal>
   );

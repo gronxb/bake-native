@@ -8,6 +8,13 @@ const id = '/src/App.tsx';
 const tier1 = "import { View, Text, SectionList, Animated, StyleSheet, Appearance, StatusBar } from 'react-native';";
 
 describe('checkRnCompatImports', () => {
+  test('checks removed keyboard calls before bundling both renderers', () => {
+    for (const file of ['app.tsx', 'app.tsrx']) {
+      const code = "import { Keyboard as K } from '@bake-native/core'; K.setAvoidanceMode('auto')";
+      assert.equal(checkRnCompatImports(code, file, enabled).diagnostics[0]?.code, 'keyboard-avoidance-removed');
+    }
+  });
+
   test('allows Tier 1 names, original names behind local aliases, and named re-exports', () => {
     for (const code of [
       tier1 + 'export const App = () => <View />;',

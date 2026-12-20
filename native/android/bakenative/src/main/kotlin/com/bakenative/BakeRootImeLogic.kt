@@ -1,8 +1,5 @@
 package com.bakenative
 
-import java.util.Locale
-import kotlin.math.roundToInt
-
 internal const val KEYCODE_ESCAPE_PURE: Int = 111
 internal const val KEY_ACTION_UP_PURE: Int = 1
 
@@ -157,33 +154,6 @@ internal fun selectBackImeTargetWindow(
         hasActiveSheet -> BackImeTargetWindow.SHEET
         else -> BackImeTargetWindow.ROOT
     }
-}
-
-internal fun computeImeKeyboardAvoidance(
-    rootHeightPx: Int,
-    effBottomInsetPx: Int,
-    imeOverlapPx: Int,
-    focusedBottomUntranslatedPx: Float,
-    availScrollPx: Int,
-    marginPx: Float,
-): Pair<Int, Float> {
-    if (imeOverlapPx <= 0 || rootHeightPx <= 0) return 0 to 0f
-    val visibleBottomPx = (rootHeightPx - effBottomInsetPx - imeOverlapPx).toFloat()
-    val targetBottomPx = (visibleBottomPx - marginPx).coerceAtLeast(0f)
-    var neededShift = focusedBottomUntranslatedPx - targetBottomPx
-    if (neededShift <= 0f) return 0 to 0f
-    var scrollBy = 0
-    if (availScrollPx > 0) {
-        scrollBy = minOf(neededShift.roundToInt(), availScrollPx)
-        neededShift -= scrollBy.toFloat()
-    }
-    val panPx = if (neededShift > 0f) -neededShift.coerceAtMost(imeOverlapPx.toFloat()) else 0f
-    return scrollBy to panPx
-}
-
-internal fun normalizeKeyboardAvoidanceMode(rawArg: Any?): String {
-    val nextMode = rawArg?.toString()?.lowercase(Locale.US) ?: "auto"
-    return if (nextMode == "manual") "manual" else "auto"
 }
 
 internal fun computeKeyboardHeightDpRounded(overlapPx: Int, density: Float): Double {

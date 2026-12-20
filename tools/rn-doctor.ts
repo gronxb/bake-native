@@ -5,6 +5,7 @@
 //   - Direct `'react-native'` imports -> `@bake-native/react` (or `@bake-native/octane`)
 //   - Non-idiomatic RN components (`FlatList`, `SectionList`, `Animated`, ...) -> BakeNative equivalents
 //   - Third-party RN/Expo dependencies -> BakeNative registry modules, standard web libs, or native views.
+import { keyboardSourceIssues } from '../packages/compiler/src/fail-closed/keyboard.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -47,6 +48,7 @@ const SUPPORTED_RN_SYMBOLS = new Set([
   'PixelRatio',
   'useWindowDimensions',
   'Alert',
+  'Keyboard',
   'AppState',
   'Linking',
   'Share',
@@ -57,7 +59,7 @@ const REPLACE_RN_SYMBOLS: Record<string, string> = {
   SectionList: 'Flatten sections and use BakeNative `<List>` from the adapter root.',
   VirtualizedList: 'Use BakeNative `<List>` from the adapter root.',
   Animated: 'Use standard CSS transitions/animations or `View` `ref` (`ViewRef.setTransform` / `setOpacity`).',
-  KeyboardAvoidingView: 'Use BakeNative keyboard inset / safe-area CSS (`env(keyboard-inset-height)` / layout).',
+  KeyboardAvoidingView: 'Wrap the form in KeyboardAvoidingView from the renderer package.',
   StatusBar: 'Configure status bar via BakeNative page/host configuration rather than an RN StatusBar shim.',
   NativeModules: 'Declare typed BakeNative native modules (`*.native.ts`, see docs/design/native-module-specs.md).',
   requireNativeComponent: 'Declare typed BakeNative native views (`*.view.json`, see docs/design/native-views.md).',
@@ -183,6 +185,18 @@ export function scanProject(rootDir: string, adapter: AdapterKind = 'react'): Do
   for (const file of files) {
     const src = readFileSync(file, 'utf8');
     const rel = relative(root, file).replaceAll('\\', '/') || file;
+    if (/setAvoidanceMode|KeyboardAvoidanceMode/.test(src)) {
+      for (const i of keyboardSourceIssues(file, src)) {
+        findings.push({
+          file: rel,
+          line: lineNumberAt(src, i.start),
+          kind: 'rn-symbol',
+          severity: 'replace',
+          symbol: i.subject,
+          guidance: i.message,
+        });
+      }
+    }
     let m: RegExpExecArray | null;
     importRe.lastIndex = 0;
     while ((m = importRe.exec(src))) {
@@ -280,8 +294,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const asJson = argv.includes('--json');
   const adapterIdx = argv.indexOf('--adapter');
   const adapter = (adapterIdx >= 0 ? argv[adapterIdx + 1] : 'react') as AdapterKind;
-  const target =
-    argv.find((a, i) => !a.startsWith('--') && (adapterIdx < 0 || i !== adapterIdx + 1)) ?? process.cwd();
+  const target = argv.find((a, i) => !a.startsWith('--') && (adapterIdx < 0 || i !== adapterIdx + 1)) ?? process.cwd();
   const report = scanProject(target, adapter);
   console.log(asJson ? JSON.stringify(report, null, 2) : formatReport(report));
 }

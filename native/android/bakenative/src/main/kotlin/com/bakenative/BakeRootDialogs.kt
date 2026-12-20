@@ -40,13 +40,8 @@ internal class BakeModalDialogContainer(
     private val backdrop: View,
     private val hoistedViewProvider: () -> View?,
     private val activePress: BakeActivePress? = null,
-    private val root: BakeNativeRootView? = null,
 ) : BakeView(context) {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (root?.panVisualViewport(ev, this) { super.dispatchTouchEvent(it) } == true) {
-            if (activePress?.owns(BakePressSurface.MODAL) == true) activePress.clear()
-            return true
-        }
         val press = activePress ?: return super.dispatchTouchEvent(ev)
         val dialog = hoistedViewProvider() ?: return super.dispatchTouchEvent(ev)
         // Use the pre-transform origin. Core applies the dialog transform in its hit test.
@@ -212,7 +207,6 @@ private fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backdr
             backdrop = newBackdrop,
             hoistedViewProvider = { modalState.hoistedView },
             activePress = activePress,
-            root = this,
         ).apply {
             clipChildren = false
             clipToPadding = false
@@ -268,7 +262,6 @@ private fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backdr
                 }
             }
             window?.let { win ->
-                // Keep the layout viewport fixed. Pan only for an obscured editor.
                 win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 win.setLayout(
@@ -423,7 +416,10 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
         }.apply {
             clipChildren = false
             clipToPadding = false
-            if (fillsPage) setOnApplyWindowInsetsListener { _, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
+            }
+            setOnApplyWindowInsetsListener { _, insets ->
                 applyImeWindowInsets(insets)
                 insets
             }
@@ -442,6 +438,7 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
                 if (sheetState.dialog === this) {
                     sheetState.dialog = null
                     sheetState.container = null
+                    reconcileImeAfterModalDismiss()
                 }
                 if (!wasProgrammatic && dismissedView != null) {
                     host.dispatchDialogDismissForView(dismissedView)
@@ -449,7 +446,7 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
             }
             window?.let { win ->
                 win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                if (fillsPage) win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+                win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 win.setGravity(Gravity.BOTTOM)
                 win.setLayout(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -496,6 +493,7 @@ internal fun BakeNativeRootView.dismissSheetDialog(notifyJs: Boolean) {
         sheetState.dialog = null
         sheetState.container = null
         runCatching { if (dlg.isShowing) dlg.dismiss() }
+        reconcileImeAfterModalDismiss()
         if (notifyJs && v != null) host.dispatchDialogDismissForView(v)
     } finally {
         sheetState.programmaticDismiss = prevFlag

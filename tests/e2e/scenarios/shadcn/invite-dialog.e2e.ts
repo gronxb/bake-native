@@ -9,13 +9,7 @@ import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
 // examples/shadcn, the "Invite people" Dialog: an email field above the role radios and Send invite,
 // in a fixed box.
-// Chromium is the reference (`interactive-widget=resizes-visual`, its default): a soft keyboard
-// shrinks only the visual viewport, and a focused field it covers is scrolled into view through the
-// visual viewport, which pans over the layout viewport. A `fixed` box does not move with a scroll of
-// the page, so only that pan brings its field up. A drag pans the visual viewport first, even under
-// the Dialog's scroll lock, so Send invite under the keyboard is reachable.
-// A browser and a desktop window have no soft keyboard: there the field takes the focus and the
-// invite is sent.
+// The title stays fixed. Only the form scrolls to expose the field and actions.
 test(
   'the Invite dialog takes an email above the keyboard and sends the invite',
   { tags: [...scenarioTags('shadcn'), 'input'], timeout: 180000 },
@@ -46,7 +40,7 @@ test(
     const send = screen.getByRole('button', 'Send invite').first();
     if (mobile) {
       const unit = await cssScale(platform, device);
-      const box = await reachAboveKeyboard(screen, send, top, { from: top - 120 * unit, to: top - 320 * unit });
+      const box = await reachAboveKeyboard(screen, send, top, { from: top - 32 * unit, to: top - 288 * unit });
       expect(
         box.y + box.height,
         `Send invite is above the keyboard or a drag brings it there (top ${top})`,

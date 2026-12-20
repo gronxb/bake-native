@@ -4,10 +4,6 @@ import CBakeNativeRust
 import UIKit
 import XCTest
 
-/// The focused text field stays in sight above the keyboard, as Chromium keeps it in the visual
-/// viewport on a phone (and react-native-keyboard-controller's KeyboardAwareScrollView /
-/// KeyboardStickyView do): the page scrolls a field in its flow up, and pans a field in a
-/// `position: fixed` box (a bottom composer) up with the keyboard, right above it.
 @MainActor
 final class KeyboardAvoidanceTests: XCTestCase {
   private let screen = CGRect(x: 0, y: 0, width: 390, height: 844)
@@ -95,15 +91,8 @@ final class KeyboardAvoidanceTests: XCTestCase {
     wait(for: [exp], timeout: 1.0)
   }
 
-  /// The field's bottom on screen, after the page moved.
   private func screenMaxY(_ v: UIView) -> CGFloat {
     v.convert(v.bounds, to: nil).maxY
-  }
-
-  private func assertAboveKeyboard(_ tf: UIView, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
-    let maxY = screenMaxY(tf)
-    XCTAssertLessThanOrEqual(maxY, keyboard.minY + 0.5, "\(what): the field's bottom \(maxY) is under the keyboard's top \(keyboard.minY)", file: file, line: line)
-    XCTAssertGreaterThanOrEqual(tf.convert(tf.bounds, to: nil).minY, -0.5, "\(what): the field went off the top", file: file, line: line)
   }
 
   func testFieldTransferKeepsFirstResponderUntilTheNextFieldTakesIt() throws {
@@ -150,21 +139,21 @@ final class KeyboardAvoidanceTests: XCTestCase {
     }
   }
 
-  func testFieldNearTheBottomOfThePageScrollsAboveTheKeyboard() throws {
+  func testKeyboardLeavesPageScrollAndInsetsUnchanged() throws {
     let (window, root) = makeRoot(contentHeight: 1400)
     _ = window
     let tf = field(root, y: 760)
+    let offset = root.pageScrollView.contentOffset
+    let inset = root.pageScrollView.contentInset
     XCTAssertTrue(tf.becomeFirstResponder())
     postKeyboard(keyboard)
     settle()
-    assertAboveKeyboard(tf, "a field in the page's flow")
+    XCTAssertEqual(root.pageScrollView.contentOffset, offset)
+    XCTAssertEqual(root.pageScrollView.contentInset, inset)
     root.destroy()
   }
 
-  /// A second field focused while the keyboard is up: no keyboard frame change comes, and the
-  /// field is still scrolled into view (Chromium scrolls a focused editable into the visual
-  /// viewport on focus).
-  func testFieldFocusedWhileTheKeyboardIsUpScrollsAboveIt() throws {
+  func testFocusTransferWithKeyboardOpenDoesNotScroll() throws {
     let (window, root) = makeRoot(contentHeight: 2000)
     _ = window
     let first = field(root, y: 200)
@@ -172,17 +161,14 @@ final class KeyboardAvoidanceTests: XCTestCase {
     XCTAssertTrue(first.becomeFirstResponder())
     postKeyboard(keyboard)
     settle()
-    assertAboveKeyboard(first, "the first field")
+    let offset = root.pageScrollView.contentOffset
     XCTAssertTrue(second.becomeFirstResponder())
     settle()
-    assertAboveKeyboard(second, "a field focused with the keyboard up")
+    XCTAssertEqual(root.pageScrollView.contentOffset, offset)
     root.destroy()
   }
 
-  /// A composer in a `position: fixed` box at the bottom of the viewport: the page pans up with
-  /// the keyboard so the field sits right above it (Safari's visual viewport;
-  /// KeyboardStickyView), and comes back down when the keyboard goes.
-  func testFieldInAFixedBottomBoxStaysAttachedAboveTheKeyboard() throws {
+  func testFixedComposerStaysAtTheBottom() throws {
     let (window, root) = makeRoot(contentHeight: 844)
     _ = window
     let viewportH = root.pageScrollView.bounds.height
@@ -195,8 +181,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
     XCTAssertTrue(tf.becomeFirstResponder())
     postKeyboard(keyboard)
     settle()
-    assertAboveKeyboard(tf, "a field in a fixed bottom box")
-    XCTAssertLessThanOrEqual(keyboard.minY - screenMaxY(composer), 0.5, "the fixed box sits right on the keyboard, not above a gap")
+    XCTAssertEqual(screenMaxY(composer), 844, accuracy: 0.5)
 
     NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
     settle()
@@ -309,10 +294,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
     root.destroy()
   }
 
-  /// First-party `Keyboard` module: `setAvoidanceMode("manual")` disables host auto-panning/scrolling
-  /// so `KeyboardAvoidingView` / `KeyboardStickyView` own layout with zero double-shifting, while
-  /// `isVisible` / `getHeight` / `dismiss` report and control live keyboard state.
-  func testKeyboardModuleManualModeSuppressesHostAutoPan() throws {
+  func testKeyboardModuleReportsOverlapAndDismissesWithoutPanning() throws {
     let (window, root) = makeRoot(contentHeight: 844)
     _ = window
     let viewportH = root.pageScrollView.bounds.height
@@ -323,7 +305,6 @@ final class KeyboardAvoidanceTests: XCTestCase {
     root.pageContentView.addSubview(composer)
     let tf = field(root, y: 12, in: composer)
 
-    XCTAssertEqual(root.invokeKeyboardModuleForTesting("setAvoidanceMode", args: ["manual"]) as? Bool, true)
     XCTAssertEqual(root.invokeKeyboardModuleForTesting("isVisible") as? Bool, false)
 
     XCTAssertTrue(tf.becomeFirstResponder())
@@ -333,7 +314,6 @@ final class KeyboardAvoidanceTests: XCTestCase {
     XCTAssertEqual(root.invokeKeyboardModuleForTesting("isVisible") as? Bool, true)
     let heightVal = (root.invokeKeyboardModuleForTesting("getHeight") as? NSNumber)?.doubleValue ?? 0
     XCTAssertEqual(heightVal, 336, accuracy: 1.0)
-    // Manual mode must NOT pan root bounds.origin.y (prevents double-shifting under KeyboardAvoidingView).
     XCTAssertEqual(root.bounds.origin.y, 0, accuracy: 0.5)
 
     XCTAssertEqual(root.invokeKeyboardModuleForTesting("dismiss") as? Bool, true)

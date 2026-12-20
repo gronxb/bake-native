@@ -83,13 +83,13 @@ The arrows follow document order, like [KeyboardController](/docs/reference/api-
 
 The bar is 44 pixels tall. Leave that much room with `bottomOffset` on a [KeyboardAwareScrollView](/docs/reference/api-keyboard-aware-scroll-view).
 
-While enabled, the toolbar switches the host to [manual keyboard avoidance](/docs/reference/api-keyboard#avoidance), so the host does not also move the page. If your app called `Keyboard.setAvoidanceMode`, your choice wins instead.
+The toolbar adds controls above the keyboard. It leaves the page and its fields in place.
 
 ## Platform differences [#platforms]
 
 macOS and Windows report no keyboard, so the toolbar renders nothing.
 
-On the web, the bar appears only when the visual viewport shrinks for an on-screen keyboard, as in mobile browsers. Desktop browsers report no keyboard, so it renders nothing. See [Keyboard platform differences](/docs/reference/api-keyboard#platforms).
+On the web, BakeNative estimates keyboard height from `visualViewport`. It ignores overlaps below 80 pixels.
 
 <Cards>
   <Card title="KeyboardController" href="/docs/reference/api-keyboard-controller" description="Build your own focus buttons." />

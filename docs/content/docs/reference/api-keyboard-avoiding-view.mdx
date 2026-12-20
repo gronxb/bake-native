@@ -85,14 +85,14 @@ For a long form that scrolls, use [KeyboardAwareScrollView](/docs/reference/api-
 It also accepts every [View](/docs/reference/api-view) prop, such as `style` and `testID`.
 With `'padding'`, the view keeps your own `paddingBottom`, `paddingVertical` or `padding` number and adds the keyboard height to it.
 
-While enabled, the view switches the host to [manual keyboard avoidance](/docs/reference/api-keyboard#avoidance), so the host does not also move the page. If your app called `Keyboard.setAvoidanceMode`, your choice wins instead. When the view unmounts or is disabled, and no other keyboard helper still needs manual avoidance, the host goes back to automatic avoidance.
+Wrap the fields and their submit button together. Siblings outside the view keep their own keyboard behavior.
 
 ## Platform differences [#platforms]
 
 The view follows the height that [Keyboard](/docs/reference/api-keyboard) reports.
 macOS and Windows report no keyboard, so the view leaves its children in place.
 
-On the web, the keyboard height is estimated from `visualViewport`, so only mobile browsers report it. Desktop browsers report no keyboard.
+On the web, BakeNative estimates keyboard height from `visualViewport`. It ignores overlaps below 80 pixels.
 
 <Cards>
   <Card title="KeyboardAwareScrollView" href="/docs/reference/api-keyboard-aware-scroll-view" description="Scroll a long form so the focused field stays visible." />

@@ -34,8 +34,7 @@ struct BakeVisualViewportSnapshot: Equatable, Sendable {
     rawWidth: CGFloat,
     rawHeight: CGFloat,
     keyboardOverlap: CGFloat,
-    scrollOffset: CGPoint,
-    totalPan: CGFloat
+    scrollOffset: CGPoint
   ) -> BakeVisualViewportSnapshot? {
     guard rawWidth > 0, rawHeight > 0 else { return nil }
     let visH = max(0, rawHeight - keyboardOverlap)
@@ -43,9 +42,9 @@ struct BakeVisualViewportSnapshot: Equatable, Sendable {
       // Match the Float viewport passed to JSI at launch, including fractional points on 3x screens.
       width: Double(Float(rawWidth)),
       height: Double(Float(visH)),
-      offsetTop: (Double(totalPan) * 100.0).rounded() / 100.0,
+      offsetTop: 0,
       pageLeft: (Double(max(0, scrollOffset.x)) * 100.0).rounded() / 100.0,
-      pageTop: (Double(max(0, scrollOffset.y) + totalPan) * 100.0).rounded() / 100.0
+      pageTop: (Double(max(0, scrollOffset.y)) * 100.0).rounded() / 100.0
     )
   }
 
@@ -159,22 +158,20 @@ enum BakeRootLayoutLogic {
     rawHeight: CGFloat,
     usesPageScrollView: Bool,
     adjustedTopInset: CGFloat,
-    adjustedBottomInset: CGFloat,
-    keyboardBottomInset: CGFloat
+    adjustedBottomInset: CGFloat
   ) -> CGFloat {
     guard usesPageScrollView else { return rawHeight }
-    let baseBottom = max(0, adjustedBottomInset - keyboardBottomInset)
+    let baseBottom = max(0, adjustedBottomInset)
     return max(1, rawHeight - adjustedTopInset - baseBottom)
   }
 
   static func pageScrollBottomInset(
     contentInsetAdjustmentIsNever: Bool,
     scrollViewSafeAreaBottom: CGFloat,
-    tabBarBottomInset: CGFloat,
-    keyboardBottomInset: CGFloat
+    tabBarBottomInset: CGFloat
   ) -> CGFloat {
     let systemBottom = contentInsetAdjustmentIsNever ? 0 : scrollViewSafeAreaBottom
-    return max(tabBarBottomInset, keyboardBottomInset) - systemBottom
+    return tabBarBottomInset - systemBottom
   }
 
   static func clampedFontScale(override: Float?, bodyPointSize: CGFloat) -> Float {
@@ -364,77 +361,11 @@ struct BakeKeyboardAnimationStep: Equatable, Sendable {
   var event: BakeKeyboardEventSpec
 }
 
-/// Pure keyboard overlap, avoidance mode gating, pan/scroll target, and transition step math.
+/// Keyboard overlap and transition phases.
 enum BakeKeyboardAvoidanceLogic {
-  /// Normalizes the `Keyboard.setAvoidanceMode` string accepted from JS.
-  static func normalizeModuleMode(_ raw: String?) -> String {
-    let lower = raw?.lowercased() ?? "auto"
-    return lower == "manual" ? "manual" : "auto"
-  }
-
-  /// Whether automatic host avoidance should run for the given mode (`"auto"` vs `"manual"`)
-  /// and presentation state.
-  static func shouldAvoid(
-    mode: String,
-    hasKeyboardRect: Bool,
-    keyboardOverlap: CGFloat,
-    fitsContent: Bool,
-    hasWindow: Bool,
-    hasActiveOverlayOrModal: Bool,
-    isInsideModal: Bool
-  ) -> Bool {
-    guard normalizeModuleMode(mode) != "manual" else { return false }
-    guard hasKeyboardRect, keyboardOverlap > 0 else { return false }
-    guard !fitsContent, hasWindow else { return false }
-    guard !hasActiveOverlayOrModal, !isInsideModal else { return false }
-    return true
-  }
-
   /// Computes keyboard overlap in view coordinates (`max(0, refMaxY - kbMinY)`).
   static func computeOverlap(keyboardMinYInView: CGFloat, referenceMaxY: CGFloat) -> CGFloat {
     max(0, referenceMaxY - keyboardMinYInView)
-  }
-
-  /// Target upward root pan for a focused field inside a `position: fixed` box (e.g. bottom composer).
-  static func computeFixedBoxPan(
-    keyboardTopUnpanned: CGFloat,
-    boxMaxYUnpanned: CGFloat,
-    fieldMinYUnpanned: CGFloat
-  ) -> CGFloat {
-    max(0, min(boxMaxYUnpanned - keyboardTopUnpanned, fieldMinYUnpanned))
-  }
-
-  /// Target `contentOffset.y` to scroll a focused in-flow field above the keyboard, or `nil` if already visible.
-  static func computeFlowScrollTargetY(
-    keyboardMinYInView: CGFloat,
-    fieldFrameInView: CGRect,
-    currentOffsetY: CGFloat,
-    contentHeight: CGFloat,
-    adjustedTopInset: CGFloat,
-    adjustedBottomInset: CGFloat,
-    scrollBoundsHeight: CGFloat
-  ) -> CGFloat? {
-    let desiredBottom = fieldFrameInView.maxY + 80.0
-    guard desiredBottom > keyboardMinYInView else { return nil }
-    let neededDelta = desiredBottom - keyboardMinYInView
-    let maxSafeDelta = max(0, fieldFrameInView.minY - 16.0)
-    let delta = min(neededDelta, maxSafeDelta)
-    guard delta > 1.0 else { return nil }
-    let minOffsetY = -adjustedTopInset
-    let maxOffsetY = max(minOffsetY, contentHeight + adjustedBottomInset - scrollBoundsHeight)
-    return min(maxOffsetY, max(minOffsetY, currentOffsetY + delta))
-  }
-
-  static func clampScrollOffsetY(
-    savedOffsetY: CGFloat,
-    contentHeight: CGFloat,
-    adjustedTopInset: CGFloat,
-    adjustedBottomInset: CGFloat,
-    scrollBoundsHeight: CGFloat
-  ) -> CGFloat {
-    let minOffsetY = -adjustedTopInset
-    let maxOffsetY = max(minOffsetY, contentHeight + adjustedBottomInset - scrollBoundsHeight)
-    return max(minOffsetY, min(savedOffsetY, maxOffsetY))
   }
 
   /// Plans the keyboard transition phase sequence (`willShow`/`didShow`/`willHide`/`didHide`)
