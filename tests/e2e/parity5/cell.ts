@@ -17,6 +17,7 @@ import {
   platformMasks,
   sameGlyphBackground,
   scrollEdgeMask,
+  snapEdge,
   textAA,
 } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
@@ -66,6 +67,19 @@ export function rootFontCSS(fontScale) {
 export function variantOf(name) {
   const m = MUTATIONS[name];
   return { base: m ? m.base : name, mutation: m ?? null, ...VARIANTS[m ? m.base : name] };
+}
+
+// compareTrees and textAA project Chromium's untransformed edges onto device pixels.
+// Give them the same paint coordinates on native, keeping the dump intact for exactGeometry.
+export function paintTree(tree, scale) {
+  const nodes = tree.nodes.map((node) => {
+    if (node.transformed || !node.rect) return node;
+    const [x, y, w, h] = node.rect;
+    const left = snapEdge(x, scale);
+    const top = snapEdge(y, scale);
+    return { ...node, rect: [left, top, snapEdge(x + w, scale) - left, snapEdge(y + h, scale) - top] };
+  });
+  return { ...tree, nodes };
 }
 
 /**
@@ -180,14 +194,15 @@ export async function judge(c) {
   if (!geometry.compared) failures.push('no comparable node geometry');
   for (const d of geometry.differences.slice(0, 6))
     failures.push(`geometry ${d.path} ${d.sel ?? ''} ${d.field}: native ${d.native}, Chromium ${d.web}`);
-  const tr = compareTrees(tree, web, { scale, fonts: v.fonts });
+  const paint = paintTree(tree, scale);
+  const tr = compareTrees(paint, web, { scale, fonts: v.fonts });
   // Content a platform control moved is judged where native drew it (controlShift): the capture
   // and the dump mapped into Chromium's layout, only when the structure layer explained every
   // differing box by a control.
   const aligned = (png, name) =>
-    controlShift(png, tree, web, tr, scale, join(c.dir, name), join(c.dir, 'chromium.png'));
+    controlShift(png, paint, web, tr, scale, join(c.dir, name), join(c.dir, 'chromium.png'));
   const hydratedShift = aligned(join(c.dir, `${c.platform}-hydrated.png`), `${c.platform}-hydrated-aligned.png`);
-  const judged = hydratedShift?.tree ?? tree;
+  const judged = hydratedShift?.tree ?? paint;
   if (hydratedShift)
     notes.push(
       `platform controls: ${hydratedShift.controls} control(s) another size moved ${hydratedShift.nodes} box(es); pixels judged where native drew them (${c.platform}-hydrated-aligned.png)`,
@@ -212,7 +227,7 @@ export async function judge(c) {
       join(c.dir, 'chromium.png'),
       join(c.dir, 'chromium-notext.png'),
       scale,
-      tree,
+      paint,
       web,
       textCfg,
       { byPlatformControl },
@@ -232,7 +247,7 @@ export async function judge(c) {
   }
   const inkOf = (png) => {
     if (!ink?.used || !textCfg) return textCfg;
-    const r = textAA(png, join(c.dir, 'webview.png'), join(c.dir, 'webview-notext.png'), scale, tree, wv, textCfg, {
+    const r = textAA(png, join(c.dir, 'webview.png'), join(c.dir, 'webview-notext.png'), scale, paint, wv, textCfg, {
       byPlatformControl,
     });
     // A differently styled control can have another background under its glyphs.

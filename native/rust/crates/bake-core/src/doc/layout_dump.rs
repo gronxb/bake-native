@@ -200,12 +200,8 @@ impl DocCore {
                 if n.computed.display == DISPLAY_NONE || crate::node::is_list_slot_unbound(ptr) {
                     continue;
                 }
-                let f = n.applied.snapped_frame.or(n.applied.frame).unwrap_or(Frame {
-                    x: 0.0,
-                    y: 0.0,
-                    w: 0.0,
-                    h: 0.0,
-                });
+                // The host's snapped frame is only for painting.
+                let f = n.applied.frame.unwrap_or_default();
                 let (lx, ly) = crate::node::list_slot_offset(ptr);
                 // Sticky follows the nearest scrollport. A viewport-fixed view cancels all
                 // ancestor scroll, including the page scroll, and carries its children with it.
@@ -278,14 +274,7 @@ impl DocCore {
                 json_escape(tag, out);
                 out.push_str(",\"role\":");
                 json_escape(role, out);
-                let _ = write!(
-                    out,
-                    ",\"rect\":[{},{},{},{}]",
-                    r3(x),
-                    r3(y),
-                    r3(w),
-                    r3(h)
-                );
+                write_json_rect(out, Frame { x, y, w, h });
                 let mut text_node_ptr: usize = ptr as usize;
                 let owned_txt: String;
                 let owned_raw_lines: String;
@@ -337,8 +326,7 @@ impl DocCore {
                     out.push_str("\"normal\"");
                 }
                 if matches!(role, "text" | "styledButton" | "button") && !txt.is_empty() {
-                    let (lw, lh) = n.applied.frame.map_or((f.w, f.h), |lf| (lf.w, lf.h));
-                    if let Some(lines) = doc.text_line_count(n, raw_for_lines, lw, lh) {
+                    if let Some(lines) = doc.text_line_count(n, raw_for_lines, f.w, f.h) {
                         let _ = write!(out, ",\"lines\":{lines}");
                     }
                 }
@@ -385,16 +373,15 @@ impl DocCore {
             );
         }
 
-        let r3 = |v: f32| ((v as f64) * 1000.0).round() / 1000.0;
         let _ = write!(
             out,
             "{{\"viewport\":[{},{}],\"scale\":{},\"scheme\":{},\"document\":[{},{}],\"nodes\":[{}]}}",
-            r3(vp_w),
-            r3(vp_h),
-            r3(self.dpr),
+            f64::from(vp_w),
+            f64::from(vp_h),
+            f64::from(self.dpr),
             if self.dark_mode { "\"dark\"" } else { "\"light\"" },
-            r3(doc_w),
-            r3(doc_h),
+            f64::from(doc_w),
+            f64::from(doc_h),
             nodes_buf
         );
         out

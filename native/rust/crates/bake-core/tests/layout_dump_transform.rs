@@ -43,7 +43,7 @@ fn fractional_marker_offsets_are_resolved_before_snapping_to_device_pixels() {
         let chart = div(&mut doc, root, "chart");
         div(&mut doc, chart, "ring");
         doc.commit(390.0, 1180.0);
-        assert_eq!(rect(&doc.layout_dump_json(), "0/0"), [249.0, 967.0, 18.0, 18.0]);
+        assert_eq!(rect(&doc.layout_dump_json(), "0/0"), [249.0, 967.484375, 18.0, 18.0]);
     }
 }
 
@@ -60,6 +60,7 @@ fn the_dump_reports_boxes_where_their_transforms_paint_them() {
              .w { position: absolute; left: 24px; top: 168px; width: 158px; height: 32px }
              .icon { position: absolute; top: 50%; right: 10px; width: 16px; height: 16px; transform: translateY(-50%) }
              .dot { width: 4px; height: 4px }
+             .grip { position: absolute; left: 278.5px; top: 4356px; width: 4px; height: 24px; transform: rotate(90deg) }
              .turned { position: absolute; left: 0; top: 300px; width: 20px; height: 10px; transform: rotate(90deg) }
              .scaled { position: absolute; left: 0; top: 400px; width: 20px; height: 10px; transform: scale(2); transform-origin: 0 0 }",
         );
@@ -69,6 +70,7 @@ fn the_dump_reports_boxes_where_their_transforms_paint_them() {
         div(&mut doc, icon, "dot");
         div(&mut doc, root, "turned");
         div(&mut doc, root, "scaled");
+        div(&mut doc, root, "grip");
         doc.commit(390.0, 844.0);
         let dump = doc.layout_dump_json();
         assert_eq!(rect(&dump, "0"), [24.0, 168.0, 158.0, 32.0]);
@@ -76,6 +78,7 @@ fn the_dump_reports_boxes_where_their_transforms_paint_them() {
         assert_eq!(rect(&dump, "0/0/0"), [156.0, 176.0, 4.0, 4.0]);
         assert_eq!(rect(&dump, "1"), [5.0, 295.0, 10.0, 20.0]);
         assert_eq!(rect(&dump, "2"), [0.0, 400.0, 40.0, 20.0]);
+        assert_eq!(rect(&dump, "3"), [268.5, 4366.0, 24.0, 4.0]);
     }
 }
 
@@ -186,7 +189,7 @@ fn sticky_insets_use_scrollport_content_size_not_container_height() {
         doc.set_scroll_offset(list, 0.0, 300.0);
         let dump = doc.layout_dump_json();
         // The inner viewport starts at 12 and has 176px of content. Its top inset is 17.6.
-        assert_eq!(rect(&dump, "0/0")[1], 29.6);
+        assert_eq!(rect(&dump, "0/0")[1], (12.0 - 300.0) + (300.0 + 17.6));
         assert_eq!(rect(&dump, "0/2")[1], 154.0);
         assert_eq!(rect(&dump, "1")[1], 330.0);
     }
@@ -292,6 +295,38 @@ fn positioned_siblings_compete_in_tree_order_above_flow_content() {
             assert_eq!(doc.hit_test(10.0, 30.0), bar);
             assert_eq!(doc.hit_test(80.0, 30.0), menu);
             assert_eq!(doc.hit_test(80.0, 50.0), if class == "row" { menu } else { row });
+        }
+    }
+}
+
+#[test]
+fn fractional_layout_survives_measure_accessibility_and_dump_at_each_scale() {
+    unsafe {
+        for dpr in [1.0, 2.0, 3.0] {
+            let mut doc = mock_doc();
+            doc.dpr = dpr;
+            doc.load_stylesheet(
+                "body { margin: 0 }
+                 .todo { position: absolute; left: 162.609375px; top: 61px;
+                         width: 64.796875px; height: 34px }",
+            );
+            let root = doc.root;
+            let todo = div(&mut doc, root, "todo");
+            doc.set_attr(todo, "aria-label", Some("Todo"));
+            doc.commit(390.0, 844.0);
+            let expected = [162.609375_f32, 61., 64.796875, 34.].map(f32::to_bits);
+            for f in [
+                doc.node_layout_frame(todo),
+                doc.node_rect(todo),
+                doc.a11y_snapshot().unwrap().children[0].frame,
+            ] {
+                assert_eq!([f.x, f.y, f.w, f.h].map(f32::to_bits), expected);
+            }
+            let ax: serde_json::Value = serde_json::from_str(&doc.a11y_json()).unwrap();
+            assert_eq!(ax["root"]["children"][0]["rect"], serde_json::json!([162.609375, 61, 64.796875, 34]));
+            let reported = rect(&doc.layout_dump_json(), "0");
+            assert_ne!(reported, [163., 61., 64., 34.]);
+            assert_eq!(reported.map(f32::to_bits), expected);
         }
     }
 }

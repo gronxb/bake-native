@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use super::role::TriState;
 use super::snapshot::AxNodeSnapshot;
-use crate::doc::json_escape;
+use crate::doc::{json_escape, write_json_rect};
 
 fn write_num(out: &mut String, v: f64) {
     if v.is_finite() {
@@ -134,18 +134,7 @@ impl AxNodeSnapshot {
         if self.heading_level > 0 {
             let _ = write!(out, ",\"level\":{}", self.heading_level);
         }
-        out.push_str(",\"rect\":[");
-        for (i, v) in [self.frame.x, self.frame.y, self.frame.w, self.frame.h]
-            .into_iter()
-            .enumerate()
-        {
-            if i > 0 {
-                out.push(',');
-            }
-            // f32 as written (47.92, not 47.91999816894531); a frame is always finite.
-            let _ = write!(out, "{}", if v.is_finite() { v } else { 0.0 });
-        }
-        out.push(']');
+        write_json_rect(out, self.frame);
         write_states_json(self, out);
         write_range_json(self, out);
         // The element's own text is a static text child, as in Chromium's tree, unless it is the
@@ -156,11 +145,8 @@ impl AxNodeSnapshot {
             if own_text {
                 out.push_str("{\"role\":\"text\",\"name\":");
                 json_escape(&self.text, out);
-                let _ = write!(
-                    out,
-                    ",\"rect\":[{},{},{},{}]}}",
-                    self.frame.x, self.frame.y, self.frame.w, self.frame.h
-                );
+                write_json_rect(out, self.frame);
+                out.push('}');
             }
             for (i, c) in self.children.iter().enumerate() {
                 if own_text || i > 0 {

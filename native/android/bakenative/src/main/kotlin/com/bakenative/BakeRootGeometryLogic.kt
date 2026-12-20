@@ -8,40 +8,7 @@ import kotlin.math.roundToInt
 internal fun resolveDumpLineCount(coreLines: Int, viewLines: Int): Int =
     if (coreLines == 0) 0 else viewLines
 
-internal fun roundDumpMetric(value: Double): Double =
-    Math.round(value * 1000.0) / 1000.0
-
-internal fun computeTransformedBoundingBoxDp(
-    pts: FloatArray,
-    density: Float,
-    offsetX: Float = 0f,
-    offsetY: Float = 0f,
-): DoubleArray {
-    if (pts.size < 2 || density <= 0f) return doubleArrayOf(0.0, 0.0, 0.0, 0.0)
-    var minX = pts[0] + offsetX
-    var maxX = minX
-    var minY = pts[1] + offsetY
-    var maxY = minY
-    var idx = 2
-    while (idx + 1 < pts.size) {
-        val px = pts[idx] + offsetX
-        val py = pts[idx + 1] + offsetY
-        if (px < minX) minX = px
-        if (px > maxX) maxX = px
-        if (py < minY) minY = py
-        if (py > maxY) maxY = py
-        idx += 2
-    }
-    return doubleArrayOf(
-        minX.toDouble() / density,
-        minY.toDouble() / density,
-        (maxX - minX).toDouble() / density,
-        (maxY - minY).toDouble() / density,
-    )
-}
-
 internal data class DumpNodeViewMetrics(
-    val rectDp: DoubleArray,
     val onScreen: Boolean,
     val dumpLineCount: Int? = null,
     val dumpFontFamily: String? = null,
@@ -59,18 +26,7 @@ internal fun enrichLayoutDumpJson(
         val textPtr = n.optLong("text_node_ptr", ptr)
         val metrics = if (ptr != 0L) lookupMetrics(ptr, textPtr) else null
         if (metrics != null) {
-            val rect = metrics.rectDp
-            n.put(
-                "rect",
-                JSONArray(
-                    listOf(
-                        roundDumpMetric(rect[0]),
-                        roundDumpMetric(rect[1]),
-                        roundDumpMetric(rect[2]),
-                        roundDumpMetric(rect[3]),
-                    ),
-                ),
-            )
+            // Keep core's CSS rect. Android view bounds have already been snapped for paint.
             n.put("onScreen", metrics.onScreen)
             if (metrics.dumpLineCount != null) {
                 n.put("lines", resolveDumpLineCount(n.optInt("lines", -1), metrics.dumpLineCount))
