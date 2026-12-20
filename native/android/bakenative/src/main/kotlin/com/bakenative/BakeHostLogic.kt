@@ -13,10 +13,10 @@ internal const val LIST_BIND_SLOT_MULTIPLIER: Double = 16777216.0
 internal const val EVENT_FLAG_PREVENT_DEFAULT: Int = 2
 
 internal data class FrameBoundsPx(
-    val left: Int,
-    val top: Int,
-    val right: Int,
-    val bottom: Int,
+    var left: Int = 0,
+    var top: Int = 0,
+    var right: Int = 0,
+    var bottom: Int = 0,
 )
 
 internal fun computeFrameBoundsPx(
@@ -25,6 +25,7 @@ internal fun computeFrameBoundsPx(
     wDp: Float,
     hDp: Float,
     density: Float,
+    out: FrameBoundsPx = FrameBoundsPx(),
 ): FrameBoundsPx {
     val l = (xDp * density).roundToInt()
     val t = (yDp * density).roundToInt()
@@ -32,7 +33,11 @@ internal fun computeFrameBoundsPx(
     var b = ((yDp + hDp) * density).roundToInt()
     if (wDp > 0f && r <= l) r = l + 1
     if (hDp > 0f && b <= t) b = t + 1
-    return FrameBoundsPx(l, t, r, b)
+    out.left = l
+    out.top = t
+    out.right = r
+    out.bottom = b
+    return out
 }
 
 /**

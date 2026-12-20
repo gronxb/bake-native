@@ -27,7 +27,7 @@ pub trait AndroidHostServices {
 }
 
 struct ViewMethods {
-    buffer: Option<DirectBuffer>,
+    buffer: DirectBuffer,
     dictionary: Dictionary,
     host: GlobalRef,
     flush: JMethodID,
@@ -83,7 +83,7 @@ impl<S: AndroidHostServices> JniAndroidSink<S> {
         }
         let class = env.auto_local(env.get_object_class(host)?);
         let views = ViewMethods {
-            buffer: None,
+            buffer: DirectBuffer::default(),
             dictionary: Dictionary::default(),
             flush: env.get_method_id(
                 &*class,
@@ -156,17 +156,21 @@ impl ViewMethods {
 
     fn send_batch(&mut self, env: &mut JNIEnv, batch: &PackedCommitBatch) -> Result<()> {
         let len = byte_len(batch).ok_or(Error::JniCall(JniError::InvalidArguments))?;
-        if self.buffer.as_ref().is_none_or(|b| b.bytes.len() < len) {
-            // Construct the new pair before dropping the old global and its backing.
-            self.buffer = Some(DirectBuffer::new(env, len)?);
-        }
-        let buffer = self.buffer.as_mut().unwrap();
-        // SAFETY: len fits the initialized allocation. Derive the temporary
-        // write borrow from the Vec's raw pointer, preserving the cached JNI
-        // pointer. This borrow ends before Java can read the bytes.
-        let dst = unsafe { std::slice::from_raw_parts_mut(buffer.bytes.as_mut_ptr(), len) };
-        let base = pack(batch, dst, &mut self.dictionary);
-        let buffer = self.buffer.as_ref().unwrap().global.as_obj();
+        let prefix = self.buffer.used * 4;
+        let total = prefix.checked_add(len).ok_or(Error::JniCall(JniError::InvalidArguments))?;
+        array_len(total)?;
+        self.buffer.ensure(total / 4);
+        let base = if len == 0 {
+            self.dictionary.additions.clear();
+            self.dictionary.base()
+        } else {
+            // SAFETY: only the lane suffix is borrowed. It ends before the Java read.
+            let ptr = self.buffer.words.as_mut_ptr().cast::<u8>();
+            let dst = unsafe { std::slice::from_raw_parts_mut(ptr.add(prefix), len) };
+            pack(batch, dst, &mut self.dictionary)
+        };
+        self.buffer.bind(env)?;
+        let buffer = self.buffer.global.as_ref().unwrap().as_obj();
         let additions = &self.dictionary.additions;
         let send = |env: &mut JNIEnv, strings: &JObject| {
             // SAFETY: synchronous UI-thread call. The receiver only borrows the
@@ -177,7 +181,7 @@ impl ViewMethods {
                     self.flush,
                     &[
                         JValue::Object(buffer).as_jni(),
-                        JValue::Int(batch.ops.len() as i32).as_jni(),
+                        JValue::Int((prefix + batch.ops.len()) as i32).as_jni(),
                         JValue::Int(batch.ints.len() as i32).as_jni(),
                         JValue::Int(batch.floats.len() as i32).as_jni(),
                         JValue::Int(batch.strings.len() as i32).as_jni(),
@@ -205,26 +209,44 @@ impl ViewMethods {
     }
 }
 
-// Fields drop in declaration order. The global is released first. The allocation
-// has fixed length for the entire lifetime of this wrapper, including small commits.
+// Drop the global before growing or freeing its backing allocation.
+#[derive(Default)]
 struct DirectBuffer {
-    global: GlobalRef,
-    bytes: Vec<u8>,
+    global: Option<GlobalRef>,
+    words: Vec<u32>,
+    used: usize,
 }
 
 impl DirectBuffer {
-    fn new(env: &mut JNIEnv, len: usize) -> Result<Self> {
-        let capacity = len.max(256).next_power_of_two().min(i32::MAX as usize);
-        let mut bytes = vec![0; capacity];
-        // SAFETY: Rust owns all capacity bytes. The direct view never escapes
-        // the sink or its synchronous receiver and no writes overlap a read.
-        let local = unsafe { env.new_direct_byte_buffer(bytes.as_mut_ptr(), capacity)? };
+    fn ensure(&mut self, words: usize) {
+        if words > self.words.len() {
+            self.global = None;
+            self.words.resize(words.max(64).next_power_of_two().min(i32::MAX as usize / 4), 0);
+        }
+    }
+
+    fn reserve(&mut self, count: usize) -> &mut [u32] {
+        let start = self.used.max(2);
+        self.used = start.checked_add(count).expect("direct record overflow");
+        assert!(self.used <= i32::MAX as usize / 4);
+        self.ensure(self.used);
+        self.words[0] = u32::from_ne_bytes([254,0,0,0]);
+        self.words[1] = (self.used * 4) as u32;
+        &mut self.words[start..self.used]
+    }
+
+    fn bind(&mut self, env: &mut JNIEnv) -> Result<()> {
+        if self.global.is_some() { return Ok(()); }
+        // SAFETY: one synchronous UI-thread borrower. The cached reference
+        // cannot survive a resize, and Kotlin releases the borrow on return.
+        let local = unsafe {
+            env.new_direct_byte_buffer(self.words.as_mut_ptr().cast(), self.words.len() * 4)?
+        };
         let local = env.auto_local(local);
         let global = env.new_global_ref(&*local)?;
-        if global.as_obj().is_null() {
-            return Err(Error::NullPtr("commit buffer global reference"));
-        }
-        Ok(Self { global, bytes })
+        if global.as_obj().is_null() { return Err(Error::NullPtr("commit buffer global reference")); }
+        self.global = Some(global);
+        Ok(())
     }
 }
 
@@ -235,8 +257,15 @@ impl<S: AndroidHostServices> AndroidFlushSink for JniAndroidSink<S> {
         }
     }
 
+    fn can_move_children(&self) -> bool { true }
+
+    fn reserve_direct(&mut self, words: usize) -> Option<&mut [u32]> {
+        Some(self.views.buffer.reserve(words))
+    }
+
     fn flush_batch(&mut self, batch: &PackedCommitBatch) {
         self.dispatch(|env, views| views.send_batch(env, batch));
+        self.views.buffer.used = 0;
     }
 
     fn set_transform_direct(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32) {
@@ -294,6 +323,30 @@ impl<S: AndroidHostServices> AndroidFlushSink for JniAndroidSink<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // E5. For every warmed direct frame and full pose the final words reuse
+    // the initial allocation, including after a legacy lane suffix.
+    #[test]
+    fn e5_direct_storage() {
+        let mut buffer = DirectBuffer::default();
+        buffer.ensure(256);
+        let ptr = buffer.words.as_ptr();
+        for i in 0..11_000 {
+            let frame = buffer.reserve(8);
+            super::super::direct::header(frame, 0, 5, AndroidViewId(2));
+            frame[4] = (i as f32).to_bits();
+            let paint = buffer.reserve(8 + 8*16 + 4);
+            super::super::direct::header(paint, 0, 6, AndroidViewId(2));
+            paint[4..6].copy_from_slice(&[8,16]);
+            for tag in 1..=8 { paint[8 + (tag-1)*16] = tag as u32; }
+            assert_eq!(buffer.words.as_ptr(), ptr);
+            assert_eq!(buffer.words[1], 600);
+            assert_eq!(buffer.words[6], (i as f32).to_bits());
+            assert_eq!(buffer.words[18+7*16], 8);
+            assert_eq!(buffer.words[0].to_ne_bytes()[0],254);
+            buffer.used = 0;
+        }
+    }
 
     #[test]
     fn poisoned_sink_never_reenters_jni_or_services() {

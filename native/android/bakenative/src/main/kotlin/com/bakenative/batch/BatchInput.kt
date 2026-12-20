@@ -6,6 +6,9 @@ import java.nio.ByteOrder
 /** Same envelope as batch/direct.rs. No slice, duplicate or typed-buffer objects. */
 internal class BatchInput {
     private var buffer: ByteBuffer? = null
+    var prefix = 0
+        private set
+    val bytes get() = buffer!!
     private var intOffset = 0
     private var floatOffset = 0
     private var idOffset = 0
@@ -42,13 +45,20 @@ internal class BatchInput {
         this.base = base
         this.additions = additions
         buffer = bytes.order(ByteOrder.nativeOrder())
+        prefix = 0
+        if (ops > 0 && tag(0) == 254) {
+            require(ops >= 8)
+            prefix = bytes.getInt(4)
+            require(prefix in 8..ops && prefix % 4 == 0)
+            this.ops -= prefix
+        }
         for (index in 0 until ids) {
             val id = id(index)
             require(id >= 0 && id < base + count) { "Invalid string ID $id at $index" }
         }
     }
 
-    fun tag(index: Int) = buffer!!.get(index).toInt() and 255
+    fun tag(index: Int) = buffer!!.get(prefix + index).toInt() and 255
     fun int(index: Int) = buffer!!.getInt(intOffset + 4 * index)
     fun float(index: Int) = buffer!!.getFloat(floatOffset + 4 * index)
     private fun id(index: Int) = buffer!!.getInt(idOffset + 4 * index)

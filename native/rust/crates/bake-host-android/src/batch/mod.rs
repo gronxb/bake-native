@@ -1,7 +1,7 @@
 //! Android's commit-scoped transport for NativeHostConfig. The platform owns
 //! the root view (ID 1) and maps all other IDs to views during batch replay.
 pub mod bridge;
-mod decode;
+pub(crate) mod decode;
 mod direct;
 pub mod jni_sink;
 mod recording;

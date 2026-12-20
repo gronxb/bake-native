@@ -17,7 +17,7 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
     private var frameT = 0
     private var frameR = 0
     private var frameB = 0
-    private val box = BakeBoxVisual()
+    internal val box = BakeBoxVisual()
 
     /** Each side's border width, px, when they differ (after `applyVisual`). */
     internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {

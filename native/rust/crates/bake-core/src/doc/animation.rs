@@ -106,17 +106,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 if (d & DIRTY_TRANSFORM) != 0 {
                     self.apply_view_transform(node, false);
                 }
-                if (d & DIRTY_VISUAL) != 0 {
-                    let mut vis = build_applied_visual(&*node);
-                    if let Some(rank) = self.overlays.top_layer_rank(node) {
-                        vis.z_index = 100_000 + (rank as i32) * 10;
-                    }
-                    if (*node).applied.visual != Some(vis) {
-                        if self.host.supports(|h| h.set_visual.is_some()) {
-                            self.host.set_visual(H::view_from_raw(view), &vis.into());
-                        }
-                        (*node).applied.visual = Some(vis);
-                    }
+                if d & DIRTY_VISUAL != 0 {
+                    self.update_paint(node, false);
                 }
                 if (d & DIRTY_TEXT) != 0 && (*node).effective_view_kind() == VIEW_KIND_TEXT {
                     let insets = self.text_insets(node);

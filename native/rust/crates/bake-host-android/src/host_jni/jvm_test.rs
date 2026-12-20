@@ -144,7 +144,7 @@ fn batch(env: &mut JNIEnv, host: &JObject) -> PackedCommitBatch {
                 })?,
             );
         }
-        Ok(out)
+        Ok(crate::batch::decode::fixture_lanes(out))
     })
     .unwrap()
 }

@@ -97,6 +97,39 @@ internal class BakeBoxVisual {
     private val clipPath: Path get() = shape ?: Path().also { shape = it }
     val radii = FloatArray(8)
     private val clampedRadii = FloatArray(8)
+    private val endpoints = FloatArray(4)
+    private var resolved = false
+    private val colors = IntArray(4)
+    private var splitBorder = false
+    private val borderFlags = BoxVisualFlags()
+    private var dashKind = -1
+    private var dashWidth = 0f
+
+    fun applyResolved(v: com.bakenative.batch.DecodedVisual, density: Float) {
+        resolved = v.resolved
+        splitBorder = false
+        if (!resolved) return
+        if (hasBorder && solidBorder && !borderIsRing) {
+            colors[0] = v.borderColors.first
+            colors[1] = v.borderColors.second
+            colors[2] = v.borderColors.third
+            colors[3] = v.borderColors.fourth
+            splitBorder = colors.any { it != colors[0] }
+        }
+        radii[1] = v.radiusY.first * density
+        radii[3] = v.radiusY.second * density
+        radii[5] = v.radiusY.third * density
+        radii[7] = v.radiusY.fourth * density
+        hasAnyRadius = radii.any { it > 0f }
+        hasUniformRadius = radii.all { it == radii[0] }
+        if (v.gradient.stopCount < 2) return
+        val e = v.endpoints
+        endpoints[0] = e.first * density
+        endpoints[1] = e.second * density
+        endpoints[2] = e.third * density
+        endpoints[3] = e.fourth * density
+        gradDirty = true
+    }
 
     var hasBg = false
         private set
@@ -154,7 +187,7 @@ internal class BakeBoxVisual {
         bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float,
         borderWidthPx: Float, borderArgb: Int, borderStyle: Int, overflowClip: Boolean,
     ) {
-        val flags = decodeBorderStyleFlags(borderStyle, borderWidthPx)
+        val flags = decodeBorderStyleFlags(borderStyle, borderWidthPx, borderFlags)
         borderSidesMask = flags.borderSidesMask
         borderIsRing = flags.borderIsRing
         paddingBoxClip = flags.paddingBoxClip
@@ -188,8 +221,10 @@ internal class BakeBoxVisual {
             }
             paint.color = borderArgb
             paint.strokeWidth = borderWidthPx
-            paint.pathEffect = computeBorderDashIntervals(flags.borderStyleKind, borderWidthPx)?.let {
-                DashPathEffect(it, 0f)
+            if (dashKind != flags.borderStyleKind || dashWidth != borderWidthPx) {
+                dashKind = flags.borderStyleKind
+                dashWidth = borderWidthPx
+                paint.pathEffect = computeBorderDashIntervals(dashKind, dashWidth)?.let { DashPathEffect(it, 0f) }
             }
         }
         this.overflowClip = overflowClip
@@ -220,7 +255,10 @@ internal class BakeBoxVisual {
     }
 
     fun fillClampedRadii(w: Float, h: Float, inset: Float = 0f): FloatArray =
-        computeClampedRadii(radii, w, h, inset, clampedRadii)
+        if (resolved) {
+            for (i in radii.indices) clampedRadii[i] = max(0f, radii[i] - inset)
+            clampedRadii
+        } else computeClampedRadii(radii, w, h, inset, clampedRadii)
 
     fun clipToBounds(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, radiusInset: Float = 0f) {
         val w = right - left
@@ -307,7 +345,7 @@ internal class BakeBoxVisual {
     fun drawBorder(canvas: Canvas, w: Float, h: Float) {
         if (!hasBorder || w <= 0f || h <= 0f) return
         val borderPaint = checkNotNull(stroke)
-        if (borderIsRing || (solidBorder && hasUnequalSides)) {
+        if (borderIsRing || splitBorder || (solidBorder && hasUnequalSides)) {
             val ringPaint = ring ?: Paint(Paint.ANTI_ALIAS_FLAG).also { ring = it }
             ringPaint.color = borderPaint.color
             val ringPath = ringShape ?: Path().also { ringShape = it }
@@ -329,7 +367,24 @@ internal class BakeBoxVisual {
                 rect.set(ins[0], ins[1], w - ins[2], h - ins[3])
                 if (rect.width() > 0f && rect.height() > 0f) ringPath.addRoundRect(rect, paddingBoxRadii(w, h), Path.Direction.CW)
             }
-            canvas.drawPath(ringPath, ringPaint)
+            if (splitBorder) {
+                val (l, t, r, b) = sideWidths
+                val save = canvas.save()
+                canvas.clipPath(ringPath)
+                for (side in 0..3) {
+                    ringPaint.color = colors[side]
+                    clipPath.rewind()
+                    when (side) {
+                        0 -> { clipPath.moveTo(0f,0f); clipPath.lineTo(w,0f); clipPath.lineTo(w-r,t); clipPath.lineTo(l,t) }
+                        1 -> { clipPath.moveTo(w,0f); clipPath.lineTo(w,h); clipPath.lineTo(w-r,h-b); clipPath.lineTo(w-r,t) }
+                        2 -> { clipPath.moveTo(w,h); clipPath.lineTo(0f,h); clipPath.lineTo(l,h-b); clipPath.lineTo(w-r,h-b) }
+                        3 -> { clipPath.moveTo(0f,h); clipPath.lineTo(0f,0f); clipPath.lineTo(l,t); clipPath.lineTo(l,h-b) }
+                    }
+                    clipPath.close()
+                    canvas.drawPath(clipPath, ringPaint)
+                }
+                canvas.restoreToCount(save)
+            } else canvas.drawPath(ringPath, ringPaint)
             return
         }
         val half = borderWidthPx * 0.5f
@@ -375,7 +430,7 @@ internal class BakeBoxVisual {
     }
 
     /** Inner radii (x, y per corner, as [radii]) of the padding box (CSS Backgrounds 3 §5.2). */
-    fun paddingBoxRadii(w: Float, h: Float): FloatArray = computePaddingBoxRadii(radii, w, h, sideWidths)
+    fun paddingBoxRadii(w: Float, h: Float): FloatArray = computePaddingBoxRadii(radii, w, h, sideWidths, resolved)
 
     /** `background-clip: padding-box`: the color or gradient fills the padding box only. */
     private fun drawPaddingBoxBackground(canvas: Canvas, w: Float, h: Float) {
@@ -405,12 +460,17 @@ internal class BakeBoxVisual {
     private fun gradientPaint(w: Float, h: Float): Paint {
         val gradPaint = gradient ?: Paint(Paint.ANTI_ALIAS_FLAG).also { gradient = it }
         if (!gradDirty && gradShaderW == w && gradShaderH == h && gradPaint.shader != null) return gradPaint
-        val endpoints = computeLinearGradientEndpoints(gradAngleDeg, w, h)
+        if (!resolved) {
+            val e = computeLinearGradientEndpoints(gradAngleDeg, w, h)
+            endpoints[0] = e.x0
+            endpoints[1] = e.y0
+            endpoints[2] = e.x1
+            endpoints[3] = e.y1
+        }
         val colors = IntArray(gradStopCount) { gradColors[it] }
         val positions = FloatArray(gradStopCount) { gradStops[it].coerceIn(0f, 1f) }
         gradPaint.shader = LinearGradient(
-            endpoints.x0, endpoints.y0,
-            endpoints.x1, endpoints.y1,
+            endpoints[0], endpoints[1], endpoints[2], endpoints[3],
             colors, positions, Shader.TileMode.CLAMP,
         )
         gradShaderW = w

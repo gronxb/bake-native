@@ -205,6 +205,9 @@ impl<H: NativeHostConfig> Doc<H> {
         let resized = (*node).applied.frame.is_some_and(|old| {
             old.w != exact_frame.w || old.h != exact_frame.h
         });
+        let paint_resized = (*node).applied.snapped_frame.is_some_and(|old| {
+            old.w != emit_frame.w || old.h != emit_frame.h
+        });
         (*node).applied.snapped_origin = my_snapped_origin;
         if !(*node).is_root {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
@@ -305,21 +308,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).applied.sticky = None;
             }
 
-            // Visual
-            if (dirty & (DIRTY_VISUAL | DIRTY_STYLE)) != 0 || (*node).applied.visual.is_none() {
-                let mut vis = build_applied_visual(&*node);
-                // HTML Top Layer / CSS Positioning 4: open top-layer overlays (popovers/dialogs)
-                // paint above every non-top-layer sibling regardless of author z-index.
-                if let Some(rank) = self.overlays.top_layer_rank(node) {
-                    vis.z_index = 100_000 + (rank as i32) * 10;
-                }
-                if (*node).applied.visual != Some(vis) {
-                    if self.host.supports(|h| h.set_visual.is_some()) {
-                        self.host.set_visual(H::view_from_raw(view), &vis.into());
-                        stats.host_calls += 1;
-                    }
-                    (*node).applied.visual = Some(vis);
-                }
+            if dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_INHERIT | DIRTY_A11Y |
+                DIRTY_TRANSFORM | DIRTY_HANDLERS | DIRTY_CHILDREN) != 0
+                || (*node).applied.visual.is_none() || paint_resized {
+                stats.host_calls += self.update_paint(node, paint_resized);
             }
 
             // CSS background-image: url(...)
@@ -497,7 +489,7 @@ impl<H: NativeHostConfig> Doc<H> {
             has_candidate |= (*c).applied.has_lift_candidate || crate::paint_order::can_lift(&*c);
         }
         (*node).applied.has_lift_candidate = has_candidate;
-        self.attach_host_children(node, has_candidate, stats);
+        self.attach_host_children(node, stats);
 
         (*node).dirty = 0;
     }

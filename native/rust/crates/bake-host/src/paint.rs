@@ -1,0 +1,70 @@
+//! Native-endian paint spans. No pointers, implicit padding, or target-sized words.
+use std::mem::{align_of, offset_of, size_of};
+
+pub const FILL: u32 = 1;
+pub const BORDER: u32 = 2;
+pub const CLIP_RECT: u32 = 3;
+pub const BOX_SHADOW: u32 = 4;
+pub const GRADIENT: u32 = 5;
+pub const TEXT: u32 = 6;
+pub const IMAGE: u32 = 7;
+pub const DRAW_VIEW: u32 = 8;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PaintItem {
+    pub tag: u32,
+    pub flags: u32,
+    pub node_id: [u32; 2],
+    pub xywh: [f32; 4],
+    pub payload: [u32; 8],
+}
+
+const _: () = {
+    assert!(size_of::<PaintItem>() == 64 && align_of::<PaintItem>() == 4);
+    assert!(offset_of!(PaintItem, tag) == 0);
+    assert!(offset_of!(PaintItem, flags) == 4);
+    assert!(offset_of!(PaintItem, node_id) == 8);
+    assert!(offset_of!(PaintItem, xywh) == 16);
+    assert!(offset_of!(PaintItem, payload) == 32);
+};
+
+/// Item count zero updates only the retained subtree properties.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct PaintSpan {
+    pub count: u32,
+    pub content_bytes: u32,
+    pub flat: bool,
+}
+
+impl PaintSpan {
+    pub fn words(self) -> Option<usize> {
+        if self.content_bytes % 4 != 0 {
+            return None;
+        }
+        let bytes = self.count.checked_mul(64)?.checked_add(self.content_bytes)?;
+        (bytes <= i32::MAX as u32).then_some(bytes as usize / 4)
+    }
+
+    pub fn split(self, words: &mut [u32]) -> Option<(&mut [PaintItem], &mut [u32])> {
+        if words.len() != self.words()? {
+            return None;
+        }
+        let (items, content) = words.split_at_mut(self.count as usize * 16);
+        // SAFETY: exact length and alignment checked above. Every bit pattern
+        // is valid for u32 and f32. The two mutable slices never overlap.
+        let items = unsafe { std::slice::from_raw_parts_mut(items.as_mut_ptr().cast(), self.count as usize) };
+        Some((items, content))
+    }
+}
+
+impl PaintItem {
+    pub fn stops<'a>(&self, content: &'a [u32]) -> Option<&'a [u32]> {
+        let [offset, count] = [self.payload[4], self.payload[5]];
+        if offset % 4 != 0 {
+            return None;
+        }
+        let end = offset.checked_add(count.checked_mul(8)?)?;
+        content.get(offset as usize / 4..end as usize / 4)
+    }
+}

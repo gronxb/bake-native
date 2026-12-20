@@ -204,6 +204,8 @@ fn direct_gpu_and_fixed_text_never_relayout() {
         doc.set_text(n, "initial");
         doc.commit(320., 480.);
         let before = doc.layout_runs;
+        let paint_before = doc.paint_records;
+        assert!(paint_before > 0);
         assert!(before > 0);
         doc.host.calls.clear();
         for opacity in [0.25, 1., 0.] {
@@ -220,6 +222,9 @@ fn direct_gpu_and_fixed_text_never_relayout() {
             );
             assert_eq!(doc.layout_runs, before);
             assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
+            assert_eq!(doc.layout_runs, before);
+            doc.commit(320.,480.);
+            assert_eq!(doc.paint_records, paint_before);
             assert_eq!(doc.layout_runs, before);
             assert_eq!(doc.host.calls.len(), 2, "commit overwrote a direct write");
             let view = doc.host.views[&MockHostConfig::ROOT_ID].children[0];
@@ -795,5 +800,38 @@ fn c_vtable_uses_document_hooks_for_metrics_paint_and_motion() {
             assert_eq!(trace.ended, [b"opacity".to_vec()]);
         });
         assert_eq!(recorded.views_created, 1);
+    }
+}
+
+
+// E4. For every direct sequence the last property wins through commit and idle.
+// host-semantics-core requires zero layout and recording even on a pending lift.
+#[test]
+fn e4_boundary_work() {
+    unsafe {
+        let mut doc = direct();
+        let root = doc.root;
+        let n = append(&mut doc, root, Tag::View);
+        append(&mut doc, n, Tag::View);
+        doc.commit(320.,480.);
+        let before = doc.layout_runs;
+        let recordings = doc.paint_records;
+        let accepts = |work| work == (0u64,0usize);
+        assert!(!accepts((0,1)));
+        assert!(!accepts((1,0)));
+        for value in [0.4, 1., 0.2] {
+            doc.host.calls.clear();
+            doc.set_opacity_direct(n, 0.6);
+            doc.set_opacity_direct(n, value);
+            for _ in 0..2 {
+                doc.commit(320.,480.);
+                let paints = doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetVisual{..})).count();
+                assert!(accepts((doc.layout_runs-before,paints)), "direct opacity submitted {paints} visual(s)");
+                assert_eq!(doc.paint_records, recordings);
+                assert_eq!((*n).applied.visual.unwrap().opacity, value);
+                let id = MockHostConfig::view_from_raw((*n).view);
+                assert_eq!(doc.host.views[&id].visual.unwrap().opacity, value);
+            }
+        }
     }
 }

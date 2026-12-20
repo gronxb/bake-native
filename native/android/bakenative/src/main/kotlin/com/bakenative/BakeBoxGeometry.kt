@@ -5,24 +5,27 @@ import org.json.JSONObject
 import kotlin.math.*
 
 internal data class BoxVisualFlags(
-    val borderStyleKind: Int, val borderSidesMask: Int,
-    val borderIsRing: Boolean, val paddingBoxClip: Boolean, val solidBorder: Boolean,
-    val leftWidth: Float, val topWidth: Float, val rightWidth: Float, val bottomWidth: Float,
+    var borderStyleKind: Int = 0, var borderSidesMask: Int = 0,
+    var borderIsRing: Boolean = false, var paddingBoxClip: Boolean = false, var solidBorder: Boolean = false,
+    var leftWidth: Float = 0f, var topWidth: Float = 0f, var rightWidth: Float = 0f, var bottomWidth: Float = 0f,
 )
 
-internal fun decodeBorderStyleFlags(borderStyle: Int, borderWidthPx: Float): BoxVisualFlags {
+internal fun decodeBorderStyleFlags(borderStyle: Int, borderWidthPx: Float, out: BoxVisualFlags = BoxVisualFlags()): BoxVisualFlags {
     val borderStyleKind = borderStyle and 0x0F
     val sidesRaw = (borderStyle ushr 4) and 0x0F
     val sidesMask = if (sidesRaw == 0) 0x0F else sidesRaw
     val isRing = (borderStyle and 0x200) != 0
     val paddingClip = !isRing && (borderStyle and 0x100) != 0 && sidesRaw != 0 && borderWidthPx > 0f
-    return BoxVisualFlags(
-        borderStyleKind, sidesMask, isRing, paddingClip, borderStyleKind == 0,
-        leftWidth = if ((sidesMask and 8) != 0) borderWidthPx else 0f,
-        topWidth = if ((sidesMask and 1) != 0) borderWidthPx else 0f,
-        rightWidth = if ((sidesMask and 2) != 0) borderWidthPx else 0f,
-        bottomWidth = if ((sidesMask and 4) != 0) borderWidthPx else 0f,
-    )
+    out.borderStyleKind = borderStyleKind
+    out.borderSidesMask = sidesMask
+    out.borderIsRing = isRing
+    out.paddingBoxClip = paddingClip
+    out.solidBorder = borderStyleKind == 0
+    out.leftWidth = if ((sidesMask and 8) != 0) borderWidthPx else 0f
+    out.topWidth = if ((sidesMask and 1) != 0) borderWidthPx else 0f
+    out.rightWidth = if ((sidesMask and 2) != 0) borderWidthPx else 0f
+    out.bottomWidth = if ((sidesMask and 4) != 0) borderWidthPx else 0f
+    return out
 }
 
 internal fun computeClampedRadii(
@@ -34,8 +37,8 @@ internal fun computeClampedRadii(
 }
 
 /** Inner radii (x, y per corner) of the padding box (CSS Backgrounds 3 §5.2). */
-internal fun computePaddingBoxRadii(radii: FloatArray, w: Float, h: Float, sideWidths: FloatArray): FloatArray {
-    val outer = computeClampedRadii(radii, w, h)
+internal fun computePaddingBoxRadii(radii: FloatArray, w: Float, h: Float, sideWidths: FloatArray, resolved: Boolean = false): FloatArray {
+    val outer = if (resolved) radii else computeClampedRadii(radii, w, h)
     val l = sideWidths[0]; val t = sideWidths[1]; val r = sideWidths[2]; val b = sideWidths[3]
     return floatArrayOf(
         max(0f, outer[0] - l), max(0f, outer[1] - t),

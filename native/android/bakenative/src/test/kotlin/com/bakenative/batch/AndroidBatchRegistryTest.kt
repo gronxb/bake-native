@@ -46,6 +46,51 @@ class AndroidBatchRegistryTest {
         onNativeCommit = { commits++ },
     ).also { it.rootViewProvider = { root } }
 
+    @Test
+    fun flattenedDescendantInvalidatesTheRecordingParent() {
+        var redraws = 0
+        val owner = object : BakeView(root.context) {
+            override fun invalidate() { redraws++; super.invalidate() }
+        }
+        val group = com.bakenative.BakePaintGroup(root.context)
+        val leaf = com.bakenative.BakePaintGroup(root.context)
+        owner.addView(group)
+        group.addView(leaf)
+        group.flatPaint = true
+        leaf.flatPaint = true
+        redraws = 0
+        leaf.invalidate()
+        assertTrue(redraws > 0)
+    }
+
+    @Test
+    fun orderedDirectRecordsUseTheCreatedSlotAndKeepItsBoundsThroughPromotion() {
+        // Create, frame, clip + fill, attach. All direct records follow one legacy op.
+        val buffer = java.nio.ByteBuffer.allocateDirect(316).order(java.nio.ByteOrder.nativeOrder())
+        buffer.put(0, 254.toByte()).putInt(4, 296)
+        buffer.putInt(8, 1).putInt(12, 5).putLong(16, 2)
+        buffer.putFloat(24, 5f).putFloat(28, 7f).putFloat(32, 100f).putFloat(36, 80f)
+        buffer.putInt(40, 1).putInt(44, 6).putLong(48, 2).putInt(56, 2)
+        buffer.putFloat(64, 1f).putInt(68, 0x20000)
+        buffer.putInt(72, 3).putFloat(104, 70f).putFloat(108, 70f)
+        buffer.putInt(136, 1).putInt(168, -65536)
+        buffer.putInt(200, 1).putInt(204, 3).putLong(208, 1)
+        buffer.putInt(232, 8).putLong(264, 2)
+        buffer.put(296, 1).putLong(300, 2)
+        host.flushCommitBatch(buffer, 297, 4, 0, 0, 0, null)
+        val child = root.getChildAt(0) as BakeView
+        assertTrue(child.flatPaint)
+        assertEquals(-65536, child.box.bgArgb)
+        val bounds = child.left to child.top
+        val w = 100f * host.density
+        val h = 80f * host.density
+        assertEquals(70f * host.density, child.box.fillClampedRadii(w,h)[0], 0f)
+        host.setOpacityDirect(2, 0.5f)
+        assertFalse(child.flatPaint)
+        assertSame(child, host.resolveView(2))
+        assertEquals(bounds, child.left to child.top)
+    }
+
     // Rust's document_builtin_batches_match_android_registry_fixture verifies the full wire data.
     private fun replayBuiltins(index: Int) {
         val resource = requireNotNull(javaClass.getResourceAsStream("/android-builtins.json"))

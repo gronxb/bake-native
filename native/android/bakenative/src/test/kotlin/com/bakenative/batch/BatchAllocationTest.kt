@@ -15,6 +15,12 @@ class BatchAllocationTest {
     private val registry = object : BakeViewRegistry, BakeViewMutations by recorder {
         override val lists = recorder
         var total = 0f
+        var corner = 0f
+        var links = 0
+        override fun insertChild(parent: Long, child: Long, index: Int) {
+            check(parent == 1L && child == 2L + index)
+            links++
+        }
         var textWidth = 0f
         override fun setText(view: Long, runs: DecodedTextRuns) {
             check(runs.runs.size == 2 && runs.runs[1].weight == 700)
@@ -23,7 +29,17 @@ class BatchAllocationTest {
         override fun commit(apply: () -> Unit) = apply()
         override fun setFrame(view: Long, x: Float, y: Float, w: Float, h: Float) { total += x }
         override fun setTransform(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) { total += transform.tx }
-        override fun setVisual(view: Long, visual: DecodedVisual) { total += visual.opacity }
+        override fun setVisual(view: Long, visual: DecodedVisual) {
+            total += visual.opacity
+            corner = visual.radius.first
+            if (visual.resolved) {
+                check(visual.bgArgb == -65536 && visual.radiusY.first == 70f)
+                check(visual.borderColors.third == -256 && visual.borderWidths.third == 3f)
+                check(visual.shadow.offsetX == -2f && visual.shadow.radius == 12f)
+                check(visual.endpoints.third == 100f && visual.gradient.colors.second == -1)
+                check(visual.slot == 8 && visual.slotId == view && visual.box.fourth == 80f)
+            }
+        }
         override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) { total += y }
         override fun setA11y(view: Long, a11y: DecodedA11y) { total += a11y.label.length }
     }
@@ -69,5 +85,88 @@ class BatchAllocationTest {
         }
         assertEquals(30f, registry.textWidth, 0f)
         assertEquals(0L, bytes)
+    }
+
+    // E1. For every P1 native-endian span, unknown tags consume 64 bytes
+    // and invalid content must fail before even the preceding frame applies.
+    private fun paintBatch(): java.nio.ByteBuffer {
+        val buf = java.nio.ByteBuffer.allocateDirect(72 + 9 * 64 + 16).order(java.nio.ByteOrder.nativeOrder())
+        buf.put(0, 254.toByte()).putInt(4, buf.capacity())
+        buf.putInt(12, 5).putLong(16, 2L)
+        buf.putInt(44, 6).putLong(48, 2L).putInt(56, 9).putInt(60, 16).putFloat(64, 1f)
+        for ((i, tag) in intArrayOf(1, 2, 99, 3, 4, 5, 6, 7, 8).withIndex()) {
+            val p = 72 + i * 64
+            buf.putInt(p, tag).putLong(p + 8, 0x100000002L)
+            buf.putFloat(p + 24, 100f).putFloat(p + 28, 80f)
+            when (tag) {
+                1 -> buf.putInt(p + 32, -65536)
+                2 -> buf.putInt(p + 40, -256).putFloat(p + 56, 3f)
+                3 -> buf.putFloat(p + 32, 70f).putFloat(p + 36, 70f)
+                4 -> buf.putFloat(p + 36, -2f).putFloat(p + 44, 6f)
+                5 -> buf.putFloat(p + 40, 100f).putInt(p + 52, 2)
+                6, 7, 8 -> buf.putLong(p + 32, 2L)
+            }
+        }
+        buf.putFloat(buf.capacity() - 8, 1f).putInt(buf.capacity() - 4, -1)
+        return buf
+    }
+
+    @Test fun e1Span() {
+        val buf = paintBatch()
+        val applier = BakeCommitBatchApplier(registry)
+        fun flush() = applier.flushCommitBatch(buf, buf.limit(), 0, 0, 0, 0, null)
+        buf.putFloat(24, 3f)
+        buf.limit(buf.capacity() - 1)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { flush() }
+        buf.limit(buf.capacity())
+        for (bad in intArrayOf(-4, 1, 4, Int.MAX_VALUE)) {
+            buf.putInt(72 + 5 * 64 + 48, bad)
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { flush() }
+        }
+        assertEquals(0f, registry.total, 0f)
+        buf.putInt(72 + 5 * 64 + 48, 0)
+        flush()
+        assertEquals(4f, registry.total, 0f)
+        assertEquals(70f, registry.corner, 0f)
+    }
+
+    // E3. For every lone radius that fits both adjacent sides, CSS Backgrounds
+    // and Borders 3 section 5.5 and Chromium keep it unchanged.
+    @Test fun e3LoneCorner() {
+        val fits = { r: Float -> r == 70f }
+        org.junit.Assert.assertFalse(fits(40f))
+        val buf = paintBatch()
+        val box = com.bakenative.BakeBoxVisual()
+        val target = object : BakeBatchSink by recorder {
+            override fun setVisual(view: Long, visual: DecodedVisual) {
+                val (tl, tr, br, bl) = visual.radius
+                box.applyVisual(0, tl, tr, br, bl, 0f, 0, 0, false)
+                box.applyResolved(visual, 1f)
+            }
+        }
+        BakeCommitBatchDecoder(target).decode(buf, buf.limit(), 0, 0, 0, 0, null)
+        assertEquals(70f, box.fillClampedRadii(100f, 80f)[0], 0f)
+    }
+
+    // E5. For every warmed all-tag batch, the A5 allocation budget is zero.
+    @Test fun e5AllTags() {
+        val buf = paintBatch()
+        val applier = BakeCommitBatchApplier(registry)
+        val all = java.nio.ByteBuffer.allocateDirect(buf.capacity() + 3 * 96).order(java.nio.ByteOrder.nativeOrder())
+        all.put(buf).putInt(4, all.capacity())
+        for (i in 0..2) {
+            val p = buf.capacity() + i * 96
+            all.putInt(p + 4, 3).putLong(p + 8, 1).putInt(p + 16, i)
+            all.putInt(p + 32, 6 + i).putLong(p + 64, 2L + i)
+        }
+        val withinBudget = { bytes: Long -> bytes == 0L }
+        org.junit.Assert.assertFalse(withinBudget(1L))
+        val bytes = measure {
+            all.putFloat(24, it.toFloat() + 4f)
+            applier.flushCommitBatch(all, all.limit(), 0, 0, 0, 0, null)
+        }
+        assertEquals(33000, registry.links)
+        println("all paint tags = ${bytes / 1000.0} B/commit")
+        org.junit.Assert.assertTrue(withinBudget(bytes))
     }
 }

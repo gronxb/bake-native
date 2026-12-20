@@ -10,6 +10,7 @@ internal class BakeCommitBatchDecoder(
     private val registry: BakeViewRegistry? = null,
 ) {
     private val input = BatchInput()
+    private val paint = BakePaintApplier()
     private val transform = DecodedTransform2D()
     private val image = DecodedImage()
     private val custom = BatchFloats(input)
@@ -101,7 +102,16 @@ internal class BakeCommitBatchDecoder(
         i = 0
         f = 0
         s = 0
-        for (index in 0 until input.ops) {
+        var direct = if (input.prefix == 0) 0 else 8
+        for (index in 0..input.ops) {
+            while (direct < input.prefix) {
+                require(input.prefix - direct >= 32)
+                val sequence = input.bytes.getInt(direct)
+                require(sequence in index..input.ops)
+                if (sequence != index) break
+                direct = paint.record(input.bytes, direct, input.prefix, sink)
+            }
+            if (index == input.ops) break
             op = index
             val tag = input.tag(index)
             require(tag in OP_CREATE_VIEW..OP_SET_FOCUS) { "op $op unknown Android batch opcode $tag" }

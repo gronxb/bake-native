@@ -24,6 +24,7 @@ mod layout_state;
 pub(crate) mod line_clamp;
 mod overlays;
 mod paint;
+mod display_list;
 mod pseudo;
 #[cfg(test)]
 mod perf;
@@ -154,6 +155,8 @@ pub struct DocCore {
     pub text_cache: bake_services::TextMeasureCache,
     pub keyboard: keyboard::KeyboardSignal,
     pub layout_runs: u64,
+    pub paint_records: u64,
+    paint_scratch: Vec<(*mut Node, i32, usize)>,
     pub run_advances: Option<RunAdvancesFn>,
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
@@ -222,6 +225,8 @@ impl DocCore {
             text_cache: bake_services::TextMeasureCache::new(2048),
             keyboard: Default::default(),
             layout_runs: 0,
+            paint_records: 0,
+            paint_scratch: Vec::new(),
             hooks,
             run_advances: None,
             styled_measure: None,

@@ -178,7 +178,8 @@ impl<H: NativeHostConfig> Doc<H> {
         if self.host.supports(|h| h.set_visual.is_some())
             && let Some(vis) = (*node).applied.visual
         {
-            self.host.set_visual(H::view_from_raw((*node).view), &vis.into());
+            let flat = (*node).paint_span.flat;
+            self.submit_paint(&mut *node, &vis.into(), flat, false);
         }
     }
 
@@ -292,6 +293,7 @@ impl<H: NativeHostConfig> Doc<H> {
             && ((had_direct && ((*node).dirty & DIRTY_TRANSFORM) == 0)
                 || !(*node).applied.has_lift_candidate)
         {
+            (*node).paint_span.flat = false;
             self.apply_view_transform(node, true);
             (*node).dirty &= !DIRTY_TRANSFORM;
             return true;
@@ -328,6 +330,7 @@ impl<H: NativeHostConfig> Doc<H> {
             && self.host.supports_direct_opacity()
             && let Some(vis) = n.applied.visual.as_mut()
         {
+            n.paint_span.flat = false;
             self.host.set_opacity_direct(H::view_from_raw(n.view), clamped);
             vis.opacity = clamped;
             return;

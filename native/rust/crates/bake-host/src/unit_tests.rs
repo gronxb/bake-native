@@ -331,3 +331,36 @@ fn scoped_mock_tables_expire_on_unwind() {
     host.with_c_vtable(|vt| vt.request_frame());
     assert_eq!(host.frame_requests, 1);
 }
+
+// E1. For every P1 span, independent native words survive a round trip,
+// including high IDs and unknown middle tags. Short or overflowing spans fail.
+#[test]
+fn e1_paint_abi() {
+    use crate::paint::*;
+    let span = PaintSpan { count: 3, content_bytes: 16, flat: false };
+    let mut words = [0u32; 52];
+    for (i, x) in words.iter_mut().enumerate() { *x = 0x8100_0000 + i as u32; }
+    words[0] = 1;
+    words[16] = 255;
+    words[32] = 5;
+    words[44] = 0;
+    words[45] = 2;
+    let original = words;
+    for n in 0..52 { assert!(span.split(&mut words[..n]).is_none()); }
+    let (items, content) = span.split(&mut words).unwrap();
+    for (i, item) in items.iter().enumerate() {
+        let mut encoded = vec![item.tag, item.flags];
+        encoded.extend(item.node_id);
+        encoded.extend(item.xywh.map(f32::to_bits));
+        encoded.extend(item.payload);
+        let check = |v: &[u32]| v == &original[i*16..i*16+16];
+        assert!(check(&encoded));
+        encoded.swap(2, 3);
+        assert!(!check(&encoded));
+    }
+    assert_eq!(items[2].stops(content), Some(&original[48..]));
+    for (offset, count) in [(1,1), (4,2), (u32::MAX-3,1), (0,u32::MAX)] {
+        items[2].payload[4..6].copy_from_slice(&[offset,count]);
+        assert!(items[2].stops(content).is_none());
+    }
+}
