@@ -47,7 +47,7 @@ internal class BakePrefetchStore(
         )
 
         internal fun canonicalizeUrl(raw: String, allowHttp: Boolean = true) =
-            canonicalPrefetchUrl(raw, allowHttp)
+            parsePrefetchUrl(raw, allowHttp)?.canonical
     }
 
     private class Entry(
@@ -60,7 +60,6 @@ internal class BakePrefetchStore(
         val state = BakePrefetchState(plan.ttlNanos)
         val pending = ArrayDeque<Runnable>()
         var posting = false
-        var decoder: PrefetchTextDecoder? = null
         val refreshedHeaders = LinkedHashMap<String, String>()
     }
 
@@ -149,10 +148,7 @@ internal class BakePrefetchStore(
                 val status = conn.responseCode
                 val location = if (status in setOf(301, 302, 303, 307, 308)) conn.getHeaderField("Location")?.trim() else null
                 if (location.isNullOrEmpty()) {
-                    val responseHeaders = LinkedHashMap<String, String>()
-                    conn.headerFields?.forEach { (key, values) ->
-                        if (key != null && !values.isNullOrEmpty()) responseHeaders[key.lowercase(Locale.ROOT)] = values.joinToString(", ")
-                    }
+                    val responseHeaders = normalizeResponseHeaders(conn.headerFields)
                     val response = Response(conn, method, PrefetchHead(status, responseHeaders, url, hop > 0))
                     handedOff = true
                     return response
@@ -161,7 +157,7 @@ internal class BakePrefetchStore(
                 val next = checkNotNull(parsePrefetchUrl(URL(wire, location).toString(), plan.allowHttp)) {
                     "Redirect blocked by prefetch security policy"
                 }
-                if (next.scheme != parsed.scheme || next.host != parsed.host || next.port != parsed.port) {
+                if (next.origin != parsed.origin) {
                     outgoing.keys.removeAll { it in CROSS_ORIGIN_STRIP_HEADERS || it in plan.sensitiveHeaders }
                 }
                 if (method == "POST" && status in 301..303) {
@@ -357,13 +353,13 @@ internal class BakePrefetchStore(
     }
 
     private fun enqueueChunk(entry: Entry, id: Int, bytes: ByteArray, end: Boolean = false) {
-        val chunk = entry.decoder?.decode(bytes, end) ?: bytes
+        val chunk = entry.state.decoder?.decode(bytes, end) ?: bytes
         if (chunk == "") return
         enqueue(entry, id, "HttpStream.chunk", mapOf("id" to id.toDouble(), "chunk" to chunk))
     }
 
     private fun enqueueEnd(entry: Entry, id: Int, status: Int, error: String?) {
-        if (error == null && entry.decoder != null) enqueueChunk(entry, id, ByteArray(0), end = true)
+        if (error == null && !entry.state.binary) enqueueChunk(entry, id, ByteArray(0), end = true)
         val payload = mutableMapOf<String, Any?>("id" to id.toDouble(), "aborted" to false)
         if (error == null) payload["status"] = status.toDouble() else payload["error"] = error
         enqueue(entry, id, if (error == null) "HttpStream.done" else "HttpStream.error", payload, terminal = true)
@@ -381,10 +377,7 @@ internal class BakePrefetchStore(
         val upper = method.trim().uppercase(Locale.ROOT)
         if (upper != "GET" && upper != "HEAD" && upper != "POST") return false
         val canon = canonicalizeUrl(url, allowHttp = true) ?: return false
-        val normCreds = when (credentials) {
-            "include", "omit" -> credentials
-            else -> "same-origin"
-        }
+        val normCreds = prefetchCredentials(credentials)
         val normBody = body?.takeIf { it.isNotEmpty() }
 
         val normalized = normalizePrefetchHeaders(headers)
@@ -403,7 +396,6 @@ internal class BakePrefetchStore(
             // chunks while the callback runs, but cannot post ahead of it.
             e.posting = true
             count = ++claimedCount
-            if (!binary) e.decoder = PrefetchTextDecoder()
             replay.head?.let { enqueueOpen(e, streamId, it) }
             for (chunk in replay.chunks) enqueueChunk(e, streamId, chunk)
             if (replay.complete) enqueueEnd(e, streamId, checkNotNull(replay.head).status, null)

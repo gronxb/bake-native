@@ -13,20 +13,35 @@ internal const val KEY_ACTION_UP_PURE: Int = 1
  * willShow/willHide on start and didShow/didHide on end, once each.
  */
 internal class ImeInsetsGate {
-    private var animating = false
+    private var animation: Any? = null
+    private var settledPx: Int? = 0
+    private var started = false
+    val isAnimating get() = animation != null
 
-    val isAnimating: Boolean
-        get() = animating
-
-    fun prepare() {
-        animating = true
+    fun prepare(owner: Any = this) {
+        animation = owner
     }
 
-    fun end() {
-        animating = false
+    fun start(owner: Any, targetPx: Int): Boolean {
+        if (animation !== owner || started || targetPx == settledPx) return false
+        started = true
+        return true
     }
 
-    fun reportsChange(previousPx: Int, currentPx: Int): Boolean = currentPx != previousPx && !animating
+    // A move without a matching start would synthesize a second phase in JS.
+    fun acceptsProgress(owner: Any) = started && animation === owner
+
+    fun end(owner: Any? = animation, currentPx: Int? = null): Boolean {
+        if (animation !== owner) return false
+        animation = null
+        val report = started || currentPx != settledPx
+        settledPx = currentPx
+        started = false
+        return report
+    }
+
+    fun reportsChange(previousPx: Int, currentPx: Int) =
+        currentPx != previousPx && !isAnimating && currentPx != settledPx
 }
 
 /**

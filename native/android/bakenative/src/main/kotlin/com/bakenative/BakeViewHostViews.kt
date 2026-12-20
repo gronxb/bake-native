@@ -171,6 +171,9 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
 }
 
 internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
+    // Both display:none and removal detach the subtree. Capture the editor's
+    // window before Android clears focus and drops the token.
+    (child.findFocus() as? BakeTextInput)?.let { setFocusImpl(it, false) }
     if (parent is BakeRecyclerList) {
         listSlotParents.remove(child)
         if (deferListSync) {

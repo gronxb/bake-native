@@ -28,8 +28,14 @@ internal class RootImeState(touchSlopPx: Int) {
     var tapDownOverPopover: Boolean = false
 }
 
+private fun BakeNativeRootView.imeOverlay(): ViewGroup? =
+    modalState.container?.takeIf { modalState.dialog?.isShowing == true }
+        ?: sheetState.container?.takeIf {
+            sheetState.dialog?.run { isShowing && window?.isFloating == false } == true
+        }
+
 internal fun BakeNativeRootView.computeImeOverlapPx(overrideImePx: Int? = null): Int {
-    val activeModal = modalState.container?.takeIf { modalState.dialog?.isShowing == true && it.height > 0 && it.isAttachedToWindow }
+    val activeModal = imeOverlay()?.takeIf { it.height > 0 && it.isAttachedToWindow }
     val targetView: View = activeModal ?: this
     if (targetView.height <= 0 || !targetView.isAttachedToWindow) return 0
     val effBottomPx = if (activeModal != null) 0 else effectiveSafeInsetsPx()[2]
@@ -106,6 +112,21 @@ internal fun BakeNativeRootView.updateImeKeyboardAvoidanceImpl(
     explicitOverlapPx: Int? = null,
     explicitFocused: View? = null,
 ) {
+    val modal = imeOverlay()
+    if (modal != null) {
+        val field = modal.findFocus() as? EditText
+        val bottom = if (field == null || imeState.keyboardAvoidanceMode == "manual") 0f else {
+            val bounds = Rect()
+            field.getDrawingRect(bounds)
+            modal.offsetDescendantRectToMyCoords(field, bounds)
+            bounds.bottom.toFloat()
+        }
+        val (_, pan) = computeImeKeyboardAvoidance(
+            modal.height, 0, explicitOverlapPx ?: computeImeOverlapPx(), bottom, 0, 12f * density,
+        )
+        modal.scrollTo(0, (-pan).toInt())
+        return
+    }
     if (fitsContent) return
     if (imeState.keyboardAvoidanceMode == "manual") {
         imePanByUser = false
@@ -172,10 +193,10 @@ private fun windowImeState(insets: WindowInsets?): Pair<Int, Boolean> {
 }
 
 internal fun BakeNativeRootView.reconcileImeAfterModalDismiss() {
-    imeState.imeInsetsGate.end()
     val prevIme = imeBottomInsetPx
     val nextIme = windowImeBottomPx()
     imeBottomInsetPx = nextIme
+    imeState.imeInsetsGate.end(currentPx = nextIme)
     if (prevIme > 0 && nextIme == 0) {
         val overlap = computeImeOverlapPx()
         imeState.imeAnimTargetOverlapPx = overlap
@@ -560,6 +581,7 @@ internal fun BakeNativeRootView.applyImeWindowInsets(insets: WindowInsets, rootI
     // adjustResize shrinks the form. Measure only the overlap left after layout.
     OneShotPreDrawListener.add(this) {
         if (imeBottomInsetPx != nextIme || !imeState.imeInsetsGate.reportsChange(prevIme, nextIme)) return@add
+        imeState.imeInsetsGate.end(currentPx = nextIme)
         val overlap = computeImeOverlapPx()
         updateImeKeyboardAvoidance(overlap)
         emitKeyboardEvent(
@@ -579,7 +601,7 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
         private var showing = false
 
         override fun onPrepare(animation: WindowInsetsAnimation) {
-            if ((animation.typeMask and WindowInsets.Type.ime()) != 0) imeState.imeInsetsGate.prepare()
+            if ((animation.typeMask and WindowInsets.Type.ime()) != 0) imeState.imeInsetsGate.prepare(animation)
         }
 
         override fun onStart(
@@ -587,15 +609,14 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
             bounds: WindowInsetsAnimation.Bounds,
         ): WindowInsetsAnimation.Bounds {
             if ((animation.typeMask and WindowInsets.Type.ime()) != 0) {
-                val activeInsets = modalState.container?.takeIf { modalState.dialog?.isShowing == true }?.rootWindowInsets
-                    ?: rootWindowInsets
+                val activeInsets = imeOverlay()?.rootWindowInsets ?: rootWindowInsets
                 val endIme = activeInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: bounds.upperBound.bottom
                 // Insets already describe the end frame. A shorter keyboard is still visible,
                 // even when adjustResize leaves no overlap with this view.
                 showing = endIme > 0
                 val targetOverlap = computeImeOverlapPx(overrideImePx = endIme)
                 imeState.imeAnimTargetOverlapPx = targetOverlap
-                imeState.imeInsetsGate.prepare()
+                if (!imeState.imeInsetsGate.start(animation, endIme)) return bounds
                 emitKeyboardEvent(
                     state = if (showing) "willShow" else "willHide",
                     overlapPx = computeImeOverlapPx(),
@@ -611,17 +632,17 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
             insets: WindowInsets,
             runningAnimations: MutableList<WindowInsetsAnimation>,
         ): WindowInsets {
+            val imeAnim = runningAnimations.firstOrNull { imeState.imeInsetsGate.acceptsProgress(it) } ?: return insets
             imeBottomInsetPx = insets.getInsets(WindowInsets.Type.ime()).bottom
             val overlap = computeImeOverlapPx()
             updateImeKeyboardAvoidance()
-            val imeAnim = runningAnimations.firstOrNull { (it.typeMask and WindowInsets.Type.ime()) != 0 }
-            val frac = imeAnim?.let { computeImeAnimationProgress(it.interpolatedFraction, showing) }
+            val frac = computeImeAnimationProgress(imeAnim.interpolatedFraction, showing)
             emitKeyboardEvent(
                 state = "move",
                 overlapPx = overlap,
                 targetOverlapPx = imeState.imeAnimTargetOverlapPx,
                 progress = frac,
-                durationMs = imeAnim?.durationMillis ?: 0L,
+                durationMs = imeAnim.durationMillis,
             )
             emitVisualViewportIfChanged()
             return insets
@@ -629,12 +650,10 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
 
         override fun onEnd(animation: WindowInsetsAnimation) {
             if ((animation.typeMask and WindowInsets.Type.ime()) != 0) {
-                val activeInsets = modalState.container?.takeIf { modalState.dialog?.isShowing == true }?.rootWindowInsets
-                    ?: rootWindowInsets
-                activeInsets?.let {
-                    imeBottomInsetPx = it.getInsets(WindowInsets.Type.ime()).bottom
-                }
-                imeState.imeInsetsGate.end()
+                val activeInsets = imeOverlay()?.rootWindowInsets ?: rootWindowInsets
+                val endIme = activeInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: imeBottomInsetPx
+                if (!imeState.imeInsetsGate.end(animation, endIme)) return
+                imeBottomInsetPx = endIme
                 val overlap = computeImeOverlapPx()
                 imeState.imeAnimTargetOverlapPx = overlap
                 updateImeKeyboardAvoidance()

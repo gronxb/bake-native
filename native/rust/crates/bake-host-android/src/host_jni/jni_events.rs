@@ -75,9 +75,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
         let Ok(ev_type) = env.get_string(&type_str) else {
             return 0;
         };
-        // Only hover exit uses a null target. Never treat a stale generation as exit.
+        // Hover exit and window close requests have no target. Stale IDs still fail closed.
         let node = if node_id == 0 {
-            if ev_type.to_bytes() != b"pointerover" {
+            if !matches!(ev_type.to_bytes(), b"pointerover" | b"closerequest") {
                 return 0;
             }
             std::ptr::null_mut()

@@ -3,6 +3,7 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Typeface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -17,6 +18,29 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BakeTextTypographyTest {
+
+    @Test
+    fun canvasFamilyFallbackUsesTheSameAdvancesAsChatLayout() {
+        val measurer = BakeTextMeasurer(2.625f)
+        val families = "Helvetica Neue,Helvetica,Arial," + BakeTypefaceCache.currentDefaultFamily()
+        fun advance(text: String) = measurer.measureStyled(families, text, 15f, 400, false, 1, -1f, 0)
+        for (text in listOf("iii", "WWW", "hello world")) {
+            assertEquals(measurer.measure(text, 15f, 400, 1, -1f), advance(text))
+        }
+        assertTrue(advance("iii") < advance("WWW"))
+    }
+
+    @Test
+    fun mixedRunsAndSingleFaceShareLineBreaksAndClamping() {
+        val measurer = BakeTextMeasurer(2.625f)
+        val text = "one two\r\nthree four five"
+        val face = Typeface.DEFAULT
+        val runs = listOf(BakeFontRun(0, 4, face), BakeFontRun(4, text.length, face))
+        for (width in listOf(-1f, 42f, 400f)) for (lines in 0..2) {
+            val plain = measurer.measureFace(text, 16f, face, lines, width)
+            assertEquals(plain, measurer.measureFace(text, 16f, face, lines, width, runs = runs))
+        }
+    }
 
     @Test
     fun computeUnderlineRectCssMatchesChromiumFormula() {

@@ -107,13 +107,14 @@ internal fun restoreOverflowBounds(host: View, info: AccessibilityNodeInfo) {
         ancestor = ancestor.parent as? View
     }
     info.getBoundsInScreen(bounds)
-    if (bounds.isEmpty && host.isShown && host.alpha > 0f) {
+    val canOverflow = host is BakeView && host !is BakeScroll && !host.box.overflowClip
+    if ((bounds.isEmpty || (canOverflow && !info.isVisibleToUser)) && host.isShown && host.alpha > 0f) {
         bounds.setEmpty()
-        // Accessibility services prune zero-sized containers before visiting
-        // their children. Include the overflow of an unclipped anchor.
-        if (host is BakeView && host !is BakeScroll && !host.box.overflowClip &&
-            (host.width == 0 || host.height == 0)
-        ) {
+        // A virtual list can scroll its anchor completely out of view while
+        // absolutely positioned rows still paint inside the scroll viewport.
+        val overflowOnly = !host.getGlobalVisibleRect(bounds) || bounds.isEmpty
+        if (overflowOnly) bounds.setEmpty()
+        if (overflowOnly && canOverflow) {
             val childBounds = Rect()
             for (i in 0 until host.childCount) {
                 val child = host.getChildAt(i)
@@ -121,8 +122,6 @@ internal fun restoreOverflowBounds(host: View, info: AccessibilityNodeInfo) {
                     bounds.union(childBounds)
                 }
             }
-        } else if (!host.getGlobalVisibleRect(bounds)) {
-            bounds.setEmpty()
         }
         var parent = host.parent
         while (!bounds.isEmpty && parent is BakeView) {
@@ -136,7 +135,7 @@ internal fun restoreOverflowBounds(host: View, info: AccessibilityNodeInfo) {
             parent = parent.parent
         }
         if (!bounds.isEmpty) {
-            if (host.width == 0 || host.height == 0) info.isVisibleToUser = true
+            if (overflowOnly) info.isVisibleToUser = true
             if (Build.VERSION.SDK_INT >= 34) info.setBoundsInWindow(bounds)
             val origin = IntArray(2)
             host.rootView.getLocationOnScreen(origin)

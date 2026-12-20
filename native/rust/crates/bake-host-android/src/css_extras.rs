@@ -35,66 +35,68 @@ pub(crate) struct CachedEffectsKey {
 }
 
 fn canonical_underline_offset_bits(offset: Option<f32>) -> u32 {
-    match offset {
-        Some(v) if v.is_finite() => {
-            if v == 0.0 {
-                0.0f32.to_bits()
-            } else {
-                v.to_bits()
-            }
-        }
-        _ => f32::NAN.to_bits(),
+    match offset.filter(|x| x.is_finite()) {
+        Some(0.0) => 0,
+        Some(x) => x.to_bits(),
+        None => f32::NAN.to_bits(),
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(crate) struct CachedTextExtras {
-    font_family_csv: String,
-    font_synthesis: u8,
-    text_shadow_spec: String,
-    font_variant_numeric: u8,
-    underline_offset_bits: u32,
-    placeholder_color_argb: Option<u32>,
+    text: TextExtras,
+    placeholder: Option<u32>,
 }
 
-unsafe fn inherited_font_families(node: *const Node) -> String {
-    let mut cur = node;
-    while !cur.is_null() {
-        let n = &*cur;
-        if let Some(cs) = n.css_computed.as_deref() {
-            if !cs.font_family.is_empty() {
-                return cs.font_family.join(",");
+#[derive(PartialEq, Eq)]
+struct TextExtras {
+    family: String,
+    synthesis: u8,
+    shadows: String,
+    numeric: u8,
+    underline: u32,
+}
+
+impl Default for TextExtras {
+    fn default() -> Self {
+        Self {
+            family: String::new(),
+            synthesis: 3,
+            shadows: String::new(),
+            numeric: 0,
+            underline: f32::NAN.to_bits(),
+        }
+    }
+}
+
+unsafe fn text_extras(node: *const Node, input: bool) -> TextExtras {
+    let mut text = TextExtras {
+        numeric: inherited_font_variant_numeric(node),
+        ..Default::default()
+    };
+    if input {
+        return text;
+    }
+    text.underline = canonical_underline_offset_bits(inherited_underline_offset(node));
+    // Synthesis comes from the nearest style, family and shadows from
+    // their nearest nonempty declarations (which can be different nodes).
+    let mut styles = std::iter::successors(node.as_ref(), |n| n.parent.as_ref())
+        .filter_map(|n| n.css_computed.as_deref());
+    if let Some(cs) = styles.next() {
+        text.synthesis = u8::from(cs.font_synthesis_weight) | (u8::from(cs.font_synthesis_style) << 1);
+        for style in std::iter::once(cs).chain(styles) {
+            if text.family.is_empty() && !style.font_family.is_empty() {
+                text.family = style.font_family.join(",");
+            }
+            if text.shadows.is_empty() && !style.fx.text_shadow.is_empty() {
+                text.shadows = format_text_shadows(&style.fx.text_shadow);
+            }
+            if !text.family.is_empty() && !text.shadows.is_empty() {
+                break;
             }
         }
-        cur = n.parent;
     }
-    String::new()
-}
-
-unsafe fn inherited_font_synthesis(node: *const Node) -> u8 {
-    let mut cur = node;
-    while !cur.is_null() {
-        let n = &*cur;
-        if let Some(cs) = n.css_computed.as_deref() {
-            return (u8::from(cs.font_synthesis_weight)) | (u8::from(cs.font_synthesis_style) << 1);
-        }
-        cur = n.parent;
-    }
-    3
-}
-
-unsafe fn inherited_text_shadow_spec(node: *const Node) -> String {
-    let mut cur = node;
-    while !cur.is_null() {
-        let n = &*cur;
-        if let Some(cs) = n.css_computed.as_deref() {
-            if !cs.fx.text_shadow.is_empty() {
-                return format_text_shadows(&cs.fx.text_shadow);
-            }
-        }
-        cur = n.parent;
-    }
-    String::new()
+    text
 }
 
 fn format_text_shadows(shadows: &[CssShadow]) -> String {
@@ -256,68 +258,23 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
         return;
     }
     let view_key = n.view as usize;
-    let font_variant_numeric = inherited_font_variant_numeric(node);
-    let (font_family_csv, font_synthesis, text_shadow_spec, underline_offset) = if is_input {
-        (String::new(), 3, String::new(), None)
-    } else {
+    let next = CachedTextExtras {
+        text: text_extras(node, is_input),
+        placeholder: is_input.then(|| placeholder_color_argb(node)).flatten(),
+    };
+    let default = TextExtras::default();
+    let is_default = next.text == default && next.placeholder.is_none();
+    let (text_changed, placeholder_changed) = {
+        let cache = inst.text_extras_cache.borrow();
+        let prev = cache.get(&view_key);
         (
-            inherited_font_families(node),
-            inherited_font_synthesis(node),
-            inherited_text_shadow_spec(node),
-            inherited_underline_offset(node).filter(|v| v.is_finite()),
+            prev.map_or(&default, |p| &p.text) != &next.text,
+            prev.and_then(|p| p.placeholder) != next.placeholder,
         )
     };
-    let underline_offset_bits = canonical_underline_offset_bits(underline_offset);
-    let placeholder_color = if is_input {
-        placeholder_color_argb(node)
-    } else {
-        None
-    };
-
-    let is_default = font_family_csv.is_empty()
-        && font_synthesis == 3
-        && text_shadow_spec.is_empty()
-        && font_variant_numeric == 0
-        && underline_offset.is_none()
-        && placeholder_color.is_none();
-    let next = CachedTextExtras {
-        font_family_csv,
-        font_synthesis,
-        text_shadow_spec,
-        font_variant_numeric,
-        underline_offset_bits,
-        placeholder_color_argb: placeholder_color,
-    };
-    let prev = {
-        let cache = inst.text_extras_cache.borrow();
-        match cache.get(&view_key) {
-            Some(p) if *p == next => return,
-            None if is_default => return,
-            other => other.cloned(),
-        }
-    };
-
-    let text_changed = match &prev {
-        None => {
-            !next.font_family_csv.is_empty()
-                || next.font_synthesis != 3
-                || !next.text_shadow_spec.is_empty()
-                || next.font_variant_numeric != 0
-                || underline_offset.is_some()
-        }
-        Some(p) => {
-            p.font_family_csv != next.font_family_csv
-                || p.font_synthesis != next.font_synthesis
-                || p.text_shadow_spec != next.text_shadow_spec
-                || p.font_variant_numeric != next.font_variant_numeric
-                || p.underline_offset_bits != next.underline_offset_bits
-        }
-    };
-    let placeholder_changed = is_input
-        && match &prev {
-            None => next.placeholder_color_argb.is_some(),
-            Some(p) => p.placeholder_color_argb != next.placeholder_color_argb,
-        };
+    if !text_changed && !placeholder_changed {
+        return;
+    }
 
     let m = METHODS.get().unwrap();
     let view_obj = inst.view(env, n.view);
@@ -327,14 +284,14 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
     let v = env.auto_local(view_obj);
 
     if text_changed {
-        let Ok(jfam) = env.new_string(&next.font_family_csv) else {
+        let Ok(jfam) = env.new_string(&next.text.family) else {
             return;
         };
-        let Ok(jsh) = env.new_string(&next.text_shadow_spec) else {
+        let Ok(jsh) = env.new_string(&next.text.shadows) else {
             let _ = env.delete_local_ref(jfam);
             return;
         };
-        let underline_offset_arg = underline_offset.unwrap_or(f32::NAN);
+        let underline_offset_arg = f32::from_bits(next.text.underline);
         let _ = env.call_method_unchecked(
             inst.host_ref.as_obj(),
             m.apply_text_extras,
@@ -342,9 +299,9 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
             &[
                 JValue::Object(&v).as_jni(),
                 JValue::Object(&jfam).as_jni(),
-                JValue::Int(next.font_synthesis as jint).as_jni(),
+                JValue::Int(next.text.synthesis as jint).as_jni(),
                 JValue::Object(&jsh).as_jni(),
-                JValue::Int(next.font_variant_numeric as jint).as_jni(),
+                JValue::Int(next.text.numeric as jint).as_jni(),
                 JValue::Float(underline_offset_arg).as_jni(),
             ],
         );
@@ -353,7 +310,7 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
     }
 
     if placeholder_changed && !env.exception_check().unwrap_or(true) {
-        let (has_color, argb) = match next.placeholder_color_argb {
+        let (has_color, argb) = match next.placeholder {
             Some(c) => (JNI_TRUE, c as jint),
             None => (JNI_FALSE, 0),
         };
@@ -437,6 +394,37 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn family_and_shadow_inherit_independently_from_synthesis() {
+        use bake_core::{doc::Doc, tags::Tag};
+        use bake_host::MockHostConfig;
+        use std::sync::Arc;
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        unsafe {
+            let parent = doc.create_node(Tag::View);
+            let child = doc.create_node(Tag::Text);
+            doc.insert_node(doc.root, parent, std::ptr::null_mut());
+            doc.insert_node(parent, child, std::ptr::null_mut());
+            let mut outer = bake_css::ComputedStyle::default();
+            outer.font_family = vec!["Outer".into()].into();
+            let mut inner = bake_css::ComputedStyle::default();
+            inner.font_family = Arc::default();
+            inner.font_synthesis_weight = false;
+            inner.font_synthesis_style = true;
+            inner.fx.write().text_shadow.push(CssShadow {
+                x: 2., y: 3., blur: 4., spread: 0., inset: false,
+                color: bake_css::Rgba { r: 0., g: 0., b: 0., a: 1. },
+            });
+            (*parent).css_computed = Some(Arc::new(outer));
+            (*child).css_computed = Some(Arc::new(inner));
+            let actual = text_extras(child, false);
+            assert_eq!(actual.family, "Outer");
+            assert_eq!(actual.synthesis, 2);
+            assert_eq!(actual.shadows, "2.000,3.000,4.000,4278190080");
+            assert!(text_extras(child, true) == TextExtras::default());
+        }
+    }
 
     #[test]
     fn canonical_underline_offset_bits_distinguishes_auto_and_normalizes_zero() {

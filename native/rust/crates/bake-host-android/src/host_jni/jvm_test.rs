@@ -18,7 +18,8 @@ use std::{
 const DIRECT_RECEIVER: &str = r#"
     final java.util.ArrayList<String> table = new java.util.ArrayList<>();
     java.lang.ref.WeakReference<java.nio.ByteBuffer> previous = new java.lang.ref.WeakReference<>(null);
-    int replacements, deltas;
+    int replacements, deltas, frames;
+    void requestFrame() { frames++; }
     final com.sun.management.ThreadMXBean allocations =
         (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
 
@@ -221,7 +222,7 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
                 br#"
                 const expected = __bn.key(__bn.takeHydrationTree().children[0].h);
                 globalThis.__bnDispatch = (key, type) => {
-                    if (type === 'pointerover') return key === 0 ? 1 : 0;
+                    if (type === 'pointerover' || type === 'closerequest') return key === 0 ? 1 : 0;
                     return key === expected && type === 'press' ? 3 : 0;
                 };
             "#,
@@ -231,6 +232,8 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
             inst.runtime = Some(rt);
             for (target, kind, expected) in [
                 (0, "pointerover", 1),
+                (0, "closerequest", 1),
+                (id ^ (1 << 32), "closerequest", 0),
                 (0, "press", 0),
                 (id ^ (1 << 32), "pointerover", 0),
             ] {
@@ -263,6 +266,33 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
                     flags
                 );
             }
+        }
+        #[cfg(feature = "hermes")]
+        {
+            use bake_core::motion::{ActiveTransition, Easing, MotionProp};
+            let ptr = &mut *inst as *mut AndroidDirectInstance;
+            let js = super::jsi_bridge::build_jsi_env(ptr, null_mut(), c"android".as_ptr());
+            let commit = js.on_commit.unwrap();
+            commit(js.ctx, Default::default());
+            assert_eq!(env.get_field(&host, "frames", "I").unwrap().i().unwrap(), 0);
+            inst.doc.start_transition(ActiveTransition {
+                node: child,
+                prop: MotionProp::Opacity,
+                prop_name: "opacity".into(),
+                start_ms: 0.,
+                duration_ms: 100.,
+                delay_ms: 0.,
+                easing: Easing::Linear,
+                from: 0.25,
+                to: 1.,
+                from_color: 0,
+                to_color: 0,
+                is_animation: false,
+                animation_name: String::new(),
+            });
+            commit(js.ctx, Default::default());
+            assert_eq!(env.get_field(&host, "frames", "I").unwrap().i().unwrap(), 1);
+            assert_eq!(inst.doc.tick_motion(100.)[0].name, "opacity");
         }
         inst.reset_document(&mut env).unwrap();
         assert!(

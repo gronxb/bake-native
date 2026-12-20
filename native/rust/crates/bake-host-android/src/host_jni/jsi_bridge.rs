@@ -3,6 +3,7 @@
 use std::ffi::{CStr, c_char, c_int, c_void};
 
 use bake_core::doc::CommitStats;
+use bake_host::NativeHostConfig;
 use bake_jsi::{BakeJsiValueRaw, JsiEnvC, JsiValue};
 use jni::objects::{JByteArray, JObject, JObjectArray, JValue};
 use jni::signature::{Primitive, ReturnType};
@@ -245,6 +246,11 @@ unsafe extern "C" fn jsi_on_commit(ctx: *mut c_void, stats: CommitStats) {
     {
         let inst = &mut *(ctx as *mut AndroidDirectInstance);
         inst.last_commit = stats;
+        // A timer can start a transition without changing its first sample.
+        // No packed writes means Kotlin won't receive an onCommit wakeup.
+        if stats.host_calls == 0 && !inst.doc.motion.is_empty() {
+            inst.doc.host.request_frame();
+        }
     }
     let inst = &*(ctx as *const AndroidDirectInstance);
     crate::css_extras::sync_android_css_extras(inst);

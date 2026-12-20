@@ -268,8 +268,9 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
     if (wantsWheelHandler(mask)) wheelViews[view] = true else wheelViews.remove(view)
     val blocksScroll = blocksScrollHandler(mask)
     val consumesTouch = touchListenerConsumesEvent(mask)
-    if (!consumesTouch) pointerTapTrackers.remove(view)
-    if (wantsTouchListener(mask)) {
+    val trackPress = hasPress && view is BakeView
+    if (!consumesTouch && !trackPress) pointerTapTrackers.remove(view)
+    if (trackPress || wantsTouchListener(mask)) {
         view.setOnTouchListener { v, ev ->
             if (blocksScroll) {
                 when (ev.actionMasked) {
@@ -279,18 +280,24 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                 }
             }
-            val shouldClickAncestor = if (consumesTouch) trackPointerOnlyTap(v, ev) else false
+            val tap = (trackPress || consumesTouch) && trackTap(v, ev)
             if (wantsPointer) {
                 dispatchPointerTouchEvent(v, ev, nodePtr)
             }
-            if (shouldClickAncestor && v.isAttachedToWindow && v.visibility == View.VISIBLE && !v.isClickable) {
+            if (consumesTouch && tap && v.isAttachedToWindow && v.visibility == View.VISIBLE && !v.isClickable) {
                 val ancestor = findPressableAncestor(v)
                 if (ancestor != null && isLiftInsideViewOrAncestor(v, ancestor, ev.x, ev.y)) {
                     ancestor.performClick()
                 }
             }
-            // If clickable (HANDLER_PRESS), let View.onTouchEvent also run so click fires
-            // while still keeping the gesture active for move/up/cancel.
+            // With no scrolling ancestor to intercept, Android clicks even a
+            // screen-length drag inside a large Pressable (e.g. a modal scrim).
+            if (trackPress && ev.actionMasked == MotionEvent.ACTION_UP && !tap) {
+                val cancel = MotionEvent.obtainNoHistory(ev)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                try { v.onTouchEvent(cancel) } finally { cancel.recycle() }
+                return@setOnTouchListener true
+            }
             consumesTouch
         }
     } else {
@@ -330,7 +337,7 @@ internal fun BakeViewHost.findPressableAncestor(view: View): View? {
     return null
 }
 
-private fun BakeViewHost.trackPointerOnlyTap(v: View, ev: MotionEvent): Boolean {
+private fun BakeViewHost.trackTap(v: View, ev: MotionEvent): Boolean {
     val tracker = pointerTapTrackers.getOrPut(v) { PointerTapTracker(touchSlopPx) }
     return when (ev.actionMasked) {
         MotionEvent.ACTION_DOWN -> {

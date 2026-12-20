@@ -7,6 +7,31 @@ import org.junit.Test
 
 class BakeRootImeLogicTest {
     @Test
+    fun replacementAnimationAndLateInsetsProduceOnePairPerResize() {
+        val gate = ImeInsetsGate()
+        val first = Any()
+        val replacement = Any()
+        gate.prepare(first)
+        assertTrue(gate.start(first, 600))
+        assertTrue(gate.acceptsProgress(first))
+        gate.prepare(replacement)
+        assertFalse(gate.acceptsProgress(first))
+        assertFalse(gate.end(first, 300))
+        assertFalse(gate.start(replacement, 600))
+        assertTrue(gate.acceptsProgress(replacement))
+        assertTrue(gate.end(replacement, 600))
+        assertFalse(gate.reportsChange(0, 600))
+        gate.prepare(first)
+        assertFalse(gate.start(first, 600))
+        assertFalse(gate.acceptsProgress(first))
+        assertFalse(gate.end(first, 600))
+        gate.prepare(replacement)
+        assertTrue(gate.start(replacement, 720))
+        assertTrue(gate.end(replacement, 720))
+        assertTrue(gate.reportsChange(720, 0))
+    }
+
+    @Test
     fun imeInsetsGateSuppressesChangesWhileAnimating() {
         val gate = ImeInsetsGate()
         assertFalse(gate.isAnimating)

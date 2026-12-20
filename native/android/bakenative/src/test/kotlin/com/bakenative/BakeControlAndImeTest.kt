@@ -39,6 +39,46 @@ class BakeControlAndImeTest {
     )
 
     @Test
+    fun nativeFocusEchoDoesNotQueueAnotherKeyboardShow() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val field = BakeTextInput(activity)
+        activity.setContentView(field)
+        val main = shadowOf(Looper.getMainLooper())
+        val ime = shadowOf(context.getSystemService(InputMethodManager::class.java))
+        assertTrue(field.requestFocus())
+        main.idle()
+        assertFalse(ime.isSoftInputVisible)
+        host().setFocus(field, true)
+        main.idle()
+        assertFalse(ime.isSoftInputVisible)
+    }
+
+    @Test
+    fun removingFocusedFieldOrHidingItsAncestorClosesIme() {
+        for (ancestor in listOf(false, true)) {
+            val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+            val page = FrameLayout(activity).apply { isFocusableInTouchMode = true }
+            val group = BakeView(activity)
+            val edit = BakeTextInput(activity)
+            activity.setContentView(page)
+            page.addView(group)
+            group.addView(edit)
+            val host = host()
+            val ime = shadowOf(context.getSystemService(InputMethodManager::class.java))
+            val main = shadowOf(Looper.getMainLooper())
+            host.setFocus(edit, true)
+            main.idle()
+            assertTrue(ime.isSoftInputVisible)
+            host.batchRegistry.commit {
+                if (ancestor) host.removeChild(page, group) else host.removeChild(group, edit)
+            }
+            main.idle()
+            assertFalse(edit.isFocused)
+            assertFalse(ime.isSoftInputVisible)
+        }
+    }
+
+    @Test
     fun keyboardFrameOverridesAnInFlightFieldScroll() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val scroll = BakeScroll(activity)

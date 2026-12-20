@@ -115,6 +115,27 @@ class BakePrefetchStateTest {
         assertFalse(matches(refreshed))
     }
 
+    @Test
+    fun transportUsesCanonicalOriginAndPreservesRawPathAndQuery() {
+        fun url(raw: String) = parsePrefetchUrl(raw, false)?.canonical
+        assertEquals("https://example.com/a%2Fb?q[x]=1#part", url("HTTPS://EXAMPLE.COM:443/a%2Fb?q[x]=1#part"))
+        assertEquals("http://[::1]/?q", url("http://[::1]:80?q"))
+        assertEquals("http://10.0.2.2:3000/", url("http://10.0.2.2:3000"))
+        for (bad in listOf("http://example.com", "https://x:0", "https://x:65536", "https://x:a",
+            "https://a@b", "https://x/a b", "https:///x", "http://localhost.evil")) assertNull(url(bad))
+    }
+
+    @Test
+    fun refreshRejectsUnsafeScalarsAndTemplatesBeforePersistence() {
+        val spec = TokenRefreshSpec("POST", "https://example.com", emptyMap(), null, "always", "skip",
+            listOf(TokenRefreshMapping("x", "token", "{{value}}", "key")))
+        for (value in listOf("a\rb", "a\nb", "a\u0000b", "", JSONObject.NULL, JSONObject())) {
+            assertNull(spec.mapResponse(JSONObject().put("token", value)))
+        }
+        val invalid = spec.copy(responseMap = listOf(spec.responseMap.single().copy(template = "bad\n{{value}}")))
+        assertNull(invalid.mapResponse(JSONObject().put("token", "value")))
+    }
+
     private class Fixture(
         val body: ByteArray = "ok".toByteArray(),
         val pauseAfterFirstChunk: Boolean = false,

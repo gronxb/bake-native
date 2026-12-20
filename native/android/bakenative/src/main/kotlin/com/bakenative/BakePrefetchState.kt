@@ -27,8 +27,9 @@ internal class BakePrefetchState(private val ttlNanos: Long) {
         private set
     var streamId: Int? = null
         private set
-    var binary = true
+    var decoder: PrefetchTextDecoder? = null
         private set
+    val binary get() = decoder == null
 
     fun receive(response: PrefetchHead): Boolean {
         if (discarded || completedAt != null) return false
@@ -66,12 +67,8 @@ internal class BakePrefetchState(private val ttlNanos: Long) {
         val replay = PrefetchReplay(head, chunks, completed != null)
         chunks = ArrayList()
         bufferedBytes = 0
-        if (completed == null) {
-            streamId = id
-            this.binary = binary
-        } else {
-            discard()
-        }
+        if (!binary) decoder = PrefetchTextDecoder()
+        if (completed == null) streamId = id else discard()
         return replay
     }
 

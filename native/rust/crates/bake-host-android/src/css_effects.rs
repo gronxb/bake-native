@@ -53,8 +53,9 @@ pub(crate) unsafe fn prepare_node_box_effects(
 ) -> Option<BoxEffectSpec> {
     let n = &*node;
     let vk = n.effective_view_kind();
-    let eligible_view = is_effects_eligible_view(vk);
-    let hidden = n.computed.inherited.visibility == 1;
+    if !is_effects_eligible_view(vk) || n.computed.inherited.visibility == 1 {
+        return None;
+    }
     let css = n.css_computed.as_deref();
 
     let has_author_outline = css.is_some_and(|cs| {
@@ -75,11 +76,6 @@ pub(crate) unsafe fn prepare_node_box_effects(
         n.computed.border_width_bottom,
         n.computed.border_width_left,
     ];
-    let has_unequal_border_bgclip =
-        has_border_bg_clip(n.computed.background_clip, border_widths_raw);
-    if !eligible_view || hidden {
-        return None;
-    }
     // Strip unsupported effects before both raster selection and outset calculation.
     let mut cs_fx = css.map(|cs| cs.fx.clone()).unwrap_or_default();
     if !cs_fx.filter.is_empty() || !cs_fx.backdrop_filter.is_empty() {
@@ -88,7 +84,7 @@ pub(crate) unsafe fn prepare_node_box_effects(
         fx.backdrop_filter.clear();
     }
     let needs_raster = ua_focus_ring
-        || has_unequal_border_bgclip
+        || has_border_bg_clip(n.computed.background_clip, border_widths_raw)
         || css.is_some_and(|cs| {
             needs_effects_or_complex_gradient(&cs.bg, &cs_fx, n.computed.border_is_ring)
         });
@@ -96,18 +92,17 @@ pub(crate) unsafe fn prepare_node_box_effects(
         return None;
     }
 
-    let frame = n
-        .applied
-        .snapped_frame
-        .or(n.applied.frame)
-        .unwrap_or_default();
+    let frame = n.applied.snapped_frame.or(n.applied.frame)?;
     if !(frame.w.is_finite() && frame.h.is_finite() && frame.w > 0.0 && frame.h > 0.0) {
         return None;
     }
 
-    let cs_bg = css.map(|cs| cs.bg.clone()).unwrap_or_default();
-    let real_border = !n.computed.border_is_ring;
-    let spec = BoxEffectSpec {
+    let (border_widths, border_color) = if n.computed.border_is_ring {
+        ([0.; 4], 0)
+    } else {
+        (border_widths_raw, n.computed.active_border_color())
+    };
+    Some(BoxEffectSpec {
         w: frame.w,
         h: frame.h,
         radii: [
@@ -116,42 +111,27 @@ pub(crate) unsafe fn prepare_node_box_effects(
             n.computed.border_radius_br,
             n.computed.border_radius_bl,
         ],
-        border_widths: if real_border {
-            border_widths_raw
-        } else {
-            [0.0; 4]
-        },
-        border_color: if real_border {
-            n.computed.active_border_color()
-        } else {
-            0
-        },
+        border_widths,
+        border_color,
         bg_argb: n.computed.background_color,
         text_color_argb: n.computed.inherited.color,
         background_clip: n.computed.background_clip,
-        css_background: cs_bg,
+        css_background: css.map(|cs| cs.bg.clone()).unwrap_or_default(),
         css_effects: cs_fx,
         children: Vec::new(),
         clip_children: false,
         ua_focus_ring,
-    };
-    Some(spec)
+    })
 }
 
 pub(crate) fn rasterize_prepared_effects(
     spec: &BoxEffectSpec,
     dpr: f32,
 ) -> Option<RasterizedAndroidEffects> {
-    let outsets = effects_outsets_for_spec(spec, dpr);
-    let bitmap = raster_box_effects_premul_rgba(spec, dpr)?;
+    let [top, right, bottom, left] = effects_outsets_for_spec(spec, dpr);
     Some(RasterizedAndroidEffects {
-        outsets_px: [
-            (outsets[3] * dpr).round(),
-            (outsets[0] * dpr).round(),
-            (outsets[1] * dpr).round(),
-            (outsets[2] * dpr).round(),
-        ],
-        bitmap,
+        outsets_px: [left, top, right, bottom].map(|v| (v * dpr).round()),
+        bitmap: raster_box_effects_premul_rgba(spec, dpr)?,
     })
 }
 

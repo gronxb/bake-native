@@ -262,6 +262,8 @@ private fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backdr
                 }
             }
             window?.let { win ->
+                // Keep the layout viewport fixed. Pan only for an obscured editor.
+                win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 win.setLayout(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -370,12 +372,17 @@ private fun BakeNativeRootView.restoreHoistedSheetView(): View? {
     return sheetView
 }
 
-private fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
+internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
     (sheetView as? BakeModalView)?.lightDismissEnabled = false
     val act = hostActivity()
     if (act == null || act.isFinishing || act.isDestroyed) {
         return
     }
+    // WindowManager moves a floating bottom window above the IME even
+    // with ADJUST_NOTHING. Give page-sized sheets a stable layout viewport.
+    val fillsPage = height > 0 && sheetView is BakeView && sheetView.frameHeightPx() >= height
+    val previous = sheetState.dialog?.window
+    if (previous != null && previous.isFloating == fillsPage) dismissSheetDialog(notifyJs = false)
     var dlg = sheetState.dialog
     var container = sheetState.container
     if (dlg == null || !dlg.isShowing || container == null) {
@@ -410,10 +417,17 @@ private fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
         }.apply {
             clipChildren = false
             clipToPadding = false
+            if (fillsPage) setOnApplyWindowInsetsListener { _, insets ->
+                applyImeWindowInsets(insets)
+                insets
+            }
         }
-        val newDialog = Dialog(act).apply {
+        val theme = if (fillsPage) android.R.style.Theme_Translucent_NoTitleBar else 0
+        val newDialog = Dialog(act, theme).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
-            setContentView(newContainer)
+            setContentView(newContainer, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM,
+            ))
             setCancelable(true)
             setCanceledOnTouchOutside(true)
             setOnDismissListener {
@@ -429,10 +443,11 @@ private fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
             }
             window?.let { win ->
                 win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                if (fillsPage) win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 win.setGravity(Gravity.BOTTOM)
                 win.setLayout(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    if (fillsPage) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
                 )
                 win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             }
@@ -456,13 +471,7 @@ private fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
         sheetView.translationY = 0f
         container.addView(sheetView)
     }
-    if (!dlg.isShowing) {
-        dlg.show()
-        dlg.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-        )
-    }
+    if (!dlg.isShowing) dlg.show()
     container.requestLayout()
 }
 

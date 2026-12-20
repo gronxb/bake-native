@@ -40,74 +40,53 @@ internal class BakeTextMeasurer(
      * `LayoutUnit` 1/64 device-px precision), avoiding `Layout.getDesiredWidth`'s whole-dp
      * `Math.ceil` inflation that accumulates across inline runs and shifts right-aligned/RTL text.
      */
-    private fun measureExactDesiredDp(text: String, fontSizeDp: Float, face: Typeface): Float {
-        paint.textSize = fontSizeDp * density
-        paint.typeface = face
-        var widestPx = 0f
-        var start = 0
-        val len = text.length
-        while (start <= len) {
-            var nl = start
-            while (nl < len && text[nl] != '\n' && text[nl] != '\r') nl++
-            if (nl > start) {
-                val adv = paint.getRunAdvance(text, start, nl, start, nl, false, nl)
-                val wPx = if (adv > 0f) adv else paint.measureText(text, start, nl)
-                if (wPx > widestPx) widestPx = wPx
-            }
-            start = if (nl < len && text[nl] == '\r' && nl + 1 < len && text[nl + 1] == '\n') nl + 2 else nl + 1
-        }
-        paint.textSize = fontSizeDp
-        return if (widestPx > 0f) {
-            BakeTextLayoutMath.ceilDeviceLayoutUnitDp(widestPx, density)
-        } else {
-            Layout.getDesiredWidth(text, paint)
-        }
-    }
-
-    private fun measureMixedDesiredDp(
+    private fun measureDesiredDp(
         text: String,
-        runs: List<BakeFontRun>,
-        primaryFace: Typeface,
         fontSizeDp: Float,
+        face: Typeface,
+        runs: List<BakeFontRun>?,
     ): Float {
         paint.textSize = fontSizeDp * density
+        paint.typeface = face
+        fun advance(start: Int, end: Int): Float {
+            val width = paint.getRunAdvance(text, start, end, start, end, false, end)
+            return if (width > 0f) width else paint.measureText(text, start, end)
+        }
         var widestPx = 0f
         var start = 0
-        val len = text.length
-        while (start <= len) {
-            var nl = start
-            while (nl < len && text[nl] != '\n' && text[nl] != '\r') nl++
-            if (nl > start) {
-                var linePx = 0f
-                for (r in runs) {
-                    val rs = max(start, r.start)
-                    val re = min(nl, r.end)
-                    if (re <= rs) continue
-                    paint.typeface = r.typeface
-                    val adv = paint.getRunAdvance(text, rs, re, rs, re, false, re)
-                    linePx += if (adv > 0f) adv else paint.measureText(text, rs, re)
+        while (start < text.length) {
+            var end = start
+            while (end < text.length && text[end] != '\n' && text[end] != '\r') end++
+            if (end > start) {
+                var width = 0f
+                if (runs == null) {
+                    width = advance(start, end)
+                } else for (run in runs) {
+                    val from = max(start, run.start)
+                    val to = min(end, run.end)
+                    if (to <= from) continue
+                    paint.typeface = run.typeface
+                    width += advance(from, to)
                 }
-                if (linePx > widestPx) widestPx = linePx
+                widestPx = max(widestPx, width)
             }
-            start = if (nl < len && text[nl] == '\r' && nl + 1 < len && text[nl + 1] == '\n') nl + 2 else nl + 1
+            start = end + 1
+            if (start < text.length && text[end] == '\r' && text[start] == '\n') start++
         }
-        paint.typeface = primaryFace
+        paint.typeface = face
         paint.textSize = fontSizeDp
-        return if (widestPx > 0f) {
-            BakeTextLayoutMath.ceilDeviceLayoutUnitDp(widestPx, density)
-        } else {
-            val spanned = BakeFontRegistry.toSpannable(text, runs)
-            Layout.getDesiredWidth(spanned, paint)
-        }
+        if (widestPx > 0f) return BakeTextLayoutMath.ceilDeviceLayoutUnitDp(widestPx, density)
+        return Layout.getDesiredWidth(if (runs == null) text else BakeFontRegistry.toSpannable(text, runs), paint)
     }
 
-    private fun measureFace(
+    internal fun measureFace(
         text: String,
         fontSizeDp: Float,
         face: Typeface,
         maxLines: Int,
         maxWidthDp: Float,
         fontVariantNumeric: Int = 0,
+        runs: List<BakeFontRun>? = null,
     ): Long {
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
         try {
@@ -115,7 +94,7 @@ internal class BakeTextMeasurer(
             if (text.isEmpty()) {
                 return BakeTextLayoutMath.packFloats(0f, naturalLineHDp)
             }
-            val desiredDp = measureExactDesiredDp(text, fontSizeDp, face)
+            val desiredDp = measureDesiredDp(text, fontSizeDp, face, runs)
             val hasMaxW = maxWidthDp >= 0f && maxWidthDp.isFinite()
 
             if (maxLines == 1 || !hasMaxW || desiredDp <= maxWidthDp + 0.05f) {
@@ -127,7 +106,7 @@ internal class BakeTextMeasurer(
             val scale = 8f
             paint.textSize = fontSizeDp * scale
             val layoutWidth = max(1, (maxWidthDp * scale).roundToInt())
-            val layoutText = withExplicitHyphenBreaks(text)
+            val layoutText = if (runs == null) withExplicitHyphenBreaks(text) else BakeFontRegistry.toSpannable(text, runs)
             val builder = StaticLayout.Builder.obtain(layoutText, 0, layoutText.length, paint, layoutWidth)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setIncludePad(false)
@@ -136,17 +115,7 @@ internal class BakeTextMeasurer(
                 builder.setEllipsize(TextUtils.TruncateAt.END)
             }
             val sl = builder.build()
-            val wDp = if (sl.lineCount > 1 && hasMaxW) {
-                maxWidthDp
-            } else {
-                var widest = 0f
-                for (i in 0 until sl.lineCount) {
-                    val lw = sl.getLineWidth(i)
-                    if (lw > widest) widest = lw
-                }
-                val wDpRaw = widest / scale
-                if (hasMaxW) min(wDpRaw, maxWidthDp) else wDpRaw
-            }
+            val wDp = if (sl.lineCount > 1) maxWidthDp else min(sl.getLineWidth(0) / scale, maxWidthDp)
             val hDp = sl.lineCount.coerceAtLeast(1) * naturalLineHDp
             return BakeTextLayoutMath.packFloats(wDp, hDp)
         } finally {
@@ -175,21 +144,13 @@ internal class BakeTextMeasurer(
         fontVariantNumeric: Int = 0,
     ): Long {
         val families = parseCssFamilyList(fontFamilyCsv)
-        val resolved = if (families.isNotEmpty()) {
-            BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, text)
-        } else {
-            null
-        }
-        if (resolved == null && fontVariantNumeric == 0) {
-            return 0L
-        }
-        val runs = resolved?.runs
-        if (runs == null || runs.size <= 1) {
-            val face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
-            return measureFace(text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric)
-        }
-        return measureMixedRuns(
-            text, runs, resolved.primaryTypeface, fontSizeDp, maxLines, maxWidthDp, fontVariantNumeric,
+        // A named stack ending in the default face still needs a measured width.
+        // Canvas has no mutable host fallback when the styled query declines.
+        if (families.isEmpty() && fontVariantNumeric == 0) return 0L
+        val resolved = BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, text)
+        val face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
+        return measureFace(
+            text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs?.takeIf { it.size > 1 },
         )
     }
 
@@ -203,56 +164,6 @@ internal class BakeTextMeasurer(
         val families = parseCssFamilyList(fontFamilyCsv)
         val resolved = BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, "") ?: return null
         return lineMetrics(resolved.primaryTypeface, fontSizeDp)
-    }
-
-    private fun measureMixedRuns(
-        text: String,
-        runs: List<BakeFontRun>,
-        primaryFace: Typeface,
-        fontSizeDp: Float,
-        maxLines: Int,
-        maxWidthDp: Float,
-        fontVariantNumeric: Int = 0,
-    ): Long {
-        paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
-        try {
-            val naturalLineHDp = lineMetrics(primaryFace, fontSizeDp)[2]
-            if (text.isEmpty()) return BakeTextLayoutMath.packFloats(0f, naturalLineHDp)
-            val desiredDp = measureMixedDesiredDp(text, runs, primaryFace, fontSizeDp)
-            val hasMaxW = maxWidthDp >= 0f && maxWidthDp.isFinite()
-            if (maxLines == 1 || !hasMaxW || desiredDp <= maxWidthDp + 0.05f) {
-                val wDp = if (hasMaxW) min(desiredDp, maxWidthDp) else desiredDp
-                val lineCount = if (maxLines == 1) 1 else BakeTextLayoutMath.countHardBreakLines(text, maxLines)
-                return BakeTextLayoutMath.packFloats(wDp, lineCount * naturalLineHDp)
-            }
-            val spanned = BakeFontRegistry.toSpannable(text, runs)
-            val scale = 8f
-            paint.textSize = fontSizeDp * scale
-            val layoutWidth = max(1, (maxWidthDp * scale).roundToInt())
-            val builder = StaticLayout.Builder.obtain(spanned, 0, spanned.length, paint, layoutWidth)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setIncludePad(false)
-            if (maxLines > 0) {
-                builder.setMaxLines(maxLines)
-                builder.setEllipsize(TextUtils.TruncateAt.END)
-            }
-            val sl = builder.build()
-            val wDp = if (sl.lineCount > 1 && hasMaxW) {
-                maxWidthDp
-            } else {
-                var widest = 0f
-                for (i in 0 until sl.lineCount) {
-                    val lw = sl.getLineWidth(i)
-                    if (lw > widest) widest = lw
-                }
-                val wDpRaw = widest / scale
-                if (hasMaxW) min(wDpRaw, maxWidthDp) else wDpRaw
-            }
-            val hDp = sl.lineCount.coerceAtLeast(1) * naturalLineHDp
-            return BakeTextLayoutMath.packFloats(wDp, hDp)
-        } finally {
-            paint.fontFeatureSettings = null
-        }
     }
 
     private fun lineMetrics(face: Typeface, fontSizeDp: Float): FloatArray {
