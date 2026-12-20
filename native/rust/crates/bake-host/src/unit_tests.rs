@@ -337,6 +337,14 @@ fn scoped_mock_tables_expire_on_unwind() {
 #[test]
 fn e1_paint_abi() {
     use crate::paint::*;
+    for (count, content_bytes, expected) in [
+        (0, 0, Some(0)), (0, 1, None), (1, 6, None),
+        (1, 0x7fff_ffbc, Some(0x1fff_ffff)), (1, 0x7fff_ffc0, None),
+        (1 << 26, 0, None), (1, u32::MAX - 3, None),
+    ] {
+        let span = PaintSpan { count, content_bytes, flat: false };
+        assert_eq!(span.words(), expected, "{span:?}");
+    }
     let span = PaintSpan { count: 3, content_bytes: 16, flat: false };
     let mut words = [0u32; 52];
     for (i, x) in words.iter_mut().enumerate() { *x = 0x8100_0000 + i as u32; }
@@ -359,6 +367,10 @@ fn e1_paint_abi() {
         assert!(!check(&encoded));
     }
     assert_eq!(items[2].stops(content), Some(&original[48..]));
+    for (offset, count, expected) in [(4, 1, &original[49..51]), (16, 0, &original[52..])] {
+        items[2].payload[4..6].copy_from_slice(&[offset, count]);
+        assert_eq!(items[2].stops(content), Some(expected));
+    }
     for (offset, count) in [(1,1), (4,2), (u32::MAX-3,1), (0,u32::MAX)] {
         items[2].payload[4..6].copy_from_slice(&[offset,count]);
         assert!(items[2].stops(content).is_none());

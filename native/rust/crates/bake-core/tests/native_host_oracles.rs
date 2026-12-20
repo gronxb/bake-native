@@ -20,6 +20,12 @@ use bake_core::{
 use bake_host::{HostCall, HostNodeKind, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
 
+macro_rules! saw {
+    ($host:expr, $p:pat $(if $guard:expr)?) => {
+        assert!($host.calls.iter().any(|call| matches!(call, $p $(if $guard)?)), "{}", stringify!($p))
+    };
+}
+
 unsafe fn append<H: NativeHostConfig>(doc: &mut Doc<H>, parent: *mut Node, tag: Tag) -> *mut Node {
     let n = doc.create_baked_node(tag);
     doc.insert_node(parent, n, null_mut());
@@ -55,15 +61,9 @@ unsafe fn edits<H: NativeHostConfig>(doc: &mut Doc<H>, stage: usize) {
         doc.set_style(image, StyleKey::Width, 120., UNIT_POINT);
         doc.set_image_source(image, "local.png");
         let list = append(doc, panel, Tag::List);
-        doc.set_list_config(
-            list,
-            &bake_host::ListConfig {
-                item_count: 100,
-                item_height: 32.,
-                horizontal: 0,
-                flags: 1,
-            },
-        );
+        doc.set_list_config(list, &bake_host::ListConfig {
+            item_count: 100, item_height: 32., horizontal: 0, flags: 1,
+        });
         let input = append(doc, panel, Tag::TextInput);
         doc.set_attr(input, "value", Some("Hello"));
         let toggle = append(doc, panel, Tag::Switch);
@@ -137,48 +137,22 @@ fn identical_commits_and_tree_mutations() {
         ] {
             assert!(a.host.views.values().any(|s| s.kind == kind), "{kind:?}");
         }
-        macro_rules! saw {
-            ($p:pat $(if $guard:expr)?) => {
-                assert!(
-                    a.host.calls.iter().any(|call| matches!(call, $p $(if $guard)?)),
-                    "{}",
-                    stringify!($p)
-                )
-            };
-        }
-        saw!(HostCall::SetSticky {
-            sticky: Some(_),
-            ..
+        saw!(a.host, HostCall::SetSticky { sticky: Some(_), .. });
+        saw!(a.host, HostCall::SetListConfig {
+            cfg: bake_host::ListConfig { item_count: 100, item_height: 32., horizontal: 0, flags: 1 }, ..
         });
-        saw!(HostCall::SetListConfig {
-            cfg: bake_host::ListConfig {
-                item_count: 100,
-                item_height: 32.,
-                horizontal: 0,
-                flags: 1
-            },
-            ..
-        });
-        saw!(HostCall::ListScrollTo { offset: 64., .. });
-        saw!(HostCall::SetScrollTo {
-            x: 0.,
-            y: 20.,
-            animated: true,
-            ..
-        });
-        saw!(HostCall::SetHandlers {
-            mask: HANDLER_PRESS,
-            ..
-        });
-        saw!(HostCall::SetA11y { a11y, .. } if a11y.label == "Actions");
-        saw!(HostCall::SetFocus { focused: true, .. });
-        saw!(HostCall::SetImage { image, .. } if image.src == "local.png");
-        saw!(HostCall::SetControl { patch, .. } if patch.value == "Hello");
-        saw!(HostCall::SetControl { patch, .. } if patch.checked == 1);
-        saw!(HostCall::SetControl { patch, .. } if patch.numeric_value == 42.);
-        saw!(HostCall::SetCustom { payload,.. } if payload.custom_type_id == 500 && payload.utf8 == "chart" && payload.floats == [1.,3.]);
-        saw!(HostCall::RemoveChild { .. });
-        saw!(HostCall::ReleaseView { .. });
+        saw!(a.host, HostCall::ListScrollTo { offset: 64., .. });
+        saw!(a.host, HostCall::SetScrollTo { x: 0., y: 20., animated: true, .. });
+        saw!(a.host, HostCall::SetHandlers { mask: HANDLER_PRESS, .. });
+        saw!(a.host, HostCall::SetA11y { a11y, .. } if a11y.label == "Actions");
+        saw!(a.host, HostCall::SetFocus { focused: true, .. });
+        saw!(a.host, HostCall::SetImage { image, .. } if image.src == "local.png");
+        saw!(a.host, HostCall::SetControl { patch, .. } if patch.value == "Hello");
+        saw!(a.host, HostCall::SetControl { patch, .. } if patch.checked == 1);
+        saw!(a.host, HostCall::SetControl { patch, .. } if patch.numeric_value == 42.);
+        saw!(a.host, HostCall::SetCustom { payload,.. } if payload.custom_type_id == 500 && payload.utf8 == "chart" && payload.floats == [1.,3.]);
+        saw!(a.host, HostCall::RemoveChild { .. });
+        saw!(a.host, HostCall::ReleaseView { .. });
         let root = a.root;
         a.clear_children(root);
         recorded.with_c_vtable(|v| {
@@ -209,13 +183,8 @@ fn direct_gpu_and_fixed_text_never_relayout() {
         assert!(before > 0);
         doc.host.calls.clear();
         for opacity in [0.25, 1., 0.] {
-            assert!(doc.set_transform_direct(
-                n,
-                Transform2D {
-                    tx: opacity + 1.,
-                    ..Default::default()
-                }
-            ));
+            let t = Transform2D { tx: opacity + 1., ..Default::default() };
+            assert!(doc.set_transform_direct(n, t));
             doc.set_opacity_direct(n, opacity);
             assert!(
                 matches!(&doc.host.calls[..], [HostCall::SetTransformDirect{transform,..}, HostCall::SetOpacityDirect{opacity: o,..}] if *o == opacity && transform.tx == opacity + 1.)
@@ -237,12 +206,7 @@ fn direct_gpu_and_fixed_text_never_relayout() {
             doc.set_text(n, text);
             assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
             assert_eq!(doc.layout_runs, before);
-            assert!(
-                doc.host
-                    .calls
-                    .iter()
-                    .any(|c| matches!(c, HostCall::SetText{runs,..} if runs.runs[0].text == text))
-            );
+            saw!(doc.host, HostCall::SetText { runs, .. } if runs.runs[0].text == text);
             doc.host.calls.clear();
         }
     }
@@ -342,31 +306,13 @@ fn snapshot_preserves_calls_and_views() {
         let loaded = (&(*a.root).children)[0];
         let panel_view = a.host.views[&MockHostConfig::ROOT_ID].children[0];
         let expected_id = bake_host::NodeId(u64::from((*loaded).layout_id) as usize);
-        assert_eq!(
-            a.host.views[&panel_view].handlers,
-            Some((expected_id, HANDLER_PRESS))
-        );
-        assert_eq!(
-            a.host
-                .calls
-                .iter()
-                .filter_map(|c| match c {
-                    HostCall::SetHandlers {
-                        view,
-                        node_id,
-                        mask,
-                    } => Some((*view, *node_id, *mask)),
-                    _ => None,
-                })
-                .collect::<Vec<_>>(),
-            [(panel_view, expected_id, HANDLER_PRESS)]
-        );
-        assert!(
-            a.host
-                .calls
-                .iter()
-                .any(|c| matches!(c, HostCall::SetText{runs,..} if runs.runs[0].text == "Loaded"))
-        );
+        assert_eq!(a.host.views[&panel_view].handlers, Some((expected_id, HANDLER_PRESS)));
+        let handlers = a.host.calls.iter().filter_map(|c| match c {
+            HostCall::SetHandlers { view, node_id, mask } => Some((*view, *node_id, *mask)),
+            _ => None,
+        });
+        assert!(handlers.eq([(panel_view, expected_id, HANDLER_PRESS)]));
+        saw!(a.host, HostCall::SetText { runs, .. } if runs.runs[0].text == "Loaded");
     }
 }
 
@@ -381,11 +327,7 @@ fn one_measurement_per_key_and_environment() {
             doc.set_text(n, "same");
         }
         let count = |d: &Doc<MockHostConfig>| {
-            d.host
-                .calls
-                .iter()
-                .filter(|c| matches!(c, HostCall::MeasureText { .. }))
-                .count()
+            d.host.calls.iter().filter(|c| matches!(c, HostCall::MeasureText { .. })).count()
         };
         assert_eq!(doc.text_cache.stats().capacity, 2048);
         for step in 0..4 {
@@ -401,16 +343,10 @@ fn one_measurement_per_key_and_environment() {
             assert!(doc.text_cache.stats().hits > hits);
             assert_eq!(count(&doc), step + 1);
             // Explicit and Taffy measurements must share the same LRU.
-            let (request, result) = doc
-                .host
-                .calls
-                .iter()
-                .rev()
-                .find_map(|c| match c {
-                    HostCall::MeasureText { req, result } => Some((req.clone(), *result)),
-                    _ => None,
-                })
-                .unwrap();
+            let (request, result) = doc.host.calls.iter().rev().find_map(|c| match c {
+                HostCall::MeasureText { req, result } => Some((req.clone(), *result)),
+                _ => None,
+            }).unwrap();
             assert_eq!(request.text, "same");
             let req = bake_host::TextMeasureReq {
                 text_ptr: request.text.as_ptr(),
@@ -453,13 +389,8 @@ fn partial_table_uses_normal_writes_and_uncached_estimates() {
             assert_eq!(doc.measure_text_raw("test", 10., 400, 1, 100.), (24., 13.));
             assert!(doc.text_cache.is_empty());
             assert!((*n).applied.frame.unwrap().h > 0.);
-            assert!(doc.set_transform_direct(
-                n,
-                Transform2D {
-                    tx: 17.,
-                    ..Transform2D::IDENTITY
-                },
-            ));
+            let translation = |tx| Transform2D { tx, ..Transform2D::IDENTITY };
+            assert!(doc.set_transform_direct(n, translation(17.)));
             assert_eq!((*n).applied.transform.unwrap().tx, 17.);
             doc.set_opacity_direct(n, 0.45);
             assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
@@ -469,35 +400,14 @@ fn partial_table_uses_normal_writes_and_uncached_estimates() {
 
             // A host observing hierarchy alone cannot acknowledge a new transform.
             doc.host.set_transform = None;
-            assert!(!doc.set_transform_direct(
-                n,
-                Transform2D {
-                    tx: 19.,
-                    ..Transform2D::IDENTITY
-                },
-            ));
+            assert!(!doc.set_transform_direct(n, translation(19.)));
             doc.commit(320., 480.);
             assert_eq!((*n).applied.transform.unwrap().tx, 17.);
         });
         assert_eq!(recorded.direct_gpu_calls, 0);
-        assert!(
-            recorded
-                .calls
-                .iter()
-                .any(|c| matches!(c, HostCall::SetTransform {transform,..} if transform.tx == 17.))
-        );
-        assert!(
-            recorded
-                .calls
-                .iter()
-                .any(|c| matches!(c, HostCall::SetVisual {visual,..} if visual.opacity == 0.45))
-        );
-        assert!(
-            !recorded
-                .calls
-                .iter()
-                .any(|c| matches!(c, HostCall::MeasureText { .. }))
-        );
+        saw!(recorded, HostCall::SetTransform { transform, .. } if transform.tx == 17.);
+        saw!(recorded, HostCall::SetVisual { visual, .. } if visual.opacity == 0.45);
+        assert!(!recorded.calls.iter().any(|c| matches!(c, HostCall::MeasureText { .. })));
     }
 }
 
@@ -606,24 +516,10 @@ fn font_invalidation_remeasures_warm_text_without_a_viewport_change() {
         assert!(doc.text_cache.is_empty());
         doc.commit(320., 480.);
         assert!(doc.layout_runs > runs);
-        assert_eq!(
-            doc.host
-                .calls
-                .iter()
-                .filter(
-                    |c| matches!(c, HostCall::MeasureText {req, ..} if req.text == "font probe")
-                )
-                .count(),
-            1
-        );
-        assert_eq!(
-            doc.host
-                .calls
-                .iter()
-                .filter(|c| matches!(c, HostCall::SetText { .. }))
-                .count(),
-            2
-        );
+        let calls = doc.host.calls.iter();
+        let measures = calls.clone().filter(|c| matches!(c, HostCall::MeasureText { req, .. } if req.text == "font probe"));
+        assert_eq!(measures.count(), 1);
+        assert_eq!(calls.filter(|c| matches!(c, HostCall::SetText { .. })).count(), 2);
     }
 }
 
@@ -710,49 +606,28 @@ fn c_vtable_uses_document_hooks_for_metrics_paint_and_motion() {
         ended: Vec<Vec<u8>>,
     }
     unsafe extern "C" fn metrics(
-        ctx: *mut c_void,
-        _: f32,
-        _: u16,
-        a: *mut f32,
-        d: *mut f32,
-        h: *mut f32,
+        ctx: *mut c_void, _: f32, _: u16, a: *mut f32, d: *mut f32, h: *mut f32,
     ) -> u8 {
         (*ctx.cast::<Trace>()).fonts += 1;
         (*a, *d, *h) = (12., 4., 18.);
         1
     }
     unsafe extern "C" fn measure(
-        ctx: *mut c_void,
-        _: *const u8,
-        _: usize,
-        _: f32,
-        _: u16,
-        _: u8,
-        _: f32,
-        w: *mut f32,
-        h: *mut f32,
+        ctx: *mut c_void, _: *const u8, _: usize, _: f32, _: u16, _: u8, _: f32,
+        w: *mut f32, h: *mut f32,
     ) {
         (*ctx.cast::<Trace>()).measured += 1;
         (*w, *h) = (71., 18.);
     }
     unsafe extern "C" fn image(
-        ctx: *mut c_void,
-        _: *mut c_void,
-        url: *const u8,
-        len: usize,
-        _: *const AppliedBgImageSpec,
+        ctx: *mut c_void, _: *mut c_void, url: *const u8, len: usize, _: *const AppliedBgImageSpec,
     ) {
         (*ctx.cast::<Trace>())
             .images
             .push(std::slice::from_raw_parts(url, len).to_vec());
     }
     unsafe extern "C" fn end(
-        ctx: *mut c_void,
-        _: *mut Node,
-        _: u8,
-        name: *const u8,
-        len: usize,
-        _: f64,
+        ctx: *mut c_void, _: *mut Node, _: u8, name: *const u8, len: usize, _: f64,
     ) {
         (*ctx.cast::<Trace>())
             .ended
@@ -832,6 +707,91 @@ fn e4_boundary_work() {
                 let id = MockHostConfig::view_from_raw((*n).view);
                 assert_eq!(doc.host.views[&id].visual.unwrap().opacity, value);
             }
+        }
+    }
+}
+
+#[test]
+fn e2_slot_links_and_e4_retained_properties() {
+    use bake_host::{*, paint::*};
+    use std::ffi::c_void;
+
+    // Unlike a legacy insert_child callback, this host lends final link storage.
+    #[derive(Default)]
+    struct Arena {
+        links: Vec<PaintItem>,
+        spans: Vec<(usize, PaintSpan)>,
+        next: usize,
+    }
+    impl NativeHostConfig for Arena {
+        type View = usize;
+        fn view_to_raw(v: usize) -> *mut c_void { v as _ }
+        fn view_from_raw(v: *mut c_void) -> usize { v.addr() }
+        fn null_view() -> usize { 0 }
+        fn create_view(&mut self, _: HostNodeKind, _: u32) -> usize {
+            self.next += 1;
+            usize::MAX / 2 - self.next
+        }
+        fn link_slot(&mut self, _: usize, _: usize, index: u32) -> Option<&mut PaintItem> {
+            assert_eq!(index as usize, self.links.len());
+            self.links.push(PaintItem::default());
+            self.links.last_mut()
+        }
+        fn reserve_paint(&mut self, v: usize, _: &ResolvedVisual, span: PaintSpan) -> Option<&mut [u32]> {
+            self.spans.push((v, span));
+            None
+        }
+        fn insert_child(&mut self, _: usize, _: usize, _: u32) { unreachable!() }
+        fn remove_child(&mut self, _: usize, _: usize) {}
+        fn release_view(&mut self, _: usize) {}
+        fn set_frame(&mut self, _: usize, _: f32, _: f32, _: f32, _: f32) {}
+        fn set_visual(&mut self, _: usize, _: &ResolvedVisual) {}
+        fn set_transform(&mut self, _: usize, _: &Transform2D, _: f32, _: f32) {}
+        fn set_text(&mut self, _: usize, _: &ResolvedTextRuns) {}
+        fn set_image(&mut self, _: usize, _: &ResolvedImage) {}
+        fn set_control(&mut self, _: usize, _: &ControlPatch) {}
+        fn set_custom(&mut self, _: usize, _: &CustomPayload) {}
+        fn set_sticky(&mut self, _: usize, _: Option<&StickyConstraint>) {}
+        fn set_scroll_to(&mut self, _: usize, _: f32, _: f32, _: bool) {}
+        fn set_transform_direct(&mut self, _: usize, _: &Transform2D, _: f32, _: f32) {}
+        fn set_opacity_direct(&mut self, _: usize, _: f32) {}
+        fn set_list_config(&mut self, _: usize, _: &ListConfig) {}
+        fn list_scroll_to(&mut self, _: usize, _: f32, _: bool) {}
+        fn set_handlers(&mut self, _: usize, _: NodeId, _: u32) {}
+        fn set_a11y(&mut self, _: usize, _: &ResolvedA11y) {}
+        fn set_focus(&mut self, _: usize, _: bool) {}
+        fn on_commit_end(&mut self) {}
+        fn measure_text(&mut self, _: &TextMeasureReq) -> Size { Size::new(30., 12.) }
+        fn request_frame(&mut self) {}
+        fn start_http(&mut self, _: &HttpReq) {}
+        fn invoke_module(&mut self, _: &ModuleCall) {}
+    }
+
+    unsafe {
+        let mut doc = Doc::new_with_host(Arena::default(), 1);
+        let root = doc.root;
+        let nodes = [Tag::View, Tag::Text, Tag::Image].map(|tag| {
+            let n = append(&mut doc, root, tag);
+            doc.set_attr(n, "style", Some("position:absolute;left:4px;top:9px;width:30px;height:12px"));
+            n
+        });
+        doc.set_text(nodes[1], "slot");
+        doc.commit(320., 480.);
+        let decode = |w: &[u32]| u64::from(w[0]) | (u64::from(w[1]) << 32);
+        assert_eq!(doc.host.links.len(), 3);
+        for ((n, tag), link) in nodes.into_iter().zip([DRAW_VIEW, TEXT, IMAGE]).zip(&doc.host.links) {
+            assert_eq!(link.tag, tag);
+            assert_eq!(link.xywh, [4., 9., 30., 12.]);
+            assert_eq!(decode(&link.node_id), u64::from((*n).layout_id));
+            assert_eq!(decode(&link.payload), (*n).view.addr() as u64);
+        }
+        let n = nodes[0];
+        for mask in [HANDLER_PRESS, 0] {
+            doc.host.spans.clear();
+            doc.set_handlers(n, mask);
+            doc.commit(320., 480.);
+            let expected = PaintSpan { flat: mask == 0, ..Default::default() };
+            assert_eq!(doc.host.spans, [((*n).view.addr(), expected)]);
         }
     }
 }
