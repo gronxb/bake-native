@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { bindings } from '../codegen/android-jni-bindings.ts';
 import { OUT, decodeJniName, descriptor, emit, generate, moduleCfgs, parseKotlin, table } from './natives.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -107,4 +108,14 @@ test('a cfg-gated module gates its entries', () => {
 
 test(`${OUT} is current`, () => {
   assert.equal(readFileSync(join(root, OUT), 'utf8'), generate(), 'run node tools/build-android-aar/natives.ts');
+});
+
+test('Android callback IDs and commit wire bindings are current', () => {
+  for (const [path, source] of Object.entries(bindings())) {
+    assert.equal(
+      readFileSync(join(root, path), 'utf8'),
+      source,
+      path + ' is stale. Run node tools/codegen/android-jni-bindings.ts',
+    );
+  }
 });
