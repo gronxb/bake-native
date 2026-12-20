@@ -43,6 +43,14 @@ internal data class DecodedVisual(
     var overflowClip: Boolean = false,
     var zIndex: Int = 0,
     var backgroundClip: Int = 0,
+    var resolved: Boolean = false,
+    val radiusY: FloatQuad = FloatQuad(),
+    var flat: Boolean = false,
+    var propertiesOnly: Boolean = false,
+    val endpoints: FloatQuad = FloatQuad(),
+    var slot: Int = 0,
+    var slotId: Long = 0,
+    val box: FloatQuad = FloatQuad(),
 )
 
 internal data class DecodedTransform2D(

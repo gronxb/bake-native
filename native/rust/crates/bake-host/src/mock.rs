@@ -26,6 +26,7 @@ pub struct MockHostConfig {
     pub commit_ends: u32,
     pub frame_requests: u32,
     pub direct_gpu_calls: u32,
+    pub paint: BTreeMap<MockViewId, Vec<u32>>,
     next_id: usize,
 }
 
@@ -50,6 +51,7 @@ impl MockHostConfig {
             commit_ends: 0,
             frame_requests: 0,
             direct_gpu_calls: 0,
+            paint: BTreeMap::new(),
             next_id: 2,
         }
     }
@@ -199,6 +201,17 @@ impl NativeHostConfig for MockHostConfig {
             view,
             visual: *visual,
         });
+    }
+
+    fn reserve_paint(&mut self, view: Self::View, visual: &ResolvedVisual, span: crate::paint::PaintSpan) -> Option<&mut [u32]> {
+        if span.count == 0 {
+            self.views.get_mut(&view).unwrap().visual = Some(*visual);
+            return None;
+        }
+        self.set_visual(view, visual);
+        let words = self.paint.entry(view).or_default();
+        words.resize(span.words().unwrap(), 0);
+        Some(words)
     }
 
     fn set_transform(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {

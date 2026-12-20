@@ -1,0 +1,168 @@
+package com.bakenative.batch
+
+import java.nio.ByteBuffer
+
+/** The first pass checks record sizes and indirect references only. The
+ * second consumes the payload into one borrowed, reusable drawing state. */
+internal class BakePaintApplier {
+    private val state = DecodedVisual(resolved = true)
+
+    fun record(bytes: ByteBuffer, at: Int, limit: Int, sink: BakeBatchSink?): Int {
+        val view = bytes.wide(at + 8)
+        val start = at + 32
+        when (bytes.getInt(at + 4)) {
+            OP_SET_FRAME -> {
+                sink?.setFrame(view, bytes.getFloat(at+16), bytes.getFloat(at+20), bytes.getFloat(at+24), bytes.getFloat(at+28))
+                return start
+            }
+            OP_INSERT_CHILD -> {
+                require(limit - start >= 64)
+                val index = bytes.getInt(at + 16)
+                require(index >= 0)
+                if (bytes.getInt(start) in 6..8 && sink != null) {
+                    item(bytes, start, start + 64)
+                    sink.insertChild(view, state.slotId, index)
+                }
+                return start + 64
+            }
+            OP_SET_VISUAL -> Unit
+            else -> throw IllegalArgumentException("Unknown direct record")
+        }
+        val count = bytes.getInt(at + 16)
+        val size = bytes.getInt(at + 20)
+        require(count >= 0 && size >= 0 && size % 4 == 0 && start + count * 64L + size <= limit)
+        val content = start + count * 64
+        if (sink == null) {
+            var p = start
+            while (p < content) {
+                val tag = bytes.getInt(p)
+                if (tag in 6..8) require(bytes.wide(p + 32) == view)
+                if (tag == 5) {
+                    val offset = bytes.getInt(p + 48)
+                    val stops = bytes.getInt(p + 52)
+                    require(offset >= 0 && offset % 4 == 0 && stops in 2..4 && offset + stops * 8L <= size)
+                }
+                p += 64
+            }
+        } else {
+            val flags = bytes.getInt(at + 28)
+            state.opacity = bytes.getFloat(at + 24)
+            state.flat = flags and 0x20000 != 0
+            state.propertiesOnly = count == 0
+            state.overflowClip = flags and 0x10000 != 0
+            state.backgroundClip = (flags ushr 8) and 1
+            state.borderCurve = flags and 11 // child order already includes positioned zero
+            state.bgArgb = 0
+            state.borderWidth = 0f
+            state.borderArgb = 0
+            state.borderStyle = 0
+            state.borderWidths.clear()
+            state.radius.clear()
+            state.radiusY.clear()
+            state.shadow.colorArgb = 0
+            state.shadow.elevation = 0f
+            state.shadow.opacity = 0f
+            state.gradient.stopCount = 0
+            state.slot = 0
+            state.slotId = 0
+            var p = start
+            while (p < content) {
+                item(bytes, p, content)
+                p += 64
+            }
+            sink.setVisual(view, state)
+        }
+        return content + size
+    }
+
+    private fun ByteBuffer.wide(p: Int) =
+        (getInt(p).toLong() and 0xffffffffL) or (getInt(p + 4).toLong() shl 32)
+
+    private fun FloatQuad.clear() {
+        first = 0f
+        second = 0f
+        third = 0f
+        fourth = 0f
+    }
+
+    private fun ByteBuffer.quad(p: Int, out: FloatQuad) {
+        out.first = getFloat(p)
+        out.second = getFloat(p + 4)
+        out.third = getFloat(p + 8)
+        out.fourth = getFloat(p + 12)
+    }
+
+    private fun item(bytes: ByteBuffer, at: Int, content: Int) {
+        val p = at + 32
+        when (val tag = bytes.getInt(at)) {
+            1 -> state.bgArgb = bytes.getInt(p)
+            2 -> {
+                bytes.quad(p + 16, state.borderWidths)
+                var mask = 0
+                for (side in 0..3) {
+                    val w = when (side) {
+                        0 -> state.borderWidths.first
+                        1 -> state.borderWidths.second
+                        2 -> state.borderWidths.third
+                        else -> state.borderWidths.fourth
+                    }
+                    val color = bytes.getInt(p + 4 * side)
+                    if (w > 0f) {
+                        mask = mask or (1 shl side)
+                        state.borderWidth = maxOf(state.borderWidth, w)
+                        if (state.borderArgb ushr 24 == 0) state.borderArgb = color
+                    }
+                    when (side) {
+                        0 -> state.borderColors.first = color
+                        1 -> state.borderColors.second = color
+                        2 -> state.borderColors.third = color
+                        3 -> state.borderColors.fourth = color
+                    }
+                }
+                state.borderStyle = (bytes.getInt(at + 4) and 15) or (mask shl 4)
+            }
+            3 -> {
+                state.radius.first = bytes.getFloat(p)
+                state.radiusY.first = bytes.getFloat(p + 4)
+                state.radius.second = bytes.getFloat(p + 8)
+                state.radiusY.second = bytes.getFloat(p + 12)
+                state.radius.third = bytes.getFloat(p + 16)
+                state.radiusY.third = bytes.getFloat(p + 20)
+                state.radius.fourth = bytes.getFloat(p + 24)
+                state.radiusY.fourth = bytes.getFloat(p + 28)
+            }
+            4 -> {
+                val shadow = state.shadow
+                shadow.colorArgb = bytes.getInt(p)
+                shadow.offsetX = bytes.getFloat(p + 4)
+                shadow.offsetY = bytes.getFloat(p + 8)
+                shadow.radius = 2f * bytes.getFloat(p + 12)
+                shadow.opacity = bytes.getFloat(p + 24)
+                shadow.elevation = bytes.getFloat(p + 28)
+            }
+            5 -> {
+                bytes.quad(p, state.endpoints)
+                val offset = content + bytes.getInt(p + 16)
+                val g = state.gradient
+                g.stopCount = bytes.getInt(p + 20)
+                g.stops.first = bytes.getFloat(offset)
+                g.colors.first = bytes.getInt(offset + 4)
+                g.stops.second = bytes.getFloat(offset + 8)
+                g.colors.second = bytes.getInt(offset + 12)
+                if (g.stopCount >= 3) {
+                    g.stops.third = bytes.getFloat(offset + 16)
+                    g.colors.third = bytes.getInt(offset + 20)
+                }
+                if (g.stopCount == 4) {
+                    g.stops.fourth = bytes.getFloat(offset + 24)
+                    g.colors.fourth = bytes.getInt(offset + 28)
+                }
+            }
+            6, 7, 8 -> {
+                state.slot = tag
+                state.slotId = bytes.wide(p)
+                bytes.quad(at + 16, state.box)
+            }
+        }
+    }
+}

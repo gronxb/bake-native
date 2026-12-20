@@ -3,6 +3,13 @@
 use super::PackedCommitBatch;
 use std::collections::HashMap;
 
+// Direct records precede the legacy lanes. Sequence numbers interleave
+// them with creates, releases, text, etc. without copying their bytes at flush.
+pub(super) fn header(dst: &mut [u32], sequence: usize, tag: u8, view: super::AndroidViewId) {
+    let id = view.0 as u64;
+    dst[..4].copy_from_slice(&[sequence as u32, tag as u32, id as u32, (id >> 32) as u32]);
+}
+
 pub(super) const MAX_STRINGS: usize = 4096;
 
 #[derive(Default)]
@@ -13,6 +20,7 @@ pub(super) struct Dictionary {
 }
 
 impl Dictionary {
+    pub fn base(&self) -> i32 { self.ids.len() as i32 }
     /// A zero base replaces the receiver's dictionary (including on host restart).
     /// Retry once from an empty epoch on overflow, so no ID spans two epochs.
     pub fn encode(&mut self, strings: &[String], dst: &mut [u8]) -> i32 {

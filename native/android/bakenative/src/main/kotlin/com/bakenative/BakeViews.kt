@@ -145,6 +145,33 @@ internal fun restoreOverflowBounds(host: View, info: AccessibilityNodeInfo) {
     }
 }
 
+internal class BakePaintGroup(context: Context) : BakeView(context) {
+    override fun invalidate() {
+        super.invalidate()
+        // The nearest retained ancestor owns the recorded canvas.
+        if (flatPaint) (parent as? View)?.invalidate()
+    }
+
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        if (child !is BakeView || !child.flatPaint || !child.matrix.isIdentity ||
+            child.alpha != 1f || child.animation != null || child.visibility != VISIBLE
+        ) return super.drawChild(canvas, child, drawingTime)
+        val save = canvas.save()
+        canvas.translate((child.left - child.scrollX).toFloat(), (child.top - child.scrollY).toFloat())
+        child.draw(canvas)
+        canvas.restoreToCount(save)
+        return false
+    }
+
+    // Moving an attached child must not clear focus or dispatch a window detach.
+    fun move(child: View, index: Int) {
+        if (getChildAt(index) === child) return
+        detachViewFromParent(child)
+        attachViewToParent(child, index, child.layoutParams)
+        invalidate()
+    }
+}
+
 open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     private var frameL = 0
     private var frameT = 0
@@ -152,6 +179,17 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     private var frameB = 0
 
     internal val box = BakeBoxVisual()
+
+    // Keep the platform slot for input, focus and late ViewRef promotion.
+    // Eligible boxes record into the parent canvas without a child RenderNode.
+    internal var flatPaint = false
+        set(value) {
+            if (field != value) {
+                field = value
+                (parent as? View)?.invalidate()
+                invalidate()
+            }
+        }
 
     /** Each side's border width, px, when they differ (after `applyVisual`). */
     internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {

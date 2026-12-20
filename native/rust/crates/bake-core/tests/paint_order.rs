@@ -672,3 +672,124 @@ fn fixed_to_static_clears_sticky_before_resetting_the_host_paint_level() {
         assert_eq!(doc.host.views[&bake_host::MockViewId((*toggle).view as usize)].visual.unwrap().border_curve & 0x04, 0);
     }
 }
+
+
+// E2. For every sibling permutation, CSS 2.2 Appendix E and Chromium put
+// negative levels before flow, then positioned zero, then positive levels.
+// The last overlapping box wins. Equal levels keep order-modified tree order.
+#[test]
+fn e2_stack_and_hit() {
+    for shift in 0..5 {
+        let mut doc = mock_doc();
+        unsafe {
+            doc.load_stylesheet("body {margin:0;display:flex}
+                .item {width:80px;height:80px}
+                .stage {display:flex;isolation:isolate;width:300px;height:200px}
+                .earlier {order:-1}
+                .low {position:absolute;z-index:-1}
+                .zero {position:relative}
+                .high {position:absolute;z-index:2;left:0;top:0}");
+            let root = doc.root;
+            let mut nodes = [null_mut(); 5];
+            let mut ties = Vec::new();
+            for i in 0..5 {
+                let j = (i + shift) % 5;
+                nodes[j] = div(&mut doc, root, ["item high","item zero","item","item low","item high"][j]);
+                if j == 0 || j == 4 { ties.push(nodes[j]); }
+            }
+            doc.commit(300., 200.);
+            let order = [nodes[3],nodes[2],nodes[1],ties[0],ties[1]];
+            let check = |actual: &[*mut c_void]| actual == order.map(|n| (*n).view);
+            let mut swapped = order.map(|n| (*n).view);
+            swapped.swap(3,4);
+            assert!(!check(&swapped));
+            assert_eq!(paint_children(root,&doc.overlays), order);
+            assert_eq!(hit_test(root,&doc.overlays,20.,20.), ties[1]);
+            assert!(check(&children(&doc, ROOT)), "host order disagrees with Appendix E at rotation {shift}");
+            let stage = div(&mut doc, root, "stage");
+            for i in 0..5 { doc.insert_node(stage, nodes[(i + shift) % 5], null_mut()); }
+            doc.commit(300., 200.);
+            assert!(check(&children(&doc, (*stage).view)));
+            doc.set_class_list(ties[1], "item high earlier");
+            doc.commit(300., 200.);
+            assert_eq!((*ties[1]).computed.order, -1);
+            assert_eq!((*stage).computed.display, bake_core::tags::DISPLAY_FLEX);
+            assert_eq!(children(&doc, (*stage).view), swapped);
+            assert_eq!(hit_test(root,&doc.overlays,20.,20.), ties[0]);
+        }
+    }
+}
+
+// E2. For every reparent, currentColor comes from the new parent. Walking
+// the unchanged branch for layout does not authorize recording its paint.
+#[test]
+fn e2_inherited_paint_and_dirty_work() {
+    let mut doc = mock_doc();
+    unsafe {
+        let root = doc.root;
+        doc.load_stylesheet(".red { color: red } .blue { color: blue }
+            .ink { width: 30px; height: 30px; background-color: currentColor }");
+        let a = div(&mut doc, root, "red");
+        let b = div(&mut doc, root, "blue");
+        let ink = div(&mut doc, a, "ink");
+        let other = div(&mut doc, root, "ink");
+        doc.commit(240.,240.);
+        let stable = (*other).paint_records;
+        let id = bake_host::MockViewId((*ink).view.addr());
+        for (parent, color) in [(b,0xff0000ffu32), (a,0xffff0000)] {
+            doc.insert_node(parent, ink, null_mut());
+            doc.commit(240.,240.);
+            let check = |fill, work| fill == color && work == stable;
+            assert!(!check(color ^ 0xff00ff,stable));
+            assert!(!check(color,stable+1));
+            assert!(check(doc.host.paint[&id][24], (*other).paint_records));
+        }
+    }
+}
+
+// E3. For every boundary toggle, only an inert View flattens (P1).
+// CSS Backgrounds and Borders 3 section 5.5, Chromium: use the largest
+// common factor for which every adjacent pair fits.
+#[test]
+fn e3_boundaries_and_corners() {
+    let mut doc = mock_doc();
+    unsafe {
+        let root = doc.root;
+        doc.load_stylesheet(".box {width:100px;height:80px;border-top-left-radius:70px}
+            .overlap {border-bottom-left-radius:90px}
+            .clip {overflow:hidden} .group {opacity:.5} .move {transform:translateX(3px)}");
+        let n = div(&mut doc,root,"box");
+        doc.commit(240.,240.);
+        let slot = (*n).view;
+        let id = bake_host::MockViewId(slot.addr());
+        for (class, flat, tl, bl) in [
+            ("box",true,70.,0.), ("box overlap",true,35.,45.),
+            ("box clip",false,70.,0.), ("box group",false,70.,0.),
+            ("box move",false,70.,0.), ("box",true,70.,0.)
+        ] {
+            doc.set_class_list(n,class);
+            doc.commit(240.,240.);
+            assert_eq!((*n).view,slot);
+            assert_eq!((*n).paint_span.flat,flat,"{class}");
+            let words = &doc.host.paint[&id];
+            let fits = |r| r == tl;
+            assert!(!fits(40.));
+            assert!(fits(f32::from_bits(words[8])));
+            assert_eq!(f32::from_bits(words[14]), bl);
+        }
+        for (attr,value) in [("aria-label","button"), ("tabindex","0")] {
+            doc.set_attr(n,attr,Some(value));
+            doc.commit(240.,240.);
+            assert!(!(*n).paint_span.flat, "{attr}");
+            assert_eq!((*n).view,slot);
+            doc.set_attr(n,attr,None);
+            doc.commit(240.,240.);
+            assert!((*n).paint_span.flat);
+        }
+        doc.set_handlers(n,HANDLER_PRESS);
+        doc.commit(240.,240.);
+        assert!(!(*n).paint_span.flat);
+        assert_eq!((*n).view,slot);
+        assert_eq!(hit_test(root,&doc.overlays,40.,40.),n);
+    }
+}

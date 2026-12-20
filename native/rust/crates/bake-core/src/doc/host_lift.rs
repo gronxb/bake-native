@@ -51,10 +51,31 @@ impl<H: NativeHostConfig> Doc<H> {
                 (target, (my_snapped_origin.0 - to.0, my_snapped_origin.1 - to.1))
             });
         let previous = (*node).applied.lifted;
+        let parent = lifted.map_or((*node).parent, |(p,_)| p);
+        if !parent.is_null() && (!(*node).view_attached || (*node).dirty &
+            (DIRTY_VISUAL | DIRTY_STYLE | DIRTY_TRANSFORM | DIRTY_INHERIT) != 0) {
+            let key = crate::paint_order::stack_key(node, parent, &self.overlays, (*node).computed.order);
+            if (*node).stack_key != Some(key) {
+                if (*node).stack_key.is_some_and(|k| k.2 != key.2) {
+                    self.detach_lifted_descendants(node, stats);
+                }
+                if (*node).view_attached && self.host.can_move_children()
+                    && !(*parent).is_root && (*parent).effective_view_kind() == crate::tags::VIEW_KIND_VIEW {
+                    (*parent).paint_order_dirty = true;
+                    (*parent).move_children = true;
+                } else {
+                    stats.host_calls += self.detach_view(node);
+                }
+                (*node).stack_key = Some(key);
+            }
+        }
         if previous.map(|(p, _)| p) != lifted.map(|(p, _)| p) {
             stats.host_calls += self.detach_view(node);
         }
         (*node).applied.lifted = lifted;
+        if !(*node).view_attached && !parent.is_null() {
+            (*parent).paint_order_dirty = true;
+        }
         if (*node).applied.snapped_frame != Some(emit_frame) || previous != lifted {
             if !(*node).view.is_null() {
                 if self.host.supports(|h| h.set_frame.is_some()) {
@@ -75,21 +96,19 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
-    /// Attach unattached visible children to `node.view` in exact pre-order tree order
+    /// Attach unattached visible children to `node.view` in CSS paint order
     /// (counting only visible host views so `display: none` siblings never shift indices).
     pub(super) unsafe fn attach_host_children(
         &mut self,
         node: *mut Node,
-        has_candidate: bool,
         stats: &mut CommitStats,
     ) {
-        if (*node).view.is_null() {
-            return;
-        }
-        let ordered = has_candidate.then(|| crate::paint_order::host_children(node, &self.overlays));
-        let children = ordered.as_deref().unwrap_or(&(*node).children);
+        if (*node).view.is_null() || !(*node).paint_order_dirty { return; }
+        (*node).paint_order_dirty = false;
+        let mut scratch = std::mem::take(&mut self.core.paint_scratch);
+        crate::paint_order::collect_order(node, &self.overlays, &mut scratch);
         let mut attach_idx = 0u32;
-        for &c in children {
+        for &(c, _, _) in &scratch {
             if (*c).applied.lifted.is_some_and(|(p, _)| p != node) {
                 continue;
             }
@@ -99,14 +118,21 @@ impl<H: NativeHostConfig> Doc<H> {
             {
                 continue;
             }
-            if !(*c).view_attached {
+            if !(*c).view_attached || (*node).move_children {
                 if self.host.supports(|h| h.insert_child.is_some()) {
-                    self.host.insert_child(H::view_from_raw((*node).view), H::view_from_raw((*c).view), attach_idx);
+                    if let Some(item) = self.host.link_slot(
+                        H::view_from_raw((*node).view), H::view_from_raw((*c).view), attach_idx,
+                    ) {
+                        display_list::link(&*c, item);
+                    }
                     stats.host_calls += 1;
                 }
                 (*c).view_attached = true;
             }
             attach_idx += 1;
         }
+        (*node).move_children = false;
+        scratch.clear();
+        self.core.paint_scratch = scratch;
     }
 }

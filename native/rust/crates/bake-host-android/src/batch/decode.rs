@@ -27,6 +27,66 @@ pub fn decode_packed_batch(batch: &PackedCommitBatch) -> Vec<Op> {
     ops
 }
 
+/// Reconstruct the original logical trace for the Windows JNI fixtures.
+/// Only the fixture reader allocates. It rejects unmodelled decorations so
+/// the existing byte-for-byte Android builtins comparison remains exhaustive.
+#[cfg(all(test, windows))]
+pub(crate) fn fixture_lanes(batch: PackedCommitBatch) -> PackedCommitBatch {
+    use super::AndroidViewId;
+    let bytes = &batch.ops;
+    if bytes.first() != Some(&254) { return batch; }
+    let word = |i| u32::from_ne_bytes(bytes[i..i+4].try_into().unwrap());
+    let end = word(4) as usize;
+    let mut p = 8;
+    let mut out = PackedCommitBatch::default();
+    let mut r = Reader { ints: batch.ints.iter(), floats: batch.floats.iter(), strings: batch.strings.iter() };
+    for seq in 0..=bytes.len()-end {
+        while p < end && word(p) as usize == seq {
+            let view = AndroidViewId(word(p+8) as usize | ((word(p+12) as u64) << 32) as usize);
+            match word(p+4) {
+                5 => {
+                    let [x,y,w,h] = std::array::from_fn(|i| f32::from_bits(word(p+16+i*4)));
+                    out.set_frame(view,x,y,w,h);
+                }
+                6 => {
+                    assert_eq!((word(p+16),word(p+20)), (2,0));
+                    assert_eq!((word(p+32),word(p+96)), (3,1));
+                    let flags = word(p+28);
+                    out.set_visual(view, &ResolvedVisual {
+                        opacity: f32::from_bits(word(p+24)),
+                        overflow_clip: flags & 65536 != 0,
+                        border_curve: flags as u8,
+                        background_clip: (flags >> 8) as u8,
+                        radius: std::array::from_fn(|i| f32::from_bits(word(p+64+8*i))),
+                        bg_argb: word(p+128),
+                        ..Default::default()
+                    });
+                    p += 128;
+                }
+                3 => {
+                    assert!((6..=8).contains(&word(p+32)));
+                    let child = AndroidViewId(word(p+64) as usize | ((word(p+68) as u64) << 32) as usize);
+                    out.insert_child(view, child, word(p+16));
+                    p += 64;
+                }
+                _ => panic!("unknown direct record"),
+            }
+            p += 32;
+        }
+        if let Some(&tag) = bytes.get(end+seq) {
+            let ints = r.ints.as_slice();
+            let floats = r.floats.as_slice();
+            r.op(tag);
+            out.ops.push(tag);
+            out.ints.extend_from_slice(&ints[..ints.len()-r.ints.len()]);
+            out.floats.extend_from_slice(&floats[..floats.len()-r.floats.len()]);
+        }
+    }
+    assert_eq!((p,r.ints.len(),r.floats.len(),r.strings.len()),(end,0,0,0));
+    out.strings = batch.strings;
+    out
+}
+
 struct Reader<'a> {
     ints: Iter<'a, i32>,
     floats: Iter<'a, f32>,

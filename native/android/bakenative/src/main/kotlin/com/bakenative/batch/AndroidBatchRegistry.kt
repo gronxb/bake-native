@@ -2,6 +2,9 @@ package com.bakenative.batch
 
 import android.util.LongSparseArray
 import android.view.View
+import com.bakenative.BakeView
+import com.bakenative.BakeBoxDrawable
+import com.bakenative.BakeImageView
 import com.bakenative.CUSTOM_TYPE_VIDEO
 import com.bakenative.CUSTOM_TYPE_CONTROL
 import com.bakenative.CUSTOM_TYPE_AUTHOR_CONTROL
@@ -204,19 +207,31 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         setTransformDirect(view, transform, ox, oy)
 
     override fun setTransformDirect(view: Long, transform: DecodedTransform2D, ox: Float, oy: Float) {
-        with(transform) { host.setTransformMatrix(resolve(view), a, b, c, d, tx, ty, ox, oy) }
+        val target = resolve(view)
+        if (target is BakeView && (transform.a != 1f || transform.b != 0f || transform.c != 0f ||
+            transform.d != 1f || transform.tx != 0f || transform.ty != 0f)) target.flatPaint = false
+        with(transform) { host.setTransformMatrix(target, a, b, c, d, tx, ty, ox, oy) }
     }
 
     override fun setOpacityDirect(view: Long, opacity: Float) {
         when (val target = resolve(view)) {
             is BakeControlView -> target.applyOpacity(opacity)
             is BakeText -> target.applyOpacity(opacity)
+            is BakeView -> {
+                target.flatPaint = false
+                target.alpha = opacity
+            }
             else -> target.alpha = opacity
         }
     }
 
     override fun setVisual(view: Long, visual: DecodedVisual) {
         val target = resolve(view)
+        if (visual.propertiesOnly) {
+            setOpacityDirect(view, visual.opacity)
+            if (target is BakeView) target.flatPaint = visual.flat
+            return
+        }
         with(visual) {
             val (tl, tr, br, bl) = radius
             // Preserve the host painter's packed clip, curve and pass-through bits.
@@ -234,6 +249,20 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                 val (c0, c1, c2, c3) = colors
                 val (s0, s1, s2, s3) = stops
                 host.applyGradient(target, angleDeg, stopCount, c0, c1, c2, c3, s0, s1, s2, s3)
+            }
+            val box = when (target) {
+                is BakeView -> {
+                    target.flatPaint = flat
+                    target.box
+                }
+                is BakeText -> target.box
+                is BakeImageView -> target.box
+                else -> (target.background as? BakeBoxDrawable)?.box
+            }
+            box?.applyResolved(visual, host.density)
+            if (resolved) {
+                target.translationZ = -target.elevation
+                target.invalidate()
             }
         }
     }

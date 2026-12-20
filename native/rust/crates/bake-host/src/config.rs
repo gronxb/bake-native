@@ -33,11 +33,25 @@ pub trait NativeHostConfig {
     fn create_view(&mut self, kind: HostNodeKind, custom_type: u32) -> Self::View;
     fn release_view(&mut self, view: Self::View);
     fn insert_child(&mut self, parent: Self::View, child: Self::View, index: u32);
+    /// Link an existing slot at a paint index. This never records its contents again.
+    fn link_slot(&mut self, parent: Self::View, child: Self::View, index: u32) -> Option<&mut crate::paint::PaintItem> {
+        self.insert_child(parent, child, index);
+        None
+    }
     fn remove_child(&mut self, parent: Self::View, child: Self::View);
 
     // -- Layout & Visual --
     fn set_frame(&mut self, view: Self::View, x: f32, y: f32, w: f32, h: f32);
     fn set_visual(&mut self, view: Self::View, visual: &ResolvedVisual);
+    /// Hosts that can move attached children without losing focus accept
+    /// ordered insertions for existing children as well as new ones.
+    fn can_move_children(&self) -> bool { false }
+
+    /// Reserve final, aligned host storage. Legacy hosts consume the visual instead.
+    fn reserve_paint(&mut self, view: Self::View, visual: &ResolvedVisual, _span: crate::paint::PaintSpan) -> Option<&mut [u32]> {
+        self.set_visual(view, visual);
+        None
+    }
     fn supports_transform(&self) -> bool {
         true
     }

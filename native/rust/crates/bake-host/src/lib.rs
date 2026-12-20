@@ -6,6 +6,7 @@ pub mod geometry;
 pub mod mock;
 pub mod mock_records;
 mod mock_trampolines;
+pub mod paint;
 pub mod payloads;
 pub mod types;
 

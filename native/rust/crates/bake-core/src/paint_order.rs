@@ -171,66 +171,36 @@ pub unsafe fn lifted_parent_offset(child: *const Node, host_ancestor: *const Nod
     (ox, oy)
 }
 
-/// Host subview attachment order for `parent`: direct non-lifted children plus descendants whose
-/// `applied.lifted` targets `parent`, in pre-order tree order (respecting flex/grid `order`).
-/// Keeping subviews in tree order lets UIKit (`zPosition`) and Android (`translationZ`) sort by
-/// paint level while breaking ties by subview index across dynamic style mutations.
-pub(crate) unsafe fn host_children(parent: *const Node, overlays: &OverlayStack) -> Vec<*mut Node> {
-    unsafe fn collect(
-        cur: *const Node,
-        target: *const Node,
-        overlays: &OverlayStack,
-        out: &mut Vec<(*mut Node, i32)>,
-        order: i32,
-    ) {
-        for &child in &(*cur).children {
-            if (*child).applied.lifted.is_some_and(|(p, _)| p as *const Node == target) {
-                out.push((child, order));
-            }
-            if (*child).applied.has_lift_candidate
-                && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
-            {
-                collect(child, target, overlays, out, order);
-            }
-        }
-    }
-
-    let ordered = matches!(
-        (*parent).computed.display,
-        DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
-    );
-    let mut items: Vec<(*mut Node, i32)> = Vec::with_capacity((*parent).children.len());
-    for &child in &(*parent).children {
-        let order = if ordered { (*child).computed.order } else { 0 };
-        if (*child).applied.lifted.is_none() {
-            items.push((child, order));
-        }
-        if (*child).applied.has_lift_candidate
-            && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
-        {
-            collect(child, parent, overlays, &mut items, order);
-        }
-    }
-    if ordered && items.iter().any(|&(_, ord)| ord != 0) {
-        items.sort_by_key(|&(_, ord)| ord);
-    }
-    items.into_iter().map(|(n, _)| n).collect()
-}
-
 /// Painting and hit testing use the same back-to-front order (CSS 2.2 Appendix E).
 /// Plain wrappers do not trap a positioned element; viewport-fixed content and the top layer
 /// also escape overflow clips.
 pub unsafe fn paint_children(parent: *const Node, overlays: &OverlayStack) -> Vec<*mut Node> {
+    let mut items = Vec::new();
+    collect_order(parent, overlays, &mut items);
+    items.into_iter().map(|(n, _, _)| n).collect()
+}
+
+pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &OverlayStack, order: i32) -> (i32,bool,i32) {
+    let style = &(*c).computed;
+    let positioned = paints_above_flow(&*c)
+        || (matches!((*parent).computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID)
+            && (*c).parent as *const Node == parent
+            && (*c).css_computed.as_ref().is_some_and(|css| css.z_index.is_some()));
+    let z = overlays.top_layer_rank(c).map_or(style.z_index, |rank| 100_000 + rank as i32 * 10);
+    (z, z == 0 && positioned, order)
+}
+
+pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack, items: &mut Vec<(*mut Node,i32,usize)>) {
     unsafe fn collect(
         cur: *const Node,
         target: *const Node,
         overlays: &OverlayStack,
-        out: &mut Vec<(*mut Node, i32)>,
+        out: &mut Vec<(*mut Node, i32, usize)>,
         order: i32,
     ) {
         for &child in &(*cur).children {
             if lift_target(child, overlays).is_some_and(|t| t as *const Node == target) {
-                out.push((child, order));
+                out.push((child, order, out.len()));
             }
             if (*child).applied.has_lift_candidate
                 && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
@@ -244,33 +214,21 @@ pub unsafe fn paint_children(parent: *const Node, overlays: &OverlayStack) -> Ve
         (*parent).computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     );
-    let mut items: Vec<(*mut Node, i32)> = Vec::with_capacity((*parent).children.len());
+    items.clear();
     for &child in &(*parent).children {
         let order = if ordered { (*child).computed.order } else { 0 };
         if lift_target(child, overlays).is_none() {
-            items.push((child, order));
+            items.push((child, order, items.len()));
         }
         if (*child).applied.has_lift_candidate
             && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
         {
-            collect(child, parent, overlays, &mut items, order);
+            collect(child, parent, overlays, items, order);
         }
     }
     // At stack level zero, positioned boxes and stacking contexts paint after
     // in-flow content. Flex and grid use order-modified document order for ties.
-    items.sort_by_key(|&(c, order)| {
-        let style = &(*c).computed;
-        let is_direct = (*c).parent as *const Node == parent;
-        let positioned = paints_above_flow(&*c)
-            || (ordered
-                && is_direct
-                && (*c)
-                    .css_computed
-                    .as_ref()
-                    .is_some_and(|css| css.z_index.is_some()));
-        (style.z_index, style.z_index == 0 && positioned, order)
-    });
-    items.into_iter().map(|(n, _)| n).collect()
+    items.sort_unstable_by_key(|&(c, order, index)| (stack_key(c,parent,overlays,order), index));
 }
 
 #[cfg(test)]

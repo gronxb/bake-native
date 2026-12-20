@@ -85,6 +85,7 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
 
     override fun setVisual(view: Long, visual: DecodedVisual) {
         calls.add(DecodedBatchOp.SetVisual(view, visual.copy(
+            radiusY = visual.radiusY.copy(), endpoints = visual.endpoints.copy(), box = visual.box.copy(),
             radius = visual.radius.copy(), borderWidths = visual.borderWidths.copy(), borderColors = visual.borderColors.copy(),
             shadow = visual.shadow.copy(), gradient = visual.gradient.copy(
                 colors = visual.gradient.colors.copy(), stops = visual.gradient.stops.copy(),

@@ -71,7 +71,7 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
             bundleDir = this@createViewImpl.bundleDir
             onNaturalSize = { wDp, hDp -> notifyNaturalSize(this, wDp, hDp) }
         }
-        else -> BakeView(context)
+        else -> BakePaintGroup(context)
     }
 }
 
@@ -154,6 +154,10 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
     }
     val vg = parent as? ViewGroup ?: return
     val existingParent = child.parent as? ViewGroup
+    if (existingParent === vg && vg is BakePaintGroup) {
+        vg.move(child, index)
+        return
+    }
     if (existingParent != null && existingParent !== vg) {
         existingParent.removeView(child)
     }
@@ -194,7 +198,7 @@ internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
 }
 
 internal fun BakeViewHost.setFrameImpl(view: View, xDp: Float, yDp: Float, wDp: Float, hDp: Float) {
-    val bounds = computeFrameBoundsPx(xDp, yDp, wDp, hDp, density)
+    val bounds = computeFrameBoundsPx(xDp, yDp, wDp, hDp, density, frameBounds)
     val prevW = view.width
     val prevH = view.height
     if (view is BakeSvgView) {

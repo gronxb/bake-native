@@ -107,7 +107,8 @@ fn retained_tree_tracks_child_order_payloads_focus_and_release() {
             [s, i, t, c].map(|id| view(&doc, id).kind),
             [ScrollView, TextInput, Switch, Custom]
         );
-        let [label, avatar] = view(&doc, s).children[..] else {
+        // CSS 2.2 Appendix E: in-flow Image paints before positioned sticky Text.
+        let [avatar, label] = view(&doc, s).children[..] else {
             panic!("expected scroll contents")
         };
         assert_eq!(view(&doc, label).kind, Text);

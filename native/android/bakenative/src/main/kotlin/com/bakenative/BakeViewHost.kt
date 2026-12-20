@@ -128,6 +128,7 @@ class BakeViewHost(
     internal var headerViewCount: Int = 0
 
     internal var pendingCommit = false
+    internal val frameBounds = FrameBoundsPx()
     internal val batchRegistry = AndroidBatchRegistry(this)
     private val batchApplier = BakeCommitBatchApplier(batchRegistry)
 
