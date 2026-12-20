@@ -254,3 +254,116 @@ fn null_callbacks_and_null_style_context_are_ignored_safely() {
         bake_native_style_free(state);
     });
 }
+
+#[test]
+fn filter_chain_reaches_paint_as_premultiplied_pixels_and_clears_once() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    host.with_c_vtable(|table| unsafe {
+        let mut events = Events::default();
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, std::ptr::from_mut(&mut events).cast(), None, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        let node = (*doc).create_node(Tag::View);
+        (*doc).insert_node((*doc).core.root, node, std::ptr::null_mut());
+        let commit = |filter: &str| {
+            (*doc).set_stylesheet("test", &format!(
+                "bake-container {{width:32px;height:32px;background-color:red;filter:{filter}}}"
+            ));
+            bake_native_doc_commit(doc, 100., 100.);
+            for _ in 0..2 {
+                bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
+            }
+        };
+        for (filter, pixel) in [
+            ("brightness(0.5)", [128, 0, 0, 255]),
+            ("contrast(0)", [128, 128, 128, 255]),
+            ("grayscale(1)", [54, 54, 54, 255]),
+            ("opacity(0.5)", [128, 0, 0, 128]),
+            ("saturate(0)", [54, 54, 54, 255]),
+        ] {
+            commit(filter);
+            assert_eq!(events.bitmaps.len(), 1, "{filter}");
+            let (_, _, bytes) = events.bitmaps.pop().unwrap();
+            assert_eq!(bytes[0..4], pixel, "{filter}");
+        }
+        commit("blur(4px)");
+        let (w, h, bytes) = events.bitmaps.pop().unwrap();
+        assert!(w > 32 && h > 32);
+        let edge = ((h / 2 * w + (w - 32) / 2 - 1) * 4) as usize;
+        assert!((1..128).contains(&bytes[edge + 3]));
+        commit("grayscale(1) drop-shadow(6px 0 0 blue)");
+        let (_, _, bytes) = events.bitmaps.pop().unwrap();
+        assert!(bytes.chunks_exact(4).any(|p| p == [0, 0, 255, 255]));
+        assert!(bytes.chunks_exact(4).any(|p| p == [54, 54, 54, 255]));
+        commit("none");
+        assert_eq!(events.clears, 1);
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+}
+
+#[test]
+fn backdrop_only_changes_reach_the_visual_callback_and_reset() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    use bake_host::HostCall;
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    host.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        let node = (*doc).create_node(Tag::View);
+        (*doc).insert_node((*doc).core.root, node, std::ptr::null_mut());
+        for value in ["blur(8px)", "blur(4px)", "none"] {
+            (*doc).set_stylesheet("test", &format!(
+                "bake-container {{width:32px;height:32px;backdrop-filter:{value}}}"
+            ));
+            bake_native_doc_commit(doc, 100., 100.);
+            for _ in 0..2 {
+                bake_native_doc_apply_effects(doc, state, 1., None, None, None);
+            }
+        }
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+    let radii: Vec<_> = host.calls.iter().filter_map(|c| match c {
+        HostCall::SetVisual { visual, .. } => Some(visual.backdrop_blur),
+        _ => None,
+    }).collect();
+    assert_eq!(radii, [0., 8., 4., 0.]);
+}
+
+#[test]
+fn filtered_gradient_child_keeps_its_color_stops_in_the_group() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    host.with_c_vtable(|table| unsafe {
+        let mut events = Events::default();
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, std::ptr::from_mut(&mut events).cast(), None, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        let panel = (*doc).create_node(Tag::View);
+        let child = (*doc).create_node(Tag::View);
+        (*doc).set_class_list(panel, "panel");
+        (*doc).insert_node((*doc).core.root, panel, std::ptr::null_mut());
+        (*doc).insert_node(panel, child, std::ptr::null_mut());
+        (*doc).load_stylesheet("
+            bake-container { width:40px; height:40px }
+            .panel { filter:grayscale(1) }
+            .panel > bake-container { background-image:radial-gradient(circle, white, black) }
+        ");
+        bake_native_doc_commit(doc, 100., 100.);
+        bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
+        let (w, h, bytes) = &events.bitmaps[0];
+        assert_eq!((*w, *h), (40, 40));
+        assert_eq!(bytes[3], 255);
+        assert!(bytes[0] < 20 && bytes[(20 * 40 + 20) * 4] > 230);
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+}

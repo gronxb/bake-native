@@ -90,6 +90,8 @@ final class BakeUIKitHost {
   var pendingMotionEnds: [(HandlerBinding, String, Double, String)] = []
   var pendingCommands: [() -> Void] = []
   var commandFlushScheduled = false
+  let backdropBlurViews = NSHashTable<UIView>.weakObjects()
+  var isRefreshingBackdropBlurs = false
   var styleContext: OpaquePointer?
   var bundleDirectory: URL? {
     didSet {

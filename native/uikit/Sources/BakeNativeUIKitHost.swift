@@ -109,8 +109,11 @@ final class BakeNativeUIKitHost {
       }
     }
     table.set_visual = { ctx, ptr, visual in
-      withPayload(ctx, ptr, visual) { _, v, visual in
+      withPayload(ctx, ptr, visual) { owner, v, visual in
         guard let visual else { return }
+        if visual.pointee.backdrop_blur > 0 || owner.services.backdropBlurViews.count > 0 {
+          owner.services.setBackdropBlur(CGFloat(visual.pointee.backdrop_blur), on: v)
+        }
         let style = BakeHostPayloads.visual(visual.pointee)
         if let leaf = v as? BakeHostLeaf {
           leaf.visual = style

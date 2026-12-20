@@ -88,5 +88,21 @@ extension BakeUIKitHost {
     }
     bake_native_doc_apply_effects(doc, styleContext, dpr, paint, clear, typography)
   }
+
+  func setBackdropBlur(_ radius: CGFloat, on view: UIView) {
+    guard radius != bakeBackdropBlurRadius(of: view) else { return }
+    bakeSetBackdropBlurRadius(radius, on: view)
+    if radius > 0 { backdropBlurViews.add(view) }
+    else { backdropBlurViews.remove(view) }
+  }
+
+  func refreshBackdropBlurs(in rootView: UIView) {
+    guard !isRefreshingBackdropBlurs, backdropBlurViews.count > 0 else { return }
+    isRefreshingBackdropBlurs = true
+    defer { isRefreshingBackdropBlurs = false }
+    for view in backdropBlurViews.allObjects {
+      bakeRefreshBackdropBlur(for: view, in: rootView, radiusPt: bakeBackdropBlurRadius(of: view))
+    }
+  }
 }
 #endif

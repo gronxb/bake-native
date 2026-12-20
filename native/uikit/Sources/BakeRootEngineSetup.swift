@@ -19,6 +19,7 @@ extension BakeNativeRootView {
           bake_native_doc_set_scroll_offset(doc, rootNode, Float(docOffset.x), Float(docOffset.y))
         }
         self.emitVisualViewportIfChanged()
+        self.host.refreshBackdropBlurs(in: self)
         let h = vpSize.height > 0 ? vpSize.height : self.pageScrollView.bounds.height
         let visH = max(0, h - self.pageScrollView.adjustedContentInset.top - self.pageScrollView.adjustedContentInset.bottom)
         if BakeRootLayoutLogic.shouldDispatchScrollEvent(
@@ -460,8 +461,12 @@ extension BakeNativeRootView {
     do {
       defer { CATransaction.commit() }
       host.flushBindings()
+      let hadBackdrop = host.backdropBlurViews.count > 0
       remaining = bake_native_doc_tick_motion(d, nowMs)
+      // A motion tick may publish a new base visual before the next document commit.
+      if hadBackdrop { host.applyEffects(doc: d) }
       syncFixedWrapperBackdropAlpha()
+      host.refreshBackdropBlurs(in: self)
       if fitsContent {
         updateContentHeightIfNeeded()
       }

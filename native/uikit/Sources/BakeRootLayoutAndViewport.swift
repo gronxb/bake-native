@@ -495,6 +495,7 @@ extension BakeNativeRootView {
         _ = settlePendingLayoutUpdates(doc: doc)
         list.layoutIfNeeded()
         host.applyEffects(doc: doc)
+        host.refreshBackdropBlurs(in: self)
       }
       return applied
     }
@@ -511,6 +512,7 @@ extension BakeNativeRootView {
       bake_native_doc_commit_current(doc, &stats)
       _ = settlePendingLayoutUpdates(doc: doc)
       host.applyEffects(doc: doc)
+      host.refreshBackdropBlurs(in: self)
     }
     return CGPoint(x: cx, y: cy)
   }

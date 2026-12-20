@@ -391,6 +391,7 @@ extension BakeNativeRootView {
     syncOverlayBackdrop()
     syncSystemBarsToPageBackground()
     syncHeaderChromeIfNeeded()
+    host.refreshBackdropBlurs(in: self)
     updateMotionLink()
   }
 

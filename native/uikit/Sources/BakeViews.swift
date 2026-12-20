@@ -288,6 +288,8 @@ internal final class BakeViewAuxState {
   var touchActionMask: UInt32 = 0
   var outerRingLayer: CAShapeLayer?
   var outerRingVisual: bake_applied_visual?
+  var backdropBlurLayer: CALayer?
+  var backdropBlurRadius: CGFloat = 0
   var effectsHostLayer: CALayer?
   var effectsImageLayer: CALayer?
   var effectsHostRect: CGRect = .zero

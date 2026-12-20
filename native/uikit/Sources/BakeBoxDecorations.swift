@@ -133,6 +133,7 @@ func bakeSyncOuterRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
 @MainActor
 func bakeLayoutOuterRing(of view: UIView) {
   bakeLayoutEffectsHostLayer(of: view)
+  bakeLayoutBackdropBlurLayer(of: view)
   guard let state = bakeAuxState(for: view, create: false),
         let shape = state.outerRingLayer,
         let visual = state.outerRingVisual
@@ -189,12 +190,13 @@ func bakeDetachOuterRing(of view: UIView) {
     shape.removeFromSuperlayer()
   }
   state.effectsHostLayer?.removeFromSuperlayer()
+  state.backdropBlurLayer?.removeFromSuperlayer()
 }
 
 @MainActor
 func bakeHasSuperlayerDecorations(_ view: UIView) -> Bool {
   guard let state = bakeAuxState(for: view, create: false) else { return false }
-  return state.outerRingLayer != nil || state.effectsHostLayer != nil
+  return state.outerRingLayer != nil || state.effectsHostLayer != nil || state.backdropBlurLayer != nil
 }
 
 /// Shows or removes `view`'s `BakeBorderRing` and returns whether it shows one.
