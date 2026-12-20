@@ -1,4 +1,5 @@
 // @bake-native/compiler: static analysis, fail-closed checks, CSS lowering, resumable QRL extraction, and Intl compilation.
+export { htmlSourceIssues } from './fail-closed/support.ts';
 export { parseSync } from '@tsrx/oxc/parser';
 
 export {

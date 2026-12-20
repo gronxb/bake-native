@@ -4,6 +4,7 @@
 // what stays a component, and that it moves no line.
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { intrinsicComponent } from '../compiler/primitive-aliases.ts';
 import { lowerViews } from '../compiler/lower-views.ts';
 
 const lower = (code, target = 'ios') => lowerViews(code, '/app/src/App.tsrx', target);
@@ -13,6 +14,14 @@ export function App(props) @{
 ${body}
 }
 `;
+
+test('the web lint recognizes only inputs that lower to TextInput on native', () => {
+  const opening = { name: { name: 'input' }, attributes: [] };
+  assert.equal(intrinsicComponent(opening), 'TextInput');
+  assert.equal(intrinsicComponent({ ...opening, attributes: [{ name: { name: 'type' } }] }), undefined);
+  assert.match(lower(screen('  <input />')).code, /<BakeTextInput/);
+  assert.equal(lower(screen('  <input type="checkbox" />')), null);
+});
 
 test('a pass-through View and Text become the host elements of the target', () => {
   const source = screen(`  <View class="row" nativeID={props.id} testID="row" accessibilityLabel={props.label}>

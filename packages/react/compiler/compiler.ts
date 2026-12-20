@@ -146,6 +146,8 @@ function checkSource(
     result.errors.push({ ...loc(file, source, node.start), id, subject, message });
   const native = target !== 'web',
     apple = target === 'ios' || target === 'mac';
+  // Only app sources shared with native have a portable intrinsic host contract.
+  const shared = native || !/(?:^|\/)node_modules\/|\.web\.[^.]+$/.test(file);
   const hostProps: any[] = [];
   function checkStyle(node, component, at) {
     for (const val of alternatives(node, scope)) {
@@ -227,7 +229,7 @@ function checkSource(
     const swift = binding?.module === '@bake-native/react/ui/swift-ui';
     const intrinsic =
       !binding && (tagNode.type === 'Literal' || (tagNode.type === 'JSXIdentifier' && /^[a-z]/.test(name)));
-    if (!(view || primitive || universal || swift || intrinsic)) return;
+    if (!(view || primitive || universal || swift || (shared && intrinsic))) return;
     if (view) {
       result.views.add(view.tag);
       result.viewLocations.set(view.name, loc(file, source, use.start));
@@ -455,7 +457,7 @@ function checkSource(
     scope = index.at(n);
     if (n.type === 'JSXElement' && live(n.openingElement.start, n.openingElement.end)) {
       const opening = n.openingElement;
-      if (opening.name?.type === 'JSXIdentifier' && opening.name.name === 'table') {
+      if (shared && opening.name?.type === 'JSXIdentifier' && opening.name.name === 'table') {
         for (const child of n.children) {
           if (
             child.type === 'JSXElement' &&
@@ -667,18 +669,6 @@ export function reactChecks(root, target, catalog = []) {
       result.viewLocations.clear();
       const imports = await viewImports(this, wrappers);
       const nativeOnlyOnWeb = new Set<any>();
-      // A dependency reached exclusively through a browser implementation with a
-      // native sibling does not contribute any shared host elements.
-      const browserDependency = (id: string, seen = new Set<string>()): boolean => {
-        if (seen.has(id)) return true;
-        seen.add(id);
-        const info = this.getModuleInfo(id);
-        if (!info || info.isEntry) return false;
-        const parents = [...info.importers, ...info.dynamicImporters];
-        return parents.length > 0 && parents.every((parent) =>
-          (/\.[jt]sx?$/.test(parent) && existsSync(parent.replace(/(\.[jt]sx?)$/, '.native$1'))) ||
-          browserDependency(parent, seen));
-      };
       const chunks = Object.values<any>(bundle).filter((chunk) => chunk.type === 'chunk');
       result.errors.push(...reactDomStubs.survivingFindings(chunks));
       // A bundle of one chunk per module (bake dev) has chunks with no source: the bundler's own helpers.
@@ -710,7 +700,6 @@ export function reactChecks(root, target, catalog = []) {
           const adapterUI = normalized.startsWith(adapter + '/ui/');
           if (ownModule(normalized) && !adapterUI) continue;
           if (/\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(normalized)) continue;
-          if (target === 'web' && normalized.includes('/node_modules/') && browserDependency(normalized)) continue;
           const lines = lineStartsOf(source);
           const offsets = [...new Set<number>(points.map(([row, col]: any) => lines[row] + col))].sort((a, b) => a - b);
           const live = (start, end) => {
