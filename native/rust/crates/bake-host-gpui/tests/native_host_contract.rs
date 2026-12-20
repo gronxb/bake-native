@@ -58,6 +58,28 @@ fn view(doc: &DesktopDoc, id: GpuiViewId) -> &GpuiRetainedView {
 }
 
 #[test]
+fn focus_transfer_leaves_only_the_core_target_focused() {
+    let mut doc = desktop();
+    unsafe {
+        let root = doc.root;
+        let a = append(&mut doc, root, Tag::View);
+        let b = append(&mut doc, root, Tag::View);
+        for button in [a, b] {
+            doc.set_handlers(button, HANDLER_PRESS);
+            doc.set_attr(button, "tabindex", Some("0"));
+        }
+        doc.commit(360., 720.);
+        let [pressed, target] = [a, b].map(|node| GpuiNativeHost::view_from_raw((*node).view));
+        doc.focus_node(a, false);
+        assert!(view(&doc, pressed).focused);
+        doc.focus_node(b, false);
+        doc.commit(360., 720.);
+        assert!(!view(&doc, pressed).focused);
+        assert!(view(&doc, target).focused);
+    }
+}
+
+#[test]
 fn retained_tree_tracks_child_order_payloads_focus_and_release() {
     use HostNodeKind::*;
     let mut doc = desktop();

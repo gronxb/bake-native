@@ -1,5 +1,8 @@
 package com.bakenative.batch
 
+import android.app.Activity
+import android.os.Looper
+import android.view.MotionEvent
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.MetricAffectingSpan
@@ -26,6 +29,8 @@ import com.bakenative.ensureLayout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -45,6 +50,65 @@ class AndroidBatchRegistryTest {
         onResolveFetch = { _, _, _, _, _ -> },
         onNativeCommit = { commits++ },
     ).also { it.rootViewProvider = { root } }
+
+    @Test
+    fun pressingTheTopLayerTransfersFocusOnlyToTheCoreTarget() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.setContentView(root)
+        val main = shadowOf(Looper.getMainLooper())
+        main.idle()
+        val batch = host.batchRegistry
+        val paint = DecodedVisual(resolved = true, opacity = 1f)
+        val fixed = DecodedStickyConstraint(edgeMask = 16)
+        batch.commit {
+            batch.createView(2, HostNodeKind.View, 0)
+            batch.insertChild(1, 2, 0)
+            for (layer in listOf(3L, 5L)) {
+                batch.createView(layer, HostNodeKind.Modal, 0)
+                batch.createView(layer + 1, HostNodeKind.View, 0)
+                batch.insertChild(layer, layer + 1, 0)
+                batch.setFrame(layer, 0f, 0f, 100f, 100f)
+            }
+            batch.setFrame(2, 0f, 0f, 100f, 100f)
+            batch.setFrame(4, 0f, 0f, 100f, 40f)
+            batch.setFrame(6, 0f, 60f, 100f, 40f)
+            batch.setVisual(3, paint)
+            batch.setSticky(3, fixed)
+            batch.insertChild(2, 3, 0)
+            batch.setFocus(4, true)
+        }
+        main.idle()
+        val a = host.resolveView(4)!!
+        val b = host.resolveView(6)!!
+        assertSame(a, root.findFocus())
+        a.setOnClickListener {
+            // Core raises the second layer and sends blur A, focus B in the same commit.
+            batch.commit {
+                batch.insertChild(2, 3, 0)
+                batch.insertChild(2, 5, 1)
+                batch.setFocus(4, false)
+                batch.setFocus(6, true)
+            }
+        }
+
+        // Opening a lower layer repaints both ranks. Only the new layer needs a fixed constraint.
+        batch.commit {
+            batch.setVisual(3, paint)
+            batch.setVisual(5, paint)
+            batch.setSticky(5, fixed)
+            batch.insertChild(2, 5, 0)
+            batch.insertChild(2, 3, 1)
+        }
+        main.idle()
+        assertSame(a, root.findFocus())
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(100, 100, action, 10f, 10f, 0)
+            try { root.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        main.idle()
+        assertSame(b, root.findFocus())
+        assertFalse(a.isFocused)
+    }
 
     @Test
     fun flattenedDescendantInvalidatesTheRecordingParent() {
