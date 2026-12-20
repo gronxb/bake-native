@@ -108,7 +108,9 @@ export function webPlugins(
         const marked = [...styles.bundled]
           .map(([file, css]) => markSource(file, css.replace(/__VITE_ASSET__([\w$]+?)__/g, (_, ref) => './' + this.getFileName(ref))))
           .join('\n');
-        checkStyles(opts, 'web', postcss, styles, inline, marked, chunks, checks.errors);
+        if (process.env.BAKE_WEB_SKIP_CSS_LINT !== '1') {
+          checkStyles(opts, 'web', postcss, styles, inline, marked, chunks, checks.errors);
+        }
       },
     },
   };
