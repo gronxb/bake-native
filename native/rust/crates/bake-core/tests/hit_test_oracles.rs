@@ -12,7 +12,13 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
-use bake_core::{events::hit_test_subtree_local, node::Node, style::Frame, tags::Tag};
+use bake_core::{
+    events::{bounding_client_rect, hit_test_subtree_local},
+    node::Node,
+    sticky::{POSITION_FIXED, POSITION_RELATIVE},
+    style::Frame,
+    tags::Tag,
+};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
@@ -127,6 +133,101 @@ fn h1_transformed_descendant_of_none_is_clipped_after_scroll() {
     }
 }
 
+#[test]
+fn h1_recycled_slots_hit_only_the_visible_part_of_the_bound_row() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let list = add(&mut doc, root, Tag::List, 0., 0.);
+        let slot = add(&mut doc, list, Tag::View, 0., 0.);
+        doc.set_scroll_offset(list, 10., 20.);
+        doc.set_list_slot_layout(slot, Some(4), 40., 70.);
+        // The row starts at (30, 50) and extends beyond both list edges.
+        for x in [29., 30., 99., 100.] {
+            for y in [49., 50., 99., 100.] {
+                let expected = if x >= 100. || y >= 100. {
+                    null_mut()
+                } else if x >= 30. && y >= 50. {
+                    slot
+                } else {
+                    list
+                };
+                assert_eq!(doc.hit_test(x, y), expected, "x={x} y={y}");
+            }
+        }
+        (*slot).computed.inherited.visibility = 1;
+        assert_eq!(doc.hit_test(50., 60.), list);
+        (*slot).computed.inherited.visibility = 0;
+        doc.set_list_slot_row(slot, None);
+        assert_eq!(doc.hit_test(50., 60.), list);
+    }
+}
+
+#[test]
+fn h1_clipping_wrapper_paints_over_negative_children_unless_it_forms_a_context() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let wrapper = add(&mut doc, root, Tag::View, 0., 0.);
+        (*wrapper).computed.overflow_y = 1;
+        let child = add(&mut doc, wrapper, Tag::View, 0., 10.);
+        (*child).computed.position = POSITION_RELATIVE;
+        (*child).computed.z_index = -1;
+        for (opacity, expected) in [(1., wrapper), (0.5, child)] {
+            (*wrapper).computed.opacity = opacity;
+            assert_eq!(doc.hit_test(10., 10.), expected);
+            assert_eq!(doc.hit_test(10., 100.), null_mut());
+        }
+    }
+}
+
+#[test]
+fn h1_lifted_box_uses_both_parent_offsets_and_scales_around_its_center() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let wrapper = add(&mut doc, root, Tag::View, 30., 40.);
+        (*wrapper).computed.inherited.pointer_events = 1;
+        (*wrapper).applied.has_lift_candidate = true;
+        let child = add(&mut doc, wrapper, Tag::View, 10., 20.);
+        (*child).computed.position = POSITION_RELATIVE;
+        (*child).computed.z_index = 1;
+        (*child).computed.transform.a = 0.5;
+        (*child).computed.transform.d = 0.5;
+        // Center (90, 110), half extent 25 on each axis.
+        let bounds = bounding_client_rect(child);
+        assert_eq!(
+            (bounds.x, bounds.y, bounds.w, bounds.h),
+            (65., 85., 50., 50.)
+        );
+        for x in [64., 65., 114., 115.] {
+            for y in [84., 85., 134., 135.] {
+                let inside = (65.0..115.).contains(&x) && (85.0..135.).contains(&y);
+                assert_eq!(doc.hit_test(x, y), if inside { child } else { null_mut() });
+            }
+        }
+    }
+}
+
+#[test]
+fn h1_nested_fixed_boxes_cancel_the_page_scroll_once() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let outer = add(&mut doc, root, Tag::View, 0., 0.);
+        let inner = add(&mut doc, outer, Tag::View, 20., 30.);
+        (*outer).computed.position = POSITION_FIXED;
+        (*inner).computed.position = POSITION_FIXED;
+        for (sx, sy) in [(0., 0.), (50., 0.), (0., 60.), (50., 60.)] {
+            doc.set_scroll_offset(root, sx, sy);
+            assert_eq!(doc.hit_test(20., 30.), inner);
+            assert_eq!(doc.hit_test(19., 30.), outer);
+            assert_eq!(doc.hit_test(20., 29.), outer);
+            assert_eq!(doc.hit_test(119., 129.), inner);
+        }
+    }
+}
+
 unsafe fn layer(doc: &mut MockDoc, level: &str, pass: bool) -> *mut Node {
     let node = add(doc, doc.root, Tag::Modal, 0., 0.);
     doc.set_attr(node, "data-bake-level", Some(level));
@@ -155,6 +256,40 @@ fn h2_modal_surface_and_page_route_to_the_same_child_or_highest_blocker_after_sw
                 assert_eq!(doc.overlays.top_modal(), Some(blocker));
             }
         }
+    }
+}
+
+#[test]
+fn h2_press_identity_tracks_the_blocking_show_and_the_hit() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let dialog = add(&mut doc, root, Tag::Modal, 0., 0.);
+        doc.show_modal(dialog);
+        assert_eq!(
+            hit_test_subtree_local(dialog, 10., 10., &doc.overlays),
+            dialog
+        );
+        assert_eq!(doc.overlays.press_target(Some(42)), None);
+        doc.hide_overlay(dialog);
+
+        let blocker = layer(&mut doc, "1", false);
+        let (show, hit) = doc.overlays.press_target(None).unwrap();
+        assert_eq!(hit, None);
+        let floating = layer(&mut doc, "3", true);
+        for target in [None, Some(42), Some(73)] {
+            assert_eq!(doc.overlays.press_target(target), Some((show, target)));
+        }
+        let other = layer(&mut doc, "2", false);
+        assert_ne!(doc.overlays.press_target(None).unwrap().0, show);
+        doc.hide_overlay(other);
+        doc.hide_overlay(floating);
+        assert_eq!(doc.overlays.press_target(None), Some((show, None)));
+
+        doc.hide_overlay(blocker);
+        assert_eq!(doc.overlays.press_target(None), None);
+        doc.show_modal(blocker);
+        assert_ne!(doc.overlays.press_target(None).unwrap().0, show);
     }
 }
 
