@@ -155,6 +155,23 @@ impl GlyphCache {
         smoothing: CssFontSmoothing,
     ) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
         let scale = window.scale_factor();
+        self.glyph_alpha_at_scale(window, base, pos, face, glyph, font_size, smoothing, scale)
+    }
+
+    /// Like [`Self::glyph_alpha`], rasterizing at an explicit `scale` (e.g. downscaled `eff_scale`
+    /// when a backdrop canvas clamps past `MAX_MASK_BITMAP_DIM`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn glyph_alpha_at_scale(
+        &mut self,
+        window: &mut Window,
+        base: Option<&Path>,
+        pos: Point<Pixels>,
+        face: FontId,
+        glyph: GlyphId,
+        font_size: Pixels,
+        smoothing: CssFontSmoothing,
+        scale: f32,
+    ) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
         let font = self
             .fonts
             .entry(face)
