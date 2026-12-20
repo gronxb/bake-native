@@ -408,13 +408,21 @@ function checkSource(
   function checkTag(node: any, attrs: any, call?: any) {
     if (node.type === 'JSXIdentifier' && /^[a-z]/.test(node.name)) return host(node, attrs);
     const local = node.type === 'JSXIdentifier' ? { ...node, type: 'Identifier' } : node;
-    for (const tag of alternatives(local, scope)) {
+    // Keep indexed tag lookups intact so each unresolved lookup reports once.
+    for (const tag of alternatives(local, scope, new Set(), false)) {
       if (!tag) continue;
       if (tag.type === 'Literal' && typeof tag.value !== 'string') {
         report(node, 'react-element', 'Use a supported host tag or a React component for the element type.');
         continue;
       }
-      if (native && tag.type !== 'Literal' && !reference(tag, scope)) {
+      if (shared && tag.type !== 'Literal' && !reference(tag, scope)) {
+        // Keep web component props and explicit JSX members such as <Dialog.Root />.
+        if (!native) {
+          if (tag.type === 'JSXMemberExpression') continue;
+          const { params } = scope.at(tag);
+          if (tag.type === 'Identifier' && params.has(tag.name)) continue;
+          if (tag.type === 'MemberExpression' && !tag.computed && params.has(tag.object.name)) continue;
+        }
         if (
           [
             'FunctionExpression',
@@ -444,7 +452,7 @@ function checkSource(
           report(
             node,
             'react-element',
-            'The native element type cannot be checked. Import a component or write explicit branches with supported host tags.',
+            'The element type cannot be checked. Import a component or write explicit branches with supported host tags.',
           );
         continue;
       }
