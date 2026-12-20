@@ -6,6 +6,16 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BakeImageLayoutMathTest {
+    @Test
+    fun imageClipUsesContentInsetsPerAxisWithoutChangingOuterCorners() {
+        val outer = floatArrayOf(16f, 16f, 8f, 7f, 1f, 2f, 3f, 9f)
+        val clip = FloatArray(8)
+        BakeImageLayoutMath.contentRadii(outer, 5f, 4f, 3f, 2f, clip)
+        org.junit.Assert.assertArrayEquals(floatArrayOf(11f, 12f, 5f, 3f, 0f, 0f, 0f, 7f), clip, 0f)
+        BakeImageLayoutMath.contentRadii(outer, 5f, 5f, 5f, 5f, clip)
+        org.junit.Assert.assertArrayEquals(floatArrayOf(11f, 11f, 3f, 2f, 0f, 0f, 0f, 4f), clip, 0f)
+    }
+
 
     @Test
     fun selectScaleModeUsesHardwareFastPathsOnlyWhenApplicable() {

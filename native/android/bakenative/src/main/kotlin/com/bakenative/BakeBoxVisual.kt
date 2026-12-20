@@ -250,14 +250,11 @@ internal class BakeBoxVisual {
         if (gradStopCount >= 2) gradDirty = true
     }
 
-    fun clipToBounds(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, inset: Boolean = false) {
-        val w = right - left
-        val h = bottom - top
-        if (w <= 0f || h <= 0f) return
-        if (hasAnyRadius) {
+    fun clipToBounds(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, corners: FloatArray = radii) {
+        if (hasAnyRadius && right > left && bottom > top) {
             clipPath.rewind()
             rect.set(left, top, right, bottom)
-            clipPath.addRoundRect(rect, if (inset && borderWidthPx > 0f && !borderIsRing) contour else radii, Path.Direction.CW)
+            clipPath.addRoundRect(rect, corners, Path.Direction.CW)
             canvas.clipPath(clipPath)
         } else {
             canvas.clipRect(left, top, right, bottom)
@@ -406,19 +403,13 @@ internal class BakeBoxVisual {
             clipToBounds(canvas, x, y, x + w, y + h)
             return
         }
-        rect.set(x + sideWidths[0], y + sideWidths[1], x + w - sideWidths[2], y + h - sideWidths[3])
-        if (!hasAnyRadius || rect.isEmpty) {
-            canvas.clipRect(rect)
-            return
-        }
-        clipPath.rewind()
-        clipPath.addRoundRect(rect, contour, Path.Direction.CW)
-        canvas.clipPath(clipPath)
+        val (l, t, r, b) = sideWidths
+        clipToBounds(canvas, x + l, y + t, x + w - r, y + h - b, contour)
     }
 
     /** `background-clip: padding-box`: the color or gradient fills the padding box only. */
     private fun drawPaddingBoxBackground(canvas: Canvas, w: Float, h: Float) {
-        val ins = paddingBoxInsets()
+        val ins = sideWidths
         val iw = w - ins[0] - ins[2]
         val ih = h - ins[1] - ins[3]
         if (iw <= 0f || ih <= 0f) return
@@ -427,17 +418,9 @@ internal class BakeBoxVisual {
             hasBg -> checkNotNull(fill)
             else -> return
         }
-        val inner = contour
         canvas.save()
         canvas.translate(ins[0], ins[1])
-        if (inner.any { it > 0f }) {
-            clipPath.rewind()
-            rect.set(0f, 0f, iw, ih)
-            clipPath.addRoundRect(rect, inner, Path.Direction.CW)
-            canvas.drawPath(clipPath, paint)
-        } else {
-            canvas.drawRect(0f, 0f, iw, ih, paint)
-        }
+        drawFill(canvas, iw, ih, paint, contour)
         canvas.restore()
     }
 
@@ -456,14 +439,15 @@ internal class BakeBoxVisual {
         return gradPaint
     }
 
-    private fun drawFill(canvas: Canvas, w: Float, h: Float, paint: Paint) {
-        if (hasAnyRadius) {
+    private fun drawFill(canvas: Canvas, w: Float, h: Float, paint: Paint, corners: FloatArray = radii) {
+        val rounded = if (corners === radii) hasAnyRadius else corners.any { it > 0f }
+        if (rounded) {
             rect.set(0f, 0f, w, h)
-            if (hasUniformRadius) {
+            if (corners === radii && hasUniformRadius) {
                 canvas.drawRoundRect(rect, uniformRadiusPx, uniformRadiusPx, paint)
             } else {
                 clipPath.rewind()
-                clipPath.addRoundRect(rect, radii, Path.Direction.CW)
+                clipPath.addRoundRect(rect, corners, Path.Direction.CW)
                 canvas.drawPath(clipPath, paint)
             }
         } else {

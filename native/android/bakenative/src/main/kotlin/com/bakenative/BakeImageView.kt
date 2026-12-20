@@ -25,6 +25,7 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
         invalidate()
     }
 
+    private val contentRadii = FloatArray(8)
     private val drawMatrix = Matrix()
     private var onLoadListener: (() -> Unit)? = null
     private var onErrorListener: ((String) -> Unit)? = null
@@ -209,7 +210,8 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
         val ib = (h - insetBottomPx).coerceIn(it, h)
         if (ir > il && ib > it) {
             val save = canvas.save()
-            box.clipToBounds(canvas, il, it, ir, ib, true)
+            if (box.hasAnyRadius) BakeImageLayoutMath.contentRadii(box.radii, il, it, w - ir, h - ib, contentRadii)
+            box.clipToBounds(canvas, il, it, ir, ib, contentRadii)
             super.onDraw(canvas)
             canvas.restoreToCount(save)
         }
