@@ -258,19 +258,18 @@ function mountVm(js: string, css: string) {
 }
 
 const reactApp = (label: string, extra = '') => `import React, { useState } from 'react';
-import { View, Text, Pressable } from '@bake-native/react';
 import defSuffix, { suffix } from './suffix';
 ${extra}
 export function App() {
   const [n, setN] = useState(0);
   return (
-    <View className="box">
-      <Pressable onPress={() => setN(n + 1)}>
-        <Text>
+    <view className="box">
+      <pressable onPress={() => setN(n + 1)}>
+        <text>
           ${label} {defSuffix} {suffix} {n}
-        </Text>
-      </Pressable>
-    </View>
+        </text>
+      </pressable>
+    </view>
   );
 }
 `;

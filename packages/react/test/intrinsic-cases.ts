@@ -1,0 +1,16 @@
+export const cases = [
+  ['view', 'View', ''],
+  ['text', 'Text', ' numberOfLines={1}'],
+  ['pressable', 'Pressable', ' onPress={p.go}'],
+  ['image', 'Image', ' source="cover.png"'],
+  ['scroll-view', 'ScrollView', ' horizontal'],
+  ['list', 'List', ' data={[]} itemHeight={24} renderItem={() => null}'],
+  ['input', 'TextInput', ' defaultValue="hi"'],
+  ['switch', 'Switch', ' value={true}'],
+  ['slider', 'Slider', ' value={0.5}'],
+  ['spinner', 'ActivityIndicator', ''],
+  ['modal', 'Modal', ' visible={true}'],
+  ['svg', 'Svg', ''],
+  ['webview', 'WebView', ' html="hello"'],
+  ['custom', 'CustomView', ' customTypeId={142}'],
+];

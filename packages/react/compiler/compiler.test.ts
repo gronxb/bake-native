@@ -66,13 +66,13 @@ describe('react compiler fail-closed checks', () => {
 
   test('SVG diagnostics point at the authored attributes and handlers', async () => {
     const { errors } = await checkJsx(`export const icon = <svg viewBox="0 0 8 8" onClick={() => {}}>
-  <text numberOfLines="2" />
+  <svg-text numberOfLines="2" />
   <path d="M0 0" onMouseEnter={() => {}} />
 </svg>`);
     assert.deepEqual(
       errors.map(({ line, column, id, subject }) => [line, column, id, subject]),
       [
-        [2, 9, 'attribute-unknown', 'numberOfLines'],
+        [2, 13, 'attribute-unknown', 'numberOfLines'],
         [3, 18, 'event-onMouse', 'onMouseEnter'],
       ],
     );
@@ -871,7 +871,7 @@ export function callOptClone(getEl, props) {
 
   test('reports the manifest guidance for every rejected HTML element', async () => {
     const tags = Object.keys(SUPPORT.elements.unsupported).filter(
-      (tag) => !SUPPORT.elements.unsupported[tag].svg && !tag.startsWith('bake-'),
+      (tag) => !SUPPORT.elements.unsupported[tag].svg && !tag.startsWith('bake-') && !SUPPORT.elements.authoring.includes(tag),
     );
     const source = 'export const example = <>' + tags.map((tag) => '<' + tag + ' />').join('') + '</>';
     const { errors } = await checkJsx(source);

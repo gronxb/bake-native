@@ -4,9 +4,10 @@
 // what stays a component, which views take their props as they are written, and that its source
 // map keeps every position.
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, vi, onTestFinished } from 'vitest';
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
 import { decodeMappings, parseSync } from 'bake-native/compiler';
+import { cases } from '../test/intrinsic-cases.ts';
 import { HOST_TAGS, applyEdits, hostCallEdits } from '../compiler/host-calls.ts';
 
 const RUNTIME = `import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";`;
@@ -248,4 +249,66 @@ test('the source map keeps every position of the module', () => {
         assert.match(text.slice(0, column + 1), /(View|Text)$|(Vie|Tex)$|(Vi|Te)$/, `${line}:${column} ${text}`);
     }
   assert.equal(characters - mapped.size, 3 * 3);
+});
+
+test('intrinsics mount the same fibers as components and a simple view reuses the written props', async () => {
+  vi.stubGlobal('__BAKE_TARGET__', 'ios');
+  onTestFinished(() => vi.unstubAllGlobals());
+  const { transformWithOxc } = await import('vite');
+  const { lowerViews } = await import('../compiler/intrinsics.ts');
+  const { reactRenderer } = await import('./native-reconciler.js');
+  const { View } = await import('./primitives.js');
+  const props = { className: 'row' };
+  assert.equal(View.$$bakeAsWritten(props), props);
+  let committed;
+  vi.stubGlobal('__BAKE_DEV__', true);
+  vi.stubGlobal('__REACT_DEVTOOLS_GLOBAL_HOOK__', {
+    supportsFiber: true,
+    inject: () => 1,
+    onCommitFiberRoot(_id, root) {
+      committed = root.current;
+    },
+  });
+  const root = reactRenderer.createRoot({
+    id: 'native',
+    events: { classify: (type) => ({ type }) },
+    getPublicInstance: () => ({}),
+    updates: { classify: () => 'update' },
+    prepareBatch: () => ({ apply() {} }),
+  });
+  async function mount(source: string) {
+    const lowered = lowerViews(source, 'App.tsx', 'ios');
+    const { code } = await transformWithOxc(lowered.code, 'App.tsx', {
+      jsx: { runtime: 'automatic', development: false },
+    });
+    const resolved = (rewrite(code)?.code ?? code).replace(
+      /from "([^"]+)"/g,
+      (_, specifier) => 'from "' + import.meta.resolve(specifier) + '"',
+    );
+    const { App } = await import('data:text/javascript;base64,' + Buffer.from(resolved).toString('base64'));
+    root.render(App, { go() {}, style: () => ({ opacity: 1 }) });
+    assert.equal(committed.child.type, App);
+    function fibers(node) {
+      if (!node) return [];
+      return [[typeof node.type === 'string' ? node.type : node.tag, fibers(node.child)], ...fibers(node.sibling)];
+    }
+    return fibers(committed.child.child);
+  }
+  try {
+    for (const [tag, component, attrs] of [...cases, ['pressable', 'Pressable', ' style={p.style}']]) {
+      const lower = await mount(`export const App=p=><${tag}${attrs}/>`);
+      const upper = await mount(
+        `import {${component}} from '@bake-native/react'; export const App=p=><${component}${attrs}/>`,
+      );
+      assert.deepEqual(lower, upper, tag);
+      if (tag === 'view') assert.deepEqual(lower, [['bake-container', []]]);
+    }
+    const nested = await mount('export const App=()=> <view><view {...{className:"a"}} key="k"/></view>');
+    assert.deepEqual(
+      nested,
+      await mount(VIEWS + 'export const App=()=> <View><View {...{className:"a"}} key="k"/></View>'),
+    );
+  } finally {
+    root.dispose();
+  }
 });

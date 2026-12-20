@@ -285,10 +285,10 @@ export function App() @{
 ${extra}
 export function App() {
   const [mounts] = useState(() => ((window as any).__mounts = ((window as any).__mounts ?? 0) + 1));
-  return <div>${label} mounts {mounts}</div>;
+  return <view>${label} mounts {mounts}</view>;
 }
 `,
-    broken: (text) => text.replace('</div>', '</span>'),
+    broken: (text) => text.replace('</view>', '</span>'),
   },
 };
 
@@ -400,7 +400,7 @@ export function App() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   if (${crash === 'always'} || (${crash === 'mounted'} && mounted)) throw new Error('render crash ${label}');
-  return <div>${label} rendered</div>;
+  return <view>${label} rendered</view>;
 }
 `,
   },

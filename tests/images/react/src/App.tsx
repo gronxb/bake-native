@@ -1,3 +1,4 @@
+/** @jsxImportSource @bake-native/react */
 import { Image, Text, View } from '@bake-native/react';
 import photoPng from './images/photo.png';
 import photoJpg from './images/photo.jpg';
@@ -26,7 +27,7 @@ export default function App() {
         Images
       </Text>
       <View className="img-row">
-        <Image className="img-natural" source={photoPng} alt="natural" />
+        <image className="img-natural" source={photoPng} alt="natural" />
         <Image source={photoPng} alt="width attribute" style={{ width: 60 }} />
         <Image resizeMode="stretch" source={photoPng} alt="both attributes" style={{ width: 90, height: 30 }} />
       </View>
@@ -59,13 +60,13 @@ export default function App() {
         <View aria-hidden="true" className="bg">
           <View className="tiles">
             {TILES.map((i) => (
-              <Image key={i} className="tile" source={tileUrl} alt="" />
+              <image key={i} className="tile" source={tileUrl} alt="" />
             ))}
           </View>
         </View>
         <View aria-hidden="true" className="bg bg-x">
           {STRIP.map((i) => (
-            <Image key={i} className="tile" source={tileUrl} alt="" />
+            <image key={i} className="tile" source={tileUrl} alt="" />
           ))}
         </View>
         <View aria-hidden="true" className="bg bg-pos">
@@ -75,7 +76,7 @@ export default function App() {
       <View className="bg-text">
         <View aria-hidden="true" className="pattern">
           {BACKDROP.map((i) => (
-            <Image key={i} className="small-tile" source={tileUrl} alt="" />
+            <image key={i} className="small-tile" source={tileUrl} alt="" />
           ))}
         </View>
         <Text className="caption">Text over a background image</Text>

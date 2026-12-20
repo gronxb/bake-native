@@ -742,7 +742,7 @@ export async function tryIncrementalNativeHmr(
   const styles = cssSources(opts.root);
   const viewList = appViews(opts.root);
   const jsx = react?.reactChecks(opts.root, target, viewList);
-  const hostCalls = process.env.BAKE_REACT_HOST_CALLS !== '0' && react?.hostCalls;
+  const hostCalls = react?.hostCalls;
 
   const changedAbsSet = new Set(changedEntries.map((e) => e.abs));
   const knownHmrIds = new Set(prev.modules.keys());
@@ -964,7 +964,7 @@ export async function tryIncrementalNativeHmr(
               images.plugin,
               pureModules(adapter),
               ...styles.plugins,
-              ...(octane && compiler?.lowerViews ? [builtInViews(target, compiler.lowerViews, opts)] : []),
+              builtInViews(target, jsx?.lowerViews ?? compiler?.lowerViews, opts, !!react),
               ...(graph.direct ? directExclude(opts.root, opts.direct) : []),
               octane?.({
                 ...opts.compiler,
@@ -973,7 +973,7 @@ export async function tryIncrementalNativeHmr(
               }),
               jsx?.plugin,
               workers.plugin,
-              ...(hostCalls ? [hostCalls()] : []),
+              hostCalls?.(process.env.BAKE_REACT_HOST_CALLS !== '0'),
             ],
             define: graph.define,
             build: {

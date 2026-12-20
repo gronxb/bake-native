@@ -214,7 +214,7 @@ export async function bundleNative(
   const jsx = react?.reactChecks(opts.root, target, viewList);
   // React: a built-in view written in JSX is a host element call (@bake-native/react
   // host-calls.ts). BAKE_REACT_HOST_CALLS=0 keeps the components (for comparisons).
-  const hostCalls = target !== 'web' && process.env.BAKE_REACT_HOST_CALLS !== '0' && react?.hostCalls;
+  const hostCalls = react?.hostCalls;
   const direct =
     !react &&
     opts.direct?.on !== false &&
@@ -223,7 +223,7 @@ export async function bundleNative(
   const resumableVendorSplit = Boolean(react && opts.resumable && opts.bake && !bakeExcluded(opts));
   const refreshEntryFile = react && refreshRuntime ? join(dirname(refreshRuntime), 'refresh-native.js') : undefined;
 
-  const views = octane && compiler?.lowerViews ? [builtInViews(target, compiler.lowerViews, opts)] : [];
+  const views = builtInViews(target, jsx?.lowerViews ?? compiler?.lowerViews, opts, !!react);
   const bundle = (caps: NativeCapabilities) => {
     modules = movedModules(opts.root);
     builtins = nodeBuiltinImports(opts.root);
@@ -260,7 +260,7 @@ export async function bundleNative(
               ...stylePlugins,
               fonts.plugin,
               ...(direct ? directExclude(opts.root, opts.direct) : []),
-              ...views,
+              views,
               octane?.({
                 ...opts.compiler,
                 hmr: isHmr ? 'vite' : false,
@@ -289,7 +289,7 @@ export async function bundleNative(
                   ]
                 : []),
               ...(!isHmr ? [lazyRouteScreensPlugin(parseAst)] : []),
-              ...(hostCalls ? [hostCalls()] : []),
+              hostCalls?.(target !== 'web' && process.env.BAKE_REACT_HOST_CALLS !== '0'),
               ...(Array.isArray(opts.plugins) && opts.plugins.length ? toBundlerPlugins(opts.plugins) : []),
               builtins!.plugin,
               moduleGraph!.plugin,

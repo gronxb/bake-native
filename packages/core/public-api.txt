@@ -52,6 +52,10 @@ bin bake -> ./dist/bake.js
 ./compiler -> ./dist/compiler.js: SWIFT_UI_COMPONENTS, SWIFT_UI_MODIFIERS, firstFramePolicy, hostCalls, needsWebGlobal, primitiveProps, reactChecks, reactRootParams, reactViewFiles, schedulerClock, validatePrimitiveProp, validateStyleProperty, viewFiles
 ./devtools (types) -> ./src/devtools.d.ts: InspectJson, currentLocale, exposeState, onLocaleChange
 ./devtools (default) -> ./src/devtools.js: currentLocale, exposeState, onLocaleChange
+./jsx-dev-runtime (types) -> ./src/jsx-dev-runtime.d.ts: Fragment, JSX, jsxDEV
+./jsx-dev-runtime (default) -> ./src/jsx-dev-runtime.js: Fragment, jsxDEV
+./jsx-runtime (types) -> ./src/jsx-runtime.d.ts: Fragment, JSX, jsx, jsxs
+./jsx-runtime (default) -> ./src/jsx-runtime.js: Fragment, jsx, jsxs
 ./native-globals (types) -> ./src/native-globals.d.ts
 ./package.json -> ./package.json
 ./renderer -> ./src/renderer.js: mount, reactRenderer

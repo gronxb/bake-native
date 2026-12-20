@@ -71,7 +71,11 @@ function bindings(program: any) {
       if (decl?.param) params.add(name);
       else params.delete(name);
     }
-    f.resolved = { values, imports, params, at: (node) => resolveFrame(frames.get(node) ?? f) };
+    f.resolved = {
+      values, imports, params,
+      has: (name: string) => f.names.has(name) || !!parent?.has(name),
+      at: (node) => resolveFrame(frames.get(node) ?? f),
+    };
     return f.resolved;
   }
   return resolveFrame(root);

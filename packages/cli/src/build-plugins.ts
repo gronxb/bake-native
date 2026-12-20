@@ -371,8 +371,8 @@ export const rendererModule = {
 };
 
 /**
- * The pass-through `View` and `Text` of a .tsrx file as the host elements they render
- * (lower-views.ts), before Octane compiles it. No line moves, so findings keep their lines.
+ * Lower authored tags before the renderer compiles JSX. React returns a source map
+ * for live-source checks. Octane keeps the original line numbers.
  */
 export function builtInViews(
   target: string,
@@ -382,8 +382,9 @@ export function builtInViews(
     target: string,
     markWebViews?: boolean,
     authoring?: { warn?: (message: string) => void; checkCss: (css: string) => void } | null,
-  ) => { code: string; count: number } | null,
+  ) => { code: string; count: number; map?: any } | null,
   opts?: Record<string, any>,
+  react = false,
 ) {
   const warnings = new Set<string>();
   function warn(message: string) {
@@ -396,11 +397,11 @@ export function builtInViews(
     enforce: 'pre',
     transform: {
       order: 'pre' as const,
-      filter: { id: /\.tsrx(?:\?|$)/ },
+      filter: { id: react ? /\.[cm]?[jt]sx?(?:\?|$)/ : /\.tsrx(?:\?|$)/ },
       handler(code: string, id: string) {
         if (!lowerViews) return null;
         const file = id.split('?')[0];
-        if (!file.endsWith('.tsrx')) return null;
+        if (!react && !file.endsWith('.tsrx')) return null;
         const app = opts && appSourcePath(opts.root, file);
         const lowered = lowerViews(
           code,
@@ -414,7 +415,7 @@ export function builtInViews(
               }
             : null,
         );
-        return lowered ? { code: lowered.code, map: null } : null;
+        return lowered ? { code: lowered.code, map: lowered.map ?? null } : null;
       },
     },
   };

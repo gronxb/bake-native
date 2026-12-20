@@ -4,6 +4,7 @@
     "types": [
       "@bake-native/react/native-globals"
     ],
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "jsxImportSource": "@bake-native/react"
   }
 }
