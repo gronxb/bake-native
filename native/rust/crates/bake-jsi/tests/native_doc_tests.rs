@@ -574,3 +574,27 @@ fn custom_floats_reject_invalid_offsets_and_lengths() {
         Some([2.].as_slice())
     );
 }
+
+#[test]
+fn layout_frame_preserves_parent_coordinates_under_nested_transforms() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 320., 480., 1.) };
+    eval(
+        &rt,
+        r#"
+        var b = __bn, stage = b.create(0), wrap = b.create(0), box = b.create(0);
+        b.attr(stage, "style", "position:relative;width:160px;height:80px;border:4px solid;padding:10px 14px;transform:scale(1.5);transform-origin:0 0");
+        b.attr(wrap, "style", "border:2px solid;padding:6px 8px");
+        b.attr(box, "style", "width:60px;height:24px;transform:translate(10px,8px) scale(2);transform-origin:0 0");
+        b.insert(b.root(), stage);
+        b.insert(stage, wrap);
+        b.insert(wrap, box);
+        b.commit();
+        var painted = b.rect(box);
+        if (painted.width !== 180 || painted.height !== 72) throw Error(JSON.stringify(painted));
+        var parent = b.layoutFrame(wrap), frame = b.layoutFrame(box);
+        if (parent.x !== 18 || parent.y !== 14 || frame.x !== 10 || frame.y !== 8 ||
+            frame.width !== 60 || frame.height !== 24) throw Error(JSON.stringify([parent, frame]));
+        "#,
+    );
+}

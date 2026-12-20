@@ -132,6 +132,15 @@ pub struct SelectOptions {
 impl SelectOptions {
     /// Read a select payload; `None` when it is not one.
     pub fn parse(payload: &str) -> Option<Self> {
+        Self::parse_options(payload, false)
+    }
+
+    /// Disabled options still have labels, but cannot be chosen by the user.
+    pub fn parse_enabled(payload: &str) -> Option<Self> {
+        Self::parse_options(payload, true)
+    }
+
+    fn parse_options(payload: &str, enabled_only: bool) -> Option<Self> {
         let mut p = Json {
             s: payload.as_bytes(),
             i: 0,
@@ -144,14 +153,19 @@ impl SelectOptions {
                     seen_options = true;
                     p.array(|p| {
                         let (mut value, mut label) = (None, None);
+                        let mut disabled = false;
                         p.object(|p, k| {
                             match k.as_str() {
                                 "value" => value = Some(p.scalar()?),
                                 "label" => label = Some(p.scalar()?),
+                                "disabled" => disabled = p.scalar()? == "true",
                                 _ => p.skip()?,
                             }
                             Some(())
                         })?;
+                        if enabled_only && disabled {
+                            return Some(());
+                        }
                         let label = label.unwrap_or_default();
                         out.options
                             .push((value.unwrap_or_else(|| label.clone()), label));

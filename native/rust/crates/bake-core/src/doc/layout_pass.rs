@@ -15,20 +15,33 @@ impl DocCore {
         // Release the cache borrow between passes so queries can restyle the document.
         for pass in 0..5 {
             {
-                let mut measure = text_measure::measurer(
-                    measurement::Measurement {
-                        hooks: self.hooks,
-                        host,
-                        cache: &mut self.text_cache,
-                        dpr,
-                    },
-                    self.styled_measure,
-                    self.styled_font_metrics,
-                    &text_items,
-                );
-                Self::layout_pass(
-                    &mut self.layout, self.root, &self.overlays, w, h, pass == 0, &mut measure,
-                );
+                let mut metrics = measurement::Measurement {
+                    hooks: self.hooks, host, cache: &mut self.text_cache, dpr,
+                };
+                let layout = &mut self.layout;
+                let clamps = {
+                    let mut measure = text_measure::measurer(
+                        &mut metrics, self.styled_measure, self.styled_font_metrics, &text_items,
+                    );
+                    let clamps = Self::prepare_layout_limits(
+                        layout, self.root, &self.overlays, w, h, &mut measure, pass == 0,
+                    );
+                    Self::layout_pass(layout, self.root, &self.overlays, w, h, &mut measure);
+                    clamps
+                };
+                let mut changed = false;
+                for node in clamps {
+                    changed |= line_clamp::share_lines(
+                        layout, &*node, (*node).computed.number_of_lines,
+                        &mut |n| text_measure::single_line_height(&mut metrics, self.styled_font_metrics, n),
+                    );
+                }
+                if changed {
+                    let mut measure = text_measure::measurer(
+                        &mut metrics, self.styled_measure, self.styled_font_metrics, &text_items,
+                    );
+                    Self::layout_pass(layout, self.root, &self.overlays, w, h, &mut measure);
+                }
             }
             let containers_changed = self.resolve_container_queries(w, h);
             let anchors_changed = self.resolve_anchor_insets(w, h);
@@ -41,8 +54,9 @@ impl DocCore {
         let mut items = std::mem::take(&mut *text_items.borrow_mut());
         items.sort_unstable();
         items.dedup();
+        let mut metrics = measurement::Measurement { hooks: self.hooks, host, cache: &mut self.text_cache, dpr };
         let mut measure = text_measure::measurer(
-            measurement::Measurement { hooks: self.hooks, host, cache: &mut self.text_cache, dpr },
+            &mut metrics,
             self.styled_measure,
             self.styled_font_metrics,
             &text_items,
@@ -63,12 +77,8 @@ impl DocCore {
         overlays: &OverlayStack,
         w: f32,
         h: f32,
-        first: bool,
         measure: &mut dyn FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     ) {
-        if first {
-            Self::resolve_intrinsic_limits(layout, root, overlays, w, h, measure);
-        }
         let root_id = (*root).layout_id;
         let Some(viewport) = overlays.modal_viewport() else {
             layout.compute(root_id, w, h, measure);

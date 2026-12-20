@@ -99,6 +99,58 @@ pub(crate) unsafe fn node_participates_in_parent_clamp(
     )
 }
 
+pub(super) fn declares_clamp(node: &Node) -> bool {
+    node.style.get(StyleKey::NumberOfLines).is_some()
+        || node
+            .css_computed
+            .as_deref()
+            .is_some_and(|c| c.declared.contains_key("-webkit-line-clamp"))
+}
+
+/// Taffy measures flex items repeatedly, sometimes out of order. Share the budget only
+/// after it has placed the runs, so siblings on the same row consume that row just once.
+pub(super) unsafe fn share_lines(
+    layout: &mut crate::layout::TaffyLayout,
+    node: &Node,
+    remaining: u8,
+    line_height: &mut impl FnMut(&Node) -> f32,
+) -> bool {
+    use crate::layout::LayoutEngine;
+    if node.children.is_empty() || !node.children.iter().all(|&ptr| {
+        let child = &*ptr;
+        child.kind.is_text_host() && !declares_clamp(child)
+            && node_participates_in_parent_clamp(child, &child.computed)
+    }) {
+        return false;
+    }
+    let mut changed = false;
+    let mut row_bottom = 0.0_f32;
+    let mut row_lines = 0;
+    let mut available = remaining;
+    for &ptr in &node.children {
+        let child = &*ptr;
+        let frame = layout.frame(child.layout_id);
+        if frame.y >= row_bottom - 0.01 {
+            available = available.saturating_sub(row_lines);
+            row_lines = 0;
+        }
+        row_bottom = row_bottom.max(frame.y + frame.h);
+        if node.children.len() > 1 && available > 0 && frame.h > 0.0 {
+            let [top, _, bottom, _] = layout.content_insets(child.layout_id);
+            let lines = ((frame.h - top - bottom) / line_height(child)).round() as u8;
+            row_lines = row_lines.max(lines);
+        }
+        if !child.children.is_empty() {
+            changed |= share_lines(layout, child, available, line_height);
+        } else if available < child.computed.number_of_lines {
+            layout.mark_dirty(child.layout_id);
+            (*ptr).shared_line_limit = Some(available);
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// Thin `Node` adapter applying `parent_clamp` onto `computed` during restyle.
 ///
 /// # Safety
@@ -112,11 +164,6 @@ pub(crate) unsafe fn apply_node_parent_clamp(
     if !participates {
         return;
     }
-    let has_explicit_line_clamp = node.style.get(StyleKey::NumberOfLines).is_some()
-        || node
-            .css_computed
-            .as_deref()
-            .is_some_and(|c| c.declared.contains_key("-webkit-line-clamp"));
     let has_explicit_text_overflow = node.style.get(StyleKey::TextOverflow).is_some()
         || node
             .css_computed
@@ -126,7 +173,7 @@ pub(crate) unsafe fn apply_node_parent_clamp(
         computed,
         parent_clamp,
         true,
-        has_explicit_line_clamp,
+        declares_clamp(node),
         has_explicit_text_overflow,
     );
 }

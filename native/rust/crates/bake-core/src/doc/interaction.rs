@@ -176,6 +176,14 @@ impl DocCore {
         bounding_client_rect(node)
     }
 
+    /// Last committed border box relative to the immediate parent, before paint transforms.
+    pub unsafe fn node_layout_frame(&self, node: *const Node) -> Frame {
+        if node.is_null() || (*node).removed {
+            return Frame::default();
+        }
+        (*node).applied.frame.unwrap_or_default()
+    }
+
     /// `node`'s `scrollWidth` / `scrollHeight` (CSSOM View: its client size plus how far its
     /// content reaches past it) and its largest scroll offsets, from the last layout.
     pub unsafe fn node_scroll_metrics(&self, node: *const Node) -> ((f32, f32), (f32, f32)) {

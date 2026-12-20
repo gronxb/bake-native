@@ -295,3 +295,74 @@ fn truncate_ellipsis_propagates_through_nested_inline_spans() {
         assert!(f.w <= 100.5, "nested truncated inline must clamp width to 100px, got {f:?}");
     }
 }
+
+#[test]
+fn text_siblings_share_the_plain_two_line_height_across_toggles() {
+    use bake_core::style_keys::{StyleKey, UNIT_POINT, UNIT_UNSET};
+    unsafe {
+        let mut doc = make_doc(BASE_CSS);
+        let root = doc.root;
+        let first = "First sentence wraps across multiple lines ";
+        let second = "inside the narrow container box so two-line clamping truncates the overflow.";
+        let sample = format!("{first}{second}");
+        let plain = text_el(&mut doc, root, Tag::Text, "box", &sample);
+        let nested = el(&mut doc, root, Tag::Text, "box");
+        let span = el(&mut doc, nested, Tag::Text, "");
+        let bold = text_el(&mut doc, span, Tag::Text, "", &sample);
+        doc.set_attr(bold, "style", Some("font-weight:700"));
+        let multiple = el(&mut doc, root, Tag::Text, "box");
+        let a = text_el(&mut doc, multiple, Tag::Text, "", first);
+        let b = text_el(&mut doc, multiple, Tag::Text, "", second);
+        let height = |n: *mut Node| (*n).applied.frame.unwrap().h;
+
+        doc.commit(390.0, 844.0);
+        let full = height(multiple);
+        assert!(full > 2.0 * LINE_H);
+        for unit in [UNIT_POINT, UNIT_UNSET, UNIT_POINT] {
+            for n in [plain, nested, multiple] {
+                doc.set_style(n, StyleKey::NumberOfLines, 2.0, unit);
+            }
+            doc.commit(390.0, 844.0);
+            if unit == UNIT_UNSET {
+                assert_eq!(height(multiple), full);
+                assert!(height(b) > LINE_H);
+            } else {
+                assert_eq!(height(plain), 2.0 * LINE_H);
+                assert_eq!(height(nested), height(plain));
+                assert_eq!(height(multiple), height(plain));
+                assert_eq!(height(a), 2.0 * LINE_H);
+                assert_eq!(height(b), 0.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn short_runs_on_one_row_leave_one_line_for_a_nested_run() {
+    unsafe {
+        let mut doc = make_doc(BASE_CSS);
+        let root = doc.root;
+        let group = el(&mut doc, root, Tag::Text, "box");
+        doc.set_attr(group, "style", Some("-webkit-line-clamp:2"));
+        let first = text_run(&mut doc, group, "one");
+        let second = text_run(&mut doc, group, "two");
+        let span = el(&mut doc, group, Tag::Text, "");
+        let end = text_run(&mut doc, span, "three four five six seven eight nine ten");
+        doc.commit(390.0, 844.0);
+
+        assert_eq!((*first).applied.frame.unwrap().y, (*second).applied.frame.unwrap().y);
+        assert_eq!((*group).applied.frame.unwrap().h, 2.0 * LINE_H);
+        assert_eq!((*end).applied.frame.unwrap().h, LINE_H);
+        assert_eq!((*end).applied.text_meta.unwrap().max_lines, 1);
+
+        doc.set_text(first, "a longer first run that fills the budget");
+        doc.commit(390.0, 844.0);
+        assert_eq!((*group).applied.frame.unwrap().h, 2.0 * LINE_H);
+        assert_eq!((*end).applied.frame.unwrap().h, 0.0);
+
+        doc.set_text(first, "one");
+        doc.commit(390.0, 844.0);
+        assert_eq!((*end).applied.frame.unwrap().h, LINE_H);
+        assert_eq!((*end).applied.text_meta.unwrap().max_lines, 1);
+    }
+}

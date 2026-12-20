@@ -115,11 +115,11 @@ pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedT
     let effective_max_lines = if node.computed.inherited.white_space == 1 {
         1
     } else {
-        node.computed.number_of_lines
+        node.shared_line_limit.unwrap_or(node.computed.number_of_lines)
     };
     AppliedTextMeta {
         // `visibility: hidden` text is not drawn (it keeps its line boxes).
-        argb: if node.computed.inherited.visibility == 1 {
+        argb: if node.computed.inherited.visibility == 1 || node.shared_line_limit == Some(0) {
             0
         } else {
             node.computed.inherited.color

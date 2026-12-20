@@ -445,6 +445,10 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
             let ((w, h), (mx, my)) = doc.node_scroll_metrics(node);
             [mx, my, w, h]
         }
+        2 => {
+            let f = doc.node_layout_frame(node);
+            [f.x, f.y, f.w, f.h]
+        }
         _ => return,
     };
     out.cast::<[f32; 4]>().write(values);

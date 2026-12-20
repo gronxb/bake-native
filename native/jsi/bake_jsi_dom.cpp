@@ -311,21 +311,25 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return jsi::Value(node_event_key(node));
       });
 
-  bind("rect", 1,
-      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-        float f[4]{};
-        if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) {
-            bake_jsi_core_geometry(doc.ctx, node, JSI_RECT, f);
+  auto bindFrame = [&](const char *name, uint8_t query) {
+    bind(name, 1,
+        [doc = ctx.doc, query](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+          float f[4]{};
+          if (count >= 1) {
+            if (bake_node *node = unwrapNode(rt, args[0])) {
+              bake_jsi_core_geometry(doc.ctx, node, query, f);
+            }
           }
-        }
-        jsi::Object o(rt);
-        o.setProperty(rt, "x", static_cast<double>(f[0]));
-        o.setProperty(rt, "y", static_cast<double>(f[1]));
-        o.setProperty(rt, "width", static_cast<double>(f[2]));
-        o.setProperty(rt, "height", static_cast<double>(f[3]));
-        return o;
-      });
+          jsi::Object o(rt);
+          o.setProperty(rt, "x", static_cast<double>(f[0]));
+          o.setProperty(rt, "y", static_cast<double>(f[1]));
+          o.setProperty(rt, "width", static_cast<double>(f[2]));
+          o.setProperty(rt, "height", static_cast<double>(f[3]));
+          return o;
+        });
+  };
+  bindFrame("rect", JSI_RECT);
+  bindFrame("layoutFrame", JSI_LAYOUT_FRAME);
 
   bind("scrollSize", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {

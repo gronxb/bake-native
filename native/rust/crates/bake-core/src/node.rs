@@ -100,6 +100,8 @@ pub struct Node {
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
     pub text_item_insets: [f32; 4],
+    /// Remaining lines for this run after wrapping siblings. Some(0) means exhausted.
+    pub(crate) shared_line_limit: Option<u8>,
     pub a11y: A11yProps,
     pub tab_index: Option<i32>,
 
@@ -172,6 +174,7 @@ impl Node {
             custom: None,
             control: None,
             text_item_insets: [0.0; 4],
+            shared_line_limit: None,
             a11y: A11yProps::default(),
             tab_index: None,
             relational_key: None,

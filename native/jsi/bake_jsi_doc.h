@@ -9,7 +9,7 @@ extern "C" {
 
 // Mirrors bake-jsi/src/doc_ops.rs. String arguments are borrowed UTF-8 byte spans.
 enum { JSI_TEXT, JSI_IMAGE, JSI_CLASS, JSI_CUSTOM_PAYLOAD };
-enum { JSI_RECT, JSI_SCROLL_SIZE };
+enum { JSI_RECT, JSI_SCROLL_SIZE, JSI_LAYOUT_FRAME };
 enum { JSI_FOCUS, JSI_BLUR };
 enum { JSI_POPOVER, JSI_MODAL, JSI_HIDE };
 

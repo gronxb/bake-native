@@ -26,8 +26,26 @@ pub(super) fn node_font_families(n: &Node) -> &[String] {
     &[]
 }
 
+pub(super) unsafe fn single_line_height(
+    metrics: &mut Measurement<impl NativeHostConfig>,
+    styled_font_metrics: Option<StyledFontMetricsFn>,
+    node: &Node,
+) -> f32 {
+    let font = &node.computed.inherited;
+    if font.line_height > 0.0 {
+        return font.line_height;
+    }
+    if let Some(m) = metrics.hooks.query_node_font_metrics(styled_font_metrics, node) {
+        return m.normal_line_height.max(1.0);
+    }
+    if metrics.available() {
+        return metrics.measure(Some(node), "Ag", font.font_size, font.font_weight, 1, f32::INFINITY).1.max(1.0);
+    }
+    (font.font_size * 1.25).ceil()
+}
+
 pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
-    mut metrics: Measurement<'a, H>,
+    metrics: &'a mut Measurement<'_, H>,
     styled_measure: Option<StyledMeasureFn>,
     styled_font_metrics: Option<StyledFontMetricsFn>,
     text_items: &'a RefCell<Vec<*mut Node>>,
@@ -36,6 +54,9 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
     let host = metrics.hooks;
     move |node_ptr, width_mode| {
         let n = &*node_ptr;
+        if n.shared_line_limit == Some(0) {
+            return (0.0, 0.0);
+        }
         if is_flex_text(n) {
             text_items.borrow_mut().push(node_ptr);
         }
@@ -117,20 +138,6 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                 return ((tw * dpr).ceil() / dpr, lines * line_h);
             }
         }
-        let resolve_single_line_h = |node: &Node, ptr: *const Node, metrics: &mut Measurement<H>| -> f32 {
-            if node.computed.inherited.line_height > 0.0 {
-                return node.computed.inherited.line_height;
-            }
-            if let Some(m) = host.query_node_font_metrics(styled_font_metrics, ptr) {
-                return m.normal_line_height.max(1.0);
-            }
-            let fs = node.computed.inherited.font_size;
-            let wt = node.computed.inherited.font_weight;
-            if metrics.available() {
-                return metrics.measure(Some(node), "Ag", fs, wt, 1, f32::INFINITY).1.max(1.0);
-            }
-            (fs * 1.25).ceil()
-        };
         let raw_text = n.text.as_deref().unwrap_or("");
         let transformed =
             apply_text_transform(raw_text, n.computed.inherited.text_transform);
@@ -153,10 +160,10 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         let ws = n.computed.inherited.white_space;
         let nowrap = ws == 1;
         let pre = ws == 2;
-        let max_lines = if nowrap { 1 } else { n.computed.number_of_lines };
+        let max_lines = if nowrap { 1 } else { n.shared_line_limit.unwrap_or(n.computed.number_of_lines) };
         let (text, trailing_breaks) = strip_trailing_hard_breaks_for_ws(text, ws);
         if text.is_empty() && trailing_breaks > 0 {
-            let line_h = resolve_single_line_h(n, node_ptr, &mut metrics);
+            let line_h = single_line_height(metrics, styled_font_metrics, n);
             let lines = if max_lines > 0 {
                 trailing_breaks.min(max_lines as usize)
             } else {
@@ -325,7 +332,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
             }
         };
         if trailing_breaks > 1 {
-            let line_h = resolve_single_line_h(n, node_ptr, &mut metrics);
+            let line_h = single_line_height(metrics, styled_font_metrics, n);
             h += ((trailing_breaks - 1) as f32) * line_h;
             if max_lines > 0 {
                 h = h.min((max_lines as f32) * line_h);

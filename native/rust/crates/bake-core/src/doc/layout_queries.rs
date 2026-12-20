@@ -298,7 +298,16 @@ impl DocCore {
     /// `min-width` / `max-width: min-content | max-content`: measure the box's own intrinsic
     /// width (its content, without its width limits) and lay it out with that as the limit, as
     /// Chromium does. Taffy's min and max sizes take only lengths.
-    pub(super) unsafe fn resolve_intrinsic_limits<F>(layout: &mut TaffyLayout, root: *mut Node, overlays: &OverlayStack, vw: f32, vh: f32, measure: &mut F)
+    /// Collect line-clamp roots in the same walk for sharing after line wrapping.
+    pub(super) unsafe fn prepare_layout_limits<F>(
+        layout: &mut TaffyLayout,
+        root: *mut Node,
+        overlays: &OverlayStack,
+        vw: f32,
+        vh: f32,
+        measure: &mut F,
+        first: bool,
+    ) -> Vec<*mut Node>
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32) + ?Sized,
     {
@@ -313,13 +322,23 @@ impl DocCore {
                 None
             }
         };
+        let mut clamps = Vec::new();
         let mut found: Vec<(*mut Node, Option<bool>, Option<bool>)> = Vec::new();
         let mut stack = vec![root];
         while let Some(n) = stack.pop() {
             if n.is_null() || (*n).removed {
                 continue;
             }
-            if let Some(css) = (*n).css_computed.as_deref() {
+            // Recompute sibling budgets from natural placement after resizes and edits.
+            if (*n).shared_line_limit.take().is_some() {
+                layout.mark_dirty((*n).layout_id);
+            }
+            if (*n).computed.number_of_lines > 0 && !(*n).children.is_empty()
+                && line_clamp::declares_clamp(&*n)
+            {
+                clamps.push(n);
+            }
+            if first && let Some(css) = (*n).css_computed.as_deref() {
                 let (min, mut max) = (keyword(css, "min-width"), keyword(css, "max-width"));
                 let parent = (*n).parent;
                 if max.is_none()
@@ -371,5 +390,6 @@ impl DocCore {
                 mark_dirty(n, DIRTY_LAYOUT);
             }
         }
+        clamps
     }
 }

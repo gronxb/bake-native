@@ -5,7 +5,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::a11y::{AxRole, effective_role};
-use bake_core::controls::ControlKind;
+use bake_core::controls::{ControlKind, SelectOptions};
 use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
 use bake_jsi::JsiValue;
 
@@ -64,6 +64,38 @@ impl BakeDesktopHost {
                 let Some(target) = self.live_node(id) else { return false };
                 let ctrl_kind = unsafe { (*target).control.as_ref().map(|c| c.kind) };
                 match ctrl_kind {
+                    Some(ControlKind::Select) => {
+                        let Some(value) = value else { return false };
+                        // Focus may have changed the control, its options or its disabled state.
+                        unsafe {
+                            let node = &mut *target;
+                            let Some(ctrl) = &mut node.control else { return false };
+                            if node.a11y.disabled || ctrl.disabled {
+                                return false;
+                            }
+                            let Some(options) = node.custom.as_ref()
+                                .and_then(|c| c.payload.as_deref())
+                                .and_then(SelectOptions::parse_enabled)
+                            else { return false };
+                            if !options.options.iter().any(|(v, _)| v == value) {
+                                return false;
+                            }
+                            if ctrl.value == value {
+                                return true;
+                            }
+                            value.clone_into(&mut ctrl.value);
+                            mark_dirty(target, DIRTY_CONTROL | DIRTY_A11Y);
+                        }
+                        if let Some(rt) = &self.runtime {
+                            let extra = JsiValue::String(value.to_owned());
+                            rt.dispatch_event(target, "input", 0.0, Some(&extra));
+                            if let Some(node) = self.live_node(id) {
+                                rt.dispatch_event(node, "change", 0.0, Some(&extra));
+                            }
+                        }
+                        self.commit_current();
+                        true
+                    }
                     Some(ControlKind::Slider) => {
                         if let Ok(num) = text.trim().parse::<f64>() {
                             unsafe {

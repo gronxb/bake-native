@@ -429,3 +429,55 @@ fn checkbox_and_radio_fire_press_before_input_and_change_on_click_keyboard_and_a
         "synchronous checked update during preventDefault must not be reverted"
     );
 }
+
+fn host_with_select(remove_on_input: bool) -> (BakeDesktopHost, u64) {
+    let mut host = BakeDesktopHost::new(400.0, 800.0, 1.0);
+    let js = format!(
+        r#"
+        var select = __bn.createCustom({kind});
+        __bn.attr(select, "value", "a");
+        __bn.customPayload(select, JSON.stringify({{
+            options: [{{value:"a", label:"Apple"}}, {{value:"b", label:"Banana"}},
+                      {{value:"c", label:"Cherry", disabled:true}}], value:"a"
+        }}));
+        __bn.insert(__bn.root(), select);
+        globalThis.__bnDispatch = function(key, type, payload, extra) {{
+            if (type === "input" || type === "change") {{
+                console.log("ev=" + type + ":" + extra + ":" + (key === __bn.key(select)));
+                if ({remove_on_input} && type === "input") __bn.remove(__bn.root(), select);
+            }}
+            return 1;
+        }};
+        __bn.commit();
+        "#,
+        kind = bake_core::custom_view::CUSTOM_TYPE_SELECT,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "select.js").unwrap();
+    let node = unsafe { (&(*host.document().root).children)[0] };
+    (host, crate::a11y::node_key_of(node as usize))
+}
+
+#[test]
+fn select_set_value_commits_an_enabled_option_and_emits_once_in_order() {
+    let (mut host, key) = host_with_select(false);
+    assert!(!host.a11y_perform_action(key, "setValue", Some("Banana")));
+    assert!(!host.a11y_perform_action(key, "setValue", Some("c")));
+    assert!(events(&host).is_empty());
+    assert!(host.a11y_perform_action(key, "setValue", Some("b")));
+    assert!(host.a11y_perform_action(key, "setValue", Some("b")));
+    let node = unsafe { (&(*host.document().root).children)[0] };
+    unsafe {
+        assert_eq!((*node).control.as_ref().unwrap().value, "b");
+        host.document_mut().set_attr(node, "disabled", Some(""));
+    }
+    assert!(!host.a11y_perform_action(key, "setValue", Some("a")));
+    assert_eq!(events(&host), ["input:b:true", "change:b:true"]);
+}
+
+#[test]
+fn select_removed_by_input_does_not_receive_change() {
+    let (mut host, key) = host_with_select(true);
+    assert!(host.a11y_perform_action(key, "setValue", Some("b")));
+    assert_eq!(events(&host), ["input:b:true"]);
+    assert!(!host.a11y_perform_action(key, "setValue", Some("a")));
+}
