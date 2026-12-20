@@ -28,7 +28,6 @@ import {
   usesCustomProperties,
   usesElementApi,
   usesVisibility,
-  usesPopover,
 } from '@bake-native/compiler';
 import { installWebFetch } from '../../core/src/web-fetch.js';
 import { UI_SCOPE } from '@bake-native/compiler';
@@ -654,16 +653,17 @@ test('element APIs go into a bundle only when it names one', () => {
   assert.equal(uses('function getComputedStyle() {} getComputedStyle()'), false);
 });
 
-test('the Popover and dialog APIs go into a bundle only when it names a member', () => {
-  const uses = (code) => usesPopover(parseAst(code));
-  assert.equal(uses('ref.current.showPopover({ source: trigger })'), true);
-  assert.equal(uses('panel.hidePopover()'), true);
-  assert.equal(uses('if (el.togglePopover) el.togglePopover(true)'), true);
-  assert.equal(uses('dlg.showModal()'), true);
-  assert.equal(uses('dlg.close("ok")'), true);
-  assert.equal(uses('dlg.requestClose()'), true);
-  assert.equal(uses('const v = dlg.returnValue'), true);
-  assert.equal(uses('el["showPopover"](); const popover = 1;'), false);
+test('removed HTML overlay APIs point to controlled layers and BackHandler', () => {
+  for (const name of ['popover', 'popovertarget', 'popoverTarget']) {
+    const [finding] = checkElement('bake-container', [[name, 'menu']], []);
+    assert.match(finding.message, /<Overlay/);
+  }
+  const [watcher] = globalIssues(parseAst('new CloseWatcher()'));
+  assert.match(watcher.message, /BackHandler/);
+  const [modal] = globalIssues(parseAst('__bakeActiveElement().showModal()'));
+  assert.match(modal.message, /<Modal/);
+  const [lock] = globalIssues(parseAst("const body = __bakePageBody; body.style.overflow = 'hidden'"));
+  assert.match(lock.message, /<Modal/);
 });
 
 test('getComputedStyle properties native elements do not answer are build errors', () => {

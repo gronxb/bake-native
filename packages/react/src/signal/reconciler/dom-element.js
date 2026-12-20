@@ -261,28 +261,6 @@ export function createDomElement(handle, ctx) {
     hasPointerCapture(pointerId) {
       return state.capturedPointers.get(pointerId) === handle;
     },
-    showPopover(opts) {
-      const bn = getBn();
-      const ld = meta.attrs.get('popover') !== 'manual';
-      meta.popoverOpen = true;
-      // The element that showed it (`{ source }`): a press inside it does not light-dismiss it.
-      const source = opts?.source?.handle ?? null;
-      if (typeof bn.showPopover === 'function') bn.showPopover(handle, ld, source);
-      scheduleHydrationCommit(bn);
-    },
-    hidePopover() {
-      const bn = getBn();
-      meta.popoverOpen = false;
-      if (typeof bn.hideOverlay === 'function') bn.hideOverlay(handle);
-      scheduleHydrationCommit(bn);
-    },
-    togglePopover(opts) {
-      const force = typeof opts === 'boolean' ? opts : opts?.force;
-      const wantOpen = force === undefined ? !meta.popoverOpen : Boolean(force);
-      if (wantOpen) el.showPopover(typeof opts === 'object' ? opts : undefined);
-      else el.hidePopover();
-      return wantOpen;
-    },
     addEventListener(type, fn, options) {
       if (fn == null) return;
       const { base, key } = normalizeRefListenerKey(type, options);

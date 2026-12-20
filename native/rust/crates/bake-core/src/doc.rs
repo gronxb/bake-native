@@ -1,6 +1,6 @@
 //! Document tree, atomic refcount + thread-safe release queue, CSS cascade + direct numeric
 //! inline style resolution, Taffy 0.16 layout with fixed-box `<Text>` skip, CustomView registry,
-//! controls, overlays/popovers, sticky constraints, a11y, motion, and direct host commits.
+//! controls, overlays, sticky constraints, a11y, motion, and direct host commits.
 
 mod animation;
 mod attributes;
@@ -380,7 +380,7 @@ pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
     if node.is_null()
         || (*node)
             .element_state
-            .intersects(bake_css::ElementState::POPOVER_OPEN.union(bake_css::ElementState::MODAL))
+            .intersects(bake_css::ElementState::MODAL)
     {
         return false;
     }

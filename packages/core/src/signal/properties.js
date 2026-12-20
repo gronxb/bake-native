@@ -98,7 +98,6 @@ const PASSTHROUGH_ATTRS = new Set([
   'min',
   'max',
   'step',
-  'popover',
   'open',
   'dir',
   'data-bake-virtual',
@@ -589,7 +588,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           continue;
         const v = props[k];
         if (v === undefined || v === null || v === false) continue;
-        const s = k === 'open' && rec.isDialog && v === true ? '' : v === true ? 'true' : String(v);
+        const s = k === 'open' && rec.isSheet && v === true ? '' : v === true ? 'true' : String(v);
         if (trackRemoval) {
           if (!nextKeys) nextKeys = new Set();
           nextKeys.add(k);
@@ -605,7 +604,6 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       }
       if (trackRemoval) {
         for (const k of prevAttrs.keys()) {
-          if (k === 'open' && rec.isDialog && rec.dialogModalOpen) continue;
           if (!nextKeys || !nextKeys.has(k)) {
             if (k === 'data-bake-ime' && bn.bindKeyboard) bn.bindKeyboard(h, 0, 0, 0);
             else bn.attr(h, k, null);
@@ -615,11 +613,8 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       }
     }
 
-    // A dialog sheet tracks its open attribute. A declarative Modal controls the host overlay.
-    if (special && rec.isDialog) {
-      rec.dialogSheetOpen = Boolean(props.open !== undefined && props.open !== false && props.open !== null);
-    } else if (special && rec.kind === TAG_ID.Modal && Boolean(props.open ?? props.visible) !== rec.modalOpen) {
-      rec.modalOpen = Boolean(props.open ?? props.visible);
+    if (special && rec.kind === TAG_ID.Modal && !rec.isSheet && Boolean(props.visible) !== rec.modalOpen) {
+      rec.modalOpen = Boolean(props.visible);
       if (rec.modalOpen && typeof bn.showModal === 'function') bn.showModal(h);
       else if (!rec.modalOpen && typeof bn.hideOverlay === 'function') bn.hideOverlay(h);
       onModalOpen?.(rec, rec.modalOpen, props);

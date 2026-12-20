@@ -6,10 +6,7 @@ import { isMobile, isWeb, MACOS_NO_POINTER_GESTURE, only } from '../../support/p
 import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
 // A modal locks the page behind it (examples/shadcn): while a Dialog or a Sheet is open the page
-// does not scroll under a scroll on its scrim, and a tap on the scrim closes it. The example locks
-// the page as Radix does, `document.body.style.overflow = 'hidden'` (src/ui/scroll-lock.ts);
-// Chromium stops the user's scrolling on an overflow-hidden body, and the native targets take
-// body's overflow for the viewport (the core's Root record locks the page scroller).
+// does not scroll under a drag on the scrim, and a tap on the scrim closes it.
 //
 // The page's position is the opener's: the button that opened the modal is where it was once the
 // modal closed (a scroll of the page would have moved it). The scroll attempt is the platform's

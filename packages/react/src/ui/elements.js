@@ -1,5 +1,6 @@
+import { Modal } from '../components.js';
 import { useNativeHost } from '../host-target.js';
-import { createContext, createElement as h, useContext, useLayoutEffect, useRef } from 'react';
+import { createContext, createElement as h, useContext, useRef } from 'react';
 import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
 import { sliderKeyValue, snap } from './slider-values.js';
 
@@ -309,32 +310,22 @@ export function TextInput(p) {
   });
 }
 
-// Native hosts present an open dialog in a separate sheet window. On the web
-// showModal makes the background inert and returns focus to the trigger on close.
-function WebSheet({ isPresented, onIsPresentedChange, accessibilityLabel, children }) {
-  const ref = useRef(null);
-  useLayoutEffect(() => {
-    if (isPresented) ref.current.showModal();
-    else ref.current.close();
-  }, [isPresented]);
-  return h(
-    'dialog',
-    {
-      ref,
-      'aria-label': accessibilityLabel,
-      closedBy: 'any',
-      onCancel: (event) => {
-        event.preventDefault();
-        onIsPresentedChange(false);
-      },
-    },
-    children,
-  );
-}
-
 export function BottomSheet(props) {
   const web = !useNativeHost();
-  if (web) return h(WebSheet, props);
+  if (web) {
+    const dismiss = () => props.onIsPresentedChange(false);
+    return h(
+      Modal,
+      {
+        visible: props.isPresented,
+        backdropColor: 'rgba(0, 0, 0, 0.1)',
+        onRequestClose: dismiss,
+        onPressOutside: dismiss,
+        style: { justifyContent: 'flex-end' },
+      },
+      h('div', { role: 'dialog', 'aria-label': props.accessibilityLabel, style: { backgroundColor: 'Canvas' } }, props.children),
+    );
+  }
   if (!props.isPresented) return null;
   return h(
     'bake-modal',

@@ -48,7 +48,6 @@ export function createMockHost(options = {}) {
       transform: null,
       directOpacity: null,
       focused: false,
-      popoverOpen: false,
       modalOpen: false,
       scrollX: 0,
       scrollY: 0,
@@ -333,14 +332,6 @@ export function createMockHost(options = {}) {
       }
     },
 
-    showPopover(h, lightDismiss, source) {
-      if (h) {
-        h.popoverOpen = true;
-        h.popoverLightDismiss = lightDismiss;
-        h.popoverSource = source ?? null;
-      }
-    },
-
     showModal(h) {
       stats.showModalCalls++;
       if (h) h.modalOpen = true;
@@ -349,7 +340,6 @@ export function createMockHost(options = {}) {
     hideOverlay(h) {
       stats.hideOverlayCalls++;
       if (h) {
-        h.popoverOpen = false;
         h.modalOpen = false;
       }
     },

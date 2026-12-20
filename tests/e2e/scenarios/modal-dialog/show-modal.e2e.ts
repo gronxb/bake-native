@@ -2,12 +2,6 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { isDesktop, isMobile } from '../../support/platform.ts';
 
-// tests/modal-dialog/react:
-//  - showModal() presents a true full-viewport modal (:modal matches width: 100vw; height: 100dvh)
-//  - close('done') closes the modal and exposes returnValue
-//  - cancel event with preventDefault() keeps the modal open on close requests
-//  - <dialog open> stays a content-sized sheet, distinct from showModal()
-
 const FRAME_RE = /(\d+)x(\d+)@(-?\d+),(-?\d+)/;
 
 type Frame = { width: number; height: number; x: number; y: number };
@@ -61,7 +55,7 @@ test(
 );
 
 test(
-  'showModal() covers the full viewport and close() records returnValue',
+  'Modal covers the full viewport and records the close result',
   { tags: scenarioTags('modal-dialog') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await open({ app, device, platform, screen });
@@ -93,7 +87,7 @@ test(
 );
 
 test(
-  'cancel preventDefault() keeps modal open on close request, then closes cleanly',
+  'a guarded modal stays open on close request, then closes cleanly',
   { tags: scenarioTags('modal-dialog') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await open({ app, device, platform, screen });
@@ -130,7 +124,7 @@ test(
 );
 
 test(
-  '<dialog open> remains a content-sized sheet distinct from showModal()',
+  'a sheet stays shorter than the full-screen Modal',
   { tags: scenarioTags('modal-dialog') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await open({ app, device, platform, screen });
@@ -142,7 +136,7 @@ test(
     await screen.getByRole('button', 'Close full').tap();
     await expect(screen.getByText('modal status: closed')).toBeVisible();
 
-    // Open <dialog open> sheet and verify it stays content-sized.
+    // Open the sheet and verify it stays content-sized.
     await screen.getByRole('button', 'Open sheet').tap();
     await expect(screen.getByText('Sheet dialog open')).toBeVisible();
     const sheetFrame = await readSheetFrame(screen);

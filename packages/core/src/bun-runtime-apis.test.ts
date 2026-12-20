@@ -1499,7 +1499,6 @@ describe('host-runtime.js: live-Hermes wiring & timer/microtask semantics', () =
       globalThis.__BAKE_ELEMENT_API__ = false;
       globalThis.__BAKE_CANVAS__ = false;
       globalThis.__BAKE_MEDIA__ = false;
-      globalThis.__BAKE_POPOVER__ = false;
       globalThis.__BAKE_PHASE_TIMINGS__ = false;
       globalThis.__BAKE_DEV__ = false;
       globalThis.__BAKE_FRAME_EXCLUDED__ = false;

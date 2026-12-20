@@ -50,9 +50,7 @@ impl ElementState {
     pub const FOCUS: ElementState = ElementState(4);
     pub const FOCUS_VISIBLE: ElementState = ElementState(8);
     pub const FOCUS_WITHIN: ElementState = ElementState(16);
-    /// `:popover-open`: a popover in the top layer (the core's `popover` module).
-    pub const POPOVER_OPEN: ElementState = ElementState(32);
-    /// `:modal`: a modal top-layer element (e.g., `<dialog>` opened with `showModal()`).
+    /// Internal top-layer layout state for explicit overlays.
     pub const MODAL: ElementState = ElementState(64);
 
     pub const fn contains(self, other: ElementState) -> bool {

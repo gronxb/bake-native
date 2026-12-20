@@ -34,8 +34,10 @@ rules! {
         "a supported value (see the support list)";
     "css-not-declaration" => "text that is not a declaration", "the engine would skip it", "property: value;";
     "css-selector" => "selectors the engine cannot parse", "the whole rule would be dropped", "a supported selector";
-    "css-pseudo-element" => "pseudo-elements other than ::before / ::after / ::backdrop / ::placeholder (::first-line, ::first-letter, ::marker, ::selection, ...)",
-        "native supports only ::before / ::after / ::backdrop / ::placeholder", "a real element";
+    "css-html-overlay" => "[popover], :popover-open, :modal and ::backdrop",
+        "native overlays use controlled components", "use Overlay or Modal with visible and backdropColor";
+    "css-pseudo-element" => "pseudo-elements other than ::before / ::after / ::placeholder (::first-line, ::first-letter, ::marker, ::selection, ...)",
+        "native supports only ::before / ::after / ::placeholder", "a real element";
     "css-placeholder-property" => "properties other than color and opacity inside ::placeholder",
         "native hosts style ::placeholder text color and opacity only", "color or opacity in ::placeholder, or style the input element directly";
     "css-line-clamp" => "the standard line-clamp property", "Chromium (the reference) does not implement it yet: the web would ignore it",

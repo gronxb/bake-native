@@ -525,8 +525,6 @@ test('a view that holds state of its own is never handed to another row', (t) =>
         'note',
       ),
       h('bake-modal', null, 'more'),
-      h('bake-container', { popover: 'auto', id: 'tip-' + item.id }, 'tip'),
-      h('bake-container', { popoverTarget: 'tip-' + item.id }, 'open'),
       h('bake-text', null, 'after ', item.id),
     );
   }
@@ -540,17 +538,16 @@ test('a view that holds state of its own is never handed to another row', (t) =>
   const screen = modelHost(t);
   screen.render(options);
   screen.scroll(0);
-  const [label, input, note, details, tip, invoker, small] = screen
+  const [label, input, note, details, small] = screen
     .parent(screen.parent(screen.find('coin-0')))
     .children.map((n) => n.id);
   refs.length = screen.commands.length = 0;
   screen.scroll(40);
   // The label is plain: reused. The input (a typed value), the element a ref saw (listeners,
-  // direct writes), a modal (an open state) and a popover with its invoker (the core shows
-  // it from a press on the invoker, without JS) are new views.
+  // direct writes) and a modal (an open state) are new views.
   assert.equal(screen.parent(screen.find('coin-4')).id, label);
   const destroyed = screen.commands.filter((c) => c.op === 'destroy').map((c) => c.id);
-  for (const id of [input, note, details, tip, invoker]) assert.ok(destroyed.includes(id));
+  for (const id of [input, note, details]) assert.ok(destroyed.includes(id));
   assert.ok(!destroyed.includes(label) && !destroyed.includes(small));
   // The new views stand where the old ones stood, before the reused trailing text.
   const fresh = modelHost(t);
@@ -562,9 +559,9 @@ test('a view that holds state of its own is never handed to another row', (t) =>
     screen.commands.filter(
       (c) =>
         c.op === 'create' &&
-        (['bake-textinput', 'bake-text', 'bake-modal', 'bake-container'].includes(c.type) || c.props.popover),
+        ['bake-textinput', 'bake-text', 'bake-modal', 'bake-container'].includes(c.type),
     ).length,
-    5,
+    3,
   );
   // The ref of the old row was cleared and the new row's ref got another element.
   assert.equal(refs[0], null);

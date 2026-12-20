@@ -396,19 +396,4 @@ mod host_tests {
             "pointermove@trigger,pointerdown@trigger,pointerup@trigger,press@trigger"
         );
     }
-
-    #[test]
-    fn a_click_that_closes_a_popover_still_reaches_what_is_under_it() {
-        let mut host = host_with_page();
-        let popover = node(&host, 7);
-        unsafe { host.doc.show_popover(popover, true) };
-        host.commit_current();
-        let mut seen = host.logs().len();
-        press(&mut host, 2);
-        assert_eq!(
-            take(&host, &mut seen),
-            "pointermove@trigger,pointerdown@trigger,pointerup@trigger,dismiss@pop,press@trigger"
-        );
-        assert!(host.doc.overlays.entries.is_empty(), "the popover closed");
-    }
 }

@@ -1,6 +1,6 @@
 import { Element } from '../../../examples/host-views/Element.tsrx';
 import {activateButton as activateWebButton, dialogButtons} from './web-focus.js';
-import { Modal, Overlay, ScrollView, Pressable, Text, View } from '@bake-native/octane';
+import { BackHandler, Modal, Overlay, ScrollView, Pressable, Text, View } from '@bake-native/octane';
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
 
 // Overlay semantics & interaction accessibility, one screen (tests/e2e/a11y-overlays): every role,
@@ -9,10 +9,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
 // - A modal dialog (role="dialog" + aria-modal="true") with no focus code of its own on native:
 //   the core moves focus to its first enabled button when it opens, traps Tab / Shift+Tab inside
 //   (skipping disabled buttons) and returns focus to the trigger when it closes (button or
-//   CloseWatcher Escape / Android Back). On the web, where the browser does not do that for an
+//   BackHandler Escape / Android Back). On the web, where the browser does not do that for an
 //   ARIA modal, the same moves are made here (web only), as a focus scope would.
 // - A menu button (aria-haspopup="menu" + aria-expanded + aria-controls) with roving ArrowDown /
-//   ArrowUp / Home / End focus across enabled menuitems, Enter / Space activation, and CloseWatcher
+//   ArrowUp / Home / End focus across enabled menuitems, Enter / Space activation, and BackHandler
 //   dismissal restoring aria-expanded="false" and focus to the trigger.
 // - A disclosure button (aria-expanded + aria-controls) toggling a region panel.
 // - Size choices, ARIA radiogroup (Plan) with roving arrow keys skipping a disabled item,
@@ -102,18 +102,17 @@ export function App() @{
     };
   }, [open]);
 
-  // CloseWatcher for modal dialog (Escape on web/desktop, Back on Android).
+  // BackHandler for modal dialog (Escape on web/desktop, Back on Android).
   useEffect(() => {
-    if (!open || typeof CloseWatcher !== 'function') return undefined;
-    const watcher = new CloseWatcher();
-    watcher.onclose = () => {
+    if (!open) return undefined;
+    return BackHandler.addEventListener('hardwareBackPress', () => {
       setOpen(false);
       setStatus('Dialog dismissed');
-    };
-    return () => watcher.destroy();
+      return true;
+    }).remove;
   }, [open]);
 
-  // Menu focus entry, restoration on close, and CloseWatcher dismissal.
+  // Menu focus entry, restoration on close, and BackHandler dismissal.
   useLayoutEffect(() => {
     if (!menu) return undefined;
     menuCopy.current?.focus?.();
@@ -123,13 +122,12 @@ export function App() @{
   }, [menu]);
 
   useEffect(() => {
-    if (!menu || typeof CloseWatcher !== 'function') return undefined;
-    const watcher = new CloseWatcher();
-    watcher.onclose = () => {
+    if (!menu) return undefined;
+    return BackHandler.addEventListener('hardwareBackPress', () => {
       setMenu(false);
       setStatus('Menu dismissed');
-    };
-    return () => watcher.destroy();
+      return true;
+    }).remove;
   }, [menu]);
 
   const chooseMenuItem = (id) => {

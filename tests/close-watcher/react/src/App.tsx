@@ -1,13 +1,7 @@
-import { Pressable, Text, TextInput, View } from '@bake-native/react';
+import { BackHandler, Pressable, Text, TextInput, useKeyboardState, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
-import { useKeyboardState } from '@bake-native/react';
 
-// An in-app panel (a sub-screen, a sheet the page draws) that the platform's back closes, through
-// the HTML CloseWatcher: while the panel is open a watcher is on the root's close-request stack,
-// so Android's back, Escape and Windows' Browser Back reach it instead of leaving the screen. With
-// "Keep the panel" on, its `cancel` is canceled: back keeps the panel (an app asking before it
-// drops unsaved work). Closed, no watcher is left and back is the host's again (Android: the
-// Activity finishes). tests/e2e/platform/close-watcher drives the app on each host.
+// A panel can consume Back without closing while the user has unsaved work.
 export default function App() {
   const kb = useKeyboardState();
   const [open, setOpen] = useState(false);
@@ -22,17 +16,14 @@ export default function App() {
   keepRef.current = keep;
   useEffect(() => {
     if (!open) return;
-    const watcher = new CloseWatcher();
-    watcher.oncancel = (e) => {
-      if (!keepRef.current) return;
-      e.preventDefault();
-      setKept((n) => n + 1);
-    };
-    watcher.onclose = () => {
-      setOpen(false);
-      setCloses((n) => n + 1);
-    };
-    return () => watcher.destroy();
+    return BackHandler.addEventListener('hardwareBackPress', () => {
+      if (keepRef.current) setKept((n) => n + 1);
+      else {
+        setOpen(false);
+        setCloses((n) => n + 1);
+      }
+      return true;
+    }).remove;
   }, [open]);
   return (
     <View className="page">

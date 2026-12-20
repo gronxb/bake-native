@@ -23,7 +23,6 @@ export function createInitialMeta() {
     firstChild: null,
     nextSibling: null,
     modalOpen: false,
-    popoverOpen: false,
     onLayout: null,
     lastLayout: null,
     onParentLayout: null,

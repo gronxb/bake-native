@@ -1,19 +1,12 @@
 // Imperative element operations use the live node store and schedule their own commits.
-import { STYLE_KEY, UNIT_POINT } from './style-keys.js';
 import { composeBakeTransformMatrix, parseCssInlineString } from './style-values.js';
 import { isValueControl, isCheckableRec } from './input-props.js';
 import { createGeometryReader } from './geometry.js';
 
-export function createElementCommands({ bn, nodes, byKey, rootHandle, scheduleDirectCommit }) {
+export function createElementCommands({ bn, nodes, byKey, scheduleDirectCommit }) {
   const geometry = createGeometryReader({ bn, nodes, byKey });
   const keyedSheets = new Set();
   return {
-    setRootOverflow(val) {
-      if (!rootHandle || typeof bn.style !== 'function') return;
-      const locked = val === 'hidden' || val === 'clip';
-      bn.style(rootHandle, STYLE_KEY.overflow, locked ? 1 : 0, UNIT_POINT);
-      scheduleDirectCommit();
-    },
     getHandle(id) {
       return nodes.get(id)?.handle ?? null;
     },

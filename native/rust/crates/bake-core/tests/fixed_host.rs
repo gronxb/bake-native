@@ -57,7 +57,7 @@ fn fixed_view_escapes_overflow_but_respects_a_transform_and_its_wrappers_lifetim
 }
 
 #[test]
-fn opening_a_popover_escapes_its_clipped_stacking_context_for_paint_and_input() {
+fn opening_an_overlay_escapes_its_clipped_stacking_context_for_paint_and_input() {
     let root = ROOT;
     let mut doc = mock_doc();
     unsafe {
@@ -65,19 +65,20 @@ fn opening_a_popover_escapes_its_clipped_stacking_context_for_paint_and_input() 
             "body { margin: 0 }
              .clip { width: 80px; height: 40px; overflow: hidden; position: relative;
                      z-index: 1; transform: translateX(25px) }
-             .menu { inset: auto; top: 60px; left: 10px; width: 100px; height: 50px;
+             .menu { position: fixed; inset: auto; top: 60px; left: 10px; width: 100px; height: 50px;
                      margin: 0; padding: 0; border: 0 }",
         );
         let clip = doc.create_node(Tag::View);
         let menu = doc.create_node(Tag::View);
         doc.set_class_list(clip, "clip");
         doc.set_class_list(menu, "menu");
-        doc.set_attr(menu, "popover", Some("manual"));
         doc.insert_node(clip, menu, null_mut());
         doc.insert_node(doc.root, clip, null_mut());
         doc.commit(390.0, 844.0);
         for _ in 0..2 {
-            doc.show_popover(menu, false);
+            doc.set_attr(menu, "data-bake-level", Some("0"));
+            doc.set_attr(menu, "data-bake-pass", Some("true"));
+            doc.show_modal(menu);
             doc.commit(390.0, 844.0);
             let v = (*menu).view;
             assert_eq!(parent(&doc, v).unwrap(), root);
@@ -88,7 +89,7 @@ fn opening_a_popover_escapes_its_clipped_stacking_context_for_paint_and_input() 
             assert!(doc.layout_dump_json().contains("\"rect\":[10,60,100,50]"));
             doc.hide_overlay(menu);
             doc.commit(390.0, 844.0);
-            assert!(parent(&doc, v).is_none());
+            assert_eq!(parent(&doc, v), Some((*clip).view));
             assert_ne!(bake_core::events::hit_test(doc.root, &doc.overlays, 13.0, 62.0), menu);
         }
     }

@@ -67,7 +67,7 @@ test('resolveKeyEventDetails maps named keys, ASCII characters, and explicit pay
   });
 });
 
-test('applyEventTargetMeta updates input, checkbox change, scroll, dialog dismiss, and popover toggle state', () => {
+test('applyEventTargetMeta updates input, checkbox change, scroll and sheet dismiss state', () => {
   const inputMeta = createInitialMeta();
   applyEventTargetMeta({
     evType: 'input',
@@ -75,7 +75,6 @@ test('applyEventTargetMeta updates input, checkbox change, scroll, dialog dismis
     isCheckbox: false,
     isInputJson: true,
     isDialogDismiss: false,
-    isPopoverDismiss: false,
     parsed: { value: 'typed', inputType: 'insertText' },
     payload: 0,
     extra: null,
@@ -89,7 +88,6 @@ test('applyEventTargetMeta updates input, checkbox change, scroll, dialog dismis
     isCheckbox: true,
     isInputJson: false,
     isDialogDismiss: false,
-    isPopoverDismiss: false,
     parsed: null,
     payload: 0,
     extra: 'false',
@@ -103,7 +101,6 @@ test('applyEventTargetMeta updates input, checkbox change, scroll, dialog dismis
     isCheckbox: false,
     isInputJson: false,
     isDialogDismiss: false,
-    isPopoverDismiss: false,
     parsed: { x: 12, y: 88 },
     payload: 0,
     extra: null,
@@ -121,30 +118,12 @@ test('applyEventTargetMeta updates input, checkbox change, scroll, dialog dismis
     isCheckbox: false,
     isInputJson: false,
     isDialogDismiss: true,
-    isPopoverDismiss: false,
     parsed: null,
     payload: 0,
     extra: null,
   });
   assert.equal(dialogMeta.modalOpen, false);
   assert.equal(dialogMeta.attrs.has('open'), false);
-
-  const popMeta = createInitialMeta();
-  popMeta.popoverOpen = false;
-  const toggleRes = applyEventTargetMeta({
-    evType: 'toggle',
-    targetMeta: popMeta,
-    isCheckbox: false,
-    isInputJson: false,
-    isDialogDismiss: false,
-    isPopoverDismiss: false,
-    parsed: null,
-    payload: 0,
-    extra: '',
-  });
-  assert.equal(toggleRes.toggleNewState, 'open');
-  assert.equal(toggleRes.toggleOldState, 'closed');
-  assert.equal(popMeta.popoverOpen, true);
 });
 
 test('buildEventPath walks ancestors only for bubbling events', () => {
@@ -181,7 +160,6 @@ test('resolveEventCancelable and createSyntheticEvent enforce cancelable, preven
     isInputJson: true,
     isCompositionEvent: false,
     isDialogDismiss: false,
-    isPopoverDismiss: false,
     parsed: { value: 'abc', inputType: 'insertText', data: 'c', isComposing: false },
     payload: 0,
     extra: null,
@@ -212,7 +190,6 @@ test('resolveEventCancelable and createSyntheticEvent enforce cancelable, preven
     isInputJson: false,
     isCompositionEvent: false,
     isDialogDismiss: false,
-    isPopoverDismiss: false,
     parsed: { pointerId: 2, clientX: 50, type: 'spoofed', target: null },
     payload: 0,
     extra: null,
@@ -256,7 +233,6 @@ test('createSyntheticEvent extracts transitionend and animationend names and ela
       isInputJson: false,
       isCompositionEvent: false,
       isDialogDismiss: false,
-      isPopoverDismiss: false,
       parsed: parseEventExtra(extra),
       payload,
       extra,

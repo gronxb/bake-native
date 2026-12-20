@@ -292,13 +292,6 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
     sources: ['packages/core/src/dialogs.js'],
     specNotes: 'Non-blocking native dialog returning Promise<string | null> instead of synchronous string | null.',
   },
-  CloseWatcher: {
-    provider: 'bake-js',
-    specCoverage: 'partial',
-    sources: ['packages/core/src/close-watcher.js'],
-    specNotes:
-      'Android back / Escape close requests; unlike Chromium, cancel is always cancelable and watchers are never grouped.',
-  },
   visualViewport: {
     provider: 'bake-js',
     specCoverage: 'partial',

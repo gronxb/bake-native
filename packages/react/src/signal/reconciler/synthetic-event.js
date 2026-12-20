@@ -126,29 +126,12 @@ export function applyEventTargetMeta({
       targetMeta.scrollTop = sy;
       targetMeta.scrollLeft = sx;
     }
-  } else if (evType === 'toggle' || evType === 'dismiss') {
+  } else if (isDialogDismiss && targetMeta) {
+    targetMeta.modalOpen = false;
+    targetMeta.attrs.delete('open');
+  } else if (evType === 'toggle') {
     toggleNewState = parsed?.newState;
     toggleOldState = parsed?.oldState;
-    if (evType === 'dismiss') {
-      if (isDialogDismiss && targetMeta) {
-        targetMeta.modalOpen = false;
-        targetMeta.attrs.delete('open');
-      } else {
-        if (toggleNewState === undefined) toggleNewState = 'closed';
-        if (toggleOldState === undefined) toggleOldState = 'open';
-        if (targetMeta) targetMeta.popoverOpen = false;
-      }
-    } else {
-      if (toggleNewState === undefined) {
-        const trimmed = typeof extra === 'string' ? extra.trim() : '';
-        toggleNewState =
-          trimmed === 'open' || trimmed === 'closed' ? trimmed : targetMeta?.popoverOpen ? 'closed' : 'open';
-      }
-      if (toggleOldState === undefined) {
-        toggleOldState = toggleNewState === 'open' ? 'closed' : 'open';
-      }
-      if (targetMeta) targetMeta.popoverOpen = toggleNewState === 'open';
-    }
   }
 
   return { keyStr, codeStr, keyCodeNum, toggleNewState, toggleOldState, rawChangeVal };
@@ -194,7 +177,6 @@ export function createSyntheticEvent({
   isInputJson,
   isCompositionEvent,
   isDialogDismiss,
-  isPopoverDismiss,
   parsed,
   payload,
   extra,
@@ -207,7 +189,7 @@ export function createSyntheticEvent({
     defaultPrevented: false,
   };
   const timeStamp = parsed && typeof parsed.timeStamp === 'number' ? parsed.timeStamp : now();
-  const resolvedType = evType === 'press' ? 'click' : isDialogDismiss ? 'close' : isPopoverDismiss ? 'toggle' : evType;
+  const resolvedType = evType === 'press' ? 'click' : isDialogDismiss ? 'close' : evType;
   const cancelable = resolveEventCancelable(evType, resolvedType, isCompositionEvent, parsed);
 
   const ev = {
@@ -319,7 +301,7 @@ export function createSyntheticEvent({
     ev.currentTarget = targetEl;
     ev.timeStamp = timeStamp;
     ev.nativeEvent = parsed || {};
-  } else if (evType === 'toggle' || (evType === 'dismiss' && !isDialogDismiss)) {
+  } else if (evType === 'toggle') {
     ev.newState = toggleNewState;
     ev.oldState = toggleOldState;
     ev.nativeEvent = { ...(parsed || {}), newState: toggleNewState, oldState: toggleOldState };

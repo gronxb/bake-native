@@ -36,8 +36,6 @@ export function flushSync(fn) {
 const reusesChild = (attrs) => attrs['data-bake-slot'] !== undefined && attrs['data-bake-recycle'] !== 'off';
 // Only stateless primitive views can be recycled across list rows.
 const plain = new Set(['#text', 'bake-container', 'bake-text', 'View', 'Text']);
-const popover = (attrs) =>
-  attrs.popover !== undefined || attrs.popovertarget !== undefined || attrs.popoverTarget !== undefined;
 const svgAttributes = Object.assign(Object.create(null), {
   strokeWidth: 'stroke-width',
   strokeLinecap: 'stroke-linecap',
@@ -357,15 +355,13 @@ function createSession(driver, options) {
   // Views a node may hand over: plain elements React showed and nothing else holds. A node with
   // an element handle (a ref, an event target) may have listeners, pointer capture or direct
   // writes on it, which go away only when the node does. A driver that cannot say whether a
-  // node has a handle hands over nothing. A popover and its invoker are the core's to track
-  // (the shown state, the element that showed it) without a handle.
+  // node has a handle hands over nothing.
   const held = driver.hasPublicInstance ? (id) => driver.hasPublicInstance(id) : () => true;
   const reusable = (old, node) =>
     old.type === node.type &&
     plain.has(old.type) &&
     !old.hidden &&
     !old.exposed &&
-    !popover(old.attrs) &&
     !held(old.id);
 
   // `node` (new, not sent yet) takes over the native views of `old`, which React removed in this

@@ -54,14 +54,6 @@ extension BakeNativeRootView {
     addGestureRecognizer(backSwipe)
     addGestureRecognizer(dismissTap)
     dismissKeyboardTap = dismissTap
-    let lightDismissTap = BakeLightDismissTapGesture { [weak self] tap in
-      self?.lightDismiss(at: tap.location(in: tap.view))
-    }
-    lightDismissTap.began = { [weak self] in
-      guard let self else { return }
-      self.lightDismissOpenAtStart = self.doc.flatMap { bake_native_doc_light_dismiss_target($0, nil) }
-    }
-    addGestureRecognizer(lightDismissTap)
     observeActivePress(in: self, surface: .page)
 
     // A hovering pointer (iPad trackpad or mouse, Mac Catalyst): the node under it, for the

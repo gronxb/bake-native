@@ -6,10 +6,7 @@ impl BakeDesktopHost {
     pub(in crate::host) fn click_route(&self, x: f32, y: f32) -> ClickRoute {
         if let Some(sheet) = self.sheet_hit(x, y) {
             return match sheet {
-                SheetHit::Target(hit) => ClickRoute::Node {
-                    hit,
-                    light_dismiss: None,
-                },
+                SheetHit::Target(hit) => ClickRoute::Node { hit },
                 SheetHit::Backdrop(node) => ClickRoute::DismissSheet(node),
             };
         }
@@ -36,10 +33,7 @@ impl BakeDesktopHost {
         }
 
         let hit = unsafe { self.doc.hit_test(x, y) };
-        // A press outside the top light-dismiss popover (and outside the element that showed it)
-        // closes it, and goes on to what is under it, as on the web.
-        let light_dismiss = unsafe { self.doc.light_dismiss_target(hit) };
-        ClickRoute::Node { hit, light_dismiss }
+        ClickRoute::Node { hit }
     }
 
     /// Route a mouse click at logical `(x, y)`.
@@ -55,7 +49,7 @@ impl BakeDesktopHost {
                 true
             }
             ClickRoute::Chrome(invoke) => self.dispatch_chrome_invoke(invoke),
-            ClickRoute::Node { hit, light_dismiss } => {
+            ClickRoute::Node { hit } => {
                 // Pointer-up listeners can replace the blocker before click dispatch.
                 if let Some(press) = press {
                     let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
@@ -63,20 +57,6 @@ impl BakeDesktopHost {
                     if press.target != target || (target.is_some() && press.interrupted) {
                         return true;
                     }
-                }
-                if let Some(popover) = light_dismiss {
-                    let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
-                    unsafe { self.doc.hide_overlay(popover) };
-                    if let Some(rt) = &self.runtime {
-                        rt.dispatch_event(popover, "dismiss", 0.0, None);
-                    }
-                    self.commit_current();
-                    // What was under the press is still there unless closing the popover
-                    // removed it.
-                    if let Some(hit) = id.and_then(|id| self.live_node(id)) {
-                        self.dispatch_click_on_hit(hit, x, y);
-                    }
-                    return true;
                 }
                 self.dispatch_click_on_hit(hit, x, y)
             }

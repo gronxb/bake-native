@@ -301,23 +301,12 @@ pub unsafe extern "C" fn bake_node_blur(node: *mut Node) {
     }
 }
 
+// Retained ABI slots. Removed HTML entry points cannot mutate the layer stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_node_show_popover(node: *mut Node, light_dismiss: u8) {
-    if node.is_null() || (*node).doc.is_null() {
-        return;
-    }
-    (*(*node).doc.cast::<Doc>()).show_popover(node, light_dismiss != 0);
-}
+pub unsafe extern "C" fn bake_node_show_popover(_node: *mut Node, _light_dismiss: u8) {}
 
-/// `showPopover({ source })`: as `bake_node_show_popover`, and `source` (may be NULL) is the
-/// element that showed the popover. A press inside it does not light-dismiss the popover.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_node_show_popover_from(node: *mut Node, light_dismiss: u8, source: *mut Node) {
-    if node.is_null() || (*node).doc.is_null() {
-        return;
-    }
-    (*(*node).doc.cast::<Doc>()).show_popover_from(node, light_dismiss != 0, source);
-}
+pub unsafe extern "C" fn bake_node_show_popover_from(_node: *mut Node, _light_dismiss: u8, _source: *mut Node) {}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_node_show_modal(node: *mut Node) {

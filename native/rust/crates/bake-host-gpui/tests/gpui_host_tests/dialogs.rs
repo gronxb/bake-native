@@ -71,7 +71,6 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
         .bg-btn { width: 120px; height: 40px; background-color: #e4e4e7; }
         bake-modal:not([open]) { display: none; }
         bake-modal.my-modal { width: 200px; height: 120px; background-color: #ffffff; }
-        bake-modal.my-modal::backdrop { background-color: rgba(0, 0, 0, 0.5); }
         .modal-btn { width: 80px; height: 32px; background-color: #2563eb; }
         bake-modal.my-sheet { width: 220px; height: 100px; background-color: #fafafa; }
         "#,
@@ -162,22 +161,9 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
     assert!(host.document().has_modal(), "dialog.showModal() must set has_modal()");
     assert!(unsafe { host.document().root_scroll_locked() }, "modal must lock root scroll");
 
-    // 2. Full-window modal scene paints ::backdrop (rgba(0,0,0,0.5) => 0x80000000) BEFORE dialog
     let modal_scene = host.build_modal_scene(400.0, 534.0);
-    let backdrop_idx = modal_scene
-        .records
-        .iter()
-        .position(|r| r.bg_argb == 0x8000_0000 && r.bounds.w == 400.0 && r.bounds.h == 534.0)
-        .expect("expected full-window ::backdrop quad in modal scene");
-    let dialog_idx = modal_scene
-        .records
-        .iter()
-        .position(|r| r.tag == Tag::Modal)
-        .expect("expected Dialog record in modal scene");
-    assert!(
-        backdrop_idx < dialog_idx,
-        "::backdrop must paint before dialog box"
-    );
+    assert!(modal_scene.records.iter().any(|r| r.tag == Tag::Modal));
+    assert!(!modal_scene.records.iter().any(|r| r.bg_argb == 0x8000_0000));
 
     // Split page scene omits modal when rendered separately above titlebar
     let page_only = host.build_scene_split(400.0, 500.0, 2.0, false);
@@ -186,7 +172,7 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
         "split page scene must omit modal dialog"
     );
 
-    // 3. Clicking on inert background button / ::backdrop (top-left 10, 10) must NOT fire bg_clicked
+    // 3. Clicking on inert background button / background (top-left 10, 10) must NOT fire bg_clicked
     //    and must NOT light-dismiss the modal
     let _ = host.handle_click(10.0, 10.0);
     assert!(
@@ -194,7 +180,7 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
         "inert page behind modal must not receive clicks, logs={:?}",
         host.logs()
     );
-    assert!(host.document().has_modal(), "clicking ::backdrop must NOT light-dismiss modal");
+    assert!(host.document().has_modal(), "clicking background must NOT light-dismiss modal");
 
     // 4. Scrolling behind modal must NOT scroll document root
     assert!(!host.handle_scroll(10.0, 10.0, 0.0, 120.0));
@@ -377,7 +363,7 @@ fn gpui_full_window_modal_keeps_clear_of_the_title_bar() {
 /// every channel: a reset of what the overlay declares, inherited text properties set on the
 /// page, and properties the overlay never declares.
 const HOSTILE_APP_CSS: &str = r#"
-*:not(#_#_#_), :not(#_#_#_)::before, :not(#_#_#_)::after, :not(#_#_#_)::backdrop {
+*:not(#_#_#_), :not(#_#_#_)::before, :not(#_#_#_)::after {
   box-sizing: content-box; margin: 7px; padding: 0; border: 0 solid; border-color: #ff00ff;
 }
 html:not(#_#_#_), body:not(#_#_#_) {

@@ -57,6 +57,23 @@ export function pageElementIssues(
         if (!prop || OBJECT_PROTO_MEMBERS.has(prop)) return;
         if (isFeatureTestPosition(node, parent)) return;
 
+        const style = resolveConstChain(node.object, scopes, bindings);
+        if (
+          parent?.type === 'AssignmentExpression' &&
+          parent.left === node &&
+          (prop === 'overflow' || prop === 'overflowY') &&
+          style?.type === 'MemberExpression' &&
+          staticPropName(style.property, style.computed) === 'style' &&
+          pageWhich(style.object) === 'document.body'
+        ) {
+          out.push({
+            ...issue('page-element-member', prop, `document.body.style.${prop}`, null,
+              'native scroll locking follows visible modals', 'use <Modal visible={open}>'),
+            start: node.property.start,
+          });
+          return;
+        }
+
         const clOwner = pageClassListWhich(node.object);
         if (clOwner) {
           if (!allowedClassList.has(prop)) {

@@ -139,7 +139,6 @@ public final class BakeNativeRootView: UIView {
 
   var overlayContainerView: BakeOverlayContainerView?
   var scrimView: UIView?
-  var scrimTapGesture: BakeNativeTapGesture?
   var overlayDismissKeyboardTap: BakeDismissKeyboardTapGesture?
   weak var hoistedOverlayView: UIView?
   weak var hoistedOverlayOriginalParent: UIView?
@@ -243,9 +242,6 @@ public final class BakeNativeRootView: UIView {
   lazy var hoverTarget = BakeNativeTargetAction { [weak self] sender in
     if let g = sender as? UIHoverGestureRecognizer { self?.handleHover(g) }
   }
-
-  /// The popover a press would close as the current press began (HTML's pointerdown record).
-  var lightDismissOpenAtStart: OpaquePointer?
 
   public internal(set) var bundleDirectory: URL?
   public internal(set) var metrics = BakeNativeMetrics()

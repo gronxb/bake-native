@@ -9,7 +9,7 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
   const pendingRefListeners = new Map();
 
   function create(id, type, props, kind, customTypeId, prev) {
-    const isDialog = kind === TAG_ID.Modal && props.role === 'dialog' && props.visible == null;
+    const isSheet = kind === TAG_ID.Modal && props.role === 'dialog' && props.visible == null;
     const rec = {
       id,
       type,
@@ -38,11 +38,7 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
       scrollLeft: 0,
       scrollTop: 0,
       modalOpen: false,
-      dialogModalOpen: false,
-      isDialog,
-      dialogSheetOpen: isDialog && props.open != null && props.open !== false,
-      dialogReturnValue: '',
-      popoverOpen: false,
+      isSheet,
       prevFocusId: null,
       hiddenState: false,
       wasCollapsedText: false,

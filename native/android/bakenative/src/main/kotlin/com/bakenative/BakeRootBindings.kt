@@ -118,7 +118,6 @@ internal fun BakeNativeRootView.bindViewHost() {
         host.batchRegistry.afterBatch {
             val h = nativeHandle
             if (h != 0L) nativeSetRootScrollOffset(h, xDp, yDp)
-            if (scrimView.visibility == View.VISIBLE) scrimView.invalidate()
             invalidateBackdropBlurs()
             if (!fitsContent) {
                 val effH = if (hDp > 0f) hDp else if (viewportHDp > 0f) viewportHDp else height.toFloat() / density
@@ -128,9 +127,6 @@ internal fun BakeNativeRootView.bindViewHost() {
         }
     }
     addView(pageScrollView)
-    scrimView.visibility = View.GONE
-    scrimView.translationZ = 1000f * density
-    addView(scrimView)
     host.onDispatchEventFlags = { nodePtr, type, payload, extra ->
         if (type == "pointerdown") activePress.flushDown()
         val h = nativeHandle
@@ -205,14 +201,11 @@ internal fun BakeNativeRootView.jniRootBgArgb(h: Long): Int = nativeRootBgArgb(h
 internal fun BakeNativeRootView.jniCanvasArgb(h: Long): Int = nativeCanvasArgb(h)
 internal fun BakeNativeRootView.jniRootScrollLocked(h: Long): Boolean = nativeRootScrollLocked(h)
 internal fun BakeNativeRootView.jniOverlayBackdropArgb(h: Long): Int = nativeOverlayBackdropArgb(h)
-internal fun BakeNativeRootView.jniTopOverlayView(h: Long): View? = nativeTopOverlayView(h)
 internal fun BakeNativeRootView.jniHasModal(h: Long): Boolean = nativeHasModal(h)
 internal fun BakeNativeRootView.jniTopModalView(h: Long): View? = nativeTopModalView(h)
-internal fun BakeNativeRootView.jniTopOverlayIsModal(h: Long): Boolean = nativeTopOverlayIsModal(h)
 internal fun BakeNativeRootView.jniOpenSheetView(h: Long): View? = nativeOpenSheetView(h)
 internal fun BakeNativeRootView.jniSetModalViewport(h: Long, w: Float, hDp: Float, top: Float, right: Float, bottom: Float, left: Float) = nativeSetModalViewport(h, w, hDp, top, right, bottom, left)
 internal fun BakeNativeRootView.jniClearModalViewport(h: Long) = nativeClearModalViewport(h)
-internal fun BakeNativeRootView.jniDismissTopOverlay(h: Long): Boolean = nativeDismissTopOverlay(h)
 internal fun BakeNativeRootView.jniSetExternalChrome(h: Long, externalHeader: Boolean, externalTabBar: Boolean) = nativeSetExternalChrome(h, externalHeader, externalTabBar)
 internal fun BakeNativeRootView.jniSetScreen(h: Long, screen: String?) = nativeSetScreen(h, screen)
 internal fun BakeNativeRootView.jniSetScreenGroup(h: Long, group: String?) = nativeSetScreenGroup(h, group)

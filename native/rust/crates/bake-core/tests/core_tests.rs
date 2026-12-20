@@ -1031,10 +1031,7 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
             body { background: #0f172a; color: #e2e8f0; }
             .chat { font-size: 15px; line-height: 20px; width: 90px; }
             .chat-clamped { font-size: 15px; line-height: 20px; width: 90px; -webkit-line-clamp: 2; }
-            [popover] { display: none; }
-            [popover]:popover-open { display: block; height: 80px; box-sizing: border-box; }
-            bake-modal::backdrop { background: rgba(0,0,0,0.1); }
-            bake-modal.styled::backdrop { background: rgba(10, 20, 30, 0.5); }
+            bake-modal.styled { background-color: rgba(10, 20, 30, 0.5); }
             .strip { display: flex; flex-direction:row; gap: 8px; overflow-x: auto; height: 72px; width: 358px; }
             .strip-label { position: sticky; left: 0; flex: 0 0 72px; height: 64px; }
             .cell { flex: 0 0 120px; height: 64px; }
@@ -1084,15 +1081,6 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
         doc.set_class_list(chat_clamped, "chat-clamped");
         doc.set_text(chat_clamped, "123456789012345678901234567890");
         doc.insert_node(doc.root, chat_clamped, std::ptr::null_mut());
-
-        // 3. Popover + Modals
-        let pop = doc.create_node(Tag::View);
-        doc.set_attr(pop, "popover", Some("auto"));
-        doc.insert_node(doc.root, pop, std::ptr::null_mut());
-
-        let manual_pop = doc.create_node(Tag::View);
-        doc.set_attr(manual_pop, "popover", Some("manual"));
-        doc.insert_node(doc.root, manual_pop, std::ptr::null_mut());
 
         let styled_dlg = doc.create_node(Tag::Modal);
         doc.set_class_list(styled_dlg, "styled");
@@ -1154,55 +1142,16 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
         assert_eq!(doc.overlay_backdrop_argb(), 0);
         assert!(doc.top_overlay_view().is_null());
 
-        // Open auto popover -> layout_dirty triggers re-layout to 80px height
-        assert_eq!((*pop).applied.frame.unwrap().h, 0.0);
-        doc.show_popover(pop, true);
-        assert!(doc.layout_dirty());
-        doc.commit(390.0, 844.0);
-        assert!(
-            ((*pop).applied.frame.unwrap().h - 80.0).abs() < 0.1,
-            "pop frame={:?}, display={}",
-            (*pop).applied.frame,
-            (*pop).computed.display
-        );
-        assert_eq!(doc.top_overlay_view(), (*pop).view);
-        assert_eq!(u8::from(doc.root_scroll_locked()), 0);
-        assert_eq!(u8::from(doc.dismiss_top_overlay()), 1);
-        doc.commit(390.0, 844.0);
-        assert_eq!((*pop).applied.frame.unwrap().h, 0.0);
-
-        // Manual popover is NOT dismissed by bake_doc_dismiss_top_overlay
-        doc.show_popover(manual_pop, false);
-        doc.commit(390.0, 844.0);
-        assert_eq!(u8::from(doc.dismiss_top_overlay()), 0);
-        doc.hide_overlay(manual_pop);
-
-        // A press light-dismisses an auto popover from outside it and outside the element that
-        // showed it; inside either, it does not. A manual popover is never light-dismissed.
-        doc.show_popover_from(pop, true, chat);
-        doc.commit(390.0, 844.0);
-        assert!(doc.light_dismiss_target(pop).unwrap_or(std::ptr::null_mut()).is_null(), "inside the popover");
-        assert!(doc.light_dismiss_target(chat).unwrap_or(std::ptr::null_mut()).is_null(), "on the element that showed it");
-        assert_eq!(doc.light_dismiss_target(doc.root).unwrap_or(std::ptr::null_mut()), pop, "outside both");
-        assert_eq!(doc.light_dismiss_target(std::ptr::null()).unwrap_or(std::ptr::null_mut()), pop, "on nothing");
-        doc.hide_overlay(pop);
-        doc.show_popover(manual_pop, false);
-        assert!(doc.light_dismiss_target(doc.root).unwrap_or(std::ptr::null_mut()).is_null(), "a manual popover");
-        doc.hide_overlay(manual_pop);
-        doc.commit(390.0, 844.0);
-
-        // Modal with custom ::backdrop color + root scroll lock
         doc.show_modal(styled_dlg);
         doc.commit(390.0, 844.0);
         assert_eq!(u8::from(doc.root_scroll_locked()), 1);
-        assert_eq!(doc.overlay_backdrop_argb(), 0x800a_141e);
+        assert_eq!((*styled_dlg).computed.background_color, 0x800a_141e);
         assert_eq!(doc.top_overlay_view(), (*styled_dlg).view);
         doc.hide_overlay(styled_dlg);
 
-        // The unstyled modal uses the shared 10% backdrop rule.
         doc.show_modal(plain_dlg);
         doc.commit(390.0, 844.0);
-        assert_eq!(doc.overlay_backdrop_argb(), 0x1A00_0000);
+        assert_eq!(doc.overlay_backdrop_argb(), 0);
         doc.hide_overlay(plain_dlg);
         assert_eq!(u8::from(doc.root_scroll_locked()), 0);
 
@@ -1316,7 +1265,7 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
         }
     }
 
-    // 2. Centered top-layer `[popover]` Dialog (`e2e.shadcn` & `e2e.ui-sdk-showcase`)
+    // 2. Centered top-layer Dialog (`e2e.shadcn` & `e2e.ui-sdk-showcase`)
     {
         let mut doc = mock_doc();
         unsafe {
@@ -1330,9 +1279,7 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
                   max-width: 24rem;
                   padding: 16px;
                   border: 1px solid rgba(0, 0, 0, 0.1);
-                  display: none;
-                }
-                .dlg:popover-open {
+                  position: fixed; inset: 0; height: fit-content;
                   display: flex;
                   flex-direction: column;
                   gap: 16px;
@@ -1346,7 +1293,6 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
             let shifted = doc.create_node(Tag::View);
             doc.set_class_list(shifted, "shifted");
             let dlg = doc.create_node(Tag::View);
-            doc.set_attr(dlg, "popover", Some("auto"));
             doc.set_class_list(dlg, "dlg");
             let body = doc.create_node(Tag::View);
             doc.set_class_list(body, "dlg-body");
@@ -1365,7 +1311,9 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
             doc.insert_node(cfix, cfix_body, std::ptr::null_mut());
             doc.insert_node(doc.root, cfix, std::ptr::null_mut());
 
-            doc.show_popover(dlg, true);
+            doc.set_attr(dlg, "data-bake-level", Some("0"));
+            doc.set_attr(dlg, "data-bake-pass", Some("true"));
+            doc.show_modal(dlg);
             doc.commit(393.0, 852.0);
 
             let rect = doc.node_rect(dlg);
@@ -1860,8 +1808,7 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
             r#"
             .page-box { width: 100vw; height: 100dvh; padding-top: env(safe-area-inset-top); box-sizing: border-box; }
             .page-btn { position: fixed; left: 10px; top: 10px; width: 80px; height: 40px; }
-            bake-modal:modal::backdrop { background: rgba(0,0,0,0.1) }
-            .full-modal:modal {
+            .full-modal {
                 width: 100vw;
                 height: 100dvh;
                 max-width: none;
@@ -1871,7 +1818,7 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
                 border: 0;
                 box-sizing: border-box;
             }
-            .stretch-modal:modal {
+            .stretch-modal {
                 inset: 0;
                 margin: 0;
                 width: auto;
@@ -1930,13 +1877,11 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
         assert_eq!(doc.open_sheet_view(), (*sheet_dlg).view);
         assert_eq!(doc.open_sheet_view(), (*sheet_dlg).view);
         assert!(!(*sheet_dlg).element_state.contains(bake_css::ElementState::MODAL));
-        assert!(!(*sheet_dlg).element_state.contains(bake_css::ElementState::POPOVER_OPEN));
 
         // 2. Open modal with full-window modal viewport (390x844) & window safe insets (top=59, bottom=34)
         doc.set_modal_viewport(390.0, 844.0, 59.0, 0.0, 34.0, 0.0);
         doc.show_modal(sheet_dlg);
         assert!((*sheet_dlg).element_state.contains(bake_css::ElementState::MODAL));
-        assert!(!(*sheet_dlg).element_state.contains(bake_css::ElementState::POPOVER_OPEN));
         doc.commit(390.0, 700.0);
 
         // Once :modal, open_sheet_view() returns null and modal queries report sheet_dlg
@@ -1948,7 +1893,7 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
         assert_eq!(u8::from(doc.top_overlay_is_modal()), 1);
         assert!(doc.open_sheet_view().is_null());
         assert!(doc.open_sheet_view().is_null());
-        assert_eq!(doc.overlay_backdrop_argb(), 0x1A00_0000);
+        assert_eq!(doc.overlay_backdrop_argb(), 0);
 
         // Modal fills 390x844 (100vw x 100dvh against modal_viewport) and hdr gets env(safe-area-inset-top)=59px
         let modal_f = (*sheet_dlg).applied.frame.expect("modal frame");
@@ -1973,14 +1918,15 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
         assert_eq!(doc.hit_test(btn_rect.x + 10.0, btn_rect.y + 10.0), modal_btn);
         assert_eq!(doc.hit_test(20.0, 20.0), modal_hdr); // page_btn is at (10,10..90,50), covered by modal_hdr inside modal
 
-        // 4. Popover stacked on top of modal: has_modal=true, top_modal_view=sheet_dlg, top_overlay_is_modal=false
+        // A pass-through layer must remain above the blocking layer.
         let pop = doc.create_node(Tag::View);
-        doc.set_attr(pop, "popover", Some("auto"));
         doc.insert_node(doc.root, pop, std::ptr::null_mut());
-        doc.show_popover(pop, true);
+        doc.set_attr(pop, "data-bake-level", Some("0"));
+        doc.set_attr(pop, "data-bake-pass", Some("true"));
+        doc.show_modal(pop);
         doc.commit(390.0, 700.0);
         assert!(doc.has_modal());
-        assert_eq!(doc.top_modal_view(), (*sheet_dlg).view);
+        assert!(doc.top_modal_view().is_null());
         assert!(!doc.top_overlay_is_modal());
         doc.hide_overlay(pop);
 
@@ -2829,12 +2775,12 @@ fn placed_popover_exposes_its_buttons_after_measurement() {
 }
 
 #[test]
-fn top_layer_anchor_keeps_inline_auto_over_the_popover_user_agent_insets() {
+fn top_layer_anchor_keeps_inline_auto_over_author_insets() {
     unsafe {
         let mut doc = mock_doc();
         doc.load_stylesheet(
             ".trigger { position: fixed; top: 180px; left: 120px; width: 80px; height: 30px; anchor-name: --trigger; }
-             .tip { margin: 0; padding: 0; border: none; width: 100px; height: 28px;
+             .tip { position: fixed; inset: 0; margin: 0; padding: 0; border: none; width: 100px; height: 28px;
                     position-anchor: --trigger; bottom: anchor(top); right: anchor(left); }",
         );
         let trigger = doc.create_node(Tag::View);
@@ -2842,9 +2788,10 @@ fn top_layer_anchor_keeps_inline_auto_over_the_popover_user_agent_insets() {
         doc.insert_node(doc.root, trigger, std::ptr::null_mut());
         let tip = doc.create_node(Tag::View);
         doc.set_class_list(tip, "tip");
-        doc.set_attr(tip, "popover", Some("manual"));
         doc.insert_node(doc.root, tip, std::ptr::null_mut());
-        doc.show_popover(tip, true);
+        doc.set_attr(tip, "data-bake-level", Some("0"));
+        doc.set_attr(tip, "data-bake-pass", Some("true"));
+        doc.show_modal(tip);
         // React sends anchor() through CSS, but the opposite insets through the numeric style API.
         for key in [StyleKey::Top, StyleKey::Left] {
             doc.set_style(tip, key, 0.0, bake_core::style_keys::UNIT_AUTO);

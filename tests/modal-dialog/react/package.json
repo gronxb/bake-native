@@ -2,7 +2,7 @@
   "name": "@bake-native/test-modal-dialog",
   "private": true,
   "type": "module",
-  "description": "HTMLDialogElement.showModal(), requestClose(), close(), onCancel, onClose and <dialog open> sheet fixture (tests/e2e/modal-dialog).",
+  "description": "Controlled full-screen Modal and content-sized sheet with close requests and keyboard input.",
   "scripts": {
     "build": "bake build --target web,ios,android,mac,windows"
   },

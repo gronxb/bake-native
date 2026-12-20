@@ -22,7 +22,6 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeContentHeight();
     fn Java_com_bakenative_BakeNativeRootView_nativeCreate();
     fn Java_com_bakenative_BakeNativeRootView_nativeDestroy();
-    fn Java_com_bakenative_BakeNativeRootView_nativeDismissTopOverlay();
     fn Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent();
     fn Java_com_bakenative_BakeNativeRootView_nativeDispatchEventFlags();
     fn Java_com_bakenative_BakeNativeRootView_nativeDispatchHostEvent();
@@ -35,7 +34,6 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeHasModal();
     fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame();
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
-    fn Java_com_bakenative_BakeNativeRootView_nativeLightDismissAt();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadBaked();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet();
     fn Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView();
@@ -74,8 +72,6 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber();
     fn Java_com_bakenative_BakeNativeRootView_nativeTickMotion();
     fn Java_com_bakenative_BakeNativeRootView_nativeTopModalView();
-    fn Java_com_bakenative_BakeNativeRootView_nativeTopOverlayIsModal();
-    fn Java_com_bakenative_BakeNativeRootView_nativeTopOverlayView();
     fn Java_com_bakenative_BakeNativeRootView_nativeTrimMemory();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewById();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin();
@@ -94,7 +90,6 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeContentHeight", c"(J)F", Java_com_bakenative_BakeNativeRootView_nativeContentHeight),
             (c"nativeCreate", c"(Lcom/bakenative/BakeViewHost;)J", Java_com_bakenative_BakeNativeRootView_nativeCreate),
             (c"nativeDestroy", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeDestroy),
-            (c"nativeDismissTopOverlay", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeDismissTopOverlay),
             (c"nativeDispatchEvent", c"(JJLjava/lang/String;DLjava/lang/Object;)Z", Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent),
             (c"nativeDispatchEventFlags", c"(JJLjava/lang/String;DLjava/lang/Object;)I", Java_com_bakenative_BakeNativeRootView_nativeDispatchEventFlags),
             (c"nativeDispatchHostEvent", c"(JLjava/lang/String;Ljava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeDispatchHostEvent),
@@ -107,7 +102,6 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeHasModal", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasModal),
             (c"nativeKeyboardFrame", c"(JDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
-            (c"nativeLightDismissAt", c"(JFF)Z", Java_com_bakenative_BakeNativeRootView_nativeLightDismissAt),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),
             (c"nativeOpenSheetView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView),
@@ -146,8 +140,6 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeTakeGlobalNumber", c"(JLjava/lang/String;D)D", Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber),
             (c"nativeTickMotion", c"(JD)I", Java_com_bakenative_BakeNativeRootView_nativeTickMotion),
             (c"nativeTopModalView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeTopModalView),
-            (c"nativeTopOverlayIsModal", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeTopOverlayIsModal),
-            (c"nativeTopOverlayView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeTopOverlayView),
             (c"nativeTrimMemory", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
             (c"nativeViewById", c"(JLjava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewById),
             (c"nativeViewByIdWithin", c"(JLjava/lang/String;Ljava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin),

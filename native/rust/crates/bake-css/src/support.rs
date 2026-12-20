@@ -28,6 +28,10 @@ pub fn message(rule: &Rule, what: &str) -> String {
     format!("{what} is not supported on native targets: {}. Instead: {} ({}).", rule.why, rule.instead, rule.id)
 }
 
+pub(crate) fn overlay_attribute(name: &str) -> bool {
+    name.eq_ignore_ascii_case("popover") || name.eq_ignore_ascii_case("popovertarget")
+}
+
 /// Interaction pseudo-classes the core matches from raw host input.
 pub const INTERACTION_PSEUDOS: [&str; 5] = ["hover", "focus", "focus-visible", "focus-within", "active"];
 

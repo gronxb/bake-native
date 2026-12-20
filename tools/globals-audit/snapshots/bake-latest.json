@@ -1,8 +1,8 @@
 {
   "format": 1,
   "runtime": "bakenative",
-  "platform": "win32",
-  "capturedAt": "2026-12-17T10:00:43.772Z",
+  "platform": "macos",
+  "capturedAt": "2026-12-20T22:16:06.919Z",
   "bare": {
     "label": "bake-bare",
     "hermesVersion": {
@@ -17,7 +17,7 @@
       "Debugger Enabled": false,
       "CommonJS Modules": "None"
     },
-    "count": 104,
+    "count": 105,
     "ownNames": [
       "$SHBuiltin",
       "AbortController",
@@ -85,6 +85,8 @@
       "__bakeConsoleInspect",
       "__bakeMeasureText",
       "__bn",
+      "__bnAllowedMethods",
+      "__bnAllowedModules",
       "__bnDir",
       "__bnHostEvent",
       "__bnHostListeners",
@@ -111,7 +113,6 @@
       "globalThis",
       "isFinite",
       "isNaN",
-      "native",
       "parseFloat",
       "parseInt",
       "performance",
@@ -933,6 +934,26 @@
         "accessor": false,
         "subKeys": null
       },
+      "__bnAllowedMethods": {
+        "type": "object",
+        "ctor": "Object",
+        "sameAsGlobal": false,
+        "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "__bnAllowedModules": {
+        "type": "object",
+        "ctor": "Array",
+        "sameAsGlobal": false,
+        "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "__bnDir": {
         "type": "string",
         "ctor": null,
@@ -1208,16 +1229,6 @@
         "accessor": false,
         "subKeys": null
       },
-      "native": {
-        "type": "object",
-        "ctor": null,
-        "sameAsGlobal": false,
-        "enumerable": true,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
       "parseFloat": {
         "type": "function",
         "ctor": "Function",
@@ -1362,7 +1373,6 @@
       "BigInt64Array",
       "BigUint64Array",
       "Boolean",
-      "CloseWatcher",
       "Collator",
       "CustomEvent",
       "DOMException",
@@ -1436,6 +1446,8 @@
       "__bakeTextFields",
       "__bakeTranslate",
       "__bn",
+      "__bnAllowedMethods",
+      "__bnAllowedModules",
       "__bnDir",
       "__bnHostEvent",
       "__bnHostListeners",
@@ -1464,7 +1476,6 @@
       "globalThis",
       "isFinite",
       "isNaN",
-      "native",
       "parseFloat",
       "parseInt",
       "performance",
@@ -1593,16 +1604,6 @@
         "subKeys": null
       },
       "Boolean": {
-        "type": "function",
-        "ctor": "Function",
-        "sameAsGlobal": false,
-        "enumerable": false,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
-      "CloseWatcher": {
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,
@@ -2599,6 +2600,26 @@
         "accessor": false,
         "subKeys": null
       },
+      "__bnAllowedMethods": {
+        "type": "object",
+        "ctor": "Object",
+        "sameAsGlobal": false,
+        "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "__bnAllowedModules": {
+        "type": "object",
+        "ctor": "Array",
+        "sameAsGlobal": false,
+        "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "__bnDir": {
         "type": "string",
         "ctor": null,
@@ -2907,16 +2928,6 @@
         "accessor": false,
         "subKeys": null
       },
-      "native": {
-        "type": "object",
-        "ctor": null,
-        "sameAsGlobal": false,
-        "enumerable": true,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
       "parseFloat": {
         "type": "function",
         "ctor": "Function",
@@ -3086,7 +3097,6 @@
       "BigUint64Array",
       "Blob",
       "Boolean",
-      "CloseWatcher",
       "Collator",
       "CustomEvent",
       "DOMException",
@@ -3178,6 +3188,8 @@
       "__bakeTranslate",
       "__bakeViewRefs",
       "__bn",
+      "__bnAllowedMethods",
+      "__bnAllowedModules",
       "__bnDir",
       "__bnHostEvent",
       "__bnHostListeners",
@@ -3210,7 +3222,6 @@
       "globalThis",
       "isFinite",
       "isNaN",
-      "native",
       "navigator",
       "parseFloat",
       "parseInt",
@@ -3229,6 +3240,7 @@
       "visualViewport"
     ],
     "ownSymbols": [
+      "Symbol(bake.test.mocks)",
       "Symbol(bake.fetch.helpers)"
     ],
     "protoChain": [],
@@ -3366,16 +3378,6 @@
         }
       },
       "Boolean": {
-        "type": "function",
-        "ctor": "Function",
-        "sameAsGlobal": false,
-        "enumerable": false,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
-      "CloseWatcher": {
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,
@@ -4700,6 +4702,26 @@
         "accessor": false,
         "subKeys": null
       },
+      "__bnAllowedMethods": {
+        "type": "object",
+        "ctor": "Object",
+        "sameAsGlobal": false,
+        "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "__bnAllowedModules": {
+        "type": "object",
+        "ctor": "Array",
+        "sameAsGlobal": false,
+        "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "__bnDir": {
         "type": "string",
         "ctor": null,
@@ -5043,16 +5065,6 @@
         "ctor": "Function",
         "sameAsGlobal": false,
         "enumerable": false,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
-      "native": {
-        "type": "object",
-        "ctor": null,
-        "sameAsGlobal": false,
-        "enumerable": true,
         "writable": true,
         "configurable": true,
         "accessor": false,
