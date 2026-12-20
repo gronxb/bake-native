@@ -23,7 +23,7 @@ import {
   wrapNativeLayoutHandler,
   wrapPressHandler,
 } from './style.js';
-import { useKeyboardState, useWebLayout } from './hooks.tsrx';
+import { useKeyboardFrame, useWebLayout } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 
@@ -591,18 +591,15 @@ export function KeyboardAvoidingView(props) @{
     typeof props.keyboardVerticalOffset === 'number' && Number.isFinite(props.keyboardVerticalOffset)
       ? props.keyboardVerticalOffset
       : 0;
-  const kb = useKeyboardState();
+  const { kb, direct } = useKeyboardFrame(enabled, true);
   useEffect(() => {
     if (!enabled) return;
     return Keyboard._acquireManualAvoidance();
   }, [enabled]);
-  const pad = enabled ? Math.max(0, Math.round((kb.height - offset) * 100) / 100) : 0;
+  const pad = enabled && !direct ? Math.max(0, Math.round((kb.height - offset) * 100) / 100) : 0;
   @if (behavior === 'position') {
-    const innerStyle = pad > 0
-      ? [props.contentContainerStyle, { transform: `translateY(${-pad}px)` }]
-      : props.contentContainerStyle;
     <ForwardedView input={props} style={octaneStyle(props.style)}>
-      <View style={innerStyle}>{props.children}</View>
+      <View data-bake-ime={enabled && direct ? `3:${offset}` : undefined} ref={Keyboard._webLift(-pad)} style={props.contentContainerStyle}>{props.children}</View>
     </ForwardedView>
   } @else {
     const nextH = pad > 0 && behavior === 'height'
@@ -614,7 +611,7 @@ export function KeyboardAvoidingView(props) @{
           ? [props.style, { height: nextH, maxHeight: nextH }]
           : [props.style, { paddingBottom: readBasePaddingBottom(props.style) + pad }]
         : props.style;
-    <ForwardedView input={props} style={octaneStyle(mergedStyle)}>
+    <ForwardedView input={{ ...props, 'data-bake-ime': enabled && direct ? `${behavior === 'height' ? 2 : 1}:${offset}` : undefined }} style={octaneStyle(mergedStyle)}>
       {props.children}
     </ForwardedView>
   }
@@ -622,18 +619,18 @@ export function KeyboardAvoidingView(props) @{
 
 export function KeyboardStickyView(props) @{
   const enabled = props.enabled !== false;
-  const kb = useKeyboardState();
+  const { kb, direct } = useKeyboardFrame(enabled, true);
   useEffect(() => {
     if (!enabled) return;
     return Keyboard._acquireManualAvoidance();
   }, [enabled]);
   const closed = typeof props.offset?.closed === 'number' && Number.isFinite(props.offset.closed) ? props.offset.closed : 0;
   const opened = typeof props.offset?.opened === 'number' && Number.isFinite(props.offset.opened) ? props.offset.opened : 0;
-  const translateY = enabled
+  const translateY = enabled && !direct
     ? Math.round((-(kb.height - opened * kb.progress) + closed * (1 - kb.progress)) * 100) / 100
     : 0;
-  const mergedStyle = translateY !== 0 ? [props.style, { transform: `translateY(${translateY}px)` }] : props.style;
-  <ForwardedView input={props} style={octaneStyle(mergedStyle)}>
+  const input = { ...props, ref: Keyboard._webLift(translateY, props.ref), 'data-bake-ime': enabled && direct ? `4:${opened}:${closed}` : undefined };
+  <ForwardedView input={input} style={octaneStyle(props.style)}>
     {props.children}
   </ForwardedView>
 }

@@ -56,6 +56,7 @@ export function NativeBox(p) @{
     aria-errormessage={host['aria-errormessage']}
     aria-roledescription={host['aria-roledescription']}
     data-testid={host['data-testid']}
+    data-bake-ime={props['data-bake-ime']}
     data-state={host['data-state']}
     data-slot={host['data-slot']}
     data-side={host['data-side']}

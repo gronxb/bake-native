@@ -55,6 +55,43 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
     bnObj.setProperty(rt, name, jsi::Function::createFromHostFunction(rt, id, arity, std::move(fn)));
   };
 
+  bind("bindKeyboard", 4,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *a, size_t n) {
+        if (n >= 4 && a[1].isNumber() && a[2].isNumber() && a[3].isNumber()) {
+          double kind = a[1].getNumber();
+          if (kind >= 0 && kind <= 6)
+            bake_jsi_core_bind_keyboard(doc.ctx, unwrapNode(rt, a[0]), static_cast<uint8_t>(kind),
+                static_cast<float>(a[2].getNumber()), static_cast<float>(a[3].getNumber()));
+        }
+        return jsi::Value::undefined();
+      });
+  bind("observeKeyboard", 2,
+      [doc = ctx.doc](jsi::Runtime &, const jsi::Value &, const jsi::Value *a, size_t n) {
+        if (n >= 2 && a[0].isNumber() && a[1].isBool()) {
+          double bit = a[0].getNumber();
+          if (bit >= 1 && bit <= 8)
+            bake_jsi_core_observe_keyboard(doc.ctx, static_cast<uint8_t>(bit), a[1].getBool());
+        }
+        return jsi::Value::undefined();
+      });
+  for (bool visual : {false, true}) {
+    bind(visual ? "visualViewportState" : "keyboardState", 0,
+        [doc = ctx.doc, visual](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+          double v[7]{};
+          if (!bake_jsi_core_read_keyboard(doc.ctx, visual, v)) return jsi::Value::undefined();
+          static const char *keyboard[] = {"height", "targetHeight", "bottomInset", "progress", "duration"};
+          static const char *viewport[] = {"width", "height", "offsetTop", "pageLeft", "pageTop"};
+          static const char *phases[] = {"didHide", "didShow", "willShow", "willHide", "move"};
+          jsi::Object result(rt);
+          for (int i = 0; i < 5; ++i) result.setProperty(rt, visual ? viewport[i] : keyboard[i], v[i]);
+          if (!visual) {
+            result.setProperty(rt, "visible", v[6] != 0);
+            result.setProperty(rt, "state", jsi::String::createFromAscii(rt, phases[v[5] < 5 ? int(v[5]) : 0]));
+          }
+          return result;
+        });
+  }
+
   bind("style", 4,
       [doc = ctx.doc, target = std::make_shared<StyleTarget>()](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count < 4) return jsi::Value::undefined();

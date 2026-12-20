@@ -5,6 +5,7 @@ impl DocCore {
         self.overlays.remove_node(node);
         self.input.clear_node(node);
         self.motion.remove_node(node);
+        self.keyboard.remove(node);
     }
 
     /// Link a new child or finish a move after detaching its old view.

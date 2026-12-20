@@ -149,6 +149,7 @@ impl DocCore {
         }
         if ((*node).dirty & DIRTY_LAYOUT) != 0 || children_relaid {
             let mut computed_for_layout = (*node).computed;
+            self.keyboard.layout(node, &mut computed_for_layout, eff_h);
             if computed_for_layout.aspect_ratio.is_none() {
                 let nat = if (*node).kind == Tag::Image {
                     (*node).image_natural_size

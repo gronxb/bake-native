@@ -23,6 +23,7 @@ impl DocCore {
             Some(r) => crate::node::ListSlotBinding::Bound { row: r, offset: None },
             None => crate::node::ListSlotBinding::Unbound,
         };
+        self.refresh_keyboard_slots();
     }
 
     /// The row and exact content-space origin `(x, y)` a virtualized `<List>`'s slot occupies
@@ -38,6 +39,7 @@ impl DocCore {
             },
             None => crate::node::ListSlotBinding::Unbound,
         };
+        self.refresh_keyboard_slots();
     }
 
     /// Virtualized content extent `(width, height)` of a `<List>` scrollport reported by its host.

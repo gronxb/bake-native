@@ -21,13 +21,22 @@ export function useWindowDimensions() {
 }
 
 export function useKeyboardState() {
+  return useKeyboardFrame(true, false);
+}
+
+// Explicit views bind to Doc. Scrollers and toolbars observe only mounting and settlement.
+export function useKeyboardFrame(enabled, component, phases = false) {
+  const direct = component && typeof globalThis.__bn?.bindKeyboard === 'function';
   const [kb, setKb] = useState(() => Keyboard.getState());
   useEffect(() => {
-    setKb(Keyboard.getState());
-    const sub = Keyboard.addListener('change', () => setKb(Keyboard.getState()));
-    return () => sub.remove();
-  }, []);
-  return kb;
+    if (!enabled || (direct && !phases)) return;
+    const sync = () => setKb(Keyboard.getState());
+    sync();
+    const names = direct ? ['keyboardWillShow', 'keyboardWillHide', 'keyboardDidShow', 'keyboardDidHide'] : ['change'];
+    const subs = names.map((name) => Keyboard.addListener(name, sync));
+    return () => subs.forEach((sub) => sub.remove());
+  }, [enabled, direct, phases]);
+  return component ? { kb, direct } : kb;
 }
 
 /**

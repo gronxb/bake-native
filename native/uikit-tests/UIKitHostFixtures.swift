@@ -4,11 +4,6 @@ import CBakeNativeRust
 import UIKit
 
 extension BakeNativeRootView {
-  /// The `state` of each keyboard event queued for JS (no runtime in unit tests), in order.
-  var queuedKeyboardStatesForTesting: [String] {
-    pendingHostEvents.compactMap { $0.0 == "__bakeKeyboard" ? ($0.1 as? [String: Any])?["state"] as? String : nil }
-  }
-
   func invokeKeyboardModuleForTesting(_ method: String, args: [Any] = []) -> Any? {
     switch host.invokeModule(reqId: 0, module: "Keyboard", method: method, args: args) {
     case .sync(let value): return value

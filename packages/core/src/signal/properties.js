@@ -596,7 +596,10 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         }
         const map = rec.attrs || (rec.attrs = new Map());
         if (map.get(k) !== s) {
-          bn.attr(h, k, s);
+          if (k === 'data-bake-ime' && bn.bindKeyboard) {
+            const [kind, offset, closed = 0] = s.split(':').map(Number);
+            bn.bindKeyboard(h, kind, offset, closed);
+          } else bn.attr(h, k, s);
           map.set(k, s);
         }
       }
@@ -604,7 +607,8 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         for (const k of prevAttrs.keys()) {
           if (k === 'open' && rec.isDialog && rec.dialogModalOpen) continue;
           if (!nextKeys || !nextKeys.has(k)) {
-            bn.attr(h, k, null);
+            if (k === 'data-bake-ime' && bn.bindKeyboard) bn.bindKeyboard(h, 0, 0, 0);
+            else bn.attr(h, k, null);
             prevAttrs.delete(k);
           }
         }

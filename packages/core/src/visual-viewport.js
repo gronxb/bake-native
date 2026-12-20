@@ -16,6 +16,7 @@ import {
   getEventHandler,
   installWebEvents,
   setEventHandler,
+  setTargetListenerObserver,
 } from './web-events.js';
 
 export const VISUAL_VIEWPORT_EVENT = '__bakeVisualViewport';
@@ -28,6 +29,7 @@ function getViewportState(self) {
   if (!st) {
     throw new TypeError('Illegal invocation');
   }
+  if (!st.observed) st.sample();
   return st;
 }
 
@@ -149,6 +151,7 @@ export function installVisualViewport(g, hostListeners, { force = false } = {}) 
   // When force-reinstalling over a previous BakeVisualViewport, detach its host listener first.
   const prevState = g.visualViewport ? VIEWPORT_STATE.get(g.visualViewport) : undefined;
   if (prevState && prevState.hostListeners && prevState.update) {
+    g.__bn?.observeKeyboard?.(4, false);
     prevState.hostListeners.get(VISUAL_VIEWPORT_EVENT)?.delete(prevState.update);
   }
 
@@ -179,7 +182,8 @@ export function installVisualViewport(g, hostListeners, { force = false } = {}) 
     dispatchTrustedEvent(vv, event);
   };
 
-  const update = (payload) => {
+  const update = (payload, silent = false) => {
+    payload ??= g.__bn?.visualViewportState?.();
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return;
     const w = nonNegNum(payload.width, state.width);
     const h = nonNegNum(payload.height, state.height);
@@ -198,10 +202,19 @@ export function installVisualViewport(g, hostListeners, { force = false } = {}) 
     state.pageLeft = pl;
     state.pageTop = pt;
     state.scale = sc;
+    if (silent) return;
     if (resized) fire('resize');
     if (scrolled) fire('scroll');
   };
   state.update = update;
+  state.sample = () => update(null, true);
+  const observed = new Set();
+  setTargetListenerObserver(vv, (type, count) => {
+    if (count) observed.add(type);
+    else observed.delete(type);
+    state.observed = observed.size > 0;
+    g.__bn?.observeKeyboard?.(4, state.observed);
+  });
 
   let set = hostListeners.get(VISUAL_VIEWPORT_EVENT);
   if (!set) hostListeners.set(VISUAL_VIEWPORT_EVENT, (set = new Set()));

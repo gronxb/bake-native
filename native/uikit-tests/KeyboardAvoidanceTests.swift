@@ -65,7 +65,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
     postKeyboard(keyboard)
     let initial = root.keyboardOverlap
     XCTAssertGreaterThan(initial, 0)
-    let states = root.queuedKeyboardStatesForTesting
+    let pending = root.pendingHostEvents.map { $0.0 }
     var depth = 0
     var deliveredAt: [Int] = []
     field.onRemoval = { [weak root] in
@@ -75,8 +75,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
       root.sendEvent("removal")
       root.host.afterPatch { deliveredAt.append(depth) }
       XCTAssertEqual(root.keyboardOverlap, initial)
-      XCTAssertEqual(root.queuedKeyboardStatesForTesting, states)
-      XCTAssertFalse(root.pendingHostEvents.contains { $0.0 == "removal" })
+      XCTAssertEqual(root.pendingHostEvents.map { $0.0 }, pending)
     }
     let table = root.host.nativeHost.makeVTable()
     depth += 1
@@ -205,6 +204,22 @@ final class KeyboardAvoidanceTests: XCTestCase {
     root.destroy()
   }
 
+  private func observeKeyboard(_ root: BakeNativeRootView) -> () -> [String] {
+    let js = """
+      __bn.observeKeyboard(1, true);
+      __bn.observeKeyboard(2, true);
+      globalThis.__bnHostListeners["__bakeKeyboard"] = [function() {
+        console.log("phase=" + __bn.keyboardState().state);
+      }];
+    """
+    var phases: [String] = []
+    root.onJsLog = { _, message in
+      if message.hasPrefix("phase=") { phases.append(String(message.dropFirst("phase=".count))) }
+    }
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: screen.size, deferHermes: false)
+    return { phases }
+  }
+
   /// One keyboard show or hide is one start/end pair for JS (`useKeyboardHandler`'s onStart /
   /// onEnd), as on Android and the web: iOS posts keyboardWillChangeFrame and keyboardWillShow
   /// (or keyboardWillHide) for the same transition, and reposts an unchanged frame when focus
@@ -212,6 +227,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
   func testOneShowAndOneHideReportOnePhasePairEach() throws {
     let (window, root) = makeRoot(contentHeight: 844)
     _ = window
+    let phases = observeKeyboard(root)
     let animated = 0.25
     let info: (CGRect) -> [AnyHashable: Any] = { frame in
       [
@@ -224,30 +240,30 @@ final class KeyboardAvoidanceTests: XCTestCase {
       DispatchQueue.main.asyncAfter(deadline: .now() + animated + 0.25) { exp.fulfill() }
       self.wait(for: [exp], timeout: 2.0)
     }
-    let count = { (state: String) in root.queuedKeyboardStatesForTesting.filter { $0 == state }.count }
+    let count = { (state: String) in phases().filter { $0 == state }.count }
 
     NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil, userInfo: info(keyboard))
     NotificationCenter.default.post(name: UIResponder.keyboardWillShowNotification, object: nil, userInfo: info(keyboard))
     waitForAnimation()
-    XCTAssertEqual(count("willShow"), 1, "one show starts once: \(root.queuedKeyboardStatesForTesting)")
-    XCTAssertEqual(count("didShow"), 1, "one show ends once: \(root.queuedKeyboardStatesForTesting)")
+    XCTAssertEqual(count("willShow"), 1, "one show starts once: \(phases())")
+    XCTAssertEqual(count("didShow"), 1, "one show ends once: \(phases())")
     XCTAssertGreaterThan(count("move"), 0, "the show is animated")
-    XCTAssertEqual(root.queuedKeyboardStatesForTesting.last, "didShow")
+    XCTAssertEqual(phases().last, "didShow")
 
     // Focus moves to another field with the same keyboard: iOS reposts the frame it already has.
-    let before = root.queuedKeyboardStatesForTesting.count
+    let before = phases().count
     NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil, userInfo: info(keyboard))
     NotificationCenter.default.post(name: UIResponder.keyboardWillShowNotification, object: nil, userInfo: info(keyboard))
     waitForAnimation()
-    XCTAssertEqual(root.queuedKeyboardStatesForTesting.count, before, "an unchanged keyboard reports no phase")
+    XCTAssertEqual(phases().count, before, "an unchanged keyboard reports no phase")
 
     let offscreen = keyboard.offsetBy(dx: 0, dy: keyboard.height)
     NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil, userInfo: info(offscreen))
     NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil, userInfo: info(offscreen))
     waitForAnimation()
-    XCTAssertEqual(count("willHide"), 1, "one hide starts once: \(root.queuedKeyboardStatesForTesting)")
-    XCTAssertEqual(count("didHide"), 1, "one hide ends once: \(root.queuedKeyboardStatesForTesting)")
-    XCTAssertEqual(root.queuedKeyboardStatesForTesting.last, "didHide")
+    XCTAssertEqual(count("willHide"), 1, "one hide starts once: \(phases())")
+    XCTAssertEqual(count("didHide"), 1, "one hide ends once: \(phases())")
+    XCTAssertEqual(phases().last, "didHide")
     root.destroy()
   }
 
@@ -258,6 +274,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
   func testKeyboardRetargetedMidTransitionKeepsStartsAndEndsPaired() throws {
     let (window, root) = makeRoot(contentHeight: 844)
     _ = window
+    let phases = observeKeyboard(root)
     let animated = 0.3
     let post = { (name: Notification.Name, frame: CGRect) in
       NotificationCenter.default.post(name: name, object: nil, userInfo: [
@@ -270,7 +287,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
       DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { exp.fulfill() }
       self.wait(for: [exp], timeout: seconds + 1.0)
     }
-    let states = { root.queuedKeyboardStatesForTesting.filter { $0 != "move" } }
+    let states = { phases().filter { $0 != "move" } }
     let numeric = CGRect(x: 0, y: 844 - 302, width: 390, height: 302)
 
     post(UIResponder.keyboardWillShowNotification, numeric)

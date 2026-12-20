@@ -86,6 +86,7 @@ pub struct Node {
     // Final resolved computed style
     pub computed: StyleComputed,
     /// Optional compositor-bypass direct transform/opacity overrides (survive restyles).
+    pub(crate) keyboard_y: f32,
     pub direct_transform: Option<crate::style::Transform2D>,
     pub direct_transform_origin: Option<(f32, f32)>,
     pub direct_opacity: Option<f32>,
@@ -142,6 +143,16 @@ pub struct Node {
 }
 
 impl Node {
+    /// Compose user * translate(0, y) without replacing the animation or its pivot.
+    pub(crate) fn presented_transform(&self) -> crate::style::Transform2D {
+        let mut t = self.computed.transform;
+        if self.keyboard_y != 0. {
+            t.tx += t.c * self.keyboard_y;
+            t.ty += t.d * self.keyboard_y;
+        }
+        t
+    }
+
     pub(crate) fn new(
         doc: *mut c_void,
         release_queue: ReleaseQueue,
@@ -170,6 +181,7 @@ impl Node {
             css_computed: None,
             container_size: None,
             computed,
+            keyboard_y: 0.,
             direct_transform: None,
             direct_transform_origin: None,
             direct_opacity: None,

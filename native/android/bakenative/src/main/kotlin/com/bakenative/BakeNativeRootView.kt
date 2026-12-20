@@ -514,6 +514,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeSetListContentSize(handle: Long, listNodePtr: Long, widthDp: Float, heightDp: Float)
     @PublishedApi internal external fun nativeSetIntrinsicSize(handle: Long, nodePtr: Long, wDp: Float, hDp: Float)
     @PublishedApi internal external fun nativeSetViewIntrinsicSize(handle: Long, viewId: Long, wDp: Float, hDp: Float)
+    @PublishedApi internal external fun nativeKeyboardFrame(handle: Long, height: Double, target: Double, inset: Double, progress: Double, duration: Double, phase: Int, visible: Boolean): Boolean
+    @PublishedApi internal external fun nativeVisualViewport(handle: Long, width: Double, height: Double, offset: Double, left: Double, top: Double): Boolean
     @PublishedApi internal external fun nativeDispatchHostEvent(handle: Long, name: String, payload: Any?)
     private external fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?)
     @PublishedApi internal external fun nativeDrainWorkerEvents(handle: Long): Int

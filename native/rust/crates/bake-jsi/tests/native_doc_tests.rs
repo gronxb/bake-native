@@ -626,3 +626,40 @@ fn layout_frame_preserves_parent_coordinates_under_nested_transforms() {
         "#,
     );
 }
+
+#[test]
+fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 390., 844., 1.) };
+    let mut frame = bake_core::doc::KeyboardFrame {
+        phase: 4, height: 120., target: 300., visible: true, progress: 0.4, inset: 20., duration: 250.,
+    };
+    assert!(!unsafe { doc.keyboard_frame(frame) });
+    assert!(!doc.keyboard.set_visual([390., 724., 0., 0., 0.]));
+    eval(&rt, r#"
+        var b = __bn, box = b.create(0), k = b.keyboardState();
+        if (k.height !== 120 || k.state !== 'move' || !k.visible || k.progress !== 0.4 ||
+            k.bottomInset !== 20 || k.targetHeight !== 300 || k.duration !== 250 ||
+            b.visualViewportState().height !== 724) throw Error('late read');
+        b.insert(b.root(), box, null);
+        b.stylesheet('.user { height: 30px; transform: translateY(7px); }');
+        b.className(box, 'user');
+        b.bindKeyboard(box, 4, 0, 0);
+        b.commit();
+        var baseY = b.layoutFrame(box).y;
+        if (b.rect(box).y !== baseY - 113) throw Error('composed CSS ' + JSON.stringify(b.rect(box)));
+    "#);
+    frame.height = 150.;
+    assert!(!unsafe { doc.keyboard_frame(frame) });
+    eval(&rt, r#"
+        if (b.rect(box).y !== baseY - 143) throw Error('motion');
+        b.bindKeyboard(box, 0, 0, 0);
+        b.commit();
+        if (b.rect(box).y !== baseY + 7) throw Error('restored CSS');
+        b.observeKeyboard(1, true);
+        b.observeKeyboard(4, true);
+    "#);
+    frame.height = 200.;
+    assert!(unsafe { doc.keyboard_frame(frame) });
+    assert!(doc.keyboard.set_visual([390., 644., 0., 0., 0.]));
+}

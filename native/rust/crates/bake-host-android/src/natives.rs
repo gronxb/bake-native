@@ -33,6 +33,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeFireTimer();
     fn Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion();
     fn Java_com_bakenative_BakeNativeRootView_nativeHasModal();
+    fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame();
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
     fn Java_com_bakenative_BakeNativeRootView_nativeLightDismissAt();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadBaked();
@@ -79,6 +80,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeViewById();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewForNode();
+    fn Java_com_bakenative_BakeNativeRootView_nativeVisualViewport();
 }
 
 pub(crate) static CLASSES: &[Class] = &[
@@ -103,6 +105,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeFireTimer", c"(JI)V", Java_com_bakenative_BakeNativeRootView_nativeFireTimer),
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
             (c"nativeHasModal", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasModal),
+            (c"nativeKeyboardFrame", c"(JDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
             (c"nativeLightDismissAt", c"(JFF)Z", Java_com_bakenative_BakeNativeRootView_nativeLightDismissAt),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
@@ -149,6 +152,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeViewById", c"(JLjava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewById),
             (c"nativeViewByIdWithin", c"(JLjava/lang/String;Ljava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin),
             (c"nativeViewForNode", c"(JJ)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewForNode),
+            (c"nativeVisualViewport", c"(JDDDDD)Z", Java_com_bakenative_BakeNativeRootView_nativeVisualViewport),
         ],
     },
 ];

@@ -297,9 +297,14 @@ extension BakeNativeRootView {
       scrollOffset: pageScrollOffset,
       totalPan: keyboardPan + overlayKeyboardPan
     ) else { return }
-    guard snap != lastVisualViewportSent else { return }
-    lastVisualViewportSent = snap
-    sendHostEventValue("__bakeVisualViewport", payload: snap.payloadDictionary())
+    if host.applyingPatch {
+      host.enqueueCommand { [weak self] in self?.emitVisualViewportIfChanged() }
+      return
+    }
+    guard let doc, bake_native_doc_visual_viewport(
+      doc, snap.width, snap.height, snap.offsetTop, snap.pageLeft, snap.pageTop
+    ) else { return }
+    sendHostEventValue("__bakeVisualViewport", payload: nil)
   }
 
   // MARK: - Environment & Pointer Hover

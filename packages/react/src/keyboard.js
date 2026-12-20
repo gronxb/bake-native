@@ -8,7 +8,7 @@ import { createElement, forwardRef, useCallback, useEffect, useRef, useState } f
 import { FocusedInput, Keyboard, KeyboardController } from '@bake-native/core';
 import { keyboardPhaseListener, settledKeyboardHeight } from '@bake-native/core/host';
 import { useNativeHost } from './host-target.js';
-import { useKeyboardState } from './components.js';
+import { useKeyboardFrame, useKeyboardState } from './components.js';
 
 /** The focused text field, re-rendering when it changes. */
 function useFocusedField() {
@@ -116,7 +116,7 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
 ) {
   const scrollRef = useRef(null);
   const session = useRef({});
-  const kb = useKeyboardState();
+  const { kb, direct } = useKeyboardFrame(enabled, true, true);
   const field = useFocusedField();
   useEffect(() => {
     if (!enabled) return;
@@ -124,7 +124,7 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
   }, [enabled]);
 
   const open = enabled && kb.visible;
-  const pad = open ? settledKeyboardHeight(kb) + bottomOffset + extraKeyboardSpace : 0;
+  const pad = open && !direct ? settledKeyboardHeight(kb) + bottomOffset + extraKeyboardSpace : 0;
   useEffect(() => {
     const el = scrollRef.current;
     if (el)
@@ -159,6 +159,7 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
     createElement(
       native ? 'bake-container' : 'div',
       {
+        'data-bake-ime': direct && enabled ? `6:${bottomOffset + extraKeyboardSpace}` : undefined,
         className: contentContainerClassName,
         style: {
           display: 'flex',
@@ -233,14 +234,14 @@ export function KeyboardToolbar({
   className,
   testID = 'keyboard-toolbar',
 }) {
-  const kb = useKeyboardState();
+  const { kb, direct } = useKeyboardFrame(enabled, true, true);
   const field = useFocusedField();
   useEffect(() => {
     if (!enabled) return;
     return Keyboard._acquireManualAvoidance();
   }, [enabled]);
   if (!enabled || !kb.visible) return null;
-  const opened = typeof offset?.opened === 'number' ? offset.opened : 0;
+  const opened = Number.isFinite(offset?.opened) ? offset.opened : 0;
   const lift = Math.max(0, kb.height - opened);
   const canPrev = field != null && KeyboardController.canFocus('prev');
   const canNext = field != null && KeyboardController.canFocus('next');
@@ -271,7 +272,9 @@ export function KeyboardToolbar({
       role: 'toolbar',
       'aria-label': 'Keyboard toolbar',
       'data-testid': testID,
-      style: { ...TOOLBAR.bar, ...style, transform: `translateY(${-lift}px)` },
+      'data-bake-ime': direct ? `5:${opened}` : undefined,
+      ref: direct ? undefined : Keyboard._webLift(-lift),
+      style: { ...TOOLBAR.bar, ...style },
     },
     showArrows
       ? button(

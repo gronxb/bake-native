@@ -215,7 +215,7 @@ impl<H: NativeHostConfig> Doc<H> {
     /// and consume computed transforms itself, with neither transform callback.
     pub(super) unsafe fn apply_view_transform(&mut self, node: *mut Node, direct: bool) -> bool {
         let n = &mut *node;
-        let t = n.computed.transform;
+        let t = n.presented_transform();
         let fr = n.applied.frame.unwrap_or_default();
         let (ox, oy) = n.computed.transform_origin_pct(fr.w, fr.h);
         if (n.applied.transform == Some(t) && n.applied_transform_origin == Some((ox, oy)))

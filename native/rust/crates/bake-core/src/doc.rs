@@ -15,6 +15,8 @@ mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
 pub use inline_text::PaintFragment;
+mod keyboard;
+pub use keyboard::KeyboardFrame;
 mod layout_dump;
 mod layout_queries;
 mod layout_pass;
@@ -150,6 +152,7 @@ pub struct DocCore {
     pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
+    pub keyboard: keyboard::KeyboardSignal,
     pub layout_runs: u64,
     pub run_advances: Option<RunAdvancesFn>,
     pub styled_measure: Option<StyledMeasureFn>,
@@ -217,6 +220,7 @@ impl DocCore {
     fn new(hooks: DocHooks) -> Self {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
+            keyboard: Default::default(),
             layout_runs: 0,
             hooks,
             run_advances: None,

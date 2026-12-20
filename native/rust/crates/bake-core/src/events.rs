@@ -177,7 +177,7 @@ pub unsafe fn hit_test(
 
 #[inline]
 fn inverse_transform_local(n: &Node, f: Frame, rel_x: f32, rel_y: f32) -> Option<(f32, f32)> {
-    let tf = n.direct_transform.unwrap_or(n.computed.transform);
+    let tf = n.presented_transform();
     let rx = rel_x - tf.tx;
     let ry = rel_y - tf.ty;
     if tf.is_identity() {
@@ -407,7 +407,7 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
             x += f.x;
             y += f.y;
         } else {
-            let tf = (*cur).direct_transform.unwrap_or((*cur).computed.transform);
+            let tf = (*cur).presented_transform();
             x += f.x + sdx + lx + tf.tx - sx;
             y += f.y + sdy + ly + tf.ty - sy;
             in_top_layer = (*cur).element_state.intersects(TOP_LAYER_STATES);
@@ -426,7 +426,7 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
 /// Transform of `node` around its local `transform-origin` in `node`'s own border-box coordinates.
 #[inline]
 fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
-    let tf = n.direct_transform.unwrap_or(n.computed.transform);
+    let tf = n.presented_transform();
     if tf.is_identity() {
         return Transform2D::IDENTITY;
     }
