@@ -22,8 +22,8 @@ function encodeVlq(value: number): string {
   return out;
 }
 
-async function checkJsx(source: string, filename = 'src/App.tsx') {
-  const checks = reactChecks(root, 'android');
+async function checkJsx(source: string, filename = 'src/App.tsx', target = 'android') {
+  const checks = reactChecks(root, target);
   const lines = source.split('\n');
   let prevLine = 0;
   let prevCol = 0;
@@ -279,6 +279,41 @@ describe('react compiler fail-closed checks', () => {
       bad.errors.some((e) => e.id === 'react-style'),
       `expected conditional useMemo branch with unsupported key to fail closed, got: ${JSON.stringify(bad.errors)}`,
     );
+  });
+
+  test('web checks each literal branch of a shared JSX tag', async () => {
+    const source = "export function App({ c }) { const Tag = c ? 'pressable' : 'view'; return <Tag />; }";
+    const { errors } = await checkJsx(source, 'src/App.tsx', 'web');
+    assert.deepEqual(errors.map((e) => e.subject), ['pressable', 'view']);
+  });
+
+  test.each(['getTag(c)', "'press' + 'able'", "['pressable', 'view'][c]"])(
+    'web rejects an unchecked shared JSX tag from %s',
+    async (expression) => {
+      const source = `
+        function getTag(c) { return c ? 'pressable' : 'view'; }
+        export function App({ c }) { const Tag = ${expression}; return <Tag />; }
+      `;
+      const { errors } = await checkJsx(source, 'src/App.tsx', 'web');
+      assert.deepEqual(errors.map((e) => e.id), ['react-element']);
+      for (const file of ['src/App.web.tsx', 'node_modules/lib/App.tsx']) {
+        assert.deepEqual((await checkJsx(source, file, 'web')).errors, []);
+      }
+    },
+  );
+
+  test('web accepts component choices and components passed through props', async () => {
+    const source = `
+      import { View, Pressable } from '@bake-native/react';
+      import { Dialog } from './dialog';
+      function Wrap({ as: As }) { return <As />; }
+      function Slot(props) { return <props.Component />; }
+      export function App({ c }) {
+        const Comp = c ? View : Pressable;
+        return <Dialog.Root><Comp /><Wrap as={Comp} /><Slot Component={Comp} /></Dialog.Root>;
+      }
+    `;
+    assert.deepEqual((await checkJsx(source, 'src/App.tsx', 'web')).errors, []);
   });
 
   test('accepts dynamic expressions in createElement and jsx calls while keeping JSX and literal checks fail-closed', async () => {
