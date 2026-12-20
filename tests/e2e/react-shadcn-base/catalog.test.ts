@@ -7,7 +7,7 @@ test('every generated Base UI module has one individually addressable gallery en
   const source = new URL('../../../examples/react-shadcn-base/src/components/ui/', import.meta.url);
   const modules = readdirSync(source)
     .filter((file) => file.endsWith('.tsx') && !file.endsWith('.native.tsx'))
-    .map((file) => file.slice(0, -4));
+    .map((file) => file.replace(/(?:\.web)?\.tsx$/, ''));
   assert.deepEqual([...components].sort(), modules.sort());
   assert.equal(new Set(components.map(title)).size, modules.length);
 });

@@ -101,12 +101,6 @@ internal object BakeTextLayoutMath {
         return (wb shl 32) or hb
     }
 
-    fun unpackFirstFloat(packed: Long): Float =
-        java.lang.Float.intBitsToFloat((packed ushr 32).toInt())
-
-    fun unpackSecondFloat(packed: Long): Float =
-        java.lang.Float.intBitsToFloat((packed and 0xFFFFFFFFL).toInt())
-
     fun firstPrivateUseCodePoint(text: String): Int {
         var i = 0
         val n = text.length
@@ -182,10 +176,13 @@ internal object BakeTextLayoutMath {
         textAlign: Int,
         letterSpacingPx: Float,
         adjustPreApi35Tracking: Boolean,
+        noWrap: Boolean = false,
     ): Float {
         // Before Android 15, drawText put half the tracking before the first glyph.
         // CSS keeps the leading edge fixed and adds tracking after each glyph.
         val start = if (adjustPreApi35Tracking) insetLeftPx - letterSpacingPx * 0.5f else insetLeftPx
+        // A single overflowing line starts at the inline start edge.
+        if (noWrap && advance > width) return start
         return when (textAlign) {
             1 -> start + (width - advance) * 0.5f
             2 -> start + width - advance

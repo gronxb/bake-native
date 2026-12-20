@@ -2,7 +2,7 @@
 // bake: yes
 // alert / confirm / prompt outside the first render: awaited, returned, through Promise.resolve, and a bare alert.
 import { useState } from 'octane';
-
+import { View, Text, Pressable } from '@bake-native/octane';
 const ask = (text: string) => confirm(text);
 
 export function App() @{
@@ -13,12 +13,12 @@ export function App() @{
     if (name !== null) setAnswer(name);
     await window.alert('Done');
   };
-  <main>
-    <div>
-      <button onClick={remove}>Delete</button>
-      <button onClick={() => Promise.resolve(ask('Keep?')).then((ok) => setAnswer(String(ok)))}>Keep</button>
-      <button onClick={() => alert('Hello')}>Hello</button>
-    </div>
-    <p>{answer}</p>
-  </main>
+  <View>
+    <View>
+      <Pressable onPress={remove}>Delete</Pressable>
+      <Pressable onPress={() => Promise.resolve(ask('Keep?')).then((ok) => setAnswer(String(ok)))}>Keep</Pressable>
+      <Pressable onPress={() => alert('Hello')}>Hello</Pressable>
+    </View>
+    <Text>{answer}</Text>
+  </View>
 }

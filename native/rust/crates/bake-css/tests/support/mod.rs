@@ -189,7 +189,11 @@ pub struct Rendered {
 
 impl Rendered {
     pub fn new(css: &[&str], env: MediaEnvironment, app: N) -> Rendered {
-        Self::with_user_agent(StyleSheet::user_agent(), css, env, app)
+        fn has_primitive(node: &N) -> bool {
+            node.tag.starts_with("bake-") || node.children.iter().any(has_primitive)
+        }
+        let ua = if has_primitive(&app) { StyleSheet::user_agent().as_ref() } else { html_user_agent() };
+        Self::with_user_agent(ua, css, env, app)
     }
     /// Under the frozen Swift engine's sheet ([`WEBKIT_USER_AGENT_CSS`]), for its golden bytes.
     pub fn new_webkit(css: &[&str], env: MediaEnvironment, app: N) -> Rendered {
@@ -401,3 +405,10 @@ pub fn normalized(s: &ComputedStyle) -> ComputedStyle {
     n
 }
 
+const WEBKIT_USER_AGENT_CSS: &str = include_str!("webkit.css");
+
+/// HTML fixtures exercise the cascade against browser defaults, including revert.
+pub fn html_user_agent() -> &'static StyleSheet {
+    static UA: std::sync::OnceLock<StyleSheet> = std::sync::OnceLock::new();
+    UA.get_or_init(|| StyleSheet::with_origin(include_str!("chromium.css"), Origin::UserAgent))
+}

@@ -9,6 +9,26 @@ protocol BakeFramedView: AnyObject {
   func applyVisual(_ visual: bake_applied_visual)
 }
 
+// Resolve the built-in views without asking the Swift runtime to search
+// loaded images for each protocol conformance on the first commit.
+@MainActor
+extension UIView {
+  var bakeFramedView: BakeFramedView? {
+    if let box = self as? BakeView { return box }
+    if let text = self as? BakeText { return text }
+    if let svg = self as? BakeSvgView { return svg }
+    if let scroll = self as? BakeScrollView { return scroll }
+    return self as? BakeFramedView
+  }
+
+  var bakeIsDecoration: Bool {
+    if type(of: self) == BakeView.self || self is BakeText || self is BakeSvgView || self is BakeScrollView {
+      return false
+    }
+    return self is BakeDecorationView
+  }
+}
+
 @MainActor
 protocol BakePressableView: AnyObject {
   func setPressHandler(_ handler: (@MainActor () -> Void)?)
@@ -140,9 +160,6 @@ func bakeColor(_ argb: UInt32) -> UIColor {
 private var bakeFontCache: [UInt64: UIFont] = [:]
 
 @MainActor
-private var bakeFontAttrsCache: [UInt64: [NSAttributedString.Key: Any]] = [:]
-
-@MainActor
 private var bakeCTFontAttrsCache: [UInt64: CFDictionary] = [:]
 
 @MainActor
@@ -163,7 +180,6 @@ enum BakeFontRegistry {
 
   private static func invalidateCaches() {
     bakeFontCache.removeAll(keepingCapacity: true)
-    bakeFontAttrsCache.removeAll(keepingCapacity: true)
     bakeCTFontAttrsCache.removeAll(keepingCapacity: true)
   }
 }
@@ -237,28 +253,6 @@ func bakeFont(
 
 @MainActor
 @inline(__always)
-func bakeFontAttrs(
-  size: CGFloat,
-  weight: UInt16,
-  italic: Bool = false,
-  fontVariantNumeric: UInt8 = 0
-) -> (UIFont, [NSAttributedString.Key: Any]) {
-  let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
-  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
-  let font = bakeFont(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
-  if let attrs = bakeFontAttrsCache[key] {
-    return (font, attrs)
-  }
-  let attrs: [NSAttributedString.Key: Any] = [.font: font]
-  if bakeFontAttrsCache.count >= 512 {
-    bakeFontAttrsCache.removeAll(keepingCapacity: true)
-  }
-  bakeFontAttrsCache[key] = attrs
-  return (font, attrs)
-}
-
-@MainActor
-@inline(__always)
 func bakeCTFontAttrs(
   size: CGFloat,
   weight: UInt16,
@@ -314,14 +308,11 @@ internal final class BakeViewAuxState {
   var touchActionMask: UInt32 = 0
   var outerRingLayer: CAShapeLayer?
   var outerRingVisual: bake_applied_visual?
+  var backdropBlurLayer: CALayer?
+  var backdropBlurRadius: CGFloat = 0
   var effectsHostLayer: CALayer?
   var effectsImageLayer: CALayer?
   var effectsHostRect: CGRect = .zero
-  var backdropBlurRadius: CGFloat = 0
-  var backdropBlurLayer: CALayer?
-  weak var cornerMaskLayer: CAShapeLayer?
-  var suppressCornerMaskForEffects: Bool = false
-  var maskState: BakeMaskState?
   var hasNegativeZContentSubview: Bool = false
 }
 

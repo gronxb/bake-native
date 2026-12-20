@@ -1,3 +1,4 @@
+import { Pressable, View } from '@bake-native/react';
 // The React version of ../src/Tabs.tsrx: the app's section switcher, a CSS underline tab bar at
 // the top of the page whose indicator slides (a transform transition). Same props as the system
 // `TabBar` from @bake-native/react/ui, so it can be swapped for it in one line of App.tsx.
@@ -21,19 +22,19 @@ export function TabBar({
   onSelect: (id: string) => void;
 }) {
   return (
-    <nav className="tabs" role="tablist" aria-label="Sections">
-      <div className={THUMB[selected]}></div>
+    <View className="tabs" accessibilityRole="tablist" accessibilityLabel="Sections">
+      <View className={THUMB[selected]}></View>
       {tabs.map((t) => (
-        <div
+        <Pressable
           key={t.id}
           className={t.id === selected ? 'tab on' : 'tab'}
-          role="tab"
-          aria-selected={t.id === selected ? 'true' : 'false'}
-          onClick={() => onSelect(t.id)}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: t.id === selected }}
+          onPress={() => onSelect(t.id)}
         >
           {t.label}
-        </div>
+        </Pressable>
       ))}
-    </nav>
+    </View>
   );
 }

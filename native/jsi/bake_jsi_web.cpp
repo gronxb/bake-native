@@ -196,7 +196,7 @@ void installIntl(jsi::Runtime &rt) {
 #endif
 }
 
-void installMeasureText(jsi::Runtime &rt, bake_doc *doc) {
+void installMeasureText(jsi::Runtime &rt, JsiDocHandle doc) {
   jsi::Object global = rt.global();
   // RC-8: Synchronous CSS font text measurement for @bake-native/core (`measureText` / Pretext)
   global.setProperty(
@@ -222,12 +222,11 @@ void installMeasureText(jsi::Runtime &rt, bake_doc *doc) {
             // In the font's own families, as the core lays the text out (Canvas measures with
             // the font the page draws with).
             float out_w = 0.0f;
-            bake_doc_measure_font_text(
-                doc,
-                parsed.families.data(),
+            bake_jsi_core_measure_font_text(doc.ctx,
+                utf8Bytes(parsed.families),
                 parsed.families.size(),
                 parsed.italic ? 1 : 0,
-                text.data(),
+                utf8Bytes(text),
                 text.size(),
                 parsed.size_px,
                 parsed.weight,

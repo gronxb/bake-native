@@ -229,15 +229,16 @@ describe('the life of a worker', () => {
     ]);
   });
 
-  test('an attempt ends with its app, and the worker with its probe', async () => {
+  test('each attempt releases its UI Automation client with its app', async () => {
     const { engine, open, started, closed } = harness({});
     await open();
     await engine.endAttempt();
+    expect(closed()).toBe(1);
     expect(started[0].process.signalCode).toBe('SIGTERM');
     await expect(engine.observe(context, {})).rejects.toMatchObject({ code: 'INVALID_STATE' });
     await engine.session.restart(context);
     await engine.dispose();
     expect(started[1].process.signalCode).toBe('SIGTERM');
-    expect(closed()).toBe(1);
+    expect(closed()).toBe(2);
   });
 });

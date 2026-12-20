@@ -6,6 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BakeHitTestLogicTest {
+    private fun BakeHitTestLogic.hasNonUniformZ(zValues: FloatArray): Boolean {
+        val order = reversePaintOrderIndices(zValues)
+        return order.size > 1 && zValues[order.first()] > zValues[order.last()]
+    }
+
     @Test
     fun isPointInBoxChecksHalfOpenBoundsAndEmptySize() {
         assertTrue(BakeHitTestLogic.isPointInBox(0f, 0f, 100, 40))

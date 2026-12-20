@@ -4,6 +4,9 @@ import CoreGraphics
 import CoreText
 import Foundation
 import XCTest
+#if canImport(UIKit)
+import UIKit
+#endif
 
 final class BakeTextLayoutLogicTests: XCTestCase {
   private func systemCTFont(size: CGFloat = 14) -> CTFont {
@@ -97,18 +100,9 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     XCTAssertEqual(shadowPad, BakeViewEdgeInsets(top: 13, left: 8, bottom: 10, right: 15))
 
     // Unclipped single-line box where ascender rises above 0 and descender + underline drop below height 20.
-    let pad = BakeTextLayoutLogic.computeOverflowPadding(
-      boundsHeight: 20,
-      clipsToBounds: false,
-      shadows: [],
-      hasEffects: false,
-      hasCustomFace: false,
-      isSingleLine: true,
-      firstBaselineY: 16,
-      ascent: 18,
-      descent: 5,
-      hasUnderline: true,
-      underlineThickness: 2
+    let pad = BakeTextOverflowPadding.zero.includingLine(
+      boundsHeight: 20, baseline: 16, ascent: 18, descent: 5,
+      underline: BakeTextTypography.computeUnderlineRect(baselineY: 16, fontSize: 20, explicitOffset: nil)
     )
     // topEdge = 16 - 18 - 1 = -3 -> padTop >= 3
     // bottomEdge = max(16+5+2=23, 16+1+2+1=20) = 23 -> 23 - 20 = 3 -> padBottom >= 3
@@ -120,40 +114,89 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     XCTAssertFalse(pad.forceOverlay)
 
     // Underline extending deeper than descender increases bottom padding.
-    let underlinePad = BakeTextLayoutLogic.computeOverflowPadding(
-      boundsHeight: 20,
-      clipsToBounds: false,
-      shadows: [],
-      hasEffects: false,
-      hasCustomFace: false,
-      isSingleLine: true,
-      firstBaselineY: 16,
-      ascent: 12,
-      descent: 1,
-      hasUnderline: true,
-      underlineThickness: 4
+    let underlinePad = BakeTextOverflowPadding.zero.includingLine(
+      boundsHeight: 20, baseline: 16, ascent: 12, descent: 1,
+      underline: BakeTextTypography.computeUnderlineRect(baselineY: 16, fontSize: 40, explicitOffset: nil)
     )
     // bottomEdge = max(16+1+2=19, 16+2+4+1=23) = 23 -> padBottom = 3
     XCTAssertEqual(underlinePad.bottom, 3)
 
-    // Clipped box ignores ascender/descender outsets, keeping only shadows.
-    let clipped = BakeTextLayoutLogic.computeOverflowPadding(
-      boundsHeight: 20,
-      clipsToBounds: true,
-      shadows: [BakeTextShadow(dx: 0, dy: 0, blur: 2, argb: 0xFF00_0000)],
-      hasEffects: false,
-      hasCustomFace: false,
-      isSingleLine: true,
-      firstBaselineY: 16,
-      ascent: 18,
-      descent: 8,
-      hasUnderline: true,
-      underlineThickness: 2
+    let clipped = BakeTextOverflowPadding.forShadows(
+      [BakeTextShadow(dx: 0, dy: 0, blur: 2, argb: 0xFF00_0000)],
+      clamped: false, hasEffects: false, requiresCoreText: false
     )
     XCTAssertEqual(clipped.top, 5)
     XCTAssertEqual(clipped.bottom, 5)
     XCTAssertTrue(clipped.forceOverlay)
   }
+
+  #if canImport(UIKit)
+  @MainActor
+  func testOverflowingSingleLinePaintsFromStartUnlessClipped() {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 36, height: 24))
+    var meta = bake_text_meta()
+    meta.font_size = 14
+    meta.weight = 500
+    meta.line_height = 24
+    meta.max_lines = 1
+    meta.text_align = 1
+    label.applyText("Controls", meta: meta)
+    label.clipsToBounds = false
+    let pad = label.computeTextOverflowPadding()
+    XCTAssertGreaterThan(pad.right, 0)
+    XCTAssertEqual(pad.left, 0)
+    label.clipsToBounds = true
+    XCTAssertEqual(label.computeTextOverflowPadding().left, 0)
+    XCTAssertEqual(label.computeTextOverflowPadding().right, 0)
+  }
+
+  @MainActor
+  func testSystemHeadingUsesChromiumBaselineAtDeviceScale() {
+    let font = UIFont.systemFont(ofSize: 22, weight: .bold) as CTFont
+    let m = BakeTextMeasure.metrics(font, scale: 3)
+    let line = BakeTextLayoutLogic.blinkFirstLineBaseline(
+      ascent: m.ascent, descent: m.descent, normalLineHeight: m.normalLineHeight,
+      metaLineHeight: 28, insetTop: 0, scale: 3
+    )
+    XCTAssertEqual(line.baselineY * 3, 67, accuracy: 0.001)
+  }
+
+  @MainActor
+  func testInstalledFamilyUsesTheSameMeasureForCanvasAndWrapping() throws {
+    let registry = BakeFontFaceRegistry()
+    func measure(_ width: Float, _ lines: Int) throws -> (Float, Float) {
+      try XCTUnwrap(registry.measureStyledText(
+        familiesCSV: "Helvetica Neue, Helvetica, Arial, sans-serif", text: "on my way",
+        fontSize: 15, weight: 400, italic: false, maxLines: lines, maxW: width, scale: 3,
+        defaultFamily: nil, fallbackFont: UIFont.systemFont(ofSize: 15) as CTFont
+      ))
+    }
+    let canvas = try measure(.infinity, 1)
+    let bubble = try measure(ceil(canvas.0), 0)
+    XCTAssertEqual(bubble.0, canvas.0)
+    XCTAssertEqual(bubble.1, canvas.1)
+  }
+
+  @MainActor
+  func testClippingSuppressesGlyphAndUnderlineOverflowButKeepsShadows() {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 160, height: 20))
+    var meta = bake_text_meta()
+    meta.font_size = 20
+    meta.line_height = 20
+    meta.weight = 400
+    meta.text_decoration = 1
+    label.applyText("Ag", meta: meta)
+    label.applyTextExtras(fontFamilyCSV: "", fontSynthesis: bakeFontSynthesisAll,
+                          textShadowSpec: "0,0,2,4278190080", fontVariantNumeric: 0, underlineOffset: 20)
+    label.clipsToBounds = false
+    XCTAssertGreaterThan(label.computeTextOverflowPadding().bottom, 5)
+    label.clipsToBounds = true
+    let clipped = label.computeTextOverflowPadding()
+    XCTAssertEqual(clipped.top, 5)
+    XCTAssertEqual(clipped.bottom, 5)
+    XCTAssertTrue(clipped.forceOverlay)
+  }
+  #endif
 
   func testSingleLineToleranceAndEffectiveDrawBox() {
     let font = systemCTFont(size: 14)

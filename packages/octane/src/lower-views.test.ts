@@ -67,7 +67,7 @@ test('a use the component does more for stays a component', () => {
     ['a ref', `<View class="row" ref={props.tile} />`],
     ['a key', `<View key={props.id} class="row" />`],
     ['children as an attribute', `<Text children={props.name} />`],
-    ['an attribute the component does not take', `<Text class="name" onClick={props.press}>{props.name}</Text>`],
+    ['an attribute the component does not take', `<Text class="name" onHoverIn={props.press}>{props.name}</Text>`],
     ['a namespaced attribute', `<View xml:lang="en" />`],
   ]) {
     assert.equal(lower(screen(`  ${use}`)), null, name);
@@ -185,4 +185,47 @@ test('a file without the package, or one that does not parse, is left alone', ()
     lower(`import { View } from '@bake-native/octane';\n\nexport function App() @{\n  <View class="row"\n}\n`),
     null,
   );
+});
+
+test('standard attributes and listeners lower by name, alias conflicts stay on the component', () => {
+  const source = screen(
+    '<View id="v" role="tab" tabIndex={0} onPointerDown={props.down} data-project-key="k"><Text aria-labelledby="v" onClick={props.click} /></View>',
+  );
+  assert.equal(
+    lower(source).code,
+    source
+      .replace('<View ', '<bake-container ')
+      .replace('<Text ', '<bake-text ')
+      .replace('</View>', '</bake-container>'),
+  );
+  assert.equal(lower(screen('<View id="x" nativeID="y" />')), null);
+  assert.equal(lower(screen('<Text data-testid="x" testID="y" />')), null);
+});
+
+test('platform-guarded wheel bindings are absent from iOS host plans', () => {
+  const source = screen(
+    `<bake-container onWheel={import.meta.env.BAKE_TARGET === 'ios' ? void 0 : props.wheel} onClick={props.click} />`,
+  );
+  assert.equal(lower(source, 'ios').code, screen('<bake-container  onClick={props.click} />'));
+  assert.equal(lower(source, 'windows'), null);
+  assert.equal(lower(screen('<bake-container onWheel={props.wheel} />'), 'ios'), null);
+  assert.equal(
+    lower(screen('<View accessibilityRole="progressbar" aria-valuenow={props.value} />')).code,
+    screen('<bake-container role="progressbar" aria-valuenow={props.value} />'),
+  );
+  assert.equal(lower(screen('<Text accessibilityRole="header" />')), null);
+});
+
+test('an inline accessibility value lowers once per field and keeps conflicting attributes on the component', () => {
+  const source = screen(
+    '<View accessibilityRole="meter" accessibilityValue={{ min: 0, max: 1, now: props.value, text: props.label }} />',
+  );
+  assert.equal(
+    lower(source).code,
+    screen(
+      '<bake-container role="meter" aria-valuemin={0} aria-valuemax={1} aria-valuenow={props.value} aria-valuetext={props.label} />',
+    ),
+  );
+  assert.equal(lower(screen('<View accessibilityValue={props.value} />')), null);
+  assert.equal(lower(screen('<View aria-valuenow={0} accessibilityValue={{now: 2}} />')), null);
 });

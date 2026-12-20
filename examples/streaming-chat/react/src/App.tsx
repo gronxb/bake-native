@@ -1,3 +1,4 @@
+import { Image, Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 import '../../src/styles.css';
 
@@ -334,102 +335,108 @@ export function App() {
   };
 
   return (
-    <div className="workspace">
-      <nav className={sidebarOpen ? 'sidebar' : 'sidebar-hidden'} aria-label="Threads">
-        <span className="sidebar-heading">Threads</span>
+    <View className="workspace">
+      <View
+        accessibilityRole="navigation"
+        className={sidebarOpen ? 'sidebar' : 'sidebar-hidden'}
+        accessibilityLabel="Threads"
+      >
+        <Text className="sidebar-heading">Threads</Text>
         {threads.map((t) => (
-          <button
+          <Pressable
             key={t.id}
             className={t.id === activeThread.id ? 'thread-item thread-item-active' : 'thread-item'}
-            data-testid={'thread-' + t.id}
-            aria-selected={t.id === activeThread.id ? 'true' : 'false'}
-            onClick={() => setActiveId(t.id)}
+            testID={'thread-' + t.id}
+            accessibilityState={{ selected: t.id === activeThread.id }}
+            onPress={() => setActiveId(t.id)}
           >
-            <span className="thread-item-title">{t.title}</span>
-            <span className="thread-item-meta">{t.model}</span>
-          </button>
+            <Text className="thread-item-title">{t.title}</Text>
+            <Text className="thread-item-meta">{t.model}</Text>
+          </Pressable>
         ))}
-        <button className="btn" data-testid="sync-threads" onClick={() => loadThreads()}>
+        <Pressable className="btn" testID="sync-threads" onPress={() => loadThreads()}>
           Refresh
-        </button>
-      </nav>
+        </Pressable>
+      </View>
 
-      <main className="chat-main">
-        <header className="topbar">
-          <div className="topbar-left">
-            <button
+      <View accessibilityRole="main" className="chat-main">
+        <View accessibilityRole="banner" className="topbar">
+          <View className="topbar-left">
+            <Pressable
               className="btn"
-              data-testid="toggle-sidebar"
-              aria-label="Toggle sidebar"
-              aria-expanded={sidebarOpen ? 'true' : 'false'}
-              onClick={() => setSidebarOpen((v) => !v)}
+              testID="toggle-sidebar"
+              accessibilityLabel="Toggle sidebar"
+              accessibilityState={{ expanded: sidebarOpen }}
+              onPress={() => setSidebarOpen((v) => !v)}
             >
               Threads
-            </button>
-            <h1 className="topbar-title" data-testid="thread-title">
+            </Pressable>
+            <Text accessibilityRole="heading" className="topbar-title" testID="thread-title">
               {activeThread.title}
-            </h1>
-          </div>
-          <div className="status-pill" role="status" aria-live="polite" data-testid="stream-status">
-            <div
-              className={streaming ? 'spinner-badge spinner-rotated' : 'spinner-badge'}
-              data-testid="stream-spinner"
-            />
-            <span>{status}</span>
-          </div>
-        </header>
+            </Text>
+          </View>
+          <View className="status-pill" accessibilityRole="status" testID="stream-status">
+            <View className={streaming ? 'spinner-badge spinner-rotated' : 'spinner-badge'} testID="stream-spinner" />
+            <Text>{status}</Text>
+          </View>
+        </View>
 
-        <div className="messages" role="list" aria-label="Messages" data-testid="message-list">
+        <View className="messages" accessibilityRole="list" accessibilityLabel="Messages" testID="message-list">
           {activeThread.messages.map((m) => (
-            <div key={m.id} className={m.role === 'user' ? 'msg-row msg-row-user' : 'msg-row'} role="listitem">
-              <img
+            <View
+              key={m.id}
+              className={m.role === 'user' ? 'msg-row msg-row-user' : 'msg-row'}
+              accessibilityRole="listitem"
+            >
+              <Image
                 className={m.role !== 'user' ? 'avatar' : 'hidden'}
-                src={m.role !== 'user' ? apiBase + '/assets/avatar-assistant.png' : ''}
+                source={m.role !== 'user' ? apiBase + '/assets/avatar-assistant.png' : undefined}
                 alt="Assistant avatar"
-                data-testid={'avatar-' + m.id}
+                testID={'avatar-' + m.id}
                 onLoad={() => markImageLoaded('/assets/avatar-assistant.png')}
               />
-              <div className={m.role === 'user' ? 'bubble bubble-user' : 'bubble'}>
-                <button
+              <View className={m.role === 'user' ? 'bubble bubble-user' : 'bubble'}>
+                <Pressable
                   className={m.thinking ? 'thinking-toggle' : 'hidden'}
-                  data-testid={'thinking-toggle-' + m.id}
-                  aria-expanded={expandedThinking === m.id ? 'true' : 'false'}
-                  onClick={() => setExpandedThinking((cur) => (cur === m.id ? '' : m.id))}
+                  testID={'thinking-toggle-' + m.id}
+                  accessibilityState={{ expanded: expandedThinking === m.id }}
+                  onPress={() => setExpandedThinking((cur) => (cur === m.id ? '' : m.id))}
                 >
-                  <div
+                  <View
                     className={expandedThinking === m.id ? 'chevron chevron-open' : 'chevron'}
-                    data-testid={'chevron-' + m.id}
+                    testID={'chevron-' + m.id}
                   />
-                  <span>Reasoning</span>
-                </button>
-                <p
+                  <Text>Reasoning</Text>
+                </Pressable>
+                <Text
                   className={m.thinking && expandedThinking === m.id ? 'thinking-body' : 'hidden'}
-                  data-testid={'thinking-body-' + m.id}
+                  testID={'thinking-body-' + m.id}
                 >
                   {m.thinking}
-                </p>
-                <p className={m.role === 'user' ? 'bubble-text bubble-text-user' : 'bubble-text'}>{m.text}</p>
-                <img
+                </Text>
+                <Text className={m.role === 'user' ? 'bubble-text bubble-text-user' : 'bubble-text'}>{m.text}</Text>
+                <Image
                   className={m.attachmentUrl ? 'attachment-card' : 'hidden'}
-                  src={m.attachmentUrl ? apiBase + m.attachmentUrl : ''}
+                  source={m.attachmentUrl ? apiBase + m.attachmentUrl : undefined}
                   alt={m.attachmentAlt}
-                  data-testid={'attachment-' + m.id}
+                  testID={'attachment-' + m.id}
                   onLoad={() => markImageLoaded(m.attachmentUrl)}
                 />
-              </div>
-            </div>
+              </View>
+            </View>
           ))}
-        </div>
+        </View>
 
-        <div className="composer-bar">
-          <div className="composer-row">
-            <textarea
+        <View className="composer-bar">
+          <View className="composer-row">
+            <TextInput
+              multiline
               className="composer-input"
-              data-testid="composer"
-              aria-label="Message composer"
+              testID="composer"
+              accessibilityLabel="Message composer"
               placeholder="Ask in Korean or English (Enter to send, Shift+Enter for newline)"
               value={draft}
-              onChange={(e: any) => setDraft(typeof e === 'string' ? e : (e?.target?.value ?? ''))}
+              onChangeText={setDraft}
               onKeyDown={(e: any) => {
                 if (e?.key === 'Enter' && !e?.shiftKey && !e?.isComposing) {
                   if (typeof e?.preventDefault === 'function') e.preventDefault();
@@ -438,26 +445,26 @@ export function App() {
               }}
             />
             {streaming ? (
-              <button className="btn btn-stop" data-testid="stop-btn" onClick={() => stopStream()}>
+              <Pressable className="btn btn-stop" testID="stop-btn" onPress={() => stopStream()}>
                 Stop
-              </button>
+              </Pressable>
             ) : (
-              <button
+              <Pressable
                 className={draft.trim() ? 'btn btn-send btn-send-ready' : 'btn btn-send'}
-                data-testid="send-btn"
-                aria-description="Send prompt to assistant"
-                onClick={() => sendPrompt()}
+                testID="send-btn"
+                accessibilityHint="Send prompt to assistant"
+                onPress={() => sendPrompt()}
               >
                 Send
-              </button>
+              </Pressable>
             )}
-          </div>
-          <div className="composer-meta">
-            <span data-testid="char-count">{String(draft.length) + ' chars'}</span>
-            <span data-testid="loaded-images">{'Images loaded: ' + String(loadedUrls.length)}</span>
-          </div>
-        </div>
-      </main>
-    </div>
+          </View>
+          <View className="composer-meta">
+            <Text testID="char-count">{String(draft.length) + ' chars'}</Text>
+            <Text testID="loaded-images">{'Images loaded: ' + String(loadedUrls.length)}</Text>
+          </View>
+        </View>
+      </View>
+    </View>
   );
 }

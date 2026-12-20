@@ -169,20 +169,35 @@ internal fun BakeViewHost.fetchStartImpl(
     method: String,
     headers: Map<String, String>,
     body: String,
+) = fetchBytes(reqId, url, method, headers, body.toByteArray(Charsets.UTF_8), 15_000)
+
+internal fun BakeViewHost.startHttpImpl(
+    id: Int, url: String, method: String, headers: String, body: ByteArray, timeout: Int, allowHttp: Boolean,
+) {
+    if (!allowHttp && url.startsWith("http:", ignoreCase = true)) {
+        mainHandler.post { onResolveFetch(id, 0, emptyMap(), ByteArray(0), "Cleartext HTTP disabled") }
+        return
+    }
+    val parsed = fromStorageJson(org.json.JSONObject(headers.ifBlank { "{}" }))
+    fetchBytes(id, url, method, normalizeStringHeaders(parsed), body, timeout.takeIf { it > 0 } ?: 15_000)
+}
+
+private fun BakeViewHost.fetchBytes(
+    reqId: Int, url: String, method: String, headers: Map<String, String>, body: ByteArray, timeout: Int,
 ) {
     netPool.execute {
         try {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = if (method.isBlank()) "GET" else method
-                connectTimeout = 15_000
-                readTimeout = 15_000
+                connectTimeout = timeout
+                readTimeout = timeout
             }
             for ((k, v) in headers) {
                 conn.setRequestProperty(k, v)
             }
             if (body.isNotEmpty() && method != "GET" && method != "HEAD") {
                 conn.doOutput = true
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                conn.outputStream.use { it.write(body) }
             }
             val status = conn.responseCode
             val respHeaders = normalizeResponseHeaders(conn.headerFields)

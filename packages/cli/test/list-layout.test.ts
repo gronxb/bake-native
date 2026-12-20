@@ -8,8 +8,8 @@ const postcss = () => createRequire(import.meta.resolve('vite'))('postcss');
 
 function example() {
   const bn = createMockHost();
-  const parent = bn.create(TAG_ID.div);
-  const list = bn.create(TAG_ID.div);
+  const parent = bn.create(TAG_ID.View);
+  const list = bn.create(TAG_ID.View);
   bn.insert(bn.root(), parent, null);
   bn.insert(parent, list, null);
   bn.className(parent, 'pane scoped');

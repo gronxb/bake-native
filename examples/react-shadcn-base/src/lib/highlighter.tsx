@@ -1,3 +1,4 @@
+import { Text } from '@bake-native/react';
 import * as React from 'react';
 import { createHighlighterCore, type GrammarState, type HighlighterCore } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
@@ -91,13 +92,15 @@ export async function loadHighlighter(language: string) {
       return {
         lines: tokens.map((line) =>
           line.map((token, index) => (
-            <span
+            <Text
               key={index}
-              style={token.htmlStyle as React.CSSProperties}
+              data-light={token.htmlStyle?.['--shiki-light']}
+              data-dark={token.htmlStyle?.['--shiki-dark']}
+              data-slot="code-token"
               className="text-(--shiki-light) dark:text-(--shiki-dark)"
             >
               {token.content}
-            </span>
+            </Text>
           )),
         ),
         state: shiki.getLastGrammarState(tokens),

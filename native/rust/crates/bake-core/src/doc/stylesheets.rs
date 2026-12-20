@@ -1,6 +1,28 @@
 use super::*;
 
-impl Doc {
+impl DocCore {
+    /// Notify the document after a font loads or the host changes its default family.
+    ///
+    /// # Safety
+    /// Call on the document thread between commits with a live tree.
+    pub unsafe fn invalidate_font_metrics(&mut self) {
+        self.text_cache.invalidate_all();
+        self.layout_state.invalidate();
+        let mut stack = vec![self.root];
+        while let Some(node) = stack.pop() {
+            if let Some(p) = (*node).paragraph.as_mut() {
+                **p = Default::default();
+            }
+            let n = &*node;
+            stack.extend(n.children.iter().copied());
+            if n.is_root || n.kind.is_text_host() || n.text.is_some() || n.control.is_some() {
+                // Taffy also caches intrinsic sizes independently of the host LRU.
+                self.layout.mark_dirty(n.layout_id);
+                mark_dirty(node, DIRTY_LAYOUT | DIRTY_TEXT);
+            }
+        }
+    }
+
     pub unsafe fn load_stylesheet(&mut self, css: &str) {
         if self.css.add_stylesheet(css) {
             self.stylesheets_changed();
@@ -25,6 +47,7 @@ impl Doc {
     /// nodes goes with them: the relational keys (hashes of what the old selectors tested) and,
     /// once no stylesheet is left, the `bake-css` styles of nodes back on the direct path.
     unsafe fn stylesheets_changed(&mut self) {
+        self.text_cache.invalidate_all();
         if self.css.is_empty() {
             self.mark_all_dirty_reset_css();
         } else {
@@ -34,12 +57,8 @@ impl Doc {
 
     pub unsafe fn set_root_insets(&mut self, top: f32, right: f32, bottom: f32, left: f32) {
         let next = [top, right, bottom, left];
-        let insets_changed = (0..4).any(|i| (self.safe_insets[i] - next[i]).abs() > 0.01);
         self.safe_insets = next;
-        // RC-14: Expose safe-area insets to CSS `env(safe-area-inset-*)` and `Tag::SafeAreaView`,
-        // NEVER stamp padding onto `self.root` (which would double-inset apps using env() or SafeAreaView).
-        let css_changed = self.css.set_safe_area(top, right, bottom, left);
-        if (insets_changed && self.layout_state.has_safe_area_view()) || css_changed {
+        if self.css.set_safe_area(top, right, bottom, left) {
             self.mark_all_dirty();
         }
     }
@@ -51,7 +70,7 @@ impl Doc {
             self.dark_mode = dark_mode;
             changed = true;
         }
-        if (self.dpr - dpr).abs() > 0.01 {
+        if dpr.is_finite() && self.dpr != dpr.max(0.5) {
             self.dpr = dpr.max(0.5);
             changed = true;
         }
@@ -62,8 +81,10 @@ impl Doc {
         if self.locale != locale {
             self.locale.clear();
             self.locale.push_str(locale);
+            changed = true;
         }
         if changed {
+            self.text_cache.invalidate_all();
             self.css.set_environment(self.viewport_w, self.viewport_h, self.dark_mode, self.dpr);
             if dark_changed {
                 self.motion.active.clear();
@@ -84,6 +105,7 @@ impl Doc {
         if (self.font_scale - clamped).abs() <= 1e-4 {
             return;
         }
+        self.text_cache.invalidate_all();
         self.font_scale = clamped;
         self.root_font_size = 16.0 * clamped;
         self.css.set_font_scale(clamped);
@@ -258,7 +280,8 @@ mod tests {
 
     #[test]
     fn moving_a_trigger_changes_which_siblings_match_in_each_direction() {
-        let mut doc = Doc::new(HostCallbacks::default(), null_mut());
+        use bake_host::MockHostConfig;
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         unsafe {
             doc.load_stylesheet(".active ~ .item { opacity: 0.5 } .item:has(~ .active) { opacity: 0.25 }");
             let [left, trigger, right] = ["item", "active", "item"].map(|class| {

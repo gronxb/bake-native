@@ -324,7 +324,7 @@ describe('DevSourceMapIndex & symbolicateError', () => {
     assert.equal(launched.length, 1);
     assert.equal(launched[0].cmd, '/usr/local/bin/code');
     assert.equal(launched[0].args[0], '--goto');
-    assert.match(launched[0].args[1], /src\/App\.tsx:9:3$/);
+    assert.match(launched[0].args[1].replaceAll('\\', '/'), /src\/App\.tsx:9:3$/);
   });
 
   test('renderWebWaitingPage and createWebDevClientSource safely escape payloads and wire open-editor', () => {

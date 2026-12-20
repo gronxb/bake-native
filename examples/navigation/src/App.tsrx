@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Header } from '@bake-native/octane/ui';
 
@@ -25,21 +26,21 @@ export function App() @{
       onItemPress={(id) => { if (id === 'star') setStarred(starred + 1); }}
     />
     @if (mode === 'transparent') {
-      <div class="hero"><h2>Under the bar</h2></div>
+      <View class="hero"><Text accessibilityRole="heading" class="heading">Under the bar</Text></View>
     }
-    <div class="mode">
-      <button class={mode === 'large' ? 'on' : ''} onClick={() => setMode('large')}>Large title</button>
-      <button class={mode === 'inline' ? 'on' : ''} onClick={() => setMode('inline')}>Inline</button>
-      <button class={mode === 'transparent' ? 'on' : ''} onClick={() => setMode('transparent')}>Transparent</button>
-    </div>
+    <View class="mode">
+      <Pressable class={mode === 'large' ? 'action on' : 'action'} onPress={() => setMode('large')}>Large title</Pressable>
+      <Pressable class={mode === 'inline' ? 'action on' : 'action'} onPress={() => setMode('inline')}>Inline</Pressable>
+      <Pressable class={mode === 'transparent' ? 'action on' : 'action'} onPress={() => setMode('transparent')}>Transparent</Pressable>
+    </View>
     @for (const p of PEOPLE; key p.id) {
-      <div class="row">
-        <div class="avatar" style={{ background: p.color }}>{p.name[0]}</div>
-        <div>
-          <div class="name">{p.name}</div>
-          <div class="sub">{'Tap ★ in the bar · ' + starred}</div>
-        </div>
-      </div>
+      <View class="row">
+        <View class="avatar" style={{ backgroundColor: p.color }}>{p.name[0]}</View>
+        <View>
+          <View class="name">{p.name}</View>
+          <View class="sub">{'Tap ★ in the bar · ' + starred}</View>
+        </View>
+      </View>
     }
   </>
 }

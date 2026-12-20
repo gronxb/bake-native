@@ -52,7 +52,7 @@ fn scene_text_carries_underline_offset_and_font_variant_numeric() {
 
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
+        div = Tag::View as u32,
         text = Tag::Text as u32,
     );
 
@@ -124,7 +124,7 @@ fn scene_control_carries_placeholder_color_and_font_variant_numeric() {
 
         __bn.commit();
         "#,
-        input = Tag::Input as u32,
+        input = Tag::TextInput as u32,
     );
 
     let mut host = BakeDesktopHost::new(400.0, 400.0, 2.0);

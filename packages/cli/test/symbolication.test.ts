@@ -406,7 +406,7 @@ test('end-to-end: bake build emits isolated dist/symbols and bake symbolicate ve
     [
       `import { explodeCrash } from './crash';`,
       'export default function App() {',
-      '  return <button onClick={() => explodeCrash(-1)}>Run</button>;',
+      '  return <bake-container onClick={() => explodeCrash(-1)}>Run</bake-container>;',
       '}',
     ].join('\n') + '\n',
   );

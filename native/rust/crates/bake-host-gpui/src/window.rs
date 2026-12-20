@@ -6,150 +6,29 @@
 //! sync and thread-safe async module / host event command draining.
 
 use std::cell::{Cell, RefCell};
-use std::fmt;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, AppContext, Application, Bounds, Context, ElementInputHandler,
-    EntityInputHandler, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, KeyUpEvent, MouseButton, ParentElement, Pixels, Point, Render, SharedString,
-    Styled, Subscription, Task, TitlebarOptions, UTF16Selection, Window, WindowAppearance,
-    WindowBounds, WindowControlArea, WindowDecorations, WindowKind, WindowOptions, div, point, px,
-    rgb, rgba, size,
+    App, Bounds, Context, ElementInputHandler, EntityInputHandler, FocusHandle,
+    Focusable, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent, ParentElement, Pixels,
+    Point, Render, SharedString, Styled, Subscription, Task, UTF16Selection, Window, WindowAppearance,
+    div, point, px, size,
 };
 
 use crate::a11y_macos::MacA11yBridge;
 use crate::a11y_windows::WinA11yBridge;
 use crate::element::{BakeGpuiModalOverlayElement, BakeGpuiRootElement, SvgImageCache};
-use crate::host::{BakeDesktopHost, BundleSource, DesktopHostHandle, DesktopModuleHandler};
+use crate::host::BakeDesktopHost;
 use crate::visibility::{WindowVisibilityObserver, extract_native_window_handle};
 
-/// Height of the integrated custom desktop titlebar strip in logical pixels.
-pub const TITLEBAR_HEIGHT: f32 = 34.0;
-
-/// The safe-area insets (top, right, bottom, left) of the modal layer. It covers the whole window,
-/// title bar included, like an iOS modal under the status bar, so a modal that pads by
-/// `env(safe-area-inset-top)` starts below the window controls: the macOS traffic lights, and the
-/// Windows caption buttons, which the window paints above the modal layer.
-pub fn desktop_modal_insets(show_titlebar: bool) -> [f32; 4] {
-    [if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 }, 0.0, 0.0, 0.0]
-}
-
-/// Whether the window paints its title bar above the modal layer: on Windows, where the caption
-/// buttons are part of the title bar the window draws. macOS draws its traffic lights itself,
-/// above any content.
-fn titlebar_above_modal(has_modal: bool) -> bool {
-    has_modal && !cfg!(target_os = "macos")
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum DesktopWindowKind {
-    #[default]
-    Normal,
-    PopUp,
-}
-
-pub struct DesktopAppConfig {
-    pub title: String,
-    pub width: f32,
-    pub height: f32,
-    pub bundle_bytes: Vec<u8>,
-    pub source_url: String,
-    pub baked_bytes: Option<Vec<u8>>,
-    pub bundle_dir: Option<PathBuf>,
-    pub screen: Option<String>,
-    pub screen_params: Option<String>,
-    pub show_titlebar: bool,
-    pub window_kind: DesktopWindowKind,
-    pub start_visible: bool,
-    pub resizable: bool,
-    /// Native modules to register before the bundle runs.
-    pub modules: Vec<crate::ModuleDefinition>,
-    pub views: Vec<crate::ViewDefinition>,
-    pub module_handler: Option<DesktopModuleHandler>,
-    pub on_window_ready: Option<Box<dyn FnOnce(&mut Window, &mut App, DesktopHostHandle)>>,
-    /// The `bake dev` server to connect to (`host:port`): it sends changed stylesheets, JS
-    /// patches and new builds, which the window applies in place. `None`: no dev connection.
-    pub dev_server: Option<String>,
-    /// Forget what earlier launches of this bundle saved on this machine before loading it, so
-    /// the app starts as it does on a first launch.
-    pub fresh_state: bool,
-    /// Optional explicit system text-size multiplier override (`--font-scale`).
-    /// When `None`, resolves from `BAKE_FONT_SCALE` or the OS text-size setting.
-    pub font_scale: Option<f32>,
-}
-
-impl Default for DesktopAppConfig {
-    fn default() -> Self {
-        Self {
-            title: String::from("BakeNative Desktop"),
-            width: 1024.0,
-            height: 768.0,
-            bundle_bytes: Vec::new(),
-            source_url: String::from("app.hbc"),
-            baked_bytes: None,
-            bundle_dir: None,
-            screen: None,
-            screen_params: None,
-            show_titlebar: true,
-            window_kind: DesktopWindowKind::Normal,
-            start_visible: true,
-            resizable: true,
-            modules: Vec::new(),
-            views: Vec::new(),
-            module_handler: None,
-            on_window_ready: None,
-            dev_server: None,
-            fresh_state: false,
-            font_scale: None,
-        }
-    }
-}
-
-impl fmt::Debug for DesktopAppConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DesktopAppConfig")
-            .field("title", &self.title)
-            .field("width", &self.width)
-            .field("height", &self.height)
-            .field("bundle_bytes_len", &self.bundle_bytes.len())
-            .field("source_url", &self.source_url)
-            .field("has_baked_bytes", &self.baked_bytes.is_some())
-            .field("bundle_dir", &self.bundle_dir)
-            .field("screen", &self.screen)
-            .field("screen_params", &self.screen_params)
-            .field("show_titlebar", &self.show_titlebar)
-            .field("window_kind", &self.window_kind)
-            .field("start_visible", &self.start_visible)
-            .field("resizable", &self.resizable)
-            .field("has_module_handler", &self.module_handler.is_some())
-            .field("has_on_window_ready", &self.on_window_ready.is_some())
-            .field("dev_server", &self.dev_server)
-            .field("fresh_state", &self.fresh_state)
-            .finish()
-    }
-}
-
-#[inline]
-fn argb_to_hsla(argb: u32) -> Hsla {
-    let a = (argb >> 24) & 0xFF;
-    let r = (argb >> 16) & 0xFF;
-    let g = (argb >> 8) & 0xFF;
-    let b = argb & 0xFF;
-    let rgba_u32 = (r << 24) | (g << 16) | (b << 8) | a;
-    rgba(rgba_u32).into()
-}
-
-#[inline]
-fn is_dark_argb(argb: u32) -> bool {
-    let r = ((argb >> 16) & 0xFF) as f32 / 255.0;
-    let g = ((argb >> 8) & 0xFF) as f32 / 255.0;
-    let b = (argb & 0xFF) as f32 / 255.0;
-    (0.299 * r + 0.587 * g + 0.114 * b) < 0.5
-}
+mod launch;
+mod titlebar;
+pub use launch::{DesktopAppConfig, DesktopWindowKind, run_desktop_window};
+pub use titlebar::{TITLEBAR_HEIGHT, desktop_modal_insets};
+use titlebar::{render_titlebar, titlebar_above_modal};
 
 #[inline]
 fn appearance_is_dark(appearance: WindowAppearance) -> bool {
@@ -179,8 +58,8 @@ impl TickA11ySyncTracker {
         }
     }
 
-    fn should_sync_now(&mut self, rendered_recently: bool) -> bool {
-        if self.pending && !rendered_recently {
+    fn should_sync_now(&mut self, wait_for_frame: bool) -> bool {
+        if self.pending && !wait_for_frame {
             self.pending = false;
             true
         } else {
@@ -333,10 +212,13 @@ impl BakeGpuiView {
                         let visual_dirty = h.take_visual_dirty();
                         was_animating = motion_remaining > 0;
                         let host_changed = cmds > 0 || fired > 0 || ticked_motion || font_scale_changed;
-                        a11y_sync_tracker.note_host_change(host_changed);
+                        a11y_sync_tracker.note_host_change(host_changed || visual_dirty);
+                        // An idle visible window may not have drawn for seconds.
+                        // Only occlusion permits publishing ahead of a Mac frame.
+                        let wait_for_frame = view.a11y_bridge.is_some() && h.window_visible();
                         let a11y_sync = if (view.a11y_bridge.is_some()
                             || view.win_a11y_bridge.is_some())
-                            && a11y_sync_tracker.should_sync_now(rendered_recently)
+                            && a11y_sync_tracker.should_sync_now(rendered_recently || wait_for_frame)
                         {
                             let page_top = if view.show_titlebar {
                                 TITLEBAR_HEIGHT
@@ -381,14 +263,17 @@ impl BakeGpuiView {
                     };
                     if let Some((tree, announcements)) = a11y_sync {
                         if let Some(bridge) = view.a11y_bridge.as_mut() {
-                            bridge.sync(tree.clone(), &announcements);
-                        }
-                        if let Some(bridge) = view.win_a11y_bridge.as_mut() {
+                            bridge.sync(tree, &announcements);
+                        } else if let Some(bridge) = view.win_a11y_bridge.as_mut() {
                             bridge.sync(tree, &announcements);
                         }
                     }
                     if should_notify {
                         cx.notify();
+                        #[cfg(target_os = "macos")]
+                        if let Some(bridge) = &view.a11y_bridge {
+                            bridge.request_display();
+                        }
                     }
                     delay
                 }) {
@@ -426,146 +311,6 @@ impl BakeGpuiView {
             *svg_cache.borrow_mut() =
                 SvgImageCache::with_shared(host.bundle_dir.clone(), host.shared_media_cache());
         }
-    }
-
-    fn render_macos_titlebar(&self, bar_bg: Hsla, title_fg: Hsla, divider: Hsla, show_title: bool) -> AnyElement {
-        div()
-            .w_full()
-            .h(px(TITLEBAR_HEIGHT))
-            .flex_shrink_0()
-            .flex()
-            .flex_row()
-            .items_center()
-            .bg(bar_bg)
-            .border_b_1()
-            .border_color(divider)
-            .window_control_area(WindowControlArea::Drag)
-            .on_mouse_down(MouseButton::Left, |ev, window, _cx| {
-                if ev.click_count == 2 {
-                    window.titlebar_double_click();
-                }
-            })
-            // Reserve 76px on the left for native macOS traffic lights
-            .child(div().w(px(76.0)).h_full().flex_shrink_0())
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(title_fg)
-                    .child(if show_title { self.title.clone() } else { SharedString::from("") }),
-            )
-            // Symmetric right spacer keeps title visually centered
-            .child(div().w(px(76.0)).h_full().flex_shrink_0())
-            .into_any_element()
-    }
-
-    fn render_windows_titlebar(
-        &self,
-        bar_bg: Hsla,
-        title_fg: Hsla,
-        divider: Hsla,
-        dark: bool,
-        show_title: bool,
-        window: &Window,
-    ) -> AnyElement {
-        let btn_hover = if dark {
-            rgba(0xFFFFFF18)
-        } else {
-            rgba(0x00000010)
-        };
-        let max_glyph = if window.is_maximized() { "❐" } else { "□" };
-
-        let mut min_btn = div()
-            .w(px(46.0))
-            .h_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_size(px(12.0))
-            .text_color(title_fg)
-            .hover(move |s| s.bg(btn_hover))
-            .window_control_area(WindowControlArea::Min)
-            .child("─");
-        if !cfg!(target_os = "windows") {
-            min_btn = min_btn.on_mouse_down(MouseButton::Left, |_, window, _| {
-                window.minimize_window();
-            });
-        }
-
-        let mut max_btn = div()
-            .w(px(46.0))
-            .h_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_size(px(12.0))
-            .text_color(title_fg)
-            .hover(move |s| s.bg(btn_hover))
-            .window_control_area(WindowControlArea::Max)
-            .child(max_glyph);
-        if !cfg!(target_os = "windows") {
-            max_btn = max_btn.on_mouse_down(MouseButton::Left, |_, window, _| {
-                window.zoom_window();
-            });
-        }
-
-        let mut close_btn = div()
-            .w(px(46.0))
-            .h_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_size(px(12.0))
-            .text_color(title_fg)
-            .hover(|s| s.bg(rgb(0xE81123)).text_color(rgb(0xFFFFFF)))
-            .window_control_area(WindowControlArea::Close)
-            .child("✕");
-        if !cfg!(target_os = "windows") {
-            close_btn = close_btn.on_mouse_down(MouseButton::Left, |_, window, _| {
-                window.remove_window();
-            });
-        }
-
-        div()
-            .w_full()
-            .h(px(TITLEBAR_HEIGHT))
-            .flex_shrink_0()
-            .flex()
-            .flex_row()
-            .items_center()
-            .bg(bar_bg)
-            .border_b_1()
-            .border_color(divider)
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .pl(px(14.0))
-                    .flex()
-                    .items_center()
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(title_fg)
-                    .window_control_area(WindowControlArea::Drag)
-                    .child(if show_title { self.title.clone() } else { SharedString::from("") }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .h_full()
-                    .items_center()
-                    .flex_shrink_0()
-                    .child(min_btn)
-                    .child(max_btn)
-                    .child(close_btn),
-            )
-            .into_any_element()
     }
 }
 
@@ -722,11 +467,20 @@ impl Render for BakeGpuiView {
             )
         };
         if let Some((tree, announcements)) = a11y_sync {
-            if let Some(bridge) = self.a11y_bridge.as_mut() {
-                bridge.sync(tree.clone(), &announcements);
-            }
             if let Some(bridge) = self.win_a11y_bridge.as_mut() {
                 bridge.sync(tree, &announcements);
+            } else {
+                #[cfg(target_os = "macos")]
+                if let Some(bridge) = &mut self.a11y_bridge {
+                    // GPUI drains deferred effects after drawing and submitting
+                    // the frame, even when there is no following display tick.
+                    bridge.stage(tree, announcements);
+                    cx.defer_in(window, |view, _, _| {
+                        if let Some(bridge) = &mut view.a11y_bridge {
+                            bridge.publish_frame();
+                        }
+                    });
+                }
             }
         }
         if should_quit {
@@ -789,7 +543,7 @@ impl Render for BakeGpuiView {
             }
         });
 
-        let bar_bg = argb_to_hsla(page_bg_argb);
+        let bar_bg = crate::element::argb_to_hsla(page_bg_argb, 1.0);
         let view_entity = cx.entity().clone();
         let fh_for_ime = self.focus_handle.clone();
         let ime_register = Rc::new(move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
@@ -817,23 +571,8 @@ impl Render for BakeGpuiView {
                 });
         }
 
-        let dark = is_dark_argb(page_bg_argb);
-        let title_fg = if dark {
-            argb_to_hsla(0xFFE4E4E7)
-        } else {
-            argb_to_hsla(0xFF27272A)
-        };
-        let divider = if dark {
-            argb_to_hsla(0xFF27272A)
-        } else {
-            argb_to_hsla(0xFFE4E4E7)
-        };
-
-        let titlebar = if cfg!(target_os = "macos") {
-            self.render_macos_titlebar(bar_bg, title_fg, divider, show_titlebar_text)
-        } else {
-            self.render_windows_titlebar(bar_bg, title_fg, divider, dark, show_titlebar_text, window)
-        };
+        let title = if show_titlebar_text { self.title.clone() } else { SharedString::from("") };
+        let titlebar = render_titlebar(title, page_bg_argb, bar_bg, window);
 
         // Above a modal the title bar moves to the end of the children, so it paints (and takes
         // clicks) over the modal layer; a spacer keeps the page where it was.
@@ -884,149 +623,6 @@ impl Render for BakeGpuiView {
 
         root_div
     }
-}
-
-/// The number of the build a host is started with, for the dev server's `hello`:
-/// `$BAKE_DEV_BUILD`, else the bundle directory's name when it is a number (`bake dev` writes
-/// build `n` to `.bake/dev/n`), else 0.
-fn dev_build_number(bundle_dir: Option<&Path>) -> u32 {
-    std::env::var("BAKE_DEV_BUILD")
-        .ok()
-        .and_then(|v| v.trim().parse().ok())
-        .or_else(|| bundle_dir?.file_name()?.to_str()?.parse().ok())
-        .unwrap_or(0)
-}
-
-/// Launch a native GPUI desktop window (Metal on macOS, DirectX 11 on Windows).
-pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
-    let bundle_dir = config.bundle_dir.clone().or_else(|| {
-        Path::new(&config.source_url)
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .map(PathBuf::from)
-    });
-
-    let mut host = BakeDesktopHost::new(config.width, config.height, 2.0);
-    let font_scale_locked = crate::font_scale::has_explicit_font_scale(config.font_scale);
-    let initial_font_scale = crate::font_scale::resolve_font_scale(config.font_scale);
-    host.set_font_scale(initial_font_scale);
-    for view in config.views {
-        host.register_view(view)?;
-    }
-    for module in config.modules {
-        host.register_module(module)?;
-    }
-    if let Some(handler) = config.module_handler.take() {
-        host.set_module_handler(handler);
-    }
-    // A release app has no dev server: its console and uncaught errors go to stderr / the OS log.
-    host.set_console_sink(Some(crate::system_console_sink()));
-    // Connected before the bundle runs, so the dev server sees its first console lines.
-    if let Some(addr) = config.dev_server.as_deref() {
-        host.connect_dev_server(addr, dev_build_number(bundle_dir.as_deref()));
-    }
-    if let Some(dir) = bundle_dir.as_deref().filter(|_| config.fresh_state) {
-        BakeDesktopHost::clear_persisted_state(dir);
-    }
-    host.load_bundle(&BundleSource {
-        bundle_bytes: std::mem::take(&mut config.bundle_bytes),
-        source_url: config.source_url.clone(),
-        baked_bytes: config.baked_bytes.take(),
-        bundle_dir: bundle_dir.clone(),
-        screen: config.screen.clone(),
-        screen_params: config.screen_params.clone(),
-    })?;
-
-    let host_handle = host.host_handle();
-    let title = config.title.clone();
-    let w = config.width;
-    let h = config.height;
-    let show_titlebar = config.show_titlebar;
-    let window_kind = config.window_kind;
-    let start_visible = config.start_visible;
-    let resizable = config.resizable;
-    let host_slot = Rc::new(RefCell::new(Some(host)));
-    let on_window_ready_slot = Rc::new(RefCell::new(config.on_window_ready.take()));
-
-    Application::new().run(move |cx: &mut App| {
-        let win_h = if show_titlebar { h + TITLEBAR_HEIGHT } else { h };
-        let bounds = Bounds::centered(None, size(px(w), px(win_h)), cx);
-        let host_opt = host_slot.borrow_mut().take();
-        let title_for_view = title.clone();
-        let dir_for_view = bundle_dir.clone();
-        let titlebar = if show_titlebar {
-            Some(TitlebarOptions {
-                title: Some(title.clone().into()),
-                appears_transparent: true,
-                traffic_light_position: Some(point(px(12.0), px(12.0))),
-            })
-        } else {
-            None
-        };
-        let kind = match window_kind {
-            DesktopWindowKind::Normal => WindowKind::Normal,
-            DesktopWindowKind::PopUp => WindowKind::PopUp,
-        };
-        let decorations = if !show_titlebar {
-            Some(WindowDecorations::Client)
-        } else if cfg!(any(target_os = "macos", target_os = "windows")) {
-            None
-        } else {
-            Some(WindowDecorations::Client)
-        };
-        // On macOS, open hidden first so we can set `NSWindowAnimationBehaviorNone` before
-        // `makeKeyAndOrderFront:` (avoids AppKit's ~250ms open-zoom spring overshoot).
-        let open_visible = start_visible && !cfg!(target_os = "macos");
-        let handle_res = cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar,
-                window_decorations: decorations,
-                kind,
-                show: open_visible,
-                focus: open_visible,
-                is_resizable: resizable,
-                ..Default::default()
-            },
-            move |window, cx| {
-                #[cfg(target_os = "macos")]
-                if start_visible {
-                    crate::visibility::show_macos_window_without_animation(window);
-                }
-                let mut host = host_opt.expect("host moved once into window");
-                let dark = appearance_is_dark(window.appearance());
-                let scale = window.scale_factor();
-                host.ensure_text_system(window.text_system().clone());
-                host.set_environment(dark, scale, false, "en-US");
-                host.set_viewport(w, h, scale);
-                host.commit_current();
-                host.report_dev_shown();
-                cx.new(|cx| {
-                    BakeGpuiView::new_with_visibility(
-                        host,
-                        title_for_view,
-                        dir_for_view,
-                        show_titlebar,
-                        start_visible,
-                        font_scale_locked,
-                        window,
-                        cx,
-                    )
-                })
-            },
-        );
-        if let Ok(window_handle) = handle_res {
-            if let Some(hook) = on_window_ready_slot.borrow_mut().take() {
-                let _ = cx.update_window(window_handle.into(), |_, window, cx| {
-                    hook(window, cx, host_handle);
-                });
-            }
-        }
-        if start_visible {
-            cx.activate(true);
-        }
-    });
-    Ok(())
 }
 
 #[cfg(test)]

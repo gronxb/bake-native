@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { AFFINITY, CREATURES, RARITY, SET, type Creature, type Rarity, type Technique } from '../../shared/creatures';
 import { Glyph, Illustration } from './art';
 
@@ -42,65 +43,65 @@ export function RarityBars({ rarity }: { rarity: Rarity }) {
 
 function TechniqueRow({ t, ink }: { t: Technique; ink: string }) {
   return (
-    <div className="tech">
-      <div className="tech-head">
+    <View className="tech">
+      <View className="tech-head">
         <Charges n={t.cost} color={ink} />
-        <span className="tech-name">{t.name}</span>
-        <span className="tech-damage">{t.damage}</span>
-      </div>
-      {t.text ? <p className="tech-text">{t.text}</p> : null}
-    </div>
+        <Text className="tech-name">{t.name}</Text>
+        <Text className="tech-damage">{t.damage}</Text>
+      </View>
+      {t.text ? <Text className="tech-text">{t.text}</Text> : null}
+    </View>
   );
 }
 
 export function Face({ c }: { c: Creature }) {
   const a = AFFINITY[c.affinity];
   return (
-    <div className="face" style={{ position: 'absolute', borderColor: a.color }}>
-      <div className="face-head" style={{ backgroundImage: `linear-gradient(90deg, ${a.color}, ${a.glow})` }}>
-        <span className="face-name">{c.name}</span>
-        <span className="face-kind">{c.kind}</span>
-      </div>
-      <div className="window" style={{ borderColor: a.color }}>
+    <View className="face" style={{ position: 'absolute', borderColor: a.color }}>
+      <View className={'face-head ' + c.affinity}>
+        <Text className="face-name">{c.name}</Text>
+        <Text className="face-kind">{c.kind}</Text>
+      </View>
+      <View className="window" style={{ borderColor: a.color }}>
         <Illustration c={c} />
-      </div>
-      <div className="strip" style={{ backgroundColor: a.light }}>
-        <span className="strip-hp">{`HP ${c.hp}`}</span>
-        <span className="strip-affinity">
+      </View>
+      <View className="strip" style={{ backgroundColor: a.light }}>
+        <Text className="strip-hp">{`HP ${c.hp}`}</Text>
+        <View className="strip-affinity">
           <Glyph affinity={c.affinity} size={14} />
-          <span className="strip-label" style={{ color: a.ink }}>
+          <Text className="strip-label" style={{ color: a.ink }}>
             {a.label}
-          </span>
-        </span>
-      </div>
+          </Text>
+        </View>
+      </View>
       <TechniqueRow t={c.techniques[0]} ink={a.ink} />
       <TechniqueRow t={c.techniques[1]} ink={a.ink} />
-      <div className="foot">
-        <div className="foot-cell">
-          <span className="foot-label">Weak</span>
+      <View className="foot">
+        <View className="foot-cell">
+          <Text className="foot-label">Weak</Text>
           <Glyph affinity={c.weak} size={12} />
-          <span className="foot-value">×2</span>
-        </div>
-        <div className="foot-cell">
-          <span className="foot-label">Resist</span>
+          <Text className="foot-value">×2</Text>
+        </View>
+        <View className="foot-cell">
+          <Text className="foot-label">Resist</Text>
           {c.resist ? (
             <>
               <Glyph affinity={c.resist} size={12} />
-              <span className="foot-value">−20</span>
+              <Text className="foot-value">−20</Text>
             </>
           ) : (
-            <span className="foot-value">—</span>
+            <Text className="foot-value">—</Text>
           )}
-        </div>
-        <div className="foot-cell">
+        </View>
+        <View className="foot-cell">
           <RarityBars rarity={c.rarity} />
-          <span className="foot-value">{RARITY[c.rarity].label}</span>
-        </div>
-      </div>
-      <div className="imprint">
-        <span>{SET}</span>
-        <span>{`${String(c.number).padStart(2, '0')} / ${CREATURES.length}`}</span>
-      </div>
-    </div>
+          <Text className="foot-value">{RARITY[c.rarity].label}</Text>
+        </View>
+      </View>
+      <View className="imprint">
+        <Text>{SET}</Text>
+        <Text>{`${String(c.number).padStart(2, '0')} / ${CREATURES.length}`}</Text>
+      </View>
+    </View>
   );
 }

@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { STYLE_KEY as StyleKey, TAG_ID as Tag, UNIT_POINT } from '../packages/core/src/signal/style-keys.js';
+import { CUSTOM_TYPE, STYLE_KEY as StyleKey, TAG_ID as Tag, UNIT_POINT } from '../packages/core/src/signal/style-keys.js';
 import { computeHbcIdentity, encodeBaked } from '../packages/core/src/signal/baked-format.js';
 
 const args = process.argv.slice(2);
@@ -189,7 +189,7 @@ const jsSource = `(function() {
       var nT = __bn.create(${Tag.Text});
       var sT = __bn.create(${Tag.Text});
       __bn.insert(nc, nT, null); __bn.insert(nc, sT, null);
-      var ch = __bn.create(${Tag.Chart});
+      var ch = __bn.createCustom(${CUSTOM_TYPE.Chart});
       var rc = __bn.create(${Tag.View});
       var pT = __bn.create(${Tag.Text});
       var bg = __bn.create(${Tag.View});
@@ -464,7 +464,8 @@ const bakedTree = {
           },
           // Sparkline chart
           {
-            kind: Tag.Chart,
+            kind: Tag.Custom,
+            customTypeId: CUSTOM_TYPE.Chart,
             styles: [
               [StyleKey.width, chartW, UNIT_POINT],
               [StyleKey.height, 34, UNIT_POINT],

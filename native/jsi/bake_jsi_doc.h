@@ -1,0 +1,65 @@
+#ifndef BAKE_JSI_DOC_H
+#define BAKE_JSI_DOC_H
+
+#include "bake_jsi_c.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Mirrors bake-jsi/src/doc_ops.rs. String arguments are borrowed UTF-8 byte spans.
+enum { JSI_TEXT, JSI_IMAGE, JSI_CLASS, JSI_CUSTOM_PAYLOAD };
+enum { JSI_RECT, JSI_SCROLL_SIZE, JSI_LAYOUT_FRAME };
+enum { JSI_FOCUS, JSI_BLUR };
+enum { JSI_POPOVER, JSI_MODAL, JSI_HIDE };
+
+typedef struct JsiDocOps {
+  uint8_t (*commit_current)(void *, bake_commit_stats *);
+  uint8_t (*try_translate)(void *, bake_node *, double, double);
+  uint8_t (*transform_direct)(void *, bake_node *, const bake_transform2d *);
+  void (*opacity_direct)(void *, bake_node *, float);
+  void (*set_string)(void *, bake_node *, uint8_t, const uint8_t *, size_t);
+  void (*focus)(void *, bake_node *, uint8_t, uint8_t);
+  void (*scroll_to)(void *, bake_node *, float, float, uint8_t);
+  void (*publish_background)(void *, bake_node *);
+  void (*publish_custom_floats)(void *, bake_node *);
+  void (*reparent)(void *, bake_node *, bake_node *, bake_node *);
+  void (*remove_child)(void *, bake_node *, bake_node *);
+  void (*clear_children)(void *, bake_node *);
+  void (*hide_overlay)(void *, bake_node *);
+} JsiDocOps;
+
+typedef struct JsiDocHandle {
+  void *ctx;
+  const JsiDocOps *ops;
+} JsiDocHandle;
+
+void bake_jsi_core_init_viewport(void *, float, float);
+uint8_t bake_jsi_core_is_live(void *, bake_node *);
+bake_node *bake_jsi_core_root(void *);
+float bake_jsi_core_font_scale(void *);
+bake_node *bake_jsi_core_create(void *, uint8_t);
+bake_node *bake_jsi_core_create_custom(void *, uint32_t);
+uint32_t bake_jsi_core_register_custom(void *, const uint8_t *, size_t);
+int32_t bake_jsi_core_stylesheet(void *, const uint8_t *, size_t, const uint8_t *, size_t);
+void bake_jsi_core_measure_font_text(void *, const uint8_t *, size_t, uint8_t, const uint8_t *, size_t, float, uint16_t, float *);
+// Pass a retained node handle. A nonzero result requires publish_background before returning to JS.
+uint8_t bake_jsi_core_set_style(void *, bake_node *, uint16_t, double, uint8_t);
+uint8_t bake_jsi_core_set_custom_floats(JsiDocHandle, bake_node *, const float *, size_t);
+void bake_jsi_core_set_attr(void *, bake_node *, const uint8_t *, size_t, const uint8_t *, size_t, uint8_t);
+void bake_jsi_core_set_handlers(void *, bake_node *, uint32_t);
+void bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *);
+void bake_jsi_core_remove(JsiDocHandle, bake_node *, bake_node *);
+void bake_jsi_core_clear(JsiDocHandle, bake_node *);
+void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);
+size_t bake_jsi_core_computed_style(void *, bake_node *, const uint8_t *, size_t, uint8_t *, size_t);
+void bake_jsi_core_overlay(JsiDocHandle, bake_node *, uint8_t, uint8_t, bake_node *);
+
+// The document and callback context must outlive the runtime.
+bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi_env_c *env,
+                                                float viewport_w, float viewport_h, float dpr);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

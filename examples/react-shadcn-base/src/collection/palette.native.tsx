@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import { colors } from './palette-options';
@@ -5,8 +6,8 @@ import { colors } from './palette-options';
 export function Poll({ vote }: { vote: (color: string) => void }) {
   const [choice, select] = useState('');
   return (
-    <div className="flex flex-col gap-3" role="radiogroup" aria-label="Pick a palette">
-      <p className="text-base font-semibold">Pick a palette</p>
+    <View className="flex flex-col gap-3" role="radiogroup" aria-label="Pick a palette">
+      <Text className="text-base font-semibold">Pick a palette</Text>
       {colors.map((color) => (
         <Button
           key={color}
@@ -22,6 +23,6 @@ export function Poll({ vote }: { vote: (color: string) => void }) {
       <Button disabled={!choice} onClick={() => vote(choice)}>
         Vote
       </Button>
-    </div>
+    </View>
   );
 }

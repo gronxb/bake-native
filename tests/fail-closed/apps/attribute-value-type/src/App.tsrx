@@ -1,5 +1,5 @@
 // expect: attribute-value
 
 export function App() @{
-  <input type="file" />
+  <bake-container aria-haspopup="file" />
 }

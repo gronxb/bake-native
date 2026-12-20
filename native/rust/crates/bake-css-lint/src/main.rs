@@ -19,8 +19,8 @@ use std::{
 /// from another release (packages/core/src/compat.ts).
 const COMPAT: &str = include_str!("../../../../../packages/core/compat.json");
 
-/// Inline formatting contexts are laid out by the core (bake-core `inline`).
-const SUPPORTS_INLINE_FORMATTING_CONTEXT: bool = true;
+/// The native view profile uses flex layout.
+const SUPPORTS_INLINE_FORMATTING_CONTEXT: bool = false;
 
 fn version() -> Result<Value, Box<dyn Error>> {
     let table: Value = serde_json::from_str(COMPAT)?;
@@ -145,14 +145,40 @@ mod tests {
     fn unsupported_css_fails_closed_on_every_native_target() {
         for target in bake_css::NATIVE_TARGETS {
             assert_eq!(ids(target, ".a { display: table }"), ["css-display-table"], "{target}");
-            assert_eq!(ids(target, "html:has(> svg) { color: red }"), ["css-pseudo-never"], "{target}");
-            assert!(ids(target, ".a:has(> svg) { color: red }").is_empty(), "{target}");
-            assert_eq!(ids(target, ".a { cursor: wait }"), ["css-cursor"], "{target}");
-            assert!(ids(target, ".a { cursor: not-allowed }").is_empty(), "{target}");
+            assert_eq!(ids(target, "html:has(> svg) { color: red }"), ["css-pseudo-never"]);
+            assert!(ids(target, ".a:has(> svg)::before { display: grid }").is_empty());
+            assert!(ids(target, "@container (width > 1px) { .a { filter: blur(2px) } }").is_empty());
             assert!(ids(target, ".a { display: flex; color: red }").is_empty(), "{target}");
             // Web-only rules behind the native gate are left to the web.
             assert!(ids(target, "@supports not (-bake-native: true) { .a { display: table } }").is_empty(), "{target}");
         }
+    }
+
+    #[test]
+    fn every_rule_has_one_executable_fixture() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/fail-closed/css");
+        let mut rules: std::collections::BTreeSet<_> = bake_css::RULES.iter().map(|r| r.id).collect();
+        for entry in std::fs::read_dir(root).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|s| s.to_str()) != Some("css") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            let css = std::fs::read_to_string(&path).unwrap();
+            let expected = if name.starts_with("clean") {
+                vec![]
+            } else {
+                assert!(rules.remove(name), "unexpected fixture {name}");
+                vec![name]
+            };
+            for target in bake_css::NATIVE_TARGETS {
+                let mut actual = ids(target, &css);
+                actual.sort();
+                actual.dedup();
+                assert_eq!(actual, expected, "{name} on {target}");
+            }
+        }
+        assert!(rules.is_empty(), "missing fixtures: {rules:?}");
     }
 
     #[test]
@@ -166,6 +192,22 @@ mod tests {
     #[test]
     fn supported_features_lists_every_rule() {
         let f = supported_features();
+        assert_eq!(f["inlineFormattingContext"], false);
+        for target in bake_css::NATIVE_TARGETS {
+            let display = f["keywords"]["display"][target].as_array().unwrap();
+            for value in ["grid", "inline-grid", "flex", "contents", "block", "inline-block", "inline-flex"] {
+                assert!(display.contains(&json!(value)), "{value}");
+            }
+            assert!(!display.contains(&json!("inline")));
+            assert!(f["keywords"]["position"][target].as_array().unwrap().contains(&json!("fixed")));
+        }
+        for name in ["mask-mode", "list-style", "vertical-align", "border-spacing", "float"] {
+            assert!(!f["properties"].as_array().unwrap().contains(&json!(name)));
+            assert!(f["keywords"].get(name).is_none());
+        }
+        for name in ["grid-column", "justify-items", "filter", "field-sizing", "outline", "outline-style", "outline-width", "outline-color", "outline-offset"] {
+            assert!(f["properties"].as_array().unwrap().contains(&json!(name)), "{name}");
+        }
         assert_eq!(f["rules"].as_array().unwrap().len(), bake_css::RULES.len());
     }
 }

@@ -83,7 +83,7 @@ final class BakeHitTestUIKitTests: XCTestCase {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 240))
     defer { root.destroy() }
 
-    guard let contentView = root.pageContentViewForTesting as? BakeView else {
+    guard let contentView = root.pageContentView as? BakeView else {
       XCTFail("pageContentView must be a BakeView")
       return
     }

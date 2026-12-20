@@ -10,5 +10,5 @@ export function App() @{
     el.scrollTop = 0;
     el['scrollLeft'] += 1;
   };
-  <div ref={box} onClick={reset}>Reset scroll</div>
+  <bake-container ref={box} onClick={reset}>Reset scroll</bake-container>
 }

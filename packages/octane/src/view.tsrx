@@ -1,156 +1,114 @@
-import { useRef } from 'octane';
-import { NO_DIRECT, imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
-import {
-  mapAriaFlag,
-  mapAriaHidden,
-  mapRole,
-  octaneStyle,
-  wrapNativeLayoutHandler,
-  wrapPressHandler,
-} from './style.js';
-import { useWebLayout } from './hooks.tsrx';
+import { hostAttributes, textAttributes } from './host-attributes.js';
+import { ForwardedViewWeb, BakeNativeSafeAreaViewWeb, BakeNativeContainerWeb, BakeNativeImageWeb, BakeNativeTextWeb } from './view-web.tsrx';
+import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
+import { keepMark, mapRole, octaneStyle, wrapNativeLayoutHandler } from './style.js';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 
-// A copy of a style drops the bake.config direct.exclude mark (not enumerable): `copy` keeps it.
-function marked(copy, style) {
-  if (style?.[NO_DIRECT] === true) Object.defineProperty(copy, NO_DIRECT, { value: true });
-  return copy;
-}
-
 function nativeImageStyle(props) {
   const base = octaneStyle(props.style);
-  return marked({ objectFit: imageFit(props.resizeMode), ...(typeof base === 'object' ? base : {}) }, props.style);
-}
-
-function webImageStyle(props) {
-  const base = octaneStyle(props.style);
-  return {
-    display: 'block',
-    objectFit: imageFit(props.resizeMode),
-    ...(typeof base === 'object' ? base : {}),
-  };
-}
-
-function webTextStyle(props) {
-  const base = octaneStyle(props.style);
-  if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {
-    return {
-      ...(typeof base === 'object' ? base : {}),
-      overflow: 'hidden',
-      display: '-webkit-box',
-      WebkitLineClamp: props.numberOfLines,
-      WebkitBoxOrient: 'vertical',
-    };
-  }
-  return base;
+  if (props.resizeMode == null) return base;
+  return keepMark({ objectFit: imageFit(props.resizeMode), ...(typeof base === 'object' ? base : {}) }, props.style);
 }
 
 // `ref` gives the View's ViewRef (setTransform, setOpacity: view-ref.js).
 // Select the target implementation once at module init so the opposite target's template plan
 // is dead-code eliminated and every native View/Text/Image avoids a runtime @if branch scope.
-function BakeNativeContainerWeb(props) @{
-  const elRef = useRef(null);
-  useWebLayout(elRef, props.onLayout);
-  const viewCb = props.ref == null ? undefined : viewRefCallback(props.ref);
-  const combinedRef =
-    props.onLayout == null
-      ? viewCb
-      : (node) => {
-          elRef.current = node;
-          return viewCb?.(node);
-        };
-  const normalized = octaneStyle(props.style);
-  const style = viewCb === undefined ? normalized : marked(writtenStyle(normalized), props.style);
-  const cls = props.class ?? props.className;
-  <div
-    ref={combinedRef}
-    class={cls}
-    style={style}
-    id={props.nativeID}
-    data-testid={props.testID}
-    aria-label={props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole)}
-    aria-hidden={mapAriaHidden(props['aria-hidden'])}
-    aria-busy={mapAriaFlag(props.accessibilityState, 'busy')}
-    aria-checked={mapAriaFlag(props.accessibilityState, 'checked')}
-    aria-disabled={mapAriaFlag(props.accessibilityState, 'disabled')}
-    aria-expanded={mapAriaFlag(props.accessibilityState, 'expanded')}
-    aria-selected={mapAriaFlag(props.accessibilityState, 'selected')}
-    aria-current={props['aria-current']}
-    onKeyDown={props.onKeyDown}
-  >{props.children}</div>
-}
-
-function BakeNativeContainerNative(props) @{
-  const ref = props.ref == null ? undefined : viewRefCallback(props.ref);
-  const normalized = octaneStyle(props.style);
-  const style = ref === undefined ? normalized : marked(writtenStyle(normalized), props.style);
-  const cls = props.class ?? props.className;
-  const a11y = props.accessibilityState;
+export function NativeBox(p) @{
+  const props = p.input;
+  const ref = p.handlers || props.ref == null ? undefined : viewRefCallback(props.ref);
+  const style = ref === undefined ? p.style : keepMark(writtenStyle(p.style), props.style);
+  const host = p.handlers ?? hostAttributes(props);
   <bake-container
     ref={ref}
-    class={cls}
+    class={props.class ?? props.className}
     style={style}
-    id={props.nativeID}
-    data-testid={props.testID}
-    aria-label={props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={props.accessibilityRole === undefined ? undefined : mapRole(props.accessibilityRole)}
-    aria-hidden={props['aria-hidden'] === undefined ? undefined : mapAriaHidden(props['aria-hidden'])}
-    aria-busy={a11y === undefined ? undefined : mapAriaFlag(a11y, 'busy')}
-    aria-checked={a11y === undefined ? undefined : mapAriaFlag(a11y, 'checked')}
-    aria-disabled={a11y === undefined ? undefined : mapAriaFlag(a11y, 'disabled')}
-    aria-expanded={a11y === undefined ? undefined : mapAriaFlag(a11y, 'expanded')}
-    aria-selected={a11y === undefined ? undefined : mapAriaFlag(a11y, 'selected')}
-    aria-current={props['aria-current']}
-    onKeyDown={props.onKeyDown}
+    id={host.id}
+    tabIndex={host.tabIndex}
+    role={host.role}
+    aria-label={host['aria-label']}
+    aria-labelledby={host['aria-labelledby']}
+    aria-describedby={host['aria-describedby']}
+    aria-description={host['aria-description']}
+    aria-hidden={host['aria-hidden']}
+    aria-live={host['aria-live']}
+    aria-atomic={host['aria-atomic']}
+    aria-busy={host['aria-busy']}
+    aria-checked={host['aria-checked']}
+    aria-disabled={host['aria-disabled']}
+    aria-pressed={host['aria-pressed']}
+    aria-expanded={host['aria-expanded']}
+    aria-selected={host['aria-selected']}
+    aria-current={host['aria-current']}
+    aria-invalid={host['aria-invalid']}
+    aria-required={host['aria-required']}
+    aria-readonly={host['aria-readonly']}
+    aria-haspopup={host['aria-haspopup']}
+    aria-modal={host['aria-modal']}
+    aria-level={host['aria-level']}
+    aria-valuemin={host['aria-valuemin']}
+    aria-valuemax={host['aria-valuemax']}
+    aria-valuenow={host['aria-valuenow']}
+    aria-valuetext={host['aria-valuetext']}
+    aria-controls={host['aria-controls']}
+    aria-orientation={host['aria-orientation']}
+    aria-activedescendant={host['aria-activedescendant']}
+    aria-errormessage={host['aria-errormessage']}
+    aria-roledescription={host['aria-roledescription']}
+    data-testid={host['data-testid']}
+    data-state={host['data-state']}
+    data-slot={host['data-slot']}
+    data-side={host['data-side']}
+    data-orientation={host['data-orientation']}
+    data-active={host['data-active']}
+    data-align={host['data-align']}
+    data-disabled={host['data-disabled']}
+    data-variant={host['data-variant']}
+    data-size={host['data-size']}
+    data-inset={host['data-inset']}
+    data-highlighted={host['data-highlighted']}
+    data-placeholder={host['data-placeholder']}
+    data-selected={host['data-selected']}
+    data-checked={host['data-checked']}
+    data-expanded={host['data-expanded']}
+    data-open={host['data-open']}
+    data-closed={host['data-closed']}
+    data-focus={host['data-focus']}
+    data-visible={host['data-visible']}
+    data-type={host['data-type']}
+    onPointerDown={host.onPointerDown}
+    onPointerMove={host.onPointerMove}
+    onPointerUp={host.onPointerUp}
+    onPointerCancel={host.onPointerCancel}
+    onPointerEnter={host.onPointerEnter}
+    onPointerLeave={host.onPointerLeave}
+    onAnimationStart={host.onAnimationStart}
+    onAnimationEnd={host.onAnimationEnd}
+    onTransitionEnd={host.onTransitionEnd}
+    onScroll={host.onScroll}
+    onWheel={import.meta.env.BAKE_TARGET === 'ios' ? void 0 : host.onWheel}
+    onKeyDown={host.onKeyDown}
+    onKeyUp={host.onKeyUp}
+    onFocus={host.onFocus}
+    onBlur={host.onBlur}
+    onClick={host.onClick}
     onParentLayout={props.onLayout === undefined ? undefined : wrapNativeLayoutHandler(props.onLayout)}
-  >{props.children}</bake-container>
+  >{p.children}</bake-container>
 }
-
-const BakeNativeContainer = WEB ? BakeNativeContainerWeb : BakeNativeContainerNative;
 
 function BakeNativeSafeAreaViewImpl(props) @{
   const normalized = octaneStyle(props.style);
-  <BakeNativeContainer
-    ref={props.ref}
-    class={props.class ?? props.className}
-    style={safeAreaStyle(normalized, props.edges)}
-    nativeID={props.nativeID}
-    testID={props.testID}
-    accessibilityLabel={props.accessibilityLabel}
-    accessibilityHint={props.accessibilityHint}
-    accessibilityRole={props.accessibilityRole}
-    accessibilityState={props.accessibilityState}
-    aria-current={props['aria-current']}
-    aria-hidden={props['aria-hidden']}
-    onKeyDown={props.onKeyDown}
-    onLayout={props.onLayout}
-  >{props.children}</BakeNativeContainer>
+  const style = safeAreaStyle(normalized, props.edges);
+  <NativeBox input={props} style={style}>{props.children}</NativeBox>
 }
 
-const BakeNativeSafeAreaView = BakeNativeSafeAreaViewImpl;
-
-function BakeNativeTextWeb(props) @{
-  const cls = props.class ?? props.className;
-  <span
-    class={cls}
-    style={webTextStyle(props)}
-    id={props.nativeID}
-    data-testid={props.testID}
-    aria-label={props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole)}
-    aria-busy={mapAriaFlag(props.accessibilityState, 'busy')}
-    aria-checked={mapAriaFlag(props.accessibilityState, 'checked')}
-    aria-disabled={mapAriaFlag(props.accessibilityState, 'disabled')}
-    aria-expanded={mapAriaFlag(props.accessibilityState, 'expanded')}
-    aria-selected={mapAriaFlag(props.accessibilityState, 'selected')}
-    onClick={props.onPress === undefined ? undefined : wrapPressHandler(props.onPress, false)}
-  >{props.children}</span>
+function BakeNativeContainerNative(props) @{
+  <NativeBox input={props} style={octaneStyle(props.style)}>{props.children}</NativeBox>
 }
+
+export const ForwardedView = WEB ? ForwardedViewWeb : NativeBox;
+const BakeNativeContainer = WEB ? BakeNativeContainerWeb : BakeNativeContainerNative;
+const BakeNativeSafeAreaView = WEB ? BakeNativeSafeAreaViewWeb : BakeNativeSafeAreaViewImpl;
 
 function BakeNativeTextNative(props) @{
   const cls = props.class ?? props.className;
@@ -159,43 +117,84 @@ function BakeNativeTextNative(props) @{
     typeof props.numberOfLines === 'number' && Number.isInteger(props.numberOfLines) && props.numberOfLines >= 0
       ? props.numberOfLines
       : undefined;
-  const a11y = props.accessibilityState;
+  const host = textAttributes(props);
   <bake-text
     class={cls}
     style={style}
     numberOfLines={numberOfLines}
-    id={props.nativeID}
-    data-testid={props.testID}
-    aria-label={props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={props.accessibilityRole === undefined ? undefined : mapRole(props.accessibilityRole)}
-    aria-busy={a11y === undefined ? undefined : mapAriaFlag(a11y, 'busy')}
-    aria-checked={a11y === undefined ? undefined : mapAriaFlag(a11y, 'checked')}
-    aria-disabled={a11y === undefined ? undefined : mapAriaFlag(a11y, 'disabled')}
-    aria-expanded={a11y === undefined ? undefined : mapAriaFlag(a11y, 'expanded')}
-    aria-selected={a11y === undefined ? undefined : mapAriaFlag(a11y, 'selected')}
-    onClick={props.onPress === undefined ? undefined : wrapPressHandler(props.onPress, false)}
+    id={host.id}
+    tabIndex={host.tabIndex}
+    role={host.role}
+    aria-label={host['aria-label']}
+    aria-labelledby={host['aria-labelledby']}
+    aria-describedby={host['aria-describedby']}
+    aria-description={host['aria-description']}
+    aria-hidden={host['aria-hidden']}
+    aria-live={host['aria-live']}
+    aria-atomic={host['aria-atomic']}
+    aria-busy={host['aria-busy']}
+    aria-checked={host['aria-checked']}
+    aria-disabled={host['aria-disabled']}
+    aria-pressed={host['aria-pressed']}
+    aria-expanded={host['aria-expanded']}
+    aria-selected={host['aria-selected']}
+    aria-current={host['aria-current']}
+    aria-invalid={host['aria-invalid']}
+    aria-required={host['aria-required']}
+    aria-readonly={host['aria-readonly']}
+    aria-haspopup={host['aria-haspopup']}
+    aria-modal={host['aria-modal']}
+    aria-level={host['aria-level']}
+    aria-valuemin={host['aria-valuemin']}
+    aria-valuemax={host['aria-valuemax']}
+    aria-valuenow={host['aria-valuenow']}
+    aria-valuetext={host['aria-valuetext']}
+    aria-controls={host['aria-controls']}
+    aria-orientation={host['aria-orientation']}
+    aria-activedescendant={host['aria-activedescendant']}
+    aria-errormessage={host['aria-errormessage']}
+    aria-roledescription={host['aria-roledescription']}
+    data-testid={host['data-testid']}
+    data-state={host['data-state']}
+    data-slot={host['data-slot']}
+    data-side={host['data-side']}
+    data-orientation={host['data-orientation']}
+    data-active={host['data-active']}
+    data-align={host['data-align']}
+    data-disabled={host['data-disabled']}
+    data-variant={host['data-variant']}
+    data-size={host['data-size']}
+    data-inset={host['data-inset']}
+    data-highlighted={host['data-highlighted']}
+    data-placeholder={host['data-placeholder']}
+    data-selected={host['data-selected']}
+    data-checked={host['data-checked']}
+    data-expanded={host['data-expanded']}
+    data-open={host['data-open']}
+    data-closed={host['data-closed']}
+    data-focus={host['data-focus']}
+    data-visible={host['data-visible']}
+    data-type={host['data-type']}
+    onPointerDown={host.onPointerDown}
+    onPointerMove={host.onPointerMove}
+    onPointerUp={host.onPointerUp}
+    onPointerCancel={host.onPointerCancel}
+    onPointerEnter={host.onPointerEnter}
+    onPointerLeave={host.onPointerLeave}
+    onAnimationStart={host.onAnimationStart}
+    onAnimationEnd={host.onAnimationEnd}
+    onTransitionEnd={host.onTransitionEnd}
+    onScroll={host.onScroll}
+    onWheel={import.meta.env.BAKE_TARGET === 'ios' ? void 0 : host.onWheel}
+    onKeyDown={host.onKeyDown}
+    onKeyUp={host.onKeyUp}
+    onFocus={host.onFocus}
+    onBlur={host.onBlur}
+    onClick={host.onClick}
   >{props.children}</bake-text>
 }
 
 const BakeNativeText = WEB ? BakeNativeTextWeb : BakeNativeTextNative;
-
-function BakeNativeImageWeb(props) @{
-  const cls = props.class ?? props.className;
-  <img
-    class={cls}
-    style={webImageStyle(props) /* bake-allow aot-static-style -- checked at the call site */}
-    id={props.nativeID}
-    data-testid={props.testID}
-    aria-label={props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole)}
-    src={imageSource(props.source)}
-    alt={props.alt ?? props.accessibilityLabel ?? ''}
-    onLoad={props.onLoad}
-    onError={props.onError}
-  />
-}
 
 function BakeNativeImageNative(props) @{
   const cls = props.class ?? props.className;

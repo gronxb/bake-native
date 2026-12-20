@@ -103,9 +103,10 @@ pub trait CssSvgSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bake_host::MockHostConfig;
     use crate::css_bridge::CssEngine;
     use crate::css_bridge::bake_css_backend::BakeCssBackend;
-    use crate::doc::{Doc, HostCallbacks};
+    use crate::doc::Doc;
     use crate::tags::Tag;
 
     struct MockBackend;
@@ -207,8 +208,8 @@ mod tests {
 
     #[test]
     fn custom_mock_backend_plugs_into_css_engine() {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
-        let node = unsafe { doc.create_node(Tag::Div) };
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let node = unsafe { doc.create_node(Tag::View) };
         let mut engine = CssEngine::<MockBackend>::with_backend();
         assert_eq!(engine.backend_name(), "mock");
         assert!(engine.add_stylesheet(".card { opacity: 0.5; }"));
@@ -221,8 +222,8 @@ mod tests {
 
     #[test]
     fn bake_css_backend_resolves_through_trait() {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
-        let node = unsafe { doc.create_node(Tag::Div) };
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let node = unsafe { doc.create_node(Tag::View) };
         unsafe { doc.set_class_list(node, "box") };
 
         let mut engine = CssEngine::<BakeCssBackend>::with_backend();

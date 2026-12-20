@@ -22,6 +22,15 @@ const SYL = [
 let seed = 49975;
 const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 
+// HSL(hue, 60%, 45%) expressed in sRGB for both renderers.
+function iconColor(hue) {
+  const channel = (n) => {
+    const k = (n + hue / 30) % 12;
+    return Math.round(255 * (0.45 - 0.27 * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return 'rgb(' + channel(0) + ',' + channel(8) + ',' + channel(4) + ')';
+}
+
 export function makeCoins(n = 5000) {
   const used = new Set();
   const coins = [];
@@ -48,7 +57,7 @@ export function makeCoins(n = 5000) {
     }
     series[47] = price;
     const hue = Math.floor(rnd() * 360);
-    coins.push({ id: i, name, ticker, price, change, series, hue, tick: 0, up: true });
+    coins.push({ id: i, name, ticker, price, change, series, hue, color: iconColor(hue), tick: 0, up: true });
   }
   return coins;
 }

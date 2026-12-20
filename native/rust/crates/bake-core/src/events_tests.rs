@@ -27,7 +27,7 @@ fn replay_requires_confirmed_in_place_adoption() {
 fn test_node(is_root: bool) -> Node {
     Node::new(
         std::ptr::null_mut(),
-        std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        Default::default(),
         Tag::View,
         is_root,
         taffy::NodeId::from(0u64),
@@ -188,7 +188,7 @@ fn hit_test_prefers_overflowing_child_over_earlier_sibling_and_honors_clip_and_p
 #[test]
 fn hit_test_subtree_local_handles_overflowing_and_transformed_children_in_sheet() {
     let mut sheet = test_node(false);
-    sheet.kind = Tag::Dialog;
+    sheet.kind = Tag::Modal;
     sheet.applied.frame = Some(Frame { x: 999.0, y: 999.0, w: 260.0, h: 200.0 });
 
     let mut sibling_behind = test_node(false);
@@ -224,7 +224,7 @@ fn hit_test_subtree_local_handles_overflowing_and_transformed_children_in_sheet(
 #[test]
 fn hit_test_subtree_local_applies_sheet_root_transform() {
     let mut sheet = test_node(false);
-    sheet.kind = Tag::Dialog;
+    sheet.kind = Tag::Modal;
     sheet.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 200.0, h: 160.0 });
     // Sheet shifted by translate(30px, 20px)
     sheet.computed.has_transform = true;

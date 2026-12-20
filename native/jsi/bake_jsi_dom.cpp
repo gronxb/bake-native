@@ -1,6 +1,8 @@
 #include "bake_jsi_internal.h"
 
+#include <cmath>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -9,225 +11,203 @@ extern "C" {
 struct BakeGpu;
 BakeGpu *bake_gpu_new(char *, size_t);
 void bake_gpu_free(BakeGpu *);
-int bake_gpu_run(BakeGpu *, const uint8_t *, size_t, const uint8_t *, size_t, bake_node *, char *, size_t);
+int bake_gpu_run(BakeGpu *, const uint8_t *, size_t, const uint8_t *, size_t, JsiDocHandle, bake_node *, char *, size_t);
 }
 
 namespace bake::detail {
 
 namespace jsi = facebook::jsi;
 
-void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext ctx) {
-  bnObj.setProperty(
-      rt,
-      "style",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "style"),
-          4,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 4) return jsi::Value::undefined();
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) return jsi::Value::undefined();
-            uint16_t key = static_cast<uint16_t>(args[1].getNumber());
-            double value = args[2].getNumber();
-            uint8_t unit = static_cast<uint8_t>(args[3].getNumber());
-            bake_node_set_style(node, key, value, unit);
-            return jsi::Value::undefined();
-          }));
+// Bound the conversion by both the backing buffer and the JS safe integer range.
+static bool bufferIndex(const jsi::Value &value, size_t limit, size_t &out) {
+  if (!value.isNumber()) return false;
+  double n = value.getNumber();
+  if (!std::isfinite(n) || n < 0 || n > 9007199254740991.0 || n > limit || std::trunc(n) != n)
+    return false;
+  out = static_cast<size_t>(n);
+  return true;
+}
 
-  bnObj.setProperty(
-      rt,
-      "tryStyleTranslate",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "tryStyleTranslate"),
-          3,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 3) return jsi::Value(false);
-            return jsi::Value(bake_node_try_style_translate(
-                unwrapNode(rt, args[0]), args[1].getNumber(), args[2].getNumber()) != 0);
-          }));
+// Adjacent style writes usually share a handle. Promote it only on the second
+// write so a walk over distinct nodes creates no weak handles. An expired weak
+// object cannot match a JS object, even if the allocator reused a node address.
+class StyleTarget {
+  std::optional<jsi::WeakObject> handle_;
+  bake_node *last_ = nullptr;
+
+public:
+  bake_node *resolve(jsi::Runtime &rt, const jsi::Value &value) {
+    if (!value.isObject()) return nullptr;
+    if (handle_) {
+      if (jsi::Value::strictEquals(rt, value, handle_->lock(rt))) return last_;
+      handle_.reset();
+    }
+    auto *node = unwrapNode(rt, value);
+    if (node && node == last_) handle_.emplace(rt, value.getObject(rt));
+    last_ = node;
+    return node;
+  }
+};
+
+void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext ctx) {
+  auto bind = [&](const char *name, unsigned arity, jsi::HostFunctionType fn) {
+    auto id = jsi::PropNameID::forAscii(rt, name);
+    bnObj.setProperty(rt, name, jsi::Function::createFromHostFunction(rt, id, arity, std::move(fn)));
+  };
+
+  bind("style", 4,
+      [doc = ctx.doc, target = std::make_shared<StyleTarget>()](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 4) return jsi::Value::undefined();
+        bake_node *node = target->resolve(rt, args[0]);
+        if (!node) return jsi::Value::undefined();
+        uint16_t key = static_cast<uint16_t>(args[1].getNumber());
+        double value = args[2].getNumber();
+        uint8_t unit = static_cast<uint8_t>(args[3].getNumber());
+        if (bake_jsi_core_set_style(doc.ctx, node, key, value, unit)) {
+          doc.ops->publish_background(doc.ctx, node);
+        }
+        return jsi::Value::undefined();
+      });
+
+  bind("tryStyleTranslate", 3,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 3) return jsi::Value(false);
+        return jsi::Value(doc.ops->try_translate(doc.ctx,
+            unwrapNode(rt, args[0]), args[1].getNumber(), args[2].getNumber()) != 0);
+      });
 
   // Direct zero-layout compositor bypasses (for 60/120fps animations & Octane signals)
-  bnObj.setProperty(
-      rt,
-      "transform",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "transform"),
-          7,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 7) return jsi::Value(false);
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) return jsi::Value(false);
-            uint8_t applied = bake_node_set_transform_direct_fast(
-                node,
-                static_cast<float>(args[1].getNumber()),
-                static_cast<float>(args[2].getNumber()),
-                static_cast<float>(args[3].getNumber()),
-                static_cast<float>(args[4].getNumber()),
-                static_cast<float>(args[5].getNumber()),
-                static_cast<float>(args[6].getNumber()));
-            return jsi::Value(applied != 0);
-          }));
+  bind("transform", 7,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 7) return jsi::Value(false);
+        bake_node *node = unwrapNode(rt, args[0]);
+        if (!node) return jsi::Value(false);
+        const bake_transform2d matrix{
+            static_cast<float>(args[1].getNumber()),
+            static_cast<float>(args[2].getNumber()),
+            static_cast<float>(args[3].getNumber()),
+            static_cast<float>(args[4].getNumber()),
+            static_cast<float>(args[5].getNumber()),
+            static_cast<float>(args[6].getNumber())};
+        return jsi::Value(doc.ops->transform_direct(doc.ctx, node, &matrix) != 0);
+      });
 
   // Keep the checked NativeState alive with the ref's setter. Repeated writes need
   // neither a JS handle clone nor another NativeState lookup or cast.
-  bnObj.setProperty(
-      rt,
-      "bindTranslation",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "bindTranslation"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (!count || !args[0].isObject()) return jsi::Value::undefined();
-            auto handle = args[0].getObject(rt);
-            if (!handle.hasNativeState<BakeNodeState>(rt)) return jsi::Value::undefined();
-            auto state = handle.getNativeState<BakeNodeState>(rt);
-            return jsi::Function::createFromHostFunction(
-                rt,
-                jsi::PropNameID::forAscii(rt, "translate"),
-                2,
-                [state = std::move(state)](jsi::Runtime &, const jsi::Value &,
-                                           const jsi::Value *xy, size_t n) -> jsi::Value {
-                  if (n < 2 || !xy[0].isNumber() || !xy[1].isNumber()) return jsi::Value(false);
-                  return jsi::Value(bake_node_set_transform_direct_fast(
-                      state->node(), 1, 0, 0, 1,
-                      static_cast<float>(xy[0].getNumber()), static_cast<float>(xy[1].getNumber())) != 0);
-                });
-          }));
+  bind("bindTranslation", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (!count || !args[0].isObject()) return jsi::Value::undefined();
+        auto handle = args[0].getObject(rt);
+        if (!handle.hasNativeState<BakeNodeState>(rt)) return jsi::Value::undefined();
+        auto state = handle.getNativeState<BakeNodeState>(rt);
+        return jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "translate"),
+            2,
+            [doc, state = std::move(state)](jsi::Runtime &, const jsi::Value &,
+                                            const jsi::Value *xy, size_t n) -> jsi::Value {
+              if (n < 2 || !xy[0].isNumber() || !xy[1].isNumber()) return jsi::Value(false);
+              const bake_transform2d matrix{1, 0, 0, 1,
+                  static_cast<float>(xy[0].getNumber()), static_cast<float>(xy[1].getNumber())};
+              return jsi::Value(doc.ops->transform_direct(doc.ctx, state->node(), &matrix) != 0);
+            });
+      });
 
-  bnObj.setProperty(
-      rt,
-      "translate",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "translate"),
-          3,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 3) return jsi::Value(false);
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) return jsi::Value(false);
-            uint8_t applied = bake_node_set_transform_direct_fast(
-                node,
-                1.0f,
-                0.0f,
-                0.0f,
-                1.0f,
-                static_cast<float>(args[1].getNumber()),
-                static_cast<float>(args[2].getNumber()));
-            return jsi::Value(applied != 0);
-          }));
+  bind("translate", 3,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 3) return jsi::Value(false);
+        bake_node *node = unwrapNode(rt, args[0]);
+        if (!node) return jsi::Value(false);
+        const bake_transform2d matrix{
+            1, 0, 0, 1,
+            static_cast<float>(args[1].getNumber()),
+            static_cast<float>(args[2].getNumber())};
+        return jsi::Value(doc.ops->transform_direct(doc.ctx, node, &matrix) != 0);
+      });
 
-  bnObj.setProperty(
-      rt,
-      "opacity",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "opacity"),
-          2,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 2) return jsi::Value::undefined();
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) return jsi::Value::undefined();
-            bake_node_set_opacity_direct(node, static_cast<float>(args[1].getNumber()));
-            return jsi::Value::undefined();
-          }));
+  bind("opacity", 2,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 2) return jsi::Value::undefined();
+        bake_node *node = unwrapNode(rt, args[0]);
+        if (!node) return jsi::Value::undefined();
+        doc.ops->opacity_direct(doc.ctx, node, static_cast<float>(args[1].getNumber()));
+        return jsi::Value::undefined();
+      });
 
-  bnObj.setProperty(
-      rt,
-      "text",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "text"),
-          2,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 2) return jsi::Value::undefined();
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) return jsi::Value::undefined();
+  auto bindString = [&](const char *name, uint8_t field) {
+    bind(name, 2,
+        [doc = ctx.doc, field](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) {
+          if (count < 2) return jsi::Value::undefined();
+          if (auto *node = unwrapNode(rt, args[0])) {
             std::string utf8 = args[1].isString() ? args[1].getString(rt).utf8(rt) : std::string();
-            bake_node_set_text(node, utf8.data(), utf8.size());
-            return jsi::Value::undefined();
-          }));
+            doc.ops->set_string(doc.ctx, node, field, utf8Bytes(utf8), utf8.size());
+          }
+          return jsi::Value::undefined();
+        });
+  };
+  bindString("text", JSI_TEXT);
+  bindString("image", JSI_IMAGE);
+  bindString("className", JSI_CLASS);
+  bindString("customPayload", JSI_CUSTOM_PAYLOAD);
 
-  bnObj.setProperty(
-      rt,
-      "image",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "image"),
-          2,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 2) return jsi::Value::undefined();
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) return jsi::Value::undefined();
-            std::string utf8 = args[1].isString() ? args[1].getString(rt).utf8(rt) : std::string();
-            bake_node_set_image(node, utf8.data(), utf8.size());
-            return jsi::Value::undefined();
-          }));
+  bind("gpu", 0,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+        char message[1024] = {};
+        auto gpu = std::shared_ptr<BakeGpu>(bake_gpu_new(message, sizeof(message)), bake_gpu_free);
+        if (!gpu) throw jsi::JSError(rt, message);
+        return jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "gpuCommands"),
+            5,
+            [gpu, doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t n) -> jsi::Value {
+              if (!n || !args[0].isString()) throw makeTypeError(rt, "Missing GPU commands");
+              std::string json = args[0].getString(rt).utf8(rt);
+              const uint8_t *data = nullptr;
+              size_t length = 0;
+              if (n >= 4 && args[1].isObject()) {
+                auto buffer = args[1].getObject(rt);
+                if (!buffer.isArrayBuffer(rt)) throw makeTypeError(rt, "Invalid GPU buffer");
+                auto ab = buffer.getArrayBuffer(rt);
+                size_t start;
+                if (!bufferIndex(args[2], ab.size(rt), start) ||
+                    !bufferIndex(args[3], ab.size(rt) - start, length)) {
+                  throw makeTypeError(rt, "Invalid GPU upload range");
+                }
+                if (length) data = ab.data(rt) + start;
+              }
+              char error[2048] = {};
+              int result = bake_gpu_run(
+                  gpu.get(),
+                  reinterpret_cast<const uint8_t *>(json.data()),
+                  json.size(),
+                  data,
+                  length,
+                  doc,
+                  n > 4 ? unwrapNode(rt, args[4]) : nullptr,
+                  error,
+                  sizeof(error));
+              if (result < 0) throw jsi::JSError(rt, error);
+              return jsi::Value(result == 1);
+            });
+      });
 
-  bnObj.setProperty(
-      rt,
-      "gpu",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "gpu"),
-          0,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
-            char message[1024] = {};
-            auto gpu = std::shared_ptr<BakeGpu>(bake_gpu_new(message, sizeof(message)), bake_gpu_free);
-            if (!gpu) throw jsi::JSError(rt, message);
-            return jsi::Function::createFromHostFunction(
-                rt,
-                jsi::PropNameID::forAscii(rt, "gpuCommands"),
-                5,
-                [gpu](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t n) -> jsi::Value {
-                  if (!n || !args[0].isString()) throw makeTypeError(rt, "Missing GPU commands");
-                  std::string json = args[0].getString(rt).utf8(rt);
-                  const uint8_t *data = nullptr;
-                  size_t length = 0;
-                  if (n >= 4 && args[1].isObject()) {
-                    auto ab = args[1].getObject(rt).getArrayBuffer(rt);
-                    double start = args[2].asNumber(), len = args[3].asNumber();
-                    if (!(start >= 0 && len >= 0 && start + len <= ab.size(rt))) {
-                      throw makeTypeError(rt, "Invalid GPU upload range");
-                    }
-                    length = static_cast<size_t>(len);
-                    if (length) data = ab.data(rt) + static_cast<size_t>(start);
-                  }
-                  char error[2048] = {};
-                  int result = bake_gpu_run(
-                      gpu.get(),
-                      reinterpret_cast<const uint8_t *>(json.data()),
-                      json.size(),
-                      data,
-                      length,
-                      n > 4 ? unwrapNode(rt, args[4]) : nullptr,
-                      error,
-                      sizeof(error));
-                  if (result < 0) throw jsi::JSError(rt, error);
-                  return jsi::Value(result == 1);
-                });
-          }));
-
-  auto customFloatsFn = [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+  auto customFloatsFn = [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
     if (count < 2 || !args[1].isObject()) return jsi::Value(false);
     bake_node *node = unwrapNode(rt, args[0]);
     if (!node) return jsi::Value(false);
     jsi::Object typed = args[1].getObject(rt);
     if (typed.hasProperty(rt, "buffer")) {
       jsi::Value bufVal = typed.getProperty(rt, "buffer");
-      if (bufVal.isObject()) {
-        jsi::ArrayBuffer ab = bufVal.getObject(rt).getArrayBuffer(rt);
-        size_t byte_off = static_cast<size_t>(typed.getProperty(rt, "byteOffset").getNumber());
-        size_t elem_len = static_cast<size_t>(typed.getProperty(rt, "length").getNumber());
-        if (byte_off + elem_len * sizeof(float) <= ab.size(rt)) {
-          const float *ptr = reinterpret_cast<const float *>(ab.data(rt) + byte_off);
-          uint8_t applied = bake_node_set_custom_floats_fast(node, ptr, elem_len);
-          return jsi::Value(applied != 0);
-        }
-      }
+      if (!bufVal.isObject() || !bufVal.getObject(rt).isArrayBuffer(rt)) return jsi::Value(false);
+      auto ab = bufVal.getObject(rt).getArrayBuffer(rt);
+      auto offset = typed.getProperty(rt, "byteOffset");
+      auto length = typed.getProperty(rt, "length");
+      size_t byte_off, elem_len;
+      if (!bufferIndex(offset, ab.size(rt), byte_off) || byte_off % alignof(float) != 0 ||
+          !bufferIndex(length, (ab.size(rt) - byte_off) / sizeof(float), elem_len))
+        return jsi::Value(false);
+      auto ptr = elem_len ? reinterpret_cast<const float *>(ab.data(rt) + byte_off) : nullptr;
+      return jsi::Value(bake_jsi_core_set_custom_floats(doc, node, ptr, elem_len) != 0);
     }
     if (typed.isArray(rt)) {
       jsi::Array arr = typed.asArray(rt);
@@ -236,430 +216,244 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
       for (size_t i = 0; i < n; ++i) {
         tmp[i] = static_cast<float>(arr.getValueAtIndex(rt, i).getNumber());
       }
-      uint8_t applied = bake_node_set_custom_floats_fast(node, tmp.data(), tmp.size());
+      uint8_t applied = bake_jsi_core_set_custom_floats(doc, node, tmp.data(), tmp.size());
       return jsi::Value(applied != 0);
     }
     return jsi::Value(false);
   };
-  bnObj.setProperty(
-      rt, "chart", jsi::Function::createFromHostFunction(rt, jsi::PropNameID::forAscii(rt, "chart"), 2, customFloatsFn));
-  bnObj.setProperty(
-      rt,
-      "customFloats",
-      jsi::Function::createFromHostFunction(rt, jsi::PropNameID::forAscii(rt, "customFloats"), 2, customFloatsFn));
+  bind("chart", 2, customFloatsFn);
+  bind("customFloats", 2, customFloatsFn);
 
-  bnObj.setProperty(
-      rt,
-      "customPayload",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "customPayload"),
-          2,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 2) return jsi::Value::undefined();
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) return jsi::Value::undefined();
-            std::string utf8 = args[1].isString() ? args[1].getString(rt).utf8(rt) : std::string();
-            bake_node_set_custom_payload(node, utf8.data(), utf8.size());
-            return jsi::Value::undefined();
-          }));
+  bind("attr", 3,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 2 || !args[1].isString()) return jsi::Value::undefined();
+        bake_node *node = unwrapNode(rt, args[0]);
+        if (!node) return jsi::Value::undefined();
+        std::string name = args[1].getString(rt).utf8(rt);
+        if (count < 3 || args[2].isNull() || args[2].isUndefined()) {
+          bake_jsi_core_set_attr(doc.ctx, node, utf8Bytes(name), name.size(), nullptr, 0, 1);
+        } else {
+          std::string val = args[2].isString() ? args[2].getString(rt).utf8(rt) : valueToLogString(rt, args[2]);
+          bake_jsi_core_set_attr(doc.ctx, node, utf8Bytes(name), name.size(), utf8Bytes(val), val.size(), 0);
+        }
+        return jsi::Value::undefined();
+      });
 
-  bnObj.setProperty(
-      rt,
-      "className",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "className"),
-          2,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 2) return jsi::Value::undefined();
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) return jsi::Value::undefined();
-            std::string utf8 = args[1].isString() ? args[1].getString(rt).utf8(rt) : std::string();
-            bake_node_set_class(node, utf8.data(), utf8.size());
-            return jsi::Value::undefined();
-          }));
+  bind("stylesheet", 2,
+      // stylesheet(css): add css unless it is loaded. stylesheet(css, key): the stylesheet
+      // named key is css, replaced where it stands in the cascade (empty css removes it).
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 1 || !args[0].isString()) return jsi::Value(false);
+        std::string css = args[0].getString(rt).utf8(rt);
+        std::string key = count > 1 && args[1].isString() ? args[1].getString(rt).utf8(rt) : std::string();
+        int rc = bake_jsi_core_stylesheet(doc.ctx, utf8Bytes(key), key.size(), utf8Bytes(css), css.size());
+        return jsi::Value(rc == 0);
+      });
 
-  bnObj.setProperty(
-      rt,
-      "attr",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "attr"),
-          3,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 2 || !args[1].isString()) return jsi::Value::undefined();
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) return jsi::Value::undefined();
-            std::string name = args[1].getString(rt).utf8(rt);
-            if (count < 3 || args[2].isNull() || args[2].isUndefined()) {
-              bake_node_set_attr(node, name.data(), name.size(), nullptr, 0);
-            } else {
-              std::string val = args[2].isString() ? args[2].getString(rt).utf8(rt) : valueToLogString(rt, args[2]);
-              bake_node_set_attr(node, name.data(), name.size(), val.data(), val.size());
+  bind("handlers", 2,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 2) return jsi::Value::undefined();
+        bake_node *node = unwrapNode(rt, args[0]);
+        if (!node) return jsi::Value::undefined();
+        uint32_t mask = static_cast<uint32_t>(args[1].getNumber());
+        bake_jsi_core_set_handlers(doc.ctx, node, mask);
+        return jsi::Value::undefined();
+      });
+
+  bind("insert", 3,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 2) return jsi::Value::undefined();
+        bake_node *parent = unwrapNode(rt, args[0]);
+        bake_node *child = unwrapNode(rt, args[1]);
+        bake_node *before = (count >= 3 && !args[2].isNull() && !args[2].isUndefined())
+                                ? unwrapNode(rt, args[2])
+                                : nullptr;
+        if (parent && child) bake_jsi_core_insert(doc, parent, child, before);
+        return jsi::Value::undefined();
+      });
+
+  bind("remove", 2,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 2) return jsi::Value::undefined();
+        bake_node *parent = unwrapNode(rt, args[0]);
+        bake_node *child = unwrapNode(rt, args[1]);
+        if (parent && child) bake_jsi_core_remove(doc, parent, child);
+        return jsi::Value::undefined();
+      });
+
+  bind("clear", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 1) return jsi::Value::undefined();
+        bake_node *parent = unwrapNode(rt, args[0]);
+        if (parent) bake_jsi_core_clear(doc, parent);
+        return jsi::Value::undefined();
+      });
+
+  bind("commit", 0,
+      [doc = ctx.doc, env_ctx = ctx.env_ctx, on_commit = ctx.on_commit](
+          jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+        bake_commit_stats stats{};
+        bool motion = doc.ops->commit_current(doc.ctx, &stats) != 0;
+        // A canvas frame or inline accessibility change can require a host
+        // refresh without layout or a packed view mutation. Idle commits stay silent.
+        if (on_commit && (stats.nodes_visited || stats.host_calls || stats.layout_ms > 0.0 || motion)) {
+          on_commit(env_ctx, stats);
+        }
+        jsi::Object out(rt);
+        out.setProperty(rt, "nodesVisited", static_cast<double>(stats.nodes_visited));
+        out.setProperty(rt, "hostCalls", static_cast<double>(stats.host_calls));
+        out.setProperty(rt, "layoutMs", stats.layout_ms);
+        return out;
+      });
+
+  bind("key", 1,
+      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 1) return jsi::Value(0.0);
+        bake_node *node = unwrapNode(rt, args[0]);
+        return jsi::Value(node_event_key(node));
+      });
+
+  auto bindFrame = [&](const char *name, uint8_t query) {
+    bind(name, 1,
+        [doc = ctx.doc, query](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+          float f[4]{};
+          if (count >= 1) {
+            if (bake_node *node = unwrapNode(rt, args[0])) {
+              bake_jsi_core_geometry(doc.ctx, node, query, f);
             }
-            return jsi::Value::undefined();
-          }));
+          }
+          jsi::Object o(rt);
+          o.setProperty(rt, "x", static_cast<double>(f[0]));
+          o.setProperty(rt, "y", static_cast<double>(f[1]));
+          o.setProperty(rt, "width", static_cast<double>(f[2]));
+          o.setProperty(rt, "height", static_cast<double>(f[3]));
+          return o;
+        });
+  };
+  bindFrame("rect", JSI_RECT);
+  bindFrame("layoutFrame", JSI_LAYOUT_FRAME);
 
-  bnObj.setProperty(
-      rt,
-      "stylesheet",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "stylesheet"),
-          2,
-          // stylesheet(css): add css unless it is loaded. stylesheet(css, key): the stylesheet
-          // named key is css, replaced where it stands in the cascade (empty css removes it).
-          [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 1 || !args[0].isString()) return jsi::Value(false);
-            std::string css = args[0].getString(rt).utf8(rt);
-            std::string key = count > 1 && args[1].isString() ? args[1].getString(rt).utf8(rt) : std::string();
-            int rc = key.empty() ? bake_doc_load_stylesheet(doc, css.data(), css.size())
-                                 : bake_doc_set_stylesheet(doc, key.data(), key.size(), css.data(), css.size());
-            return jsi::Value(rc == 0);
-          }));
+  bind("scrollSize", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        float f[4]{};
+        if (count >= 1) {
+          if (bake_node *node = unwrapNode(rt, args[0])) {
+            bake_jsi_core_geometry(doc.ctx, node, JSI_SCROLL_SIZE, f);
+          }
+        }
+        jsi::Object o(rt);
+        o.setProperty(rt, "width", static_cast<double>(f[2]));
+        o.setProperty(rt, "height", static_cast<double>(f[3]));
+        return o;
+      });
 
-  bnObj.setProperty(
-      rt,
-      "handlers",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "handlers"),
-          2,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 2) return jsi::Value::undefined();
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) return jsi::Value::undefined();
-            uint32_t mask = static_cast<uint32_t>(args[1].getNumber());
-            bake_node_set_handlers(node, mask);
-            return jsi::Value::undefined();
-          }));
+  bind("computedStyle", 2,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 2 || !args[1].isString()) {
+          return jsi::String::createFromUtf8(rt, "");
+        }
+        bake_node *node = unwrapNode(rt, args[0]);
+        if (!node) {
+          return jsi::String::createFromUtf8(rt, "");
+        }
+        std::string prop = args[1].getString(rt).utf8(rt);
+        uint8_t stack_buf[512];
+        size_t need = bake_jsi_core_computed_style(doc.ctx, node, utf8Bytes(prop), prop.size(), stack_buf, sizeof(stack_buf));
+        if (need == 0) {
+          return jsi::String::createFromUtf8(rt, "");
+        }
+        if (need < sizeof(stack_buf)) {
+          return jsi::String::createFromUtf8(rt, stack_buf, need);
+        }
+        std::vector<uint8_t> big(need + 1);
+        bake_jsi_core_computed_style(doc.ctx, node, utf8Bytes(prop), prop.size(), big.data(), big.size());
+        return jsi::String::createFromUtf8(rt, big.data(), need);
+      });
 
-  bnObj.setProperty(
-      rt,
-      "insert",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "insert"),
-          3,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 2) return jsi::Value::undefined();
-            bake_node *parent = unwrapNode(rt, args[0]);
-            bake_node *child = unwrapNode(rt, args[1]);
-            bake_node *before = (count >= 3 && !args[2].isNull() && !args[2].isUndefined())
-                                    ? unwrapNode(rt, args[2])
-                                    : nullptr;
-            if (parent && child) bake_node_insert(parent, child, before);
-            return jsi::Value::undefined();
-          }));
+  bind("focus", 2,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count >= 1) {
+          if (bake_node *node = unwrapNode(rt, args[0])) {
+            uint8_t vis = (count >= 2 && args[1].isBool() && args[1].getBool()) ? 1 : 0;
+            doc.ops->focus(doc.ctx, node, JSI_FOCUS, vis);
+          }
+        }
+        return jsi::Value::undefined();
+      });
 
-  bnObj.setProperty(
-      rt,
-      "remove",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "remove"),
-          2,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 2) return jsi::Value::undefined();
-            bake_node *parent = unwrapNode(rt, args[0]);
-            bake_node *child = unwrapNode(rt, args[1]);
-            if (parent && child) bake_node_remove(parent, child);
-            return jsi::Value::undefined();
-          }));
+  bind("blur", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count >= 1) {
+          if (bake_node *node = unwrapNode(rt, args[0])) doc.ops->focus(doc.ctx, node, JSI_BLUR, 0);
+        }
+        return jsi::Value::undefined();
+      });
 
-  bnObj.setProperty(
-      rt,
-      "clear",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "clear"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 1) return jsi::Value::undefined();
-            bake_node *parent = unwrapNode(rt, args[0]);
-            if (parent) bake_node_clear_children(parent);
-            return jsi::Value::undefined();
-          }));
+  bind("scrollTo", 4,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count >= 3) {
+          if (bake_node *node = unwrapNode(rt, args[0])) {
+            float x = static_cast<float>(args[1].getNumber());
+            float y = static_cast<float>(args[2].getNumber());
+            uint8_t anim = (count >= 4 && args[3].isBool() && args[3].getBool()) ? 1 : 0;
+            doc.ops->scroll_to(doc.ctx, node, x, y, anim);
+          }
+        }
+        return jsi::Value::undefined();
+      });
 
-  bnObj.setProperty(
-      rt,
-      "commit",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "commit"),
-          0,
-          [doc = ctx.doc, env_ctx = ctx.env_ctx, on_commit = ctx.on_commit](
-              jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
-            bake_commit_stats stats{};
-            bake_doc_commit_current(doc, &stats);
-            if (on_commit &&
-                (stats.host_calls > 0 || stats.layout_ms > 0.0 ||
-                 bake_doc_has_active_motion(doc) != 0)) {
-              on_commit(env_ctx, stats);
-            }
-            jsi::Object out(rt);
-            out.setProperty(rt, "nodesVisited", static_cast<double>(stats.nodes_visited));
-            out.setProperty(rt, "hostCalls", static_cast<double>(stats.host_calls));
-            out.setProperty(rt, "layoutMs", stats.layout_ms);
-            return out;
-          }));
+  bind("showPopover", 3,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count >= 1) {
+          if (bake_node *node = unwrapNode(rt, args[0])) {
+            uint8_t ld = (count >= 2 && args[1].isBool() && !args[1].getBool()) ? 0 : 1;
+            // The third argument, the node that showed the popover (`{ source }`), if any.
+            bake_node *source = count >= 3 ? unwrapNode(rt, args[2]) : nullptr;
+            bake_jsi_core_overlay(doc, node, JSI_POPOVER, ld, source);
+          }
+        }
+        return jsi::Value::undefined();
+      });
 
-  bnObj.setProperty(
-      rt,
-      "key",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "key"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 1) return jsi::Value(0.0);
-            bake_node *node = unwrapNode(rt, args[0]);
-            return jsi::Value(node_event_key(node));
-          }));
+  bind("showModal", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count >= 1) {
+          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_MODAL, 0, nullptr);
+        }
+        return jsi::Value::undefined();
+      });
 
-  bnObj.setProperty(
-      rt,
-      "rect",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "rect"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            bake_frame f{0, 0, 0, 0};
-            if (count >= 1) {
-              if (bake_node *node = unwrapNode(rt, args[0])) {
-                bake_node_get_rect(node, &f);
-              }
-            }
-            jsi::Object o(rt);
-            o.setProperty(rt, "x", static_cast<double>(f.x));
-            o.setProperty(rt, "y", static_cast<double>(f.y));
-            o.setProperty(rt, "width", static_cast<double>(f.w));
-            o.setProperty(rt, "height", static_cast<double>(f.h));
-            return o;
-          }));
+  bind("hideOverlay", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count >= 1) {
+          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_HIDE, 0, nullptr);
+        }
+        return jsi::Value::undefined();
+      });
 
-  bnObj.setProperty(
-      rt,
-      "offsetMetrics",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "offsetMetrics"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            bake_offset_metrics m{0, 0, 0, 0, 0, 0, 0, 0, nullptr};
-            if (count >= 1) {
-              if (bake_node *node = unwrapNode(rt, args[0])) {
-                bake_node_get_offset_metrics(node, &m);
-              }
-            }
-            jsi::Object o(rt);
-            o.setProperty(rt, "left", static_cast<double>(m.offset_left));
-            o.setProperty(rt, "top", static_cast<double>(m.offset_top));
-            o.setProperty(rt, "width", static_cast<double>(m.offset_width));
-            o.setProperty(rt, "height", static_cast<double>(m.offset_height));
-            o.setProperty(rt, "clientLeft", static_cast<double>(m.client_left));
-            o.setProperty(rt, "clientTop", static_cast<double>(m.client_top));
-            o.setProperty(rt, "clientWidth", static_cast<double>(m.client_width));
-            o.setProperty(rt, "clientHeight", static_cast<double>(m.client_height));
-            o.setProperty(rt, "parentKey", m.offset_parent ? node_event_key(m.offset_parent) : 0.0);
-            return o;
-          }));
+  bind("styleKeyCount", 0,
+      [](jsi::Runtime &, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+        return jsi::Value(static_cast<double>(bake_style_key_count()));
+      });
 
-  bnObj.setProperty(
-      rt,
-      "scrollSize",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "scrollSize"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            bake_frame f{0, 0, 0, 0};
-            if (count >= 1) {
-              if (bake_node *node = unwrapNode(rt, args[0])) {
-                bake_node_get_scroll_size(node, &f);
-              }
-            }
-            jsi::Object o(rt);
-            o.setProperty(rt, "width", static_cast<double>(f.w));
-            o.setProperty(rt, "height", static_cast<double>(f.h));
-            return o;
-          }));
+  bind("styleKeyName", 1,
+      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 1 || !args[0].isNumber()) return jsi::Value::null();
+        const char *n = bake_style_key_name(static_cast<uint16_t>(args[0].getNumber()));
+        return n ? jsi::Value(jsi::String::createFromUtf8(rt, n)) : jsi::Value::null();
+      });
 
-  bnObj.setProperty(
-      rt,
-      "computedStyle",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "computedStyle"),
-          2,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 2 || !args[1].isString()) {
-              return jsi::String::createFromUtf8(rt, "");
-            }
-            bake_node *node = unwrapNode(rt, args[0]);
-            if (!node) {
-              return jsi::String::createFromUtf8(rt, "");
-            }
-            std::string prop = args[1].getString(rt).utf8(rt);
-            char stack_buf[512];
-            size_t need = bake_node_computed_style(node, prop.data(), prop.size(), stack_buf, sizeof(stack_buf));
-            if (need == 0) {
-              return jsi::String::createFromUtf8(rt, "");
-            }
-            if (need < sizeof(stack_buf)) {
-              return jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(stack_buf), need);
-            }
-            std::string big(need + 1, '\0');
-            bake_node_computed_style(node, prop.data(), prop.size(), big.data(), big.size());
-            return jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(big.data()), need);
-          }));
+  bind("tagCount", 0,
+      [](jsi::Runtime &, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+        return jsi::Value(static_cast<double>(bake_tag_count()));
+      });
 
-  bnObj.setProperty(
-      rt,
-      "focus",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "focus"),
-          2,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count >= 1) {
-              if (bake_node *node = unwrapNode(rt, args[0])) {
-                uint8_t vis = (count >= 2 && args[1].isBool() && args[1].getBool()) ? 1 : 0;
-                bake_node_focus(node, vis);
-              }
-            }
-            return jsi::Value::undefined();
-          }));
-
-  bnObj.setProperty(
-      rt,
-      "blur",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "blur"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count >= 1) {
-              if (bake_node *node = unwrapNode(rt, args[0])) bake_node_blur(node);
-            }
-            return jsi::Value::undefined();
-          }));
-
-  bnObj.setProperty(
-      rt,
-      "scrollTo",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "scrollTo"),
-          4,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count >= 3) {
-              if (bake_node *node = unwrapNode(rt, args[0])) {
-                float x = static_cast<float>(args[1].getNumber());
-                float y = static_cast<float>(args[2].getNumber());
-                uint8_t anim = (count >= 4 && args[3].isBool() && args[3].getBool()) ? 1 : 0;
-                bake_node_scroll_to(node, x, y, anim);
-              }
-            }
-            return jsi::Value::undefined();
-          }));
-
-  bnObj.setProperty(
-      rt,
-      "showPopover",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "showPopover"),
-          3,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count >= 1) {
-              if (bake_node *node = unwrapNode(rt, args[0])) {
-                uint8_t ld = (count >= 2 && args[1].isBool() && !args[1].getBool()) ? 0 : 1;
-                // The third argument, the node that showed the popover (`{ source }`), if any.
-                bake_node *source = count >= 3 ? unwrapNode(rt, args[2]) : nullptr;
-                bake_node_show_popover_from(node, ld, source);
-              }
-            }
-            return jsi::Value::undefined();
-          }));
-
-  bnObj.setProperty(
-      rt,
-      "showModal",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "showModal"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count >= 1) {
-              if (bake_node *node = unwrapNode(rt, args[0])) bake_node_show_modal(node);
-            }
-            return jsi::Value::undefined();
-          }));
-
-  bnObj.setProperty(
-      rt,
-      "hideOverlay",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "hideOverlay"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count >= 1) {
-              if (bake_node *node = unwrapNode(rt, args[0])) bake_node_hide_overlay(node);
-            }
-            return jsi::Value::undefined();
-          }));
-
-  bnObj.setProperty(
-      rt,
-      "styleKeyCount",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "styleKeyCount"),
-          0,
-          [](jsi::Runtime &, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
-            return jsi::Value(static_cast<double>(bake_style_key_count()));
-          }));
-
-  bnObj.setProperty(
-      rt,
-      "styleKeyName",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "styleKeyName"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 1 || !args[0].isNumber()) return jsi::Value::null();
-            const char *n = bake_style_key_name(static_cast<uint16_t>(args[0].getNumber()));
-            return n ? jsi::Value(jsi::String::createFromUtf8(rt, n)) : jsi::Value::null();
-          }));
-
-  bnObj.setProperty(
-      rt,
-      "tagCount",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "tagCount"),
-          0,
-          [](jsi::Runtime &, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
-            return jsi::Value(static_cast<double>(bake_tag_count()));
-          }));
-
-  bnObj.setProperty(
-      rt,
-      "tagName",
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "tagName"),
-          1,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 1 || !args[0].isNumber()) return jsi::Value::null();
-            const char *n = bake_tag_name(static_cast<uint32_t>(args[0].getNumber()));
-            return n ? jsi::Value(jsi::String::createFromUtf8(rt, n)) : jsi::Value::null();
-          }));
+  bind("tagName", 1,
+      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 1 || !args[0].isNumber()) return jsi::Value::null();
+        const char *n = bake_tag_name(static_cast<uint32_t>(args[0].getNumber()));
+        return n ? jsi::Value(jsi::String::createFromUtf8(rt, n)) : jsi::Value::null();
+      });
 }
 
 } // namespace bake::detail

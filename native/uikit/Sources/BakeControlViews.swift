@@ -130,7 +130,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
     if let lbl = a11yLabel, !lbl.isEmpty {
       sub.accessibilityLabel = lbl
     }
-    if activeKind == .checkbox || a11yIsCustomTraitRole {
+    if a11yIsCustomTraitRole {
       if let t = a11yTraits {
         sub.accessibilityTraits = t
       }
@@ -195,15 +195,14 @@ final class BakeControlContainer: UIView, BakeFramedView {
     if plan.stateChanged {
       applyCheckableVisualAndA11y(checked: plan.nextChecked, kind: kind)
     }
+    dispatchActivation(plan) { applyCheckableVisualAndA11y(checked: plan.wasChecked, kind: kind) }
+  }
+
+  private func dispatchActivation(_ plan: BakeControlActivationPlan, revert: () -> Void) {
     let genBefore = controlApplyGeneration
     let allowed = onControlPress?(plan.nextChecked) ?? true
     let outcome = BakeControlLogic.resolveActivationOutcome(plan: plan, clickAllowed: allowed)
-    if outcome.shouldRevertChecked {
-      if controlApplyGeneration == genBefore {
-        applyCheckableVisualAndA11y(checked: plan.wasChecked, kind: kind)
-      }
-      return
-    }
+    if outcome.shouldRevertChecked && controlApplyGeneration == genBefore { revert() }
     for event in outcome.followUpEvents {
       switch event {
       case .input(let checked): onToggleInput?(checked)
@@ -236,8 +235,13 @@ final class BakeControlContainer: UIView, BakeFramedView {
     self.onSelectChange = onSelect
   }
 
-  private func snappedSliderValue(_ raw: Float) -> Double {
-    BakeControlLogic.snappedSliderValue(raw, min: sliderMin, max: sliderMax, step: sliderStep)
+  private func sendSliderValue(commit: Bool) {
+    guard let slider = sliderControl else { return }
+    let snapped = BakeControlLogic.snappedSliderValue(slider.value, min: sliderMin, max: sliderMax, step: sliderStep)
+    if sliderStep > 0 && abs(Double(slider.value) - snapped) > 0.0001 {
+      slider.value = Float(snapped)
+    }
+    (commit ? onSliderChange : onSliderInput)?(snapped)
   }
 
   private func updateCheckboxAppearance() {
@@ -296,11 +300,9 @@ final class BakeControlContainer: UIView, BakeFramedView {
     case .checkbox:
       isChecked = checked
       updateCheckboxAppearance()
-      syncControlA11y()
     case .radio:
       isChecked = checked
       updateRadioAppearance()
-      syncControlA11y()
     case .slider:
       guard let sl = sliderControl else { return }
       sl.isEnabled = !disabled
@@ -403,21 +405,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
         guard let self, let s = self.switchControl,
               let plan = BakeControlLogic.planActivation(kind: .toggle, isChecked: !s.isOn, isDisabled: self.isDisabled)
         else { return }
-        let genBefore = self.controlApplyGeneration
-        let allowed = self.onControlPress?(plan.nextChecked) ?? true
-        let outcome = BakeControlLogic.resolveActivationOutcome(plan: plan, clickAllowed: allowed)
-        if outcome.shouldRevertChecked {
-          if self.controlApplyGeneration == genBefore {
-            s.setOn(plan.wasChecked, animated: false)
-          }
-          return
-        }
-        for event in outcome.followUpEvents {
-          switch event {
-          case .input(let checked): self.onToggleInput?(checked)
-          case .change(let checked): self.onToggleChange?(checked)
-          }
-        }
+        self.dispatchActivation(plan) { s.setOn(plan.wasChecked, animated: false) }
       }, for: .valueChanged)
       addSubview(sw)
       switchControl = sw
@@ -458,24 +446,11 @@ final class BakeControlContainer: UIView, BakeFramedView {
       sl.minimumValue = Float(sliderMin)
       sl.maximumValue = Float(max(sliderMin, sliderMax))
       sl.addAction(UIAction { [weak self] _ in
-        guard let self, let s = self.sliderControl else { return }
-        let snapped = self.snappedSliderValue(s.value)
-        if self.sliderStep > 0 && abs(Double(s.value) - snapped) > 0.0001 {
-          s.value = Float(snapped)
-        }
-        self.onSliderInput?(snapped)
+        self?.sendSliderValue(commit: false)
       }, for: .valueChanged)
-      let commitAction = UIAction { [weak self] _ in
-        guard let self, let s = self.sliderControl else { return }
-        let snapped = self.snappedSliderValue(s.value)
-        if self.sliderStep > 0 && abs(Double(s.value) - snapped) > 0.0001 {
-          s.value = Float(snapped)
-        }
-        self.onSliderChange?(snapped)
-      }
-      sl.addAction(commitAction, for: .touchUpInside)
-      sl.addAction(commitAction, for: .touchUpOutside)
-      sl.addAction(commitAction, for: .touchCancel)
+      sl.addAction(UIAction { [weak self] _ in
+        self?.sendSliderValue(commit: true)
+      }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
       addSubview(sl)
       sliderControl = sl
 
@@ -602,8 +577,8 @@ final class BakeControlContainer: UIView, BakeFramedView {
       guard let sw = switchControl else { return }
       sw.sizeToFit()
       sw.center = CGPoint(x: bounds.midX, y: bounds.midY)
-    case .checkbox:
-      guard let btn = checkButton else { return }
+    case .checkbox, .radio:
+      guard let btn = activeKind == .checkbox ? checkButton : radioButton else { return }
       let clampedSide = BakeControlLogic.checkboxBoxSide(bounds: bounds)
       btn.frame = CGRect(
         x: (bounds.width - clampedSide) * 0.5,
@@ -611,19 +586,11 @@ final class BakeControlContainer: UIView, BakeFramedView {
         width: clampedSide,
         height: clampedSide
       )
-      btn.layer.cornerRadius = min(5, clampedSide * 0.25)
-      if isChecked {
-        updateCheckboxAppearance()
+      if activeKind == .checkbox {
+        btn.layer.cornerRadius = min(5, clampedSide * 0.25)
+        if isChecked { updateCheckboxAppearance() }
+        return
       }
-    case .radio:
-      guard let btn = radioButton else { return }
-      let clampedSide = BakeControlLogic.checkboxBoxSide(bounds: bounds)
-      btn.frame = CGRect(
-        x: (bounds.width - clampedSide) * 0.5,
-        y: (bounds.height - clampedSide) * 0.5,
-        width: clampedSide,
-        height: clampedSide
-      )
       btn.layer.cornerRadius = clampedSide * 0.5
       if let dot = radioDotView {
         let dotSide = (clampedSide * 0.5).rounded()

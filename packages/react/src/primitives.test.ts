@@ -6,10 +6,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { transform } from '@bake-native/core';
 import { createSignalViewRefs } from '../../core/src/signal/view-ref.js';
 import { reactRenderer } from './native-reconciler.js';
-import { Pressable, Text, View } from './primitives.js';
+import { Image, Pressable, Text, View } from './primitives.js';
 import {
   ActivityIndicator,
   Modal,
+  ScrollView,
   TextInput,
   TouchableHighlight,
   TouchableOpacity,
@@ -51,29 +52,109 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
   assert.match(html, /Hello <span style="font-weight:bold">reader<\/span>/);
 });
 
-test('primitives.css gives View, Text and TextInput their defaults with no specificity, found by tag on native and by class on the web', () => {
-  const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const rules = new Map(
-    [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => [
-      selector.trim(),
-      body
-        .split(';')
-        .map((d) => d.trim())
-        .filter(Boolean)
-        .map((d) => d.replace(/\s*:\s*/, ':'))
-        .sort(),
-    ]),
+test('Image leaves fit and borders to author classes unless resizeMode is explicit', () => {
+  const html = renderToStaticMarkup(h(Image, { className: 'none', source: 'photo.png' }));
+  assert.match(html, /class="bake-image none"/);
+  assert.doesNotMatch(html, /style=/);
+  assert.match(renderToStaticMarkup(h(Image, { resizeMode: 'center' })), /object-fit:scale-down/);
+});
+
+test('ScrollView leaves flex-shrink to author CSS unless supplied in style', () => {
+  assert.doesNotMatch(renderToStaticMarkup(h(ScrollView, { className: 'list' })), /flex-shrink/);
+  assert.match(renderToStaticMarkup(h(ScrollView, { style: { flexShrink: 0 } })), /flex-shrink:0/);
+});
+
+test('web button typography leaves Pressable free to inherit font size and line height', () => {
+  const css = readFileSync(new URL('../../core/src/controls.css', import.meta.url), 'utf8');
+  const buttonRules = [...css.matchAll(/^\s*(button[^{]*)\{([^}]*)\}/gm)].filter(([, , body]) =>
+    /(?:font-size|line-height)\s*:/.test(body),
   );
+  assert.ok(buttonRules.length > 0);
+  for (const [rule, selector] of buttonRules) {
+    assert.match(selector, /:not\(\.bake-pressable\)/, rule);
+  }
+});
+
+test('primitives.css uses native text tags and zero-specificity web defaults', () => {
+  const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const sheets =
+    /^\s*@supports \(-bake-native: true\)\s*\{([\s\S]*)\}\s*@supports not \(-bake-native: true\)\s*\{([\s\S]*)\}\s*$/.exec(
+      css,
+    );
+  assert.ok(sheets);
+  const parseRules = (sheet: string) =>
+    new Map(
+      [...sheet.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => [
+        selector.trim(),
+        body
+          .split(';')
+          .map((d) => d.trim())
+          .filter(Boolean)
+          .map((d) => d.replace(/\s*:\s*/, ':'))
+          .sort(),
+      ]),
+    );
+  const native = parseRules(sheets[1]);
+  const rules = parseRules(sheets[2]);
+  assert.deepEqual([...native.keys()], ['bake-image', 'bake-textinput', 'bake-text', 'bake-text bake-text']);
+  assert.deepEqual(native.get('bake-image'), [
+    'border-style:solid',
+    'border-width:0',
+    'box-sizing:border-box',
+    'object-fit:cover',
+  ]);
+  assert.deepEqual(rules.get(':where(.bake-image)'), [...native.get('bake-image'), 'display:block'].sort());
+  assert.deepEqual(native.get('bake-textinput'), rules.get(':where(bake-textinput, .bake-textinput)'));
+  assert.deepEqual(
+    native.get('bake-text'),
+    rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)')?.filter((d) => d !== 'display:block'),
+  );
+  assert.deepEqual(native.get('bake-text bake-text'), [
+    'border-style:initial',
+    'border-width:initial',
+    'box-sizing:initial',
+    'font-family:inherit',
+    'font-size:inherit',
+    'white-space:inherit',
+  ]);
   // :where(): a class of the app that sets the same property wins, as over a browser's defaults.
   assert.deepEqual(
     [...rules.keys()],
     [
-      ':where(bake-container, .bake-view)',
+      ':where(.bake-image)',
+      ':where(.bake-pressable)',
+      ':where(.bake-view[data-bake-virtual])::after',
+      ':where(bake-container, .bake-view, .bn-view)',
       ':where(bake-text:not(bake-text bake-text), .bake-text)',
       ':where(bake-textinput, .bake-textinput)',
-      ':where(.bake-view[data-bake-virtual])::after',
     ],
   );
+  assert.deepEqual(rules.get(':where(.bake-pressable)'), [
+    'appearance:none',
+    'background-color:transparent',
+    'border-radius:0',
+    'border:0 solid',
+    'box-sizing:border-box',
+    'color:inherit',
+    'display:flex',
+    'flex-direction:column',
+    'font:inherit',
+    'margin:0',
+    'padding:0',
+    'text-align:start',
+  ]);
+  const html = renderToStaticMarkup(
+    h(Pressable, {
+      className: 'flex-row p-4 bg-blue-500',
+      id: 'open',
+      'aria-controls': 'menu',
+      'data-state': 'closed',
+    }),
+  );
+  assert.match(html, /class="bake-pressable flex-row p-4 bg-blue-500"/);
+  assert.match(html, /aria-controls="menu"/);
+  assert.match(html, /data-state="closed"/);
+  assert.doesNotMatch(html, /style=/);
   // A web scrollport List reserves its full virtual scroll range via ::after rather than a
   // spacer child <div>, keeping child indices 1:1 with native <bake-list>.
   assert.deepEqual(rules.get(':where(.bake-view[data-bake-virtual])::after'), [
@@ -92,28 +173,18 @@ test('primitives.css gives View, Text and TextInput their defaults with no speci
     'margin:0',
     'padding:0',
   ]);
-  assert.deepEqual(rules.get(':where(bake-container, .bake-view)'), [
-    'align-content:flex-start',
-    'border-style:solid',
-    'border-width:0',
+  assert.deepEqual(rules.get(':where(bake-container, .bake-view, .bn-view)'), [
     'box-sizing:border-box',
     'display:flex',
     'flex-direction:column',
-    'flex-shrink:0',
-    'min-height:0',
-    'min-width:0',
-    'position:relative',
   ]);
   assert.deepEqual(rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)'), [
     'border-style:solid',
     'border-width:0',
     'box-sizing:border-box',
     'display:block',
-    'flex-shrink:0',
-    'font-family:system-ui',
+    'font-family:var(--font-sans, system-ui)',
     'font-size:0.875rem',
-    'min-width:0',
-    'position:relative',
     'white-space:pre-wrap',
   ]);
   // The web: the class the sheet selects, before the app's own, and no inline default.
@@ -135,7 +206,7 @@ test('aria-hidden on a View hides its subtree as on a div; other values are refu
   );
   assert.match(renderToStaticMarkup(h(View, { 'aria-hidden': 'false' })), /aria-hidden="false"/);
   assert.throws(() => renderToStaticMarkup(h(View, { 'aria-hidden': 1 })), /aria-hidden must be a boolean/);
-  assert.throws(() => renderToStaticMarkup(h(Text, { 'aria-hidden': true })), /Unsupported Text prop "aria-hidden"/);
+  assert.match(renderToStaticMarkup(h(Text, { 'aria-hidden': true })), /aria-hidden="true"/);
 });
 
 test('native activation updates the RN screen, then disabling the button removes its listener', () => {

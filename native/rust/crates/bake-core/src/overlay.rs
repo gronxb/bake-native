@@ -171,6 +171,9 @@ impl OverlayStack {
     pub fn remove_node(&mut self, node: *mut Node) {
         self.entries.retain(|e| e.node != node);
         for e in &mut self.entries {
+            if e.prev_focus == node {
+                e.prev_focus = std::ptr::null_mut();
+            }
             if e.source == node {
                 e.source = std::ptr::null_mut();
             }

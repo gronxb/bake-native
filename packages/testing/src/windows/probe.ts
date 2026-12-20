@@ -1,4 +1,4 @@
-// `bakenative-win-probe` (native/rust/crates/bake-win-probe): one process per worker, one JSON
+// `bakenative-win-probe` (native/rust/crates/bake-win-probe): one process per attempt, one JSON
 // request per line, answered by id.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -80,8 +80,10 @@ export function startProbe(path: string): Probe {
     call: calls.call,
     close() {
       if (calls.ended) return;
+      calls.end('closed');
       child.stdin.end();
-      setTimeout(() => calls.ended || child.kill(), 2000).unref();
+      const kill = setTimeout(() => child.kill(), 2000).unref();
+      child.once('exit', () => clearTimeout(kill));
     },
   };
 }

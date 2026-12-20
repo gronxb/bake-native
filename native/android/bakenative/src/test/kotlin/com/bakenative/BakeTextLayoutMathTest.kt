@@ -6,6 +6,11 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class BakeTextLayoutMathTest {
+    private fun BakeTextLayoutMath.unpackFirstFloat(packed: Long): Float =
+        java.lang.Float.intBitsToFloat((packed ushr 32).toInt())
+
+    private fun BakeTextLayoutMath.unpackSecondFloat(packed: Long): Float =
+        java.lang.Float.intBitsToFloat((packed and 0xFFFFFFFFL).toInt())
 
     @Test
     fun chromiumBaselineFloorsHalfLeading() {
@@ -111,6 +116,12 @@ class BakeTextLayoutMathTest {
         val withEmoji = "hi\uD83D\uDE00"
         assertEquals("hi", BakeTextLayoutMath.dropLastCodePoint(withEmoji))
         assertEquals("", BakeTextLayoutMath.dropLastCodePoint(""))
+    }
+
+    @Test
+    fun overflowingNoWrapLineStartsAtThePaddingEdge() {
+        assertEquals(20f, BakeTextLayoutMath.computeLineOrigin(20f, 140, 148f, 1, 0f, false, true), 0f)
+        assertEquals(24f, BakeTextLayoutMath.computeLineOrigin(20f, 148, 140f, 1, 0f, false, true), 0f)
     }
 
     @Test

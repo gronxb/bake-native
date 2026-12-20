@@ -1,5 +1,5 @@
 import { Header } from '@bake-native/react/ui';
-import { SafeAreaView } from '@bake-native/react';
+import { SafeAreaView, Text, TextInput, View } from '@bake-native/react';
 import '../../src/styles.css';
 
 // The React version of tests/safe-area (src/App.tsrx), on the same stylesheet:
@@ -11,21 +11,23 @@ const ROWS = Array.from({ length: 8 }, (_, i) => i + 1);
 
 export default function App() {
   return (
-    <main className="page">
+    <View accessibilityRole="main" className="page">
       <Header title="Safe area" hidden />
       <SafeAreaView edges={['top']} className="bar" testID="bar">
-        <h1 className="title">Safe area</h1>
+        <Text accessibilityRole="heading" aria-level={1} className="title">
+          Safe area
+        </Text>
       </SafeAreaView>
-      <section className="rows">
+      <View className="rows">
         {ROWS.map((r) => (
-          <div className="row" data-testid={'row-' + r} key={r}>
+          <View className="row" testID={'row-' + r} key={r}>
             {'Row ' + r}
-          </div>
+          </View>
         ))}
-      </section>
-      <form className="composer" data-testid="composer">
-        <input className="field" data-testid="field" placeholder="Message" />
-      </form>
-    </main>
+      </View>
+      <View accessibilityRole="form" className="composer" testID="composer">
+        <TextInput className="field" testID="field" placeholder="Message" />
+      </View>
+    </View>
   );
 }

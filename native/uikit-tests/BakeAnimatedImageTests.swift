@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 @testable import BakeNativeKit
+import CBakeNativeRust
 import Foundation
 import ImageIO
 import UIKit
@@ -169,7 +170,10 @@ final class BakeAnimatedImageTests: XCTestCase {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
     let view = BakeImageView(frame: CGRect(x: 0, y: 0, width: 32, height: 32))
     window.addSubview(view)
-    view.applySource(uri, objectFit: 0)
+    var spec = bake_image_spec()
+    spec.pos_x_pct = 0.5
+    spec.pos_y_pct = 0.5
+    view.applySource(uri, spec: spec)
 
     let innerImageView = try XCTUnwrap(view.subviews.first?.subviews.first as? UIImageView)
     let firstImage = try XCTUnwrap(innerImageView.image)

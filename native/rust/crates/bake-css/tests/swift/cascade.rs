@@ -250,7 +250,7 @@ fn presentation_hints_lose_to_author_rules() {
 
 #[test]
 fn style_attribute_string() {
-    let r = StyleResolver::new(&[], env_test());
+    let r = StyleResolver::with_user_agent(crate::support::html_user_agent(), &[], env_test());
     let tree = Tree::new(n("div"));
     // Swift sets `n.parentElement = r.root`; here the top node's `parent()` is None (mounted under root).
     let st = r.resolve_style_attribute(&tree.node(0), "color: red; /* c */ padding: 2px !important", Some(r.root_style()));

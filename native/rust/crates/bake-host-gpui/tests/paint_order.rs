@@ -13,10 +13,10 @@ fn nested_relative_in_static_wrapper_paints_after_earlier_absolute_in_scene_fram
          .inner { position: relative; width: 80px; height: 40px; background-color: #0000ff }",
     );
     let (abs, wrap, inner) = unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         let root = doc.root;
         let mut add = |parent, class| {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -48,10 +48,10 @@ fn lifted_relative_inside_scaled_stacking_context_composes_parent_transform() {
          .inner { position: relative; width: 30px; height: 15px; background-color: #0000ff }",
     );
     let (abs, inner) = unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         let root = doc.root;
         let mut add = |parent, class| {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -83,7 +83,7 @@ fn positioned_child_inside_list_slot_paints_inside_slot_at_bound_offset() {
          .inner { position: relative; width: 100px; height: 30px; background-color: #0000ff }",
     );
     let (list, abs, inner) = unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         let root = doc.root;
         let list = doc.create_node(Tag::List);
         doc.set_class_list(list, "list");
@@ -91,7 +91,7 @@ fn positioned_child_inside_list_slot_paints_inside_slot_at_bound_offset() {
         doc.set_style(list, StyleKey::ListItemHeight, 60.0, UNIT_POINT);
         doc.insert_node(root, list, std::ptr::null_mut());
         let mut add = |parent, class| {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -130,13 +130,13 @@ fn nested_relative_inside_scroll_view_scrolls_and_clips_with_scrollport() {
          .inner { position: relative; width: 80px; height: 40px; background-color: #0000ff }",
     );
     let (sv, inner) = unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         let root = doc.root;
         let sv = doc.create_node(Tag::ScrollView);
         doc.set_class_list(sv, "sv");
         doc.insert_node(root, sv, std::ptr::null_mut());
         let mut add = |parent, class| {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -147,7 +147,7 @@ fn nested_relative_inside_scroll_view_scrolls_and_clips_with_scrollport() {
         (sv, inner)
     };
     host.commit_current();
-    unsafe { host.doc.set_scroll_offset(sv, 0.0, 50.0) };
+    unsafe { host.document_mut().set_scroll_offset(sv, 0.0, 50.0) };
 
     let scene = host.build_scene(390.0, 844.0, 1.0);
     let rec = scene
@@ -172,10 +172,10 @@ fn z_index_auto_fixed_and_absolute_paint_and_hit_above_following_text_runs() {
          .abs-under { width: 220px; height: 48px; font-size: 16px }",
     );
     let (fixed_overlay, fixed_under, fixed_text, abs_overlay, abs_under, abs_text) = unsafe {
-        let doc = &mut host.doc;
+        let doc = host.document_mut();
         let root = doc.root;
         let mut add_div = |parent, class| {
-            let n = doc.create_node(Tag::Div);
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -216,6 +216,6 @@ fn z_index_auto_fixed_and_absolute_paint_and_hit_above_following_text_runs() {
     );
 
     // Hit-testing inside both overlap boxes must hit the positioned overlays, never the following text.
-    assert_eq!(unsafe { host.doc.hit_test(30.0, 12.0) }, fixed_overlay);
-    assert_eq!(unsafe { host.doc.hit_test(30.0, 60.0) }, abs_overlay);
+    assert_eq!(unsafe { host.document().hit_test(30.0, 12.0) }, fixed_overlay);
+    assert_eq!(unsafe { host.document().hit_test(30.0, 60.0) }, abs_overlay);
 }

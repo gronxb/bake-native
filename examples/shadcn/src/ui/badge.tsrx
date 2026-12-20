@@ -1,10 +1,11 @@
+import { Text } from '@bake-native/octane';
 import { cva } from 'class-variance-authority';
 import { cn } from '@octanejs/shadcn/cn';
 
 // @octanejs/shadcn Badge (radix base), cva strings verbatim except `w-fit` (fit-content is not a
 // native width; a badge in a flex row or grid cell is already as wide as its content). No asChild.
 export const badgeVariants = cva(
-  'group/badge inline-flex h-5 shrink-0 items-center justify-center gap-1 overflow-hidden rounded-4xl border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3!',
+  'group/badge flex flex-row h-5 shrink-0 items-center justify-center gap-1 overflow-hidden rounded-4xl border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3!',
   {
     variants: {
       variant: {
@@ -19,7 +20,7 @@ export const badgeVariants = cva(
 );
 
 export function Badge(props) @{
-  <span data-slot="badge" class={cn(badgeVariants({ variant: props.variant }), props.class)}>
+  <Text class={cn(badgeVariants({ variant: props.variant }), props.class)}>
     {props.children}
-  </span>
+  </Text>
 }

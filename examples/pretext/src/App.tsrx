@@ -1,6 +1,6 @@
 import { BOOT } from './boot.js';
 import { useState } from 'octane';
-import { installMeasureOnlyCanvas } from '@bake-native/octane';
+import { Pressable, Text, View, installMeasureOnlyCanvas } from '@bake-native/octane';
 import { Editorial } from './Editorial.tsrx';
 import { Bubbles } from './Bubbles.tsrx';
 import { Chat } from './Chat.tsrx';
@@ -18,19 +18,19 @@ const TABS = [
 
 export function App() @{
   const [tab, setTab] = useState('editorial');
-  <main class="app">
-    <header class="bar">
-      <div class="brand">
-        <p class="eyebrow">Pretext on BakeNative</p>
-        <p class="title">Text layout without a DOM</p>
-      </div>
-      <nav class="tabs">
+  <View accessibilityRole="main" class="app">
+    <View accessibilityRole="banner" class="bar">
+      <View class="brand">
+        <Text class="eyebrow">Pretext on BakeNative</Text>
+        <Text class="title">Text layout without a DOM</Text>
+      </View>
+      <View accessibilityRole="navigation" class="tabs">
         @for (const t of TABS; key t.id) {
-          <div class={tab === t.id ? t.on : t.off} role="button" aria-label={t.label} onClick={() => setTab(t.id)}>{t.label}</div>
+          <Pressable class={tab === t.id ? t.on : t.off} accessibilityRole="button" accessibilityLabel={t.label} onPress={() => setTab(t.id)}>{t.label}</Pressable>
         }
-      </nav>
-    </header>
-    <section class="content">
+      </View>
+    </View>
+    <View class="content">
       @if (tab === 'editorial') {
         <Editorial />
       } @else if (tab === 'bubbles') {
@@ -38,6 +38,6 @@ export function App() @{
       } @else {
         <Chat />
       }
-    </section>
-  </main>
+    </View>
+  </View>
 }

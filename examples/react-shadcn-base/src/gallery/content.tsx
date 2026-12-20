@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import {
@@ -25,7 +26,7 @@ function Loading({ skeleton = false }: { skeleton?: boolean }) {
   const [loading, set] = useState(true);
   return (
     <>
-      {loading ? skeleton ? <Skeleton className="h-14 w-full" /> : <Spinner /> : <p>Preview ready</p>}
+      {loading ? skeleton ? <Skeleton className="h-14 w-full" /> : <Spinner /> : <Text>Preview ready</Text>}
       <Button variant="outline" onClick={() => set(!loading)}>
         {loading ? 'Finish loading' : 'Load again'}
       </Button>
@@ -37,9 +38,9 @@ function Ratio() {
   return (
     <>
       <AspectRatio ratio={wide ? 2 : 1}>
-        <div className="flex h-full items-center justify-center rounded-xl bg-[#bfe9f2]">
+        <View className="flex flex-row h-full items-center justify-center rounded-xl bg-[#bfe9f2]">
           {wide ? 'Landscape' : 'Square'}
-        </div>
+        </View>
       </AspectRatio>
       <Button onClick={() => set(!wide)}>Resize image</Button>
     </>
@@ -69,20 +70,20 @@ export const content = {
     </Alert>
   ),
   avatar: (
-    <div className="flex gap-2">
+    <View className="flex flex-row gap-2">
       {['MI', 'TE', 'JA'].map((v, i) => (
         <Avatar key={v}>
           <AvatarFallback className={['bg-[#bdacff]', 'bg-[#ffe193]', 'bg-[#b3efb5]'][i]}>{v}</AvatarFallback>
         </Avatar>
       ))}
-    </div>
+    </View>
   ),
   badge: (
-    <div className="flex gap-2">
+    <View className="flex flex-row gap-2">
       <Badge>Approved</Badge>
       <Badge variant="secondary">In review</Badge>
       <Badge variant="outline">Draft</Badge>
-    </div>
+    </View>
   ),
   card: (
     <Card className="bg-[#ece5ff] p-5">
@@ -108,16 +109,16 @@ export const content = {
   ),
   separator: (
     <>
-      <p>Design</p>
+      <Text>Design</Text>
       <Separator />
-      <p>Engineering</p>
+      <Text>Engineering</Text>
     </>
   ),
   kbd: (
-    <div className="flex items-center gap-2">
+    <View className="flex flex-row items-center gap-2">
       <Kbd>Ctrl</Kbd>
       <Kbd>K</Kbd>Quick search
-    </div>
+    </View>
   ),
   skeleton: <Loading skeleton />,
   spinner: <Loading />,

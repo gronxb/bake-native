@@ -48,7 +48,7 @@ export function App() @{
   const pick = Math.random();
   const price = new Intl.NumberFormat('en').format(12);
   const name = host.props.name ?? 'there';
-  <p>{name + year + pick + price}</p>
+  <bake-text>{name + year + pick + price}</bake-text>
 }
 `,
   });
@@ -64,7 +64,7 @@ export function App() @{
 });
 
 test('a root prop without a default fails the bake; with one, and reads moved to an effect, it bakes', () => {
-  const missing = bake({ 'src/App.tsrx': `export function App({ name }) @{\n  <p>{'Hi ' + name}</p>\n}\n` });
+  const missing = bake({ 'src/App.tsrx': `export function App({ name }) @{\n  <bake-text>{'Hi ' + name}</bake-text>\n}\n` });
   assert.equal(missing.ok, false);
   assert.deepEqual(missing.reads, [
     [
@@ -78,7 +78,7 @@ test('a root prop without a default fails the bake; with one, and reads moved to
 export function App({ name = 'Guest' }) @{
   const [now, setNow] = useState(0);
   useEffect(() => setNow(Date.now()), []);
-  <p>{name + now}</p>
+  <bake-text>{name + now}</bake-text>
 }
 `,
   });
@@ -89,7 +89,7 @@ export function App({ name = 'Guest' }) @{
 test('a React first render is held to the same reads', () => {
   const r = bake({
     'src/App.tsx': `export function App() {
-  return <p>{String(Date.now())}</p>;
+  return <bake-text>{String(Date.now())}</bake-text>;
 }
 `,
   });
@@ -106,7 +106,7 @@ class AppBoundary extends Component<{ children: ReactNode }, { err: Error | null
     return { err };
   }
   render() {
-    return this.state.err ? <p>{'Fallback: ' + this.state.err.message}</p> : this.props.children;
+    return this.state.err ? <bake-text>{'Fallback: ' + this.state.err.message}</bake-text> : this.props.children;
   }
 }
 function Broken() {
@@ -129,7 +129,7 @@ export function App() {
 test('Strong also fails a read in module initialization', () => {
   const r = bake({
     'bake.config.ts': "export default { compiler: { strong: true }, targets: ['mac'] };",
-    'src/App.tsrx': `const first = Date.now();\nexport function App() @{\n  <p>{first}</p>\n}\n`,
+    'src/App.tsrx': `const first = Date.now();\nexport function App() @{\n  <bake-text>{first}</bake-text>\n}\n`,
   });
   assert.equal(r.ok, false);
   assert.deepEqual(r.reads, [['src/App.tsrx', 1, 'the first render reads Date.now()']]);
@@ -139,8 +139,8 @@ test('each screen is baked from its own entry and held to the same reads', () =>
   const r = bake({
     'bake.config.ts':
       "export default { targets: ['mac'], screens: { home: { entry: './src/screens/Home.tsx', default: true }, about: { entry: './src/screens/About.tsx' } } };",
-    'src/screens/Home.tsx': 'export default function Home() {\n  return <p>Home</p>;\n}\n',
-    'src/screens/About.tsx': 'export default function About() {\n  return <p>{String(Date.now())}</p>;\n}\n',
+    'src/screens/Home.tsx': 'export default function Home() {\n  return <bake-text>Home</bake-text>;\n}\n',
+    'src/screens/About.tsx': 'export default function About() {\n  return <bake-text>{String(Date.now())}</bake-text>;\n}\n',
   });
   assert.equal(r.ok, false, JSON.stringify(r.diagnostics));
   assert.deepEqual(r.reads, [['src/screens/About.tsx', 2, 'the first render reads Date.now()']]);
@@ -154,7 +154,7 @@ test.skipIf(!process.env.BAKE_HEADLESS && !existsSync(headless))(
       'bake.config.ts': "export default { targets: ['mac'], resumable: true };",
       'src/App.tsx': `export function App() {
   const baking = (globalThis as any).__bakeBaking;
-  return <div>{!baking && <span>First</span>}<button>Second</button><span>{baking ? 'Old' : null}</span></div>;
+  return <bake-container>{!baking && <bake-text>First</bake-text>}<bake-container>Second</bake-container><bake-text>{baking ? 'Old' : null}</bake-text></bake-container>;
 }
 `,
     });

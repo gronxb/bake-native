@@ -1,8 +1,8 @@
 //! Host view lifting, detaching, and tree-order attachment for CSS stacking contexts.
 use super::*;
 
-impl Doc {
-    pub(super) unsafe fn detach_lifted_descendants(&self, node: *mut Node, stats: &mut CommitStats) {
+impl<H: NativeHostConfig> Doc<H> {
+    pub(super) unsafe fn detach_lifted_descendants(&mut self, node: *mut Node, stats: &mut CommitStats) {
         if (*node).applied.has_lift_candidate {
             for &child in &(*node).children {
                 if (*child).applied.lifted.is_some() {
@@ -13,7 +13,7 @@ impl Doc {
         }
     }
 
-    pub(super) unsafe fn detach_lifted_descendants_quiet(&self, node: *mut Node) {
+    pub(super) unsafe fn detach_lifted_descendants_quiet(&mut self, node: *mut Node) {
         if (*node).applied.has_lift_candidate {
             for &child in &(*node).children {
                 if (*child).applied.lifted.is_some() {
@@ -24,7 +24,7 @@ impl Doc {
         }
     }
 
-    pub(super) unsafe fn detach_views_lifted_to(&self, host: *mut Node, cur: *mut Node, stats: &mut CommitStats) {
+    pub(super) unsafe fn detach_views_lifted_to(&mut self, host: *mut Node, cur: *mut Node, stats: &mut CommitStats) {
         if !(*cur).applied.has_lift_candidate {
             return;
         }
@@ -37,7 +37,7 @@ impl Doc {
     }
 
     pub(super) unsafe fn sync_lifted_frame(
-        &self,
+        &mut self,
         node: *mut Node,
         my_snapped_origin: (f32, f32),
         emit_frame: Frame,
@@ -57,10 +57,9 @@ impl Doc {
         (*node).applied.lifted = lifted;
         if (*node).applied.snapped_frame != Some(emit_frame) || previous != lifted {
             if !(*node).view.is_null() {
-                if let Some(f) = self.host.set_frame {
-                    f(
-                        self.host.ctx,
-                        (*node).view,
+                if self.host.supports(|h| h.set_frame.is_some()) {
+                    self.host.set_frame(
+                        H::view_from_raw((*node).view),
                         lifted.map_or(emit_frame.x, |(_, origin)| origin.0),
                         lifted.map_or(emit_frame.y, |(_, origin)| origin.1),
                         emit_frame.w,
@@ -79,7 +78,7 @@ impl Doc {
     /// Attach unattached visible children to `node.view` in exact pre-order tree order
     /// (counting only visible host views so `display: none` siblings never shift indices).
     pub(super) unsafe fn attach_host_children(
-        &self,
+        &mut self,
         node: *mut Node,
         has_candidate: bool,
         stats: &mut CommitStats,
@@ -89,20 +88,20 @@ impl Doc {
         }
         let ordered = has_candidate.then(|| crate::paint_order::host_children(node, &self.overlays));
         let children = ordered.as_deref().unwrap_or(&(*node).children);
-        let mut attach_idx = 0i32;
+        let mut attach_idx = 0u32;
         for &c in children {
             if (*c).applied.lifted.is_some_and(|(p, _)| p != node) {
                 continue;
             }
             if ((*c).computed.display == DISPLAY_NONE
-                && !matches!((*c).kind, Tag::NativeHeader | Tag::NativeTabBar))
+                && !(*c).is_chrome())
                 || (*c).view.is_null()
             {
                 continue;
             }
             if !(*c).view_attached {
-                if let Some(insert_fn) = self.host.insert_child {
-                    insert_fn(self.host.ctx, (*node).view, (*c).view, attach_idx);
+                if self.host.supports(|h| h.insert_child.is_some()) {
+                    self.host.insert_child(H::view_from_raw((*node).view), H::view_from_raw((*c).view), attach_idx);
                     stats.host_calls += 1;
                 }
                 (*c).view_attached = true;

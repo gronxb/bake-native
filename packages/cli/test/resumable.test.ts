@@ -6,21 +6,21 @@ import { test } from 'vitest';
 import { LAZY_CHUNK_RUNTIME, splitNativeChunks } from '../src/native-chunks.ts';
 import { buildResumableQrlBootShell, extractOctaneResumablePlan, extractRouteChunkMap } from '@bake-native/compiler';
 
-const label = { kind: TAG_ID.p, text: '0', children: [] };
-const button = { kind: TAG_ID.button, text: 'Add', handlers: HANDLER_PRESS, children: [] };
+const label = { kind: TAG_ID.Text, text: '0', children: [] };
+const button = { kind: TAG_ID.View, text: 'Add', handlers: HANDLER_PRESS, children: [] };
 
 function extract(slot: string, rows: object[], hook = 'useState') {
   const code = `
-    const plan = universalPlan('native', { kind:'host', type:'div', children:[
+    const plan = universalPlan('native', { kind:'host', type:'bake-container', children:[
       {kind:'slot', slot:0},
-      {kind:'host', type:'p', children:[{kind:'slot', slot:1}]},
-      {kind:'host', type:'button', bindings:[['onClick',2]], children:[{kind:'text', value:'Add'}]}
+      {kind:'host', type:'bake-text', children:[{kind:'slot', slot:1}]},
+      {kind:'host', type:'bake-container', bindings:[['onClick',2]], children:[{kind:'text', value:'Add'}]}
     ]});
     const App = defineUniversalComponent('native', () => {
       const [count, setCount] = ${hook}(0);
       return universalValue(plan, [${slot}, count, () => setCount(count + 1)]);
     });`;
-  const root = { children: [{ kind: TAG_ID.div, children: [...rows, label, button] }] };
+  const root = { children: [{ kind: TAG_ID.View, children: [...rows, label, button] }] };
   return extractOctaneResumablePlan(code, parseAst, root);
 }
 
@@ -33,7 +33,7 @@ test('an empty baked range still depends on captures, including default argument
 });
 
 test('a baked range with its own press handler requires the full renderer', () => {
-  assert.equal(extract('items', [{ kind: TAG_ID.div, children: [button] }]), null);
+  assert.equal(extract('items', [{ kind: TAG_ID.View, children: [button] }]), null);
 });
 
 test('a similarly named helper does not establish a state slot', () => {

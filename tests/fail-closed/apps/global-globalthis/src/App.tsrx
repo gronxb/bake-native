@@ -1,6 +1,6 @@
 // expect: global-navigator
-
+import { Text } from '@bake-native/octane';
 export function App() @{
   const ua = globalThis.navigator.userAgent;
-  <p>{ua}</p>
+  <Text>{ua}</Text>
 }

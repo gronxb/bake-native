@@ -108,7 +108,6 @@ export function createDomElement(handle, ctx) {
     get type() {
       const t = meta.attrs.get('type');
       if (t !== undefined && t !== null) return String(t);
-      if (meta.tagName === 'textarea') return 'textarea';
       return '';
     },
     get value() {

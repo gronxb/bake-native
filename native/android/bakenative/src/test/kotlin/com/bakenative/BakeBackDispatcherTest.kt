@@ -45,6 +45,28 @@ class BakeBackDispatcherTest {
         }
     }
 
+    @Test
+    fun moduleInterceptionDeliversWindowCloseBeforeHostNavigation() {
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+        val root = newTestRoot(activity)
+        activity.setContentView(root)
+        val events = mutableListOf<String>()
+        activity.onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { events.add("navigate") }
+        })
+        root.closeRequestDispatcherForTest = {
+            events.add("close")
+            root.host.invokeModuleJsiImpl(2, "BakeCloseRequest", "setHasTargets", listOf(false))
+            1
+        }
+        root.host.invokeModuleJsiImpl(1, "BakeCloseRequest", "setHasTargets", listOf(true))
+        assertTrue(root.backDispatcher.isInvokedRegistered && root.backDispatcher.isPressedRegistered)
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(listOf("close"), events)
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(listOf("close", "navigate"), events)
+    }
+
     private fun newTestRoot(activity: Activity): BakeNativeRootView {
         BakeNativeRootView.skipNativeInitForTest = true
         return try {

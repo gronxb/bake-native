@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import {
@@ -109,7 +110,7 @@ function Menu({ kind }: { kind: 'dropdown' | 'context' | 'bar' }) {
           </ContextMenuContent>
         </ContextMenu>
       )}
-      <p>Copies: {copies}</p>
+      <Text>Copies: {copies}</Text>
     </>
   );
 }
@@ -167,9 +168,9 @@ export const overlays = {
     </HoverCard>
   ),
   tooltip: (
-    <div className="flex justify-center">
+    <View className="flex flex-row justify-center">
       <ReadToggle />
-    </div>
+    </View>
   ),
   toast: (
     <Button onClick={() => toast.add({ title: 'Export ready', description: 'Palette saved', type: 'success' })}>

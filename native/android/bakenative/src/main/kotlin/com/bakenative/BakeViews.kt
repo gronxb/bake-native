@@ -15,7 +15,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Direct-frame view contract driven by `bake-core` via cached JNI callbacks (zero Android measure/layout passes).
+ * Direct-frame view contract driven by `bake-core` via the Android batch (zero Android measure/layout passes).
  */
 interface BakeFramedView {
     fun applyFrame(l: Int, t: Int, r: Int, b: Int)
@@ -107,13 +107,14 @@ internal fun restoreOverflowBounds(host: View, info: AccessibilityNodeInfo) {
         ancestor = ancestor.parent as? View
     }
     info.getBoundsInScreen(bounds)
-    if (bounds.isEmpty && host.isShown && host.alpha > 0f) {
+    val canOverflow = host is BakeView && host !is BakeScroll && !host.box.overflowClip
+    if ((bounds.isEmpty || (canOverflow && !info.isVisibleToUser)) && host.isShown && host.alpha > 0f) {
         bounds.setEmpty()
-        // Accessibility services prune zero-sized containers before visiting
-        // their children. Include the overflow of an unclipped anchor.
-        if (host is BakeView && host !is BakeScroll && !host.box.overflowClip &&
-            (host.width == 0 || host.height == 0)
-        ) {
+        // A virtual list can scroll its anchor completely out of view while
+        // absolutely positioned rows still paint inside the scroll viewport.
+        val overflowOnly = !host.getGlobalVisibleRect(bounds) || bounds.isEmpty
+        if (overflowOnly) bounds.setEmpty()
+        if (overflowOnly && canOverflow) {
             val childBounds = Rect()
             for (i in 0 until host.childCount) {
                 val child = host.getChildAt(i)
@@ -121,8 +122,6 @@ internal fun restoreOverflowBounds(host: View, info: AccessibilityNodeInfo) {
                     bounds.union(childBounds)
                 }
             }
-        } else if (!host.getGlobalVisibleRect(bounds)) {
-            bounds.setEmpty()
         }
         var parent = host.parent
         while (!bounds.isEmpty && parent is BakeView) {
@@ -136,7 +135,7 @@ internal fun restoreOverflowBounds(host: View, info: AccessibilityNodeInfo) {
             parent = parent.parent
         }
         if (!bounds.isEmpty) {
-            if (host.width == 0 || host.height == 0) info.isVisibleToUser = true
+            if (overflowOnly) info.isVisibleToUser = true
             if (Build.VERSION.SDK_INT >= 34) info.setBoundsInWindow(bounds)
             val origin = IntArray(2)
             host.rootView.getLocationOnScreen(origin)
@@ -161,7 +160,6 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     private var bgImgDrawer: BakeBackgroundImageDrawer? = null
-    internal var maskDrawer: BakeMaskDrawer? = null
     internal var effectsOverlay: BakeEffectsOverlay? = null
     internal var backdropBlur: BakeBackdropBlurState? = null
 
@@ -185,6 +183,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         }
     }
 
+
     private fun resyncGroupAlpha() {
         val current = alpha
         if (current > 0f && current < 1f) {
@@ -201,34 +200,26 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         widthPx: Int,
         heightPx: Int,
         rgba: ByteBuffer,
-        suppressChildren: Boolean,
     ) {
         val wasActive = effectsOverlay?.isActive == true
         val ov = effectsOverlay ?: BakeEffectsOverlay().also { effectsOverlay = it }
         ov.update(
             outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
-            widthPx, heightPx, rgba, suppressChildren,
+            widthPx, heightPx, rgba,
         )
         if (elevation != 0f) elevation = 0f
-        if (wasActive != ov.isActive) {
-            resyncGroupAlpha()
-        }
-        updateWillNotDraw()
-        invalidate()
-        (parent as? View)?.invalidate()
+        effectsChanged(wasActive != ov.isActive)
     }
 
     internal fun clearEffectsBitmap() {
-        val ov = effectsOverlay ?: return
-        val wasActive = ov.isActive
-        if (ov.clear()) {
-            if (wasActive) {
-                resyncGroupAlpha()
-            }
-            updateWillNotDraw()
-            invalidate()
-            (parent as? View)?.invalidate()
-        }
+        if (effectsOverlay?.clear() == true) effectsChanged(true)
+    }
+
+    private fun effectsChanged(activeChanged: Boolean) {
+        if (activeChanged) resyncGroupAlpha()
+        updateWillNotDraw()
+        invalidate()
+        (parent as? View)?.invalidate()
     }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -274,46 +265,6 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         return true
     }
 
-    internal fun applyMask(
-        url: String,
-        sizeMode: Int,
-        repeatMode: Int,
-        widthAuto: Boolean,
-        heightAuto: Boolean,
-        widthPct: Float,
-        widthPx: Float,
-        heightPct: Float,
-        heightPx: Float,
-        posXPct: Float,
-        posXPx: Float,
-        posYPct: Float,
-        posYPx: Float,
-        maskMode: Int,
-        gradWidth: Int,
-        gradHeight: Int,
-        gradRgba: ByteBuffer?,
-        bundleAssetPrefix: String?,
-        bundleDir: File?,
-    ) {
-        val drawer = maskDrawer ?: BakeMaskDrawer().also { maskDrawer = it }
-        drawer.apply(
-            this, url, sizeMode, repeatMode, widthAuto, heightAuto,
-            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
-            maskMode, gradWidth, gradHeight, gradRgba, bundleAssetPrefix, bundleDir,
-        ) {
-            updateWillNotDraw()
-            invalidate()
-        }
-    }
-
-    internal fun clearMask() {
-        val drawer = maskDrawer ?: return
-        drawer.clear()
-        maskDrawer = null
-        updateWillNotDraw()
-        invalidate()
-    }
-
     internal fun applyBackgroundImage(
         url: String,
         sizeMode: Int,
@@ -351,12 +302,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (!isLaidOut && frameR > frameL && frameB > frameT) {
-            val pageContainer = parent as? BakePageContainer
-            if (pageContainer != null) {
-                pageContainer.layoutPageView(this, frameL, frameT, frameR, frameB)
-            } else {
-                layout(frameL, frameT, frameR, frameB)
-            }
+            reapplyLastFrame()
         }
     }
 
@@ -371,11 +317,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         frameT = t
         frameR = r
         frameB = b
-        if (pageContainer != null) {
-            pageContainer.layoutPageView(this, l, t, r, b)
-        } else {
-            layout(l, t, r, b)
-        }
+        reapplyLastFrame()
         if (resized) {
             BakeStickyHelper.reapplyPivot(this)
             if (box.gradStopCount >= 2) {
@@ -383,12 +325,8 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
                 invalidate()
             }
         }
-        if (moved) {
-            (parent as? View)?.invalidate()
-        }
-        if (groupAlpha != 255 && (moved || resized)) {
-            invalidate()
-        }
+        if (moved) (parent as? View)?.invalidate()
+        if (groupAlpha != 255 && (moved || resized)) invalidate()
     }
 
     override fun applyVisual(
@@ -518,30 +456,12 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     override fun draw(canvas: Canvas) {
         if (BackdropCaptureSuppression.isHidden(this) || groupAlpha == 0 || alpha <= 0f) return
-        val md = maskDrawer?.takeIf { it.isActive }
-        if (md != null) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-            val maskSave = canvas.saveLayer(0f, 0f, w, h, null)
-            try {
-                drawUnmasked(canvas)
-                md.drawMask(canvas, w, h, resources.displayMetrics.density)
-            } finally {
-                canvas.restoreToCount(maskSave)
-            }
-            return
-        }
-        drawUnmasked(canvas)
-    }
-
-    private fun drawUnmasked(canvas: Canvas) {
         if (groupAlpha == 255) {
             super.draw(canvas)
             return
         }
         val ov = effectsOverlay?.takeIf { it.isActive }
-        val save = if (ov != null && (box.overflowClip || childCount == 0 || ov.suppressChildren)) {
+        val save = if (ov != null && (box.overflowClip || childCount == 0)) {
             val sx = scrollX.toFloat()
             val sy = scrollY.toFloat()
             canvas.saveLayerAlpha(
@@ -577,33 +497,16 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         super.setTransitionGroup(isTransitionGroup)
     }
 
-    /**
-     * Android's [ViewGroup.isTransitionGroup] only treats a container as a visual unit when
-     * [getBackground] is non-null (or an explicit override is set). Because [BakeView] paints CSS
-     * backgrounds, gradients, borders, shadows, and effects directly in [onDraw], report `true`
-     * whenever this view draws visual content so [android.transition.Fade] and AndroidX transitions
-     * fade container backgrounds instead of skipping them and snapping them opaque on frame 0.
-     */
-    override fun isTransitionGroup(): Boolean {
-        transitionGroupOverride?.let { return it }
-        return super.isTransitionGroup() ||
-            box.hasDrawableContent ||
-            bgImgDrawer?.hasBitmap == true ||
-            maskDrawer?.isActive == true ||
-            effectsOverlay?.isActive == true ||
-            backdropBlur != null
-    }
+    // Android cannot see backgrounds painted in onDraw when grouping views for transitions.
+    override fun isTransitionGroup(): Boolean =
+        transitionGroupOverride ?: (super.isTransitionGroup() || hasVisualContent())
+
+    private fun hasVisualContent() =
+        backdropBlur != null || box.hasDrawableContent || bgImgDrawer?.hasBitmap == true || effectsOverlay?.isActive == true
 
     private fun updateWillNotDraw() {
-        val needsDraw = groupAlpha != 255 ||
-            box.hasDrawableContent ||
-            bgImgDrawer?.hasBitmap == true ||
-            maskDrawer?.isActive == true ||
-            effectsOverlay?.isActive == true ||
-            backdropBlur != null
-        if (willNotDraw() == needsDraw) {
-            setWillNotDraw(!needsDraw)
-        }
+        val needsDraw = groupAlpha != 255 || hasVisualContent()
+        if (willNotDraw() == needsDraw) setWillNotDraw(!needsDraw)
     }
 
     internal fun frameWidthPx(): Int = max(0, frameR - frameL)
@@ -620,7 +523,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(max(0, frameR - frameL), max(0, frameB - frameT))
+        setMeasuredDimension(frameWidthPx(), frameHeightPx())
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -628,21 +531,21 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (effectsOverlay?.suppressChildren == true) return
-        if (box.overflowClip && width > 0 && height > 0) {
-            val save = canvas.save()
-            val sx = scrollX.toFloat()
-            val sy = scrollY.toFloat()
-            box.clipChildren(canvas, sx, sy, width.toFloat(), height.toFloat())
+        if (BackdropCaptureSuppression.isHidden(this)) return
+        val clip = box.overflowClip && width > 0 && height > 0
+        val save = if (clip) canvas.save() else 0
+        if (clip) box.clipChildren(canvas, scrollX.toFloat(), scrollY.toFloat(), width.toFloat(), height.toFloat())
+        val children = BackdropCaptureSuppression.childrenForCapture(this)
+        if (children == null) {
             super.dispatchDraw(canvas)
-            canvas.restoreToCount(save)
         } else {
-            super.dispatchDraw(canvas)
+            val time = drawingTime
+            for (child in children) super.drawChild(canvas, child, time)
         }
+        if (clip) canvas.restoreToCount(save)
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (BackdropCaptureSuppression.isHidden(this)) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return

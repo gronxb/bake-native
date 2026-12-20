@@ -6,7 +6,7 @@
     "url": "/studio/samples/norrow/frame.baked",
     "assetsBaseUrl": "/studio/samples/norrow/assets/",
     "defaultPreset": "iphone-16",
-    "bytes": 51420
+    "bytes": 41740
   },
   {
     "id": "product-detail",
@@ -30,7 +30,7 @@
         }
       }
     ],
-    "bytes": 3060
+    "bytes": 3040
   },
   {
     "id": "ios-swiftui",

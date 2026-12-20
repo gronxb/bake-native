@@ -16,7 +16,7 @@ export function createAdoptionSession(bn, rootHandle, children) {
     const cur = cursors.get(parentHandle);
     const candidate = cur?.list[cur.idx];
     if (candidate?.kind !== kind) return;
-    if (customTypeId && candidate.customType !== customTypeId) return;
+    if (candidate.customType !== customTypeId) return;
     cur.idx++;
     cursors.set(candidate.h, { list: candidate.children, idx: 0 });
     adoptedCount++;

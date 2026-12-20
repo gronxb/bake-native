@@ -1,0 +1,331 @@
+use super::*;
+use std::sync::Mutex;
+
+#[test]
+fn resolve_bake_text_families_deduplicates_default_and_falls_back_to_system_ui() {
+    assert_eq!(
+        resolve_bake_text_families(&[], None).as_slice(),
+        &["system-ui"]
+    );
+    assert_eq!(
+        resolve_bake_text_families(&["inter".into()], Some("Inter")).as_slice(),
+        &["inter"]
+    );
+    assert_eq!(
+        resolve_bake_text_families(&["".into(), "Mono".into()], Some("Sans")).as_slice(),
+        &["Mono", "Sans"]
+    );
+}
+
+#[test]
+fn bake_text_helpers_measure_wrap_and_rasterize_straight_bgra_with_synthesis_flags() {
+    struct RecordingBackend {
+        seen_synth: Mutex<Vec<(bool, bool)>>,
+        seen_fvn: Mutex<Vec<u8>>,
+        seen_runs: Mutex<Vec<Vec<(usize, usize, bool)>>>,
+        seen_origins: Mutex<Vec<(f64, f64)>>,
+        seen_mask_colors: Mutex<Vec<[f64; 4]>>,
+    }
+
+    impl bake_text::TextBackend for RecordingBackend {
+        fn font_metrics(&self, style: &bake_text::TextStyle) -> bake_text::FontMetrics {
+            bake_text::FontMetrics {
+                ascent: style.font_size * 0.8,
+                descent: style.font_size * 0.2,
+                leading: 0.0,
+                normal_line_height: style.font_size,
+                space_advance: 6.0,
+            }
+        }
+
+        fn shape(&self, text: &[u16], runs: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+            if let Some(r) = runs.first() {
+                self.seen_synth
+                    .lock()
+                    .unwrap()
+                    .push((r.style.font_synthesis_weight, r.style.font_synthesis_style));
+                self.seen_fvn
+                    .lock()
+                    .unwrap()
+                    .push(r.style.font_variant_numeric);
+            }
+            self.seen_runs.lock().unwrap().push(
+                runs.iter()
+                    .map(|r| (r.range.start, r.range.end, r.style.ellipsis))
+                    .collect(),
+            );
+            bake_text::Shaped {
+                advances: vec![10.0; text.len()],
+                paragraph: bake_text::Paragraph::none(),
+            }
+        }
+
+        fn line_breaks(&self, _text: &[u16]) -> Vec<usize> {
+            Vec::new()
+        }
+
+        fn draw(
+            &self,
+            _paragraph: &bake_text::Paragraph,
+            _lines: &[bake_text::LineBox],
+            _origin: (f64, f64),
+            _target: bake_text::PaintTarget,
+        ) {
+        }
+
+        fn glyph_mask(
+            &self,
+            _paragraph: &bake_text::Paragraph,
+            origin: (f64, f64),
+            _scale: f64,
+            color: [f64; 4],
+        ) -> Option<Vec<bake_text::GlyphMask>> {
+            self.seen_origins.lock().unwrap().push(origin);
+            self.seen_mask_colors.lock().unwrap().push(color);
+            Some(vec![bake_text::GlyphMask {
+                left: 2,
+                top: -12,
+                width: 6,
+                height: 8,
+                coverage: vec![200u8; 48],
+            }])
+        }
+    }
+
+    let backend = RecordingBackend {
+        seen_synth: Mutex::new(Vec::new()),
+        seen_fvn: Mutex::new(Vec::new()),
+        seen_runs: Mutex::new(Vec::new()),
+        seen_origins: Mutex::new(Vec::new()),
+        seen_mask_colors: Mutex::new(Vec::new()),
+    };
+
+    let fams = resolve_bake_text_families(&["Bake Face".into()], Some("Bake Parity Sans"));
+    assert_eq!(fams.as_slice(), &["Bake Face", "Bake Parity Sans"]);
+
+    let (asc, desc, lh) = line_metrics_with_backend(
+        &backend,
+        &["Bake Face".into()],
+        Some("Bake Parity Sans"),
+        20.0,
+        600,
+        false,
+        1.0,
+    );
+    assert_eq!((asc, desc, lh), (16.0, 4.0, 20.0));
+
+    let tnum_zero = bake_css::FontVariantNumeric::TABULAR_NUMS.bits()
+        | bake_css::FontVariantNumeric::SLASHED_ZERO.bits();
+    let (w_space, h_space) = measure_wrapped_with_backend(
+        &backend,
+        "2. ",
+        &["Bake Face".into()],
+        Some("Bake Parity Sans"),
+        20.0,
+        400,
+        false,
+        0,
+        240.0,
+        0,
+        tnum_zero,
+        1.0,
+    );
+    assert_eq!((w_space, h_space), (30.0, 20.0));
+    assert_eq!(*backend.seen_fvn.lock().unwrap().last().unwrap(), tnum_zero);
+
+    let (w, h) = measure_wrapped_with_backend(
+        &backend,
+        "abcdefghij",
+        &["Bake Face".into()],
+        Some("Bake Parity Sans"),
+        20.0,
+        400,
+        false,
+        0,
+        40.0,
+        1,
+        0,
+        1.0,
+    );
+    assert_eq!(w, 40.0);
+    assert_eq!(h, 60.0);
+
+    let rl = raster_line_with_backend(
+        &backend,
+        "Hi",
+        true,
+        &["Bake Face".into()],
+        Some("Bake Parity Sans"),
+        20.0,
+        600,
+        true,
+        false,
+        false,
+        0xFF11_2233,
+        0xFF00_0000,
+        2.0,
+        3,
+        0.0,
+        false,
+        tnum_zero,
+    )
+    .expect("expected rasterized line");
+    assert_eq!(*backend.seen_fvn.lock().unwrap().last().unwrap(), tnum_zero);
+    assert_eq!(rl.image.width(), 6);
+    assert_eq!(rl.image.height(), 8);
+    assert_eq!(rl.offset_x, 1.0);
+    assert_eq!(rl.offset_y, -6.0);
+    assert_eq!(rl.width, 3.0);
+    assert_eq!(rl.height, 4.0);
+    assert_eq!(rl.image.get_pixel(0, 0).0, [0x33, 0x22, 0x11, 200]);
+    assert_eq!(
+        *backend.seen_mask_colors.lock().unwrap().last().unwrap(),
+        [0.0, 0.0, 0.0, 1.0]
+    );
+    assert_eq!(
+        *backend.seen_runs.lock().unwrap().last().unwrap(),
+        vec![(0, 2, false), (2, 3, true)]
+    );
+    assert_eq!(
+        *backend.seen_synth.lock().unwrap().last().unwrap(),
+        (false, false)
+    );
+    assert_eq!(
+        *backend.seen_origins.lock().unwrap().last().unwrap(),
+        (0.75, 0.0)
+    );
+}
+
+#[test]
+fn line_metrics_preserves_normal_line_height_with_leading() {
+    struct LeadingBackend;
+    impl bake_text::TextBackend for LeadingBackend {
+        fn font_metrics(&self, _style: &bake_text::TextStyle) -> bake_text::FontMetrics {
+            bake_text::FontMetrics {
+                ascent: 21.0,
+                descent: 5.0,
+                leading: 1.0,
+                normal_line_height: 27.0,
+                space_advance: 6.0,
+            }
+        }
+        fn primary_has_char(&self, _: &bake_text::TextStyle, _: char) -> bool {
+            true
+        }
+        fn shape(&self, utf16: &[u16], _: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+            bake_text::Shaped {
+                advances: vec![10.0; utf16.len()],
+                paragraph: bake_text::Paragraph::none(),
+            }
+        }
+        fn line_breaks(&self, _: &[u16]) -> Vec<usize> {
+            Vec::new()
+        }
+        fn draw(&self, _: &bake_text::Paragraph, _: &[bake_text::LineBox], _: (f64, f64), _: bake_text::PaintTarget) {}
+    }
+    let (asc, desc, lh) =
+        line_metrics_with_backend(&LeadingBackend, &["Times New Roman".into()], None, 24.0, 700, false, 1.0);
+    assert_eq!((asc, desc, lh), (21.0, 5.0, 27.0));
+}
+
+#[test]
+fn directed_measure_and_raster_forward_rtl_and_trim_aligned_trailing_spaces() {
+    struct DirectedBackend {
+        seen_rtl: Mutex<Vec<bool>>,
+    }
+    impl bake_text::TextBackend for DirectedBackend {
+        fn font_metrics(&self, style: &bake_text::TextStyle) -> bake_text::FontMetrics {
+            bake_text::FontMetrics {
+                ascent: style.font_size * 0.8,
+                descent: style.font_size * 0.2,
+                leading: 0.0,
+                normal_line_height: style.font_size,
+                space_advance: 5.0,
+            }
+        }
+        fn shape(&self, utf16: &[u16], runs: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+            self.shape_directed(utf16, runs, false)
+        }
+        fn shape_directed(
+            &self,
+            utf16: &[u16],
+            _runs: &[bake_text::ShapeRun<'_>],
+            rtl: bool,
+        ) -> bake_text::Shaped {
+            self.seen_rtl.lock().unwrap().push(rtl);
+            let adv = if rtl { 11.0 } else { 9.0 };
+            bake_text::Shaped {
+                advances: vec![adv; utf16.len()],
+                paragraph: bake_text::Paragraph::none(),
+            }
+        }
+        fn line_breaks(&self, _: &[u16]) -> Vec<usize> {
+            Vec::new()
+        }
+        fn draw(&self, _: &bake_text::Paragraph, _: &[bake_text::LineBox], _: (f64, f64), _: bake_text::PaintTarget) {}
+        fn glyph_mask(
+            &self,
+            _: &bake_text::Paragraph,
+            _: (f64, f64),
+            _: f64,
+            _: [f64; 4],
+        ) -> Option<Vec<bake_text::GlyphMask>> {
+            Some(vec![bake_text::GlyphMask {
+                left: 0,
+                top: -10,
+                width: 4,
+                height: 6,
+                coverage: vec![255u8; 24],
+            }])
+        }
+    }
+
+    let backend = DirectedBackend {
+        seen_rtl: Mutex::new(Vec::new()),
+    };
+    let w_rtl = measure_line_width_directed_with_backend(
+        &backend,
+        "שלום",
+        &["system-ui".into()],
+        None,
+        16.0,
+        400,
+        false,
+        0,
+        1.0,
+        true,
+    );
+    assert_eq!(w_rtl, 44.0);
+    let rl = raster_line_with_backend(
+        &backend,
+        "שלום",
+        false,
+        &["system-ui".into()],
+        None,
+        16.0,
+        400,
+        false,
+        true,
+        true,
+        0xFF00_0000,
+        0xFF00_0000,
+        1.0,
+        0,
+        0.0,
+        true,
+        0,
+    )
+    .expect("RTL rasterized line");
+    assert_eq!(rl.advance, 44.0);
+    assert_eq!(*backend.seen_rtl.lock().unwrap(), vec![true, true]);
+
+    // Trailing spaces are trimmed for RTL lines without ellipsis (all alignments when spaces
+    // collapse, and center/right when spaces are preserved to match `align_str`).
+    assert_eq!(line_paint_slice("שלום  ", 2, false, false, true), "שלום");
+    assert_eq!(line_paint_slice("שלום  ", 1, false, false, true), "שלום");
+    assert_eq!(line_paint_slice("שלום  ", 0, false, false, true), "שלום");
+    assert_eq!(line_paint_slice("שלום  ", 0, false, true, true), "שלום  ");
+    assert_eq!(line_paint_slice("שלום  ", 2, false, true, true), "שלום");
+    assert_eq!(line_paint_slice("שלום  ", 2, true, false, true), "שלום  ");
+    assert_eq!(line_paint_slice("Hello ", 2, false, false, false), "Hello ");
+}

@@ -1,0 +1,266 @@
+//! Desktop startup configuration, bundle loading and GPUI window creation.
+use std::cell::RefCell;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use gpui::{
+    App, AppContext, Application, Bounds, TitlebarOptions, Window, WindowBounds, WindowDecorations,
+    WindowKind, WindowOptions, point, px, size,
+};
+
+use super::{BakeGpuiView, TITLEBAR_HEIGHT, appearance_is_dark};
+use crate::host::{BakeDesktopHost, BundleSource, DesktopHostHandle, DesktopModuleHandler};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DesktopWindowKind {
+    #[default]
+    Normal,
+    PopUp,
+}
+
+pub struct DesktopAppConfig {
+    pub title: String,
+    pub width: f32,
+    pub height: f32,
+    pub bundle_bytes: Vec<u8>,
+    pub source_url: String,
+    pub baked_bytes: Option<Vec<u8>>,
+    pub bundle_dir: Option<PathBuf>,
+    pub screen: Option<String>,
+    pub screen_params: Option<String>,
+    pub show_titlebar: bool,
+    pub window_kind: DesktopWindowKind,
+    pub start_visible: bool,
+    pub resizable: bool,
+    /// Native modules to register before the bundle runs.
+    pub modules: Vec<crate::ModuleDefinition>,
+    pub views: Vec<crate::ViewDefinition>,
+    pub module_handler: Option<DesktopModuleHandler>,
+    pub on_window_ready: Option<Box<dyn FnOnce(&mut Window, &mut App, DesktopHostHandle)>>,
+    /// The `bake dev` server to connect to (`host:port`): it sends changed stylesheets, JS
+    /// patches and new builds, which the window applies in place. `None`: no dev connection.
+    pub dev_server: Option<String>,
+    /// Forget what earlier launches of this bundle saved on this machine before loading it, so
+    /// the app starts as it does on a first launch.
+    pub fresh_state: bool,
+    /// Optional explicit system text-size multiplier override (`--font-scale`).
+    /// When `None`, resolves from `BAKE_FONT_SCALE` or the OS text-size setting.
+    pub font_scale: Option<f32>,
+}
+
+impl Default for DesktopAppConfig {
+    fn default() -> Self {
+        Self {
+            title: String::from("BakeNative Desktop"),
+            width: 1024.0,
+            height: 768.0,
+            bundle_bytes: Vec::new(),
+            source_url: String::from("app.hbc"),
+            baked_bytes: None,
+            bundle_dir: None,
+            screen: None,
+            screen_params: None,
+            show_titlebar: true,
+            window_kind: DesktopWindowKind::Normal,
+            start_visible: true,
+            resizable: true,
+            modules: Vec::new(),
+            views: Vec::new(),
+            module_handler: None,
+            on_window_ready: None,
+            dev_server: None,
+            fresh_state: false,
+            font_scale: None,
+        }
+    }
+}
+
+impl fmt::Debug for DesktopAppConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DesktopAppConfig")
+            .field("title", &self.title)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("bundle_bytes_len", &self.bundle_bytes.len())
+            .field("source_url", &self.source_url)
+            .field("has_baked_bytes", &self.baked_bytes.is_some())
+            .field("bundle_dir", &self.bundle_dir)
+            .field("screen", &self.screen)
+            .field("screen_params", &self.screen_params)
+            .field("show_titlebar", &self.show_titlebar)
+            .field("window_kind", &self.window_kind)
+            .field("start_visible", &self.start_visible)
+            .field("resizable", &self.resizable)
+            .field("has_module_handler", &self.module_handler.is_some())
+            .field("has_on_window_ready", &self.on_window_ready.is_some())
+            .field("dev_server", &self.dev_server)
+            .field("fresh_state", &self.fresh_state)
+            .finish()
+    }
+}
+
+/// The number of the build a host is started with, for the dev server's `hello`:
+/// `$BAKE_DEV_BUILD`, else the bundle directory's name when it is a number (`bake dev` writes
+/// build `n` to `.bake/dev/n`), else 0.
+fn dev_build_number(configured: Option<&str>, bundle_dir: Option<&Path>) -> u32 {
+    configured
+        .and_then(|v| v.trim().parse().ok())
+        .or_else(|| bundle_dir?.file_name()?.to_str()?.parse().ok())
+        .unwrap_or(0)
+}
+
+/// Launch a native GPUI desktop window (Metal on macOS, DirectX 11 on Windows).
+pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
+    let bundle_dir = config.bundle_dir.clone().or_else(|| {
+        Path::new(&config.source_url)
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(PathBuf::from)
+    });
+
+    let mut host = BakeDesktopHost::new(config.width, config.height, 2.0);
+    let font_scale_locked = crate::font_scale::has_explicit_font_scale(config.font_scale);
+    let initial_font_scale = crate::font_scale::resolve_font_scale(config.font_scale);
+    host.set_font_scale(initial_font_scale);
+    for view in config.views {
+        host.register_view(view)?;
+    }
+    for module in config.modules {
+        host.register_module(module)?;
+    }
+    if let Some(handler) = config.module_handler.take() {
+        host.set_module_handler(handler);
+    }
+    // A release app has no dev server: its console and uncaught errors go to stderr / the OS log.
+    host.set_console_sink(Some(crate::system_console_sink()));
+    // Connected before the bundle runs, so the dev server sees its first console lines.
+    if let Some(addr) = config.dev_server.as_deref() {
+        host.connect_dev_server(
+            addr,
+            dev_build_number(
+                std::env::var("BAKE_DEV_BUILD").ok().as_deref(),
+                bundle_dir.as_deref(),
+            ),
+        );
+    }
+    if let Some(dir) = bundle_dir.as_deref().filter(|_| config.fresh_state) {
+        BakeDesktopHost::clear_persisted_state(dir);
+    }
+    host.load_bundle(&BundleSource {
+        bundle_bytes: std::mem::take(&mut config.bundle_bytes),
+        source_url: config.source_url.clone(),
+        baked_bytes: config.baked_bytes.take(),
+        bundle_dir: bundle_dir.clone(),
+        screen: config.screen.clone(),
+        screen_params: config.screen_params.clone(),
+    })?;
+
+    let host_handle = host.host_handle();
+    let title = config.title.clone();
+    let w = config.width;
+    let h = config.height;
+    let show_titlebar = config.show_titlebar;
+    let window_kind = config.window_kind;
+    let start_visible = config.start_visible;
+    let resizable = config.resizable;
+    let host_slot = Rc::new(RefCell::new(Some(host)));
+    let on_window_ready_slot = Rc::new(RefCell::new(config.on_window_ready.take()));
+
+    Application::new().run(move |cx: &mut App| {
+        let win_h = if show_titlebar {
+            h + TITLEBAR_HEIGHT
+        } else {
+            h
+        };
+        let bounds = Bounds::centered(None, size(px(w), px(win_h)), cx);
+        let host_opt = host_slot.borrow_mut().take();
+        let title_for_view = title.clone();
+        let dir_for_view = bundle_dir.clone();
+        let titlebar = if show_titlebar {
+            Some(TitlebarOptions {
+                title: Some(title.clone().into()),
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(12.0), px(12.0))),
+            })
+        } else {
+            None
+        };
+        let kind = match window_kind {
+            DesktopWindowKind::Normal => WindowKind::Normal,
+            DesktopWindowKind::PopUp => WindowKind::PopUp,
+        };
+        let decorations = if !show_titlebar {
+            Some(WindowDecorations::Client)
+        } else if cfg!(any(target_os = "macos", target_os = "windows")) {
+            None
+        } else {
+            Some(WindowDecorations::Client)
+        };
+        // On macOS, open hidden first so we can set `NSWindowAnimationBehaviorNone` before
+        // `makeKeyAndOrderFront:` (avoids AppKit's ~250ms open-zoom spring overshoot).
+        let open_visible = start_visible && !cfg!(target_os = "macos");
+        let handle_res = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar,
+                window_decorations: decorations,
+                kind,
+                show: open_visible,
+                focus: open_visible,
+                is_resizable: resizable,
+                ..Default::default()
+            },
+            move |window, cx| {
+                #[cfg(target_os = "macos")]
+                if start_visible {
+                    crate::visibility::show_macos_window_without_animation(window);
+                }
+                let mut host = host_opt.expect("host moved once into window");
+                let dark = appearance_is_dark(window.appearance());
+                let scale = window.scale_factor();
+                host.ensure_text_system(window.text_system().clone());
+                host.set_environment(dark, scale, false, "en-US");
+                host.set_viewport(w, h, scale);
+                host.commit_current();
+                host.report_dev_shown();
+                cx.new(|cx| {
+                    BakeGpuiView::new_with_visibility(
+                        host,
+                        title_for_view,
+                        dir_for_view,
+                        show_titlebar,
+                        start_visible,
+                        font_scale_locked,
+                        window,
+                        cx,
+                    )
+                })
+            },
+        );
+        if let Ok(window_handle) = handle_res {
+            if let Some(hook) = on_window_ready_slot.borrow_mut().take() {
+                let _ = cx.update_window(window_handle.into(), |_, window, cx| {
+                    hook(window, cx, host_handle);
+                });
+            }
+        }
+        if start_visible {
+            cx.activate(true);
+        }
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_number_prefers_explicit_value_then_numeric_directory() {
+        let dir = Some(Path::new("build/17"));
+        assert_eq!(dev_build_number(Some(" 21 "), dir), 21);
+        assert_eq!(dev_build_number(Some("invalid"), dir), 17);
+        assert_eq!(dev_build_number(None, Some(Path::new("release"))), 0);
+    }
+}

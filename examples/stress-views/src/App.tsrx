@@ -1,7 +1,8 @@
+import { Slider } from '@bake-native/octane/ui';
 import { useState, useEffect } from 'octane';
 import { signal$, createScope } from 'octane/signals';
 import { exposeState } from '@bake-native/octane/devtools';
-import { transform } from '@bake-native/octane';
+import { Pressable, Text, View, transform } from '@bake-native/octane';
 import { endTouch, moveTouch, resetTouch, startTouch, touch, touchHint } from './touch.js';
 import { INITIAL_COUNT, revealTiles, tileGroups } from './tiles.js';
 
@@ -469,10 +470,10 @@ function onUp(e) {
 enterMode();
 
 function TileBatch({ group, g }) @{
-  const size = g.size + 'px';
-  const radius = Math.max(1, Math.round(g.size * 0.28)) + 'px';
+  const size = g.size;
+  const radius = Math.max(1, Math.round(g.size * 0.28));
   @for (const c of group; key c.id) {
-    <div class="cell" style={{ width: size, height: size, borderRadius: radius, background: g.color[c.id], transform: c.t$ }} />
+    <View class="cell" style={{ width: size, height: size, borderRadius: radius, backgroundColor: g.color[c.id], transform: c.t$ }} />
   }
 }
 
@@ -539,11 +540,11 @@ function Hud() @{
     return () => cancelAnimationFrame(loop.raf);
   }, []);
 
-  <div class="hud" data-testid="hud">
-    <div class="hud-item hud-rate"><p class="hud-value" data-testid="fps">{hud.fps}</p><p class="hud-label">{hud.label}</p></div>
-    <div class="hud-item"><p class="hud-value" data-testid="js-ms">{hud.js}</p><p class="hud-label">JS / FRAME</p></div>
-    <div class="hud-item"><p class="hud-value" data-testid="views-per-frame">{hud.vpf}</p><p class="hud-label">VIEWS / FRAME</p></div>
-  </div>
+  <View class="hud" testID="hud">
+    <View class="hud-item hud-rate"><Text accessibilityRole="paragraph" class="hud-value" testID="fps">{hud.fps}</Text><Text accessibilityRole="paragraph" class="hud-label">{hud.label}</Text></View>
+    <View class="hud-item"><Text accessibilityRole="paragraph" class="hud-value" testID="js-ms">{hud.js}</Text><Text accessibilityRole="paragraph" class="hud-label">JS / FRAME</Text></View>
+    <View class="hud-item"><Text accessibilityRole="paragraph" class="hud-value" testID="views-per-frame">{hud.vpf}</Text><Text accessibilityRole="paragraph" class="hud-label">VIEWS / FRAME</Text></View>
+  </View>
 }
 
 export function App() @{
@@ -586,16 +587,16 @@ export function App() @{
   };
   const g = loop.g;
   const groups = mode === 'touch' && !shocking ? g.groups.slice(0, visible) : g.groups;
-  const ring = Math.round(R_OUT * 2) + 'px';
+  const ring = Math.round(R_OUT * 2);
   const disk = Math.round(R_IN * 1.5);
 
-  <div class="page">
-    <p class="title" data-testid="title">{commas(groups.length * groups[0].length) + ' native views'}</p>
-    <p class="subtitle">Each one moved by a plain JavaScript loop, frame by frame</p>
+  <View class="page">
+    <Text accessibilityRole="paragraph" class="title" testID="title">{commas(groups.length * groups[0].length) + ' native views'}</Text>
+    <Text accessibilityRole="paragraph" class="subtitle">Each one moved by a plain JavaScript loop, frame by frame</Text>
     <Hud />
-    <div
+    <View
       class="stage"
-      data-testid="stage"
+      testID="stage"
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
@@ -604,42 +605,42 @@ export function App() @{
       @for (const group of groups; key group[0].id) {
         <TileBatch group={group} g={g} />
       }
-      <div class="touch" data-testid="touch" style={{ width: ring, height: ring, transform: touchAt$, opacity: touchShown$ }}>
-        <div class="touch-ring" style={{ width: ring, height: ring }} />
-        <div class="touch-disk" style={{ left: R_OUT - disk / 2 + 'px', top: R_OUT - disk / 2 + 'px', width: disk + 'px', height: disk + 'px', borderRadius: disk / 2 + 'px' }} />
-        <div class="touch-dot" style={{ left: R_OUT - 5 + 'px', top: R_OUT - 5 + 'px' }} />
-      </div>
-    </div>
-    <p class="hint" data-testid="hint">{hint$}</p>
-    <div class="controls">
-      <div class="row">
-        <button class={mode === 'touch' ? 'count count-on' : 'count'} data-testid="mode-touch" onClick={() => chooseMode('touch')}>Touch</button>
-        <button class={mode === 'auto' ? 'count count-on' : 'count'} data-testid="mode-auto" onClick={() => chooseMode('auto')}>{'Auto · ' + PER_FRAME + '/frame'}</button>
-        <button class={shocking ? 'count count-on' : 'count'} data-testid="shockwaves" onClick={shockwaves}>Shockwaves</button>
-      </div>
+      <View class="touch" testID="touch" style={{ width: ring, height: ring, transform: touchAt$, opacity: touchShown$ }}>
+        <View class="touch-ring" style={{ width: ring, height: ring }} />
+        <View class="touch-disk" style={{ left: R_OUT - disk / 2, top: R_OUT - disk / 2, width: disk, height: disk, borderRadius: disk / 2 }} />
+        <View class="touch-dot" style={{ left: R_OUT - 5, top: R_OUT - 5 }} />
+      </View>
+    </View>
+    <Text accessibilityRole="paragraph" class="hint" testID="hint">{hint$}</Text>
+    <View class="controls">
+      <View class="row">
+        <Pressable class={mode === 'touch' ? 'count count-on' : 'count'} testID="mode-touch" onPress={() => chooseMode('touch')}>Touch</Pressable>
+        <Pressable class={mode === 'auto' ? 'count count-on' : 'count'} testID="mode-auto" onPress={() => chooseMode('auto')}>{'Auto · ' + PER_FRAME + '/frame'}</Pressable>
+        <Pressable class={shocking ? 'count count-on' : 'count'} testID="shockwaves" onPress={shockwaves}>Shockwaves</Pressable>
+      </View>
       @if (mode === 'auto') {
-        <div class="row">
-          <span class="speed-label">{'Speed ' + speed.toFixed(2) + 'x'}</span>
-          <input
-            class="slider"
-            type="range"
-            min="0"
-            max="3"
-            step="0.25"
-            value={speed}
-            aria-label="Speed"
-            data-testid="speed"
-            onInput={(e) => { loop.speed = Number(e.target.value); setSpeed(loop.speed); }}
-          />
-        </div>
+        <View class="row">
+          <Text class="speed-label">{'Speed ' + speed.toFixed(2) + 'x'}</Text>
+          <View class="slider">
+            <Slider
+              min={0}
+              max={3}
+              step={0.25}
+              value={speed}
+              accessibilityLabel="Speed"
+              testID="speed"
+              onValueChange={(value) => { loop.speed = value; setSpeed(value); }}
+            />
+          </View>
+        </View>
       }
-      <div class="row">
+      <View class="row">
         @for (const count of COUNTS; key count) {
-          <button class={count === n ? 'count count-on' : 'count'} data-testid={'count-' + count} onClick={() => choose(count)}>
+          <Pressable class={count === n ? 'count count-on' : 'count'} testID={'count-' + count} onPress={() => choose(count)}>
             {commas(count)}
-          </button>
+          </Pressable>
         }
-      </div>
-    </div>
-  </div>
+      </View>
+    </View>
+  </View>
 }

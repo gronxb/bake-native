@@ -1,9 +1,7 @@
+import { Picker, Slider } from '@bake-native/octane/ui';
 import { useState, useEffect } from 'octane';
-import { NativeModuleRegistry } from '@bake-native/octane';
+import { ActivityIndicator, Modal, Pressable, Switch, Text, TextInput, View, NativeModuleRegistry } from '@bake-native/octane';
 
-// Standard form controls. The browser draws its own control on web; iOS and macOS draw the
-// system control (UISwitch / NSSwitch, UISlider / NSSlider, a pop-up menu, date pickers, a
-// color well). `accent-color` tints them on every target.
 // Every initial value is a constant: the first screen is baked at build time.
 const SIZES = [
   { value: 's', label: 'Small' },
@@ -31,6 +29,8 @@ export function Controls() @{
   const [day, setDay] = useState('2026-12-24');
   const [time, setTime] = useState('09:30');
   const [accent, setAccent] = useState('#ff415a');
+  const [renderingOpen, setRenderingOpen] = useState(false);
+  const [startupOpen, setStartupOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [rating, setRating] = useState(4);
   const [notes, setNotes] = useState('');
@@ -49,321 +49,195 @@ export function Controls() @{
     platform.delay(20).then((ms) => setHost((h) => h + ' · delay ' + Math.round(ms) + ' ms'));
   }, []);
 
+  const storage = size === 's' ? 0.25 : size === 'm' ? 0.5 : 0.9;
   const themeLabel = THEMES.find((t) => t.value === theme)?.label ?? '';
 
   <>
-    <style>
-      .settings {
-        overflow: hidden;
-      }
-      .setting {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-2);
-        min-height: 52px;
-        padding: var(--space-1) var(--space-2);
-        border-top: 1px solid var(--border);
-      }
-      .setting-first {
-        border-top-color: transparent;
-      }
-      .setting-text {
-        display: flex;
-        flex: 1;
-        min-width: 0;
-        flex-direction: column;
-      }
-      .setting-label {
-        margin: 0;
-        font-size: var(--text-md);
-        line-height: 22px;
-      }
-      .setting-note {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--text-sm);
-        line-height: 18px;
-      }
-      .setting-stack {
-        display: flex;
-        flex-direction: column;
-        align-items: stretch;
-        gap: var(--space-1);
-        padding: var(--space-2);
-        border-top: 1px solid var(--border);
-      }
-      .setting-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-      }
-      .slider {
-        width: 100%;
-      }
-      .progress {
-        width: 100%;
-      }
-      .notes {
-        box-sizing: border-box;
-        width: 100%;
-        padding: 10px 12px;
-        border: 1px solid var(--border-strong);
-        border-radius: var(--radius-md);
-        background-color: var(--surface-subtle);
-        color: var(--text);
-        font-size: var(--text-md);
-        line-height: 22px;
-      }
-      .faq {
-        padding: 12px var(--space-2);
-        border-top: 1px solid var(--border);
-      }
-      .faq-first {
-        border-top-color: transparent;
-      }
-      .faq-q {
-        display: flex;
-        justify-content: space-between;
-        gap: var(--space-2);
-        font-size: var(--text-md);
-        font-weight: 600;
-        line-height: 22px;
-      }
-      .faq-a {
-        margin: var(--space-1) 0 0;
-        color: var(--text-secondary);
-        font-size: var(--text-sm);
-        line-height: 20px;
-      }
-      .chev-open {
-        display: none;
-      }
-      details[open] > summary .chev-open {
-        display: inline;
-      }
-      details[open] > summary .chev-closed {
-        display: none;
-      }
-      .sheet-title {
-        margin: 0 0 var(--space-half);
-        font-size: var(--text-lg);
-        font-weight: 700;
-        line-height: 26px;
-      }
-      .sheet-body {
-        margin: 0 0 var(--space-2);
-        color: var(--text-secondary);
-        font-size: var(--text-sm);
-        line-height: 20px;
-      }
-      .sheet-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-2);
-        margin-bottom: var(--space-2);
-      }
-      .sheet-actions {
-        display: flex;
-        gap: var(--space-1);
-      }
-      .sheet-actions .btn {
-        flex: 1;
-      }
-      .value {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--text-sm);
-        line-height: 20px;
-      }
-    </style>
-    <main class="demo" style={{ 'accent-color': accent }}>
-      <div class="demo-heading">
-        <h2 class="demo-title">Controls</h2>
-        <p class="demo-sub">
-          Plain HTML form controls. Your browser draws them here; iOS and macOS draw their own system controls.
-        </p>
-      </div>
+    <View accessibilityRole="main" class="demo controls-demo" style={{ '--control-accent': accent }}>
+      <View class="demo-heading">
+        <Text accessibilityRole="heading" class="demo-title">Controls</Text>
+        <Text class="demo-sub">
+          Try the switches, sliders, and text fields. Changes appear below each group.
+        </Text>
+      </View>
 
-      <section class="section">
-        <p class="eyebrow">Switches and checkboxes</p>
-        <div class="card settings">
-          <label class="setting setting-first">
-            <span class="setting-text">
-              <span class="setting-label">Notifications</span>
-              <span class="setting-note">{notify ? 'On: we will ping you' : 'Off'}</span>
-            </span>
-            <input type="checkbox" switch checked={notify} onChange={(e) => setNotify(e.target.checked)} />
-          </label>
-          <label class="setting">
-            <span class="setting-text">
-              <span class="setting-label">Sync in background</span>
-              <span class="setting-note">{sync ? 'Syncing…' : 'Paused'}</span>
-            </span>
+      <View class="section">
+        <Text class="eyebrow">Switches and checkboxes</Text>
+        <View class="card settings">
+          <View class="setting setting-first">
+            <View class="setting-text">
+              <Text class="setting-label">Notifications</Text>
+              <Text class="setting-note">{notify ? 'On: we will ping you' : 'Off'}</Text>
+            </View>
+            <Switch accessibilityLabel="Notifications" value={notify} onValueChange={setNotify} />
+          </View>
+          <View class="setting">
+            <View class="setting-text">
+              <Text class="setting-label">Sync in background</Text>
+              <Text class="setting-note">{sync ? 'Syncing…' : 'Paused'}</Text>
+            </View>
             @if (sync) {
-              <progress aria-label="Syncing" />
+              <ActivityIndicator accessibilityLabel="Syncing" />
             }
-            <input type="checkbox" switch checked={sync} onChange={(e) => setSync(e.target.checked)} />
-          </label>
-          <label class="setting">
-            <span class="setting-text">
-              <span class="setting-label">Remember this device</span>
-            </span>
-            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          </label>
-          <label class="setting">
-            <span class="setting-text">
-              <span class="setting-label">Share usage data</span>
-            </span>
-            <input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} />
-          </label>
-        </div>
-      </section>
+            <Switch accessibilityLabel="Sync in background" value={sync} onValueChange={setSync} />
+          </View>
+          <View class="setting">
+            <View class="setting-text">
+              <Text class="setting-label">Remember this device</Text>
+            </View>
+            <Pressable accessibilityLabel="Remember this device" accessibilityRole="checkbox" accessibilityState={{ checked: remember }} onPress={() => setRemember(!remember)}><Text>{remember ? '☑' : '☐'}</Text></Pressable>
+          </View>
+          <View class="setting">
+            <View class="setting-text">
+              <Text class="setting-label">Share usage data</Text>
+            </View>
+            <Pressable accessibilityLabel="Share usage data" accessibilityRole="checkbox" accessibilityState={{ checked: locked }} onPress={() => setLocked(!locked)}><Text>{locked ? '☑' : '☐'}</Text></Pressable>
+          </View>
+        </View>
+      </View>
 
-      <section class="section">
-        <p class="eyebrow">Values</p>
-        <div class="card settings">
-          <div class="setting-stack" style={{ 'border-top-color': 'transparent' }}>
-            <div class="setting-row">
-              <span class="setting-label">Volume</span>
-              <p class="value">{volume + '%'}</p>
-            </div>
-            <input
-              class="slider"
-              type="range"
-              min="0"
-              max="100"
-              step="5"
-              value={volume}
-              aria-label="Volume"
-              onInput={(e) => setVolume(Number(e.target.value))}
-            />
-            <progress class="progress" max="100" value={volume} aria-label="Level" />
-          </div>
-          <label class="setting">
-            <span class="setting-label">Theme</span>
-            <select value={theme} onChange={(e) => setTheme(e.target.value)}>
+      <View class="section">
+        <Text class="eyebrow">Values</Text>
+        <View class="card settings">
+          <View class="setting-stack" style={{ 'border-top-color': 'transparent' }}>
+            <View class="setting-row">
+              <Text class="setting-label">Volume</Text>
+              <Text class="controls-value">{volume + '%'}</Text>
+            </View>
+            <View accessibilityLabel="Volume" class="slider"><Slider min={0} max={100} step={5} value={volume} onValueChange={setVolume} /></View>
+            <View class="progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={volume} accessibilityRole="progressbar" accessibilityLabel="Level"><View class="controls-fill" style={{ width: volume + "%" }} /></View>
+          </View>
+          <View class="setting">
+            <Text class="setting-label">Theme</Text>
+            <Picker accessibilityLabel="Theme" selectedValue={theme} onValueChange={setTheme}>
               @for (const t of THEMES; key t.value) {
-                <option value={t.value}>{t.label as string}</option>
+                <Picker.Item value={t.value} label={t.label as string} />
               }
-            </select>
-          </label>
-          <label class="setting">
-            <span class="setting-label">Accent</span>
-            <input type="color" value={accent} onInput={(e) => setAccent(e.target.value)} />
-          </label>
-        </div>
-      </section>
+            </Picker>
+          </View>
+          <View class="setting">
+            <Text class="setting-label">Accent</Text>
+            <TextInput accessibilityLabel="Accent" value={accent} onChangeText={setAccent} />
+          </View>
+        </View>
+      </View>
 
-      <section class="section">
-        <p class="eyebrow">Choices</p>
-        <div class="card settings">
+      <View class="section">
+        <Text class="eyebrow">Choices</Text>
+        <View class="card settings">
           @for (const s of SIZES; key s.value) {
-            <label class={s.value === 's' ? 'setting setting-first' : 'setting'}>
-              <span class="setting-label">{s.label as string}</span>
-              <input type="radio" name="size" value={s.value} checked={size === s.value} onChange={(e) => setSize(e.target.value)} />
-            </label>
+            <SizeOption option={s} size={size} setSize={setSize} />
           }
-          <div class="setting-stack">
-            <div class="setting-row">
-              <span class="setting-label">Storage</span>
-              <p class="value">{'Size ' + size.toUpperCase()}</p>
-            </div>
-            <meter class="progress" min="0" max="1" value={size === 's' ? 0.25 : size === 'm' ? 0.5 : 0.9} aria-label="Storage" />
-          </div>
-        </div>
-      </section>
+          <View class="setting-stack">
+            <View class="setting-row">
+              <Text class="setting-label">Storage</Text>
+              <Text class="controls-value">{'Size ' + size.toUpperCase()}</Text>
+            </View>
+            <View class="progress" aria-valuemin={0} aria-valuemax={1} aria-valuenow={storage} accessibilityRole="meter" accessibilityLabel="Storage"><View class="controls-fill" style={{ width: storage * 100 + "%" }} /></View>
+          </View>
+        </View>
+      </View>
 
-      <section class="section">
-        <p class="eyebrow">Dates</p>
-        <div class="card settings">
-          <label class="setting setting-first">
-            <span class="setting-label">Day</span>
-            <input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
-          </label>
-          <label class="setting">
-            <span class="setting-label">Time</span>
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-          </label>
-          <label class="setting">
-            <span class="setting-label">Reminder</span>
-            <input type="datetime-local" value={reminder} onChange={(e) => setReminder(e.target.value)} />
-          </label>
-        </div>
-        <p class="value">{'Theme ' + themeLabel + ' · ' + day + ' at ' + time}</p>
-        <p class="value">{'Reminder ' + reminder + ' · accent ' + accent + ' · remember ' + (remember ? 'yes' : 'no')}</p>
+      <View class="section">
+        <Text class="eyebrow">Dates</Text>
+        <View class="card settings">
+          <View class="setting setting-first">
+            <Text class="setting-label">Day</Text>
+            <TextInput accessibilityLabel="Day" value={day} onChangeText={setDay} />
+          </View>
+          <View class="setting">
+            <Text class="setting-label">Time</Text>
+            <TextInput accessibilityLabel="Time" value={time} onChangeText={setTime} />
+          </View>
+          <View class="setting">
+            <Text class="setting-label">Reminder</Text>
+            <TextInput accessibilityLabel="Reminder" value={reminder} onChangeText={setReminder} />
+          </View>
+        </View>
+        <Text class="controls-value">{'Theme ' + themeLabel + ' · ' + day + ' at ' + time}</Text>
+        <Text class="controls-value">{'Reminder ' + reminder + ' · accent ' + accent + ' · remember ' + (remember ? 'yes' : 'no')}</Text>
         @if (host) {
-          <p class="value">{'Host ' + host}</p>
+          <Text class="controls-value">{'Host ' + host}</Text>
         }
-      </section>
+      </View>
 
-      <section class="section">
-        <p class="eyebrow">Text</p>
-        <textarea
+      <View class="section">
+        <Text class="eyebrow">Text</Text>
+        <TextInput multiline
           class="notes"
-          rows="3"
-          maxlength="140"
+          maxLength={140}
           placeholder="Notes: several lines, wraps and scrolls"
-          aria-label="Notes"
+          accessibilityLabel="Notes"
           value={notes}
-          onInput={(e) => setNotes(e.target.value)}
+          onChangeText={setNotes}
         />
-        <p class="value">{notes.length + ' / 140'}</p>
-        <input class="notes" type="password" placeholder="Password" aria-label="Password" autocomplete="new-password" />
-      </section>
+        <Text class="controls-value">{notes.length + ' / 140'}</Text>
+        <TextInput class="notes" secureTextEntry placeholder="Password" accessibilityLabel="Password" />
+      </View>
 
-      <section class="section">
-        <p class="eyebrow">Disclosure</p>
-        <div class="card">
-          <details class="faq faq-first">
-            <summary class="faq-q">
-              <span>What draws these controls?</span>
-              <span class="chev-closed">+</span>
-              <span class="chev-open">−</span>
-            </summary>
-            <p class="faq-a">On iOS and macOS, SwiftUI. In your browser, the browser. The markup is the same.</p>
-          </details>
-          <details class="faq">
-            <summary class="faq-q">
-              <span>Does the first screen wait for JavaScript?</span>
-              <span class="chev-closed">+</span>
-              <span class="chev-open">−</span>
-            </summary>
-            <p class="faq-a">No. It is baked at build time and drawn before Hermes starts.</p>
-          </details>
-        </div>
-      </section>
+      <View class="section">
+        <Text class="eyebrow">Disclosure</Text>
+        <View class="card">
+          <View class="faq faq-first">
+            <Pressable
+              class="faq-q"
+              accessibilityState={{ expanded: renderingOpen }}
+              onPress={() => {
+                setRenderingOpen(!renderingOpen);
+              }}
+            >
+              <Text>What draws these controls?</Text>
+              <Text>{renderingOpen ? '−' : '+'}</Text>
+            </Pressable>
+            @if (renderingOpen) { <Text class="faq-a">BakeNative renders these controls on each platform.</Text> }
+          </View>
+          <View class="faq">
+            <Pressable
+              class="faq-q"
+              accessibilityState={{ expanded: startupOpen }}
+              onPress={() => {
+                setStartupOpen(!startupOpen);
+              }}
+            >
+              <Text>Does the first screen wait for JavaScript?</Text>
+              <Text>{startupOpen ? '−' : '+'}</Text>
+            </Pressable>
+            @if (startupOpen) { <Text class="faq-a">No. It is baked at build time and drawn before Hermes starts.</Text> }
+          </View>
+        </View>
+      </View>
 
-      <section class="section">
-        <p class="eyebrow">Sheets</p>
-        <button class="btn btn-primary" onClick={() => setSheet(true)}>Rate this demo</button>
-        <p class="value">{'Rating: ' + rating + ' / 5'}</p>
-      </section>
+      <View class="section">
+        <Text class="eyebrow">Sheets</Text>
+        <Pressable class="btn btn-primary" onPress={() => setSheet(true)}>Rate this demo</Pressable>
+        <Text class="controls-value">{'Rating: ' + rating + ' / 5'}</Text>
+      </View>
 
-      <dialog open={sheet} aria-label="Rate this demo" onClose={() => setSheet(false)}>
-        <h3 class="sheet-title">Rate this demo</h3>
-        <p class="sheet-body">
-          A plain dialog element. iOS and macOS present it as a SwiftUI sheet sized to its content; your browser pins it to the bottom.
-        </p>
-        <div class="sheet-row">
-          <span class="setting-label">{rating + ' / 5'}</span>
-          <input
-            class="slider"
-            type="range"
-            min="1"
-            max="5"
-            value={rating}
-            aria-label="Rating"
-            style={{ width: '60%' }}
-            onInput={(e) => setRating(Number(e.target.value))}
-          />
-        </div>
-        <div class="sheet-actions">
-          <button class="btn" onClick={() => setSheet(false)}>Close</button>
-          <button class="btn btn-primary" onClick={() => setSheet(false)}>Done</button>
-        </div>
-      </dialog>
-    </main>
+      <Modal transparent visible={sheet} accessibilityLabel="Rate this demo" onRequestClose={() => setSheet(false)}>
+        <Pressable class="sheet-backdrop" accessibilityLabel="Dismiss" onPress={() => setSheet(false)} />
+        <View class="rating-sheet">
+          <Text accessibilityRole="heading" class="sheet-title">Rate this demo</Text>
+          <Text class="sheet-body">
+            Choose a rating, then press Done.
+          </Text>
+          <View class="sheet-row">
+            <Text class="setting-label">{rating + ' / 5'}</Text>
+            <View accessibilityLabel="Rating" class="slider"><Slider min={1} max={5} step={1} value={rating} onValueChange={setRating} /></View>
+          </View>
+          <View class="sheet-actions">
+            <Pressable class="btn sheet-action" onPress={() => setSheet(false)}>Close</Pressable>
+            <Pressable class="btn btn-primary sheet-action" onPress={() => setSheet(false)}>Done</Pressable>
+          </View>
+        </View>
+      </Modal>
+    </View>
   </>
+}
+
+function SizeOption(props) @{
+  const { option: s, size, setSize } = props;
+  <View class={s.value === 's' ? 'setting setting-first' : 'setting'}>
+    <Text class="setting-label">{s.label as string}</Text>
+    <Pressable accessibilityRole="radio" accessibilityLabel={s.label} accessibilityState={{ checked: size === s.value }} onPress={() => setSize(s.value)}><Text>{size === s.value ? "◉" : "○"}</Text></Pressable>
+  </View>
 }

@@ -268,8 +268,9 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
     if (wantsWheelHandler(mask)) wheelViews[view] = true else wheelViews.remove(view)
     val blocksScroll = blocksScrollHandler(mask)
     val consumesTouch = touchListenerConsumesEvent(mask)
-    if (!consumesTouch) pointerTapTrackers.remove(view)
-    if (wantsTouchListener(mask)) {
+    val trackPress = hasPress && view is BakeView
+    if (!consumesTouch && !trackPress) pointerTapTrackers.remove(view)
+    if (trackPress || wantsTouchListener(mask)) {
         view.setOnTouchListener { v, ev ->
             if (blocksScroll) {
                 when (ev.actionMasked) {
@@ -279,18 +280,24 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                 }
             }
-            val shouldClickAncestor = if (consumesTouch) trackPointerOnlyTap(v, ev) else false
+            val tap = (trackPress || consumesTouch) && trackTap(v, ev)
             if (wantsPointer) {
                 dispatchPointerTouchEvent(v, ev, nodePtr)
             }
-            if (shouldClickAncestor && v.isAttachedToWindow && v.visibility == View.VISIBLE && !v.isClickable) {
+            if (consumesTouch && tap && v.isAttachedToWindow && v.visibility == View.VISIBLE && !v.isClickable) {
                 val ancestor = findPressableAncestor(v)
                 if (ancestor != null && isLiftInsideViewOrAncestor(v, ancestor, ev.x, ev.y)) {
                     ancestor.performClick()
                 }
             }
-            // If clickable (HANDLER_PRESS), let View.onTouchEvent also run so click fires
-            // while still keeping the gesture active for move/up/cancel.
+            // With no scrolling ancestor to intercept, Android clicks even a
+            // screen-length drag inside a large Pressable (e.g. a modal scrim).
+            if (trackPress && ev.actionMasked == MotionEvent.ACTION_UP && !tap) {
+                val cancel = MotionEvent.obtainNoHistory(ev)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                try { v.onTouchEvent(cancel) } finally { cancel.recycle() }
+                return@setOnTouchListener true
+            }
             consumesTouch
         }
     } else {
@@ -330,7 +337,7 @@ internal fun BakeViewHost.findPressableAncestor(view: View): View? {
     return null
 }
 
-private fun BakeViewHost.trackPointerOnlyTap(v: View, ev: MotionEvent): Boolean {
+private fun BakeViewHost.trackTap(v: View, ev: MotionEvent): Boolean {
     val tracker = pointerTapTrackers.getOrPut(v) { PointerTapTracker(touchSlopPx) }
     return when (ev.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
@@ -423,215 +430,6 @@ private fun BakeViewHost.dispatchPointerTouchEvent(v: View, ev: MotionEvent, nod
             dispatchPointerDown(nodePtr, pointerId, extra, ev.eventTime)
         } else {
             onDispatchEvent(nodePtr, evType, pointerId.toDouble(), extra)
-        }
-    }
-}
-
-private fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, mask: Int) {
-    when (view) {
-        is BakeRecyclerList -> {
-            activeLists.add(view)
-            view.onSlotRow = { slotIdx, row -> onSetListSlotRow(nodePtr, slotIdx, row) }
-            view.onSlotLayout = { slotIdx, row, xDp, yDp ->
-                val layoutCb = onSetListSlotLayout
-                if (layoutCb != null) {
-                    layoutCb(nodePtr, slotIdx, row, xDp, yDp)
-                } else {
-                    onSetListSlotRow(nodePtr, slotIdx, row)
-                }
-            }
-            view.onContentSize = { widthDp, heightDp ->
-                onSetListContentSize(nodePtr, widthDp, heightDp)
-            }
-            view.onScrollOffset = { xDp, yDp -> onSetScrollOffset(nodePtr, xDp, yDp) }
-            if (hasHandlerFlag(mask, HANDLER_SCROLL)) {
-                view.setBindHandlers(
-                    onBind = { slotIdx, rowPos ->
-                        onDispatchEvent(nodePtr, "bind", packListBindPayload(slotIdx, rowPos), null)
-                    },
-                    onUnbind = if (hasHandlerFlag(mask, HANDLER_LIST_BIND_ONLY)) null else { slotIdx ->
-                        onDispatchEvent(nodePtr, "unbind", slotIdx.toDouble(), null)
-                    },
-                )
-                view.onScrollEvent = { xDp, yDp, contentW, contentH, viewportW, viewportH, isAtEnd ->
-                    val payloadJson = buildListScrollEventPayloadJson(
-                        xDp, yDp, contentW, contentH, viewportW, viewportH, isAtEnd,
-                    )
-                    onDispatchEvent(nodePtr, "scroll", yDp.toDouble(), payloadJson)
-                }
-            } else {
-                view.setBindHandlers(null, null)
-                view.onScrollEvent = null
-            }
-        }
-        is BakeScroll -> {
-            view.scrollLimit = onScrollLimit?.let { limit -> { horizontal -> limit(nodePtr, horizontal) } }
-            val dispatchNodeScroll = hasHandlerFlag(mask, HANDLER_SCROLL)
-            view.setScrollDetailHandler { xDp, yDp, heightDp ->
-                onSetScrollOffset(nodePtr, xDp, yDp)
-                onDispatchHostEvent(
-                    "scroll",
-                    linkedMapOf<String, Any?>(
-                        "x" to xDp.toDouble(),
-                        "y" to yDp.toDouble(),
-                        "height" to heightDp.toDouble(),
-                    ),
-                )
-                if (dispatchNodeScroll) {
-                    onDispatchEvent(
-                        nodePtr,
-                        "scroll",
-                        yDp.toDouble(),
-                        linkedMapOf<String, Any?>("x" to xDp.toDouble(), "y" to yDp.toDouble()),
-                    )
-                }
-            }
-            view.setScrollHandler(null)
-        }
-        is BakeTextInput -> {
-            view.setSoftEditDispatcher(
-                if (nodePtr != 0L) {
-                    { type, payload, extra -> dispatchEventFlags(nodePtr, type, payload, extra) }
-                } else null,
-            )
-            view.setInputHandler(
-                if (hasHandlerFlag(mask, HANDLER_INPUT)) {
-                    { txt -> onDispatchEvent(nodePtr, "input", 0.0, txt) }
-                } else null,
-            )
-            view.setChangeHandler(
-                if (hasHandlerFlag(mask, HANDLER_CHANGE)) {
-                    { txt -> onDispatchEvent(nodePtr, "change", 0.0, txt) }
-                } else null,
-            )
-            view.setFocusHandlers(
-                onFocus = if (hasHandlerFlag(mask, HANDLER_FOCUS)) {
-                    { onDispatchEvent(nodePtr, "focus", 0.0, null) }
-                } else null,
-                onBlur = if (hasHandlerFlag(mask, HANDLER_BLUR)) {
-                    { onDispatchEvent(nodePtr, "blur", 0.0, null) }
-                } else null,
-            )
-            view.setKeyDownHandler(
-                if (nodePtr != 0L && (hasHandlerFlag(mask, HANDLER_KEY) || mask != 0)) {
-                    { extra -> onDispatchEvent(nodePtr, "keydown", 13.0, extra) }
-                } else null,
-            )
-            view.setSubmitHandler(
-                if (hasHandlerFlag(mask, HANDLER_SUBMIT)) {
-                    { txt -> onDispatchEvent(nodePtr, "submit", 0.0, txt) }
-                } else null,
-            )
-        }
-        is BakeControlView -> {
-            val hasPress = hasHandlerFlag(mask, HANDLER_PRESS)
-            val hasChange = hasHandlerFlag(mask, HANDLER_CHANGE)
-            val hasInput = hasHandlerFlag(mask, HANDLER_INPUT)
-            view.setControlPressHandler(
-                if (nodePtr != 0L) {
-                    { isChecked ->
-                        val flags = dispatchEventFlags(
-                            nodePtr,
-                            "press",
-                            if (isChecked) 1.0 else 0.0,
-                            linkedMapOf<String, Any?>("checked" to isChecked),
-                        )
-                        !isPreventDefaultFlagged(flags)
-                    }
-                } else null,
-            )
-            view.setToggleInputHandler(
-                if (nodePtr != 0L) {
-                    { isChecked ->
-                        onDispatchEvent(
-                            nodePtr,
-                            "input",
-                            if (isChecked) 1.0 else 0.0,
-                            if (isChecked) "true" else "false",
-                        )
-                    }
-                } else null,
-            )
-            view.setToggleHandler(
-                if (nodePtr != 0L) {
-                    { isChecked ->
-                        onDispatchEvent(
-                            nodePtr,
-                            "change",
-                            if (isChecked) 1.0 else 0.0,
-                            if (isChecked) "true" else "false",
-                        )
-                    }
-                } else null,
-            )
-            view.bindOuterClick(
-                hasPress = hasPress,
-                onGenericPress = if (nodePtr != 0L && hasPress) {
-                    { onDispatchEvent(nodePtr, "press", 0.0, null) }
-                } else null,
-            )
-            view.setSliderHandlers(
-                onInput = if (hasInput) {
-                    { v -> onDispatchEvent(nodePtr, "input", v, v.toString()) }
-                } else null,
-                onChange = if (hasChange) {
-                    { v -> onDispatchEvent(nodePtr, "change", v, v.toString()) }
-                } else null,
-            )
-            view.setSelectHandler(
-                if (hasChange) {
-                    { idx, value -> onDispatchEvent(nodePtr, "change", idx.toDouble(), value) }
-                } else null,
-            )
-        }
-        is BakeSwitchView -> {
-            if (hasHandlerFlag(mask, HANDLER_CHANGE)) {
-                view.setToggleHandler { isChecked ->
-                    onDispatchEvent(nodePtr, "change", if (isChecked) 1.0 else 0.0, null)
-                }
-            } else {
-                view.setToggleHandler(null)
-            }
-        }
-        is BakeHeaderView -> {
-            view.setHeaderItemHandler(
-                if (mask != 0) {
-                    { itemId -> onDispatchEvent(nodePtr, "headeritem", 0.0, itemId) }
-                } else null,
-            )
-        }
-        is BakeTabBarView -> {
-            view.setTabSelectHandler(
-                if ((mask and (HANDLER_CHANGE or HANDLER_PRESS)) != 0) {
-                    { idx, tabId -> onDispatchEvent(nodePtr, "tabselect", idx.toDouble(), tabId) }
-                } else null,
-            )
-        }
-        is BakeModalView -> {
-            view.setDismissHandler(
-                if (hasHandlerFlag(mask, HANDLER_DISMISS)) {
-                    { onDispatchEvent(nodePtr, "dismiss", 0.0, null) }
-                } else null,
-            )
-        }
-        is BakeImageView -> {
-            if (hasHandlerFlag(mask, HANDLER_LOAD)) {
-                view.setLoadHandlers(
-                    onLoad = { onDispatchEvent(nodePtr, "load", 0.0, null) },
-                    onError = { msg -> onDispatchEvent(nodePtr, "error", 0.0, msg) },
-                )
-            } else {
-                view.setLoadHandlers(null, null)
-            }
-        }
-        is BakeVideoView -> {
-            if (hasHandlerFlag(mask, HANDLER_LOAD)) {
-                view.setMediaEventHandler { evType, detail ->
-                    onDispatchEvent(nodePtr, evType, 0.0, detail)
-                }
-            } else {
-                view.setMediaEventHandler(null)
-            }
         }
     }
 }

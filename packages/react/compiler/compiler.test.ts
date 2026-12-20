@@ -65,10 +65,10 @@ describe('react compiler fail-closed checks', () => {
         const props = {ref: box};
         const move = useCallback(node => node?.setTransform(3, 4), []);
         return <>
-          <div ref={el => el?.setTransform(2, 3)} />
-          <div ref={bind} />
-          <div {...props} onClick={() => box.current?.setTransform(2, 3)} />
-          {createElement('div', { ...{ref: move} })}
+          <bake-container ref={el => el?.setTransform(2, 3)} />
+          <bake-container ref={bind} />
+          <bake-container {...props} onClick={() => box.current?.setTransform(2, 3)} />
+          {createElement('bake-container', { ...{ref: move} })}
         </>;
       }
     `);
@@ -91,8 +91,8 @@ describe('react compiler fail-closed checks', () => {
         ball.current?.setOpacity(0.5);
         return <>
           <View ref={ball} /><View ref={write} />
-          <div ref={ball} {...{ref: null}} />
-          <div {...binds} ref={el => el?.focus()} />
+          <bake-container ref={ball} {...{ref: null}} />
+          <bake-container {...binds} ref={el => el?.focus()} />
         </>;
       }
     `);
@@ -111,7 +111,7 @@ describe('react compiler fail-closed checks', () => {
           box.current?.setTransform(1, 2);
           box.current?.setOpacity(0.5);
         }
-        return <div ref={box} onClick={move}><View ref={ball} /></div>;
+        return <bake-container ref={box} onClick={move}><View ref={ball} /></bake-container>;
       }
     `);
     assert.deepEqual(
@@ -130,11 +130,11 @@ describe('react compiler fail-closed checks', () => {
         const button = alias.currentTarget;
         const doc = button.ownerDocument;
         doc.addEventListener('pointerdown', () => {});
-        event.target.matches('button');
+        event.target.matches('bake-container');
       }
       const handler = press;
       export function App() {
-        return <button onClick={handler} onPointerDown={e => {
+        return <bake-container onClick={handler} onPointerDown={e => {
           e.currentTarget.ownerDocument.addEventListener('keydown', () => {});
           (e.target as HTMLElement).matches('.selected');
         }} />;
@@ -164,7 +164,7 @@ describe('react compiler fail-closed checks', () => {
           const item = {target: {matches() {}}};
           item.target.matches();
         };
-        return <button onClick={handle} />;
+        return <bake-container onClick={handle} />;
       }
     `);
     assert.deepEqual(res.errors, []);
@@ -177,11 +177,11 @@ describe('react compiler fail-closed checks', () => {
         const tap = memoize(({currentTarget: {ownerDocument: {addEventListener}}}) => {
           addEventListener('pointerdown', fn);
         }, []);
-        return createElement('button', {
+        return createElement('bake-container', {
           onClick: tap,
           onPointerDown: event => {
             const {target: {matches}} = event;
-            event['currentTarget'].ownerDocument['querySelector']('button');
+            event['currentTarget'].ownerDocument['querySelector']('bake-container');
           }
         });
       }
@@ -203,7 +203,7 @@ describe('react compiler fail-closed checks', () => {
           <ThemeContext.Provider value="dark">
             <LocalCtx.Provider value={1}>
               <ReactCtx.Provider value="ok">
-                <ThemeContext.Consumer>{(v) => <span>{v}</span>}</ThemeContext.Consumer>
+                <ThemeContext.Consumer>{(v) => <bake-text>{v}</bake-text>}</ThemeContext.Consumer>
               </ReactCtx.Provider>
             </LocalCtx.Provider>
           </ThemeContext.Provider>
@@ -270,16 +270,16 @@ describe('react compiler fail-closed checks', () => {
     const ok = await checkJsx(`
       import React, { createElement } from 'react';
       import { jsx } from 'react/jsx-runtime';
-      function getTag(kind?: string): any { return kind ?? 'div'; }
+      function getTag(kind?: string): any { return kind ?? 'bake-container'; }
       export function App({ cond, as, obj, rest, props }: any) {
         return createElement(
-          'div',
+          'bake-container',
           null,
           createElement(getTag(), { id: 'call' }, 'hello'),
-          React.createElement(getTag('span'), null),
+          React.createElement(getTag('bake-text'), null),
           createElement(getTag()),
-          createElement(cond ? getTag('div') : getTag('span'), { id: 'cond' }),
-          createElement(cond ? 'div' : getTag(), { ...rest }),
+          createElement(cond ? getTag('bake-container') : getTag('bake-text'), { id: 'cond' }),
+          createElement(cond ? 'bake-container' : getTag(), { ...rest }),
           createElement(as || getTag(), props),
           createElement((getTag()) as any, null),
           createElement(obj?.getTag?.(), null),
@@ -291,7 +291,7 @@ describe('react compiler fail-closed checks', () => {
 
     // Dynamic JSX tags without a call site must still fail closed.
     const badJsx = await checkJsx(`
-      function getTag(): any { return 'div'; }
+      function getTag(): any { return 'bake-container'; }
       export function App() {
         const Tag = getTag();
         return <Tag />;
@@ -317,7 +317,7 @@ describe('react compiler fail-closed checks', () => {
     // Known unsupported literal branch in a conditional createElement tag still fails statically.
     const badBranch = await checkJsx(`
       import { createElement } from 'react';
-      function getTag(): any { return 'div'; }
+      function getTag(): any { return 'bake-container'; }
       export function App({ cond }: { cond: boolean }) {
         return createElement(cond ? 'iframe' : getTag(), null);
       }
@@ -330,9 +330,9 @@ describe('react compiler fail-closed checks', () => {
     // Known literal branch with unsupported static prop still fails statically.
     const badPropBranch = await checkJsx(`
       import { createElement } from 'react';
-      function getTag(): any { return 'span'; }
+      function getTag(): any { return 'bake-text'; }
       export function App({ cond }: { cond: boolean }) {
-        return createElement(cond ? 'div' : getTag(), { title: 'tip' });
+        return createElement(cond ? 'bake-container' : getTag(), { title: 'tip' });
       }
     `);
     assert.ok(
@@ -363,7 +363,7 @@ export function makeJsx(getTag, props, key) {
   return jsx(getTag(), props, key);
 }
 export function makeCondSpread(cond, getTag, rest) {
-  return createElement(cond ? 'div' : getTag(), { ...rest });
+  return createElement(cond ? 'bake-container' : getTag(), { ...rest });
 }
 export function makeSpreadArgs(args) {
   return createElement(...args);
@@ -392,22 +392,22 @@ export function makeSpreadArgs(args) {
     );
     const mod = fn(checkedHost, React, React.createElement, fakeJsx);
 
-    // 1. Supported host tag ('div'): evaluated ONCE and creates a valid React element.
+    // 1. Supported host tag ('bake-container'): evaluated ONCE and creates a valid React element.
     let calls = 0;
     const divEl = mod.makeFromCall(
       () => {
         calls++;
-        return 'div';
+        return 'bake-container';
       },
       { id: 'box' },
       'hello',
     );
     assert.equal(calls, 1, 'getTag() must be evaluated exactly once');
-    assert.equal(divEl.type, 'div');
+    assert.equal(divEl.type, 'bake-container');
     assert.deepEqual(divEl.props, { id: 'box', children: 'hello' });
 
     // 2. React function component: evaluated ONCE and accepts component-specific props.
-    const MyComp = (props: any) => React.createElement('span', null, props.label);
+    const MyComp = (props: any) => React.createElement('bake-text', null, props.label);
     let compCalls = 0;
     const compEl = mod.makeFromCall(
       () => {
@@ -437,14 +437,14 @@ export function makeSpreadArgs(args) {
     );
     assert.equal(badCalls, 1, 'getTag() returning unsupported tag must still be evaluated only once');
 
-    // 4. One-argument createElement(getTag()): evaluated ONCE, accepts 'div', rejects 'marquee'.
+    // 4. One-argument createElement(getTag()): evaluated ONCE, accepts 'bake-container', rejects 'marquee'.
     let oneArgOkCalls = 0;
     const oneArgEl = mod.makeNoProps(() => {
       oneArgOkCalls++;
-      return 'div';
+      return 'bake-container';
     });
     assert.equal(oneArgOkCalls, 1);
-    assert.equal(oneArgEl.type, 'div');
+    assert.equal(oneArgEl.type, 'bake-container');
 
     let oneArgBadCalls = 0;
     assert.throws(
@@ -462,12 +462,12 @@ export function makeSpreadArgs(args) {
     const memberEl = mod.makeFromMember(
       () => {
         memberCalls++;
-        return { Tag: 'span' };
+        return { Tag: 'bake-text' };
       },
       { id: 'm' },
     );
     assert.equal(memberCalls, 1, 'getObj() in MemberExpression must be evaluated exactly once');
-    assert.equal(memberEl.type, 'span');
+    assert.equal(memberEl.type, 'bake-text');
 
     // 6. Nested createElement(getOuter(), null, createElement(getInner(), ...)): each evaluated ONCE.
     let outerCalls = 0;
@@ -475,47 +475,47 @@ export function makeSpreadArgs(args) {
     const nestedEl = mod.makeNested(
       () => {
         outerCalls++;
-        return 'div';
+        return 'bake-container';
       },
       () => {
         innerCalls++;
-        return 'span';
+        return 'bake-text';
       },
     );
     assert.equal(outerCalls, 1);
     assert.equal(innerCalls, 1);
-    assert.equal(nestedEl.type, 'div');
-    assert.equal(nestedEl.props.children.type, 'span');
+    assert.equal(nestedEl.type, 'bake-container');
+    assert.equal(nestedEl.props.children.type, 'bake-text');
 
     // 7. Compiled jsx(getTag(), props, key): evaluated ONCE and forwards key.
     let jsxTagCalls = 0;
     const jsxEl = mod.makeJsx(
       () => {
         jsxTagCalls++;
-        return 'p';
+        return 'bake-text';
       },
       { children: 'text' },
       'k-1',
     );
     assert.equal(jsxTagCalls, 1);
-    assert.equal(jsxEl.type, 'p');
+    assert.equal(jsxEl.type, 'bake-text');
     assert.equal(jsxEl.key, 'k-1');
     assert.equal(jsxCalls.length, 1);
 
     // 8. Unsupported event/style/strict-attr on dynamically resolved host tag fails closed.
     assert.throws(
-      () => mod.makeFromCall(() => 'div', { onDragStart: () => {} }, null),
+      () => mod.makeFromCall(() => 'bake-container', { onDragStart: () => {} }, null),
       (err: any) => err instanceof TypeError && /onDragStart/.test(err.message),
     );
     assert.throws(
-      () => mod.makeFromCall(() => 'div', { style: { backdropFilter: 'blur(4px)' } }, null),
+      () => mod.makeFromCall(() => 'bake-container', { style: { backdropFilter: 'blur(4px)' } }, null),
       (err: any) => err instanceof TypeError && /backdropFilter/.test(err.message),
     );
     const prevBaking = (globalThis as any).__bakeBaking;
     (globalThis as any).__bakeBaking = true;
     try {
       assert.throws(
-        () => mod.makeFromCall(() => 'div', { title: 'tip' }, null),
+        () => mod.makeFromCall(() => 'bake-container', { title: 'tip' }, null),
         (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'attribute-title',
       );
     } finally {
@@ -532,29 +532,29 @@ export function makeSpreadArgs(args) {
       true,
       () => {
         condCalls++;
-        return 'span';
+        return 'bake-text';
       },
       { id: 'c1' },
     );
     assert.equal(condCalls, 0);
-    assert.equal(condDiv.type, 'div');
+    assert.equal(condDiv.type, 'bake-container');
     const condDyn = mod.makeCondSpread(
       false,
       () => {
         condCalls++;
-        return 'span';
+        return 'bake-text';
       },
       { id: 'c2' },
     );
     assert.equal(condCalls, 1);
-    assert.equal(condDyn.type, 'span');
+    assert.equal(condDyn.type, 'bake-text');
     assert.throws(
       () => mod.makeCondSpread(false, () => 'iframe', { id: 'c3' }),
       (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
     );
 
-    const spreadEl = mod.makeSpreadArgs(['div', { id: 's1' }, 'body']);
-    assert.equal(spreadEl.type, 'div');
+    const spreadEl = mod.makeSpreadArgs(['bake-container', { id: 's1' }, 'body']);
+    assert.equal(spreadEl.type, 'bake-container');
     assert.deepEqual(spreadEl.props, { id: 's1', children: 'body' });
     assert.throws(
       () => mod.makeSpreadArgs(['iframe']),
@@ -580,13 +580,13 @@ import { createElement } from 'react';
 import { jsx } from 'react/jsx-runtime';
 
 export function makeDivSpread(rest) {
-  return createElement('div', ...rest);
+  return createElement('bake-container', ...rest);
 }
 export function makeJsxSpread(rest) {
-  return jsx('div', ...rest);
+  return jsx('bake-container', ...rest);
 }
 export function makeCondTagSpread(cond, getTag, rest) {
-  const Tag = cond ? 'div' : getTag();
+  const Tag = cond ? 'bake-container' : getTag();
   return createElement(Tag, ...rest);
 }
 `;
@@ -610,21 +610,21 @@ export function makeCondTagSpread(cond, getTag, rest) {
       `${executableBody}\nreturn { makeDivSpread, makeJsxSpread, makeCondTagSpread };`,
     )(checkedHost, React.createElement, fakeJsx);
 
-    // 1. createElement('div', ...rest) preserves props and all trailing children.
+    // 1. createElement('bake-container', ...rest) preserves props and all trailing children.
     const divEl = mod.makeDivSpread([{ id: 'a' }, 'c1', 'c2']);
-    assert.equal(divEl.type, 'div');
+    assert.equal(divEl.type, 'bake-container');
     assert.deepEqual(divEl.props, { id: 'a', children: ['c1', 'c2'] });
     const emptySpreadEl = mod.makeDivSpread([]);
-    assert.equal(emptySpreadEl.type, 'div');
+    assert.equal(emptySpreadEl.type, 'bake-container');
     assert.deepEqual(emptySpreadEl.props, {});
     assert.throws(
       () => mod.makeDivSpread([{ onDragStart: () => {} }, 'c1']),
       (err: any) => err instanceof TypeError && /onDragStart/.test(err.message),
     );
 
-    // 2. jsx('div', ...rest) preserves props and key.
+    // 2. jsx('bake-container', ...rest) preserves props and key.
     const jsxEl = mod.makeJsxSpread([{ children: 'hi' }, 'k-spread']);
-    assert.equal(jsxEl.type, 'div');
+    assert.equal(jsxEl.type, 'bake-container');
     assert.deepEqual(jsxEl.props, { children: 'hi' });
     assert.equal(jsxEl.key, 'k-spread');
     assert.throws(
@@ -632,30 +632,30 @@ export function makeCondTagSpread(cond, getTag, rest) {
       (err: any) => err instanceof TypeError && /backdropFilter/.test(err.message),
     );
 
-    // 3. const Tag = cond ? 'div' : getTag(); createElement(Tag, ...rest) preserves children and fails closed.
+    // 3. const Tag = cond ? 'bake-container' : getTag(); createElement(Tag, ...rest) preserves children and fails closed.
     let tagCalls = 0;
     const condDiv = mod.makeCondTagSpread(
       true,
       () => {
         tagCalls++;
-        return 'span';
+        return 'bake-text';
       },
       [{ id: 'd' }, 'child'],
     );
     assert.equal(tagCalls, 0);
-    assert.equal(condDiv.type, 'div');
+    assert.equal(condDiv.type, 'bake-container');
     assert.deepEqual(condDiv.props, { id: 'd', children: 'child' });
 
     const condSpan = mod.makeCondTagSpread(
       false,
       () => {
         tagCalls++;
-        return 'span';
+        return 'bake-text';
       },
       [{ id: 's' }, 'c1', 'c2'],
     );
     assert.equal(tagCalls, 1);
-    assert.equal(condSpan.type, 'span');
+    assert.equal(condSpan.type, 'bake-text');
     assert.deepEqual(condSpan.props, { id: 's', children: ['c1', 'c2'] });
 
     assert.throws(
@@ -663,7 +663,7 @@ export function makeCondTagSpread(cond, getTag, rest) {
       (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
     );
     assert.throws(
-      () => mod.makeCondTagSpread(true, () => 'span', [{ onDragStart: () => {} }, 'child']),
+      () => mod.makeCondTagSpread(true, () => 'bake-text', [{ onDragStart: () => {} }, 'child']),
       (err: any) => err instanceof TypeError && /onDragStart/.test(err.message),
     );
   });
@@ -713,7 +713,7 @@ export function callOptClone(getEl, props) {
     let skipped = 0;
     const bump = () => {
       skipped++;
-      return 'div';
+      return 'bake-container';
     };
     assert.equal(nullMod.callOptFn(bump, { id: 'x' }, 'c'), undefined);
     assert.equal(nullMod.callOptMember(bump, { id: 'x' }, 'c'), undefined);
@@ -734,13 +734,13 @@ export function callOptClone(getEl, props) {
     const optFnEl = liveMod.callOptFn(
       () => {
         fnCalls++;
-        return 'div';
+        return 'bake-container';
       },
       { id: 'f' },
       'hi',
     );
     assert.equal(fnCalls, 1);
-    assert.equal(optFnEl.type, 'div');
+    assert.equal(optFnEl.type, 'bake-container');
     assert.deepEqual(optFnEl.props, { id: 'f', children: 'hi' });
     assert.throws(
       () => liveMod.callOptFn(() => 'iframe', null, null),
@@ -751,13 +751,13 @@ export function callOptClone(getEl, props) {
     const optMemberEl = liveMod.callOptMember(
       () => {
         memberCalls++;
-        return 'span';
+        return 'bake-text';
       },
       { id: 'm' },
       'ok',
     );
     assert.equal(memberCalls, 1);
-    assert.equal(optMemberEl.type, 'span');
+    assert.equal(optMemberEl.type, 'bake-text');
     assert.throws(
       () => liveMod.callOptMember(() => 'marquee', null, null),
       (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-unknown',
@@ -767,7 +767,7 @@ export function callOptClone(getEl, props) {
     const keyVal = liveMod.callOptChainKey(
       () => {
         keyCalls++;
-        return 'div';
+        return 'bake-container';
       },
       { key: 'k-opt' },
     );
@@ -778,14 +778,15 @@ export function callOptClone(getEl, props) {
     const cloned = liveMod.callOptClone(
       () => {
         cloneCalls++;
-        return React.createElement('div', { id: 'orig' });
+        return React.createElement('bake-container', { id: 'orig' });
       },
       { className: 'added' },
     );
     assert.equal(cloneCalls, 1);
     assert.equal(cloned.props.className, 'added');
     assert.throws(
-      () => liveMod.callOptClone(() => React.createElement('div'), { style: { backdropFilter: 'blur(4px)' } }),
+      () =>
+        liveMod.callOptClone(() => React.createElement('bake-container'), { style: { backdropFilter: 'blur(4px)' } }),
       (err: any) => err instanceof TypeError && /backdropFilter/.test(err.message),
     );
   });
@@ -795,9 +796,9 @@ export function callOptClone(getEl, props) {
       const BAD_COLOR = 'oklch(0.6 0.2 250)';
       export function App({ spacing }: { spacing: number }) {
         return (
-          <div style={{ '--bg': BAD_COLOR, '--mix': 'color-mix(in srgb, red, blue)', '--gap': spacing }}>
-            <span style={{ '--x': '12px; color: red', '--valid': '0.5rem' }} />
-          </div>
+          <bake-container style={{ '--bg': BAD_COLOR, '--mix': 'color-mix(in srgb, red, blue)', '--gap': spacing }}>
+            <bake-text style={{ '--x': '12px; color: red', '--valid': '0.5rem' }} />
+          </bake-container>
         );
       }
     `);
@@ -811,7 +812,7 @@ export function callOptClone(getEl, props) {
     assert.ok(!allCss.includes('--gap:'), `dynamic --gap should not emit static value: ${allCss}`);
   });
 
-  test('accepts s, strike, and del inline line-through tags', async () => {
+  test('rejects HTML paragraphs and inline line-through tags on native', async () => {
     const res = await checkJsx(`
       export function Prices() {
         return (
@@ -823,6 +824,9 @@ export function callOptClone(getEl, props) {
         );
       }
     `);
-    assert.deepEqual(res.errors, []);
+    assert.deepEqual(
+      res.errors.map((error) => error.id),
+      ['element-p', 'element-s', 'element-strike', 'element-del'],
+    );
   });
 });

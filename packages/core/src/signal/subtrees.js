@@ -1,3 +1,4 @@
+import { TAG_ID, isSwiftTag } from './tags.js';
 import { resetHandleProps } from './properties.js';
 import { flushDirtySvgs, SVG_CHILD_TAGS } from './svg.js';
 import { flushDirtySwiftUis } from './swift-ui.js';
@@ -5,7 +6,7 @@ import { flushDirtySwiftUis } from './swift-ui.js';
 // Serialized descendants have no native handles. Nested hosts belong to the outermost
 // payload, so editing or moving any descendant invalidates that native root.
 // `swiftui-bakeview` is a portal boundary inside a native SwiftUI host: it serializes as a
-// leaf placeholder in the SwiftUI JSON payload while its own native handle and HTML/CSS
+// leaf placeholder in the SwiftUI JSON payload while its own native handle and primitive
 // descendants mount directly on the host so Rust Taffy lays them out and UIKit draws them.
 export function createSubtrees(bn, clearHandle, onPortalAttach, onPortalDetach) {
   const platform = bn.platform ?? (typeof __bnPlatform !== 'undefined' ? __bnPlatform : undefined);
@@ -15,7 +16,7 @@ export function createSubtrees(bn, clearHandle, onPortalAttach, onPortalDetach) 
   const dirtySwiftUis = new Set();
 
   function isRoot(rec) {
-    return rec.type === 'svg' || (useNativeSwiftUi && rec.type === 'swiftui-host');
+    return rec.kind === TAG_ID.Svg || (useNativeSwiftUi && rec.type === 'swiftui-host');
   }
 
   function isPortal(rec) {
@@ -24,7 +25,7 @@ export function createSubtrees(bn, clearHandle, onPortalAttach, onPortalDetach) 
 
   function invalidate(rec) {
     const root = rec.subtreeRoot || (isRoot(rec) ? rec : null);
-    if (root) (root.type === 'svg' ? dirtySvgs : dirtySwiftUis).add(root);
+    if (root) (root.kind === TAG_ID.Svg ? dirtySvgs : dirtySwiftUis).add(root);
     return root;
   }
 
@@ -41,6 +42,9 @@ export function createSubtrees(bn, clearHandle, onPortalAttach, onPortalDetach) 
   }
 
   function setOwner(rec, root) {
+    if (root && SVG_CHILD_TAGS.has(rec.type) && root.kind !== TAG_ID.Svg) {
+      throw new Error('BakeNative fail-closed: ' + rec.type + ' requires an Svg ancestor');
+    }
     if (isPortal(rec)) {
       const nextHost = root && root.type === 'swiftui-host' ? root : null;
       if ((rec.portalHost || null) === nextHost) return;
@@ -72,7 +76,7 @@ export function createSubtrees(bn, clearHandle, onPortalAttach, onPortalDetach) 
     isChildType(type) {
       return (
         SVG_CHILD_TAGS.has(type) ||
-        (useNativeSwiftUi && type.startsWith('swiftui-') && type !== 'swiftui-host' && type !== 'swiftui-bakeview')
+        (useNativeSwiftUi && isSwiftTag(type) && type !== 'swiftui-host' && type !== 'swiftui-bakeview')
       );
     },
     attach(parent, child) {
@@ -87,7 +91,7 @@ export function createSubtrees(bn, clearHandle, onPortalAttach, onPortalDetach) 
       return invalidate(parent);
     },
     forget(rec) {
-      if (rec.type === 'svg') dirtySvgs.delete(rec);
+      if (rec.kind === TAG_ID.Svg) dirtySvgs.delete(rec);
       else if (rec.type === 'swiftui-host') {
         dirtySwiftUis.delete(rec);
         if (rec.portals?.length) {

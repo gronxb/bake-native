@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'vitest';
-import { Text } from './elements.js';
+import { Slider, Text } from './elements.js';
 
 const css = readFileSync(new URL('../../../core/src/ui/ui.css', import.meta.url), 'utf8');
 const rule = (selector: string) => {
@@ -46,4 +46,10 @@ test('a Text never grows past its container, so numberOfLines ends in an ellipsi
     renderToStaticMarkup(h(Text, { numberOfLines: 2 }, 'Leave the parcel')),
     '<div style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden" class="bake-ui-text">Leave the parcel</div>',
   );
+});
+
+test('Slider exposes its label and measures web pointer coordinates without a window global', () => {
+  assert.match(renderToStaticMarkup(h(Slider, { accessibilityLabel: 'Volume' })), /aria-label="Volume"/);
+  const source = readFileSync(new URL('./elements.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /\bwindow\.scrollX\b/);
 });

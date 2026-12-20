@@ -1,6 +1,6 @@
 // expect: css-font-face-import
 // target: ios
-
+import { Text } from '@bake-native/octane';
 export function App() @{
-  <p class="brand">Brand text</p>
+  <Text class="brand">Brand text</Text>
 }

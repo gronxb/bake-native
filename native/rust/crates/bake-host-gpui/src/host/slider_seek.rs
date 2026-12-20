@@ -82,6 +82,7 @@ impl SliderSeek {
     }
 
     /// The value the seek ends at when the slider can reach it.
+    #[cfg(test)]
     pub(super) fn target(&self) -> f64 {
         self.target
     }

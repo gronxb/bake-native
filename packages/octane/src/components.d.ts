@@ -26,7 +26,7 @@ export interface PressableStateCallbackType {
   readonly pressed: boolean;
 }
 
-export interface PressableProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'style' | 'children'> {
+export interface PressableProps extends Omit<ViewProps, 'ref' | 'style' | 'children'> {
   style?: OctaneStyle<ViewStyle> | ((state: PressableStateCallbackType) => OctaneStyle<ViewStyle>);
   children?: JSX.IntrinsicElements['div']['children'] | ((state: PressableStateCallbackType) => unknown);
   onPress?: (event: PressEvent) => void;

@@ -159,7 +159,7 @@ impl GlyphCache {
     }
 
     /// Like [`Self::glyph_alpha`], rasterizing at an explicit `scale` (e.g. downscaled `eff_scale`
-    /// when a masked or backdrop canvas clamps past `MAX_MASK_BITMAP_DIM`).
+    /// when a backdrop canvas clamps past `MAX_MASK_BITMAP_DIM`).
     #[allow(clippy::too_many_arguments)]
     pub fn glyph_alpha_at_scale(
         &mut self,

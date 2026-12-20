@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { useState, type PointerEvent, type TransitionEvent } from 'react';
 import '../../src/styles.css';
 
@@ -47,7 +48,7 @@ export default function App() {
       setInlineActive(true);
     }, 20);
   };
-  const onInlineTransitionEnd = (e: TransitionEvent<HTMLDivElement>) => {
+  const onInlineTransitionEnd = (e: TransitionEvent<Element>) => {
     const prop = e.propertyName || '';
     if ((prop === 'opacity' || prop === 'transform') && !inlineTracker.props.includes(prop)) {
       inlineTracker.props.push(prop);
@@ -56,12 +57,12 @@ export default function App() {
     }
   };
 
-  const down = (e: PointerEvent<HTMLDivElement>) => {
+  const down = (e: PointerEvent<Element>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     gesture.drag = { id: e.pointerId, startX: e.clientX, dx: 0, samples: [{ x: e.clientX, t: e.timeStamp }] };
     setDragging(true);
   };
-  const move = (e: PointerEvent<HTMLDivElement>) => {
+  const move = (e: PointerEvent<Element>) => {
     const drag = gesture.drag;
     if (!drag || e.pointerId !== drag.id) return;
     drag.samples.push({ x: e.clientX, t: e.timeStamp });
@@ -69,7 +70,7 @@ export default function App() {
     drag.dx = e.clientX - drag.startX;
     setDx(drag.dx);
   };
-  const up = (e: PointerEvent<HTMLDivElement>) => {
+  const up = (e: PointerEvent<Element>) => {
     const drag = gesture.drag;
     if (!drag || e.pointerId !== drag.id) return;
     drag.samples.push({ x: e.clientX, t: e.timeStamp });
@@ -100,31 +101,31 @@ export default function App() {
   const top = CARDS[index % CARDS.length];
   const next = CARDS[(index + 1) % CARDS.length];
   return (
-    <div className="page">
-      <p className="hint">{'Card ' + (index + 1) + ' · fling or drag past ' + FLING_DISTANCE + ' px'}</p>
-      <div className="deck">
-        <div className="card under" style={{ background: next.color }}>
+    <View className="page">
+      <Text className="hint">{'Card ' + (index + 1) + ' · fling or drag past ' + FLING_DISTANCE + ' px'}</Text>
+      <View className="deck">
+        <View className="card under" style={{ backgroundColor: next.color }}>
           {next.title}
-        </div>
-        <div
+        </View>
+        <View
           className={dragging ? 'card dragging' : 'card'}
-          data-testid="top-card"
-          style={{ background: top.color, transform: 'translateX(' + dx + 'px) rotate(' + dx / 20 + 'deg)' }}
+          testID="top-card"
+          style={{ backgroundColor: top.color, transform: 'translateX(' + dx + 'px) rotate(' + dx / 20 + 'deg)' }}
           onPointerDown={down}
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={cancel}
         >
           {top.title}
-        </div>
-      </div>
-      <p className="log" data-testid="log">
+        </View>
+      </View>
+      <Text className="log" testID="log">
         {last}
-      </p>
-      <div className="actions">
-        <button
+      </Text>
+      <View className="actions">
+        <Pressable
           className="reset"
-          onClick={() => {
+          onPress={() => {
             setIndex(0);
             setDx(0);
             setLast('Drag the card');
@@ -134,27 +135,27 @@ export default function App() {
           }}
         >
           Start over
-        </button>
-        <button className="reset" data-testid="inline-kick-btn" onClick={triggerInlineTransition}>
+        </Pressable>
+        <Pressable className="reset" testID="inline-kick-btn" onPress={triggerInlineTransition}>
           Inline transition
-        </button>
-      </div>
-      <div className="inline-kick">
-        <div className="inline-kick-track" data-testid="inline-kick-track">
-          <div
+        </Pressable>
+      </View>
+      <View className="inline-kick">
+        <View className="inline-kick-track" testID="inline-kick-track">
+          <View
             className="inline-kick-box"
-            data-testid="inline-kick-target"
+            testID="inline-kick-target"
             style={{
               transform: 'translateX(' + (inlineActive ? 60 : 0) + 'px)',
               opacity: inlineActive ? 1 : 0.25,
             }}
             onTransitionEnd={onInlineTransitionEnd}
           />
-        </div>
-        <p className="log" data-testid="inline-kick-status">
+        </View>
+        <Text className="log" testID="inline-kick-status">
           {inlineDone}
-        </p>
-      </div>
-    </div>
+        </Text>
+      </View>
+    </View>
   );
 }

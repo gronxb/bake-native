@@ -29,6 +29,16 @@ enum BakeTextMeasure {
   static func metrics(_ font: CTFont, scale: Double) -> (ascent: Double, descent: Double, normalLineHeight: Double) {
     let s = scale > 0 && scale.isFinite ? scale : 1
     func device(_ v: CGFloat) -> Double { (Double(v) * s).rounded() }
+    #if os(iOS)
+    // Chromium's Apple system-ui face (SF NS) and UIKit's SF UI share glyphs but
+    // have different hhea metrics. Use the former's design units for CSS line boxes.
+    if (CTFontCopyPostScriptName(font) as String).hasPrefix(".SFUI-") {
+      let unit = CTFontGetSize(font) / 2048
+      let a = device(1980 * unit)
+      let d = device(432 * unit)
+      return (cssPx(device: a, scale: s), cssPx(device: d, scale: s), cssPx(device: a + d, scale: s))
+    }
+    #endif
     let a = device(CTFontGetAscent(font))
     let d = device(CTFontGetDescent(font))
     return (cssPx(device: a, scale: s), cssPx(device: d, scale: s), cssPx(device: a + d + device(CTFontGetLeading(font)), scale: s))

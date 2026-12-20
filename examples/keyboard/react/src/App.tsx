@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { useRef, useState } from 'react';
 import {
   KeyboardAwareScrollView,
@@ -16,13 +17,13 @@ import '../../src/styles.css';
 // with previous / next / Done on top of the keyboard, and readouts of the keyboard's phases, the
 // focused field and what is typed in it (tests/e2e/keyboard drives it on each host).
 const FIELDS = [
-  { id: 'name', label: 'Name', type: 'text', hint: 'next' },
-  { id: 'email', label: 'Email', type: 'email', inputMode: 'email', hint: 'next' },
-  { id: 'phone', label: 'Phone', type: 'tel', inputMode: 'tel', hint: 'next' },
-  { id: 'company', label: 'Company', type: 'text', hint: 'next' },
-  { id: 'street', label: 'Street', type: 'text', hint: 'next' },
-  { id: 'city', label: 'City', type: 'text', hint: 'next' },
-  { id: 'zip', label: 'Postal code', type: 'text', inputMode: 'numeric', hint: 'next' },
+  { id: 'name', label: 'Name', hint: 'next' },
+  { id: 'email', label: 'Email', keyboardType: 'email-address', hint: 'next' },
+  { id: 'phone', label: 'Phone', keyboardType: 'phone-pad', hint: 'next' },
+  { id: 'company', label: 'Company', hint: 'next' },
+  { id: 'street', label: 'Street', hint: 'next' },
+  { id: 'city', label: 'City', hint: 'next' },
+  { id: 'zip', label: 'Postal code', keyboardType: 'numeric', hint: 'next' },
 ] as const;
 
 /** px kept between the focused field and the keyboard: the toolbar (44) and a margin. */
@@ -55,41 +56,51 @@ export default function App() {
   const focused = target ? ([...refs.current].find(([, el]) => el === target)?.[0] ?? 'other') : 'none';
 
   return (
-    <div className="screen">
-      <div className="top">
-        <h1 className="title">Keyboard</h1>
-        <span className="readout" data-testid="kb-status">
+    <View className="screen">
+      <View className="top">
+        <Text accessibilityRole="heading" aria-level={1} className="title">
+          Keyboard
+        </Text>
+        <Text className="readout" testID="kb-status">
           {kb.visible ? `Keyboard: shown ${Math.round(kb.height)} · hides ${phases.hides}` : 'Keyboard: hidden'}
-        </span>
-        <span className="readout" data-testid="kb-phases">
+        </Text>
+        <Text className="readout" testID="kb-phases">
           {`Phases: ${phases.starts} start, ${phases.ends} end, ${phases.animated ? 'animated' : 'no frames'}`}
-        </span>
-        <span className="readout" data-testid="kb-focused">{`Focused: ${focused}`}</span>
-        <span className="readout" data-testid="kb-typed">{`Typed: ${typed}`}</span>
-        <div className="controls">
-          <button
+        </Text>
+        <Text className="readout" testID="kb-focused">{`Focused: ${focused}`}</Text>
+        <Text className="readout" testID="kb-typed">{`Typed: ${typed}`}</Text>
+        <View className="controls">
+          <Pressable
             className="control"
-            data-testid="focus-prev"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => KeyboardController.setFocusTo('prev')}
+            testID="focus-prev"
+            onPressIn={(e) => (e as Event).preventDefault()}
+            onPress={() => KeyboardController.setFocusTo('prev')}
+            accessibilityLabel="Prev"
           >
-            Prev
-          </button>
-          <button
+            <Text>Prev</Text>
+          </Pressable>
+          <Pressable
             className="control"
-            data-testid="focus-next"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => KeyboardController.setFocusTo('next')}
+            testID="focus-next"
+            onPressIn={(e) => (e as Event).preventDefault()}
+            onPress={() => KeyboardController.setFocusTo('next')}
+            accessibilityLabel="Next"
           >
-            Next
-          </button>
-          <button className="control" data-testid="dismiss" onClick={() => KeyboardController.dismiss()}>
-            Dismiss
-          </button>
-        </div>
+            <Text>Next</Text>
+          </Pressable>
+          <Pressable
+            className="control"
+            testID="dismiss"
+            onPress={() => KeyboardController.dismiss()}
+            accessibilityLabel="Dismiss"
+          >
+            <Text>Dismiss</Text>
+          </Pressable>
+        </View>
         {/* The renderer TextInput: its send key runs onSubmitEditing and ends editing (blur). */}
         <TextInput
           className="input"
+          testID="field-message"
           accessibilityLabel="Message"
           placeholder="Message"
           returnKeyType="send"
@@ -97,43 +108,43 @@ export default function App() {
           onChangeText={setMessage}
           onSubmitEditing={() => setSent(message)}
         />
-        <span className="readout" data-testid="kb-sent">{`Sent: ${sent}`}</span>
-      </div>
+        <Text className="readout" testID="kb-sent">{`Sent: ${sent}`}</Text>
+      </View>
       <KeyboardAwareScrollView bottomOffset={BOTTOM_OFFSET} testID="form-scroll" contentContainerClassName="form">
         {FIELDS.map((f) => (
-          <label className="field" key={f.id}>
-            <span className="label">{f.label}</span>
-            <input
+          <View className="field" key={f.id}>
+            <Text className="label">{f.label}</Text>
+            <TextInput
               className="input"
               ref={bind(f.id)}
-              data-testid={`field-${f.id}`}
-              aria-label={f.label}
-              type={f.type}
-              inputMode={'inputMode' in f ? f.inputMode : undefined}
-              enterKeyHint={f.hint}
+              testID={`field-${f.id}`}
+              accessibilityLabel={f.label}
+              keyboardType={'keyboardType' in f ? f.keyboardType : undefined}
+              returnKeyType={f.hint}
               placeholder={f.label}
             />
-          </label>
+          </View>
         ))}
-        <label className="field">
-          <span className="label">Notes</span>
-          <textarea
+        <View className="field">
+          <Text className="label">Notes</Text>
+          <TextInput
+            multiline={true}
             className="input notes"
             ref={bind('notes')}
-            data-testid="field-notes"
-            aria-label="Notes"
+            testID="field-notes"
+            accessibilityLabel="Notes"
             placeholder="Notes"
           />
-        </label>
-        <span className="hint">The focused field stays above the keyboard and its toolbar.</span>
+        </View>
+        <Text className="hint">The focused field stays above the keyboard and its toolbar.</Text>
       </KeyboardAwareScrollView>
       <KeyboardToolbar
         content={
-          <span className="toolbar-label" data-testid="toolbar-label">
+          <Text className="toolbar-label" testID="toolbar-label">
             {focused}
-          </span>
+          </Text>
         }
       />
-    </div>
+    </View>
   );
 }

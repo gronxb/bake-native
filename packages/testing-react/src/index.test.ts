@@ -26,7 +26,7 @@ test('renders React + BakeNative primitives virtually and updates state on fireE
     return h(
       View,
       { testID: 'counter-card' },
-      h('h1', null, 'Counter'),
+      h(Text, { role: 'heading', 'aria-level': 1 }, 'Counter'),
       h(Text, { testID: 'count-value' }, `Count: ${count}`),
       h(
         Pressable,
@@ -51,7 +51,7 @@ test('renders React + BakeNative primitives virtually and updates state on fireE
   }
 
   const view = render(h(Counter, { start: 2 }));
-  assert.equal(screen.getByRole('heading', { level: 1, name: 'Counter' }).tag, 'h1');
+  assert.equal(screen.getByRole('heading', { level: 1, name: 'Counter' }).tag, 'bake-text');
   assert.equal(view.getByTestId('count-value').textContent, 'Count: 2');
   assert.equal(view.queryByText('Count: 3'), null);
 
@@ -79,9 +79,10 @@ test('simulates TextInput typing, Switch toggling, label queries, and input subm
     return h(
       View,
       null,
-      h('label', { htmlFor: 'email-field' }, 'Email address'),
+      h(Text, { nativeID: 'email-label' }, 'Email address'),
       h(TextInput, {
         nativeID: 'email-field',
+        accessibilityLabel: 'Email address',
         placeholder: 'you@example.com',
         value: email,
         onChangeText: setEmail,
@@ -148,14 +149,15 @@ test('mocks native modules, unavailability, module events, and host events clean
       h(Text, { testID: 'battery' }, level === null ? 'Battery: --' : `Battery: ${Math.round(level * 100)}%`),
       h(Text, { testID: 'deeplink' }, deepLink || 'No link'),
       h(
-        'button',
+        Pressable,
         {
-          onClick: () => {
+          accessibilityRole: 'button',
+          onPress: () => {
             invoke('Haptics', 'impact', 'medium');
             void Linking.openURL('https://bake-native.com');
           },
         },
-        'Tap',
+        h(Text, null, 'Tap'),
       ),
     );
   }
@@ -202,7 +204,11 @@ test('simulates Platform.OS, Dimensions, locale, host.props, wrapper, rerender, 
         { testID: 'env' },
         `${Platform.OS}:${Dimensions.get('window').width}:${locale()}:${theme}:${String(host.props.userId)}`,
       ),
-      h('button', { onClick: () => setClicks((c) => c + 1) }, `${title} (${clicks})`),
+      h(
+        Pressable,
+        { accessibilityRole: 'button', onPress: () => setClicks((c) => c + 1) },
+        h(Text, null, `${title} (${clicks})`),
+      ),
       loaded ? h(Text, null, 'Loaded from API') : h(Text, null, 'Loading...'),
     );
   }
@@ -235,8 +241,8 @@ test('simulates Platform.OS, Dimensions, locale, host.props, wrapper, rerender, 
 });
 
 test('throws helpful error with rendered tree when query fails and restores state on cleanup', () => {
-  const view = render(h('div', null, h('button', null, 'Save')));
-  assert.throws(() => view.getByRole('button', { name: 'Delete' }), /Rendered tree:[\s\S]*<button>[\s\S]*Save/);
+  const view = render(h(View, null, h(Pressable, { accessibilityRole: 'button' }, h(Text, null, 'Save'))));
+  assert.throws(() => view.getByRole('button', { name: 'Delete' }), /Rendered tree:[\s\S]*Save/);
 
   cleanup();
   assert.throws(() => screen.getByText('Save'), /called before render\(\) or after cleanup\(\)/);

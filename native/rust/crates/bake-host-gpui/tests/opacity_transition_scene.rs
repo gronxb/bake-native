@@ -4,15 +4,14 @@
 
 use std::collections::HashMap;
 
-use bake_core::doc::Doc;
+use bake_host_gpui::{host::DesktopDoc as Doc, native_host::GpuiNativeHost};
 use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host_gpui::scene::build_scene_frame;
 
 fn record_opacity_for(doc: &Doc, node: *mut bake_core::node::Node) -> Option<f32> {
-    let vlists = HashMap::new();
     let edits = HashMap::new();
-    let scene = unsafe { build_scene_frame(doc, &vlists, &edits) };
+    let scene = unsafe { build_scene_frame(doc, &edits) };
     let target = node as usize;
     scene
         .records
@@ -23,7 +22,7 @@ fn record_opacity_for(doc: &Doc, node: *mut bake_core::node::Node) -> Option<f32
 
 #[test]
 fn gpui_scene_display_none_to_semi_transparent_never_flashes_opaque() {
-    let mut doc = Doc::new(bake_core::doc::HostCallbacks::default(), std::ptr::null_mut());
+    let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -35,13 +34,13 @@ fn gpui_scene_display_none_to_semi_transparent_never_flashes_opaque() {
             .wrap.open .child-panel { opacity: 0.4; }
             "#,
         );
-        let self_panel = doc.create_node(Tag::Div);
+        let self_panel = doc.create_node(Tag::View);
         doc.set_class_list(self_panel, "self-panel");
         doc.insert_node(doc.root, self_panel, std::ptr::null_mut());
 
-        let wrap = doc.create_node(Tag::Div);
+        let wrap = doc.create_node(Tag::View);
         doc.set_class_list(wrap, "wrap");
-        let child_panel = doc.create_node(Tag::Div);
+        let child_panel = doc.create_node(Tag::View);
         doc.set_class_list(child_panel, "child-panel");
         doc.insert_node(wrap, child_panel, std::ptr::null_mut());
         doc.insert_node(doc.root, wrap, std::ptr::null_mut());
@@ -64,7 +63,7 @@ fn gpui_scene_display_none_to_semi_transparent_never_flashes_opaque() {
 
 #[test]
 fn gpui_scene_semi_transparent_transitions_and_keyframes_never_emit_opaque_frame() {
-    let mut doc = Doc::new(bake_core::doc::HostCallbacks::default(), std::ptr::null_mut());
+    let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -80,11 +79,11 @@ fn gpui_scene_semi_transparent_transitions_and_keyframes_never_emit_opaque_frame
             .kf { width: 80px; height: 40px; background: #dc2626; animation: fadeIn 100ms linear 1; }
             "#,
         );
-        let box_node = doc.create_node(Tag::Div);
+        let box_node = doc.create_node(Tag::View);
         doc.set_class_list(box_node, "box a0");
         doc.insert_node(doc.root, box_node, std::ptr::null_mut());
 
-        let kf_node = doc.create_node(Tag::Div);
+        let kf_node = doc.create_node(Tag::View);
         doc.set_class_list(kf_node, "kf");
         doc.set_style(kf_node, StyleKey::Opacity, 0.5, UNIT_POINT);
         doc.insert_node(doc.root, kf_node, std::ptr::null_mut());

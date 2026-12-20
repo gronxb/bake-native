@@ -1,18 +1,18 @@
 // Recording JS implementation of the `__bn.*` direct primitive surface.
 // Used for build-time `.baked` generation (same reconciler/adapter!) and fast Node tests.
 
-import { STYLE_KEY_NAMES, TAG_ID, TAG_NAMES, UNIT_UNSET } from './style-keys.js';
+import { CUSTOM_TYPE, STYLE_KEY_NAMES, TAG_ID, TAG_NAMES, UNIT_UNSET } from './style-keys.js';
 
 export function createMockHost(options = {}) {
   let nextKey = 1;
   let nextCustomType = 100;
   const customTypes = new Map([
-    ['Chart', 1],
-    ['Video', 2],
-    ['Svg', 3],
-    ['Control', 4],
-    ['SwiftUi', 5],
-    ['Canvas', 6],
+    ['Chart', CUSTOM_TYPE.Chart],
+    ['Video', CUSTOM_TYPE.Video],
+    ['Svg', CUSTOM_TYPE.Svg],
+    ['Control', CUSTOM_TYPE.Control],
+    ['SwiftUi', CUSTOM_TYPE.SwiftUi],
+    ['Canvas', CUSTOM_TYPE.Canvas],
   ]);
 
   const stats = {
@@ -56,7 +56,7 @@ export function createMockHost(options = {}) {
     };
   }
 
-  const rootNode = makeNode(TAG_ID.View);
+  const rootNode = makeNode(TAG_ID.Root);
   let hydrationTree = options.initialTree || null;
   let hydrationTaken = false;
   const evaluatedChunks = new Set();
@@ -65,6 +65,17 @@ export function createMockHost(options = {}) {
     _root: rootNode,
     _stats: stats,
     platform: options.platform,
+    // Web prefetch mounts browser primitives in the recording host, without a DOM.
+    webProbeTags: options.platform === 'web'
+      ? new Map([
+          ['div', 'View'],
+          ['span', 'Text'],
+          ['img', 'Image'],
+          ['button', 'View'],
+          ['input', 'TextInput'],
+          ['textarea', 'TextInput'],
+        ])
+      : undefined,
 
     evalChunk(chunkId) {
       if (

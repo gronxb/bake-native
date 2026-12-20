@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import {
   BakedDecodeError,
+  CUSTOM_TYPE,
   computeHbcIdentity,
   decodeBaked,
   type BakedDecoded,
@@ -104,8 +105,7 @@ export interface InspectBakedOptions {
   json?: boolean;
 }
 
-const JSON_PAYLOAD_TAGS = new Set(['SwiftUi', 'NativeHeader', 'NativeTabBar']);
-const IMAGE_TAGS = new Set(['Image', 'img']);
+const JSON_PAYLOAD_TYPES = new Set([CUSTOM_TYPE.SwiftUi, CUSTOM_TYPE.Header, CUSTOM_TYPE.TabBar]);
 const KEY_ATTRS = ['testid', 'id', 'role', 'aria-label', 'name', 'href', 'type', 'placeholder'];
 
 function formatHbcHex(id: bigint): string {
@@ -230,7 +230,7 @@ export function analyzeBakedBuffer(bytes: Uint8Array, ctx: AnalyzeContext = {}):
   let hasClasses = false;
   for (const node of decoded.nodes) {
     if (node.classList.length > 0) hasClasses = true;
-    if (JSON_PAYLOAD_TAGS.has(node.tag) && node.payload) {
+    if (node.tag === 'Custom' && JSON_PAYLOAD_TYPES.has(node.customTypeId) && node.payload) {
       try {
         JSON.parse(node.payload);
       } catch {
@@ -242,7 +242,7 @@ export function analyzeBakedBuffer(bytes: Uint8Array, ctx: AnalyzeContext = {}):
         });
       }
     }
-    if (IMAGE_TAGS.has(node.tag) && node.payload && ctx.manifestFiles && isLocalAssetPath(node.payload)) {
+    if (node.tag === 'Image' && node.payload && ctx.manifestFiles && isLocalAssetPath(node.payload)) {
       const normalized = node.payload.replace(/^\.?\//, '');
       if (!(normalized in ctx.manifestFiles) && !(`assets/${normalized}` in ctx.manifestFiles)) {
         diagnostics.push({
@@ -615,7 +615,7 @@ function summarizeNodeLine(node: BakedDecodedNode, opts: InspectBakedOptions): s
     parts.push(`"${truncateInline(formatBakedText(node.text), 48)}"`);
   }
   if (node.payload) {
-    const key = IMAGE_TAGS.has(node.tag) ? 'src' : 'payload';
+    const key = node.tag === 'Image' ? 'src' : 'payload';
     parts.push(`${key}="${truncateInline(formatBakedText(node.payload), 44)}"`);
   }
   if (node.floats.length > 0) {

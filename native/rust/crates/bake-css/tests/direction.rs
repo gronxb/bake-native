@@ -49,7 +49,7 @@ fn dir_pseudo_class_follows_the_attribute_chain() {
 #[test]
 fn html_dir_from_the_page() {
     let sheet = StyleSheet::new(":dir(rtl) { color: red } .m { margin-inline-start: 7px }");
-    let resolver = StyleResolver::new(&[&sheet], env_test());
+    let resolver = StyleResolver::with_user_agent(crate::support::html_user_agent(), &[&sheet], env_test());
     resolver.set_page(Some(Arc::new(Page {
         html: PageElement { attributes: vec![("dir".into(), "rtl".into())], ..Default::default() },
         ..Default::default()

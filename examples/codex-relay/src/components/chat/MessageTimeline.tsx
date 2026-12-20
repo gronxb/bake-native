@@ -245,7 +245,9 @@ const styles = StyleSheet.create({
   },
   transitionHost: {
     flex: 1,
+    minHeight: 0,
     overflow: "hidden",
+    position: "relative",
   },
   transitionScene: {
     bottom: 0,

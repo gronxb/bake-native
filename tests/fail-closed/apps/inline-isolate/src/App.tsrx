@@ -2,5 +2,5 @@
 // target: mac
 
 export function App() @{
-  <p>שלום <span dir="ltr">world</span> עולם</p>
+  <bake-text>שלום <bake-text dir="ltr">world</bake-text> עולם</bake-text>
 }

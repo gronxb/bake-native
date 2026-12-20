@@ -5,14 +5,7 @@
 import { createElement, memo, useCallback, useRef, useState } from 'react';
 import { flattenStyle } from '@bake-native/core/host';
 
-function isDirectHost() {
-  // eslint-disable-next-line no-undef
-  return typeof __bn !== 'undefined';
-}
-const DIRECT_VIEW = 'View';
-const DIRECT_LIST = 'List';
-const viewTag = () => (isDirectHost() ? DIRECT_VIEW : 'div');
-const listTag = () => (isDirectHost() ? DIRECT_LIST : 'div');
+import { useNativeHost } from '../host-target.js';
 
 const ListSlot = memo(function ListSlot({
   slotIndex,
@@ -24,6 +17,7 @@ const ListSlot = memo(function ListSlot({
   bindMapRef,
   activeMapRef,
 }) {
+  const native = useNativeHost();
   const [rowIndex, setRowIndex] = useState(slotIndex);
 
   bindMapRef.current[slotIndex] = setRowIndex;
@@ -51,8 +45,8 @@ const ListSlot = memo(function ListSlot({
     inRange && ItemSeparatorComponent && rowIndex < data.length - 1 ? createElement(ItemSeparatorComponent) : null;
 
   return createElement(
-    viewTag(),
-    { style: isDirectHost() ? slotStyle : { position: 'relative', height: itemHeight } },
+    native ? 'bake-container' : 'div',
+    { style: native ? slotStyle : { position: 'relative', height: itemHeight } },
     content,
     sep,
   );
@@ -122,7 +116,8 @@ export function List({
     });
   }
 
-  const listProps = isDirectHost()
+  const native = useNativeHost();
+  const listProps = native
     ? {
         ...rest,
         style: [{ flex: 1 }, style],
@@ -139,5 +134,5 @@ export function List({
           {},
         ),
       };
-  return createElement(listTag(), listProps, slots);
+  return createElement(native ? 'bake-list' : 'div', listProps, slots);
 }

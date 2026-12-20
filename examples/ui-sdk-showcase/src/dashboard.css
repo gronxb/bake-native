@@ -1,0 +1,464 @@
+/* Relay: one accent (indigo), neutral greys, one danger red for the few things that need
+   attention. One radius per kind: 12px cards, 8px controls inside them (the switch is a pill by
+   nature). Type scale 12 / 13 / 15 / 20 / 28, spacing on a 4px grid.
+   Layout by width (@media; container queries are web-only in bake):
+     < 40rem  phone: one column, KPIs two by two;
+     >= 40rem a foldable's inner screen upright / small tablet: KPIs in a row, two columns;
+     >= 52rem a foldable on its side (iPhone Duo: ~866pt of page) / tablet / desktop: three
+              columns, traffic and views span two. */
+
+:root {
+  --bg: #f5f6f8;
+  --card: #ffffff;
+  --text: #1d2129;
+  --muted: #646b78;
+  --faint: #9aa1ad;
+  --line: #e6e8ec;
+  --fill: #f0f1f4;
+  --bar: #d9dce3;
+  --accent: #4f46e5;
+  --accent-soft: #eceafd;
+  --on-accent: #ffffff;
+  --danger: #d03a3a;
+  --danger-soft: #fbeaea;
+  --scrim: rgba(10, 12, 16, 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115;
+    --card: #181b21;
+    --text: #eceef2;
+    --muted: #a0a6b2;
+    --faint: #6f7684;
+    --line: #2a2e36;
+    --fill: #22262d;
+    --bar: #343944;
+    --accent: #8b85ff;
+    --accent-soft: #25234a;
+    --on-accent: #0f1115;
+    --danger: #f07474;
+    --danger-soft: #3a1f22;
+    --scrim: rgba(0, 0, 0, 0.65);
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.root { position: relative; }
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px);
+}
+
+/* ---------------------------------------------------------------- header */
+
+.top {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+}
+
+.brand {
+  display: flex; flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.mark {
+  display: flex; flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-name {
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+
+.brand-sub {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.seg {
+  display: flex; flex-direction: row;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 12px;
+  background-color: var(--fill);
+}
+
+.seg-item {
+  flex: 1;
+  display: flex; flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+}
+
+.seg-on {
+  background-color: var(--card);
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.08), 0 1px 1px rgba(17, 24, 39, 0.04);
+}
+
+.seg-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.seg-label-on {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- cards */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background-color: var(--card);
+}
+
+.card-head {
+  display: flex; flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.card-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.card-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.card-sub,
+.muted {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.small {
+  font-size: 12px;
+}
+
+/* ---------------------------------------------------------------- KPIs */
+
+.kpis {
+  display: flex;
+  flex-direction: row; flex-wrap: wrap;
+  gap: 12px;
+}
+
+.kpi {
+  width: calc(50% - 6px);
+  gap: 8px;
+  padding: 16px;
+}
+
+.kpi-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.kpi-figure {
+  display: flex; flex-direction: row;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.kpi-value {
+  font-size: 28px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+}
+
+.kpi-unit {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.kpi-foot {
+  display: flex; flex-direction: row;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.delta {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.delta-bad {
+  color: var(--danger);
+}
+
+.spark {
+  display: flex; flex-direction: row;
+  align-items: flex-end;
+  gap: 2px;
+  width: 56px;
+  min-width: 0;
+  flex-shrink: 1;
+  height: 20px;
+}
+
+.spark-bar {
+  flex: 1;
+  border-radius: 1px;
+  background-color: var(--bar);
+}
+
+/* ---------------------------------------------------------------- traffic chart */
+
+.grid {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chip,
+.col,
+.switch,
+
+.chip {
+  display: flex; flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
+.chip-on {
+  border-color: var(--danger);
+  background-color: var(--danger-soft);
+}
+
+.chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background-color: var(--faint);
+}
+
+.chip-dot-on {
+  background-color: var(--danger);
+}
+
+.chip-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.readout {
+  display: flex; flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.readout-value {
+  font-size: 28px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+}
+
+.readout-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.readout-errors {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.plot {
+  display: flex; flex-direction: row;
+  align-items: stretch;
+  gap: 6px;
+  height: 160px;
+  border-bottom: 1px solid var(--line);
+}
+
+.col {
+  flex: 1;
+  /* A definite height for the bars' percentages. */
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background-color: var(--bar);
+  overflow: hidden;
+}
+
+.bar-on {
+  background-color: var(--accent);
+}
+
+.bar-err {
+  width: 100%;
+  background-color: var(--danger);
+}
+
+.axis {
+  display: flex; flex-direction: row;
+  justify-content: space-between;
+  margin-top: -8px;
+}
+
+.axis-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- budget meter */
+
+.meter {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background-color: var(--fill);
+}
+
+.meter-fill {
+  height: 8px;
+  border-radius: 4px;
+  background-color: var(--accent);
+}
+
+.meter-mark {
+  position: absolute;
+  left: 85%;
+  top: -4px;
+  width: 2px;
+  height: 16px;
+  border-radius: 1px;
+  background-color: var(--faint);
+}
+
+.meter-legend {
+  display: flex; flex-direction: row;
+  justify-content: space-between;
+  margin-top: -8px;
+}
+
+.split {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.split-row {
+  display: flex; flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.split-name {
+  width: 64px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.split-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--fill);
+}
+
+.split-fill {
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--faint);
+}
+
+.split-value {
+  width: 56px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: right;
+}
+
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border-radius: 8px;
+  background-color: var(--accent-soft);
+}
+
+.note-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.note-body {
+  font-size: 13px;
+  color: var(--muted);
+}

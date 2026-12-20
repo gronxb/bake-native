@@ -96,27 +96,28 @@ export function generateLarge20BakeOctane(outDir: string, screenCount = 20): voi
     const name = `Screen${String(s).padStart(2, '0')}`;
     const heavy = makeHeavyCatalogSource(1200, s * 13 + 1, `search${name}`);
     files[`src/screens/${name}.tsrx`] = `import { useState } from 'octane';
+import { Pressable, Text, View } from '@bake-native/octane';
 ${heavy}
 const DATA_${s} = search${name}('oak');
 export function ${name}() @{
   const [count, setCount] = useState(0);
-  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px', backgroundColor: '#ffffff' }}>
-    <p style={{ fontSize: '22px', fontWeight: '700', color: '#111827' }}>Catalog 20</p>
-    <p style={{ fontSize: '13px', color: '#6b7280' }}>{'${name} · ' + DATA_${s}.total + ' indexed items · ${screenCount} screens'}</p>
-    <p style={{ fontSize: '18px', fontWeight: '600', color: '#111827' }}>{'Count: ' + count}</p>
-    <button
-      style={{ padding: '12px 16px', borderRadius: '10px', backgroundColor: '#111827', color: '#ffffff', fontSize: '15px', fontWeight: '600' }}
-      onClick={() => setCount(count + 1)}
-    >Increment</button>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+  <View style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px', backgroundColor: '#ffffff' }}>
+    <Text style={{ fontSize: '22px', fontWeight: '700', color: '#111827' }}>Catalog 20</Text>
+    <Text style={{ fontSize: '13px', color: '#6b7280' }}>{'${name} · ' + DATA_${s}.total + ' indexed items · ${screenCount} screens'}</Text>
+    <Text style={{ fontSize: '18px', fontWeight: '600', color: '#111827' }}>{'Count: ' + count}</Text>
+    <Pressable
+      style={{ padding: '12px 16px', borderRadius: '10px', backgroundColor: '#111827' }}
+      onPress={() => setCount(count + 1)}
+    ><Text style={{ color: '#ffffff', fontSize: '15px', fontWeight: '600' }}>Increment</Text></Pressable>
+    <View style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
       @for (const item of DATA_${s}.sample; key item.id) {
-        <div style={{ padding: '10px 12px', borderRadius: '10px', backgroundColor: '#f3f4f6' }}>
-          <p style={{ fontSize: '14px', fontWeight: '600', color: '#111827' }}>{item.title}</p>
-          <p style={{ fontSize: '12px', color: '#6b7280' }}>{item.maker + ' · $' + item.price}</p>
-        </div>
+        <View style={{ padding: '10px 12px', borderRadius: '10px', backgroundColor: '#f3f4f6' }}>
+          <Text style={{ fontSize: '14px', fontWeight: '600', color: '#111827' }}>{item.title}</Text>
+          <Text style={{ fontSize: '12px', color: '#6b7280' }}>{item.maker + ' · $' + item.price}</Text>
+        </View>
       }
-    </div>
-  </div>
+    </View>
+  </View>
 }
 `;
     imports.push(`import { ${name} } from './screens/${name}.tsrx';`);

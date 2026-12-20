@@ -2,8 +2,7 @@
 //!
 //! Everything the parser and cascade would silently skip (unknown properties, values that do not
 //! parse, selectors that fail or can never match, unsupported at-rules) and everything they would
-//! approximate ([`crate::support::RULES`]: `display: table` as a block, `position: sticky` as
-//! relative, ...) is reported instead, with a rule id.
+//! approximate are reported with a stable rule id from [`crate::support::RULES`].
 //!
 //! Escape hatches (both evaluated by browsers as ordinary `@supports`):
 //!   `@supports not (-bake-native: true) { ... }`  web only, not linted, skipped on native
@@ -77,10 +76,11 @@ pub const SVG_PROPERTIES: [&str; 17] = [
     "stroke-opacity", "stroke-width", "text-anchor",
 ];
 
-/// The declaration names recognized by the engine, excluding custom properties and hints.
+/// The declaration names accepted by the native build gate, excluding custom properties and hints.
 pub fn supported_properties() -> Vec<&'static str> {
     let mut names: Vec<_> = Prop::names().keys().copied()
         .chain(shorthands::LONGHANDS.iter().map(|(name, _)| *name))
+        .filter(|name| support::property_rule(name).is_none())
         .collect();
     names.sort_unstable();
     names.dedup();
@@ -134,6 +134,20 @@ fn keyframe_filter_unsupported(value: &str) -> bool {
         .any(|name| !OK.contains(&name.as_str()))
 }
 
+/// A backdrop can only be sampled by the blur compositor. Use the declaration
+/// parser for length validation, including the ban on negative radii and percentages.
+fn backdrop_supported(value: &str) -> bool {
+    let value = text::trim(value);
+    if properties::wide(&text::lower(value)).is_some() || value.eq_ignore_ascii_case("none") {
+        return true;
+    }
+    !value.is_empty()
+        && properties::parse(Prop::BackdropFilter, value).is_some()
+        && text::split_top_level(value, b' ').iter().filter(|op| !op.is_empty()).all(|op| {
+            text::function(op).is_some_and(|(name, _)| name.eq_ignore_ascii_case("blur"))
+        })
+}
+
 /// `@supports` conditions that gate on the native host. None: any other condition.
 pub(crate) fn native_gate(condition: &str) -> Option<bool> {
     let c: String = text::lower(condition).chars().filter(|c| !c.is_whitespace()).collect();
@@ -143,7 +157,16 @@ pub(crate) fn native_gate(condition: &str) -> Option<bool> {
     if c == "not(-bake-native:true)" {
         return Some(false);
     }
-    None
+    let lower = text::lower(text::trim(condition));
+    let query = lower.strip_prefix("not ").unwrap_or(&lower).trim();
+    let (name, value) = query.strip_prefix('(')?.strip_suffix(')')?.split_once(':')?;
+    if !matches!(name.trim(), "backdrop-filter" | "-webkit-backdrop-filter") {
+        return None;
+    }
+    let probe = text::function(value.trim()).is_some_and(|(func, args)| {
+        func == "var" && args.trim().starts_with("--") && args.trim().len() > 2
+    });
+    Some((probe || backdrop_supported(value)) != lower.starts_with("not "))
 }
 
 struct Linter<'a> {
@@ -248,16 +271,25 @@ impl<'a> Linter<'a> {
                 let name = text::lower(&self.str(i + 1, name_end));
                 let condition = text::trim(&self.str(name_end, prelude_end)).to_owned();
                 if !is_block {
-                    if name != "import" && name != "charset" && name != "layer" {
+                    let layer_order = name == "layer" && !crate::layers::parse_layer_statement(&condition).is_empty();
+                    if name != "import" && name != "charset" && !layer_order {
                         self.report(DiagnosticKind::AtRule, "css-at-rule", i, format!("@{name}"));
                     }
                     i = next;
                     continue;
                 }
                 match name.as_str() {
-                    "media" => { self.media_condition(&condition, i); self.rules(prelude_end + 1, close); }
+                    "layer" if condition.is_empty() || crate::layers::parse_layer_name(&condition).is_some() => {
+                        self.rules(prelude_end + 1, close);
+                    }
+                    "property" => {
+                        let body = self.str(prelude_end + 1, close);
+                        if crate::registered_props::parse_property_rule(&condition, &body).is_none() {
+                            self.report(DiagnosticKind::AtRule, "css-at-rule", i, format!("invalid @property {condition}"));
+                        }
+                    }
                     "container" => { self.container_condition(&condition, i); self.rules(prelude_end + 1, close); }
-                    "layer" => self.rules(prelude_end + 1, close),
+                    "media" => { self.media_condition(&condition, i); self.rules(prelude_end + 1, close); }
                     "keyframes" | "-webkit-keyframes" => self.keyframes(prelude_end + 1, close),
                     "supports" => match native_gate(&condition) {
                         Some(true) => self.rules(prelude_end + 1, close),
@@ -272,7 +304,6 @@ impl<'a> Linter<'a> {
                             }
                         }
                     }
-                    "property" => {}
                     _ => self.report(DiagnosticKind::AtRule, "css-at-rule", i, format!("@{name}")),
                 }
                 i = next;
@@ -336,9 +367,11 @@ impl<'a> Linter<'a> {
                 let name = text::lower(&rest[..name_len]);
                 let condition = text::trim(&rest[name_len..]).to_owned();
                 match name.as_str() {
-                    "media" => { self.media_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
+                    "layer" if condition.is_empty() || crate::layers::parse_layer_name(&condition).is_some() => {
+                        self.style_rule(selector, p_at, body.0, body.1);
+                    }
                     "container" => { self.container_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
-                    "layer" => self.style_rule(selector, p_at, body.0, body.1),
+                    "media" => { self.media_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
                     "supports" => match native_gate(&condition) {
                         Some(true) => self.style_rule(selector, p_at, body.0, body.1),
                         Some(false) => {} // web only
@@ -373,7 +406,7 @@ impl<'a> Linter<'a> {
                 let item = self.str(at, k);
                 if let Some(colon) = item.find(':') {
                     let name = text::lower(text::trim(&item[..colon]));
-                    if !motion::keyframes_accepted(&name) {
+                    if support::property_rule(&name).is_some() || !motion::keyframes_accepted(&name) {
                         self.report(DiagnosticKind::Property, "css-keyframes-property", at, format!("`{name}` in @keyframes"));
                     } else if name == "filter" && keyframe_filter_unsupported(&item[colon + 1..]) {
                         self.report(DiagnosticKind::Value, "css-filter-function", at, format!("`{}` in @keyframes", text::trim(&item)));
@@ -406,11 +439,11 @@ impl<'a> Linter<'a> {
                 SelectorLintIssue::HasOnDocumentElement => {
                     self.report(DiagnosticKind::Selector, "css-pseudo-never", start, ":has() on the document element".to_owned());
                 }
-                SelectorLintIssue::PseudoNever(desc) => {
-                    self.report(DiagnosticKind::Selector, "css-pseudo-never", start, desc);
-                }
                 SelectorLintIssue::ForgivingInvalid(desc) => {
                     self.report(DiagnosticKind::Selector, "css-forgiving-selector", start, desc);
+                }
+                SelectorLintIssue::PseudoNever(desc) => {
+                    self.report(DiagnosticKind::Selector, "css-pseudo-never", start, desc);
                 }
             }
         }
@@ -479,6 +512,10 @@ impl<'a> Linter<'a> {
             return;
         }
         let item = self.str(at, end);
+        if item.starts_with('@') {
+            self.report(DiagnosticKind::AtRule, "css-at-rule", at, item);
+            return;
+        }
         let Some(colon) = item.find(':') else {
             self.report(DiagnosticKind::Property, "css-not-declaration", at, format!("`{}`", text::trim(&item)));
             return;
@@ -516,6 +553,10 @@ impl<'a> Linter<'a> {
             );
             return;
         }
+        if let Some(id) = support::property_rule(&name) {
+            self.report(DiagnosticKind::Property, id, at, format!("`{name}: {value}`"));
+            return;
+        }
         if name == "backdrop-filter" || name == "-webkit-backdrop-filter" {
             // `none` draws nothing on the web either; anything else needs the backdrop.
             // Targets with native backdrop blur (currently all four native targets) accept
@@ -525,29 +566,10 @@ impl<'a> Linter<'a> {
                 return;
             }
             let allows_blur = self.target.is_some_and(|t| !support::BACKDROP_BLUR_PENDING_TARGETS.contains(&t));
-            if allows_blur {
-                let any_len = |s: &str| crate::lengths::parse_math_len(s).is_some().then_some(0.0);
-                let any_col = |s: &str| crate::colors::parse(s).map(|_| crate::Rgba::rgb(0.0, 0.0, 0.0));
-                let mut ok = true;
-                for candidate in substitutions(&value, self.vars, 0) {
-                    let c = text::lower(text::trim(&candidate));
-                    if c.is_empty()
-                        || matches!(c.as_str(), "none" | "inherit" | "initial" | "unset" | "revert" | "revert-layer")
-                    {
-                        continue;
-                    }
-                    let Some(ops) = crate::effects::filters(&candidate, &any_len, &any_col, crate::Rgba::rgb(0.0, 0.0, 0.0)) else {
-                        ok = false;
-                        break;
-                    };
-                    if !ops.iter().all(|op| matches!(op, crate::CssFilterOp::Blur(_))) {
-                        ok = false;
-                        break;
-                    }
-                }
-                if ok {
-                    return;
-                }
+            if allows_blur && substitutions(&value, self.vars, 0).iter().all(|candidate| {
+                text::trim(candidate).is_empty() || backdrop_supported(candidate)
+            }) {
+                return;
             }
             self.report(DiagnosticKind::Property, "css-backdrop-filter", at, format!("`{name}: {value}`"));
             return;
@@ -625,7 +647,9 @@ impl<'a> Linter<'a> {
                 motion::list(value)
             };
             for p in props.iter().map(|p| text::lower(p)) {
-                if !motion::transition_accepted(&p) {
+                if !motion::transition_accepted(&p)
+                    || (!matches!(p.as_str(), "none" | "all") && !p.starts_with("--") && support::property_rule(&p).is_some())
+                {
                     return Some((DiagnosticKind::Value, "css-transition-property", format!("a transition of `{p}`")));
                 }
             }
@@ -635,14 +659,6 @@ impl<'a> Linter<'a> {
         }
         if name == "animation" && text::split_spaces(&text::lower(value)).contains(&"paused") {
             return Some((DiagnosticKind::Value, "css-animation-paused", decl()));
-        }
-        if name == "list-style" {
-            for tok in text::components(value) {
-                let lt = text::lower(&tok);
-                if lt == "inside" || lt.starts_with("url(") {
-                    return Some((DiagnosticKind::Value, "css-list-style", decl()));
-                }
-            }
         }
         let pairs: Vec<(Prop, String)> = if let Some(p) = Prop::by_name(name) {
             vec![(p, value.to_owned())]
@@ -654,11 +670,11 @@ impl<'a> Linter<'a> {
             }
         };
         for (p, v) in &pairs {
-            if matches!(*p, Prop::BackgroundImage | Prop::MaskImage) && properties::wide(&text::lower(text::trim(v))).is_none() && !properties::is_supported_image(v) {
+            if *p == Prop::BackgroundImage && properties::wide(&text::lower(text::trim(v))).is_none() && !properties::is_supported_image(v) {
                 return Some((
                     DiagnosticKind::Value,
                     "css-value",
-                    format!("{} (one linear-gradient(), radial-gradient() or conic-gradient() or one url() only: no repeating gradients, color hints, interpolation methods, 3- / 4-value positions or several layers)", decl()),
+                    format!("{} (one linear-gradient(), radial-gradient(), conic-gradient() or url() only: no repeating gradients, color hints, interpolation methods, 3- / 4-value positions or several layers)", decl()),
                 ));
             }
             if properties::parse(*p, v).is_none() {

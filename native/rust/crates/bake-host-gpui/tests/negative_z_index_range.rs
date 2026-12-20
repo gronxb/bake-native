@@ -33,8 +33,7 @@ fn sibling_front_card_blocks_pointer_and_click_from_negative_z_range_behind_it()
         __bn.insert(stage, front, null);
 
         // DOM-later <input type="range" style="z-index: -1"> behind non-interactive front card.
-        var range = __bn.create({input});
-        __bn.attr(range, "type", "range");
+        var range = __bn.create({slider});
         __bn.attr(range, "min", "0");
         __bn.attr(range, "max", "100");
         __bn.attr(range, "value", "20");
@@ -50,8 +49,8 @@ fn sibling_front_card_blocks_pointer_and_click_from_negative_z_range_behind_it()
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        input = Tag::Input as u32,
+        div = Tag::View as u32,
+        slider = Tag::Slider as u32,
         handlers = HANDLER_POINTER | HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "neg_z_sibling.js")
@@ -75,7 +74,7 @@ fn sibling_front_card_blocks_pointer_and_click_from_negative_z_range_behind_it()
         range_events
     );
     assert!(
-        host.doc.input.focused.is_null(),
+        host.document().input.focused.is_null(),
         "z-index: -1 range behind front card must not receive focus"
     );
 }
@@ -95,8 +94,7 @@ fn non_stacking_wrapper_lifts_negative_z_range_behind_itself_and_blocks_touches(
         __bn.className(wrapper, "wrapper");
         __bn.insert(root, wrapper, null);
 
-        var range = __bn.create({input});
-        __bn.attr(range, "type", "range");
+        var range = __bn.create({slider});
         __bn.attr(range, "min", "0");
         __bn.attr(range, "max", "100");
         __bn.attr(range, "value", "20");
@@ -112,8 +110,8 @@ fn non_stacking_wrapper_lifts_negative_z_range_behind_itself_and_blocks_touches(
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        input = Tag::Input as u32,
+        div = Tag::View as u32,
+        slider = Tag::Slider as u32,
         handlers = HANDLER_POINTER | HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "neg_z_non_stacking_wrapper.js")
@@ -136,7 +134,7 @@ fn non_stacking_wrapper_lifts_negative_z_range_behind_itself_and_blocks_touches(
         range_events
     );
     assert!(
-        host.doc.input.focused.is_null(),
+        host.document().input.focused.is_null(),
         "lifted z-index: -1 range behind wrapper must not receive focus"
     );
 }
@@ -156,8 +154,7 @@ fn stacking_context_parent_allows_hitting_uncovered_visible_negative_z_range_chi
         __bn.className(parent, "parent");
         __bn.insert(root, parent, null);
 
-        var range = __bn.create({input});
-        __bn.attr(range, "type", "range");
+        var range = __bn.create({slider});
         __bn.attr(range, "min", "0");
         __bn.attr(range, "max", "100");
         __bn.attr(range, "value", "20");
@@ -173,8 +170,8 @@ fn stacking_context_parent_allows_hitting_uncovered_visible_negative_z_range_chi
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        input = Tag::Input as u32,
+        div = Tag::View as u32,
+        slider = Tag::Slider as u32,
         handlers = HANDLER_POINTER | HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "neg_z_stacking_parent.js")
@@ -195,7 +192,7 @@ fn stacking_context_parent_allows_hitting_uncovered_visible_negative_z_range_chi
         range_events
     );
     assert!(
-        !host.doc.input.focused.is_null(),
+        !host.document().input.focused.is_null(),
         "uncovered z-index: -1 range inside a stacking context should be focusable on click"
     );
 }
@@ -220,8 +217,7 @@ fn pointer_events_none_front_overlay_allows_hits_to_reach_negative_z_range() {
         __bn.className(overlay, "overlay");
         __bn.insert(stage, overlay, null);
 
-        var range = __bn.create({input});
-        __bn.attr(range, "type", "range");
+        var range = __bn.create({slider});
         __bn.attr(range, "min", "0");
         __bn.attr(range, "max", "100");
         __bn.attr(range, "value", "20");
@@ -237,8 +233,8 @@ fn pointer_events_none_front_overlay_allows_hits_to_reach_negative_z_range() {
         }};
         __bn.commit();
         "#,
-        div = Tag::Div as u32,
-        input = Tag::Input as u32,
+        div = Tag::View as u32,
+        slider = Tag::Slider as u32,
         handlers = HANDLER_POINTER | HANDLER_PRESS,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "neg_z_passthrough.js")

@@ -132,6 +132,15 @@ pub struct SelectOptions {
 impl SelectOptions {
     /// Read a select payload; `None` when it is not one.
     pub fn parse(payload: &str) -> Option<Self> {
+        Self::parse_options(payload, false)
+    }
+
+    /// Disabled options still have labels, but cannot be chosen by the user.
+    pub fn parse_enabled(payload: &str) -> Option<Self> {
+        Self::parse_options(payload, true)
+    }
+
+    fn parse_options(payload: &str, enabled_only: bool) -> Option<Self> {
         let mut p = Json {
             s: payload.as_bytes(),
             i: 0,
@@ -144,14 +153,19 @@ impl SelectOptions {
                     seen_options = true;
                     p.array(|p| {
                         let (mut value, mut label) = (None, None);
+                        let mut disabled = false;
                         p.object(|p, k| {
                             match k.as_str() {
                                 "value" => value = Some(p.scalar()?),
                                 "label" => label = Some(p.scalar()?),
+                                "disabled" => disabled = p.scalar()? == "true",
                                 _ => p.skip()?,
                             }
                             Some(())
                         })?;
+                        if enabled_only && disabled {
+                            return Some(());
+                        }
                         let label = label.unwrap_or_default();
                         out.options
                             .push((value.unwrap_or_else(|| label.clone()), label));
@@ -309,5 +323,28 @@ impl Json<'_> {
             b'[' => self.array(|p| p.skip()),
             _ => self.scalar().map(|_| ()),
         }
+    }
+}
+
+impl ControlState {
+    pub(crate) fn for_custom_type(id: u32) -> Option<Self> {
+        use crate::custom_view::*;
+        let kind = match id {
+            CUSTOM_TYPE_CHECKBOX => ControlKind::Checkbox,
+            CUSTOM_TYPE_RADIO => ControlKind::Radio,
+            CUSTOM_TYPE_SELECT => ControlKind::Select,
+            CUSTOM_TYPE_PROGRESS => ControlKind::Progress,
+            CUSTOM_TYPE_METER => ControlKind::Meter,
+            CUSTOM_TYPE_DATE => ControlKind::Date,
+            CUSTOM_TYPE_TIME => ControlKind::Time,
+            CUSTOM_TYPE_DATETIME => ControlKind::DateTime,
+            CUSTOM_TYPE_COLOR => ControlKind::Color,
+            _ => return None,
+        };
+        let mut state = Self { kind, ..Default::default() };
+        if matches!(kind, ControlKind::Meter | ControlKind::Progress) {
+            state.max = 1.0;
+        }
+        Some(state)
     }
 }

@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Input } from '../components/ui/input';
 import { cn } from 'cn';
@@ -30,40 +31,54 @@ export function Select({ children, defaultValue, items = [] }: Props) {
   }
   return (
     <Picker.Provider value={{ selected, open, toggle, choose, query, search, results }}>
-      <div className="flex flex-col gap-1">{children}</div>
+      <View className="flex flex-col gap-1">{children}</View>
     </Picker.Provider>
   );
 }
-export function SelectTrigger({ id, children, className }: { id: string; children: ReactNode; className: string }) {
+export function SelectTrigger({
+  id,
+  children,
+  className,
+  'aria-label': label,
+  role,
+}: {
+  role?: 'combobox';
+  'aria-label'?: string;
+  id: string;
+  children: ReactNode;
+  className: string;
+}) {
   const { open, toggle } = usePicker();
   return (
-    <button
-      id={id}
+    <Pressable
+      nativeID={id}
+      aria-label={label}
+      role={role}
       aria-expanded={open}
       className={cn('h-9 rounded-lg border px-3 text-left', className)}
-      onClick={() => toggle(!open)}
+      onPress={() => toggle(!open)}
     >
       {children}
-    </button>
+    </Pressable>
   );
 }
 export function SelectValue() {
-  return <span>{usePicker().selected}</span>;
+  return <Text>{usePicker().selected}</Text>;
 }
 export function SelectContent({ children }: { children: ReactNode }) {
-  return usePicker().open ? <div className="flex flex-col rounded-lg border bg-popover p-1">{children}</div> : null;
+  return usePicker().open ? <View className="flex flex-col rounded-lg border bg-popover p-1">{children}</View> : null;
 }
 export function SelectItem({ children, value }: { children: ReactNode; value: string }) {
   const { selected, choose } = usePicker();
   return (
-    <button
+    <Pressable
       role="option"
       aria-selected={selected === value}
       className={cn('h-9 rounded-md px-2 text-left', selected === value && 'bg-secondary')}
-      onClick={() => choose(value)}
+      onPress={() => choose(value)}
     >
       {children}
-    </button>
+    </Pressable>
   );
 }
 export const Combobox = Select,
@@ -80,7 +95,7 @@ export function ComboboxInput({
 }) {
   const { open, toggle, query, search, selected } = usePicker();
   return (
-    <div className="flex items-center gap-2">
+    <View className="flex flex-row items-center gap-2">
       <Input
         className="flex-1"
         id={id}
@@ -93,15 +108,15 @@ export function ComboboxInput({
           toggle(true);
         }}
       />
-      <button className="h-9 rounded-lg bg-secondary px-3" onClick={() => toggle(!open)}>
+      <Pressable className="h-9 rounded-lg bg-secondary px-3" onPress={() => toggle(!open)}>
         {open ? 'Close' : 'Choose'}
-      </button>
-    </div>
+      </Pressable>
+    </View>
   );
 }
 export function ComboboxList({ children }: { children: (item: string) => ReactNode }) {
-  return <div>{usePicker().results.map(children)}</div>;
+  return <View>{usePicker().results.map(children)}</View>;
 }
 export function ComboboxEmpty({ children }: { children: ReactNode }) {
-  return usePicker().results.length ? null : <p>{children}</p>;
+  return usePicker().results.length ? null : <Text>{children}</Text>;
 }

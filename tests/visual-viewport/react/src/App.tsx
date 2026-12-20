@@ -1,3 +1,4 @@
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 
 function readViewport() {
@@ -34,30 +35,33 @@ export default function App() {
   const kb = Math.max(0, Math.round(initial.height - vv.height - vv.offsetTop));
 
   return (
-    <div className="page">
-      <h1 className="title">Visual viewport</h1>
-      <p className="metric">{`initial: ${Math.round(initial.width)}x${Math.round(initial.height)} s=${initial.scale}`}</p>
-      <p className="metric">{`vv size: ${Math.round(vv.width)}x${Math.round(vv.height)}`}</p>
-      <p className="metric">{`vv scale: ${vv.scale}`}</p>
-      <p className="metric">{`vv resizes: ${resizes}`}</p>
-      <p className="metric">{`vv kb: ${kb}`}</p>
-      <p className="metric">{`focused: ${focused ? 'yes' : 'no'}`}</p>
-      <input
+    <View className="page">
+      <Text accessibilityRole="heading" aria-level={1} className="title">
+        Visual viewport
+      </Text>
+      <Text className="metric">{`initial: ${Math.round(initial.width)}x${Math.round(initial.height)} s=${initial.scale}`}</Text>
+      <Text className="metric">{`vv size: ${Math.round(vv.width)}x${Math.round(vv.height)}`}</Text>
+      <Text className="metric">{`vv scale: ${vv.scale}`}</Text>
+      <Text className="metric">{`vv resizes: ${resizes}`}</Text>
+      <Text className="metric">{`vv kb: ${kb}`}</Text>
+      <Text className="metric">{`focused: ${focused ? 'yes' : 'no'}`}</Text>
+      <TextInput
         ref={inputRef}
         className="field"
-        aria-label="Message"
+        testID="message"
+        accessibilityLabel="Message"
         placeholder="Type here"
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
       />
-      <button className="action" onClick={() => inputRef.current?.blur()}>
-        Dismiss
-      </button>
-      <div className="scroll-spacer">
+      <Pressable className="action" onPress={() => inputRef.current?.blur()} accessibilityLabel="Dismiss">
+        <Text>Dismiss</Text>
+      </Pressable>
+      <View className="scroll-spacer">
         {Array.from({ length: 16 }, (_, i) => (
-          <p key={i} className="spacer-row">{`Scroll item ${i + 1}`}</p>
+          <Text key={i} className="spacer-row">{`Scroll item ${i + 1}`}</Text>
         ))}
-      </div>
-    </div>
+      </View>
+    </View>
   );
 }

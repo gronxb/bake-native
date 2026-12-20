@@ -1,8 +1,8 @@
-// expect: css-inline-formatting
+// expect: css-display
 
 export function App() @{
   <>
-    <div>Next <span class="badge">3</span><p>More</p></div>
+    <bake-container>Next <bake-text class="badge">3</bake-text><bake-text>More</bake-text></bake-container>
     <style>.badge { display: inline-block; }</style>
   </>
 }

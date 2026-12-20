@@ -1,16 +1,25 @@
 // Pure focusability, connection, label-control, and element lookup queries over signal node trees.
 
-export const FOCUSABLE_TAGS = new Set([
-  'button',
-  'input',
-  'textarea',
-  'select',
-  'a',
-  'TextInput',
-  'bake-textinput',
-  'Switch',
-  'bake-switch',
-]);
+import { TAG_ID } from './tags.js';
+import { isValueControl } from './input-props.js';
+
+export function isControlLabel(rec) {
+  return rec.props?.htmlFor != null || rec.props?.for != null || rec.props?.['data-bake-label'] === true;
+}
+
+function isButton(rec) {
+  return rec.type === 'swiftui-button' || rec.props?.role === 'button' || rec.props?.accessibilityRole === 'button';
+}
+
+// The popover activation model accepts semantic button records.
+export function popoverRecord(rec) {
+  if (rec.props?.role === 'form') return { id: rec.id, type: 'form', props: rec.props };
+  return isButton(rec) ? { id: rec.id, type: 'button', props: rec.props } : rec;
+}
+
+function isControl(rec) {
+  return isButton(rec) || rec.kind === TAG_ID.Switch || isValueControl(rec);
+}
 
 export function isDisabledRec(rec) {
   return rec?.props?.disabled === true || rec?.props?.disabled === 'true';
@@ -21,7 +30,7 @@ export function isFocusableRec(rec) {
   const p = rec.props || {};
   if (p.disabled === true || p.disabled === 'true' || p['aria-disabled'] === 'true') return false;
   const ti = p.tabIndex ?? p.tabindex;
-  if (FOCUSABLE_TAGS.has(rec.type)) {
+  if (isControl(rec) || p.role === 'link') {
     if (ti !== undefined && ti !== null && ti !== '' && Number(ti) < 0) return false;
     return true;
   }
@@ -48,6 +57,13 @@ export function isAriaModalActive(rec, rootRec) {
   return isRecConnectedToRoot(rec, rootRec);
 }
 
+// A newly opened modal limits mount focus to its own subtree.
+export function findAutoFocus(fields, scope) {
+  return fields.find(
+    (rec) => rec.handle && rec.props.autoFocus === true && !isDisabledRec(rec) && isRecConnectedToRoot(rec, scope),
+  );
+}
+
 export function findFirstFocusable(rec) {
   if (!rec || rec.destroyed || rec.hiddenState) return null;
   for (let i = 0; i < rec.children.length; i++) {
@@ -61,14 +77,14 @@ export function findFirstFocusable(rec) {
 }
 
 export function labelable(rec) {
-  return rec.type !== 'a' && FOCUSABLE_TAGS.has(rec.type) && rec.props.type !== 'hidden';
+  return isControl(rec);
 }
 
 // Resolve the live association after listeners run. A press on an interactive descendant
 // already has its own default action (including the click forwarded by the label).
 export function labelControl(path, rootRec) {
   for (const rec of path) {
-    if (rec.type === 'label') {
+    if (isControlLabel(rec)) {
       const id = rec.props.htmlFor ?? rec.props.for;
       const find = (parent) => {
         for (const child of parent.children) {
@@ -83,7 +99,7 @@ export function labelControl(path, rootRec) {
       }
       return;
     }
-    if (labelable(rec) || (rec.type === 'a' && rec.props.href != null)) return;
+    if (labelable(rec) || rec.props.role === 'link') return;
   }
 }
 

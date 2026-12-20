@@ -3,5 +3,5 @@
 // `scroll` event carries scrollTop / scrollLeft.
 
 export function App() @{
-  <div class="list" onScroll={() => {}}>List</div>
+  <bake-container class="list" onScroll={() => {}}>List</bake-container>
 }

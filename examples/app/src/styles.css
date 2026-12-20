@@ -1,7 +1,13 @@
+@import './controls.css';
+@import './starter.css';
+@import './stats.css';
+@import './todo.css';
+@import './transit.css';
+
 /* Design system for the demo gallery.
-   Tokens extend the Octane starter's palette (dark by default, light follows the OS).
-   Everything here stays inside what BakeNative draws natively, so web, macOS and iOS match:
-   no shadows, gradients, transforms, transitions or inner scrolling. */
+Tokens extend the Octane starter's palette (dark by default, light follows the OS).
+Everything here stays inside what BakeNative draws natively, so web, macOS and iOS match:
+no shadows, gradients, transforms, transitions or inner scrolling. */
 :root {
   --bg: #23272f;
   --panel: #2b3138;
@@ -43,11 +49,10 @@
   --text-xl: 28px;
   --text-2xl: 32px;
   --text-hero: 56px;
-  color-scheme: dark;
 }
 /* octanejs.dev defaults to dark and offers a toggle. A scaffold has no
-   toggle to offer, so the same palette follows the operating system
-   instead — and the values on both sides are the site's own. */
+toggle to offer, so the same palette follows the operating system
+instead — and the values on both sides are the site's own. */
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #ffffff;
@@ -67,7 +72,6 @@
     --surface-subtle: rgba(0, 0, 0, 0.025);
     --chart-bar: #868d9a;
     --header-bg: rgba(255, 255, 255, 0.85);
-    color-scheme: light;
   }
 }
 * {
@@ -78,32 +82,17 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(
-    --font-sans,
-    Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif
+  --font-sans,
+  Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif
   );
   font-size: 16px;
   line-height: 1.6;
-  -webkit-font-smoothing: antialiased;
 }
-code,
-pre,
-kbd,
-samp {
-  font-family: var(--font-mono, "SF Mono", SFMono-Regular, ui-monospace, Menlo, Consolas, monospace);
-}
-a {
-  color: var(--accent-text);
-  text-decoration: none;
-}
-/* Web only: native text selection uses the platform's highlight, and native hosts give
-   their own hover feedback. */
 @supports not (-bake-native: true) {
-  a:hover {
-    color: var(--accent-hover);
-  }
-  ::selection {
-    background: rgba(255, 65, 90, 0.45);
-  }
+  :root { color-scheme: dark; }
+  @media (prefers-color-scheme: light) { :root { color-scheme: light; } }
+  .segment, .btn, .btn-quiet, .chip { cursor: pointer; }
+  .btn:disabled, .btn-quiet:disabled { cursor: default; }
 }
 
 /* ---------- Gallery shell ---------- */
@@ -122,6 +111,7 @@ a {
 }
 .brand-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -143,28 +133,17 @@ a {
 /* ---------- Segmented control ---------- */
 
 .segmented {
-  display: grid;
+  display: flex;
+  flex-direction: row;
   gap: 2px;
   padding: var(--space-half);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background-color: var(--surface-subtle);
 }
-.seg-2 {
-  grid-template-columns: repeat(2, 1fr);
-}
-.seg-3 {
-  grid-template-columns: repeat(3, 1fr);
-}
-.seg-4 {
-  grid-template-columns: repeat(4, 1fr);
-}
-.seg-5 {
-  grid-template-columns: repeat(5, 1fr);
-}
 .segment {
-  display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 6px var(--space-1);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -175,7 +154,6 @@ a {
   line-height: 20px;
   text-align: center;
   white-space: nowrap;
-  cursor: pointer;
 }
 .segment-on {
   border-color: var(--border-strong);
@@ -196,6 +174,7 @@ a {
 }
 .demo-head {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-2);
@@ -225,6 +204,7 @@ a {
 }
 .section-head {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -247,7 +227,6 @@ a {
 /* ---------- Buttons, chips, badges ---------- */
 
 .btn {
-  display: block;
   padding: 8px var(--space-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -256,7 +235,6 @@ a {
   font-size: var(--text-sm);
   font-weight: 600;
   line-height: 20px;
-  cursor: pointer;
 }
 .btn-primary {
   border-color: var(--accent);
@@ -265,10 +243,8 @@ a {
 }
 .btn:disabled {
   opacity: 0.45;
-  cursor: default;
 }
 .btn-quiet {
-  display: block;
   padding: var(--space-half) var(--space-1);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -277,14 +253,11 @@ a {
   font-size: var(--text-sm);
   font-weight: 500;
   line-height: 20px;
-  cursor: pointer;
 }
 .btn-quiet:disabled {
   opacity: 0.45;
-  cursor: default;
 }
 .chip {
-  display: block;
   padding: var(--space-half) 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -293,7 +266,6 @@ a {
   font-size: var(--text-xs);
   font-weight: 600;
   line-height: 16px;
-  cursor: pointer;
 }
 .chip-on {
   border-color: var(--accent);
@@ -301,7 +273,6 @@ a {
   color: var(--accent-text);
 }
 .badge {
-  display: block;
   padding: 2px 6px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);

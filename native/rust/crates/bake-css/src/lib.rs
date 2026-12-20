@@ -95,4 +95,4 @@ pub use selectors::PseudoElement;
 pub use stylesheet::{Origin, StyleSheet};
 pub use text::swift_double_description;
 pub use types::*;
-pub use user_agent::{USER_AGENT_CSS, WEBKIT_USER_AGENT_CSS};
+pub use user_agent::USER_AGENT_CSS;

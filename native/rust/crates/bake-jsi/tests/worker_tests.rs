@@ -5,7 +5,8 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use bake_core::doc::{Doc, HostCallbacks};
+use bake_core::doc::Doc;
+use bake_host::MockHostConfig;
 use bake_jsi::{BakeRuntime, JsiEnvC};
 
 struct WakeBox {
@@ -51,10 +52,6 @@ impl WorkerTestEnv {
             wake: WakeBox::new(),
         }
     }
-}
-
-unsafe extern "C" fn h_create_view(_ctx: *mut c_void, _vk: u32) -> *mut c_void {
-    1 as *mut c_void
 }
 
 unsafe extern "C" fn j_console_log(ctx: *mut c_void, lvl: c_int, msg: *const c_char) {
@@ -124,18 +121,13 @@ where
     }
 }
 
-fn setup(chunks: &[(&str, &str)]) -> (Box<WorkerTestEnv>, Box<Doc>, BakeRuntime) {
+fn setup(chunks: &[(&str, &str)]) -> (Box<WorkerTestEnv>, Box<Doc<MockHostConfig>>, BakeRuntime) {
     let mut env = Box::new(WorkerTestEnv::new());
     for (id, src) in chunks {
         env.chunks.insert((*id).to_owned(), src.as_bytes().to_vec());
     }
     let env_ptr = &mut *env as *mut WorkerTestEnv as *mut c_void;
-    let host = HostCallbacks {
-        ctx: env_ptr,
-        create_view: Some(h_create_view),
-        ..Default::default()
-    };
-    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let jsi_env = JsiEnvC {
         ctx: env_ptr,
         console_log: Some(j_console_log),
@@ -143,7 +135,7 @@ fn setup(chunks: &[(&str, &str)]) -> (Box<WorkerTestEnv>, Box<Doc>, BakeRuntime)
         wake_main: Some(j_wake_main),
         ..Default::default()
     };
-    let rt = unsafe { BakeRuntime::new(&mut *doc as *mut Doc, &jsi_env, 390.0, 844.0, 2.0) };
+    let rt = unsafe { BakeRuntime::new(&mut *doc as *mut Doc<MockHostConfig>, &jsi_env, 390.0, 844.0, 2.0) };
     (env, doc, rt)
 }
 

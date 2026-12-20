@@ -18,6 +18,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HEADER_ICONS, SUPPORT, nativeGlobalsDts, runtimeGlobals } from '../packages/compiler/src/index.ts';
+import { TAG_NAMES } from '../packages/core/src/signal/schema.js';
 import * as bakeModule from '../packages/cli/dist/internal.js';
 const { execTool, nativeTool } = bakeModule as Record<string, any>;
 
@@ -105,21 +106,22 @@ export function supportMarkdown(css) {
 
   out.push('## Elements', '');
   out.push(
-    'Supported: ' +
-      supported
-        .filter(([, e]) => !e.svg && !e.internal)
-        .map(([t]) => code(`<${t}>`))
-        .join(', ') +
-      '.',
+    'The native host has 14 primitives. Renderer components and internal bindings map to these kinds. The host creates ' +
+      code('Root') +
+      ' for each tree.',
     '',
-  );
-  out.push(
-    'Inside `<svg>`: ' +
-      supported
-        .filter(([, e]) => e.svg)
-        .map(([t]) => code(`<${t}>`))
-        .join(', ') +
-      '.',
+    TAG_NAMES.map(code).join(', ') + '.',
+    '',
+    'Use ' +
+      code('Svg') +
+      ' (the ' +
+      code('<svg>') +
+      ' binding) for vector graphics. Its descendants are serialized into a single native view. These tags belong inside that view only.',
+    '',
+    supported
+      .filter(([name, e]) => e.svg && name !== 'svg')
+      .map(([t]) => code(`<${t}>`))
+      .join(', ') + '.',
     '',
   );
   const notes = supported.filter(([, e]) => e.note || e.targets);

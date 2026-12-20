@@ -17,6 +17,46 @@ use super::providers::test_root_provider;
 use super::tree::FlattenedUiaTree;
 use crate::host::BakeDesktopHost;
 
+#[test]
+fn invoking_a_provider_releases_the_tree_before_waking_the_window() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Wake, Waker};
+
+    use super::providers::{BakeUiaNodeProvider, WinA11yShared};
+
+    struct Window {
+        shared: Arc<WinA11yShared>,
+        readable: AtomicBool,
+    }
+    impl Wake for Window {
+        fn wake(self: Arc<Self>) {
+            self.readable.store(self.shared.tree.try_lock().is_ok(), Ordering::SeqCst);
+        }
+    }
+
+    let host = BakeDesktopHost::new(390.0, 844.0, 1.0);
+    let shared = Arc::new(WinA11yShared {
+        hwnd: 0,
+        content_y_offset: 0.0,
+        scale_factor: 1.0,
+        host_handle: host.host_handle(),
+        tree: Mutex::default(),
+    });
+    let window = Arc::new(Window {
+        shared: shared.clone(),
+        readable: AtomicBool::new(false),
+    });
+    let waker = Waker::from(window.clone());
+    let wake = host.wake_signal();
+    let mut wait = std::pin::pin!(wake.notified_or(std::future::pending()));
+    assert!(wait.as_mut().poll(&mut Context::from_waker(&waker)).is_pending());
+
+    let invoke: IInvokeProvider = BakeUiaNodeProvider { shared, node_key: 7 }.into();
+    unsafe { invoke.Invoke().unwrap() };
+    assert!(window.readable.load(Ordering::SeqCst));
+}
+
 fn providers(host: &BakeDesktopHost) -> IRawElementProviderFragmentRoot {
     let tree = host.a11y_tree().expect("a live tree");
     test_root_provider(FlattenedUiaTree::from_root(&tree), host.host_handle())
@@ -77,7 +117,7 @@ fn a_password_field_says_it_is_one_and_never_gives_its_text() {
             ("password", "Password", "hunter2"),
             ("text", "Email", "a@b.c"),
         ] {
-            let field = host.doc.create_node(Tag::Input);
+            let field = host.doc.create_node(Tag::TextInput);
             host.doc.set_attr(field, "type", Some(kind));
             host.doc.set_attr(field, "aria-label", Some(label));
             host.doc.set_attr(field, "value", Some(value));
@@ -139,8 +179,7 @@ fn a_range_input_reports_its_step_as_the_small_change() {
             ("Volume", None),
             ("Zoom", Some("any")),
         ] {
-            let slider = host.doc.create_node(Tag::Input);
-            host.doc.set_attr(slider, "type", Some("range"));
+            let slider = host.doc.create_node(Tag::Slider);
             host.doc.set_attr(slider, "aria-label", Some(label));
             host.doc.set_attr(slider, "min", Some("0"));
             host.doc.set_attr(slider, "max", Some("4"));
@@ -178,7 +217,7 @@ fn a_native_header_gives_its_title_as_a_heading_and_its_buttons_invoke() {
     let js = format!(
         r#"
         var root = __bn.root();
-        var header = __bn.create({header});
+        var header = __bn.createCustom({header});
         __bn.customPayload(header, JSON.stringify({{
             title: "Contacts",
             rightItems: [
@@ -193,7 +232,7 @@ fn a_native_header_gives_its_title_as_a_heading_and_its_buttons_invoke() {
         }};
         __bn.commit();
         "#,
-        header = Tag::NativeHeader as u32,
+        header = bake_core::custom_view::CUSTOM_TYPE_HEADER,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "uia_header.js")
         .expect("eval");

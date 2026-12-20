@@ -3,7 +3,7 @@
 
 export function App() @{
   <>
-    <p>שלום <span class="badge">3</span></p>
-    <style>.badge { display: inline-block; }</style>
+    <bake-text>שלום <bake-text class="badge">3</bake-text></bake-text>
+    <style>.badge { font-weight: bold; }</style>
   </>
 }

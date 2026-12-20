@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { useState } from 'react';
 import { useIsMobile } from './hooks/use-mobile';
 import { ChevronRight } from 'lucide-react';
@@ -8,7 +9,7 @@ import Collection from './collection';
 import { KitButton, MobileMenu, Rail, type Page } from './navigation';
 import { Gallery } from './gallery';
 import { Button } from './components/ui/button';
-import './index.css';
+import './collection/styles';
 
 export default function App() {
   const wide = !useIsMobile(960);
@@ -28,37 +29,39 @@ export default function App() {
   if (gallery) return <Gallery close={() => showGallery(false)} />;
   const nav = { page, project, navigate, open };
   return (
-    <div className="flex w-full">
+    <View className="relative flex min-h-screen w-full flex-row">
       {wide && <Rail {...nav} />}
-      <div className="min-w-0 flex-1">
-        <header
+      <View className="min-w-0 flex-1">
+        <View
+          role="banner"
           className={
             wide
-              ? 'flex h-16 items-center justify-between border-b bg-card px-9'
-              : 'flex items-center justify-between border-b bg-card px-4 py-3'
+              ? 'flex flex-row h-16 items-center justify-between border-b bg-card px-9'
+              : 'flex flex-row items-center justify-between border-b bg-card px-4 py-3'
           }
         >
           {wide ? (
-            <div className="flex items-center gap-3 text-sm">
-              <span className="text-muted-foreground">{page === 'Overview' ? 'Workspace' : 'Studio kit'}</span>
+            <View className="flex flex-row items-center gap-3 text-sm">
+              <Text className="text-muted-foreground">{page === 'Overview' ? 'Workspace' : 'Studio kit'}</Text>
               <ChevronRight size={15} className="text-muted-foreground" />
-              <span className="font-medium">{project?.name ?? page}</span>
-            </div>
+              <Text className="font-medium">{project?.name ?? page}</Text>
+            </View>
           ) : (
             <MobileMenu {...nav} />
           )}
           {page === 'Overview' ? (
-            <div className="flex items-center gap-2">
+            <View className="flex flex-row items-center gap-2">
               <Button variant="outline" className="h-9" onClick={() => showGallery(true)}>
                 Components
               </Button>
               <KitButton open={() => navigate('Brief')} />
-            </div>
+            </View>
           ) : (
-            <span className="rounded-full bg-[#e8dfff] px-3 py-1 text-xs font-semibold text-[#53378a]">Design</span>
+            <View className="rounded-full bg-[#e8dfff] px-3 py-1 text-xs font-semibold text-[#53378a]">Design</View>
           )}
-        </header>
-        <main
+        </View>
+        <View
+          role="main"
           className={
             wide
               ? 'mx-auto flex max-w-6xl flex-col gap-7 px-9 py-8'
@@ -87,8 +90,8 @@ export default function App() {
               report={() => navigate('Reports')}
             />
           )}
-        </main>
-      </div>
-    </div>
+        </View>
+      </View>
+    </View>
   );
 }

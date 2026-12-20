@@ -7,7 +7,7 @@ import {
   parseChromiumXfailManifest,
   renderDomTreeToHtml,
 } from './compare.ts';
-import { auditLayoutDiff, compareLayoutCase, layoutRectsMatch } from './layout.ts';
+import { auditLayoutDiff, compareLayoutCase, layoutRectsMatch, layoutStylesheet } from './layout.ts';
 
 describe('css-diff pure comparator & manifest audit', () => {
   test('cssValuesMatch tolerates 1/255 color rounding and 0.05px length rounding', () => {
@@ -101,6 +101,29 @@ describe('css-diff pure comparator & manifest audit', () => {
     expect(a).toEqual(b);
     const ids = new Set(a.map((c) => c.id));
     expect(ids.size).toBe(a.length);
+  });
+
+  test('every differential case requires clean native lint and fuzzes only native display values', () => {
+    const cases = allCssDiffCases(100, 42);
+    expect(cases.filter((c) => !c.expectInProfile).map((c) => c.id)).toEqual([]);
+    const fuzz = cases.filter((c) => c.category === 'fuzz');
+    expect(fuzz).toHaveLength(100);
+    expect(new Set(fuzz.map((c) => /display:\s*([^;]+)/.exec(c.css)?.[1]))).toEqual(new Set(['flex', 'none']));
+    for (const c of fuzz) {
+      expect(c.properties).toContain('flex-direction');
+      expect(c.properties).not.toContain('direction');
+    }
+  });
+
+  test('layout fixtures can override all three View defaults at zero specificity', () => {
+    const css = '* { flex-direction: row; box-sizing: content-box; display: none; }';
+    const defaults = 'display: flex; flex-direction: column; box-sizing: border-box;';
+    expect(layoutStylesheet('chromium', css)).toBe(
+      `html, body { margin: 0; padding: 0; }\n:where(div) { ${defaults} }\n${css}`,
+    );
+    expect(layoutStylesheet('bake-core', css)).toBe(
+      `html, body { margin: 0; padding: 0; }\n:where(bake-container) { ${defaults} }\n${css}`,
+    );
   });
 
   test('layoutRectsMatch and auditLayoutDiff enforce tolerance, hidden null, and zero-stale xfails', () => {

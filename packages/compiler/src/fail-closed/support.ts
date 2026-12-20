@@ -23,14 +23,35 @@ export function importLine(text: string | null | undefined, spec: string): numbe
   return at < 0 ? 1 : text!.slice(0, at).split('\n').length;
 }
 
-/** Built-in elements a native view renders (`<video>`: the Video player, native-support.json
- *  views.<Name>.element): rendering one links the view (requires.views), as `<bake-name>` does. */
+/** Built-in view tags whose use links their native implementation. */
 export const VIEW_ELEMENTS: Set<string> = /* @__PURE__ */ (() =>
   new Set(
     Object.values(SUPPORT.views ?? {})
       .map((v: any) => v?.element)
       .filter((e: any): e is string => typeof e === 'string'),
-  ).add('canvas'))();
+  ))();
+
+export function nativeMarkupIssues(
+  tag: string,
+  props: [string, string | null][],
+  handlers: string[],
+  target: string,
+  inSvg = false,
+): any[] {
+  if (!inSvg && tag !== 'svg' && SUPPORT.elements.supported[tag]?.svg) {
+    return [
+      issue(
+        'element-svg-context',
+        tag,
+        '<' + tag + '>',
+        null,
+        'SVG descendants require an enclosing <svg>',
+        'place the element inside <svg>',
+      ),
+    ];
+  }
+  return checkElement(tag, props, handlers, target);
+}
 
 /** CSS properties in `css` (a rule or a style value) that inline SVG does not draw, on
  *  an SVG element `tag` (same message as bake_document::native_support::check_svg). */

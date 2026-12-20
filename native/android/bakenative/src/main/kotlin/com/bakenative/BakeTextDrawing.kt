@@ -22,7 +22,8 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
         else -> Layout.Alignment.ALIGN_NORMAL
     }
     val runs = resolvedRuns
-    val desiredSource: CharSequence = if (runs != null && runs.size > 1) {
+    val styled = styledText
+    val desiredSource: CharSequence = styled ?: if (runs != null && runs.size > 1) {
         BakeFontRegistry.toSpannable(textValue, runs)
     } else {
         textValue
@@ -47,7 +48,7 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
             .setAlignment(align)
             .setIncludePad(false)
             .setTextDirection(if (textDirection == 1) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
-        if (lineHeightPx > 0f) {
+        if (styled == null && lineHeightPx > 0f) {
             val fm = paint.fontMetrics
             val naturalLineH = (fm.descent - fm.ascent).coerceAtLeast(1f)
             // Keep non-negative spacing when StaticLayout will be drawn line-by-line (RTL /
@@ -71,13 +72,11 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
         return b.build()
     }
     val clampLines = if (maxLines > 0) maxLines else if (textOverflow == 1) 1 else 0
-    val layoutText = if (runs != null && runs.size > 1) textValue else withExplicitHyphenBreaks(textValue)
-    val layoutSource: CharSequence = if (runs != null && runs.size > 1) {
-        BakeFontRegistry.toSpannable(layoutText, runs)
-    } else {
-        layoutText
-    }
-    val sl = if (clampLines > 0 && textOverflow == 1) {
+    val layoutText = if (styled != null || (runs != null && runs.size > 1)) textValue else withExplicitHyphenBreaks(textValue)
+    val layoutSource = if (layoutText === textValue) desiredSource else layoutText
+    val sl = if (styled != null) {
+        buildLayout(styled, clampLines, textOverflow == 1)
+    } else if (clampLines > 0 && textOverflow == 1) {
         // Wrap at word boundaries first, then clamp to `clampLines` with a trailing `…`,
         // matching Chromium `-webkit-line-clamp` (and GPUI `wrap_text_lines`).
         val unclamped = buildLayout(layoutSource, 0, false)
@@ -114,7 +113,6 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
 }
 
 internal fun BakeText.drawBakeText(canvas: Canvas) {
-    if (BackdropCaptureSuppression.isHidden(this)) return
     val w = width.toFloat()
     val h = height.toFloat()
     if (w <= 0f || h <= 0f) return
@@ -131,30 +129,13 @@ internal fun BakeText.drawBakeText(canvas: Canvas) {
         -1
     }
     try {
-        val md = maskDrawer?.takeIf { it.isActive }
-        if (md != null) {
-            val maskSave = canvas.saveLayer(0f, 0f, w, h, null)
-            try {
-                drawBakeTextBody(canvas, w, h)
-                md.drawMask(canvas, w, h, density)
-            } finally {
-                canvas.restoreToCount(maskSave)
-            }
-        } else {
-            drawBakeTextBody(canvas, w, h)
-        }
+        drawBakeTextBody(canvas, w, h)
     } finally {
         if (opacityLayer >= 0) canvas.restoreToCount(opacityLayer)
     }
 }
 
 private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
-    val fragRects = inlineFragmentRects
-    val fragTexts = inlineFragmentTexts
-    if (fragRects != null && fragTexts != null && fragTexts.isNotEmpty() && fragRects.size >= fragTexts.size * 8) {
-        drawInlineFragments(canvas, w, h, fragRects, fragTexts)
-        return
-    }
     val ov = effectsOverlay
     val hasEffects = ov != null && ov.isActive
     if (hasEffects) {
@@ -168,7 +149,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         val contentW = max(1, (w - insetLeftPx - insetRightPx).roundToInt())
         val contentH = (h - insetTopPx - insetBottomPx).coerceAtLeast(0f)
         val runs = resolvedRuns
-        val hasMixedRuns = runs != null && runs.size > 1
+        val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
         if (directMeasuredWidthPx != contentW) {
             directMeasuredWidthPx = contentW
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
@@ -190,58 +171,6 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         drawMultiLineLayout(canvas, w, h, contentW, contentH, runs, hasMixedRuns)
     }
     if (!hasEffects) box.drawBorder(canvas, w, h)
-}
-
-private fun BakeText.drawInlineFragments(
-    canvas: Canvas,
-    w: Float,
-    h: Float,
-    fragRects: FloatArray,
-    fragTexts: Array<String>,
-) {
-    val multiFrag = fragTexts.size > 1
-    val ov = effectsOverlay
-    val hasEffects = ov != null && ov.isActive
-    if (hasEffects) {
-        ov!!.draw(canvas)
-    } else if (!multiFrag) {
-        box.drawShadow(canvas, w, h)
-        box.drawBackground(canvas, w, h)
-        bgImgDrawer?.draw(canvas, box, w, h, density)
-    }
-    val fm = paint.fontMetrics
-    val ascentPx = round(-fm.ascent)
-    val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
-    val lineBoxH = if (lineHeightPx > 0f) lineHeightPx else textH
-    for (idx in fragTexts.indices) {
-        val base = idx * 8
-        val fx = fragRects[base] * density
-        val fy = fragRects[base + 1] * density
-        val fw = fragRects[base + 2] * density
-        val fh = fragRects[base + 3] * density
-        val inTop = fragRects[base + 4] * density
-        val inLeft = fragRects[base + 7] * density
-        if (multiFrag && !hasEffects) {
-            val saveBg = canvas.save()
-            canvas.translate(fx, fy)
-            box.drawBackground(canvas, fw, fh)
-            box.drawBorder(canvas, fw, fh)
-            canvas.restoreToCount(saveBg)
-        }
-        val txt = fragTexts[idx]
-        if (txt.isNotEmpty()) {
-            val baselineY = chromiumBaseline(fy + inTop, lineBoxH, ascentPx, textH)
-            val drawX = fx + inLeft
-            drawTextWithShadows(canvas) { c, p, ox, oy ->
-                c.drawText(txt, drawX + ox, baselineY + oy, p)
-            }
-            if ((lastTextDecoration and 3) != 0) {
-                val segW = paint.getRunAdvance(txt, 0, txt.length, 0, txt.length, false, txt.length)
-                drawTextDecorations(canvas, drawX, segW, baselineY)
-            }
-        }
-    }
-    if (!multiFrag && !hasEffects) box.drawBorder(canvas, w, h)
 }
 
 private fun BakeText.drawDirectSingleLine(
@@ -294,7 +223,10 @@ private fun BakeText.drawMultiLineLayout(
     val ascentPx = round(-fm.ascent)
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
     val lineStep = if (lineHeightPx > 0f) lineHeightPx else textH
-    if (textDirection == 0 && textAlign != 3) {
+    if (styledText != null) {
+        canvas.translate(insetLeftPx, insetTopPx)
+        sl.draw(canvas)
+    } else if (textDirection == 0 && textAlign != 3) {
         val src = sl.text
         for (i in 0 until sl.lineCount) {
             val start = sl.getLineStart(i)
@@ -392,6 +324,7 @@ private fun BakeText.lineOrigin(width: Int, advance: Float): Float =
         width = width,
         advance = advance,
         textAlign = textAlign,
+        noWrap = maxLines == 1 && textOverflow == 0,
         letterSpacingPx = lastLetterSpacingPx,
         adjustPreApi35Tracking = Build.VERSION.SDK_INT < 35,
     )

@@ -3,14 +3,14 @@
 // The primitives on a native target. primitives.css carries the View and Text defaults there, so
 // an element sends only its own style (primitives.test.ts covers the web, where they are inline).
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 
 // The build defines the target; primitives.js reads it when it loads.
 globalThis.__BAKE_TARGET__ = 'ios';
 const { createElement: h, createRef, useState } = await import('react');
 const { reactRenderer } = await import('./native-reconciler.js');
 const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
-const { CustomView, Switch, TextInput, defineCustomView } = await import('./components.js');
+const { CustomView, ScrollView, Switch, TextInput, defineCustomView } = await import('./components.js');
 const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
@@ -27,6 +27,48 @@ function nativeRoot(classify = (name) => name === 'onClick' && { type: 'click', 
 }
 const created = (batch) =>
   batch.commands.filter((c) => c.op === 'create' && c.type !== '#text').map((c) => [c.type, c.props]);
+
+test('native BottomSheet removes the dialog on dismissal and mounts a fresh sheet on reopen', async () => {
+  const { BottomSheet } = await import('./ui/elements.js');
+  const { root, batches } = nativeRoot((name) => name === 'onClose' && { type: 'close', priority: 'discrete' });
+  const changes = [];
+  const render = (isPresented) => h(BottomSheet, { isPresented, onIsPresentedChange: (v) => changes.push(v) }, 'Done');
+  try {
+    root.render(() => render(false), {});
+    assert.deepEqual(batches.flatMap(created), []);
+    root.render(() => render(true), {});
+    const commands = batches.at(-1).commands;
+    const sheet = commands.find((c) => c.op === 'create' && c.type === 'bake-modal');
+    assert.equal(sheet.props.role, 'dialog');
+    assert.equal(sheet.props.open, true);
+    assert.ok(!('visible' in sheet.props));
+    const close = commands.find((c) => c.type === 'close');
+    root.dispatchEvent(close.listener.id, {});
+    assert.deepEqual(changes, [false]);
+    root.render(() => render(false), {});
+    assert.ok(batches.at(-1).commands.some((c) => c.op === 'remove' && c.id === sheet.id));
+    root.render(() => render(true), {});
+    assert.equal(created(batches.at(-1))[0][0], 'bake-modal');
+  } finally {
+    root.dispose();
+  }
+});
+
+test('ScrollView delivers its layout and keeps the scroll handle attached', () => {
+  const { root, batches } = nativeRoot((name) => name === 'onParentLayout' && { type: 'parentlayout' });
+  const ref = createRef<any>();
+  const frames = [];
+  try {
+    root.render(() => h(ScrollView, { ref, onLayout: (e) => frames.push(e.nativeEvent.layout) }), {});
+    const event = batches[0].commands.find((c) => c.op === 'event' && c.type === 'parentlayout');
+    const frame = { x: 0, y: 12, width: 320, height: 480 };
+    root.dispatchEvent(event.listener.id, { ...frame, target: event.id });
+    assert.deepEqual(frames, [frame]);
+    assert.equal(ref.current.getScrollableNode().id, event.id);
+  } finally {
+    root.dispose();
+  }
+});
 
 test('SafeAreaView adds only the requested insets after resolving RN padding', () => {
   const { root, batches } = nativeRoot();
@@ -115,7 +157,7 @@ test('View and Text send their own style and no defaults', () => {
   root.dispose();
 });
 
-test('a View with a ref adds its stacking context; Pressable keeps its defaults inline', () => {
+test('a View with a ref adds its stacking context; Pressable sends only author styles', () => {
   const { root, batches } = nativeRoot();
   root.render(
     () =>
@@ -129,27 +171,10 @@ test('a View with a ref adds its stacking context; Pressable keeps its defaults 
   );
   const [, [, written], [type, button]] = created(batches[0]);
   assert.deepEqual(written, { style: { isolation: 'isolate', width: 10 } });
-  assert.equal(type, 'button');
-  assert.deepEqual(button.style, {
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    flexShrink: 0,
-    alignContent: 'flex-start',
-    position: 'relative',
-    minHeight: 0,
-    minWidth: 0,
-    borderStyle: 'solid',
-    borderWidth: 0,
-    appearance: 'none',
-    backgroundColor: 'transparent',
-    borderRadius: 4,
-    textAlign: 'start',
-    paddingTop: 0,
-    paddingRight: 0,
-    paddingBottom: 0,
-    paddingLeft: 0,
-  });
+  assert.equal(type, 'bake-container');
+  assert.equal(button.role, 'button');
+  assert.equal(button.accessibilityRole, 'button');
+  assert.deepEqual(button.style, { borderRadius: 4 });
   root.dispose();
 });
 
@@ -265,6 +290,7 @@ test('TextInput and Switch bind native DOM events (input, submit, change) and un
           onChange: (e: any) => changes.push(String(e?.target?.value ?? '')),
           onSubmitEditing: (e: any) => submits.push(String(e?.nativeEvent?.text ?? '')),
         }),
+        h(TextInput, { testID: 'notes', multiline: true, numberOfLines: 3 }),
         h(Switch, {
           testID: 'fast-switch',
           value: true,
@@ -277,6 +303,10 @@ test('TextInput and Switch bind native DOM events (input, submit, change) and un
   const commands = batches[0].commands;
   const inputCreate = commands.find((c) => c.op === 'create' && c.props?.['data-testid'] === 'pair-input');
   const switchCreate = commands.find((c) => c.op === 'create' && c.props?.['data-testid'] === 'fast-switch');
+  const notes = commands.find((c) => c.op === 'create' && c.props?.['data-testid'] === 'notes');
+  assert.equal(notes.type, 'bake-textinput');
+  assert.equal(notes.props.multiline, true);
+  assert.equal(notes.props.numberOfLines, 3);
   assert.equal(inputCreate.type, 'bake-textinput');
   assert.equal(inputCreate.props.keyboardType, 'url');
   assert.equal(inputCreate.props.returnKeyType, 'go');
@@ -431,5 +461,99 @@ test('CustomView delivers native custom events (barcodeScanned, permission) thro
     root.dispose();
   } finally {
     globalThis.__bn = prevBn;
+  }
+});
+
+const eventNames = [
+  'onPointerDown',
+  'onPointerMove',
+  'onPointerUp',
+  'onPointerCancel',
+  'onPointerEnter',
+  'onPointerLeave',
+  'onAnimationStart',
+  'onAnimationEnd',
+  'onTransitionEnd',
+  'onScroll',
+  'onWheel',
+  'onKeyDown',
+  'onKeyUp',
+  'onFocus',
+  'onBlur',
+  'onClick',
+];
+const className = 'flex-row p-4 bg-blue-500';
+const attrs = {
+  id: 'item',
+  tabIndex: 0,
+  role: 'tab',
+  'aria-controls': 'panel',
+  'aria-labelledby': 'title',
+  'aria-owns': 'child',
+  'aria-orientation': 'vertical',
+  'aria-hidden': 'false',
+  'aria-activedescendant': 'child',
+  'data-state': 'open',
+  'data-testid': 'tab',
+  'data-extra': 'extra',
+};
+
+test('native host calls forward standard events and attributes without inline button defaults', () => {
+  const handlers = Object.fromEntries(eventNames.map((name) => [name, () => {}]));
+  for (const Component of [View, SafeAreaView, Text, Pressable]) {
+    const host = Component.$$bakeHost({ className, ...attrs, ...handlers });
+    for (const [key, value] of Object.entries({ ...attrs, ...handlers })) assert.equal(host[key], value, key);
+    assert.equal(host.className, className);
+    if (Component === Pressable) assert.equal(host.style, undefined);
+  }
+  const calls = [];
+  const button = Pressable.$$bakeHost({
+    onPointerDown: () => calls.push('down'),
+    onPressIn: () => calls.push('in'),
+    onPointerUp: () => calls.push('up'),
+    onPressOut: () => calls.push('out'),
+    onPress: () => calls.push('press'),
+    onClick: () => calls.push('click'),
+  });
+  button.onPointerDown({});
+  button.onPointerUp({});
+  button.onClick({});
+  assert.deepEqual(calls.sort(), ['click', 'down', 'in', 'out', 'press', 'up']);
+});
+
+test('dynamic Pressable keeps user pointer handlers and cancels pending long presses', () => {
+  vi.useFakeTimers();
+  const { root, batches } = nativeRoot((name) => /^on[A-Z]/.test(name) && { type: name, priority: 'discrete' });
+  try {
+    const seen = [];
+    const handlers = Object.fromEntries(eventNames.map((name) => [name, () => seen.push(name)]));
+    root.render(
+      () =>
+        h(Pressable, {
+          ...handlers,
+          onPressIn: () => seen.push('in'),
+          onPressOut: () => seen.push('out'),
+          onLongPress: () => seen.push('long'),
+          style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }),
+        }),
+      {},
+    );
+    const fire = (type) =>
+      root.dispatchEvent(batches[0].commands.find((c) => c.op === 'event' && c.type === type).listener.id, {});
+    for (const end of ['onPointerCancel', 'onPointerLeave', 'onPointerUp']) {
+      fire('onPointerDown');
+      fire(end);
+      vi.advanceTimersByTime(600);
+      assert.deepEqual(
+        seen.splice(0).sort(),
+        ['in', 'onPointerDown', end, ...(end === 'onPointerUp' ? ['out'] : [])].sort(),
+      );
+    }
+    fire('onPointerDown');
+    vi.advanceTimersByTime(600);
+    assert.deepEqual(seen.sort(), ['in', 'long', 'onPointerDown']);
+  } finally {
+    root.dispose();
+    vi.useRealTimers();
   }
 });

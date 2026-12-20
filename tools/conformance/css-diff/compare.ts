@@ -141,7 +141,7 @@ export function renderDomTreeToHtml(node: CssDiffDomNode): string {
     if (cssText) attrs.push(`style="${escapeAttr(cssText)}"`);
   }
   const open = attrs.length > 0 ? `<${node.tag} ${attrs.join(' ')}>` : `<${node.tag}>`;
-  const inner = (node.children ?? []).map(renderDomTreeToHtml).join('');
+  const inner = escapeAttr(node.text ?? '') + (node.children ?? []).map(renderDomTreeToHtml).join('');
   return `${open}${inner}</${node.tag}>`;
 }
 

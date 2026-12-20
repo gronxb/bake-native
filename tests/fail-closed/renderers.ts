@@ -26,7 +26,7 @@ function app(t: any, renderer: string, locales?: string[], dependencies: string[
   const name = `@bake-native/${renderer}`;
   mkdirSync(join(root, 'src'));
   mkdirSync(join(root, 'node_modules/@bake-native'), { recursive: true });
-  for (const dependency of [name, renderer, 'vite']) {
+  for (const dependency of [name, '@bake-native/core', renderer, 'vite']) {
     symlinkSync(join(repo, 'node_modules', dependency), join(root, 'node_modules', dependency), 'junction');
   }
   for (const dependency of dependencies)
@@ -50,10 +50,12 @@ function app(t: any, renderer: string, locales?: string[], dependencies: string[
     }),
   );
   const config = renderer === 'octane' ? { compiler: { strong: true } } : {};
-  writeFileSync(
-    join(root, 'bake.config.ts'),
-    `export default ${JSON.stringify({ ...config, targets: ['ios', 'android'], locales })};`,
-  );
+  const configure = (locales?: string[]) =>
+    writeFileSync(
+      join(root, 'bake.config.ts'),
+      `export default ${JSON.stringify({ ...config, targets: ['ios', 'android'], locales })};`,
+    );
+  configure(locales);
   const bin = join(repo, 'packages/cli/dist/bake.js');
   const run = (...args) =>
     spawnSync(process.execPath, [bin, ...args], { cwd: root, encoding: 'utf8', maxBuffer: 16 << 20 });
@@ -65,19 +67,25 @@ function app(t: any, renderer: string, locales?: string[], dependencies: string[
     assert.equal(result.status, report.ok ? 0 : 1, result.stderr);
     return report.targets[target];
   };
-  return { root, run, source, build };
+  return { root, run, source, build, configure };
 }
 
-function firstFrame(result: any, locale?: string, expectedName = 'app.baked') {
+function firstFrame(result: any) {
   assert.ok(result.ok, JSON.stringify(result));
   const manifest = JSON.parse(readFileSync(result.artifacts['manifest.json'], 'utf8'));
-  const frame = locale ? manifest.frames[locale] : manifest.frame;
+  const frame = manifest.frame;
+  const expectedName = 'frame.baked';
   assert.equal(frame.file, expectedName);
   const file = result.artifacts[expectedName];
   const bytes = readFileSync(file);
   assert.equal(manifest.files[expectedName], createHash('sha256').update(bytes).digest('hex'));
   assert.equal(frame.hbcFnv, result.hbcFnv);
   return { file, bytes };
+}
+
+function mainSource(result) {
+  const main = result.chunks?.find(({ id }) => id.startsWith('chunks/app-main-'));
+  return readFileSync(join(result.dir, main ? main.id.replace(/\.hbc$/, '.js') : 'app.js'), 'utf8');
 }
 
 // A native bundle run as a device runs it: no bake flag is set, and the host fires the timers the
@@ -114,6 +122,19 @@ async function deviceRun(result) {
     performance: { now: () => 0 },
   });
   context.globalThis = context;
+  // Register the split entry before its bootstrap mounts the app. Leave the
+  // recording host in place for the renderer's JSON commit fallback.
+  if (result.chunks?.some(({ id }) => id.startsWith('chunks/app-main-'))) {
+    context.__bn = {
+      evalChunk() {
+        delete context.__bn;
+        for (const { id } of result.chunks) {
+          const file = join(result.dir, id.replace(/\.hbc$/, '.js'));
+          runInContext(readFileSync(file, 'utf8'), context, { filename: id });
+        }
+      },
+    };
+  }
   runInContext(readFileSync(join(dirname(result.artifacts['app.css']), 'app.js'), 'utf8'), context, {
     filename: 'app.js',
   });
@@ -135,8 +156,8 @@ for (const renderer of ['octane', 'react']) {
     source(
       inspect +
         (renderer === 'react'
-          ? '\nexport function App() { return <button onClick={inspect}>Inspect</button>; }'
-          : '\nexport function App() @{ <button onClick={inspect}>Inspect</button> }'),
+          ? '\nexport function App() { return <bake-container onClick={inspect}>Inspect</bake-container>; }'
+          : '\nexport function App() @{ <bake-container onClick={inspect}>Inspect</bake-container> }'),
     );
     const result = build('ios');
     const file = renderer === 'react' ? 'src/App.tsx' : 'src/App.tsrx';
@@ -155,7 +176,7 @@ for (const renderer of ['octane', 'react']) {
   });
 
   test(`the bake CLI for ${renderer} ships the initial content and the registry module used by its button`, (t) => {
-    const { run, source, build } = app(t, renderer, ['en', 'fr']);
+    const { run, source, build, configure } = app(t, renderer, ['en', 'fr']);
     const add = run('add', 'share', '--registry', join(repo, 'registry/r'));
     assert.equal(add.status, 0, add.stderr || add.stdout);
     source(
@@ -173,13 +194,16 @@ export default function App() {
 import { Button } from '@bake-native/octane/ui';
 import { Share } from '../native/share/Share.native';
 export function App() @{
-  <div><Button label={locale() === 'fr' ? 'Partager' : 'Share itinerary'} onPress={() => Share.share({ text: 'Route' })} /></div>
+  <bake-container><Button label={locale() === 'fr' ? 'Partager' : 'Share itinerary'} onPress={() => Share.share({ text: 'Route' })} /></bake-container>
 }`,
     );
     const result = build('ios');
-    const frame = firstFrame(result, 'en');
-    const french = firstFrame(result, 'fr', 'app.fr.baked');
-    assert.deepEqual(result.requires.modules, ['Share']);
+    const frame = firstFrame(result);
+    // Each build bakes the first configured locale.
+    configure(['fr', 'en']);
+    const french = firstFrame(build('ios'));
+    assert.deepEqual(result.requires.modules, []);
+    assert.deepEqual(result.requires.nativeModules, ['Share']);
     assert.deepEqual(result.registration.appModules, ['Share']);
     assert.ok(
       frame.bytes.includes(Buffer.from('Share itinerary')),
@@ -207,7 +231,7 @@ test('React native view bindings follow the generated spec and report unsupporte
   // A re-exported, renamed native-only component in a custom output directory.
   writeFileSync(join(root, 'src/views.ts'), "export { Swatch as Paint } from './components/Swatch.js';");
   const screen = (body) => source(`import { Paint } from './views';\nexport function App() { return ${body}; }`);
-  screen('<><p>Palette</p><Paint color="#fff" side={48} onPaint={() => {}} /></>');
+  screen('<><bake-text>Palette</bake-text><Paint color="#fff" side={48} onPaint={() => {}} /></>');
   const generated = run('native', 'view', 'gen', 'native/views/Swatch.native.ts', '--out', 'src/components');
   assert.equal(generated.status, 0, generated.stderr);
   const supported = build('ios');
@@ -266,7 +290,7 @@ test('React native view bindings follow the generated spec and report unsupporte
   const absent = relinkIos({ Missing: supported.requires.views.Swatch });
   assert.equal(absent.status, 2, absent.stdout);
   assert.match(absent.stderr, /requires Missing.*Restore its view spec/);
-  screen("import.meta.env.BAKE_TARGET === 'ios' ? <Paint color='#fff' /> : <p>Palette</p>");
+  screen("import.meta.env.BAKE_TARGET === 'ios' ? <Paint color='#fff' /> : <bake-text>Palette</bake-text>");
   for (const target of ['android', 'windows']) {
     const guarded = build(target);
     firstFrame(guarded);
@@ -274,7 +298,7 @@ test('React native view bindings follow the generated spec and report unsupporte
   }
 
   screen(
-    '<><p>Palette</p><Paint tint="red" side="large" onTint={() => {}} /><bake-ghost data-bake-view={{ name: "Ghost" }} /></>',
+    '<><bake-text>Palette</bake-text><Paint tint="red" side="large" onTint={() => {}} /><bake-ghost data-bake-view={{ name: "Ghost" }} /></>',
   );
   const invalid = build('ios');
   for (const [id, guide] of [
@@ -310,7 +334,7 @@ test('React native view bindings follow the generated spec and report unsupporte
   const universal = run('native', 'view', 'gen', 'native/views/Swatch.native.ts');
   assert.equal(universal.status, 0, universal.stderr);
   source(`import { Swatch } from '../native/views/generated/Swatch.js';
-export function App() { return <><p>Palette</p><Swatch /></>; }`);
+export function App() { return <><bake-text>Palette</bake-text><Swatch /></>; }`);
   const buildViaAlias = () => JSON.parse(run('build', '--root', alias, '--target', 'ios', '--json').stdout).targets.ios;
   const linked = buildViaAlias();
   assert.ok(firstFrame(linked).bytes.includes(Buffer.from('Palette')));
@@ -374,7 +398,7 @@ export function App() {
     ),
     JSON.stringify(report),
   );
-  assert.equal(existsSync(join(root, 'dist/ios/app.baked')), false);
+  assert.equal(existsSync(join(root, 'dist/ios/frame.baked')), false);
   assert.equal(existsSync(join(root, 'dist/ios/app.hbc')), false);
 });
 
@@ -426,7 +450,7 @@ export default function App() {
   const bytecode = readFileSync(good.artifacts['app.hbc']);
   assert.equal(createHash('sha256').update(bytecode).digest('hex'), JSON.parse(manifest).files['app.hbc']);
   assert.deepEqual(readFileSync(frame.file), frame.bytes);
-  assert.deepEqual(readdirSync(dirname(good.dir)), ['ios']);
+  assert.deepEqual(readdirSync(dirname(good.dir)).sort(), ['ios', 'symbols']);
 });
 
 test('a React fixed-height List bakes exactly the requested initial rows', (t) => {
@@ -452,7 +476,7 @@ export function App() {
   const [open, setOpen] = useState(false);
   return open ? <List data={data} horizontal itemHeight={data[0]} getItemLayout={() => ({})}
     initialNumToRender={4} extraData={open} recycleItems={recycled} recycleViews={recycled} renderItem={({ item, separators }) => <Text>{item}</Text>} /> :
-    <List data={data} itemHeight={40} initialCount={0} renderItem={({item}) => <button onClick={() => setOpen(true)}>{item}</button>} />;
+    <List data={data} itemHeight={40} initialCount={0} renderItem={({item}) => <bake-container onClick={() => setOpen(true)}>{item}</bake-container>} />;
 }`);
   const rejected = build('ios');
   assert.equal(rejected.ok, false);
@@ -475,12 +499,12 @@ export function App() {
 });
 
 test('a React first screen requires a default before it can depend on the host props', (t) => {
-  const { build, source } = app(t, 'react', ['en', 'ko']);
+  const { build, source, configure } = app(t, 'react', ['en', 'ko']);
   source(`export default function App(props) {
   const count = Object.keys(props).length;
   const signedIn = 'account' in props;
   const hasDraft = Object.hasOwn(props, 'draft');
-  return <p>{count + Number(signedIn) + Number(hasDraft)}</p>;
+  return <bake-text>{count + Number(signedIn) + Number(hasDraft)}</bake-text>;
 }`);
   const rejected = build('ios');
   assert.equal(rejected.ok, false);
@@ -496,7 +520,7 @@ test('a React first screen requires a default before it can depend on the host p
           e.file === 'src/App.tsx' &&
           e.line === line &&
           e.message.includes(read) &&
-          e.message.includes('[en, ko]'),
+          e.message.includes('deterministic parameter default'),
       ),
       JSON.stringify(rejected),
     );
@@ -504,7 +528,7 @@ test('a React first screen requires a default before it can depend on the host p
   source(`import { Component } from 'react';
 export class App extends Component {
   static defaultProps = { count: 0 };
-  render() { return <p>{this.props.label || this.props.count}</p>; }
+  render() { return <bake-text>{this.props.label || this.props.count}</bake-text>; }
 }`);
   const cloned = build('ios');
   assert.equal(cloned.ok, false);
@@ -518,13 +542,10 @@ export class App extends Component {
     ),
     JSON.stringify(cloned),
   );
-  source("export default function App({ greeting = 'Welcome' }) { return <p>{greeting}</p>; }");
-  const built = build('ios');
-  for (const [locale, file] of [
-    ['en', 'app.baked'],
-    ['ko', 'app.ko.baked'],
-  ]) {
-    const frame = firstFrame(built, locale, file);
+  source("export default function App({ greeting = 'Welcome' }) { return <bake-text>{greeting}</bake-text>; }");
+  for (const locales of [['en', 'ko'], ['ko', 'en']]) {
+    configure(locales);
+    const frame = firstFrame(build('ios'));
     assert.ok(frame.bytes.includes(Buffer.from('Welcome')));
   }
 });
@@ -535,7 +556,7 @@ test('a Suspense fallback needs visible first content even inside an empty layou
 const profile = new Promise(() => {});
 function Profile() { return use(profile); }
 export function App() {
-  return <div><Suspense fallback={${content}}><Profile /></Suspense></div>;
+  return <bake-container><Suspense fallback={${content}}><Profile /></Suspense></bake-container>;
 }`;
   source(screen('null'));
   const empty = build('ios');
@@ -546,10 +567,10 @@ export function App() {
   );
 
   writeFileSync(join(root, 'src/styles.css'), 'body { margin: 0; background-color: #563416; }');
-  source(screen("<div style={{position: 'absolute', width: '24px', height: '24px', backgroundColor: 'red'}} />"));
+  source(screen("<bake-container style={{position: 'absolute', width: '24px', height: '24px', backgroundColor: 'red'}} />"));
   firstFrame(build('ios'));
 
-  source(screen('<input type="text" placeholder="Loading profile" />'));
+  source(screen('<bake-textinput placeholder="Loading profile" />'));
   firstFrame(build('ios'));
 
   source(screen('<svg width="24" height="24"><circle cx="12" cy="12" r="10" fill="red" /></svg>'));
@@ -557,14 +578,14 @@ export function App() {
 
   for (const fallback of [
     'null',
-    "<div style={{width: '24px', height: '24px'}} />",
-    "<div style={{width: '24px', height: '24px', backgroundColor: 'transparent'}} />",
-    '<div style={{opacity: 0}}><p>Loading profile</p></div>',
-    "<div style={{width: '100vw', height: '100vh', backgroundColor: 'red'}} />",
-    "<div style={{width: '24px', height: '24px', backgroundColor: '#563416'}} />",
-    "<div style={{transform: 'translateX(10000px)', width: '24px', height: '24px', backgroundColor: 'red'}} />",
+    "<bake-container style={{width: '24px', height: '24px'}} />",
+    "<bake-container style={{width: '24px', height: '24px', backgroundColor: 'transparent'}} />",
+    '<bake-container style={{opacity: 0}}><bake-text>Loading profile</bake-text></bake-container>',
+    "<bake-container style={{width: '100vw', height: '100vh', backgroundColor: 'red'}} />",
+    "<bake-container style={{width: '24px', height: '24px', backgroundColor: '#563416'}} />",
+    "<bake-container style={{transform: 'translateX(10000px)', width: '24px', height: '24px', backgroundColor: 'red'}} />",
     '<svg width="24" height="24"><circle cx="12" cy="12" r="10" fill="transparent" /></svg>',
-    '<p />',
+    '<bake-text />',
   ]) {
     source(screen(fallback));
     const blank = build('ios');
@@ -577,7 +598,7 @@ export function App() {
 
 test('React requires visible baked content in both device color schemes', (t) => {
   const { root, build, source } = app(t, 'react');
-  source('export function App() { return <p className="pending">Loading profile</p>; }');
+  source('export function App() { return <bake-text className="pending">Loading profile</bake-text>; }');
   const css = join(root, 'src/styles.css');
   for (const scheme of ['dark', 'light']) {
     writeFileSync(css, `@media (prefers-color-scheme: ${scheme}) { .pending { display: none; } }`);
@@ -595,7 +616,7 @@ test('React requires visible baked content in both device color schemes', (t) =>
     );
   }
   source(
-    'export function App() { return <><p className="day">Day profile</p><p className="night">Night profile</p></>; }',
+    'export function App() { return <><bake-text className="day">Day profile</bake-text><bake-text className="night">Night profile</bake-text></>; }',
   );
   writeFileSync(
     css,
@@ -609,10 +630,8 @@ test('React requires content above a viewport cover and before an image loads', 
   const { root, build, source } = app(t, 'react');
   writeFileSync(
     join(root, 'src/styles.css'),
-    `body { margin: 0; }
-.cover { position: absolute; inset: 0; background: white; }
-.photo { width: 24px; height: 24px; background-image: url("./ink.png"); }
-img { width: 24px; height: 24px; }`,
+    `.cover { position: absolute; inset: 0; background: white; }
+bake-image { width: 24px; height: 24px; }`,
   );
   // Single red pixels, transparent and opaque respectively.
   for (const [file, png] of [
@@ -626,12 +645,12 @@ img { width: 24px; height: 24px; }`,
   );
   const screen = (body) => source(`export function App() { return ${body}; }`);
   for (const content of [
-    '<><p>Loading profile</p><div className="cover"/></>',
-    '<img src="./ink.png"/>',
-    '<img src="./clear.png"/>',
-    '<img src="./icon.svg"/>',
-    '<div className="photo"/>',
-    '<img src="https://example.com/profile.png"/>',
+    '<><bake-text>Loading profile</bake-text><bake-container className="cover"/></>',
+    '<bake-image src="./ink.png"/>',
+    '<bake-image src="./clear.png"/>',
+    '<bake-image src="./icon.svg"/>',
+    '<bake-container><bake-image src="./ink.png"/></bake-container>',
+    '<bake-image src="https://example.com/profile.png"/>',
   ]) {
     screen(content);
     const blank = build('ios');
@@ -647,7 +666,7 @@ img { width: 24px; height: 24px; }`,
       JSON.stringify(blank.diagnostics),
     );
   }
-  screen('<><img src="./ink.png"/><p>Loading profile</p></>');
+  screen('<><bake-image src="./ink.png"/><bake-text>Loading profile</bake-text></>');
   const withText = build('ios');
   assert.ok(firstFrame(withText).bytes.includes(Buffer.from('Loading profile')));
   const manifest = JSON.parse(readFileSync(withText.artifacts['manifest.json'], 'utf8'));
@@ -655,7 +674,7 @@ img { width: 24px; height: 24px; }`,
   const bundled = readFileSync(join(withText.dir, 'assets', file));
   assert.deepEqual(bundled, readFileSync(join(root, 'src/ink.png')));
   assert.equal(createHash('sha256').update(bundled).digest('hex'), asset.sha256);
-  screen('<><p style={{position:"absolute", zIndex:2}}>Loading profile</p><div className="cover"/></>');
+  screen('<><bake-text style={{position:"absolute", zIndex:2}}>Loading profile</bake-text><bake-container className="cover"/></>');
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Loading profile')));
 });
 
@@ -688,7 +707,7 @@ test('React requires visible first-frame ink alongside device-shaped SVG text', 
   }
   screen(svg(`<circle cx="24" cy="12" r="6" fill="red"/>${label}`));
   firstFrame(build('ios'));
-  screen(`<><p>Loading chart</p>${svg(label)}</>`);
+  screen(`<><bake-text>Loading chart</bake-text>${svg(label)}</>`);
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Loading chart')));
 });
 
@@ -720,21 +739,21 @@ export default function App() {
 test('React checks props spread onto a host when the element is created', (t) => {
   const { build, source } = app(t, 'react');
   const screen = (use) =>
-    source(`function Row(props: any) { return <div data-slot="row" {...props} />; }
+    source(`function Row(props: any) { return <bake-container data-slot="row" {...props} />; }
 export function App() { return ${use}; }`);
-  screen('<Row role="status" aria-label="State"><p>Ready</p></Row>');
+  screen('<Row role="status" aria-label="State"><bake-text>Ready</bake-text></Row>');
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
-  screen(`<Row style={{ pointerEvents: 'none' }} onClick={() => {}}><p>Ready</p></Row>`);
+  screen(`<Row style={{ pointerEvents: 'none', marginTop: 8 }} onClick={() => {}}><bake-text>Ready</bake-text></Row>`);
   assert.equal(build('android').ok, true);
   for (const [use, rule, alternative] of [
-    ['<Row title="tip"><p>Ready</p></Row>', 'attribute-title', /Instead: visible text or aria-label/],
+    ['<Row title="tip"><bake-text>Ready</bake-text></Row>', 'attribute-title', /Instead: visible text or aria-label/],
     [
-      '<Row style={{ marginTop: 8 }}><p>Ready</p></Row>',
+      '<Row style={{ marginTop: "wide" }}><bake-text>Ready</bake-text></Row>',
       'react-host-props',
-      /Instead: a class, or write the style on the element itself/,
+      /Instead: a class, or write a supported style on the element itself/,
     ],
-    ['<Row onClick="open"><p>Ready</p></Row>', 'react-host-props', /Pass a function for onClick/],
-    ['<Row src="/a.png"><p>Ready</p></Row>', 'react-host-props', /Instead: write src on the element itself/],
+    ['<Row onClick="open"><bake-text>Ready</bake-text></Row>', 'react-host-props', /Pass a function for onClick/],
+    ['<Row src="/a.png"><bake-text>Ready</bake-text></Row>', 'react-host-props', /Instead: write src on the element itself/],
   ] as Array<[string, string, RegExp]>) {
     screen(use);
     for (const target of ['ios', 'android']) {
@@ -742,7 +761,7 @@ export function App() { return ${use}; }`);
       assert.equal(report.ok, false, use);
       const error = report.errors?.find((e) => e.id === rule);
       assert.ok(error, JSON.stringify(report));
-      assert.deepEqual([error.file, error.line, error.column], ['src/App.tsx', 1, 60]);
+      assert.deepEqual([error.file, error.line, error.column], ['src/App.tsx', 1, 71]);
       assert.match(error.message, alternative);
     }
   }
@@ -755,12 +774,12 @@ test('React checks an element type chosen at run time and cloneElement against t
 function Tag({ as, ...rest }: any) { return createElement(as, rest); }
 function Slot({ children, ...rest }: any) { return cloneElement(children, rest); }
 export function App() { return ${use}; }`);
-  screen('<Tag as="section" role="region" aria-label="Plan"><Slot data-state="open"><p>Ready</p></Slot></Tag>');
+  screen('<Tag as="bake-container" role="region" aria-label="Plan"><Slot data-state="open"><bake-text>Ready</bake-text></Slot></Tag>');
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
   for (const [use, rule, line, alternative] of [
-    ['<Tag as="marquee">Ready</Tag>', 'element-unknown', 2, /Instead: a supported element/],
-    ['<Tag as="section" title="tip"><p>Ready</p></Tag>', 'attribute-title', 2, /Instead: visible text or aria-label/],
-    ['<Slot href="/plan"><p>Ready</p></Slot>', 'attribute-href', 3, /Instead: onClick/],
+    ['<Tag as="marquee">Ready</Tag>', 'element-unknown', 2, /Instead: a native primitive/],
+    ['<Tag as="bake-container" title="tip"><bake-text>Ready</bake-text></Tag>', 'attribute-title', 2, /Instead: visible text or aria-label/],
+    ['<Slot href="/plan"><bake-text>Ready</bake-text></Slot>', 'attribute-href', 3, /Instead: onClick/],
   ] as Array<[string, string, number, RegExp]>) {
     screen(use);
     const report = build('ios');
@@ -772,7 +791,7 @@ export function App() { return ${use}; }`);
   }
   // JSX has no site to check when its tag is a value the build cannot read: still a build error.
   source(`function Tag({ as: Comp, ...rest }: any) { return <Comp {...rest} />; }
-export function App() { return <Tag as="section"><p>Ready</p></Tag>; }`);
+export function App() { return <Tag as="bake-container"><bake-text>Ready</bake-text></Tag>; }`);
   const dynamic = build('ios');
   assert.equal(dynamic.ok, false);
   const error = dynamic.errors?.find((e) => e.id === 'react-element');
@@ -781,10 +800,13 @@ export function App() { return <Tag as="section"><p>Ready</p></Tag>; }`);
   assert.match(error.message, /Import a component or write explicit branches with supported host tags/);
 });
 
-test('React follows the radix-ui namespace exports without accepting dynamic members', (t) => {
+test('React resolves native namespace exports and rejects uncheckable third-party members', (t) => {
   const { build, source } = app(t, 'react', undefined, ['radix-ui']);
+  source(`import * as UI from '@bake-native/react';
+export function App() { return <UI.View><UI.Text>Ready</UI.Text></UI.View>; }`);
+  assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
   for (const [imports, jsx] of [
-    ['Slot', '<Slot.Root><button>Ready</button></Slot.Root>'],
+    ['Slot', '<Slot.Root><bake-container>Ready</bake-container></Slot.Root>'],
     [
       'AlertDialog as AlertDialogPrimitive',
       '<AlertDialogPrimitive.Root><AlertDialogPrimitive.Trigger>Ready</AlertDialogPrimitive.Trigger></AlertDialogPrimitive.Root>',
@@ -792,20 +814,33 @@ test('React follows the radix-ui namespace exports without accepting dynamic mem
     ['Dialog', '<Dialog.Root><Dialog.Trigger>Ready</Dialog.Trigger></Dialog.Root>'],
   ]) {
     source(`import { ${imports} } from 'radix-ui';\nexport function App() { return ${jsx}; }`);
-    assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')), imports);
+    const result = build('ios');
+    assert.equal(result.ok, false, imports);
+    assert.ok(result.errors.some((e) => e.id === 'react-element' && e.file === 'src/App.tsx' && e.line === 2), imports);
   }
   source(`import { Dialog } from 'radix-ui';
 function Dynamic({ part }: { part: 'Trigger' }) { const Element = Dialog[part]; return <Element>Ready</Element>; }
-export function App() { return <Dialog.Root><Dynamic part="Trigger" /></Dialog.Root>; }`);
+export function App() { return <Dynamic part="Trigger" />; }`);
   const rejected = build('ios');
   assert.equal(rejected.ok, false);
+  const appErrors = rejected.errors.filter((e) => e.file === 'src/App.tsx');
   assert.deepEqual(
-    rejected.errors.map(({ id, file, line }) => [id, file, line]),
+    appErrors.map(({ id, file, line }) => [id, file, line]),
     [['react-element', 'src/App.tsx', 2]],
   );
+  const dependencyErrors = rejected.errors.filter((e) => e.file !== 'src/App.tsx');
+  assert.ok(dependencyErrors.every((e) => e.file.includes('node_modules/')));
+  assert.deepEqual([...new Set(dependencyErrors.map((e) => e.id))].sort(), [
+    'document-event',
+    'global-MutationObserver',
+    'global-document',
+    'global-unknown',
+    'global-window',
+    'page-element-member',
+  ]);
 });
 
-test('a stylesheet with cascade layers and CSS Color 4 is lowered for native and checked at its source', (t) => {
+test('a stylesheet with cascade layers and CSS Color 4 reaches native and is checked at its source', (t) => {
   const { root, build, source } = app(t, 'react');
   const config = (css) =>
     writeFileSync(
@@ -828,31 +863,31 @@ test('a stylesheet with cascade layers and CSS Color 4 is lowered for native and
 `,
     );
   source(`import './index.css';
-export function App() { return <div className="card"><p>Ready</p></div>; }`);
+export function App() { return <bake-container className="card"><bake-text>Ready</bake-text></bake-container>; }`);
   sheet();
   const good = build('ios');
   firstFrame(good);
   const css = readFileSync(good.artifacts['app.css'], 'utf8');
-  assert.doesNotMatch(css, /@layer|oklch|color-mix/);
-  assert.match(css, /--card: rgb\(245, 245, 245\)/);
-  assert.match(css, /--ring: rgb\(109, 163, 218\)/);
-  // A later layer wins over an earlier one at any specificity: one more :not(#_) per layer.
-  const weight = (declaration) =>
-    new RegExp(`\\.card:not\\(((?:#_)+)\\) \\{[^}]*${declaration}`).exec(css)?.[1].length ?? 0;
-  assert.ok(weight('background-color: var\\(--card\\)') > weight('background-color: red'), css.slice(-400));
-  assert.ok(weight('background-color: red') > 0, css.slice(-400));
+  // The native engine consumes the authored layers and Color 4 values.
+  assert.match(css, /@layer theme, base, utilities;/);
+  assert.match(css, /@layer utilities\s*\{\s*\.card \{ background-color: var\(--card\);/);
+  assert.match(css, /@layer base\s*\{\s*\.card \{ background-color: red;/);
+  assert.match(css, /--card: oklch\(0\.97 0 0\)/);
+  assert.match(css, /--ring: oklch\(0\.7 0\.1 250\)/);
+  assert.match(css, /color-mix\(in oklab, var\(--ring\) 50%, transparent\)/);
+  assert.doesNotMatch(css, /:not\(#_/);
 
   sheet('\n  .card { clip-path: circle(50%); }');
   for (const target of ['ios', 'android']) {
     const report = build(target);
     assert.equal(report.ok, false);
-    const error = report.errors?.find((e) => e.id === 'css-property');
+    const error = report.errors?.find((e) => e.id === 'css-clip-path');
     assert.ok(error, JSON.stringify(report));
-    assert.deepEqual([error.file, error.line], ['src/index.css', 4]);
+    assert.deepEqual([error.file.replaceAll('\\', '/'), error.line], ['src/index.css', 4]);
     assert.match(error.message, /clip-path/);
     assert.match(
       error.message,
-      /Instead: a supported property, or wrap web-only declarations in @supports not \(-bake-native: true\)/,
+      /Instead: use overflow: hidden with border-radius/,
     );
   }
   // css.webOnly: the app names what a native target leaves out, and the build reports it.
@@ -875,9 +910,9 @@ export function App() { return <div className="card"><p>Ready</p></div>; }`);
   assert.deepEqual(afterFont.webOnly, [{ entry: 'clip-path', css: ['clip-path: circle(50%)'] }]);
   config(undefined);
   const rejected = build('ios');
-  const fontError = rejected.errors?.find((e) => e.id === 'css-property');
+  const fontError = rejected.errors?.find((e) => e.id === 'css-clip-path');
   assert.ok(fontError, JSON.stringify(rejected));
-  assert.deepEqual([fontError.file, fontError.line], ['src/index.css', 3]);
+  assert.deepEqual([fontError.file.replaceAll('\\', '/'), fontError.line], ['src/index.css', 3]);
   assert.match(fontError.message, /clip-path/);
 });
 
@@ -902,32 +937,34 @@ test('a web-only pseudo-class inside :is(), :where() or :not() leaves its select
 `,
   );
   source(`import './index.css';
-export function App() { return <div className="title"><p>Ready</p></div>; }`);
+export function App() { return <bake-container className="title"><bake-text>Ready</bake-text></bake-container>; }`);
   for (const target of ['ios', 'android']) {
     const rejected = build(target);
     assert.equal(rejected.ok, false);
     assert.ok(
-      rejected.errors?.some((e) => e.id === 'css-pseudo-never'),
+      rejected.errors?.filter((e) => e.id === 'css-selector' && e.message.includes(':has(')).length === 4,
       JSON.stringify(rejected),
     );
   }
   config({ webOnly: [':has()'] });
+  // Removing :has() still leaves unsupported attribute selectors and :is() arguments.
+  const partial = build('ios');
+  assert.equal(partial.ok, false);
+  assert.deepEqual(partial.errors.map((e) => e.id), Array(4).fill('css-selector'));
+
+  const selectors = [
+    '.title:is(:has(> svg))',
+    '.group > .slot:not(:has(~ .slot))',
+    '.other:where(:has(> bake-text))',
+  ];
+  writeFileSync(
+    join(root, 'src/index.css'),
+    ['@layer utilities {', '.title { padding: 4px; }', ...selectors.map((s) => s + ' { padding: 8px; }'), '}'].join('\n'),
+  );
   for (const target of ['ios', 'android']) {
     const report = build(target);
     assert.equal(report.ok, true, JSON.stringify(report));
-    // The selectors as lowered (`:not(#_)`: the weight of their layer).
-    assert.deepEqual(report.webOnly, [
-      {
-        entry: ':has()',
-        css: [
-          '.title:is(:where(.group\\/alert):has(> svg) *):not(#_)',
-          '.group > [data-slot]:not(:has(~ [data-slot])):not(#_)',
-          '.other:is(.a, .b:has(> p)):not(#_)',
-          // The class name's escaped `\:has\(` is not a pseudo-class.
-          '.\\[\\&\\>\\[data-slot\\]\\:not\\(\\:has\\(\\~\\[data-slot\\]\\)\\)\\]\\:rounded-r-lg\\! > [data-slot]:not(:has( ~ [data-slot])):not(#_)',
-        ],
-      },
-    ]);
+    assert.deepEqual(report.webOnly, [{ entry: ':has()', css: selectors }]);
     const css = readFileSync(report.artifacts['app.css'], 'utf8');
     assert.doesNotMatch(css, /:has/);
     assert.match(css, /\.title(:not\(#_\))* \{\s*padding: 4px/);
@@ -945,7 +982,7 @@ export default function App() {
   assert.ok(firstFrame(result).bytes.includes(Buffer.from('Ready')));
   // The adapter's stylesheet, with no specificity: the app's class rules win over the defaults.
   const css = readFileSync(result.artifacts['app.css'], 'utf8');
-  assert.match(css, /:where\(bake-container, ?\.bake-view\) ?\{[^}]*flex-direction: ?column/);
+  assert.match(css, /:where\(bake-container, ?\.bake-view, ?\.bn-view\) ?\{[^}]*flex-direction: ?column/);
   assert.match(css, /:where\(bake-text:not\(bake-text bake-text\), ?\.bake-text\) ?\{[^}]*white-space: ?pre-wrap/);
   // The first commit sends each view's own style and nothing else.
   const { batches } = await deviceRun(result);
@@ -959,7 +996,7 @@ export default function App() {
   ]);
 });
 
-test('aria-hidden on a React View builds for native targets and reaches the host as on a div; another value fails', async (t) => {
+test('aria-hidden on a React View builds for native targets and reaches the host; another value fails', async (t) => {
   const { build, source } = app(t, 'react');
   const screen = (value) =>
     source(`import { Text, View } from '@bake-native/react';
@@ -1013,7 +1050,7 @@ export default function App() {
   </View>;
 }`);
   screen();
-  const bundle = (result) => readFileSync(join(dirname(result.artifacts['app.css']), 'app.js'), 'utf8');
+  const bundle = mainSource;
   // A frame without the identity of the bytecode it was baked with.
   const frameContent = (result) => {
     const content = Buffer.from(firstFrame(result).bytes);
@@ -1026,14 +1063,14 @@ export default function App() {
   const rewritten = build('ios');
   const frame = frameContent(rewritten);
   const js = bundle(rewritten);
-  assert.match(js, /\("bake-container", \/\* @__PURE__ \*\/ View\.\$\$bakeHost\(\{/);
-  assert.match(js, /\("bake-text", \/\* @__PURE__ \*\/ Text\.\$\$bakeHost\(\{/);
-  assert.match(js, /\("button", \/\* @__PURE__ \*\/ Pressable\.\$\$bakeHost\(\{/);
-  assert.match(js, /createElement\)\(Text, \{/, 'the Badge keeps its component');
+  assert.match(js, /\("bake-container", \/\* @__PURE__ \*\/ (?:require_vendor\.)?View\.\$\$bakeHost\(\{/);
+  assert.match(js, /\("bake-text", \/\* @__PURE__ \*\/ (?:require_vendor\.)?Text\.\$\$bakeHost\(\{/);
+  assert.match(js, /\("bake-container", \/\* @__PURE__ \*\/ (?:require_vendor\.)?Pressable\.\$\$bakeHost\(\{/);
+  assert.match(js, /createElement\)\((?:require_vendor\.)?Text, \{/, 'the Badge keeps its component');
   const first = created((await deviceRun(rewritten)).batches[0]);
   assert.deepEqual(
     first.map(([type]) => type),
-    ['bake-container', 'bake-container', 'bake-text', 'bake-text', 'button', 'bake-text'],
+    ['bake-container', 'bake-container', 'bake-text', 'bake-text', 'bake-container', 'bake-text'],
   );
   assert.deepEqual(first[1], [
     'bake-container',
@@ -1058,9 +1095,9 @@ export default function App() {
   const written = build('ios');
   assert.match(
     bundle(written),
-    /\("bake-container", \/\* @__PURE__ \*\/ View\.\$\$bakeAsWritten\(\{\s*className: "dot"/,
+    /\("bake-container", \/\* @__PURE__ \*\/ (?:require_vendor\.)?View\.\$\$bakeAsWritten\(\{\s*className: "dot"/,
   );
-  assert.match(bundle(written), /\("bake-text", \/\* @__PURE__ \*\/ Text\.\$\$bakeAsWritten\(\{ children: "1" \}\)/);
+  assert.match(bundle(written), /\("bake-text", \/\* @__PURE__ \*\/ (?:require_vendor\.)?Text\.\$\$bakeAsWritten\(\{ children: "1" \}\)/);
   const dot = created((await deviceRun(written)).batches[0]).slice(-2);
   assert.deepEqual(dot, [
     [
@@ -1099,7 +1136,7 @@ export default function App() {
   source(`import { useState } from 'react';
 import { Pressable, Text, View } from '@bake-native/react';
 function Details() {
-  return <View style={{ elevation: 4 }}><Text style={{ fontSize: 16 }}>Details</Text></View>;
+  return <View style={{ gridRow: 4 }}><Text style={{ fontSize: 16 }}>Details</Text></View>;
 }
 export default function App() {
   const [open, setOpen] = useState(false);
@@ -1107,7 +1144,7 @@ export default function App() {
 }`);
   const style = build('ios');
   assert.equal(style.ok, false);
-  const property = style.errors?.find((e) => /elevation/.test(e.message));
+  const property = style.errors?.find((e) => /gridRow/.test(e.message));
   assert.ok(property, JSON.stringify(style));
   assert.deepEqual([property.file, property.line, property.column], ['src/App.tsx', 4, 25]);
 });
@@ -1149,7 +1186,7 @@ export default function App() {
     ['bake-text', { style: { fontSize: '1rem', color: 'red' } }],
   ]);
   // The last two views are ones the build read in full: their props go to the host as they are.
-  const js = readFileSync(join(dirname(release.artifacts['app.css']), 'app.js'), 'utf8');
+  const js = mainSource(release);
   assert.equal(js.match(/View\.\$\$bakeAsWritten\(\{\s*className: "(bar|dot)"/g)?.length, 2);
   assert.deepEqual(created(device.batches[0]).slice(-2), [
     ['bake-container', { className: 'bar', style: { width: 80, opacity: 1 } }],

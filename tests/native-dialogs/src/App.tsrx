@@ -1,44 +1,31 @@
 import { useState } from 'octane';
+import { Pressable, Text, View } from '@bake-native/octane';
+import './styles.css';
 
-// alert(), confirm() and prompt() (tests/e2e/native-dialogs): the browser's blocking dialogs on
-// web, the platform's system dialog on native, where they return a Promise. `await` gives the same
-// result on both: the button pressed (or text entered / null for prompt), after the dialog closed.
-// Calls made while a dialog is shown wait their turn.
-const log: string[] = [];
-
+// Browsers return synchronously. Native system dialogs resolve after dismissal.
 export function App() @{
-  const [text, setText] = useState('log:');
-  const note = (entry: string) => {
-    log.push(entry);
-    setText(`log: ${log.join(' ')}`);
-  };
+  const [log, setLog] = useState<string[]>([]);
+  const note = (entry: string) => setLog((entries) => [...entries, entry]);
   const ask = async () => note((await confirm('Delete this item?')) ? 'ok' : 'cancel');
   const tell = async () => {
     await alert('Saved');
     note('closed');
   };
   const askName = async () => {
-    const v = await prompt('Your name?', 'Ada');
-    note('prompt:' + (v === null ? 'null' : v));
+    const answer = await prompt('Your name?', 'Ada');
+    note('prompt:' + answer);
   };
   const queue = () => {
-    // Not awaited: the second call waits for the first dialog to close.
+    // Issue both requests together so the host owns their presentation order.
     Promise.resolve(alert('First')).then(() => note('first'));
     Promise.resolve(alert('Second')).then(() => note('second'));
   };
 
-  <>
-    <style>
-      body { margin: 0 }
-      .page { display: flex; flex-direction: column; gap: 12px; padding: 80px 16px 16px; font-family: var(--font-sans, system-ui); font-size: 15px }
-      button { padding: 12px; font-size: 16px }
-    </style>
-    <main class="page">
-      <button onClick={ask}>Ask</button>
-      <button onClick={tell}>Tell</button>
-      <button onClick={askName}>Prompt</button>
-      <button onClick={queue}>Queue</button>
-      <p>{text}</p>
-    </main>
-  </>
+  <View class="page">
+    <Pressable nativeID="ask" class="action" onPress={ask}><Text>Ask</Text></Pressable>
+    <Pressable nativeID="tell" class="action" onPress={tell}><Text>Tell</Text></Pressable>
+    <Pressable nativeID="prompt" class="action" onPress={askName}><Text>Prompt</Text></Pressable>
+    <Pressable nativeID="queue" class="action" onPress={queue}><Text>Queue</Text></Pressable>
+    <Text accessibilityRole="status">{'log: ' + log.join(' ')}</Text>
+  </View>
 }

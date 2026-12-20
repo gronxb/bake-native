@@ -1,5 +1,5 @@
 // expect: event-onMouse
 
 export function App() @{
-  <div onMouseEnter={() => {}}>Hover</div>
+  <bake-container onMouseEnter={() => {}}>Hover</bake-container>
 }

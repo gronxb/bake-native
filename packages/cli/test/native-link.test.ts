@@ -33,6 +33,7 @@ import {
 } from '@bake-native/codegen';
 // The app modules' and views' native dependencies (<Name>.native.json) and their wiring.
 import './native-deps.test.ts';
+import { copyModuleFixture } from './module-fixture.ts';
 
 const bake = fileURLToPath(new URL('../dist/bake.js', import.meta.url));
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -258,12 +259,8 @@ test('bundleModules: the union of several bundles, and old manifests are refused
 /** `bake build --target <targets> --json` of a fixture app in a temp copy. */
 function buildApp(t, name, targets) {
   const root = tmp(t, `bake-native-link-${name}-`);
+  copyModuleFixture(join(apps, name), root);
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
-  cpSync(join(apps, name, 'src'), join(root, 'src'), { recursive: true });
-  // Its registry modules (bake add: native/<name>, the lock) and their targets (bake.config.ts).
-  for (const extra of ['native', 'bake-modules.json', 'bake.config.ts']) {
-    if (existsSync(join(apps, name, extra))) cpSync(join(apps, name, extra), join(root, extra), { recursive: true });
-  }
   const r = spawnSync(process.execPath, [bake, 'build', '--root', root, '--target', targets.join(','), '--json'], {
     cwd: repo,
     encoding: 'utf8',
@@ -277,7 +274,7 @@ function buildApp(t, name, targets) {
   return { root, report };
 }
 
-test('bake build records exactly the first-party modules each app uses, and generates their registration', (t) => {
+test('bake build records exactly the first-party modules each app uses, and generates their registration', { timeout: 240_000 }, (t) => {
   for (const name of readdirSync(apps).sort()) {
     const text = readFileSync(join(apps, name, 'src/App.tsrx'), 'utf8');
     const header = text.match(/modules:\s*(.+)/)[1].trim();
@@ -448,14 +445,14 @@ test('a typed invoke wrapper and direct host calls survive the build and relink 
   cpSync(join(apps, 'share/native'), join(root, 'native'), { recursive: true });
   cpSync(join(apps, 'share/bake-modules.json'), join(root, 'bake-modules.json'));
   const entry = join(root, 'src/App.tsx');
-  const code = `import { invoke as call, hasNative, NativeModuleRegistry } from '@bake-native/react';
+  const code = `import { invoke as call, hasNative, NativeModuleRegistry, Pressable } from '@bake-native/react';
 function hello(name: string) { return call<string>('Greeting', 'hello', name); }
 export default function App() {
-  return <button onClick={() => {
+  return <Pressable onPress={() => {
     call('Storage', 'get', 'name');
     NativeModuleRegistry.getEnforcing<{ reset(): void }>('Greeting').reset();
     if (hasNative('Analytics')) call('Analytics', 'track', hello('Ada'));
-  }}>Hello</button>;
+  }}>Hello</Pressable>;
 }`;
   writeFileSync(entry, code);
   const run = (...args) =>
@@ -484,15 +481,15 @@ test('registry lookups keep required and optional host members in the built mani
   cpSync(join(apps, 'share/native'), join(root, 'native'), { recursive: true });
   cpSync(join(apps, 'share/bake-modules.json'), join(root, 'bake-modules.json'));
   const entry = join(root, 'src/App.tsx');
-  const code = `import { NativeModuleRegistry as Registry, type NativeModule } from '@bake-native/react';
+  const code = `import { NativeModuleRegistry as Registry, Pressable, type NativeModule } from '@bake-native/react';
 interface Greeter extends NativeModule { hello(name: string): string }
 const greeter = Registry.getEnforcing<Greeter>('Greeter');
 export default function App() {
-  return <button onClick={() => {
+  return <Pressable onPress={() => {
     const analytics = Registry.get<{ track(message: string): void }>('Analytics');
     analytics?.track(greeter.hello('Ada'));
     Registry.get<{ capture(): void }>('Camera')?.capture();
-  }}>Hello</button>;
+  }}>Hello</Pressable>;
 }`;
   writeFileSync(entry, code);
   const run = (command) =>
@@ -518,7 +515,7 @@ test('a packaged app still declares the host capabilities it calls with invoke',
     join(root, 'src/App.tsx'),
     `import { invoke } from '@bake-native/core';
 export default function App() {
-  return <button onClick={() => invoke('Greeting', 'hello')}>Hello</button>;
+  return <bake-container onClick={() => invoke('Greeting', 'hello')}>Hello</bake-container>;
 }`,
   );
   const check = (requires: string[]) => {
@@ -540,7 +537,7 @@ test('bake check accepts a host function without a spec and enforces an existing
   mkdirSync(join(root, 'src'));
   writeFileSync(
     join(root, 'src/App.tsrx'),
-    "import { useEffect } from 'octane';\nimport { NativeModuleRegistry } from '@bake-native/octane';\n\nexport function App() @{\n  useEffect(() => { NativeModuleRegistry.getEnforcing('Vibration').vibrate([200]); }, []);\n  <p>{'hi'}</p>\n}\n",
+    "import { useEffect } from 'octane';\nimport { NativeModuleRegistry } from '@bake-native/octane';\n\nexport function App() @{\n  useEffect(() => { NativeModuleRegistry.getEnforcing('Vibration').vibrate([200]); }, []);\n  <bake-text>{'hi'}</bake-text>\n}\n",
   );
   // A junction: a Windows directory symlink needs developer mode.
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');

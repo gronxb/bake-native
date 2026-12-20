@@ -1,3 +1,4 @@
+import { androidScale, cssBox } from '../support/css-box.ts';
 import { expect } from 'e2e';
 import { PNG } from 'pngjs';
 import { test } from '../android/fixtures.ts';
@@ -63,19 +64,10 @@ test(
     await screen.getByRole('button', 'Helix').tap();
     await expect(screen.getByText('Helix').first()).toBeVisible();
 
-    const printBox = (await screen.getByTestId('card-print').boundingBox())!;
+    const card = (await screen.getByTestId('card-print').boundingBox())!;
+    const printBox = cssBox(card, androidScale(await adb.shell('wm density')));
     expect(printBox.width).toBeGreaterThan(100);
     expect(printBox.height).toBeGreaterThan(150);
-
-    // Android boundingBox is in physical pixels; confirm scale against screencap width.
-    const baseShot = PNG.sync.read(await adb.screencap());
-    const scale = printBox.width > baseShot.width * 0.4 ? 1 : baseShot.width / 402;
-    const card = {
-      x: printBox.x * scale,
-      y: printBox.y * scale,
-      width: printBox.width * scale,
-      height: printBox.height * scale,
-    };
 
     const corners: [string, number, number][] = [
       ['top-left', Math.round(card.x + card.width * 0.12), Math.round(card.y + card.height * 0.12)],

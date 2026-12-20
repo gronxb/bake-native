@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'octane';
+import { Pressable, ScrollView, Text, View } from '@bake-native/octane';
+import { Picker } from '@bake-native/octane/ui';
+import { useEffect, useState } from 'octane';
 import { Accordion, AccordionItem } from './ui/accordion.tsrx';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert.tsrx';
-import { Anchor, useAnchorName } from './ui/anchor.tsrx';
+import { Anchor, useAnchor } from './ui/anchor.tsrx';
 import { Avatar, AvatarFallback } from './ui/avatar.tsrx';
 import { Badge } from './ui/badge.tsrx';
 import { Breadcrumb } from './ui/breadcrumb.tsrx';
-import { Button } from './ui/button.tsrx';
+import { Button, buttonVariants } from './ui/button.tsrx';
 import { Calendar, monthName } from './ui/calendar.tsrx';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './ui/card.tsrx';
 import { Checkbox } from './ui/checkbox.tsrx';
@@ -42,10 +44,6 @@ import { Tooltip } from './ui/tooltip.tsrx';
 //   >= 52rem an unfolded foldable on its side, a tablet or a desktop: a sidebar with the workspace, sections
 //            and the trial notice, and the cards in a two-column grid.
 //
-// Overlays (dialogs, sheets, menus, the popover, the tooltip, toasts) are popovers in the top
-// layer, rendered next to what opens them (ui/anchor.tsrx): they paint above the page wherever
-// they are in the tree, and menus, the popover and the tooltip are placed against their trigger
-// with CSS anchor positioning. A press outside or Escape closes the open one (light dismiss).
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 
@@ -79,7 +77,6 @@ const ACTIVITY = [
   { id: 'a12', event: 'Workspace created', who: 'Mina Kim', when: 'Nov 10' },
 ];
 const PAGE_SIZE = 4;
-const ACTIVITY_COLS = 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_7rem_6rem]';
 
 const FAQ = [
   { id: 'faq-seats', q: 'How are seats billed?', a: 'Each member with access is a seat. Adding seats is billed for the rest of the month; removing one takes effect at renewal.' },
@@ -131,10 +128,8 @@ export function App() @{
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [toasts, setToasts] = useState([]);
-  const accountAnchor = useAnchorName();
-  const accountTrigger = useRef(null);
-  const pauseAnchor = useAnchorName();
-  const pauseTrigger = useRef(null);
+  const accountAnchor = useAnchor();
+  const pauseAnchor = useAnchor();
 
   const closeAll = () => {
     setOverlay('');
@@ -215,48 +210,44 @@ export function App() @{
     },
   ];
 
-  <div class="relative min-h-full" onKeyDown={onKey}>
-    <Toaster toasts={toasts} onDismiss={dismiss} />
-
-    <main class="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:max-w-3xl sm:gap-5 sm:px-6 lg:max-w-6xl lg:flex-row lg:items-start lg:gap-8 lg:px-8 lg:pt-[calc(env(safe-area-inset-top)+2rem)]">
-      <aside class="flex flex-col gap-4 lg:w-60 lg:shrink-0 lg:gap-6">
-        <header class="flex items-center gap-3">
-          <div
-            role="button"
-            tabindex="0"
-            aria-label="Open sections"
-            aria-expanded={overlay === 'sections'}
-            class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border lg:hidden"
-            onClick={() => open('sections')}
+  <View class="relative" style={{ height: '100dvh' }} onKeyDown={onKey}>
+    <ScrollView style={{ minHeight: 0 }} contentContainerStyle={{ flexShrink: 0 }}>
+    <View accessibilityRole="main" class="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:max-w-3xl sm:gap-5 sm:px-6 lg:max-w-6xl lg:flex-row lg:items-start lg:gap-8 lg:px-8 lg:pt-[calc(env(safe-area-inset-top)+2rem)]">
+      <View accessibilityRole="complementary" class="flex flex-col gap-4 lg:w-60 lg:shrink-0 lg:gap-6">
+        <View accessibilityRole="banner" class="flex flex-row items-center gap-3">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open sections"
+            accessibilityState={{ expanded: overlay === 'sections' }}
+            class="flex flex-row size-8 shrink-0 items-center justify-center rounded-lg border border-border lg:hidden"
+            onPress={() => open('sections')}
           >
             <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 6h16" />
               <path d="M4 12h16" />
               <path d="M4 18h16" />
             </svg>
-          </div>
+          </Pressable>
           <Sheet open={overlay === 'sections'} side="left" onOpenChange={closeAll} aria-labelledby="sections-title">
             <SheetHeader>
               <SheetTitle id="sections-title">Acme Workspace</SheetTitle>
               <SheetDescription>Settings sections</SheetDescription>
             </SheetHeader>
-            <nav aria-label="Sections" class="flex flex-col gap-1 px-2">
+            <View accessibilityRole="navigation" accessibilityLabel="Sections" class="flex flex-col gap-1 px-2">
               @for (const s of SECTIONS; key s) {
                 <SectionLink name={s} current={s === section} onSelect={() => { setSection(s); closeAll(); }} />
               }
-            </nav>
+            </View>
             <SheetFooter>
               <TrialAlert />
             </SheetFooter>
           </Sheet>
-          <Anchor name={accountAnchor} sourceRef={accountTrigger} onClick={() => { setTip(null); setPopup((p) => (p?.kind === 'account' ? null : { kind: 'account' })); }}>
-            <div role="button" tabindex="0" aria-label="Account menu" aria-haspopup="menu" aria-expanded={popup?.kind === 'account'} class="flex rounded-full">
+          <Anchor anchor={accountAnchor} label="Account menu" expanded={popup?.kind === 'account'} class="rounded-full" onClick={() => { setTip(null); setPopup((p) => (p?.kind === 'account' ? null : { kind: 'account' })); }}>
               <Avatar size="lg">
                 <AvatarFallback class="font-medium text-foreground">MK</AvatarFallback>
               </Avatar>
-            </div>
           </Anchor>
-          <DropdownMenu open={popup?.kind === 'account'} anchor={accountAnchor} source={accountTrigger} class="w-56" aria-label="Account" onOpenChange={() => setPopup(null)}>
+          <DropdownMenu open={popup?.kind === 'account'} anchor={accountAnchor} align="end" class="w-56" aria-label="Account" onOpenChange={() => setPopup(null)}>
             <DropdownMenuLabel>{name}</DropdownMenuLabel>
             <DropdownMenuItem onSelect={() => { setPopup(null); setTab('account'); }}>Profile</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => { setPopup(null); setSection('Billing'); }}>Billing</DropdownMenuItem>
@@ -267,21 +258,21 @@ export function App() @{
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => { setPopup(null); toast({ title: 'Signed out', description: 'See you soon, ' + name.split(' ')[0] + '.' }); }}>Sign out</DropdownMenuItem>
           </DropdownMenu>
-          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <div class="text-base leading-snug font-semibold tracking-tight">Acme Workspace</div>
-            <div class="text-xs text-muted-foreground">{email}</div>
-          </div>
+          <View class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <View class="text-base leading-snug font-semibold tracking-tight">Acme Workspace</View>
+            <View class="text-xs text-muted-foreground">{email}</View>
+          </View>
           <Badge variant="secondary">{PLANS.find((p) => p.id === plan).name}</Badge>
-        </header>
+        </View>
 
-        <div role="button" tabindex="0" aria-label="Open command palette" aria-haspopup="dialog" class="flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted-foreground" onClick={() => open('command')}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Open command palette" aria-haspopup="dialog" class="flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted-foreground" onPress={() => open('command')}>
           <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="8" />
             <path d="m21 21-4.3-4.3" />
           </svg>
-          <span class="flex-1">Search settings…</span>
+          <Text class="flex-1">Search settings…</Text>
           <Kbd>⌘K</Kbd>
-        </div>
+        </Pressable>
         <Dialog open={overlay === 'command'} class="top-[calc(env(safe-area-inset-top)+4rem)] bottom-auto max-w-md gap-0 overflow-hidden p-0" onOpenChange={closeAll} aria-label="Command palette">
           <Command
             groups={commands}
@@ -293,27 +284,27 @@ export function App() @{
           />
         </Dialog>
 
-        <nav aria-label="Sections" class="hidden flex-col gap-1 lg:flex">
+        <View accessibilityRole="navigation" accessibilityLabel="Sections" class="hidden flex-col gap-1 lg:flex">
           @for (const s of SECTIONS; key s) {
             <SectionLink name={s} current={s === section} onSelect={() => setSection(s)} />
           }
-        </nav>
+        </View>
 
-        <div class="hidden flex-col gap-3 lg:flex">
+        <View class="hidden flex-col gap-3 lg:flex">
           <TrialAlert />
           <Button class="w-full" onClick={() => open('seats')}>Upgrade plan</Button>
           <Button variant="secondary" class="w-full" onClick={() => open('invite')}>Invite people</Button>
-        </div>
-      </aside>
+        </View>
+      </View>
 
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:min-w-0 lg:flex-1 lg:gap-6">
-        <div class="flex flex-col gap-1 sm:col-span-2">
+      <View class="workspace-cards flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:gap-5 lg:min-w-0 lg:flex-1 lg:gap-6">
+        <View class="flex flex-col gap-1 wide-card w-full">
           <Breadcrumb items={['Acme', 'Settings', section]} onNavigate={(i) => { if (i === 1) setSection('General'); }} />
-          <div class="text-xl font-semibold tracking-tight lg:text-2xl">{section}</div>
-          <div class="text-sm text-muted-foreground">Manage notifications, your profile, usage and the people in Acme.</div>
-        </div>
+          <View class="text-xl font-semibold tracking-tight lg:text-2xl">{section}</View>
+          <View class="text-sm text-muted-foreground">Manage notifications, your profile, usage and the people in Acme.</View>
+        </View>
 
-        <Tabs class="sm:row-span-2">
+        <Tabs class="workspace-card">
           <TabsList class="w-full">
             <TabsTrigger active={tab === 'notifications'} onClick={() => setTab('notifications')}>Notifications</TabsTrigger>
             <TabsTrigger active={tab === 'account'} onClick={() => setTab('account')}>Account</TabsTrigger>
@@ -334,8 +325,8 @@ export function App() @{
                   <SettingRow title="Product updates" note="New features, once a month" checked={releases} onChange={setReleases} />
                   <Separator />
                   <Collapsible title="Delivery" open={delivery} onToggle={() => setDelivery(!delivery)}>
-                    <div class="flex flex-col gap-2">
-                      <div class="text-xs text-muted-foreground">Channels</div>
+                    <View class="flex flex-col gap-2">
+                      <View class="text-xs text-muted-foreground">Channels</View>
                       <ToggleGroup aria-label="Channels">
                         @for (const c of [{ id: 'email', label: 'Email' }, { id: 'push', label: 'Push' }, { id: 'slack', label: 'Slack' }]; key c.id) {
                           <ToggleGroupItem
@@ -346,21 +337,21 @@ export function App() @{
                           </ToggleGroupItem>
                         }
                       </ToggleGroup>
-                    </div>
-                    <div class="flex items-center justify-between gap-4">
-                      <div class="text-sm">Digest day</div>
+                    </View>
+                    <View class="flex flex-row items-center justify-between gap-4">
+                      <View class="text-sm">Digest day</View>
                       <NativeSelect aria-label="Digest day" class="w-36" value={digestDay} onValueChange={setDigestDay}>
-                        <option value="monday">Monday</option>
-                        <option value="wednesday">Wednesday</option>
-                        <option value="friday">Friday</option>
+                        <Picker.Item value="monday" label="Monday" />
+                        <Picker.Item value="wednesday" label="Wednesday" />
+                        <Picker.Item value="friday" label="Friday" />
                       </NativeSelect>
-                    </div>
-                    <div class="flex items-center justify-between gap-4">
-                      <div class="text-sm">Pause until</div>
-                      <Anchor name={pauseAnchor} sourceRef={pauseTrigger} onClick={() => setPopup((p) => (p?.kind === 'pause' ? null : { kind: 'pause' }))}>
-                        <Button variant="outline" class="w-36 justify-start">{pauseUntil ? monthName(pauseUntil.month).slice(0, 3) + ' ' + pauseUntil.day + ', ' + pauseUntil.year : 'Pick a date'}</Button>
+                    </View>
+                    <View class="flex flex-row items-center justify-between gap-4">
+                      <View class="text-sm">Pause until</View>
+                      <Anchor anchor={pauseAnchor} class={buttonVariants({ variant: 'outline', class: 'w-36 justify-start' })} onClick={() => setPopup((p) => (p?.kind === 'pause' ? null : { kind: 'pause' }))}>
+                        {pauseUntil ? monthName(pauseUntil.month).slice(0, 3) + ' ' + pauseUntil.day + ', ' + pauseUntil.year : 'Pick a date'}
                       </Anchor>
-                      <Popover open={popup?.kind === 'pause'} anchor={pauseAnchor} source={pauseTrigger} align="end" class="w-auto" aria-label="Pause notifications until" onOpenChange={() => setPopup(null)}>
+                      <Popover open={popup?.kind === 'pause'} anchor={pauseAnchor} align="end" class="w-auto" aria-label="Pause notifications until" onOpenChange={() => setPopup(null)}>
                         <PopoverHeader>
                           <PopoverTitle>Pause until</PopoverTitle>
                           <PopoverDescription>Notifications resume that morning.</PopoverDescription>
@@ -373,12 +364,12 @@ export function App() @{
                           onSelect={(d) => { setPauseUntil(d); setPopup(null); toast({ title: 'Notifications paused', description: 'Until ' + monthName(d.month) + ' ' + d.day + '.' }); }}
                         />
                       </Popover>
-                    </div>
+                    </View>
                   </Collapsible>
                 </CardContent>
                 <CardFooter class="gap-2">
                   <Checkbox aria-label="Weekly digest" checked={digest} onCheckedChange={setDigest} />
-                  <div class="text-sm">Send me a weekly digest</div>
+                  <View class="text-sm">Send me a weekly digest</View>
                 </CardFooter>
               </Card>
             </TabsContent>
@@ -392,11 +383,11 @@ export function App() @{
                 <CardContent class="flex flex-col gap-4">
                   <Label class="flex-col items-stretch gap-2">
                     Name
-                    <Input aria-label="Name" value={name} onInput={(e) => { setName(e.target.value); setSaved(false); }} />
+                    <Input aria-label="Name" value={name} onChangeText={(text) => { setName(text); setSaved(false); }} />
                   </Label>
                   <Label class="flex-col items-stretch gap-2">
                     Email
-                    <Input aria-label="Email" type="email" value={email} onInput={(e) => { setEmail(e.target.value); setSaved(false); }} />
+                    <Input aria-label="Email" type="email" value={email} onChangeText={(text) => { setEmail(text); setSaved(false); }} />
                   </Label>
                 </CardContent>
                 <CardFooter class="justify-end gap-2">
@@ -422,11 +413,11 @@ export function App() @{
           <CardContent class="flex flex-col gap-4">
             <Meter label="Storage" value="6.8 of 10 GB" pct={68} />
             <Meter label="API requests" value="42,180 of 100k" pct={42} />
-            <div class="flex flex-col gap-3">
-              <div class="flex items-center justify-between text-sm">
-                <span class="font-medium">Seat limit</span>
-                <span class="text-muted-foreground">{seats + ' seats'}</span>
-              </div>
+            <View class="flex flex-col gap-3">
+              <View class="flex flex-row items-center justify-between text-sm">
+                <Text class="font-medium">Seat limit</Text>
+                <Text class="text-muted-foreground">{seats + ' seats'}</Text>
+              </View>
               <Slider aria-label="Seat limit" min={5} max={50} value={seats} valueText={seats + ' seats'} onValueChange={setSeats} />
               <Button variant="outline" onClick={() => open('seats')}>Review seat change</Button>
               <Sheet open={overlay === 'seats'} side="bottom" onOpenChange={closeAll} aria-labelledby="seats-title" aria-describedby="seats-desc">
@@ -434,24 +425,24 @@ export function App() @{
                   <SheetTitle id="seats-title">Change seats</SheetTitle>
                   <SheetDescription id="seats-desc">{'From 10 to ' + seats + ' seats on the ' + PLANS.find((p) => p.id === plan).name + ' plan.'}</SheetDescription>
                 </SheetHeader>
-                <div class="flex flex-col gap-3 px-4">
+                <View class="flex flex-col gap-3 px-4">
                   {/* A stepper, not the Slider: on iOS the Slider inside this fixed sheet took no presses. */}
-                  <div role="group" aria-label="Seats" class="flex items-center justify-between gap-3">
+                  <View accessibilityRole="group" accessibilityLabel="Seats" class="flex flex-row items-center justify-between gap-3">
                     <Button variant="outline" size="icon" aria-label="Fewer seats" disabled={seats <= 5} onClick={() => setSeats(Math.max(5, seats - 1))}>−</Button>
-                    <div aria-live="polite" class="text-2xl font-semibold tracking-tight">{String(seats)}</div>
+                    <View aria-live="polite" class="text-2xl font-semibold tracking-tight">{String(seats)}</View>
                     <Button variant="outline" size="icon" aria-label="More seats" disabled={seats >= 50} onClick={() => setSeats(Math.min(50, seats + 1))}>+</Button>
-                  </div>
-                  <div class="flex items-center justify-between text-sm">
-                    <span class="text-muted-foreground">{seats + ' seats × $12'}</span>
-                    <span class="font-medium">{'$' + seats * 12 + '/mo'}</span>
-                  </div>
-                </div>
+                  </View>
+                  <View class="flex flex-row items-center justify-between text-sm">
+                    <Text class="text-muted-foreground">{seats + ' seats × $12'}</Text>
+                    <Text class="font-medium">{'$' + seats * 12 + '/mo'}</Text>
+                  </View>
+                </View>
                 <SheetFooter class="sm:flex-row sm:justify-end">
                   <Button variant="outline" onClick={closeAll}>Cancel</Button>
                   <Button onClick={() => { closeAll(); toast({ title: 'Seats updated', description: seats + ' seats from today.' }); }}>{'Update to ' + seats + ' seats'}</Button>
                 </SheetFooter>
               </Sheet>
-            </div>
+            </View>
           </CardContent>
         </Card>
 
@@ -485,16 +476,16 @@ export function App() @{
             <DialogClose onClick={closeAll} />
             <Label class="flex-col items-stretch gap-2">
               Email
-              <Input aria-label="Invite email" type="email" placeholder="name@acme.dev" value={inviteEmail} onInput={(e) => setInviteEmail(e.target.value)} />
+              <Input aria-label="Invite email" type="email" placeholder="name@acme.dev" value={inviteEmail} onChangeText={(text) => setInviteEmail(text)} />
             </Label>
-            <div class="flex flex-col gap-2">
-              <div class="text-sm font-medium">Role</div>
+            <View class="flex flex-col gap-2">
+              <View class="text-sm font-medium">Role</View>
               <RadioGroup aria-label="Role" class="gap-2">
                 @for (const r of ROLES; key r.id) {
                   <RoleOption role={r} checked={inviteRole === r.id} onSelect={() => setInviteRole(r.id)} />
                 }
               </RadioGroup>
-            </div>
+            </View>
             <DialogFooter>
               <Button variant="outline" onClick={closeAll}>Cancel</Button>
               <Button onClick={invite}>Send invite</Button>
@@ -547,7 +538,7 @@ export function App() @{
           </CardContent>
         </Card>
 
-        <Card class="sm:col-span-2">
+        <Card class="wide-card w-full">
           <CardHeader action>
             <CardTitle>Activity</CardTitle>
             <CardDescription>{loading ? 'Loading page ' + page + '…' : 'Changes across the workspace, newest first.'}</CardDescription>
@@ -557,25 +548,25 @@ export function App() @{
           </CardHeader>
           <CardContent class="flex flex-col gap-3">
             <Table aria-label="Activity">
-              <TableRow header cols={ACTIVITY_COLS}>
-                <TableHead>Event</TableHead>
-                <TableHead class="hidden sm:flex">By</TableHead>
-                <TableHead class="justify-end">When</TableHead>
+              <TableRow header>
+                <TableHead class="flex-1">Event</TableHead>
+                <TableHead class="w-28 hidden sm:flex">By</TableHead>
+                <TableHead class="w-24 justify-end">When</TableHead>
               </TableRow>
               @if (loading) {
                 @for (const r of rows; key r.id) {
-                  <TableRow cols={ACTIVITY_COLS}>
-                    <TableCell><Skeleton class="h-4 w-48 max-w-full" /></TableCell>
-                    <TableCell class="hidden sm:flex"><Skeleton class="h-4 w-20" /></TableCell>
-                    <TableCell class="justify-end"><Skeleton class="h-4 w-14" /></TableCell>
+                  <TableRow>
+                    <TableCell class="flex-1"><Skeleton class="h-4 w-48 max-w-full" /></TableCell>
+                    <TableCell class="w-28 hidden sm:flex"><Skeleton class="h-4 w-20" /></TableCell>
+                    <TableCell class="w-24 justify-end"><Skeleton class="h-4 w-14" /></TableCell>
                   </TableRow>
                 }
               } @else {
                 @for (const r of rows; key r.id) {
-                  <TableRow cols={ACTIVITY_COLS}>
-                    <TableCell><span class="truncate">{r.event}</span></TableCell>
-                    <TableCell class="hidden text-muted-foreground sm:flex">{r.who}</TableCell>
-                    <TableCell class="justify-end text-muted-foreground">{r.when}</TableCell>
+                  <TableRow>
+                    <TableCell class="flex-1"><Text class="truncate">{r.event}</Text></TableCell>
+                    <TableCell class="w-28 hidden text-muted-foreground sm:flex">{r.who}</TableCell>
+                    <TableCell class="w-24 justify-end text-muted-foreground">{r.when}</TableCell>
                   </TableRow>
                 }
               }
@@ -584,7 +575,7 @@ export function App() @{
           </CardContent>
         </Card>
 
-        <Card class="sm:col-span-2">
+        <Card class="wide-card w-full">
           <CardHeader action>
             <CardTitle>Danger zone</CardTitle>
             <CardDescription>Deleting the workspace removes every project and member.</CardDescription>
@@ -604,104 +595,103 @@ export function App() @{
           </Dialog>
         </Card>
 
-        <div class="flex flex-col gap-4 sm:col-span-2 lg:hidden">
+        <View class="flex flex-col gap-4 wide-card w-full lg:hidden">
           <TrialAlert />
-          <div class="flex gap-2">
+          <View class="flex flex-row gap-2">
             <Button variant="secondary" class="flex-1" onClick={() => open('invite')}>Invite people</Button>
             <Button class="flex-1" onClick={() => open('seats')}>Upgrade plan</Button>
-          </div>
-        </div>
-      </div>
-    </main>
-  </div>
+          </View>
+        </View>
+      </View>
+    </View>
+    </ScrollView>
+    <Toaster toasts={toasts} onDismiss={dismiss} />
+  </View>
 }
 
 function SectionLink(props) @{
-  <button
+  <Pressable
     aria-current={props.current ? 'page' : undefined}
     class={props.current ? 'flex h-9 items-center rounded-lg border border-transparent bg-muted px-3 text-left text-sm font-medium text-foreground' : 'flex h-9 items-center rounded-lg border border-transparent px-3 text-left text-sm text-muted-foreground'}
-    onClick={props.onSelect}
+    onPress={props.onSelect}
   >
     {props.name}
-  </button>
+  </Pressable>
 }
 
 function PlanOption(props) @{
   const p = props.plan;
-  <div
-    data-state={props.checked ? 'checked' : 'unchecked'}
-    class="flex items-center gap-3 rounded-lg border border-border p-3 data-[state=checked]:border-primary data-[state=checked]:bg-muted/50"
-    onClick={props.onSelect}
+  <Pressable
+    class={props.checked ? 'flex flex-row items-center gap-3 rounded-lg border border-primary bg-muted/50 p-3' : 'flex flex-row items-center gap-3 rounded-lg border border-border p-3'}
+    onPress={props.onSelect}
   >
     <RadioGroupItem aria-label={p.name} checked={props.checked} />
-    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-      <div class="text-sm font-medium">{p.name}</div>
-      <div class="text-xs text-muted-foreground">{p.note}</div>
-    </div>
-    <div class="text-sm font-medium">{props.price}</div>
-  </div>
+    <View class="flex min-w-0 flex-1 flex-col gap-0.5">
+      <View class="text-sm font-medium">{p.name}</View>
+      <View class="text-xs text-muted-foreground">{p.note}</View>
+    </View>
+    <View class="text-sm font-medium">{props.price}</View>
+  </Pressable>
 }
 
 function RoleOption(props) @{
-  <div class="flex items-center gap-3" onClick={props.onSelect}>
+  <Pressable class="flex flex-row items-center gap-3" onPress={props.onSelect}>
     <RadioGroupItem aria-label={props.role.id} checked={props.checked} />
-    <div class="flex flex-col">
-      <div class="text-sm">{props.role.id}</div>
-      <div class="text-xs text-muted-foreground">{props.role.note}</div>
-    </div>
-  </div>
+    <View class="flex flex-col">
+      <View class="text-sm">{props.role.id}</View>
+      <View class="text-xs text-muted-foreground">{props.role.note}</View>
+    </View>
+  </Pressable>
 }
 
 function SettingRow(props) @{
-  <div class="flex items-center justify-between gap-4">
-    <div class="flex flex-col gap-0.5">
-      <div class="font-medium">{props.title}</div>
-      <div class="text-xs text-muted-foreground">{props.note}</div>
-    </div>
+  <View class="flex flex-row items-center justify-between gap-4">
+    <View class="flex flex-col gap-0.5">
+      <View class="font-medium">{props.title}</View>
+      <View class="text-xs text-muted-foreground">{props.note}</View>
+    </View>
     <Switch aria-label={props.title} checked={props.checked} onCheckedChange={props.onChange} />
-  </div>
+  </View>
 }
 
 function Meter(props) @{
-  <div class="flex flex-col gap-2">
-    <div class="flex items-center justify-between text-sm">
-      <span class="font-medium">{props.label}</span>
-      <span class="text-muted-foreground">{props.value}</span>
-    </div>
+  <View class="flex flex-col gap-2">
+    <View class="flex flex-row items-center justify-between text-sm">
+      <Text class="font-medium">{props.label}</Text>
+      <Text class="text-muted-foreground">{props.value}</Text>
+    </View>
     <Progress value={props.pct} />
-  </div>
+  </View>
 }
 
 function MemberRow(props) @{
   const m = props.member;
-  const anchor = useAnchorName();
-  const trigger = useRef(null);
-  <div class="flex items-center gap-3">
+  const anchor = useAnchor();
+  <View class="relative flex flex-row items-center gap-3">
     <Avatar size="sm">
       <AvatarFallback class="text-foreground">{m.initials}</AvatarFallback>
     </Avatar>
-    <div class="flex min-w-0 flex-1 flex-col">
-      <div class="text-sm font-medium">{m.name}</div>
-      <div class="text-xs text-muted-foreground">{m.email}</div>
-    </div>
+    <View class="flex min-w-0 flex-1 flex-col">
+      <View class="text-sm font-medium">{m.name}</View>
+      <View class="text-xs text-muted-foreground">{m.email}</View>
+    </View>
     <Badge variant={m.role === 'Owner' ? 'secondary' : 'outline'}>{m.role}</Badge>
-    <Anchor name={anchor} sourceRef={trigger} onClick={props.onMenu} onContextMenu={props.onMenu} onHover={props.onHover}>
-      <div
-        role="button"
-        tabindex="0"
-        aria-label={'Actions for ' + m.name}
-        aria-haspopup="menu"
-        aria-expanded={props.menuOpen}
-        class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-      >
+    <Anchor
+      anchor={anchor}
+      onClick={props.onMenu}
+      onContextMenu={props.onMenu}
+      onHover={props.onHover}
+      label={'Actions for ' + m.name}
+      expanded={props.menuOpen}
+      class="size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+    >
         <svg class="size-4" viewBox="0 0 24 24" fill="currentColor">
           <circle cx="5" cy="12" r="1.75" />
           <circle cx="12" cy="12" r="1.75" />
           <circle cx="19" cy="12" r="1.75" />
         </svg>
-      </div>
     </Anchor>
-    <DropdownMenu open={props.menuOpen} anchor={anchor} source={trigger} align="end" class="w-48" aria-label="Member actions" onOpenChange={props.onClose}>
+    <DropdownMenu open={props.menuOpen} anchor={anchor} align="end" class="w-48" aria-label="Member actions" onOpenChange={props.onClose}>
       <DropdownMenuLabel>{m.name}</DropdownMenuLabel>
       <DropdownMenuItem disabled={m.role === 'Owner'} onSelect={props.onRole}>
         {m.role === 'Admin' ? 'Make member' : 'Make admin'}
@@ -710,8 +700,8 @@ function MemberRow(props) @{
       <DropdownMenuSeparator />
       <DropdownMenuItem variant="destructive" disabled={m.role === 'Owner'} onSelect={props.onRemove}>Remove…</DropdownMenuItem>
     </DropdownMenu>
-    <Tooltip open={props.tip} anchor={anchor} align="end">{'Actions for ' + m.name}</Tooltip>
-  </div>
+    <Tooltip open={props.tip}>{'Actions for ' + m.name}</Tooltip>
+  </View>
 }
 
 function TrialAlert() @{
@@ -721,7 +711,9 @@ function TrialAlert() @{
       <path d="M12 8v4" />
       <path d="M12 16h.01" />
     </svg>
-    <AlertTitle icon>Your trial ends in 3 days</AlertTitle>
-    <AlertDescription icon>Add a payment method to keep your seats and history.</AlertDescription>
+    <View class="flex flex-1 flex-col gap-0.5">
+      <AlertTitle>Your trial ends in 3 days</AlertTitle>
+      <AlertDescription>Add a payment method to keep your seats and history.</AlertDescription>
+    </View>
   </Alert>
 }

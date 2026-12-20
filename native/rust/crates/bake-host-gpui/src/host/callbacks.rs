@@ -1,37 +1,19 @@
-//! C-ABI callbacks (`HostCallbacks` / `JsiEnvC`), `HttpStream` module handling, and screen-group
+//! C-ABI callbacks (`JsiEnvC`), `HttpStream` module handling, and screen-group
 //! persistence helpers wired into `bake-core` and `bake-jsi`.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use bake_core::doc::CommitStats;
 use bake_jsi::{BakeJsiValueRaw, JsiValue};
 
 use crate::dev_client::{HostFrame, console_level_name};
-use crate::modules::guard_module_call;
-use crate::platform::invoke_builtin_module;
 
-use super::handle::{DesktopModuleResult, PendingTimer, SharedHostState};
-
-pub(super) unsafe extern "C" fn gpui_create_view(ctx: *mut c_void, _vk: u32) -> *mut c_void {
-    let st = &mut *(ctx as *mut SharedHostState);
-    st.views_created += 1;
-    st.next_view_id += 1;
-    st.next_view_id as *mut c_void
-}
-
-pub(super) unsafe extern "C" fn gpui_create_custom_view(
-    ctx: *mut c_void,
-    vk: u32,
-    _tid: u32,
-) -> *mut c_void {
-    gpui_create_view(ctx, vk)
-}
+use super::handle::{DesktopModuleResult, SharedHostState};
 
 pub(super) unsafe extern "C" fn gpui_schedule_timeout(
     ctx: *mut c_void,
@@ -40,28 +22,23 @@ pub(super) unsafe extern "C" fn gpui_schedule_timeout(
     repeat: u8,
 ) {
     let st = &mut *(ctx as *mut SharedHostState);
-    let now = st.now_ms();
-    st.timers.push(PendingTimer {
-        id,
-        fire_at_ms: now + delay_ms.max(0.0),
-        delay_ms: delay_ms.max(0.0),
-        repeat: repeat != 0,
-    });
+    let delay = delay_ms.max(0.);
+    st.timers.schedule(id, st.now_ms() + delay, (repeat != 0).then_some(delay));
 }
 
 pub(super) unsafe extern "C" fn gpui_cancel_timeout(ctx: *mut c_void, id: u32) {
     let st = &mut *(ctx as *mut SharedHostState);
-    st.timers.retain(|t| t.id != id);
+    st.timers.cancel(id);
 }
 
 pub(super) unsafe extern "C" fn gpui_request_raf(ctx: *mut c_void, id: u32) {
     let st = &mut *(ctx as *mut SharedHostState);
-    st.rafs.push(id);
+    st.timers.request_frame(id);
 }
 
 pub(super) unsafe extern "C" fn gpui_cancel_raf(ctx: *mut c_void, id: u32) {
     let st = &mut *(ctx as *mut SharedHostState);
-    st.rafs.retain(|&x| x != id);
+    st.timers.cancel_frame(id);
 }
 
 pub(super) unsafe extern "C" fn gpui_now_ms(ctx: *mut c_void) -> f64 {
@@ -266,35 +243,7 @@ pub(super) unsafe extern "C" fn gpui_fetch_start(
         CStr::from_ptr(body).to_bytes().to_vec()
     };
 
-    let cancel = Arc::new(AtomicBool::new(false));
-    if let Ok(mut map) = st.fetch_cancels.lock() {
-        map.insert(req_id, cancel.clone());
-    }
-    let cancels = st.fetch_cancels.clone();
-    let handle = st.host_handle.clone();
-    std::thread::spawn(move || {
-        let res = crate::net::fetch_request(
-            &url_s,
-            &method_s,
-            &req_headers,
-            &body_bytes,
-            &cancel,
-            Duration::from_secs(30),
-        );
-        if let Ok(mut map) = cancels.lock() {
-            map.remove(&req_id);
-        }
-        match res {
-            Ok(resp) => {
-                let body_s = resp.body_utf8();
-                let resp_headers: Vec<(String, String)> = resp.headers.into_iter().collect();
-                handle.settle_fetch(req_id, resp.status, resp_headers, body_s, None);
-            }
-            Err(err) => {
-                handle.settle_fetch(req_id, 0, Vec::new(), "", Some(err));
-            }
-        }
-    });
+    super::services::fetch(st, req_id, url_s, method_s, req_headers, body_bytes, Duration::from_secs(30), true);
 }
 
 pub(super) unsafe extern "C" fn gpui_fetch_cancel(ctx: *mut c_void, req_id: u32) {
@@ -306,149 +255,6 @@ pub(super) unsafe extern "C" fn gpui_fetch_cancel(ctx: *mut c_void, req_id: u32)
         if let Some(flag) = map.remove(&req_id) {
             flag.store(true, Ordering::Release);
         }
-    }
-}
-
-fn handle_http_stream_module(
-    st: &SharedHostState,
-    method: &str,
-    args: &[JsiValue],
-) -> Option<Result<JsiValue, String>> {
-    match method {
-        "open" => {
-            let mut url = args
-                .first()
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_owned();
-            if url.is_empty() {
-                return Some(Err("HttpStream.open requires a URL".to_owned()));
-            }
-            let opts = args.get(1);
-            let http_method = opts
-                .and_then(|o| o.get("method"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("GET")
-                .to_owned();
-            let mut req_headers = opts
-                .and_then(|o| o.get("headers"))
-                .map(JsiValue::to_string_pairs)
-                .unwrap_or_default();
-            let credentials = opts
-                .and_then(|o| o.get("credentials"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("same-origin");
-            let body_bytes = opts
-                .and_then(|o| o.get("body"))
-                .map(|v| match v {
-                    JsiValue::String(s) => s.as_bytes().to_vec(),
-                    JsiValue::Bytes(b) => b.clone(),
-                    JsiValue::Null | JsiValue::Undefined => Vec::new(),
-                    other => other.to_lossy_string().into_bytes(),
-                })
-                .unwrap_or_default();
-
-            let timeout = match opts.and_then(|o| o.get("stream")) {
-                Some(JsiValue::Bool(false)) => Duration::from_secs(30),
-                _ => Duration::from_secs(3600),
-            };
-            let stream_id = st.next_stream_id.fetch_add(1, Ordering::Relaxed);
-            if let Ok(body_str) = std::str::from_utf8(&body_bytes) {
-                let body_opt = if body_str.is_empty() { None } else { Some(body_str) };
-                if st.prefetch.claim(
-                    stream_id,
-                    &http_method,
-                    &url,
-                    &req_headers,
-                    body_opt,
-                    credentials,
-                    &st.host_handle,
-                ) {
-                    return Some(Ok(JsiValue::Number(stream_id as f64)));
-                }
-            }
-            if let Some(ref hook) = st.prepare_request {
-                if !hook(&http_method, &mut url, &mut req_headers) {
-                    return Some(Err("Request cancelled by host".to_owned()));
-                }
-            }
-            let cancel = Arc::new(AtomicBool::new(false));
-            if let Ok(mut map) = st.stream_cancels.lock() {
-                map.insert(stream_id, cancel.clone());
-            }
-            let cancels = st.stream_cancels.clone();
-            let handle = st.host_handle.subscription_handle();
-            std::thread::spawn(move || {
-                let mut status_code = 200i32;
-                let res = crate::net::stream_request_with_meta(
-                    &url,
-                    &http_method,
-                    &req_headers,
-                    &body_bytes,
-                    &cancel,
-                    timeout,
-                    |status, hdrs, final_url, redirected| {
-                        status_code = status;
-                        let hdr_val = JsiValue::Object(
-                            hdrs.iter()
-                                .map(|(k, v)| (k.clone(), JsiValue::String(v.clone())))
-                                .collect(),
-                        );
-                        let payload = JsiValue::Object(vec![
-                            ("id".to_owned(), JsiValue::Number(stream_id as f64)),
-                            ("status".to_owned(), JsiValue::Number(status as f64)),
-                            ("headers".to_owned(), hdr_val),
-                            ("url".to_owned(), JsiValue::String(final_url.to_owned())),
-                            ("redirected".to_owned(), JsiValue::Bool(redirected)),
-                        ]);
-                        handle.emit_host_event("HttpStream.open", payload);
-                    },
-                    |chunk| {
-                        if cancel.load(Ordering::Acquire) {
-                            return false;
-                        }
-                        if !chunk.is_empty() {
-                            handle.emit_stream_chunk(stream_id, chunk.to_vec());
-                        }
-                        true
-                    },
-                );
-                if let Ok(mut map) = cancels.lock() {
-                    map.remove(&stream_id);
-                }
-                match res {
-                    Ok(()) => {
-                        let payload = JsiValue::Object(vec![
-                            ("id".to_owned(), JsiValue::Number(stream_id as f64)),
-                            ("status".to_owned(), JsiValue::Number(status_code as f64)),
-                            ("aborted".to_owned(), JsiValue::Bool(cancel.load(Ordering::Acquire))),
-                        ]);
-                        handle.emit_host_event("HttpStream.done", payload);
-                    }
-                    Err(err) => {
-                        let payload = JsiValue::Object(vec![
-                            ("id".to_owned(), JsiValue::Number(stream_id as f64)),
-                            ("error".to_owned(), JsiValue::String(err)),
-                            ("aborted".to_owned(), JsiValue::Bool(cancel.load(Ordering::Acquire))),
-                        ]);
-                        handle.emit_host_event("HttpStream.error", payload);
-                    }
-                }
-            });
-            Some(Ok(JsiValue::Number(stream_id as f64)))
-        }
-        "abort" => {
-            let sid = args.first().and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-            let mut aborted = st.prefetch.abort(sid);
-            if let Ok(mut map) = st.stream_cancels.lock() {
-                if let Some(flag) = map.remove(&sid) {
-                    flag.store(true, Ordering::Release);
-                    aborted = true;
-                }
-            }
-            Some(Ok(JsiValue::Bool(aborted)))
-        }
-        _ => None,
     }
 }
 
@@ -478,99 +284,17 @@ pub(super) unsafe extern "C" fn gpui_invoke_module(
         *buf.add(n) = 0;
     };
 
-    let result = guard_module_call(|| {
-        Ok(st
-            .modules
-            .get_mut(m.as_ref())
-            .and_then(|module| module.invoke(&f, req_id, args, &st.host_handle))
-            .or_else(|| {
-                st.module_handler
-                    .as_ref()
-                    .map(|handler| handler(req_id, &m, &f, args, &st.host_handle))
-            })
-            .unwrap_or(DesktopModuleResult::Unhandled))
-    })
-    .unwrap_or_else(|error| DesktopModuleResult::Sync(Err(error)));
-    match result {
+    match super::services::invoke(st, req_id, &m, &f, args) {
         DesktopModuleResult::Sync(Ok(val)) => {
-            *out_result = val.to_raw();
-            return 1;
-        }
-        DesktopModuleResult::Sync(Err(err)) => {
-            write_cstr(&err, err_buf, err_cap);
-            return -1;
-        }
-        DesktopModuleResult::AsyncPending => {
-            return 2;
-        }
-        DesktopModuleResult::Unhandled => {}
-    }
-
-    if m == "BakeDialogs" {
-        let win = st.native_window.load(Ordering::Acquire);
-        let handle = st.host_handle.clone();
-        let result = if f == "pickImages" {
-            let result = st.image_picker.request(req_id, args, win);
-            handle.wake.notify();
-            result
-        } else {
-            crate::dialogs::invoke_dialog(req_id, &f, args, win, handle)
-        };
-        match result {
-            DesktopModuleResult::Sync(Ok(val)) => {
-                *out_result = val.to_raw();
-                return 1;
-            }
-            DesktopModuleResult::Sync(Err(err)) => {
-                write_cstr(&err, err_buf, err_cap);
-                return -1;
-            }
-            DesktopModuleResult::AsyncPending => {
-                return 2;
-            }
-            DesktopModuleResult::Unhandled => {}
-        }
-    }
-
-    // A promise the host settles after a wait, as the iOS and Android hosts do.
-    if m == "Platform" && f == "delay" {
-        st.host_handle.settle_after(
-            req_id,
-            crate::platform::platform_delay(args),
-            crate::platform::platform_delay_elapsed,
-        );
-        return 2;
-    }
-
-    if m == "HttpStream" || m == "WebSocket" {
-        let result = if m == "WebSocket" {
-            Some(crate::websocket::invoke(&mut st.sockets, &f, args, st.host_handle.clone()))
-        } else {
-            handle_http_stream_module(st, &f, args)
-        };
-        if let Some(res) = result {
-            return match res {
-                Ok(val) => {
-                    *out_result = val.to_raw();
-                    1
-                }
-                Err(err) => {
-                    write_cstr(&err, err_buf, err_cap);
-                    -1
-                }
-            };
-        }
-    }
-
-    match invoke_builtin_module(&m, &f, args, &mut st.storage, &mut st.clipboard) {
-        Ok(val) => {
             *out_result = val.to_raw();
             1
         }
-        Err(err) => {
+        DesktopModuleResult::Sync(Err(err)) => {
             write_cstr(&err, err_buf, err_cap);
             -1
         }
+        DesktopModuleResult::AsyncPending => 2,
+        DesktopModuleResult::Unhandled => 0,
     }
 }
 

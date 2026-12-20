@@ -1,0 +1,126 @@
+.settings {
+  overflow: hidden;
+}
+.setting {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 52px;
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.setting-first {
+  border-top-color: transparent;
+}
+.setting-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+.setting-label {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 22px;
+}
+.setting-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+.setting-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.setting-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.slider {
+  width: 100%;
+}
+.controls-fill { height: 6px; background-color: var(--accent); }
+.progress {
+  background-color: var(--surface);
+  width: 100%;
+}
+.notes {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: 22px;
+}
+.faq {
+  padding: 12px var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.faq-first {
+  border-top-color: transparent;
+}
+.faq-q {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 22px;
+}
+.faq-a {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+.sheet-title {
+  margin: 0 0 var(--space-half);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 26px;
+}
+.sheet-body {
+  margin: 0 0 var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+.sheet-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.sheet-actions {
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-1);
+}
+.sheet-action {
+  flex: 1;
+}
+.controls-value {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.sheet-backdrop { position: absolute; inset: 0; background-color: rgba(0, 0, 0, 0.4); }
+.rating-sheet { margin-top: auto; padding: var(--space-3); background-color: var(--panel); color: var(--text); }
+.sheet-row .slider { width: 60%; }

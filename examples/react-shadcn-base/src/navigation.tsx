@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { useState } from 'react';
 import { LayoutDashboard, PenTool, Inbox, ChartNoAxesCombined, Blocks, PanelLeft, Layers } from 'lucide-react';
 import { Button } from './components/ui/button';
@@ -43,11 +44,11 @@ function Links({ page, project, navigate, open }: Props) {
     );
   }
   return (
-    <nav aria-label="Workspace" className="flex flex-col gap-1">
+    <View role="navigation" aria-label="Workspace" className="flex flex-col gap-1">
       {destination('Overview')}
-      <p className="mb-1 mt-5 px-3 text-xs font-medium text-muted-foreground">Studio kit</p>
+      <Text className="mb-1 mt-5 px-3 text-xs font-medium text-muted-foreground">Studio kit</Text>
       {sections.map(destination)}
-      <p className="mb-1 mt-5 px-3 text-xs font-medium text-muted-foreground">Projects</p>
+      <Text className="mb-1 mt-5 px-3 text-xs font-medium text-muted-foreground">Projects</Text>
       {projects.map((item) => (
         <Button
           key={item.name}
@@ -56,44 +57,44 @@ function Links({ page, project, navigate, open }: Props) {
           variant={item === project ? 'secondary' : 'ghost'}
           onClick={() => open(item)}
         >
-          <span className={'size-2 rounded-full ' + dots[item.art]} />
+          <View className={'size-2 rounded-full ' + dots[item.art]} />
           {item.name}
         </Button>
       ))}
-    </nav>
+    </View>
   );
 }
 
 export function Rail(props: Props) {
   return (
-    <aside className="w-56 shrink-0 border-r border-border bg-[#f7f8f6]">
+    <View role="complementary" className="w-56 shrink-0 border-r border-border bg-[#f7f8f6]">
       <SidebarProvider className="h-full min-h-screen">
         <Sidebar collapsible="none" className="h-auto w-full bg-transparent text-foreground">
-          <div className="flex h-16 items-center gap-2 px-5 text-lg font-semibold tracking-tight">
+          <View className="flex flex-row h-16 items-center gap-2 px-5 text-lg font-semibold tracking-tight">
             <Mark small />
             Mosaic Studio
-          </div>
+          </View>
           <SidebarContent className="flex flex-1 flex-col gap-6 px-3 py-5">
             <Links {...props} />
           </SidebarContent>
-          <div className="mx-4 flex items-center gap-3 border-t py-5">
-            <span className="flex size-9 items-center justify-center rounded-full bg-[#ffdac6] text-sm font-semibold text-[#854323]">
+          <View className="mx-4 flex flex-row items-center gap-3 border-t py-5">
+            <View className="flex flex-row size-9 items-center justify-center rounded-full bg-[#ffdac6] text-sm font-semibold text-[#854323]">
               MI
-            </span>
-            <div className="flex flex-col">
-              <span className="text-sm font-medium">Mira</span>
-              <span className="text-xs text-muted-foreground">Brand designer</span>
-            </div>
-          </div>
+            </View>
+            <View className="flex flex-col">
+              <Text className="text-sm font-medium">Mira</Text>
+              <Text className="text-xs text-muted-foreground">Brand designer</Text>
+            </View>
+          </View>
         </Sidebar>
       </SidebarProvider>
-    </aside>
+    </View>
   );
 }
 export function MobileMenu(props: Props) {
   const [visible, setVisible] = useState(false);
   return (
-    <div className="flex items-center gap-2">
+    <View className="flex flex-row items-center gap-2">
       <Sheet open={visible} onOpenChange={setVisible}>
         <SheetTrigger render={<Button size="icon" variant="ghost" aria-label="Open navigation" />}>
           <PanelLeft size={18} />
@@ -113,8 +114,8 @@ export function MobileMenu(props: Props) {
           />
         </SheetContent>
       </Sheet>
-      <span className="text-base font-semibold tracking-tight">Mosaic</span>
-    </div>
+      <Text className="text-base font-semibold tracking-tight">Mosaic</Text>
+    </View>
   );
 }
 

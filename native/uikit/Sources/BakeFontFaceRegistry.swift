@@ -169,8 +169,15 @@ final class BakeFontFaceRegistry {
   private var ctFontCache: [String: CTFont] = [:]
   private var glyphCoverageCache: [String: Bool] = [:]
   private var registeredBundlePath: String?
+  private var lastFamilies: (csv: String, names: [String])?
 
-  var hasDeclaredFaces: Bool { !rulesByFamily.isEmpty }
+  // Layout probes the same inherited stack at multiple widths and font sizes.
+  private func families(_ csv: String) -> [String] {
+    if let lastFamilies, lastFamilies.csv == csv { return lastFamilies.names }
+    let names = parseCssFamilyList(csv)
+    lastFamilies = (csv, names)
+    return names
+  }
 
   /// Resets and parses `manifest.json#fonts` from `bundleDirectory`.
   func registerManifest(in bundleDirectory: URL?) {
@@ -190,16 +197,6 @@ final class BakeFontFaceRegistry {
     else { return }
 
     registerEntries(entries, bundleDirectory: bundleDirectory)
-  }
-
-  /// Registers rules directly (also used by unit tests).
-  func registerRules(_ rules: [BakeFontFaceRule]) {
-    rulesByFamily.removeAll(keepingCapacity: true)
-    ctFontCache.removeAll(keepingCapacity: true)
-    glyphCoverageCache.removeAll(keepingCapacity: true)
-    for r in rules {
-      rulesByFamily[r.familyLower, default: []].append(r)
-    }
   }
 
   private func registerEntries(_ entries: [ManifestFontEntry], bundleDirectory: URL) {
@@ -292,7 +289,7 @@ final class BakeFontFaceRegistry {
   /// (`monospace`, `serif`) before the default one.
   func hasCustomMatch(familiesCSV: String, defaultFamily: String?, text: String? = nil) -> Bool {
     guard !familiesCSV.isEmpty else { return false }
-    let families = parseCssFamilyList(familiesCSV)
+    let families = families(familiesCSV)
     let defLower = defaultFamily?.lowercased()
     var sawDefault = false
     for fam in families {
@@ -312,6 +309,10 @@ final class BakeFontFaceRegistry {
         if !sawDefault { return true }
       } else if let defLower, lower == defLower {
         sawDefault = true
+      } else if lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system" {
+        return false
+      } else if !sawDefault, Self.resolveInstalledPlatformFont(family: fam, size: 12) != nil {
+        return true
       }
     }
     return false
@@ -406,7 +407,7 @@ final class BakeFontFaceRegistry {
     italic: Bool
   ) -> [(rule: BakeFontFaceRule?, platformFamily: String?)] {
     var chain: [(BakeFontFaceRule?, String?)] = []
-    for fam in parseCssFamilyList(familiesCSV) {
+    for fam in families(familiesCSV) {
       let lower = fam.lowercased()
       if let candidates = rulesByFamily[lower], !candidates.isEmpty {
         for r in matchCssFontFaces(candidates: candidates, targetWeight: Int(weight), italic: italic) {
@@ -549,6 +550,8 @@ final class BakeFontFaceRegistry {
         ) {
           resolvedEntries.append((nil, ct, pf))
         }
+        // A platform face accepts every remaining scalar via CoreText fallback.
+        if let last = resolvedEntries.last, last.rule == nil { break }
       }
     }
     guard !resolvedEntries.isEmpty else { return nil }
@@ -612,7 +615,10 @@ final class BakeFontFaceRegistry {
     fallbackFont: CTFont,
     fontVariantNumeric: UInt8 = 0
   ) -> (Float, Float)? {
-    guard hasCustomMatch(familiesCSV: familiesCSV, defaultFamily: defaultFamily, text: text) else { return nil }
+    // Canvas asks for an unconstrained single line. Declining an installed
+    // family here would leave the read-only query with estimated glyph widths.
+    guard (maxLines == 1 && maxW.isInfinite)
+      || hasCustomMatch(familiesCSV: familiesCSV, defaultFamily: defaultFamily, text: text) else { return nil }
     guard let first = firstAvailableFont(
       familiesCSV: familiesCSV,
       size: fontSize,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { List } from '@bake-native/react';
+import { Pressable, Text, View, List } from '@bake-native/react';
 import { makeCoins, tick, formatPrice, formatChange, chart } from '../../src/data.js';
 import '../../src/styles.css';
 
@@ -14,7 +14,7 @@ type Coin = {
   price: number;
   change: number;
   series: number[];
-  hue: number;
+  color: string;
   tick: number;
   up: boolean;
 };
@@ -27,32 +27,28 @@ function Row({ coin: c, k }: { coin: Coin; k: number }) {
   const color = c.change >= 0 ? '#22c55e' : '#f43f5e';
   const flashing = c.tick === k && k > 0;
   return (
-    <div className="row">
-      <div className="icon" style={{ backgroundColor: 'hsl(' + c.hue + ', 60%, 45%)' }}>
-        <span className="letter">{c.ticker[0]}</span>
-      </div>
-      <div className="names">
-        <p className="name">{c.name}</p>
-        <p className="ticker">{c.ticker}</p>
-      </div>
-      <div className="chart">
+    <View className="row">
+      <View className="icon" style={{ backgroundColor: c.color }}>
+        <Text className="letter">{c.ticker[0]}</Text>
+      </View>
+      <View className="names">
+        <Text className="name">{c.name}</Text>
+        <Text className="ticker">{c.ticker}</Text>
+      </View>
+      <View className="chart">
         <svg className="line" width="96" height="32" viewBox="0 0 96 32" fill="none">
           <polyline points={pts} stroke={color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
         </svg>
-        <div
-          className="ring"
-          style={{ left: last[0] - 9 + 'px', top: last[1] - 9 + 'px', backgroundColor: color }}
-        ></div>
-        <div
-          className="dot"
-          style={{ left: last[0] - 3 + 'px', top: last[1] - 3 + 'px', backgroundColor: color }}
-        ></div>
-      </div>
-      <div className="prices">
-        <p className={flashing ? (c.up ? 'price chip up' : 'price chip down') : 'price chip'}>{formatPrice(c.price)}</p>
-        <p className={c.change >= 0 ? 'pill gain' : 'pill loss'}>{formatChange(c.change)}</p>
-      </div>
-    </div>
+        <View className="ring" style={{ left: last[0] - 9, top: last[1] - 9, backgroundColor: color }}></View>
+        <View className="dot" style={{ left: last[0] - 3, top: last[1] - 3, backgroundColor: color }}></View>
+      </View>
+      <View className="prices">
+        <Text className={flashing ? (c.up ? 'price chip up' : 'price chip down') : 'price chip'}>
+          {formatPrice(c.price)}
+        </Text>
+        <Text className={c.change >= 0 ? 'pill gain' : 'pill loss'}>{formatChange(c.change)}</Text>
+      </View>
+    </View>
   );
 }
 
@@ -70,10 +66,10 @@ function Markets({ k, live }: { k: number; live: boolean }) {
   const renderItem = useCallback(({ item }: { item: Coin }) => <Row coin={item} k={k} />, [k]);
   return (
     <>
-      <div className="hero">
-        <p className="hero-label">Portfolio</p>
-        <p className="hero-value">{formatPrice(total)}</p>
-        <p className="hero-sub">{(live ? 'Live · ' : 'Paused · ') + k + ' ticks'}</p>
+      <View className="hero">
+        <Text className="hero-label">Portfolio</Text>
+        <Text className="hero-value">{formatPrice(total)}</Text>
+        <Text className="hero-sub">{(live ? 'Live · ' : 'Paused · ') + k + ' ticks'}</Text>
         <svg className="hero-chart" width="280" height="56" viewBox="0 0 280 56" fill="none">
           <polyline
             points={hero.pts}
@@ -83,20 +79,20 @@ function Markets({ k, live }: { k: number; live: boolean }) {
             strokeLinecap="round"
           />
         </svg>
-      </div>
-      <div className="seg">
-        <div className={SEG_THUMB[filter]}></div>
-        <button className={filter === 'all' ? 'seg-b on' : 'seg-b'} onClick={() => setFilter('all')}>
+      </View>
+      <View className="seg">
+        <View className={SEG_THUMB[filter]}></View>
+        <Pressable className={filter === 'all' ? 'seg-b on' : 'seg-b'} onPress={() => setFilter('all')}>
           All
-        </button>
-        <button className={filter === 'up' ? 'seg-b on' : 'seg-b'} onClick={() => setFilter('up')}>
+        </Pressable>
+        <Pressable className={filter === 'up' ? 'seg-b on' : 'seg-b'} onPress={() => setFilter('up')}>
           Gainers
-        </button>
-        <button className={filter === 'down' ? 'seg-b on' : 'seg-b'} onClick={() => setFilter('down')}>
+        </Pressable>
+        <Pressable className={filter === 'down' ? 'seg-b on' : 'seg-b'} onPress={() => setFilter('down')}>
           Losers
-        </button>
-      </div>
-      <p className="count">{items.length + ' coins'}</p>
+        </Pressable>
+      </View>
+      <Text className="count">{items.length + ' coins'}</Text>
       <List data={items} itemHeight={64} keyExtractor={keyOf} renderItem={renderItem} />
     </>
   );
@@ -114,29 +110,29 @@ function Motion() {
   const [picked, setPicked] = useState('');
   return (
     <>
-      <div className="cards">
+      <View className="cards">
         {CARDS.map((card) => (
-          <div
+          <Pressable
             className={picked === card.id ? card.picked : card.cls}
             key={card.id}
-            onClick={() => setPicked(picked === card.id ? '' : card.id)}
+            onPress={() => setPicked(picked === card.id ? '' : card.id)}
           >
-            <p className="card-title">{card.title}</p>
-            <p className="card-sub">{card.sub}</p>
-          </div>
+            <Text className="card-title">{card.title}</Text>
+            <Text className="card-sub">{card.sub}</Text>
+          </Pressable>
         ))}
-      </div>
-      <div className="stage">
-        <div className="orb"></div>
-        <div className="spinner"></div>
-        <div className="bars">
-          <div className="bar b1"></div>
-          <div className="bar b2"></div>
-          <div className="bar b3"></div>
-          <div className="bar b4"></div>
-          <div className="bar b5"></div>
-        </div>
-      </div>
+      </View>
+      <View className="stage">
+        <View className="orb"></View>
+        <View className="spinner"></View>
+        <View className="bars">
+          <View className="bar b1"></View>
+          <View className="bar b2"></View>
+          <View className="bar b3"></View>
+          <View className="bar b4"></View>
+          <View className="bar b5"></View>
+        </View>
+      </View>
     </>
   );
 }
@@ -157,23 +153,28 @@ export default function App() {
   }, [live]);
 
   return (
-    <main className="app">
-      <div className="top">
-        <p className="brand">BakeNative</p>
-        <div className="tabs">
-          <div className={tab === 'motion' ? 'tab-thumb tab-motion' : 'tab-thumb'}></div>
-          <div className="tab" role="button" onClick={() => setTab('markets')}>
+    <View accessibilityRole="main" className="app">
+      <View className="top">
+        <Text className="brand">BakeNative</Text>
+        <View className="tabs">
+          <View className={tab === 'motion' ? 'tab-thumb tab-motion' : 'tab-thumb'}></View>
+          <Pressable className="tab" accessibilityRole="button" onPress={() => setTab('markets')}>
             Markets
-          </div>
-          <div className="tab" role="button" onClick={() => setTab('motion')}>
+          </Pressable>
+          <Pressable className="tab" accessibilityRole="button" onPress={() => setTab('motion')}>
             Motion
-          </div>
-        </div>
-        <div className={live ? 'live' : 'live live-off'} role="button" aria-label="Live" onClick={() => setLive(!live)}>
-          <div className="live-dot"></div>
-        </div>
-      </div>
+          </Pressable>
+        </View>
+        <Pressable
+          className={live ? 'live' : 'live live-off'}
+          accessibilityRole="button"
+          accessibilityLabel="Live"
+          onPress={() => setLive(!live)}
+        >
+          <View className="live-dot"></View>
+        </Pressable>
+      </View>
       {tab === 'markets' ? <Markets k={k} live={live} /> : <Motion />}
-    </main>
+    </View>
   );
 }

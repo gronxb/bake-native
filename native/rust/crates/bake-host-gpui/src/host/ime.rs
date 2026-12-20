@@ -30,13 +30,22 @@ impl BakeDesktopHost {
         if let Some(ctrl) = &(*node).control {
             return matches!(ctrl.kind, ControlKind::TextInput | ControlKind::TextArea);
         }
-        matches!((*node).kind, Tag::TextInput | Tag::Input | Tag::Textarea)
+        (*node).kind == Tag::TextInput
     }
 
     /// Transition focus with proper `blur`, `change` (when text changed while focused), and `focus` events.
     pub fn set_focus_with_events(&mut self, next: *mut Node, focus_visible: bool) {
         // A move the page made since is heard first, so this one blurs what has focus now.
+        if !next.is_null() && !self.doc.owns_node(next) { return; }
+        let id = unsafe { next.as_ref().map(|n| u64::from(n.layout_id)) };
         self.report_focus();
+        let next = match id {
+            Some(id) => match self.live_node(id) {
+                Some(node) => node,
+                None => return,
+            },
+            None => std::ptr::null_mut(),
+        };
         unsafe { self.doc.focus_node(next, focus_visible) };
         self.report_focus();
     }
@@ -51,7 +60,8 @@ impl BakeDesktopHost {
                 .map(|c| c.value.clone())
                 .unwrap_or_default()
         };
-        let edited = commit_value(&mut self.focused_value_on_entry, prev as usize, &current);
+        let id = unsafe { u64::from((*prev).layout_id) };
+        let edited = commit_value(&mut self.focused_value_on_entry, id, &current);
         self.focused_value_on_entry = None;
         if let (Some(value), Some(rt)) = (edited, &self.runtime) {
             rt.dispatch_event(prev, "change", 0.0, Some(&JsiValue::String(value)));
@@ -64,7 +74,7 @@ impl BakeDesktopHost {
         }
         unsafe {
             if let Some(ctrl) = &mut (*node).control {
-                if let Some(ed) = self.text_edits.get_mut(&(node as usize)) {
+                if let Some(ed) = self.text_edits.get_mut(&u64::from((*node).layout_id)) {
                     ed.clamp_to(&ctrl.value);
                     let sel = ed.selection_range(&ctrl.value);
                     ctrl.selection_start = utf8_to_utf16_offset(&ctrl.value, sel.start) as u32;
@@ -87,16 +97,15 @@ impl BakeDesktopHost {
             self.doc.set_attr(node, "value", Some(&new_val));
         }
         self.sync_control_selection(node);
-        let mut dispatched = false;
-        if fire_input {
-            if let Some(rt) = &self.runtime {
-                let extra = JsiValue::String(new_val);
-                dispatched = rt.dispatch_event(node, "input", 0.0, Some(&extra));
+        if fire_input && let Some(rt) = &self.runtime {
+            let id = unsafe { u64::from((*node).layout_id) };
+            rt.dispatch_event(node, "input", 0.0, Some(&JsiValue::String(new_val)));
+            if let Some(node) = self.live_node(id) {
+                self.sync_control_selection(node);
             }
-            self.sync_control_selection(node);
         }
         self.commit_current();
-        dispatched || true
+        true
     }
 
     pub fn focused_is_text_input(&self) -> bool {
@@ -118,7 +127,7 @@ impl BakeDesktopHost {
         };
         let mut ed = self
             .text_edits
-            .get(&(focused as usize))
+            .get(&unsafe { u64::from((*focused).layout_id) })
             .cloned()
             .unwrap_or_else(|| TextEditState::at_end(&val));
         ed.clamp_to(&val);
@@ -191,7 +200,8 @@ impl BakeDesktopHost {
         let inner_w = (frame.w - insets[1] - insets[3]).max(0.0);
         let local_x_raw = x - frame.x - insets[3];
         let local_y = (y - frame.y - insets[0]).max(0.0);
-        let byte_pos = self.byte_index_for_local_point(
+        let byte_pos = super::caret::byte_index_for_local_point(
+            |text| self.measure_single_line_tracked(text, fs, letter_spacing),
             &val,
             local_x_raw,
             local_y,
@@ -199,12 +209,11 @@ impl BakeDesktopHost {
             multiline,
             inner_w,
             text_align,
-            letter_spacing,
         );
 
         let ed = self
             .text_edits
-            .entry(node as usize)
+            .entry(unsafe { u64::from((*node).layout_id) })
             .or_insert_with(|| TextEditState::at_end(&val));
         if click_count >= 3 {
             ed.select_all(&val);
@@ -216,67 +225,6 @@ impl BakeDesktopHost {
         }
         self.sync_control_selection(node);
         true
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn byte_index_for_local_point(
-        &self,
-        val: &str,
-        local_x_raw: f32,
-        local_y: f32,
-        font_size: f32,
-        multiline: bool,
-        inner_w: f32,
-        text_align: u8,
-        letter_spacing: f32,
-    ) -> usize {
-        if val.is_empty() {
-            return 0;
-        }
-        let lh = (font_size * 1.25).ceil().max(1.0);
-        let target_line = if multiline {
-            (local_y / lh).floor().max(0.0) as usize
-        } else {
-            0
-        };
-        let mut line_start = 0usize;
-        let mut line_slice = val;
-        if multiline {
-            let mut cur_line = 0usize;
-            for (idx, part) in val.split('\n').enumerate() {
-                if idx == target_line {
-                    line_slice = part;
-                    break;
-                }
-                line_start += part.len() + 1;
-                cur_line = idx + 1;
-                line_slice = part;
-            }
-            if cur_line < target_line {
-                line_start = val.len().saturating_sub(line_slice.len());
-            }
-        }
-        let line_w = self.measure_single_line_tracked(line_slice, font_size, letter_spacing);
-        let extra = (inner_w - line_w).max(0.0);
-        let align_offset = match text_align {
-            1 => extra * 0.5,
-            2 => extra,
-            _ => 0.0,
-        };
-        let local_x = (local_x_raw - align_offset).max(0.0);
-        let mut best_off = line_slice.len();
-        let mut prev_w = 0.0f32;
-        for (b_idx, ch) in line_slice.char_indices() {
-            let next_end = b_idx + ch.len_utf8();
-            let w = self.measure_single_line_tracked(&line_slice[..next_end], font_size, letter_spacing);
-            let mid = (prev_w + w) * 0.5;
-            if local_x < mid {
-                best_off = b_idx;
-                break;
-            }
-            prev_w = w;
-        }
-        clamp_char_boundary(val, line_start + best_off)
     }
 
     pub fn measure_single_line_tracked(
@@ -401,7 +349,7 @@ impl BakeDesktopHost {
         }
         let ed = self
             .text_edits
-            .entry(focused as usize)
+            .entry(unsafe { u64::from((*focused).layout_id) })
             .or_insert_with(|| TextEditState::at_end(text));
         ed.anchor = text.len();
         ed.cursor = text.len();
@@ -426,7 +374,7 @@ impl BakeDesktopHost {
         }
         let ed = self
             .text_edits
-            .entry(focused as usize)
+            .entry(unsafe { u64::from((*focused).layout_id) })
             .or_insert_with(|| TextEditState::at_end(&val));
         if ed.insert_text(&mut val, text, max_len) {
             return self.commit_text_mutation(focused, val, true);
@@ -459,7 +407,7 @@ impl BakeDesktopHost {
         if focused.is_null() {
             return false;
         }
-        if let Some(ed) = self.text_edits.get_mut(&(focused as usize)) {
+        if let Some(ed) = self.text_edits.get_mut(&unsafe { u64::from((*focused).layout_id) }) {
             if let Some(r) = ed.marked_range.take() {
                 let committed = unsafe {
                     (*focused)
@@ -501,13 +449,14 @@ impl BakeDesktopHost {
         if read_only {
             return false;
         }
+        let id = unsafe { u64::from((*focused).layout_id) };
         let was_composing = self
             .text_edits
-            .get(&(focused as usize))
+            .get(&id)
             .is_some_and(|e| e.marked_range.is_some());
         let ed = self
             .text_edits
-            .entry(focused as usize)
+            .entry(id)
             .or_insert_with(|| TextEditState::at_end(&val));
         ed.replace_text_in_utf16_range(&mut val, range_utf16, new_text, max_len);
         if was_composing {
@@ -516,6 +465,7 @@ impl BakeDesktopHost {
                 rt.dispatch_event(focused, "compositionend", 0.0, Some(&extra));
             }
         }
+        let Some(focused) = self.live_node(id) else { return false };
         self.commit_text_mutation(focused, val, true)
     }
 
@@ -538,9 +488,10 @@ impl BakeDesktopHost {
         if read_only {
             return false;
         }
+        let id = unsafe { u64::from((*focused).layout_id) };
         let was_composing = self
             .text_edits
-            .get(&(focused as usize))
+            .get(&id)
             .is_some_and(|e| e.marked_range.is_some());
         if !was_composing && !new_text.is_empty() {
             if let Some(rt) = &self.runtime {
@@ -548,9 +499,10 @@ impl BakeDesktopHost {
                 rt.dispatch_event(focused, "compositionstart", 0.0, Some(&extra));
             }
         }
+        if self.live_node(id).is_none() { return false; }
         let ed = self
             .text_edits
-            .entry(focused as usize)
+            .entry(id)
             .or_insert_with(|| TextEditState::at_end(&val));
         ed.replace_and_mark_text_in_utf16_range(
             &mut val,
@@ -568,6 +520,7 @@ impl BakeDesktopHost {
                 rt.dispatch_event(focused, "compositionend", 0.0, Some(&extra));
             }
         }
+        let Some(focused) = self.live_node(id) else { return false };
         self.commit_text_mutation(focused, val, true)
     }
 }

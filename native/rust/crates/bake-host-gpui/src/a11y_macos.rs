@@ -12,7 +12,15 @@
 #![allow(unsafe_op_in_unsafe_fn, unexpected_cfgs)]
 
 #[cfg(target_os = "macos")]
+mod actions;
+#[cfg(target_os = "macos")]
+mod select;
+#[cfg(target_os = "macos")]
 mod bridge;
+#[cfg(target_os = "macos")]
+mod cache;
+#[cfg(target_os = "macos")]
+mod text_element;
 #[cfg(target_os = "macos")]
 mod element;
 mod mapping;
@@ -58,7 +66,7 @@ mod tests {
     fn status_with_child_text_node_exposes_text_as_mac_label_and_single_announcement() {
         let mut host = BakeDesktopHost::new(390.0, 200.0, 1.0);
         unsafe {
-            let status = host.doc.create_node(Tag::Div);
+            let status = host.doc.create_node(Tag::View);
             host.doc.set_attr(status, "role", Some("status"));
             host.doc.set_attr(status, "aria-live", Some("polite"));
             host.doc.set_attr(status, "data-testid", Some("live-status"));

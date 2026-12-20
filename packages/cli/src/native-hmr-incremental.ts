@@ -1204,7 +1204,7 @@ export async function tryIncrementalNativeHmr(
   const caps = graph.capabilities;
   if (
     (!caps.canvas && renderedViews.has('canvas')) ||
-    (!caps.media && renderedViews.has('video')) ||
+    (!caps.media && renderedViews.has('bake-view-video')) ||
     (!caps.elementApi && (renderedViews.has('canvas') || programs.some(usesElementApi))) ||
     (!caps.pageElements && programs.some(usesPageElements)) ||
     (!caps.popover && programs.some(usesPopover)) ||

@@ -1,5 +1,6 @@
 export { SWIFT_UI_COMPONENTS, SWIFT_UI_MODIFIERS } from './ui/swift-ui/scope.js';
 export { validateStyleProperty } from './style.js';
+import { hostEvents } from './host-attributes.js';
 import { imageFit, imageSource } from '@bake-native/core/host';
 
 const ariaCommon = [
@@ -44,17 +45,17 @@ const common = [
   'importantForAccessibility',
   ...ariaCommon,
 ];
+const standard = [...common, 'id', 'tabIndex', 'aria-hidden', ...hostEvents];
 const view = [...common, 'onLayout', 'onKeyDown', 'ref', 'aria-hidden'];
 
 export const primitiveProps = {
-  View: view,
-  SafeAreaView: [...view, 'edges'],
-  Text: [...common, 'numberOfLines', 'onPress'],
+  View: [...standard, 'onLayout', 'ref'],
+  SafeAreaView: [...standard, 'onLayout', 'ref', 'edges'],
+  Text: [...standard, 'numberOfLines', 'onPress'],
   Image: [...common.filter((key) => key !== 'children'), 'source', 'resizeMode', 'alt', 'onLoad', 'onError'],
   Pressable: [
-    ...common,
+    ...standard,
     'onLayout',
-    'onKeyDown',
     'onPress',
     'onLongPress',
     'delayLongPress',
@@ -209,6 +210,7 @@ const currentValues = ['false', 'true', 'page', 'step', 'location', 'date', 'tim
 const supported = Object.fromEntries(Object.entries(primitiveProps).map(([name, keys]) => [name, new Set(keys)]));
 const strings = new Set([
   'className',
+  'id',
   'testID',
   'nativeID',
   'accessibilityLabel',
@@ -221,7 +223,8 @@ const strings = new Set([
 ]);
 
 export function validatePrimitiveProp(name, key, value) {
-  if (!supported[name]?.has(key)) {
+  const keys = supported[name];
+  if (!keys?.has(key) && !(keys?.has('id') && (key.startsWith('aria-') || key.startsWith('data-')))) {
     const guide =
       key === 'onLayout'
         ? 'Wrap the text in a View and put onLayout on that View.'
@@ -250,7 +253,11 @@ export function validatePrimitiveProp(name, key, value) {
         );
       }
     }
-  } else if ((key === 'accessibilityRole' || key === 'role') && !roles.includes(value)) {
+  } else if (key === 'role' && typeof value !== 'string') {
+    throw new Error('role must be a string.');
+  } else if (key === 'tabIndex' && !Number.isInteger(value)) {
+    throw new Error('tabIndex must be an integer.');
+  } else if (key === 'accessibilityRole' && !roles.includes(value)) {
     throw new Error(`Unsupported ${key} "${value}". Use one of ${roles.join(', ')}.`);
   } else if (key === 'accessibilityValue') {
     if (typeof value !== 'object' || Array.isArray(value)) {
@@ -268,7 +275,10 @@ export function validatePrimitiveProp(name, key, value) {
         throw new Error(`Unsupported accessibilityValue.${k}. Use min, max, now or text.`);
       }
     }
-  } else if ((key === 'accessibilityLiveRegion' || key === 'aria-live') && !liveRegions.includes(value)) {
+  } else if (
+    (key === 'accessibilityLiveRegion' || (key === 'aria-live' && value !== 'off')) &&
+    !liveRegions.includes(value)
+  ) {
     throw new Error(`Unsupported ${key} "${value}". Use one of ${liveRegions.join(', ')}.`);
   } else if (key === 'importantForAccessibility' && !importanceValues.includes(value)) {
     throw new Error(`Unsupported importantForAccessibility "${value}". Use one of ${importanceValues.join(', ')}.`);
@@ -279,7 +289,7 @@ export function validatePrimitiveProp(name, key, value) {
       key === 'aria-expanded' ||
       key === 'aria-selected' ||
       key === 'aria-busy' ||
-      key === 'aria-invalid' ||
+      (key === 'aria-invalid' && value !== 'grammar' && value !== 'spelling') ||
       key === 'aria-required' ||
       key === 'aria-modal') &&
     typeof value !== 'boolean' &&
@@ -304,27 +314,7 @@ export function validatePrimitiveProp(name, key, value) {
     (typeof value !== 'number' || !Number.isFinite(value))
   ) {
     throw new Error(`${key} must be a finite number.`);
-  } else if (
-    (key === 'onPress' ||
-      key === 'onLongPress' ||
-      key === 'onPressIn' ||
-      key === 'onPressOut' ||
-      key === 'onLayout' ||
-      key === 'onLoad' ||
-      key === 'onError' ||
-      key === 'onScroll' ||
-      key === 'onChangeText' ||
-      key === 'onChange' ||
-      key === 'onFocus' ||
-      key === 'onBlur' ||
-      key === 'onKeyDown' ||
-      key === 'onSubmitEditing' ||
-      key === 'onValueChange' ||
-      key === 'onRequestClose' ||
-      key === 'onDismiss' ||
-      key === 'onShow') &&
-    typeof value !== 'function'
-  ) {
+  } else if (key.startsWith('on') && typeof value !== 'function') {
     throw new Error(`${key} must be a function. Pass an event handler such as ${key}={handle${key.slice(2)}}.`);
   } else if (key === 'delayLongPress' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
     throw new Error('delayLongPress must be a non-negative finite number.');

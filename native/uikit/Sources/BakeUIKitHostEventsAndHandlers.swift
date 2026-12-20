@@ -5,6 +5,12 @@ import UIKit
 
 extension BakeUIKitHost {
   func dispatchCustomEvent(from view: UIView, event: String, json: String?) {
+    if applyingPatch {
+      enqueueCommand { [weak self, weak view] in
+        if let view { self?.dispatchCustomEvent(from: view, event: event, json: json) }
+      }
+      return
+    }
     if !isRuntimeReady {
       let vid = ObjectIdentifier(view)
       if let idx = pendingCustomEvents.firstIndex(where: {
@@ -128,7 +134,17 @@ extension BakeUIKitHost {
     view.bakeTouchActionMask = flags.touchActionMask
 
     // 1. Press gesture (BakeView, BakeText, BakeImageView, BakeSvgView)
-    if let pressable = view as? BakePressableView {
+    if let text = view as? BakeText, flags.wantsPress {
+      text.setTextPressHandler { [weak self] gesture in
+        guard let self else { return }
+        var target = node
+        if let doc = self.docPtr, let root = self.rootView, gesture.state == .ended {
+          let point = gesture.location(in: root)
+          target = bake_native_doc_hit_test(doc, Float(point.x), Float(point.y)) ?? node
+        }
+        self.onDispatchEvent?(target, "press", 0, nil)
+      }
+    } else if let pressable = view as? BakePressableView {
       if flags.wantsPress {
         pressable.setPressHandler { [weak self] in
           self?.onDispatchEvent?(node, "press", 0, nil)
@@ -140,8 +156,12 @@ extension BakeUIKitHost {
 
     // 2. Pointer/Drag gesture on any view with HANDLER_POINTER
     if flags.wantsPointer {
-      view.bakeSetPointerHandler { [weak self] eventType, payload in
-        self?.onDispatchEvent?(node, eventType, 0, payload)
+      view.bakeSetPointerHandler { [weak self, weak view] eventType, payload in
+        guard let self else { return }
+        let flags = self.dispatchEventFlags(node, eventType, 0, payload)
+        if eventType == "pointerdown", BakeEventFlagDecoder.isDefaultPrevented(flags: flags) {
+          BakeDismissKeyboardTapGesture.preventDismissal(from: view)
+        }
       }
     } else {
       view.bakeSetPointerHandler(nil)
@@ -176,19 +196,23 @@ extension BakeUIKitHost {
         list.setBindHandlers(onBind: nil, onUnbind: nil, onScroll: nil)
       }
     } else if let sv = view as? BakeScrollView {
+      sv.documentHost = self
       sv.nodePtr = node
       // Always deliver node scroll offsets so JS element handles keep live scrollTop / scrollLeft
       // (used by KeyboardAwareScrollView restoration and scrollIntoView) even without an onScroll
       // listener. JS updates cached offsets and invokes user listeners only if registered.
-      sv.setScrollHandler { [weak self] offset, size in
-        guard let self else { return }
-        self.onDispatchEvent?(node, "scroll", Double(offset.y), ["x": Double(offset.x), "y": Double(offset.y)])
-        self.onDispatchHostEvent?("scroll", [
-          "x": Double(offset.x),
-          "y": Double(offset.y),
-          "width": Double(size.width),
-          "height": Double(size.height),
-        ])
+      sv.setScrollHandler { [weak self, weak sv] offset, size in
+        self?.afterPatch { [weak self, weak sv] in
+          guard let self, let sv, self.viewToNode[ObjectIdentifier(sv)] == node else { return }
+          bake_native_doc_set_scroll_offset(self.docPtr, node, Float(offset.x), Float(offset.y))
+          self.onDispatchEvent?(node, "scroll", Double(offset.y), ["x": Double(offset.x), "y": Double(offset.y)])
+          self.onDispatchHostEvent?("scroll", [
+            "x": Double(offset.x),
+            "y": Double(offset.y),
+            "width": Double(size.width),
+            "height": Double(size.height),
+          ])
+        }
       }
     } else if let tf = view as? BakeTextInput {
       // Keep text editing, focus, blur, change, and submit wired unconditionally so

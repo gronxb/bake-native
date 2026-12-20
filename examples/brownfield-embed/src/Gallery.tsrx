@@ -1,7 +1,7 @@
 import { Platform } from '@bake-native/core';
 import { popScreen, pushScreen, startPostponedEnterTransition } from '@bake-native/screens';
 import { useEffect, useRef, useState } from 'octane';
-import { NativeModuleRegistry } from '@bake-native/octane';
+import { NativeModuleRegistry, Image, Pressable, Text, View } from '@bake-native/octane';
 import coast from './gallery-photos/coast.jpg';
 import forest from './gallery-photos/forest.jpg';
 import lighthouse from './gallery-photos/lighthouse.jpg';
@@ -24,15 +24,39 @@ const PHOTOS = [
   { id: 'photo-waves', title: 'Breaking Waves', source: waves, caption: 'Sea foam rolling in across the beach.' },
 ];
 
+function PhotoTile({ item, openPhoto }) @{
+  const start = useRef(null);
+  // A swipe can be followed by a click on Android.
+  const ignoreClickUntil = useRef(0);
+  <Pressable class="gallery-tile" accessibilityLabel={item.title}
+    onPress={() => {
+      if (Date.now() >= ignoreClickUntil.current) openPhoto(item);
+    }}
+    onPointerDown={(event) => {
+      ignoreClickUntil.current = 0;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      start.current = { x: event.clientX, y: event.clientY, pointer: event.pointerId };
+    }}
+    onPointerUp={(event) => {
+      const point = start.current;
+      if (!point || point.pointer !== event.pointerId) return;
+      start.current = null;
+      const dx = point.x - event.clientX;
+      const dy = Math.abs(point.y - event.clientY);
+      if (Math.max(Math.abs(dx), dy) > 48) ignoreClickUntil.current = Date.now() + 500;
+      if (dx > 48 && dx > dy) openPhoto(item);
+    }}
+    onPointerCancel={() => { start.current = null; }}>
+    <Image class="gallery-thumbnail" nativeID={item.id} source={item.source} alt="" />
+  </Pressable>
+}
+
 export function Gallery() @{
   const [screen, setScreen] = useState({ route: '', photoId: null });
   useEffect(() => {
     const galleryScreen = NativeModuleRegistry.get('GalleryScreen');
     if (galleryScreen) setScreen({ route: galleryScreen.route, photoId: galleryScreen.photoId });
   }, []);
-  const start = useRef(null);
-  // Android can deliver a click after pointerup when a swipe ends inside the tile.
-  const ignoreClickUntil = useRef(0);
   const openPhoto = (item) => pushScreen('photo', {
     template: 'zoom',
     context: { sourceId: item.id, destinationId: 'expanded-photo', postpone: true },
@@ -41,62 +65,42 @@ export function Gallery() @{
   const photo = PHOTOS.find((item) => item.id === screen.photoId);
 
   @if (screen.route === 'gallery') {
-    <main class="gallery">
-      <header class="gallery-heading">
-        <div>
+    <View accessibilityRole="main" class="gallery">
+      <View accessibilityRole="banner" class="gallery-heading">
+        <View>
           @if (Platform.OS !== 'ios') {
-            <h1>Library</h1>
+            <Text accessibilityRole="heading" class="heading">Library</Text>
           }
-          <p>{PHOTOS.length + ' Photos'}</p>
-        </div>
+          <Text class="photo-count">{PHOTOS.length + ' Photos'}</Text>
+        </View>
         @if (Platform.OS !== 'ios') {
-          <button class="gallery-button" onClick={() => popScreen()}>Close</button>
+          <Pressable class="gallery-button" onPress={() => popScreen()}>Close</Pressable>
         }
-      </header>
-      <div class="gallery-grid">
+      </View>
+      <View class="gallery-grid">
         @for (const item of PHOTOS; key item.id) {
-          <button class="gallery-tile" aria-label={item.title}
-                  onClick={() => {
-                    if (Date.now() >= ignoreClickUntil.current) openPhoto(item);
-                  }}
-                  onPointerDown={(event) => {
-                    ignoreClickUntil.current = 0;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    start.current = { x: event.clientX, y: event.clientY, pointer: event.pointerId };
-                  }}
-                  onPointerUp={(event) => {
-                    const point = start.current;
-                    if (!point || point.pointer !== event.pointerId) return;
-                    start.current = null;
-                    const dx = point.x - event.clientX;
-                    const dy = Math.abs(point.y - event.clientY);
-                    if (Math.max(Math.abs(dx), dy) > 48) ignoreClickUntil.current = Date.now() + 500;
-                    if (dx > 48 && dx > dy) openPhoto(item);
-                  }}
-                  onPointerCancel={() => { start.current = null; }}>
-            <img class="gallery-thumbnail" id={item.id} src={item.source} alt="" />
-          </button>
+          <PhotoTile item={item} openPhoto={openPhoto} />
         }
-      </div>
-    </main>
+      </View>
+    </View>
   } @else if (photo && screen.route === 'photo') {
-    <main class="gallery-detail">
-      <img class="gallery-full-photo" id="expanded-photo" src={photo.source} alt={photo.title}
+    <View accessibilityRole="main" class="gallery-detail">
+      <Image class="gallery-full-photo" nativeID="expanded-photo" source={photo.source} alt={photo.title}
            onLoad={() => startPostponedEnterTransition()} onError={() => startPostponedEnterTransition()} />
-      <div class="gallery-overlay">
-        <h1>{photo.title}</h1>
-        <div class="gallery-actions">
-          <button class="gallery-button" onClick={() => pushScreen('photo-info', { params: { photoId: photo.id } })}>Photo info</button>
-          <button class="gallery-button" onClick={() => popScreen()}>Back to library</button>
-        </div>
-      </div>
-    </main>
+      <View class="gallery-overlay">
+        <Text accessibilityRole="heading" class="heading">{photo.title}</Text>
+        <View class="gallery-actions">
+          <Pressable class="gallery-button" onPress={() => pushScreen('photo-info', { params: { photoId: photo.id } })}>Photo info</Pressable>
+          <Pressable class="gallery-button" onPress={() => popScreen()}>Back to library</Pressable>
+        </View>
+      </View>
+    </View>
   } @else if (photo) {
-    <main class="gallery-info">
-      <h1>Photo information</h1>
-      <p class="gallery-info-title">{photo.title}</p>
-      <p class="gallery-caption">{photo.caption}</p>
-      <button class="gallery-button" onClick={() => popScreen()}>Back to photo</button>
-    </main>
+    <View accessibilityRole="main" class="gallery-info">
+      <Text accessibilityRole="heading" class="heading">Photo information</Text>
+      <Text class="gallery-info-title">{photo.title}</Text>
+      <Text class="gallery-caption">{photo.caption}</Text>
+      <Pressable class="gallery-button" onPress={() => popScreen()}>Back to photo</Pressable>
+    </View>
   }
 }

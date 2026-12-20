@@ -1,5 +1,5 @@
 // expect: event-unknown
 
 export function App() @{
-  <div onFrobnicate={() => {}}>?</div>
+  <bake-container onFrobnicate={() => {}}>?</bake-container>
 }

@@ -19,6 +19,25 @@ pub(super) fn intersect(a: Frame, b: Frame) -> Frame {
     }
 }
 
+/// Compose the local box origin and scroll adjustment with a CSS transform.
+/// Host setters supply transform origins in percent.
+pub(super) fn world_transform(
+    parent: Transform2D,
+    frame: Frame,
+    shift: (f32, f32),
+    t: Transform2D,
+    origin: (f32, f32),
+) -> Transform2D {
+    let ox = frame.w * (origin.0 * 0.01);
+    let oy = frame.h * (origin.1 * 0.01);
+    let local = Transform2D {
+        tx: frame.x + shift.0 + t.tx + ox - (t.a * ox + t.c * oy),
+        ty: frame.y + shift.1 + t.ty + oy - (t.b * ox + t.d * oy),
+        ..t
+    };
+    Transform2D::multiply(parent, local)
+}
+
 pub(super) fn transform_aabb(w: f32, h: f32, m: Transform2D) -> Frame {
     let map = |x: f32, y: f32| (m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty);
     let pts = [map(0.0, 0.0), map(w, 0.0), map(w, h), map(0.0, h)];
@@ -40,20 +59,6 @@ pub(super) fn transform_aabb(w: f32, h: f32, m: Transform2D) -> Frame {
     }
 }
 
-pub(super) fn clamp_radii_local(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
-    if w <= 0.0 || h <= 0.0 {
-        return [0.0; 4];
-    }
-    let cap = w.max(h);
-    let out = r.map(|v| if v.is_finite() { v.clamp(0.0, cap) } else { cap });
-    let fit = |len: f32, sum: f32| if sum > len { len / sum } else { 1.0 };
-    let scale = fit(w, out[0] + out[1])
-        .min(fit(w, out[2] + out[3]))
-        .min(fit(h, out[0] + out[3]))
-        .min(fit(h, out[1] + out[2]));
-    out.map(|v| v * scale)
-}
-
 pub(super) fn composite_argb_over(src: u32, dst: u32) -> u32 {
     let sa = ((src >> 24) & 0xFF) as f32 / 255.0;
     if sa <= 0.0 {
@@ -62,19 +67,20 @@ pub(super) fn composite_argb_over(src: u32, dst: u32) -> u32 {
     if sa >= 1.0 {
         return src;
     }
-    let sr = ((src >> 16) & 0xFF) as f32;
-    let sg = ((src >> 8) & 0xFF) as f32;
-    let sb = (src & 0xFF) as f32;
-    let dr = ((dst >> 16) & 0xFF) as f32;
-    let dg = ((dst >> 8) & 0xFF) as f32;
-    let db = (dst & 0xFF) as f32;
-    let r = (sr * sa + dr * (1.0 - sa)).round().clamp(0.0, 255.0) as u32;
-    let g = (sg * sa + dg * (1.0 - sa)).round().clamp(0.0, 255.0) as u32;
-    let b = (sb * sa + db * (1.0 - sa)).round().clamp(0.0, 255.0) as u32;
-    0xFF00_0000 | (r << 16) | (g << 8) | b
+    blend_rgb(src, dst, sa) | 0xff00_0000
 }
 
-pub(super) fn make_backdrop_record(vp: Frame, bg_argb: u32) -> PaintRecord {
+/// Blend color channels only. The caller chooses the output alpha.
+pub(crate) fn blend_rgb(src: u32, dst: u32, opacity: f32) -> u32 {
+    let channel = |shift: u32| {
+        let fg = ((src >> shift) & 255) as f32;
+        let bg = ((dst >> shift) & 255) as f32;
+        ((fg * opacity + bg * (1. - opacity)).round() as u8 as u32) << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
+pub(super) fn layer_record(vp: Frame, bg_argb: u32) -> PaintRecord {
     PaintRecord {
         node_ptr: 0,
         tag: Tag::View,
@@ -88,7 +94,6 @@ pub(super) fn make_backdrop_record(vp: Frame, bg_argb: u32) -> PaintRecord {
         css_background: bake_css::Rare::new(),
         css_effects: bake_css::Rare::new(),
         text_color_argb: 0,
-        effect_children: Vec::new(),
         radius: [0.0; 4],
         border_widths: [0.0; 4],
         border_colors: [0; 4],
@@ -149,60 +154,21 @@ pub(super) fn classify_world_transform(
     raw_h: f32,
     world_mat: Transform2D,
 ) -> (Frame, Transform2D, f32, f32) {
-    let is_pure_translate = (world_mat.a - 1.0).abs() <= 1e-4
-        && world_mat.b.abs() <= 1e-4
-        && world_mat.c.abs() <= 1e-4
-        && (world_mat.d - 1.0).abs() <= 1e-4;
-    let is_axis_pos_scale = !is_pure_translate
-        && world_mat.b.abs() <= 1e-4
-        && world_mat.c.abs() <= 1e-4
-        && world_mat.a > 0.0
-        && world_mat.d > 0.0;
-
-    if is_pure_translate {
-        (
-            Frame {
-                x: world_mat.tx,
-                y: world_mat.ty,
-                w: raw_w,
-                h: raw_h,
-            },
-            Transform2D::IDENTITY,
-            1.0,
-            1.0,
-        )
-    } else if is_axis_pos_scale {
-        (
-            Frame {
-                x: world_mat.tx,
-                y: world_mat.ty,
-                w: raw_w * world_mat.a,
-                h: raw_h * world_mat.d,
-            },
-            Transform2D {
-                a: world_mat.a,
-                b: 0.0,
-                c: 0.0,
-                d: world_mat.d,
-                tx: 0.0,
-                ty: 0.0,
-            },
-            world_mat.a,
-            world_mat.d,
-        )
-    } else {
-        (
-            Frame {
-                x: 0.0,
-                y: 0.0,
-                w: raw_w,
-                h: raw_h,
-            },
-            world_mat,
-            1.0,
-            1.0,
-        )
+    let local = Frame { w: raw_w, h: raw_h, ..Frame::default() };
+    let Transform2D { a, b, c, d, tx, ty } = world_mat;
+    if !(b.abs() <= 1e-4 && c.abs() <= 1e-4 && a > 0. && d > 0.) {
+        return (local, world_mat, 1., 1.);
     }
+    let bounds = Frame { x: tx, y: ty, ..local };
+    if (a - 1.).abs() <= 1e-4 && (d - 1.).abs() <= 1e-4 {
+        return (bounds, Transform2D::IDENTITY, 1., 1.);
+    }
+    (
+        Frame { w: raw_w * a, h: raw_h * d, ..bounds },
+        Transform2D { a, d, ..Transform2D::IDENTITY },
+        a,
+        d,
+    )
 }
 
 /// Propagate matching corner radii from a rounded overflow-clipping ancestor into a flush child box.
@@ -212,37 +178,15 @@ pub(super) fn apply_rounded_clip_to_radius(
     rounded_clip: (Frame, [f32; 4]),
 ) {
     let (cf, cr) = rounded_clip;
-    if (bounds.x - cf.x).abs() <= 0.5
-        && (bounds.y - cf.y).abs() <= 0.5
-        && cr[0] > 0.0
-        && bounds.w >= cr[0]
-        && bounds.h >= cr[0]
-    {
-        radius[0] = radius[0].max(cr[0]);
-    }
-    if ((bounds.x + bounds.w) - (cf.x + cf.w)).abs() <= 0.5
-        && (bounds.y - cf.y).abs() <= 0.5
-        && cr[1] > 0.0
-        && bounds.w >= cr[1]
-        && bounds.h >= cr[1]
-    {
-        radius[1] = radius[1].max(cr[1]);
-    }
-    if ((bounds.x + bounds.w) - (cf.x + cf.w)).abs() <= 0.5
-        && ((bounds.y + bounds.h) - (cf.y + cf.h)).abs() <= 0.5
-        && cr[2] > 0.0
-        && bounds.w >= cr[2]
-        && bounds.h >= cr[2]
-    {
-        radius[2] = radius[2].max(cr[2]);
-    }
-    if (bounds.x - cf.x).abs() <= 0.5
-        && ((bounds.y + bounds.h) - (cf.y + cf.h)).abs() <= 0.5
-        && cr[3] > 0.0
-        && bounds.w >= cr[3]
-        && bounds.h >= cr[3]
-    {
-        radius[3] = radius[3].max(cr[3]);
+    let left = (bounds.x - cf.x).abs() <= 0.5;
+    let right = ((bounds.x + bounds.w) - (cf.x + cf.w)).abs() <= 0.5;
+    let top = (bounds.y - cf.y).abs() <= 0.5;
+    let bottom = ((bounds.y + bounds.h) - (cf.y + cf.h)).abs() <= 0.5;
+    let flush = [left && top, right && top, right && bottom, left && bottom];
+    for (i, r) in cr.into_iter().enumerate() {
+        if flush[i] && r > 0. && bounds.w >= r && bounds.h >= r {
+            radius[i] = radius[i].max(r);
+        }
     }
 }
 
@@ -285,7 +229,7 @@ mod tests {
     use super::*;
 
     fn empty_record() -> PaintRecord {
-        make_backdrop_record(Frame::default(), 0)
+        layer_record(Frame::default(), 0)
     }
 
     #[test]
@@ -301,6 +245,15 @@ mod tests {
     }
 
     #[test]
+    fn world_transform_scales_about_percentage_origin_before_parent_translation() {
+        let parent = Transform2D { tx: 3., ty: 8., ..Default::default() };
+        let frame = Frame { x: 10., y: 20., w: 40., h: 12. };
+        let scale = Transform2D { a: 2., d: 3., ..Default::default() };
+        let m = world_transform(parent, frame, (1., -2.), scale, (25., 50.));
+        assert_eq!((m.tx, m.ty), (4., 14.));
+    }
+
+    #[test]
     fn transform_aabb_handles_rotation_and_translation() {
         // 90-degree clockwise rotation around origin: (x, y) -> (-y, x), translated by (10, 20)
         let m = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 10.0, ty: 20.0 };
@@ -309,14 +262,6 @@ mod tests {
         assert!((box_.y - 20.0).abs() < 1e-4);
         assert!((box_.w - 10.0).abs() < 1e-4);
         assert!((box_.h - 40.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn clamp_radii_local_scales_proportionally_and_handles_zero_box() {
-        assert_eq!(clamp_radii_local([10.0; 4], 0.0, 20.0), [0.0; 4]);
-        // Sum on width = 120 > 60 -> factor 0.5
-        let clamped = clamp_radii_local([80.0, 40.0, 40.0, 80.0], 60.0, 100.0);
-        assert_eq!(clamped, [40.0, 20.0, 20.0, 40.0]);
     }
 
     #[test]

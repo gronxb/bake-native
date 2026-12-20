@@ -1,22 +1,24 @@
+import { Text, View } from '@bake-native/react';
 import { Layers, LayoutDashboard, Clock3, CircleCheck } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { filters, type Filter } from './projects';
 
 export function Brand() {
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+    <View className="flex flex-row min-w-0 items-center gap-2">
+      <View className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
         <Layers size={19} />
-      </span>
-      <span className="truncate text-lg font-semibold tracking-tight">__TITLE__</span>
-    </div>
+      </View>
+      <Text className="truncate text-lg font-semibold tracking-tight">__TITLE__</Text>
+    </View>
   );
 }
 export function Navigation({ filter, select }: { filter: Filter; select: (value: Filter) => void }) {
   return (
-    <nav
-      aria-label="Project filters"
-      className="flex gap-1 rounded-xl bg-muted p-1 lg:flex-col lg:bg-transparent lg:p-0"
+    <View
+      accessibilityRole="navigation"
+      accessibilityLabel="Project filters"
+      className="flex flex-row gap-1 rounded-xl bg-muted p-1 lg:flex-col lg:bg-transparent lg:p-0"
     >
       {filters.map((name, i) => (
         <Button
@@ -30,6 +32,6 @@ export function Navigation({ filter, select }: { filter: Filter; select: (value:
           {name}
         </Button>
       ))}
-    </nav>
+    </View>
   );
 }

@@ -1,24 +1,14 @@
 //! Pure color, geometry, radius clamping, object-fit, baseline alignment, and focus-ring math
 //! for `BakeGpuiRootElement`. Testable directly without a GPUI window.
 
+use crate::radii::clamp_css_radii_xy;
 use bake_core::style::Transform2D;
 use gpui::{Bounds, Corners, FontWeight, GlyphId, Hsla, PathBuilder, Pixels, Point, point, px, rgba, size};
 
 #[inline]
 pub fn preblend_argb_over_backdrop(fg_argb: u32, backdrop_argb: u32, group_opacity: f32) -> u32 {
-    let p = group_opacity.clamp(0.0, 1.0);
-    let q = 1.0 - p;
-    let a = (fg_argb >> 24) & 0xFF;
-    let fr = ((fg_argb >> 16) & 0xFF) as f32;
-    let fg = ((fg_argb >> 8) & 0xFF) as f32;
-    let fb = (fg_argb & 0xFF) as f32;
-    let br = ((backdrop_argb >> 16) & 0xFF) as f32;
-    let bg = ((backdrop_argb >> 8) & 0xFF) as f32;
-    let bb = (backdrop_argb & 0xFF) as f32;
-    let r = (p * fr + q * br).round().clamp(0.0, 255.0) as u32;
-    let g = (p * fg + q * bg).round().clamp(0.0, 255.0) as u32;
-    let b = (p * fb + q * bb).round().clamp(0.0, 255.0) as u32;
-    (a << 24) | (r << 16) | (g << 8) | b
+    (fg_argb & 0xff00_0000)
+        | crate::scene::blend_rgb(fg_argb, backdrop_argb, group_opacity.clamp(0., 1.))
 }
 
 #[inline]
@@ -75,7 +65,7 @@ pub(super) fn inset_bounds(b: Bounds<Pixels>, insets: [f32; 4]) -> Bounds<Pixels
     let bw: f32 = b.size.width.into();
     let bh: f32 = b.size.height.into();
     // The text line can extend above and below the inline box. Its vertical
-    // insets include signed half-leading from the core's line_box_frame.
+    // Insets locate the text drawing area within its host frame.
     let t = insets[0];
     let r = insets[1].max(0.0);
     let bot = insets[2];
@@ -86,50 +76,10 @@ pub(super) fn inset_bounds(b: Bounds<Pixels>, insets: [f32; 4]) -> Bounds<Pixels
     }
 }
 
-pub(crate) fn clamp_css_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
-    if w <= 0.0 || h <= 0.0 {
-        return [0.0; 4];
-    }
-    let cap = w.max(h);
-    let mut out = [
-        if r[0].is_finite() { r[0].clamp(0.0, cap) } else { cap },
-        if r[1].is_finite() { r[1].clamp(0.0, cap) } else { cap },
-        if r[2].is_finite() { r[2].clamp(0.0, cap) } else { cap },
-        if r[3].is_finite() { r[3].clamp(0.0, cap) } else { cap },
-    ];
-    let mut scale = 1.0f32;
-    let top = out[0] + out[1];
-    if top > w {
-        scale = scale.min(w / top);
-    }
-    let bot = out[2] + out[3];
-    if bot > w {
-        scale = scale.min(w / bot);
-    }
-    let left = out[0] + out[3];
-    if left > h {
-        scale = scale.min(h / left);
-    }
-    let right = out[1] + out[2];
-    if right > h {
-        scale = scale.min(h / right);
-    }
-    if scale < 1.0 {
-        for v in &mut out {
-            *v *= scale;
-        }
-    }
-    out
-}
-
 pub(super) fn inset_corners(c: Corners<Pixels>, insets: [f32; 4]) -> Corners<Pixels> {
-    let [t, r, b, l] = insets.map(|v| v.max(0.0));
-    Corners {
-        top_left: px((f32::from(c.top_left) - t.max(l)).max(0.0)),
-        top_right: px((f32::from(c.top_right) - t.max(r)).max(0.0)),
-        bottom_right: px((f32::from(c.bottom_right) - b.max(r)).max(0.0)),
-        bottom_left: px((f32::from(c.bottom_left) - b.max(l)).max(0.0)),
-    }
+    let radii = [c.top_left, c.top_right, c.bottom_right, c.bottom_left].map(f32::from);
+    let [top_left, top_right, bottom_right, bottom_left] = crate::radii::inset_radii(radii, insets).map(px);
+    Corners { top_left, top_right, bottom_right, bottom_left }
 }
 
 pub(crate) fn compute_object_fit_box(
@@ -175,21 +125,6 @@ pub(super) fn map_transformed_pt(origin: Point<Pixels>, t: Transform2D, x: f32, 
     let wx = t.a * x + t.c * y + t.tx;
     let wy = t.b * x + t.d * y + t.ty;
     point(origin.x + px(wx), origin.y + px(wy))
-}
-
-/// Elliptical corner radii (tl, tr, br, bl, each [horizontal, vertical]) scaled down together
-/// until adjacent radii fit each side (CSS Backgrounds 3 §5.5).
-pub(super) fn clamp_css_radii_xy(r: [[f32; 2]; 4], w: f32, h: f32) -> [[f32; 2]; 4] {
-    if w <= 0.0 || h <= 0.0 {
-        return [[0.0; 2]; 4];
-    }
-    let r = r.map(|c| c.map(|v| if v.is_finite() { v.max(0.0) } else { w.max(h) }));
-    let fit = |len: f32, sum: f32| if sum > len { len / sum } else { 1.0 };
-    let scale = fit(w, r[0][0] + r[1][0])
-        .min(fit(w, r[3][0] + r[2][0]))
-        .min(fit(h, r[0][1] + r[3][1]))
-        .min(fit(h, r[1][1] + r[2][1]));
-    r.map(|c| c.map(|v| v * scale))
 }
 
 /// The rounded rect `w` x `h` at local `at` (x, y) of a transformed box, as a path.

@@ -36,7 +36,7 @@ test('a built-in view written in JSX becomes a call for its host element', () =>
   );
   assert.equal(
     body(module(`  return _jsx(Pressable, { onPress: props.go, "aria-x": 1, children: "Go" });`)),
-    `  return _jsx("button", /* @__PURE__ */ Pressable.$$bakeHost({ onPress: props.go, "aria-x": 1, children: "Go" }));`,
+    `  return _jsx("bake-container", /* @__PURE__ */ Pressable.$$bakeHost({ onPress: props.go, "aria-x": 1, children: "Go" }));`,
   );
   assert.equal(
     body(module(`  return _jsx(SafeAreaView, { edges: ["top"], style: { paddingTop: 8 } });`)),
@@ -115,7 +115,11 @@ test('a call the build cannot read keeps the component', () => {
     ['props that are not written here', `_jsx(View, props)`],
     ['no props', `_jsx(View)`],
     ['more arguments than the runtime takes', `_jsx(View, { className: "row" }, void 0, false)`],
-    ['Pressable with function style', `_jsx(Pressable, { style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }), children: "Go" })`],
+    ['Pressable with long press', `_jsx(Pressable, { onLongPress: props.hold, children: "Go" })`],
+    [
+      'Pressable with function style',
+      `_jsx(Pressable, { style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }), children: "Go" })`,
+    ],
     ['Pressable with forwarded style prop', `_jsx(Pressable, { style: props.style, children: "Go" })`],
     ['Pressable with forwarded children prop', `_jsx(Pressable, { onPress: props.go, children: props.children })`],
   ])

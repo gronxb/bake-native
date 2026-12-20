@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { StyleSheet, type ViewProps } from '@bake-native/react';
-import { MarkdownBlocks } from './markdown.portable';
+import { MarkdownBlocks } from './markdown.web';
 import { parseMarkdown } from './parser';
 import type { EnrichedMarkdownProps as EnrichedMarkdownBaseProps } from './types';
 

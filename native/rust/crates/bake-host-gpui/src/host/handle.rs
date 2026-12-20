@@ -12,10 +12,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 use bake_core::doc::CommitStats;
-use bake_core::node::Node;
 use bake_jsi::JsiValue;
 use gpui::{SharedString, WindowTextSystem};
 
+use super::timers::JsTimers;
 use crate::dev_client::{HostFrame, ServerFrame};
 use crate::image_picker::ImagePicker;
 use crate::modules::guard_module_call;
@@ -29,8 +29,8 @@ pub struct PendingTimer {
 }
 
 pub(super) enum ImageEvent {
-    Load { node: *mut Node, w: f32, h: f32 },
-    Error { node: *mut Node, msg: String },
+    Load { id: u64, src: String, w: f32, h: f32 },
+    Error { id: u64, src: String, msg: String },
 }
 
 /// Outcome returned by a custom [`DesktopModuleHandler`] for a `native.<Module>.<method>(...)` call.
@@ -72,6 +72,7 @@ pub(crate) enum HostCommand {
         error: Option<String>,
     },
     ImageDecoded {
+        epoch: u32,
         src: String,
         result: Result<(f32, f32), String>,
     },
@@ -236,7 +237,7 @@ impl DesktopHostHandle {
 
     pub(crate) fn notify_image_decoded(&self, src: String, result: Result<(f32, f32), String>) {
         if let Ok(tx) = self.tx.lock() {
-            let _ = tx.send(HostCommand::ImageDecoded { src, result });
+            let _ = tx.send(HostCommand::ImageDecoded { epoch: self.epoch, src, result });
             self.pending.store(true, Ordering::Release);
         }
     }
@@ -399,11 +400,8 @@ pub type DesktopModuleHandler =
     Arc<dyn Fn(u32, &str, &str, &[JsiValue], &DesktopHostHandle) -> DesktopModuleResult + Send + Sync>;
 
 pub(super) struct SharedHostState {
-    pub(super) views_created: u32,
-    pub(super) next_view_id: usize,
     pub(super) logs: Vec<(i32, String)>,
-    pub(super) timers: Vec<PendingTimer>,
-    pub(super) rafs: Vec<u32>,
+    pub(super) timers: JsTimers,
     pub(super) storage: HashMap<String, JsiValue>,
     pub(super) clipboard: String,
     pub(super) started_at: Option<Instant>,
@@ -430,7 +428,6 @@ pub(super) struct SharedHostState {
     pub(super) sockets: HashMap<u32, crate::websocket::Socket>,
     pub(super) next_stream_id: Arc<AtomicU32>,
     pub(super) prefetch: Arc<crate::prefetch::GpuiPrefetchStore>,
-    pub(super) prepare_request: Option<crate::prefetch::PrepareRequestHook>,
 }
 
 impl Default for SharedHostState {
@@ -445,11 +442,8 @@ impl Default for SharedHostState {
             subscription: false,
         };
         Self {
-            views_created: 0,
-            next_view_id: 0,
             logs: Vec::new(),
-            timers: Vec::new(),
-            rafs: Vec::new(),
+            timers: JsTimers::default(),
             storage: HashMap::new(),
             clipboard: String::new(),
             started_at: None,
@@ -475,7 +469,6 @@ impl Default for SharedHostState {
             sockets: HashMap::new(),
             next_stream_id: Arc::new(AtomicU32::new(1)),
             prefetch: Arc::new(crate::prefetch::GpuiPrefetchStore::new()),
-            prepare_request: None,
         }
     }
 }

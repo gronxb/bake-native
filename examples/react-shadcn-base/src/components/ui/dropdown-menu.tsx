@@ -1,3 +1,4 @@
+import { Text, type TextStyle } from '@bake-native/react';
 import * as React from 'react';
 import { Menu as MenuPrimitive } from '@base-ui/react/menu';
 import { cn } from 'cn';
@@ -161,14 +162,14 @@ function DropdownMenuCheckboxItem({
       checked={checked}
       {...props}
     >
-      <span
+      <Text
         className="pointer-events-none absolute right-2 flex items-center justify-center"
         data-slot="dropdown-menu-checkbox-item-indicator"
       >
         <MenuPrimitive.CheckboxItemIndicator>
           <CheckIcon />
         </MenuPrimitive.CheckboxItemIndicator>
-      </span>
+      </Text>
       {children}
     </MenuPrimitive.CheckboxItem>
   );
@@ -196,14 +197,14 @@ function DropdownMenuRadioItem({
       )}
       {...props}
     >
-      <span
+      <Text
         className="pointer-events-none absolute right-2 flex items-center justify-center"
         data-slot="dropdown-menu-radio-item-indicator"
       >
         <MenuPrimitive.RadioItemIndicator>
           <CheckIcon />
         </MenuPrimitive.RadioItemIndicator>
-      </span>
+      </Text>
       {children}
     </MenuPrimitive.RadioItem>
   );
@@ -221,13 +222,16 @@ function DropdownMenuSeparator({ className, ...props }: MenuPrimitive.Separator.
 
 function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<'span'>) {
   return (
-    <span
+    <Text
       data-slot="dropdown-menu-shortcut"
       className={cn(
         'ml-auto text-xs tracking-widest text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground',
         className,
       )}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as TextStyle}
+      aria-label={props['aria-label']}
     />
   );
 }

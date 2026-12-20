@@ -26,7 +26,7 @@ final class SwiftUIContextMenuTests: XCTestCase {
     XCTAssertTrue(slots.hasTrigger)
     XCTAssertTrue(slots.hasItems)
     XCTAssertEqual(slots.items.map(\.id), [5, 6, 7])
-    XCTAssertTrue(slots.hasPreview)
+    XCTAssertNotNil(slots.preview)
     XCTAssertEqual(slots.preview, preview)
   }
 
@@ -42,7 +42,7 @@ final class SwiftUIContextMenuTests: XCTestCase {
     XCTAssertEqual(slots.fallbackTriggers, [card])
     XCTAssertTrue(slots.hasTrigger)
     XCTAssertTrue(slots.hasItems)
-    XCTAssertFalse(slots.hasPreview)
+    XCTAssertNil(slots.preview)
   }
 
   func testIgnoresEmptyPreviewAndHandlesMissingOrEmptyItems() {
@@ -56,7 +56,7 @@ final class SwiftUIContextMenuTests: XCTestCase {
     let slots = SUIContextMenuSlots.extract(from: root)
     XCTAssertTrue(slots.hasTrigger)
     XCTAssertFalse(slots.hasItems)
-    XCTAssertFalse(slots.hasPreview)
+    XCTAssertNil(slots.preview)
     XCTAssertNil(slots.preview)
   }
 
@@ -109,7 +109,7 @@ final class SwiftUIContextMenuTests: XCTestCase {
     XCTAssertEqual(slots.trigger, textTrigger)
     XCTAssertTrue(slots.hasTrigger)
     XCTAssertEqual(slots.preview, textPreview)
-    XCTAssertTrue(slots.hasPreview)
+    XCTAssertNotNil(slots.preview)
 
     let directTextRoot = SUINode(id: 10, kind: "contextmenu", text: "Direct label", children: [items])
     let directSlots = SUIContextMenuSlots.extract(from: directTextRoot)

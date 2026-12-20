@@ -1,5 +1,6 @@
 .lp-live-counter {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
   min-width: 160px;
   padding: 24px;
@@ -12,25 +13,24 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Pressable sets its unstyled host defaults inline. Match the HTML button here. */
-.lp-live-counter button {
-  display: grid !important;
-  place-items: center;
-  min-height: 44px !important;
-  padding: 8px 16px !important;
+.lp-live-counter .increment {
+  display: flex;
+  align-items: center; justify-content: center;
+  min-height: 44px;
+  padding: 8px 16px;
   border: 0;
-  border-radius: var(--lp-r-ctl, 999px) !important;
-  background: var(--lp-accent, light-dark(#b4421c, #ff8956)) !important;
+  border-radius: var(--lp-r-ctl, 999px);
+  background: var(--lp-accent, light-dark(#b4421c, #ff8956));
   color: var(--lp-accent-contrast, light-dark(#fff, #1c1715));
   font: inherit;
-  cursor: pointer;
+
 }
 
-.lp-live-counter button:hover {
-  background: var(--lp-accent-hover, light-dark(#953514, #ffa67d)) !important;
+.lp-live-counter .increment:hover {
+  background: var(--lp-accent-hover, light-dark(#953514, #ffa67d));
 }
 
-.lp-live-counter button:focus-visible {
+.lp-live-counter .increment:focus {
   outline: 2px solid var(--lp-accent, light-dark(#b4421c, #ff8956));
   outline-offset: 3px;
 }

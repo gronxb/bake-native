@@ -1,3 +1,4 @@
+import { Pressable } from '@bake-native/octane';
 import { useState, useEffect } from 'octane';
 
 export function Counter(props) @{
@@ -11,5 +12,5 @@ export function Counter(props) @{
 		}); // the compiler infers [count]
 	}
 
-	<button onClick={() => setCount(count + 1)}>{'Count: ' + count}</button>
+	<Pressable onPress={() => setCount(count + 1)}>{'Count: ' + count}</Pressable>
 }

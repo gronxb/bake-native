@@ -1,287 +1,305 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { place } from '../../src/floating.js';
+import { Modal, Pressable, Text, View } from '@bake-native/react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { LayoutRectangle, LayoutChangeEvent } from '@bake-native/react';
 import '../../src/styles.css';
-
-// The React version of examples/element-api (src/App.tsrx), on the same stylesheet and the same
-// @floating-ui/core platform (src/floating.js). Element APIs on the JS thread (refs are element
-// handles on native, DOM elements on the web):
-// - Dialog, as Radix's Dialog / FocusScope / Presence do it: opening moves focus to its first
-//   button; the page behind is `inert` and Tab loops inside; closing returns focus to the trigger;
-//   the content stays mounted with its exit animation (getComputedStyle(...).animationName) and
-//   unmounts on `animationend` (addEventListener on the ref).
-// - Popovers placed by @floating-ui/core (offset, flip, shift) from getBoundingClientRect and
-//   offsetWidth / offsetHeight, read in a layout effect: positioned before the first frame.
+import { place, focusDialog, readOffsets } from '../../src/floating.js';
 
 const DIALOG = { open: 'dialog animate-in fade-in-0 zoom-in-95', closing: 'dialog animate-out fade-out-0 zoom-out-95' };
 const OVERLAY = { open: 'overlay animate-in fade-in-0', closing: 'overlay animate-out fade-out-0' };
 
-type Corner = 'tl' | 'tr' | 'bl' | 'br';
-
 export default function App() {
-  const app = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const first = useRef<HTMLButtonElement>(null);
-  const last = useRef<HTMLButtonElement>(null);
-  const popover = useRef<HTMLDivElement>(null);
-  const tl = useRef<HTMLButtonElement>(null);
-  const tr = useRef<HTMLButtonElement>(null);
-  const bl = useRef<HTMLButtonElement>(null);
-  const br = useRef<HTMLButtonElement>(null);
-  const offsetStage = useRef<HTMLDivElement>(null);
-  const offsetBox = useRef<HTMLDivElement>(null);
-  const offsetFixed = useRef<HTMLDivElement>(null);
-  // What document.activeElement is, by ref (the same names on the web and native).
-  const describe = (el: Element | null) => {
-    const named = (
-      [
-        [trigger, 'open-dialog'],
-        [first, 'dialog-first'],
-        [last, 'dialog-last'],
-      ] as [RefObject<Element | null>, string][]
-    ).find(([r]) => r.current === el);
-    return named ? named[1] : el == null ? 'body' : 'another element';
-  };
   const [dialog, setDialog] = useState<'closed' | 'open' | 'closing'>('closed');
-  const [menu, setMenu] = useState<Corner | null>(null);
+  const [menu, setMenu] = useState<string | null>(null);
   const [showOffset, setShowOffset] = useState(false);
-  const [pos, setPos] = useState({ x: 0, y: 0, placement: '', placed: false });
   const [log, setLog] = useState('Open the dialog or a popover');
-  const [showHeightDemo, setShowHeightDemo] = useState(false);
-  const [heightExpanded, setHeightExpanded] = useState(false);
-  const [heightToggleCount, setHeightToggleCount] = useState(0);
-  const [heightStatus, setHeightStatus] = useState('idle');
-  const heightPanel = useRef<HTMLDivElement>(null);
-  const heightMidFrames = useRef(0);
-  const heightRaf = useRef(0);
-
-  useEffect(() => {
-    if (!showHeightDemo || heightToggleCount === 0) return undefined;
-    heightMidFrames.current = 0;
-    let active = true;
-    const deadline = Date.now() + 2000;
-    const sample = () => {
-      if (!active) return;
-      const rect = heightPanel.current?.getBoundingClientRect();
-      if (rect && rect.height > 44 && rect.height < 156) {
-        heightMidFrames.current += 1;
-      }
-      if (Date.now() < deadline) {
-        heightRaf.current = requestAnimationFrame(sample);
-      }
+  const [pos, setPos] = useState({ x: 0, y: 0, placement: '', placed: false });
+  const probe = useRef<HTMLElement>(null);
+  const [boxes, setBoxes] = useState<Record<string, LayoutRectangle>>({});
+  const measure =
+    (id: string) =>
+    ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+      setBoxes((old) => {
+        const last = old[id];
+        if (
+          last &&
+          last.x === layout.x &&
+          last.y === layout.y &&
+          last.width === layout.width &&
+          last.height === layout.height
+        )
+          return old;
+        return { ...old, [id]: layout };
+      });
     };
-    heightRaf.current = requestAnimationFrame(sample);
-    return () => {
-      active = false;
-      if (heightRaf.current) {
-        cancelAnimationFrame(heightRaf.current);
-        heightRaf.current = 0;
-      }
-    };
-  }, [showHeightDemo, heightToggleCount]);
-
-  // Dialog open: focus moves in. Closing: focus returns to the trigger, and the content waits for
-  // its exit animation (none: unmounts now), as Presence does.
-  useLayoutEffect(() => {
-    if (dialog === 'open') {
-      first.current!.focus();
-      setLog('dialog open, focus: ' + describe(document.activeElement));
-      return undefined;
-    }
-    if (dialog !== 'closing') return undefined;
-    trigger.current!.focus();
-    const node = content.current!;
-    const name = getComputedStyle(node).animationName;
-    if (name === 'none') {
-      setDialog('closed');
-      return undefined;
-    }
-    const done = (e: AnimationEvent) => {
-      if (e.animationName !== name) return;
-      setLog('dialog unmounted after ' + e.animationName + ', focus: ' + describe(document.activeElement));
-      setDialog('closed');
-    };
-    node.addEventListener('animationend', done);
-    return () => node.removeEventListener('animationend', done);
-  }, [dialog]);
-
-  // Tab stays inside (the page behind is inert; this loops at the ends, as FocusScope's `loop`).
-  const trap = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Tab') return;
-    const active = document.activeElement;
-    if (!e.shiftKey && active === last.current) {
-      e.preventDefault();
-      first.current!.focus();
-    } else if (e.shiftKey && active === first.current) {
-      e.preventDefault();
-      last.current!.focus();
-    }
+  const toggle = (id: string) => {
+    setPos({ x: 0, y: 0, placement: '', placed: false });
+    setMenu(menu === id ? null : id);
   };
-
-  // A popover is measured and placed in the commit that mounts it.
   useLayoutEffect(() => {
-    if (menu == null) return;
+    if (!menu || !boxes[menu] || !boxes.popover || !boxes.app) return;
     let live = true;
-    const anchor = { tl, tr, bl, br }[menu].current;
-    place(anchor, popover.current, app.current).then(
+    place(boxes[menu], boxes.popover, boxes.app).then(
       (p) => {
-        if (live) {
-          setPos({ x: p.x, y: p.y, placement: p.placement, placed: true });
-          setLog(
-            menu +
-              ': ' +
-              p.placement +
-              ' at ' +
-              Math.round(p.x) +
-              ',' +
-              Math.round(p.y) +
-              ' in ' +
-              Math.round(app.current!.clientWidth),
-          );
-        }
+        if (!live) return;
+        setPos({ x: p.x, y: p.y, placement: p.placement, placed: true });
+        setLog(
+          menu +
+            ': ' +
+            p.placement +
+            ' at ' +
+            Math.round(p.x) +
+            ',' +
+            Math.round(p.y) +
+            ' in ' +
+            Math.round(boxes.app.width),
+        );
       },
-      (e) => {
-        if (live) setLog(menu + ' failed: ' + (e && e.code ? e.code + ' ' : '') + String(e && e.message));
+      (err) => {
+        if (live) setLog(menu + ' failed: ' + String(err));
       },
     );
     return () => {
       live = false;
     };
-  }, [menu]);
+  }, [menu, boxes]);
 
   useLayoutEffect(() => {
     if (!showOffset) return;
-    const stage = offsetStage.current;
-    const box = offsetBox.current;
-    const fixed = offsetFixed.current;
-    if (!stage || !box || !fixed) return;
-    const rect = box.getBoundingClientRect();
-    setLog(
-      `offset: ${box.offsetLeft},${box.offsetTop} ${box.offsetWidth}x${box.offsetHeight} parent=${box.offsetParent === stage ? 'stage' : 'other'} rect=${Math.round(rect.width)}x${Math.round(rect.height)} fixed=${fixed.offsetLeft},${fixed.offsetTop},${fixed.offsetParent === null ? 'null' : 'el'}`,
-    );
-  }, [showOffset]);
+    const message = readOffsets(boxes, probe.current);
+    if (message) setLog(message);
+  }, [showOffset, boxes.wrap, boxes.box, boxes.fixed]);
 
-  const toggle = (id: Corner) => {
-    setPos({ x: 0, y: 0, placement: '', placed: false });
-    setMenu(menu === id ? null : id);
+  const returning = useRef(false);
+  const mounted = dialog !== 'closed';
+  useEffect(() => {
+    if (!mounted) return;
+    returning.current = true;
+    if (import.meta.env.BAKE_TARGET === 'web') {
+      const restore = focusDialog();
+      setLog('dialog open, focus: ' + document.activeElement?.id);
+      return restore;
+    }
+  }, [mounted]);
+  useEffect(() => {
+    if (dialog !== 'closing') return;
+    // A host may suppress motion. Bound the exit wait in that case.
+    const finish = () => setDialog('closed');
+    const timer = setTimeout(finish, 350);
+    return () => clearTimeout(timer);
+  }, [dialog]);
+  const restored = () => {
+    if (!returning.current) return;
+    returning.current = false;
+    setLog('dialog unmounted after exit, focus: open-dialog');
+  };
+  const [showHeightDemo, setShowHeightDemo] = useState(false);
+  const [heightExpanded, setHeightExpanded] = useState(false);
+  const [heightStatus, setHeightStatus] = useState('idle');
+  const sawIntermediate = useRef(false);
+  const heightProbe = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!showHeightDemo || heightStatus !== 'animating') return;
+    // Native motion ticks can paint between layout notifications.
+    const sample = () => {
+      const height = heightProbe.current?.getBoundingClientRect().height;
+      if (height != null && height > 44 && height < 156) sawIntermediate.current = true;
+      else frame = requestAnimationFrame(sample);
+    };
+    let frame = requestAnimationFrame(sample);
+    return () => cancelAnimationFrame(frame);
+  }, [showHeightDemo, heightStatus, heightExpanded]);
+  const transitionEnded = (property: string) => {
+    if (property === 'height') {
+      setHeightStatus(
+        'ended:height:' +
+          (heightExpanded ? 'expanded' : 'collapsed') +
+          ':mid=' +
+          (sawIntermediate.current ? 'yes' : 'no'),
+      );
+    }
   };
 
   return (
-    <div className="app" ref={app}>
-      <div className="head">
-        <h1>Element APIs</h1>
-        <p className="log" data-testid="log">
+    <View className="app" onLayout={measure('app')}>
+      <View className="head">
+        <Text accessibilityRole="heading" aria-level={1} className="heading">
+          Element APIs
+        </Text>
+        <Text className="log" testID="log">
           {log}
-        </p>
-      </div>
-      <div className="page" inert={dialog === 'open'}>
-        <div className="row">
-          <button className="btn primary" data-testid="open-dialog" ref={trigger} onClick={() => setDialog('open')}>
-            Open dialog
-          </button>
-          <button className="btn" onClick={() => setShowHeightDemo(true)}>
-            Height transition
-          </button>
-        </div>
-        <div className="offset-controls">
-          <button className="btn" data-testid="measure-offset" onClick={() => setShowOffset((v) => !v)}>
-            Measure offset
-          </button>
+        </Text>
+      </View>
+      <Pressable
+        className="btn corner tl"
+        testID="anchor-tl"
+        onLayout={measure('tl')}
+        onPress={() => toggle('tl')}
+        accessibilityLabel="Top left"
+      >
+        <Text>Top left</Text>
+      </Pressable>
+      <Pressable
+        className="btn corner tr"
+        testID="anchor-tr"
+        onLayout={measure('tr')}
+        onPress={() => toggle('tr')}
+        accessibilityLabel="Top right"
+      >
+        <Text>Top right</Text>
+      </Pressable>
+      <Pressable
+        className="btn corner bl"
+        testID="anchor-bl"
+        onLayout={measure('bl')}
+        onPress={() => toggle('bl')}
+        accessibilityLabel="Bottom left"
+      >
+        <Text>Bottom left</Text>
+      </Pressable>
+      <Pressable
+        className="btn corner br"
+        testID="anchor-br"
+        onLayout={measure('br')}
+        onPress={() => toggle('br')}
+        accessibilityLabel="Bottom right"
+      >
+        <Text>Bottom right</Text>
+      </Pressable>
+      <View className="page" aria-hidden={mounted}>
+        <View className="row">
+          <Pressable
+            className="btn primary"
+            testID="open-dialog"
+            nativeID="open-dialog"
+            onFocus={restored}
+            onPress={() => setDialog('open')}
+            accessibilityLabel="Open dialog"
+          >
+            <Text>Open dialog</Text>
+          </Pressable>
+          <Pressable className="btn" onPress={() => setShowHeightDemo(true)} accessibilityLabel="Height transition">
+            <Text>Height transition</Text>
+          </Pressable>
+        </View>
+        <View className="offset-controls">
+          <Pressable
+            className="btn"
+            testID="measure-offset"
+            onPress={() => setShowOffset((v) => !v)}
+            accessibilityLabel="Measure offset"
+          >
+            <Text>Measure offset</Text>
+          </Pressable>
           {showOffset && (
-            <div className="offset-stage" data-testid="offset-stage" ref={offsetStage}>
-              <div className="offset-wrap">
-                <div className="offset-box" data-testid="offset-box" ref={offsetBox} />
-              </div>
-            </div>
+            <View className="offset-stage" testID="offset-stage">
+              <View className="offset-wrap" onLayout={measure('wrap')}>
+                <View className="offset-box" testID="offset-box" onLayout={measure('box')} nativeID="offset-box">
+                  <bake-container className="bounds" ref={probe} />
+                </View>
+              </View>
+            </View>
           )}
-        </div>
-        <button className="btn corner tl" data-testid="anchor-tl" ref={tl} onClick={() => toggle('tl')}>
-          Top left
-        </button>
-        <button className="btn corner tr" data-testid="anchor-tr" ref={tr} onClick={() => toggle('tr')}>
-          Top right
-        </button>
-        <button className="btn corner bl" data-testid="anchor-bl" ref={bl} onClick={() => toggle('bl')}>
-          Bottom left
-        </button>
-        <button className="btn corner br" data-testid="anchor-br" ref={br} onClick={() => toggle('br')}>
-          Bottom right
-        </button>
+        </View>
         {showHeightDemo && (
-          <div className="height-demo">
-            <button
+          <View className="height-demo">
+            <Pressable
               className="btn"
-              onClick={() => {
+              onPress={() => {
                 setHeightStatus('animating');
                 setHeightExpanded((v) => !v);
-                setHeightToggleCount((c) => c + 1);
+                sawIntermediate.current = false;
               }}
+              accessibilityLabel="Toggle height"
             >
-              Toggle height
-            </button>
-            <div
+              <Text>Toggle height</Text>
+            </Pressable>
+            <View
               className={`height-panel${heightExpanded ? ' expanded' : ''}`}
-              data-testid="height-panel"
-              ref={heightPanel}
-              onTransitionEnd={(e) => {
-                if (heightRaf.current) {
-                  cancelAnimationFrame(heightRaf.current);
-                  heightRaf.current = 0;
-                }
-                const mid = heightMidFrames.current > 0 ? 'yes' : 'no';
-                setHeightStatus(`ended:${e.propertyName}:${heightExpanded ? 'expanded' : 'collapsed'}:mid=${mid}`);
-              }}
-            />
-            <span data-testid="height-sibling">{heightStatus}</span>
-          </div>
+              testID="height-panel"
+              onTransitionEnd={(event) => transitionEnded(event.propertyName)}
+            >
+              <bake-container className="bounds" ref={heightProbe} />
+            </View>
+            <Text testID="height-sibling">{heightStatus}</Text>
+          </View>
         )}
-      </div>
-      {showOffset && <div className="offset-fixed" data-testid="offset-fixed" ref={offsetFixed} />}
+      </View>
+      {showOffset && <View className="offset-fixed" testID="offset-fixed" onLayout={measure('fixed')} />}
       {menu != null && (
-        <div
+        <View
           className={pos.placed ? 'popover placed' : 'popover'}
-          data-testid="popover"
-          ref={popover}
+          testID="popover"
+          onLayout={measure('popover')}
           style={{ left: pos.x + 'px', top: pos.y + 'px' }}
         >
-          <p className="title">{'Placement: ' + (pos.placement || '…')}</p>
-          <button className="item" data-testid="popover-close" onClick={() => setMenu(null)}>
-            Close
-          </button>
-          <button className="item">Duplicate</button>
-          <button className="item">Archive</button>
-        </div>
+          <Text className="title">{'Placement: ' + (pos.placement || '…')}</Text>
+          <Pressable className="item" testID="popover-close" onPress={() => setMenu(null)} accessibilityLabel="Close">
+            <Text>Close</Text>
+          </Pressable>
+          <Pressable className="item" accessibilityLabel="Duplicate">
+            <Text>Duplicate</Text>
+          </Pressable>
+          <Pressable className="item" accessibilityLabel="Archive">
+            <Text>Archive</Text>
+          </Pressable>
+        </View>
       )}
-      {dialog !== 'closed' && (
-        <>
-          <div className={OVERLAY[dialog]} onClick={() => setDialog('closing')}></div>
-          <div
-            className={DIALOG[dialog]}
-            data-testid="dialog"
-            role="dialog"
-            aria-modal="true"
-            ref={content}
-            onKeyDown={trap}
-          >
-            <h2>Edit profile</h2>
-            <p>Focus moved here. Tab stays inside; closing returns it to the trigger.</p>
-            <p className="status" data-testid="dialog-status">
-              {log}
-            </p>
-            <div className="row">
-              <button className="btn" data-testid="dialog-first" ref={first} onClick={() => setDialog('closing')}>
-                Cancel
-              </button>
-              <button className="btn" data-testid="dialog-middle">
-                Preview
-              </button>
-              <button className="btn primary" data-testid="dialog-last" ref={last} onClick={() => setDialog('closing')}>
-                Save
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
+      <Modal
+        visible={mounted}
+        transparent={true}
+        onRequestClose={() => setDialog('closing')}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setDialog('closing');
+        }}
+      >
+        <Pressable
+          className={dialog === 'closing' ? OVERLAY.closing : OVERLAY.open}
+          onPress={() => setDialog('closing')}
+          accessibilityLabel="Dismiss dialog"
+          tabIndex={-1}
+          onAnimationEnd={() => {
+            if (dialog === 'closing') setDialog('closed');
+          }}
+        />
+        <View
+          className={dialog === 'closing' ? DIALOG.closing : DIALOG.open}
+          testID="dialog"
+          role="dialog"
+          aria-modal="true"
+          accessibilityLabel="Edit profile"
+        >
+          <Text accessibilityRole="heading" aria-level={2} className="dialog-title">
+            Edit profile
+          </Text>
+          <Text>Focus moved here. Tab stays inside; closing returns it to the trigger.</Text>
+          <Text className="status" testID="dialog-status">
+            {log}
+          </Text>
+          <View className="row">
+            <Pressable
+              className="btn"
+              testID="dialog-first"
+              nativeID="dialog-first"
+              onFocus={() => setLog('dialog open, focus: dialog-first')}
+              onPress={() => setDialog('closing')}
+            >
+              <Text>Cancel</Text>
+            </Pressable>
+            <Pressable className="btn" testID="dialog-middle" accessibilityLabel="Preview">
+              <Text>Preview</Text>
+            </Pressable>
+            <Pressable
+              className="btn primary"
+              testID="dialog-last"
+              nativeID="dialog-last"
+              onPress={() => setDialog('closing')}
+              accessibilityLabel="Save"
+            >
+              <Text>Save</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }

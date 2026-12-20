@@ -56,7 +56,7 @@ test(
     await expect
       .poll(async () => {
         const rows = screen.getByText('Row A1');
-        return (await rows.count()) === 0 || (await rows.boundingBox()).y < rowBefore.y - 100;
+        return (await rows.count()) === 0 || (await rows.boundingBox()).y < rowBefore.y - 100 * unit;
       })
       .toBe(true);
     // The fixed footer stays pinned to the bottom of the viewport after scrolling.

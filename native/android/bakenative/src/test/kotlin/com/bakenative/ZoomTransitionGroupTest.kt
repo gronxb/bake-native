@@ -37,7 +37,7 @@ class ZoomTransitionGroupTest {
         view.applyVisual(Color.TRANSPARENT, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f, 0, 0)
         assertFalse(view.isTransitionGroup)
 
-        // Gradients and backdrop blurs also paint visual surfaces.
+        // Gradients also paint visual surfaces.
         view.applyGradient(180f, 2, Color.TRANSPARENT, Color.BLACK, 0, 0, 0f, 1f, 0f, 0f)
         assertTrue("BakeView with gradient must be a transition group", view.isTransitionGroup)
     }

@@ -49,7 +49,7 @@ const app = (label, extra = '') => `${extra}
 console.log('bake-dev-marker ${label}');
 
 export function App() @{
-  <div>{'Hello ${label}'}</div>
+  <bake-text>{'Hello ${label}'}</bake-text>
 }
 `;
 
@@ -430,7 +430,7 @@ test(
 
     // A syntax error: the build fails and the page keeps build 2.
     const failed = dev.next((e) => e.event === 'build' && !e.ok, 'the failed build');
-    save(root, app('v3').replace('</div>', '</span>'));
+    save(root, app('v3').replace('</bake-text>', '</span>'));
     const f = await failed;
     assert.equal(f.build, 3);
     assert.ok(f.targets.web.diagnostics.length > 0, JSON.stringify(f));
@@ -440,7 +440,18 @@ test(
     const replacement = join(root, 'src/App.tsrx.tmp');
     writeFileSync(replacement, app('v4'));
     utimesSync(replacement, 1, 1);
-    renameSync(replacement, join(root, 'src/App.tsrx'));
+    // The Windows file watcher can briefly hold the source open after the failed build.
+    // Keep the save atomic and wait only for a sharing violation to clear.
+    const deadline = Date.now() + 1000;
+    for (;;) {
+      try {
+        renameSync(replacement, join(root, 'src/App.tsrx'));
+        break;
+      } catch (error: any) {
+        if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code) || Date.now() >= deadline) throw error;
+        await sleep(25);
+      }
+    }
     const r4 = await fixed;
     console.info(`web save → screen after a fix ${Math.round(r4.ms)} ms`);
     assert.equal(dev.events.filter((e) => e.event === 'build').length, 4, 'one build per burst of saves');

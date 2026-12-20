@@ -4,16 +4,13 @@ body {
   color: #133638;
   font-family: system-ui, -apple-system, sans-serif;
 }
-main {
+.screen {
   display: flex;
   flex-direction: column;
   padding: 24px;
   gap: 12px;
 }
-h1, p {
-  margin: 0;
-}
-button {
+.action {
   background: #0c6662;
   color: white;
   padding: 12px;
@@ -32,7 +29,7 @@ button {
   flex-direction: column;
   gap: 4px;
 }
-.lab-header h1 {
+.lab-header .heading {
   font-size: 24px;
   font-weight: 700;
 }
@@ -41,11 +38,11 @@ button {
   font-size: 14px;
 }
 .lab-grid {
-  display: flex;
+  display: flex; flex-direction: row;
   flex-wrap: wrap;
   gap: 10px;
 }
-.lab-grid button {
+.lab-grid .action {
   flex: 1 1 45%;
   background: #ffffff;
   color: #0f172a;
@@ -81,7 +78,7 @@ button {
   letter-spacing: 0.06em;
   color: rgba(255, 255, 255, 0.8);
 }
-.stage-card h1 {
+.stage-card .heading {
   font-size: 26px;
   font-weight: 700;
 }
@@ -89,10 +86,12 @@ button {
   font-size: 15px;
   color: rgba(255, 255, 255, 0.92);
 }
-.stage button {
+.stage .action {
   background: rgba(15, 23, 42, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 12px;
   padding: 13px 14px;
   font-size: 15px;
 }
+
+.heading { font-size: 28px; font-weight: 700; }

@@ -1,5 +1,5 @@
 import { useState } from 'octane';
-import { List } from '@bake-native/octane';
+import { Pressable, Text, TextInput, View, List } from '@bake-native/octane';
 import { CATEGORIES, PRODUCTS, groupN, money } from './data.js';
 import { refresh$, refreshNow } from './store.tsrx';
 import { Photo } from './Photo.tsrx';
@@ -13,19 +13,19 @@ const FILTERS = [{ id: 'all', label: 'All' }, ...CATEGORIES.map((c) => ({ id: c.
 
 function Row(props) @{
   const p = props.product;
-  <div class="row" role="button" aria-label={p.name + ', ' + money(p.price)} onClick={() => props.onOpen(p)}>
-    <div class="tile" style={{ width: '64px', height: '64px' }}><Photo art={p.art} /></div>
-    <div class="row-body">
-      <p class="row-name">{p.name}</p>
-      <p class="row-meta">{p.maker + ' · ' + p.rating + ' rating'}</p>
-    </div>
-    <div class="row-side">
-      <p class="price">{money(p.price)}</p>
+  <Pressable class="row" accessibilityRole="button" accessibilityLabel={p.name + ', ' + money(p.price)} onPress={() => props.onOpen(p)}>
+    <View class="tile" style={{ width: '64px', height: '64px' }}><Photo art={p.art} /></View>
+    <View class="row-body">
+      <Text class="row-name">{p.name}</Text>
+      <Text class="row-meta">{p.maker + ' · ' + p.rating + ' rating'}</Text>
+    </View>
+    <View class="row-side">
+      <Text class="price">{money(p.price)}</Text>
       @if (p.was) {
-        <span class="was">{'was ' + money(p.was)}</span>
+        <Text class="was">{'was ' + money(p.was)}</Text>
       }
-    </div>
-  </div>
+    </View>
+  </Pressable>
 }
 
 export function Browse(props) @{
@@ -37,67 +37,59 @@ export function Browse(props) @{
   const loading = props.loading;
 
   <>
-    <style>
-      .find { display: flex; flex-direction: column; gap: var(--s-1); }
-      .field { flex: 1; height: 40px; padding: 0; border: 0; background: transparent; color: var(--text);
-        font-size: var(--t-body); font-family: inherit; appearance: none; }
-      .count { display: flex; align-items: baseline; justify-content: space-between; }
-    </style>
 
-    <div class="find">
-      <label class="search">
+    <View class="find">
+      <View class="search">
         <IconSearch size={18} />
-        <input
+        <TextInput
           class="field"
-          type="search"
           placeholder="Search products or makers"
-          aria-label="Search products"
-          enterkeyhint="search"
-          autocorrect="off"
+          accessibilityLabel="Search products"
+          autoCorrect={false}
           value={query}
-          onInput={(e) => setQuery(e.target.value)}
+          onChangeText={setQuery}
         />
-      </label>
-      <div class="chips" role="tablist" aria-label="Category">
+      </View>
+      <View class="chips" accessibilityRole="tablist" accessibilityLabel="Category">
         @for (const f of FILTERS; key f.id) {
-          <div class={f.id === filter ? 'chip on' : 'chip'} role="tab" aria-selected={f.id === filter ? 'true' : 'false'} onClick={() => setFilter(f.id)}>
-            <span>{f.label as string}</span>
-          </div>
+          <Pressable class={f.id === filter ? 'chip on' : 'chip'} accessibilityRole="tab" accessibilityState={{ selected: f.id === filter }} onPress={() => setFilter(f.id)}>
+            <Text>{f.label as string}</Text>
+          </Pressable>
         }
-      </div>
-    </div>
+      </View>
+    </View>
 
     @if (refresh === 'error') {
-      <div class="notice" role="alert">
+      <View class="notice" accessibilityRole="alert">
         <IconAlert class="icon notice-icon" />
-        <p class="notice-text">Couldn't refresh the catalog. Prices may be a few minutes old.</p>
-        <div role="button" class="btn btn-sm" onClick={refreshNow}><span>Try again</span></div>
-      </div>
+        <Text class="notice-text">Couldn't refresh the catalog. Prices may be a few minutes old.</Text>
+        <Pressable accessibilityRole="button" class="btn btn-sm" onPress={refreshNow}><Text>Try again</Text></Pressable>
+      </View>
     }
 
     @if (loading) {
-      <section class="section" aria-label="Loading products">
-        <div class="count">
+      <View class="section" accessibilityLabel="Loading products">
+        <View class="count">
           <Sk w="128px" h={18} />
           <Sk w="120px" h={13} />
-        </div>
+        </View>
         <RowSkeletons count={7} />
-      </section>
+      </View>
     } @else if (items.length === 0) {
-      <div class="empty">
-        <div class="empty-icon"><IconSearch /></div>
-        <p class="empty-title">No products match</p>
-        <p class="empty-body">{q !== '' ? 'Nothing found for "' + query.trim() + '". Try a maker like "Halden" or a word like "lamp".' : 'Nothing in this category yet.'}</p>
-        <div role="button" class="btn btn-sm" onClick={() => { setQuery(''); setFilter('all'); }}><span>{q !== '' ? 'Clear search' : 'Show all products'}</span></div>
-      </div>
+      <View class="empty">
+        <View class="empty-icon"><IconSearch /></View>
+        <Text class="empty-title">No products match</Text>
+        <Text class="empty-body">{q !== '' ? 'Nothing found for "' + query.trim() + '". Try a maker like "Halden" or a word like "lamp".' : 'Nothing in this category yet.'}</Text>
+        <Pressable accessibilityRole="button" class="btn btn-sm" onPress={() => { setQuery(''); setFilter('all'); }}><Text>{q !== '' ? 'Clear search' : 'Show all products'}</Text></Pressable>
+      </View>
     } @else {
-      <section class="section" aria-label="Products">
-        <div class="count">
-          <p class="section-title">{groupN(items.length) + ' products'}</p>
-          <p class="muted">Sorted by popularity</p>
-        </div>
+      <View class="section" accessibilityLabel="Products">
+        <View class="count">
+          <Text class="section-title">{groupN(items.length) + ' products'}</Text>
+          <Text class="muted">Sorted by popularity</Text>
+        </View>
         <List data={items} itemHeight={ROW_H} renderItem={({ item: p }) => <Row product={p} onOpen={props.onOpen} />} />
-      </section>
+      </View>
     }
   </>
 }

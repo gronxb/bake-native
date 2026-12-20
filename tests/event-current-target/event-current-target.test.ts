@@ -11,7 +11,7 @@
 // tests/e2e/scenarios/event-targets drives the same app on each host.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'vitest';
@@ -70,6 +70,21 @@ function mountApp(app) {
       performance: { now: () => 0 },
     });
     context.globalThis = context;
+    // Register the emitted JS factories before the entry runs. This host exercises
+    // post(), so installing a fake JSI bridge for evalChunk would change the driver.
+    const chunks = join(dir, 'dist/windows/chunks');
+    if (existsSync(chunks)) {
+      Object.defineProperty(context, '__bnChunk', {
+        configurable: true,
+        set(registry) {
+          Object.defineProperty(context, '__bnChunk', { value: registry, writable: true });
+          for (const filename of readdirSync(chunks)) {
+            if (filename.endsWith('.js'))
+              runInContext(readFileSync(join(chunks, filename), 'utf8'), context, { filename });
+          }
+        },
+      });
+    }
     runInContext(readFileSync(join(dir, 'dist/windows/app.js'), 'utf8'), context, { filename: 'app.js' });
     return { context, commands, done };
   } finally {

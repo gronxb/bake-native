@@ -8,19 +8,13 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use std::path::PathBuf;
 use std::process::Command;
 
-use bake_core::doc::{Doc, HostCallbacks};
+use bake_core::doc::Doc;
+use bake_host::MockHostConfig;
 use bake_jsi::{BakeRuntime, JsiEnvC};
 
 #[derive(Default)]
 struct Env {
     logs: Vec<String>,
-    views: usize,
-}
-
-unsafe extern "C" fn create_view(ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    let e = &mut *(ctx as *mut Env);
-    e.views += 1;
-    e.views as *mut c_void
 }
 
 unsafe extern "C" fn console_log(ctx: *mut c_void, _lvl: c_int, msg: *const c_char) {
@@ -64,7 +58,7 @@ const APP: &str = r#"
   __bn.stylesheet('.late { height: 7px; }');
   __bn.stylesheet('.box { width: 10px; height: 10px; }', 'app.css');
   __bn.stylesheet('.box { height: 20px; }', 'theme.css');
-  var box = __bn.create(11); // div
+  var box = __bn.create(0); // View
   __bn.className(box, 'box');
   __bn.insert(__bn.root(), box, null);
   globalThis.__box = box;
@@ -99,22 +93,21 @@ const REMOVE_THEME: &str = r#"
 fn run(bundle: impl Fn(&str, &str) -> Vec<u8>) {
     let mut env = Env::default();
     let ctx = &mut env as *mut Env as *mut c_void;
-    let host = HostCallbacks { ctx, create_view: Some(create_view), ..Default::default() };
     let jsi_env =
         JsiEnvC { ctx, console_log: Some(console_log), platform_os: c"windows".as_ptr(), ..Default::default() };
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
 
     rt.eval_bundle(&bundle("app", APP), "app.hbc").expect("the app runs");
     assert_eq!(env.logs.last().map(String::as_str), Some("app v1:2 10x20"));
     assert_eq!(rt.take_global_number("__bakeHmrLastLevel"), None, "the app set no level");
-    let (nodes, views) = (doc.live_nodes, env.views);
+    let (nodes, views) = (doc.live_nodes, doc.host.views_created);
 
     rt.eval_bundle(&bundle("patch", PATCH), "hmr-1.hbc").expect("the patch runs");
     // v2 took effect, on the count the app had reached (2, then 3); app.css changed in place.
     assert_eq!(env.logs.last().map(String::as_str), Some("patch v2:3 30x20"));
-    assert_eq!((doc.live_nodes, env.views), (nodes, views), "the patch kept the app's tree");
+    assert_eq!((doc.live_nodes, doc.host.views_created), (nodes, views), "the patch kept the app's tree");
     assert_eq!(rt.take_global_number("__bakeHmrLastLevel"), Some(1.0));
     assert_eq!(rt.take_global_number("__bakeHmrLastLevel"), None, "read once");
 

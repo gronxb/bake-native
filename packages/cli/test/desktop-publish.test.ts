@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { test } from 'vitest';
 import { commitDesktopPublish, planDesktopPublish, type PublishFs } from '../src/desktop-publish.ts';
 
-const work = '/out/standalone/.desktop-x';
-const dest = '/out/standalone';
+const work = join('/out', 'standalone', '.desktop-x');
+const dest = join('/out', 'standalone');
 
 /** In-memory tree: a path is a file (string) or a directory (`dir:` marker); renames never overwrite. */
 function memoryFs(entries: Record<string, string>, failAt = -1): PublishFs & { tree: Map<string, string>; renames: number } {
@@ -22,7 +22,7 @@ function memoryFs(entries: Record<string, string>, failAt = -1): PublishFs & { t
         throw Object.assign(new Error(`ENOTDIR/EEXIST rename ${from} -> ${to}`), { code: 'ENOTDIR' });
       }
       for (const [key, value] of [...tree]) {
-        if (key === from || key.startsWith(`${from}/`)) {
+        if (key === from || key.startsWith(`${from}${sep}`)) {
           tree.delete(key);
           tree.set(to + key.slice(from.length), value);
         }
@@ -47,7 +47,7 @@ const staged = {
   [join(work, 'latest-mac.json')]: 'new-feed',
 };
 const destView = (tree: Map<string, string>) =>
-  Object.fromEntries([...tree].filter(([key]) => key.startsWith(`${dest}/`) && !key.startsWith(`${work}`)).sort());
+  Object.fromEntries([...tree].filter(([key]) => key.startsWith(`${dest}${sep}`) && !key.startsWith(`${work}`)).sort());
 
 test('planDesktopPublish gives every artifact its own backup path, so a file and a directory never collide', () => {
   const moves = planDesktopPublish(work, dest, leaves);
@@ -56,7 +56,7 @@ test('planDesktopPublish gives every artifact its own backup path, so a file and
     leaves.map((leaf) => join(dest, leaf)),
   );
   assert.equal(new Set(moves.map((m) => m.backup)).size, leaves.length);
-  for (const m of moves) assert.ok(m.backup.startsWith(`${work}/`) && !leaves.includes(m.backup.slice(work.length + 1)));
+  for (const m of moves) assert.ok(m.backup.startsWith(`${work}${sep}`) && !leaves.includes(m.backup.slice(work.length + 1)));
 });
 
 test('planDesktopPublish rejects duplicate or nested leaves', () => {

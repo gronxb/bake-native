@@ -1,6 +1,6 @@
 use super::*;
 
-impl Doc {
+impl DocCore {
     unsafe fn sticky_scrollport(&self, mut parent: *mut Node) -> ((f32, f32), [f32; 4]) {
         while !parent.is_null() && !(*parent).is_root {
             let n = &*parent;
@@ -12,7 +12,9 @@ impl Doc {
         }
         ((self.viewport_w, self.viewport_h), [0.0; 4])
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn apply_tree(
         &mut self,
         node: *mut Node,
@@ -47,6 +49,7 @@ impl Doc {
         stats: &mut CommitStats,
     ) {
         let mut dirty = (*node).dirty;
+        let text_width = (*node).pending_text_width.take();
         let lift_recheck = recheck_lifts
             && ((*node).applied.has_lift_candidate || crate::paint_order::can_lift(&*node));
         if !layout_ran && dirty == 0 && !lift_recheck {
@@ -60,7 +63,7 @@ impl Doc {
         // navigation/tab chrome visibility on iOS/Android.
         if !(*node).is_root
             && (*node).computed.display == DISPLAY_NONE
-            && !matches!((*node).kind, Tag::NativeHeader | Tag::NativeTabBar)
+            && !(*node).is_chrome()
         {
             (*node).applied.frame = Some(Frame {
                 x: 0.0,
@@ -82,6 +85,10 @@ impl Doc {
         // edges in cumulative document space (matching Chromium's `ToPixelSnappedRect` at `self.dpr`).
         let is_list_slot = !(*node).parent.is_null()
             && (*(*node).parent).effective_view_kind() == VIEW_KIND_LIST;
+        // The host reparents a modal into its own window. Its CSSOM frame stays
+        // parent-relative, but the host frame and scroll origin start at the window.
+        let window_modal = self.overlays.modal_viewport().is_some() && self.overlays.is_modal(node);
+        let snapped_origin = if window_modal { (0., 0.) } else { snapped_origin };
         let (my_frame, my_doc_origin, my_snapped_origin, emit_frame) = if (*node).is_root {
             let rf = Frame {
                 x: 0.0,
@@ -89,19 +96,15 @@ impl Doc {
                 w: self.viewport_w,
                 h: self.viewport_h,
             };
+            (*node).applied.frame = Some(rf);
             (rf, (0.0, 0.0), (0.0, 0.0), rf)
-        } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 {
+        } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 || text_width.is_some() {
             let is_top_layer = self.overlays.is_open(node);
-            let mut rel = if let Some(ifc) = (*node).ifc_frame {
-                ifc
-            } else {
-                let raw = self.layout.frame((*node).layout_id);
-                let mut r = taffy_frame_relative_to_parent(node, raw, is_top_layer);
-                if (*node).line_box {
-                    r = self.line_box_frame(node, r);
-                }
-                r
-            };
+            let mut raw = self.layout.frame((*node).layout_id);
+            if !layout_ran && let Some(width) = text_width {
+                raw.w = width;
+            }
+            let mut rel = taffy_frame_relative_to_parent(node, raw, is_top_layer);
             if !(*node).parent.is_null()
                 && (*(*node).parent).is_root
                 && (*node).computed.position != POSITION_FIXED
@@ -147,10 +150,12 @@ impl Doc {
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
+        let args = host_values::view_args((*node).kind, vk, (*node).control.as_ref(), (*node).custom_type_id());
         let mut recreated_view = false;
         if !(*node).is_root
             && !(*node).view.is_null()
-            && (*node).applied.view_kind.is_some_and(|prev_vk| prev_vk != vk)
+            && ((*node).applied.view_kind.is_some_and(|prev_vk| prev_vk != vk)
+                || (self.host.legacy().is_none() && (*node).host_view_args != Some(args)))
         {
             let old_view = (*node).view;
             for &c in &(*node).children {
@@ -160,8 +165,8 @@ impl Doc {
             }
             self.detach_views_lifted_to(node, node, stats);
             stats.host_calls += self.detach_view(node);
-            if let Some(release_fn) = self.host.release_view {
-                release_fn(self.host.ctx, old_view);
+            if self.host.supports(|h| h.release_view.is_some()) {
+                self.host.release_view(H::view_from_raw(old_view));
                 stats.host_calls += 1;
             }
             (*node).view = std::ptr::null_mut();
@@ -176,18 +181,10 @@ impl Doc {
         // never for built-in Select / NativeHeader / NativeTabBar / Input / Textarea / Video / Svg
         // that merely attach a `custom_payload`.
         if !(*node).is_root && (*node).view.is_null() {
-            let custom_tid = (*node).custom_type_id();
-            let use_custom = custom_tid != 0 && vk == VIEW_KIND_CUSTOM;
-            if use_custom {
-                if let Some(create_custom) = self.host.create_custom_view {
-                    (*node).view = create_custom(self.host.ctx, vk, custom_tid);
-                    stats.host_calls += 1;
-                } else if let Some(create_fn) = self.host.create_view {
-                    (*node).view = create_fn(self.host.ctx, vk);
-                    stats.host_calls += 1;
-                }
-            } else if let Some(create_fn) = self.host.create_view {
-                (*node).view = create_fn(self.host.ctx, vk);
+            let use_custom = args.1 != 0 && vk == VIEW_KIND_CUSTOM;
+            if self.host.supports(|h| h.create_view.is_some() || (use_custom && h.create_custom_view.is_some())) {
+                (*node).view = self.host.create_node_view(vk, args.1, args.0);
+                (*node).host_view_args = Some(args);
                 stats.host_calls += 1;
             }
             (*node).applied.view_kind = Some(vk);
@@ -204,6 +201,10 @@ impl Doc {
         } else {
             my_frame
         };
+        // The host retains percentage pivots, even for CSS lengths in pixels.
+        let resized = (*node).applied.frame.is_some_and(|old| {
+            old.w != exact_frame.w || old.h != exact_frame.h
+        });
         (*node).applied.snapped_origin = my_snapped_origin;
         if !(*node).is_root {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
@@ -249,7 +250,9 @@ impl Doc {
         }
 
         // Compute scrollport-relative frame for sticky constraints & child traversal (RC-12)
-        let my_in_scroll = if (*node).is_root {
+        let my_in_scroll = if window_modal {
+            Frame { x: my_doc_origin.0, y: my_doc_origin.1, ..my_frame }
+        } else if (*node).is_root {
             Frame {
                 x: 0.0,
                 y: 0.0,
@@ -265,103 +268,21 @@ impl Doc {
             }
         };
 
-        // A collapsed-border table: its parts' lines, and what of them each cell paints where it
-        // is now (the table is applied before its parts).
-        if (*node).kind == Tag::Table {
-            for (part, lines) in crate::table::collapsed_sides(node) {
-                if (*part).table_lines != lines {
-                    (*part).table_lines = lines;
-                    if part != node {
-                        mark_dirty(part, DIRTY_VISUAL);
-                    }
-                }
+        if (*node).paragraph.is_some() {
+            if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
+                self.place_paragraph(node, my_frame, stats);
             }
-        }
-        if let Some(lines) = (*node).table_lines {
-            let (ax, ay) = my_doc_origin;
-            let (sx, sy) = my_snapped_origin;
-            let paint = crate::table::painted(
-                lines,
-                [ax, ay, ax + my_frame.w, ay + my_frame.h],
-                [sx, sy, sx + emit_frame.w, sy + emit_frame.h],
-                self.dpr,
-            );
-            if (*node).table_paint != Some(paint) {
-                (*node).table_paint = Some(paint);
-                dirty |= DIRTY_VISUAL;
-            }
-        } else if (*node).table_paint.is_some() {
-            (*node).table_paint = None;
-            dirty |= DIRTY_VISUAL;
-        }
-
-        // CSS Text 4 `text-wrap: balance | pretty`: compute display-only balanced line breaks for
-        // wrapping text nodes using the host's font metrics while keeping DOM `node.text` untouched
-        // (for `textContent` and a11y). Runs for both Rust-direct (GPUI) and C ABI (UIKit/Android) hosts.
-        if !(*node).is_root
-            && vk == VIEW_KIND_TEXT
-            && matches!((*node).computed.inherited.text_wrap, 2 | 3)
-            && (*node).computed.inherited.white_space == 0
-            && (*node).computed.number_of_lines == 0
-        {
-            let bal_insets = self.text_insets(node);
-            let avail_w = (my_frame.w - bal_insets[1] - bal_insets[3]).max(0.0);
-            let next_bal: Option<Box<str>> = if avail_w > 1.0 {
-                let raw = (*node).text.as_deref().unwrap_or("");
-                let s = apply_text_transform(raw, (*node).computed.inherited.text_transform);
-                let s = flex_trimmed_text(&*node, s.as_ref());
-                if !s.contains('\n') {
-                    let font_size = (*node).computed.inherited.font_size;
-                    let weight = (*node).computed.inherited.font_weight;
-                    let letter_spacing = (*node).computed.inherited.letter_spacing;
-                    let mode = (*node).computed.inherited.text_wrap;
-                    let host = self.host;
-                    balance_text_lines(s, avail_w, mode, |line| {
-                        let extra_w = if letter_spacing.abs() > 0.001 {
-                            (line.chars().count() as f32) * letter_spacing
-                        } else {
-                            0.0
-                        };
-                        if let Some(measure_fn) = host.measure_text {
-                            let mut out_w = 0.0f32;
-                            let mut out_h = 0.0f32;
-                            measure_fn(
-                                host.ctx,
-                                line.as_ptr(),
-                                line.len(),
-                                font_size,
-                                weight,
-                                1,
-                                f32::INFINITY,
-                                &mut out_w,
-                                &mut out_h,
-                            );
-                            (out_w + extra_w).max(0.0)
-                        } else {
-                            ((line.chars().count() as f32) * font_size * 0.55 + extra_w).max(0.0)
-                        }
-                    })
-                    .map(String::into_boxed_str)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-            if (*node).balanced_text != next_bal {
-                (*node).balanced_text = next_bal;
-                dirty |= DIRTY_TEXT;
-            }
-        } else if (*node).balanced_text.is_some() {
-            (*node).balanced_text = None;
-            dirty |= DIRTY_TEXT;
+        } else {
+            self.update_balanced_text(node, vk, my_frame, &mut dirty);
         }
 
         if !(*node).is_root && !(*node).view.is_null() {
             let view = (*node).view;
             // Compute sticky/fixed constraint upfront. Clear obsolete constraints BEFORE `set_visual`
             // so native hosts drop sticky Z floors before resetting `translationZ`/`zPosition` to 0.
-            let sticky = if (*node).computed.position == POSITION_FIXED && has_fixed_cb_ancestor(node) {
+            let sticky = if window_modal
+                || ((*node).computed.position == POSITION_FIXED && has_fixed_cb_ancestor(node))
+            {
                 None
             } else {
                 let sticky_limit = if (*node).computed.position == POSITION_FIXED {
@@ -377,8 +298,8 @@ impl Doc {
                 StickyConstraint::from_computed(&(*node).computed, my_in_scroll, sticky_limit, size, insets)
             };
             if sticky.is_none() && (*node).applied.sticky.is_some() {
-                if let Some(f) = self.host.set_sticky {
-                    f(self.host.ctx, view, std::ptr::null());
+                if self.host.supports(|h| h.set_sticky.is_some()) {
+                    self.host.set_sticky(H::view_from_raw(view), None);
                     stats.host_calls += 1;
                 }
                 (*node).applied.sticky = None;
@@ -393,8 +314,8 @@ impl Doc {
                     vis.z_index = 100_000 + (rank as i32) * 10;
                 }
                 if (*node).applied.visual != Some(vis) {
-                    if let Some(f) = self.host.set_visual {
-                        f(self.host.ctx, view, &vis);
+                    if self.host.supports(|h| h.set_visual.is_some()) {
+                        self.host.set_visual(H::view_from_raw(view), &vis.into());
                         stats.host_calls += 1;
                     }
                     (*node).applied.visual = Some(vis);
@@ -408,13 +329,14 @@ impl Doc {
                     .as_deref()
                     .and_then(extract_background_image);
                 if (*node).applied.background_image != bg_img {
-                    if let Some(f) = self.host.set_background_image {
+                    let hooks = self.hooks;
+                    if let Some(f) = hooks.set_background_image {
                         match &bg_img {
                             Some((url, spec)) => {
                                 let mut nul = url.clone();
                                 nul.push('\0');
                                 f(
-                                    self.host.ctx,
+                                    hooks.ctx,
                                     view,
                                     nul.as_ptr(),
                                     url.len(),
@@ -423,7 +345,7 @@ impl Doc {
                             }
                             None => {
                                 f(
-                                    self.host.ctx,
+                                    hooks.ctx,
                                     view,
                                     b"\0".as_ptr(),
                                     0,
@@ -438,223 +360,21 @@ impl Doc {
             }
 
             // Transform
-            if (dirty & (DIRTY_TRANSFORM | DIRTY_STYLE)) != 0 || transform_resolved_post_layout {
-                let t = (*node).computed.transform;
-                if (*node).applied.transform != Some(t)
-                    && ((*node).applied.transform.is_some() || !t.is_identity())
-                {
-                    if let Some(f) = self.host.set_transform {
-                        f(
-                            self.host.ctx,
-                            view,
-                            &t,
-                            (*node).computed.transform_origin_pct((*node).applied.frame.unwrap_or_default().w, (*node).applied.frame.unwrap_or_default().h).0,
-                            (*node).computed.transform_origin_pct((*node).applied.frame.unwrap_or_default().w, (*node).applied.frame.unwrap_or_default().h).1,
-                        );
-                        stats.host_calls += 1;
-                    }
-                    (*node).applied.transform = Some(t);
-                }
-            }
-
-            let insets = if vk == VIEW_KIND_TEXT || vk == VIEW_KIND_IMAGE {
-                self.text_insets(node)
-            } else if matches!(vk, VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA) {
-                self.layout.content_insets((*node).layout_id)
-            } else {
-                [0.0; 4]
-            };
-
-            // CustomView (Chart / Video / SVG / SwiftUI / User CustomViews). Before the text: the host
-            // learns from the payload's type that a select is the author's before its label comes.
-            if matches!(vk, VIEW_KIND_CUSTOM | VIEW_KIND_SVG | VIEW_KIND_VIDEO)
-                || (*node).custom.is_some()
+            if ((dirty & (DIRTY_TRANSFORM | DIRTY_STYLE)) != 0 || transform_resolved_post_layout
+                || (resized && ((*node).computed.transform_origin_px_x != 0.
+                    || (*node).computed.transform_origin_px_y != 0.)))
+                && self.apply_view_transform(node, false)
             {
-                if let Some(custom) = &(*node).custom {
-                    let color = (*node).computed.line_color;
-                    if let (Some(frame), Some(present)) = (&custom.canvas, self.present_canvas) {
-                        if dirty & DIRTY_CUSTOM != 0 || !(*node).applied.custom_payload_applied {
-                            present(self.host.ctx, view, frame.width, frame.height, frame.rgba.as_ptr());
-                            (*node).applied.custom_payload_applied = true;
-                            stats.host_calls += 1;
-                        }
-                    }
-                    let need_floats = custom.floats.is_some()
-                        && ((dirty & DIRTY_CUSTOM) != 0
-                            || !(*node).applied.custom_floats_applied
-                            || (*node).applied.chart_color != Some(color));
-                    if need_floats {
-                        if let Some(f) = self.host.set_custom_floats {
-                            let pts = custom.floats.as_deref().unwrap_or(&[]);
-                            f(self.host.ctx, view, custom.type_id, pts.as_ptr(), pts.len(), color);
-                            stats.host_calls += 1;
-                        }
-                        (*node).applied.chart_color = Some(color);
-                        (*node).applied.custom_floats_applied = true;
-                    }
-
-                    // For VIEW_KIND_SVG, pass inherited text `color` ARGB in the u32 3rd arg
-                    // so iOS & Android rasterizers receive exact `currentColor` with zero ABI change.
-                    // A select whose box is the author's goes with CUSTOM_TYPE_AUTHOR_CONTROL: the
-                    // host draws its label as text, not the platform's control.
-                    let payload_arg = if vk == VIEW_KIND_SVG {
-                        (*node).computed.inherited.color
-                    } else if custom.type_id == CUSTOM_TYPE_CONTROL && author_select(&*node) {
-                        CUSTOM_TYPE_AUTHOR_CONTROL
-                    } else {
-                        custom.type_id
-                    };
-                    let need_payload = custom.payload.is_some()
-                        && ((dirty & DIRTY_CUSTOM) != 0
-                            || !(*node).applied.custom_payload_applied
-                            || (*node).applied.payload_arg != Some(payload_arg));
-                    if need_payload {
-                        if let Some(f) = self.host.set_custom_payload {
-                            let s = custom.styled_svg.as_deref().or(custom.payload.as_deref()).unwrap_or("");
-                            f(self.host.ctx, view, payload_arg, s.as_ptr(), s.len());
-                            stats.host_calls += 1;
-                        }
-                        (*node).applied.payload_arg = Some(payload_arg);
-                        (*node).applied.custom_payload_applied = true;
-                    }
-                }
+                stats.host_calls += 1;
             }
 
-            // Text. A select whose box is the author's shows its selected option's label as text.
-            let select_label = if vk == VIEW_KIND_CONTROL {
-                author_select_options(&*node).map(|o| {
-                    let value = (*node).control.as_ref().map_or("", |c| c.value.as_str());
-                    o.selected_label(value).to_owned()
-                })
-            } else {
-                None
-            };
-            let spinner = (*node).kind == Tag::ActivityIndicator;
-            if vk == VIEW_KIND_CONTROL && select_label.is_none() && !spinner {
-                (*node).applied.text_meta = None;
-                (*node).applied.text_applied = false;
-            }
-            if vk == VIEW_KIND_TEXT || select_label.is_some() {
-                let insets = if select_label.is_some() { self.select_label_insets(node) } else { insets };
-                let meta = build_applied_text_meta(&*node, insets);
-                let label_dirty = if select_label.is_some() { DIRTY_CUSTOM | DIRTY_CONTROL } else { 0 };
-                let need_text = (dirty & (DIRTY_TEXT | label_dirty)) != 0
-                    || !(*node).applied.text_applied
-                    || (*node).applied.text_meta != Some(meta);
-                if need_text {
-                    if let Some(f) = self.host.set_text {
-                        let balanced = if select_label.is_none() {
-                            (*node).balanced_text.as_deref()
-                        } else {
-                            None
-                        };
-                        if let Some(bal) = balanced {
-                            f(self.host.ctx, view, bal.as_ptr(), bal.len(), &meta);
-                        } else {
-                            let raw = select_label.as_deref().or((*node).text.as_deref()).unwrap_or("");
-                            let s = text_breaks::format_host_display_text(&*node, raw, meta.text_transform);
-                            f(self.host.ctx, view, s.as_ptr(), s.len(), &meta);
-                        }
-                        stats.host_calls += 1;
-                    }
-                    (*node).applied.text_meta = Some(meta);
-                    (*node).applied.text_applied = true;
-                }
-            }
-
-            // A text field draws its text and caret in its content box, in its text style, as
-            // Chromium does: the host gets them as a text view's meta. Its value goes with
-            // set_control, so the text is empty.
-            // A spinner (RN ActivityIndicator) draws in its CSS `color`, inherited as text's is:
-            // the host gets it the same way, as a text view's meta with no text.
-            if matches!(vk, VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA) || spinner {
-                let meta = build_applied_text_meta(&*node, insets);
-                if (*node).applied.text_meta != Some(meta) {
-                    if let Some(f) = self.host.set_text {
-                        f(self.host.ctx, view, "".as_ptr(), 0, &meta);
-                        stats.host_calls += 1;
-                    }
-                    (*node).applied.text_meta = Some(meta);
-                }
-            }
-
-            // Image
-            if vk == VIEW_KIND_IMAGE {
-                if let Some(src) = (*node).image_src.as_deref() {
-                    let below_fold =
-                        self.viewport_h > 0.0 && my_in_scroll.y >= self.viewport_h * 1.35;
-                    let object_fit =
-                        ((*node).computed.object_fit & 0x7F) | if below_fold { 0x80 } else { 0 };
-                    let spec = AppliedImageSpec {
-                        object_fit,
-                        pos_x_pct: (*node).computed.object_pos_x_pct,
-                        pos_x_px: (*node).computed.object_pos_x_px,
-                        pos_y_pct: (*node).computed.object_pos_y_pct,
-                        pos_y_px: (*node).computed.object_pos_y_px,
-                        inset_top: insets[0],
-                        inset_right: insets[1],
-                        inset_bottom: insets[2],
-                        inset_left: insets[3],
-                    };
-                    let changed = (dirty & DIRTY_IMAGE) != 0
-                        || !(*node)
-                            .applied
-                            .image_spec
-                            .as_ref()
-                            .is_some_and(|(s, sp)| s == src && *sp == spec);
-                    if changed {
-                        if let Some(f) = self.host.set_image {
-                            f(self.host.ctx, view, src.as_ptr(), src.len(), &spec);
-                            stats.host_calls += 1;
-                        }
-                        (*node).applied.image_spec = Some((src.to_owned(), spec));
-                    }
-                }
-            }
-
-            // Controls & Inputs
-            if matches!(vk, VIEW_KIND_CONTROL | VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA)
-                && (dirty & DIRTY_CONTROL) != 0
-            {
-                if let Some(ctrl) = &(*node).control {
-                    if let Some(f) = self.host.set_control {
-                        f(
-                            self.host.ctx,
-                            view,
-                            ctrl.kind as u8,
-                            ctrl.value.as_ptr(),
-                            ctrl.value.len(),
-                            u8::from(ctrl.checked),
-                            u8::from(ctrl.disabled),
-                            ctrl.numeric_value,
-                        );
-                        stats.host_calls += 1;
-                    }
-                }
-            }
-
-            // Native virtualized List config
-            if vk == VIEW_KIND_LIST {
-                let cfg = (
-                    (*node).computed.list_item_count,
-                    (*node).computed.list_item_height,
-                    (*node).computed.list_horizontal,
-                    (*node).computed.list_flags,
-                );
-                if (*node).applied.list_config != Some(cfg) && cfg.1 > 0.0 {
-                    if let Some(f) = self.host.set_list_config {
-                        f(self.host.ctx, view, cfg.0, cfg.1, u8::from(cfg.2));
-                        stats.host_calls += 1;
-                    }
-                    (*node).applied.list_config = Some(cfg);
-                }
-            }
+            self.apply_content(node, vk, dirty, my_in_scroll, stats);
 
             // Install active constraints after the visual and frame have been applied.
             if let Some(sc) = &sticky {
                 if (*node).applied.sticky != sticky || !(*node).view_attached {
-                    if let Some(f) = self.host.set_sticky {
-                        f(self.host.ctx, view, sc);
+                    if self.host.supports(|h| h.set_sticky.is_some()) {
+                        self.host.set_sticky(H::view_from_raw(view), Some(&(*sc).into()));
                         stats.host_calls += 1;
                     }
                     (*node).applied.sticky = sticky;
@@ -663,6 +383,9 @@ impl Doc {
 
             // Handlers (OR touch-action bits so native pan/scroll hosts honor `touch-action`)
             let mut eff_handlers = (*node).handlers | (*node).computed.touch_action_handler_bits();
+            if let Some(p) = &(*node).paragraph {
+                eff_handlers |= p.handlers;
+            }
             if vk == VIEW_KIND_SCROLL && matches!((*node).computed.inherited.pointer_events, 1 | 2) {
                 eff_handlers |= crate::style_keys::HANDLER_SCROLL_BOX_NONE;
             }
@@ -670,12 +393,12 @@ impl Doc {
                 || (*node).applied.handlers != Some(eff_handlers)
             {
                 if (*node).applied.handlers != Some(eff_handlers) || (dirty & DIRTY_HANDLERS) != 0 {
-                    if let Some(f) = self.host.set_handlers {
+                    if self.host.supports(|h| h.set_handlers.is_some()) {
                         // Scroll hosts send their offsets through this binding even with no JS listener.
                         if (*node).applied.handlers.is_some() || eff_handlers != 0
                             || matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST)
                         {
-                            f(self.host.ctx, view, node, eff_handlers);
+                            self.host.bind_handlers(node, eff_handlers);
                             stats.host_calls += 1;
                         }
                     }
@@ -699,25 +422,14 @@ impl Doc {
                 if skip_trivial {
                     (*node).applied.a11y = Some(snap);
                 } else if (*node).applied.a11y.as_ref() != Some(&snap) {
-                    if let Some(f) = self.host.set_a11y {
-                        let mut lbl_z = snap.label.clone();
-                        lbl_z.push('\0');
-                        let mut val_z = snap.value.clone();
-                        val_z.push('\0');
-                        let mut tid_z = snap.test_id.clone();
-                        tid_z.push('\0');
-                        let props = BakeA11yProps {
-                            role: snap.role,
-                            heading_level: snap.heading_level,
-                            flags: snap.flags,
-                            label: lbl_z.as_ptr(),
-                            label_len: snap.label.len(),
-                            value: val_z.as_ptr(),
-                            value_len: snap.value.len(),
-                            test_id: tid_z.as_ptr(),
-                            test_id_len: snap.test_id.len(),
-                        };
-                        f(self.host.ctx, view, &props);
+                    if self.host.supports(|h| h.set_a11y.is_some()) {
+                        self.host.set_a11y(H::view_from_raw(view), &bake_host::ResolvedA11y {
+                            role: snap.role, heading_level: snap.heading_level, flags: snap.flags,
+                            label_ptr: snap.label.as_ptr(), label_len: snap.label.len(),
+                            value_ptr: snap.value.as_ptr(), value_len: snap.value.len(),
+                            test_id_ptr: snap.test_id.as_ptr(), test_id_len: snap.test_id.len(),
+                            ..Default::default()
+                        });
                         stats.host_calls += 1;
                     }
                     (*node).applied.a11y = Some(snap);
@@ -730,9 +442,9 @@ impl Doc {
         if (*node).is_root && !(*node).view.is_null() {
             let handlers = (*node).handlers;
             if (*node).applied.handlers != Some(handlers) {
-                if let Some(f) = self.host.set_handlers {
+                if self.host.supports(|h| h.set_handlers.is_some()) {
                     if (*node).applied.handlers.is_some() || handlers != 0 {
-                        f(self.host.ctx, (*node).view, node, handlers);
+                        self.host.bind_handlers(node, handlers);
                         stats.host_calls += 1;
                     }
                 }
@@ -740,6 +452,10 @@ impl Doc {
             }
         }
 
+        if (*node).paragraph.is_some() {
+            (*node).dirty = 0;
+            return;
+        }
         // Recurse into children first so every child has its frame/visuals ready BEFORE attach (prewarm).
         // Reset scrollport coordinates when entering a scroll container (`VIEW_KIND_SCROLL | VIEW_KIND_LIST`),
         // using the scrollable content extent as the sticky limit box so sticky headers/labels remain

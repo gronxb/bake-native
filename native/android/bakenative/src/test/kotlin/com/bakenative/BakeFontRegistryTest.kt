@@ -1,11 +1,28 @@
 package com.bakenative
 
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BakeFontRegistryTest {
+    private fun textShadowSpecsEqual(a: List<BakeTextShadow>, b: List<BakeTextShadow>): Boolean {
+        if (a.size != b.size) return false
+        for (i in a.indices) {
+            val sa = a[i]
+            val sb = b[i]
+            if (sa.colorArgb != sb.colorArgb ||
+                abs(sa.dxPx - sb.dxPx) > 1e-4f ||
+                abs(sa.dyPx - sb.dyPx) > 1e-4f ||
+                abs(sa.blurPx - sb.blurPx) > 1e-4f
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
     private fun fakeRule(
         family: String,
         wMin: Int,

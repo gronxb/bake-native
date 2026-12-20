@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::host::StudioHost;
 use bake_core::doc::Doc;
 use bake_core::node::Node;
 use bake_core::style::Frame;
@@ -35,7 +36,7 @@ pub(crate) unsafe fn assign_ids(
 }
 
 pub(crate) unsafe fn build_tree_dto(
-    doc: &Doc,
+    doc: &Doc<StudioHost>,
     node: *mut Node,
     parent_id: Option<u32>,
     ptr_to_id: &HashMap<usize, u32>,
@@ -149,15 +150,14 @@ pub(crate) unsafe fn build_tree_dto(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_core::doc::HostCallbacks;
     use bake_core::style_keys::{StyleKey, UNIT_POINT};
     use bake_core::tags::Tag;
 
     #[test]
     fn assigns_sequential_ids_skipping_root_and_builds_tree_dto() {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(StudioHost, ());
         unsafe {
-            let parent = doc.create_node(Tag::Div);
+            let parent = doc.create_node(Tag::View);
             doc.set_class_list(parent, "box");
             doc.set_style(parent, StyleKey::Width, 120.0, UNIT_POINT);
             doc.insert_node(doc.root, parent, std::ptr::null_mut());
@@ -182,7 +182,7 @@ mod tests {
             let dto = build_tree_dto(&doc, parent, None, &ptr_to_id, &world_frames);
             assert_eq!(dto.id, 1);
             assert_eq!(dto.parent_id, None);
-            assert_eq!(dto.tag, "div");
+            assert_eq!(dto.tag, "View");
             assert_eq!(dto.classes, vec!["box"]);
             assert_eq!(dto.inline_styles.len(), 1);
             assert_eq!(dto.inline_styles[0].formatted, "120px");

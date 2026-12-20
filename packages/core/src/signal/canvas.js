@@ -1,3 +1,4 @@
+import { CUSTOM_TYPE } from './tags.js';
 import { createDevice } from './gpu-device.js';
 import { requireGpu } from './gpu-pass.js';
 
@@ -41,7 +42,7 @@ export function installCanvas(g, session) {
   g.self = g;
   return (el) => {
     const rec = session.nodes.get(el.id);
-    if (rec?.type !== 'canvas') return;
+    if (rec?.customTypeId !== CUSTOM_TYPE.Canvas) return;
     let config = null,
       texture = null;
     function reset() {

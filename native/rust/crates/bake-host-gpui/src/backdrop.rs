@@ -17,7 +17,7 @@ use bake_core::paint_effects::blur_premul_rgba_mirror;
 use gpui::{App, Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
 use smallvec::smallvec;
 
-use crate::element::{clamp_css_radii, compute_object_fit_box, paint_with_opacity, snapped_box};
+use crate::element::{compute_object_fit_box, paint_with_opacity, snapped_box};
 use crate::fonts::AppFontRegistry;
 use crate::images::{DecodedMedia, SvgImageCache};
 use crate::scene::{PaintContent, PaintRecord};
@@ -105,7 +105,8 @@ pub(crate) fn paint_backdrop_blur(
             cache.media_dimensions_if_ready(src)
         })
     };
-    let img = if let Some(cached) = svg_cache.borrow_mut().backdrops.get(key) {
+    let cached = svg_cache.borrow_mut().backdrops.get(key);
+    let img = if let Some(cached) = cached {
         cached
     } else {
         let mut canvas = BackdropCanvas::new(cx0, cy0, cw, ch, root_bg_argb);
@@ -273,7 +274,7 @@ pub(crate) fn paint_backdrop_blur(
         render_img
     };
 
-    let clamped_r = clamp_css_radii(target.radius, target.bounds.w, target.bounds.h);
+    let clamped_r = target.clamped_radii();
     let raw_paint_bounds = Bounds {
         origin: point(origin.x + px(target.bounds.x), origin.y + px(target.bounds.y)),
         size: size(px(target.bounds.w), px(target.bounds.h)),

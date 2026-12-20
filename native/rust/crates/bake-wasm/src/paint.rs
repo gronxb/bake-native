@@ -2,10 +2,12 @@
 
 use std::collections::HashMap;
 
+use crate::host::StudioHost;
 use bake_core::doc::{apply_text_transform, Doc};
 use bake_core::node::{list_slot_offset, Node};
 use bake_core::sticky::{POSITION_FIXED, POSITION_STICKY};
 use bake_core::style::{Frame, Transform2D};
+use bake_core::custom_view::{CUSTOM_TYPE_CHART, CUSTOM_TYPE_SWIFTUI};
 use bake_core::tags::{
     Tag, VIEW_KIND_CONTROL, VIEW_KIND_CUSTOM, VIEW_KIND_HEADER, VIEW_KIND_IMAGE, VIEW_KIND_INPUT,
     VIEW_KIND_LIST, VIEW_KIND_SCROLL, VIEW_KIND_SVG, VIEW_KIND_TABBAR, VIEW_KIND_TEXT,
@@ -161,7 +163,7 @@ fn build_chrome_record(
 }
 
 fn build_paint_content(
-    doc: &Doc,
+    doc: &Doc<StudioHost>,
     n: &Node,
     vk: u32,
     scale_x: f32,
@@ -303,7 +305,7 @@ fn build_paint_content(
             }
         }
         VIEW_KIND_CUSTOM | VIEW_KIND_VIDEO => {
-            if n.kind == Tag::Chart {
+            if n.kind == Tag::Custom && n.custom_type_id() == CUSTOM_TYPE_CHART {
                 PaintContentDto::Chart {
                     points: n
                         .custom
@@ -316,7 +318,7 @@ fn build_paint_content(
                         .collect(),
                     line_color_argb: n.computed.line_color,
                 }
-            } else if n.kind == Tag::SwiftUi {
+            } else if n.kind == Tag::Custom && n.custom_type_id() == CUSTOM_TYPE_SWIFTUI {
                 PaintContentDto::SwiftUi {
                     payload: n
                         .custom
@@ -363,11 +365,7 @@ fn build_paint_content(
                 font_weight: n.computed.inherited.font_weight,
                 italic: n.computed.inherited.font_style != 0,
                 line_height: clean_f32(n.computed.inherited.line_height * scale_y),
-                text_align: if n.kind == Tag::Button {
-                    1
-                } else {
-                    n.computed.inherited.text_align
-                },
+                text_align: n.computed.inherited.text_align,
                 max_lines: if n.computed.inherited.white_space == 1 {
                     1
                 } else {
@@ -392,7 +390,7 @@ fn build_paint_content(
 }
 
 pub(crate) unsafe fn visit_paint(
-    doc: &Doc,
+    doc: &Doc<StudioHost>,
     node: *mut Node,
     inherit: PaintInherit,
     state: &mut PaintWalkState<'_>,
@@ -717,7 +715,6 @@ pub(crate) unsafe fn visit_paint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_core::doc::HostCallbacks;
 
     #[test]
     fn computes_header_and_tabbar_heights() {
@@ -758,12 +755,12 @@ mod tests {
 
     #[test]
     fn sorts_children_by_z_index_and_sticky_rank_stably() {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(StudioHost, ());
         unsafe {
-            let a = doc.create_node(Tag::Div);
-            let b = doc.create_node(Tag::Div);
-            let c = doc.create_node(Tag::Div);
-            let d = doc.create_node(Tag::Div);
+            let a = doc.create_node(Tag::View);
+            let b = doc.create_node(Tag::View);
+            let c = doc.create_node(Tag::View);
+            let d = doc.create_node(Tag::View);
             (*a).computed.z_index = 2;
             (*b).computed.z_index = 0;
             (*b).computed.position = POSITION_STICKY;

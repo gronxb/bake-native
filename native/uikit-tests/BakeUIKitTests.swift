@@ -4,9 +4,9 @@ import Foundation
 import UIKit
 import XCTest
 
-final class BakeUIKitTests: XCTestCase {
+enum UIKitBakedFixture {
   // Minimal binary `.baked` encoder in Swift for self-contained iOS unit & real-device bench tests.
-  private struct BakedNodeSpec {
+  struct BakedNodeSpec {
     var kind: UInt8
     var handlers: UInt16 = 0
     var customTypeId: UInt16 = 0
@@ -16,7 +16,7 @@ final class BakeUIKitTests: XCTestCase {
     var children: [BakedNodeSpec] = []
   }
 
-  private func fnv1a64(_ data: Data) -> UInt64 {
+  private static func fnv1a64(_ data: Data) -> UInt64 {
     guard data.count >= 20 else { return 0 }
     var h: UInt64 = 0xcbf2_9ce4_8422_2325
     for b in data.suffix(20) {
@@ -26,7 +26,7 @@ final class BakeUIKitTests: XCTestCase {
     return h
   }
 
-  private func encodeBaked(roots: [BakedNodeSpec], bundleBytes: Data, w: Float, h: Float) -> Data {
+  static func encodeBaked(roots: [BakedNodeSpec], bundleBytes: Data, w: Float, h: Float) -> Data {
     struct Row {
       var kind: UInt8
       var handlers: UInt16
@@ -112,7 +112,7 @@ final class BakeUIKitTests: XCTestCase {
     putU16(6, 0)           // flags
     putU32(8, UInt32(rows.count))
     putU16(12, 3)          // style_schema_version = 3
-    putU16(14, 3)          // kind_table_version = 3 (KIND_TABLE_VERSION, bake-core tags.rs)
+    putU16(14, 4)          // kind_table_version = 4 (KIND_TABLE_VERSION, bake-core tags.rs)
     putU64(16, fnv1a64(bundleBytes))
     putF32(24, w)
     putF32(28, h)
@@ -154,13 +154,16 @@ final class BakeUIKitTests: XCTestCase {
     }
     return out
   }
+}
+
+final class BakeUIKitTests: XCTestCase {
+  private typealias BakedNodeSpec = UIKitBakedFixture.BakedNodeSpec
 
   private enum BakeTag {
     static let view: UInt8 = 0
     static let text: UInt8 = 1
     static let list: UInt8 = 4
-    static let chart: UInt8 = 65
-    static let swiftUI: UInt8 = 68
+    static let custom: UInt8 = 12
   }
 
   private enum BakeKey {
@@ -188,7 +191,7 @@ final class BakeUIKitTests: XCTestCase {
       globalThis.__lastLayoutMs = st.layoutMs;
     """
     let bundle = Data(js.utf8)
-    let baked = encodeBaked(
+    let baked = UIKitBakedFixture.encodeBaked(
       roots: [
         BakedNodeSpec(
           kind: BakeTag.view,
@@ -230,7 +233,7 @@ final class BakeUIKitTests: XCTestCase {
       logs.contains("adopted=1 layoutMs=0.0000 hostCalls=0"),
       "Fixed-box Text update must skip Taffy layout and the commit, logs=\(logs)"
     )
-    let label = root.pageContentViewForTesting.subviews.first?.subviews.first as? UILabel
+    let label = root.pageContentView.subviews.first?.subviews.first as? UILabel
     XCTAssertEqual(label?.text, "Updated iOS!")
     root.destroy()
   }
@@ -283,9 +286,9 @@ final class BakeUIKitTests: XCTestCase {
       """.utf8)
     let card = BakedNodeSpec(kind: BakeTag.view, styles: [(BakeKey.width, 0, 260), (BakeKey.height, 0, 80)])
     let previewCard = BakedNodeSpec(kind: BakeTag.view, styles: [(BakeKey.width, 0, 300), (BakeKey.height, 0, 120)])
-    let baked = encodeBaked(
+    let baked = UIKitBakedFixture.encodeBaked(
       roots: [
-        BakedNodeSpec(kind: BakeTag.swiftUI, customTypeId: 5, payload: hostJSON),
+        BakedNodeSpec(kind: BakeTag.custom, customTypeId: 5, payload: hostJSON),
         BakedNodeSpec(
           kind: BakeTag.view,
           styles: [(BakeKey.width, 1, 100), (BakeKey.height, 0, 0), (BakeKey.position, 0, 1)],
@@ -339,7 +342,7 @@ final class BakeUIKitTests: XCTestCase {
       __bn.insert(__bn.root(), __bn.create(0), button);
       __bn.commit();
       """.utf8)
-    let baked = encodeBaked(
+    let baked = UIKitBakedFixture.encodeBaked(
       roots: [BakedNodeSpec(kind: BakeTag.view, handlers: 1, styles: [(BakeKey.height, 0, 44)])],
       bundleBytes: bundle, w: 390, h: 844
     )
@@ -349,7 +352,7 @@ final class BakeUIKitTests: XCTestCase {
     root.onJsLog = { _, msg in logs.append(msg) }
     root.loadBundle(baked: baked, bundle: bundle, initialSize: root.bounds.size, deferHermes: true)
     XCTAssertTrue(root.metrics.bakedLoaded)
-    let page = root.pageContentViewForTesting
+    let page = root.pageContentView
     let button = try XCTUnwrap(page.subviews.first as? BakeView)
     XCTAssertTrue(button.accessibilityActivate())
     XCTAssertEqual(root.metrics.viewsCreatedOnAdopt, 1)
@@ -398,7 +401,7 @@ final class BakeUIKitTests: XCTestCase {
     _ = outerNav
     root.installScreenStack(in: owner)
     let js = """
-      const bar = __bn.create(67);
+      const bar = __bn.createCustom(9);
       __bn.customPayload(bar, JSON.stringify({ selected: "home", items: [{ id: "home", title: "Home" }, { id: "inbox", title: "Inbox" }] }));
       __bn.insert(__bn.root(), bar, null);
       for (const id of ["home", "inbox"]) {
@@ -485,7 +488,7 @@ final class BakeUIKitTests: XCTestCase {
       __bn.attr(page, "id", "city");
       __bn.style(page, 3, 390, 0);
       __bn.style(page, 4, 743, 0);
-      var header = __bn.create(66);
+      var header = __bn.createCustom(8);
       __bn.customPayload(header, JSON.stringify({title:"Kyoto", rightItems:[{id:"save", title:"Save"}]}));
       __bn.insert(page, header, null);
       __bn.insert(__bn.root(), page, null);
@@ -565,7 +568,7 @@ final class BakeUIKitTests: XCTestCase {
       RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
     XCTAssertTrue(logs.contains("mod:ios|\"iosVal\"|true") || logs.contains("mod:ios|iosVal|true"), "logs=\(logs)")
-    XCTAssertEqual(root.pageContentViewForTesting.subviews.first?.accessibilityIdentifier, "bn-custom-video")
+    XCTAssertEqual(root.pageContentView.subviews.first?.accessibilityIdentifier, "bn-custom-video")
     root.destroy()
   }
 
@@ -642,12 +645,12 @@ final class BakeUIKitTests: XCTestCase {
         ],
         children: [
           BakedNodeSpec(kind: BakeTag.text, styles: [(BakeKey.width, 0, 120), (BakeKey.height, 0, 22), (BakeKey.fontSize, 0, 15)], text: "\(syms[s % syms.count])-\(s + 1)"),
-          BakedNodeSpec(kind: BakeTag.chart, customTypeId: 1, styles: [(BakeKey.width, 0, 96), (BakeKey.height, 0, 32)]),
+          BakedNodeSpec(kind: BakeTag.custom, customTypeId: 1, styles: [(BakeKey.width, 0, 96), (BakeKey.height, 0, 32)]),
           BakedNodeSpec(kind: BakeTag.text, styles: [(BakeKey.width, 0, 120), (BakeKey.height, 0, 22), (BakeKey.fontSize, 0, 15)], text: "$100.00"),
         ]
       ))
     }
-    let baked = encodeBaked(
+    let baked = UIKitBakedFixture.encodeBaked(
       roots: [
         BakedNodeSpec(
           kind: BakeTag.view,
@@ -686,7 +689,7 @@ final class BakeUIKitTests: XCTestCase {
     XCTAssertEqual(root.metrics.lastLayoutMs, 0.0, accuracy: 0.0001)
 
     // Scroll the UICollectionView through 200 rows and measure wall time
-    let list = root.pageContentViewForTesting.subviews.first?.subviews.last as? BakeCollectionList
+    let list = root.pageContentView.subviews.first?.subviews.last as? BakeCollectionList
     XCTAssertNotNil(list, "expected BakeCollectionList in hierarchy")
     let tScroll0 = CFAbsoluteTimeGetCurrent()
     if let list {
@@ -741,7 +744,7 @@ final class BakeUIKitTests: XCTestCase {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: CGSize(width: 390, height: 844), deferHermes: false)
 
-    guard let box = root.pageContentViewForTesting.subviews.first else {
+    guard let box = root.pageContentView.subviews.first else {
       XCTFail("Expected child view")
       root.destroy()
       return
@@ -827,7 +830,7 @@ final class BakeUIKitTests: XCTestCase {
     """
     let js = """
       var root = __bn.root();
-      var card = __bn.create(11);
+      var card = __bn.create(0);
       __bn.className(card, "card");
       __bn.insert(root, card, null);
       __bn.commit();
@@ -842,17 +845,17 @@ final class BakeUIKitTests: XCTestCase {
     root.loadBundle(at: tmp, initialSize: CGSize(width: 390, height: 1), deferHermes: false)
 
     XCTAssertEqual(root.bundleDirectory, tmp)
-    // CSS content-box: 144px content height + 2px top border + 2px bottom border = 148px
-    XCTAssertEqual(reportedHeight, 148, accuracy: 1.0)
-    XCTAssertEqual(root.intrinsicContentSize.height, 148, accuracy: 1.0)
-    XCTAssertNotNil(root.pageContentViewForTesting.subviews.first?.layer.mask, "Per-corner borderRadius should attach a CAShapeLayer mask")
+    // View UA border-box: 144px border-box height includes the 2px top and bottom borders.
+    XCTAssertEqual(reportedHeight, 144, accuracy: 1.0)
+    XCTAssertEqual(root.intrinsicContentSize.height, 144, accuracy: 1.0)
+    XCTAssertNotNil(root.pageContentView.subviews.first?.layer.mask, "Per-corner borderRadius should attach a CAShapeLayer mask")
     root.destroy()
   }
 
   @MainActor
   func testEdgeToEdgeStackKeepsItsViewportWhenTheTabBarIsPinned() throws {
     let js = """
-      var bar = __bn.create(67);
+      var bar = __bn.createCustom(9);
       __bn.customPayload(bar, JSON.stringify({ selected: "home", items: [{ id: "home", title: "Home" }] }));
       __bn.insert(__bn.root(), bar, null);
       __bn.commit();
@@ -862,11 +865,11 @@ final class BakeUIKitTests: XCTestCase {
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
     root.layoutIfNeeded()
     let bar = try XCTUnwrap(root.subviews.first { $0 is BakeTabBarView })
-    XCTAssertEqual(root.viewportSizeForTesting.height, bar.frame.minY, accuracy: 0.5)
+    XCTAssertEqual(root.viewportSize.height, bar.frame.minY, accuracy: 0.5)
     root.ignoresSafeArea = true
     root.layoutIfNeeded()
-    XCTAssertEqual(root.viewportSizeForTesting.height, root.bounds.height, accuracy: 0.5)
-    XCTAssertEqual(root.pageScrollViewForTesting.contentInset.bottom, 0, accuracy: 0.5)
+    XCTAssertEqual(root.viewportSize.height, root.bounds.height, accuracy: 0.5)
+    XCTAssertEqual(root.pageScrollView.contentInset.bottom, 0, accuracy: 0.5)
     XCTAssertEqual(bar.frame.maxY, root.bounds.maxY, accuracy: 0.5)
   }
 
@@ -886,7 +889,7 @@ final class BakeUIKitTests: XCTestCase {
     vc.view.layoutIfNeeded()
 
     let js = """
-      var bar = __bn.create(67);
+      var bar = __bn.createCustom(9);
       __bn.customPayload(bar, JSON.stringify({ selected: "home", items: [{ id: "home", title: "Home" }] }));
       __bn.insert(__bn.root(), bar, null);
       __bn.commit();
@@ -896,59 +899,60 @@ final class BakeUIKitTests: XCTestCase {
     let bar = try XCTUnwrap(root.subviews.first { $0 is BakeTabBarView })
     let expectedBottom = root.safeAreaInsets.bottom
     XCTAssertGreaterThanOrEqual(expectedBottom, 34.0)
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, 0, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.bottom, 0, accuracy: 0.5)
 
     // Hiding the pinned tab bar expands the viewport to the bottom edge, so CSS must clear the home indicator again.
     bar.isHidden = true
     root.simulateCommitForTesting()
     root.layoutIfNeeded()
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, expectedBottom, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.bottom, expectedBottom, accuracy: 0.5)
 
     // Showing the tab bar again hands bottom clearance back to the native tab bar.
     bar.isHidden = false
     root.simulateCommitForTesting()
     root.layoutIfNeeded()
-    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, 0, accuracy: 0.5)
+    XCTAssertEqual(root.lastReportedCssSafeInsets.bottom, 0, accuracy: 0.5)
   }
 
   @MainActor
   func testControlsHeaderTabBarModalAndVideo() {
     let js = """
       var root = __bn.root();
-      var header = __bn.create(66);
+      var header = __bn.createCustom(8);
       __bn.style(header, 3, 390, 0);
       __bn.style(header, 4, 56, 0);
       __bn.customPayload(header, JSON.stringify({ title: "Markets", largeTitle: false, rightItems: [{ id: "add", icon: "plus" }] }));
       __bn.handlers(header, 1);
       __bn.insert(root, header, null);
 
-      var tabbar = __bn.create(67);
+      var tabbar = __bn.createCustom(9);
       __bn.style(tabbar, 3, 390, 0);
       __bn.style(tabbar, 4, 49, 0);
       __bn.customPayload(tabbar, JSON.stringify({ selected: "home", items: [{ id: "home", title: "Home", icon: "house" }, { id: "settings", title: "Settings", icon: "gear" }] }));
       __bn.handlers(tabbar, 8);
       __bn.insert(root, tabbar, null);
 
-      var ta = __bn.create(55);
+      var ta = __bn.create(5);
+      __bn.attr(ta, "multiline", "true");
       __bn.style(ta, 3, 240, 0);
       __bn.style(ta, 4, 80, 0);
       __bn.handlers(ta, 4 | 8 | 16 | 32);
       __bn.insert(root, ta, null);
 
-      var sel = __bn.create(56);
+      var sel = __bn.createCustom(12);
       __bn.style(sel, 3, 160, 0);
       __bn.style(sel, 4, 36, 0);
       __bn.customPayload(sel, JSON.stringify({ value: "b", options: [{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }] }));
       __bn.handlers(sel, 8);
       __bn.insert(root, sel, null);
 
-      var modal = __bn.create(10);
+      var modal = __bn.create(9);
       __bn.style(modal, 3, 390, 0);
       __bn.style(modal, 4, 844, 0);
       __bn.handlers(modal, 1 << 13);
       __bn.insert(root, modal, null);
 
-      var video = __bn.create(62);
+      var video = __bn.createCustom(2);
       __bn.style(video, 3, 320, 0);
       __bn.style(video, 4, 180, 0);
       __bn.customPayload(video, JSON.stringify({ src: "", muted: true, loop: true, autoplay: false, controls: true }));
@@ -960,7 +964,7 @@ final class BakeUIKitTests: XCTestCase {
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: CGSize(width: 390, height: 844), deferHermes: false)
 
     // The tab bar is pinned chrome on the root view; the other five stay in page order.
-    let content = root.pageContentViewForTesting.subviews
+    let content = root.pageContentView.subviews
     XCTAssertEqual(content.count, 5)
     XCTAssertTrue(root.subviews.contains { $0 is BakeTabBarView }, "Tab bar should be pinned to the root view")
     XCTAssertTrue(content.count > 1 && content[1] is UITextView, "Textarea should create UITextView")
@@ -1383,7 +1387,7 @@ final class BakeUIKitTests: XCTestCase {
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
 
     let sv = try XCTUnwrap(
-      findDescendants(in: root.pageContentViewForTesting, matching: { $0 is BakeScrollView }).first as? BakeScrollView
+      findDescendants(in: root.pageContentView, matching: { $0 is BakeScrollView }).first as? BakeScrollView
     )
     sv.layoutIfNeeded()
     sv.setContentOffset(CGPoint(x: 0, y: 180), animated: false)
@@ -1428,7 +1432,7 @@ final class BakeUIKitTests: XCTestCase {
     defer { root.destroy() }
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
 
-    let page = root.pageContentViewForTesting
+    let page = root.pageContentView
     let hitBehind = page.hitTest(CGPoint(x: 40, y: 40), with: nil)
     XCTAssertEqual(hitBehind?.accessibilityIdentifier, "behind")
     let hitInner = page.hitTest(CGPoint(x: 150, y: 150), with: nil)

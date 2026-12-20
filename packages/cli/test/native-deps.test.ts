@@ -5,7 +5,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -34,6 +33,7 @@ import {
   unpinnedPackages,
 } from '@bake-native/codegen';
 import { rangeAccepts } from '../dist/internal.js';
+import { copyModuleFixture } from './module-fixture.ts';
 
 const CHECKSUM = 'a'.repeat(64);
 
@@ -621,7 +621,7 @@ function cliApp(t, deps, { calls = true } = {}) {
   mkdirSync(join(a.root, 'src'));
   writeFileSync(
     join(a.root, 'src/App.tsrx'),
-    `import { useEffect } from 'octane';\nimport { NativeModuleRegistry } from '@bake-native/octane';\n\nexport function App() @{\n  useEffect(() => { ${calls ? "NativeModuleRegistry.getEnforcing('Core').ping();" : ''} }, []);\n  <p>{'hi'}</p>\n}\n`,
+    `import { useEffect } from 'octane';\nimport { NativeModuleRegistry } from '@bake-native/octane';\n\nexport function App() @{\n  useEffect(() => { ${calls ? "NativeModuleRegistry.getEnforcing('Core').ping();" : ''} }, []);\n  <bake-text>{'hi'}</bake-text>\n}\n`,
   );
   symlinkSync(join(repo, 'node_modules'), join(a.root, 'node_modules'), 'junction');
   return a;
@@ -864,7 +864,7 @@ test('bake check: a packaged app needs a shared thirdParty entry for each native
 test('bake build: the fixture the PC compiles (tests/native-deps/app) links JNA as an AAR, its bindings and a crate', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'bake-native-deps-fixture-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  cpSync(join(repo, 'tests/native-deps/app'), root, { recursive: true });
+  copyModuleFixture(join(repo, 'tests/native-deps/app'), root);
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
   const r = run(root, ['build', '--target', 'ios,android,windows']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -914,7 +914,7 @@ test(
   (t) => {
     const root = mkdtempSync(join(tmpdir(), 'bake-native-deps-hosts-'));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-    cpSync(join(repo, 'tests/native-deps/app'), root, { recursive: true });
+    copyModuleFixture(join(repo, 'tests/native-deps/app'), root);
     symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
     const r = run(root, ['build', '--target', hosts.join(',')]);
     assert.equal(r.status, 0, r.stdout + r.stderr);

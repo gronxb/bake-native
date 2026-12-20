@@ -9,6 +9,7 @@ import type {
   ViewStyle,
 } from '@bake-native/core';
 export * from './keyboard.js';
+export * from './rn-tier1.js';
 
 export * from '@bake-native/core';
 
@@ -107,11 +108,35 @@ interface KeyboardEventLike {
   stopPropagation?: () => void;
 }
 
-export interface ViewProps {
+interface StandardProps extends Pick<
+  import('react').DOMAttributes<Element>,
+  | 'onPointerDown'
+  | 'onPointerMove'
+  | 'onPointerUp'
+  | 'onPointerCancel'
+  | 'onPointerEnter'
+  | 'onPointerLeave'
+  | 'onAnimationStart'
+  | 'onAnimationEnd'
+  | 'onTransitionEnd'
+  | 'onScroll'
+  | 'onWheel'
+  | 'onFocus'
+  | 'onBlur'
+  | 'onClick'
+> {
+  id?: string;
+  tabIndex?: number;
+  onKeyDown?: (event: KeyboardEventLike) => void;
+  onKeyUp?: (event: KeyboardEventLike) => void;
+  [key: `aria-${string}`]: string | number | boolean | undefined;
+  [key: `data-${string}`]: string | number | boolean | null | undefined;
+}
+
+export interface ViewProps extends StandardProps {
   /** The view's `ViewRef`: `setTransform` and `setOpacity` from a frame loop, without a render. */
   ref?: Ref<ViewRef>;
   onLayout?: (event: LayoutChangeEvent) => void;
-  onKeyDown?: (event: KeyboardEventLike) => void;
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
   className?: string;
@@ -132,7 +157,7 @@ export interface ViewProps {
   accessibilityLiveRegion?: 'none' | 'polite' | 'assertive';
   accessibilityElementsHidden?: boolean;
   importantForAccessibility?: 'auto' | 'yes' | 'no' | 'no-hide-descendants';
-  role?: AccessibilityRole;
+  role?: string;
   'aria-label'?: string;
   'aria-describedby'?: string;
   'aria-description'?: string;
@@ -143,7 +168,7 @@ export interface ViewProps {
   'aria-selected'?: boolean | 'true' | 'false';
   'aria-current'?: boolean | 'true' | 'false' | 'page' | 'step' | 'location' | 'date' | 'time';
   'aria-busy'?: boolean | 'true' | 'false';
-  'aria-invalid'?: boolean | 'true' | 'false';
+  'aria-invalid'?: boolean | 'true' | 'false' | 'grammar' | 'spelling';
   'aria-required'?: boolean | 'true' | 'false';
   'aria-haspopup'?: boolean | 'false' | 'true' | 'menu' | 'listbox' | 'tree' | 'grid' | 'dialog';
   'aria-live'?: 'off' | 'none' | 'polite' | 'assertive';
@@ -157,7 +182,7 @@ export interface ViewProps {
   'aria-hidden'?: boolean | 'true' | 'false';
 }
 
-export interface TextProps extends Omit<ViewProps, 'onLayout' | 'onKeyDown' | 'ref' | 'aria-hidden'> {
+export interface TextProps extends Omit<ViewProps, 'onLayout' | 'ref'> {
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
   onPress?: (event: PressEvent) => void;
@@ -193,7 +218,7 @@ export interface PressableStateCallbackType {
   readonly pressed: boolean;
 }
 
-export interface PressableProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'style' | 'children'> {
+export interface PressableProps extends Omit<ViewProps, 'ref' | 'style' | 'children'> {
   style?: StyleProp<ViewStyle> | ((state: PressableStateCallbackType) => StyleProp<ViewStyle>);
   children?: ReactNode | ((state: PressableStateCallbackType) => ReactNode);
   onPress?: (event: PressEvent) => void;

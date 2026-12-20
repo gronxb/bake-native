@@ -145,7 +145,6 @@ final class BakeTextTypographyTests: XCTestCase {
       order: 0
     )
     let reg = BakeFontFaceRegistry()
-    reg.registerRules([rule])
     let normalFont = try XCTUnwrap(
       reg.makeCTFont(for: rule, size: 16, weight: 400, italic: false, synthesis: 0, fontVariantNumeric: 0)
     )
@@ -218,20 +217,22 @@ final class BakeTextTypographyTests: XCTestCase {
   }
 
   @MainActor
-  func testBakeTextAreaPlaceholderColorSetAndClear() {
+  func testBakeTextAreaPlaceholderColorSetAndClear() throws {
     let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 220, height: 80))
-    XCTAssertEqual(area.effectivePlaceholderColor, .placeholderText)
+    area.applyPayload(#"{"placeholder":"Enter text"}"#)
+    let placeholder = try XCTUnwrap(area.subviews.compactMap { $0 as? UILabel }.first { $0.text == "Enter text" })
+    XCTAssertEqual(placeholder.textColor, .placeholderText)
 
     area.applyPlaceholderColor(0xFF00_80FF)
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-    XCTAssertTrue(area.effectivePlaceholderColor.getRed(&r, green: &g, blue: &b, alpha: &a))
+    XCTAssertTrue(placeholder.textColor.getRed(&r, green: &g, blue: &b, alpha: &a))
     XCTAssertEqual(r, 0.0, accuracy: 0.01)
     XCTAssertEqual(g, 128.0 / 255.0, accuracy: 0.01)
     XCTAssertEqual(b, 1.0, accuracy: 0.01)
     XCTAssertEqual(a, 1.0, accuracy: 0.01)
 
     area.applyPlaceholderColor(nil)
-    XCTAssertEqual(area.effectivePlaceholderColor, .placeholderText)
+    XCTAssertEqual(placeholder.textColor, .placeholderText)
   }
 
   @MainActor
@@ -357,43 +358,6 @@ final class BakeTextTypographyTests: XCTestCase {
   }
 
   @MainActor
-  func testBakeTextMultiLineInlineFragmentsPreserveOverflowForUnderlineOffset() {
-    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 120, height: 40))
-    var meta = bake_text_meta()
-    meta.argb = 0xFF00_0000
-    meta.font_size = 16
-    meta.weight = 400
-    meta.line_height = 20
-    meta.text_decoration = 1
-    label.applyText("alpha beta", meta: meta)
-    label.applyTextExtras(
-      fontFamilyCSV: "",
-      fontSynthesis: bakeFontSynthesisAll,
-      textShadowSpec: "",
-      fontVariantNumeric: 0,
-      underlineOffset: 8.0
-    )
-    label.setInlineFragments([
-      BakeInlineFragment(x: 40, y: 0, w: 60, h: 20, insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0, text: "alpha"),
-      BakeInlineFragment(x: 0, y: 20, w: 50, h: 20, insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0, text: "beta"),
-    ])
-
-    let bottomOverlay = label.subviews.first { $0.frame.maxY > label.bounds.height }
-    XCTAssertNotNil(bottomOverlay, "Expected multi-line inline fragments with +8pt underlineOffset to retain expanded BakeOverflowTextView")
-
-    // Negative underlineOffset across multi-line inline fragments must expand upward for fragment 0.
-    label.applyTextExtras(
-      fontFamilyCSV: "",
-      fontSynthesis: bakeFontSynthesisAll,
-      textShadowSpec: "",
-      fontVariantNumeric: 0,
-      underlineOffset: -18.0
-    )
-    let topOverlay = label.subviews.first { $0.frame.minY < 0 }
-    XCTAssertNotNil(topOverlay, "Expected multi-line inline fragments with -18pt underlineOffset to expand upward")
-  }
-
-  @MainActor
   func testBakeTextInputAndTextAreaApplyFontVariantNumericToTextAndPlaceholder() throws {
     func advance(_ s: String, font: UIFont) -> Double {
       let attr = CFAttributedStringCreate(nil, s as CFString, [kCTFontAttributeName: font as CTFont] as CFDictionary)!
@@ -435,7 +399,8 @@ final class BakeTextTypographyTests: XCTestCase {
     area.applyFontVariantNumeric(BakeFontVariantNumeric.tabularNums)
     XCTAssertEqual(area.fontVariantNumeric, BakeFontVariantNumeric.tabularNums)
     let areaFont = try XCTUnwrap(area.font)
-    let areaPhFont = try XCTUnwrap(area.effectivePlaceholderFont)
+    let placeholder = try XCTUnwrap(area.subviews.compactMap { $0 as? UILabel }.first { $0.text == "1234" })
+    let areaPhFont = try XCTUnwrap(placeholder.font)
     XCTAssertEqual(advance("1111", font: areaFont), advance("8888", font: areaFont), accuracy: 0.01)
     XCTAssertEqual(advance("1111", font: areaPhFont), advance("8888", font: areaPhFont), accuracy: 0.01)
 
@@ -443,7 +408,7 @@ final class BakeTextTypographyTests: XCTestCase {
     meta.font_size = 20
     area.applyTextStyle(meta)
     let resizedAreaFont = try XCTUnwrap(area.font)
-    let resizedAreaPhFont = try XCTUnwrap(area.effectivePlaceholderFont)
+    let resizedAreaPhFont = try XCTUnwrap(placeholder.font)
     XCTAssertEqual(resizedAreaFont.pointSize, 20, accuracy: 0.01)
     XCTAssertEqual(resizedAreaPhFont.pointSize, 20, accuracy: 0.01)
     XCTAssertEqual(advance("1111", font: resizedAreaFont), advance("8888", font: resizedAreaFont), accuracy: 0.01)

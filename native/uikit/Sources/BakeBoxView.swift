@@ -2,28 +2,32 @@
 import CBakeNativeRust
 import UIKit
 
-// MARK: - BakeView (with Gradient, Per-Corner Radius, Dashed/Dotted Border, Blur)
+extension UIView {
+  // UIKit skips zero-sized containers even when their children paint outside the box.
+  var bakeOverflowAccessibilityElements: [Any]? {
+    func paintsOutside(_ v: UIView) -> Bool {
+      v.bounds.isEmpty && !v.clipsToBounds && !v.isHidden && !v.accessibilityElementsHidden && !v.subviews.isEmpty
+    }
+    guard subviews.contains(where: paintsOutside) else { return nil }
+    // Present a raised popover before the content it covers, even when its
+    // empty anchor was attached after that content. Preserve ties in DOM order.
+    let frontFirst = subviews.sorted { $0.layer.zPosition > $1.layer.zPosition }
+    let children: [UIView] = frontFirst.flatMap { paintsOutside($0) ? $0.subviews : [$0] }
+    return children
+  }
+}
+
+// MARK: - BakeView (with Gradient, Per-Corner Radius, Dashed/Dotted Border)
 
 @MainActor
 class BakeView: UIView, BakeFramedView, BakePressableView {
-  static let bgImageCache: NSCache<NSString, BakeDecodedImage> = {
-    let c = NSCache<NSString, BakeDecodedImage>()
-    c.totalCostLimit = 16 * 1024 * 1024
-    c.countLimit = 64
-    return c
-  }()
-
   private var tapGesture: BakeNativeTapGesture?
   private var gradientLayer: CAGradientLayer?
   private var cornerMaskLayer: CAShapeLayer?
   private var borderOverlayLayer: CAShapeLayer?
-  private var blurView: UIVisualEffectView?
   private var effectsOverlay: BakeEffectsOverlayView?
-  var hasEffectsOverlay: Bool { effectsOverlay != nil }
-  private var bgImageView: BakeBgImageLayerView?
-  private var bgImageUrl: String = ""
-  private var bgSpec = bake_bg_image_spec()
-  private var bgImageTask: URLSessionDataTask?
+  var hasEffectsOverlay: Bool { effectsOverlay != nil || bakeAuxState(for: self, create: false)?.effectsHostLayer != nil }
+  private var backgroundImage: BakeBackgroundImage?
   private var lastVisual: bake_applied_visual?
   private var directTransform: bake_transform2d?
   private var translationBase: CGPoint?
@@ -41,20 +45,8 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
-  // UIKit skips zero-sized containers even when their children paint outside the box.
   override var accessibilityElements: [Any]? {
-    get {
-      func paintsOutside(_ v: UIView) -> Bool {
-        v.bounds.isEmpty && !v.clipsToBounds && !v.isHidden && !v.accessibilityElementsHidden && !v.subviews.isEmpty
-      }
-      if let elements = super.accessibilityElements { return elements }
-      guard subviews.contains(where: paintsOutside) else { return nil }
-      // Present a raised popover before the content it covers, even when its
-      // empty anchor was attached after that content. Preserve ties in DOM order.
-      let frontFirst = subviews.sorted { $0.layer.zPosition > $1.layer.zPosition }
-      let children: [UIView] = frontFirst.flatMap { paintsOutside($0) ? $0.subviews : [$0] }
-      return children
-    }
+    get { super.accessibilityElements ?? bakeOverflowAccessibilityElements }
     set { super.accessibilityElements = newValue }
   }
 
@@ -68,7 +60,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   private func syncPointerInteraction(ignoring removed: UIView? = nil) {
     // Preserve `isUserInteractionEnabled = false` on hidden portal roots (`BakeUIKitHost`).
     if isHidden && accessibilityElementsHidden { return }
-    let hasContentChildren = subviews.contains { $0 !== removed && !($0 is BakeDecorationView) }
+    let hasContentChildren = subviews.contains { $0 !== removed && !$0.bakeIsDecoration }
     isUserInteractionEnabled = !(bakePassesPointerThrough && !hasContentChildren)
   }
 
@@ -117,15 +109,12 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     super.didAddSubview(subview)
     if bakeIsSyncingNegativeZSubviewOrder(in: self) { return }
     if let count = plainSubviewCount {
-      plainSubviewCount = subview is BakeDecorationView ? nil : count + 1
+      plainSubviewCount = subview.bakeIsDecoration ? nil : count + 1
     }
     if let ov = effectsOverlay, subview !== ov {
       sendSubviewToBack(ov)
-      if ov.suppressChildren, !(subview is BakeDecorationView) {
-        subview.isHidden = true
-      }
     }
-    if let bgv = bgImageView, subview !== bgv {
+    if let bgv = backgroundImage?.view, subview !== bgv {
       sendSubviewToBack(bgv)
     }
     if let gl = gradientLayer, gl.superlayer === layer {
@@ -134,7 +123,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if let bl = borderOverlayLayer {
       layer.addSublayer(bl)
     }
-    if !(subview is BakeDecorationView) && (subview.layer.zPosition < 0 || bakeHasNegativeZContentSubview) {
+    if !subview.bakeIsDecoration && (subview.layer.zPosition < 0 || bakeHasNegativeZContentSubview) {
       bakeSyncNegativeZSubviewOrder(in: self)
     }
     syncPointerInteraction()
@@ -189,6 +178,12 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     layer.position = base
     layer.transform = CATransform3DMakeTranslation(p.x - base.x, p.y - base.y, 0)
     translationBase = nil
+  }
+
+  func applyDirectOpacity(_ opacity: Float) {
+    lastVisual?.opacity = opacity
+    alpha = BakeDecorationLogic.clampedViewOpacity(opacity)
+    if bakeHasSuperlayerDecorations(self) { bakeLayoutOuterRing(of: self) }
   }
 
   func applyDirectTransform(_ t: bake_transform2d, ox: CGFloat, oy: CGFloat) {
@@ -265,93 +260,22 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     }
   }
 
-  static func loadBackgroundImage(
-    url: String,
-    bundleDirectory: URL?,
-    scale: CGFloat,
-    taskSlot: inout URLSessionDataTask?,
-    onReady: @escaping @MainActor (BakeDecodedImage?) -> Void
-  ) {
-    taskSlot?.cancel()
-    taskSlot = nil
-
-    if url.isEmpty {
-      onReady(nil)
-      return
-    }
-
-    let cacheKeyStr = "\(bundleDirectory?.path ?? "")|\(url)"
-    if let cached = bgImageCache.object(forKey: cacheKeyStr as NSString) {
-      onReady(cached)
-      return
-    }
-
-    if url.hasPrefix("http://") || url.hasPrefix("https://"), let remoteURL = URL(string: url) {
-      let task = URLSession.shared.dataTask(with: remoteURL) { data, _, _ in
-        guard let data, let decoded = bakeDecodeNetworkImageOffMain(data, scale: scale, decodeAnimated: false) else { return }
-        DispatchQueue.main.async {
-          MainActor.assumeIsolated {
-            bgImageCache.setObject(decoded, forKey: cacheKeyStr as NSString, cost: decoded.memoryCost)
-            onReady(decoded)
-          }
-        }
-      }
-      taskSlot = task
-      task.resume()
-      return
-    }
-
-    if let decoded = bakeDecodeLocalOrDataImage(src: url, bundleDirectory: bundleDirectory, scale: scale, decodeAnimated: false) {
-      bgImageCache.setObject(decoded, forKey: cacheKeyStr as NSString, cost: decoded.memoryCost)
-      onReady(decoded)
-    } else {
-      onReady(nil)
-    }
-  }
-
   func applyBackgroundImage(url: String, spec: bake_bg_image_spec, bundleDirectory: URL?) {
-    let changedUrl = bgImageUrl != url
-    let changedSpec = !bakeBgSpecsEqual(bgSpec, spec)
-    bgImageUrl = url
-    bgSpec = spec
-    guard changedUrl || changedSpec else { return }
-
-    if !changedUrl, let bgv = bgImageView {
-      bgv.spec = spec
-      bgv.setNeedsDisplay()
-      return
+    let image = backgroundImage ?? BakeBackgroundImage()
+    backgroundImage = image
+    image.apply(to: self, url: url, spec: spec, bundleDirectory: bundleDirectory, zPosition: -999) { [weak self] in
+      self?.updateDecorationGeometry()
     }
-
-    let scale = max(1.0, window?.screen.scale ?? UIScreen.main.scale)
-    Self.loadBackgroundImage(url: url, bundleDirectory: bundleDirectory, scale: scale, taskSlot: &bgImageTask) { [weak self] decoded in
-      guard let self, self.bgImageUrl == url else { return }
-      if let decoded {
-        self.installBackgroundImage(decoded, spec: self.bgSpec)
-      } else {
-        self.bgImageView?.removeFromSuperview()
-        self.bgImageView = nil
-      }
-    }
-  }
-
-  private func installBackgroundImage(_ decoded: BakeDecodedImage, spec: bake_bg_image_spec) {
-    let view = bgImageView ?? {
-      let v = BakeBgImageLayerView(frame: bounds)
-      v.layer.zPosition = -999
-      insertSubview(v, at: 0)
-      bgImageView = v
-      return v
-    }()
-    view.decoded = decoded
-    view.spec = spec
-    view.setNeedsDisplay()
-    updateDecorationGeometry()
   }
 
   func applyVisual(_ visual: bake_applied_visual) {
     if let prev = lastVisual, bakeVisualGeometryEqual(prev, visual) {
       lastVisual = visual
       if prev.bg_argb != visual.bg_argb {
+        // Only suppress native background fast-path updates when an in-view overlay subview
+        // covers the layer. Superlayer-hosted shadow bitmaps sit behind `view.layer`, so
+        // updating `backgroundColor` directly keeps `background-color` transitions smooth
+        // without hiding the outer shadow.
         if effectsOverlay != nil {
           backgroundColor = .clear
         } else {
@@ -364,7 +288,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         }
       }
       if prev.opacity != visual.opacity {
-        alpha = BakeBackdropBlurLogic.clampedViewOpacity(visual.opacity)
+        alpha = BakeDecorationLogic.clampedViewOpacity(visual.opacity)
         bakeLayoutOuterRing(of: self)
       }
       if prev.z_index != visual.z_index {
@@ -378,83 +302,19 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     syncPointerInteraction()
     applyCommonVisual(self, visual, drawsGradient: true)
 
-    // 1. Gradient layer
-    let stopCount = Int(visual.gradient.stop_count)
-    if stopCount >= 2 {
-      let gl = gradientLayer ?? {
-        let g = CAGradientLayer()
-        g.actions = bakeDisabledLayerActions
-        g.zPosition = -1000
-        layer.insertSublayer(g, at: 0)
-        gradientLayer = g
-        return g
-      }()
-      let rawColors = [
-        visual.gradient.colors.0,
-        visual.gradient.colors.1,
-        visual.gradient.colors.2,
-        visual.gradient.colors.3,
-      ]
-      let rawStops = [
-        visual.gradient.stops.0,
-        visual.gradient.stops.1,
-        visual.gradient.stops.2,
-        visual.gradient.stops.3,
-      ]
-      let n = min(stopCount, 4)
-      gl.colors = (0..<n).map { bakeColor(rawColors[$0]).cgColor }
-      gl.locations = (0..<n).map { NSNumber(value: rawStops[$0]) }
-      let pts = bakeGradientPoints(angleDeg: visual.gradient.angle_deg)
-      gl.startPoint = pts.start
-      gl.endPoint = pts.end
-      gl.isHidden = false
-    } else {
-      gradientLayer?.removeFromSuperlayer()
-      gradientLayer = nil
-    }
+    gradientLayer = bakeGradientLayer(for: visual, on: self, reusing: gradientLayer, z: -1000)
 
-    // 2. Per-corner borderRadius & dashed/dotted border_style
-    let tl = CGFloat(visual.radius_tl)
-    let tr = CGFloat(visual.radius_tr)
-    let br = CGFloat(visual.radius_br)
-    let bl = CGFloat(visual.radius_bl)
-    let uniformRadius = bakeHasUniformCornerRadii(tl: tl, tr: tr, br: br, bl: bl)
     bakeSyncShapeBorder(
       on: self,
       visual: visual,
-      uniformRadius: uniformRadius,
-      tl: tl,
-      tr: tr,
-      br: br,
-      bl: bl,
       cornerMaskLayer: &cornerMaskLayer,
       borderOverlayLayer: &borderOverlayLayer
     )
 
-    // 3. filter_blur
-    if visual.filter_blur > 0.05 {
-      let bv = blurView ?? {
-        let v = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
-        v.isUserInteractionEnabled = false
-        v.clipsToBounds = true
-        insertSubview(v, at: 0)
-        blurView = v
-        return v
-      }()
-      bv.alpha = min(1.0, max(0.15, CGFloat(visual.filter_blur) / 16.0))
-      bv.isHidden = false
-    } else {
-      blurView?.removeFromSuperview()
-      blurView = nil
-    }
-
     updateDecorationGeometry()
-    if effectsOverlay != nil || bakeAuxState(for: self, create: false)?.effectsHostLayer != nil {
+    if hasEffectsOverlay {
       suppressNativeBoxPaintForEffects()
       bakeLayoutEffectsHostLayer(of: self)
-    }
-    if bakeAuxState(for: self, create: false)?.backdropBlurLayer != nil {
-      bakeLayoutBackdropBlurLayer(of: self)
     }
   }
 
@@ -467,83 +327,22 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     heightPx: Int,
     rgba: UnsafePointer<UInt8>,
     rgbaLen: Int,
-    scale: CGFloat,
-    suppressChildren: Bool
+    scale: CGFloat
   ) {
-    let hasOutsets = padLeft > 0 || padTop > 0 || padRight > 0 || padBottom > 0
-    let isClippingContainer = (lastVisual?.overflow_clip ?? 0) != 0 && hasOutsets && !suppressChildren
-    if isClippingContainer {
-      if let ov = effectsOverlay {
-        ov.removeFromSuperview()
-        effectsOverlay = nil
-      }
-      guard bakeApplySuperlayerEffectsBitmap(
-        to: self,
-        padLeft: padLeft,
-        padTop: padTop,
-        widthPx: widthPx,
-        heightPx: heightPx,
-        rgba: rgba,
-        rgbaLen: rgbaLen,
-        scale: scale
-      ) else { return }
-      suppressNativeBoxPaintForEffects()
-      return
-    }
-
-    _ = bakeClearSuperlayerEffectsBitmap(of: self)
-    let ov = effectsOverlay ?? {
-      let v = BakeEffectsOverlayView(frame: .zero)
-      v.layer.zPosition = -1001
-      insertSubview(v, at: 0)
-      effectsOverlay = v
-      return v
-    }()
-    let prevSuppress = ov.suppressChildren
-    guard ov.updateBitmap(
-      padLeft: padLeft,
-      padTop: padTop,
-      padRight: padRight,
-      padBottom: padBottom,
-      widthPx: widthPx,
-      heightPx: heightPx,
-      rgba: rgba,
-      rgbaLen: rgbaLen,
-      scale: scale,
-      suppressChildren: suppressChildren
-    ) else { return }
-    ov.syncFrame(in: bounds)
-    sendSubviewToBack(ov)
-    if prevSuppress != suppressChildren || suppressChildren {
-      for sub in subviews where !(sub is BakeDecorationView) {
-        sub.isHidden = suppressChildren
-      }
-    }
+    effectsOverlay = BakeEffectsOverlayView.install(
+      on: self, replacing: effectsOverlay, clips: (lastVisual?.overflow_clip ?? 0) != 0,
+      padLeft: padLeft, padTop: padTop, padRight: padRight, padBottom: padBottom,
+      widthPx: widthPx, heightPx: heightPx, rgba: rgba, rgbaLen: rgbaLen, scale: scale
+    )
+    guard hasEffectsOverlay else { return }
     suppressNativeBoxPaintForEffects()
   }
 
   func clearEffectsBitmap() {
-    var hadAny = false
-    var hadSuppress = false
-    if let ov = effectsOverlay {
-      hadAny = true
-      hadSuppress = ov.suppressChildren
-      ov.removeFromSuperview()
-      effectsOverlay = nil
-    }
-    if let state = bakeAuxState(for: self, create: false), state.effectsHostLayer != nil {
-      hadAny = true
-      state.effectsHostLayer?.removeFromSuperlayer()
-      state.effectsHostLayer = nil
-      state.effectsImageLayer = nil
-    }
-    bakeAuxState(for: self, create: false)?.suppressCornerMaskForEffects = false
-    guard hadAny else { return }
-    if hadSuppress {
-      for sub in subviews where !(sub is BakeDecorationView) {
-        sub.isHidden = false
-      }
-    }
+    let cleared = bakeClearSuperlayerEffectsBitmap(of: self)
+    guard cleared || effectsOverlay != nil else { return }
+    effectsOverlay?.removeFromSuperview()
+    effectsOverlay = nil
     if let v = lastVisual {
       lastVisual = nil
       applyVisual(v)
@@ -556,42 +355,29 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     layer.shadowOpacity = 0
     gradientLayer?.isHidden = true
     borderOverlayLayer?.isHidden = true
-    blurView?.isHidden = true
     bakePaddingBoxBackground(of: self)?.isHidden = true
     for sub in subviews where sub is BakeBorderRing {
       sub.isHidden = true
     }
     bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
-    let suppressCorner = if let ov = effectsOverlay,
-       (ov.padLeft > 0 || ov.padTop > 0 || ov.padRight > 0 || ov.padBottom > 0),
-       ((lastVisual?.overflow_clip ?? 0) == 0 || ov.suppressChildren)
-    {
-      true
-    } else {
-      false
-    }
+    let suppressCorner = (lastVisual?.overflow_clip ?? 0) == 0 && effectsOverlay?.hasOutsets == true
     if suppressCorner {
       clipsToBounds = false
     }
-    bakeAuxState(for: self, create: suppressCorner)?.suppressCornerMaskForEffects = suppressCorner
-    bakeApplyLayerMaskOwner(on: self)
+    if let cornerMaskLayer { layer.mask = suppressCorner ? nil : cornerMaskLayer }
   }
 
   private func updateDecorationGeometry() {
     let visual = lastVisual
-    let tl = CGFloat(visual?.radius_tl ?? 0)
-    let tr = CGFloat(visual?.radius_tr ?? 0)
-    let br = CGFloat(visual?.radius_br ?? 0)
-    let bl = CGFloat(visual?.radius_bl ?? 0)
-    let uniformRadius = bakeHasUniformCornerRadii(tl: tl, tr: tr, br: br, bl: bl)
-    let clampedUniform = uniformRadius ? bakeClampedRadius(tl, bounds: bounds) : 0
+    let uniformRadius = visual?.hasUniformCornerRadii ?? true
+    let clampedUniform = uniformRadius ? bakeClampedRadius(CGFloat(visual?.radius_tl ?? 0), bounds: bounds) : 0
     let curve: CALayerCornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
 
     if let ov = effectsOverlay {
       ov.syncFrame(in: bounds)
       sendSubviewToBack(ov)
     }
-    if let bgv = bgImageView {
+    if let bgv = backgroundImage?.view {
       bgv.frame = bounds
       bgv.borderInsets = bakeBgOriginInsets(visual)
       bgv.layer.cornerRadius = clampedUniform
@@ -632,23 +418,9 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     bakeLayoutShapeBorder(
       in: bounds,
       visual: visual,
-      uniformRadius: uniformRadius,
-      tl: tl,
-      tr: tr,
-      br: br,
-      bl: bl,
       cornerMaskLayer: cornerMaskLayer,
       borderOverlayLayer: borderOverlayLayer
     )
-    if cornerMaskLayer != nil, bakeAuxState(for: self, create: false)?.maskState != nil {
-      bakeLayoutMaskLayer(of: self, forceRedraw: true)
-    }
-
-    if let bv = blurView {
-      bv.frame = bounds
-      bv.layer.cornerRadius = clampedUniform
-      bv.layer.cornerCurve = curve
-    }
   }
 
   func setPressHandler(_ handler: (@MainActor () -> Void)?) {
@@ -670,13 +442,6 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       return true
     }
     return super.accessibilityActivate()
-  }
-
-  func applyVisualZIndexForTesting(_ zIndex: Int32) {
-    var v = bake_applied_visual()
-    v.opacity = 1.0
-    v.z_index = zIndex
-    applyVisual(v)
   }
 }
 #endif

@@ -7,6 +7,92 @@ import org.junit.Test
 
 class BakeRootImeLogicTest {
     @Test
+    fun openingKeyboardRetargetedBeforeLayoutProducesOnePair() {
+        val gate = ImeInsetsGate()
+        val opening = Any()
+        val numeric = Any()
+        gate.prepare(opening)
+        assertTrue(gate.start(opening, 883))
+        // Android ends the first animation before preparing its replacement.
+        assertTrue(gate.awaitFinalLayout(opening))
+        assertFalse(gate.acceptsProgress(opening))
+        assertFalse(gate.reportsChange(883, 767))
+        gate.prepare(numeric)
+        assertFalse(gate.end(opening, 883))
+        assertFalse(gate.start(numeric, 767))
+        assertTrue(gate.acceptsProgress(numeric))
+        assertTrue(gate.awaitFinalLayout(numeric))
+        assertTrue(gate.end(numeric, 767))
+        assertFalse(gate.reportsChange(883, 767))
+
+        // A later, independent resize to the text keyboard still has its own pair.
+        gate.prepare(opening)
+        assertTrue(gate.start(opening, 883))
+        assertTrue(gate.end(opening, 883))
+    }
+
+    @Test
+    fun lastInsetsBeforeDrawSettleOnceAndSameHeightFocusChangeIsSilent() {
+        val gate = ImeInsetsGate()
+        val opening = Any()
+        gate.prepare(opening)
+        assertTrue(gate.start(opening, 883))
+        assertTrue(gate.awaitFinalLayout(opening))
+        assertFalse(gate.awaitFinalLayout(opening))
+        assertFalse(gate.reportsChange(883, 767))
+        assertTrue(gate.end(opening, 767))
+        assertFalse(gate.reportsChange(883, 767))
+
+        val fieldSwitch = Any()
+        gate.prepare(fieldSwitch)
+        assertFalse(gate.start(fieldSwitch, 767))
+        assertFalse(gate.acceptsProgress(fieldSwitch))
+        assertFalse(gate.awaitFinalLayout(fieldSwitch))
+        assertFalse(gate.isAnimating)
+        assertTrue(gate.reportsChange(767, 0))
+    }
+
+    @Test
+    fun replacementAnimationAndLateInsetsProduceOnePairPerResize() {
+        val gate = ImeInsetsGate()
+        val first = Any()
+        val replacement = Any()
+        gate.prepare(first)
+        assertTrue(gate.start(first, 600))
+        assertTrue(gate.acceptsProgress(first))
+        gate.prepare(replacement)
+        assertFalse(gate.acceptsProgress(first))
+        assertFalse(gate.end(first, 300))
+        assertFalse(gate.start(replacement, 600))
+        assertTrue(gate.acceptsProgress(replacement))
+        assertTrue(gate.end(replacement, 600))
+        assertFalse(gate.reportsChange(0, 600))
+        gate.prepare(first)
+        assertFalse(gate.start(first, 600))
+        assertFalse(gate.acceptsProgress(first))
+        assertFalse(gate.end(first, 600))
+        gate.prepare(replacement)
+        assertTrue(gate.start(replacement, 720))
+        assertTrue(gate.end(replacement, 720))
+        assertTrue(gate.reportsChange(720, 0))
+    }
+
+    @Test
+    fun cancelledPreparationDoesNotSettleAnIntermediateKeyboardHeight() {
+        val gate = ImeInsetsGate()
+        val cancelled = Any()
+        val actual = Any()
+        gate.prepare(cancelled)
+        assertFalse(gate.end(cancelled, 640))
+        assertFalse(gate.isAnimating)
+        gate.prepare(actual)
+        assertTrue(gate.start(actual, 640))
+        assertTrue(gate.end(actual, 640))
+        assertFalse(gate.reportsChange(0, 640))
+        assertTrue(gate.reportsChange(640, 720))
+    }
+
+    @Test
     fun imeInsetsGateSuppressesChangesWhileAnimating() {
         val gate = ImeInsetsGate()
         assertFalse(gate.isAnimating)

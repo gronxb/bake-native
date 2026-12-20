@@ -49,7 +49,7 @@ test('one Bake config supplies Vite plugins, aliases and defines to web and Herm
     });`,
   );
   write('src/label.ts', "export const label = [__LABEL__, 'before-plugin', __BAKE_TARGET__].join('-');");
-  write('src/App.tsx', "import { label } from '@label'; export function App() { return <div>{label}</div> }");
+  write('src/App.tsx', "import { Text } from '@bake-native/react'; import { label } from '@label'; export function App() { return <Text>{label}</Text> }");
   for (const command of ['check', 'build']) {
     const result = spawnSync(
       process.execPath,

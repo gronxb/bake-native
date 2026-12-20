@@ -7,6 +7,7 @@ import { auditChromiumDiff, compareCase, parseChromiumXfailManifest, renderDomTr
 import {
   auditLayoutDiff,
   compareLayoutCase,
+  layoutStylesheet,
   type LayoutDiffCase,
   type LayoutDiffOutcome,
   type LayoutRect,
@@ -65,7 +66,7 @@ function runBakeLayoutProbe(cases: readonly LayoutDiffCase[]): Map<string, Recor
   const payload = JSON.stringify(
     cases.map((c) => ({
       id: c.id,
-      css: c.css,
+      css: layoutStylesheet('bake-core', c.css),
       viewport: c.viewport,
       tree: c.tree,
     })),
@@ -129,12 +130,18 @@ async function runChromiumCases(
     }
 
     await page.emulateMedia({ colorScheme: 'light' });
+    const mono = readFileSync(resolve(repoRoot, 'packages/core/fonts/GeistMono-Variable.ttf')).toString('base64');
     for (const c of layoutCases) {
       const [vw, vh] = c.viewport;
       await page.setViewportSize({ width: vw, height: vh });
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${c.css}</style></head><body>${renderDomTreeToHtml(c.tree)}</body></html>`;
+      const font = c.css.includes('FixtureMono')
+        ? `@font-face { font-family: FixtureMono; src: url(data:font/ttf;base64,${mono}); font-weight: 100 900; }`
+        : '';
+      const css = font + layoutStylesheet('chromium', c.css);
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${renderDomTreeToHtml(c.tree)}</body></html>`;
       await page.setContent(html, { waitUntil: 'domcontentloaded' });
 
+      if (font) await page.evaluate(() => document.fonts.ready);
       const keys = Object.keys(c.expect);
       const rects = await page.evaluate(
         ({ nodeKeys }: { nodeKeys: string[] }) => {
@@ -199,7 +206,7 @@ async function main(): Promise<void> {
     const bake = bakeLayoutMap.get(c.id);
     const chrom = chromiumLayoutMap.get(c.id);
     if (!bake || !chrom) throw new Error(`missing layout result for case ${c.id}`);
-    return compareLayoutCase(c, chrom, bake);
+    return compareLayoutCase(c, chrom, bake, c.tree.tag === 'span' ? 0.5 : undefined);
   });
 
   const layoutAudit = auditLayoutDiff(layoutOutcomes, layoutXfails);

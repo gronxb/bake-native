@@ -8,7 +8,7 @@ for (const id of ['safe-area', 'safe-area-react'] as const) {
   test(
     (id === 'safe-area' ? 'Octane' : 'React') + ' SafeAreaView: the header uses the viewport top inset on one div',
     {
-      tags: scenarioTags(id),
+      tags: [...scenarioTags(id), 'a11y'],
       ...only(['web'], 'reads the element SafeAreaView renders and its computed padding from the DOM'),
     },
     async ({ app, device, platform, screen, browser }: Fixtures) => {
@@ -19,9 +19,12 @@ for (const id of ['safe-area', 'safe-area-react'] as const) {
         const bar = document.querySelector<HTMLElement>('[data-testid="bar"]')!;
         bar.style.setProperty('--reference-inset', 'env(safe-area-inset-top)');
         const computed = getComputedStyle(bar);
+        const child = bar.firstElementChild;
         return {
           tag: bar.localName,
-          child: bar.firstElementChild?.localName,
+          child: child?.localName,
+          childRole: child?.getAttribute('role'),
+          childLevel: child?.getAttribute('aria-level'),
           inline: bar.style.paddingTop,
           actual: computed.paddingTop,
           expected: computed.getPropertyValue('--reference-inset').trim(),
@@ -30,7 +33,9 @@ for (const id of ['safe-area', 'safe-area-react'] as const) {
 
       expect(padding).toEqual({
         tag: 'div',
-        child: 'h1',
+        child: 'span',
+        childRole: 'heading',
+        childLevel: '1',
         inline: 'env(safe-area-inset-top)',
         actual: '0px',
         expected: '0px',

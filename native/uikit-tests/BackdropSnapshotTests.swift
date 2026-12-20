@@ -47,12 +47,23 @@ final class BackdropSnapshotTests: XCTestCase {
     _ = window
   }
 
-  func testTheBlurStillLandsBehindTheElement() {
+  func testBlurBlendsBackdropPixelsButExcludesTheElementAndForeground() throws {
     let (window, root, scrim) = scene()
-    root.setNeedsLayout()
-    bakeRefreshBackdropBlur(for: scrim, in: root, radiusPt: 4)
-    XCTAssertNotNil(scrim.superview?.layer.sublayers?.first { $0.contents != nil && $0 !== scrim.layer })
-    _ = window
+    defer { window.isHidden = true }
+    let foreground = UIView(frame: root.bounds)
+    foreground.backgroundColor = .green
+    root.addSubview(foreground)
+    scrim.backgroundColor = .blue
+    bakeRefreshBackdropBlur(for: scrim, in: root, radiusPt: 8)
+    let layer = try XCTUnwrap(bakeBackdropBlurLayer(of: scrim, create: false))
+    let image = try XCTUnwrap(layer.contents) as! CGImage
+    let edge = sampleRGB(of: image, x: image.width / 2, y: image.height / 3)
+    // The red/white edge lies exactly one third down the capture.
+    XCTAssertGreaterThan(edge.r, 240)
+    XCTAssertTrue((60...200).contains(edge.g))
+    XCTAssertEqual(edge.g, edge.b, accuracy: 3)
+    XCTAssertFalse(foreground.isHidden)
+    XCTAssertFalse(scrim.isHidden)
   }
 
   private func sampleCenterRGB(of cgImage: CGImage) -> (r: UInt8, g: UInt8, b: UInt8) {
@@ -96,7 +107,7 @@ final class BackdropSnapshotTests: XCTestCase {
       glass.applyEffectsBitmap(
         padLeft: 4, padTop: 4, padRight: 4, padBottom: 4,
         widthPx: 4, heightPx: 4, rgba: buf.baseAddress!, rgbaLen: buf.count,
-        scale: 1, suppressChildren: false
+        scale: 1
       )
     }
 
@@ -155,8 +166,8 @@ final class BackdropSnapshotTests: XCTestCase {
     let glass = BakeView(frame: CGRect(x: 20, y: 20, width: 120, height: 120))
     glass.backgroundColor = UIColor.white.withAlphaComponent(0.1)
     glass.alpha = 0
-    root.pageContentViewForTesting.addSubview(behind)
-    root.pageContentViewForTesting.addSubview(glass)
+    root.pageContentView.addSubview(behind)
+    root.pageContentView.addSubview(glass)
 
     bakeSetBackdropBlurRadius(4, on: glass)
     root.host.backdropBlurViews.add(glass)
@@ -214,8 +225,8 @@ final class BackdropSnapshotTests: XCTestCase {
     toast.alpha = 0
     toast.layer.zPosition = 20
 
-    root.pageContentViewForTesting.addSubview(glass)
-    root.pageContentViewForTesting.addSubview(toast)
+    root.pageContentView.addSubview(glass)
+    root.pageContentView.addSubview(toast)
     bakeSetBackdropBlurRadius(6, on: glass)
     root.host.backdropBlurViews.add(glass)
 

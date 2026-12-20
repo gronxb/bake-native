@@ -79,16 +79,8 @@ impl InputState {
         }
         let is_text_input = !target.is_null()
             && !(*target).removed
-            && (matches!((*target).kind, crate::tags::Tag::TextInput | crate::tags::Tag::Textarea)
-                || ((*target).kind == crate::tags::Tag::Input
-                    && (*target).control.as_ref().map_or(true, |c| {
-                        matches!(
-                            c.kind,
-                            crate::controls::ControlKind::None
-                                | crate::controls::ControlKind::TextInput
-                                | crate::controls::ControlKind::TextArea
-                        )
-                    })));
+            && (*target).kind == crate::tags::Tag::TextInput
+            && (*target).effective_view_kind() != crate::tags::VIEW_KIND_CONTROL;
         let effective_visible = visible || is_text_input;
         self.focused = target;
         self.focus_visible = effective_visible;
@@ -219,6 +211,12 @@ unsafe fn hit_test_children_and_self(
     let n = &*node;
     // pointer-events: 0=auto, 1=none, 2=box-none, 3=box-only
     let pe = n.computed.inherited.pointer_events;
+    if pe != 3 && let Some(p) = &n.paragraph {
+        if let Some(target) = p.hit(n, px, py) {
+            return target;
+        }
+        return if inside && pe != 1 && pe != 2 { node } else { std::ptr::null_mut() };
+    }
     let ordered = if pe != 3 {
         paint_children(node, overlays)
     } else {
@@ -364,13 +362,7 @@ unsafe fn sticky_scrollport(node: *const Node) -> Frame {
     while !anc.is_null() {
         let n = &*anc;
         if n.is_root || matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
-            // The root is the host window and has no applied child frame.
-            let vp = if n.is_root && !n.doc.is_null() {
-                let doc = &*n.doc;
-                Frame { w: doc.viewport_w, h: doc.viewport_h, ..Frame::default() }
-            } else {
-                n.applied.frame.unwrap_or_default()
-            };
+            let vp = n.applied.frame.unwrap_or_default();
             return Frame { x: n.scroll_x, y: n.scroll_y, ..vp };
         }
         if let Some(sc) = n.applied.sticky {
@@ -540,17 +532,11 @@ pub unsafe fn is_focusable(node: *const Node) -> bool {
     if let Some(ti) = n.tab_index {
         return ti >= 0;
     }
-    matches!(
-        n.kind,
-        Tag::Button
-            | Tag::Pressable
-            | Tag::A
-            | Tag::Input
-            | Tag::TextInput
-            | Tag::Textarea
-            | Tag::Select
-            | Tag::Switch
-    )
+    matches!(n.kind, Tag::TextInput | Tag::Switch | Tag::Slider | Tag::WebView)
+        || n.handlers & crate::style_keys::HANDLER_PRESS != 0
+        || n.effective_view_kind() == crate::tags::VIEW_KIND_CONTROL
+            && !matches!(n.control.as_ref().map(|c| c.kind),
+                Some(crate::controls::ControlKind::Spinner | crate::controls::ControlKind::Progress | crate::controls::ControlKind::Meter))
 }
 
 /// Collect sequential keyboard focus order inside `scope` (respecting positive `tabindex` first, then tree order).

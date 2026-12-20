@@ -143,6 +143,19 @@ final class BakeViewGeometryLogicTests: XCTestCase {
       CGPoint(x: 20, y: 70)
     )
 
+    // Pin to the left and bottom. The x offset stops at the containing block.
+    var sticky = BakeStickyConstraint()
+    sticky.edge_mask = 8 | 4
+    sticky.flow_x = 20
+    sticky.flow_y = 300
+    sticky.flow_w = 40
+    sticky.flow_h = 30
+    sticky.limit_w = 100
+    sticky.inset_bottom = 5
+    let offset = bake_native_sticky_offset(sticky, 90, 10, 320, 240)
+    XCTAssertEqual(offset.x, 40)
+    XCTAssertEqual(offset.y, -85)
+
     // Pure translation + sticky combines cleanly.
     let translate = bake_transform2d(a: 1, b: 0, c: 0, d: 1, tx: 10, ty: -4)
     XCTAssertEqual(
@@ -174,15 +187,17 @@ final class BakeViewGeometryLogicTests: XCTestCase {
   }
 
   func testUniformRadiiPathsGradientPointsAndStructEquality() {
-    XCTAssertTrue(bakeHasUniformCornerRadii(tl: 8, tr: 8, br: 8, bl: 8))
-    XCTAssertTrue(bakeHasUniformCornerRadii(tl: 8, tr: 8.005, br: 8, bl: 8))
-    XCTAssertFalse(bakeHasUniformCornerRadii(tl: 8, tr: 12, br: 8, bl: 8))
-
     var vis = bake_applied_visual()
     vis.radius_tl = 8
     vis.radius_tr = 8
     vis.radius_br = 8
     vis.radius_bl = 8
+    XCTAssertTrue(vis.hasUniformCornerRadii)
+    vis.radius_tr = 8.005
+    XCTAssertTrue(vis.hasUniformCornerRadii)
+    vis.radius_tr = 12
+    XCTAssertFalse(vis.hasUniformCornerRadii)
+    vis.radius_tr = 8
     vis.border_width = 4
     vis.border_widths = (2, 4, 2, 4)
     vis.border_argb = 0xFF00_0000

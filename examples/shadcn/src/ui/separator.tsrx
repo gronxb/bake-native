@@ -1,13 +1,11 @@
+import { View } from '@bake-native/octane';
 import { cn } from '@octanejs/shadcn/cn';
 
-// @octanejs/shadcn Separator (radix base) on a <div>; class string verbatim.
 export function Separator(props) @{
-  <div
-    role="separator"
-    data-slot="separator"
-    data-orientation={props.orientation ?? 'horizontal'}
+  <View
+    accessibilityRole="separator"
     class={cn(
-      'shrink-0 bg-border data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px',
+      'shrink-0 bg-border', props.orientation === 'vertical' ? 'h-full w-px' : 'h-px w-full',
       props.class,
     )}
   />

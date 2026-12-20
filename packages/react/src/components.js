@@ -10,11 +10,8 @@ import { Image, Pressable, View, applyA11yProps } from './primitives.js';
 import { validatePrimitiveProp } from './primitives.contract.js';
 import { StyleSheet, hostStyle, styleKind } from './style.js';
 
-const native = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ !== 'web';
-
-function isNativeHost() {
-  return native || typeof globalThis.__bn !== 'undefined';
-}
+import { useNativeHost } from './host-target.js';
+import { useHostLayout } from './layout-event.js';
 
 const scrollKind = styleKind('ScrollView', undefined);
 const textInputKind = styleKind('Text', undefined);
@@ -35,7 +32,7 @@ function buildHostProps(name, kind, props, ref, { marker, extraStyle } = {}) {
   const out = {};
   if (ref) out.ref = ref;
   const cls = typeof props.className === 'string' ? props.className : '';
-  if (marker && !isNativeHost()) {
+  if (marker) {
     out.className = cls ? `${marker} ${cls}` : marker;
   } else if (cls) {
     out.className = cls;
@@ -126,11 +123,13 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
     }),
     [horizontal],
   );
-  const tag = isNativeHost() ? 'bake-scroll' : 'div';
+  const isNative = useNativeHost();
+  const tag = isNative ? 'bake-scroll' : 'div';
   const hostProps = buildHostProps('ScrollView', scrollKind, props, innerRef, {
-    marker: 'bake-view',
-    extraStyle: { flexGrow: 1, flexShrink: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
+    marker: !isNative && 'bake-view',
+    extraStyle: { flexGrow: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
   });
+  useHostLayout(hostProps, props.onLayout);
   if (onScroll) hostProps.onScroll = onScroll;
   if (contentContainerStyle) {
     return createElement(
@@ -171,12 +170,10 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
     autoFocus,
     readOnly,
   } = props;
-  const isNative = isNativeHost();
-  const tag = multiline ? 'textarea' : isNative ? 'bake-textinput' : 'input';
-  const hostProps = buildHostProps('TextInput', textInputKind, props, ref, { marker: 'bake-textinput' });
-  if (multiline && isNative) {
-    hostProps.className = hostProps.className ? `${hostProps.className} bake-textinput` : 'bake-textinput';
-  }
+  const isNative = useNativeHost();
+  const tag = isNative ? 'bake-textinput' : multiline ? 'textarea' : 'input';
+  const hostProps = buildHostProps('TextInput', textInputKind, props, ref, { marker: !isNative && 'bake-textinput' });
+  if (isNative) hostProps.multiline = multiline;
   if (value !== undefined) hostProps.value = value;
   if (defaultValue !== undefined) hostProps.defaultValue = defaultValue;
   if (placeholder !== undefined) hostProps.placeholder = placeholder;
@@ -219,7 +216,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
 export const ActivityIndicator = forwardRef(function ActivityIndicator(props, ref) {
   validateComponentProps('ActivityIndicator', props);
   const { animating = true, size = 'small', color = '#6b7280' } = props;
-  const native = isNativeHost();
+  const native = useNativeHost();
   const dim = typeof size === 'number' ? size : size === 'large' ? 36 : 20;
   // The web has no spinner element: a ring in `color` that turns while it is mounted.
   const spinRef = useCallback(
@@ -250,7 +247,7 @@ function setRef(ref, value) {
 export const Switch = forwardRef(function Switch(props, ref) {
   validateComponentProps('Switch', props);
   const { value = false, onValueChange, disabled = false } = props;
-  const isNative = isNativeHost();
+  const isNative = useNativeHost();
   const tag = isNative ? 'bake-switch' : 'input';
   const hostProps = buildHostProps('Switch', switchKind, props, ref);
   if (disabled) hostProps.disabled = true;
@@ -284,11 +281,11 @@ export function Modal(props) {
     }
     prevVisibleRef.current = visible;
   }, [visible]);
+  const isNative = useNativeHost();
   if (!visible) return null;
-  const isNative = isNativeHost();
   const tag = isNative ? 'bake-modal' : 'div';
   const hostProps = buildHostProps('Modal', modalKind, props, null, {
-    marker: 'bake-view',
+    marker: !isNative && 'bake-view',
     extraStyle: [transparent ? { backgroundColor: 'transparent' } : { backgroundColor: '#ffffff' }],
   });
   hostProps.style = {
@@ -319,16 +316,16 @@ export function Modal(props) {
 }
 
 export const Chart = forwardRef(function Chart(props, ref) {
-  const isNative = isNativeHost();
+  const isNative = useNativeHost();
   const tag = isNative ? 'bake-chart' : 'div';
-  const hostProps = buildHostProps('View', customKind, props, ref, { marker: 'bake-view' });
+  const hostProps = buildHostProps('View', customKind, props, ref, { marker: !isNative && 'bake-view' });
   return createElement(tag, { ...props, ...hostProps });
 });
 
 export const CustomView = forwardRef(function CustomView(props, ref) {
-  const isNative = isNativeHost();
+  const isNative = useNativeHost();
   const tag = isNative ? 'bake-custom' : 'div';
-  const hostProps = buildHostProps('View', customKind, props, ref, { marker: 'bake-view' });
+  const hostProps = buildHostProps('View', customKind, props, ref, { marker: !isNative && 'bake-view' });
   if (isNative) {
     return createElement(tag, { ...props, ...hostProps });
   }
@@ -349,7 +346,7 @@ export function defineCustomView(spec) {
     typeof spec.typeId === 'number' && Number.isFinite(spec.typeId) ? spec.typeId : customViewTypeId(spec.name);
   const bindings = customViewBindings(spec);
   const DefinedCustomView = forwardRef(function DefinedCustomView(props, ref) {
-    const isNative = isNativeHost();
+    const isNative = useNativeHost();
     if (!isNative && typeof spec.renderWeb === 'function') {
       return spec.renderWeb(props, ref);
     }

@@ -2,5 +2,5 @@
 // target: ios
 
 export function App() @{
-  <div onWheel={() => {}}>Scroll</div>
+  <bake-container onWheel={() => {}}>Scroll</bake-container>
 }

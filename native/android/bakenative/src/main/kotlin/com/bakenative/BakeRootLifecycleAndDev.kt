@@ -47,8 +47,8 @@ internal class RootDevState {
     var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     var motionCallbackPosted: Boolean = false
     var intrinsicCommitPending: Boolean = false
-    var tickMotionForTest: ((Double) -> Int)? = null
     var backdropBlurFn: (java.nio.ByteBuffer, Int, Int, Float) -> Unit = BakeNativeRootView::blurBackdropMirror
+    var tickMotionForTest: ((Double) -> Int)? = null
 }
 
 internal fun BakeNativeRootView.onAfterNativeMutation() {
@@ -62,6 +62,10 @@ internal fun BakeNativeRootView.onAfterNativeMutation() {
         syncPinnedTabBar()
     }
     syncOverlayAndScrollLock()
+    invalidateBackdropBlurs()
+}
+
+internal fun BakeNativeRootView.invalidateBackdropBlurs() {
     if (host.backdropBlurViews.isNotEmpty()) {
         backdropBlurDirty = true
         invalidate()
@@ -102,10 +106,7 @@ internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
         jniTickMotion(h, nowMs)
     }
     updateFitsContentIfNeeded()
-    if (host.backdropBlurViews.isNotEmpty()) {
-        backdropBlurDirty = true
-        invalidate()
-    }
+    invalidateBackdropBlurs()
     if (remaining > 0) {
         if (decorOuterScrimView != null ||
             BakeStickyHelper.hasAnyFixed() ||
@@ -520,6 +521,7 @@ internal fun BakeNativeRootView.dispatchDrawImpl(canvas: Canvas, callSuper: (Can
 }
 
 internal fun BakeNativeRootView.destroyImpl() {
+    host.prefetchStore.shutdown()
     backDispatcher.dispose()
     pendingMount = null
     mountedInsets = null

@@ -1,3 +1,4 @@
+import { Box } from './ui/bindings.tsrx';
 // Keyboard-aware building blocks for Octane, matching @bake-native/react's keyboard.js: frame-by-
 // frame keyboard handlers, a scroll view that keeps the focused field above the keyboard, and a
 // toolbar that moves between fields. The logic lives in @bake-native/core (Keyboard,
@@ -7,6 +8,8 @@ import { useEffect, useRef, useState } from 'octane';
 import { FocusedInput, Keyboard, KeyboardController } from '@bake-native/core';
 import { keyboardPhaseListener, settledKeyboardHeight } from '@bake-native/core/host';
 import { useKeyboardState } from './hooks.tsrx';
+
+const WEB = import.meta.env.BAKE_TARGET === 'web';
 
 function useFocusedField() {
   const [field, setField] = useState(() => FocusedInput.current());
@@ -100,9 +103,15 @@ export function KeyboardAwareScrollView(props) @{
     ...props.contentContainerStyle,
     paddingBottom: pad > 0 ? pad : props.contentContainerStyle?.paddingBottom,
   };
-  <div ref={scrollRef} class={props.class ?? props.className} data-testid={props.testID} style={outer}>
-    <div class={props.contentContainerClass ?? props.contentContainerClassName} style={inner}>{props.children}</div>
-  </div>
+  @if (WEB) {
+    <div ref={scrollRef} class={props.class ?? props.className} data-testid={props.testID} style={outer}>
+      <div class={props.contentContainerClass ?? props.contentContainerClassName} style={inner}>{props.children}</div>
+    </div>
+  } @else {
+    <bake-scroll ref={scrollRef} class={props.class ?? props.className} data-testid={props.testID} style={outer}>
+      <bake-container class={props.contentContainerClass ?? props.contentContainerClassName} style={inner}>{props.children}</bake-container>
+    </bake-scroll>
+  }
 }
 
 const BAR = {
@@ -147,15 +156,27 @@ const DONE = {
 
 /** Keep focus in the input until the toolbar action transfers or dismisses it. */
 function ToolbarButton(props) @{
-  <button
-    type="button"
-    aria-label={props.label}
-    data-testid={props.testID}
-    disabled={props.disabled}
-    style={props.style}
-    onPointerDown={(e) => e.preventDefault()}
-    onClick={props.onClick}
-  >{props.children}</button>
+  @if (WEB) {
+    <button
+      type="button"
+      aria-label={props.label}
+      data-testid={props.testID}
+      disabled={props.disabled}
+      style={props.style}
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={props.onClick}
+    >{props.children}</button>
+  } @else {
+    <bake-container
+      role="button"
+      aria-label={props.label}
+      data-testid={props.testID}
+      aria-disabled={props.disabled ? 'true' : 'false'}
+      style={props.style}
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={props.disabled ? undefined : props.onClick}
+    >{props.children}</bake-container>
+  }
 }
 
 function run(callback, action) {
@@ -182,7 +203,7 @@ export function KeyboardToolbar(props) @{
   const canNext = field != null && KeyboardController.canFocus('next');
   const showArrows = props.showArrows !== false;
   @if (enabled && kb.visible) {
-    <div
+    <Box
       class={props.class ?? props.className}
       role="toolbar"
       aria-label="Keyboard toolbar"
@@ -207,10 +228,10 @@ export function KeyboardToolbar(props) @{
         >{'↓'}</ToolbarButton>
         </>
       }
-      <div style={CONTENT}>{props.content}</div>
+      <Box style={CONTENT}>{props.content}</Box>
       <ToolbarButton label="Done" testID={testID + '-done'} style={DONE} onClick={run(props.onDoneCallback, () => KeyboardController.dismiss())}>
         {props.doneText ?? 'Done'}
       </ToolbarButton>
-    </div>
+    </Box>
   }
 }

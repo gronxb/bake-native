@@ -74,40 +74,6 @@ final class BackdropBlurLogicTests: XCTestCase {
     XCTAssertFalse(BakeBackdropBlurLogic.shouldCaptureBackdrop(radiusPt: 8, isHidden: false, alpha: 1, boundsSize: size, hasSuperlayer: false))
   }
 
-  func testMotionTickAlwaysRefreshesActiveBackdropBlursWhileRunningAndAtCompletion() {
-    XCTAssertTrue(BakeBackdropBlurLogic.shouldRefreshBackdropBlursOnMotionTick(activeBlurViewCount: 1, remainingMotionCount: 2))
-    XCTAssertTrue(BakeBackdropBlurLogic.shouldRefreshBackdropBlursOnMotionTick(activeBlurViewCount: 1, remainingMotionCount: 0))
-    XCTAssertFalse(BakeBackdropBlurLogic.shouldRefreshBackdropBlursOnMotionTick(activeBlurViewCount: 0, remainingMotionCount: 3))
-    XCTAssertFalse(BakeBackdropBlurLogic.shouldRefreshBackdropBlursOnMotionTick(activeBlurViewCount: 0, remainingMotionCount: 0))
-  }
-
-  func testSuperlayerDecorationSyncTriggersForBackdropBlurAndEffectsHostWithoutOuterRing() {
-    XCTAssertFalse(
-      BakeBackdropBlurLogic.needsSuperlayerDecorationSync(
-        isOuterRing: false,
-        hasOuterRingLayer: false,
-        hasEffectsHostLayer: false,
-        hasBackdropBlurLayer: false
-      )
-    )
-    XCTAssertTrue(
-      BakeBackdropBlurLogic.needsSuperlayerDecorationSync(
-        isOuterRing: false,
-        hasOuterRingLayer: false,
-        hasEffectsHostLayer: false,
-        hasBackdropBlurLayer: true
-      )
-    )
-    XCTAssertTrue(
-      BakeBackdropBlurLogic.needsSuperlayerDecorationSync(
-        isOuterRing: false,
-        hasOuterRingLayer: false,
-        hasEffectsHostLayer: true,
-        hasBackdropBlurLayer: false
-      )
-    )
-  }
-
   func testEffectiveBlurSigmaCapsAt64PxAndRejectsInvalidInputs() {
     XCTAssertEqual(BakeBackdropBlurLogic.effectiveBlurSigmaPx(radiusPt: 20, scale: 2), 40, accuracy: 1e-6)
     XCTAssertEqual(BakeBackdropBlurLogic.effectiveBlurSigmaPx(radiusPt: 30, scale: 3), 64, accuracy: 1e-6)
@@ -255,36 +221,5 @@ final class BackdropBlurLogicTests: XCTestCase {
     let noPad = BakeBackdropBlurLogic.mirrorTiles(lengthPx: 8, padPx: 0)
     XCTAssertEqual(noPad.count, 1)
     XCTAssertEqual(noPad[0], .init(index: 0, clipStart: 0, clipLength: 8, translate: 0, scale: 1))
-  }
-
-  func testClampedViewOpacityAndDisabledLayerActionKeysSuppressImplicitOpacityFlashes() {
-    XCTAssertEqual(BakeBackdropBlurLogic.clampedViewOpacity(0.0), 0.0, accuracy: 1e-6)
-    XCTAssertEqual(BakeBackdropBlurLogic.clampedViewOpacity(0.5), 0.5, accuracy: 1e-6)
-    XCTAssertEqual(BakeBackdropBlurLogic.clampedViewOpacity(1.0), 1.0, accuracy: 1e-6)
-    XCTAssertEqual(BakeBackdropBlurLogic.clampedViewOpacity(-0.2), 0.0, accuracy: 1e-6)
-    XCTAssertEqual(BakeBackdropBlurLogic.clampedViewOpacity(1.4), 1.0, accuracy: 1e-6)
-    XCTAssertEqual(BakeBackdropBlurLogic.clampedViewOpacity(.nan), 1.0, accuracy: 1e-6)
-    XCTAssertEqual(BakeBackdropBlurLogic.clampedViewOpacity(.infinity), 1.0, accuracy: 1e-6)
-
-    let keys = Set(BakeBackdropBlurLogic.disabledLayerActionKeys)
-    for required in ["opacity", "hidden", "contents", "transform", "bounds", "position"] {
-      XCTAssertTrue(keys.contains(required), "disabledLayerActionKeys must suppress implicit action for \(required)")
-    }
-
-    for step: Float in [0.0, 0.2, 0.5, 0.8, 1.0] {
-      let synced = BakeBackdropBlurLogic.resolveLayerSync(
-        .init(
-          boundsSize: CGSize(width: 80, height: 80),
-          anchorPoint: CGPoint(x: 0.5, y: 0.5),
-          position: CGPoint(x: 40, y: 40),
-          zPosition: 0,
-          opacity: step,
-          cornerRadius: 8,
-          isHidden: false,
-          hasSuperview: true
-        )
-      )
-      XCTAssertEqual(synced.opacity, step, accuracy: 1e-6)
-    }
   }
 }

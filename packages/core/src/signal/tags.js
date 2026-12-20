@@ -1,54 +1,86 @@
-// Pure element tag lookup table and inline/text tag classification for Signal.
+import SUPPORT from '../native-support.json' with { type: 'json' };
 import { TAG_NAMES } from './schema.js';
 
 export const TAG_ID = Object.create(null);
-for (let i = 0; i < TAG_NAMES.length; i++) {
-  TAG_ID[TAG_NAMES[i]] = i;
+for (let i = 0; i < TAG_NAMES.length; i++) TAG_ID[TAG_NAMES[i]] = i;
+
+// Creation discriminators from bake-core/custom_view.rs. 7 is a payload discriminator only.
+export const CUSTOM_TYPE = Object.freeze({
+  Chart: 1,
+  Video: 2,
+  Svg: 3,
+  Control: 4,
+  SwiftUi: 5,
+  Canvas: 6,
+  Header: 8,
+  TabBar: 9,
+  Checkbox: 10,
+  Radio: 11,
+  Select: 12,
+  Progress: 13,
+  Meter: 14,
+  Date: 15,
+  Time: 16,
+  DateTime: 17,
+  Color: 18,
+});
+const swiftTags = new Set(SUPPORT.elements.supported['swiftui-*'].kinds.map((kind) => 'swiftui-' + kind));
+for (const name of swiftTags) TAG_ID[name] = TAG_ID.Custom;
+
+export function isSwiftTag(type) {
+  return swiftTags.has(type);
 }
-// Legacy/internal aliases mapped onto direct tags
-TAG_ID['bake-container'] = TAG_ID.View;
-TAG_ID['bake-text'] = TAG_ID.Text;
-TAG_ID['bake-image'] = TAG_ID.Image;
-TAG_ID['bake-header'] = TAG_ID.NativeHeader;
-TAG_ID['bake-tabbar'] = TAG_ID.NativeTabBar;
-TAG_ID['bake-list'] = TAG_ID.List;
-TAG_ID['bake-chart'] = TAG_ID.Chart;
-TAG_ID['bake-scroll'] = TAG_ID.ScrollView;
-TAG_ID['bake-spinner'] = TAG_ID.ActivityIndicator;
-TAG_ID['bake-custom'] = TAG_ID.Custom;
-TAG_ID['bake-switch'] = TAG_ID.Switch;
-TAG_ID['bake-modal'] = TAG_ID.Modal;
-TAG_ID['bake-textinput'] = TAG_ID.TextInput;
+const builtins = new Set(Object.values(CUSTOM_TYPE));
+const aliases = {
+  'bake-container': 'View',
+  'bake-text': 'Text',
+  'bake-image': 'Image',
+  'bake-scroll': 'ScrollView',
+  'bake-list': 'List',
+  'bake-textinput': 'TextInput',
+  'bake-switch': 'Switch',
+  'bake-slider': 'Slider',
+  'bake-spinner': 'ActivityIndicator',
+  'bake-modal': 'Modal',
+  'bake-webview': 'WebView',
+  svg: 'Svg',
+  'bake-custom': 'Custom',
+};
+for (const [alias, name] of Object.entries(aliases)) TAG_ID[alias] = TAG_ID[name];
 
-export const TEXT_TAG_SET = new Set([
-  'Text',
-  'bake-text',
-  'span',
-  'p',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'label',
-  'a',
-  'strong',
-  'b',
-  'em',
-  'code',
-  'kbd',
-  'pre',
-  'small',
-  's',
-  'strike',
-  'del',
+const customAliases = new Map([
+  ['bake-header', CUSTOM_TYPE.Header],
+  ['bake-tabbar', CUSTOM_TYPE.TabBar],
+  ['bake-chart', CUSTOM_TYPE.Chart],
+  ['bake-view-video', CUSTOM_TYPE.Video],
 ]);
+for (const alias of customAliases.keys()) TAG_ID[alias] = TAG_ID.Custom;
 
-export function resolveTag(type) {
-  const id = TAG_ID[type];
-  if (id === undefined) {
-    throw new Error(`BakeNative fail-closed: unsupported element tag "${String(type)}"`);
+export const TEXT_TAG_SET = new Set(['Text', 'bake-text']);
+
+// A subtype belongs to a Custom record. Attaching one to an arbitrary tag must
+// never turn unsupported markup into an accepted native view.
+export function resolveSignalTag(type, props) {
+  const tag = typeof type === 'string' ? TAG_ID[type] : undefined;
+  if (tag !== undefined && tag !== TAG_ID.Custom) return { tag, customTypeId: 0 };
+  if (isSwiftTag(type)) return { tag, customTypeId: CUSTOM_TYPE.SwiftUi };
+  const fixed = customAliases.get(type);
+  if (fixed) return { tag, customTypeId: fixed };
+  const customTypeId = Number(props?.customTypeId ?? props?.['data-bake-custom-type'] ?? 0);
+  if (tag === TAG_ID.Custom || (typeof type === 'string' && type.startsWith('bake-') && customTypeId >= 100)) {
+    if (
+      !Number.isInteger(customTypeId) ||
+      customTypeId > 65535 ||
+      (customTypeId !== 0 && customTypeId < 100 && !builtins.has(customTypeId))
+    ) {
+      throw new Error('BakeNative fail-closed: invalid custom type ' + customTypeId);
+    }
+    return { tag: TAG_ID.Custom, customTypeId };
   }
-  return id;
+  throw new Error('BakeNative fail-closed: unsupported element tag "' + String(type) + '"');
+}
+
+// The host bridge also exposes a numeric lookup for callers that only need the kind.
+export function resolveTag(type) {
+  return resolveSignalTag(type).tag;
 }

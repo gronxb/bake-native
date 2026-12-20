@@ -1,3 +1,4 @@
+import { Text, View } from '@bake-native/react';
 import { ChevronRight, CheckCircle2, Clock3 } from 'lucide-react';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -23,14 +24,14 @@ export function Overview({ filter, selectFilter, shipped, open, wide, report }: 
   return (
     <>
       <Summary shipped={shipped.length} report={report} wide={wide} />
-      <section className="flex flex-col gap-4">
-        <div className={wide ? 'flex items-center justify-between' : 'flex flex-col gap-2'}>
-          <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+      <View className="flex flex-col gap-4">
+        <View className={wide ? 'flex flex-row items-center justify-between' : 'flex flex-col gap-2'}>
+          <Text role="heading" className="flex flex-row items-center gap-2 text-xl font-semibold tracking-tight">
             Projects{' '}
-            <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+            <Text className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
               {visible.length}
-            </span>
-          </h2>
+            </Text>
+          </Text>
           <ButtonGroup aria-label="Filter projects">
             {(['All', 'In review', 'Shipped'] as const).map((label) => (
               <Button
@@ -44,16 +45,16 @@ export function Overview({ filter, selectFilter, shipped, open, wide, report }: 
               </Button>
             ))}
           </ButtonGroup>
-        </div>
+        </View>
         <Card className="rounded-xl p-0">
           <Table>
             <TableHeader>
               <TableRow className="bg-muted">
-                <TableHead className="pl-4 text-xs text-muted-foreground">Project</TableHead>
+                <TableHead className="flex-[2] pl-4 text-xs text-muted-foreground">Project</TableHead>
                 {wide && <TableHead className="text-xs text-muted-foreground">Category</TableHead>}
                 <TableHead className="text-xs text-muted-foreground">Owner</TableHead>
                 <TableHead className="text-xs text-muted-foreground">Status</TableHead>
-                {wide && <TableHead aria-label="Open project" />}
+                {wide && <TableHead className="w-14 flex-none" aria-label="Open project" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -61,8 +62,8 @@ export function Overview({ filter, selectFilter, shipped, open, wide, report }: 
                 const done = shipped.includes(project.name);
                 return (
                   <TableRow key={project.name}>
-                    <TableCell className={wide ? 'py-3 pl-4' : 'py-2 pl-3'}>
-                      <div className="flex items-center gap-2">
+                    <TableCell className={wide ? 'flex-[2] py-3 pl-4' : 'flex-[2] py-2 pl-4'}>
+                      <View className="flex flex-row items-center gap-2">
                         <Cover art={project.art} compact={!wide} />
                         <Button
                           variant="link"
@@ -71,44 +72,44 @@ export function Overview({ filter, selectFilter, shipped, open, wide, report }: 
                           onClick={() => open(project)}
                         >
                           {project.name}
-                          {!wide && <span className="text-xs font-normal text-muted-foreground">{project.format}</span>}
+                          {!wide && <Text className="text-xs font-normal text-muted-foreground">{project.format}</Text>}
                         </Button>
-                      </div>
+                      </View>
                     </TableCell>
                     {wide && <TableCell className="text-muted-foreground">{project.format}</TableCell>}
                     <TableCell>
-                      <div className="flex items-center gap-2">
+                      <View className="flex flex-row items-center gap-2">
                         {wide && (
-                          <span
+                          <View
                             aria-hidden="true"
                             className={
-                              'flex size-7 items-center justify-center rounded-full text-xs font-semibold ' +
+                              'flex flex-row size-7 items-center justify-center rounded-full text-xs font-semibold ' +
                               avatars[project.owner]
                             }
                           >
                             {project.owner.slice(0, 2).toUpperCase()}
-                          </span>
+                          </View>
                         )}
                         {project.owner}
-                      </div>
+                      </View>
                     </TableCell>
                     <TableCell>
                       <Badge
                         className={done ? 'gap-1 bg-[#d3f4e5] text-[#116254]' : 'gap-1 bg-[#ffe6d5] text-[#963920]'}
                       >
-                        {wide && (done ? <CheckCircle2 /> : <Clock3 />)}
+                        {wide && (done ? <CheckCircle2 size={12} /> : <Clock3 size={12} />)}
                         {done ? 'Shipped' : 'In review'}
                       </Badge>
                     </TableCell>
                     {wide && (
-                      <TableCell className="w-14">
+                      <TableCell className="w-14 flex-none">
                         <Button
                           size="icon"
                           variant="ghost"
                           aria-label={'View ' + project.name}
                           onClick={() => open(project)}
                         >
-                          <ChevronRight />
+                          <ChevronRight size={16} />
                         </Button>
                       </TableCell>
                     )}
@@ -118,12 +119,12 @@ export function Overview({ filter, selectFilter, shipped, open, wide, report }: 
             </TableBody>
           </Table>
           {!visible.length && (
-            <p className="px-5 pb-5 text-muted-foreground">
+            <Text className="px-5 pb-5 text-muted-foreground">
               {filter === 'Shipped' ? 'Nothing shipped yet.' : 'All projects shipped.'}
-            </p>
+            </Text>
           )}
         </Card>
-      </section>
+      </View>
       {!wide && <HoursSummary report={report} />}
     </>
   );

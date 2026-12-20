@@ -1,3 +1,4 @@
+import { View } from '@bake-native/react';
 import { Aperture, Citrus, Flower2, Waves } from 'lucide-react';
 import type { Project } from './projects';
 
@@ -10,7 +11,7 @@ const colors = {
 
 export function Cover({ art, compact = false }: Pick<Project, 'art'> & { compact?: boolean }) {
   return (
-    <div
+    <View
       aria-hidden="true"
       className={`flex ${compact ? 'size-8' : 'size-11'} shrink-0 items-center justify-center rounded-lg ${colors[art]}`}
     >
@@ -18,22 +19,22 @@ export function Cover({ art, compact = false }: Pick<Project, 'art'> & { compact
       {art === 'orbit' && <Aperture size={compact ? 20 : 26} />}
       {art === 'waves' && <Waves size={compact ? 20 : 26} />}
       {art === 'fruit' && <Citrus size={compact ? 20 : 26} />}
-    </div>
+    </View>
   );
 }
 
 export function Mark({ small, wide }: { small?: boolean; wide?: boolean }) {
   const size = small ? 'size-3' : wide ? 'size-14' : 'size-9';
   return (
-    <div aria-hidden="true" className="flex shrink-0 flex-col">
-      <div className="flex">
-        <div className={size + ' rounded-tl-full rounded-br-full bg-[#b3efb5]'} />
-        <div className={size + ' rounded-t-full bg-[#ff8966]'} />
-      </div>
-      <div className="flex">
-        <div className={size + ' rounded-full bg-[#ffdb70]'} />
-        <div className={size + ' rounded-tr-full rounded-bl-full bg-[#bdacff]'} />
-      </div>
-    </div>
+    <View aria-hidden="true" className="flex shrink-0 flex-col">
+      <View className="flex flex-row">
+        <View className={size + ' rounded-tl-full rounded-br-full bg-[#b3efb5]'} />
+        <View className={size + ' rounded-t-full bg-[#ff8966]'} />
+      </View>
+      <View className="flex flex-row">
+        <View className={size + ' rounded-full bg-[#ffdb70]'} />
+        <View className={size + ' rounded-tr-full rounded-bl-full bg-[#bdacff]'} />
+      </View>
+    </View>
   );
 }

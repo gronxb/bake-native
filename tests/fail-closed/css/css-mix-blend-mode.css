@@ -1,0 +1,2 @@
+/* expect: css-mix-blend-mode */
+.a { mix-blend-mode: multiply; }

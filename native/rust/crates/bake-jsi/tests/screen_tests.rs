@@ -2,7 +2,8 @@
 
 use std::ffi::{c_char, c_int, c_void, CStr};
 
-use bake_core::doc::{Doc, HostCallbacks};
+use bake_core::doc::Doc;
+use bake_host::MockHostConfig;
 use bake_jsi::{BakeRuntime, JsiEnvC, JsiValue};
 
 #[derive(Default)]
@@ -30,10 +31,6 @@ unsafe extern "C" fn set_group_cb(ctx: *mut c_void, group: *const c_char) {
 fn jsi_set_screen_group_and_params() {
     let mut env = ScreenTestEnv::default();
     let env_ptr = &mut env as *mut ScreenTestEnv as *mut c_void;
-    let host = HostCallbacks {
-        ctx: env_ptr,
-        ..Default::default()
-    };
     let jsi_env = JsiEnvC {
         ctx: env_ptr,
         console_log: Some(log_cb),
@@ -42,8 +39,8 @@ fn jsi_set_screen_group_and_params() {
         ..Default::default()
     };
 
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let doc_ptr: *mut Doc<MockHostConfig> = &mut *doc;
     let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
     rt.set_screen(Some("photo"));
     rt.set_screen_group(Some("guest"));

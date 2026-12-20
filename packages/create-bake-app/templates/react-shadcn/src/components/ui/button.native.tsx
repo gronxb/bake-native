@@ -1,22 +1,25 @@
-import type { ComponentProps } from 'react';
+import { Pressable, type PressableProps } from '@bake-native/react';
 import type { VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 import { buttonVariants } from './button-variants';
-function Button({
-  className,
-  variant = 'default',
-  size = 'default',
-  type = 'button',
-  ...props
-}: ComponentProps<'button'> & VariantProps<typeof buttonVariants>) {
+
+type ButtonProps = Pick<PressableProps, 'children' | 'className' | 'disabled' | 'aria-label' | 'aria-pressed'> & {
+  onClick?: () => void;
+} & VariantProps<typeof buttonVariants>;
+
+function Button({ className, variant = 'default', size = 'default', onClick, ...props }: ButtonProps) {
   return (
-    <button
-      type={type}
+    <Pressable
+      accessibilityRole="button"
+      onPress={onClick}
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
+      className={cn(buttonVariants({ variant, size }), 'flex flex-row', className)}
+      disabled={props.disabled}
+      aria-label={props['aria-label']}
+      aria-pressed={props['aria-pressed']}
+      children={props.children}
     />
   );
 }

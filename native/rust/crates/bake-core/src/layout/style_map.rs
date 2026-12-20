@@ -1,5 +1,4 @@
-//! Pure mapping from `StyleComputed` / `bake_css::ComputedStyle` to Taffy `Style`,
-//! plus fieldset and table-cell anonymous box style derivation.
+//! Pure mapping from `StyleComputed` / `bake_css::ComputedStyle` to Taffy `Style`.
 
 use std::sync::Once;
 
@@ -11,7 +10,6 @@ use taffy::prelude::{
 use taffy::{Direction, Overflow};
 
 use super::grid::apply_grid_style;
-use super::inline::{apply_inline_role, InlineRole};
 use crate::sticky::{
     POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY,
 };
@@ -20,78 +18,6 @@ use crate::tags::{
     DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX,
     DISPLAY_NONE,
 };
-
-/// A fieldset with a rendered legend: (the fieldset's border box, its anonymous content box, the
-/// legend) from the fieldset's and the legend's own styles (see [`super::fieldset::Fieldset`]).
-pub(super) fn split_styles(fieldset: Style, legend: Style) -> (Style, Style, Style) {
-    let pad_top = fieldset.padding.top;
-    let content = Style {
-        position: Position::Relative,
-        inset: Rect::auto(),
-        size: Size::auto(),
-        min_size: Size::auto(),
-        max_size: Size::auto(),
-        aspect_ratio: None,
-        margin: Rect { top: LengthPercentageAuto::from(pad_top), ..Rect::zero() },
-        padding: Rect::zero(),
-        border: Rect::zero(),
-        overflow: taffy::Point { x: Overflow::Visible, y: Overflow::Visible },
-        flex_grow: 1.0,
-        flex_shrink: 1.0,
-        flex_basis: Dimension::auto(),
-        align_self: None,
-        justify_self: None,
-        ..fieldset.clone()
-    };
-    let outer = Style {
-        display: Display::Flex,
-        flex_direction: FlexDirection::Column,
-        flex_wrap: FlexWrap::NoWrap,
-        align_items: AlignItems::STRETCH,
-        align_content: AlignContent::NORMAL,
-        justify_content: JustifyContent::FLEX_START,
-        gap: Size::zero(),
-        ..fieldset
-    };
-    // The legend's margin box starts at the top of the border box: above the padding and border.
-    let top = negated_sum(pad_top, outer.border.top);
-    let legend = Style {
-        margin: Rect { top, ..legend.margin },
-        align_self: Some(AlignSelf::START),
-        flex_grow: 0.0,
-        flex_shrink: 0.0,
-        flex_basis: Dimension::auto(),
-        ..legend
-    };
-    (outer, content, legend)
-}
-
-/// A table cell's anonymous content box (see [`crate::table`]): the cell's children laid out as
-/// the cell lays them out (its display, flex, grid and inline roles, its padding), with no size,
-/// margin or border of its own. The table places it inside the cell's border by `vertical-align`.
-/// It takes the cell's position, so a positioned cell stays the containing block of its
-/// out-of-flow children.
-pub(super) fn cell_content_style(cell: &Style) -> Style {
-    Style {
-        inset: Rect::auto(),
-        size: Size::auto(),
-        min_size: Size::auto(),
-        max_size: Size::auto(),
-        aspect_ratio: None,
-        margin: Rect::zero(),
-        border: Rect::zero(),
-        overflow: taffy::Point { x: Overflow::Visible, y: Overflow::Visible },
-        box_sizing: BoxSizing::BorderBox,
-        flex_grow: 0.0,
-        flex_shrink: 1.0,
-        flex_basis: Dimension::auto(),
-        align_self: None,
-        justify_self: None,
-        item_is_table: false,
-        bake_inline: false,
-        ..cell.clone()
-    }
-}
 
 fn resolve_math_calc(raw_id: u32, basis: f32) -> f32 {
     MathId::from_raw(raw_id).map_or(0.0, |id| {
@@ -104,34 +30,6 @@ pub(super) fn math_calc_handle(id: MathId) -> taffy::CalcHandle {
     static INIT: Once = Once::new();
     INIT.call_once(|| taffy::set_custom_calc_resolver(resolve_math_calc));
     taffy::custom_calc_handle(id.raw())
-}
-
-/// `-(a + b)` for two lengths or percentages.
-fn negated_sum(a: LengthPercentage, b: LengthPercentage) -> LengthPercentageAuto {
-    let raw_a = a.into_raw();
-    let raw_b = b.into_raw();
-    if raw_a.is_plain_calc() {
-        if let Some(id) = taffy::custom_calc_id(raw_a.calc_value()).and_then(MathId::from_raw) {
-            let b_px = if raw_b.tag() == taffy::CompactLength::LENGTH_TAG { raw_b.value() } else { 0.0 };
-            return LengthPercentageAuto::calc(math_calc_handle(id.negate_and_sub_px(f64::from(b_px))));
-        }
-    }
-    let parts = |v: LengthPercentage| {
-        let raw = v.into_raw();
-        match raw.tag() {
-            taffy::CompactLength::LENGTH_TAG => (raw.value(), 0.0),
-            taffy::CompactLength::PERCENT_TAG => (0.0, raw.value()),
-            _ => (0.0, 0.0),
-        }
-    };
-    let (ap, ar) = parts(a);
-    let (bp, br) = parts(b);
-    let (px, ratio) = (-(ap + bp), -(ar + br));
-    if ratio == 0.0 {
-        LengthPercentageAuto::length(px)
-    } else {
-        LengthPercentageAuto::calc(taffy::length_percentage_calc(px, ratio))
-    }
 }
 
 pub(super) fn to_dim(d: Dim) -> Dimension {
@@ -217,7 +115,6 @@ pub(super) fn to_taffy_style(
     css: Option<&CssComputed>,
     is_root: bool,
     is_top_layer: bool,
-    inline: InlineRole,
     root_w: f32,
     root_h: f32,
 ) -> Style {
@@ -321,25 +218,12 @@ pub(super) fn to_taffy_style(
     };
     ts.aspect_ratio = s.aspect_ratio;
 
-    // RN/CSS `flex` shorthand: flex: N (N > 0) -> grow=N, shrink=1, basis=0 unless overridden
-    if let Some(f) = s.flex {
-        if f > 0.0 {
-            ts.flex_grow = s.flex_grow.unwrap_or(f);
-            ts.flex_shrink = s.flex_shrink.unwrap_or(1.0);
-            ts.flex_basis = match s.flex_basis {
-                Dim::Auto => Dimension::length(0.0),
-                other => to_dim(other),
-            };
-        } else {
-            ts.flex_grow = s.flex_grow.unwrap_or(0.0);
-            ts.flex_shrink = s.flex_shrink.unwrap_or(if f < 0.0 { -f } else { 0.0 });
-            ts.flex_basis = to_dim(s.flex_basis);
-        }
-    } else {
-        ts.flex_grow = s.flex_grow.unwrap_or(0.0);
-        ts.flex_shrink = s.flex_shrink.unwrap_or(1.0);
-        ts.flex_basis = to_dim(s.flex_basis);
-    }
+    ts.flex_grow = s.flex_grow.unwrap_or(0.0);
+    ts.flex_shrink = s.flex_shrink.unwrap_or(1.0);
+    ts.flex_basis = match s.flex_basis {
+        Dim::Auto if s.flex.is_some_and(|f| f > 0.0) => Dimension::length(0.0),
+        other => to_dim(other),
+    };
 
     ts.flex_direction = match s.flex_direction {
         0 => FlexDirection::Row,
@@ -472,7 +356,7 @@ pub(super) fn to_taffy_style(
             POSITION_ABSOLUTE => Position::Absolute,
             POSITION_FIXED => Position::Fixed,
             POSITION_STICKY => Position::Sticky,
-            _ => Position::Relative,
+            _ => Position::Static,
         }
     };
 
@@ -505,7 +389,6 @@ pub(super) fn to_taffy_style(
     }
 
     apply_grid_style(&mut ts, s, css);
-    apply_inline_role(&mut ts, s, css, inline);
     ts
 }
 
@@ -517,7 +400,7 @@ mod tests {
 
     fn default_computed() -> StyleComputed {
         StyleComputed::resolve(
-            Tag::Div,
+            Tag::View,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
@@ -539,38 +422,6 @@ mod tests {
     }
 
     #[test]
-    fn negated_sum_handles_lengths_percentages_and_math() {
-        let len = negated_sum(LengthPercentage::length(8.0), LengthPercentage::length(2.0));
-        assert_eq!(len, LengthPercentageAuto::length(-10.0));
-
-        let mixed = negated_sum(LengthPercentage::length(4.0), LengthPercentage::percent(0.1));
-        assert!(mixed.into_raw().is_plain_calc());
-
-        // Exercise multiple distinct MathId values (bits 3..7 non-zero) so `is_plain_calc()`
-        // matches every ID rather than only IDs divisible by 32.
-        let id1 = MathId::intern(bake_css::MathExpr::Min(vec![
-            bake_css::MathExpr::linear(20.0, 0.0),
-            bake_css::MathExpr::linear(0.0, 10.0),
-        ]));
-        let id2 = MathId::intern(bake_css::MathExpr::Max(vec![
-            bake_css::MathExpr::linear(12.0, 0.0),
-            bake_css::MathExpr::linear(0.0, 5.0),
-        ]));
-        assert_ne!(id1.raw() & 0x1F, id2.raw() & 0x1F);
-        for (id, border, basis, expected) in [
-            (id1, 2.0f32, 100.0f32, -12.0f32), // -(min(20, 10) + 2)
-            (id1, 2.0f32, 300.0f32, -22.0f32), // -(min(20, 30) + 2)
-            (id2, 3.0f32, 100.0f32, -15.0f32), // -(max(12, 5) + 3)
-            (id2, 3.0f32, 400.0f32, -23.0f32), // -(max(12, 20) + 3)
-        ] {
-            let out = negated_sum(to_lp(Dim::Math(id)), LengthPercentage::length(border));
-            assert!(out.into_raw().is_plain_calc());
-            let resolved = taffy::resolve_length_percentage_calc(out.into_raw().calc_value(), basis);
-            assert!((resolved - expected).abs() < 0.05, "id={id:?} basis={basis}: got {resolved}, expected {expected}");
-        }
-    }
-
-    #[test]
     fn to_taffy_style_handles_oof_auto_centering_and_flex_shorthand() {
         let mut s = default_computed();
         s.position = POSITION_FIXED;
@@ -582,7 +433,7 @@ mod tests {
         s.margin_bottom = Dim::Auto;
         s.margin_left = Dim::Auto;
         s.margin_right = Dim::Auto;
-        let ts = to_taffy_style(&s, None, false, true, InlineRole::None, 390.0, 844.0);
+        let ts = to_taffy_style(&s, None, false, true, 390.0, 844.0);
         assert_eq!(ts.position, Position::Viewport);
         assert_eq!(ts.size.width, Dimension::fit_content());
         assert_eq!(ts.size.height, Dimension::fit_content());
@@ -592,14 +443,15 @@ mod tests {
         s.margin_bottom = Dim::Point(0.0);
         s.margin_left = Dim::Point(0.0);
         s.margin_right = Dim::Point(0.0);
-        let full = to_taffy_style(&s, None, false, true, InlineRole::None, 390.0, 844.0);
+        let full = to_taffy_style(&s, None, false, true, 390.0, 844.0);
         assert_eq!(full.size.width, Dimension::auto());
         assert_eq!(full.size.height, Dimension::auto());
 
         // Positive flex shorthand sets basis=0, grow=f, shrink=1
-        let mut flex_s = default_computed();
-        flex_s.flex = Some(2.0);
-        let fts = to_taffy_style(&flex_s, None, false, false, InlineRole::None, 390.0, 844.0);
+        let mut spec = StyleSpecified::default();
+        spec.set(crate::style_keys::StyleKey::Flex, 2.0, crate::style_keys::UNIT_POINT);
+        let flex_s = StyleComputed::resolve(Tag::View, &spec, InheritedStyle::default(), 390.0, 844.0, 16.0);
+        let fts = to_taffy_style(&flex_s, None, false, false, 390.0, 844.0);
         assert_eq!(fts.flex_grow, 2.0);
         assert_eq!(fts.flex_shrink, 1.0);
         assert_eq!(fts.flex_basis, Dimension::length(0.0));
@@ -608,32 +460,8 @@ mod tests {
         let mut ring_s = default_computed();
         ring_s.border_width_top = 2.0;
         ring_s.border_is_ring = true;
-        let rts = to_taffy_style(&ring_s, None, false, false, InlineRole::None, 390.0, 844.0);
+        let rts = to_taffy_style(&ring_s, None, false, false, 390.0, 844.0);
         assert_eq!(rts.border, Rect::zero());
-    }
-
-    #[test]
-    fn split_styles_and_cell_content_style_preserve_expected_properties() {
-        let mut fs = Style::default();
-        fs.display = Display::Grid;
-        fs.padding.top = LengthPercentage::length(12.0);
-        fs.border.top = LengthPercentage::length(2.0);
-        let (outer, content, legend) = split_styles(fs, Style::default());
-        assert_eq!(outer.display, Display::Flex);
-        assert_eq!(content.display, Display::Grid);
-        assert_eq!(content.margin.top, LengthPercentageAuto::length(12.0));
-        assert_eq!(legend.margin.top, LengthPercentageAuto::length(-14.0));
-
-        let mut cell = Style::default();
-        cell.padding.left = LengthPercentage::length(8.0);
-        cell.border.left = LengthPercentage::length(1.0);
-        cell.justify_self = Some(AlignSelf::END);
-        cell.item_is_table = true;
-        let inner = cell_content_style(&cell);
-        assert_eq!(inner.padding.left, LengthPercentage::length(8.0));
-        assert_eq!(inner.border, Rect::zero());
-        assert_eq!(inner.justify_self, None);
-        assert!(!inner.item_is_table);
     }
 
     #[test]

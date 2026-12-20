@@ -28,12 +28,6 @@ export function computeHbcIdentity(hbcBytes) {
   return hash;
 }
 
-function colSpan(attrs) {
-  let span = '';
-  if (attrs instanceof Map) for (const [k, v] of attrs) if (k.toLowerCase() === 'colspan') span = v;
-  return span;
-}
-
 function align4(n) {
   return (n + 3) & ~3;
 }
@@ -97,18 +91,23 @@ export function encodeBaked(rootNode, options = {}) {
     }
 
     const [classOffset, classLen] = pushStr(node.className || '');
-    // A table cell's payload is its `colspan` attribute (any case), which lays the table out.
-    const cell = node.kind === TAG_ID.td || node.kind === TAG_ID.th;
-    const payloadStr = cell ? colSpan(node.attrs) : node.imageSrc || node.customPayload || '';
+    if (!Number.isInteger(node.kind) || node.kind < 0 || node.kind > TAG_ID.Root) {
+      throw new RangeError('Unknown baked kind ' + node.kind);
+    }
+    const customTypeId = node.customTypeId ?? 0;
+    if (!Number.isInteger(customTypeId) || customTypeId < 0 || customTypeId > 0xffff) {
+      throw new RangeError('Invalid baked custom type ' + customTypeId);
+    }
+    const payloadStr = node.imageSrc || node.customPayload || '';
     const [payloadOffset, payloadLen] = pushStr(payloadStr);
 
     rows.push({
-      kind: node.kind & 0xff,
+      kind: node.kind,
       handlers: (node.handlers || 0) & 0xffff,
       parent: parentRow >>> 0,
       firstStyle,
       styleCount,
-      customTypeId: (node.customTypeId || 0) & 0xffff,
+      customTypeId,
       textOffset,
       textLen,
       floatFirst,

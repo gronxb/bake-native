@@ -345,6 +345,7 @@ pub fn raster_mask_gradient_straight_rgba(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bake_host::MockHostConfig;
     use bake_css::{CssBackgroundRepeat, CssImagePosition, CssMaskMode};
 
     #[test]
@@ -460,11 +461,11 @@ mod tests {
 
     #[test]
     fn span_display_modes_resolve_mask_spec_and_layout() {
-        use crate::doc::{Doc, HostCallbacks};
+        use crate::doc::Doc;
         use crate::tags::{Tag, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
 
         unsafe {
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             doc.set_stylesheet(
                 "test",
                 r#"
@@ -481,23 +482,23 @@ mod tests {
                   display: inline-flex; width: 24px; height: 24px; background-color: #2563eb;
                   mask-image: url("data:image/svg+xml,%3Csvg/%3E");
                 }
-                .icon-inline-in-flex {
+                .icon-inline-in-flex { display: inline;
                   width: 24px; height: 24px; background-color: #2563eb;
                   mask-image: url("data:image/svg+xml,%3Csvg/%3E");
                 }
                 "#,
             );
-            let row = doc.create_node(Tag::Div);
+            let row = doc.create_node(Tag::View);
             doc.set_attr(row, "class", Some("flex-row"));
-            let ib = doc.create_node(Tag::Span);
+            let ib = doc.create_node(Tag::Text);
             doc.set_attr(ib, "class", Some("icon-ib"));
-            let blk = doc.create_node(Tag::Span);
+            let blk = doc.create_node(Tag::Text);
             doc.set_attr(blk, "class", Some("icon-blk"));
-            let ifx = doc.create_node(Tag::Span);
+            let ifx = doc.create_node(Tag::Text);
             doc.set_attr(ifx, "class", Some("icon-ifx"));
-            let inl = doc.create_node(Tag::Span);
+            let inl = doc.create_node(Tag::Text);
             doc.set_attr(inl, "class", Some("icon-inline-in-flex"));
-            let txt = doc.create_node(Tag::Span);
+            let txt = doc.create_node(Tag::Text);
             doc.set_attr(txt, "class", Some("icon-ib"));
             doc.set_text(txt, "Hi");
             for &n in &[ib, blk, ifx, inl, txt] {

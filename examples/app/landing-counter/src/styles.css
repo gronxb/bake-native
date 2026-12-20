@@ -1,12 +1,8 @@
 @import './counter.css';
 
-:root {
-  color-scheme: light dark;
-}
-
 body {
-  display: grid;
+  display: flex;
   min-height: 156px;
-  place-items: center;
+  align-items: center; justify-content: center;
   margin: 0;
 }

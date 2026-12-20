@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'octane';
 import { createScope } from 'octane/signals';
-import { List } from '@bake-native/octane';
+import { List, Text, View } from '@bake-native/octane';
 import { COINS, QUOTES, formatChange, formatPrice } from '../../coinlist-shared/quotes.js';
 
 const ROOT_STYLE = Object.freeze({
@@ -183,21 +183,21 @@ function CoinSlot(props) @{
     };
   }, []);
 
-  <div style={ROW_STYLE}>
-    <div style={s.avatarStyle$}>
-      <p style={AVATAR_TEXT}>{s.letter$}</p>
-    </div>
-    <div style={NAMES_STYLE}>
-      <p style={NAME_TEXT}>{s.name$}</p>
-      <p style={TICKER_TEXT}>{s.ticker$}</p>
-    </div>
+  <View style={ROW_STYLE}>
+    <View style={s.avatarStyle$}>
+      <Text style={AVATAR_TEXT}>{s.letter$}</Text>
+    </View>
+    <View style={NAMES_STYLE}>
+      <Text style={NAME_TEXT}>{s.name$}</Text>
+      <Text style={TICKER_TEXT}>{s.ticker$}</Text>
+    </View>
     <bake-chart points={s.points$} lineColor={s.lineColor$} style={SPARK_STYLE} />
-    <div style={RIGHT_STYLE}>
-      <p style={s.priceStyle$}>{s.priceText$}</p>
-      <p style={s.badgeStyle$}>{s.changeText$}</p>
-    </div>
-    <div style={DIVIDER_STYLE}></div>
-  </div>
+    <View style={RIGHT_STYLE}>
+      <Text style={s.priceStyle$}>{s.priceText$}</Text>
+      <Text style={s.badgeStyle$}>{s.changeText$}</Text>
+    </View>
+    <View style={DIVIDER_STYLE}></View>
+  </View>
 }
 
 function CoinRow(props) @{
@@ -207,27 +207,27 @@ function CoinRow(props) @{
   const lineColor = up ? '#16a34a' : '#dc2626';
   const priceStyle = coin.flash > 0 ? PRICE_UP : coin.flash < 0 ? PRICE_DOWN : PRICE_FLAT;
 
-  <div style={ROW_STYLE}>
-    <div style={coin.avatarStyle}>
-      <p style={AVATAR_TEXT}>{coin.ticker[0] as string}</p>
-    </div>
-    <div style={NAMES_STYLE}>
-      <p style={NAME_TEXT}>{coin.name as string}</p>
-      <p style={TICKER_TEXT}>{coin.ticker as string}</p>
-    </div>
+  <View style={ROW_STYLE}>
+    <View style={coin.avatarStyle}>
+      <Text style={AVATAR_TEXT}>{coin.ticker[0] as string}</Text>
+    </View>
+    <View style={NAMES_STYLE}>
+      <Text style={NAME_TEXT}>{coin.name as string}</Text>
+      <Text style={TICKER_TEXT}>{coin.ticker as string}</Text>
+    </View>
     <bake-chart points={coin.points} lineColor={lineColor} style={SPARK_STYLE} />
-    <div style={RIGHT_STYLE}>
-      <p style={priceStyle}>{formatPrice(coin.price)}</p>
-      <p style={up ? BADGE_UP : BADGE_DOWN}>{formatChange(coin.change24h)}</p>
-    </div>
-    <div style={DIVIDER_STYLE}></div>
-  </div>
+    <View style={RIGHT_STYLE}>
+      <Text style={priceStyle}>{formatPrice(coin.price)}</Text>
+      <Text style={up ? BADGE_UP : BADGE_DOWN}>{formatChange(coin.change24h)}</Text>
+    </View>
+    <View style={DIVIDER_STYLE}></View>
+  </View>
 }
 
 export function App() @{
   useEffect(() => QUOTES.start(), []);
 
-  <div style={ROOT_STYLE}>
+  <View style={ROOT_STYLE}>
     <List
       style={LIST_STYLE}
       data={COINS}
@@ -236,5 +236,5 @@ export function App() @{
       renderItem={({ item: c }) => <CoinRow id={c.id} />}
       renderSlot={(initialIndex, register) => <CoinSlot initialIndex={initialIndex} register={register} />}
     />
-  </div>
+  </View>
 }

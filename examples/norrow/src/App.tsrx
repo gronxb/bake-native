@@ -1,3 +1,4 @@
+import { View } from '@bake-native/octane';
 // Load the signals runtime before any component module: without this first import, a component
 // that reads a module signal from another file (track$.get() in Orders) did not render again when
 // the signal changed on the web (octane 0.25.0; see the README).
@@ -75,7 +76,7 @@ export function App() @{
       rightItems={items}
       onItemPress={(id) => (id === 'bag' ? setBagOpen(true) : refreshNow())}
     />
-    <main class="app">
+    <View accessibilityRole="main" class="app">
       <TabBar tabs={TABS} selected={tab} onSelect={open} />
       @switch (tab) {
         @case 'browse': {
@@ -88,7 +89,7 @@ export function App() @{
           <Shop loading={loading} onOpen={setProduct} onBrowse={browse} />
         }
       }
-    </main>
+    </View>
     <ProductSheet open={product !== null} product={product} onClose={() => setProduct(null)} />
     <BagSheet open={bagOpen} onClose={() => setBagOpen(false)} onBrowse={() => { setBagOpen(false); browse('all'); }} onPlaced={placed} />
   </>

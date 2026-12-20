@@ -1,0 +1,54 @@
+import { expect, test, vi } from 'vitest';
+import { createDirectMutations } from './direct-mutations.js';
+import { createElementCommands } from './element-commands.js';
+
+test('direct text writes share the session node cache and dirty only changed text', () => {
+  const node = { id: 4, handle: 12, textValue: 'a', destroyed: false };
+  const text = vi.fn();
+  const markDirty = vi.fn();
+  const direct = createDirectMutations({
+    bn: { text },
+    nodes: new Map([[node.id, node]]),
+    scheduler: { markDirty },
+    subtrees: {},
+    applySimpleStyleDirect: vi.fn(),
+    isLeafTextContainer: vi.fn(),
+    syncParentLeafText: vi.fn(),
+  });
+  const record = {};
+  const { commitTextUpdate } = direct.api.hostMutations;
+  expect(commitTextUpdate(4, 'b', record)).toBe(1);
+  expect(commitTextUpdate(4, 'b', record)).toBe(2);
+  node.destroyed = true;
+  expect(commitTextUpdate(4, 'c', record)).toBe(0);
+  expect(text.mock.calls).toEqual([[12, 'b']]);
+  expect(markDirty).toHaveBeenCalledTimes(1);
+});
+
+test('imperative commands use live handles and keep keyed stylesheets per session', () => {
+  const opacity = vi.fn();
+  const stylesheet = vi.fn();
+  const scheduleDirectCommit = vi.fn();
+  const nodes = new Map([[1, { handle: 7 }]]);
+  const session = () =>
+    createElementCommands({
+      bn: { opacity, stylesheet },
+      nodes,
+      byKey: new Map(),
+      rootHandle: 3,
+      scheduleDirectCommit,
+    });
+  const commands = session();
+  expect(commands.setOpacityDirect(1, 0.5)).toBe(true);
+  nodes.delete(1);
+  expect(commands.setOpacityDirect(1, 1)).toBe(false);
+  expect(opacity.mock.calls).toEqual([[7, 0.5]]);
+  expect(scheduleDirectCommit).toHaveBeenCalledTimes(1);
+  commands.addStylesheet('.a {}', 'theme');
+  session().addStylesheet('', 'theme');
+  commands.addStylesheet('', 'theme');
+  expect(stylesheet.mock.calls).toEqual([
+    ['.a {}', 'theme'],
+    ['', 'theme'],
+  ]);
+});

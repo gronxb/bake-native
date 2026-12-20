@@ -9,7 +9,6 @@ use bake_core::paint_effects::{
 
 use super::canvas::BackdropCanvas;
 use crate::decorations::Decoration;
-use crate::element::clamp_css_radii;
 use crate::scene::{PaintContent, PaintRecord};
 
 pub(crate) fn shift_backdrop_records(records: &[PaintRecord], dx: f32, dy: f32) -> Vec<PaintRecord> {
@@ -102,6 +101,22 @@ pub(super) fn fingerprint_backdrop(
             0u8.hash(&mut h);
         }
         r.bg_argb.hash(&mut h);
+        // A foreground filter on a box behind the target changes the sampled pixels.
+        r.css_effects.filter.len().hash(&mut h);
+        for op in &r.css_effects.filter {
+            use bake_css::CssFilterOp::*;
+            std::mem::discriminant(op).hash(&mut h);
+            match *op {
+                Blur(v) | Brightness(v) | Contrast(v) | Grayscale(v) | Opacity(v) | Saturate(v) => {
+                    v.to_bits().hash(&mut h);
+                }
+                DropShadow(s) => {
+                    let c = s.color;
+                    [s.x, s.y, s.blur, s.spread, c.r, c.g, c.b, c.a].map(f64::to_bits).hash(&mut h);
+                }
+                Unsupported => {}
+            }
+        }
         r.border_colors.hash(&mut h);
         r.ring_color_argb.hash(&mut h);
         r.opacity.to_bits().hash(&mut h);
@@ -179,7 +194,7 @@ pub(super) fn composite_record_box(
     if !(bw > 0.0 && bh > 0.0) || rec.opacity <= 0.001 {
         return;
     }
-    let clamped_r = clamp_css_radii(rec.radius, bw, bh);
+    let clamped_r = rec.clamped_radii();
     let uniform_border = rec.uniform_border_color();
     let has_border = rec.has_visible_border();
     let has_effects = !rec.has_general_transform()
@@ -207,7 +222,7 @@ pub(super) fn composite_record_box(
             background_clip: rec.background_clip,
             css_background: rec.css_background.clone(),
             css_effects: rec.css_effects.clone(),
-            children: rec.effect_children.clone(),
+            children: Vec::new(),
             clip_children: rec.content_clip.is_some(),
             ua_focus_ring: false,
         };
@@ -378,7 +393,7 @@ mod tests {
     fn sample_record(bounds: Frame, opacity: f32, content: PaintContent) -> PaintRecord {
         PaintRecord {
             node_ptr: 1,
-            tag: Tag::Div,
+            tag: Tag::View,
             bounds,
             transform: Transform2D::IDENTITY,
             clip_rect: Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 400.0 }),
@@ -389,7 +404,6 @@ mod tests {
             css_background: bake_css::Rare::new(),
             css_effects: bake_css::Rare::new(),
             text_color_argb: 0xFF00_0000,
-            effect_children: Vec::new(),
             radius: [0.0; 4],
             border_widths: [0.0; 4],
             border_colors: [0; 4],
@@ -408,6 +422,26 @@ mod tests {
             subpixel_transform: false,
             content,
         }
+    }
+
+    #[test]
+    fn filtered_pixels_are_sampled_and_blurred_across_the_background_edge() {
+        let mut rec = sample_record(Frame { x: 0.0, y: 0.0, w: 8.0, h: 8.0 }, 1.0, PaintContent::Box);
+        let key = |r: &PaintRecord| {
+            fingerprint_backdrop(std::slice::from_ref(r), r, (0, 0, 16, 8), 2.0, 1.0, 0xFF00_0000, &|_| None)
+        };
+        let raw = key(&rec);
+        rec.css_effects.write().filter.push(bake_css::CssFilterOp::Grayscale(1.0));
+        assert_ne!(raw, key(&rec));
+        let mut canvas = BackdropCanvas::new(0, 0, 16, 8, 0xFF00_0000);
+        composite_record_box(&mut canvas, &rec, 1.0, [0, 0, 16, 8]);
+        let gray = canvas.rgba[0];
+        assert!(gray > 0 && gray < 255);
+        assert_eq!(&canvas.rgba[..4], &[gray, gray, gray, 255]);
+        let edge = 8 * 4;
+        assert_eq!(canvas.rgba[edge], 0);
+        bake_core::paint_effects::blur_premul_rgba_mirror(&mut canvas.rgba, 16, 8, 2.0);
+        assert!(canvas.rgba[edge] > 0 && canvas.rgba[edge] < gray);
     }
 
     #[test]

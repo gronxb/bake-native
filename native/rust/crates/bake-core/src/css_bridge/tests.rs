@@ -1,4 +1,5 @@
-use crate::doc::{Doc, HostCallbacks};
+use crate::doc::Doc;
+use bake_host::MockHostConfig;
 use crate::tags::Tag;
 
 /// A stylesheet that arrives after the tree is styled brings new selectors: a later class
@@ -7,10 +8,10 @@ use crate::tags::Tag;
 #[test]
 fn a_later_stylesheet_s_relational_selectors_see_later_changes() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet("* { margin: 0; padding: 0; } .x { width: 10px; height: 10px; }");
-        let mk = |doc: &mut Doc, class: &str| {
-            let n = doc.create_node(Tag::Div);
+        let mk = |doc: &mut Doc<MockHostConfig>, class: &str| {
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             n
         };
@@ -33,14 +34,14 @@ fn a_later_stylesheet_s_relational_selectors_see_later_changes() {
     }
 }
 
-unsafe fn one_box(doc: &mut Doc, class: &str) -> *mut crate::node::Node {
-    let n = doc.create_node(Tag::Div);
+unsafe fn one_box(doc: &mut Doc<MockHostConfig>, class: &str) -> *mut crate::node::Node {
+    let n = doc.create_node(Tag::View);
     doc.set_class_list(n, class);
     doc.insert_node(doc.root, n, std::ptr::null_mut());
     n
 }
 
-unsafe fn size(doc: &mut Doc, n: *mut crate::node::Node) -> (f32, f32) {
+unsafe fn size(doc: &mut Doc<MockHostConfig>, n: *mut crate::node::Node) -> (f32, f32) {
     doc.commit(390.0, 400.0);
     let f = (*n).applied.frame.unwrap();
     (f.w, f.h)
@@ -51,7 +52,7 @@ unsafe fn size(doc: &mut Doc, n: *mut crate::node::Node) -> (f32, f32) {
 #[test]
 fn set_stylesheet_replaces_a_keyed_sheet_in_its_cascade_position() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.set_stylesheet("a", ".x { width: 10px; height: 10px; }");
         doc.set_stylesheet("b", ".x { width: 20px; }");
         let x = one_box(&mut doc, "x");
@@ -70,7 +71,7 @@ fn set_stylesheet_replaces_a_keyed_sheet_in_its_cascade_position() {
 #[test]
 fn set_stylesheet_with_empty_text_removes_the_sheet() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.set_stylesheet("a", ".x { width: 30px; height: 5px; }");
         doc.set_stylesheet("b", ".x { width: 20px; }");
         let x = one_box(&mut doc, "x");
@@ -80,7 +81,7 @@ fn set_stylesheet_with_empty_text_removes_the_sheet() {
         assert_eq!(size(&mut doc, x), (30.0, 5.0), "`a` alone");
 
         doc.set_stylesheet("a", "");
-        let mut never_styled = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut never_styled = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         let y = one_box(&mut never_styled, "x");
         assert_eq!(size(&mut doc, x), size(&mut never_styled, y));
         assert!((*x).css_computed.is_none(), "no stylesheet styles the node");
@@ -92,7 +93,7 @@ fn set_stylesheet_with_empty_text_removes_the_sheet() {
 #[test]
 fn keyed_and_unkeyed_stylesheets_keep_their_order() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(".x { width: 10px; height: 10px; }");
         doc.set_stylesheet("app.css", ".x { width: 20px; height: 20px; }");
         doc.load_stylesheet(".x { height: 7px; }");
@@ -137,7 +138,7 @@ fn an_unkeyed_sheet_adds_only_what_a_keyed_sheet_does_not_hold() {
     unsafe {
         let app = ".x { width: 10px; height: 10px; }";
         let scoped = ".scoped { height: 3px; }";
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.set_stylesheet("app.css", app);
         doc.load_stylesheet(&format!("{app}\n{scoped}"));
         assert_eq!(doc.css.sheets.len(), 2);
@@ -158,10 +159,10 @@ fn an_unkeyed_sheet_adds_only_what_a_keyed_sheet_does_not_hold() {
 #[test]
 fn a_replaced_stylesheet_s_relational_selectors_see_later_changes() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.set_stylesheet("app.css", ".x { width: 10px; height: 10px; } .open .x { width: 50px; }");
-        let mk = |doc: &mut Doc, class: &str| {
-            let n = doc.create_node(Tag::Div);
+        let mk = |doc: &mut Doc<MockHostConfig>, class: &str| {
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             n
         };
@@ -185,7 +186,7 @@ fn a_replaced_stylesheet_s_relational_selectors_see_later_changes() {
 #[test]
 fn shadcn_card_ring_grid_and_leading_snug_parity() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         let css = r#"
             :root { --text-sm: .875rem; --text-sm--line-height: calc(1.25 / .875); --text-base: 1rem; --text-base--line-height: calc(1.5 / 1); --leading-snug: 1.375; }
             * { box-sizing: border-box; border: 0 solid; margin: 0; padding: 0; }
@@ -196,11 +197,11 @@ fn shadcn_card_ring_grid_and_leading_snug_parity() {
         "#;
         doc.load_stylesheet(css);
 
-        let card = doc.create_node(Tag::Div);
+        let card = doc.create_node(Tag::View);
         doc.set_class_list(card, "card");
-        let header = doc.create_node(Tag::Div);
+        let header = doc.create_node(Tag::View);
         doc.set_class_list(header, "header");
-        let title = doc.create_node(Tag::Div);
+        let title = doc.create_node(Tag::View);
         doc.set_class_list(title, "text-base leading-snug");
         let txt = doc.create_node(Tag::Text);
         doc.set_attr(txt, "data-bake-text", Some("1"));
@@ -241,16 +242,16 @@ fn real_shadcn_css_card_title_height() {
     );
     let Ok(css) = std::fs::read_to_string(path) else { return };
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(&css);
-        let card = doc.create_node(Tag::Div);
+        let card = doc.create_node(Tag::View);
         doc.set_attr(card, "data-slot", Some("card"));
         doc.set_attr(card, "data-size", Some("default"));
         doc.set_class_list(card, "group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-xl bg-card py-(--card-spacing) text-sm text-card-foreground ring-1 ring-foreground/10 [--card-spacing:--spacing(4)]");
-        let header = doc.create_node(Tag::Div);
+        let header = doc.create_node(Tag::View);
         doc.set_attr(header, "data-slot", Some("card-header"));
         doc.set_class_list(header, "group/card-header @container/card-header grid auto-rows-min items-start gap-1 rounded-t-xl px-(--card-spacing)");
-        let title = doc.create_node(Tag::Div);
+        let title = doc.create_node(Tag::View);
         doc.set_attr(title, "data-slot", Some("card-title"));
         doc.set_class_list(
             title,
@@ -287,7 +288,7 @@ fn real_shadcn_css_card_title_height() {
 #[test]
 fn anchor_insets_resolve_against_the_laid_out_anchor() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -300,8 +301,8 @@ fn anchor_insets_resolve_against_the_laid_out_anchor() {
             .lost { position: fixed; top: anchor(--nope bottom, 7px); left: 3px; width: 10px; height: 10px; }
             "#,
         );
-        let mk = |doc: &mut Doc, class: &str| {
-            let n = doc.create_node(Tag::Div);
+        let mk = |doc: &mut Doc<MockHostConfig>, class: &str| {
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             n
         };
@@ -346,7 +347,7 @@ fn anchor_insets_resolve_against_the_laid_out_anchor() {
 #[test]
 fn anchor_size_and_flip_block_follow_chromium() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -357,8 +358,8 @@ fn anchor_size_and_flip_block_follow_chromium() {
             .m-high { position-anchor: --high; }
             "#,
         );
-        let mk = |doc: &mut Doc, class: &str| {
-            let n = doc.create_node(Tag::Div);
+        let mk = |doc: &mut Doc<MockHostConfig>, class: &str| {
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(doc.root, n, std::ptr::null_mut());
             n
@@ -393,7 +394,7 @@ fn anchor_size_and_flip_block_follow_chromium() {
 #[test]
 fn relational_selectors_restyle_the_elements_they_reach() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             .x { width: 10px; height: 10px; }
@@ -405,8 +406,8 @@ fn relational_selectors_restyle_the_elements_they_reach() {
             .label { width: 5px; height: 5px; }
             "#,
         );
-        let mk = |doc: &mut Doc, parent: *mut crate::node::Node, class: &str| {
-            let n = doc.create_node(Tag::Div);
+        let mk = |doc: &mut Doc<MockHostConfig>, parent: *mut crate::node::Node, class: &str| {
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -451,7 +452,7 @@ fn relational_selectors_restyle_the_elements_they_reach() {
 #[test]
 fn intrinsic_size_keywords_match_chromium() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -464,8 +465,8 @@ fn intrinsic_size_keywords_match_chromium() {
             .box { width: 50px; height: 20px; }
             "#,
         );
-        let mk = |doc: &mut Doc, class: &str| {
-            let n = doc.create_node(Tag::Div);
+        let mk = |doc: &mut Doc<MockHostConfig>, class: &str| {
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             n
         };
@@ -502,22 +503,22 @@ fn intrinsic_size_keywords_match_chromium() {
 #[test]
 fn intrinsic_width_limits_match_chromium() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.load_stylesheet(
             r#"
             * { box-sizing: border-box; margin: 0; padding: 0; }
-            .frow { display: flex; width: 300px; }
-            .nav { display: flex; flex: 1; gap: 10px; max-width: max-content; }
+            .frow { display: flex; flex-direction: row; width: 300px; }
+            .nav { display: flex; flex-direction: row; flex: 1; gap: 10px; max-width: max-content; }
             .wrap { display: block; width: 300px; }
             .mx { max-width: max-content; padding: 0 10px; }
             .cb { box-sizing: content-box; max-width: max-content; padding: 0 10px; }
             .mnw { width: 20px; min-width: max-content; }
-            .mn { display: flex; flex-wrap: wrap; max-width: min-content; }
+            .mn { display: flex; flex-direction: row; flex-wrap: wrap; max-width: min-content; }
             .box { width: 50px; height: 20px; flex-shrink: 0; }
             "#,
         );
-        let mk = |doc: &mut Doc, class: &str, parent: *mut crate::node::Node| {
-            let n = doc.create_node(Tag::Div);
+        let mk = |doc: &mut Doc<MockHostConfig>, class: &str, parent: *mut crate::node::Node| {
+            let n = doc.create_node(Tag::View);
             doc.set_class_list(n, class);
             doc.insert_node(parent, n, std::ptr::null_mut());
             n
@@ -559,7 +560,7 @@ fn intrinsic_width_limits_match_chromium() {
 #[test]
 fn a_baked_sheet_that_repeats_a_keyed_sheet_adds_none_of_its_copies() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         let app = ".x { width: 10px; height: 10px; }";
         doc.set_stylesheet("app.css", app);
         doc.load_stylesheet(&format!("{app}\n{app}\n.x {{ height: 7px; }}"));

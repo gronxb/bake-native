@@ -5,7 +5,7 @@ import { markupIssues } from '../src/fail-closed/markup.ts';
 
 test('host plan prop operations check only the final handler for each use', () => {
   const ast = parseAst(`
-    const plan = universalPlan('native', {kind:'host', type:'button', propsSlot: 0});
+    const plan = universalPlan('native', {kind:'host', type:'bake-container', propsSlot: 0});
     const base = {onClick: e => e.target.matches('button')};
     universalValue(plan, [props([
       ['set','onClick', e => e.target.closest('div')],

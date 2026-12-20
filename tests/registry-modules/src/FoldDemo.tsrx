@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { ArrangementView, Primary, Secondary, useArrangementLayout, useSystemLayout } from '../native/arrangement-view/index.tsrx';
 import { useHinge } from '../native/hinge/index.tsrx';
@@ -7,11 +8,11 @@ function Counter() @{
   const layout = useArrangementLayout();
   const system = useSystemLayout();
   const hinge = useHinge();
-  <div style={{ backgroundColor: '#dbeafe', padding: 10, height: '100%', color: '#142345' }}>
-    <button class="btn" data-testid="fold-count" onClick={() => setCount(n => n + 1)}>{'Count ' + count}</button>
-    <p data-testid="fold-axis">{layout?.hingeSplit ? 'Fold ' + layout.axis : layout?.isOverlapping ? 'Overlay' : layout?.axis ?? 'Single'}</p>
-    <p data-testid="fold-state">{(hinge ? Math.round(hinge.angle) + '° ' + hinge.status : 'No angle') + ' · ' + (system?.folds.length ?? 0) + ' folds'}</p>
-  </div>
+  <View style={{ backgroundColor: '#dbeafe', padding: 10, height: '100%' }}>
+    <Pressable class="btn" testID="fold-count" onPress={() => setCount(n => n + 1)}>{'Count ' + count}</Pressable>
+    <Text accessibilityRole="paragraph" style={{ color: '#142345' }} testID="fold-axis">{layout?.hingeSplit ? 'Fold ' + layout.axis : layout?.isOverlapping ? 'Overlay' : layout?.axis ?? 'Single'}</Text>
+    <Text accessibilityRole="paragraph" style={{ color: '#142345' }} testID="fold-state">{(hinge ? Math.round(hinge.angle) + '° ' + hinge.status : 'No angle') + ' · ' + (system?.folds.length ?? 0) + ' folds'}</Text>
+  </View>
 }
 
 export function FoldDemo() @{
@@ -22,19 +23,19 @@ export function FoldDemo() @{
     setPreview(false);
     setOverlay(false);
   };
-  <div>
-    <button class="btn" data-testid="fold-demo" onClick={() => setOpen(value => !value)}>{open ? 'Close panes' : 'Try foldable panes'}</button>
+  <View>
+    <Pressable class="btn" testID="fold-demo" onPress={() => setOpen(value => !value)}>{open ? 'Close panes' : 'Try foldable panes'}</Pressable>
     @if (open) { <>
-      <button class="btn" data-testid="fold-mode" onClick={() => overlay ? split() : setOverlay(true)}>{overlay ? 'Use split' : 'Use overlay'}</button>
-      @if (overlay) { <button class="btn" data-testid="fold-switch" onClick={() => setPreview(value => !value)}>{preview ? 'Show editor' : 'Show preview'}</button> }
+      <Pressable class="btn" testID="fold-mode" onPress={() => overlay ? split() : setOverlay(true)}>{overlay ? 'Use split' : 'Use overlay'}</Pressable>
+      @if (overlay) { <Pressable class="btn" testID="fold-switch" onPress={() => setPreview(value => !value)}>{preview ? 'Show editor' : 'Show preview'}</Pressable> }
       <ArrangementView arrangement={overlay ? 'overlay' : 'split'} axes="both" style={{ width: '100%', height: 190 }}>
         <Primary hidden={preview}><Counter /></Primary>
         <Secondary>
-          <div data-testid="fold-preview" style={{ backgroundColor: '#ccfbf1', color: '#134e4a', padding: 10, height: '100%' }}>
-            @if (preview) { <button class="btn" data-testid="fold-restore" onClick={split}>{'Back to split'}</button> } @else { <span>{'Preview'}</span> }
-          </div>
+          <View testID="fold-preview" style={{ backgroundColor: '#ccfbf1', padding: 10, height: '100%' }}>
+            @if (preview) { <Pressable class="btn" testID="fold-restore" onPress={split}>{'Back to split'}</Pressable> } @else { <Text style={{ color: '#134e4a' }}>{'Preview'}</Text> }
+          </View>
         </Secondary>
       </ArrangementView></>
     }
-  </div>
+  </View>
 }

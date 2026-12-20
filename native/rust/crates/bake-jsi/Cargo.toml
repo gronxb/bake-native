@@ -10,5 +10,6 @@ description = "BakeNative Signal Engine JSI NativeState bridge over Hermes + bak
 crate-type = ["rlib"]
 
 [dependencies]
+bake-host = { path = "../bake-host" }
 bake-gpu = { path = "../bake-gpu" }
 bake-core = { path = "../bake-core", features = ["url-ffi"] }

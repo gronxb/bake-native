@@ -1,0 +1,59 @@
+html, address, blockquote, body, center, dd, dialog, div, dl, dt, fieldset, figcaption, figure, footer, form,
+header, hgroup, hr, legend, listing, main, menu, nav, ol, p, plaintext, pre, search, section, summary, ul, xmp,
+article, aside, h1, h2, h3, h4, h5, h6, details, optgroup, frameset, frame, address, table, caption, thead,
+tbody, tfoot, tr, td, th, colgroup, col { display: block }
+
+head, link, meta, script, style, template, title, base, datalist, noscript, param, area, [hidden] { display: none }
+:root { color: canvastext; font-family: Times; font-size: medium }
+body { margin: 8px }
+p { margin: 1em 0 }
+blockquote, figure { margin: 1em 40px }
+dl { margin: 1em 0 }
+dd { margin-left: 40px }
+address, cite, dfn, em, i, var { font-style: italic }
+center { text-align: center }
+h1 { font-size: 2em; margin: 0.67em 0; font-weight: bold }
+h2 { font-size: 1.5em; margin: 0.83em 0; font-weight: bold }
+h3 { font-size: 1.17em; margin: 1em 0; font-weight: bold }
+h4 { margin: 1.33em 0; font-weight: bold }
+h5 { font-size: .83em; margin: 1.67em 0; font-weight: bold }
+h6 { font-size: .67em; margin: 2.33em 0; font-weight: bold }
+ul, menu, dir { list-style-type: disc; margin: 1em 0; padding-left: 40px }
+ol { list-style-type: decimal; margin: 1em 0; padding-left: 40px }
+li { display: list-item; text-align: match-parent }
+ul ul, ol ul { list-style-type: circle }
+ol ol ul, ol ul ul, ul ol ul, ul ul ul { list-style-type: square }
+ul ul, ul ol, ol ul, ol ol { margin-top: 0; margin-bottom: 0 }
+hr { margin: 0.5em auto; border-style: inset; border-width: 1px; color: gray; overflow: hidden }
+pre, xmp, plaintext, listing { font-family: monospace; white-space: pre; margin: 1em 0 }
+code, kbd, samp, tt { font-family: monospace }
+b, strong { font-weight: bolder }
+small { font-size: smaller }
+big { font-size: larger }
+sub, sup { font-size: smaller }
+u, ins { text-decoration: underline }
+s, strike, del { text-decoration: line-through }
+mark { background-color: mark; color: marktext }
+a:any-link { color: -webkit-link; text-decoration: underline; cursor: auto }
+fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 2px groove threedface }
+img, video, canvas, iframe, svg, embed, object { display: inline-block }
+svg:not(:root) { overflow: hidden }
+iframe { border: 2px inset }
+table { box-sizing: border-box }
+input, textarea, select, button, meter, progress { display: inline-block; margin: 0; font-family: system-ui;
+  font-size: 11px; font-weight: normal; font-style: normal; line-height: normal; letter-spacing: normal;
+  text-transform: none; text-align: start; color: fieldtext; }
+input, textarea { background-color: field; padding: 2px 5px; }
+input { border: 2px inset rgb(128, 128, 128); cursor: auto }
+textarea { border: 1px solid; white-space: pre-wrap; overflow: auto; }
+button { text-align: center; cursor: default; color: buttontext;
+  padding: 0 6px 1px; border: 2px outset buttonborder; background-color: buttonface; box-sizing: border-box; }
+input:is([type="button"], [type="submit"], [type="reset"]) { text-align: center;
+  cursor: default; white-space: pre; color: buttontext; padding: 0 6px 1px; border: 2px outset buttonborder;
+  background-color: buttonface; box-sizing: border-box; }
+details:not([open]) > :not(summary:first-of-type) { display: none }
+summary { cursor: pointer }
+dialog:not([open]) { display: none }
+dialog { padding: 1em; border: solid; background-color: canvas; color: canvastext }
+select { color: buttontext; background-color: field; border: 1px solid; box-sizing: border-box;
+  cursor: default; align-items: center; white-space: pre; }

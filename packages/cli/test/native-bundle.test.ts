@@ -175,11 +175,11 @@ test('nativeSpecModules keeps real getEnforcing with pure/side-effect-free metad
   );
   assert.equal(multiline?.moduleSideEffects, false);
   assert.match(multiline?.code ?? '', /\/\* @__PURE__ \*\/ NativeModuleRegistry\s*\.\s*getEnforcing\('Haptics'\)/);
-  // Web dev server: load returns lazy native.<Name> proxy via package specifier (avoids dual Vite module instances).
+  // Web dev server: load returns a lazy registry proxy via package specifier (avoids dual Vite module instances).
   const devPlugin = nativeSpecModules(root, { dev: true });
   const devLoaded = devPlugin.load.handler(specFile);
   assert.equal(devLoaded?.moduleSideEffects, false);
   assert.match(devLoaded?.code ?? '', /from "@bake-native\/core"/);
-  assert.match(devLoaded?.code ?? '', /native\.Haptics/);
+  assert.match(devLoaded?.code ?? '', /NativeModuleRegistry\.getEnforcing\("Haptics"\)/);
   assert.equal(devPlugin.transform.handler('export const Haptics = null;', specFile), null);
 });

@@ -112,10 +112,10 @@ test('getDomElement caches per handle and delegates DOM methods, transforms, pop
   assert.equal(getDomElement(handle, ctx), el);
 
   const meta = state.getMeta(handle);
-  meta.tagName = 'textarea';
+  meta.tagName = 'bake-textinput';
   meta.className = 'editor';
-  assert.equal(el.tagName, 'TEXTAREA');
-  assert.equal(el.type, 'textarea');
+  assert.equal(el.tagName, 'BAKE-TEXTINPUT');
+  assert.equal(el.type, '');
   assert.equal(el.getAttribute('class'), 'editor');
   assert.equal(el.getAttribute('missing'), null);
 

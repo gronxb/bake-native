@@ -193,8 +193,8 @@ export const REMOVED_MODULES: Record<string, { id: string; message: string; stub
   '@bake-native/octane/video': {
     id: 'view-video-removed',
     message:
-      '@bake-native/octane/video (the Video native view) was removed. Instead: the built-in <video> element ' +
-      '(<video src poster autoplay muted loop playsInline> with onLoadedMetadata / onPlay / onPause / onEnded / onTimeUpdate / onError, ' +
+      '@bake-native/octane/video (the Video native view) was removed. Instead: the native Video view ' +
+      '(<bake-view-video src poster autoplay muted loop playsInline> with onLoadedMetadata / onPlay / onPause / onEnded / onTimeUpdate / onError, ' +
       'and ref.play() / ref.pause() / ref.currentTime; guide: /docs/guides/video) (view-video-removed).',
     stub: 'export function Video() { return null; }\nexport const VideoSignature = "";\n',
   },
@@ -373,7 +373,12 @@ export const rendererModule = {
  */
 export function builtInViews(
   target: string,
-  lowerViews?: (code: string, file: string, target: string) => { code: string; count: number } | null,
+  lowerViews?: (
+    code: string,
+    file: string,
+    target: string,
+    markWebViews?: boolean,
+  ) => { code: string; count: number } | null,
 ) {
   return {
     name: 'bake-built-in-views',
@@ -385,7 +390,7 @@ export function builtInViews(
         if (!lowerViews) return null;
         const file = id.split('?')[0];
         if (!file.endsWith('.tsrx')) return null;
-        const lowered = lowerViews(code, file, target);
+        const lowered = lowerViews(code, file, target, target === 'web');
         return lowered ? { code: lowered.code, map: null } : null;
       },
     },

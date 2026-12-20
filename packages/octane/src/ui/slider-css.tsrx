@@ -1,3 +1,4 @@
+import { Box, SliderTrack } from './bindings.tsrx';
 import { useRef } from 'octane';
 import { sliderKeyValue, snap } from './slider-values.js';
 
@@ -20,16 +21,17 @@ export function CssSlider(props) @{
   const at = (e) => {
     if (WEB) {
       const r = e.currentTarget.getBoundingClientRect();
-      box.current = { x: r.left + window.scrollX, width: r.width };
+      box.current = { x: r.left + e.pageX - e.clientX, width: r.width };
     }
     const { x, width } = box.current;
     if (!(width > 0)) return;
     const next = snap(min + ((e.pageX - x) / width) * (max - min), min, max, props.step);
     if (next !== value) props.onValueChange?.(next);
   };
-  <div
+  <SliderTrack
     class={cls('bake-ui-slider', props.disabled ? 'bake-ui-disabled' : '')}
     role="slider"
+    aria-label={props.accessibilityLabel}
     aria-valuemin={min}
     aria-valuemax={max}
     aria-valuenow={value}
@@ -55,10 +57,10 @@ export function CssSlider(props) @{
       if (!props.disabled && e.buttons) at(e);
     }}
   >
-    <div class="bake-ui-slider-track"></div>
-    <div class="bake-ui-slider-fill" style={{ width: frac * 100 + '%' }}></div>
-    <div class="bake-ui-slider-thumb" style={{ left: frac * 100 + '%' }}></div>
-  </div>
+    <Box class="bake-ui-slider-track"></Box>
+    <Box class="bake-ui-slider-fill" style={{ width: frac * 100 + '%' }}></Box>
+    <Box class="bake-ui-slider-thumb" style={{ left: frac * 100 + '%' }}></Box>
+  </SliderTrack>
 }
 
 const cls = (...names) => names.filter(Boolean).join(' ');

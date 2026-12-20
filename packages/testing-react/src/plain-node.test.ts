@@ -9,10 +9,11 @@ import { test } from 'vitest';
 // Vite, so this renders in a plain `node` process, as the starters' <Header /> does in an app.
 const script = `
 import { createElement as h } from 'react';
+import { View } from '@bake-native/react';
 import { cleanup, render, screen } from '@bake-native/testing-react';
 import { Header, Slider, TabBar, Text } from '@bake-native/react/ui';
 const tabs = [{ id: 'home', title: 'Home', icon: 'home' }];
-render(h('div', null, h(Header, { title: 'Home' }), h(Text, null, 'Hello'), h(Slider, { value: 0.5 }),
+render(h(View, null, h(Header, { title: 'Home' }), h(Text, null, 'Hello'), h(Slider, { value: 0.5 }),
   h(TabBar, { tabs, selected: 'home' })), { platform: 'ios' });
 screen.getByText('Hello');
 console.log(screen.toJSON());
@@ -26,6 +27,6 @@ test('@bake-native/react/ui renders under testing-react in plain Node', () => {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   // Without a build-time target, the Universal (non-SwiftUI, non-web) components render.
-  for (const tag of ['<bake-header', '<input type="range"', '<bake-tabbar']) assert.ok(out.includes(tag), out);
+  for (const tag of ['<bake-header', '<bake-slider', '<bake-tabbar']) assert.ok(out.includes(tag), out);
   assert.doesNotMatch(out, /swiftui-/);
 });

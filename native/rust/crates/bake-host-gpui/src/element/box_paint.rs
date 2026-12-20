@@ -187,33 +187,7 @@ pub(super) fn paint_box_surface(
     window: &mut Window,
     cx: &mut App,
 ) -> BoxSurfaceState {
-    // 0. CSS `mask-image` compositing (icon tinting, gradient masks, effects, borders, bg-image,
-    //    and masked child boxes via unified `bake_core::paint_effects`).
-    if rec.css_background.mask.is_active() {
-        let uniform_border = rec.uniform_border_color();
-        crate::mask::paint_masked_box_surface(
-            rec,
-            content_bounds,
-            bounds,
-            clamped_r,
-            svg_cache,
-            window,
-            cx,
-        );
-        return BoxSurfaceState {
-            painted_effects: true,
-            has_bg: false,
-            has_border: false,
-            has_media_layer: false,
-            uniform_border,
-            bc: gpui::transparent_black(),
-            borders: Edges::all(px(0.0)),
-            bstyle: BorderStyle::Solid,
-        };
-    }
-
-    // 1. Unified CSS paint effects path (outer/multiple/inset `box-shadow`, `outline`,
-    //    `filter` chain, and filtered child boxes) rasterized via Skia-parity `BoxCanvas`.
+    // Rasterize multiple and inset box shadows and outlines together.
     let uniform_border = rec.uniform_border_color();
     let has_media_for_fx = rec.bg_image.is_some() || matches!(rec.content, PaintContent::Image { .. });
     let painted_effects = !general_xform
@@ -240,7 +214,7 @@ pub(super) fn paint_box_surface(
                 background_clip: rec.background_clip,
                 css_background: rec.css_background.clone(),
                 css_effects: rec.css_effects.clone(),
-                children: rec.effect_children.clone(),
+                children: Vec::new(),
                 clip_children: rec.content_clip.is_some(),
                 ua_focus_ring: false,
             };

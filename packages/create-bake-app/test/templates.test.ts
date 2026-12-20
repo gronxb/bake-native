@@ -32,9 +32,25 @@ for (const renderer of RENDERERS) {
         if (skill === 'bakenative-app') assert.ok(body.includes('src/App' + extension + '`'));
       }
       assert.ok(files.includes('src/App' + extension));
+      const app = readFileSync(join(dir, 'src/App' + extension), 'utf8');
+      assert.match(app, /<Text\b[^>]*accessibilityRole="heading"/);
+      const button =
+        template === 'shadcn'
+          ? readFileSync(
+              join(dir, 'src/components/ui/button' + (renderer === 'react' ? '.native.tsx' : '.tsrx')),
+              'utf8',
+            )
+          : app;
+      assert.match(button, /<Pressable\b[^>]*accessibilityRole="button"[^>]*onPress=/);
+      for (const file of files.filter((file) => file.startsWith('src/') && file.endsWith(extension))) {
+        assert.doesNotMatch(
+          readFileSync(join(dir, file), 'utf8'),
+          /<(?:div|span|button|p|h[1-6]|header|footer|main|section|article|nav|aside|ul|ol|li|a|label|form|input|textarea|select|option|img|hr|br|table|thead|tbody|tr|td|th)\b/,
+          `Use BakeNative primitives in ${name}/${file}`,
+        );
+      }
       if (template === 'blank') {
-        const app = readFileSync(join(dir, 'src/App' + extension), 'utf8');
-        assert.match(app, /<View\b[^>]*>[\s\S]*<div\b[^>]*>Hello World<\/div>/);
+        assert.match(app, /<View\b[^>]*>[\s\S]*<Text\b[^>]*>\s*Hello World\s*<\/Text>/);
         assert.ok(app.includes('src/App' + extension));
         assert.ok(app.includes('AGENTS.md'));
         assert.ok(app.includes('Increment') && app.includes('Reset'));
@@ -44,7 +60,12 @@ for (const renderer of RENDERERS) {
           'src/styles.css',
         ]);
         const styles = readFileSync(join(dir, 'src/styles.css'), 'utf8');
-        assert.doesNotMatch(styles, /@keyframes|\.[a-zA-Z_-]|\b(?:button|svg|span|div)\b/);
+        // Each starter rule must opt in through an app-specific class.
+        const globalStyles = styles.replace(/^\.starter-([\w-]+)\s*\{[^{}]*\}/gm, (_, name) => {
+          assert.ok(app.includes('starter-' + name));
+          return '';
+        });
+        assert.doesNotMatch(globalStyles, /@keyframes|\.[a-zA-Z_-]|\b(?:button|svg|span|div)\b/);
         assert.ok(app.includes('https://bake-native.com/docs/quick-start'));
         assert.ok(app.includes('https://bake-native.com/demo/'));
       }
@@ -55,21 +76,29 @@ for (const renderer of RENDERERS) {
       if (template === 'router') {
         assert.match(dependencies['@bake-native/screens'], /^link:/);
         assert.ok(!files.includes('native/bake-native-screen/BakeNativeScreen.native.ts'));
-        const app = readFileSync(join(dir, 'src/App' + extension), 'utf8');
         assert.equal(app.match(/<Header /g)?.length, 5);
         assert.match(app, /<RouterProvider/);
         const blank = join(dir, 'blank');
         createApp({ dir: blank, name: 'sample', renderer, template: 'blank', targets: ['web'] });
         assert.deepEqual(readFileSync(join(dir, 'src/styles.css')), readFileSync(join(blank, 'src/styles.css')));
         assert.ok(app.includes("router.push('/about/$name', { params: { name: APP } })"));
-        assert.match(app, />\s*Go About\s*<\/button>/);
+        assert.match(app, />\s*Go About\s*<\/Pressable>/);
         assert.ok(app.includes("hideTabBarOn: ['/about/$name']"));
         assert.ok(app.includes("hideTabBarOn: ['/message']"));
         assert.ok(app.includes('route.params.name'));
         assert.ok(app.includes('Hello World') && app.includes('https://bake-native.com/demo/'));
-        assert.match(app, />Back<\/button>/);
+        assert.match(app, />\s*Back\s*<\/Pressable>/);
         assert.ok(app.includes('router.back()'));
         assert.doesNotMatch(app, /Increment|setCount/);
+      }
+      if (name === 'react-shadcn') {
+        const list = readFileSync(join(dir, 'src/dashboard/project-list.tsx'), 'utf8');
+        for (const role of ['table', 'row', 'columnheader', 'cell']) {
+          assert.ok(list.includes('accessibilityRole="' + role + '"'));
+        }
+        const nav = readFileSync(join(dir, 'src/dashboard/navigation.tsx'), 'utf8');
+        assert.match(nav, /accessibilityRole="navigation"/);
+        assert.match(nav, /aria-pressed=\{filter === name\}/);
       }
       assert.ok(files.filter((file) => /\.tsr?x$/.test(file)).every((file) => file.endsWith(extension)));
       assert.equal(files.includes('components.json'), renderer === 'react' && template === 'shadcn');

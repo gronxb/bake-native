@@ -1,6 +1,6 @@
 use super::*;
 
-impl Doc {
+impl DocCore {
     pub fn modal_viewport(&self) -> Option<(f32, f32)> {
         self.overlays.modal_viewport().map(|vp| vp.size)
     }
@@ -78,8 +78,6 @@ impl Doc {
         false
     }
 
-    /// Measure intrinsic content height of the document's root tree (for Brownfield `fitsContent`).
-
     pub unsafe fn show_popover(&mut self, node: *mut Node, light_dismiss: bool) {
         self.show_popover_from(node, light_dismiss, std::ptr::null_mut());
     }
@@ -111,14 +109,16 @@ impl Doc {
         (*node).element_state = (*node).element_state.union(bake_css::ElementState::MODAL);
         self.mark_subtree_dirty_for_modal(node);
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn hide_overlay(&mut self, node: *mut Node) {
         if node.is_null() {
             return;
         }
         let was_modal = self.overlays.is_modal(node);
         if let Some(prev_focus) = self.overlays.hide(node) {
-            if !prev_focus.is_null() && !(*prev_focus).removed {
+            if self.is_connected(prev_focus) {
                 self.focus_node(prev_focus, false);
             }
         }
@@ -152,13 +152,15 @@ impl Doc {
                     mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
                 }
             }
-            if !restore_focus.is_null() && !(*restore_focus).removed {
+            if self.is_connected(restore_focus) {
                 self.focus_node(restore_focus, false);
             }
         }
         action
     }
+}
 
+impl DocCore {
     /// Resolved document root / `body` / `html` background color (ARGB, or 0 if transparent/unset).
     pub unsafe fn root_bg_argb(&self) -> u32 {
         if !self.root.is_null() {
@@ -197,22 +199,15 @@ impl Doc {
         }
     }
 
-    /// `::backdrop` ARGB color of a top-layer `node`: the author/UA `::backdrop` rule, else
-    /// nothing. Only an HTML `<dialog>` gets Chromium's UA `dialog:modal::backdrop`
-    /// (`rgba(0,0,0,0.1)`), through the UA stylesheet or, with no stylesheet loaded, this
-    /// fallback; an RN `<Modal>` draws no backdrop, like React Native and the web build.
-    pub unsafe fn backdrop_argb(&self, node: *mut Node, is_modal: bool) -> u32 {
+    /// Modals have a transparent backdrop unless explicitly styled.
+    pub unsafe fn backdrop_argb(&self, node: *mut Node, _is_modal: bool) -> u32 {
         if node.is_null() || (*node).removed {
             return 0;
         }
         if let Some(bg) = self.css.resolve_pseudo_bg_argb(node, bake_css::PseudoElement::Backdrop) {
             return bg;
         }
-        if is_modal && (*node).kind == Tag::Dialog {
-            0x1A00_0000
-        } else {
-            0
-        }
+        0
     }
 
     /// True if any modal overlay is currently open in the top layer.
@@ -255,7 +250,7 @@ impl Doc {
                 return;
             }
             let node = &*n;
-            if node.kind == Tag::Dialog
+            if node.kind == Tag::Modal
                 && node.get_attr("open").is_some()
                 && !node.element_state.contains(bake_css::ElementState::MODAL)
                 && !node.view.is_null()
@@ -295,7 +290,9 @@ impl Doc {
             false
         })
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     /// Dismiss the top open overlay if it is light-dismissable or modal. Returns `true` if dismissed.
     pub unsafe fn dismiss_top_overlay(&mut self) -> bool {
         let Some(top) = self.overlays.entries.last().copied() else {

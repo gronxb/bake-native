@@ -1,5 +1,6 @@
 export interface CssDiffDomNode {
   tag: string;
+  text?: string;
   id?: string;
   classes?: string[];
   attrs?: Record<string, string>;

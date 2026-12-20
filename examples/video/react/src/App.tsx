@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { Video } from './Video';
+import { Pressable, Text, View } from '@bake-native/react';
+import { type SyntheticEvent, useRef, useState } from 'react';
 import bundledClip from './clip.mp4';
 import poster from './poster.png';
 import '../../src/styles.css';
 
 // The React version of examples/video (src/App.tsrx), on the same stylesheet: the built-in
-// <video> element on every target, the browser's on the web; natively the core lays it out (size,
+// video element on every target, the browser's on the web; natively the core lays it out (size,
 // poster, object-fit, border-radius) and the platform player plays it. src/clip.mp4 and
 // src/poster.png are copies of the Octane app's (bake build copies media from inside the project
 // only).
@@ -56,10 +58,47 @@ export default function App({ src = undefined }: { src?: string }) {
       (e) => note(name + ' failed: ' + (e.code ?? e.name ?? '') + ' ' + e.message),
     );
 
+  const onLoadedMetadata = (e: SyntheticEvent<HTMLVideoElement>) => {
+    const v = e.currentTarget;
+    setInfo(v.videoWidth + '×' + v.videoHeight + ', ' + v.duration.toFixed(1) + ' s');
+    seen('loadedmetadata');
+    console.log(
+      'video load ' + JSON.stringify({ duration: v.duration, width: v.videoWidth, height: v.videoHeight }),
+    );
+  };
+  const onPlay = () => {
+    setPlaying(true);
+    seen('play');
+  };
+  const onPause = () => {
+    setPlaying(false);
+    seen('pause');
+  };
+  const onTimeUpdate = (e: SyntheticEvent<HTMLVideoElement>) => {
+    const now = Date.now();
+    const gap = last.current ? now - last.current : 0;
+    last.current = now;
+    setUpdates((u) => ({ n: u.n + 1, min: gap && (!u.min || gap < u.min) ? gap : u.min }));
+    setTime(e.currentTarget.currentTime);
+    seen('timeupdate');
+    console.log(
+      'video timeupdate ' + e.currentTarget.currentTime.toFixed(3) + ' ' + e.currentTarget.duration.toFixed(3),
+    );
+  };
+  const onEnded = () => {
+    seen('ended');
+    note('ended');
+    console.log('video end');
+  };
+  const onError = (e: SyntheticEvent<HTMLVideoElement>) => {
+    seen('error');
+    note('error ' + (e.currentTarget.error?.code ?? ''));
+  };
+
   return (
-    <div className="page">
-      <h1 className="title">Video</h1>
-      <video
+    <View className="page">
+      <Text role="heading" aria-level={1} className="title">Video</Text>
+      <Video
         ref={player}
         className="player"
         style={{ objectFit: fit }}
@@ -70,97 +109,67 @@ export default function App({ src = undefined }: { src?: string }) {
         preload="auto"
         aria-label="Sample video"
         data-testid="video"
-        onLoadedMetadata={(e) => {
-          const v = e.currentTarget;
-          setInfo(v.videoWidth + '×' + v.videoHeight + ', ' + v.duration.toFixed(1) + ' s');
-          seen('loadedmetadata');
-          console.log(
-            'video load ' + JSON.stringify({ duration: v.duration, width: v.videoWidth, height: v.videoHeight }),
-          );
-        }}
-        onPlay={() => {
-          setPlaying(true);
-          seen('play');
-        }}
-        onPause={() => {
-          setPlaying(false);
-          seen('pause');
-        }}
-        onTimeUpdate={(e) => {
-          const now = Date.now();
-          const gap = last.current ? now - last.current : 0;
-          last.current = now;
-          setUpdates((u) => ({ n: u.n + 1, min: gap && (!u.min || gap < u.min) ? gap : u.min }));
-          setTime(e.currentTarget.currentTime);
-          seen('timeupdate');
-          console.log(
-            'video timeupdate ' + e.currentTarget.currentTime.toFixed(3) + ' ' + e.currentTarget.duration.toFixed(3),
-          );
-        }}
-        onEnded={() => {
-          seen('ended');
-          note('ended');
-          console.log('video end');
-        }}
-        onError={(e) => {
-          seen('error');
-          note('error ' + (e.currentTarget.error?.code ?? ''));
-        }}
+        onLoadedMetadata={onLoadedMetadata}
+        onPlay={onPlay}
+        onPause={onPause}
+        onTimeUpdate={onTimeUpdate}
+        onEnded={onEnded}
+        onError={onError}
       />
-      <p className="info" data-testid="info">
+      <Text role="paragraph" className="info" testID="info">
         {info}
-      </p>
-      <p className="time" data-testid="time">
+      </Text>
+      <Text role="paragraph" className="time" testID="time">
         {time.toFixed(2) + ' s'}
-      </p>
-      <p className="time" data-testid="updates">
+      </Text>
+      <Text role="paragraph" className="time" testID="updates">
         {'updates ' + updates.n + ', min gap ' + updates.min + ' ms'}
-      </p>
-      <p className="time" data-testid="events">
+      </Text>
+      <Text role="paragraph" className="time" testID="events">
         {events.join(' ')}
-      </p>
-      <div className="row">
-        <button
-          data-testid="toggle"
-          onClick={() => (playing ? player.current!.pause() : run('play', player.current!.play()))}
+      </Text>
+      <View className="row">
+        <Pressable className="action"
+          testID="toggle"
+          onPress={() => (playing ? player.current!.pause() : run('play', player.current!.play()))}
         >
           {playing ? 'Pause' : 'Play'}
-        </button>
-        <button data-testid="play" onClick={() => run('play', player.current!.play())}>
+        </Pressable>
+        <Pressable className="action" testID="play" onPress={() => run('play', player.current!.play())}>
           play()
-        </button>
-        <button
-          data-testid="pause"
-          onClick={() => {
+        </Pressable>
+        <Pressable className="action"
+          testID="pause"
+          onPress={() => {
             player.current!.pause();
             note('pause ok');
           }}
         >
           pause()
-        </button>
-        <button
-          data-testid="seek"
-          onClick={() => {
+        </Pressable>
+        <Pressable className="action"
+          testID="seek"
+          onPress={() => {
             player.current!.currentTime = 1;
             note('seek ok');
           }}
         >
           currentTime = 1
-        </button>
-      </div>
-      <div className="row">
-        <button data-testid="mute" onClick={() => setMuted(!muted)}>
+        </Pressable>
+      </View>
+      <View className="row">
+        <Pressable className="action" testID="mute" onPress={() => setMuted(!muted)}>
           {muted ? 'Unmute' : 'Mute'}
-        </button>
-        <button data-testid="fit" onClick={() => setFit(FITS[(FITS.indexOf(fit) + 1) % FITS.length])}>
+        </Pressable>
+        <Pressable className="action" testID="fit" onPress={() => setFit(FITS[(FITS.indexOf(fit) + 1) % FITS.length])}>
           {'fit: ' + fit}
-        </button>
-      </div>
-      <ul className="log" data-testid="log">
+        </Pressable>
+      </View>
+      <View role="list" className="log" testID="log">
         {log.map((entry) => (
-          <li key={entry.id}>{entry.line}</li>
+          <Text role="listitem" key={entry.id}>{entry.line}</Text>
         ))}
-      </ul>
-    </div>
+      </View>
+    </View>
   );
 }

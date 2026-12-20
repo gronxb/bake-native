@@ -8,7 +8,6 @@ use bake_css::ComputedStyle as CssComputed;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CssDiff {
     pub custom_props: bool,
-    pub list_style: bool,
     pub grid: bool,
     pub visual: bool,
     pub font_family: bool,
@@ -19,7 +18,7 @@ impl CssDiff {
     /// True when any inherited CSS property tracked here changed and descendants must restyle.
     #[inline]
     pub(crate) fn propagates_to_children(self) -> bool {
-        self.list_style || self.custom_props || self.font_family || self.svg
+        self.custom_props || self.font_family || self.svg
     }
 }
 
@@ -31,7 +30,6 @@ pub(crate) fn diff_css_computed(
 ) -> CssDiff {
     CssDiff {
         custom_props: custom_props_changed(prev, next),
-        list_style: list_style_changed(prev, next),
         grid: css_grid_changed(prev, next),
         visual: css_visual_changed(prev, next),
         font_family: css_font_family_changed(prev, next),
@@ -53,20 +51,6 @@ pub(crate) fn custom_props_changed(
         }
         (None, Some(b)) => !b.custom_properties.is_empty(),
         (Some(a), None) => !a.custom_properties.is_empty(),
-        (None, None) => false,
-    }
-}
-
-/// Whether `list-style-type` (inherited by list items and markers) changed.
-#[inline]
-pub(crate) fn list_style_changed(
-    prev: Option<&CssComputed>,
-    next: Option<&CssComputed>,
-) -> bool {
-    match (prev, next) {
-        (Some(a), Some(b)) => a.list_style_type != b.list_style_type,
-        (None, Some(b)) => b.list_style_type != "disc",
-        (Some(a), None) => a.list_style_type != "disc",
         (None, None) => false,
     }
 }
@@ -143,7 +127,7 @@ mod tests {
 
     use super::{
         css_font_family_changed, css_grid_changed, css_svg_changed, css_visual_changed,
-        custom_props_changed, list_style_changed,
+        custom_props_changed,
     };
 
     fn with_custom(entries: &[(&str, &str)]) -> ComputedStyle {
@@ -182,15 +166,8 @@ mod tests {
     }
 
     #[test]
-    fn list_style_grid_visual_and_font_family_diff_detect_only_real_changes() {
+    fn grid_visual_and_font_family_diff_detect_only_real_changes() {
         let def = ComputedStyle::default();
-        assert!(!list_style_changed(None, Some(&def)));
-        let mut decimal = ComputedStyle::default();
-        decimal.list_style_type = "decimal".to_owned();
-        assert!(list_style_changed(None, Some(&decimal)));
-        assert!(list_style_changed(Some(&def), Some(&decimal)));
-        assert!(!list_style_changed(Some(&decimal), Some(&decimal)));
-
         assert!(!css_grid_changed(None, Some(&def)));
         let mut gapped = ComputedStyle::default();
         gapped.row_gap = bake_css::Length::Percent(5.0);

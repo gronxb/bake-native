@@ -9,12 +9,11 @@ export function issue(id, subject, what, entry, why, instead) {
 }
 
 function elementEntry(tag) {
-  for (const [k, v] of Object.entries(SUPPORT.elements.supported)) {
-    if (
-      k === tag ||
-      (k.endsWith('*') && tag.startsWith(k.slice(0, -1)) && (!v.kinds || v.kinds.includes(tag.slice(k.length - 1))))
-    )
-      return v;
+  const supported = SUPPORT.elements.supported;
+  if (Object.hasOwn(supported, tag)) return supported[tag];
+  for (const [k, v] of Object.entries(supported)) {
+    if (!k.endsWith('*') || !tag.startsWith(k.slice(0, -1))) continue;
+    if (!v.kinds || v.kinds.includes(tag.slice(k.length - 1))) return v;
   }
   return null;
 }
@@ -42,7 +41,7 @@ export function checkElement(tag, props, handlers, target) {
   if (tag.startsWith('bake-') && props.some(([name]) => name === 'data-bake-view')) return out;
   const entry = elementEntry(tag);
   if (!entry) {
-    const unsupported = SUPPORT.elements.unsupported[tag];
+    const unsupported = Object.hasOwn(SUPPORT.elements.unsupported, tag) ? SUPPORT.elements.unsupported[tag] : null;
     const reason = unsupported ?? unlistedKind(tag)?.unknown;
     out.push(
       issue(
@@ -51,7 +50,7 @@ export function checkElement(tag, props, handlers, target) {
         `<${tag}>`,
         reason,
         'native has no such element',
-        'a supported element (see the support list)',
+        'a native primitive such as View or Text (see the support list)',
       ),
     );
     return out;

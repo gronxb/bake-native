@@ -6,8 +6,8 @@
       "registry": "bakenative",
       "module": "EnrichedMarkdown",
       "kind": "view",
-      "version": "1.0.5",
-      "sha256": "6e424f707107f38f3804ecd52496adbb93c322e2fcd750d36c5b59f347789a76",
+      "version": "1.0.7",
+      "sha256": "7bf4b2d8fa936883c1a44daa97a9285140f16bf12736b0b5b50e447b8a89ba53",
       "files": {
         "EnrichedMarkdown.kt": "0fc477630a91ec74d468f9d6de5d655a74268b6408d6cb064634e2604adc073e",
         "EnrichedMarkdown.native.ts": "fd921eaaa03d390e48503c628fdb55a2c177fa61f9572c42f7245b8d1f5200ee",
@@ -15,10 +15,11 @@
         "EnrichedMarkdownTest.kt": "5213ae62df0f72bf0bd6689f683335122fa259991ce9588d1b9a537aa49cca06",
         "index.tsrx": "bbc9be63b80c04756a83e21313d99f6fcf8dd184c87d6d34f846085d275e36e0",
         "index.tsx": "666124cd524c982c3b423ae006da86ba6b1403c51fd57f529e71989d133784b6",
-        "markdown.portable.tsx": "cd9a6f0a8b271e0935462c7fd9f1fd8f50c4c2a0180b8040872f82898ac82c69",
+        "markdown.portable.tsx": "b9fdbc4a6081485570d6a0f2c09da89d732008b53ed1ff0174fa5642c7d14e1a",
+        "markdown.web.tsx": "6fd35b985a3975dfe151bac81e9a7ef7040d3840edb8f80313472d175b956f86",
         "parser.ts": "a6802d0774d5af1b35f677a08223170771ae714dd7bd0b903f137212a657b26a",
-        "render.tsx": "355408891090896e0bb8438f9e6f9f1c2931c38e3bcf56c6559563c660593616",
-        "render.web.tsx": "7c0712a0fc599520d2f1219df991c1f4c42b784b61a7a6078c7b5027755fa74b",
+        "render.tsx": "83b52d6d69842934362ff1f29d65db88eab13d40cf9ac348b14f66a1fca96441",
+        "render.web.tsx": "a249ca8aebf22c1bd9d072567a93e960a2e81a86220f370bdd756b7d798202d4",
         "types.ts": "717476193fcca95b6e261059ce1d16cc6090e011e55008bef4665852b03736f5"
       }
     }

@@ -4,10 +4,10 @@
   "wptSha": "df1ebcf9d013325feb6d4868180aec11cb851f38",
   "spec": "css-ui",
   "counts": {
-    "total": 229,
-    "valid": 101,
-    "invalid": 48,
-    "computed": 80
+    "total": 217,
+    "valid": 96,
+    "invalid": 46,
+    "computed": 75
   },
   "cases": [
     {"kind":"computed","property":"box-sizing","value":"border-box","source":"css/css-ui/parsing/box-sizing-computed.html"},
@@ -226,18 +226,6 @@
     {"kind":"valid","property":"outline-width","value":"calc(2em + 3ex)","source":"css/css-ui/parsing/outline-width-valid.html"},
     {"kind":"valid","property":"outline-width","value":"medium","source":"css/css-ui/parsing/outline-width-valid.html"},
     {"kind":"valid","property":"outline-width","value":"thick","source":"css/css-ui/parsing/outline-width-valid.html"},
-    {"kind":"valid","property":"outline-width","value":"thin","source":"css/css-ui/parsing/outline-width-valid.html"},
-    {"kind":"computed","property":"user-select","value":"contain","source":"css/css-ui/parsing/user-select-computed-contain.html"},
-    {"kind":"computed","property":"user-select","value":"all","source":"css/css-ui/parsing/user-select-computed.html"},
-    {"kind":"computed","property":"user-select","value":"auto","source":"css/css-ui/parsing/user-select-computed.html"},
-    {"kind":"computed","property":"user-select","value":"none","source":"css/css-ui/parsing/user-select-computed.html"},
-    {"kind":"computed","property":"user-select","value":"text","source":"css/css-ui/parsing/user-select-computed.html"},
-    {"kind":"invalid","property":"user-select","value":"text contain","source":"css/css-ui/parsing/user-select-invalid.html"},
-    {"kind":"invalid","property":"user-select","value":"visible","source":"css/css-ui/parsing/user-select-invalid.html"},
-    {"kind":"valid","property":"user-select","value":"contain","source":"css/css-ui/parsing/user-select-valid-contain.html"},
-    {"kind":"valid","property":"user-select","value":"all","source":"css/css-ui/parsing/user-select-valid.html"},
-    {"kind":"valid","property":"user-select","value":"auto","source":"css/css-ui/parsing/user-select-valid.html"},
-    {"kind":"valid","property":"user-select","value":"none","source":"css/css-ui/parsing/user-select-valid.html"},
-    {"kind":"valid","property":"user-select","value":"text","source":"css/css-ui/parsing/user-select-valid.html"}
+    {"kind":"valid","property":"outline-width","value":"thin","source":"css/css-ui/parsing/outline-width-valid.html"}
   ]
 }

@@ -1,8 +1,8 @@
-// expect: (none)
+// expect: css-value
 // target: android
-// The same for a background-image url() in a stylesheet.
+// A stylesheet URL is outside the supported background-image subset.
 import './app.css';
-
+import { View } from '@bake-native/octane';
 export function App() @{
-  <div class="hero" />
+  <View class="hero" />
 }

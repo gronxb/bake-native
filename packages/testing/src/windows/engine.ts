@@ -103,6 +103,14 @@ export function bakeWindowsHost(options: any, dependencies: EngineDependencies =
     };
   };
 
+  // The native probe serializes commands on a single COM client. Retire it with
+  // the window so an outstanding UIA call cannot block the next attempt's launch.
+  const endAttempt = async () => {
+    probe?.close();
+    probe = null;
+    await app.stop();
+  };
+
   return defineEngine({
     name: NAME,
     version: VERSION,
@@ -116,12 +124,8 @@ export function bakeWindowsHost(options: any, dependencies: EngineDependencies =
       wheel = { lines: session.wheelLines ?? 3, chars: session.wheelChars ?? 3 };
     },
     startAttempt: async (context: any) => screenshots.start(context.artifactsDir),
-    endAttempt: () => app.stop(),
-    dispose: async () => {
-      await app.stop();
-      probe?.close();
-      probe = null;
-    },
+    endAttempt,
+    dispose: endAttempt,
     observe,
     locate: async (expression: any) =>
       resolveExpression(expression, [(await surface.read(true)).root], { textQuery: 'text' }),

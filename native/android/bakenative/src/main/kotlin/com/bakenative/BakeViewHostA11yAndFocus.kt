@@ -16,6 +16,7 @@ internal fun BakeViewHost.setA11yImpl(
     label: String,
     value: String,
     testId: String,
+    hint: String = "",
 ) {
     val config = computeA11yViewConfig(
         role = role,
@@ -47,11 +48,20 @@ internal fun BakeViewHost.setA11yImpl(
     if (view is BakeText) {
         view.explicitA11yLabel = config.explicitTextLabel
     }
-    view.contentDescription = config.contentDescription
+    // A modal window announces its title on entry. Repeating it as a group
+    // description competes with the visible title and the listbox it labels.
+    val pane = view is BakeModalView && Build.VERSION.SDK_INT >= 28
+    if (pane) view.accessibilityPaneTitle = config.contentDescription
+    view.contentDescription = if (pane) null else config.contentDescription
 
     view.accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun getAccessibilityNodeProvider(host: View) =
+            (host as? BakeText)?.inlineProvider ?: super.getAccessibilityNodeProvider(host)
+
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host, info)
+            if (pane) info.paneTitle = host.accessibilityPaneTitle
+            if (hint.isNotEmpty()) info.hintText = hint
             if (host !is BakeView) restoreOverflowBounds(host, info)
             val update = computeA11yNodeInfoUpdate(
                 config = config,
@@ -88,7 +98,13 @@ internal fun BakeViewHost.setA11yImpl(
             if (update.roleDescription != null) {
                 info.extras.putCharSequence("AccessibilityNodeInfo.roleDescription", update.roleDescription)
             }
-            if (update.contentDescription != null) {
+            val title = if (config.effectiveRole == 44 && label.isNotEmpty()) precedingTitle(host, label) else null
+            if (title != null) {
+                // Let TalkBack follow the visible label instead of reading it twice.
+                info.contentDescription = null
+                @Suppress("DEPRECATION")
+                info.setLabeledBy(title)
+            } else if (!pane && update.contentDescription != null) {
                 info.contentDescription = update.contentDescription
             }
             if (update.mirrorText != null) {
@@ -119,6 +135,17 @@ internal fun BakeViewHost.setA11yImpl(
             }
         }
     }
+}
+
+/** A listbox can share its name with an adjacent title, including a wrapped text node. */
+private fun precedingTitle(host: View, label: String): BakeText? {
+    val group = host.parent as? ViewGroup ?: return null
+    for (i in group.indexOfChild(host) - 1 downTo 0) {
+        var child = group.getChildAt(i)
+        while (child is BakeView && child.childCount == 1 && !child.isClickable) child = child.getChildAt(0)
+        if (child is BakeText && child.isShown && child.textValue == label) return child
+    }
+    return null
 }
 
 /** Whether a heading's subtree holds a control assistive technology presses (a button, a link). */
@@ -166,23 +193,29 @@ internal fun keepTapsAfterFocus(view: View, took: Boolean) {
 internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
     val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     if (focused) {
+        // A tapped EditText already started its IME request. The focus echo
+        // from the document must not start another show during that animation.
+        if (view is EditText && view.isFocused) return
         view.isFocusable = true
         view.isFocusableInTouchMode = true
         val took = view.requestFocus()
         if (view !is EditText) keepTapsAfterFocus(view, took)
-        if (view is EditText) {
+        if (view is EditText && took) {
             view.post {
+                if (!view.isFocused || !view.isShown) return@post
                 @Suppress("DEPRECATION")
                 imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
             }
         }
     } else {
+        val root = view.rootView
+        val token = view.windowToken
         view.clearFocus()
         // Focus transfers send blur and focus in the same turn. Keep the IME
         // attached if the next field has taken focus by the end of that turn.
-        val token = view.windowToken ?: return
-        view.post {
-            if (view.rootView.findFocus() !is EditText) {
+        if (token == null) return
+        mainHandler.post {
+            if (root.findFocus() !is EditText) {
                 imm?.hideSoftInputFromWindow(token, 0)
             }
         }

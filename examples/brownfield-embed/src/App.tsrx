@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'octane';
-import { hasNative, host, NativeModuleRegistry } from '@bake-native/octane';
+import { hasNative, host, NativeModuleRegistry, Pressable, Text, View } from '@bake-native/octane';
 import { Gallery } from './Gallery.tsrx';
 
 // The Octane section examples/ios-brownfield places in the middle of its own screens (not a
@@ -25,7 +25,7 @@ import { Gallery } from './Gallery.tsrx';
 // host's props arrive right after the first commit). Without it (examples/android-brownfield:
 // Android roots take no initial props yet) the screen's own module says which screen this is.
 export function App({ variant = hasNative('ActivityScreen') ? 'activity' : 'delivery' }) @{
-  <div class="page">
+  <View class="page">
     @if (hasNative('GalleryScreen')) {
       <Gallery />
     } @else if (variant === 'activity') {
@@ -33,7 +33,7 @@ export function App({ variant = hasNative('ActivityScreen') ? 'activity' : 'deli
     } @else {
       <DeliveryCard />
     }
-  </div>
+  </View>
 }
 
 /**
@@ -88,43 +88,43 @@ function DeliveryCard() @{
   }), []);
   const s = SPEEDS[speed];
 
-  <section class="card" aria-label="Live delivery">
-    <div class="top">
-      <p class="eyebrow">{'Live delivery · drawn by Octane'}</p>
-      <p class={fromNative ? 'from on' : 'from'} aria-hidden={fromNative ? 'false' : 'true'}>{'Updated from native'}</p>
-    </div>
-    <div class={HEADLINE[pulse]}>
-      <p class="big">{'Arriving ' + s.eta}</p>
-      <p class="muted">{s.away}</p>
-    </div>
-    <div class="steps" role="list">
+  <View accessibilityRole="region" class="card" accessibilityLabel="Live delivery">
+    <View class="top">
+      <Text class="eyebrow">{'Live delivery · drawn by Octane'}</Text>
+      <View class={fromNative ? 'from on' : 'from'} aria-hidden={fromNative ? 'false' : 'true'}>{'Updated from native'}</View>
+    </View>
+    <View class={HEADLINE[pulse]}>
+      <Text class="big">{'Arriving ' + s.eta}</Text>
+      <Text class="muted">{s.away}</Text>
+    </View>
+    <View class="steps" accessibilityRole="list">
       @for (const [i, name] of STEPS.entries(); key name) {
-        <div class={i <= s.step ? 'step done' : 'step'} role="listitem">
-          <div class="dot" />
-          <p class="step-label">{name}</p>
-        </div>
+        <View class={i <= s.step ? 'step done' : 'step'} accessibilityRole="listitem">
+          <View class="dot" />
+          <Text class="step-label">{name}</Text>
+        </View>
       }
-    </div>
-    <div class="courier">
-      <div class="avatar"><p class="initials">{'MK'}</p></div>
-      <div class="who">
-        <p class="name">{'Min-jun K.'}</p>
-        <p class="muted">{speed === 'express' ? 'Express courier · e-bike' : 'Courier · van'}</p>
-      </div>
-    </div>
-    <button class={door ? 'option on' : 'option'} aria-pressed={door ? 'true' : 'false'} onClick={() => { setDoor(!door); const orderScreen = NativeModuleRegistry.get('OrderScreen'); if (orderScreen) { orderScreen.setDropOff(!door); showSent(); } }}>
-      <p class="option-label">{'Leave at the door'}</p>
-      <p class="option-state">{door ? 'On' : 'Off'}</p>
-    </button>
-    <div class="tips" role="group" aria-label="Tip">
+    </View>
+    <View class="courier">
+      <View class="avatar"><Text class="initials">{'MK'}</Text></View>
+      <View class="who">
+        <Text class="name">{'Min-jun K.'}</Text>
+        <Text class="muted">{speed === 'express' ? 'Express courier · e-bike' : 'Courier · van'}</Text>
+      </View>
+    </View>
+    <Pressable class={door ? 'option on' : 'option'} aria-pressed={door ? 'true' : 'false'} onPress={() => { setDoor(!door); const orderScreen = NativeModuleRegistry.get('OrderScreen'); if (orderScreen) { orderScreen.setDropOff(!door); showSent(); } }}>
+      <Text class="option-label">{'Leave at the door'}</Text>
+      <Text class="option-state">{door ? 'On' : 'Off'}</Text>
+    </Pressable>
+    <View class="tips" accessibilityRole="group" accessibilityLabel="Tip">
       @for (const t of TIPS; key t) {
-        <button class={t === tip ? 'tip on' : 'tip'} aria-pressed={t === tip ? 'true' : 'false'} onClick={() => { setTip(t); const orderScreen = NativeModuleRegistry.get('OrderScreen'); if (orderScreen) { orderScreen.setTip(t); showSent(); } }}>
+        <Pressable class={t === tip ? 'tip on' : 'tip'} aria-pressed={t === tip ? 'true' : 'false'} onPress={() => { setTip(t); const orderScreen = NativeModuleRegistry.get('OrderScreen'); if (orderScreen) { orderScreen.setTip(t); showSent(); } }}>
           {t === 0 ? 'No tip' : '$' + t}
-        </button>
+        </Pressable>
       }
-    </div>
-    <p class={sent ? 'hint sent' : 'hint'} role="status">{sent ? '↑ Sent to native' : 'The tip and drop-off update your order above'}</p>
-  </section>
+    </View>
+    <Text class={sent ? 'hint sent' : 'hint'} accessibilityRole="status">{sent ? '↑ Sent to native' : 'The tip and drop-off update your order above'}</Text>
+  </View>
 }
 
 /** 12345 -> "12,345" (no Intl needed). */
@@ -152,18 +152,18 @@ function StepsCard() @{
   const total = data.reduce((a, x) => a + x.v, 0);
   const shown = picked >= 0 ? data[picked] : null;
 
-  <section class="card" aria-label="Steps">
-    <div class="top">
-      <p class="eyebrow">{'Steps · drawn by Octane'}</p>
-      <p class={fromNative ? 'from on' : 'from'} aria-hidden={fromNative ? 'false' : 'true'}>{'Updated from native'}</p>
-    </div>
-    <div class={HEADLINE[pulse]}>
-      <p class="big">{grouped(shown ? shown.v : total)}</p>
-      <p class="muted">{shown ? shown.d : range === 'month' ? 'this month' : 'this week'}</p>
-    </div>
-    <div class="bars" role="list">
+  <View accessibilityRole="region" class="card" accessibilityLabel="Steps">
+    <View class="top">
+      <Text class="eyebrow">{'Steps · drawn by Octane'}</Text>
+      <View class={fromNative ? 'from on' : 'from'} aria-hidden={fromNative ? 'false' : 'true'}>{'Updated from native'}</View>
+    </View>
+    <View class={HEADLINE[pulse]}>
+      <Text class="big">{grouped(shown ? shown.v : total)}</Text>
+      <Text class="muted">{shown ? shown.d : range === 'month' ? 'this month' : 'this week'}</Text>
+    </View>
+    <View class="bars" accessibilityRole="list">
       @for (const [i, x] of data.entries(); key x.d) {
-        <button class={i === picked ? 'bar-col on' : 'bar-col'} aria-label={x.d + ' ' + x.v} onClick={() => {
+        <Pressable class={i === picked ? 'bar-col on' : 'bar-col'} accessibilityLabel={x.d + ' ' + x.v} onPress={() => {
           const next = i === picked ? -1 : i;
           setPicked(next);
           const activityScreen = NativeModuleRegistry.get('ActivityScreen');
@@ -172,13 +172,13 @@ function StepsCard() @{
             showSent();
           }
         }}>
-          <div class="bar-track">
-            <div class="bar" style={{ height: Math.round((x.v / max) * 96) + 'px' }} />
-          </div>
-          <p class="bar-label">{x.d}</p>
-        </button>
+          <View class="bar-track">
+            <View class="bar" style={{ height: Math.round((x.v / max) * 96) + 'px' }} />
+          </View>
+          <Text class="bar-label">{x.d}</Text>
+        </Pressable>
       }
-    </div>
-    <p class={sent ? 'hint sent' : 'hint'} role="status">{sent ? '↑ Sent to native' : range === 'month' ? 'Tap a bar: the greeting above shows its week' : 'Tap a bar: the greeting above shows its day'}</p>
-  </section>
+    </View>
+    <Text class={sent ? 'hint sent' : 'hint'} accessibilityRole="status">{sent ? '↑ Sent to native' : range === 'month' ? 'Tap a bar: the greeting above shows its week' : 'Tap a bar: the greeting above shows its day'}</Text>
+  </View>
 }

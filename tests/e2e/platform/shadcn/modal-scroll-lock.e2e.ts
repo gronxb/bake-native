@@ -1,3 +1,4 @@
+import { cssScale } from '../../support/css-box.ts';
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
@@ -44,6 +45,7 @@ async function scrollAttempt(screen: Screen, platform: string, x: number, y: num
 async function lockedWhileOpen(
   screen: Screen,
   platform: string,
+  unit: number,
   modal: {
     opener: string;
     title: string;
@@ -97,7 +99,7 @@ async function lockedWhileOpen(
     .poll(
       async () => {
         const free = (await button.isVisible()) ? await button.boundingBox() : null;
-        return !free || Math.abs(free.y - after.y) > 20;
+        return !free || Math.abs(free.y - after.y) / unit > 20;
       },
       { timeout: 5000, message: `the page scrolls again once it closed (opener was at ${after.y})` },
     )
@@ -113,9 +115,10 @@ test(
   },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'shadcn');
+    const unit = await cssScale(platform, device);
     // The Dialog: centered, 1 rem from the sides; the scrim's left margin, at the opener's height (on
     // screen), low enough for the drag.
-    await lockedWhileOpen(screen, platform, {
+    await lockedWhileOpen(screen, platform, unit, {
       opener: 'Invite people',
       title: 'Invite to Acme',
       x: 6,
@@ -123,7 +126,7 @@ test(
       reveal: 'down',
     });
     // The bottom Sheet: the scrim above its panel.
-    await lockedWhileOpen(screen, platform, {
+    await lockedWhileOpen(screen, platform, unit, {
       opener: 'Review seat change',
       title: 'Change seats',
       x: 40,

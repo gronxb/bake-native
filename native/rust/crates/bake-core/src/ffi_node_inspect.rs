@@ -51,12 +51,7 @@ pub unsafe extern "C" fn bake_node_first_child(node: *const Node) -> *mut Node {
     if node.is_null() {
         return std::ptr::null_mut();
     }
-    (*node)
-        .children
-        .iter()
-        .copied()
-        .find(|&c| !(*c).is_generated())
-        .unwrap_or(std::ptr::null_mut())
+    (*node).children.iter().copied().find(|&c| !(*c).is_generated()).unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
@@ -74,15 +69,14 @@ pub unsafe extern "C" fn bake_node_next_sibling(node: *const Node) -> *mut Node 
         };
         pos = found;
     }
-    let mut next_pos = pos + 1;
-    while let Some(&c) = parent.children.get(next_pos) {
-        if !(*c).is_generated() {
-            parent.walk_index.set(next_pos);
-            return c;
+    pos += 1;
+    while let Some(&child) = parent.children.get(pos) {
+        if !(*child).is_generated() {
+            parent.walk_index.set(pos);
+            return child;
         }
-        next_pos += 1;
+        pos += 1;
     }
-    parent.walk_index.set(next_pos);
     std::ptr::null_mut()
 }
 
@@ -97,7 +91,8 @@ pub unsafe extern "C" fn bake_node_view(node: *const Node) -> *mut c_void {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doc::{Doc, HostCallbacks};
+    use bake_host::MockHostConfig;
+    use crate::doc::Doc;
     use crate::tags::Tag;
 
     #[test]
@@ -107,7 +102,7 @@ mod tests {
             assert!(bake_node_get_text(std::ptr::null(), &mut len).is_null());
             assert_eq!(len, 0);
 
-            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             let node = doc.create_node(Tag::Text);
 
             len = 42;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { host, NativeModuleRegistry } from '@bake-native/react';
+import { host, NativeModuleRegistry, Pressable, Text, View } from '@bake-native/react';
 import '../../src/styles.css';
 
 // The React section the Brownfield app's React tab places in the middle of its native order screen
@@ -66,39 +66,39 @@ export default function App() {
   const s = SPEEDS[speed];
 
   return (
-    <div className="page">
-      <section className="card" aria-label="Live delivery">
-        <div className="top">
-          <p className="eyebrow">Live delivery · drawn by React</p>
-          <p className={fromNative ? 'from on' : 'from'} aria-hidden={fromNative ? 'false' : 'true'}>
+    <View className="page">
+      <View accessibilityRole="region" className="card" accessibilityLabel="Live delivery">
+        <View className="top">
+          <Text className="eyebrow">Live delivery · drawn by React</Text>
+          <View className={fromNative ? 'from on' : 'from'} aria-hidden={fromNative ? 'false' : 'true'}>
             Updated from native
-          </p>
-        </div>
-        <div className={HEADLINE[pulse]}>
-          <p className="big">{'Arriving ' + s.eta}</p>
-          <p className="muted">{s.away}</p>
-        </div>
-        <div className="steps" role="list">
+          </View>
+        </View>
+        <View className={HEADLINE[pulse]}>
+          <Text className="big">{'Arriving ' + s.eta}</Text>
+          <Text className="muted">{s.away}</Text>
+        </View>
+        <View className="steps" accessibilityRole="list">
           {STEPS.map((name, i) => (
-            <div key={name} className={i <= s.step ? 'step done' : 'step'} role="listitem">
-              <div className="dot" />
-              <p className="step-label">{name}</p>
-            </div>
+            <View key={name} className={i <= s.step ? 'step done' : 'step'} accessibilityRole="listitem">
+              <View className="dot" />
+              <Text className="step-label">{name}</Text>
+            </View>
           ))}
-        </div>
-        <div className="courier">
-          <div className="avatar">
-            <p className="initials">MK</p>
-          </div>
-          <div className="who">
-            <p className="name">Min-jun K.</p>
-            <p className="muted">{speed === 'express' ? 'Express courier · e-bike' : 'Courier · van'}</p>
-          </div>
-        </div>
-        <button
+        </View>
+        <View className="courier">
+          <View className="avatar">
+            <Text className="initials">MK</Text>
+          </View>
+          <View className="who">
+            <Text className="name">Min-jun K.</Text>
+            <Text className="muted">{speed === 'express' ? 'Express courier · e-bike' : 'Courier · van'}</Text>
+          </View>
+        </View>
+        <Pressable
           className={door ? 'option on' : 'option'}
           aria-pressed={door ? 'true' : 'false'}
-          onClick={() => {
+          onPress={() => {
             setDoor(!door);
             const orderScreen = NativeModuleRegistry.get<{ setDropOff(atDoor: boolean): void }>('OrderScreen');
             if (orderScreen) {
@@ -107,16 +107,16 @@ export default function App() {
             }
           }}
         >
-          <p className="option-label">Leave at the door</p>
-          <p className="option-state">{door ? 'On' : 'Off'}</p>
-        </button>
-        <div className="tips" role="group" aria-label="Tip">
+          <Text className="option-label">Leave at the door</Text>
+          <Text className="option-state">{door ? 'On' : 'Off'}</Text>
+        </Pressable>
+        <View className="tips" accessibilityRole="group" accessibilityLabel="Tip">
           {TIPS.map((t) => (
-            <button
+            <Pressable
               key={t}
               className={t === tip ? 'tip on' : 'tip'}
               aria-pressed={t === tip ? 'true' : 'false'}
-              onClick={() => {
+              onPress={() => {
                 setTip(t);
                 const orderScreen = NativeModuleRegistry.get<{ setTip(dollars: number): void }>('OrderScreen');
                 if (orderScreen) {
@@ -126,13 +126,13 @@ export default function App() {
               }}
             >
               {t === 0 ? 'No tip' : '$' + t}
-            </button>
+            </Pressable>
           ))}
-        </div>
-        <p className={sent ? 'hint sent' : 'hint'} role="status">
+        </View>
+        <Text className={sent ? 'hint sent' : 'hint'} accessibilityRole="status">
           {sent ? '↑ Sent to native' : 'The tip and drop-off update your order above'}
-        </p>
-      </section>
-    </div>
+        </Text>
+      </View>
+    </View>
   );
 }

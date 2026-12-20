@@ -1,3 +1,4 @@
+import { Box, Label, TabList } from './bindings.tsrx';
 import { tabIcon, tabLabel } from '@bake-native/core/host';
 import '@bake-native/core/ui.css';
 
@@ -18,10 +19,10 @@ export function CssTabBar(props) @{
   const idle = props.inactiveTintColor ?? '#8e8e93';
   @if (!props.hidden) {
     <>
-    <div class={cls('bake-ui-tabbar-space', labeled ? '' : 'bake-ui-unlabeled')}></div>
-    <nav class={cls('bake-ui-tabbar', labeled ? '' : 'bake-ui-unlabeled')} role="tablist" style={{ backgroundColor: props.backgroundColor }}>
+    <Box class={cls('bake-ui-tabbar-space', labeled ? '' : 'bake-ui-unlabeled')}></Box>
+    <TabList class={cls('bake-ui-tabbar', labeled ? '' : 'bake-ui-unlabeled')} role="tablist" style={{ backgroundColor: props.backgroundColor }}>
       @for (const t of tabs; key t.id) {
-        <div
+        <Box
           class={cls('bake-ui-tab', t.disabled ? 'bake-ui-disabled' : '')}
           role="tab"
           aria-selected={t.id === props.selected ? 'true' : 'false'}
@@ -40,14 +41,14 @@ export function CssTabBar(props) @{
           </svg>
           {/* bake-allow aot-template-program -- labels are on or off for the whole bar, so every row of one bar has one shape */}
           @if (labeled) {
-            <span class="bake-ui-tab-label">{tabLabel(t)}</span>
+            <Label class="bake-ui-tab-label">{tabLabel(t)}</Label>
           }
           @if (t.badge != null && t.badge !== '') {
-            <span class="bake-ui-badge">{String(t.badge)}</span>
+            <Label class="bake-ui-badge">{String(t.badge)}</Label>
           }
-        </div>
+        </Box>
       }
-    </nav>
+    </TabList>
     </>
   }
 }

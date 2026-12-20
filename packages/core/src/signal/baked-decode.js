@@ -27,6 +27,7 @@ import {
   KIND_TABLE_VERSION,
   STYLE_KEY_NAMES,
   STYLE_SCHEMA_VERSION,
+  TAG_ID,
   TAG_NAMES,
   TEXT_TAG_SET,
   UNIT_AUTO,
@@ -276,7 +277,7 @@ export function decodeBaked(input, options = {}) {
   for (let i = 0; i < nodeCount; i++) {
     const off = nodesOffset + i * NODE_ROW_SIZE;
     const kind = u8[off];
-    if (kind >= TAG_NAMES.length) {
+    if (kind > TAG_ID.Root) {
       throw new BakedDecodeError(BAKED_ERROR.BadKind, `node #${i} kind=${kind}`);
     }
     const tag = TAG_NAMES[kind];

@@ -233,8 +233,9 @@ pub(crate) fn expand_background(longs: &[Prop], value: &str) -> Option<Vec<(Prop
             if is_image_token(&lt) {
                 layer_image = true;
                 images.push(tok);
-            } else if i == layers.len() - 1 && colors::parse(&tok).is_some() {
-                if layer_color {
+            } else if colors::parse(&tok).is_some() {
+                // Only the final background layer may contain a color.
+                if i + 1 != layers.len() || layer_color {
                     return None;
                 }
                 layer_color = true;

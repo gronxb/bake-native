@@ -4,12 +4,12 @@
 // and emits a single actionable, deduplicated warning on finish without crashing the app.
 
 import { createAdoptionSession } from './adoption.js';
-import { TAG_NAMES } from './style-keys.js';
+import { TAG_ID, TAG_NAMES } from './style-keys.js';
 
 const MAX_SNIPPET_LEN = 80;
 
 export function formatHydrationTag(kind, customType = 0) {
-  if (customType) return `custom(${customType})`;
+  if (kind === TAG_ID.Custom || customType) return `custom(${customType})`;
   if (typeof kind === 'string') return `<${kind}>`;
   const name = TAG_NAMES[kind];
   return name ? `<${name}>` : `kind(${kind})`;
@@ -118,7 +118,7 @@ export function createHydrationAdoptionSession(bn, rootHandle, children, options
   const adoptedTextEntries = [];
   const clientTextByHandle = new Map();
 
-  function tryClaim(parentHandle, kind, customTypeId, beforeHandle) {
+  function tryClaim(parentHandle, kind, customTypeId = 0, beforeHandle) {
     const cur = cursors.get(parentHandle);
     const candidate = cur?.list[cur.idx];
     const handle = base.tryClaim(parentHandle, kind, customTypeId, beforeHandle);

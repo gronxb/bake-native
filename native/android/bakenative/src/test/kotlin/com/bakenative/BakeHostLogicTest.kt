@@ -10,6 +10,15 @@ import org.junit.Test
 
 class BakeHostLogicTest {
     @Test
+    fun inlineBadgeAndParentKeepTheirDistinctWidthsAt420Dpi() {
+        val density = 420f / 160f
+        val badge = computeFrameBoundsPx(24f, 0f, 60f, 22f, density)
+        val parent = computeFrameBoundsPx(24f, 0f, 280f, 22f, density)
+        assertEquals(158, badge.right - badge.left)
+        assertEquals(735, parent.right - parent.left)
+    }
+
+    @Test
     fun computeFrameBoundsPxRoundsAndEnforcesMinimumOnePxForPositiveSizes() {
         val normal = computeFrameBoundsPx(10f, 20f, 100f, 50f, 2.5f)
         assertEquals(FrameBoundsPx(25, 50, 275, 175), normal)

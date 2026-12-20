@@ -2,9 +2,18 @@
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
 import { useEffect, useRef, useState } from 'octane';
-import { customViewBindings, spinWebElement, submitOnKey, viewRefCallback, webSpinnerStyle } from '@bake-native/core/host';
+import { pressableChildren } from './pressable-children.js';
+import {
+  VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
+  customViewBindings,
+  spinWebElement,
+  submitOnKey,
+  viewRefCallback,
+  webSpinnerStyle,
+} from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
-import { Image, View } from './view.tsrx';
+import { hostAttributes } from './host-attributes.js';
+import { ForwardedView, Image, NativeBox, View } from './view.tsrx';
 import {
   StyleSheet,
   mapAriaFlag,
@@ -17,33 +26,6 @@ import {
 import { useKeyboardState, useWebLayout } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
-
-const BUTTON_DEFAULTS = {
-  boxSizing: 'border-box',
-  display: 'flex',
-  flexDirection: 'column',
-  flexShrink: 0,
-  alignContent: 'flex-start',
-  position: 'relative',
-  minHeight: 0,
-  minWidth: 0,
-  borderStyle: 'solid',
-  borderWidth: 0,
-  appearance: 'none',
-  backgroundColor: 'transparent',
-  borderRadius: 0,
-  textAlign: 'start',
-  paddingTop: 0,
-  paddingRight: 0,
-  paddingBottom: 0,
-  paddingLeft: 0,
-};
-
-const WEB_VIEW_DEFAULTS = {
-  display: 'flex',
-  flexDirection: 'column',
-  boxSizing: 'border-box',
-};
 
 export function ImageBackground(props) @{
   <View
@@ -88,8 +70,10 @@ export function Pressable(props) @{
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   const isDisabled = disabled === true;
   const resolvedStyle = typeof props.style === 'function' ? props.style({ pressed }) : props.style;
-  const resolvedChildren = typeof props.children === 'function' ? props.children({ pressed }) : props.children;
-  const style = octaneStyle(resolvedStyle, BUTTON_DEFAULTS);
+  const resolvedChildren = WEB
+    ? pressableChildren(props.children, pressed)
+    : typeof props.children === 'function' ? props.children({ pressed }) : props.children;
+  const style = octaneStyle(resolvedStyle);
   const cls = props.class ?? props.className;
   const delayLongPress =
     typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
@@ -99,13 +83,22 @@ export function Pressable(props) @{
       longPressTimerRef.current = null;
     }
   };
+  const host = hostAttributes(props);
+  if (!WEB) host.role ??= 'button';
+  if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
+  if (isDisabled) {
+    delete host.onClick;
+    delete host.onKeyDown;
+    delete host.onKeyUp;
+  }
   const wrappedPress = wrapPressHandler(props.onPress, isDisabled);
-  const onClick = wrappedPress || (!isDisabled && typeof props.onLongPress === 'function')
+  const onClick = host.onClick || wrappedPress || (!isDisabled && typeof props.onLongPress === 'function')
     ? (e) => {
         if (longPressedRef.current) {
           longPressedRef.current = false;
           return;
         }
+        host.onClick?.(e);
         wrappedPress?.(e);
       }
     : undefined;
@@ -130,42 +123,45 @@ export function Pressable(props) @{
         props.onLongPress?.(pressEv);
       }, delayLongPress);
     }
+    host.onPointerDown?.(e);
     if (!isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
   };
   const onPointerUp = (e) => {
     cancelLongPress();
     setPressed(false);
+    host.onPointerUp?.(e);
     if (!isDisabled && typeof props.onPressOut === 'function') props.onPressOut(e);
   };
-  const onPointerCancel = () => {
+  const cancelPointer = () => {
     cancelLongPress();
     setPressed(false);
   };
-  <button
-    ref={WEB ? elRef : undefined}
-    type="button"
-    class={cls}
-    style={style}
-    id={props.nativeID}
-    data-testid={props.testID}
-    disabled={typeof disabled === 'boolean' ? disabled : undefined}
-    aria-disabled={typeof disabled === 'boolean' ? String(disabled) : mapAriaFlag(state, 'disabled')}
-    aria-label={props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole)}
-    aria-busy={mapAriaFlag(state, 'busy')}
-    aria-checked={mapAriaFlag(state, 'checked')}
-    aria-expanded={mapAriaFlag(state, 'expanded')}
-    aria-selected={mapAriaFlag(state, 'selected')}
-    aria-current={props['aria-current']}
-    onClick={onClick}
-    onKeyDown={isDisabled ? undefined : props.onKeyDown}
-    onPointerDown={onPointerDown}
-    onPointerUp={onPointerUp}
-    onPointerCancel={onPointerCancel}
-    onPointerLeave={onPointerCancel}
-    onParentLayout={WEB ? undefined : wrapNativeLayoutHandler(props.onLayout)}
-  >{resolvedChildren}</button>
+  const handlers = {
+    ...host,
+    onClick,
+    onPointerDown,
+    onPointerUp,
+    onPointerCancel: (e) => {
+      cancelPointer();
+      host.onPointerCancel?.(e);
+    },
+    onPointerLeave: (e) => {
+      cancelPointer();
+      host.onPointerLeave?.(e);
+    },
+  };
+  @if (WEB) {
+    <button
+      {...handlers}
+      ref={elRef}
+      type="button"
+      class={cls ? 'bake-pressable ' + cls : 'bake-pressable'}
+      style={style}
+      disabled={typeof disabled === 'boolean' ? disabled : undefined}
+    >{resolvedChildren}</button>
+  } @else {
+    <NativeBox input={props} handlers={handlers} style={style}>{resolvedChildren}</NativeBox>
+  }
 }
 
 export function TouchableOpacity(props) @{
@@ -216,15 +212,13 @@ export function ScrollView(props) @{
   const elRef = useRef(null);
   if (WEB) useWebLayout(elRef, props.onLayout);
   const dir = props.horizontal ? 'row' : 'column';
-  const scrollStyle = octaneStyle(
-    [{ flexGrow: 1, flexShrink: 1, overflow: 'scroll', flexDirection: dir }, props.style],
-    WEB ? WEB_VIEW_DEFAULTS : undefined,
-  );
+  const scrollStyle = octaneStyle([{ flexGrow: 1, overflow: 'scroll', flexDirection: dir }, props.style]);
   const cls = props.class ?? props.className;
   const hasContentStyle = props.contentContainerStyle != null;
   @if (WEB) {
     <div
       ref={elRef}
+      data-bn-view=""
       class={cls}
       style={scrollStyle}
       id={props.nativeID}
@@ -278,53 +272,28 @@ export function TextInput(props) @{
       submitOnKey(e, (text) => props.onSubmitEditing({ nativeEvent: { text } }));
     }
     : props.onKeyDown;
-  @if (multiline) {
-    // Native targets have no read-only text field (support list: attribute-readOnly), so only the
-    // web textarea takes readOnly; a native one carrying it would fail every build that has one.
-    @if (WEB) {
-      <textarea
-        class={inputCls}
-        style={style}
-        id={props.nativeID}
-        data-testid={props.testID}
-        aria-label={props.accessibilityLabel}
-        value={props.value}
-        defaultValue={props.defaultValue}
-        placeholder={props.placeholder}
-        disabled={!editable ? true : undefined}
-        maxLength={props.maxLength}
-        autoCapitalize={props.autoCapitalize}
-        autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
-        onInput={onInput}
-        readOnly={props.readOnly ? true : undefined}
-        autoFocus={props.autoFocus ? true : undefined}
-        onKeyDown={props.onKeyDown}
-        onChange={props.onChange}
-        onFocus={props.onFocus}
-        onBlur={props.onBlur}
-      />
-    } @else {
-      <textarea
-        class={inputCls}
-        style={style}
-        id={props.nativeID}
-        data-testid={props.testID}
-        aria-label={props.accessibilityLabel}
-        value={props.value}
-        defaultValue={props.defaultValue}
-        placeholder={props.placeholder}
-        disabled={!editable ? true : undefined}
-        maxLength={props.maxLength}
-        autoCapitalize={props.autoCapitalize}
-        autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
-        onInput={onInput}
-        autoFocus={props.autoFocus ? true : undefined}
-        onKeyDown={props.onKeyDown}
-        onChange={props.onChange}
-        onFocus={props.onFocus}
-        onBlur={props.onBlur}
-      />
-    }
+  @if (WEB && multiline) {
+    <textarea
+      class={inputCls}
+      style={style}
+      id={props.nativeID}
+      data-testid={props.testID}
+      aria-label={props.accessibilityLabel}
+      value={props.value}
+      defaultValue={props.defaultValue}
+      placeholder={props.placeholder}
+      disabled={!editable ? true : undefined}
+      maxLength={props.maxLength}
+      autoCapitalize={props.autoCapitalize}
+      autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
+      onInput={onInput}
+      readOnly={props.readOnly ? true : undefined}
+      autoFocus={props.autoFocus ? true : undefined}
+      onKeyDown={props.onKeyDown}
+      onChange={props.onChange}
+      onFocus={props.onFocus}
+      onBlur={props.onBlur}
+    />
   } @else if (WEB) {
     <input
       type={inputType}
@@ -350,6 +319,7 @@ export function TextInput(props) @{
     />
   } @else {
     <bake-textinput
+      multiline={multiline}
       class={cls}
       style={style}
       id={props.nativeID}
@@ -359,7 +329,7 @@ export function TextInput(props) @{
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
       disabled={!editable ? true : undefined}
-      secureTextEntry={props.secureTextEntry ? true : undefined}
+      secureTextEntry={!multiline && props.secureTextEntry ? true : undefined}
       keyboardType={props.keyboardType}
       returnKeyType={props.returnKeyType}
       autoCapitalize={props.autoCapitalize}
@@ -503,6 +473,7 @@ export function Modal(props) @{
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}
+        aria-modal="true"
         open={true}
         visible={true}
         onKeyDown={props.onKeyDown}
@@ -602,9 +573,6 @@ function readBasePaddingBottom(style) {
   return 0;
 }
 
-// Every View prop a keyboard view does not consume itself goes on to its View, as in React.
-const AVOIDING_OWN = new Set(['behavior', 'keyboardVerticalOffset', 'enabled', 'contentContainerStyle', 'style', 'children']);
-const STICKY_OWN = new Set(['offset', 'enabled', 'style', 'children']);
 function viewProps(props, own) {
   const rest = {};
   for (const key in props) if (!own.has(key)) rest[key] = props[key];
@@ -628,12 +596,9 @@ export function KeyboardAvoidingView(props) @{
     const innerStyle = pad > 0
       ? [props.contentContainerStyle, { transform: `translateY(${-pad}px)` }]
       : props.contentContainerStyle;
-    <View
-      {...viewProps(props, AVOIDING_OWN)}
-      style={props.style}
-    >
+    <ForwardedView input={props} style={octaneStyle(props.style)}>
       <View style={innerStyle}>{props.children}</View>
-    </View>
+    </ForwardedView>
   } @else {
     const nextH = pad > 0 && behavior === 'height'
       ? Math.max(0, Math.round((Dimensions.get('window').height - pad) * 100) / 100)
@@ -644,12 +609,9 @@ export function KeyboardAvoidingView(props) @{
           ? [props.style, { height: nextH, maxHeight: nextH }]
           : [props.style, { paddingBottom: readBasePaddingBottom(props.style) + pad }]
         : props.style;
-    <View
-      {...viewProps(props, AVOIDING_OWN)}
-      style={mergedStyle}
-    >
+    <ForwardedView input={props} style={octaneStyle(mergedStyle)}>
       {props.children}
-    </View>
+    </ForwardedView>
   }
 }
 
@@ -666,10 +628,7 @@ export function KeyboardStickyView(props) @{
     ? Math.round((-(kb.height - opened * kb.progress) + closed * (1 - kb.progress)) * 100) / 100
     : 0;
   const mergedStyle = translateY !== 0 ? [props.style, { transform: `translateY(${translateY}px)` }] : props.style;
-  <View
-    {...viewProps(props, STICKY_OWN)}
-    style={mergedStyle}
-  >
+  <ForwardedView input={props} style={octaneStyle(mergedStyle)}>
     {props.children}
-  </View>
+  </ForwardedView>
 }

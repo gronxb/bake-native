@@ -85,17 +85,17 @@ impl BakeDesktopHost {
     /// `pointerdown`, `pointerup` and the click on `target` itself, the click's point being
     /// `(x, y)`, with focus moved first as a click on it moves it.
     fn dispatch_click_sequence(&mut self, target: *mut Node, x: f32, y: f32) -> bool {
+        let id = unsafe { u64::from((*target).layout_id) };
         let focus = unsafe { self.nearest_focusable_ancestor(target) };
         self.set_focus_with_events(focus, false);
         let nearest = |mask: u32| unsafe {
-            let mut cur = target;
+            let Some(mut cur) = self.live_node(id) else { return std::ptr::null_mut() };
             while !cur.is_null() && ((*cur).handlers & mask) == 0 {
                 cur = (*cur).parent;
             }
             cur
         };
         let listening = nearest(HANDLER_POINTER);
-        let pressable = nearest(HANDLER_PRESS);
         let scroll = if self.doc.root.is_null() {
             (0.0, 0.0)
         } else {
@@ -115,14 +115,11 @@ impl BakeDesktopHost {
                 rt.dispatch_event(listening, "pointerup", 1.0, Some(&up));
             }
         }
+        let Some(target) = self.live_node(id) else { return false };
+        let pressable = nearest(HANDLER_PRESS);
         if let Some(dirty) = self.activate_checkable_control(target, false) {
             return dirty;
         }
-        let pressable = if pressable.is_null() {
-            nearest(HANDLER_PRESS)
-        } else {
-            pressable
-        };
         let handled = !pressable.is_null()
             && self
                 .runtime
@@ -216,7 +213,7 @@ mod host_tests {
                 var n = __bn.create(tag);
                 __bn.className(n, cls);
                 __bn.attr(n, "aria-label", id);
-                if (mask) __bn.handlers(n, mask);
+                if (mask) {{ __bn.attr(n, "role", "button"); __bn.handlers(n, mask); }}
                 __bn.insert(root, n, null);
                 names[__bn.key(n)] = id;
                 return n;
@@ -231,8 +228,8 @@ mod host_tests {
             }};
             __bn.commit();
             "#,
-            button = Tag::Button as u32,
-            div = Tag::Div as u32,
+            button = Tag::View as u32,
+            div = Tag::View as u32,
             mask = HANDLER_POINTER | HANDLER_PRESS,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "a11y_click_triggers.js")
@@ -301,7 +298,7 @@ mod host_tests {
             add({input}, "field", 0);
             add({div}, "text", 0);
             add({div}, "trigger", {pointer} | {press});
-            add({button}, "hidden", {press});
+            __bn.attr(add({button}, "hidden", {press}), "role", "button");
             add({div}, "cover", 0, "cover");
             add({div}, "spacer", 0, "spacer");
             add({div}, "fixed", {pointer} | {press}, "fixed");
@@ -313,9 +310,9 @@ mod host_tests {
             }};
             __bn.commit();
             "#,
-            div = Tag::Div as u32,
-            input = Tag::Input as u32,
-            button = Tag::Button as u32,
+            div = Tag::View as u32,
+            input = Tag::TextInput as u32,
+            button = Tag::View as u32,
             pointer = HANDLER_POINTER,
             press = HANDLER_PRESS,
         );
@@ -378,7 +375,7 @@ mod host_tests {
     #[test]
     fn a_fixed_trigger_over_a_scrolled_page_takes_the_click() {
         let mut host = host_with_page();
-        unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 600.0) };
+        unsafe { host.doc.core.set_scroll_offset(host.doc.core.root, 0.0, 600.0) };
         host.commit_current();
         let mut seen = host.logs().len();
         press(&mut host, 6);
@@ -403,7 +400,8 @@ mod host_tests {
     #[test]
     fn a_click_that_closes_a_popover_still_reaches_what_is_under_it() {
         let mut host = host_with_page();
-        unsafe { host.doc.show_popover(node(&host, 7), true) };
+        let popover = node(&host, 7);
+        unsafe { host.doc.show_popover(popover, true) };
         host.commit_current();
         let mut seen = host.logs().len();
         press(&mut host, 2);

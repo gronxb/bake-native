@@ -1,21 +1,12 @@
 import { createRef, memo, useEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from 'react';
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type ViewRef } from '@bake-native/react';
+import { Pressable, Text, View, type LayoutChangeEvent, type ViewRef } from '@bake-native/react';
 import { animate, makeBall, move, steps } from '../../src/motion.js';
 import '../../src/styles.css';
 
-// VITE_BAKE_HTML_CONTROL=1 builds the previous HTML fixture, the benchmark's control.
-const HTML = import.meta.env.VITE_BAKE_HTML_CONTROL === '1';
 const INITIAL_COUNT =
   Number((globalThis as { __bakeInitialProps?: { ballCount?: number } }).__bakeInitialProps?.ballCount) ||
   Number(import.meta.env.VITE_BAKE_BALLS_COUNT) ||
   100;
-
-// The shared stylesheet's classes win over the View and Text defaults (.ball, .rate, .controls).
-// Pressable keeps its React Native defaults inline, over the class rules, and the count has no class.
-const styles = StyleSheet.create({
-  count: { minWidth: 44, fontSize: 16, textAlign: 'center' },
-  button: { backgroundColor: '#20272b', paddingVertical: 6, paddingHorizontal: 10, borderRadius: 4 },
-});
 
 function StateApp() {
   const [count, setCount] = useState(INITIAL_COUNT);
@@ -31,37 +22,21 @@ function StateApp() {
     stage.width,
     stage.height,
     seconds,
-    HTML
-      ? (ball, x, y) => {
-          circles.push(
-            <div
-              className="ball"
-              key={ball.id}
-              style={{
-                width: ball.size + 'px',
-                height: ball.size + 'px',
-                borderRadius: ball.size / 2 + 'px',
-                background: ball.color,
-                transform: `translate(${x}px, ${y}px)`,
-              }}
-            />,
-          );
-        }
-      : (ball, x, y) => {
-          circles.push(
-            <View
-              className="ball"
-              key={ball.id}
-              style={{
-                width: ball.size,
-                height: ball.size,
-                borderRadius: ball.size / 2,
-                backgroundColor: ball.color,
-                transform: `translate(${x}px, ${y}px)`,
-              }}
-            />,
-          );
-        },
+    (ball, x, y) => {
+      circles.push(
+        <View
+          className="ball"
+          key={ball.id}
+          style={{
+            width: ball.size,
+            height: ball.size,
+            borderRadius: ball.size / 2,
+            backgroundColor: ball.color,
+            transform: `translate(${x}px, ${y}px)`,
+          }}
+        />,
+      );
+    },
   );
 
   function layout({
@@ -72,40 +47,14 @@ function StateApp() {
     setStage((previous) => (previous.width === width && previous.height === height ? previous : { width, height }));
   }
 
-  function control(delta: number) {
-    return (
-      <button key={delta} onClick={() => setCount((n) => Math.max(0, n + delta))}>
-        {delta < 0 ? '−' + -delta : '+' + delta}
-      </button>
-    );
-  }
-
   function press(delta: number) {
     return (
-      <Pressable key={delta} style={styles.button} onPress={() => setCount((n) => Math.max(0, n + delta))}>
+      <Pressable key={delta} className="action" onPress={() => setCount((n) => Math.max(0, n + delta))}>
         {delta < 0 ? '−' + -delta : '+' + delta}
       </Pressable>
     );
   }
 
-  if (HTML) {
-    return (
-      <div className="field">
-        <View className="stage" onLayout={layout}>
-          {circles}
-          <div className="rate">
-            <span>{rate}</span>
-            <span> rAF/s</span>
-          </div>
-        </View>
-        <div className="controls">
-          {steps.slice(0, 2).map(control)}
-          <span data-testid="ball-count">{count}</span>
-          {steps.slice(2).map(control)}
-        </div>
-      </div>
-    );
-  }
   return (
     <View className="field">
       <View className="stage" onLayout={layout}>
@@ -114,7 +63,7 @@ function StateApp() {
       </View>
       <View className="controls">
         {steps.slice(0, 2).map(press)}
-        <Text testID="ball-count" style={styles.count}>
+        <Text testID="ball-count" className="count">
           {count}
         </Text>
         {steps.slice(2).map(press)}
@@ -183,7 +132,7 @@ function RefApp() {
     return (
       <Pressable
         key={delta}
-        style={styles.button}
+        className="action"
         onPress={() => {
           resize(field, Math.max(0, field.balls.length + delta));
           setCount(field.balls.length);
@@ -215,7 +164,7 @@ function RefApp() {
       </View>
       <View className="controls">
         {steps.slice(0, 2).map(press)}
-        <Text testID="ball-count" style={styles.count}>
+        <Text testID="ball-count" className="count">
           {count}
         </Text>
         {steps.slice(2).map(press)}

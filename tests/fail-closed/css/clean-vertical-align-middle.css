@@ -1,6 +1,0 @@
-/* expect: (none)
-   target: windows, mac, ios, android, web
-   vertical-align: middle: every text backend reports the font's x-height (DirectWrite, CoreText,
-   Minikin; the browser), and the core lays middle out as Chrome (bake-text/X-HEIGHT.md). */
-.icon { display: inline-block; vertical-align: middle; }
-.label { vertical-align: middle; font-size: 12px; }

@@ -3,7 +3,7 @@
 
 use bake_css::CssShadow;
 pub(crate) use bake_core::paint_effects::{
-    BoxEffectSpec, EffectChildBox, effects_outsets, has_box_effects,
+    BoxEffectSpec, effects_outsets, has_box_effects,
 };
 
 pub(crate) fn raster_box_effects_subpixel(

@@ -253,8 +253,9 @@ test('direct spec import: tsc infers types without native/ in include, and bake 
     join(root, 'src/App.tsx'),
     [
       "import { copyAndTap } from './use';",
+      "import { Pressable } from '@bake-native/react';",
       'export function App() {',
-      '  return <button onClick={() => { void copyAndTap(); }}>Copy</button>;',
+      '  return <Pressable onPress={() => { void copyAndTap(); }}>Copy</Pressable>;',
       '}',
       '',
     ].join('\n'),
@@ -301,15 +302,16 @@ test('direct spec import: tsc infers types without native/ in include, and bake 
     join(root, 'src/App.tsx'),
     [
       "import { Haptics } from '../native/haptics/Haptics.native';",
+      "import { Pressable } from '@bake-native/react';",
       'export function App() {',
-      '  return <button onClick={() => Haptics.impact("light")}>Tap</button>;',
+      '  return <Pressable onPress={() => Haptics.impact("light")}>Tap</Pressable>;',
       '}',
       '',
     ].join('\n'),
   );
   r = run(['check', '--root', root, '--target', 'windows']);
   assert.notEqual(r.status, 0);
-  assert.match(r.out, /src\/App\.tsx:3:.*module-haptics/);
+  assert.match(r.out, /src\/App\.tsx:4:.*module-haptics/);
 
   // 5) Guarding an enforced spec binding with hasNative() still fails closed on windows
   //    (top-level getEnforcing throws at module init; use NativeModuleRegistry.get instead).
@@ -318,14 +320,15 @@ test('direct spec import: tsc infers types without native/ in include, and bake 
     [
       "import { hasNative } from '@bake-native/react';",
       "import { Haptics } from '../native/haptics/Haptics.native';",
+      "import { Pressable } from '@bake-native/react';",
       'export function App() {',
-      '  return <button onClick={() => { if (hasNative("Haptics")) Haptics.impact("light"); }}>Tap</button>;',
+      '  return <Pressable onPress={() => { if (hasNative("Haptics")) Haptics.impact("light"); }}>Tap</Pressable>;',
       '}',
       '',
     ].join('\n'),
   );
   r = run(['check', '--root', root, '--target', 'windows']);
   assert.notEqual(r.status, 0);
-  assert.match(r.out, /src\/App\.tsx:4:.*module-haptics/);
+  assert.match(r.out, /src\/App\.tsx:5:.*module-haptics/);
   assert.match(r.out, /NativeModuleRegistry\.get<Haptics>\('Haptics'\)/);
 });

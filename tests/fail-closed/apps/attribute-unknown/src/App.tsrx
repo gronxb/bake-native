@@ -1,5 +1,5 @@
 // expect: attribute-unknown
 
 export function App() @{
-  <div foo="1">Text</div>
+  <bake-container foo="1">Text</bake-container>
 }

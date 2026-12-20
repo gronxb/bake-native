@@ -1,5 +1,7 @@
 import { dispatchSwiftUiEvent } from './swift-ui.js';
+import { flushNodeLayoutListeners } from './layout-events.js';
 import {
+  TAG_ID,
   HANDLER_ANIMATION,
   HANDLER_BLUR,
   HANDLER_CHANGE,
@@ -31,7 +33,9 @@ import {
 } from './input-props.js';
 import { popoverInvocation } from './popover-target.js';
 import {
+  popoverRecord,
   findElementById,
+  findAutoFocus,
   findFirstFocusable,
   isAriaModalActive as isRecAriaModalActive,
   isDisabledRec,
@@ -159,9 +163,10 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   const layoutListeners = new Set();
   const capturedPointers = new Map(); // pointerId -> rendererId
   const ariaModalNodes = new Set(); // recs with aria-modal="true"
+  const pendingAutoFocus = [];
   const activeAriaModals = new Map(); // currently open/connected aria-modal rec -> prevFocusId
   // Unified LIFO stack of { kind: 'watcher' | 'modal' | 'popover' | 'overlay', ... }: `modal` is a
-  // `<dialog>` from showModal(), `overlay` an open `<bake-modal>` (React Native's Modal).
+  // dialog opened with showModal(), `overlay` a declarative Modal.
   const closeStack = [];
   let reportedCloseTargets = false;
   let externalRefListenerRunner = null;
@@ -198,13 +203,13 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (root) boundRoot = root;
     if (typeof elementFn === 'function') boundElementFn = elementFn;
     if (postBatchFlushPending) return;
-    if (layoutListeners.size === 0 && ariaModalNodes.size === 0 && activeAriaModals.size === 0) return;
+    if (!layoutListeners.size && !ariaModalNodes.size && !activeAriaModals.size && !pendingAutoFocus.length) return;
     postBatchFlushPending = true;
     scheduleAfterCommit(() => {
       if (disposed) return;
       postBatchFlushPending = false;
       if (boundRoot) flushLayoutListeners(boundRoot);
-      if (!disposed) syncAriaModalFocus(boundRoot, boundElementFn);
+      if (!disposed) syncAriaModalFocus(boundRoot, boundElementFn, pendingAutoFocus);
     });
   }
 
@@ -349,7 +354,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   }
 
   function isDialogSheetOpen(rec) {
-    if (!rec || rec.destroyed || rec.type !== 'dialog') return false;
+    if (!rec || rec.destroyed || !rec.isDialog) return false;
     return Boolean(rec.dialogSheetOpen || rec.attrs?.has('open'));
   }
 
@@ -364,8 +369,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     pushCloseEntry({ kind: 'modal', id });
     rec.prevFocusId = activeElementId;
-    const first = findFirstFocusable(rec);
-    const focusTarget = first || rec;
+    const focusTarget = findFirstFocusable(rec) || rec;
     focusNode(focusTarget.id);
     if (boundRoot) {
       dispatchSyntheticEvent(boundRoot, boundElementFn, focusTarget, 'focus');
@@ -624,90 +628,38 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return capRec && !capRec.destroyed ? capRec : hostRec;
   }
 
-  function syncAriaModalFocus(root, elementFn) {
+  function syncAriaModalFocus(root, elementFn, mountedFields) {
     let restoreFocusId = null;
     for (const [modalRec, prevId] of [...activeAriaModals]) {
-      if (!isAriaModalActive(modalRec)) {
-        activeAriaModals.delete(modalRec);
-        restoreFocusId = modalRec.prevFocusId ?? prevId;
-      }
+      if (isAriaModalActive(modalRec)) continue;
+      activeAriaModals.delete(modalRec);
+      restoreFocusId = modalRec.prevFocusId ?? prevId;
     }
     let openedModal = null;
     for (const modalRec of ariaModalNodes) {
-      if (activeAriaModals.has(modalRec)) continue;
-      if (isAriaModalActive(modalRec)) {
-        modalRec.prevFocusId = activeElementId;
-        activeAriaModals.set(modalRec, modalRec.prevFocusId);
-        openedModal = modalRec;
-      }
+      if (activeAriaModals.has(modalRec) || !isAriaModalActive(modalRec)) continue;
+      modalRec.prevFocusId = activeElementId;
+      activeAriaModals.set(modalRec, activeElementId);
+      openedModal = modalRec;
     }
-    if (openedModal) {
-      const first = findFirstFocusable(openedModal);
-      if (first) {
-        focusNode(first.id);
-        dispatchSyntheticEvent(root, elementFn, first, 'focus');
-      }
-    } else if (restoreFocusId != null) {
-      const prevRec = nodes.get(restoreFocusId);
-      if (prevRec && !prevRec.destroyed && isConnectedToRoot(prevRec)) {
-        focusNode(prevRec.id);
-        dispatchSyntheticEvent(root, elementFn, prevRec, 'focus');
-      }
+    // Consume mount requests once, after the value and listeners have committed.
+    const field = mountedFields && findAutoFocus(mountedFields, openedModal ?? rootRec);
+    if (mountedFields) mountedFields.length = 0;
+    if (field) {
+      if (activeElementId !== field.id) focusNode(field.id);
+      return;
+    }
+    // A native sheet restores focus on close but leaves the keyboard down until a tap.
+    if (openedModal?.dialogSheetOpen) return;
+    const target = openedModal ? findFirstFocusable(openedModal) : nodes.get(restoreFocusId);
+    if (target && isConnectedToRoot(target) && target.id !== activeElementId) {
+      focusNode(target.id);
+      dispatchSyntheticEvent(root, elementFn, target, 'focus');
     }
   }
 
   function flushLayoutListeners(root) {
-    if (layoutListeners.size === 0 || !root || typeof bn.rect !== 'function') return;
-    for (const rec of [...layoutListeners]) {
-      if (rec.destroyed || !rec.handle) continue;
-      const r = bn.rect(rec.handle);
-      if (!r) continue;
-      const x = Number(r.x) || 0;
-      const y = Number(r.y) || 0;
-      const width = Number(r.width) || 0;
-      const height = Number(r.height) || 0;
-      if (!(width > 0 || height > 0)) continue;
-      const prev = rec.lastLayout;
-      if (prev && prev.x === x && prev.y === y && prev.width === width && prev.height === height) {
-        continue;
-      }
-      const set = rec.listeners?.get('layout');
-      const parentSet = rec.listeners?.get('parentlayout');
-      if (set || parentSet) {
-        let allDelivered = true;
-        if (set) {
-          const layout = { x, y, width, height };
-          const ev = { x, y, width, height, nativeEvent: { layout } };
-          for (const lid of [...set]) {
-            try {
-              root.dispatchEvent(lid, ev);
-            } catch {
-              allDelivered = false;
-            }
-            if (disposed) return;
-          }
-        }
-        if (parentSet) {
-          const pr = rec.parent?.handle ? bn.rect(rec.parent.handle) : null;
-          const relX = pr ? x - (Number(pr.x) || 0) : x;
-          const relY = pr ? y - (Number(pr.y) || 0) : y;
-          const ev = { target: boundElementFn ? boundElementFn(rec.id) : null, x: relX, y: relY, width, height };
-          for (const lid of [...parentSet]) {
-            try {
-              root.dispatchEvent(lid, ev);
-            } catch {
-              allDelivered = false;
-            }
-            if (disposed) return;
-          }
-        }
-        if (allDelivered) {
-          rec.lastLayout = { x, y, width, height };
-        }
-      } else {
-        rec.lastLayout = { x, y, width, height };
-      }
-    }
+    flushNodeLayoutListeners({ bn, layoutListeners, root, boundElementFn, isDisposed: () => disposed });
   }
 
   const unwatchViewport = watchViewportChange(() => {
@@ -980,7 +932,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       typeof parsedPayload === 'object' &&
       !Array.isArray(parsedPayload) &&
       'value' in parsedPayload;
-    const isNumericSlider = targetRec.type === 'swiftui-slider';
+    const isNumericSlider = targetRec.kind === TAG_ID.Slider;
     const inputValStr = isInputJson
       ? String(parsedPayload.value ?? '')
       : typeof extra === 'string'
@@ -1067,8 +1019,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     let toggleNewState = basePayload.newState;
     let toggleOldState = basePayload.oldState;
     if (type === 'dismiss') {
-      if (targetRec.type === 'dialog') {
-        // User swiped down / tapped outside a `<dialog open>` sheet: fire ONLY 'close'
+      if (targetRec.isDialog) {
         targetRec.dialogSheetOpen = false;
         targetRec.dialogModalOpen = false;
         targetRec.modalOpen = false;
@@ -1427,8 +1378,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
         handled = true;
       }
-      // A `popovertarget` button: its popover, shown from it.
-      const invoked = popoverInvocation(path, elementById);
+      const invoked = popoverInvocation(path.map(popoverRecord), elementById);
       if (invoked) {
         togglePopover(invoked.target.id, invoked.force, undefined, invoked.source.id);
         handled = true;
@@ -1493,6 +1443,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     },
     layoutListeners,
     ariaModalNodes,
+    pendingAutoFocus,
     removeCloseForNode,
     syncCloseTargets,
     schedulePostBatchFlush,

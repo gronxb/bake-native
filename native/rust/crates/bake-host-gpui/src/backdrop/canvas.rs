@@ -17,7 +17,7 @@ pub(crate) fn backdrop_blur_css_px(rec: &PaintRecord) -> Option<f32> {
         if let CssFilterOp::Blur(r) = *op {
             let rf = r as f32;
             if rf.is_finite() && rf > 0.05 {
-                radius = rf;
+                radius = radius.hypot(rf);
             }
         }
     }

@@ -1,3 +1,4 @@
+import { cssBox, cssScale } from '../../support/css-box.ts';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { meanCenterRgb, solidPngDataUri } from '../../support/scheme-auth.ts';
@@ -133,7 +134,7 @@ test(
     await expect(screen.getByText('route: /photo').first()).toBeVisible();
     await expect(screen.getByText('Crimson Sunset').first()).toBeVisible();
     await expect(screen.getByText('Bound from the launch parameters').first()).toBeVisible();
-    const box = (await hero().boundingBox())!;
+    const box = cssBox((await hero().boundingBox())!, await cssScale(platform, device));
     expect(box.width).toBeGreaterThan(100);
     expect(box.height).toBeGreaterThan(100);
     const [r1, g1, b1] = meanCenterRgb(await hero().screenshot('photo-crimson'));

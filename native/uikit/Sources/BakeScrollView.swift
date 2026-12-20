@@ -11,6 +11,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     var constraint: bake_sticky_constraint
   }
 
+  weak var documentHost: BakeUIKitHost?
   var nodePtr: OpaquePointer?
   private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?
   private var stickyEntries: [ObjectIdentifier: StickyEntry] = [:]
@@ -37,6 +38,11 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   /// Marks `BakeNativeRootView.pageScrollView`.
   var isPageRootScroll: Bool = false
+
+  override var accessibilityElements: [Any]? {
+    get { super.accessibilityElements ?? bakeOverflowAccessibilityElements }
+    set { super.accessibilityElements = newValue }
+  }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     bakeZOrderedHitTest(
@@ -125,9 +131,6 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
       suppressNativeBoxPaintForEffects()
       bakeLayoutEffectsHostLayer(of: self)
     }
-    if bakeAuxState(for: self, create: false)?.backdropBlurLayer != nil {
-      bakeLayoutBackdropBlurLayer(of: self)
-    }
   }
 
   func applyEffectsBitmap(
@@ -139,12 +142,10 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     heightPx: Int,
     rgba: UnsafePointer<UInt8>,
     rgbaLen: Int,
-    scale: CGFloat,
-    suppressChildren: Bool
+    scale: CGFloat
   ) {
     _ = padRight
     _ = padBottom
-    _ = suppressChildren
     guard bakeApplySuperlayerEffectsBitmap(
       to: self,
       padLeft: padLeft,
@@ -190,13 +191,9 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     let key = ObjectIdentifier(view)
     if let constraint {
       stickyEntries[key] = StickyEntry(view: view, constraint: constraint)
-      view.bakeIsFixedPosition = (constraint.edge_mask & 16) != 0
-      view.bakeHasStickyConstraint = constraint.edge_mask != 0
       bakeApplyZPosition(max(view.layer.zPosition, 10), to: view)
     } else {
       stickyEntries.removeValue(forKey: key)
-      view.bakeIsFixedPosition = false
-      view.bakeHasStickyConstraint = false
       view.bakeStickyOffset = .zero
     }
     applyStickyOffsets()
@@ -204,11 +201,15 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   func updateContentSizeIfNeeded() {
     guard contentSizeDirty else { return }
+    if let host = documentHost, host.applyingPatch {
+      host.enqueueCommand { [weak self] in self?.updateContentSizeIfNeeded() }
+      return
+    }
     contentSizeDirty = false
     if let node = nodePtr {
       // The layout's scroll range includes trailing padding beyond the last child.
       var metrics = bake_frame()
-      bake_node_get_scroll_size(node, &metrics)
+      bake_native_node_get_scroll_size(node, &metrics)
       let next = CGSize(width: bounds.width + CGFloat(metrics.x), height: bounds.height + CGFloat(metrics.y))
       if contentSize != next { contentSize = next }
       return
@@ -244,8 +245,8 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
       while let parent = ancestor, parent !== self {
         if let entry = stickyEntries[ObjectIdentifier(parent)], !parent.bakeIsHoistedOverlay {
           let (x, y) = remainingScroll(above: parent)
-          let (dx, dy) = entry.constraint.offsetForScroll(x, y, vpW, vpH)
-          return (x - dx, y - dy)
+          let offset = bake_native_sticky_offset(entry.constraint, x, y, vpW, vpH)
+          return (x - offset.x, y - offset.y)
         }
         ancestor = parent.superview
       }
@@ -265,8 +266,8 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
         continue
       }
       let (x, y) = stickyEntries.count == 1 ? (scrollX, scrollY) : remainingScroll(above: v)
-      let (dx, dy) = entry.constraint.offsetForScroll(x, y, vpW, vpH)
-      v.bakeStickyOffset = CGPoint(x: CGFloat(dx), y: CGFloat(dy))
+      let offset = bake_native_sticky_offset(entry.constraint, x, y, vpW, vpH)
+      v.bakeStickyOffset = CGPoint(x: CGFloat(offset.x), y: CGFloat(offset.y))
     }
     for k in staleKeys {
       stickyEntries.removeValue(forKey: k)
@@ -281,9 +282,6 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     applyStickyOffsets()
-    if let node = nodePtr {
-      bake_node_set_scroll_offset(node, Float(scrollView.contentOffset.x), Float(scrollView.contentOffset.y))
-    }
     onScrollOffset?(scrollView.contentOffset, scrollView.bounds.size)
   }
 }

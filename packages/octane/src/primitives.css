@@ -1,0 +1,25 @@
+@supports (-bake-native: true) {
+  bake-image { object-fit: cover; }
+}
+
+/* Native View uses the engine's UA sheet. Web defaults stay at zero specificity. */
+@supports not (-bake-native: true) {
+  :where([data-bn-image]) {
+    display: block; box-sizing: border-box; object-fit: cover;
+  }
+  :where(.bake-pressable) {
+    appearance: none; background-color: transparent; border: 0 solid; border-radius: 0;
+    font: inherit; color: inherit; margin: 0;
+    padding: 0; text-align: start; display: flex; flex-direction: column; box-sizing: border-box;
+  }
+  :where([data-bn-view]) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+  }
+
+  :where(bake-container) {
+    flex-shrink: 1;
+    position: static;
+  }
+}

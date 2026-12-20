@@ -1,0 +1,185 @@
+.kpis {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.kpi {
+  flex: 1 1 calc(50% - 4px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+}
+.stats-value {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 2px;
+}
+.num {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: 36px;
+  letter-spacing: -0.02em;
+}
+.unit {
+  margin: 0;
+  padding-bottom: 3px;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 24px;
+}
+.note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+.note-alert {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.range {
+  flex-shrink: 0;
+  width: 11rem;
+}
+.chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--space-2);
+}
+.readout {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.readout-value {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 28px;
+}
+.readout-date {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+.plot {
+  position: relative;
+  border-bottom: 1px solid var(--border-strong);
+}
+@supports not (-bake-native: true) {
+  .bars {
+    display: flex;
+  }
+}
+.bars {
+  width: 100%;
+  height: auto;
+  color: var(--chart-bar);
+}
+.bars-on {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--accent);
+}
+.hits {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.hits,
+.ticks {
+  display: flex;
+  flex-direction: row;
+}
+.stats-hit,
+.tick {
+  flex: 1;
+  min-width: 0;
+}
+.tick {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  text-align: center;
+}
+.tick-lead {
+  flex: 2;
+}
+.tick-week {
+  flex: 7;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+.table {
+  margin: 0;
+  padding: 0;
+}
+.tr {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.th {
+  border-top-color: transparent;
+  padding-top: 12px;
+  padding-bottom: var(--space-1);
+}
+.station-name,
+.td-name {
+  flex: 1;
+  min-width: 0;
+}
+.station-share,
+.track {
+  flex: 0 0 6rem;
+}
+.th-right,
+.td-num {
+  flex: 0 0 4.5rem;
+  text-align: right;
+}
+.td-name {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 20px;
+}
+.td-num {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 20px;
+}
+.track {
+  height: 6px;
+  border-radius: 3px;
+  background-color: var(--surface);
+  overflow: hidden;
+}
+.stats-fill {
+  height: 6px;
+  border-radius: 3px;
+  background-color: var(--text-tertiary);
+}

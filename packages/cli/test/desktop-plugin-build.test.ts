@@ -230,8 +230,8 @@ test('resolveDesktopJsiInclude and macIntlClangArgs locate JSI headers and const
   assert.equal(args[2], 'clang++');
   assert.ok(args.includes('-shared'));
   assert.ok(args.includes('dynamic_lookup'));
-  assert.ok(args.includes('/sdk/src'));
-  assert.ok(args.includes('/sdk/lib/aarch64-apple-darwin/libformatjs_intl_hermes.a'));
+  assert.ok(args.includes(join('/sdk', 'src')));
+  assert.ok(args.includes(join('/sdk', 'lib/aarch64-apple-darwin/libformatjs_intl_hermes.a')));
   assert.throws(
     () =>
       macIntlClangArgs({

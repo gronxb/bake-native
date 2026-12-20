@@ -10,6 +10,7 @@ html, body { margin: 0; }
 body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 20px; }
 .page { display: flex; flex-direction: column; min-height: 100vh; }
 .bar {
+  padding-top: env(safe-area-inset-top);
   padding-left: max(16px, env(safe-area-inset-left));
   padding-right: max(16px, env(safe-area-inset-right));
   background-color: #1d4ed8;
@@ -17,6 +18,8 @@ body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 
 }
 .title { margin: 0; font-size: 22px; line-height: 56px; font-weight: 700; }
 .rows {
+  display: flex;
+  flex-direction: column;
   flex-grow: 1;
   padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
 }
@@ -36,7 +39,7 @@ body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 
   background-color: #e2e8f0;
 }
 .field {
-  display: block;
+
   box-sizing: border-box;
   width: 100%;
   height: 40px;
@@ -47,14 +50,11 @@ body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 
   font-size: 15px;
 }
 /* "Read insets": the JS read of the --safe-* properties, next to CSS padding from the same env(). */
-.read { display: block; height: 40px; padding: 0 14px; font-size: 15px; }
 .insets { margin: 8px 0 0; }
-.probe {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 0;
+.read {
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  visibility: hidden;
 }

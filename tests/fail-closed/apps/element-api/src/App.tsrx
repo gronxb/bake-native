@@ -14,9 +14,9 @@ export function App() @{
     el.focus();
     setRect(r.width + 'x' + r.height + ' ' + el.offsetTop + ' ' + name + ' ' + focused);
   };
-  <main>
-    <div ref={box} tabIndex={-1}>{rect}</div>
-    <div inert={true}><button>Hidden from focus</button></div>
-    <button autoFocus={true} onClick={measure}>Measure</button>
-  </main>
+  <bake-container>
+    <bake-container ref={box} tabIndex={-1}>{rect}</bake-container>
+    <bake-container inert={true}><bake-container>Hidden from focus</bake-container></bake-container>
+    <bake-container autoFocus={true} onClick={measure}>Measure</bake-container>
+  </bake-container>
 }

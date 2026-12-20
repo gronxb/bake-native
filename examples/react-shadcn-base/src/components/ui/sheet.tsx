@@ -1,3 +1,4 @@
+import { Text, View, type ViewStyle } from '@bake-native/react';
 import * as React from 'react';
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { cn } from 'cn';
@@ -63,7 +64,7 @@ function SheetContent({
             render={<Button variant="ghost" className="absolute top-3 right-3" size="icon-sm" />}
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <Text className="sr-only">Close</Text>
           </SheetPrimitive.Close>
         )}
       </SheetPrimitive.Popup>
@@ -72,11 +73,31 @@ function SheetContent({
 }
 
 function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div data-slot="sheet-header" className={cn('flex flex-col gap-0.5 p-4', className)} {...props} />;
+  return (
+    <View
+      data-slot="sheet-header"
+      className={cn('flex flex-col gap-0.5 p-4', className)}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
+    />
+  );
 }
 
 function SheetFooter({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div data-slot="sheet-footer" className={cn('mt-auto flex flex-col gap-2 p-4', className)} {...props} />;
+  return (
+    <View
+      data-slot="sheet-footer"
+      className={cn('mt-auto flex flex-col gap-2 p-4', className)}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
+    />
+  );
 }
 
 function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {

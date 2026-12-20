@@ -1,0 +1,145 @@
+#if canImport(UIKit)
+@testable import BakeNativeKit
+import Foundation
+import XCTest
+
+// Hold the transport open while tests drive the response callbacks synchronously.
+private final class HeldPrefetchRequest: URLProtocol, @unchecked Sendable {
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func startLoading() {}
+  override func stopLoading() {}
+}
+
+@MainActor
+final class BakePrefetchBridgeTests: XCTestCase {
+  func testEmptyManifestRequiresNoPrefetchInputs() {
+    XCTAssertNil(BakeManifestBridge.prefetches(
+      manifestData: Data(), resolvedScreen: nil, resolvedParamsJson: nil, initialProps: nil,
+      allowHttpPrefetch: false, readStorage: { _ in XCTFail("No input keys"); return nil }
+    ))
+    let screen = BakeManifestBridge.resolveScreenFromManifest(
+      manifestData: nil, explicitScreen: nil, savedGroup: nil, explicitParamsJson: nil
+    )
+    XCTAssertTrue(screen.ok)
+    XCTAssertEqual(screen.frameRelPath, "frame.baked")
+  }
+
+  func testRefreshedClaimReplaysOwnedBytesAndHeadersOnce() {
+    var events: [BakePrefetchStore.OutgoingEvent] = []
+    let bridge = BakePrefetchBridge { events.append($0) }
+    defer { bridge.invalidate() }
+    let url = "https://example.org/path"
+    let task = bridge.start(method: "GET", url: url, credentials: "omit", body: nil,
+                            declared: [:], injected: [:], ttl: 15000)
+    XCTAssertNotEqual(task, 0)
+    XCTAssertTrue(bridge.refresh(task, headers: ["x-version": "two"]))
+    bridge.head(task, .init(status: 201, headers: ["x-name": "Seoul"], finalUrl: url, redirected: true))
+    bridge.chunk(task, Data([0, 255]))
+    bridge.finish(task, error: nil, aborted: false)
+    func claim() -> UInt64? {
+      bridge.claim(stream: 7, method: "GET", url: url, credentials: "omit", body: nil,
+                   headers: ["x-version": "two"], binary: true)
+    }
+    XCTAssertEqual(claim(), 0)
+    XCTAssertNil(claim())
+    guard events.count == 3, case .open(7, let head) = events[0],
+          case .chunk(7, let data, true) = events[1], case .done(7, 201, false) = events[2]
+    else { return XCTFail("Expected one complete replay") }
+    XCTAssertEqual(head.headers["x-name"], "Seoul")
+    XCTAssertTrue(head.redirected)
+    XCTAssertEqual(data, Data([0, 255]))
+  }
+
+  func testCleanupEvictsCompletedAndUnclaimedButKeepsAttachedStream() {
+    var stopped: [UInt64] = []
+    var events: [BakePrefetchStore.OutgoingEvent] = []
+    let bridge = BakePrefetchBridge { events.append($0) }
+    defer { bridge.invalidate() }
+    bridge.onAbort { stopped.append($0) }
+    func start(_ url: String) -> UInt64 {
+      bridge.start(method: "GET", url: url, credentials: "omit", body: nil,
+                   declared: [:], injected: [:], ttl: 15000)
+    }
+    let url = "https://example.org/"
+    let attached = start(url)
+    XCTAssertEqual(bridge.claim(stream: 8, method: "GET", url: url, credentials: "omit",
+                                body: nil, headers: [:], binary: true), attached)
+    let complete = start(url)
+    let head = BakePrefetchStore.HeadInfo(status: 200, headers: [:], finalUrl: url, redirected: false)
+    bridge.head(complete, head)
+    bridge.chunk(complete, Data([1]))
+    bridge.finish(complete, error: nil, aborted: false)
+    let unused = start(url + "unused")
+    bridge.discardUnclaimed()
+    XCTAssertEqual(stopped, [unused])
+    XCTAssertNil(bridge.claim(stream: 9, method: "GET", url: url, credentials: "omit",
+                              body: nil, headers: [:], binary: true))
+    bridge.head(attached, head)
+    bridge.finish(attached, error: nil, aborted: false)
+    XCTAssertEqual(events.map { $0.streamId }, [8, 8])
+  }
+
+  func testAbortAfterCompletedClaimSuppressesQueuedReplayAndAllowsIDReuse() throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [HeldPrefetchRequest.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    var events: [String] = []
+    let store = BakePrefetchStore(session: session) { name, _ in events.append(name) }
+    defer { store.cancelAll() }
+    let url = "https://example.org/"
+    func replay() throws {
+      store.startFromResolvedJson(#"[{"url":"https://example.org/","credentials":"omit"}]"#)
+      let id = try XCTUnwrap(store.tasks.keys.first)
+      XCTAssertTrue(store.recordHead(id, head: .init(status: 200, headers: [:], finalUrl: url, redirected: false)))
+      XCTAssertTrue(store.recordChunk(id, data: Data([1])))
+      store.tasks[id]?.cancel()
+      store.finishEntry(id, error: nil, aborted: false)
+      XCTAssertTrue(store.claim(streamId: 7, method: "GET", url: url, headers: [:], credentials: "omit", binary: true))
+    }
+    try replay()
+    XCTAssertTrue(store.abort(streamId: 7))
+    XCTAssertFalse(store.abort(streamId: 7))
+    try replay()
+    let drained = expectation(description: "main queue drained")
+    DispatchQueue.main.async { drained.fulfill() }
+    wait(for: [drained], timeout: 1)
+    XCTAssertEqual(events, ["HttpStream.open", "HttpStream.chunk", "HttpStream.done"])
+    XCTAssertFalse(store.abort(streamId: 7))
+  }
+
+  func testCancelAllStopsOutstandingTransport() throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [HeldPrefetchRequest.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    let store = BakePrefetchStore(session: session) { _, _ in XCTFail("Unexpected delivery") }
+    store.startFromResolvedJson(#"[{"url":"https://example.org/","credentials":"omit"}]"#)
+    let task = try XCTUnwrap(store.tasks.values.first)
+    store.cancelAll()
+    XCTAssertTrue(task.isCancelled)
+    XCTAssertTrue(store.tasks.isEmpty)
+  }
+
+  func testAttachedTaskAndRejectedResponseUseTransportIDs() {
+    var stopped: [UInt64] = []
+    let bridge = BakePrefetchBridge { _ in XCTFail("A cancelled stream cannot receive data") }
+    defer { bridge.invalidate() }
+    bridge.onAbort { stopped.append($0) }
+    let url = "https://example.org/"
+    func start() -> UInt64 {
+      bridge.start(method: "GET", url: url, credentials: "omit", body: nil,
+                   declared: [:], injected: [:], ttl: 15000)
+    }
+    let task = start()
+    XCTAssertEqual(bridge.claim(stream: 3, method: "GET", url: url, credentials: "omit",
+                                body: nil, headers: [:], binary: false), task)
+    XCTAssertEqual(bridge.cancel(3), task)
+    bridge.finish(task, error: nil, aborted: true)
+    let rejected = start()
+    bridge.head(rejected, .init(status: 404, headers: [:], finalUrl: url, redirected: false))
+    XCTAssertEqual(stopped, [rejected])
+  }
+}
+#endif

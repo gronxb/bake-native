@@ -3,7 +3,6 @@ package com.bakenative
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -37,20 +36,6 @@ import java.io.File
  * 2. After `firstDraw`, a `Choreographer` callback boots Hermes, evaluates `.hbc`, and
  *    adopts the existing baked `View`s with `viewsCreatedOnAdopt = 0`.
  */
-data class BakeNativeMetrics(
-    val bakedLoaded: Boolean = false,
-    val viewsBeforeHermes: Int = 0,
-    val viewsCreatedOnAdopt: Int = -1,
-    val adoptedNodes: Long = 0L,
-    val firstCommitMs: Double = 0.0,
-    val hermesCreateMs: Double = 0.0,
-    val evalMs: Double = 0.0,
-    val lastLayoutMs: Double = 0.0,
-    val lastHostCalls: Long = 0L,
-    val prefetchesStarted: Int = 0,
-    val prefetchesClaimed: Int = 0,
-)
-
 class BakeNativeRootView(context: Context) : ViewGroup(context) {
     companion object {
         internal const val TAG = "bn"
@@ -78,13 +63,13 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         internal fun blurBackdropMirror(rgba: java.nio.ByteBuffer, widthPx: Int, heightPx: Int, sigmaPx: Float) =
             nativeBlurBackdropMirror(rgba, widthPx, heightPx, sigmaPx)
 
+        @JvmStatic private external fun nativeBlurBackdropMirror(rgba: java.nio.ByteBuffer, widthPx: Int, heightPx: Int, sigmaPx: Float)
         @JvmStatic private external fun nativeRasterizeSvgViewport(
             xml: String, widthPx: Int, heightPx: Int, viewportWidthCss: Float, viewportHeightCss: Float, scale: Float, currentColorArgb: Int,
         ): ByteArray?
         @JvmStatic private external fun nativeRasterizeSvgImage(
             xml: String, widthPx: Int, heightPx: Int, viewportWidthCss: Float, viewportHeightCss: Float, currentColorArgb: Int,
         ): ByteArray?
-        @JvmStatic private external fun nativeBlurBackdropMirror(rgba: java.nio.ByteBuffer, widthPx: Int, heightPx: Int, sigmaPx: Float)
 
         /** Register a font file (.ttf/.otf) under a family name for text rendering and measurement. */
         fun registerFont(family: String, file: File) { BakeTypefaceCache.registerFont(family, file) }
@@ -166,22 +151,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var decorOuterScrimView: BakeDecorOuterScrimView? = null
     internal var decorOuterScrimSyncPosted: Boolean = false
     internal var isDispatchingDraw: Boolean = false
+    internal var backdropBlurDirty = false
+    internal var capturingBackdropBlur = false
     internal var lastOverlayBackdropArgb: Int = 0
-    internal var backdropBlurDirty: Boolean = false
-    internal var capturingBackdropBlur: Boolean = false
-
-    internal inline fun <T> withDeferredListSync(block: () -> T): T {
-        val prev = host.deferListSync
-        host.deferListSync = true
-        return try {
-            block()
-        } finally {
-            host.deferListSync = prev
-            if (!prev) {
-                host.flushPendingListUpdates()
-            }
-        }
-    }
 
     internal val motionFrameCallback = Choreographer.FrameCallback { onMotionFrameTick(it) }
 
@@ -278,56 +250,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     val mountedViewCount: Int get() = host.viewsCreated
     var onMetricsUpdated: ((BakeNativeMetrics) -> Unit)? = null
 
-    val host = BakeViewHost(
-        context = context,
-        onDispatchEvent = { nodePtr, type, payload, extra ->
-            val h = nativeHandle
-            if (h != 0L) {
-                if (!hermesStarted) {
-                    queuePreHermesEventIfEligible(nodePtr, type, payload, extra)
-                } else {
-                    withDeferredListSync { nativeDispatchEvent(h, nodePtr, type, payload, extra) }
-                    onAfterNativeMutation()
-                }
-            }
-        },
-        onFireTimer = { timerId ->
-            val h = nativeHandle
-            if (h != 0L) withDeferredListSync { nativeFireTimer(h, timerId) }
-        },
-        onFireRaf = { rafId, nowMs ->
-            val h = nativeHandle
-            if (h != 0L) withDeferredListSync { nativeFireRaf(h, rafId, nowMs) }
-        },
-        onResolveFetch = { reqId, status, headers, body, err ->
-            val h = nativeHandle
-            if (h != 0L) {
-                withDeferredListSync { nativeResolveFetch(h, reqId, status, headers, body, err) }
-                onAfterNativeMutation()
-            }
-        },
-        onSetScrollOffset = { nodePtr, xDp, yDp ->
-            if (nodePtr != 0L) nativeSetScrollOffset(nodePtr, xDp, yDp)
-        },
-        onDispatchHostEvent = { name, payload ->
-            val h = nativeHandle
-            if (h != 0L) {
-                withDeferredListSync { nativeDispatchHostEvent(h, name, payload) }
-                onAfterNativeMutation()
-            }
-        },
-        onNativeCommit = { onAfterNativeMutation() },
-    ).apply {
-        onScrollLimit = { nodePtr, horizontal -> if (nativeHandle == 0L) 0f else nativeScrollLimit(nodePtr, horizontal) }
-        onSetListSlotRow = { listNodePtr, slotIndex, row -> if (listNodePtr != 0L) nativeSetListSlotRow(listNodePtr, slotIndex, row) }
-        onSetListSlotLayout = { listNodePtr, slotIndex, row, xDp, yDp ->
-            if (listNodePtr != 0L) nativeSetListSlotLayout(listNodePtr, slotIndex, row, xDp, yDp)
-        }
-        onSetListContentSize = { listNodePtr, widthDp, heightDp ->
-            if (listNodePtr != 0L) nativeSetListContentSize(listNodePtr, widthDp, heightDp)
-        }
-    }
-
+    val host = createViewHost()
     internal val pageScrollView = BakeScroll(context).apply { alwaysClipToBounds = true }
     internal val effectiveInsetDpForTest: FloatArray get() = floatArrayOf(insetTopDp, insetRightDp, insetBottomDp, insetLeftDp)
     internal val viewportDpForTest: Pair<Float, Float> get() = viewportWDp to viewportHDp
@@ -372,74 +295,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     init {
         if (!skipNativeInitForTest) ensureLibsLoaded()
-        val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
-        host.rootViewProvider = { pageScrollView }
-        // A page opens with nothing focused (the body has the focus, as in a browser). Out of touch
-        // mode (after key input) Android gives a new window's focus to its first focusable view, a
-        // text field, which would open the keyboard: the root takes that default focus instead.
-        isFocusable = true
-        isFocusableInTouchMode = false
-        if (Build.VERSION.SDK_INT >= 26) {
-            isFocusedByDefault = true
-            defaultFocusHighlightEnabled = false
-        }
-        host.rootScrollProvider = { pageScrollView.scrollX to pageScrollView.scrollY }
-        host.onHeaderUpdated = { syncHeaderChrome() }
-        pageScrollView.setBackgroundColor(Color.TRANSPARENT)
-        pageScrollView.setScrollDetailHandler { xDp, yDp, hDp ->
-            val h = nativeHandle
-            if (h != 0L) nativeSetRootScrollOffset(h, xDp, yDp)
-            if (scrimView.visibility == VISIBLE) scrimView.invalidate()
-            if (host.backdropBlurViews.isNotEmpty()) {
-                backdropBlurDirty = true
-                invalidate()
-            }
-            if (!fitsContent) {
-                val effH = if (hDp > 0f) hDp else if (viewportHDp > 0f) viewportHDp else height.toFloat() / density
-                sendHostEventValue("scroll", linkedMapOf<String, Any?>("y" to yDp.toDouble(), "height" to effH.toDouble()))
-            }
-            emitVisualViewportIfChanged()
-        }
-        addView(pageScrollView)
-        scrimView.visibility = GONE
-        scrimView.translationZ = 1000f * density
-        addView(scrimView)
-        host.onDispatchEventFlags = { nodePtr, type, payload, extra ->
-            if (type == "pointerdown") activePress.flushDown()
-            val h = nativeHandle
-            if (h != 0L) {
-                if (!hermesStarted) {
-                    queuePreHermesEventIfEligible(nodePtr, type, payload, extra)
-                    0
-                } else {
-                    val flags = withDeferredListSync { nativeDispatchEventFlags(h, nodePtr, type, payload, extra) }
-                    onAfterNativeMutation()
-                    flags
-                }
-            } else {
-                0
-            }
-        }
-        host.onSettlePromise = { promiseId, ok, value -> settlePromise(promiseId, ok, value) }
-        host.onDrainWorkerEvents = {
-            val h = nativeHandle
-            if (h != 0L && withDeferredListSync { nativeDrainWorkerEvents(h) } > 0 && hermesStarted) onAfterNativeMutation()
-        }
-        host.onKeyboardCommand = { method, args -> handleKeyboardModuleCallTyped(method, args) }
-        host.onCloseTargetsChanged = { hasTargets ->
-            if (Looper.myLooper() == Looper.getMainLooper()) backDispatcher.setHasTargets(hasTargets)
-            else mainHandler.post { backDispatcher.setHasTargets(hasTargets) }
-        }
-        host.onSetIntrinsicSize = { nodePtr, view, wDp, hDp ->
-            val h = nativeHandle
-            if (h != 0L) {
-                if (nodePtr != 0L) nativeSetIntrinsicSize(nodePtr, wDp, hDp) else nativeSetViewIntrinsicSize(h, view, wDp, hDp)
-                scheduleIntrinsicCommit()
-            }
-        }
+        bindViewHost()
         if (!skipNativeInitForTest) {
-            nativeHandle = nativeCreate(host, pageScrollView)
+            nativeHandle = nativeCreate(host)
             if (nativeHandle != 0L) {
                 syncEnvironmentFromContext()
                 nativeSetExternalChrome(nativeHandle, !fitsContent, !fitsContent)
@@ -463,16 +321,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         templates: Map<String, (Map<*, *>) -> BakeScreenTransition> = emptyMap(),
     ) { BakeNativeScreen.installStack(activity, this, templates) }
 
-    internal fun syncEnvironmentFromContext(cfg: Configuration = context.resources.configuration): Boolean {
-        val h = nativeHandle
-        if (h == 0L) return false
-        val dark = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val rtl = cfg.layoutDirection == View.LAYOUT_DIRECTION_RTL
-        val locale = cfg.locales.get(0)?.toLanguageTag() ?: "en-US"
-        nativeSetEnvironment(h, dark, density, rtl, locale)
-        val fontScale = fontScaleOverride?.takeIf { it.isFinite() && it > 0f } ?: cfg.fontScale
-        return withDeferredListSync { nativeSetFontScale(h, fontScale) }
-    }
+    internal fun registerFailedConstants(name: String, keys: Set<String>) { if (keys.isNotEmpty()) failedConstants[name] = keys.toList() }
 
     /** Explicitly boot Hermes and adopt a held snapshot frame when [holdHydration] is true. */
     fun hydrate() { startHermesIfNeeded() }
@@ -565,18 +414,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     fun onTrimMemory() { nativeHandle.takeIf { it != 0L }?.let { nativeTrimMemory(it) } }
     fun destroy() { destroyImpl() }
 
-    internal fun registerFailedConstants(name: String, keys: Set<String>) { if (keys.isNotEmpty()) failedConstants[name] = keys.toList() }
-    internal fun sendHostEventValue(name: String, payload: Any?) = sendHostEventValueImpl(name, payload)
-    internal fun updateVisibility(state: String) = updateVisibilityImpl(state)
-    internal fun emitVisualViewportIfChanged() = emitVisualViewportIfChangedImpl()
-    internal fun updateImeKeyboardAvoidance(explicitOverlapPx: Int? = null, explicitFocused: View? = null) = updateImeKeyboardAvoidanceImpl(explicitOverlapPx, explicitFocused)
-    internal fun syncSystemBarsToPageBackground(overrideBg: Int? = null) = syncSystemBarsToPageBackgroundImpl(overrideBg)
-    internal fun showScreenHeader(page: View?) = showScreenHeaderImpl(page)
-    internal fun syncPageHeader(container: BakePageContainer, page: View, canPop: Boolean) = syncPageHeaderImpl(container, page, canPop)
-    internal fun selectFirstTab(): Boolean = pinnedTabBar?.selectFirstTab() == true
-    internal fun setTabBarHostView(hostView: ViewGroup?) = setTabBarHostViewImpl(hostView)
-    internal fun connectDevServer(address: String, build: Long = 0L): Boolean = connectDevServerImpl(address, build)
-
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         onConfigurationChangedImpl(newConfig)
@@ -648,107 +485,66 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         destroy()
     }
 
-    // 1-line internal forwarders to private JNI externals (RegisterNatives requires private external fun here).
-    internal fun jniSetInsets(h: Long, top: Float, right: Float, bottom: Float, left: Float) = nativeSetInsets(h, top, right, bottom, left)
-    internal fun jniLoadBaked(h: Long, baked: ByteArray, hbc: ByteArray?): Int = nativeLoadBaked(h, baked, hbc)
-    internal fun jniCommit(h: Long, wDp: Float, hDp: Float, dpr: Float): LongArray? = withDeferredListSync { nativeCommit(h, wDp, hDp, dpr) }
-    internal fun jniStartHermesAndHydrate(h: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray? = withDeferredListSync { nativeStartHermesAndHydrate(h, hbc, wDp, hDp, dpr) }
-    internal fun jniDispatchEvent(h: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean = withDeferredListSync { nativeDispatchEvent(h, nodePtr, type, payload, extra) }
-    internal fun jniPreHermesInput(type: String, queued: Int, baked: Boolean, held: Boolean, pending: Boolean): Int = nativePreHermesInput(type, queued, baked, held, pending)
-    internal fun jniDispatchEventFlags(h: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int = withDeferredListSync { nativeDispatchEventFlags(h, nodePtr, type, payload, extra) }
-    internal fun jniDestroy(h: Long) = nativeDestroy(h)
-    internal fun jniTickMotion(h: Long, nowMs: Double): Int = withDeferredListSync { nativeTickMotion(h, nowMs) }
-    internal fun jniHasActiveMotion(h: Long): Boolean = nativeHasActiveMotion(h)
-    internal fun jniContentHeight(h: Long): Float = nativeContentHeight(h)
-    internal fun jniSetStylesheet(h: Long, key: String, css: String): Boolean = nativeSetStylesheet(h, key, css)
-    internal fun jniEvalPatch(h: Long, code: ByteArray, url: String): String? = withDeferredListSync { nativeEvalPatch(h, code, url) }
-    internal fun jniTakeGlobalNumber(h: Long, name: String, fallback: Double): Double = nativeTakeGlobalNumber(h, name, fallback)
-    internal fun jniReset(h: Long) = nativeReset(h)
-    internal fun jniDispatchHostEvent(h: Long, name: String, payload: Any?) = withDeferredListSync { nativeDispatchHostEvent(h, name, payload) }
-    internal fun jniDrainWorkerEvents(h: Long): Int = withDeferredListSync { nativeDrainWorkerEvents(h) }
-    internal fun jniSetGlobal(h: Long, name: String, value: Any?) = nativeSetGlobal(h, name, value)
-    internal fun jniEvalScript(h: Long, code: String, url: String) = withDeferredListSync { nativeEvalScript(h, code, url) }
-    internal fun jniRootBgArgb(h: Long): Int = nativeRootBgArgb(h)
-    internal fun jniCanvasArgb(h: Long): Int = nativeCanvasArgb(h)
-    internal fun jniRootScrollLocked(h: Long): Boolean = nativeRootScrollLocked(h)
-    internal fun jniOverlayBackdropArgb(h: Long): Int = nativeOverlayBackdropArgb(h)
-    internal fun jniTopOverlayView(h: Long): View? = nativeTopOverlayView(h)
-    internal fun jniHasModal(h: Long): Boolean = nativeHasModal(h)
-    internal fun jniTopModalView(h: Long): View? = nativeTopModalView(h)
-    internal fun jniTopOverlayIsModal(h: Long): Boolean = nativeTopOverlayIsModal(h)
-    internal fun jniOpenSheetView(h: Long): View? = nativeOpenSheetView(h)
-    internal fun jniSetModalViewport(h: Long, w: Float, hDp: Float, top: Float, right: Float, bottom: Float, left: Float) = nativeSetModalViewport(h, w, hDp, top, right, bottom, left)
-    internal fun jniClearModalViewport(h: Long) = nativeClearModalViewport(h)
-    internal fun jniDismissTopOverlay(h: Long): Boolean = nativeDismissTopOverlay(h)
-    internal fun jniSetExternalChrome(h: Long, externalHeader: Boolean, externalTabBar: Boolean) = nativeSetExternalChrome(h, externalHeader, externalTabBar)
-    internal fun jniSetScreen(h: Long, screen: String?) = nativeSetScreen(h, screen)
-    internal fun jniSetScreenGroup(h: Long, group: String?) = nativeSetScreenGroup(h, group)
-    internal fun jniSetScreenParams(h: Long, params: Any?) = nativeSetScreenParams(h, params)
-    internal fun jniResolveScreen(manifestJson: String?, explicitScreen: String?, savedGroup: String?, explicitParamsJson: String?): Array<String?>? = nativeResolveScreen(manifestJson, explicitScreen, savedGroup, explicitParamsJson)
-    internal fun jniPrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String? = nativePrefetchInputKeys(manifestJson, resolvedScreen)
-    internal fun jniResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String? = nativeResolvePrefetches(manifestJson, resolvedScreen, frameParamsJson, initialPropsJson, storageJson, allowHttp)
-    internal fun jniLayoutDumpJson(h: Long): String? = nativeLayoutDumpJson(h)
-    internal fun jniViewForNode(h: Long, nodePtr: Long): View? = nativeViewForNode(h, nodePtr)
-
-    private external fun nativeCreate(viewHost: BakeViewHost, rootView: View): Long
-    private external fun nativeSetInsets(handle: Long, top: Float, right: Float, bottom: Float, left: Float)
-    private external fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int
-    private external fun nativeCommit(handle: Long, wDp: Float, hDp: Float, dpr: Float): LongArray?
-    private external fun nativeStartHermesAndHydrate(handle: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray?
-    private external fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean
-    private external fun nativePreHermesInput(type: String, queued: Int, baked: Boolean, held: Boolean, pending: Boolean): Int
-    private external fun nativeDispatchEventFlags(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int
-    private external fun nativeFireTimer(handle: Long, timerId: Int)
-    private external fun nativeFireRaf(handle: Long, rafId: Int, nowMs: Double)
-    private external fun nativeResolveFetch(handle: Long, reqId: Int, status: Int, headers: Any?, body: ByteArray, err: String?)
+    private external fun nativeCreate(viewHost: BakeViewHost): Long
+    // Keep the JVM names stable for RegisterNatives across Kotlin module names.
+    @PublishedApi internal external fun nativeSetInsets(handle: Long, top: Float, right: Float, bottom: Float, left: Float)
+    @PublishedApi internal external fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int
+    @PublishedApi internal external fun nativeCommit(handle: Long, wDp: Float, hDp: Float, dpr: Float): LongArray?
+    @PublishedApi internal external fun nativeStartHermesAndHydrate(handle: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray?
+    @PublishedApi internal external fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean
+    @PublishedApi internal external fun nativePreHermesInput(type: String, queued: Int, baked: Boolean, held: Boolean, pending: Boolean): Int
+    @PublishedApi internal external fun nativeDispatchEventFlags(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int
+    @PublishedApi internal external fun nativeFireTimer(handle: Long, timerId: Int)
+    @PublishedApi internal external fun nativeFireRaf(handle: Long, rafId: Int, nowMs: Double)
+    @PublishedApi internal external fun nativeResolveFetch(handle: Long, reqId: Int, status: Int, headers: Any?, body: ByteArray, err: String?)
     private external fun nativeTrimMemory(handle: Long)
-    private external fun nativeDestroy(handle: Long)
-    private external fun nativeTickMotion(handle: Long, nowMs: Double): Int
-    private external fun nativeHasActiveMotion(handle: Long): Boolean
-    private external fun nativeContentHeight(handle: Long): Float
+    @PublishedApi internal external fun nativeDestroy(handle: Long)
+    @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int
+    @PublishedApi internal external fun nativeHasActiveMotion(handle: Long): Boolean
+    @PublishedApi internal external fun nativeContentHeight(handle: Long): Float
     private external fun nativeLoadStylesheet(handle: Long, css: String): Boolean
-    private external fun nativeSetStylesheet(handle: Long, key: String, css: String): Boolean
-    private external fun nativeEvalPatch(handle: Long, code: ByteArray, url: String): String?
-    private external fun nativeTakeGlobalNumber(handle: Long, name: String, fallback: Double): Double
-    private external fun nativeReset(handle: Long)
-    private external fun nativeSetScrollOffset(nodePtr: Long, x: Float, y: Float)
-    private external fun nativeScrollLimit(nodePtr: Long, horizontal: Boolean): Float
-    private external fun nativeSetListSlotRow(listNodePtr: Long, slotIndex: Int, row: Int)
-    private external fun nativeSetListSlotLayout(listNodePtr: Long, slotIndex: Int, row: Int, xDp: Float, yDp: Float)
-    private external fun nativeSetListContentSize(listNodePtr: Long, widthDp: Float, heightDp: Float)
-    private external fun nativeSetIntrinsicSize(nodePtr: Long, wDp: Float, hDp: Float)
-    private external fun nativeSetViewIntrinsicSize(handle: Long, view: View, wDp: Float, hDp: Float)
-    private external fun nativeDispatchHostEvent(handle: Long, name: String, payload: Any?)
+    @PublishedApi internal external fun nativeSetStylesheet(handle: Long, key: String, css: String): Boolean
+    @PublishedApi internal external fun nativeEvalPatch(handle: Long, code: ByteArray, url: String): String?
+    @PublishedApi internal external fun nativeTakeGlobalNumber(handle: Long, name: String, fallback: Double): Double
+    @PublishedApi internal external fun nativeReset(handle: Long)
+    @PublishedApi internal external fun nativeSetScrollOffset(handle: Long, nodePtr: Long, x: Float, y: Float)
+    @PublishedApi internal external fun nativeScrollLimit(handle: Long, nodePtr: Long, horizontal: Boolean): Float
+    @PublishedApi internal external fun nativeSetListSlotRow(handle: Long, listNodePtr: Long, slotIndex: Int, row: Int)
+    @PublishedApi internal external fun nativeSetListSlotLayout(handle: Long, listNodePtr: Long, slotIndex: Int, row: Int, xDp: Float, yDp: Float)
+    @PublishedApi internal external fun nativeSetListContentSize(handle: Long, listNodePtr: Long, widthDp: Float, heightDp: Float)
+    @PublishedApi internal external fun nativeSetIntrinsicSize(handle: Long, nodePtr: Long, wDp: Float, hDp: Float)
+    @PublishedApi internal external fun nativeSetViewIntrinsicSize(handle: Long, viewId: Long, wDp: Float, hDp: Float)
+    @PublishedApi internal external fun nativeDispatchHostEvent(handle: Long, name: String, payload: Any?)
     private external fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?)
-    private external fun nativeDrainWorkerEvents(handle: Long): Int
-    private external fun nativeSetGlobal(handle: Long, name: String, value: Any?)
-    private external fun nativeEvalScript(handle: Long, code: String, url: String)
-    private external fun nativeRootBgArgb(handle: Long): Int
-    private external fun nativeCanvasArgb(handle: Long): Int
-    private external fun nativeRootScrollLocked(handle: Long): Boolean
-    private external fun nativeOverlayBackdropArgb(handle: Long): Int
-    private external fun nativeTopOverlayView(handle: Long): View?
-    private external fun nativeHasModal(handle: Long): Boolean
-    private external fun nativeTopModalView(handle: Long): View?
-    private external fun nativeTopOverlayIsModal(handle: Long): Boolean
-    private external fun nativeOpenSheetView(handle: Long): View?
-    private external fun nativeSetModalViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
-    private external fun nativeClearModalViewport(handle: Long)
-    private external fun nativeDismissTopOverlay(handle: Long): Boolean
+    @PublishedApi internal external fun nativeDrainWorkerEvents(handle: Long): Int
+    @PublishedApi internal external fun nativeSetGlobal(handle: Long, name: String, value: Any?)
+    @PublishedApi internal external fun nativeEvalScript(handle: Long, code: String, url: String)
+    @PublishedApi internal external fun nativeRootBgArgb(handle: Long): Int
+    @PublishedApi internal external fun nativeCanvasArgb(handle: Long): Int
+    @PublishedApi internal external fun nativeRootScrollLocked(handle: Long): Boolean
+    @PublishedApi internal external fun nativeOverlayBackdropArgb(handle: Long): Int
+    @PublishedApi internal external fun nativeTopOverlayView(handle: Long): View?
+    @PublishedApi internal external fun nativeHasModal(handle: Long): Boolean
+    @PublishedApi internal external fun nativeTopModalView(handle: Long): View?
+    @PublishedApi internal external fun nativeTopOverlayIsModal(handle: Long): Boolean
+    @PublishedApi internal external fun nativeOpenSheetView(handle: Long): View?
+    @PublishedApi internal external fun nativeSetModalViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
+    @PublishedApi internal external fun nativeClearModalViewport(handle: Long)
+    @PublishedApi internal external fun nativeDismissTopOverlay(handle: Long): Boolean
     private external fun nativeLightDismissAt(handle: Long, xDp: Float, yDp: Float): Boolean
     private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, surface: Int): Boolean
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
-    private external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)
-    private external fun nativeSetRootScrollOffset(handle: Long, xDp: Float, yDp: Float)
-    private external fun nativeSetScreen(handle: Long, screen: String?)
-    private external fun nativeSetScreenGroup(handle: Long, group: String?)
-    private external fun nativeSetScreenParams(handle: Long, params: Any?)
-    private external fun nativeResolveScreen(manifestJson: String?, explicitScreen: String?, savedGroup: String?, explicitParamsJson: String?): Array<String?>?
-    private external fun nativePrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String?
-    private external fun nativeResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String?
-    private external fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String)
-    private external fun nativeSetFontScale(handle: Long, fontScale: Float): Boolean
-    private external fun nativeLayoutDumpJson(handle: Long): String?
-    private external fun nativeViewForNode(handle: Long, nodePtr: Long): View?
+    @PublishedApi internal external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)
+    @PublishedApi internal external fun nativeSetRootScrollOffset(handle: Long, xDp: Float, yDp: Float)
+    @PublishedApi internal external fun nativeSetScreen(handle: Long, screen: String?)
+    @PublishedApi internal external fun nativeSetScreenGroup(handle: Long, group: String?)
+    @PublishedApi internal external fun nativeSetScreenParams(handle: Long, params: Any?)
+    @PublishedApi internal external fun nativeResolveScreen(manifestJson: String?, explicitScreen: String?, savedGroup: String?, explicitParamsJson: String?): Array<String?>?
+    @PublishedApi internal external fun nativePrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String?
+    @PublishedApi internal external fun nativeResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String?
+    @PublishedApi internal external fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String)
+    @PublishedApi internal external fun nativeSetFontScale(handle: Long, fontScale: Float): Boolean
+    @PublishedApi internal external fun nativeLayoutDumpJson(handle: Long): String?
+    @PublishedApi internal external fun nativeViewForNode(handle: Long, nodePtr: Long): View?
 }

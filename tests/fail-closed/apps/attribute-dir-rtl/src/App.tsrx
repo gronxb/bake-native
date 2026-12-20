@@ -2,5 +2,5 @@
 // target: windows
 
 export function App() @{
-  <p dir="rtl">مرحبا</p>
+  <bake-text dir="rtl">مرحبا</bake-text>
 }

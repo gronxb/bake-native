@@ -27,6 +27,7 @@ final class ScreenViewController: UIViewController {
   private var debugBar: UIView?
   private var debugLabel: UILabel?
   private var didLoadBundle = false
+  private var savedBarClipping: Bool?
   #if DEBUG
   private var hydrateNotifyToken: Int32 = 0
   private var dumpNotifyToken: Int32 = 0
@@ -213,6 +214,11 @@ final class ScreenViewController: UIViewController {
     } else {
       view.backgroundColor = .systemBackground
     }
+    // Keep the glass back button's shadow inside the navigation bar on inset screens.
+    if !edgeToEdge, galleryRoute == nil, let bar = navigationController?.navigationBar {
+      savedBarClipping = bar.clipsToBounds
+      bar.clipsToBounds = true
+    }
     if edgeToEdge || galleryRoute != nil {
       navigationController?.setNavigationBarHidden(galleryRoute != "gallery", animated: animated)
       navigationController?.interactivePopGestureRecognizer?.delegate = nil
@@ -225,6 +231,10 @@ final class ScreenViewController: UIViewController {
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    if let savedBarClipping {
+      navigationController?.navigationBar.clipsToBounds = savedBarClipping
+      self.savedBarClipping = nil
+    }
     if isMovingFromParent {
       rootView.restoreNavigationChrome(animated: animated)
       navigationController?.navigationBar.tintColor = nil

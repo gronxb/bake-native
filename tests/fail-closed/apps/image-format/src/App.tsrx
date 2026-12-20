@@ -1,5 +1,5 @@
 // expect: image-format
-
+import { Image } from '@bake-native/octane';
 export function App() @{
-  <img src="./photo.bmp" />
+  <Image source="./photo.bmp" />
 }

@@ -1,110 +1,82 @@
-/* BakeNative control baseline: imported first by every target (web + native).
-
-   Buttons and text fields look the same everywhere: renderers paint these boxes themselves,
-   and author CSS overrides them as usual. Opt into the platform's own button or field with
-   class="native": the baseline skips it, so the browser shows its control and the native
-   renderers show NSButton / UIButton / NSTextField / UITextField at their intrinsic size (CSS
-   padding, border and font do not apply there). Painting a background, border or radius on it
-   hands the box back to you.
-
-   Form controls (checkbox / switch, range, select, progress, meter, date / time, color) keep
-   their platform look: the browser's control on web, the system control on iOS and macOS.
-   `appearance: none` draws one as a plain CSS box. Multi-line fields have no native counterpart
-   and are always drawn.
-
-   Tests sit inside :where(), so every rule weighs what a bare `button` / `input` selector does
-   and author rules override it. */
-button:where(:not(.native)) {
-  appearance: none;
-  -webkit-appearance: none;
-  font-family: inherit;
-  font-size: 0.875em;
-  line-height: normal;
-  color: inherit;
-  background-color: rgba(127, 127, 127, 0.16);
-  border: 1px solid rgba(127, 127, 127, 0.32);
-  border-radius: 6px;
-  padding: 4px 12px;
-  margin: 0;
-}
-input:where(:not(.native):not(.bake-textinput)):where(:not([type]), [type='text'], [type='search'], [type='email'], [type='password'],
-  [type='number'], [type='tel'], [type='url']),
-textarea:where(:not(.bake-textinput)) {
-  appearance: none;
-  -webkit-appearance: none;
-  font-family: inherit;
-  font-size: 0.875em;
-  line-height: normal;
-  color: inherit;
-  background-color: transparent;
-  border: 1px solid rgba(127, 127, 127, 0.32);
-  border-radius: 6px;
-  padding: 4px 8px;
-  margin: 0;
-}
-button:where(.native),
-input:where(.native) {
-  margin: 0;
-}
-input:where([type='checkbox'], [type='range'], [type='date'], [type='time'], [type='datetime-local'], [type='color']),
-select,
-progress,
-meter {
-  font-family: inherit;
-  font-size: 0.875em;
-  margin: 0;
-}
-/* @bake-native/octane/swift-ui: a Host is a block box (SwiftUI content inside; size it with CSS or
-   matchContents). */
-swiftui-host {
-  display: block;
-}
-/* An open <dialog> is a bottom sheet: iOS and macOS present it as a SwiftUI sheet (the
-   platform draws the sheet's chrome, the dialog's children are your HTML); the browser shows the
-   same dialog pinned to the bottom of the viewport. */
-dialog[open] {
-  /* Native lays the sheet out on its own; absolute is what it always used there (fixed is web only). */
-  position: absolute;
-  inset: auto 0 0 0;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 40rem;
-  max-height: 90vh;
-  margin: 0 auto;
-  /* Content past max-height scrolls: Windows and Android scroll the dialog as an inner scroll
-     container; the iOS and macOS sheets are as tall as the dialog's content, at most most of the
-     screen / window, and scroll it themselves. */
-  overflow: auto;
-  padding: 24px 20px 32px;
-  border: 0;
-  border-radius: 20px 20px 0 0;
-  background-color: Canvas;
-  color: CanvasText;
-}
-/* Web: pin the dialog to the bottom of the viewport. Native presents it as a sheet laid out on
-   its own (not in the page), which also draws its own shadow. */
+/* Native controls use the host and renderer defaults. On web, :where() keeps
+   each baseline rule at type specificity so author styles can override it.
+   The native class opts into the browser's own button or text field. */
 @supports not (-bake-native: true) {
+  /* Pressable inherits typography and supplies its own zero-specificity reset. */
+  button:where(:not(.native):not(.bake-pressable)) {
+    appearance: none;
+    -webkit-appearance: none;
+    font-family: inherit;
+    font-size: 0.875em;
+    line-height: normal;
+    color: inherit;
+    margin: 0;
+    background-color: rgba(127, 127, 127, 0.16);
+    border: 1px solid rgba(127, 127, 127, 0.32);
+    border-radius: 6px;
+    padding: 4px 12px;
+  }
+  input:where(:not(.native):not(.bake-textinput)):where(:not([type]), [type='text'], [type='search'], [type='email'], [type='password'],
+    [type='number'], [type='tel'], [type='url']),
+  textarea:where(:not(.bake-textinput)) {
+    appearance: none;
+    -webkit-appearance: none;
+    font-family: inherit;
+    font-size: 0.875em;
+    line-height: normal;
+    color: inherit;
+    background-color: transparent;
+    border: 1px solid rgba(127, 127, 127, 0.32);
+    border-radius: 6px;
+    padding: 4px 8px;
+    margin: 0;
+  }
+  button:where(.native),
+  input:where(.native) {
+    margin: 0;
+  }
+  input:where([type='checkbox'], [type='range'], [type='date'], [type='time'], [type='datetime-local'], [type='color']),
+  select,
+  progress,
+  meter {
+    font-family: inherit;
+    font-size: 0.875em;
+    margin: 0;
+  }
+
+  swiftui-host {
+    display: block;
+  }
+
+  /* Pin the open dialog to the bottom of the viewport. */
   dialog[open] {
     position: fixed;
+    inset: auto 0 0 0;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 40rem;
+    max-height: 90vh;
+    margin: 0 auto;
+    overflow: auto;
+    padding: 24px 20px 32px;
+    border: 0;
+    border-radius: 20px 20px 0 0;
+    background-color: Canvas;
+    color: CanvasText;
     z-index: 1000;
     box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.25);
   }
-}
-/* @bake-native/octane/ui: on web, the native header/tabbar placeholders are hidden (web renders
-   HTML chrome instead); on Signal Engine native hosts, BakeHeaderView / BakeTabBarView lay out directly. */
-@supports not (-bake-native: true) {
+
+  /* Web renders its own header and tab bar. */
   bake-header,
   bake-tabbar {
     display: none;
   }
-}
-/* <details> / <summary>: tapping the summary opens and closes it on every target. No disclosure
-   marker (native draws no ::marker): draw your own, e.g. with details[open] > summary rules. */
-summary {
-  display: block;
-  cursor: pointer;
-}
-@supports not (-bake-native: true) {
+
+  summary {
+    display: block;
+    cursor: pointer;
+  }
   summary::-webkit-details-marker {
     display: none;
   }

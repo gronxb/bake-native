@@ -1,2 +1,2 @@
 /* expect: css-selector */
-.a > > .b { color: red; }
+.a > > .b { color: red }

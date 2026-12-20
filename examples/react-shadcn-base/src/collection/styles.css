@@ -1,4 +1,32 @@
 /* Additional utilities for registry controls that use browser APIs. */
 @import "../index.css";
+@import "tailwindcss/preflight.css" layer(base);
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 @source "./";
 @source "../components/ui";
+
+/* Preserve browser table geometry, including column sizing across row groups. */
+@layer base {
+  [data-slot="table"] { display: table; border-collapse: collapse; }
+  [data-slot="table-header"] { display: table-header-group; }
+  [data-slot="table-body"] { display: table-row-group; }
+  [data-slot="table-footer"] { display: table-footer-group; }
+  [data-slot="table-row"] { display: table-row; }
+  [data-slot="table-head"], [data-slot="table-cell"] { display: table-cell; }
+  [data-slot="table-caption"] { display: table-caption; }
+  [data-slot="sidebar-wrapper"] { --sidebar-width: 16rem; --sidebar-width-icon: 3rem; }
+  [data-slot="code-block-content"] {
+    direction: ltr;
+    white-space: pre;
+    counter-reset: line attr(data-start type(<integer>), 0);
+  }
+  [data-slot="code-block-code"], [data-slot="code-block-line"] {
+    font: inherit;
+    white-space: inherit;
+  }
+  [data-slot="code-token"] {
+    --shiki-light: attr(data-light type(<color>));
+    --shiki-dark: attr(data-dark type(<color>));
+  }
+}

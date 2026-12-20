@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'octane';
-import { List } from '@bake-native/octane';
+import { Pressable, Text, View, List } from '@bake-native/octane';
 import { makeCoins, tick, formatPrice, formatChange, chart } from './data.js';
 
 // One source for web, macOS and iOS. Markets: 5,000 coins in a List, 40 of them ticking
@@ -14,26 +14,26 @@ function Row(props) @{
   const { pts, last } = chart(c.series);
   const color = c.change >= 0 ? '#22c55e' : '#f43f5e';
   const flashing = c.tick === props.k && props.k > 0;
-  <div class="row">
-    <div class="icon" style={{ backgroundColor: 'hsl(' + c.hue + ', 60%, 45%)' }}>
-      <span class="letter">{c.ticker[0] as string}</span>
-    </div>
-    <div class="names">
-      <p class="name">{c.name as string}</p>
-      <p class="ticker">{c.ticker as string}</p>
-    </div>
-    <div class="chart">
+  <View class="row">
+    <View class="icon" style={{ backgroundColor: c.color }}>
+      <Text class="letter">{c.ticker[0] as string}</Text>
+    </View>
+    <View class="names">
+      <Text class="name">{c.name as string}</Text>
+      <Text class="ticker">{c.ticker as string}</Text>
+    </View>
+    <View class="chart">
       <svg class="line" width="96" height="32" viewBox="0 0 96 32" fill="none">
         <polyline points={pts} stroke={color} stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" />
       </svg>
-      <div class="ring" style={{ left: last[0] - 9 + 'px', top: last[1] - 9 + 'px', backgroundColor: color }}></div>
-      <div class="dot" style={{ left: last[0] - 3 + 'px', top: last[1] - 3 + 'px', backgroundColor: color }}></div>
-    </div>
-    <div class="prices">
-      <p class={flashing ? (c.up ? 'price chip up' : 'price chip down') : 'price chip'}>{formatPrice(c.price)}</p>
-      <p class={c.change >= 0 ? 'pill gain' : 'pill loss'}>{formatChange(c.change)}</p>
-    </div>
-  </div>
+      <View class="ring" style={{ left: last[0] - 9 + 'px', top: last[1] - 9 + 'px', backgroundColor: color }}></View>
+      <View class="dot" style={{ left: last[0] - 3 + 'px', top: last[1] - 3 + 'px', backgroundColor: color }}></View>
+    </View>
+    <View class="prices">
+      <Text class={flashing ? (c.up ? 'price chip up' : 'price chip down') : 'price chip'}>{formatPrice(c.price)}</Text>
+      <Text class={c.change >= 0 ? 'pill gain' : 'pill loss'}>{formatChange(c.change)}</Text>
+    </View>
+  </View>
 }
 
 // The segment indicator's class per filter: whole literal strings, not built from the value.
@@ -46,21 +46,21 @@ function Markets(props) @{
   for (const i of HOLDINGS) total += COINS[i].price * (i + 1) / 10;
   const hero = chart(COINS[HOLDINGS[0]].series, 280, 56);
   <>
-    <div class="hero">
-      <p class="hero-label">Portfolio</p>
-      <p class="hero-value">{formatPrice(total)}</p>
-      <p class="hero-sub">{(props.live ? 'Live · ' : 'Paused · ') + props.k + ' ticks'}</p>
+    <View class="hero">
+      <Text class="hero-label">Portfolio</Text>
+      <Text class="hero-value">{formatPrice(total)}</Text>
+      <Text class="hero-sub">{(props.live ? 'Live · ' : 'Paused · ') + props.k + ' ticks'}</Text>
       <svg class="hero-chart" width="280" height="56" viewBox="0 0 280 56" fill="none">
         <polyline points={hero.pts} stroke="rgba(255,255,255,0.9)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
       </svg>
-    </div>
-    <div class="seg">
-      <div class={SEG_THUMB[filter]}></div>
-      <button class={filter === 'all' ? 'seg-b on' : 'seg-b'} onClick={() => setFilter('all')}>All</button>
-      <button class={filter === 'up' ? 'seg-b on' : 'seg-b'} onClick={() => setFilter('up')}>Gainers</button>
-      <button class={filter === 'down' ? 'seg-b on' : 'seg-b'} onClick={() => setFilter('down')}>Losers</button>
-    </div>
-    <p class="count">{items.length + ' coins'}</p>
+    </View>
+    <View class="seg">
+      <View class={SEG_THUMB[filter]}></View>
+      <Pressable class={filter === 'all' ? 'seg-b on' : 'seg-b'} onPress={() => setFilter('all')}>All</Pressable>
+      <Pressable class={filter === 'up' ? 'seg-b on' : 'seg-b'} onPress={() => setFilter('up')}>Gainers</Pressable>
+      <Pressable class={filter === 'down' ? 'seg-b on' : 'seg-b'} onPress={() => setFilter('down')}>Losers</Pressable>
+    </View>
+    <Text class="count">{items.length + ' coins'}</Text>
     <List data={items} itemHeight={64} renderItem={({ item: c }) => <Row coin={c} k={props.k} />} />
   </>
 }
@@ -76,25 +76,25 @@ const CARDS = [
 function Motion() @{
   const [picked, setPicked] = useState('');
   <>
-    <div class="cards">
+    <View class="cards">
       @for (const card of CARDS; key card.id) {
-        <div class={picked === card.id ? card.picked : card.cls} onClick={() => setPicked(picked === card.id ? '' : card.id)}>
-          <p class="card-title">{card.title as string}</p>
-          <p class="card-sub">{card.sub as string}</p>
-        </div>
+        <Pressable class={picked === card.id ? card.picked : card.cls} onPress={() => setPicked(picked === card.id ? '' : card.id)}>
+          <Text class="card-title">{card.title as string}</Text>
+          <Text class="card-sub">{card.sub as string}</Text>
+        </Pressable>
       }
-    </div>
-    <div class="stage">
-      <div class="orb"></div>
-      <div class="spinner"></div>
-      <div class="bars">
-        <div class="bar b1"></div>
-        <div class="bar b2"></div>
-        <div class="bar b3"></div>
-        <div class="bar b4"></div>
-        <div class="bar b5"></div>
-      </div>
-    </div>
+    </View>
+    <View class="stage">
+      <View class="orb"></View>
+      <View class="spinner"></View>
+      <View class="bars">
+        <View class="bar b1"></View>
+        <View class="bar b2"></View>
+        <View class="bar b3"></View>
+        <View class="bar b4"></View>
+        <View class="bar b5"></View>
+      </View>
+    </View>
   </>
 }
 
@@ -114,23 +114,23 @@ export function App() @{
   }, [live]);
 
   <>
-    <main class="app">
-      <div class="top">
-        <p class="brand">BakeNative</p>
-        <div class="tabs">
-          <div class={tab === 'motion' ? 'tab-thumb tab-motion' : 'tab-thumb'}></div>
-          <div class="tab" role="button" onClick={() => setTab('markets')}>Markets</div>
-          <div class="tab" role="button" onClick={() => setTab('motion')}>Motion</div>
-        </div>
-        <div class={live ? 'live' : 'live live-off'} role="button" aria-label="Live" onClick={() => setLive(!live)}>
-          <div class="live-dot"></div>
-        </div>
-      </div>
+    <View accessibilityRole="main" class="app">
+      <View class="top">
+        <Text class="brand">BakeNative</Text>
+        <View class="tabs">
+          <View class={tab === 'motion' ? 'tab-thumb tab-motion' : 'tab-thumb'}></View>
+          <Pressable class="tab" accessibilityRole="button" onPress={() => setTab('markets')}>Markets</Pressable>
+          <Pressable class="tab" accessibilityRole="button" onPress={() => setTab('motion')}>Motion</Pressable>
+        </View>
+        <Pressable class={live ? 'live' : 'live live-off'} accessibilityRole="button" accessibilityLabel="Live" onPress={() => setLive(!live)}>
+          <View class="live-dot"></View>
+        </Pressable>
+      </View>
       @if (tab === 'markets') {
         <Markets k={k} live={live} />
       } @else {
         <Motion />
       }
-    </main>
+    </View>
   </>
 }

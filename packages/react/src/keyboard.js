@@ -7,6 +7,7 @@
 import { createElement, forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import { FocusedInput, Keyboard, KeyboardController } from '@bake-native/core';
 import { keyboardPhaseListener, settledKeyboardHeight } from '@bake-native/core/host';
+import { useNativeHost } from './host-target.js';
 import { useKeyboardState } from './components.js';
 
 /** The focused text field, re-rendering when it changes. */
@@ -126,7 +127,8 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
   const pad = open ? settledKeyboardHeight(kb) + bottomOffset + extraKeyboardSpace : 0;
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) Keyboard._syncScroll(session.current, el, field, open ? kb : null, bottomOffset, disableScrollOnKeyboardHide);
+    if (el)
+      Keyboard._syncScroll(session.current, el, field, open ? kb : null, bottomOffset, disableScrollOnKeyboardHide);
   }, [open, kb, field, bottomOffset, disableScrollOnKeyboardHide]);
 
   const setRef = useCallback(
@@ -137,8 +139,9 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
     [ref],
   );
 
+  const native = useNativeHost();
   return createElement(
-    'div',
+    native ? 'bake-scroll' : 'div',
     {
       ref: setRef,
       className,
@@ -154,7 +157,7 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
       },
     },
     createElement(
-      'div',
+      native ? 'bake-container' : 'div',
       {
         className: contentContainerClassName,
         style: {
@@ -245,15 +248,16 @@ export function KeyboardToolbar({
     fn?.(e);
     if (!e?.defaultPrevented) run();
   };
+  const native = useNativeHost();
   const button = (label, text, disabled, onClick, extra) =>
     createElement(
-      'button',
+      native ? 'bake-container' : 'button',
       {
-        type: 'button',
+        ...(native ? { role: 'button' } : { type: 'button' }),
         'aria-label': label,
         'data-testid': `${testID}-${label.toLowerCase().replace(/\s+/g, '-')}`,
         disabled,
-        onClick,
+        onClick: disabled ? undefined : onClick,
         style: { ...(extra ?? TOOLBAR.arrow), opacity: disabled ? 0.35 : 1 },
         // Keep the field focused until the toolbar action transfers or dismisses it.
         onPointerDown: (e) => e.preventDefault(),
@@ -261,7 +265,7 @@ export function KeyboardToolbar({
       text,
     );
   return createElement(
-    'div',
+    native ? 'bake-container' : 'div',
     {
       className,
       role: 'toolbar',
@@ -285,7 +289,7 @@ export function KeyboardToolbar({
           press(onNextCallback, () => KeyboardController.setFocusTo('next')),
         )
       : null,
-    createElement('div', { style: TOOLBAR.content }, content),
+    createElement(native ? 'bake-container' : 'div', { style: TOOLBAR.content }, content),
     button(
       'Done',
       doneText,

@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // Tidewater Line ridership. All numbers are generated from a fixed seed, so the first
@@ -101,292 +102,119 @@ export function Stats() @{
   const pick = series[selected];
 
   <>
-    <style>
-      .kpis {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: var(--space-1);
-      }
-      .kpi {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-1);
-        padding: var(--space-2);
-      }
-      .value {
-        display: flex;
-        align-items: flex-end;
-        gap: 2px;
-      }
-      .num {
-        margin: 0;
-        font-size: var(--text-2xl);
-        font-weight: 700;
-        line-height: 36px;
-        letter-spacing: -0.02em;
-      }
-      .unit {
-        margin: 0;
-        padding-bottom: 3px;
-        color: var(--text-secondary);
-        font-size: var(--text-md);
-        font-weight: 600;
-        line-height: 24px;
-      }
-      .note {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--text-xs);
-        line-height: 16px;
-      }
-      .note-alert {
-        color: var(--accent-text);
-        font-weight: 600;
-      }
-      .range {
-        flex-shrink: 0;
-        width: 11rem;
-      }
-      .chart-card {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        padding: var(--space-2);
-      }
-      .readout {
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: var(--space-2);
-      }
-      .readout-value {
-        margin: 0;
-        font-size: var(--text-lg);
-        font-weight: 700;
-        line-height: 28px;
-      }
-      .readout-date {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--text-sm);
-        line-height: 20px;
-      }
-      .plot {
-        position: relative;
-        border-bottom: 1px solid var(--border-strong);
-      }
-      .bars {
-        display: block;
-        width: 100%;
-        height: auto;
-        color: var(--chart-bar);
-      }
-      .bars-on {
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        color: var(--accent);
-      }
-      .hits {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        display: grid;
-      }
-      .cols-7 {
-        grid-template-columns: repeat(7, 1fr);
-      }
-      .cols-30 {
-        grid-template-columns: repeat(30, 1fr);
-      }
-      .hit {
-        cursor: pointer;
-      }
-      .ticks {
-        display: grid;
-      }
-      .tick {
-        margin: 0;
-        color: var(--text-tertiary);
-        font-size: var(--text-xs);
-        line-height: 16px;
-        text-align: center;
-      }
-      .tick-lead {
-        grid-column: span 2;
-      }
-      .tick-week {
-        grid-column: span 7;
-        margin: 0;
-        color: var(--text-tertiary);
-        font-size: var(--text-xs);
-        line-height: 16px;
-      }
-      .table {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      .tr {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 6rem 4.5rem;
-        align-items: center;
-        gap: var(--space-2);
-        padding: 10px var(--space-2);
-        border-top: 1px solid var(--border);
-      }
-      .th {
-        border-top-color: transparent;
-        padding-top: 12px;
-        padding-bottom: var(--space-1);
-      }
-      .td-name {
-        margin: 0;
-        font-size: var(--text-sm);
-        font-weight: 500;
-        line-height: 20px;
-      }
-      .td-num {
-        margin: 0;
-        font-size: var(--text-sm);
-        font-weight: 600;
-        line-height: 20px;
-        text-align: right;
-      }
-      .th-right {
-        text-align: right;
-      }
-      .track {
-        height: 6px;
-        border-radius: 3px;
-        background-color: var(--surface);
-        overflow: hidden;
-      }
-      .fill {
-        height: 6px;
-        border-radius: 3px;
-        background-color: var(--text-tertiary);
-      }
-    </style>
-    <main class="demo">
-      <div class="demo-head">
-        <div class="demo-heading">
-          <h2 class="demo-title">Ridership</h2>
-          <p class="demo-sub">Tidewater Line, all stations. Sample data.</p>
-        </div>
-        <div class="segmented seg-2 range">
+    <View accessibilityRole="main" class="demo">
+      <View class="demo-head">
+        <View class="demo-heading">
+          <Text accessibilityRole="heading" class="demo-title">Ridership</Text>
+          <Text class="demo-sub">Tidewater Line, all stations. Sample data.</Text>
+        </View>
+        <View class="segmented range">
           @for (const r of RANGES; key r.id) {
-            <button
+            <Pressable
               class={r.id === range ? 'segment segment-on' : 'segment'}
-              onClick={() => {
+              onPress={() => {
                 setRange(r.id);
                 setPicked(-1);
               }}
             >
               {r.label as string}
-            </button>
+            </Pressable>
           }
-        </div>
-      </div>
+        </View>
+      </View>
 
-      <div class="kpis">
-        <div class="card kpi">
-          <p class="eyebrow">Riders</p>
-          <div class="value">
-            <p class="num">{(total / 1000).toFixed(1) as string}</p>
-            <p class="unit">k</p>
-          </div>
-          <p class="note">{meta.prior as string}</p>
-        </div>
-        <div class="card kpi">
-          <p class="eyebrow">Daily average</p>
-          <div class="value">
-            <p class="num">{commas(total / n) as string}</p>
-            <p class="unit">/day</p>
-          </div>
-          <p class="note">{'Peak ' + commas(peak) + ' riders'}</p>
-        </div>
-        <div class="card kpi">
-          <p class="eyebrow">On time</p>
-          <div class="value">
-            <p class="num">{meta.onTime as string}</p>
-            <p class="unit">%</p>
-          </div>
-          <p class={belowTarget ? 'note note-alert' : 'note'}>
+      <View class="kpis">
+        <View class="card kpi">
+          <Text class="eyebrow">Riders</Text>
+          <View class="stats-value">
+            <Text class="num">{(total / 1000).toFixed(1) as string}</Text>
+            <Text class="unit">k</Text>
+          </View>
+          <Text class="note">{meta.prior as string}</Text>
+        </View>
+        <View class="card kpi">
+          <Text class="eyebrow">Daily average</Text>
+          <View class="stats-value">
+            <Text class="num">{commas(total / n) as string}</Text>
+            <Text class="unit">/day</Text>
+          </View>
+          <Text class="note">{'Peak ' + commas(peak) + ' riders'}</Text>
+        </View>
+        <View class="card kpi">
+          <Text class="eyebrow">On time</Text>
+          <View class="stats-value">
+            <Text class="num">{meta.onTime as string}</Text>
+            <Text class="unit">%</Text>
+          </View>
+          <Text class={belowTarget ? 'note note-alert' : 'note'}>
             {(belowTarget ? 'Below the ' : 'Above the ') + ON_TIME_TARGET + '% target'}
-          </p>
-        </div>
-        <div class="card kpi">
-          <p class="eyebrow">Average trip</p>
-          <div class="value">
-            <p class="num">{meta.trip as string}</p>
-            <p class="unit">min</p>
-          </div>
-          <p class="note">{meta.tripNote as string}</p>
-        </div>
-      </div>
+          </Text>
+        </View>
+        <View class="card kpi">
+          <Text class="eyebrow">Average trip</Text>
+          <View class="stats-value">
+            <Text class="num">{meta.trip as string}</Text>
+            <Text class="unit">min</Text>
+          </View>
+          <Text class="note">{meta.tripNote as string}</Text>
+        </View>
+      </View>
 
-      <div class="card chart-card">
-        <div class="readout">
-          <div class="demo-heading">
-            <p class="eyebrow">Daily riders</p>
-            <p class="readout-value">{commas(pick.riders) as string}</p>
-          </div>
-          <p class="readout-date">{pick.day + ', ' + pick.date}</p>
-        </div>
-        <div class="plot">
+      <View class="card chart-card">
+        <View class="readout">
+          <View class="demo-heading">
+            <Text class="eyebrow">Daily riders</Text>
+            <Text class="readout-value">{commas(pick.riders) as string}</Text>
+          </View>
+          <Text class="readout-date">{pick.day + ', ' + pick.date}</Text>
+        </View>
+        <View class="plot">
           <svg class="bars" viewBox={'0 0 ' + VB_W + ' ' + VB_H} aria-hidden="true">
-            @for (const b of bars; key b.id) {
-              <path d={b.d} fill="currentColor" />
-            }
+            <path d={bars.map((bar) => bar.d).join(' ')} fill="currentColor" />
           </svg>
           <svg class="bars bars-on" viewBox={'0 0 ' + VB_W + ' ' + VB_H} aria-hidden="true">
             <path d={bars[selected].d} fill="currentColor" />
           </svg>
-          <div class={n === 7 ? 'hits cols-7' : 'hits cols-30'}>
+          <View class="hits">
             @for (const d of series; key d.date) {
-              <div
-                class="hit"
-                role="button"
-                aria-label={d.day + ' ' + d.date + ': ' + d.riders + ' riders'}
-                onClick={() => setPicked(series.indexOf(d))}
+              <Pressable
+                class="stats-hit"
+                accessibilityRole="button"
+                accessibilityLabel={d.day + ' ' + d.date + ': ' + d.riders + ' riders'}
+                onPress={() => setPicked(series.indexOf(d))}
               />
             }
-          </div>
-        </div>
-        <div class={n === 7 ? 'ticks cols-7' : 'ticks cols-30'}>
+          </View>
+        </View>
+        <View class="ticks">
           @for (const t of ticks; key t.id) {
-            <p class={t.span}>{t.label as string}</p>
+            <Text class={t.span}>{t.label as string}</Text>
           }
-        </div>
-      </div>
+        </View>
+      </View>
 
-      <section class="section">
-        <div class="section-head">
-          <p class="eyebrow">Busiest stations</p>
-          <p class="eyebrow">{range === '7d' ? 'Last 7 days' : 'Last 30 days'}</p>
-        </div>
-        <ul class="card table">
-          <li class="tr th">
-            <p class="eyebrow">Station</p>
-            <p class="eyebrow">Share</p>
-            <p class="eyebrow th-right">Riders</p>
-          </li>
+      <View class="section">
+        <View class="section-head">
+          <Text class="eyebrow">Busiest stations</Text>
+          <Text class="eyebrow">{range === '7d' ? 'Last 7 days' : 'Last 30 days'}</Text>
+        </View>
+        <View accessibilityRole="list" class="card table">
+          <View accessibilityRole="listitem" class="tr th">
+            <Text class="eyebrow station-name">Station</Text>
+            <Text class="eyebrow station-share">Share</Text>
+            <Text class="eyebrow th-right">Riders</Text>
+          </View>
           @for (const s of STATIONS; key s.id) {
-            <li class="tr">
-              <p class="td-name">{s.name as string}</p>
-              <div class="track">
-                <div class="fill" style={{ width: Math.round((s.share / STATIONS[0].share) * 100) + '%' }} />
-              </div>
-              <p class="td-num">{commas(total * s.share) as string}</p>
-            </li>
+            <View accessibilityRole="listitem" class="tr">
+              <Text class="td-name">{s.name as string}</Text>
+              <View class="track">
+                <View class="stats-fill" style={{ width: Math.round((s.share / STATIONS[0].share) * 100) + '%' }} />
+              </View>
+              <Text class="td-num">{commas(total * s.share) as string}</Text>
+            </View>
           }
-        </ul>
-      </section>
-    </main>
+        </View>
+      </View>
+    </View>
   </>
 }

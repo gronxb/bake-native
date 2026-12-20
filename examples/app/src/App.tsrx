@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Starter } from './Starter.tsrx';
 import { Transit } from './Transit.tsrx';
@@ -20,24 +21,24 @@ const DEMOS = [
 export function App() @{
   const [demo, setDemo] = useState(DEFAULT_DEMO);
 
-  <div class="app">
-    <header class="appbar">
-      <div class="brand-row">
-        <h1 class="brand">BakeNative</h1>
-        <p class="brand-note">One .tsrx app on web, macOS and iOS</p>
-      </div>
-      <nav class="segmented seg-5" aria-label="Demos">
+  <View class="app">
+    <View accessibilityRole="banner" class="appbar">
+      <View class="brand-row">
+        <Text accessibilityRole="heading" class="brand">BakeNative</Text>
+        <Text class="brand-note">One .tsrx app on web, macOS and iOS</Text>
+      </View>
+      <View accessibilityRole="navigation" class="segmented seg-5" accessibilityLabel="Demos">
         @for (const d of DEMOS; key d.id) {
-          <button
+          <Pressable
             class={d.id === demo ? 'segment segment-on' : 'segment'}
             aria-pressed={d.id === demo ? 'true' : 'false'}
-            onClick={() => setDemo(d.id)}
+            onPress={() => setDemo(d.id)}
           >
             {d.label as string}
-          </button>
+          </Pressable>
         }
-      </nav>
-    </header>
+      </View>
+    </View>
     @switch (demo) {
       @case 'transit': {
         <Transit />
@@ -55,5 +56,5 @@ export function App() @{
         <Starter />
       }
     }
-  </div>
+  </View>
 }

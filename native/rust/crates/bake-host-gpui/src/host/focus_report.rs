@@ -35,6 +35,7 @@ impl<N> Default for FocusReport<N> {
 
 impl<N: Copy + PartialEq> FocusReport<N> {
     /// The node the page was last told has focus.
+    #[cfg(test)]
     pub fn told(&self) -> Option<N> {
         self.told
     }
@@ -110,10 +111,12 @@ impl BakeDesktopHost {
         if prev.is_null() || unsafe { (*prev).removed } {
             return;
         }
-        if let Some(ed) = self.text_edits.get_mut(&(prev as usize)) {
+        let id = unsafe { u64::from((*prev).layout_id) };
+        if let Some(ed) = self.text_edits.get_mut(&id) {
             ed.unmark_text();
         }
         self.commit_field_on_blur(prev);
+        let Some(prev) = self.live_node(id) else { return };
         if let Some(rt) = &self.runtime {
             rt.dispatch_event(prev, "blur", 0.0, None);
         }
@@ -134,9 +137,10 @@ impl BakeDesktopHost {
                     .map(|c| c.value.clone())
                     .unwrap_or_default()
             };
-            self.focused_value_on_entry = Some((next as usize, val.clone()));
+            let id = unsafe { u64::from((*next).layout_id) };
+            self.focused_value_on_entry = Some((id, val.clone()));
             self.text_edits
-                .entry(next as usize)
+                .entry(id)
                 .or_insert_with(|| TextEditState::at_end(&val))
                 .clamp_to(&val);
             self.sync_control_selection(next);
@@ -213,6 +217,7 @@ mod host_tests {
             var city = make({input}, "city");
             var zip = make({input}, "zip");
             var next = make({button}, "next");
+            __bn.attr(next, "role", "button");
             __bn.handlers(next, {press});
             globalThis.__bnDispatch = function(key, type, payload, extra) {{
                 if (type === "focus" || type === "blur" || type === "press") console.log("ev=" + type + "@" + names[key]);
@@ -222,7 +227,7 @@ mod host_tests {
             __bn.commit();
             "#,
             input = Tag::TextInput as u32,
-            button = Tag::Button as u32,
+            button = Tag::View as u32,
             press = HANDLER_PRESS,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "focus_report.js")
@@ -248,7 +253,7 @@ mod host_tests {
             }};
             __bn.commit();
             "#,
-            input = Tag::Input as u32,
+            input = Tag::TextInput as u32,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "focus_report_fields.js")
             .expect("eval");

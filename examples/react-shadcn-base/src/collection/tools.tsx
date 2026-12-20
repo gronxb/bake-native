@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import {
   Menubar,
   MenubarMenu,
@@ -77,10 +78,10 @@ export function Tools() {
   const matchingProjects = projects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
   const dueDates = [new Date(2026, 11, 14, 12), new Date(2026, 11, 18, 12), new Date(2026, 11, 22, 12)];
   return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+    <View className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
       <Card className="w-full min-w-0 lg:flex-1 gap-4 p-4">
         <CardTitle className="text-xl">Workspace</CardTitle>
-        <div className="flex flex-wrap gap-2">
+        <View className="flex flex-row flex-wrap gap-2">
           <Menubar>
             <MenubarMenu>
               <MenubarTrigger>File</MenubarTrigger>
@@ -113,17 +114,19 @@ export function Tools() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
+        </View>
         <ContextMenu>
           <ContextMenuTrigger className="rounded-xl bg-[#ffdfcd] p-5">
-            <p className="text-lg font-semibold">{chosen}</p>
-            <p>{import.meta.env.BAKE_TARGET === 'web' ? 'Right-click for actions' : 'Touch and hold for actions'}</p>
+            <Text className="text-lg font-semibold">{chosen}</Text>
+            <Text>
+              {import.meta.env.BAKE_TARGET === 'web' ? 'Right-click for actions' : 'Touch and hold for actions'}
+            </Text>
           </ContextMenuTrigger>
           <ContextMenuContent>
             <ContextMenuItem onClick={duplicate}>Duplicate</ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
-        <div className="flex flex-wrap gap-2">
+        <View className="flex flex-row flex-wrap gap-2">
           <Dialog>
             <DialogTrigger render={<Button />}>Find project</DialogTrigger>
             <DialogContent aria-label="Projects">
@@ -135,25 +138,24 @@ export function Tools() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <div role="listbox" aria-label="Projects" className="flex flex-col gap-1">
+              <View role="listbox" aria-label="Projects" className="flex flex-col gap-1">
                 {matchingProjects.length === 0 ? (
-                  <p className="py-4 text-center text-sm text-muted-foreground">No matches</p>
+                  <Text className="py-4 text-center text-sm text-muted-foreground">No matches</Text>
                 ) : (
                   matchingProjects.map((p) => (
-                    <button
+                    <Pressable
                       key={p.name}
-                      type="button"
                       role="option"
                       aria-selected={chosen === p.name}
-                      className="flex items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
-                      onClick={() => choose(p.name)}
+                      className="flex flex-row items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+                      onPress={() => choose(p.name)}
                     >
-                      <span>{p.name}</span>
+                      <Text>{p.name}</Text>
                       {chosen === p.name && <Kbd>Active</Kbd>}
-                    </button>
+                    </Pressable>
                   ))
                 )}
-              </div>
+              </View>
               <DialogClose render={<Button />}>Done</DialogClose>
             </DialogContent>
           </Dialog>
@@ -238,7 +240,7 @@ export function Tools() {
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-        </div>
+        </View>
       </Card>
       <Card className="w-full min-w-0 lg:flex-1 p-4">
         <CardTitle>Preview state</CardTitle>
@@ -256,10 +258,10 @@ export function Tools() {
           ))}
         </ToggleGroup>
         {preview.includes('Loading') ? (
-          <div className="flex items-center gap-2">
+          <View className="flex flex-row items-center gap-2">
             <Spinner />
             <Skeleton className="h-10 flex-1" />
-          </div>
+          </View>
         ) : (
           <HoverCard>
             <HoverCardTrigger className="text-primary underline" href="#references">
@@ -279,6 +281,6 @@ export function Tools() {
           </NavigationMenuList>
         </NavigationMenu>
       </Card>
-    </div>
+    </View>
   );
 }

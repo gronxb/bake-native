@@ -75,7 +75,14 @@ test('the web fetch bundle installs exactly the declared globals beyond Hermes a
   for (const name of installed) assert.match(types, new RegExp(`declare (?:var|function) ${name}\\b`));
 });
 
-// Shared with the Rust engine (bake_document::native_support tests): both checkers must agree.
+test('HTML remains unsupported even with custom view metadata', () => {
+  for (const tag of ['div', 'span', 'table', 'fieldset', 'button', 'canvas']) {
+    const issues = checkElement(tag, [['data-bake-view', 'Demo'], ['customTypeId', '101']], [], 'ios');
+    assert.deepEqual(issues.map((i) => i.id), ['element-' + tag]);
+  }
+});
+
+// The compiler and engine check the same tag, attribute, and event cases.
 test('markup cases shared with the engine', () => {
   const cases = JSON.parse(
     readFileSync(new URL('../../../tests/fail-closed/markup-cases.json', import.meta.url), 'utf8'),
@@ -110,7 +117,7 @@ const free = (code) =>
 
 test('row styles in local records reach only the consuming host slot', () => {
   const program = parseAst(`
-    const plan = universalPlan('native', { kind: 'host', type: 'div', bindings: [['style', 0]] });
+    const plan = universalPlan('native', { kind: 'host', type: 'bake-container', bindings: [['style', 0]] });
     const List = defineUniversalComponent('native', function() {
       const rows = [{ layout: { bottom: '5px' } }];
       let entry = previous[0];
@@ -132,7 +139,7 @@ test('row styles in local records reach only the consuming host slot', () => {
 
 test('row styles exclude nested function bodies and fields a later property can overwrite', () => {
   const program = parseAst(`
-    const plan = universalPlan('native', { kind: 'host', type: 'div', bindings: [['style', 0]] });
+    const plan = universalPlan('native', { kind: 'host', type: 'bake-container', bindings: [['style', 0]] });
     const List = defineUniversalComponent('native', function() {
       const rows = [{ appearance: { left: '5px' }, unused: { shadowStyle: 1 } }];
       function never() {
@@ -404,9 +411,9 @@ test('dead template branches are skipped', () => {
 
 test('markup in host plans, with dead plans and component props skipped', () => {
   const code = `
-    const P0 = universalPlan('native', { kind: 'host', type: 'div', props: { title: 'x' }, bindings: [['onPointerRawUpdate', 0], ['style', 1]], children: [{ kind: 'host', type: 'picture' }] });
+    const P0 = universalPlan('native', { kind: 'host', type: 'bake-container', props: { title: 'x' }, bindings: [['onPointerRawUpdate', 0], ['style', 1]], children: [{ kind: 'host', type: 'picture' }] });
     const P1 = universalPlan('native', { kind: 'host', type: 'video' });
-    const P2 = universalPlan('native', { kind: 'host', type: 'span', propsSlot: 0 });
+    const P2 = universalPlan('native', { kind: 'host', type: 'bake-text', propsSlot: 0 });
     function App() {
       universalComponent('native', Comp, universalProps([['set', 'title', 'component prop is fine']]));
       universalComponent('native', 'canvas', universalProps([['set', 'width', 320]]));
@@ -417,6 +424,7 @@ test('markup in host plans, with dead plans and component props skipped', () => 
   const { issues, styles } = markupIssues(parseAst(code), 'windows');
   assert.deepEqual(issues.map((i) => i.id).sort(), [
     'attribute-title',
+    'element-canvas',
     'element-iframe',
     'element-picture',
     'event-onPointer',
@@ -424,13 +432,13 @@ test('markup in host plans, with dead plans and component props skipped', () => 
   ]);
   const iosTarget = markupIssues(
     parseAst(
-      `const P = universalPlan('native', { kind: 'host', type: 'input', props: { enterkeyhint: 'previous' } }); function App() { return universalValue(P, []); }`,
+      `const P = universalPlan('native', { kind: 'host', type: 'bake-container', bindings: [['onWheel', 0]] }); function App() { return universalValue(P, []); }`,
     ),
     'ios',
   );
   assert.deepEqual(
     iosTarget.issues.map((i) => i.id),
-    ['attribute-value-target'],
+    ['event-target'],
   );
   assert.deepEqual(
     styles.map((s) => s.css),

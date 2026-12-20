@@ -88,26 +88,13 @@ test('a prop a view does not have is left out', () => {
     [
       'bake-image',
       {
-        style: {
-          boxSizing: 'border-box',
-          display: 'block',
-          flexDirection: 'column',
-          flexShrink: 0,
-          alignContent: 'flex-start',
-          position: 'relative',
-          minHeight: 0,
-          minWidth: 0,
-          borderStyle: 'solid',
-          borderWidth: 0,
-          objectFit: 'cover',
-        },
         src: 'cover.png',
         alt: 'Cover',
       },
     ],
-    ['button', { style: created(batches[0])[3][1].style, type: 'button' }],
+    ['bake-container', { role: 'button', accessibilityRole: 'button' }],
   ]);
-  assert.deepEqual(events(batches[0]), ['click']);
+  assert.deepEqual(events(batches[0]), ['click', 'click']);
   assert.equal(ref.current, null, 'only a View takes the ref');
   root.dispose();
 });

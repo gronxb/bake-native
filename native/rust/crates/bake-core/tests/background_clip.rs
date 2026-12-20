@@ -2,32 +2,19 @@
 //! cascade computes is what CSS Backgrounds 3 says, and the hosts get it with the border it insets.
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::c_void;
-
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
 use bake_core::tags::Tag;
-
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-static NEXT: AtomicUsize = AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT.fetch_add(16, Ordering::Relaxed) as *mut c_void
-}
-
-fn callbacks() -> HostCallbacks {
-    HostCallbacks { create_view: Some(create_view), ..Default::default() }
-}
 
 /// (class list, background-clip the hosts get) for each case under `css`.
 fn clips(css: &str, classes: &[&str]) -> Vec<(String, u8, f32, u8)> {
-    let mut doc = Doc::new(callbacks(), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(css);
         let nodes: Vec<_> = classes
             .iter()
             .map(|c| {
-                let n = doc.create_node(Tag::Div);
+                let n = doc.create_node(Tag::View);
                 doc.set_class_list(n, c);
                 doc.insert_node(doc.root, n, std::ptr::null_mut());
                 n
@@ -49,7 +36,7 @@ fn clips(css: &str, classes: &[&str]) -> Vec<(String, u8, f32, u8)> {
 #[test]
 fn background_clip_cascades_and_reaches_the_hosts() {
     let css = r#"
-        div { height: 10px; background-color: rgb(0 0 255 / 0.5); border: 4px solid rgb(255 0 0 / 0.5); }
+        bake-container { height: 10px; background-color: rgb(0 0 255 / 0.5); border: 4px solid rgb(255 0 0 / 0.5); }
         .padding { background-clip: padding-box; }
         .border { background-clip: border-box; }
         .reset { background-clip: padding-box; background: red; }
@@ -80,13 +67,13 @@ fn background_clip_is_not_inherited() {
         .outer { background-clip: padding-box; border: 2px solid red; }
         .inner { border: 2px solid red; }
     "#;
-    let mut doc = Doc::new(callbacks(), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(css);
-        let outer = doc.create_node(Tag::Div);
+        let outer = doc.create_node(Tag::View);
         doc.set_class_list(outer, "outer");
         doc.insert_node(doc.root, outer, std::ptr::null_mut());
-        let inner = doc.create_node(Tag::Div);
+        let inner = doc.create_node(Tag::View);
         doc.set_class_list(inner, "inner");
         doc.insert_node(outer, inner, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -101,13 +88,13 @@ fn spread_only_box_shadow_ring_sets_border_curve_ring_bit() {
         .ring { width: 100px; height: 40px; border-radius: 12px; box-shadow: 0 0 0 1px rgb(10 10 10 / 0.1); }
         .border { width: 100px; height: 40px; border-radius: 12px; border: 1px solid rgb(10 10 10 / 0.1); }
     "#;
-    let mut doc = Doc::new(callbacks(), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(css);
-        let ring = doc.create_node(Tag::Div);
+        let ring = doc.create_node(Tag::View);
         doc.set_class_list(ring, "ring");
         doc.insert_node(doc.root, ring, std::ptr::null_mut());
-        let border = doc.create_node(Tag::Div);
+        let border = doc.create_node(Tag::View);
         doc.set_class_list(border, "border");
         doc.insert_node(doc.root, border, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -126,19 +113,19 @@ fn pointer_events_pass_through_sets_border_curve_bit() {
         .auto { width: 100px; height: 40px; pointer-events: auto; }
         .none { width: 100px; height: 40px; pointer-events: none; }
     "#;
-    let mut doc = Doc::new(callbacks(), 1 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(css);
-        let auto_node = doc.create_node(Tag::Div);
+        let auto_node = doc.create_node(Tag::View);
         doc.set_class_list(auto_node, "auto");
         doc.insert_node(doc.root, auto_node, std::ptr::null_mut());
-        let none_node = doc.create_node(Tag::Div);
+        let none_node = doc.create_node(Tag::View);
         doc.set_class_list(none_node, "none");
         doc.insert_node(doc.root, none_node, std::ptr::null_mut());
-        let auto_child = doc.create_node(Tag::Div);
+        let auto_child = doc.create_node(Tag::View);
         doc.set_class_list(auto_child, "auto");
         doc.insert_node(none_node, auto_child, std::ptr::null_mut());
-        let box_none_node = doc.create_node(Tag::Div);
+        let box_none_node = doc.create_node(Tag::View);
         doc.set_class_list(box_none_node, "auto");
         doc.set_style(box_none_node, bake_core::style_keys::StyleKey::PointerEvents, 2.0, 0);
         doc.insert_node(doc.root, box_none_node, std::ptr::null_mut());

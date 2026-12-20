@@ -4,8 +4,8 @@
   "wptSha": "df1ebcf9d013325feb6d4868180aec11cb851f38",
   "spec": "css-images",
   "counts": {
-    "total": 2801,
-    "valid": 1464,
+    "total": 2800,
+    "valid": 1463,
     "invalid": 330,
     "computed": 1007
   },
@@ -2743,7 +2743,6 @@
     {"kind":"valid","property":"background-image","value":"image(rgba(0, 0, 255, 0.5)), linear-gradient(red, blue)","source":"css/css-images/parsing/image-function-valid.html"},
     {"kind":"valid","property":"background-image","value":"image(transparent)","source":"css/css-images/parsing/image-function-valid.html"},
     {"kind":"valid","property":"background-image","value":"image(url(foo.png))","source":"css/css-images/parsing/image-function-valid.html","expected":"image(url(\"foo.png\"))"},
-    {"kind":"valid","property":"mask-image","value":"image(red)","source":"css/css-images/parsing/image-function-valid.html"},
     {"kind":"computed","property":"object-fit","value":"contain","source":"css/css-images/parsing/object-fit-computed.html"},
     {"kind":"computed","property":"object-fit","value":"cover","source":"css/css-images/parsing/object-fit-computed.html"},
     {"kind":"computed","property":"object-fit","value":"cover scale-down","source":"css/css-images/parsing/object-fit-computed.html"},

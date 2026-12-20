@@ -1,3 +1,4 @@
+import { Image, Pressable, Text, TextInput, View } from '@bake-native/octane';
 import { useState, useEffect } from 'octane';
 import './styles.css';
 
@@ -57,6 +58,48 @@ function parseSsePayloads(raw: string): any[] {
     }
   }
   return events;
+}
+
+function MessageRow(props) @{
+  <View class={props.message.role === 'user' ? 'msg-row msg-row-user' : 'msg-row'} accessibilityRole="listitem">
+    <Image
+      class={props.message.role !== 'user' ? 'avatar' : 'hidden'}
+      source={props.message.role !== 'user' ? props.apiBase + '/assets/avatar-assistant.png' : undefined}
+      alt="Assistant avatar"
+      testID={'avatar-' + props.message.id}
+      onLoad={() => props.markImageLoaded('/assets/avatar-assistant.png')}
+    />
+    <View class={props.message.role === 'user' ? 'bubble bubble-user' : 'bubble'}>
+      <Pressable
+        class={props.message.thinking ? 'thinking-toggle' : 'hidden'}
+        testID={'thinking-toggle-' + props.message.id}
+        accessibilityState={{ expanded: props.expandedThinking === props.message.id }}
+        onPress={() => props.setExpandedThinking(props.expandedThinking === props.message.id ? '' : props.message.id)}
+      >
+        <View
+          class={props.expandedThinking === props.message.id ? 'chevron chevron-open' : 'chevron'}
+          testID={'chevron-' + props.message.id}
+        />
+        <Text>Reasoning</Text>
+      </Pressable>
+      <Text
+        class={props.message.thinking && props.expandedThinking === props.message.id ? 'thinking-body' : 'hidden'}
+        testID={'thinking-body-' + props.message.id}
+      >
+        {props.message.thinking as string}
+      </Text>
+      <Text class={props.message.role === 'user' ? 'bubble-text bubble-text-user' : 'bubble-text'}>
+        {props.message.text as string}
+      </Text>
+      <Image
+        class={props.message.attachmentUrl ? 'attachment-card' : 'hidden'}
+        source={props.message.attachmentUrl ? props.apiBase + props.message.attachmentUrl : undefined}
+        alt={props.message.attachmentAlt as string}
+        testID={'attachment-' + props.message.id}
+        onLoad={() => props.markImageLoaded(props.message.attachmentUrl)}
+      />
+    </View>
+  </View>
 }
 
 export function App() @{
@@ -328,103 +371,71 @@ export function App() @{
     }
   };
 
-  <div class="workspace">
-    <nav class={sidebarOpen ? 'sidebar' : 'sidebar-hidden'} aria-label="Threads">
-      <span class="sidebar-heading">Threads</span>
+  <View class="workspace">
+    <View accessibilityRole="navigation" class={sidebarOpen ? 'sidebar' : 'sidebar-hidden'} accessibilityLabel="Threads">
+      <Text class="sidebar-heading">Threads</Text>
       @for (const t of threads; key t.id) {
-        <button
+        <Pressable
           class={t.id === activeThread.id ? 'thread-item thread-item-active' : 'thread-item'}
-          data-testid={'thread-' + t.id}
-          aria-selected={t.id === activeThread.id ? 'true' : 'false'}
-          onClick={() => setActiveId(t.id)}
+          testID={'thread-' + t.id}
+          accessibilityState={{ selected: t.id === activeThread.id }}
+          onPress={() => setActiveId(t.id)}
         >
-          <span class="thread-item-title">{t.title as string}</span>
-          <span class="thread-item-meta">{t.model as string}</span>
-        </button>
+          <Text class="thread-item-title">{t.title as string}</Text>
+          <Text class="thread-item-meta">{t.model as string}</Text>
+        </Pressable>
       }
-      <button class="btn" data-testid="sync-threads" onClick={() => loadThreads()}>
+      <Pressable class="btn" testID="sync-threads" onPress={() => loadThreads()}>
         Refresh
-      </button>
-    </nav>
+      </Pressable>
+    </View>
 
-    <main class="chat-main">
-      <header class="topbar">
-        <div class="topbar-left">
-          <button
+    <View accessibilityRole="main" class="chat-main">
+      <View accessibilityRole="banner" class="topbar">
+        <View class="topbar-left">
+          <Pressable
             class="btn"
-            data-testid="toggle-sidebar"
-            aria-label="Toggle sidebar"
-            aria-expanded={sidebarOpen ? 'true' : 'false'}
-            onClick={() => setSidebarOpen(!sidebarOpen)}
+            testID="toggle-sidebar"
+            accessibilityLabel="Toggle sidebar"
+            accessibilityState={{ expanded: sidebarOpen }}
+            onPress={() => setSidebarOpen(!sidebarOpen)}
           >
             Threads
-          </button>
-          <h1 class="topbar-title" data-testid="thread-title">
+          </Pressable>
+          <Text accessibilityRole="heading" class="topbar-title" testID="thread-title">
             {activeThread.title as string}
-          </h1>
-        </div>
-        <div class="status-pill" role="status" aria-live="polite" data-testid="stream-status">
-          <div
+          </Text>
+        </View>
+        <View class="status-pill" accessibilityRole="status" aria-live="polite" testID="stream-status">
+          <View
             class={streaming ? 'spinner-badge spinner-rotated' : 'spinner-badge'}
-            data-testid="stream-spinner"
+            testID="stream-spinner"
           />
-          <span>{status as string}</span>
-        </div>
-      </header>
+          <Text>{status as string}</Text>
+        </View>
+      </View>
 
-      <div class="messages" role="list" aria-label="Messages" data-testid="message-list">
+      <View class="messages" accessibilityRole="list" accessibilityLabel="Messages" testID="message-list">
         @for (const m of activeThread.messages; key m.id) {
-          <div class={m.role === 'user' ? 'msg-row msg-row-user' : 'msg-row'} role="listitem">
-            <img
-              class={m.role !== 'user' ? 'avatar' : 'hidden'}
-              src={m.role !== 'user' ? apiBase + '/assets/avatar-assistant.png' : ''}
-              alt="Assistant avatar"
-              data-testid={'avatar-' + m.id}
-              onLoad={() => markImageLoaded('/assets/avatar-assistant.png')}
-            />
-            <div class={m.role === 'user' ? 'bubble bubble-user' : 'bubble'}>
-              <button
-                class={m.thinking ? 'thinking-toggle' : 'hidden'}
-                data-testid={'thinking-toggle-' + m.id}
-                aria-expanded={expandedThinking === m.id ? 'true' : 'false'}
-                onClick={() => setExpandedThinking(expandedThinking === m.id ? '' : m.id)}
-              >
-                <div
-                  class={expandedThinking === m.id ? 'chevron chevron-open' : 'chevron'}
-                  data-testid={'chevron-' + m.id}
-                />
-                <span>Reasoning</span>
-              </button>
-              <p
-                class={m.thinking && expandedThinking === m.id ? 'thinking-body' : 'hidden'}
-                data-testid={'thinking-body-' + m.id}
-              >
-                {m.thinking as string}
-              </p>
-              <p class={m.role === 'user' ? 'bubble-text bubble-text-user' : 'bubble-text'}>
-                {m.text as string}
-              </p>
-              <img
-                class={m.attachmentUrl ? 'attachment-card' : 'hidden'}
-                src={m.attachmentUrl ? apiBase + m.attachmentUrl : ''}
-                alt={m.attachmentAlt as string}
-                data-testid={'attachment-' + m.id}
-                onLoad={() => markImageLoaded(m.attachmentUrl)}
-              />
-            </div>
-          </div>
+          <MessageRow
+            message={m}
+            expandedThinking={expandedThinking}
+            apiBase={apiBase}
+            markImageLoaded={markImageLoaded}
+            setExpandedThinking={setExpandedThinking}
+          />
         }
-      </div>
+      </View>
 
-      <div class="composer-bar">
-        <div class="composer-row">
-          <textarea
+      <View class="composer-bar">
+        <View class="composer-row">
+          <TextInput multiline
             class="composer-input"
-            data-testid="composer"
-            aria-label="Message composer"
+            testID="composer"
+            accessibilityLabel="Message composer"
             placeholder="Ask in Korean or English (Enter to send, Shift+Enter for newline)"
             value={draft}
-            onInput={(e: any) => setDraft(typeof e === 'string' ? e : (e?.target?.value ?? ''))}
+            onChangeText={setDraft}
             onKeyDown={(e: any) => {
               if (e?.key === 'Enter' && !e?.shiftKey && !e?.isComposing) {
                 if (typeof e?.preventDefault === 'function') e.preventDefault();
@@ -433,25 +444,25 @@ export function App() @{
             }}
           />
           @if (streaming) {
-            <button class="btn btn-stop" data-testid="stop-btn" onClick={() => stopStream()}>
+            <Pressable class="btn btn-stop" testID="stop-btn" onPress={() => stopStream()}>
               Stop
-            </button>
+            </Pressable>
           } @else {
-            <button
+            <Pressable
               class={draft.trim() ? 'btn btn-send btn-send-ready' : 'btn btn-send'}
-              data-testid="send-btn"
-              aria-description="Send prompt to assistant"
-              onClick={() => sendPrompt()}
+              testID="send-btn"
+              accessibilityHint="Send prompt to assistant"
+              onPress={() => sendPrompt()}
             >
               Send
-            </button>
+            </Pressable>
           }
-        </div>
-        <div class="composer-meta">
-          <span data-testid="char-count">{String(draft.length) + ' chars'}</span>
-          <span data-testid="loaded-images">{'Images loaded: ' + String(loadedUrls.length)}</span>
-        </div>
-      </div>
-    </main>
-  </div>
+        </View>
+        <View class="composer-meta">
+          <Text testID="char-count">{String(draft.length) + ' chars'}</Text>
+          <Text testID="loaded-images">{'Images loaded: ' + String(loadedUrls.length)}</Text>
+        </View>
+      </View>
+    </View>
+  </View>
 }

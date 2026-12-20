@@ -1,28 +1,29 @@
+import { Pressable, ScrollView, Text, View, type ScrollViewHandle } from '@bake-native/react';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from 'cn';
 import { panel, type Part } from './parts';
 
-export const Avatar = panel('flex size-9 items-center justify-center overflow-hidden rounded-full');
-export const AvatarFallback = panel('flex size-full items-center justify-center rounded-full');
+export const Avatar = panel('flex flex-row size-9 items-center justify-center overflow-hidden rounded-full');
+export const AvatarFallback = panel('flex flex-row size-full items-center justify-center rounded-full');
 export const CodeBlock = panel('rounded-xl border p-3'),
   CodeBlockContent = panel('text-sm');
-const Scroll = createContext<{ viewport: HTMLDivElement | null } | null>(null);
+const Scroll = createContext<{ viewport: ScrollViewHandle | null } | null>(null);
 export function MessageScrollerProvider({ children }: Part) {
-  const state = useRef<{ viewport: HTMLDivElement | null }>({ viewport: null });
+  const state = useRef<{ viewport: ScrollViewHandle | null }>({ viewport: null });
   return <Scroll.Provider value={state.current}>{children}</Scroll.Provider>;
 }
 export const MessageScroller = panel('flex min-h-0 flex-col');
 export function MessageScrollerViewport({ children }: Part) {
   const state = useContext(Scroll)!;
   return (
-    <div
+    <ScrollView
       ref={(node) => {
         state.viewport = node;
       }}
       className="h-full overflow-y-auto"
     >
       {children}
-    </div>
+    </ScrollView>
   );
 }
 export const MessageScrollerContent = panel('flex flex-col gap-3');
@@ -31,11 +32,11 @@ export function MessageScrollerItem({ children }: Part) {
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const el = state.viewport;
-      if (el) el.scrollTop = el.scrollHeight;
+      el?.scrollToEnd({ animated: false });
     });
     return () => cancelAnimationFrame(frame);
   }, [state]);
-  return <div>{children}</div>;
+  return <View>{children}</View>;
 }
 
 type Notice = { title: string; description?: string; type?: string };
@@ -57,13 +58,13 @@ export function Toaster({ children }: Part) {
     <>
       {children}
       {notice && (
-        <div role="status" className="fixed inset-x-5 top-5 z-50 rounded-xl bg-primary p-4 text-white shadow-lg">
-          <p className="font-semibold">{notice.title}</p>
-          <p>{notice.description}</p>
-          <button className="absolute right-3 top-3 p-2" onClick={() => show(undefined)}>
+        <View role="status" className="absolute inset-x-5 top-5 z-50 rounded-xl bg-primary p-4 text-white shadow-lg">
+          <Text className="font-semibold">{notice.title}</Text>
+          <Text>{notice.description}</Text>
+          <Pressable className="absolute right-3 top-3 p-2" onPress={() => show(undefined)}>
             Dismiss
-          </button>
-        </div>
+          </Pressable>
+        </View>
       )}
     </>
   );
@@ -79,7 +80,7 @@ export function Tooltip({ children }: Part) {
   }, [visible]);
   return (
     <Hint.Provider value={{ visible, toggle: () => show(true) }}>
-      <div className="relative">{children}</div>
+      <View className="relative">{children}</View>
     </Hint.Provider>
   );
 }
@@ -95,24 +96,24 @@ export function Toggle({
   const [pressed, set] = useState(false);
   const hint = useContext(Hint);
   return (
-    <button
+    <Pressable
       aria-label={label}
       aria-pressed={pressed}
-      className={cn('flex size-9 items-center justify-center rounded-lg', pressed && 'bg-primary text-white')}
-      onClick={() => {
+      className={cn('flex flex-row size-9 items-center justify-center rounded-lg', pressed && 'bg-primary text-white')}
+      onPress={() => {
         set(!pressed);
         onPressedChange?.(!pressed);
         hint?.toggle();
       }}
     >
       {children}
-    </button>
+    </Pressable>
   );
 }
 export function TooltipContent({ children }: Part) {
   return useContext(Hint)?.visible ? (
-    <div role="tooltip" className="absolute right-0 top-10 z-10 w-32 rounded-lg bg-primary p-2 text-sm text-white">
+    <View role="tooltip" className="absolute right-0 top-10 z-10 w-32 rounded-lg bg-primary p-2 text-sm text-white">
       {children}
-    </div>
+    </View>
   ) : null;
 }

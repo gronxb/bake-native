@@ -5,15 +5,15 @@
 //! not the one the field last committed (what it held when it took focus, or its last `change`).
 //! `input` is the event for every keystroke.
 
-/// The focused field (its node's address) and the value it last committed.
-pub(super) type CommittedValue = Option<(usize, String)>;
+/// The focused field (its generational layout ID) and the value it last committed.
+pub(super) type CommittedValue = Option<(u64, String)>;
 
 /// Commit `current` as the value of the field `node`. Returns the value `change` carries when
 /// the commit changes the field's committed value, and remembers it so the same value is not
 /// reported twice. A field other than the one `committed` tracks commits nothing.
 pub(super) fn commit_value(
     committed: &mut CommittedValue,
-    node: usize,
+    node: u64,
     current: &str,
 ) -> Option<String> {
     match committed {
@@ -75,6 +75,7 @@ mod tests {
             __bn.attr(field, "type", "text");
             __bn.insert(root, field, null);
             var area = __bn.create({textarea});
+            __bn.attr(area, "multiline", "true");
             __bn.insert(root, area, null);
             globalThis.__bnDispatch = function(key, type, payload, extra) {{
                 if (type !== "change" && type !== "submit" && type !== "input") return 0;
@@ -83,8 +84,8 @@ mod tests {
             }};
             __bn.commit();
             "#,
-            input = Tag::Input as u32,
-            textarea = Tag::Textarea as u32,
+            input = Tag::TextInput as u32,
+            textarea = Tag::TextInput as u32,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "text_commit.js")
             .expect("eval");

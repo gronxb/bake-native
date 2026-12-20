@@ -1,7 +1,9 @@
+import { Video } from './Video';
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useRef, useState } from 'octane';
 import bundledClip from './clip.mp4';
 
-// The built-in <video> element on every target: the browser's on the web; natively the core lays
+// The built-in video element on every target: the browser's on the web; natively the core lays
 // it out (size, poster, object-fit, border-radius) and the platform player plays it (Media
 // Foundation on Windows, MediaPlayer on Android, AVPlayer on iOS and macOS).
 //
@@ -45,59 +47,58 @@ export function App({ src = undefined }) @{
   const seen = (type) => { setEvents((e) => (e.at(-1) === type ? e : [...e.slice(-11), type])); console.log('video event ' + type); };
   const run = (name, p) => p.then(() => note(name + ' ok'), (e) => note(name + ' failed: ' + (e.code ?? e.name ?? '') + ' ' + e.message));
 
-  <div class="page">
-    <h1 class="title">{'Video'}</h1>
-    <video
-      ref={player}
-      class="player"
-      style={{ objectFit: fit }}
+  const onLoadedMetadata = (e) => {
+    const v = e.target;
+    setInfo(v.videoWidth + '×' + v.videoHeight + ', ' + v.duration.toFixed(1) + ' s');
+    seen('loadedmetadata');
+    console.log('video load ' + JSON.stringify({ duration: v.duration, width: v.videoWidth, height: v.videoHeight }));
+  };
+  const onPlay = () => { setPlaying(true); seen('play'); };
+  const onPause = () => { setPlaying(false); seen('pause'); };
+  const onTimeUpdate = (e) => {
+    const now = Date.now();
+    const gap = last.current ? now - last.current : 0;
+    last.current = now;
+    setUpdates((u) => ({ n: u.n + 1, min: gap && (!u.min || gap < u.min) ? gap : u.min }));
+    setTime(e.target.currentTime);
+    seen('timeupdate');
+    console.log('video timeupdate ' + e.target.currentTime.toFixed(3) + ' ' + e.target.duration.toFixed(3));
+  };
+  const onEnded = () => { seen('ended'); note('ended'); console.log('video end'); };
+  const onError = (e) => { seen('error'); note('error ' + (e.target.error?.code ?? '')); };
+
+  <View class="page">
+    <Text accessibilityRole="heading" aria-level={1} class="title">{'Video'}</Text>
+    <Video
+      player={player}
+      fit={fit}
       src={source}
-      poster="./poster.png"
       muted={muted}
-      playsInline
-      preload="auto"
-      aria-label="Sample video"
-      data-testid="video"
-      onLoadedMetadata={(e) => {
-        const v = e.target;
-        setInfo(v.videoWidth + '×' + v.videoHeight + ', ' + v.duration.toFixed(1) + ' s');
-        seen('loadedmetadata');
-        console.log('video load ' + JSON.stringify({ duration: v.duration, width: v.videoWidth, height: v.videoHeight }));
-      }}
-      onPlay={() => { setPlaying(true); seen('play'); }}
-      onPause={() => { setPlaying(false); seen('pause'); }}
-      // The native e2e reads these lines (logcat / the console) for the delivery times, and the
-      // "updates" line below on every target.
-      onTimeUpdate={(e) => {
-        const now = Date.now();
-        const gap = last.current ? now - last.current : 0;
-        last.current = now;
-        setUpdates((u) => ({ n: u.n + 1, min: gap && (!u.min || gap < u.min) ? gap : u.min }));
-        setTime(e.target.currentTime);
-        seen('timeupdate');
-        console.log('video timeupdate ' + e.target.currentTime.toFixed(3) + ' ' + e.target.duration.toFixed(3));
-      }}
-      onEnded={() => { seen('ended'); note('ended'); console.log('video end'); }}
-      onError={(e) => { seen('error'); note('error ' + (e.target.error?.code ?? '')); }}
+      onLoadedMetadata={onLoadedMetadata}
+      onPlay={onPlay}
+      onPause={onPause}
+      onTimeUpdate={onTimeUpdate}
+      onEnded={onEnded}
+      onError={onError}
     />
-    <p class="info" data-testid="info">{info}</p>
-    <p class="time" data-testid="time">{time.toFixed(2) + ' s'}</p>
-    <p class="time" data-testid="updates">{'updates ' + updates.n + ', min gap ' + updates.min + ' ms'}</p>
-    <p class="time" data-testid="events">{events.join(' ')}</p>
-    <div class="row">
-      <button data-testid="toggle" onClick={() => (playing ? player.current.pause() : run('play', player.current.play()))}>{playing ? 'Pause' : 'Play'}</button>
-      <button data-testid="play" onClick={() => run('play', player.current.play())}>{'play()'}</button>
-      <button data-testid="pause" onClick={() => { player.current.pause(); note('pause ok'); }}>{'pause()'}</button>
-      <button data-testid="seek" onClick={() => { player.current.currentTime = 1; note('seek ok'); }}>{'currentTime = 1'}</button>
-    </div>
-    <div class="row">
-      <button data-testid="mute" onClick={() => setMuted(!muted)}>{muted ? 'Unmute' : 'Mute'}</button>
-      <button data-testid="fit" onClick={() => setFit(FITS[(FITS.indexOf(fit) + 1) % FITS.length])}>{'fit: ' + fit}</button>
-    </div>
-    <ul class="log" data-testid="log">
+    <Text accessibilityRole="paragraph" class="info" testID="info">{info}</Text>
+    <Text accessibilityRole="paragraph" class="time" testID="time">{time.toFixed(2) + ' s'}</Text>
+    <Text accessibilityRole="paragraph" class="time" testID="updates">{'updates ' + updates.n + ', min gap ' + updates.min + ' ms'}</Text>
+    <Text accessibilityRole="paragraph" class="time" testID="events">{events.join(' ')}</Text>
+    <View class="row">
+      <Pressable class="action" testID="toggle" onPress={() => (playing ? player.current.pause() : run('play', player.current.play()))}>{playing ? 'Pause' : 'Play'}</Pressable>
+      <Pressable class="action" testID="play" onPress={() => run('play', player.current.play())}>{'play()'}</Pressable>
+      <Pressable class="action" testID="pause" onPress={() => { player.current.pause(); note('pause ok'); }}>{'pause()'}</Pressable>
+      <Pressable class="action" testID="seek" onPress={() => { player.current.currentTime = 1; note('seek ok'); }}>{'currentTime = 1'}</Pressable>
+    </View>
+    <View class="row">
+      <Pressable class="action" testID="mute" onPress={() => setMuted(!muted)}>{muted ? 'Unmute' : 'Mute'}</Pressable>
+      <Pressable class="action" testID="fit" onPress={() => setFit(FITS[(FITS.indexOf(fit) + 1) % FITS.length])}>{'fit: ' + fit}</Pressable>
+    </View>
+    <View accessibilityRole="list" class="log" testID="log">
       @for (const entry of log; key entry.id) {
-        <li>{entry.line}</li>
+        <Text accessibilityRole="listitem">{entry.line}</Text>
       }
-    </ul>
-  </div>
+    </View>
+  </View>
 }

@@ -11,6 +11,7 @@ import { definePrimitive } from '@ui-sdk/core';
 /** One value out of several (a segmented control, a tab list). Items are keyed by `value`. */
 export const choice = definePrimitive({
   name: 'choice',
+  options: { defaultValue: 'string' },
   state: (options: { defaultValue?: string }) => ({ value: options.defaultValue ?? '' }),
   api: (context) => ({
     select: (value: string) => context.store.set({ value }),
@@ -31,6 +32,7 @@ export const choice = definePrimitive({
 /** On or off (a switch, a toggle button). */
 export const onOff = definePrimitive({
   name: 'on-off',
+  options: { defaultOn: 'boolean' },
   state: (options: { defaultOn?: boolean }) => ({ on: options.defaultOn ?? false }),
   api: (context) => ({
     toggle: () => context.store.set({ on: !context.store.get().on }),
@@ -50,6 +52,7 @@ export const onOff = definePrimitive({
 /** A checklist: each item checked on its own, plus how many are done. */
 export const checklist = definePrimitive({
   name: 'checklist',
+  options: { defaultDone: 'list' },
   state: (options: { defaultDone?: string[] }) => ({ done: options.defaultDone ?? [] }),
   api: (context) => ({
     toggle: (key: string) => {
@@ -71,6 +74,7 @@ export const checklist = definePrimitive({
 /** A measured amount in a known range, as the ARIA meter role describes it. The text shows a whole percentage. */
 export const gauge = definePrimitive({
   name: 'gauge',
+  options: { value: 'number', max: 'number' },
   state: (options: { value?: number; max?: number }) => ({ value: options.value ?? 0, max: options.max ?? 100 }),
   api: (context) => ({
     set: (value: number) => context.store.set({ value }),
@@ -150,6 +154,7 @@ export const toaster = definePrimitive({
 /** At most one open item out of several (an accordion), or none. */
 export const disclosureGroup = definePrimitive({
   name: 'disclosure-group',
+  options: { defaultOpen: 'string' },
   state: (options: { defaultOpen?: string }) => ({ open: options.defaultOpen ?? '' }),
   api: (context) => ({
     toggle: (key: string) => context.store.set({ open: context.store.get().open === key ? '' : key }),
@@ -170,6 +175,7 @@ export const disclosureGroup = definePrimitive({
 /** A number in [min, max] in steps (a slider). `set` snaps; the thumb slot carries the ARIA. */
 export const range = definePrimitive({
   name: 'range',
+  options: { value: 'number', min: 'number', max: 'number', step: 'number' },
   state: (options: { value?: number; min?: number; max?: number; step?: number }) => ({
     value: options.value ?? 0,
     min: options.min ?? 0,
@@ -198,6 +204,7 @@ export const range = definePrimitive({
 /** Pages of a list: the current page, its items' aria-current, and disabled ends. */
 export const pager = definePrimitive({
   name: 'pager',
+  options: { pages: 'number' },
   state: (options: { pages: number }) => ({ page: 1, pages: options.pages }),
   api: (context) => ({
     go: (page: number) => context.store.set({ page: Math.min(context.store.get().pages, Math.max(1, page)) }),

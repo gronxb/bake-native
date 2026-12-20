@@ -1,3 +1,4 @@
+import { Pressable, View } from '@bake-native/react';
 import { useState } from 'react';
 import { Header, TabBar } from '@bake-native/react/ui';
 import '../../src/styles.css';
@@ -25,33 +26,37 @@ export default function App() {
       <Header title={tab === 'home' ? 'Today' : tab === 'inbox' ? 'Inbox' : 'Profile'} largeTitle />
       {tab === 'home' ? (
         FEED.map((f) => (
-          <div className="row" key={f.id}>
-            <div className="dot" style={{ background: f.color }}></div>
-            <div className="name">{f.title}</div>
-          </div>
+          <View className="row" key={f.id}>
+            <View className="dot" style={{ backgroundColor: f.color }}></View>
+            <View className="name">{f.title}</View>
+          </View>
         ))
       ) : tab === 'inbox' ? (
         <>
-          <div className="mode">
-            <button onClick={() => setUnread(Math.max(0, unread - 1))}>Mark one read</button>
-            <button onClick={() => setUnread(3)}>Reset</button>
-          </div>
+          <View className="mode">
+            <Pressable className="action" onPress={() => setUnread(Math.max(0, unread - 1))}>
+              Mark one read
+            </Pressable>
+            <Pressable className="action" onPress={() => setUnread(3)}>
+              Reset
+            </Pressable>
+          </View>
           {MAIL.map((m) => (
-            <div className="row" key={m.id}>
-              <div className="avatar">{m.from[0]}</div>
-              <div>
-                <div className="name">{m.from}</div>
-                <div className="sub">{m.subject}</div>
-              </div>
-            </div>
+            <View className="row" key={m.id}>
+              <View className="avatar">{m.from[0]}</View>
+              <View>
+                <View className="name">{m.from}</View>
+                <View className="sub">{m.subject}</View>
+              </View>
+            </View>
           ))}
         </>
       ) : (
-        <div className="card">
-          <div className="avatar big">O</div>
-          <div className="name">BakeNative</div>
-          <div className="sub">{unread + ' unread in your inbox'}</div>
-        </div>
+        <View className="card">
+          <View className="avatar big">O</View>
+          <View className="name">BakeNative</View>
+          <View className="sub">{unread + ' unread in your inbox'}</View>
+        </View>
       )}
       <TabBar
         tabs={[

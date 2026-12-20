@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { buildMacDmg, macDmgLayoutScript, parseHdiutilAttachDevice } from '../src/mac-dmg.ts';
 
@@ -81,7 +81,8 @@ test('a styled DMG mounts under the temp directory, never under the project, and
       return '';
     }) as any,
   });
-  assert.ok(mountPoint.startsWith(`${tmpRoot}/`), mountPoint);
+  assert.deepEqual(calls.find((c) => c[0] === 'ln'), ['ln', '-s', '/Applications', join(work, 'dmg-stage', 'Applications')]);
+  assert.ok(mountPoint.startsWith(`${tmpRoot}${sep}`), mountPoint);
   assert.ok(!mountPoint.startsWith(project), mountPoint);
   assert.deepEqual(
     calls.find((c) => c[0] === 'osascript')?.slice(2, 3),

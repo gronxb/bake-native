@@ -4,18 +4,10 @@
 //! `background-color: field`).
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
-
-static NEXT: AtomicUsize = AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT.fetch_add(16, Ordering::Relaxed) as *mut c_void
-}
 
 #[derive(Debug, PartialEq)]
 struct Look {
@@ -32,7 +24,7 @@ unsafe fn look(n: *mut Node) -> Look {
 
 /// A switch and a checkbox in their own 60×30 slots, each sized only by the author.
 unsafe fn switch_and_checkbox(author_css: &str) -> (Look, Look) {
-    let mut doc = Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+    let mut doc = mock_doc();
     doc.load_stylesheet(&format!(".slot {{ display: flex; align-items: flex-start; height: 40px; }} {author_css}"));
     let mut make = |tag: Tag, ty: Option<&str>| {
         let slot = doc.create_node(Tag::View);
@@ -47,7 +39,7 @@ unsafe fn switch_and_checkbox(author_css: &str) -> (Look, Look) {
         n
     };
     let sw = make(Tag::Switch, None);
-    let cb = make(Tag::Input, Some("checkbox"));
+    let cb = make(Tag::TextInput, Some("checkbox"));
     doc.commit(390.0, 844.0);
     (look(sw), look(cb))
 }
@@ -69,7 +61,7 @@ fn a_switch_gets_the_user_agent_box_of_a_checkbox_not_a_text_field() {
 fn an_author_type_attribute_still_wins_over_the_switch_default() {
     unsafe {
         let mut doc =
-            Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+            mock_doc();
         doc.load_stylesheet("input[type=\"checkbox\"] { width: 20px } input[type=\"text\"] { width: 70px }");
         let a = doc.create_node(Tag::Switch);
         let b = doc.create_node(Tag::Switch);

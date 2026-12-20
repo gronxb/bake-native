@@ -8,26 +8,10 @@ extension BakeUIKitHost {
     viewsCreated += 1
     switch kind {
     case BAKE_VIEW_KIND_TEXT: return BakeText()
-    case BAKE_VIEW_KIND_SCROLL: return BakeScrollView()
     case BAKE_VIEW_KIND_LIST:
       let list = BakeCollectionList()
       trackedLists.add(list)
-      list.onSlotLayout = { [weak self] slot, row, origin in
-        guard let node = self?.findNode(for: slot) else { return }
-        if row < 0 {
-          bake_node_set_list_slot_layout(node, -1, 0, 0)
-        } else {
-          bake_node_set_list_slot_layout(node, Int32(clamping: row), Float(origin.x), Float(origin.y))
-        }
-      }
-      list.onContentSize = { [weak self] list, size in
-        guard let node = self?.findNode(for: list) else { return }
-        bake_node_set_list_content_size(node, Float(size.width), Float(size.height))
-      }
-      list.onScrollOffset = { [weak self] list, offset in
-        guard let node = self?.findNode(for: list) else { return }
-        bake_node_set_scroll_offset(node, Float(offset.x), Float(offset.y))
-      }
+      installListFeedback(list)
       return list
     case BAKE_VIEW_KIND_IMAGE:
       let iv = BakeImageView()
@@ -86,7 +70,6 @@ extension BakeUIKitHost {
     case BAKE_VIEW_KIND_TABBAR:
       tabBarViewCount += 1
       return BakeTabBarView()
-    case BAKE_VIEW_KIND_MODAL: return BakeModalView()
     case BAKE_VIEW_KIND_VIDEO:
       let vv = BakeVideoView()
       vv.bundleDirectory = bundleDirectory
@@ -105,6 +88,8 @@ extension BakeUIKitHost {
   }
 
   func createCustomView(kind: UInt32, customTypeId: UInt32) -> UIView {
+    if customTypeId == BAKE_CUSTOM_TYPE_HEADER { return createView(kind: BAKE_VIEW_KIND_HEADER) }
+    if customTypeId == BAKE_CUSTOM_TYPE_TABBAR { return createView(kind: BAKE_VIEW_KIND_TABBAR) }
     if let custom = BakeNativeCustomViewRegistry.shared.create(typeId: customTypeId) {
       if let cv = custom as? BakeNativeCustomView {
         cv.onCustomEvent = { [weak self, weak custom] event, json in
@@ -191,18 +176,17 @@ extension BakeUIKitHost {
     if let cached = viewToNode[key] {
       return cached
     }
-    guard let doc = docPtr, let root = bake_doc_root(doc) else { return nil }
-    let targetPtr = Unmanaged.passUnretained(view).toOpaque()
+    guard !applyingPatch, let doc = docPtr, let root = bake_native_doc_root(doc) else { return nil }
     var stack: [OpaquePointer] = [root]
     while let node = stack.popLast() {
-      if bake_node_view(node) == targetPtr {
+      if let ptr = bake_native_node_view(node), bakeMountedView(ptr) === view {
         viewToNode[key] = node
         return node
       }
-      var child = bake_node_first_child(node)
+      var child = bake_native_node_first_child(node)
       while let c = child {
         stack.append(c)
-        child = bake_node_next_sibling(c)
+        child = bake_native_node_next_sibling(c)
       }
     }
     return nil
@@ -268,7 +252,7 @@ extension BakeUIKitHost {
   }
 
   /// Applies queued intrinsic-size and portal-width updates onto their Rust nodes.
-  /// Called synchronously after `bake_doc_commit` returns (outside Rust's mutable borrow) so
+  /// Called synchronously after `bake_native_doc_commit` returns (outside Rust's mutable borrow) so
   /// SwiftUI hosts and `<BakeView>` portals settle on frame 1 without an async layout jump.
   func flushPendingLayoutUpdates() -> Bool {
     guard !pendingIntrinsicSizes.isEmpty || !pendingPortalWidths.isEmpty else { return false }
@@ -279,128 +263,17 @@ extension BakeUIKitHost {
     var applied = false
     for (_, entry) in intrinsics {
       guard let view = entry.box.view, let node = findNode(for: view) else { continue }
-      bake_node_set_intrinsic_size(node, Float(entry.size.width), Float(entry.size.height))
+      bake_native_node_set_intrinsic_size(node, Float(entry.size.width), Float(entry.size.height))
       applied = true
     }
     if let key = Self.widthStyleKey {
       for (_, entry) in widths {
         guard let view = entry.box.view, let node = findNode(for: view) else { continue }
-        bake_node_set_style(node, key, Double(entry.width), UInt8(BAKE_UNIT_POINT))
+        bake_native_node_set_style(node, key, Double(entry.width), UInt8(BAKE_UNIT_POINT))
         applied = true
       }
     }
     return applied
-  }
-
-  func clearPendingListScrollTo(for list: BakeCollectionList) {
-    pendingListScrollTos.removeValue(forKey: ObjectIdentifier(list))
-  }
-
-  /// Applies queued `<List>` configs, slot measurements, deferred slot unregisters, and
-  /// `data-bake-list-prepend` / `data-bake-scroll-index` commands synchronously AFTER
-  /// `bake_doc_commit` returns (outside Rust's `&mut Doc` borrow).
-  @discardableResult
-  func flushPendingListUpdates() -> Bool {
-    var didWork = false
-
-    if !pendingSlotUnregisters.isEmpty {
-      let unregisters = pendingSlotUnregisters
-      pendingSlotUnregisters.removeAll()
-      for entry in unregisters {
-        if let slot = entry.slotBox.view, let slotNode = findNode(for: slot) {
-          bake_node_set_list_slot_layout(slotNode, -1, 0, 0)
-        }
-        if let unboundIdx = entry.unboundSlotIndex, let list = entry.listBox.list {
-          list.dispatchDeferredUnbind(slotIndex: unboundIdx)
-        }
-      }
-      didWork = true
-    }
-
-    if !pendingSlotMeasurements.isEmpty {
-      let measurements = pendingSlotMeasurements
-      pendingSlotMeasurements.removeAll()
-      for (_, entry) in measurements {
-        guard let list = entry.listBox.list, let slot = entry.slotBox.view else { continue }
-        list.onSlotMeasuredExtent(slot, size: entry.size)
-      }
-      didWork = true
-    }
-
-    let liveLists = trackedLists.allObjects
-    for list in liveLists where list.isDynamicHeight {
-      list.syncDynamicSlotMeasurements()
-    }
-
-    var pendingScrollCommands: [(list: BakeCollectionList, index: Int, animated: Bool)] = []
-    for list in liveLists {
-      guard let node = findNode(for: list) else { continue }
-      var prependSeq: UInt32 = 0
-      var prependDelta: UInt32 = 0
-      var scrollSeq: UInt32 = 0
-      var scrollIndex: UInt32 = 0
-      var scrollAnimated: UInt8 = 0
-      bake_apple_node_list_commands(
-        node,
-        &prependSeq,
-        &prependDelta,
-        &scrollSeq,
-        &scrollIndex,
-        &scrollAnimated
-      )
-      if prependSeq > 0 && prependDelta > 0 && prependSeq != list.lastPrependSeq {
-        list.lastPrependSeq = prependSeq
-        list.applyPrepend(delta: Int(prependDelta))
-        didWork = true
-      }
-      if scrollSeq > 0 && scrollSeq != list.lastScrollIndexSeq {
-        list.lastScrollIndexSeq = scrollSeq
-        pendingScrollCommands.append((list, Int(scrollIndex), scrollAnimated != 0))
-      }
-    }
-
-    if !pendingListConfigs.isEmpty {
-      let configs = pendingListConfigs
-      pendingListConfigs.removeAll()
-      for (_, entry) in configs {
-        guard let list = entry.box.list else { continue }
-        let flagsRaw: UInt32 = if let node = findNode(for: list) {
-          bake_node_list_flags(node)
-        } else {
-          0
-        }
-        list.setListConfig(
-          itemCount: entry.itemCount,
-          itemHeight: entry.itemHeight,
-          horizontal: entry.horizontal,
-          flags: BakeListFlags(rawValue: flagsRaw)
-        )
-      }
-      didWork = true
-    }
-
-    if !pendingListScrollTos.isEmpty {
-      let scrolls = pendingListScrollTos
-      pendingListScrollTos.removeAll()
-      for (_, entry) in scrolls {
-        guard let list = entry.box.list else { continue }
-        _ = list.scrollToProgrammatic(entry.offset, animated: entry.animated)
-      }
-      didWork = true
-    }
-
-    for cmd in pendingScrollCommands {
-      _ = cmd.list.scrollToIndex(cmd.index, animated: cmd.animated)
-      didWork = true
-    }
-
-    return didWork
-  }
-
-  func syncDynamicListSlotsAfterCommit() {
-    for list in trackedLists.allObjects where list.isDynamicHeight {
-      list.syncDynamicSlotMeasurements()
-    }
   }
 
   func insertChild(parent: UIView, child: UIView, index: Int) {
@@ -411,7 +284,8 @@ extension BakeUIKitHost {
       }
       return
     }
-    if let container = parent as? BakeNativeChildContainer {
+    if type(of: parent) != BakeView.self, !(parent is BakeScrollView),
+       let container = parent as? BakeNativeChildContainer {
       let slot = container.contentView(forChildAt: index)
       if slot !== parent {
         insertChild(parent: slot, child: child, index: 0)
@@ -444,9 +318,10 @@ extension BakeUIKitHost {
           parent.addSubview(child)
         }
       }
-      if !(child is BakeDecorationView) && (child.layer.zPosition < 0 || parent.bakeHasNegativeZContentSubview) {
+      if !child.bakeIsDecoration && (child.layer.zPosition < 0 || parent.bakeHasNegativeZContentSubview) {
         bakeSyncNegativeZSubviewOrder(in: parent)
       }
+      updateStickyOwners(in: child)
     }
     if !(parent is BakeText) && parent.accessibilityTraits == .staticText && parent.isAccessibilityElement {
       parent.isAccessibilityElement = false
@@ -456,13 +331,6 @@ extension BakeUIKitHost {
     }
     if let sv = findScrollView(for: child, isFixed: false) {
       sv.markContentSizeDirty()
-    }
-    if !pendingSticky.isEmpty {
-      var touched: [ObjectIdentifier: BakeScrollView] = [:]
-      flushPendingSticky(in: child, touchedScrollViews: &touched)
-      for sv in touched.values {
-        sv.applyStickyOffsets()
-      }
     }
     if let sui = portalHosts[ObjectIdentifier(parent)]?.host {
       sui.portalContentDidLayout(parent)
@@ -492,25 +360,16 @@ extension BakeUIKitHost {
       ))
       return
     }
-    let wasFixed = child.bakeIsFixedPosition
-    if let sv = findScrollView(for: child, isFixed: wasFixed) {
-      sv.setSticky(view: child, constraint: nil)
-    } else if let sv = findScrollView(for: parent, isFixed: wasFixed) {
-      sv.setSticky(view: child, constraint: nil)
-    }
-    if wasFixed {
+    if child.bakeIsHoistedOverlay {
       child.bakeIsFixedPosition = false
-      fixedViewCount = max(0, fixedViewCount - 1)
     }
-    child.bakeHasStickyConstraint = false
     child.bakeIsHoistedOverlay = false
     child.bakeHoistedOriginOffset = nil
-    child.bakeStickyOffset = .zero
-    pendingSticky.removeValue(forKey: ObjectIdentifier(child))
     if let superview = child.superview {
       bakeNoteRemovingSubview(child, from: superview)
     }
     child.removeFromSuperview()
+    updateStickyOwners(in: child)
     if let sui = portalHosts[ObjectIdentifier(parent)]?.host {
       sui.portalContentDidLayout(parent)
     }
@@ -534,84 +393,35 @@ extension BakeUIKitHost {
     return isFixed ? (reachedRoot ? outermost : nil) : outermost
   }
 
-  private func flushPendingSticky(in view: UIView, touchedScrollViews: inout [ObjectIdentifier: BakeScrollView]) {
-    guard !pendingSticky.isEmpty else { return }
-    let key = ObjectIdentifier(view)
-    if let pending = pendingSticky[key] {
-      let isFixed = BakeEventFlagDecoder.isFixedPosition(edgeMask: pending.edge_mask)
-      if let sv = findScrollView(for: view, isFixed: isFixed) {
-        pendingSticky.removeValue(forKey: key)
-        sv.setSticky(view: view, constraint: pending)
-        touchedScrollViews[ObjectIdentifier(sv)] = sv
-      }
+  // A move may change a fixed descendant's outermost scroll view even when
+  // its nearest scroller stays put. Keep the constraint through detachment.
+  private func updateStickyOwners(in view: UIView) {
+    guard !stickyPlacements.isEmpty else { return }
+    if let placement = stickyPlacements[ObjectIdentifier(view)] {
+      setSticky(view: view, constraint: placement.constraint)
     }
-    if pendingSticky.isEmpty { return }
-    for sub in view.subviews {
-      flushPendingSticky(in: sub, touchedScrollViews: &touchedScrollViews)
-      if pendingSticky.isEmpty { return }
-    }
+    for child in view.subviews { updateStickyOwners(in: child) }
   }
 
   func setSticky(view: UIView, constraint: bake_sticky_constraint?) {
+    let key = ObjectIdentifier(view)
+    let previous = stickyPlacements[key]?.scroll
     let wasFixed = view.bakeIsFixedPosition
-    let isNowFixed = constraint.map { BakeEventFlagDecoder.isFixedPosition(edgeMask: $0.edge_mask) } ?? false
-    let hasSticky = constraint.map { BakeEventFlagDecoder.hasStickyConstraint(edgeMask: $0.edge_mask) } ?? false
-    let targetSv: BakeScrollView? = constraint != nil ? findScrollView(for: view, isFixed: isNowFixed) : nil
-    if (constraint == nil || wasFixed != isNowFixed),
-       let prevSv = findScrollView(for: view, isFixed: wasFixed),
-       prevSv !== targetSv
-    {
-      prevSv.setSticky(view: view, constraint: nil)
-    }
-    if wasFixed != isNowFixed {
-      fixedViewCount = max(0, fixedViewCount + (isNowFixed ? 1 : -1))
-    }
-    view.bakeIsFixedPosition = isNowFixed
-    view.bakeHasStickyConstraint = hasSticky
-    if let constraint {
-      if let sv = targetSv {
-        pendingSticky.removeValue(forKey: ObjectIdentifier(view))
-        sv.setSticky(view: view, constraint: constraint)
-      } else {
-        pendingSticky[ObjectIdentifier(view)] = constraint
-      }
+    let mask = constraint?.edge_mask ?? 0
+    let fixed = BakeEventFlagDecoder.isFixedPosition(edgeMask: mask)
+    let active = BakeEventFlagDecoder.hasStickyConstraint(edgeMask: mask)
+    let scroll = active ? findScrollView(for: view, isFixed: fixed) : nil
+    if previous !== scroll { previous?.setSticky(view: view, constraint: nil) }
+    if wasFixed != fixed { fixedViewCount = max(0, fixedViewCount + (fixed ? 1 : -1)) }
+    view.bakeIsFixedPosition = fixed
+    view.bakeHasStickyConstraint = active
+    if active, let constraint {
+      stickyPlacements[key] = StickyPlacement(constraint: constraint, scroll: scroll)
+      scroll?.setSticky(view: view, constraint: constraint)
     } else {
-      pendingSticky.removeValue(forKey: ObjectIdentifier(view))
+      stickyPlacements.removeValue(forKey: key)
       view.bakeStickyOffset = .zero
     }
-  }
-
-  func setStickyForTesting(
-    view: UIView,
-    edgeMask: UInt32,
-    insetTop: Float = 0,
-    insetRight: Float = 0,
-    insetBottom: Float = 0,
-    insetLeft: Float = 0,
-    flowX: Float = 0,
-    flowY: Float = 0,
-    flowW: Float = 0,
-    flowH: Float = 0,
-    limitX: Float = 0,
-    limitY: Float = 0,
-    limitW: Float = 0,
-    limitH: Float = 0
-  ) {
-    var c = bake_sticky_constraint()
-    c.edge_mask = edgeMask
-    c.inset_top = insetTop
-    c.inset_right = insetRight
-    c.inset_bottom = insetBottom
-    c.inset_left = insetLeft
-    c.flow_x = flowX
-    c.flow_y = flowY
-    c.flow_w = flowW
-    c.flow_h = flowH
-    c.limit_x = limitX
-    c.limit_y = limitY
-    c.limit_w = limitW
-    c.limit_h = limitH
-    setSticky(view: view, constraint: edgeMask == 0 ? nil : c)
   }
 }
 #endif

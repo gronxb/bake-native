@@ -1,5 +1,5 @@
 // expect: css-border-style
 
 export function App() @{
-  <hr />
+  <bake-container style={{ borderStyle: 'inset' }} />
 }

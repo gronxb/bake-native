@@ -115,10 +115,9 @@ pub(crate) struct CachedFontLine {
 }
 
 pub struct SvgImageCache {
-    pub(crate) decorations: crate::decorations::DecorationCache,
-    pub(crate) masks: crate::mask::MaskCache,
     pub(crate) backdrops: crate::backdrop::BackdropCache,
     pub(crate) page_backdrop_snapshot: Option<(gpui::Point<gpui::Pixels>, Vec<crate::scene::PaintRecord>)>,
+    pub(crate) decorations: crate::decorations::DecorationCache,
     #[cfg(target_os = "macos")]
     pub(crate) glyphs: crate::mac_glyphs::GlyphCache,
     pub(crate) font_lines: HashMap<crate::fonts::FontLineKey, Option<CachedFontLine>>,
@@ -138,10 +137,9 @@ pub struct SvgImageCache {
 impl Default for SvgImageCache {
     fn default() -> Self {
         Self {
-            decorations: Default::default(),
-            masks: Default::default(),
             backdrops: Default::default(),
             page_backdrop_snapshot: None,
+            decorations: Default::default(),
             canvases: HashMap::new(),
             #[cfg(target_os = "macos")]
             glyphs: Default::default(),
@@ -229,13 +227,6 @@ impl SvgImageCache {
             .clone()
     }
 
-    pub fn with_base_dir(base_dir: Option<PathBuf>) -> Self {
-        Self {
-            base_dir,
-            ..Default::default()
-        }
-    }
-
     pub fn svg_rasterize_count(&self) -> usize {
         self.svg_rasterize_count
     }
@@ -306,27 +297,6 @@ impl SvgImageCache {
         }
         self.media.insert(src.to_owned(), decoded.clone());
         decoded
-    }
-
-    pub fn get_or_decode_image(&mut self, src: &str) -> Option<(Arc<RenderImage>, u32, u32)> {
-        match self.decode_media(src)? {
-            DecodedMedia::Raster {
-                image,
-                width,
-                height,
-                ..
-            } => Some((image, width, height)),
-            DecodedMedia::Svg {
-                xml,
-                natural_w,
-                natural_h,
-            } => {
-                let pw = (natural_w.round() as u32).max(1);
-                let ph = (natural_h.round() as u32).max(1);
-                let img = self.get_or_rasterize_scaled(&xml, natural_w, natural_h, pw, ph)?;
-                Some((img, pw, ph))
-            }
-        }
     }
 
     /// Resample a straight BGRA8 raster image under a 2D affine transform (rotation/scale/skew)

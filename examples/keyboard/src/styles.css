@@ -1,6 +1,4 @@
-html, body { height: 100%; }
-body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); background: #f8fafc; color: #0f172a; }
-.screen { display: flex; flex-direction: column; height: 100vh; }
+.screen { font-family: var(--font-sans, system-ui, sans-serif); background: #f8fafc; color: #0f172a; display: flex; flex-direction: column; height: 100vh; }
 .top { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 10px; background: #ffffff; border-bottom: 1px solid #e2e8f0; }
 .title { margin: 0; font-size: 20px; font-weight: 700; }
 .readout { font-size: 13px; color: #334155; }

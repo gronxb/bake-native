@@ -1,3 +1,4 @@
+import { Image, Pressable, Text, View } from '@bake-native/react';
 import { createContext, useContext, useState } from 'react';
 import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
 import { startPostponedEnterTransition } from '@bake-native/screens';
@@ -25,15 +26,17 @@ function Library() {
     });
   }
   return (
-    <main className="page">
-      <h1>Photo library</h1>
-      <p>{'Opened ' + visits + ' times'}</p>
-      <p>{'Favorites ' + count}</p>
-      <button onClick={open}>
-        <img id="coast" className="thumbnail" src={coast} alt="" />
-        <span>Open coast</span>
-      </button>
-    </main>
+    <View accessibilityRole="main" className="page">
+      <Text accessibilityRole="heading" className="heading">
+        Photo library
+      </Text>
+      <Text>{'Opened ' + visits + ' times'}</Text>
+      <Text>{'Favorites ' + count}</Text>
+      <Pressable className="action" onPress={open}>
+        <Image nativeID="coast" className="thumbnail" source={coast} alt="" />
+        <Text>Open coast</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -46,26 +49,31 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
     router.push('/photo/$id', { params: route.params });
   }
   return (
-    <main className="page">
-      <img
-        id="full"
+    <View accessibilityRole="main" className="page">
+      <Image
+        nativeID="full"
         className="photo"
-        src={coast}
+        source={coast}
         alt="Blue water"
         onLoad={startPostponedEnterTransition}
         onError={startPostponedEnterTransition}
       />
-      <h1>{'Photo ' + route.params.id}</h1>
-      <button onClick={openAgain}>{'Open again (' + copies + ')'}</button>
-      <button
-        onClick={() => {
+      <Text accessibilityRole="heading" className="heading">
+        {'Photo ' + route.params.id}
+      </Text>
+      <Pressable className="action" onPress={openAgain}>
+        {'Open again (' + copies + ')'}
+      </Pressable>
+      <Pressable
+        className="action"
+        onPress={() => {
           add();
           router.back();
         }}
       >
         Save and go back
-      </button>
-    </main>
+      </Pressable>
+    </View>
   );
 }
 

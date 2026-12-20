@@ -1,3 +1,4 @@
+import { Pressable, Text, View, type ViewStyle } from '@bake-native/react';
 import * as React from 'react';
 import { mergeProps } from '@base-ui/react/merge-props';
 import { useRender } from '@base-ui/react/use-render';
@@ -15,9 +16,7 @@ import { PanelLeftIcon } from 'lucide-react';
 
 const SIDEBAR_COOKIE_NAME = 'sidebar_state';
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
-const SIDEBAR_WIDTH = '16rem';
 const SIDEBAR_WIDTH_MOBILE = '18rem';
-const SIDEBAR_WIDTH_ICON = '3rem';
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b';
 
 type SidebarContextProps = {
@@ -46,7 +45,6 @@ function SidebarProvider({
   open: openProp,
   onOpenChange: setOpenProp,
   className,
-  style,
   children,
   ...props
 }: React.ComponentProps<'div'> & {
@@ -113,20 +111,17 @@ function SidebarProvider({
 
   return (
     <SidebarContext.Provider value={contextValue}>
-      <div
+      <View
         data-slot="sidebar-wrapper"
-        style={
-          {
-            '--sidebar-width': SIDEBAR_WIDTH,
-            '--sidebar-width-icon': SIDEBAR_WIDTH_ICON,
-            ...style,
-          } as React.CSSProperties
-        }
         className={cn('group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar', className)}
-        {...props}
+        id={props.id}
+        style={props.style as ViewStyle}
+        aria-label={props['aria-label']}
+        role={props.role}
+        onClick={props.onClick}
       >
         {children}
-      </div>
+      </View>
     </SidebarContext.Provider>
   );
 }
@@ -148,13 +143,17 @@ function Sidebar({
 
   if (collapsible === 'none') {
     return (
-      <div
+      <View
         data-slot="sidebar"
         className={cn('flex h-full w-(--sidebar-width) flex-col bg-sidebar text-sidebar-foreground', className)}
-        {...props}
+        id={props.id}
+        style={props.style as ViewStyle}
+        aria-label={props['aria-label']}
+        role={props.role}
+        onClick={props.onClick}
       >
         {children}
-      </div>
+      </View>
     );
   }
 
@@ -178,14 +177,14 @@ function Sidebar({
             <SheetTitle>Sidebar</SheetTitle>
             <SheetDescription>Displays the mobile sidebar.</SheetDescription>
           </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
+          <View className="flex h-full w-full flex-col">{children}</View>
         </SheetContent>
       </Sheet>
     );
   }
 
   return (
-    <div
+    <View
       className="group peer hidden text-sidebar-foreground md:block"
       data-state={state}
       data-collapsible={state === 'collapsed' ? collapsible : ''}
@@ -194,7 +193,7 @@ function Sidebar({
       data-slot="sidebar"
     >
       {/* This is what handles the sidebar gap on desktop */}
-      <div
+      <View
         data-slot="sidebar-gap"
         className={cn(
           'relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear',
@@ -205,7 +204,7 @@ function Sidebar({
             : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon)',
         )}
       />
-      <div
+      <View
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
@@ -216,17 +215,21 @@ function Sidebar({
             : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l',
           className,
         )}
-        {...props}
+        id={props.id}
+        style={props.style as ViewStyle}
+        aria-label={props['aria-label']}
+        role={props.role}
+        onClick={props.onClick}
       >
-        <div
+        <View
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
           className="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
         >
           {children}
-        </div>
-      </div>
-    </div>
+        </View>
+      </View>
+    </View>
   );
 }
 
@@ -247,7 +250,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
       {...props}
     >
       <PanelLeftIcon />
-      <span className="sr-only">Toggle Sidebar</span>
+      <Text className="sr-only">Toggle Sidebar</Text>
     </Button>
   );
 }
@@ -256,13 +259,12 @@ function SidebarRail({ className, ...props }: React.ComponentProps<'button'>) {
   const { toggleSidebar } = useSidebar();
 
   return (
-    <button
+    <Pressable
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label="Toggle Sidebar"
-      tabIndex={-1}
-      onClick={toggleSidebar}
-      title="Toggle Sidebar"
+      aria-label={props['aria-label'] ?? 'Toggle Sidebar'}
+      tabIndex={props.tabIndex ?? -1}
+      onClick={props.onClick ?? toggleSidebar}
       className={cn(
         'absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2',
         'in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize',
@@ -272,20 +274,29 @@ function SidebarRail({ className, ...props }: React.ComponentProps<'button'>) {
         '[[data-side=right][data-collapsible=offcanvas]_&]:-left-2',
         className,
       )}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      disabled={props.disabled}
+      onKeyDown={props.onKeyDown && ((e) => props.onKeyDown?.(e as React.KeyboardEvent<HTMLButtonElement>))}
     />
   );
 }
 
 function SidebarInset({ className, ...props }: React.ComponentProps<'main'>) {
   return (
-    <main
+    <View
+      role="main"
       data-slot="sidebar-inset"
       className={cn(
         'relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
         className,
       )}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      onClick={props.onClick}
     />
   );
 }
@@ -303,22 +314,32 @@ function SidebarInput({ className, ...props }: React.ComponentProps<typeof Input
 
 function SidebarHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
+    <View
       data-slot="sidebar-header"
       data-sidebar="header"
       className={cn('flex flex-col gap-2 p-2', className)}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
+      onClick={props.onClick}
     />
   );
 }
 
 function SidebarFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
+    <View
       data-slot="sidebar-footer"
       data-sidebar="footer"
       className={cn('flex flex-col gap-2 p-2', className)}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
+      onClick={props.onClick}
     />
   );
 }
@@ -336,25 +357,35 @@ function SidebarSeparator({ className, ...props }: React.ComponentProps<typeof S
 
 function SidebarContent({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
+    <View
       data-slot="sidebar-content"
       data-sidebar="content"
       className={cn(
         'no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto group-data-[collapsible=icon]:overflow-hidden',
         className,
       )}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
+      onClick={props.onClick}
     />
   );
 }
 
 function SidebarGroup({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
+    <View
       data-slot="sidebar-group"
       data-sidebar="group"
       className={cn('relative flex w-full min-w-0 flex-col p-2', className)}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
+      onClick={props.onClick}
     />
   );
 }
@@ -409,33 +440,48 @@ function SidebarGroupAction({
 
 function SidebarGroupContent({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
+    <View
       data-slot="sidebar-group-content"
       data-sidebar="group-content"
       className={cn('w-full text-sm', className)}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
+      onClick={props.onClick}
     />
   );
 }
 
 function SidebarMenu({ className, ...props }: React.ComponentProps<'ul'>) {
   return (
-    <ul
+    <View
+      role="list"
       data-slot="sidebar-menu"
       data-sidebar="menu"
       className={cn('flex w-full min-w-0 flex-col gap-0', className)}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      onClick={props.onClick}
     />
   );
 }
 
 function SidebarMenuItem({ className, ...props }: React.ComponentProps<'li'>) {
   return (
-    <li
+    <View
+      role="listitem"
       data-slot="sidebar-menu-item"
       data-sidebar="menu-item"
       className={cn('group/menu-item relative', className)}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      onClick={props.onClick}
     />
   );
 }
@@ -543,14 +589,19 @@ function SidebarMenuAction({
 
 function SidebarMenuBadge({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
+    <View
       data-slot="sidebar-menu-badge"
       data-sidebar="menu-badge"
       className={cn(
         'pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-xs font-medium text-sidebar-foreground tabular-nums select-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 peer-data-active/menu-button:text-sidebar-accent-foreground',
         className,
       )}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
+      onClick={props.onClick}
     />
   );
 }
@@ -568,11 +619,15 @@ function SidebarMenuSkeleton({
   });
 
   return (
-    <div
+    <View
       data-slot="sidebar-menu-skeleton"
       data-sidebar="menu-skeleton"
       className={cn('flex h-8 items-center gap-2 rounded-md px-2', className)}
-      {...props}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
+      onClick={props.onClick}
     >
       {showIcon && <Skeleton className="size-4 rounded-md" data-sidebar="menu-skeleton-icon" />}
       <Skeleton
@@ -584,31 +639,41 @@ function SidebarMenuSkeleton({
           } as React.CSSProperties
         }
       />
-    </div>
+    </View>
   );
 }
 
 function SidebarMenuSub({ className, ...props }: React.ComponentProps<'ul'>) {
   return (
-    <ul
+    <View
+      role="list"
       data-slot="sidebar-menu-sub"
       data-sidebar="menu-sub"
       className={cn(
         'mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5 group-data-[collapsible=icon]:hidden',
         className,
       )}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      onClick={props.onClick}
     />
   );
 }
 
 function SidebarMenuSubItem({ className, ...props }: React.ComponentProps<'li'>) {
   return (
-    <li
+    <View
+      role="listitem"
       data-slot="sidebar-menu-sub-item"
       data-sidebar="menu-sub-item"
       className={cn('group/menu-sub-item relative', className)}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      onClick={props.onClick}
     />
   );
 }

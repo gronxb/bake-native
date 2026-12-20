@@ -1,4 +1,0 @@
-/* expect: css-value
-   position-try-fallbacks takes flip-block / flip-inline only (no @position-try names); anchor()
-   needs a side. */
-.menu { position: fixed; position-try-fallbacks: --below; top: anchor(--a); }

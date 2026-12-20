@@ -132,6 +132,12 @@ export {
   type RawFailClosedFinding,
   type SuppressedDiagnostic,
 } from './fail-closed/index.ts';
+export {
+  classifyRnImport,
+  RN_TIER1_EXPORTS,
+  type RnImportDecision,
+  UNSUPPORTED_RN_PACKAGES,
+} from './fail-closed/rn-compat.ts';
 
 export { download, intlSdk, member, npmArchive } from './formatjs/assets.ts';
 export {

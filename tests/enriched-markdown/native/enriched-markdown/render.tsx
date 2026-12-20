@@ -50,7 +50,6 @@ function DesktopMarkdown({
   onContentSizeChange,
   onLinkLongPress,
   onLinkPress,
-  selectable = true,
   style,
   testID,
 }: EnrichedMarkdownProps) {
@@ -72,14 +71,14 @@ function DesktopMarkdown({
       style={[{ width: '100%' }, style]}
       testID={testID}
     >
-      <article style={{ display: 'block', userSelect: selectable ? 'text' : 'none' }}>
+      <View style={{ width: '100%' }}>
         <MarkdownBlocks
           blocks={blocks}
           markdownStyle={markdownStyle}
           onLinkLongPress={onLinkLongPress}
           onLinkPress={onLinkPress}
         />
-      </article>
+      </View>
     </View>
   );
 }

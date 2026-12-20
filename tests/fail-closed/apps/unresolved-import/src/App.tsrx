@@ -1,6 +1,6 @@
 // expect: unresolved-import
 // target: android
-
+import { Pressable } from '@bake-native/octane';
 export function App() @{
-  <button onClick={(event) => import(event.target.id)}>Load</button>
+  <Pressable onPress={(event) => import(event.target.id)}>Load</Pressable>
 }

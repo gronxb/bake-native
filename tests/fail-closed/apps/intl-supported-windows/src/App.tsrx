@@ -1,6 +1,6 @@
 // expect: (none)
 // target: windows
-
+import { Text } from '@bake-native/octane';
 // Windows Hermes has Intl: locale formatting after the first render builds (it was rejected
 // before, intl-locale-arguments / global-Intl).
 import { useEffect, useState } from 'octane';
@@ -13,5 +13,5 @@ export function App() @{
     const sorted = ['b', 'a'].sort(new Intl.Collator('en').compare).join(' ');
     setText(day + ' ' + price + ' ' + sorted + ' ' + 'i'.toLocaleUpperCase('tr'));
   }, []);
-  <p>{text}</p>
+  <Text>{text}</Text>
 }

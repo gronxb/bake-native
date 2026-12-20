@@ -1,16 +1,24 @@
-import { STYLE_KEY, TAG_ID, UNIT_AUTO, UNIT_PERCENT, UNIT_POINT, UNIT_UNSET, tryParseColor } from './style-keys.js';
+import {
+  CUSTOM_TYPE,
+  resolveSignalTag,
+  STYLE_KEY,
+  TAG_ID,
+  UNIT_AUTO,
+  UNIT_PERCENT,
+  UNIT_POINT,
+  UNIT_UNSET,
+  tryParseColor,
+} from './style-keys.js';
 import { applyInputPropsPayload } from './input-props.js';
 
-export function swiftUiTag(type, props, native) {
-  if (native && type === 'swiftui-host') return TAG_ID.SwiftUi;
-  if (type === 'swiftui-text') return TAG_ID.Text;
-  if (type === 'swiftui-button') return TAG_ID.button;
-  if (type === 'swiftui-slider') return TAG_ID.input;
-  if (type === 'swiftui-picker') return TAG_ID.select;
-  if (type === 'swiftui-textfield' || type === 'swiftui-securefield') {
-    return props?.axis === 'vertical' ? TAG_ID.textarea : TAG_ID.TextInput;
-  }
-  return TAG_ID.View;
+export function swiftUiTag(type, native) {
+  if (type === 'swiftui-bakeview') return resolveSignalTag('View');
+  if (native) return resolveSignalTag(type);
+  if (type === 'swiftui-text') return resolveSignalTag('Text');
+  if (type === 'swiftui-slider') return resolveSignalTag('Slider');
+  if (type === 'swiftui-picker') return resolveSignalTag('Custom', { customTypeId: CUSTOM_TYPE.Select });
+  if (type === 'swiftui-textfield' || type === 'swiftui-securefield') return resolveSignalTag('TextInput');
+  return resolveSignalTag('View');
 }
 
 const SWIFT_WEIGHT_MAP = {
@@ -237,6 +245,7 @@ export function applySwiftUiProps(bn, rec, props, prevStyleMap, bindToggle, isIn
       if (!styles.has(STYLE_KEY.height)) styles.set(STYLE_KEY.height, { value: props.minLength, unit: UNIT_POINT });
     }
   } else if (type === 'swiftui-button') {
+    bn.attr?.(rec.handle, 'role', 'button');
     const variant = buttonVariant || props.variant || 'borderedProminent';
     const isBordered = variant === 'bordered' || variant === 'outlined';
     const isPlain = variant === 'plain' || variant === 'borderless' || variant === 'text';
@@ -273,7 +282,7 @@ export function applySwiftUiProps(bn, rec, props, prevStyleMap, bindToggle, isIn
       styles.set(STYLE_KEY.opacity, { value: 0.45, unit: UNIT_POINT });
     }
 
-    // Create/maintain child TAG_ID.Text node for props.label instead of calling bn.text() on Tag::Button
+    // Create/maintain child TAG_ID.Text node for props.label inside the interactive View
     if (props.label != null && String(props.label).length > 0) {
       if (!rec.buttonLabelHandle) {
         const claimed = adoption?.tryClaim(rec.handle, TAG_ID.Text);

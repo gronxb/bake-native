@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import './styles.css';
 
@@ -44,6 +45,18 @@ function nextRovingId(
 }
 
 export default function App() {
+  // Focusable host Views expose refs, tab order and ARIA relationships on both renderers.
+  const activateButton = (e: KeyboardEvent<HTMLElement>) => {
+    if (!WEB || e.defaultPrevented || (e.key !== 'Enter' && e.key !== ' ')) return;
+    const node = e.target as HTMLElement;
+    if (
+      !node?.matches?.('[role="button"], [role="tab"], [role="radio"]') ||
+      node.getAttribute('aria-disabled') === 'true'
+    )
+      return;
+    e.preventDefault();
+    node.click();
+  };
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState('none');
   const [status, setStatus] = useState('Ready');
@@ -56,12 +69,12 @@ export default function App() {
   const [tab, setTab] = useState('Overview');
   const [active, setActive] = useState(0);
   const [day, setDay] = useState(0);
-  const content = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menuTrigger = useRef<HTMLButtonElement>(null);
-  const menuItemRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const planRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const content = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+  const menuTrigger = useRef<HTMLElement>(null);
+  const menuItemRefs = useRef<Record<string, HTMLElement | null>>({});
+  const planRefs = useRef<Record<string, HTMLElement | null>>({});
+  const tabRefs = useRef<Record<string, HTMLElement | null>>({});
 
   // Web-only modal focus scope (native bake-core owns aria-modal auto-focus, Tab trap & restore).
   // Uses useEffect (not useLayoutEffect) so React DOM finishes unmounting the overlay before
@@ -72,12 +85,12 @@ export default function App() {
       document.activeElement && document.activeElement !== document.body
         ? (document.activeElement as HTMLElement)
         : trigger.current;
-    content.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    content.current?.querySelector<HTMLElement>('[role="button"]:not([aria-disabled="true"])')?.focus();
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Tab' || !content.current) return;
-      const buttons = [...content.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+      const buttons = [...content.current.querySelectorAll<HTMLElement>('[role="button"]:not([aria-disabled="true"])')];
       if (!buttons.length) return;
-      const idx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const idx = buttons.indexOf(document.activeElement as HTMLElement);
       e.preventDefault();
       const next = e.shiftKey ? buttons[(idx <= 0 ? buttons.length : idx) - 1] : buttons[(idx + 1) % buttons.length];
       next?.focus();
@@ -154,7 +167,7 @@ export default function App() {
     if (moveFocus) tabRefs.current[id]?.focus?.();
   };
 
-  const onMenuKeyDown = (itemId: string, e: KeyboardEvent<HTMLDivElement>) => {
+  const onMenuKeyDown = (itemId: string, e: KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       chooseMenuItem(itemId);
@@ -167,7 +180,7 @@ export default function App() {
     }
   };
 
-  const onPlanKeyDown = (planId: string, e: KeyboardEvent<HTMLDivElement>) => {
+  const onPlanKeyDown = (planId: string, e: KeyboardEvent<HTMLElement>) => {
     const next = nextRovingId(PLANS, planId, e.key, true);
     if (next) {
       e.preventDefault();
@@ -175,7 +188,7 @@ export default function App() {
     }
   };
 
-  const onTabKeyDown = (tabId: string, e: KeyboardEvent<HTMLButtonElement>) => {
+  const onTabKeyDown = (tabId: string, e: KeyboardEvent<HTMLElement>) => {
     const next = nextRovingId(TABS, tabId, e.key, true);
     if (next) {
       e.preventDefault();
@@ -187,24 +200,26 @@ export default function App() {
 
   return (
     <>
-      <main className="page">
-        <div className="meta">
-          <div data-testid="focus-line">{'focus: ' + focus}</div>
-          <div role="status" aria-live="polite" data-testid="live-status">
+      <bake-container className="page" onKeyDown={activateButton}>
+        <View className="meta">
+          <Text testID="focus-line">{'focus: ' + focus}</Text>
+          <bake-container role="status" aria-live="polite" data-testid="live-status">
             {status}
-          </div>
-        </div>
-        <div className="row">
-          <button
+          </bake-container>
+        </View>
+        <View className="row">
+          <bake-container
             className="b"
             ref={trigger}
             aria-haspopup="dialog"
             onFocus={() => setFocus('Open dialog')}
             onClick={() => setOpen(true)}
+            role="button"
+            tabIndex={0}
           >
-            Open dialog
-          </button>
-          <button
+            <Text>Open dialog</Text>
+          </bake-container>
+          <bake-container
             className="b"
             ref={menuTrigger}
             aria-haspopup="menu"
@@ -218,28 +233,32 @@ export default function App() {
                 setMenu(true);
               }
             }}
+            role="button"
+            tabIndex={0}
           >
-            Actions
-          </button>
-          <button
+            <Text>Actions</Text>
+          </bake-container>
+          <bake-container
             className="b"
             aria-expanded={details ? 'true' : 'false'}
             aria-controls="details-panel"
             onFocus={() => setFocus('Details')}
             onClick={toggleDetails}
+            role="button"
+            tabIndex={0}
           >
-            Details
-          </button>
-        </div>
+            <Text>Details</Text>
+          </bake-container>
+        </View>
         {details && (
-          <div className="panel" id="details-panel" role="region" aria-label="Details">
+          <View className="panel" nativeID="details-panel" role="region" accessibilityLabel="Details">
             Keyboard and overlay details
-          </div>
+          </View>
         )}
         {menu && (
-          <div className="menu" role="menu" id="actions" aria-label="Actions">
+          <View className="menu" role="menu" nativeID="actions" accessibilityLabel="Actions">
             {MENU_ITEMS.map((m) => (
-              <div
+              <bake-container
                 className={m.disabled ? 'item aria-disabled' : 'item'}
                 key={m.id}
                 role="menuitem"
@@ -253,30 +272,30 @@ export default function App() {
                 onKeyDown={m.disabled ? undefined : (e) => onMenuKeyDown(m.id, e)}
               >
                 {m.id}
-              </div>
+              </bake-container>
             ))}
-          </div>
+          </View>
         )}
-        <div className="row" role="group" aria-label="Size">
+        <View className="row" role="group" accessibilityLabel="Size">
           {SIZES.map((s) => (
-            <label className="radio" key={s}>
-              <input
-                type="radio"
-                name="size"
-                value={s}
-                checked={size === s}
-                onChange={() => {
-                  setSize(s);
-                  setStatus('Size: ' + s);
-                }}
-              />
-              {s}
-            </label>
+            <Pressable
+              className={size === s ? 'radio aria-radio-on' : 'radio'}
+              key={s}
+              accessibilityLabel={s}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: size === s }}
+              onPress={() => {
+                setSize(s);
+                setStatus('Size: ' + s);
+              }}
+            >
+              <Text>{s}</Text>
+            </Pressable>
           ))}
-        </div>
-        <div className="row" role="radiogroup" aria-label="Plan">
+        </View>
+        <View className="row" role="radiogroup" accessibilityLabel="Plan">
           {PLANS.map((p) => (
-            <div
+            <bake-container
               className={
                 p.disabled ? 'aria-radio aria-disabled' : plan === p.id ? 'aria-radio aria-radio-on' : 'aria-radio'
               }
@@ -293,11 +312,11 @@ export default function App() {
               onKeyDown={p.disabled ? undefined : (e) => onPlanKeyDown(p.id, e)}
             >
               {p.id}
-            </div>
+            </bake-container>
           ))}
-        </div>
-        <div className="row">
-          <div
+        </View>
+        <View className="row">
+          <bake-container
             className={notify ? 'toggle toggle-on' : 'toggle'}
             role="checkbox"
             tabIndex={0}
@@ -312,8 +331,8 @@ export default function App() {
             }}
           >
             Notifications
-          </div>
-          <div
+          </bake-container>
+          <bake-container
             className={compact ? 'toggle toggle-on' : 'toggle'}
             role="switch"
             tabIndex={0}
@@ -328,18 +347,18 @@ export default function App() {
             }}
           >
             Compact view
-          </div>
-        </div>
-        <div className="tabs">
-          <div className="row" role="tablist" aria-label="Sections">
+          </bake-container>
+        </View>
+        <View className="tabs">
+          <View className="row" role="tablist" accessibilityLabel="Sections">
             {TABS.map((t) => (
-              <button
+              <bake-container
                 className={t.disabled ? 'tab aria-disabled' : tab === t.id ? 'tab tab-on' : 'tab'}
                 key={t.id}
                 role="tab"
                 tabIndex={!t.disabled && tab === t.id ? 0 : -1}
                 aria-selected={tab === t.id ? 'true' : 'false'}
-                disabled={t.disabled}
+                aria-disabled={t.disabled ? 'true' : undefined}
                 ref={(el) => {
                   tabRefs.current[t.id] = el;
                 }}
@@ -347,15 +366,15 @@ export default function App() {
                 onClick={t.disabled ? undefined : () => selectTab(t.id, false)}
                 onKeyDown={t.disabled ? undefined : (e) => onTabKeyDown(t.id, e)}
               >
-                {t.id}
-              </button>
+                <Text>{t.id}</Text>
+              </bake-container>
             ))}
-          </div>
-          <div className="panel" role="tabpanel">
+          </View>
+          <View className="panel" role="tabpanel">
             {activeTabPanel}
-          </div>
-        </div>
-        <div
+          </View>
+        </View>
+        <bake-container
           role="listbox"
           aria-label="Fruit"
           tabIndex={0}
@@ -374,7 +393,7 @@ export default function App() {
           }}
         >
           {FRUITS.map((f, i) => (
-            <div
+            <bake-container
               className={i === active ? 'opt opt-on' : 'opt'}
               key={f}
               role="option"
@@ -386,96 +405,108 @@ export default function App() {
               }}
             >
               {f}
-            </div>
+            </bake-container>
           ))}
-        </div>
-        <div className="table" role="table" aria-label="People">
-          <div className="tr" role="row">
-            <div role="columnheader">Name</div>
-            <div role="columnheader">Role</div>
-          </div>
-          <div className="tr" role="row">
-            <div role="cell">Kai</div>
-            <div role="cell">Owner</div>
-          </div>
-        </div>
-        <div data-testid="picked-line">{'picked: ' + (day ? 'November ' + day : 'none')}</div>
-        <div className="cal" role="grid" aria-label="November 2026">
-          <div className="tr7" role="row">
-            <div role="columnheader" aria-label="Sunday">
+        </bake-container>
+        <View className="table" role="table" accessibilityLabel="People">
+          <View className="tr" role="row">
+            <Text className="cell" role="columnheader">
+              Name
+            </Text>
+            <Text className="cell" role="columnheader">
+              Role
+            </Text>
+          </View>
+          <View className="tr" role="row">
+            <Text className="cell" role="cell">
+              Kai
+            </Text>
+            <Text className="cell" role="cell">
+              Owner
+            </Text>
+          </View>
+        </View>
+        <Text testID="picked-line">{'picked: ' + (day ? 'November ' + day : 'none')}</Text>
+        <View className="cal" role="grid" accessibilityLabel="November 2026">
+          <View className="tr7" role="row">
+            <Text className="cell" role="columnheader" accessibilityLabel="Sunday">
               Su
-            </div>
-            <div role="columnheader" aria-label="Monday">
+            </Text>
+            <Text className="cell" role="columnheader" accessibilityLabel="Monday">
               Mo
-            </div>
-            <div role="columnheader" aria-label="Tuesday">
+            </Text>
+            <Text className="cell" role="columnheader" accessibilityLabel="Tuesday">
               Tu
-            </div>
-          </div>
-          <div className="tr7" role="row">
-            <div role="gridcell"></div>
-            <div role="gridcell" aria-selected={day === 1 ? 'true' : 'false'}>
-              <button
+            </Text>
+          </View>
+          <View className="tr7" role="row">
+            <View className="day" role="gridcell"></View>
+            <View className="day" role="gridcell" aria-selected={day === 1 ? 'true' : 'false'}>
+              <Pressable
                 className="b"
-                aria-label="November 1"
-                onClick={() => {
+                accessibilityLabel="November 1"
+                onPress={() => {
                   setDay(1);
                   setStatus('Picked: November 1');
                 }}
               >
-                1
-              </button>
-            </div>
-            <div role="gridcell" aria-selected={day === 2 ? 'true' : 'false'}>
-              <button
+                <Text>1</Text>
+              </Pressable>
+            </View>
+            <View className="day" role="gridcell" aria-selected={day === 2 ? 'true' : 'false'}>
+              <Pressable
                 className="b"
-                aria-label="November 2"
-                onClick={() => {
+                accessibilityLabel="November 2"
+                onPress={() => {
                   setDay(2);
                   setStatus('Picked: November 2');
                 }}
               >
-                2
-              </button>
-            </div>
-          </div>
-        </div>
-        <div className="row">
-          <div className="tip" role="tooltip">
+                <Text>2</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+        <View className="row">
+          <Text className="tip" role="tooltip">
             Saves the file
-          </div>
-        </div>
-      </main>
+          </Text>
+        </View>
+      </bake-container>
       {open && (
-        <div className="scrim">
-          <div className="dialog" role="dialog" aria-modal="true" aria-label="Invite" ref={content}>
-            <div>Invite a teammate</div>
-            <div data-testid="dialog-focus-line">{'dialog focus: ' + focus}</div>
-            <button
+        <bake-container className="scrim" onKeyDown={activateButton}>
+          <bake-container className="dialog" role="dialog" aria-modal="true" aria-label="Invite" ref={content}>
+            <Text>Invite a teammate</Text>
+            <Text testID="dialog-focus-line">{'dialog focus: ' + focus}</Text>
+            <bake-container
               className="b"
               onFocus={() => setFocus('Cancel')}
               onClick={() => {
                 setOpen(false);
                 setStatus('Dialog cancelled');
               }}
+              role="button"
+              tabIndex={0}
             >
-              Cancel
-            </button>
-            <button className="b aria-disabled" disabled>
-              Archive
-            </button>
-            <button
+              <Text>Cancel</Text>
+            </bake-container>
+            <bake-container className="b aria-disabled" aria-disabled="true" role="button" tabIndex={-1}>
+              <Text>Archive</Text>
+            </bake-container>
+            <bake-container
               className="b"
               onFocus={() => setFocus('Send')}
               onClick={() => {
                 setOpen(false);
                 setStatus('Invite sent');
               }}
+              role="button"
+              tabIndex={0}
             >
-              Send
-            </button>
-          </div>
-        </div>
+              <Text>Send</Text>
+            </bake-container>
+          </bake-container>
+        </bake-container>
       )}
     </>
   );

@@ -7,19 +7,19 @@ export function App() @{
   const hasFetch = typeof fetch !== 'undefined';
   const nav = globalThis.navigator ? 'nav' : 'none';
   <>
-  <main class="m">
+  <bake-container class="m">
     @if (WEB) {
       <>
         <img src="web.png" />
         <a href="https://example.com">Docs</a>
       </>
     } @else {
-      <p>{'native ' + hasFetch + nav}</p>
+      <bake-text>{'native ' + hasFetch + nav}</bake-text>
     }
-    <div title="kept for the web build">Tip</div> // bake-allow attribute-title
+    <bake-container title="kept for the web build">Tip</bake-container> // bake-allow attribute-title
     // bake-allow event-onPointer
-    <div onPointerMove={() => {}}>Drag</div>
-  </main>
+    <bake-container onPointerMove={() => {}}>Drag</bake-container>
+  </bake-container>
   <style>
     .m { display: flex; flex-direction: column; }
     @supports not (-bake-native: true) {

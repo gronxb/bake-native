@@ -1,3 +1,4 @@
+import { Pressable, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Header, TabBar } from '@bake-native/octane/ui';
 
@@ -24,33 +25,33 @@ export function App() @{
     <Header title={tab === 'home' ? 'Today' : tab === 'inbox' ? 'Inbox' : 'Profile'} largeTitle />
     @if (tab === 'home') {
       @for (const f of FEED; key f.id) {
-        <div class="row">
-          <div class="dot" style={{ background: f.color }}></div>
-          <div class="name">{f.title}</div>
-        </div>
+        <View class="row">
+          <View class="dot" style={{ backgroundColor: f.color }}></View>
+          <View class="name">{f.title}</View>
+        </View>
       }
     } @else if (tab === 'inbox') {
       <>
-      <div class="mode">
-        <button onClick={() => setUnread(Math.max(0, unread - 1))}>Mark one read</button>
-        <button onClick={() => setUnread(3)}>Reset</button>
-      </div>
+      <View class="mode">
+        <Pressable class="action" onPress={() => setUnread(Math.max(0, unread - 1))}>Mark one read</Pressable>
+        <Pressable class="action" onPress={() => setUnread(3)}>Reset</Pressable>
+      </View>
       @for (const m of MAIL; key m.id) {
-        <div class="row">
-          <div class="avatar">{m.from[0]}</div>
-          <div>
-            <div class="name">{m.from}</div>
-            <div class="sub">{m.subject}</div>
-          </div>
-        </div>
+        <View class="row">
+          <View class="avatar">{m.from[0]}</View>
+          <View>
+            <View class="name">{m.from}</View>
+            <View class="sub">{m.subject}</View>
+          </View>
+        </View>
       }
       </>
     } @else {
-      <div class="card">
-        <div class="avatar big">O</div>
-        <div class="name">BakeNative</div>
-        <div class="sub">{unread + ' unread in your inbox'}</div>
-      </div>
+      <View class="card">
+        <View class="avatar big">O</View>
+        <View class="name">BakeNative</View>
+        <View class="sub">{unread + ' unread in your inbox'}</View>
+      </View>
     }
     <TabBar
       tabs={[

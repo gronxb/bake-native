@@ -49,7 +49,7 @@ test('regeneration protects existing Signal IDs and restores stale C and Kotlin 
   writeFileSync(customPath, custom.replace('CustomViewTypeId = 100;', 'CustomViewTypeId = 102;'));
   assert.match(generate(tags, styles).stderr, /CUSTOM_TYPE_FIRST_USER/);
   writeFileSync(customPath, custom);
-  const bumped = tags.replace('KIND_TABLE_VERSION: u16 = 3', 'KIND_TABLE_VERSION: u16 = 4');
+  const bumped = tags.replace('KIND_TABLE_VERSION: u16 = 4', 'KIND_TABLE_VERSION: u16 = 5');
   assert.match(generate(bumped, styles).stderr, /Review the KIND_TABLE_VERSION baseline/);
   const swapped = tags
     .replace('VIEW_KIND_VIEW: u32 = 0', 'VIEW_KIND_VIEW: u32 = 1')

@@ -24,7 +24,7 @@ fn supported_sheet_is_clean() {
 @media (max-width: 600px) { .a { flex-direction: column } }
 @media (width >= 600px) and (prefers-color-scheme: dark) { .a { flex-direction: row } }
 button { appearance: auto; -webkit-font-smoothing: antialiased; cursor: pointer }
-ul { list-style: none } .g { grid-column: 1 / span 2; width: calc(100% - 2em); max-width: min(100%, 50%) }";
+.g { grid-column: 1 / span 2; width: calc(100% - 2em); max-width: min(100%, 50%) }";
     assert!(lint(css).is_empty(), "{:?}", lint(css));
 }
 
@@ -86,37 +86,9 @@ fn native_gate() {
 }
 
 #[test]
-fn mask_properties_positive_and_fail_closed() {
-    let ok = r#"
-.icon {
-  mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E");
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg/%3E");
-  mask-size: contain;
-  -webkit-mask-size: 24px 24px;
-  mask-position: center;
-  -webkit-mask-position: 50% 50%;
-  mask-repeat: no-repeat;
-  -webkit-mask-repeat: repeat-x;
-  mask-mode: alpha;
-  -webkit-mask-mode: luminance;
-}
-.grad {
-  mask-image: linear-gradient(to right, black, transparent);
-}
-.short {
-  mask: url("icon.svg") center / contain no-repeat alpha;
-  -webkit-mask: url("icon.svg") center / cover no-repeat;
-}
-.reset {
-  mask-image: none;
-  mask: none;
-}
-"#;
-    assert_eq!(messages(ok), Vec::<String>::new());
-    assert_eq!(ids(".a { mask-repeat: space }"), ["css-background-repeat"]);
-    assert_eq!(ids(".a { -webkit-mask-repeat: round }"), ["css-background-repeat"]);
-    assert_eq!(ids(".a { mask-image: url(a.svg), url(b.svg) }"), ["css-value"]);
-    assert_eq!(ids(".a { mask-mode: bogus }"), ["css-value"]);
+fn box_masks_are_not_svg_mask_type() {
+    assert_eq!(ids(".a { mask-repeat: space; -webkit-mask: none }"), ["css-mask", "css-mask"]);
+    assert!(lint("mask { mask-type: alpha }").is_empty());
 }
 
 /// One input per approximation the runtime would make silently.
@@ -318,8 +290,7 @@ fn css_c1_supported() {
         ".a { overflow-wrap: anywhere } .b { overflow-wrap: break-word } .c { word-wrap: break-word }",
         ".a { aspect-ratio: 16 / 9 } .b { aspect-ratio: 1 } .c { aspect-ratio: auto 4/3 } .d { aspect-ratio: auto }",
         ".a::before { content: \"\\2022  \"; color: red } .a::after { content: attr(data-x) \" !\" } .b:before { content: '' }",
-        ".a { pointer-events: none } .b { pointer-events: auto } .c { user-select: none; -webkit-user-select: none }",
-        ".d { user-select: all } .e { user-select: text }",
+        ".a { pointer-events: none } .b { pointer-events: auto }",
     ] {
         assert!(lint(css).is_empty(), "{css}: {:?}", lint(css));
     }
@@ -356,7 +327,7 @@ fn css_c1_errors() {
         (".a::before:hover { color: red }", "css-interaction-pseudo"),
         (".a::before .b { color: red }", "css-selector"),
         (".a { pointer-events: visiblePainted }", "css-value"),
-        (".a { user-select: contain }", "css-value"),
+        (".a { user-select: contain }", "css-property"),
     ];
     for (css, id) in cases {
         assert_eq!(ids(css), [*id], "{css}");
@@ -423,12 +394,12 @@ fn typography_placeholder_and_list_style_positive_and_fail_closed() {
     assert_eq!(ids("::placeholder { color: color-mix(in bogus, currentcolor 50%, red); }"), ["css-value"]);
     assert_eq!(ids("input::placeholder { font-size: 12px; }"), ["css-placeholder-property"]);
 
-    // Supported list-style-type values.
+    // List marker generation requires document layout.
     for kw in [
         "none", "disc", "circle", "square", "decimal", "decimal-leading-zero",
         "lower-alpha", "lower-latin", "upper-alpha", "upper-latin", "lower-roman", "upper-roman",
     ] {
-        assert!(lint(&format!("ul {{ list-style-type: {kw}; }}")).is_empty(), "{kw}");
+        assert_eq!(ids(&format!("ul {{ list-style-type: {kw}; }}")), ["css-list-style"]);
     }
     assert_eq!(ids("ul { list-style-type: armenian; }"), ["css-list-style"]);
     assert_eq!(ids("ul { list-style-type: \"-\"; }"), ["css-list-style"]);

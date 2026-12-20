@@ -83,6 +83,7 @@ const JSI_HEADERS: &[&str] = &[
     "bake_jsi.h",
     "bake_jsi_c.h",
     "bake_jsi_core.h",
+    "bake_jsi_doc.h",
     "bake_jsi_internal.h",
     "bake_url_bootstrap.h",
     "bake_worker.h",

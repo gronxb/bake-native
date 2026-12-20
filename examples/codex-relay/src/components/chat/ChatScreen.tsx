@@ -2652,6 +2652,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   scannerScreen: {
+    position: 'relative',
     backgroundColor: Colors.dark.background,
     flex: 1,
   },
@@ -2659,10 +2660,13 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
   },
   scannerOverlay: {
+    position: 'relative',
+    pointerEvents: 'none',
     flex: 1,
     justifyContent: 'space-between',
   },
   scannerHeader: {
+    pointerEvents: 'auto',
     alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -2687,6 +2691,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
   },
   scannerFooter: {
+    pointerEvents: 'auto',
     alignItems: 'center',
     gap: Spacing.three,
     paddingBottom: Spacing.four,

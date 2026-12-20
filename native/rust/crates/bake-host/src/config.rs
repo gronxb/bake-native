@@ -1,0 +1,86 @@
+//! Core zero-hop host trait implemented by every BakeNative platform backend and test mock.
+
+use crate::types::{
+    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
+    TextMeasureReq, Transform2D,
+};
+
+/// Direct, zero-serialization host mutation and OS capability contract.
+///
+/// # Borrowed payloads
+/// As in the C vtable, each call is synchronous. Callers must keep every
+/// pointer/length pair in a `Resolved*` or other payload (including nested text
+/// runs) aligned, initialized, readable and immutable for the whole call.
+/// Implementations may borrow those slices only until the call returns.
+/// Copy any data needed by deferred work before returning. Copying a raw
+/// descriptor alone does not extend the lifetime of its buffers.
+pub trait NativeHostConfig {
+    type View: Copy + Eq + std::fmt::Debug;
+
+    /// Handles round-trip through a node's opaque slot. The null handle maps to null.
+    fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
+    fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;
+
+    /// Transitional access to optional callbacks outside the native ABI.
+    fn legacy_callbacks(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
+
+    fn null_view() -> Self::View;
+
+    // -- Tree lifecycle --
+    fn create_view(&mut self, kind: HostNodeKind, custom_type: u32) -> Self::View;
+    fn release_view(&mut self, view: Self::View);
+    fn insert_child(&mut self, parent: Self::View, child: Self::View, index: u32);
+    fn remove_child(&mut self, parent: Self::View, child: Self::View);
+
+    // -- Layout & Visual --
+    fn set_frame(&mut self, view: Self::View, x: f32, y: f32, w: f32, h: f32);
+    fn set_visual(&mut self, view: Self::View, visual: &ResolvedVisual);
+    fn supports_transform(&self) -> bool {
+        true
+    }
+    fn set_transform(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32);
+    fn set_text(&mut self, view: Self::View, runs: &ResolvedTextRuns);
+    fn set_image(&mut self, view: Self::View, img: &ResolvedImage);
+    fn set_control(&mut self, view: Self::View, patch: &ControlPatch);
+    fn set_custom(&mut self, view: Self::View, payload: &CustomPayload);
+    fn set_sticky(&mut self, view: Self::View, sticky: Option<&StickyConstraint>);
+    fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool);
+
+    // -- GPU hotpath --
+    fn supports_direct_transform(&self) -> bool {
+        true
+    }
+    fn supports_direct_opacity(&self) -> bool {
+        true
+    }
+    fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32);
+    fn set_opacity_direct(&mut self, view: Self::View, opacity: f32);
+
+    // -- Native recycled list --
+    fn set_list_config(&mut self, view: Self::View, cfg: &ListConfig);
+    fn list_scroll_to(&mut self, view: Self::View, offset: f32, animated: bool);
+
+    // -- Input / A11y / Focus / Commit --
+    fn set_handlers(&mut self, view: Self::View, node_id: NodeId, mask: u32);
+    fn set_a11y(&mut self, view: Self::View, a11y: &ResolvedA11y);
+    fn set_focus(&mut self, view: Self::View, focused: bool);
+    /// Returns `true` when the host buffers out-of-band updates (e.g. fixed-box `set_text`,
+    /// `set_focus`, `set_scroll_to`, `list_scroll_to`) that need `on_commit_end()` even when
+    /// the document tree has no pending layout/style dirty bits.
+    fn has_pending_commit(&self) -> bool {
+        false
+    }
+    fn on_commit_end(&mut self);
+
+    // -- OS capabilities --
+    fn supports_measure_text(&self) -> bool {
+        true
+    }
+    fn measure_text(&mut self, req: &TextMeasureReq) -> Size;
+    fn request_frame(&mut self);
+    fn start_http(&mut self, req: &HttpReq);
+    fn invoke_module(&mut self, call: &ModuleCall);
+}

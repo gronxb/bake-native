@@ -1,7 +1,7 @@
 import { test, onTestFinished } from 'vitest';
 import assert from 'node:assert/strict';
 
-import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
+import { CUSTOM_TYPE, createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { createOctaneSignalAdapter } from '@bake-native/octane/signal';
 
 function captureWarnings() {
@@ -111,14 +111,14 @@ test('Octane keeps the adopted parent when a new sibling precedes a retained but
     const app = createOctaneSignalAdapter(host);
     app.hydrateRoot(() => app.element('View', {}, () => tags.map((tag) => app.element(tag))));
   }
-  mount(['button', 'section']);
+  mount(['bake-container', 'bake-image']);
   const parent = host.root().children[0];
   const button = parent.children[0];
   host.setHydrationTree(host.root());
-  mount(['span', 'button']);
+  mount(['bake-text', 'bake-container']);
   assert.equal(host.root().children[0], parent);
   assert.equal(parent.children.length, 2);
-  assert.equal(parent.children[0].kind, TAG_ID.span);
+  assert.equal(parent.children[0].kind, TAG_ID.Text);
   assert.equal(parent.children[1], button);
   assert.equal(host._stats.nodesCreated, 4);
 });
@@ -148,4 +148,22 @@ test('Octane hydration warns on text mismatch and emits zero warnings on exact m
   assert.match(warnings[0], /Hydration mismatch/i);
   assert.match(warnings[0], /Hello/);
   assert.match(warnings[0], /World/);
+});
+
+test('a custom alias only adopts a matching subtype, retaining the next sibling', () => {
+  const host = createMockHost();
+  const mount = (tags: string[]) => {
+    const app = createOctaneSignalAdapter(host);
+    app.hydrateRoot(() => app.element('bake-container', {}, () => tags.map((tag) => app.element(tag))));
+  };
+  mount(['bake-header']);
+  const parent = host.root().children[0];
+  const header = parent.children[0];
+  assert.equal(header.kind, TAG_ID.Custom);
+  assert.equal(header.customTypeId, CUSTOM_TYPE.Header);
+  host.setHydrationTree(host.root());
+  mount(['bake-chart', 'bake-header']);
+  assert.equal(parent.children[1], header);
+  assert.equal(parent.children[0].customTypeId, CUSTOM_TYPE.Chart);
+  assert.equal(host._stats.nodesCreated, 3);
 });

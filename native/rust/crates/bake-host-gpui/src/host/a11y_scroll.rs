@@ -61,7 +61,8 @@ impl BakeDesktopHost {
 
     /// Scrolls the scroll views around `target`, innermost first, and then the page, until the
     /// window shows it. `true` when anything moved.
-    fn scroll_into_view(&mut self, target: *mut Node) -> bool {
+    fn scroll_into_view(&mut self, mut target: *mut Node) -> bool {
+        let id = unsafe { u64::from((*target).layout_id) };
         let mut moved = false;
         let mut cur = unsafe { (*target).parent };
         while !cur.is_null() && cur != self.doc.root {
@@ -69,8 +70,13 @@ impl BakeDesktopHost {
                 let (node, view) = unsafe { (bounding_client_rect(target), bounding_client_rect(cur)) };
                 let dx = reveal_delta(node.x, node.w, view.x, view.w);
                 let dy = reveal_delta(node.y, node.h, view.y, view.h);
-                if (dx != 0.0 || dy != 0.0) && self.scroll_container_by(cur, dx, dy) {
-                    moved = true;
+                if dx != 0.0 || dy != 0.0 {
+                    let parent_id = unsafe { u64::from((*cur).layout_id) };
+                    moved |= self.scroll_container_by(cur, dx, dy);
+                    let Some(node) = self.live_node(id) else { return moved };
+                    let Some(parent) = self.live_node(parent_id) else { return moved };
+                    target = node;
+                    cur = parent;
                 }
             }
             cur = unsafe { (*cur).parent };
@@ -130,21 +136,25 @@ mod tests {
             host.doc.set_stylesheet(
                 "page.css",
                 "#gap { height: 300px } #box { height: 200px; overflow: auto } \
+                 #box > * { flex-shrink: 0 } #inside, #late { height: 40px } \
                  #pad { height: 600px } #rest { height: 400px } #tall { height: 2000px }",
             );
             let add = |host: &mut BakeDesktopHost, parent, tag, id: &str| {
                 let node = host.doc.create_node(tag);
                 host.doc.set_attr(node, "id", Some(id));
+                if matches!(id, "inside" | "late") {
+                    host.doc.set_attr(node, "role", Some("button"));
+                }
                 host.doc.insert_node(parent, node, std::ptr::null_mut());
                 node
             };
-            add(&mut host, root, Tag::Div, "gap");
-            let scroller = add(&mut host, root, Tag::Div, "box");
-            add(&mut host, scroller, Tag::Div, "pad");
-            add(&mut host, scroller, Tag::Button, "inside");
-            add(&mut host, scroller, Tag::Div, "rest");
-            add(&mut host, root, Tag::Div, "tall");
-            add(&mut host, root, Tag::Button, "late");
+            add(&mut host, root, Tag::View, "gap");
+            let scroller = add(&mut host, root, Tag::View, "box");
+            add(&mut host, scroller, Tag::View, "pad");
+            add(&mut host, scroller, Tag::View, "inside");
+            add(&mut host, scroller, Tag::View, "rest");
+            add(&mut host, root, Tag::View, "tall");
+            add(&mut host, root, Tag::View, "late");
         }
         host.commit_current();
         host
@@ -156,6 +166,25 @@ mod tests {
 
     fn frame(host: &BakeDesktopHost, id: &str) -> bake_core::style::Frame {
         host.a11y_tree().expect("live a11y tree").find_by_test_id(id).expect(id).frame
+    }
+
+    #[test]
+    fn retained_scroll_matches_wheel_accessibility_and_root_clamp() {
+        let mut host = page();
+        let offsets = |host: &BakeDesktopHost| {
+            let tree = crate::scene::retained::build_scene(&host.doc.host);
+            let inner = tree.nodes.iter().find(|n| tree.view(n).kind == bake_host::HostNodeKind::ScrollView).unwrap();
+            (tree.nodes[0].scroll.1, inner.scroll.1)
+        };
+        assert!(host.handle_scroll(10., 320., 0., 50.));
+        assert_eq!(offsets(&host), (0., 50.));
+        let scroller = key(&host, "box");
+        assert!(host.a11y_perform_action(scroller, "scrollDown", None));
+        assert_eq!(offsets(&host), (0., 200.));
+        assert!(host.handle_scroll(10., 10., 0., 100.));
+        assert_eq!(offsets(&host), (100., 200.));
+        host.build_scene(390., 4000., 1.);
+        assert_eq!(offsets(&host), (0., 200.));
     }
 
     fn page_scroll(host: &BakeDesktopHost) -> f32 {

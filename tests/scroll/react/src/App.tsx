@@ -1,3 +1,4 @@
+import { ScrollView, Text, TextInput, View } from '@bake-native/react';
 import { useState } from 'react';
 import '../../src/styles.css';
 
@@ -16,52 +17,58 @@ export default function App() {
   const [top, setTop] = useState(0);
 
   return (
-    <main className="page">
-      <header className="head">
-        <h1 className="title">Inner scroll</h1>
-        <p className="status" data-testid="status">
+    <View accessibilityRole="main" className="page">
+      <View accessibilityRole="banner" className="head">
+        <Text accessibilityRole="heading" className="title">
+          Inner scroll
+        </Text>
+        <Text className="status" testID="status">
           {'list scrollTop ' + top}
-        </p>
-      </header>
-      <section className="list" data-testid="list" onScroll={(e) => setTop(Math.round(e.currentTarget.scrollTop))}>
+        </Text>
+      </View>
+      <ScrollView
+        className="list"
+        testID="list"
+        onScroll={(e) => setTop(Math.round((e as React.UIEvent).currentTarget.scrollTop))}
+      >
         {ROWS.map((r) => (
-          <div className="row" key={r}>
-            <span className="row-n">{String(r)}</span>
-            <span className="row-label">{'Row ' + r}</span>
-          </div>
+          <View className="row" key={r}>
+            <Text className="row-n">{String(r)}</Text>
+            <Text className="row-label">{'Row ' + r}</Text>
+          </View>
         ))}
-      </section>
-      <div className="strip" data-testid="strip">
+      </ScrollView>
+      <ScrollView horizontal className="strip" testID="strip">
         {CARDS.map((c) => (
-          <div className="card" key={c}>
+          <View className="card" key={c}>
             {'Card ' + c}
-          </div>
+          </View>
         ))}
-      </div>
-      <section className="panel" data-testid="panel">
-        <p className="panel-text">A panel that scrolls on its own, with a strip of chips inside it.</p>
-        <div className="chips">
+      </ScrollView>
+      <ScrollView className="panel" testID="panel">
+        <Text className="panel-text">A panel that scrolls on its own, with a strip of chips inside it.</Text>
+        <ScrollView horizontal className="chips">
           {CHIPS.map((c) => (
-            <span className="chip" key={c}>
+            <Text className="chip" key={c}>
               {'Chip ' + c}
-            </span>
+            </Text>
           ))}
-        </div>
+        </ScrollView>
         {PARAGRAPHS.map((r) => (
-          <p className="panel-text" key={r}>
+          <Text className="panel-text" key={r}>
             {'Paragraph ' + r + ' of the panel, long enough to wrap onto a second line.'}
-          </p>
+          </Text>
         ))}
-        <input className="field" data-testid="panel-field" placeholder="A field at the bottom" />
-      </section>
-      <div className="spacer">The page scrolls past this block.</div>
-      <section className="tail" data-testid="tail">
+        <TextInput className="field" testID="panel-field" placeholder="A field at the bottom" />
+      </ScrollView>
+      <View className="spacer">The page scrolls past this block.</View>
+      <ScrollView className="tail" testID="tail">
         {TAIL.map((r) => (
-          <div className="tail-row" key={r}>
+          <View className="tail-row" key={r}>
             {'Tail row ' + r}
-          </div>
+          </View>
         ))}
-      </section>
-    </main>
+      </ScrollView>
+    </View>
   );
 }

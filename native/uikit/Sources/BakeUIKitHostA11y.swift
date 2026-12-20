@@ -19,9 +19,42 @@ extension BakeA11yTraitFlags {
   }
 }
 
+/// Inline runs use the paragraph's coordinate space so scrolling moves their frames with it.
+private struct InlineElement: Decodable {
+  let role: String
+  let testId: String?
+  let name: String?
+  let rect: [CGFloat]
+  let children: [InlineElement]?
+
+  @MainActor
+  func elements(in label: BakeText) -> [UIAccessibilityElement] {
+    if let children, testId == nil, role == "text" || role == "generic" {
+      return children.flatMap { $0.elements(in: label) }
+    }
+    guard rect.count == 4, rect[2] > 0, rect[3] > 0 else { return [] }
+    let element = UIAccessibilityElement(accessibilityContainer: label)
+    element.accessibilityIdentifier = testId
+    element.accessibilityLabel = name
+    element.accessibilityTraits = role == "link" ? .link : role == "button" ? .button : .staticText
+    element.accessibilityFrameInContainerSpace = CGRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3])
+    return [element]
+  }
+}
+
+extension BakeText {
+  func applyInlineAccessibility(_ json: String) {
+    let tree = try? JSONDecoder().decode(InlineElement.self, from: Data(json.utf8))
+    let elements = tree?.children?.flatMap { $0.elements(in: self) } ?? []
+    accessibilityElements = elements.isEmpty ? nil : elements
+    isAccessibilityElement = elements.isEmpty
+  }
+}
+
 extension BakeUIKitHost {
-  func applyA11y(view: UIView, props: bake_a11y_props) {
-    let descriptor = BakeA11yDescriptor(props: props)
+
+  func applyA11y(view: UIView, descriptor: BakeA11yDescriptor, hint: String? = nil) {
+    view.accessibilityHint = hint
 
     view.accessibilityIdentifier = descriptor.hostViewIdentifier(
       isControlContainer: view is BakeControlContainer
@@ -37,12 +70,18 @@ extension BakeUIKitHost {
     // Native text inputs keep UIKit's native traits and value for XCUITest (`toHaveValue`).
     if let input = view as? BakeTextInput {
       input.applyA11yLabel(descriptor.label)
-      input.a11yError = bakeFieldErrorMessage(findNode(for: view))
+      resolveFieldError(afterBinding: input)
       return
     }
     if let ta = view as? BakeTextArea {
       ta.applyA11yLabel(descriptor.label)
-      ta.a11yError = bakeFieldErrorMessage(findNode(for: view))
+      resolveFieldError(afterBinding: ta)
+      return
+    }
+
+    if view is UIDatePicker || view is UIColorWell {
+      view.accessibilityLabel = descriptor.label
+      if let parent = view.superview { Self.openHeading(parent) }
       return
     }
 
@@ -70,11 +109,31 @@ extension BakeUIKitHost {
       }
     )
     let isLeafRole = descriptor.isAccessibilityElement(in: context)
-    view.isAccessibilityElement = isLeafRole
+    view.isAccessibilityElement = isLeafRole && (view as? BakeText)?.accessibilityElements == nil
     view.accessibilityLabel = descriptor.resolvedLabel(isAccessibilityElement: isLeafRole)
     // A heading that became a leaf before this button was made one would hide it.
     if descriptor.shouldOpenParentHeading(isAccessibilityElement: isLeafRole), let heading = view.superview {
       Self.openHeading(heading)
+    }
+  }
+
+  // A field without listeners has no handler binding. In that case verify the
+  // mounted handle itself, including on the initial commit before setHandlers runs.
+  private func resolveFieldError(afterBinding view: UIView) {
+    guard docPtr != nil else { return }
+    let key = ObjectIdentifier(view)
+    let pendingID = pendingBindings[key]?.1
+    let binding = pendingID == nil ? viewToNode[key].flatMap { handlerBinding($0) } : nil
+    enqueueCommand { [weak self, weak view] in
+      guard let self, let view, let doc = self.docPtr else { return }
+      if let binding, self.handlerBinding(binding.node) !== binding { return }
+      let node: OpaquePointer?
+      if let pendingID { node = bake_native_doc_node_by_id(doc, UInt64(pendingID)) }
+      else { node = self.findNode(for: view) }
+      guard let node, let ptr = bake_native_node_view(node), bakeMountedView(ptr) === view else { return }
+      let error = bakeFieldErrorMessage(node)
+      (view as? BakeTextInput)?.a11yError = error
+      (view as? BakeTextArea)?.a11yError = error
     }
   }
 

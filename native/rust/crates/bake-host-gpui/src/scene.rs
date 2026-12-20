@@ -11,6 +11,7 @@ mod builder;
 mod chrome;
 mod content;
 mod geometry;
+pub mod retained;
 
 use bake_core::controls::ControlKind;
 use bake_core::style::{AppliedBgImageSpec, Frame, GradientSpec, ShadowSpec, Transform2D};
@@ -21,7 +22,7 @@ pub use builder::{
     find_open_sheet_node,
 };
 pub use chrome::{collect_chrome_from_doc, parse_css_color, parse_header_paint, parse_tabbar_paint};
-pub(crate) use geometry::resolve_physical_text_align;
+pub(crate) use geometry::{blend_rgb, resolve_physical_text_align};
 
 #[derive(Debug, Clone)]
 pub struct BgImagePaint {
@@ -81,10 +82,18 @@ pub struct TabBarPaint {
 }
 
 #[derive(Debug, Clone)]
+pub struct StyledFragment {
+    pub frame: Frame,
+    pub run: bake_host::OwnedTextRun,
+    pub families: std::sync::Arc<Vec<String>>,
+}
+
+#[derive(Debug, Clone)]
 pub enum PaintContent {
     Box,
     Text {
         text: String,
+        fragments: Vec<StyledFragment>,
         color_argb: u32,
         font_size: f32,
         font_family: std::sync::Arc<Vec<String>>,
@@ -137,7 +146,6 @@ pub enum PaintContent {
     Control {
         kind: ControlKind,
         fraction: f32,
-        select_arrow: bool,
         accent: Option<u32>,
         value: String,
         placeholder: String,
@@ -209,7 +217,6 @@ pub struct PaintRecord {
     pub(crate) css_background: bake_css::Rare<bake_css::BackgroundStyle>,
     pub(crate) css_effects: bake_css::Rare<bake_css::EffectsStyle>,
     pub(crate) text_color_argb: u32,
-    pub(crate) effect_children: Vec<crate::effects::EffectChildBox>,
     pub radius: [f32; 4],        // tl, tr, br, bl
     pub border_widths: [f32; 4], // t, r, b, l
     pub border_colors: [u32; 4], // t, r, b, l (ARGB)
@@ -238,6 +245,10 @@ pub struct PaintRecord {
 }
 
 impl PaintRecord {
+    pub(crate) fn clamped_radii(&self) -> [f32; 4] {
+        crate::radii::clamp_css_radii(self.radius, self.bounds.w.max(0.), self.bounds.h.max(0.))
+    }
+
     /// True when the border is not `none` and at least one side has positive width and non-zero alpha.
     pub fn has_visible_border(&self) -> bool {
         self.border_style != 3
@@ -298,50 +309,12 @@ impl PaintRecord {
             && ((self.transform.a - 1.0).abs() > 1e-4 || (self.transform.d - 1.0).abs() > 1e-4)
     }
 
-    /// Four corners of this record in viewport logical coordinates: `[tl, tr, br, bl]`.
-    pub fn world_corners(&self) -> [(f32, f32); 4] {
-        if self.has_general_transform() {
-            let t = self.transform;
-            let map = |x: f32, y: f32| (t.a * x + t.c * y + t.tx, t.b * x + t.d * y + t.ty);
-            [
-                map(0.0, 0.0),
-                map(self.bounds.w, 0.0),
-                map(self.bounds.w, self.bounds.h),
-                map(0.0, self.bounds.h),
-            ]
-        } else {
-            let b = self.bounds;
-            [
-                (b.x, b.y),
-                (b.x + b.w, b.y),
-                (b.x + b.w, b.y + b.h),
-                (b.x, b.y + b.h),
-            ]
-        }
-    }
-
     /// Axis-aligned bounding box in viewport logical coordinates.
     pub fn world_aabb(&self) -> Frame {
         if !self.has_general_transform() {
             return self.bounds;
         }
-        let pts = self.world_corners();
-        let mut min_x = f32::INFINITY;
-        let mut min_y = f32::INFINITY;
-        let mut max_x = f32::NEG_INFINITY;
-        let mut max_y = f32::NEG_INFINITY;
-        for (x, y) in pts {
-            min_x = min_x.min(x);
-            min_y = min_y.min(y);
-            max_x = max_x.max(x);
-            max_y = max_y.max(y);
-        }
-        Frame {
-            x: min_x,
-            y: min_y,
-            w: (max_x - min_x).max(0.0),
-            h: (max_y - min_y).max(0.0),
-        }
+        geometry::transform_aabb(self.bounds.w, self.bounds.h, self.transform)
     }
 }
 

@@ -1,5 +1,6 @@
+import { useNativeHost } from '../host-target.js';
 import { createContext, createElement as h, useContext, useLayoutEffect, useRef } from 'react';
-import { submitOnKey } from '@bake-native/core/host';
+import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
 import { useKeyboardState } from '../components.js';
 import { sliderKeyValue, snap } from './slider-values.js';
 
@@ -15,8 +16,9 @@ const common = (p) => ({ hidden: p.hidden, 'data-testid': p.testID, style: p.sty
 const cls = (...names) => names.filter(Boolean).join(' ');
 
 export function Host(p) {
+  const web = !useNativeHost();
   return h(
-    'div',
+    web ? 'div' : 'bake-container',
     {
       ...common(p),
       className: cls('bake-ui-host', p.matchContents && 'bake-ui-fit', p.colorScheme && 'bake-ui-' + p.colorScheme),
@@ -26,8 +28,9 @@ export function Host(p) {
 }
 
 function stack(p, name) {
+  const web = !useNativeHost();
   return h(
-    'div',
+    web ? 'div' : 'bake-container',
     {
       ...common(p),
       className: 'bake-ui-' + name,
@@ -44,7 +47,8 @@ export function Row(p) {
 }
 
 export function Spacer(p) {
-  return h('div', {
+  const web = !useNativeHost();
+  return h(web ? 'div' : 'bake-container', {
     className: 'bake-ui-spacer',
     'data-testid': p.testID,
     style: { flex: p.flexible ? '1 1 0px' : '0 0 ' + px(p.size ?? 0) },
@@ -52,10 +56,11 @@ export function Spacer(p) {
 }
 
 export function Text(p) {
+  const web = !useNativeHost();
   const t = p.textStyle ?? {};
   const lines = p.numberOfLines;
   return h(
-    'div',
+    web ? 'div' : 'bake-text',
     {
       ...common(p),
       className: cls('bake-ui-text', lines === 1 && 'bake-ui-line'),
@@ -81,23 +86,26 @@ export function Text(p) {
 }
 
 export function Button(p) {
+  const web = !useNativeHost();
   return h(
-    'button',
+    web ? 'button' : 'bake-container',
     {
+      role: web ? undefined : 'button',
       ...common(p),
       className: cls('bake-ui-button', 'bake-ui-button-' + (p.variant ?? 'filled'), p.disabled && 'bake-ui-disabled'),
       disabled: p.disabled ?? false,
-      onClick: p.onPress && (() => p.onPress()),
+      onClick: !p.disabled && p.onPress ? () => p.onPress() : undefined,
     },
     p.children ?? p.label,
   );
 }
 
 function toggle(p, checkbox) {
+  const web = !useNativeHost();
   const on = p.value ?? false;
-  const label = p.label != null && h('span', { className: 'bake-ui-label' }, p.label);
+  const label = p.label != null && h(web ? 'span' : 'bake-text', { className: 'bake-ui-label' }, p.label);
   const control = h(
-    'div',
+    web ? 'div' : 'bake-container',
     {
       className: cls(checkbox ? 'bake-ui-checkbox' : 'bake-ui-switch', on && 'bake-ui-on'),
       role: checkbox ? 'checkbox' : 'switch',
@@ -120,10 +128,10 @@ function toggle(p, checkbox) {
               strokeLinejoin: 'round',
             }),
           )
-      : h('div', { className: 'bake-ui-thumb' }),
+      : h(web ? 'div' : 'bake-container', { className: 'bake-ui-thumb' }),
   );
   return h(
-    'div',
+    web ? 'div' : 'bake-container',
     { className: cls('bake-ui-toggle', p.disabled && 'bake-ui-disabled'), 'data-testid': p.testID },
     checkbox ? control : label,
     checkbox ? label : control,
@@ -137,9 +145,9 @@ export function Switch(p) {
 }
 
 function RangeSlider(p) {
-  return h('input', {
+  return h('bake-slider', {
     className: 'bake-ui-range',
-    type: 'range',
+    'aria-label': p.accessibilityLabel,
     min: String(p.min ?? 0),
     max: String(p.max ?? 1),
     step: p.step == null ? 'any' : String(p.step),
@@ -151,10 +159,10 @@ function RangeSlider(p) {
 }
 
 const target = typeof __BAKE_TARGET__ === 'undefined' ? undefined : __BAKE_TARGET__;
-const web = target === 'web';
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
 function CssSlider(p) {
+  const web = !useNativeHost();
   const min = p.min ?? 0,
     max = p.max ?? 1;
   const value = clamp(p.value ?? min, min, max);
@@ -167,10 +175,11 @@ function CssSlider(p) {
     if (next !== value) p.onValueChange?.(next);
   }
   return h(
-    'div',
+    web ? 'div' : 'bake-container',
     {
       className: cls('bake-ui-slider', p.disabled && 'bake-ui-disabled'),
       role: 'slider',
+      'aria-label': p.accessibilityLabel,
       // The value a range input has of its own: read by assistive technology, moved by its keys.
       'aria-valuemin': min,
       'aria-valuemax': max,
@@ -194,7 +203,7 @@ function CssSlider(p) {
         if (p.disabled) return;
         if (web) {
           const rect = e.currentTarget.getBoundingClientRect();
-          box.current = { x: rect.left + window.scrollX, width: rect.width };
+          box.current = { x: rect.left + e.pageX - e.clientX, width: rect.width };
         }
         e.currentTarget.setPointerCapture?.(e.pointerId);
         move(e);
@@ -203,21 +212,24 @@ function CssSlider(p) {
         if (!p.disabled && e.buttons) move(e);
       },
     },
-    h('div', { className: 'bake-ui-slider-track' }),
-    h('div', { className: 'bake-ui-slider-fill', style: { width: fraction * 100 + '%' } }),
-    h('div', { className: 'bake-ui-slider-thumb', style: { left: fraction * 100 + '%' } }),
+    h(web ? 'div' : 'bake-container', { className: 'bake-ui-slider-track' }),
+    h(web ? 'div' : 'bake-container', { className: 'bake-ui-slider-fill', style: { width: fraction * 100 + '%' } }),
+    h(web ? 'div' : 'bake-container', { className: 'bake-ui-slider-thumb', style: { left: fraction * 100 + '%' } }),
   );
 }
-export const Slider = web || target === 'windows' ? CssSlider : RangeSlider;
+export function Slider(p) {
+  return h(!useNativeHost() || target === 'windows' ? CssSlider : RangeSlider, p);
+}
 
 export function Picker(p) {
+  const web = !useNativeHost();
   const selected = p.selectedValue == null ? '' : String(p.selectedValue);
   const values = new Map();
   return h(
-    'div',
+    web ? 'div' : 'bake-container',
     { className: cls('bake-ui-picker', p.enabled === false && 'bake-ui-disabled'), 'data-testid': p.testID },
     h(
-      'span',
+      web ? 'span' : 'bake-text',
       { className: 'bake-ui-picker-label' },
       h(PickerContext.Provider, { value: { label: true, selected, values } }, p.children),
     ),
@@ -234,8 +246,9 @@ export function Picker(p) {
       }),
     ),
     h(
-      'select',
+      web ? 'select' : 'bake-custom',
       {
+        customTypeId: web ? undefined : CUSTOM_TYPE.Select,
         className: 'bake-ui-picker-menu',
         disabled: p.enabled === false,
         value: selected,
@@ -248,14 +261,16 @@ export function Picker(p) {
 }
 
 export function PickerItem(p) {
+  const web = !useNativeHost();
   const ctx = useContext(PickerContext);
   const key = String(p.value);
   if (ctx?.label) return ctx.selected === key ? p.label : null;
   ctx?.values.set(key, p.value);
-  return h('option', { value: key }, p.label);
+  return web ? h('option', { value: key }, p.label) : h('bake-text', { 'data-value': key }, p.label);
 }
 
 export function TextInput(p) {
+  const web = !useNativeHost();
   const props = {
     ...common(p),
     className: 'bake-ui-textinput',
@@ -273,11 +288,16 @@ export function TextInput(p) {
     onFocus: p.onFocus && (() => p.onFocus()),
     onBlur: p.onBlur && (() => p.onBlur()),
   };
-  if (p.multiline) return h('textarea', { ...props, rows: p.rows });
+  if (p.multiline)
+    return web
+      ? h('textarea', { ...props, rows: p.rows })
+      : h('bake-textinput', { ...props, multiline: true, numberOfLines: p.rows });
   const submit = p.onSubmitEditing;
-  return h('input', {
+  return h(web ? 'input' : 'bake-textinput', {
     ...props,
-    type: p.secureTextEntry ? 'password' : 'text',
+    ...(web
+      ? { type: p.secureTextEntry ? 'password' : 'text' }
+      : { multiline: false, secureTextEntry: p.secureTextEntry }),
     // Native hosts send `submit` for the keyboard's return key and a hardware Enter, also while
     // an IME word is unfinished (Android sends keydown as `Process` then); the web has keydown.
     onKeyDown:
@@ -316,11 +336,15 @@ function WebSheet({ isPresented, onIsPresentedChange, accessibilityLabel, childr
 }
 
 export function BottomSheet(props) {
+  const web = !useNativeHost();
   if (web) return h(WebSheet, props);
+  if (!props.isPresented) return null;
   return h(
-    'dialog',
+    'bake-modal',
     {
-      open: props.isPresented,
+      role: 'dialog',
+      open: true,
+      'aria-modal': 'true',
       'aria-label': props.accessibilityLabel,
       onClose: () => props.onIsPresentedChange(false),
     },

@@ -7,12 +7,16 @@
 mod backend;
 #[cfg(target_os = "macos")]
 mod mac_ct;
+#[cfg(any(target_os = "macos", test))]
+mod raster_bounds;
 mod types;
 
 use std::path::Path;
 
 use bake_css::CssFontSmoothing;
-use bake_text::{ChainEntry, FontFace, FontFaceSet};
+use bake_text::{ChainEntry, FontFaceSet};
+#[cfg(any(test, target_os = "macos"))]
+use bake_text::FontFace;
 
 pub(crate) use backend::line_paint_slice;
 #[cfg(not(target_os = "macos"))]
@@ -22,9 +26,11 @@ use backend::{
     raster_line_with_backend,
 };
 pub(crate) use types::{
-    FaceRun, FontLineKey, RasterizedLine, font_variant_numeric_to_gpui_features,
+    FontLineKey, RasterizedLine, font_variant_numeric_to_gpui_features,
 };
 
+#[cfg(test)]
+use types::FaceRun;
 use types::extract_manifest_font_css;
 
 /// Loaded app `@font-face` registry and platform native font handle cache.
@@ -109,9 +115,8 @@ impl AppFontRegistry {
         false
     }
 
-    /// Pure CSS Fonts 4 `unicode-range` run segmentation (used by unit tests and as the fallback
-    /// matcher when platform glyph probing is unavailable).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
+    /// CSS Fonts 4 unicode-range segmentation for face-selection tests.
     pub fn segment_runs_pure<'a>(
         &'a self,
         text: &'a str,
@@ -278,21 +283,22 @@ impl AppFontRegistry {
         &mut self,
         line: &str,
         families: &[String],
-        _default_font: Option<&str>,
+        default_font: Option<&str>,
         font_size: f32,
         weight: u16,
         italic: bool,
         font_variant_numeric: u8,
     ) -> Option<f32> {
-        if line.is_empty() {
-            return Some(0.0);
-        }
-        let runs = self.segment_runs_covered(line, families, weight, italic);
-        if runs.is_empty() {
-            return None;
-        }
-        self.mac
-            .measure_runs_width(&runs, font_size, weight, font_variant_numeric)
+        self.measure_line_width_directed(
+            line,
+            families,
+            default_font,
+            font_size,
+            weight,
+            italic,
+            false,
+            font_variant_numeric,
+        )
     }
 
     #[cfg(target_os = "macos")]
@@ -317,30 +323,6 @@ impl AppFontRegistry {
         }
         self.mac
             .measure_runs_width_directed(&runs, font_size, weight, rtl, font_variant_numeric)
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[allow(clippy::too_many_arguments)]
-    pub fn measure_line_width(
-        &mut self,
-        line: &str,
-        families: &[String],
-        default_font: Option<&str>,
-        font_size: f32,
-        weight: u16,
-        italic: bool,
-        font_variant_numeric: u8,
-    ) -> Option<f32> {
-        self.measure_line_width_directed(
-            line,
-            families,
-            default_font,
-            font_size,
-            weight,
-            italic,
-            false,
-            font_variant_numeric,
-        )
     }
 
     #[cfg(not(target_os = "macos"))]

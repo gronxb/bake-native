@@ -1,4 +1,2 @@
 /* expect: css-backdrop-filter */
-/* A frosted header: the blur needs the pixels behind it, which iOS gives only through
-   UIVisualEffectView or a private layer. */
-.header { background-color: rgba(255, 255, 255, 0.6); backdrop-filter: blur(12px); }
+.a { backdrop-filter: saturate(2) }

@@ -1,59 +1,22 @@
-use std::ffi::c_void;
-
-use bake_core::doc::{Doc, HostCallbacks};
+use bake_core::doc::Doc;
 use bake_core::ffi::{bake_node_first_child, bake_node_next_sibling};
 use bake_core::node::GeneratedKind;
 use bake_core::tags::Tag;
+use bake_host::MockHostConfig;
 
-unsafe extern "C" fn measure_fixed(
-    _ctx: *mut c_void,
-    text: *const u8,
-    len: usize,
-    font_size: f32,
-    _font_weight: u16,
-    _max_lines: u8,
-    max_width: f32,
-    out_w: *mut f32,
-    out_h: *mut f32,
-) {
-    unsafe {
-        let s = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap_or("");
-        let char_w = font_size * 0.5;
-        let line_h = font_size * 1.25;
-        let raw_w = (s.chars().count() as f32) * char_w;
-        let (w, lines) = if max_width.is_finite() && max_width > 0.0 && raw_w > max_width {
-            let per_line = (max_width / char_w).floor().max(1.0);
-            let lines = ((s.chars().count() as f32) / per_line).ceil().max(1.0);
-            (max_width, lines)
-        } else {
-            (raw_w, 1.0)
-        };
-        *out_w = w;
-        *out_h = lines * line_h;
-    }
-}
-
-fn make_doc() -> Box<Doc> {
-    let mut doc = Doc::new(
-        HostCallbacks {
-            measure_text: Some(measure_fixed),
-            ..HostCallbacks::default()
-        },
-        std::ptr::null_mut(),
-    );
-    doc.dpr = 1.0;
-    doc
+fn make_doc() -> Box<Doc<MockHostConfig>> {
+    Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID)
 }
 
 #[test]
-fn before_and_after_generate_block_and_inline_boxes_without_leaking_into_dom_walk() {
+fn before_and_after_generate_flex_items_without_leaking_into_author_tree() {
     unsafe {
         let mut doc = make_doc();
         doc.set_stylesheet(
             "test",
             r#"
-            .c1-list { list-style: none; margin: 0; padding: 0; width: 240px; }
-            .c1-item { font-size: 14px; line-height: 20px; }
+            .c1-list { margin: 0; padding: 0; width: 240px; }
+            .c1-item { flex-direction: row; height: 20px; font-size: 14px; line-height: 20px; }
             .c1-item::before { content: attr(data-n) ". "; color: #6366f1; }
             .c1-item.done::after { content: " (done)"; color: #16a34a; }
             .c1-list::after { content: ""; display: block; height: 6px; background-color: #6366f1; }
@@ -61,22 +24,23 @@ fn before_and_after_generate_block_and_inline_boxes_without_leaking_into_dom_wal
             "#,
         );
 
-        let ul = doc.create_node(Tag::Ul);
+        let ul = doc.create_node(Tag::View);
         doc.set_class_list(ul, "c1-list");
 
-        let li1 = doc.create_node(Tag::Li);
+        let li1 = doc.create_node(Tag::View);
         doc.set_class_list(li1, "c1-item");
         doc.set_attr(li1, "data-n", Some("1"));
         doc.set_text(li1, "First");
 
-        let li2 = doc.create_node(Tag::Li);
+        let li2 = doc.create_node(Tag::View);
         doc.set_class_list(li2, "c1-item done");
         doc.set_attr(li2, "data-n", Some("2"));
         doc.set_text(li2, "Second");
 
         doc.insert_node(ul, li1, std::ptr::null_mut());
         doc.insert_node(ul, li2, std::ptr::null_mut());
-        doc.insert_node(doc.root, ul, std::ptr::null_mut());
+        let root = doc.root;
+        doc.insert_node(root, ul, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
 
         // 1. ul.c1-list height = 20 + 20 + 6 (from ::after block) = 46.
@@ -117,7 +81,6 @@ fn before_and_after_generate_block_and_inline_boxes_without_leaking_into_dom_wal
 
         // 5. Layout dump reports only real DOM nodes (ul -> li1, li2) with ul h=46 and li texts intact.
         let dump = doc.layout_dump_json();
-        assert!(dump.contains("\"tag\":\"ul\""), "dump: {dump}");
         assert!(dump.contains("\"text\":\"First\""), "dump: {dump}");
         assert!(dump.contains("\"text\":\"Second\""), "dump: {dump}");
         assert!(!dump.contains("\"1. \""), "pseudo text must not emit extra DOM nodes: {dump}");
@@ -157,10 +120,11 @@ fn newly_generated_pseudo_element_with_transition_does_not_start_frame0_transiti
             "#,
         );
 
-        let btn = doc.create_node(Tag::Button);
+        let btn = doc.create_node(Tag::View);
         doc.set_class_list(btn, "tab");
         doc.set_text(btn, "Account");
-        doc.insert_node(doc.root, btn, std::ptr::null_mut());
+        let root = doc.root;
+        doc.insert_node(root, btn, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
 
         let after = (*btn)

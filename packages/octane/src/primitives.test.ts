@@ -10,12 +10,31 @@ import { parseSync } from 'bake-native/compiler';
 import { compile } from 'octane/compiler';
 import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
 import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
+import { lowerViews } from '../compiler/lower-views.ts';
+import { octaneRenderer } from './octane-renderer.js';
+import { pressableChildren } from './pressable-children.js';
 import { StyleSheet, mapRole, octaneStyle, wrapNativeLayoutHandler, wrapPressHandler } from './style.js';
 import { Alert, AppState, Dimensions, Linking, PixelRatio, Platform, Share } from '@bake-native/core';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
 const bake = join(repo, 'packages/cli/dist/bake.js');
+
+test('Pressable preserves compiled children and passes press state to render props', () => {
+  const block = Object.assign(() => assert.fail('only Octane may invoke this block'), {
+    [Symbol.for('octane.childrenBlock')]: true,
+  });
+  assert.equal(pressableChildren(block, true), block);
+  assert.equal(
+    pressableChildren(({ pressed }) => pressed, false),
+    false,
+  );
+  assert.equal(
+    pressableChildren(({ pressed }) => pressed, true),
+    true,
+  );
+  assert.equal(pressableChildren('label', true), 'label');
+});
 
 function collectExportNames(file: string, seen = new Set<string>()): string[] {
   if (seen.has(file)) return [];
@@ -40,7 +59,7 @@ function collectExportNames(file: string, seen = new Set<string>()): string[] {
   return [...names].sort();
 }
 
-test('React and Octane export the exact same root component, hook, API, and type surface with no ./rn subpath', () => {
+test('React and Octane share the primitive surface with only the React Tier 1 additions and no ./rn subpath', () => {
   const reactPkg = JSON.parse(readFileSync(join(repo, 'packages/react/package.json'), 'utf8'));
   const octanePkg = JSON.parse(readFileSync(join(repo, 'packages/octane/package.json'), 'utf8'));
 
@@ -49,13 +68,21 @@ test('React and Octane export the exact same root component, hook, API, and type
 
   const reactRuntime = collectExportNames(join(repo, 'packages/react/src/index.js'));
   const octaneRuntime = collectExportNames(join(repo, 'packages/octane/src/index.js'));
-  assert.deepEqual(octaneRuntime, reactRuntime, '@bake-native/octane and @bake-native/react runtime roots must match');
+  const reactTier1 = ['Animated', 'Appearance', 'SectionList', 'StatusBar', 'useColorScheme'];
+  assert.deepEqual(reactRuntime, [...octaneRuntime, ...reactTier1].sort());
 
   const reactTypes = collectExportNames(join(repo, 'packages/react/src/index.d.ts'));
   const octaneTypes = collectExportNames(join(repo, 'packages/octane/src/index.d.ts'));
   assert.deepEqual(octaneTypes, reactTypes, '@bake-native/octane and @bake-native/react type roots must match');
 
-  assert.deepEqual(reactRuntime.filter((name) => name.endsWith('List')).sort(), ['List']);
+  assert.deepEqual(
+    octaneRuntime.filter((name) => name.endsWith('List')),
+    ['List'],
+  );
+  assert.deepEqual(
+    reactRuntime.filter((name) => name.endsWith('List')),
+    ['List', 'SectionList'],
+  );
 
   for (const name of [
     'View',
@@ -128,7 +155,7 @@ test('Octane StyleSheet and octaneStyle support RN style objects, conditional ar
   assert.equal(normalized.paddingBottom, 12);
   assert.equal(normalized.backgroundColor, '#111827');
 
-  // A component's per-edge defaults (Pressable zeroes every padding edge) lose to any padding the
+  // A component's per-edge defaults lose to any padding the
   // app sets, as in React: the defaults are not the app's own, more specific edges.
   const edgeDefaults = { paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 };
   const axes = octaneStyle({ paddingVertical: 14, paddingHorizontal: 20 }, edgeDefaults);
@@ -340,9 +367,9 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
       const [count, setCount] = useState(0);
       <bake-container style={{ flexGrow: 1, paddingLeft: 16 }} onParentLayout={(e) => events.push(['layout', e.width])}>
         <bake-scroll style={{ flexGrow: 1 }}>
-          <button type="button" onClick={() => { events.push(['press', count]); setCount(count + 1); }}>
+          <bake-container role="button" onClick={() => { events.push(['press', count]); setCount(count + 1); }}>
             <bake-text>{'Count:' + count}</bake-text>
-          </button>
+          </bake-container>
           <bake-spinner role="progressbar" style={{ width: 20, height: 20 }} />
           <bake-switch value={true} checked={true} />
           <bake-textinput placeholder="Search" />
@@ -377,7 +404,8 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
   const scroll = root.children[0];
   assert.equal(scroll.kind, TAG_ID.ScrollView);
   const [btn, spinner, sw, input, modal] = scroll.children;
-  assert.equal(btn.kind, TAG_ID.button);
+  assert.equal(btn.kind, TAG_ID.View);
+  assert.equal(btn.attrs.get('role'), 'button');
   assert.equal(spinner.kind, TAG_ID.ActivityIndicator);
   assert.equal(sw.kind, TAG_ID.Switch);
   assert.equal(input.kind, TAG_ID.TextInput);
@@ -391,50 +419,64 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
   assert.equal(btn.children[0].text, 'Count:1');
 });
 
+const nativeTargets = ['ios', 'android', 'mac', 'windows'] as const;
+async function buildNativeTemplates(target: string, entries: string[]) {
+  const output = await viteBuild({
+    logLevel: 'silent',
+    define: {
+      'import.meta.env.BAKE_TARGET': JSON.stringify(target),
+    },
+    plugins: [
+      {
+        name: 'compile-tsrx-native',
+        transform(code, id) {
+          if (!id.endsWith('.tsrx')) return null;
+          const compiled = compile(lowerViews(code, id, target)?.code ?? code, id, {
+            mode: 'client',
+            hmr: false,
+            renderer: {
+              id: 'native',
+              target: 'universal',
+              text: 'host',
+              module: 'bake:renderer',
+              capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
+            },
+          });
+          return { code: compiled.code, map: null };
+        },
+      },
+    ],
+    build: {
+      write: false,
+      minify: false,
+      lib: {
+        entry: entries.map((entry) => join(here, entry + '.tsrx')),
+        formats: ['es'],
+      },
+      rollupOptions: {
+        external: [
+          'octane',
+          'bake:renderer',
+          '@bake-native/core',
+          '@bake-native/core/host',
+          '@bake-native/core/ui.css',
+          '@bake-native/screens',
+          './style.js',
+        ],
+      },
+    },
+  });
+  const chunks = Array.isArray(output) ? output : [output];
+  const scripts = chunks.flatMap((o) => ('output' in o ? o.output : [])).filter((item) => item.type === 'chunk');
+  assert.equal(scripts.filter((item) => item.isEntry).length, entries.length);
+  return scripts;
+}
+
 test('Octane List passes native fail-closed checks (including element-scroll-write) across all native targets', async () => {
-  const listPath = join(here, 'list.tsrx');
-  for (const target of ['ios', 'android', 'mac', 'windows'] as const) {
-    const output = await viteBuild({
-      logLevel: 'silent',
-      define: {
-        'import.meta.env.BAKE_TARGET': JSON.stringify(target),
-      },
-      plugins: [
-        {
-          name: 'compile-tsrx-native',
-          transform(code, id) {
-            if (!id.endsWith('.tsrx')) return null;
-            const compiled = compile(code, id, {
-              mode: 'client',
-              hmr: false,
-              renderer: {
-                id: 'native',
-                target: 'universal',
-                text: 'host',
-                module: 'bake:renderer',
-                capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
-              },
-            });
-            return { code: compiled.code, map: null };
-          },
-        },
-      ],
-      build: {
-        write: false,
-        minify: false,
-        lib: {
-          entry: listPath,
-          formats: ['es'],
-          fileName: 'list',
-        },
-        rollupOptions: {
-          external: ['octane', 'bake:renderer', '@bake-native/core', '@bake-native/core/host', './style.js'],
-        },
-      },
-    });
-    const chunks = Array.isArray(output) ? output : [output];
-    const jsChunk = chunks.flatMap((o) => ('output' in o ? o.output : [])).find((item) => item.type === 'chunk');
-    assert.ok(jsChunk && jsChunk.type === 'chunk', `expected JS chunk for ${target}`);
+  for (const target of nativeTargets) {
+    const scripts = await buildNativeTemplates(target, ['list']);
+    assert.equal(scripts.length, 1);
+    const [jsChunk] = scripts;
     const ast = parseAst(jsChunk.code);
     const markup = markupIssues(ast, target, { code: jsChunk.code });
     assert.deepEqual(
@@ -444,5 +486,237 @@ test('Octane List passes native fail-closed checks (including element-scroll-wri
     );
     const globals = globalIssues(ast);
     assert.deepEqual(globals, [], `unexpected global fail-closed issues on ${target}: ${JSON.stringify(globals)}`);
+  }
+});
+
+test('Octane native components only mount supported elements on each target', async () => {
+  for (const target of nativeTargets) {
+    const scripts = await buildNativeTemplates(target, [
+      'components',
+      'keyboard',
+      'screen-stack',
+      'web-view',
+      'ui/header',
+      'ui/css-tab-bar',
+      'ui/slider',
+      'ui/elements',
+    ]);
+    for (const { code } of scripts) {
+      // The compiler distinguishes reachable templates from unused web plans.
+      const { issues } = markupIssues(parseAst(code), target, { code });
+      assert.deepEqual(
+        issues.filter(
+          (issue) => issue.id.startsWith('element-') || issue.id === 'markup-spread' || issue.id === 'event-target',
+        ),
+        [],
+      );
+    }
+  }
+});
+
+const eventNames = [
+  'onPointerDown',
+  'onPointerMove',
+  'onPointerUp',
+  'onPointerCancel',
+  'onPointerEnter',
+  'onPointerLeave',
+  'onAnimationStart',
+  'onAnimationEnd',
+  'onTransitionEnd',
+  'onScroll',
+  'onWheel',
+  'onKeyDown',
+  'onKeyUp',
+  'onFocus',
+  'onBlur',
+  'onClick',
+];
+const className = 'flex-row p-4 bg-blue-500';
+const attrs = {
+  id: 'item',
+  tabIndex: 0,
+  role: 'tab',
+  'aria-controls': 'panel',
+  'aria-labelledby': 'title',
+  'aria-orientation': 'vertical',
+  'aria-hidden': 'false',
+  'aria-activedescendant': 'child',
+  'data-state': 'open',
+  'data-testid': 'tab',
+  'data-side': 'left',
+};
+
+// Compile both target branches against Octane's universal driver to inspect their host props and dispatch events.
+async function loadPrimitives(target: string, entry: string) {
+  const [chunk] = await buildNativeTemplates(target, [entry]);
+  const linked = chunk.code
+    .replace(/import ["']@bake-native\/core\/ui\.css["'];?/g, '')
+    .replace(/(from|import) ["']([^"']+)["']/g, (_, keyword, specifier) => {
+      // Universal hooks use bake:renderer. The DOM child predicate comes from Octane itself.
+      const id =
+        specifier === 'bake:renderer' || (target !== 'web' && specifier === 'octane')
+          ? 'octane/universal/native'
+          : specifier;
+      return keyword + ' ' + JSON.stringify(import.meta.resolve(id));
+    });
+  return import('data:text/javascript,' + encodeURIComponent(linked));
+}
+
+function createTestRoot() {
+  const commands = [];
+  const root = octaneRenderer.createRoot(
+    {
+      id: 'native',
+      events: { classify: (type) => (/^on[A-Z]/.test(type) ? { type, priority: 'discrete' } : null) },
+      updates: { classify: () => 'update' },
+      getPublicInstance: (_, id) => ({ id }),
+      prepareBatch: (_, batch) => ({
+        apply: () => {
+          commands.push(...batch.commands);
+        },
+        abort() {},
+      }),
+    },
+    { scheduleMicrotask: queueMicrotask },
+  );
+  return { root, commands };
+}
+
+for (const target of ['windows', 'web']) {
+  test(target + ' ScrollView leaves flex-shrink to author CSS unless supplied in style', async () => {
+    const { ScrollView } = await loadPrimitives(target, 'components');
+    for (const style of [undefined, { flexShrink: 0 }]) {
+      const { commands, root } = createTestRoot();
+      try {
+        root.render(ScrollView, { class: 'list', style });
+        const host = commands.find((c) => c.op === 'create').props;
+        assert.equal(host.style.flexShrink, style?.flexShrink);
+        assert.equal(host.style.boxSizing, undefined);
+        if (target === 'web') assert.equal(host['data-bn-view'], '');
+      } finally {
+        root.unmount();
+      }
+    }
+  });
+
+  test(target + ' Image keeps the default fit out of inline styles and maps center to scale-down', async () => {
+    const { Image } = await loadPrimitives(target, 'view');
+    for (const resizeMode of [undefined, 'center']) {
+      const { commands, root } = createTestRoot();
+      try {
+        root.render(Image, { class: 'photo', source: 'photo.png', resizeMode });
+        const host = commands.find((c) => c.op === 'create').props;
+        assert.equal(host.style?.objectFit, resizeMode ? 'scale-down' : undefined);
+        assert.equal(host.class ?? host.className, 'photo');
+      } finally {
+        root.unmount();
+      }
+    }
+  });
+
+  test(target + ' primitive templates forward attributes and listeners without inline button defaults', async () => {
+    const { View, SafeAreaView, Text } = await loadPrimitives(target, 'view');
+    const { Pressable } = await loadPrimitives(target, 'components');
+    for (const Component of [View, SafeAreaView, Text, Pressable]) {
+      const { commands, root } = createTestRoot();
+      try {
+        const seen = [];
+        const handlers = Object.fromEntries(eventNames.map((name) => [name, () => seen.push(name)]));
+        const press =
+          Component === Pressable
+            ? {
+                onPressIn: () => seen.push('in'),
+                onPressOut: () => seen.push('out'),
+                onPress: () => seen.push('press'),
+              }
+            : {};
+        root.render(Component, { ...attrs, className, ...handlers, ...press, accessibilityValue: { now: 4 } });
+        const host = commands.find((c) => c.op === 'create').props;
+        for (const [key, value] of Object.entries(attrs)) assert.equal(host[key], value, key);
+        assert.equal(host['aria-valuenow'], '4');
+        if (Component === Pressable) {
+          assert.equal(host.style, undefined);
+          assert.equal(host.class ?? host.className, target === 'web' ? 'bake-pressable ' + className : className);
+        }
+        for (const name of eventNames) {
+          const listener = commands
+            .slice()
+            .reverse()
+            .find((c) => c.op === 'event' && c.type === name)?.listener;
+          assert.ok(listener, name);
+          root.dispatchEvent(listener.id, {});
+        }
+        assert.deepEqual(
+          seen.sort(),
+          [...eventNames, ...(Component === Pressable ? ['in', 'out', 'press'] : [])].sort(),
+        );
+      } finally {
+        root.unmount();
+      }
+    }
+  });
+}
+
+test('native BottomSheet mounts only while presented', async () => {
+  const { BottomSheet } = await loadPrimitives('android', 'ui/elements');
+  const { root, commands } = createTestRoot();
+  const changes = [];
+  const props = { children: 'Done', onIsPresentedChange: (value) => changes.push(value) };
+  try {
+    root.render(BottomSheet, { ...props, isPresented: false });
+    assert.ok(!commands.some((c) => c.op === 'create' && c.type === 'bake-modal'));
+    root.render(BottomSheet, { ...props, isPresented: true });
+    const sheet = commands.find((c) => c.op === 'create' && c.type === 'bake-modal');
+    assert.equal(sheet.props.role, 'dialog');
+    assert.equal(sheet.props.open, true);
+    assert.ok(!('visible' in sheet.props));
+    const close = commands.find((c) => c.id === sheet.id && c.type === 'onClose');
+    root.dispatchEvent(close.listener.id, {});
+    assert.deepEqual(changes, [false]);
+    root.render(BottomSheet, { ...props, isPresented: false });
+    assert.ok(commands.some((c) => c.op === 'remove' && c.id === sheet.id));
+    root.render(BottomSheet, { ...props, isPresented: true });
+    assert.equal(commands.filter((c) => c.op === 'create' && c.type === 'bake-modal').length, 2);
+  } finally {
+    root.unmount();
+  }
+});
+
+test('native Modal, Pressable and TextInput forward focus scope, tab order and mount focus', async () => {
+  const { Modal, Pressable, TextInput } = await loadPrimitives('android', 'components');
+  for (const [Component, props, key, value] of [
+    [Modal, { visible: true }, 'aria-modal', 'true'],
+    [Pressable, { tabIndex: -1 }, 'tabIndex', -1],
+    [TextInput, { autoFocus: true, value: 'Pedro' }, 'autoFocus', true],
+  ]) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Component, props);
+      assert.equal(commands.find((c) => c.op === 'create').props[key], value);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+test('native Picker.Item and both Slider hosts use supported attributes', async () => {
+  const { PickerItem, Slider } = await loadPrimitives('android', 'ui/elements');
+  const { Slider: CssSlider } = await loadPrimitives('windows', 'ui/slider');
+  for (const Component of [PickerItem, Slider, CssSlider]) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Component, { label: 'Seven', value: 7, accessibilityLabel: 'Volume' });
+      const host = commands.find((c) => c.op === 'create');
+      if (Component === PickerItem) {
+        assert.equal(host.type, 'bake-text');
+        assert.equal(host.props['data-value'], '7');
+        assert.ok(!('value' in host.props));
+      } else {
+        assert.equal(host.props['aria-label'], 'Volume');
+      }
+    } finally {
+      root.unmount();
+    }
   }
 });

@@ -25,12 +25,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test, onTestFinished } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { BAKED_MAGIC, CUSTOM_TYPE, TAG_ID, decodeBaked } from '@bake-native/core/host';
+import { previewCommit, previewScreens } from '../../packages/cli/src/build-preview.ts';
+import { framePlan, verifyFrames } from '../../packages/cli/src/build-frames.ts';
 import './renderers.ts';
 import './platform-files.ts';
 import { SUPPORT, allowed, globalAllowed } from '../../packages/compiler/src/index.ts';
 import * as bakeCore from '../../packages/cli/dist/internal.js';
-const { defaultHermesc, nativeTool } = bakeCore as any;
+const { nativeTool } = bakeCore as any;
 import { copyBundleFiles } from '../../packages/cli/src/xcframework.ts';
+import { probeBakeRuntime } from '../../tools/globals-audit/probe-bake.ts';
 import { FIX, generated } from '../../tools/native-support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -199,6 +203,12 @@ test('every app fixture fails with its errors (and escape-hatches builds clean)'
       assert.equal(e.ticket, undefined);
     }
   }
+  for (const tag of ['div', 'span', 'table', 'fieldset']) {
+    const result = results.find((r) => r.name === 'element-' + tag);
+    assert.equal(result.errors[0].id, 'element-' + tag);
+    assert.ok(result.errors[0].message.includes('<' + tag + '>'));
+    assert.equal(result.errors[0].file, 'src/App.tsrx');
+  }
   const scroll = results.find((r) => r.name === 'element-scroll-write');
   assert.deepEqual(
     scroll.errors.map((e) => [e.file, e.line, /element's `(\w+)`/.exec(e.message)?.[1]]),
@@ -290,10 +300,10 @@ test('every app fixture fails with its errors (and escape-hatches builds clean)'
   const doc = results.find((r) => r.name === 'global-document');
   assert.deepEqual([doc.errors[0].file, doc.errors[0].line], ['src/App.tsrx', 4]);
   // A system module without a host implementation points at the app's import of it.
-  // filter: blur() / drop-shadow() at android.minSdk 29 builds cleanly now (software-rasterized).
+  // No Android SDK level opts into CSS filter support.
   const sdk29 = results.find((r) => r.name === 'effects-android-min-sdk-29');
-  assert.equal(sdk29.ok, true, sdk29.errors.map((e) => e.message).join('\n'));
-  assert.equal(sdk29.errors.length, 0, sdk29.errors.map((e) => e.message).join('\n'));
+  assert.equal(sdk29.ok, false);
+  assert.deepEqual(sdk29.ids, ['css-filter-function']);
   // An old system module subpath points at the app's import of it; a module without an
   // implementation for the target points at the live call.
   const clip = results.find((r) => r.name === 'subpath-clipboard');
@@ -341,8 +351,8 @@ test('both adapters report invalid SafeAreaView edges where the array is written
 });
 
 for (const [renderer, file, component] of [
-  ['octane', 'App.tsrx', 'export function App() @{ <p>{dir()}</p> }'],
-  ['react', 'App.tsx', 'export function App() { return <p>{dir()}</p>; }'],
+  ['octane', 'App.tsrx', 'export function App() @{ <bake-text>{dir()}</bake-text> }'],
+  ['react', 'App.tsx', 'export function App() { return <bake-text>{dir()}</bake-text>; }'],
 ]) {
   test(`importing a locale helper from the package root adds no unused ${renderer} code`, (t) => {
     const { root, run } = buildApp(t);
@@ -369,11 +379,11 @@ test('Strong publishes only native frames that the device VM adopts, across targ
     config,
     "export default { compiler: { strong: true }, targets: ['mac', 'ios'], locales: ['en', 'ko'] };",
   );
-  source("export function App({ name = 'Guest' }) @{ <p>{name + new Date(0).getUTCHours()}</p> }");
+  source("export function App({ name = 'Guest' }) @{ <bake-text>{name + new Date(0).getUTCHours()}</bake-text> }");
   const built = run('build', 'mac,ios');
   assert.ok(built.ok, JSON.stringify(built.targets));
   const files = ['mac', 'ios'].flatMap((target) =>
-    ['app.hbc', 'app.baked', 'app.ko.baked', 'manifest.json'].map((name) => {
+    ['app.hbc', 'frame.baked', 'manifest.json'].map((name) => {
       const path = join(root, 'dist', target, name);
       assert.equal(built.targets[target].artifacts[name], path);
       return path;
@@ -383,15 +393,16 @@ test('Strong publishes only native frames that the device VM adopts, across targ
   const resources = join(root, 'BakeNativeApp');
   mkdirSync(resources);
   copyBundleFiles(join(root, 'dist/ios'), resources);
-  for (const name of ['app.baked', 'app.ko.baked']) {
+  for (const name of ['frame.baked', 'app.hbc']) {
     assert.deepEqual(readFileSync(join(resources, name)), readFileSync(join(root, 'dist/ios', name)));
   }
   source(
-    "import { locale } from '@bake-native/octane'; export function App() @{ if (import.meta.env.BAKE_TARGET === 'ios' && locale() === 'ko') throw new Error('no Korean screen'); <p>Updated</p> }",
+    "import { locale } from '@bake-native/octane'; export function App() @{ if (import.meta.env.BAKE_TARGET === 'ios' && locale() === 'ko') throw new Error('no Korean screen'); <bake-text>Updated</bake-text> }",
   );
+  writeFileSync(config, "export default { compiler: { strong: true }, targets: ['mac', 'ios'], locales: ['ko', 'en'] };");
   const failed = run('build', 'mac,ios');
   assert.equal(failed.ok, false);
-  assert.match(failed.targets.ios.diagnostics.join(' '), /ios.*ko[\s\S]*no Korean screen/);
+  assert.match(failed.targets.ios.diagnostics.join(' '), /ios[\s\S]*no Korean screen/);
   assert.deepEqual(
     files.map((p) => readFileSync(p)),
     original,
@@ -400,13 +411,13 @@ test('Strong publishes only native frames that the device VM adopts, across targ
     ['Date.now()', 'Date.now()'],
     ['new Date(0).getHours()', 'getHours()'],
   ]) {
-    source(`const first = ${expression}; export function App() @{ <p>{first}</p> }`);
+    source(`const first = ${expression}; export function App() @{ <bake-text>{first}</bake-text> }`);
     const report = run('build', 'mac');
     assert.equal(report.ok, false);
     assert.ok(report.targets.mac.errors.some((e) => e.file === 'src/App.tsrx' && e.message.includes(reason)));
   }
   source(
-    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <p>{NativeModuleRegistry.get('AppInfo') ? 'yes' : 'no'}</p> }",
+    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <bake-text>{NativeModuleRegistry.get('AppInfo') ? 'yes' : 'no'}</bake-text> }",
   );
   const registryRead = run('build', 'mac');
   assert.ok(
@@ -414,14 +425,31 @@ test('Strong publishes only native frames that the device VM adopts, across targ
       (e) => e.file === 'src/App.tsrx' && e.message.includes("hasNative('AppInfo')"),
     ),
   );
-  // This feature has no time/randomness trap. Only the independent device commit catches it.
+  // Both the preview and device expose a frame clock. Verify adoption on Hermes, then
+  // substitute the previous release's snapshot to exercise both mismatch checks.
   source(
-    "const raf = typeof requestAnimationFrame === 'function'; export function App() @{ <p>{raf ? 'frame clock' : 'no frame clock'}</p> }",
+    "const raf = typeof requestAnimationFrame === 'function'; export function App() @{ <bake-text>{raf ? 'frame clock' : 'no frame clock'}</bake-text> }",
   );
-  assert.match(
-    run('build', 'mac').targets.mac.diagnostics.join(' '),
-    /first-screen-mismatch.*no frame clock.*frame clock/,
+  const clock = run('build', 'mac').targets.mac;
+  assert.ok(clock.ok, JSON.stringify(clock));
+  const headless = process.env.BAKE_HEADLESS ?? join(
+    process.env.CARGO_TARGET_DIR ?? join(repo, 'native/rust/target'),
+    'debug',
+    process.platform === 'win32' ? 'bake_headless.exe' : 'bake_headless',
   );
+  const boot = () => JSON.parse(execFileSync(headless, ['--bundle', clock.artifacts['app.hbc']], { encoding: 'utf8' }));
+  const adopted = boot();
+  assert.equal(adopted.bakedLoaded, true);
+  assert.deepEqual(adopted.frame0Texts, ['frame clock']);
+  assert.equal(adopted.viewsCreatedOnAdopt, 0);
+  const plan = framePlan({ preview: {} } as any, ['ko', 'en']);
+  const verify = () => verifyFrames({ target: 'mac', outDir: clock.dir, hbcFnv: clock.hbcFnv }, plan);
+  verify();
+  writeFileSync(clock.artifacts['frame.baked'], original[1]);
+  assert.throws(verify, /manifest does not pair frame\.baked/);
+  const refused = boot();
+  assert.equal(refused.bakedLoaded, false);
+  assert.equal(refused.viewsBeforeHermes, 0);
   writeFileSync(config, "export default { bake: false, targets: ['mac'] };");
   writeFileSync(join(root, 'package.json'), '{"octane":{"strong":true}}');
   assert.match(run('build', 'mac').targets.mac.diagnostics.join(' '), /bake: false conflicts/);
@@ -436,7 +464,7 @@ test('a mobile-only module fails at live required calls and permits a guarded de
     cpSync(join(repo, 'registry/modules/share', file), join(dest, file));
   const app = (body) =>
     source(`import { NativeModuleRegistry as registry } from '@bake-native/octane';
-export function App() @{ const go = () => { ${body} }; <button onClick={go}>Share</button> }`);
+export function App() @{ const go = () => { ${body} }; <bake-container onClick={go}>Share</bake-container> }`);
   const call = "registry.getEnforcing('Share').share({ title: 'Hi' });";
   app(call);
   const required = run('check', 'ios,android,mac,windows,web');
@@ -454,12 +482,12 @@ export function App() @{ const go = () => { ${body} }; <button onClick={go}>Shar
 import { useState } from 'octane';
 export function App() @{
   const [picked, setPicked] = useState('first');
-  <div>@for (const item of ['first', 'second']; key item) {
-    <button aria-pressed={item === picked} onClick={() => {
+  <bake-container>@for (const item of ['first', 'second']; key item) {
+    <bake-container aria-pressed={item === picked} onClick={() => {
       setPicked(item);
       NativeModuleRegistry.get('Share')?.share({ title: item });
-    }}>{item}</button>
-  }</div>
+    }}>{item}</bake-container>
+  }</bake-container>
 }`);
   const rows = run('build', 'mac');
   assert.ok(rows.ok, JSON.stringify(rows.targets));
@@ -491,7 +519,7 @@ test('an iOS package omits signatures for its guarded Android-only module', (t) 
   writeFileSync(join(dir, 'Scanner.kt'), 'class Scanner : ScannerSpec() { override fun scan() {} }');
   writeFileSync(join(root, 'package.json'), '{"name":"scan","bakenative":{"package":{"name":"Scan"}}}');
   source(
-    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <button onClick={() => { NativeModuleRegistry.get('Scanner')?.scan(); }}>Scan</button> }",
+    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <bake-container onClick={() => { NativeModuleRegistry.get('Scanner')?.scan(); }}>Scan</bake-container> }",
   );
   const build = run('build', 'ios');
   assert.ok(build.ok, JSON.stringify(build.targets));
@@ -544,11 +572,11 @@ export function hasNative(name) { return name === 'Preview'; }`,
   );
   source(`import { gallery, scan } from 'gallery-feature';
 import { NativeModuleRegistry } from './native.js';
-export function App() @{ <button onClick={() => {
+export function App() @{ <bake-container onClick={() => {
   gallery();
   console.log(NativeModuleRegistry.get('Preview')?.route);
   if (import.meta.env.BAKE_TARGET === 'android') scan();
-}}>Gallery</button> }`);
+}}>Gallery</bake-container> }`);
   const ios = run('build', 'ios');
   assert.ok(ios.ok, JSON.stringify(ios.targets));
   assert.deepEqual(ios.targets.ios.requires.optionalNativeModules, ['GalleryScreen']);
@@ -556,7 +584,7 @@ export function App() @{ <button onClick={() => {
   assert.deepEqual(ios.targets.ios.registration.appModules, ['GalleryScreen']);
 
   source(`import { scan } from 'gallery-feature';
-export function App() @{ <button onClick={scan}>Scan</button> }`);
+export function App() @{ <bake-container onClick={scan}>Scan</bake-container> }`);
   const unsupported = run('check', 'ios,web');
   for (const target of ['ios', 'web']) assert.equal(unsupported.targets[target].errors[0]?.id, 'module-scanner');
   const runtime = readFileSync(nativeFile, 'utf8');
@@ -573,13 +601,6 @@ test('the support list in the docs and native-globals.d.ts are generated from th
   }
 });
 
-/** hermesc and bake-frame (Hermes), or null when this machine cannot run Hermes. */
-function hermes() {
-  const hermesc = defaultHermesc(); // bake build's lookup (BAKE_HERMESC, BAKE_HERMES_ARTIFACTS, ...)
-  if (!hermesc || !existsSync(hermesc)) return null;
-  return { hermesc, bake: nativeTool('bake-frame') };
-}
-
 function bakeProbeEnv() {
   const env = { ...process.env };
   if (process.platform === 'win32') {
@@ -591,8 +612,6 @@ function bakeProbeEnv() {
 }
 
 test('SwiftUI controls send keyboard hints and accessible names in the first native commit', (t) => {
-  const h = hermes();
-  if (!h) return t.skip('hermesc is not built (pnpm hermes)');
   const { root, source, run } = buildApp(t);
   source(`import { Button, Host, TextField, accessibilityLabel } from '@bake-native/octane/ui/swift-ui';
 export function App() @{
@@ -603,15 +622,10 @@ export function App() @{
 }`);
   const build = run('build', 'ios');
   assert.ok(build.ok, JSON.stringify(build.targets));
-  const prelude = join(root, 'bake-prelude.hbc');
-  execFileSync(h.hermesc, ['-emit-binary', '-out', prelude, join(repo, 'packages/core/src/bake-prelude.js')]);
-  const batch = JSON.parse(
-    execFileSync(h.bake, ['--first-commit', join(root, 'dist/ios/app.hbc')], {
-      encoding: 'utf8',
-      env: { ...bakeProbeEnv(), BAKE_FRAME_PRELUDE: prelude },
-    }),
-  );
-  const field = batch.commands.find((command) => command.op === 'create' && command.type === 'swiftui-textfield');
+  const snapshot = decodeBaked(readFileSync(join(root, 'dist/ios/frame.baked')));
+  const host = snapshot.nodes.find((node) => node.customTypeId === CUSTOM_TYPE.SwiftUi);
+  const { children } = JSON.parse(host.payload);
+  const field = children.find((child) => child.kind === 'textfield');
   assert.deepEqual(field?.props, {
     placeholder: 'Website',
     text: '',
@@ -620,37 +634,25 @@ export function App() @{
     inputMode: 'url',
     enterKeyHint: 'go',
   });
-  const button = batch.commands.find((command) => command.op === 'create' && command.type === 'swiftui-button');
+  const button = children.find((child) => child.kind === 'button');
   assert.deepEqual(button?.props.modifiers, [{ $type: 'accessibilityLabel', value: 'Settings' }]);
 });
 
-test('a failed first render cannot bake a batch the app already posted', (t) => {
-  const h = hermes();
-  if (!h) return t.skip('hermesc is not built (pnpm hermes)');
-  const dir = mkdtempSync(join(tmpdir(), 'bake-frame-error-'));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  const source = join(dir, 'probe.js');
-  const hbc = join(dir, 'probe.hbc');
-  const batch = JSON.stringify({ renderer: 'octane-universal', version: 1, commands: [] });
-  const posted = `__host.post('batch', ${JSON.stringify(batch)});`;
-  const cause = 'device data is unavailable in the first render';
-  const probe = (code) => {
-    writeFileSync(source, code);
-    execFileSync(h.hermesc, ['-emit-binary', '-out', hbc, source]);
-    return spawnSync(h.bake, ['--first-commit', hbc], { encoding: 'utf8', env: bakeProbeEnv() });
-  };
+test('a failed first render cannot publish a commit the app already posted', () => {
+  const posted = `const text = __bn.create(${TAG_ID.Text}); __bn.text(text, 'Ready'); __bn.insert(__bn.root(), text, null);`;
+  const probe = (js: string) =>
+    previewScreens(
+      { root: here, baked: true },
+      'ios',
+      { react: { reactRootParams: () => null } } as any,
+      { js, css: '', chunks: [], lintTarget: { target: 'ios' }, bundle: { errors: [] } } as any,
+    );
   const successful = probe(posted);
-  assert.equal(successful.status, 0, successful.stderr);
-  assert.equal(successful.stdout.trim(), batch);
-  const failed = probe(`${posted} throw new Error(${JSON.stringify(cause)});`);
-  assert.equal(failed.status, 1);
-  assert.ok(failed.stderr.includes(cause), failed.stderr);
-  assert.equal(failed.stdout, '');
+  assert.equal(successful.preview.mockBn._root.children[0].text, 'Ready');
+  assert.throws(() => probe(posted + "throw new Error('device data is unavailable');"), /device data is unavailable/);
 });
 
 test('a failed locale bake leaves no shippable native bundle', (t) => {
-  const h = hermes();
-  if (!h) return t.skip('hermesc is not built (pnpm hermes)');
   const root = mkdtempSync(join(tmpdir(), 'bake-frame-locale-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
@@ -659,7 +661,7 @@ test('a failed locale bake leaves no shippable native bundle', (t) => {
     join(root, 'bake.config.ts'),
     `
     import { defineConfig } from 'bake-native';
-    export default defineConfig({ targets: ['mac'], locales: ['en', 'ko'] });
+    export default defineConfig({ targets: ['mac'], locales: ['ko', 'en'] });
   `,
   );
   const build = (value) => {
@@ -669,19 +671,20 @@ test('a failed locale bake leaves no shippable native bundle', (t) => {
       import { locale } from '@bake-native/octane';
       export function App() @{
         const text = locale() === 'ko' ? ${value} : 'Hello';
-        <p>{text}</p>
+        <bake-text>{text}</bake-text>
       }
     `,
     );
     return spawnSync(process.execPath, [bake, 'build', '--root', root, '--target', 'mac', '--json'], {
       encoding: 'utf8',
-      env: { ...bakeProbeEnv(), BAKE_HERMESC: h.hermesc, BAKE_FRAME: h.bake },
+      env: bakeProbeEnv(),
     });
   };
   const bundle = join(root, 'dist/mac');
   const pass = build("'안녕하세요'");
   assert.equal(pass.status, 0, pass.stdout + pass.stderr);
-  assert.ok(existsSync(join(bundle, 'app.ko.baked')));
+  const snapshot = readFileSync(join(bundle, 'frame.baked'));
+  assert.equal(snapshot.readUInt32LE(0), BAKED_MAGIC);
 
   const fail = build('String(Date.now())');
   assert.equal(fail.status, 1, fail.stdout + fail.stderr);
@@ -692,8 +695,6 @@ test('a failed locale bake leaves no shippable native bundle', (t) => {
 });
 
 test('a requested bake records the render without running effects', (t) => {
-  const h = hermes();
-  if (!h) return t.skip('hermesc is not built (pnpm hermes)');
   const root = mkdtempSync(join(tmpdir(), 'bake-frame-effects-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
@@ -706,58 +707,42 @@ test('a requested bake records the render without running effects', (t) => {
       useInsertionEffect(() => { throw new Error('runtime insertion effect'); });
       useLayoutEffect(() => { throw new Error('runtime layout effect'); });
       useEffect(() => { throw new Error('runtime passive effect'); });
-      <p>Baked content</p>
+      <bake-text>Baked content</bake-text>
     }
   `,
   );
   const result = spawnSync(process.execPath, [bake, 'build', '--root', root, '--target', 'mac', '--json'], {
     encoding: 'utf8',
-    env: { ...bakeProbeEnv(), BAKE_HERMESC: h.hermesc, BAKE_FRAME: h.bake },
+    env: bakeProbeEnv(),
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(JSON.parse(result.stdout).targets.mac.ok, true);
   const bundle = join(root, 'dist/mac');
-  assert.equal(readFileSync(join(bundle, 'app.baked')).readUInt32LE(0), 0x4d52464f);
-  // A direct bake-frame call gets the bake's traps as bake build hands them over (bake-prelude.js,
-  // run before the app): without them a bake fails, its first render unchecked.
-  const prelude = join(root, 'bake-prelude.hbc');
-  execFileSync(h.hermesc, [
-    '-Xes6-block-scoping',
-    '-O',
-    '-emit-binary',
-    '-out',
-    prelude,
-    join(repo, 'packages/core/src/bake-prelude.js'),
-  ]);
-  const batch = execFileSync(h.bake, ['--first-commit', join(bundle, 'app.hbc')], {
-    encoding: 'utf8',
-    env: { ...bakeProbeEnv(), BAKE_FRAME_PRELUDE: prelude },
-  });
-  assert.match(batch, /Baked content/);
-  const bare = spawnSync(h.bake, ['--first-commit', join(bundle, 'app.hbc')], {
-    encoding: 'utf8',
-    env: { ...bakeProbeEnv(), BAKE_FRAME_PRELUDE: '' },
-  });
-  assert.equal(bare.status, 1);
-  assert.match(bare.stderr, /the bake prelude is not loaded/);
+  const snapshot = readFileSync(join(bundle, 'frame.baked'));
+  assert.equal(snapshot.readUInt32LE(0), BAKED_MAGIC);
+  assert.ok(snapshot.includes(Buffer.from('Baked content')));
+  const js = readFileSync(join(bundle, 'app.js'), 'utf8');
+  // Force a bake without the prelude. An unchecked first render must still fail.
+  const chunkDir = join(bundle, 'chunks');
+  const chunks = new Map<string, string>();
+  if (existsSync(chunkDir)) {
+    for (const file of readdirSync(chunkDir).filter((file) => file.endsWith('.js'))) {
+      chunks.set('chunks/' + file.replace(/\.js$/, '.hbc'), readFileSync(join(chunkDir, file), 'utf8'));
+    }
+  }
+  const bare = previewCommit('globalThis.__bakeBaking = true;\n' + js, 'src/App.tsrx', '', 'mac', false,
+    undefined, undefined, false, chunks);
+
+  assert.match(bare.loadError ?? '', /the bake prelude is not loaded/);
 });
 
 // Inputs the runtime accepts that are not on the support list: every global the real Hermes
 // defines is either allowed or listed as unsupported, and every allowed Hermes global exists.
-test('the Hermes globals match native-support.json', (t) => {
-  const h = hermes();
-  if (!h) return t.skip('hermesc is not built (pnpm hermes)');
-  const dir = mkdtempSync(join(tmpdir(), 'bake-globals-'));
-  writeFileSync(
-    join(dir, 'probe.js'),
-    `(function () { var names = Object.getOwnPropertyNames(globalThis);
-__host.post('batch', JSON.stringify({ names: names, console: Object.getOwnPropertyNames(globalThis.console) })); })();`,
-  );
-  execFileSync(h.hermesc, ['-O', '-emit-binary', '-out', join(dir, 'probe.hbc'), join(dir, 'probe.js')]);
-  const probe = JSON.parse(
-    execFileSync(h.bake, ['--first-commit', join(dir, 'probe.hbc')], { encoding: 'utf8', env: bakeProbeEnv() }),
-  );
-  rmSync(dir, { recursive: true, force: true });
+test('the Hermes globals match native-support.json', async () => {
+  // Check the engine's own globals before the runtime starts. The complete
+  // console API is installed by host-runtime.js, so inspect that layer too.
+  const { bare, minimal } = await probeBakeRuntime({ repoRoot: repo });
+  const names = bare.ownNames;
   const g = SUPPORT.globals;
   const known = (n) =>
     globalAllowed(n) ||
@@ -767,12 +752,12 @@ __host.post('batch', JSON.stringify({ names: names, console: Object.getOwnProper
     n === '__host' ||
     n === '__bakeBaking' ||
     // Hermes built with Intl (Apple) also installs its Intl constructors as top-level globals.
-    (probe.names.includes('Intl') && ['Collator', 'DateTimeFormat', 'NumberFormat'].includes(n));
-  const unlisted = probe.names.filter((n) => !known(n));
+    (names.includes('Intl') && ['Collator', 'DateTimeFormat', 'NumberFormat'].includes(n));
+  const unlisted = names.filter((n) => !known(n));
   assert.deepEqual(unlisted, [], 'Hermes defines globals native-support.json does not classify');
-  const missing = g.hermes.filter((n) => !probe.names.includes(n));
+  const missing = g.hermes.filter((n) => !names.includes(n));
   assert.deepEqual(missing, [], 'native-support.json allows globals this Hermes does not define');
-  assert.deepEqual(probe.console.sort(), [...g.console].sort());
+  assert.deepEqual(minimal.entries.console.subKeys?.own, [...g.console].sort());
 });
 
 test('the native type definitions reject what native does not have', (t) => {

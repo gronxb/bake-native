@@ -1,18 +1,8 @@
+import { View } from '@bake-native/react';
 import { cn } from 'cn';
 
 function AspectRatio({ ratio, className, ...props }: React.ComponentProps<'div'> & { ratio: number }) {
-  return (
-    <div
-      data-slot="aspect-ratio"
-      style={
-        {
-          '--ratio': ratio,
-        } as React.CSSProperties
-      }
-      className={cn('relative aspect-(--ratio)', className)}
-      {...props}
-    />
-  );
+  return <View style={{ aspectRatio: ratio }} className={cn('relative', className)} children={props.children} />;
 }
 
 export { AspectRatio };

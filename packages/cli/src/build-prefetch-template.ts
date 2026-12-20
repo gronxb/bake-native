@@ -18,6 +18,8 @@ export interface PrefetchSpec {
 export interface CapturedFetch {
   method: string;
   url: string;
+  /** Before the web Request resolved a relative string against the probe location. */
+  inputUrl?: string;
   headers: Record<string, string>;
   body: string | null;
   credentials: 'omit' | 'same-origin' | 'include';

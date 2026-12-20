@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { TAG_ID } from '@bake-native/core/host';
+import { CUSTOM_TYPE, TAG_ID } from '@bake-native/core/host';
 import { createInitialMeta } from './state.js';
 import {
   applyEventTargetMeta,
@@ -31,12 +31,12 @@ test('isCheckboxMeta distinguishes Switch and checkbox input from text inputs', 
   assert.equal(isCheckboxMeta(sw), true);
 
   const cb = createInitialMeta();
-  cb.tagName = 'input';
-  cb.attrs.set('type', 'CHECKBOX');
+  cb.kind = TAG_ID.Custom;
+  cb.customType = CUSTOM_TYPE.Checkbox;
   assert.equal(isCheckboxMeta(cb), true);
 
   const text = createInitialMeta();
-  text.tagName = 'input';
+  text.kind = TAG_ID.TextInput;
   text.attrs.set('type', 'text');
   assert.equal(isCheckboxMeta(text), false);
   assert.equal(isCheckboxMeta(null), false);

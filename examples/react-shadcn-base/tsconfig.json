@@ -3,6 +3,7 @@
     "jsx": "react-jsx",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "moduleSuffixes": [".web", ""],
     "paths": { "@/*": ["./src/*"] },
     "types": ["vite/client"],
     "strict": true,

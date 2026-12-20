@@ -87,11 +87,12 @@ mod tests {
                 if (type === "pointerover") return 0;
                 console.log("ev=" + type + "@" + (key === __bn.key(card) ? "card" : key === 0 ? "none" : key)
                     + ":" + extra.buttons);
+                if (type === "pointermove") console.log("move=" + extra.clientX + "," + extra.clientY);
                 return 1;
             }};
             __bn.commit();
             "#,
-            div = Tag::Div as u32,
+            div = Tag::View as u32,
             pointer = bake_core::style_keys::HANDLER_POINTER,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "pointer_stream.js")
@@ -138,6 +139,30 @@ mod tests {
             "",
             "no press: nobody over there listens"
         );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_release_delivers_a_missing_drag_endpoint_before_capture_ends() {
+        let mut host = host_with_card();
+        let mut seen = host.logs().len();
+        host.handle_pointer_down(50.0, 50.0);
+        host.handle_pointer_move(50.0, 43.0, true);
+        take(&host, &mut seen);
+        host.handle_mouse_release(200.0, 300.0);
+        assert_eq!(take(&host, &mut seen), "pointermove@none:1,pointerup@none:0");
+        assert!(host.logs().iter().any(|(_, line)| line == "move=200,300"));
+
+        host.handle_pointer_down(50.0, 50.0);
+        host.handle_pointer_move(75.0, 80.0, true);
+        host.handle_mouse_release(75.0, 80.0);
+        assert_eq!(
+            take(&host, &mut seen),
+            "pointerdown@card:1,pointermove@card:1,pointerup@card:0"
+        );
+        host.handle_pointer_down(50.0, 50.0);
+        host.handle_mouse_release(50.0, 50.0);
+        assert_eq!(take(&host, &mut seen), "pointerdown@card:1,pointerup@card:0");
     }
 
     #[test]

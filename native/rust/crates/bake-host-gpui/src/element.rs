@@ -27,7 +27,7 @@ pub use geometry::{
 pub(crate) use box_paint::{border_insets_for_padding_box, paint_with_opacity};
 #[allow(unused_imports)]
 pub(crate) use geometry::{
-    argb_to_hsla, clamp_css_radii, compute_object_fit_box, font_weight_for_gpui_family,
+    argb_to_hsla, compute_object_fit_box, font_weight_for_gpui_family,
     font_weight_from_u16, letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
     snapped_box, subpixel_rounded,
 };
@@ -118,18 +118,11 @@ fn paint_record(
 ) {
     let general_xform = rec.has_general_transform();
     let aabb = rec.world_aabb();
-    let bounds = if general_xform {
-        Bounds {
-            origin: point(origin.x + px(aabb.x), origin.y + px(aabb.y)),
-            size: size(px(aabb.w.max(0.0)), px(aabb.h.max(0.0))),
-        }
-    } else {
-        Bounds {
-            origin: point(origin.x + px(rec.bounds.x), origin.y + px(rec.bounds.y)),
-            size: size(px(rec.bounds.w.max(0.0)), px(rec.bounds.h.max(0.0))),
-        }
+    let bounds = Bounds {
+        origin: point(origin.x + px(aabb.x), origin.y + px(aabb.y)),
+        size: size(px(aabb.w.max(0.0)), px(aabb.h.max(0.0))),
     };
-    let clamped_r = clamp_css_radii(rec.radius, rec.bounds.w.max(0.0), rec.bounds.h.max(0.0));
+    let clamped_r = rec.clamped_radii();
     let corners = Corners {
         top_left: px(clamped_r[0]),
         top_right: px(clamped_r[1]),
@@ -162,6 +155,7 @@ fn paint_record(
             PaintContent::Box => {}
             PaintContent::Text {
                 text,
+                fragments,
                 color_argb,
                 font_size,
                 font_family,
@@ -186,58 +180,42 @@ fn paint_record(
                 insets,
                 ..
             } => {
-                if rec.css_background.mask.is_active() {
-                    if !text.is_empty() {
-                        crate::mask_text::paint_masked_text_content(
-                            rec,
-                            origin,
-                            content_bounds,
-                            box_bounds,
-                            default_font,
-                            single_face_font,
-                            ellipsis_cmap_glyph,
-                            app_fonts,
-                            svg_cache,
-                            window,
-                        );
-                    }
+                let params = TextPaintParams {
+                    rec,
+                    bounds,
+                    text,
+                    color_argb: *color_argb,
+                    font_size: *font_size,
+                    font_family,
+                    font_weight: *font_weight,
+                    font_synthesis_weight: *font_synthesis_weight,
+                    font_synthesis_style: *font_synthesis_style,
+                    smoothing: *smoothing,
+                    italic: *italic,
+                    line_height: *line_height,
+                    text_align: *text_align,
+                    max_lines: *max_lines,
+                    ellipsis: *ellipsis,
+                    preserve_spaces: *preserve_spaces,
+                    nowrap: *nowrap,
+                    word_break: *word_break,
+                    rtl: *rtl,
+                    bg_argb: *bg_argb,
+                    text_decoration: *text_decoration,
+                    font_variant_numeric: *font_variant_numeric,
+                    underline_offset: *underline_offset,
+                    letter_spacing: *letter_spacing,
+                    insets: *insets,
+                    default_font,
+                    single_face_font,
+                    ellipsis_cmap_glyph,
+                };
+                if fragments.is_empty() {
+                    paint_text_content(&params, app_fonts, svg_cache, window, cx);
                 } else {
-                    paint_text_content(
-                        &TextPaintParams {
-                            rec,
-                            bounds,
-                            text,
-                            color_argb: *color_argb,
-                            font_size: *font_size,
-                            font_family,
-                            font_weight: *font_weight,
-                            font_synthesis_weight: *font_synthesis_weight,
-                            font_synthesis_style: *font_synthesis_style,
-                            smoothing: *smoothing,
-                            italic: *italic,
-                            line_height: *line_height,
-                            text_align: *text_align,
-                            max_lines: *max_lines,
-                            ellipsis: *ellipsis,
-                            preserve_spaces: *preserve_spaces,
-                            nowrap: *nowrap,
-                            word_break: *word_break,
-                            rtl: *rtl,
-                            bg_argb: *bg_argb,
-                            text_decoration: *text_decoration,
-                            font_variant_numeric: *font_variant_numeric,
-                            underline_offset: *underline_offset,
-                            letter_spacing: *letter_spacing,
-                            insets: *insets,
-                            default_font,
-                            single_face_font,
-                            ellipsis_cmap_glyph,
-                        },
-                        app_fonts,
-                        svg_cache,
-                        window,
-                        cx,
-                    );
+                    for fragment in fragments {
+                        paint_text_content(&params.fragment(fragment), app_fonts, svg_cache, window, cx);
+                    }
                 }
             }
             PaintContent::Chart { points, line_color_argb } => {
@@ -249,7 +227,6 @@ fn paint_record(
             PaintContent::Control {
                 kind,
                 fraction,
-                select_arrow,
                 accent,
                 value,
                 placeholder,
@@ -283,7 +260,6 @@ fn paint_record(
                         single_face_font,
                         kind: *kind,
                         fraction: *fraction,
-                        select_arrow: *select_arrow,
                         accent: *accent,
                         value,
                         placeholder,
@@ -446,7 +422,6 @@ impl Element for BakeGpuiRootElement {
         #[cfg(target_os = "macos")]
         self.svg_cache.borrow_mut().glyphs.begin_frame(window);
         self.svg_cache.borrow_mut().decorations.begin_frame(window);
-        self.svg_cache.borrow_mut().masks.begin_frame(window);
         self.svg_cache.borrow_mut().backdrops.begin_frame(window);
         self.svg_cache.borrow_mut().release_canvas_frames(window);
         let origin = bounds.origin;

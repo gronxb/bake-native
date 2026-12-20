@@ -45,14 +45,14 @@ test('mounts an Octane .tsrx component virtually, simulates events, and mocks na
        const [count, setCount] = useState(props.start ?? 0);
        const [banner, setBanner] = useState('idle');
        const off = host.on('banner', (msg) => setBanner(msg));
-       <div data-testid="card">
-         <p data-testid="os">{Platform.OS}</p>
-         <p data-testid="count">{'Count: ' + count}</p>
-         <p data-testid="banner">{banner}</p>
-         <button onClick={() => { setCount(count + 1); invoke('Haptics', 'impact', 'light'); }}>
-           Increment
-         </button>
-       </div>
+       <bake-container data-testid="card">
+         <bake-text data-testid="os">{Platform.OS}</bake-text>
+         <bake-text data-testid="count">{'Count: ' + count}</bake-text>
+         <bake-text data-testid="banner">{banner}</bake-text>
+         <bake-container role="button" onClick={() => { setCount(count + 1); invoke('Haptics', 'impact', 'light'); }}>
+           <bake-text>Increment</bake-text>
+         </bake-container>
+       </bake-container>
      }`,
     'Counter.tsrx',
   );

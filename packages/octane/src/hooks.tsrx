@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'octane';
 import { Dimensions, Keyboard } from '@bake-native/core';
+import { browserFrame } from '@bake-native/core/host';
 
 export function useWindowDimensions() {
   const [dims, setDims] = useState(() => Dimensions.get('window'));
@@ -40,12 +41,8 @@ export function useWebLayout(elRef, onLayout) {
     if (!node || typeof node.getBoundingClientRect !== 'function') return;
     let prev = null;
     const report = () => {
-      const rect = node.getBoundingClientRect();
-      const parentRect = node.offsetParent?.getBoundingClientRect?.();
-      const x = parentRect ? rect.left - parentRect.left : rect.left;
-      const y = parentRect ? rect.top - parentRect.top : rect.top;
-      const width = rect.width;
-      const height = rect.height;
+      if (!node.parentElement) return;
+      const { x, y, width, height } = browserFrame(node, node.parentElement);
       if (prev && prev.x === x && prev.y === y && prev.width === width && prev.height === height) return;
       prev = { x, y, width, height };
       onLayout({
@@ -56,7 +53,7 @@ export function useWebLayout(elRef, onLayout) {
     report();
     if (typeof globalThis.ResizeObserver === 'function') {
       const ro = new globalThis.ResizeObserver(report);
-      ro.observe(node);
+      ro.observe(node, { box: 'border-box' });
       return () => ro.disconnect();
     }
   }, [onLayout]);

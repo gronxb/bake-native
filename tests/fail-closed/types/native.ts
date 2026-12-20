@@ -70,6 +70,7 @@ console.log(
 );
 
 // Each line below must be a type error (tests/fail-closed/fail-closed.test.ts counts them).
+new HTMLDivElement(); // expect-error
 document.title = 'x'; // expect-error
 window.scrollTo(0, 0); // expect-error
 new EventSource('https://example.com'); // expect-error

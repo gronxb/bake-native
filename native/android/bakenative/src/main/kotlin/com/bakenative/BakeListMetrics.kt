@@ -229,11 +229,6 @@ internal class BakeListMetrics {
         return if (inverted) itemCount - 1 - adapterPos else adapterPos
     }
 
-    fun dataRowToAdapterPos(dataRow: Int): Int {
-        if (dataRow !in 0 until itemCount) return -1
-        return if (inverted) itemCount - 1 - dataRow else dataRow
-    }
-
     /** Top (or left when horizontal) content coordinate (dp) of [dataRow] in unified top-down space. */
     fun rowTopDp(dataRow: Int): Float {
         if (itemCount <= 0) return 0f

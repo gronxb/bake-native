@@ -1,5 +1,5 @@
 // expect: attribute-title
 
 export function App() @{
-  <div title="tooltip">Hover me</div>
+  <bake-container title="tooltip">Hover me</bake-container>
 }

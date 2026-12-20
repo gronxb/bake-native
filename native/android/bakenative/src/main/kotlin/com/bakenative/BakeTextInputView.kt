@@ -228,22 +228,37 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         if (patch.hasMaxLength) {
             filters = if (patch.maxLength > 0) arrayOf(InputFilter.LengthFilter(patch.maxLength)) else emptyArray()
         }
-        if (patch.hasReadOnly && patch.readOnly != isReadOnly) {
-            isReadOnly = patch.readOnly
-            if (patch.readOnly) {
-                if (keyListener != null) savedKeyListener = keyListener
-                keyListener = null
-                isCursorVisible = false
-            } else {
-                if (savedKeyListener != null) keyListener = savedKeyListener
-                isCursorVisible = Color.alpha(currentTextColor) != 0
-            }
-        }
+        if (patch.hasReadOnly) applyReadOnly(patch.readOnly)
         if (patch.hasDisabled) isEnabled = !patch.disabled
         if (patch.hasValue) {
             applyControlValue(patch.value, !isEnabled)
         } else if (patch.hasDefaultValue && (text?.isEmpty() != false) && lastCommittedValue.isEmpty()) {
             applyControlValue(patch.defaultValue, !isEnabled)
+        }
+    }
+
+    internal fun applyEditMode(multiline: Boolean, readOnly: Boolean) {
+        if (multiline != isMultiline) {
+            isMultiline = multiline
+            isSingleLine = !multiline
+            gravity = (gravity and Gravity.VERTICAL_GRAVITY_MASK.inv()) or
+                (if (multiline) Gravity.TOP else Gravity.CENTER_VERTICAL)
+            traits = traits.copy(isMultiline = multiline)
+            applyEffectiveInputType()
+        }
+        applyReadOnly(readOnly)
+    }
+
+    private fun applyReadOnly(readOnly: Boolean) {
+        if (readOnly == isReadOnly) return
+        isReadOnly = readOnly
+        if (readOnly) {
+            if (keyListener != null) savedKeyListener = keyListener
+            keyListener = null
+            isCursorVisible = false
+        } else {
+            if (savedKeyListener != null) keyListener = savedKeyListener
+            isCursorVisible = Color.alpha(currentTextColor) != 0
         }
     }
 
@@ -294,7 +309,6 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (BackdropCaptureSuppression.isHidden(this)) return
         if (width <= 0 || height <= 0) return
         if (layout == null) {
             measure(

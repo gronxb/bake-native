@@ -51,7 +51,7 @@ const Slot = /* @__PURE__ */ memo(function Slot({
     content = h(Fragment, { key }, content);
   }
   return h(
-    'div',
+    web ? 'div' : 'bake-container',
     {
       'data-bake-slot': slot,
       style: {
@@ -187,7 +187,7 @@ const NativeSlot = /* @__PURE__ */ memo(function NativeSlot({
       content = jsx(Fragment, { children: content }, key);
     }
   }
-  return jsx('div', {
+  return jsx('bake-container', {
     'data-bake-slot': slot,
     'data-bake-recycle': recycleViews ? undefined : 'off',
     style: getSlotStyle(itemHeight, dynamic),
@@ -648,7 +648,7 @@ function VirtualDivList({
     );
   }
   return h(
-    'div',
+    web ? 'div' : 'bake-container',
     {
       ref: web ? el : undefined,
       role: 'list',

@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
 
 // Overlay semantics & interaction accessibility, one screen (tests/e2e/a11y-overlays): every role,
@@ -12,7 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
 //   ArrowUp / Home / End focus across enabled menuitems, Enter / Space activation, and CloseWatcher
 //   dismissal restoring aria-expanded="false" and focus to the trigger.
 // - A disclosure button (aria-expanded + aria-controls) toggling a region panel.
-// - Native radios (Size), ARIA radiogroup (Plan) with roving arrow keys skipping a disabled item,
+// - Size choices, ARIA radiogroup (Plan) with roving arrow keys skipping a disabled item,
 //   ARIA checkbox (Notifications) and ARIA switch (Compact view).
 // - Tabs (role="tablist" / role="tab" with aria-selected / role="tabpanel") with roving arrow keys
 //   skipping a disabled tab.
@@ -44,6 +45,14 @@ function nextRovingId(enabled, currentId, key, horizontal) {
 }
 
 export function App() @{
+  // Focusable host Views expose refs, tab order and ARIA relationships on both renderers.
+  const activateButton = (e) => {
+    if (!WEB || e.defaultPrevented || (e.key !== 'Enter' && e.key !== ' ')) return;
+    const node = e.target;
+    if (!node?.matches?.('[role="button"], [role="tab"], [role="radio"]') || node.getAttribute('aria-disabled') === 'true') return;
+    e.preventDefault();
+    node.click();
+  };
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState('none');
   const [status, setStatus] = useState('Ready');
@@ -78,10 +87,10 @@ export function App() @{
     if (!WEB || !open) return undefined;
     const back =
       document.activeElement && document.activeElement !== document.body ? document.activeElement : trigger.current;
-    content.current?.querySelector('button:not(:disabled)')?.focus();
+    content.current?.querySelector('[role="button"]:not([aria-disabled="true"])')?.focus();
     const onKeyDown = (e) => {
       if (e.key !== 'Tab' || !content.current) return;
-      const buttons = [...content.current.querySelectorAll('button:not(:disabled)')];
+      const buttons = [...content.current.querySelectorAll('[role="button"]:not([aria-disabled="true"])')];
       if (!buttons.length) return;
       const idx = buttons.indexOf(document.activeElement);
       e.preventDefault();
@@ -194,41 +203,14 @@ export function App() @{
   const activeTabPanel = TAB_PANELS[tab] ?? 'Overview panel';
 
   <>
-    <style>
-      .page { display: flex; flex-direction: column; gap: 8px; padding: 12px; font-family: var(--font-sans, system-ui); font-size: 13px; }
-      .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-      .meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 12px; }
-      .b { padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
-      .scrim { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.4); }
-      .dialog { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 12px; background: white; width: 260px; }
-      .menu { display: flex; flex-direction: column; border: 1px solid #888; border-radius: 6px; padding: 4px; width: 160px; background: white; }
-      .item { padding: 4px 8px; }
-      .panel { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; }
-      .opt { padding: 3px 8px; }
-      .opt-on { background: #dbeafe; }
-      .table { display: flex; flex-direction: column; }
-      .tr { display: grid; grid-template-columns: 1fr 1fr; }
-      .cal { display: flex; flex-direction: column; gap: 2px; }
-      .tr7 { display: grid; grid-template-columns: 44px 44px 44px; }
-      .tip { padding: 3px 8px; border-radius: 4px; background: #111; color: white; font-size: 12px; }
-      .radio { display: flex; gap: 4px; align-items: center; }
-      .aria-radio { padding: 3px 8px; border: 1px solid #888; border-radius: 999px; }
-      .aria-radio-on { background: #2563eb; color: white; }
-      .aria-disabled { opacity: 0.45; }
-      .toggle { padding: 3px 8px; border: 1px solid #888; border-radius: 6px; background: #f8fafc; }
-      .toggle-on { background: #dcfce7; border-color: #16a34a; }
-      .tabs { display: flex; flex-direction: column; gap: 4px; }
-      .tab { padding: 4px 8px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
-      .tab-on { background: #111; color: white; }
-    </style>
-    <main class="page">
-      <div class="meta">
-        <div data-testid="focus-line">{'focus: ' + focus}</div>
-        <div role="status" aria-live="polite" data-testid="live-status">{status}</div>
-      </div>
-      <div class="row">
-        <button class="b" ref={trigger} aria-haspopup="dialog" onFocus={() => setFocus('Open dialog')} onClick={() => setOpen(true)}>Open dialog</button>
-        <button
+    <bake-container class="page" onKeyDown={activateButton}>
+      <View class="meta">
+        <Text testID="focus-line">{'focus: ' + focus}</Text>
+        <bake-container role="status" aria-live="polite" data-testid="live-status">{status}</bake-container>
+      </View>
+      <View class="row">
+        <bake-container class="b" ref={trigger} aria-haspopup="dialog" onFocus={() => setFocus('Open dialog')} onClick={() => setOpen(true)} role="button" tabindex="0"><Text>Open dialog</Text></bake-container>
+        <bake-container
           class="b"
           ref={menuTrigger}
           aria-haspopup="menu"
@@ -242,41 +224,38 @@ export function App() @{
               setMenu(true);
             }
           }}
-        >Actions</button>
-        <button
+         role="button" tabindex="0"><Text>Actions</Text></bake-container>
+        <bake-container
           class="b"
           aria-expanded={details ? 'true' : 'false'}
           aria-controls="details-panel"
           onFocus={() => setFocus('Details')}
           onClick={toggleDetails}
-        >Details</button>
-      </div>
+         role="button" tabindex="0"><Text>Details</Text></bake-container>
+      </View>
       @if (details) {
-        <div class="panel" id="details-panel" role="region" aria-label="Details">Keyboard and overlay details</div>
+        <View class="panel" nativeID="details-panel" accessibilityRole="region" accessibilityLabel="Details">Keyboard and overlay details</View>
       }
       @if (menu) {
-        <div class="menu" role="menu" id="actions" aria-label="Actions">
-          <div class="item" role="menuitem" tabindex="-1" ref={menuCopy} onFocus={() => setFocus('Copy')} onClick={() => chooseMenuItem('Copy')} onKeyDown={(e) => onMenuKeyDown('Copy', e)}>Copy</div>
-          <div class="item" role="menuitem" tabindex="-1" ref={menuPaste} onFocus={() => setFocus('Paste')} onClick={() => chooseMenuItem('Paste')} onKeyDown={(e) => onMenuKeyDown('Paste', e)}>Paste</div>
-          <div class="item aria-disabled" role="menuitem" tabindex="-1" aria-disabled="true">Delete</div>
-        </div>
+        <View class="menu" accessibilityRole="menu" nativeID="actions" accessibilityLabel="Actions">
+          <bake-container class="item" role="menuitem" tabindex="-1" ref={menuCopy} onFocus={() => setFocus('Copy')} onClick={() => chooseMenuItem('Copy')} onKeyDown={(e) => onMenuKeyDown('Copy', e)}>Copy</bake-container>
+          <bake-container class="item" role="menuitem" tabindex="-1" ref={menuPaste} onFocus={() => setFocus('Paste')} onClick={() => chooseMenuItem('Paste')} onKeyDown={(e) => onMenuKeyDown('Paste', e)}>Paste</bake-container>
+          <bake-container class="item aria-disabled" role="menuitem" tabindex="-1" aria-disabled="true">Delete</bake-container>
+        </View>
       }
-      <div class="row" role="group" aria-label="Size">
+      <View class="row" accessibilityRole="group" accessibilityLabel="Size">
         @for (const s of SIZES; key s) {
-          <label class="radio">
-            <input type="radio" name="size" value={s} checked={size === s} onChange={() => { setSize(s); setStatus('Size: ' + s); }} />
-            {s}
-          </label>
+          <Pressable class={size === s ? 'radio aria-radio-on' : 'radio'} accessibilityLabel={s} accessibilityRole="radio" accessibilityState={{ checked: size === s }} onPress={() => { setSize(s); setStatus('Size: ' + s); }}><Text>{s}</Text></Pressable>
         }
-      </div>
-      <div class="row" role="radiogroup" aria-label="Plan">
-        <div class={plan === 'Free' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabindex={plan === 'Free' ? '0' : '-1'} aria-checked={plan === 'Free' ? 'true' : 'false'} ref={planFree} onFocus={() => setFocus('Free')} onClick={() => selectPlan('Free', false)} onKeyDown={(e) => onPlanKeyDown('Free', e)}>Free</div>
-        <div class={plan === 'Pro' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabindex={plan === 'Pro' ? '0' : '-1'} aria-checked={plan === 'Pro' ? 'true' : 'false'} ref={planPro} onFocus={() => setFocus('Pro')} onClick={() => selectPlan('Pro', false)} onKeyDown={(e) => onPlanKeyDown('Pro', e)}>Pro</div>
-        <div class="aria-radio aria-disabled" role="radio" tabindex="-1" aria-checked="false" aria-disabled="true">Legacy</div>
-        <div class={plan === 'Enterprise' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabindex={plan === 'Enterprise' ? '0' : '-1'} aria-checked={plan === 'Enterprise' ? 'true' : 'false'} ref={planEnterprise} onFocus={() => setFocus('Enterprise')} onClick={() => selectPlan('Enterprise', false)} onKeyDown={(e) => onPlanKeyDown('Enterprise', e)}>Enterprise</div>
-      </div>
-      <div class="row">
-        <div
+      </View>
+      <View class="row" accessibilityRole="radiogroup" accessibilityLabel="Plan">
+        <bake-container class={plan === 'Free' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabindex={plan === 'Free' ? '0' : '-1'} aria-checked={plan === 'Free' ? 'true' : 'false'} ref={planFree} onFocus={() => setFocus('Free')} onClick={() => selectPlan('Free', false)} onKeyDown={(e) => onPlanKeyDown('Free', e)}>Free</bake-container>
+        <bake-container class={plan === 'Pro' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabindex={plan === 'Pro' ? '0' : '-1'} aria-checked={plan === 'Pro' ? 'true' : 'false'} ref={planPro} onFocus={() => setFocus('Pro')} onClick={() => selectPlan('Pro', false)} onKeyDown={(e) => onPlanKeyDown('Pro', e)}>Pro</bake-container>
+        <bake-container class="aria-radio aria-disabled" role="radio" tabindex="-1" aria-checked="false" aria-disabled="true">Legacy</bake-container>
+        <bake-container class={plan === 'Enterprise' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabindex={plan === 'Enterprise' ? '0' : '-1'} aria-checked={plan === 'Enterprise' ? 'true' : 'false'} ref={planEnterprise} onFocus={() => setFocus('Enterprise')} onClick={() => selectPlan('Enterprise', false)} onKeyDown={(e) => onPlanKeyDown('Enterprise', e)}>Enterprise</bake-container>
+      </View>
+      <View class="row">
+        <bake-container
           class={notify ? 'toggle toggle-on' : 'toggle'}
           role="checkbox"
           tabindex="0"
@@ -289,8 +268,8 @@ export function App() @{
               toggleNotify();
             }
           }}
-        >Notifications</div>
-        <div
+        >Notifications</bake-container>
+        <bake-container
           class={compact ? 'toggle toggle-on' : 'toggle'}
           role="switch"
           tabindex="0"
@@ -303,18 +282,18 @@ export function App() @{
               toggleCompact();
             }
           }}
-        >Compact view</div>
-      </div>
-      <div class="tabs">
-        <div class="row" role="tablist" aria-label="Sections">
-          <button class={tab === 'Overview' ? 'tab tab-on' : 'tab'} role="tab" tabindex={tab === 'Overview' ? '0' : '-1'} aria-selected={tab === 'Overview' ? 'true' : 'false'} ref={tabOverview} onFocus={() => setFocus('Overview')} onClick={() => selectTab('Overview', false)} onKeyDown={(e) => onTabKeyDown('Overview', e)}>Overview</button>
-          <button class={tab === 'Activity' ? 'tab tab-on' : 'tab'} role="tab" tabindex={tab === 'Activity' ? '0' : '-1'} aria-selected={tab === 'Activity' ? 'true' : 'false'} ref={tabActivity} onFocus={() => setFocus('Activity')} onClick={() => selectTab('Activity', false)} onKeyDown={(e) => onTabKeyDown('Activity', e)}>Activity</button>
-          <button class="tab aria-disabled" role="tab" tabindex="-1" aria-selected="false" disabled={true}>Archived</button>
-          <button class={tab === 'Settings' ? 'tab tab-on' : 'tab'} role="tab" tabindex={tab === 'Settings' ? '0' : '-1'} aria-selected={tab === 'Settings' ? 'true' : 'false'} ref={tabSettings} onFocus={() => setFocus('Settings')} onClick={() => selectTab('Settings', false)} onKeyDown={(e) => onTabKeyDown('Settings', e)}>Settings</button>
-        </div>
-        <div class="panel" role="tabpanel">{activeTabPanel}</div>
-      </div>
-      <div
+        >Compact view</bake-container>
+      </View>
+      <View class="tabs">
+        <View class="row" accessibilityRole="tablist" accessibilityLabel="Sections">
+          <bake-container class={tab === 'Overview' ? 'tab tab-on' : 'tab'} role="tab" tabindex={tab === 'Overview' ? '0' : '-1'} aria-selected={tab === 'Overview' ? 'true' : 'false'} ref={tabOverview} onFocus={() => setFocus('Overview')} onClick={() => selectTab('Overview', false)} onKeyDown={(e) => onTabKeyDown('Overview', e)}><Text>Overview</Text></bake-container>
+          <bake-container class={tab === 'Activity' ? 'tab tab-on' : 'tab'} role="tab" tabindex={tab === 'Activity' ? '0' : '-1'} aria-selected={tab === 'Activity' ? 'true' : 'false'} ref={tabActivity} onFocus={() => setFocus('Activity')} onClick={() => selectTab('Activity', false)} onKeyDown={(e) => onTabKeyDown('Activity', e)}><Text>Activity</Text></bake-container>
+          <bake-container class="tab aria-disabled" role="tab" tabindex="-1" aria-selected="false" aria-disabled="true"><Text>Archived</Text></bake-container>
+          <bake-container class={tab === 'Settings' ? 'tab tab-on' : 'tab'} role="tab" tabindex={tab === 'Settings' ? '0' : '-1'} aria-selected={tab === 'Settings' ? 'true' : 'false'} ref={tabSettings} onFocus={() => setFocus('Settings')} onClick={() => selectTab('Settings', false)} onKeyDown={(e) => onTabKeyDown('Settings', e)}><Text>Settings</Text></bake-container>
+        </View>
+        <View class="panel" accessibilityRole="tabpanel">{activeTabPanel}</View>
+      </View>
+      <bake-container
         role="listbox"
         aria-label="Fruit"
         tabindex="0"
@@ -333,40 +312,40 @@ export function App() @{
         }}
       >
         @for (const [i, f] of FRUITS.entries(); key f) {
-          <div class={i === active ? 'opt opt-on' : 'opt'} role="option" id={'fruit-' + i} aria-selected={i === active ? 'true' : 'false'} onClick={() => { setActive(i); setStatus('Fruit: ' + f); }}>{f}</div>
+          <bake-container class={i === active ? 'opt opt-on' : 'opt'} role="option" id={'fruit-' + i} aria-selected={i === active ? 'true' : 'false'} onClick={() => { setActive(i); setStatus('Fruit: ' + f); }}>{f}</bake-container>
         }
-      </div>
-      <div class="table" role="table" aria-label="People">
-        <div class="tr" role="row"><div role="columnheader">Name</div><div role="columnheader">Role</div></div>
-        <div class="tr" role="row"><div role="cell">Kai</div><div role="cell">Owner</div></div>
-      </div>
-      <div data-testid="picked-line">{'picked: ' + (day ? 'November ' + day : 'none')}</div>
-      <div class="cal" role="grid" aria-label="November 2026">
-        <div class="tr7" role="row">
-          <div role="columnheader" aria-label="Sunday">Su</div>
-          <div role="columnheader" aria-label="Monday">Mo</div>
-          <div role="columnheader" aria-label="Tuesday">Tu</div>
-        </div>
-        <div class="tr7" role="row">
-          <div role="gridcell"></div>
-          <div role="gridcell" aria-selected={day === 1 ? 'true' : 'false'}><button class="b" aria-label="November 1" onClick={() => { setDay(1); setStatus('Picked: November 1'); }}>1</button></div>
-          <div role="gridcell" aria-selected={day === 2 ? 'true' : 'false'}><button class="b" aria-label="November 2" onClick={() => { setDay(2); setStatus('Picked: November 2'); }}>2</button></div>
-        </div>
-      </div>
-      <div class="row">
-        <div class="tip" role="tooltip">Saves the file</div>
-      </div>
-    </main>
+      </bake-container>
+      <View class="table" accessibilityRole="table" accessibilityLabel="People">
+        <View class="tr" accessibilityRole="row"><Text class="cell" accessibilityRole="columnheader">Name</Text><Text class="cell" accessibilityRole="columnheader">Role</Text></View>
+        <View class="tr" accessibilityRole="row"><Text class="cell" accessibilityRole="cell">Kai</Text><Text class="cell" accessibilityRole="cell">Owner</Text></View>
+      </View>
+      <Text testID="picked-line">{'picked: ' + (day ? 'November ' + day : 'none')}</Text>
+      <View class="cal" accessibilityRole="grid" accessibilityLabel="November 2026">
+        <View class="tr7" accessibilityRole="row">
+          <Text class="cell" accessibilityRole="columnheader" accessibilityLabel="Sunday">Su</Text>
+          <Text class="cell" accessibilityRole="columnheader" accessibilityLabel="Monday">Mo</Text>
+          <Text class="cell" accessibilityRole="columnheader" accessibilityLabel="Tuesday">Tu</Text>
+        </View>
+        <View class="tr7" accessibilityRole="row">
+          <View class="day" accessibilityRole="gridcell"></View>
+          <View class="day" accessibilityRole="gridcell" accessibilityState={{ selected: day === 1 }}><Pressable class="b" accessibilityLabel="November 1" onPress={() => { setDay(1); setStatus('Picked: November 1'); }}><Text>1</Text></Pressable></View>
+          <View class="day" accessibilityRole="gridcell" accessibilityState={{ selected: day === 2 }}><Pressable class="b" accessibilityLabel="November 2" onPress={() => { setDay(2); setStatus('Picked: November 2'); }}><Text>2</Text></Pressable></View>
+        </View>
+      </View>
+      <View class="row">
+        <Text class="tip" accessibilityRole="tooltip">Saves the file</Text>
+      </View>
+    </bake-container>
     @if (open) {
-      <div class="scrim">
-        <div class="dialog" role="dialog" aria-modal="true" aria-label="Invite" ref={content}>
-          <div>Invite a teammate</div>
-          <div data-testid="dialog-focus-line">{'dialog focus: ' + focus}</div>
-          <button class="b" onFocus={() => setFocus('Cancel')} onClick={() => { setOpen(false); setStatus('Dialog cancelled'); }}>Cancel</button>
-          <button class="b aria-disabled" disabled={true}>Archive</button>
-          <button class="b" onFocus={() => setFocus('Send')} onClick={() => { setOpen(false); setStatus('Invite sent'); }}>Send</button>
-        </div>
-      </div>
+      <bake-container class="scrim" onKeyDown={activateButton}>
+        <bake-container class="dialog" role="dialog" aria-modal="true" aria-label="Invite" ref={content}>
+          <Text>Invite a teammate</Text>
+          <Text testID="dialog-focus-line">{'dialog focus: ' + focus}</Text>
+          <bake-container class="b" onFocus={() => setFocus('Cancel')} onClick={() => { setOpen(false); setStatus('Dialog cancelled'); }} role="button" tabindex="0"><Text>Cancel</Text></bake-container>
+          <bake-container class="b aria-disabled" aria-disabled="true" role="button" tabindex="-1"><Text>Archive</Text></bake-container>
+          <bake-container class="b" onFocus={() => setFocus('Send')} onClick={() => { setOpen(false); setStatus('Invite sent'); }} role="button" tabindex="0"><Text>Send</Text></bake-container>
+        </bake-container>
+      </bake-container>
     }
   </>
 }

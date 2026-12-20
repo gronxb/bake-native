@@ -7,34 +7,28 @@
 //! the box).
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::mock_doc;
 use bake_core::tags::Tag;
-
-static NEXT: AtomicUsize = AtomicUsize::new(16);
-
-unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-    NEXT.fetch_add(16, Ordering::Relaxed) as *mut c_void
-}
+use bake_core::custom_view::*;
 
 const RED: u32 = 0xFFFF_0000;
 
 /// Whether the hosts get the red background for each control.
-fn painted(appearance: &str, controls: &[(&str, Tag, Option<&str>)]) -> Vec<(String, bool)> {
-    let mut doc = Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+fn painted(appearance: &str, controls: &[(&str, Tag, u32)]) -> Vec<(String, bool)> {
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(&format!(
             ".x {{ width: 60px; height: 30px; background-color: rgb(255 0 0); appearance: {appearance}; }}"
         ));
         let nodes: Vec<_> = controls
             .iter()
-            .map(|(_, tag, ty)| {
-                let n = doc.create_node(*tag);
-                if let Some(ty) = ty {
-                    doc.set_attr(n, "type", Some(ty));
-                }
+            .map(|&(_, tag, id)| {
+                let n = if tag == Tag::Custom {
+                    doc.create_custom_node(id)
+                } else {
+                    doc.create_node(tag)
+                };
                 doc.set_class_list(n, "x");
                 doc.insert_node(doc.root, n, std::ptr::null_mut());
                 n
@@ -52,19 +46,19 @@ fn painted(appearance: &str, controls: &[(&str, Tag, Option<&str>)]) -> Vec<(Str
     }
 }
 
-const CONTROLS: [(&str, Tag, Option<&str>); 12] = [
-    ("checkbox", Tag::Input, Some("checkbox")),
-    ("radio", Tag::Input, Some("radio")),
-    ("switch", Tag::Switch, None),
-    ("range", Tag::Input, Some("range")),
-    ("progress", Tag::Progress, None),
-    ("meter", Tag::Meter, None),
-    ("date", Tag::Input, Some("date")),
-    ("time", Tag::Input, Some("time")),
-    ("datetime-local", Tag::Input, Some("datetime-local")),
-    ("color", Tag::Input, Some("color")),
-    ("select", Tag::Select, None),
-    ("spinner", Tag::ActivityIndicator, None),
+const CONTROLS: [(&str, Tag, u32); 12] = [
+    ("checkbox", Tag::Custom, CUSTOM_TYPE_CHECKBOX),
+    ("radio", Tag::Custom, CUSTOM_TYPE_RADIO),
+    ("switch", Tag::Switch, CUSTOM_TYPE_NONE),
+    ("range", Tag::Slider, CUSTOM_TYPE_NONE),
+    ("progress", Tag::Custom, CUSTOM_TYPE_PROGRESS),
+    ("meter", Tag::Custom, CUSTOM_TYPE_METER),
+    ("date", Tag::Custom, CUSTOM_TYPE_DATE),
+    ("time", Tag::Custom, CUSTOM_TYPE_TIME),
+    ("datetime-local", Tag::Custom, CUSTOM_TYPE_DATETIME),
+    ("color", Tag::Custom, CUSTOM_TYPE_COLOR),
+    ("select", Tag::Custom, CUSTOM_TYPE_SELECT),
+    ("spinner", Tag::ActivityIndicator, CUSTOM_TYPE_NONE),
 ];
 
 fn expect(paints: &[&str]) -> Vec<(String, bool)> {

@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // Drag the top card. Pointer events and pointer capture move it (the same handlers run
@@ -95,27 +96,27 @@ export function App() @{
 
   const top = CARDS[index % CARDS.length];
   const next = CARDS[(index + 1) % CARDS.length];
-  <div class="page">
-    <p class="hint">{'Card ' + (index + 1) + ' · fling or drag past ' + FLING_DISTANCE + ' px'}</p>
-    <div class="deck">
-      <div class="card under" style={{ background: next.color }}>{next.title}</div>
-      <div
+  <View class="page">
+    <Text class="hint">{'Card ' + (index + 1) + ' · fling or drag past ' + FLING_DISTANCE + ' px'}</Text>
+    <View class="deck">
+      <View class="card under" style={{ backgroundColor: next.color }}>{next.title}</View>
+      <View
         class={dragging ? 'card dragging' : 'card'}
-        data-testid="top-card"
-        style={{ background: top.color, transform: 'translateX(' + dx + 'px) rotate(' + dx / 20 + 'deg)' }}
+        testID="top-card"
+        style={{ backgroundColor: top.color, transform: 'translateX(' + dx + 'px) rotate(' + dx / 20 + 'deg)' }}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={cancel}
       >
         {top.title}
-      </div>
-    </div>
-    <p class="log" data-testid="log">{last}</p>
-    <div class="actions">
-      <button
+      </View>
+    </View>
+    <Text class="log" testID="log">{last}</Text>
+    <View class="actions">
+      <Pressable
         class="reset"
-        onClick={() => {
+        onPress={() => {
           setIndex(0);
           setDx(0);
           setLast('Drag the card');
@@ -125,24 +126,24 @@ export function App() @{
         }}
       >
         Start over
-      </button>
-      <button class="reset" data-testid="inline-kick-btn" onClick={triggerInlineTransition}>
+      </Pressable>
+      <Pressable class="reset" testID="inline-kick-btn" onPress={triggerInlineTransition}>
         Inline transition
-      </button>
-    </div>
-    <div class="inline-kick">
-      <div class="inline-kick-track" data-testid="inline-kick-track">
-        <div
+      </Pressable>
+    </View>
+    <View class="inline-kick">
+      <View class="inline-kick-track" testID="inline-kick-track">
+        <View
           class="inline-kick-box"
-          data-testid="inline-kick-target"
+          testID="inline-kick-target"
           style={{
             transform: 'translateX(' + (inlineActive ? 60 : 0) + 'px)',
             opacity: inlineActive ? 1 : 0.25,
           }}
           onTransitionEnd={onInlineTransitionEnd}
         />
-      </div>
-      <p class="log" data-testid="inline-kick-status">{inlineDone}</p>
-    </div>
-  </div>
+      </View>
+      <Text class="log" testID="inline-kick-status">{inlineDone}</Text>
+    </View>
+  </View>
 }

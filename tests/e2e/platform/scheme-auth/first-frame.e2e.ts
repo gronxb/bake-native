@@ -1,3 +1,4 @@
+import { cssBox, cssScale } from '../../support/css-box.ts';
 import { BUNDLES } from '@bake-native/testing/targets';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
@@ -114,7 +115,7 @@ test(
     await expect(screen.getByText('First frame without JS').first()).toBeVisible();
 
     const hero1 = heroLocator();
-    const box1 = (await hero1.boundingBox())!;
+    const box1 = cssBox((await hero1.boundingBox())!, await cssScale(platform, device));
     expect(box1.width).toBeGreaterThan(100);
     expect(box1.height).toBeGreaterThan(100);
     const [r1, g1, b1] = meanCenterRgb(await hero1.screenshot('photo-frame0-crimson'));

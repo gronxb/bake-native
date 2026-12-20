@@ -10,10 +10,6 @@ struct BakeRootInsets: Equatable, Sendable {
 
   static let zero = BakeRootInsets(top: 0, left: 0, bottom: 0, right: 0)
 
-  func isEqual(to other: BakeRootInsets, tolerance: CGFloat = 0.5) -> Bool {
-    Self.insetsEqual(self, other, tolerance: tolerance)
-  }
-
   static func insetsEqual(
     _ a: BakeRootInsets,
     _ b: BakeRootInsets,

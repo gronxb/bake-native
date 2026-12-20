@@ -1,3 +1,4 @@
+import { Text } from '@bake-native/react';
 import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from '../components/ui/table';
@@ -8,9 +9,9 @@ function Hours({ chart = false }: { chart?: boolean }) {
   const rows = weeks[week];
   return (
     <>
-      <p>
+      <Text>
         Week {week + 1} total: {rows.reduce((sum, row) => sum + row.hours, 0)} hours
-      </p>
+      </Text>
       {chart ? (
         <HoursChart data={rows} />
       ) : (

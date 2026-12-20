@@ -4,6 +4,48 @@
   "viewport": [400, 300],
   "cases": [
     {
+      "id": "layout/nested-text-break-inside-bold",
+      "spec": "CSS Text 3 §4, §5",
+      "css": "body { margin: 0 } .outer { display: block; width: 171px; font: 16px/24px FixtureMono } .bold { font-weight: 700; color: red }",
+      "tree": {
+        "tag": "span", "key": "outer", "classes": ["outer"],
+        "children": [
+          { "tag": "span", "key": "lead", "text": "Hello  " },
+          { "tag": "span", "key": "bold", "classes": ["bold"], "text": "  a long bold phrase" },
+          { "tag": "span", "key": "tail", "text": " world" }
+        ]
+      },
+      "expect": { "outer": [0, 0, 171, 48], "lead": [0, 1, 57.61, 21], "bold": [0, 1, 163.22, 45], "tail": [57.61, 25, 57.61, 21] }
+    },
+    {
+      "id": "layout/nested-text-taller-strut",
+      "spec": "CSS Inline 3 §3",
+      "css": "body { margin: 0 } .outer { display: block; width: 166px; font: 16px/24px FixtureMono } .large { font-size: 20px; line-height: 32px; font-weight: 700 }",
+      "tree": {
+        "tag": "span", "key": "outer", "classes": ["outer"],
+        "children": [
+          { "tag": "span", "key": "lead", "text": "Hi " },
+          { "tag": "span", "key": "large", "classes": ["large"], "text": "a long bold phrase" },
+          { "tag": "span", "key": "tail", "text": " world" }
+        ]
+      },
+      "expect": { "outer": [0, 0, 166, 64], "lead": [0, 7, 28.81, 21], "large": [0, 3, 160.81, 58], "tail": [72, 39, 57.61, 21] }
+    },
+    {
+      "id": "layout/nested-text-cross-run-space",
+      "spec": "CSS Text 3 §4.1",
+      "css": "body { margin: 0 } .outer { display: block; width: 87px; font: 16px/24px FixtureMono } .accent { color: blue; font-style: italic }",
+      "tree": {
+        "tag": "span", "key": "outer", "classes": ["outer"],
+        "children": [
+          { "tag": "span", "text": "one  " },
+          { "tag": "span", "key": "accent", "classes": ["accent"], "text": " two three" },
+          { "tag": "span", "key": "end", "text": "  end" }
+        ]
+      },
+      "expect": { "outer": [0, 0, 87, 48], "accent": [0, 1, 67.22, 45], "end": [48, 25, 38.41, 21] }
+    },
+    {
       "id": "layout/box-sizing-content-box",
       "spec": "CSS Box Sizing 3 §3",
       "css": "body { margin: 0 } .box { box-sizing: content-box; width: 100px; height: 40px; padding: 10px 15px; border: 5px solid black; }",
@@ -55,7 +97,7 @@
     {
       "id": "layout/flex-row-grow-and-gap",
       "spec": "CSS Flexbox 1 §9.7",
-      "css": "body { margin: 0 } .row { display: flex; width: 320px; height: 40px; gap: 20px; } .a { flex: 1 0 0px; } .b { flex: 2 0 0px; }",
+      "css": "body { margin: 0 } .row { display: flex; flex-direction: row; width: 320px; height: 40px; gap: 20px; } .a { flex: 1 0 0px; } .b { flex: 2 0 0px; }",
       "tree": {
         "tag": "div",
         "classes": ["row"],
@@ -69,7 +111,7 @@
     {
       "id": "layout/flex-row-shrink",
       "spec": "CSS Flexbox 1 §9.7",
-      "css": "body { margin: 0 } .row { display: flex; width: 200px; height: 30px; } .a { flex: 0 1 150px; } .b { flex: 0 1 150px; }",
+      "css": "body { margin: 0 } .row { display: flex; flex-direction: row; width: 200px; height: 30px; } .a { flex: 0 1 150px; } .b { flex: 0 1 150px; }",
       "tree": {
         "tag": "div",
         "classes": ["row"],
@@ -83,7 +125,7 @@
     {
       "id": "layout/flex-justify-space-between-align-center",
       "spec": "CSS Flexbox 1 §8.2, §8.3",
-      "css": "body { margin: 0 } .row { display: flex; width: 300px; height: 60px; justify-content: space-between; align-items: center; } .item { width: 50px; height: 20px; }",
+      "css": "body { margin: 0 } .row { display: flex; flex-direction: row; width: 300px; height: 60px; justify-content: space-between; align-items: center; } .item { width: 50px; height: 20px; }",
       "tree": {
         "tag": "div",
         "classes": ["row"],
@@ -102,7 +144,7 @@
     {
       "id": "layout/flex-column-reverse",
       "spec": "CSS Flexbox 1 §5.1",
-      "css": "body { margin: 0 } .col { display: flex; flex-direction: column-reverse; width: 100px; height: 100px; gap: 10px; } .a { height: 20px; } .b { height: 30px; }",
+      "css": "body { margin: 0 } .col { display: flex; flex-direction: row; flex-direction: column-reverse; width: 100px; height: 100px; gap: 10px; } .a { height: 20px; } .b { height: 30px; }",
       "tree": {
         "tag": "div",
         "classes": ["col"],
@@ -116,7 +158,7 @@
     {
       "id": "layout/flex-wrap-lines",
       "spec": "CSS Flexbox 1 §9.3",
-      "css": "body { margin: 0 } .wrap { display: flex; flex-wrap: wrap; width: 150px; row-gap: 10px; column-gap: 10px; } .item { width: 70px; height: 25px; }",
+      "css": "body { margin: 0 } .wrap { display: flex; flex-direction: row; flex-wrap: wrap; width: 150px; row-gap: 10px; column-gap: 10px; } .item { width: 70px; height: 25px; }",
       "tree": {
         "tag": "div",
         "classes": ["wrap"],
@@ -135,7 +177,7 @@
     {
       "id": "layout/flex-order-reordering",
       "spec": "CSS Flexbox 1 §5.4",
-      "css": "body { margin: 0 } .row { display: flex; width: 200px; } .a { order: 2; width: 60px; height: 20px; } .b { order: 1; width: 40px; height: 20px; }",
+      "css": "body { margin: 0 } .row { display: flex; flex-direction: row; width: 200px; } .a { order: 2; width: 60px; height: 20px; } .b { order: 1; width: 40px; height: 20px; }",
       "tree": {
         "tag": "div",
         "classes": ["row"],
@@ -235,7 +277,7 @@
     {
       "id": "layout/aspect-ratio-from-width-and-height",
       "spec": "CSS Box Sizing 4 §5.1",
-      "css": "body { margin: 0 } .a { width: 120px; aspect-ratio: 2 / 1; } .b { height: 60px; aspect-ratio: 3 / 2; }",
+      "css": "body { margin: 0 } .a { width: 120px; aspect-ratio: 2 / 1; } .b { align-self: flex-start; height: 60px; aspect-ratio: 3 / 2; }",
       "tree": {
         "tag": "div",
         "children": [
@@ -260,7 +302,7 @@
     {
       "id": "layout/rtl-flex-row-direction",
       "spec": "CSS Flexbox 1 §5.1, CSS Writing Modes 3",
-      "css": "body { margin: 0 } .rtl { direction: rtl; display: flex; width: 200px; gap: 10px; } .a { width: 50px; height: 20px; } .b { width: 40px; height: 20px; }",
+      "css": "body { margin: 0 } .rtl { direction: rtl; display: flex; flex-direction: row; width: 200px; gap: 10px; } .a { width: 50px; height: 20px; } .b { width: 40px; height: 20px; }",
       "tree": {
         "tag": "div",
         "classes": ["rtl"],
@@ -275,7 +317,7 @@
     {
       "id": "layout/display-none-collapses-space",
       "spec": "CSS Display 3 §2.5",
-      "css": "body { margin: 0 } .row { display: flex; width: 200px; } .gone { display: none; width: 100px; height: 40px; } .vis { width: 60px; height: 30px; }",
+      "css": "body { margin: 0 } .row { display: flex; flex-direction: row; width: 200px; } .gone { display: none; width: 100px; height: 40px; } .vis { width: 60px; height: 30px; }",
       "tree": {
         "tag": "div",
         "classes": ["row"],
@@ -314,7 +356,7 @@
     {
       "id": "layout/nested-flex-in-grid-with-padding",
       "spec": "CSS Grid 2 + CSS Flexbox 1",
-      "css": "body { margin: 0 } .grid { display: grid; width: 240px; grid-template-columns: 1fr 1fr; gap: 20px; padding: 10px; box-sizing: border-box; } .cell { display: flex; justify-content: flex-end; align-items: flex-end; height: 50px; padding: 5px; box-sizing: border-box; } .dot { width: 12px; height: 12px; }",
+      "css": "body { margin: 0 } .grid { display: grid; width: 240px; grid-template-columns: 1fr 1fr; gap: 20px; padding: 10px; box-sizing: border-box; } .cell { display: flex; flex-direction: row; justify-content: flex-end; align-items: flex-end; height: 50px; padding: 5px; box-sizing: border-box; } .dot { width: 12px; height: 12px; }",
       "tree": {
         "tag": "div",
         "classes": ["grid"],

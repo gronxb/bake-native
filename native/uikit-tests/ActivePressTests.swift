@@ -5,6 +5,42 @@ import XCTest
 
 @MainActor
 final class ActivePressTests: XCTestCase {
+  func testHoistedModalKeepsWindowCoordinatesUnderAnOffsetParent() {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    defer { root.destroy() }
+    let parent = UIView(frame: CGRect(x: 20, y: 1200, width: 240, height: 50))
+    root.pageContentView.addSubview(parent)
+    let modal = UIView()
+    modal.bakeLayoutFrame = root.bounds
+    modal.bakeIsHoistedOverlay = true
+    root.hoistedModalOriginalParent = parent
+    root.hoistedModalView = modal
+
+    root.applyHoistedModalFrame()
+    XCTAssertEqual(modal.frame, root.bounds)
+    let resized = CGRect(x: 12, y: 32, width: 360, height: 480)
+    root.host.applyFrame(modal, resized)
+    XCTAssertEqual(modal.frame, resized)
+    XCTAssertEqual(root.pressPoint(CGPoint(x: 30, y: 46), in: root, surface: .modal), CGPoint(x: 18, y: 14))
+  }
+
+  func testKeyboardPanMovesThePresentedDialogAndItsPressOriginUntilHide() {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    defer { root.destroy() }
+    let modal = BakeModalView(frame: root.bounds)
+    modal.bakeLayoutFrame = modal.frame
+    modal.bakeIsHoistedOverlay = true
+    root.hoistedModalView = modal
+    root.keyboardOverlap = 300
+    root.overlayKeyboardPan = 160
+    root.teardownOverlayBackdrop()
+    root.applyHoistedModalFrame()
+    XCTAssertEqual(modal.frame.minY, -160)
+    XCTAssertEqual(root.pressPoint(CGPoint(x: 40, y: 280), in: root, surface: .modal), CGPoint(x: 40, y: 440))
+    root.handleKeyboardWillHide()
+    XCTAssertEqual(modal.frame, root.bounds)
+  }
+
   func testPresentedPressUsesTheModalOriginAndTheSheetsScrollingParent() throws {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     defer { root.destroy() }

@@ -1,4 +1,13 @@
+import { Pressable, Text, View } from '@bake-native/react';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
+
+declare module 'react' {
+  namespace JSX {
+    interface IntrinsicElements {
+      'bake-container': Pick<IntrinsicElements['button'], 'className' | 'style' | 'ref' | 'role' | 'children'>;
+    }
+  }
+}
 
 // A listener added with `ref.current.addEventListener` in a mount effect, as React DOM code does
 // it. React runs the first render's mount effects in the same JS entry as the render, before the
@@ -15,7 +24,8 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>('red');
   const [wide, setWide] = useState(false);
   useEffect(() => {
-    const el = button.current!;
+    // Pressable renders a browser button but does not forward a DOM ref.
+    const el = import.meta.env.BAKE_TARGET === 'web' ? document.getElementById('mount-tap')! : button.current!;
     const controller = new AbortController();
     const onClick = () => setTaps((n) => n + 1);
     el.addEventListener('click', onClick);
@@ -37,30 +47,39 @@ export default function App() {
   const hostClass = theme === 'fallback' ? 'var-host' : `var-host var-${theme}`;
   const hostStyle = { '--swatch-w': wide ? '160px' : '80px' } as CSSProperties;
   return (
-    <div className="page">
-      <h1 className="title">Mount listener</h1>
-      <p className="note">
+    <View className="page">
+      <Text role="heading" aria-level={1} className="title">Mount listener</Text>
+      <Text role="paragraph" className="note">
         The button below counts taps through a listener its mount effect added with addEventListener.
-      </p>
-      <button ref={button} className="tap">
-        Count a tap
-      </button>
-      <p className="count">{`Ref listener taps: ${taps}`}</p>
-      <p className="count">{`Signal listener taps: ${linked} of ${taps}`}</p>
-      <div className={hostClass} style={hostStyle} data-testid="css-var-parent">
-        <div className="var-actions">
-          <button type="button" className="var-btn" onClick={nextTheme}>
+      </Text>
+      {/* The mount effect needs the host EventTarget. Pressable only exposes press callbacks. */}
+      {import.meta.env.BAKE_TARGET === 'web' ? (
+        <Pressable nativeID="mount-tap" className="tap">Count a tap</Pressable>
+      ) : (
+        <bake-container ref={button} role="button" className="tap">Count a tap</bake-container>
+      )}
+      <Text role="paragraph" className="count">{`Ref listener taps: ${taps}`}</Text>
+      <Text role="paragraph" className="count">{`Signal listener taps: ${linked} of ${taps}`}</Text>
+      <bake-container className={hostClass} style={hostStyle} data-testid="css-var-parent">
+        <View className="var-actions">
+          <Pressable className="var-btn" onPress={nextTheme}>
             Switch var theme
-          </button>
-          <button type="button" className="var-btn" onClick={() => setWide((w) => !w)}>
+          </Pressable>
+          <Pressable className="var-btn" onPress={() => setWide((w) => !w)}>
             Toggle var width
-          </button>
-        </div>
-        <div className="var-middle">
-          <div className="var-swatch" data-testid="css-var-swatch" />
-        </div>
-        <p className="var-status">{`Theme: ${theme}, width: ${wide ? '160px' : '80px'}`}</p>
-      </div>
-    </div>
+          </Pressable>
+        </View>
+        <View className="var-middle">
+          <View className="var-swatch" testID="css-var-swatch" />
+        </View>
+        <Text role="paragraph" className="var-status">{`Theme: ${theme}, width: ${wide ? '160px' : '80px'}`}</Text>
+      </bake-container>
+      <View className={wide ? 'paint-strip' : 'paint-strip effects-on'} testID="paint-strip">
+        <View className="split">
+          <View className="dark-half" />
+          <View className="glass" />
+        </View>
+      </View>
+    </View>
   );
 }

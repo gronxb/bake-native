@@ -1,3 +1,5 @@
+import { MaskIcons, CurrentColorSwatches, GradientTiles } from './PaintSamples';
+import { Pressable } from '@bake-native/react';
 import { useContext, useMemo, useState } from 'react';
 import { Text, View } from '@bake-native/react';
 import { ThemeContext } from './theme-context';
@@ -18,51 +20,47 @@ function PositionedOrder() {
   const [poUnderClicks, setPoUnderClicks] = useState(0);
 
   return (
-    <main className="page" data-testid="view-defaults-page">
-      <div className="po-fixed-wrapper">
-        <button
-          type="button"
+    <View className="page" testID="view-defaults-page">
+      <View className="po-fixed-wrapper">
+        <Pressable
           className="po-fixed-overlay"
-          data-testid="po-fixed-overlay"
-          aria-label="Fixed overlay"
-          onClick={() => {
+          testID="po-fixed-overlay"
+          accessibilityLabel="Fixed overlay"
+          onPress={() => {
             setPoFixedClicks((c) => c + 1);
           }}
         />
-        <div
+        <Pressable
           className="po-under-block po-fixed-under"
-          data-testid="po-fixed-under"
-          onClick={() => {
+          testID="po-fixed-under"
+          onPress={() => {
             setPoUnderClicks((c) => c + 1);
           }}
         >
-          {'Fixed underlay text\nSecond line\nThird line'}
-          <span>!</span>
-        </div>
-      </div>
-      <div className="po-abs-stage" data-testid="po-abs-stage">
-        <button
-          type="button"
+          <Text>{'Fixed underlay text\nSecond line\nThird line'}!</Text>
+        </Pressable>
+      </View>
+      <View className="po-abs-stage" testID="po-abs-stage">
+        <Pressable
           className="po-abs-overlay"
-          data-testid="po-abs-overlay"
-          aria-label="Absolute overlay"
-          onClick={() => {
+          testID="po-abs-overlay"
+          accessibilityLabel="Absolute overlay"
+          onPress={() => {
             setPoAbsClicks((c) => c + 1);
           }}
         />
-        <div
+        <Pressable
           className="po-under-block po-abs-under"
-          data-testid="po-abs-under"
-          onClick={() => {
+          testID="po-abs-under"
+          onPress={() => {
             setPoUnderClicks((c) => c + 1);
           }}
         >
-          {'Absolute underlay text\nSecond line'}
-          <span>!</span>
-        </div>
-      </div>
-      <span data-testid="po-status">{`po:abs=${poAbsClicks},fixed=${poFixedClicks},under=${poUnderClicks}`}</span>
-    </main>
+          <Text>{'Absolute underlay text\nSecond line'}!</Text>
+        </Pressable>
+      </View>
+      <Text testID="po-status">{`po:abs=${poAbsClicks},fixed=${poFixedClicks},under=${poUnderClicks}`}</Text>
+    </View>
   );
 }
 
@@ -73,14 +71,7 @@ const LH_SAMPLE = 'Unitless inline line height wraps cleanly across multiple lin
 const LH_INHERIT_SAMPLE = 'Larger child inherits factor';
 const PW_WRAP_SAMPLE = 'Wrapped pre-wrap line sample text';
 
-const MASK_CIRCLE_SVG =
-  'url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2024%2024%27%3E%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%2710%27%20fill=%27black%27/%3E%3C/svg%3E")';
-
-// A class that sets a property the primitives give a default (position, border-width,
-// flex-direction, font-size, white-space) wins over that default, as a class wins over a
-// browser's defaults: each View or Text renders as the same class on a div or span. Properties
-// no class sets keep the primitives' defaults. tests/e2e/scenarios/view-defaults compares the boxes, the
-// border pixels and the accessibility tree on web, iOS and Android (Brownfield row react/view-defaults).
+// Compare class-based defaults with explicit reference geometry, then exercise each interactive sample.
 export default function App() {
   const [faded, setFaded] = useState(false);
   const [relayoutTick, setRelayoutTick] = useState(0);
@@ -108,19 +99,19 @@ export default function App() {
 
   return (
     <ThemeContext.Provider value="ctx-ok">
-      <main className="page" data-testid="view-defaults-page">
-        <div className="stage" data-testid="view-stage">
-          <span className="tag" data-testid="view-stage-label">
+      <View className="page" testID="view-defaults-page">
+        <View className="stage" testID="view-stage">
+          <Text className="tag" testID="view-stage-label">
             pin
-          </span>
+          </Text>
           <View className="pin" testID="view-pin" />
-        </div>
-        <div className="stage" data-testid="div-stage">
-          <span className="tag" data-testid="div-stage-label">
+        </View>
+        <View className="stage" testID="div-stage">
+          <Text className="tag" testID="div-stage-label">
             pin
-          </span>
-          <div className="pin" data-testid="div-pin" />
-        </div>
+          </Text>
+          <View className="pin reference-pin" testID="div-pin" />
+        </View>
         <View className="row" testID="view-row">
           <View className="cell">
             <Text testID="view-row-1">1</Text>
@@ -129,14 +120,14 @@ export default function App() {
             <Text testID="view-row-2">2</Text>
           </View>
         </View>
-        <div className="row" data-testid="div-row">
-          <div className="cell">
-            <span data-testid="div-row-1">1</span>
-          </div>
-          <div className="cell">
-            <span data-testid="div-row-2">2</span>
-          </div>
-        </div>
+        <View style={{ flexDirection: 'row', gap: 4 }} testID="div-row">
+          <View className="cell">
+            <Text testID="div-row-1">1</Text>
+          </View>
+          <View className="cell">
+            <Text testID="div-row-2">2</Text>
+          </View>
+        </View>
         <View testID="view-plain">
           <View className="cell">
             <Text testID="view-plain-1">1</Text>
@@ -145,627 +136,529 @@ export default function App() {
             <Text testID="view-plain-2">2</Text>
           </View>
         </View>
-        <div className="narrow">
+        <View className="narrow">
           <Text className="label" testID="text-label">
             Label text that runs past its box
           </Text>
-        </div>
-        <div className="narrow">
-          <span className="label" data-testid="span-label">
+        </View>
+        <View className="narrow">
+          <Text className="label" testID="span-label">
             Label text that runs past its box
-          </span>
-        </div>
+          </Text>
+        </View>
         <View aria-hidden testID="hidden">
           <Text>Decoration</Text>
-          <button type="button" aria-label="Hidden action">
-            Hidden
-          </button>
+          <Pressable accessibilityLabel="Hidden action">
+            <Text>Hidden</Text>
+          </Pressable>
         </View>
-        <button type="button" aria-label="Visible action">
-          Visible
-        </button>
+        <Pressable accessibilityLabel="Visible action">
+          <Text>Visible</Text>
+        </Pressable>
         <ContextEcho />
-        <div className="preline-stack">
-          <p className="preline-title" data-testid="preline-title">
+        <View className="preline-stack">
+          <Text className="preline-title" testID="preline-title">
             {'Line One\nLine Two'}
-          </p>
-          <p className="preline-after" data-testid="preline-after">
+          </Text>
+          <Text className="preline-after" testID="preline-after">
             After pre-line
-          </p>
-          <p className="strike-sample" data-testid="strike-sample">
+          </Text>
+          <Text className="strike-sample" testID="strike-sample">
             Struck price
-          </p>
-        </div>
-        <div className="fade-row">
-          <button
-            type="button"
-            onClick={() => {
+          </Text>
+        </View>
+        <View className="fade-row">
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setFaded(true);
             }}
+            accessibilityLabel="Fade out"
           >
-            Fade out
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Fade out</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setRelayoutTick((n) => n + 1);
             }}
+            accessibilityLabel="Trigger relayout"
           >
-            Trigger relayout
-          </button>
-          <div
-            className={`fade-box${faded ? ' faded' : ''}${relayoutTick > 0 ? ' wider' : ''}`}
-            data-testid="fade-box"
-          />
-          <span data-testid="relayout-status">{`relayout:${relayoutTick}`}</span>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Trigger relayout</Text>
+          </Pressable>
+          <View className={`fade-box${faded ? ' faded' : ''}${relayoutTick > 0 ? ' wider' : ''}`} testID="fade-box" />
+          <Text testID="relayout-status">{`relayout:${relayoutTick}`}</Text>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowKeepAll(true);
             }}
+            accessibilityLabel="Keep-all"
           >
-            Keep-all
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Keep-all</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowLineThrough(true);
             }}
+            accessibilityLabel="Line-through"
           >
-            Line-through
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Line-through</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowLineClamp(true);
             }}
+            accessibilityLabel="Line-clamp"
           >
-            Line-clamp
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Line-clamp</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowMask(true);
             }}
+            accessibilityLabel="Show mask"
           >
-            Show mask
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Show mask</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowJustifySelf(true);
             }}
+            accessibilityLabel="Justify-self"
           >
-            Justify-self
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Justify-self</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowCurrentColor(true);
             }}
+            accessibilityLabel="CurrentColor"
           >
-            CurrentColor
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>CurrentColor</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowLineHeight(true);
             }}
+            accessibilityLabel="Line-height"
           >
-            Line-height
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Line-height</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowLogical(true);
             }}
+            accessibilityLabel="Logical props"
           >
-            Logical props
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Logical props</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowGradBgSize(true);
             }}
+            accessibilityLabel="Gradient size"
           >
-            Gradient size
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Gradient size</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowInlineMixed(true);
             }}
+            accessibilityLabel="Inline mixed"
           >
-            Inline mixed
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Inline mixed</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowVerticalAlign(true);
             }}
+            accessibilityLabel="Vertical-align"
           >
-            Vertical-align
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Vertical-align</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowLineBreaks(true);
             }}
+            accessibilityLabel="Line breaks"
           >
-            Line breaks
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            <Text>Line breaks</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
               setShowPositionedOrder(true);
             }}
+            accessibilityLabel="Positioned order"
           >
-            Positioned order
-          </button>
-        </div>
+            <Text>Positioned order</Text>
+          </Pressable>
+        </View>
         {showKeepAll && (
-          <div className="keep-all-section">
-            <div className="keep-all-row">
-              <div className="min-content-normal" data-testid="min-content-normal">
+          <View className="keep-all-section">
+            <View className="keep-all-row">
+              <Text className="min-content-normal" testID="min-content-normal">
                 안녕하세요 세계
-              </div>
-              <div className="min-content-keep-all" data-testid="min-content-keep-all">
+              </Text>
+              <Text className="min-content-keep-all" testID="min-content-keep-all">
                 안녕하세요 세계
-              </div>
-            </div>
-            <span data-testid="keep-all-end">keep-all-end</span>
-          </div>
+              </Text>
+            </View>
+            <Text testID="keep-all-end">keep-all-end</Text>
+          </View>
         )}
         {showLineThrough && (
-          <div className="line-through-section">
-            <p className="line-through-inline" data-testid="line-through-inline">
-              Was <s data-testid="tag-s">$10</s> <strike data-testid="tag-strike">$20</strike>{' '}
-              <del data-testid="tag-del">$30</del>
-            </p>
-            <span data-testid="line-through-end">line-through-end</span>
-          </div>
+          <View className="line-through-section">
+            <Text className="line-through-inline" testID="line-through-inline">
+              Was{' '}
+              <Text className="strike" testID="tag-s">
+                $10
+              </Text>{' '}
+              <Text className="strike" testID="tag-strike">
+                $20
+              </Text>{' '}
+              <Text className="strike" testID="tag-del">
+                $30
+              </Text>
+            </Text>
+            <Text testID="line-through-end">line-through-end</Text>
+          </View>
         )}
         {showLineClamp && (
-          <div className="line-clamp-section">
-            <div className="line-clamp-grid">
-              <div className="clamp-box clamp-2" data-testid="clamp-plain">
+          <View className="line-clamp-section">
+            <View className="line-clamp-grid">
+              <Text className="clamp-box" testID="clamp-plain" numberOfLines={2}>
                 {CLAMP_SAMPLE}
-              </div>
-              <div className="clamp-box clamp-2" data-testid="clamp-span">
-                <span>{CLAMP_SAMPLE}</span>
-              </div>
-              <div className="clamp-box clamp-2" data-testid="clamp-nested">
-                <span>
-                  <strong>{CLAMP_SAMPLE}</strong>
-                </span>
-              </div>
-              <div className="clamp-box clamp-2" data-testid="clamp-multi">
-                <span>{CLAMP_PART_A}</span>
-                <span>{CLAMP_PART_B}</span>
-              </div>
-              <div
-                className="clamp-box"
-                data-testid="clamp-inline-style"
-                style={{
-                  display: '-webkit-box',
-                  WebkitBoxOrient: 'vertical',
-                  WebkitLineClamp: 2,
-                  overflow: 'hidden',
-                }}
-              >
-                <span>{CLAMP_SAMPLE}</span>
-              </div>
-              <div className={`clamp-box${dynamicClamped ? ' clamp-2' : ''}`} data-testid="clamp-dynamic">
-                <span>{CLAMP_SAMPLE}</span>
-              </div>
-              <div className="clamp-box" data-testid="clamp-unclamped">
-                <span>{CLAMP_SAMPLE}</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
+              </Text>
+              <Text className="clamp-box" testID="clamp-span" numberOfLines={2}>
+                <Text>{CLAMP_SAMPLE}</Text>
+              </Text>
+              <Text className="clamp-box" testID="clamp-nested" numberOfLines={2}>
+                <Text>
+                  <Text style={{ fontWeight: '700' }}>{CLAMP_SAMPLE}</Text>
+                </Text>
+              </Text>
+              <Text className="clamp-box" testID="clamp-multi" numberOfLines={2}>
+                <Text>{CLAMP_PART_A}</Text>
+                <Text>{CLAMP_PART_B}</Text>
+              </Text>
+              <Text style={{ width: 140, fontSize: 14, lineHeight: 20 }} testID="clamp-inline-style" numberOfLines={2}>
+                {CLAMP_SAMPLE}
+              </Text>
+              <Text className="clamp-box" testID="clamp-dynamic" numberOfLines={dynamicClamped ? 2 : undefined}>
+                {CLAMP_SAMPLE}
+              </Text>
+              <Text className="clamp-box" testID="clamp-unclamped">
+                {CLAMP_SAMPLE}
+              </Text>
+            </View>
+            <Pressable
+              className="sample-action"
+              onPress={() => {
                 setDynamicClamped((c) => !c);
               }}
+              accessibilityLabel="Toggle clamp"
             >
-              Toggle clamp
-            </button>
-            <span data-testid="line-clamp-end">line-clamp-end</span>
-          </div>
+              <Text>Toggle clamp</Text>
+            </Pressable>
+            <Text testID="line-clamp-end">line-clamp-end</Text>
+          </View>
         )}
         {showMask && (
-          <div className="mask-section">
-            <div className="mask-stage">
-              <div
-                data-testid="mask-icon"
-                style={{
-                  width: 48,
-                  height: 48,
-                  backgroundColor: maskRose ? '#e11d48' : '#2563eb',
-                  maskImage: MASK_CIRCLE_SVG,
-                  WebkitMaskImage: MASK_CIRCLE_SVG,
-                  maskSize: 'contain',
-                  WebkitMaskSize: 'contain',
-                  maskPosition: 'center',
-                  WebkitMaskPosition: 'center',
-                  maskRepeat: 'no-repeat',
-                  WebkitMaskRepeat: 'no-repeat',
-                }}
-              />
-            </div>
-            <div className="mask-stage">
-              <span
-                className="mask-span-icon"
-                data-testid="mask-span-icon"
-                style={{ backgroundColor: maskRose ? '#9333ea' : '#0d9488' }}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
+          <View className="mask-section">
+            <MaskIcons maskRose={maskRose} />
+            <Pressable
+              className="sample-action"
+              onPress={() => {
                 setMaskRose(true);
               }}
+              accessibilityLabel="Retint mask"
             >
-              Retint mask
-            </button>
-            <span data-testid="mask-status">{maskRose ? 'mask:rose' : 'mask:blue'}</span>
-          </div>
+              <Text>Retint mask</Text>
+            </Pressable>
+            <Text testID="mask-status">{maskRose ? 'mask:rose' : 'mask:blue'}</Text>
+          </View>
         )}
         {showJustifySelf && (
-          <div className="justify-self-section">
-            <div className="justify-self-grid" data-testid="grid-js-container">
-              <div className="js-box js-start" data-testid="grid-js-start" />
-              <div className="js-box js-center" data-testid="grid-js-center" />
-              <div className="js-box js-end" data-testid="grid-js-end" />
-              <div
-                data-testid="grid-js-inline-end"
-                style={{ justifySelf: 'end', width: 60, height: 20, backgroundColor: '#7c3aed' }}
+          <View className="justify-self-section">
+            <View className="justify-self-grid" testID="grid-js-container">
+              <View className="js-box js-start" testID="grid-js-start" />
+              <View className="js-box js-center" testID="grid-js-center" />
+              <View className="js-box js-end" testID="grid-js-end" />
+              <View
+                testID="grid-js-inline-end"
+                style={{ alignSelf: 'flex-end', width: 60, height: 20, backgroundColor: '#7c3aed' }}
               />
-              <div className="js-auto-end" data-testid="grid-js-auto-end">
-                <div className="js-auto-inner" />
-              </div>
-              <div className={`js-box ${dynamicEnd ? 'js-end' : 'js-start'}`} data-testid="grid-js-dynamic" />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
+              <View className="js-auto-end" testID="grid-js-auto-end">
+                <View className="js-auto-inner" />
+              </View>
+              <View className={`js-box ${dynamicEnd ? 'js-end' : 'js-start'}`} testID="grid-js-dynamic" />
+            </View>
+            <Pressable
+              className="sample-action"
+              onPress={() => {
                 setDynamicEnd((v) => !v);
               }}
+              accessibilityLabel="Toggle justify-self"
             >
-              Toggle justify-self
-            </button>
-            <span data-testid="justify-self-status">{dynamicEnd ? 'js:end' : 'js:start'}</span>
-          </div>
+              <Text>Toggle justify-self</Text>
+            </Pressable>
+            <Text testID="justify-self-status">{dynamicEnd ? 'js:end' : 'js:start'}</Text>
+          </View>
         )}
         {showCurrentColor && (
-          <div className="currentcolor-section">
-            <div className={ccEmerald ? 'cc-row cc-emerald' : 'cc-row cc-rose'} data-testid="cc-container">
-              <div data-testid="cc-inherited-bg" style={{ width: 48, height: 48, backgroundColor: 'currentColor' }} />
-              <div
-                data-testid="cc-own-inline-bg"
-                style={{ width: 48, height: 48, color: '#2563eb', backgroundColor: 'currentcolor' }}
-              />
-              <div
-                data-testid="cc-border-box"
-                style={{
-                  width: 48,
-                  height: 48,
-                  backgroundColor: '#ffffff',
-                  borderWidth: 8,
-                  borderStyle: 'solid',
-                  borderColor: 'currentColor',
-                }}
-              />
-              <div
-                className="cc-bg-override"
-                data-testid="cc-override-bg"
-                style={{ width: 48, height: 48, backgroundColor: 'CURRENTCOLOR' }}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
+          <View className="currentcolor-section">
+            <View className={ccEmerald ? 'cc-row cc-emerald' : 'cc-row cc-rose'} testID="cc-container">
+              <CurrentColorSwatches />
+            </View>
+            <Pressable
+              className="sample-action"
+              onPress={() => {
                 setCcEmerald((v) => !v);
               }}
+              accessibilityLabel="Toggle currentColor"
             >
-              Toggle currentColor
-            </button>
-            <span data-testid="currentcolor-status">{ccEmerald ? 'cc:emerald' : 'cc:rose'}</span>
-          </div>
+              <Text>Toggle currentColor</Text>
+            </Pressable>
+            <Text testID="currentcolor-status">{ccEmerald ? 'cc:emerald' : 'cc:rose'}</Text>
+          </View>
         )}
         {showLineHeight && (
-          <div className="line-height-section">
-            <div className="lh-grid">
-              <p className="lh-box lh-p" data-testid="lh-unitless-num" style={{ fontSize: 16, lineHeight: 1.5 }}>
+          <View className="line-height-section">
+            <View className="lh-grid">
+              <Text className="lh-box lh-p factor" testID="lh-unitless-num">
                 {LH_SAMPLE}
-              </p>
-              <p className="lh-box lh-p" data-testid="lh-unitless-str" style={{ fontSize: 16, lineHeight: '1.5' }}>
+              </Text>
+              <Text className="lh-box lh-p factor" testID="lh-unitless-str">
                 {LH_SAMPLE}
-              </p>
-              <p className="lh-box lh-p" data-testid="lh-explicit-px" style={{ fontSize: 16, lineHeight: '24px' }}>
+              </Text>
+              <Text className="lh-box lh-p" testID="lh-explicit-px" style={{ fontSize: 16, lineHeight: 24 }}>
                 {LH_SAMPLE}
-              </p>
-              <div className="lh-box" style={{ fontSize: 16, lineHeight: 1.5 }}>
-                <p className="lh-p" data-testid="lh-inherited-child" style={{ fontSize: 28 }}>
+              </Text>
+              <View className="lh-box lh-24">
+                <Text className="lh-p" testID="lh-inherited-child" style={{ fontSize: 28, lineHeight: 42 }}>
                   {LH_INHERIT_SAMPLE}
-                </p>
-              </div>
-              <div className="lh-box" style={{ fontSize: 16, lineHeight: '24px' }}>
-                <p className="lh-p" data-testid="lh-fixed-child" style={{ fontSize: 28 }}>
+                </Text>
+              </View>
+              <View className="lh-box lh-24">
+                <Text className="lh-p" testID="lh-fixed-child" style={{ fontSize: 28, lineHeight: 24 }}>
                   {LH_INHERIT_SAMPLE}
-                </p>
-              </div>
-              <div className="lh-box" style={{ fontSize: 16, lineHeight: '48px' }}>
-                <p className="lh-p" data-testid="lh-normal-child" style={{ lineHeight: 'normal' }}>
+                </Text>
+              </View>
+              <View className="lh-box lh-48">
+                <Text className="lh-p" testID="lh-normal-child">
                   Normal line
-                </p>
-              </div>
-            </div>
-            <span data-testid="lh-status">lh:ready</span>
-          </div>
+                </Text>
+              </View>
+            </View>
+            <Text testID="lh-status">lh:ready</Text>
+          </View>
         )}
         {showLogical && (
-          <div className="logical-section">
-            <div className="lp-group" dir="ltr" data-testid="lp-ltr-group">
-              <div
+          <View className="logical-section">
+            <View className="lp-group" testID="lp-ltr-group">
+              <View
                 className="lp-pad-box"
-                data-testid="lp-ltr-pad-box"
-                style={{ paddingInline: '8px 24px', marginBlock: 12 }}
+                testID="lp-ltr-pad-box"
+                style={{ paddingLeft: 8, paddingRight: 24, marginTop: 12, marginBottom: 12 }}
               >
-                <div className="lp-bar lp-blue" data-testid="lp-ltr-pad-child" />
-              </div>
-              <div
+                <View className="lp-bar lp-blue" testID="lp-ltr-pad-child" />
+              </View>
+              <View
                 className="lp-pad-box lp-phys-left"
-                data-testid="lp-ltr-start-box"
-                style={{ paddingInlineStart: logicalWide ? 28 : 10 }}
+                testID="lp-ltr-start-box"
+                style={{ paddingLeft: logicalWide ? 28 : 10 }}
               >
-                <div className="lp-bar lp-indigo" data-testid="lp-ltr-start-child" />
-              </div>
-            </div>
-            <div className="lp-group" dir="rtl" data-testid="lp-rtl-group">
-              <div
+                <View className="lp-bar lp-indigo" testID="lp-ltr-start-child" />
+              </View>
+            </View>
+            <View className="lp-group" testID="lp-rtl-group">
+              <View
                 className="lp-pad-box"
-                data-testid="lp-rtl-pad-box"
-                style={{ paddingInline: '8px 24px', marginBlock: 12 }}
+                testID="lp-rtl-pad-box"
+                style={{ paddingLeft: 24, paddingRight: 8, marginTop: 12, marginBottom: 12 }}
               >
-                <div className="lp-bar lp-rose" data-testid="lp-rtl-pad-child" />
-              </div>
-              <div
+                <View className="lp-bar lp-rose" testID="lp-rtl-pad-child" />
+              </View>
+              <View
                 className="lp-pad-box lp-phys-left"
-                data-testid="lp-rtl-start-box"
-                style={{ paddingInlineStart: logicalWide ? 28 : 10 }}
+                testID="lp-rtl-start-box"
+                style={{ paddingRight: logicalWide ? 28 : 10 }}
               >
-                <div className="lp-bar lp-amber" data-testid="lp-rtl-start-child" />
-              </div>
-            </div>
-            <div className="lp-stages">
-              <div className="lp-stage" dir="ltr" data-testid="lp-ltr-stage">
-                <div
-                  data-testid="lp-ltr-pin"
+                <View className="lp-bar lp-amber" testID="lp-rtl-start-child" />
+              </View>
+            </View>
+            <View className="lp-stages">
+              <View className="lp-stage" testID="lp-ltr-stage">
+                <View
+                  testID="lp-ltr-pin"
                   style={{
                     position: 'absolute',
-                    insetInlineStart: logicalWide ? 16 : 44,
-                    insetBlockStart: 10,
-                    inlineSize: 32,
-                    blockSize: 24,
+                    left: logicalWide ? 16 : 44,
+                    top: 10,
+                    width: 32,
+                    height: 24,
                     backgroundColor: '#2563eb',
                   }}
                 />
-              </div>
-              <div className="lp-stage" dir="rtl" data-testid="lp-rtl-stage">
-                <div
-                  data-testid="lp-rtl-pin"
+              </View>
+              <View className="lp-stage" testID="lp-rtl-stage">
+                <View
+                  testID="lp-rtl-pin"
                   style={{
                     position: 'absolute',
-                    insetInlineStart: logicalWide ? 16 : 44,
-                    insetBlockStart: 10,
-                    inlineSize: 32,
-                    blockSize: 24,
+                    right: logicalWide ? 16 : 44,
+                    top: 10,
+                    width: 32,
+                    height: 24,
                     backgroundColor: '#e11d48',
                   }}
                 />
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
+              </View>
+            </View>
+            <Pressable
+              className="sample-action"
+              onPress={() => {
                 setLogicalWide((v) => !v);
               }}
+              accessibilityLabel="Toggle logical"
             >
-              Toggle logical
-            </button>
-            <span data-testid="lp-status">{logicalWide ? 'lp:wide' : 'lp:narrow'}</span>
-          </div>
+              <Text>Toggle logical</Text>
+            </Pressable>
+            <Text testID="lp-status">{logicalWide ? 'lp:wide' : 'lp:narrow'}</Text>
+          </View>
         )}
         {showGradBgSize && (
-          <div className="grad-size-section">
-            <div className="grad-size-grid">
-              <div className="grad-box grad-top-4px" data-testid="grad-size-top" />
-              <div className="grad-box grad-bottom-4px" data-testid="grad-size-bottom" />
-              <div
-                className="grad-box"
-                data-testid="grad-size-center-tile"
-                style={{
-                  backgroundColor: '#f1f5f9',
-                  backgroundImage: 'linear-gradient(90deg, #16a34a, #16a34a)',
-                  backgroundSize: '26px 16px',
-                  backgroundPosition: 'center',
-                  backgroundRepeat: 'no-repeat',
-                }}
-              />
-              <div
-                className={`grad-box ${gradBottom ? 'grad-bottom-4px' : 'grad-top-4px'}`}
-                data-testid="grad-size-dynamic"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
+          <View className="grad-size-section">
+            <View className="grad-size-grid">
+              <GradientTiles gradBottom={gradBottom} />
+            </View>
+            <Pressable
+              className="sample-action"
+              onPress={() => {
                 setGradBottom((v) => !v);
               }}
+              accessibilityLabel="Toggle grad pos"
             >
-              Toggle grad pos
-            </button>
-            <span data-testid="grad-size-status">{gradBottom ? 'grad:bottom' : 'grad:top'}</span>
-          </div>
+              <Text>Toggle grad pos</Text>
+            </Pressable>
+            <Text testID="grad-size-status">{gradBottom ? 'grad:bottom' : 'grad:top'}</Text>
+          </View>
         )}
         {showInlineMixed && (
-          <div className="imo-section">
-            <div className="imo-box" data-testid="imo-mixed-box">
-              <div className="imo-block" data-testid="imo-mixed-top">
+          <View className="imo-section">
+            <View className="imo-box" testID="imo-mixed-box">
+              <Text className="imo-block" testID="imo-mixed-top">
                 Top block
-              </div>
-              <span className="imo-chip" data-testid="imo-mixed-span1">
-                Alpha
-              </span>
-              <span className="imo-chip" data-testid="imo-mixed-span2">
-                Beta
-              </span>
-              <button type="button" className="imo-ifx-btn" data-testid="imo-mixed-btn">
-                Action
-              </button>
-              <div className="imo-block" data-testid="imo-mixed-bottom">
+              </Text>
+              <View className="chips">
+                <Text className="imo-chip" testID="imo-mixed-span1">
+                  Alpha
+                </Text>
+                <Text className="imo-chip" testID="imo-mixed-span2">
+                  Beta
+                </Text>
+                <Pressable className="imo-ifx-btn" testID="imo-mixed-btn" accessibilityLabel="Action">
+                  <Text>Action</Text>
+                </Pressable>
+              </View>
+              <Text className="imo-block" testID="imo-mixed-bottom">
                 Bottom block
-              </div>
-            </div>
-            <div className="imo-box imo-overflow-auto" data-testid="imo-overflow-box">
-              <span className="imo-chip" data-testid="imo-ov-span1">
+              </Text>
+            </View>
+            <View className="imo-box chips" testID="imo-overflow-box">
+              <Text className="imo-chip" testID="imo-ov-span1">
                 One
-              </span>
-              <span className="imo-chip" data-testid="imo-ov-span2">
+              </Text>
+              <Text className="imo-chip" testID="imo-ov-span2">
                 Two
-              </span>
-              <button type="button" className="imo-ifx-btn" data-testid="imo-ov-btn">
-                Run
-              </button>
-            </div>
-            <div className={`imo-box${imoCentered ? ' imo-center' : ''}`} data-testid="imo-solo-box">
-              <div className="imo-block" data-testid="imo-solo-top">
+              </Text>
+              <Pressable className="imo-ifx-btn" testID="imo-ov-btn" accessibilityLabel="Run">
+                <Text>Run</Text>
+              </Pressable>
+            </View>
+            <View className={`imo-box${imoCentered ? ' imo-center' : ''}`} testID="imo-solo-box">
+              <Text className="imo-block" testID="imo-solo-top">
                 Header
-              </div>
-              <button type="button" className="imo-ifx-btn" data-testid="imo-solo-btn">
-                Solo
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
+              </Text>
+              <Pressable className="imo-ifx-btn" testID="imo-solo-btn" accessibilityLabel="Solo">
+                <Text>Solo</Text>
+              </Pressable>
+            </View>
+            <Pressable
+              className="sample-action"
+              onPress={() => {
                 setImoCentered((v) => !v);
               }}
+              accessibilityLabel="Toggle align"
             >
-              Toggle align
-            </button>
-            <span data-testid="imo-status">{imoCentered ? 'imo:center' : 'imo:left'}</span>
-          </div>
+              <Text>Toggle align</Text>
+            </Pressable>
+            <Text testID="imo-status">{imoCentered ? 'imo:center' : 'imo:left'}</Text>
+          </View>
         )}
         {showVerticalAlign && (
-          <div className="va-section">
-            <div className="va-wrap-row">
-              <p className="va-wrap-p" data-testid="va-wrap-base-p">
-                Long wrapped sentence across two lines{' '}
-                <span className="va-svg-box va-baseline" data-testid="va-wrap-base-box">
-                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="8" cy="8" r="6" fill="#2563eb" />
-                  </svg>
-                </span>
-              </p>
-              <p className="va-wrap-p" data-testid="va-wrap-mid-p">
-                Long wrapped sentence across two lines{' '}
-                <span className="va-svg-box va-middle" data-testid="va-wrap-mid-box">
-                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="8" cy="8" r="6" fill="#16a34a" />
-                  </svg>
-                </span>
-              </p>
-              <p className="va-wrap-p" data-testid="va-wrap-inline-p">
-                Long wrapped sentence across two lines{' '}
-                <span className="va-svg-box" data-testid="va-wrap-inline-box" style={{ verticalAlign: 'middle' }}>
-                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="8" cy="8" r="6" fill="#7c3aed" />
-                  </svg>
-                </span>
-              </p>
-            </div>
-            <p className="va-single-p" data-testid="va-svg-single-p">
-              Icon{' '}
-              <span className="va-svg-box va-baseline" data-testid="va-svg-base-box">
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                  <rect x="2" y="2" width="12" height="12" rx="3" fill="#2563eb" />
-                </svg>
-              </span>{' '}
-              <span className="va-svg-box va-middle" data-testid="va-svg-mid-box">
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                  <rect x="2" y="2" width="12" height="12" rx="3" fill="#16a34a" />
-                </svg>
-              </span>{' '}
-              <span className="va-ifx-box va-baseline" data-testid="va-ifx-base-box">
-                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                  <circle cx="7" cy="7" r="5" fill="#d97706" />
-                </svg>
-              </span>{' '}
-              <span className="va-ifx-box va-middle" data-testid="va-ifx-mid-box">
-                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                  <circle cx="7" cy="7" r="5" fill="#e11d48" />
-                </svg>
-              </span>
-            </p>
-            <span data-testid="va-status">va:ready</span>
-          </div>
+          <View className="va-section">
+            <View className="va-wrap-row">
+              {['base', 'mid', 'inline'].map((mode) => (
+                <View key={mode} className="va-wrap-p" testID={'va-wrap-' + mode + '-p'}>
+                  <Text>Long wrapped sentence across</Text>
+                  <View className="chips">
+                    <Text>two lines </Text>
+                    <View
+                      className={mode === 'base' ? 'mark baseline' : 'mark middle'}
+                      testID={'va-wrap-' + mode + '-box'}
+                    />
+                  </View>
+                </View>
+              ))}
+            </View>
+            <View className="va-single-p chips" testID="va-svg-single-p">
+              <Text>Icon</Text>
+              <View className="mark square baseline" testID="va-svg-base-box" />
+              <View className="mark square middle" testID="va-svg-mid-box" />
+              <View className="mark baseline" testID="va-ifx-base-box" />
+              <View className="mark middle" testID="va-ifx-mid-box" />
+            </View>
+            <Text testID="va-status">va:ready</Text>
+          </View>
         )}
         {showLineBreaks && (
-          <div className="br-section">
-            <div className="br-grid">
-              <p className="br-box" data-testid="br-hello">
-                Hello
-              </p>
-              <p className="br-box" data-testid="br-hello-trail">
-                Hello
-                <br />
-              </p>
-              <p className="br-box" data-testid="br-two-lines">
-                Line 1
-                <br />
-                Line 2
-              </p>
-              <p className="br-box" data-testid="br-two-lines-trail">
-                Line 1
-                <br />
-                Line 2
-                <br />
-              </p>
-              <p className="br-box" data-testid="br-sole">
-                <br />
-              </p>
-              <p className="br-box" data-testid="br-double-trail">
-                Hello
-                <br />
-                <br />
-              </p>
-              <p className="br-box br-pw" data-testid="br-pw-ref">
-                {PW_WRAP_SAMPLE}
-              </p>
-              <p className="br-box br-pw" data-testid="br-pw-br2-after">
-                {PW_WRAP_SAMPLE}
-                <br />
-                <br />
-                After
-              </p>
-              <p className="br-box br-pw" data-testid="br-pw-br2-trail">
-                {PW_WRAP_SAMPLE}
-                <br />
-                <br />
-              </p>
-              <p className="br-box br-pw" data-testid="br-pw-nl-br2-after">
-                {`${PW_WRAP_SAMPLE}\n`}
-                <br />
-                <br />
-                After
-              </p>
-            </div>
-            <span data-testid="br-status">br:ready</span>
-          </div>
+          <View className="br-section">
+            <View className="br-grid">
+              {[
+                ['hello', 'Hello'],
+                ['hello-trail', 'Hello\n'],
+                ['two-lines', 'Line 1\nLine 2'],
+                ['two-lines-trail', 'Line 1\nLine 2\n'],
+                ['sole', '\n'],
+                ['double-trail', 'Hello\n\n'],
+                ['pw-ref', PW_WRAP_SAMPLE],
+                ['pw-br2-after', PW_WRAP_SAMPLE + '\n\nAfter'],
+                ['pw-br2-trail', PW_WRAP_SAMPLE + '\n\n'],
+                ['pw-nl-br2-after', PW_WRAP_SAMPLE + '\n\n\nAfter'],
+              ].map(([name, sample]) => (
+                <Text key={name} testID={'br-' + name} className="br-box">
+                  {sample}
+                </Text>
+              ))}
+            </View>
+            <Text testID="br-status">br:ready</Text>
+          </View>
         )}
-      </main>
+      </View>
     </ThemeContext.Provider>
   );
 }

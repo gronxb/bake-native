@@ -134,6 +134,7 @@ describe('fail-closed/globals and support', () => {
     assert.match(dts, /readonly DATA_CLONE_ERR: 25/);
     assert.match(dts, /setPointerCapture\(pointerId: number\): void/);
     assert.match(dts, /interface Element/);
+    assert.doesNotMatch(dts, /interface HTML\w*Element/);
     assert.equal(importLine('import a from "x";\nimport b from "foo/bar";', 'foo/bar'), 2);
     assert.equal(importLine('const x = 1;', 'missing'), 1);
 

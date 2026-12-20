@@ -22,6 +22,29 @@ struct BakeTextOverflowPadding: Equatable, Sendable {
 
   static let zero = BakeTextOverflowPadding(left: 0, top: 0, right: 0, bottom: 0, forceOverlay: false)
 
+  static func forShadows(
+    _ shadows: [BakeTextShadow], clamped: Bool, hasEffects: Bool, requiresCoreText: Bool
+  ) -> Self {
+    let pad = BakeTextLayoutLogic.shadowOverflowPadding(shadows: shadows)
+    let force = hasEffects || (!clamped && (!shadows.isEmpty || requiresCoreText))
+    return Self(left: pad.left, top: pad.top, right: pad.right, bottom: pad.bottom, forceOverlay: force)
+  }
+
+  /// Include a single line's glyph bounds and any offset underline in the shadow outsets.
+  func includingLine(
+    boundsHeight: CGFloat, baseline: CGFloat, ascent: Double, descent: Double, underline: BakeUnderlineRect?
+  ) -> Self {
+    var first = baseline - CGFloat(ascent) - 1
+    var last = baseline + CGFloat(descent) + 2
+    if let underline {
+      first = min(first, underline.top - 1)
+      last = max(last, underline.bottom + 1)
+    }
+    return Self(left: left, top: first < 0 ? max(top, ceil(-first)) : top, right: right,
+                bottom: last > boundsHeight ? max(bottom, ceil(last - boundsHeight)) : bottom,
+                forceOverlay: forceOverlay)
+  }
+
   var needsOverlay: Bool {
     left > 0 || top > 0 || right > 0 || bottom > 0 || forceOverlay
   }
@@ -100,24 +123,6 @@ enum BakeTextLayoutLogic {
     return BakeTextBaselineMetrics(baselineY: baselineY, lineHeight: lineH)
   }
 
-  static func blinkFirstLineBaseline(
-    ctFont: CTFont,
-    meta: bake_text_meta,
-    insetTop: CGFloat,
-    scale: Double
-  ) -> BakeTextBaselineMetrics {
-    let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
-    let m = BakeTextMeasure.metrics(ctFont, scale: s)
-    return blinkFirstLineBaseline(
-      ascent: m.ascent,
-      descent: m.descent,
-      normalLineHeight: m.normalLineHeight,
-      metaLineHeight: meta.line_height,
-      insetTop: insetTop,
-      scale: s
-    )
-  }
-
   /// Vertical adjustment (pt) aligning single-line UILabel round-half-up centering with Blink's
   /// floored `half_leading_above` whenever `(line_height - content_area) * scale` is odd.
   static func singleLineHalfLeadingDelta(
@@ -133,10 +138,10 @@ enum BakeTextLayoutLogic {
           scale.isFinite, scale > 0
     else { return 0 }
     let s = max(1.0, scale)
-    let leading = Double(metaLineHeight) - (ascent + descent)
-    let deviceLeading = (leading * s * 64.0).rounded() / 64.0
-    let blinkAbove = floor(deviceLeading / 2.0) / s
-    let blinkBaseline = ((blinkAbove + ascent) * s).rounded() / s
+    let blinkBaseline = blinkFirstLineBaseline(
+      ascent: ascent, descent: descent, normalLineHeight: Double(fontLineHeight),
+      metaLineHeight: metaLineHeight, insetTop: 0, scale: s
+    ).baselineY
     let uiLineHDev = ceil(Double(fontLineHeight) * s)
     let boxHDev = (Double(boxHeight) * s * 64.0).rounded() / 64.0
     let uiTop = floor((boxHDev - uiLineHDev) * 0.5 + 0.5 + 1e-6) / s
@@ -249,49 +254,6 @@ enum BakeTextLayoutLogic {
       return false
     }
     return lineWidth <= availWidth + 0.05 || (availHeight < CGFloat(lineHeight) * 1.5 && lineWidth <= availWidth + 2.5)
-  }
-
-  /// Computes unclipped text overflow padding needed for shadows, ascenders, descenders, and underlines.
-  static func computeOverflowPadding(
-    boundsHeight: CGFloat,
-    clipsToBounds: Bool,
-    shadows: [BakeTextShadow],
-    hasEffects: Bool,
-    hasCustomFace: Bool,
-    isSingleLine: Bool,
-    firstBaselineY: CGFloat,
-    ascent: Double,
-    descent: Double,
-    hasUnderline: Bool,
-    underlineThickness: CGFloat
-  ) -> BakeTextOverflowPadding {
-    let shadowPad = shadowOverflowPadding(shadows: shadows)
-    let padLeft = shadowPad.left
-    var padTop = shadowPad.top
-    let padRight = shadowPad.right
-    var padBottom = shadowPad.bottom
-
-    if !clipsToBounds {
-      if isSingleLine, boundsHeight.isFinite, firstBaselineY.isFinite, ascent.isFinite, descent.isFinite {
-        let topEdge = firstBaselineY - CGFloat(ascent) - 1.0
-        var bottomEdge = firstBaselineY + CGFloat(descent) + 2.0
-        if hasUnderline {
-          let ulThick = underlineThickness.isFinite ? max(1.0, underlineThickness) : 1.0
-          let ulGap = max(1.0, ceil(ulThick * 0.5))
-          bottomEdge = max(bottomEdge, firstBaselineY + ulGap + ulThick + 1.0)
-        }
-        if topEdge < 0 { padTop = max(padTop, ceil(-topEdge)) }
-        if bottomEdge > boundsHeight { padBottom = max(padBottom, ceil(bottomEdge - boundsHeight)) }
-      }
-    }
-
-    return BakeTextOverflowPadding(
-      left: padLeft,
-      top: padTop,
-      right: padRight,
-      bottom: padBottom,
-      forceOverlay: hasEffects || !shadows.isEmpty || hasCustomFace
-    )
   }
 
   /// Computes horizontal drawing origin for a line of width `lineWidth` inside `availWidth`.

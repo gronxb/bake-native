@@ -29,92 +29,41 @@ pub(crate) fn eval_pseudo_content(items: &[ContentItem], host: &Node) -> String 
     out
 }
 
-fn can_host_pseudos(n: &Node) -> bool {
-    !n.is_generated()
-        && !n.is_root
-        && !n.removed
-        && !matches!(
-            n.kind,
-            Tag::Img
-                | Tag::Image
-                | Tag::Input
-                | Tag::Textarea
-                | Tag::Select
-                | Tag::Svg
-                | Tag::Canvas
-                | Tag::Video
-                | Tag::Br
-                | Tag::NativeHeader
-                | Tag::NativeTabBar
-                | Tag::SwiftUi
-                | Tag::Chart
-                | Tag::Custom
-        )
-}
-
-impl Doc {
-    /// Synchronize generated `::before`, `::after`, and anonymous-text children on `node`.
-    /// Returns `true` if `node.children` changed (calling code should re-sync Taffy children).
+impl DocCore {
+    /// Generated boxes participate in layout and painting, but never selector traversal.
     pub(super) unsafe fn sync_pseudos(
         &mut self,
         node: *mut Node,
-        base_css: &CssComputed,
+        base: Option<&CssComputed>,
         cx: StyleContext,
-    ) -> bool {
-        if !can_host_pseudos(&*node) {
-            return false;
+    ) {
+        let n = &*node;
+        if n.is_generated() || is_text_run(n) || !matches!(n.kind, Tag::View | Tag::Text | Tag::ScrollView) {
+            return;
         }
-        let has_existing_generated = (*node).children.iter().any(|&c| (*c).is_generated());
-        let wants_marker = base_css.display == CssDisplay::ListItem && base_css.list_style_type != "none";
-        let has_ba_rules = self.css.has_pseudo_rules_for(PseudoElement::Before, cx)
+        let has_rules = self.css.has_pseudo_rules_for(PseudoElement::Before, cx)
             || self.css.has_pseudo_rules_for(PseudoElement::After, cx);
-        if !wants_marker && !has_ba_rules && !has_existing_generated {
-            return false;
+        if !has_rules && !n.children.first().is_some_and(|&c| (*c).is_generated())
+            && !n.children.last().is_some_and(|&c| (*c).is_generated())
+        {
+            return;
         }
-
-        let marker_spec = if wants_marker {
-            let ordinal = super::list_marker::compute_list_item_ordinal(node);
-            super::list_marker::format_list_marker(&base_css.list_style_type, ordinal)
-                .map(|text| (super::list_marker::build_marker_css(base_css), text))
-        } else {
-            None
-        };
-
-        let resolve_slot = |pe: PseudoElement| -> Option<(Arc<CssComputed>, String)> {
-            let cs = self.css.resolve_pseudo_style(node, pe, base_css, cx)?;
-            if cs.display == CssDisplay::None {
+        let resolve = |pe| {
+            let css = self.css.resolve_pseudo_style(node, pe, base?, cx)?;
+            if css.display == CssDisplay::None {
                 return None;
             }
-            let items = cs.c1.content.as_deref()?;
-            let text = eval_pseudo_content(items, &*node);
-            Some((cs, text))
+            let text = eval_pseudo_content(css.c1.content.as_deref()?, n);
+            Some((css, text))
         };
-
-        let before_spec = if has_ba_rules { resolve_slot(PseudoElement::Before) } else { None };
-        let after_spec = if has_ba_rules { resolve_slot(PseudoElement::After) } else { None };
-        let has_marker = marker_spec.is_some();
-        let has_before = before_spec.is_some();
-        let has_after = after_spec.is_some();
-
-        let mut children_changed = false;
-
-        // 0. Sync list ::marker at index 0.
-        children_changed |= self.sync_one_pseudo(node, GeneratedKind::Marker, marker_spec, Some(0));
-
-        // 1. Sync ::before right after ::marker (index 0 or 1).
-        let before_pos = usize::from(has_marker);
-        children_changed |= self.sync_one_pseudo(node, GeneratedKind::Before, before_spec, Some(before_pos));
-
-        // 2. Sync ::after at the end.
-        children_changed |= self.sync_one_pseudo(node, GeneratedKind::After, after_spec, None);
-
-        // 3. If the host element was a folded text leaf (`node.text` with no real DOM children),
-        //    wrap its own text in an inline `GeneratedKind::AnonymousText` child between `::before`
-        //    and `::after` so the element lays out all runs cleanly.
-        let has_dom_children = (*node).children.iter().any(|&c| !(*c).is_generated());
-        let needs_anon = (has_marker || has_before || has_after)
-            && !has_dom_children
-            && (*node).text.as_deref().is_some_and(|s| !s.is_empty());
+        let before = resolve(PseudoElement::Before);
+        let after = resolve(PseudoElement::After);
+        let has_before = before.is_some();
+        let needs_anon = (has_before || after.is_some())
+            && n.text.as_deref().is_some_and(|s| !s.is_empty())
+            && n.children.iter().all(|&c| (*c).is_generated());
+        let mut children_changed = self.sync_one_pseudo(node, GeneratedKind::Before, before, Some(0));
+        children_changed |= self.sync_one_pseudo(node, GeneratedKind::After, after, None);
 
         let existing_anon = (*node)
             .children
@@ -136,15 +85,14 @@ impl Doc {
                 (*anon).generated = Some(GeneratedKind::AnonymousText);
                 (*anon).parent = node;
                 (*anon).text = want_text;
-                let insert_at = usize::from(has_marker) + usize::from(has_before);
+                let insert_at = usize::from(has_before);
                 let insert_at = insert_at.min((*node).children.len());
                 (*node).children.insert(insert_at, anon);
                 children_changed = true;
             }
         } else if let Some(pos) = existing_anon {
             let anon = (*node).children.remove(pos);
-            self.detach_view(anon);
-            self.detach_subtree(anon);
+            self.retired_pseudos.push(anon);
             children_changed = true;
         }
 
@@ -152,7 +100,6 @@ impl Doc {
             (*node).dirty |= DIRTY_CHILDREN | DIRTY_LAYOUT;
             self.layout_state.invalidate();
         }
-        children_changed
     }
 
     unsafe fn sync_one_pseudo(
@@ -169,7 +116,7 @@ impl Doc {
 
         match spec {
             Some((css_arc, text)) => {
-                let want_tag = if text.is_empty() { Tag::Div } else { Tag::Span };
+                let want_tag = if text.is_empty() { Tag::View } else { Tag::Text };
                 let want_text = if text.is_empty() { None } else { Some(text.into_boxed_str()) };
                 if let Some(pos) = existing_pos {
                     let ptr = (&(*parent).children)[pos];
@@ -187,17 +134,6 @@ impl Doc {
                         (*ptr).dirty |= DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT;
                         self.layout.mark_dirty((*ptr).layout_id);
                         self.layout_state.invalidate();
-                    }
-                    let want_pos = match target_index {
-                        Some(idx) => idx.min((*parent).children.len().saturating_sub(1)),
-                        None => (*parent).children.len().saturating_sub(1),
-                    };
-                    if pos != want_pos {
-                        (*parent).children.remove(pos);
-                        let clamped = want_pos.min((*parent).children.len());
-                        (*parent).children.insert(clamped, ptr);
-                        self.detach_view(ptr);
-                        return true;
                     }
                     false
                 } else {
@@ -220,8 +156,7 @@ impl Doc {
             None => {
                 if let Some(pos) = existing_pos {
                     let ptr = (*parent).children.remove(pos);
-                    self.detach_view(ptr);
-                    self.detach_subtree(ptr);
+                    self.retired_pseudos.push(ptr);
                     true
                 } else {
                     false

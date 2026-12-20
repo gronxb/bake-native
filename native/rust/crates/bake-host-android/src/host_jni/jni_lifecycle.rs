@@ -1,86 +1,55 @@
 //! Exported JNI lifecycle, bundle, stylesheet, HMR, script/global, and layout-dump entry points
 //! for `com.bakenative.BakeNativeRootView`.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::ffi::{CString, c_void};
-use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+#[cfg(feature = "hermes")]
+use std::{
+    ffi::{CString, c_void},
+    time::Instant,
+};
 
 use bake_core::baked::load_baked_with_params;
-use bake_core::doc::{CommitStats, Doc, HostCallbacks};
 #[cfg(feature = "hermes")]
 use bake_jsi::{BakeRuntime, JsiValue};
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JObject, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jdouble, jfloat, jint, jlong, jlongArray, jobject};
 
-use super::callbacks::{attach_doc_extras, build_host_callbacks};
 use super::encode::{
-    TranslationBatch, baked_node_count, encode_commit_stats, expected_hbc_identity,
-    normalize_eval_url, normalize_patch_error_message,
+    baked_node_count, encode_commit_stats, expected_hbc_identity, normalize_eval_url,
+    normalize_patch_error_message,
 };
-use super::instance::{AndroidDirectInstance, AndroidViewHandle};
+use super::instance::{AndroidDirectInstance, create_instance};
 #[cfg(feature = "hermes")]
-use super::instance::AndroidWakeTarget;
+use super::instance::{AndroidHost, AndroidWakeTarget};
 #[cfg(feature = "hermes")]
-use super::jsi_bridge::{build_jsi_env, jobject_to_jsi_value, jsi_console_log};
+use super::jsi_bridge::{build_jsi_env, jsi_console_log};
+#[cfg(feature = "hermes")]
+use super::jsi_values::jobject_to_jsi_value;
 use super::methods::ensure_methods;
+
+fn stats_array(env: &JNIEnv, values: [jlong; 3]) -> jlongArray {
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
+    let Ok(out) = env.new_long_array(3) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_long_array_region(&out, 0, &values).is_err() {
+        return std::ptr::null_mut();
+    }
+    out.into_raw()
+}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCreate<'local>(
     mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     view_host: JObject<'local>,
-    root_view: JObject<'local>,
 ) -> jlong {
-    ensure_methods(&mut env);
-    let vm = env.get_java_vm().expect("get_java_vm");
-    let host_ref = env.new_global_ref(view_host).expect("host_ref");
-    let root_view_ref = env.new_global_ref(root_view).expect("root_view_ref");
-    let root_box = Box::into_raw(Box::new(AndroidViewHandle {
-        gref: root_view_ref.clone(),
-        id: -1,
-    })) as *mut c_void;
-
-    let mut inst = Box::new(AndroidDirectInstance {
-        vm,
-        host_ref,
-        root_view_ref,
-        #[cfg(feature = "hermes")]
-        runtime: None,
-        #[cfg(feature = "hermes")]
-        worker_wake_target: None,
-        doc: Doc::new(HostCallbacks::default(), root_box),
-        start_time: Instant::now(),
-        _platform_cstr: CString::new("android").unwrap(),
-        last_commit: CommitStats::default(),
-        pre_eval_scripts: Vec::new(),
-        #[cfg(feature = "hermes")]
-        pre_eval_globals: Vec::new(),
-        screen: None,
-        screen_group: None,
-        screen_params_json: None,
-        has_sticky: AtomicBool::new(false),
-        has_non_translate: AtomicBool::new(false),
-        batching_translations: Cell::new(false),
-        pending_tx: RefCell::new(TranslationBatch::new()),
-        scratch_tx_ids: RefCell::new(None),
-        scratch_tx_xy: RefCell::new(None),
-        scratch_floats: RefCell::new(None),
-        effects_cache: RefCell::new(HashMap::new()),
-        text_extras_cache: RefCell::new(HashMap::new()),
-        inline_fragments_cache: RefCell::new(HashMap::new()),
-        backdrop_blur_cache: RefCell::new(HashMap::new()),
-        mask_cache: RefCell::new(HashMap::new()),
-        list_flags_cache: RefCell::new(HashMap::new()),
-        list_prepend_seq_cache: RefCell::new(HashMap::new()),
-        list_scroll_index_seq_cache: RefCell::new(HashMap::new()),
-    });
-    let inst_ptr: *mut AndroidDirectInstance = &mut *inst;
-    attach_doc_extras(&mut inst.doc);
-    inst.doc.host = build_host_callbacks(inst_ptr);
-    Box::into_raw(inst) as usize as jlong
+    if ensure_methods(&mut env).is_err() {
+        return 0;
+    }
+    create_instance(&mut env, &view_host)
 }
 
 #[unsafe(no_mangle)]
@@ -95,9 +64,14 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLoadB
         return -1;
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    let Ok(baked_bytes) = env.convert_byte_array(&baked_arr) else { return -1 };
+    let Ok(baked_bytes) = super::read_bytes(&env, &baked_arr) else {
+        return -1;
+    };
     let hbc_bytes = if !hbc_arr.is_null() {
-        env.convert_byte_array(&hbc_arr).ok()
+        let Ok(bytes) = super::read_bytes(&env, &hbc_arr) else {
+            return -1;
+        };
+        Some(bytes)
     } else {
         None
     };
@@ -127,6 +101,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
     }
     let stats = {
         let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+        let _fonts = inst.services.enter();
         inst.doc.viewport_w = w_dp;
         inst.doc.viewport_h = h_dp;
         inst.doc.dpr = dpr;
@@ -134,16 +109,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
         if let Some(rt) = &inst.runtime {
             rt.update_viewport(w_dp, h_dp, dpr);
         }
-        let stats = inst.doc.commit(w_dp, h_dp);
+        let stats = inst.commit(w_dp, h_dp);
         inst.last_commit = stats;
         stats
     };
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     crate::css_extras::sync_android_css_extras(inst);
-    let vals: [jlong; 3] = encode_commit_stats(&stats);
-    let Ok(out) = env.new_long_array(3) else { return std::ptr::null_mut() };
-    let _ = env.set_long_array_region(&out, 0, &vals);
-    out.into_raw()
+    stats_array(&env, encode_commit_stats(&stats))
 }
 
 #[unsafe(no_mangle)]
@@ -162,15 +134,21 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
         return std::ptr::null_mut();
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let _fonts = inst.services.enter();
     let baked_nodes = baked_node_count(inst.doc.live_nodes);
-    let Ok(hbc_bytes) = env.convert_byte_array(&hbc_arr) else {
+    let Ok(hbc_bytes) = super::read_bytes(&env, &hbc_arr) else {
         return std::ptr::null_mut();
     };
 
     #[cfg(feature = "hermes")]
     let (create_us, eval_us) = {
         let t0 = Instant::now();
-        let wake_vm = env.get_java_vm().expect("get_java_vm");
+        if inst.runtime.is_some() {
+            return std::ptr::null_mut();
+        }
+        let Ok(wake_vm) = env.get_java_vm() else {
+            return std::ptr::null_mut();
+        };
         let wake_box = Box::new(AndroidWakeTarget {
             vm: wake_vm,
             host_ref: inst.host_ref.clone(),
@@ -178,9 +156,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
         let wake_ctx = (&*wake_box as *const AndroidWakeTarget) as *mut c_void;
         inst.worker_wake_target = Some(wake_box);
         let inst_ptr: *mut AndroidDirectInstance = inst;
-        let jsi_env = build_jsi_env(inst_ptr, wake_ctx, inst._platform_cstr.as_ptr());
-        let doc_ptr: *mut Doc = &mut *inst.doc;
-        let rt = BakeRuntime::new(doc_ptr, &jsi_env, w_dp, h_dp, dpr);
+        let jsi_env = build_jsi_env(inst_ptr, wake_ctx, c"android".as_ptr());
+        let rt = BakeRuntime::new::<AndroidHost>(&mut *inst.doc, &jsi_env, w_dp, h_dp, dpr);
         if let Some(ref screen) = inst.screen {
             rt.set_screen(Some(screen));
         }
@@ -231,10 +208,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
         (0i64, 0i64)
     };
 
-    let vals: [jlong; 3] = [create_us, eval_us, baked_nodes];
-    let Ok(out) = env.new_long_array(3) else { return std::ptr::null_mut() };
-    let _ = env.set_long_array_region(&out, 0, &vals);
-    out.into_raw()
+    stats_array(&env, [create_us, eval_us, baked_nodes])
 }
 
 #[unsafe(no_mangle)]
@@ -269,7 +243,6 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDestr
     }
     let mut inst = Box::from_raw(raw);
     inst.doc.drain_release_queue();
-    inst.doc.host.remove_child = None;
     drop(inst);
 }
 
@@ -286,7 +259,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLoadS
         return JNI_FALSE;
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    let Ok(css) = env.get_string(&css_str) else { return JNI_FALSE };
+    let Ok(css) = env.get_string(&css_str) else {
+        return JNI_FALSE;
+    };
     let css_rust: String = css.into();
     inst.doc.load_stylesheet(&css_rust);
     JNI_TRUE
@@ -306,9 +281,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSt
         return JNI_FALSE;
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    let Ok(key) = env.get_string(&key_str) else { return JNI_FALSE };
+    let Ok(key) = env.get_string(&key_str) else {
+        return JNI_FALSE;
+    };
     let key: String = key.into();
-    let Ok(css) = env.get_string(&css_str) else { return JNI_FALSE };
+    let Ok(css) = env.get_string(&css_str) else {
+        return JNI_FALSE;
+    };
     let css: String = css.into();
     inst.doc.set_stylesheet(&key, &css);
     JNI_TRUE
@@ -328,28 +307,26 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeEvalP
         if handle == 0 || code_arr.is_null() {
             break 'eval Some("no document".to_owned());
         }
-        let Ok(code) = env.convert_byte_array(&code_arr) else {
+        let Ok(code) = super::read_bytes(&env, &code_arr) else {
             break 'eval Some("unreadable update".to_owned());
         };
         let raw_url = if url_str.is_null() {
             None
         } else {
-            env.get_string(&url_str).ok().map(String::from)
+            let Ok(url) = env.get_string(&url_str) else {
+                return std::ptr::null_mut();
+            };
+            Some(url.into())
         };
         let url = normalize_eval_url(raw_url, "hmr.hbc");
         #[cfg(feature = "hermes")]
         {
             let inst = &*(handle as usize as *const AndroidDirectInstance);
+            let _fonts = inst.services.enter();
             let Some(rt) = &inst.runtime else {
                 break 'eval Some("the JS runtime has not started".to_owned());
             };
-            let prev = inst.batching_translations.replace(true);
-            let result = rt.eval_bundle(&code, &url);
-            inst.batching_translations.set(prev);
-            if !prev {
-                inst.flush_pending_translations(&mut env);
-            }
-            result.err()
+            rt.eval_bundle(&code, &url).err()
         }
         #[cfg(not(feature = "hermes"))]
         {
@@ -357,6 +334,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeEvalP
             Some("this build has no JS runtime".to_owned())
         }
     };
+    if env.exception_check().unwrap_or(true) {
+        return std::ptr::null_mut();
+    }
     match error {
         None => std::ptr::null_mut(),
         Some(message) => env
@@ -384,8 +364,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTakeG
     #[cfg(feature = "hermes")]
     {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
-        let Some(rt) = &inst.runtime else { return fallback };
-        let Ok(name) = env.get_string(&name_str) else { return fallback };
+        let _fonts = inst.services.enter();
+        let Some(rt) = &inst.runtime else {
+            return fallback;
+        };
+        let Ok(name) = env.get_string(&name_str) else {
+            return fallback;
+        };
         let name: String = name.into();
         rt.take_global_number(&name).unwrap_or(fallback)
     }
@@ -401,7 +386,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTakeG
 /// leave the root view through the host's own removal calls.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeReset<'local>(
-    _env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
 ) {
@@ -409,7 +394,11 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeReset
         return;
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    inst.reset_document();
+    if let Err(err) = inst.reset_document(&mut env) {
+        if !env.exception_check().unwrap_or(true) {
+            let _ = env.throw_new("java/lang/IllegalStateException", err.to_string());
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -426,9 +415,14 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetGl
     #[cfg(feature = "hermes")]
     {
         let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-        let Ok(name_j) = env.get_string(&name_str) else { return };
+        let _fonts = inst.services.enter();
+        let Ok(name_j) = env.get_string(&name_str) else {
+            return;
+        };
         let name: String = name_j.into();
-        let val = jobject_to_jsi_value(&mut env, &value_obj, 0);
+        let Ok(val) = jobject_to_jsi_value(&mut env, &value_obj, 0) else {
+            return;
+        };
         if let Some(rt) = &inst.runtime {
             rt.set_global(&name, &val);
         } else {
@@ -453,10 +447,16 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeEvalS
         return;
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    let Ok(code_j) = env.get_string(&code_str) else { return };
+    let _fonts = inst.services.enter();
+    let Ok(code_j) = env.get_string(&code_str) else {
+        return;
+    };
     let code: String = code_j.into();
     let raw_url = if !url_str.is_null() {
-        env.get_string(&url_str).ok().map(String::from)
+        let Ok(url) = env.get_string(&url_str) else {
+            return;
+        };
+        Some(url.into())
     } else {
         None
     };
@@ -476,7 +476,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeEvalS
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson<'local>(
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson<
+    'local,
+>(
     env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
@@ -485,6 +487,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLayou
         return std::ptr::null_mut();
     }
     let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let _fonts = inst.services.enter();
     let json = inst.doc.layout_dump_json();
     env.new_string(json)
         .map(|s| s.into_raw())

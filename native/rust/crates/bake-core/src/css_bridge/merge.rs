@@ -27,9 +27,7 @@ use crate::tags::{
     DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, DISPLAY_NONE,
 };
 
-/// Convert a `bake-css` `ComputedStyle` into a `bake-core` `StyleComputed`, preserving
-/// RN tag defaults when CSS did not override them, and then layering inline numeric
-/// `StyleSpecified` on top so inline `style` ALWAYS wins over stylesheets!
+/// Apply the primitive UA rule below author CSS, then overlay numeric inline styles.
 pub fn merge_css_and_inline(
     tag: Tag,
     css: &CssComputed,
@@ -42,27 +40,10 @@ pub fn merge_css_and_inline(
 ) -> StyleComputed {
     let defs = tag.defaults();
 
-    // Start from CSS computed values (preserving RN defaults for RN tags where CSS didn't declare them).
     let css_declared = |prop: &str| css.declared.contains_key(prop);
 
-    let inline_display = inline.get(StyleKey::Display).map(|e| e.value as u8);
-    let button_intrinsic_center = tag == Tag::Button
-        && match inline_display {
-            Some(d) => matches!(d, DISPLAY_BLOCK | DISPLAY_INLINE_BLOCK),
-            None => matches!(css.display, CssDisplay::InlineBlock | CssDisplay::Block),
-        };
-    let button_is_inline_outer = match inline_display {
-        Some(d) => d == DISPLAY_INLINE_BLOCK,
-        None => css.display == CssDisplay::InlineBlock,
-    };
-
-    let display = if tag.is_rn_primitive() && !css_declared("display") {
+    let display = if !css_declared("display") {
         defs.display
-    } else if button_intrinsic_center {
-        // Browser `<button>` centers children vertically (and aligns horizontally via `text-align`):
-        // keep inline outer display (`DISPLAY_INLINE_FLEX`) for UA `inline-block`, and block outer
-        // display (`DISPLAY_FLEX`) when blockified by flex/grid, out-of-flow, or `display: block`.
-        if button_is_inline_outer { DISPLAY_INLINE_FLEX } else { DISPLAY_FLEX }
     } else {
         match css.display {
             CssDisplay::Flex => DISPLAY_FLEX,
@@ -76,7 +57,7 @@ pub fn merge_css_and_inline(
         }
     };
 
-    let box_sizing = if tag.is_rn_primitive() && !css_declared("box-sizing") {
+    let box_sizing = if !css_declared("box-sizing") {
         defs.box_sizing
     } else {
         match css.box_sizing {
@@ -85,7 +66,7 @@ pub fn merge_css_and_inline(
         }
     };
 
-    let flex_direction = if tag.is_rn_primitive() && !css_declared("flex-direction") {
+    let flex_direction = if !css_declared("flex-direction") {
         defs.flex_direction
     } else {
         match css.flex_direction {
@@ -103,13 +84,7 @@ pub fn merge_css_and_inline(
     };
 
     let position = match css.position {
-        CssPosition::Static => {
-            if tag.is_rn_primitive() && !css_declared("position") {
-                POSITION_RELATIVE
-            } else {
-                POSITION_STATIC
-            }
-        }
+        CssPosition::Static => POSITION_STATIC,
         CssPosition::Relative => POSITION_RELATIVE,
         CssPosition::Absolute => POSITION_ABSOLUTE,
         CssPosition::Fixed => POSITION_FIXED,
@@ -302,8 +277,6 @@ pub fn merge_css_and_inline(
 
     let object_fit = if css_declared("object-fit") {
         object_fit_to_u8(css.bg.object_fit)
-    } else if tag == Tag::Img {
-        2
     } else {
         0
     };
@@ -331,47 +304,6 @@ pub fn merge_css_and_inline(
         })
         .map(|((px, xx), (py, yy))| ((px as f32, xx as f32), (py as f32, yy as f32)))
         .unwrap_or(((50.0, 0.0), (50.0, 0.0)));
-
-    let default_align_items = if button_intrinsic_center {
-        defs.align_items
-    } else if tag == Tag::Button {
-        0
-    } else {
-        defs.align_items
-    };
-    let default_justify_content = if button_intrinsic_center {
-        if let Some(entry) = inline.get(StyleKey::TextAlign) {
-            match entry.value as u8 {
-                1 => 2,
-                2 => 1,
-                _ => 0,
-            }
-        } else {
-            match css.text_align {
-                CssTextAlign::Center => 2,
-                CssTextAlign::Left => {
-                    if direction == 1 {
-                        1
-                    } else {
-                        0
-                    }
-                }
-                CssTextAlign::Start | CssTextAlign::Justify => 0,
-                CssTextAlign::Right => {
-                    if direction == 1 {
-                        0
-                    } else {
-                        1
-                    }
-                }
-                CssTextAlign::End => 1,
-            }
-        }
-    } else if tag == Tag::Button {
-        0
-    } else {
-        defs.justify_content
-    };
 
     let has_explicit_border = css.border_width.top > 0.0
         || css.border_width.right > 0.0
@@ -428,7 +360,7 @@ pub fn merge_css_and_inline(
         max_height: len_to_dim(css.max_height, Dim::Auto),
         aspect_ratio: css.c1.aspect_ratio.map(|a| a.ratio as f32),
         flex: None,
-        flex_grow: if css.flex_grow != 0.0 { Some(css.flex_grow as f32) } else { None },
+        flex_grow: Some(css.flex_grow as f32),
         flex_shrink: Some(css.flex_shrink as f32),
         flex_basis: match css.flex_basis {
             CssFlexBasis::Length(l) => len_to_dim(l, Dim::Auto),
@@ -436,13 +368,13 @@ pub fn merge_css_and_inline(
         },
         flex_direction,
         flex_wrap,
-        align_items: align_to_u8(css.align_items, default_align_items),
+        align_items: align_to_u8(css.align_items, 0),
         align_self: match css.align_self {
             CssAlign::Auto => 0,
             other => align_to_u8(other, 0) + 1,
         },
         align_content: align_to_u8(css.align_content, 0),
-        justify_content: justify_to_u8(css.justify_content, default_justify_content),
+        justify_content: justify_to_u8(css.justify_content, 0),
         justify_items: align_to_u8(css.justify_items, 0),
         justify_self: justify_self_to_u8(css.justify_self),
         gap: None,
@@ -608,7 +540,12 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::MinHeight => dst.min_height = src.min_height,
             StyleKey::MaxHeight => dst.max_height = src.max_height,
             StyleKey::AspectRatio => dst.aspect_ratio = src.aspect_ratio,
-            StyleKey::Flex => dst.flex = src.flex,
+            StyleKey::Flex => {
+                dst.flex = src.flex;
+                dst.flex_grow = src.flex_grow;
+                dst.flex_shrink = src.flex_shrink;
+                dst.flex_basis = src.flex_basis;
+            }
             StyleKey::FlexGrow => dst.flex_grow = src.flex_grow,
             StyleKey::FlexShrink => dst.flex_shrink = src.flex_shrink,
             StyleKey::FlexBasis => dst.flex_basis = src.flex_basis,
@@ -751,7 +688,7 @@ mod tests {
 
     fn default_computed() -> StyleComputed {
         StyleComputed::resolve(
-            Tag::Div,
+            Tag::View,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,

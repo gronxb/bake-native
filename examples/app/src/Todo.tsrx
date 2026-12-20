@@ -1,3 +1,4 @@
+import { Pressable, Text, TextInput, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // Fixed starting tasks and ids: the first frame is baked at build time.
@@ -19,6 +20,25 @@ const EMPTY = {
   active: { title: 'All caught up', body: 'Every task is done. Add another, or switch to Done to review.' },
   done: { title: 'Nothing finished yet', body: 'Click a task to mark it done. It shows up here.' },
 };
+
+function TodoRow(props) @{
+  <View accessibilityRole="listitem" class={props.first ? 'row row-first' : 'row'}>
+    <Pressable class="todo-hit" accessibilityRole="button" onPress={() => props.toggle(props.task.id)}>
+      <View class={props.task.done ? 'check check-on' : 'check'}>
+        <svg class={props.task.done ? 'check-icon check-visible' : 'check-icon'} viewBox="0 0 16 16" fill="none">
+          <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </View>
+      <Text class={props.task.done ? 'label label-done' : 'label'}>{props.task.title as string}</Text>
+    </Pressable>
+    <Pressable class="remove" accessibilityRole="button" accessibilityLabel="Delete task" onPress={() => props.remove(props.task.id)}>
+      <svg class="remove-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+        <line x1="4" y1="4" x2="12" y2="12" />
+        <line x1="12" y1="4" x2="4" y2="12" />
+      </svg>
+    </Pressable>
+  </View>
+}
 
 export function Todo() @{
   const [todos, setTodos, getTodos] = useState(INITIAL);
@@ -52,184 +72,56 @@ export function Todo() @{
         : remaining + (remaining === 1 ? ' task left' : ' tasks left');
 
   <>
-    <style>
-      .composer {
-        display: flex;
-        gap: var(--space-1);
-      }
-      .field {
-        flex: 1;
-        min-width: 0;
-        padding: 8px 12px;
-        border: 1px solid var(--border-strong);
-        border-radius: var(--radius-md);
-        background-color: var(--surface-subtle);
-        color: var(--text);
-        font-size: var(--text-md);
-        line-height: 20px;
-      }
-      .toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-2);
-      }
-      .filters {
-        width: 15rem;
-      }
-      .list {
-        overflow: hidden;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      .row {
-        display: flex;
-        align-items: center;
-        gap: var(--space-1);
-        padding: 6px var(--space-1) 6px 0;
-        border-top: 1px solid var(--border);
-      }
-      .row-first {
-        border-top-color: transparent;
-      }
-      .hit {
-        display: flex;
-        flex: 1;
-        min-width: 0;
-        align-items: center;
-        gap: 12px;
-        padding: 8px 0 8px var(--space-2);
-        cursor: pointer;
-      }
-      .check {
-        display: flex;
-        flex-shrink: 0;
-        width: 20px;
-        height: 20px;
-        align-items: center;
-        justify-content: center;
-        border: 1.5px solid var(--border-strong);
-        border-radius: 50%;
-        color: var(--on-accent);
-      }
-      .check-on {
-        border-color: var(--accent);
-        background-color: var(--accent);
-      }
-      .check-icon {
-        display: none;
-        width: 14px;
-        height: 14px;
-      }
-      .check-on .check-icon {
-        display: block;
-      }
-      .label {
-        flex: 1;
-        min-width: 0;
-        margin: 0;
-        font-size: var(--text-md);
-        line-height: 24px;
-      }
-      .label-done {
-        color: var(--text-tertiary);
-      }
-      .remove {
-        display: flex;
-        flex-shrink: 0;
-        width: 32px;
-        height: 32px;
-        align-items: center;
-        justify-content: center;
-        border-radius: var(--radius-sm);
-        color: var(--text-tertiary);
-        cursor: pointer;
-      }
-      .remove-icon {
-        width: 16px;
-        height: 16px;
-      }
-      .footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-2);
-      }
-      .count {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--text-sm);
-        line-height: 20px;
-      }
-    </style>
-    <main class="demo">
-      <div class="demo-heading">
-        <h2 class="demo-title">Tasks</h2>
-        <p class="demo-sub">A list you can add to, check off and filter. Click a task to toggle it.</p>
-      </div>
+    <View accessibilityRole="main" class="demo">
+      <View class="demo-heading">
+        <Text accessibilityRole="heading" class="demo-title">Tasks</Text>
+        <Text class="demo-sub">A list you can add to, check off and filter. Click a task to toggle it.</Text>
+      </View>
 
-      <div class="composer">
-        <input
+      <View class="composer">
+        <TextInput
           class="field"
           value={draft}
           placeholder="What needs doing?"
-          aria-label="New task"
-          onInput={(e) => setDraft(e.target.value)}
-          onChange={add}
-          suppressNativeChangeWarning
+          accessibilityLabel="New task"
+          onChangeText={setDraft}
+          onSubmitEditing={add}
         />
-        <button class="btn btn-primary" disabled={draft.trim() === ''} onClick={add}>Add task</button>
-      </div>
+        <Pressable class="btn btn-primary" disabled={draft.trim() === ''} onPress={add}>Add task</Pressable>
+      </View>
 
-      <div class="toolbar">
-        <div class="segmented seg-3 filters">
+      <View class="toolbar">
+        <View class="segmented filters">
           @for (const f of FILTERS; key f.id) {
-            <button class={f.id === filter ? 'segment segment-on' : 'segment'} onClick={() => setFilter(f.id)}>
+            <Pressable class={f.id === filter ? 'segment segment-on' : 'segment'} onPress={() => setFilter(f.id)}>
               {f.label as string}
-            </button>
+            </Pressable>
           }
-        </div>
-        <p class="count">{summary as string}</p>
-      </div>
+        </View>
+        <Text class="todo-count">{summary as string}</Text>
+      </View>
 
       @if (visible.length === 0) {
-        <div class="card empty">
+        <View class="card empty">
           <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
             <rect x="4" y="4" width="16" height="16" rx="4" />
             <polyline points="8.5 12 11 14.5 15.5 9.5" />
           </svg>
-          <p class="empty-title">{empty.title as string}</p>
-          <p class="empty-body">{empty.body as string}</p>
-        </div>
+          <Text class="empty-title">{empty.title as string}</Text>
+          <Text class="empty-body">{empty.body as string}</Text>
+        </View>
       } @else {
-        <ul class="card list">
+        <View accessibilityRole="list" class="card todo-list">
           @for (const t of visible; key t.id) {
-            <li class={t.id === visible[0].id ? 'row row-first' : 'row'}>
-              <div class="hit" role="button" onClick={() => toggle(t.id)}>
-                <div class={t.done ? 'check check-on' : 'check'}>
-                  // Always in the row (one row shape); `.check-on` shows it.
-                  <svg class="check-icon" viewBox="0 0 16 16" fill="none">
-                    <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                  </svg>
-                </div>
-                <p class={t.done ? 'label label-done' : 'label'}>{t.title as string}</p>
-              </div>
-              <div class="remove" role="button" aria-label="Delete task" onClick={() => remove(t.id)}>
-                <svg class="remove-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-                  <line x1="4" y1="4" x2="12" y2="12" />
-                  <line x1="12" y1="4" x2="4" y2="12" />
-                </svg>
-              </div>
-            </li>
+            <TodoRow task={t} first={t.id === visible[0].id} toggle={toggle} remove={remove} />
           }
-        </ul>
+        </View>
       }
 
-      <div class="footer">
-        <p class="count">{doneCount + ' completed'}</p>
-        <button class="btn-quiet" disabled={doneCount === 0} onClick={clearDone}>Clear done</button>
-      </div>
-    </main>
+      <View class="footer">
+        <Text class="todo-count">{doneCount + ' completed'}</Text>
+        <Pressable class="btn-quiet" disabled={doneCount === 0} onPress={clearDone}>Clear done</Pressable>
+      </View>
+    </View>
   </>
 }

@@ -26,6 +26,8 @@ export function createInitialMeta() {
     popoverOpen: false,
     onLayout: null,
     lastLayout: null,
+    onParentLayout: null,
+    lastParentLayout: null,
   };
 }
 

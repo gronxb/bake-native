@@ -116,7 +116,7 @@ fn connected_host(dir: &Path, build: u32) -> (BakeDesktopHost, Server) {
 /// The app of these tests: one `.box` div and a label, with a counter in a closure.
 const APP_JS: &str = r#"
   var count = 0;
-  var box = __bn.create(11); // div
+  var box = __bn.create(0); // View
   __bn.className(box, 'box');
   __bn.insert(__bn.root(), box, null);
   globalThis.__app = { box: box, hit: function () { count += 1; return count; }, name: 'v1' };

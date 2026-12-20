@@ -16,6 +16,7 @@ pub type ConsoleSink = Box<dyn FnMut(i32, &str)>;
 const OS_LOG_LEVEL: i32 = 2;
 
 /// The unified log keeps about 1 KiB of a `syslog` message; longer stacks go in several entries.
+#[cfg(target_os = "macos")]
 const OS_LOG_CHUNK: usize = 900;
 
 /// stderr for every level, and on macOS the unified log for errors.
@@ -40,7 +41,8 @@ pub(crate) fn write_line(out: &mut impl Write, msg: &str) {
 
 /// Splits `msg` into pieces of at most `max` bytes, at line ends where it can, so each OS log
 /// entry keeps whole stack frames and the entries read in order give the whole message.
-pub(crate) fn os_log_chunks(msg: &str, max: usize) -> Vec<&str> {
+#[cfg(any(target_os = "macos", test))]
+fn os_log_chunks(msg: &str, max: usize) -> Vec<&str> {
     let mut chunks = Vec::new();
     let mut rest = msg;
     while rest.len() > max {

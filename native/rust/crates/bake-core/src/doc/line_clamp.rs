@@ -1,5 +1,4 @@
-//! Pure `-webkit-line-clamp` and `text-overflow: ellipsis` propagation across in-flow inline
-//! descendants (`<span>`, `<strong>`, `<em>`, `<a>`, `#text`, nested RN `<Text>`, etc.).
+//! Line limits and ellipsis for text runs and nested Text.
 
 use crate::node::Node;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
@@ -17,18 +16,13 @@ pub(crate) struct ClampContext {
     pub text_overflow: u8,
 }
 
-/// Whether a node participates in its parent block's inline formatting context for line-clamp
-/// and `text-overflow: ellipsis` propagation.
-///
-/// Out-of-flow elements, blocks, flex/grid containers, and atomic inlines (`inline-block`,
-/// `inline-flex`, inline replaced elements like `<img>`/`<svg>`) establish independent boxes and
-/// do not inherit the enclosing block's line clamp.
+/// Only in-flow text and transparent wrappers forward the parent clamp.
 #[inline]
-pub(crate) fn is_clamp_participating_inline(
+pub(crate) fn participates(
     is_text_run: bool,
     display: u8,
     position: u8,
-    is_inline_replaced: bool,
+    text_host: bool,
     is_nested_rn_text: bool,
 ) -> bool {
     if is_text_run {
@@ -37,17 +31,10 @@ pub(crate) fn is_clamp_participating_inline(
     if matches!(position, POSITION_ABSOLUTE | POSITION_FIXED) || display == DISPLAY_NONE {
         return false;
     }
-    if display == DISPLAY_CONTENTS {
-        return true;
-    }
-    if display == DISPLAY_INLINE && !is_inline_replaced {
-        return true;
-    }
-    is_nested_rn_text
+    display == DISPLAY_CONTENTS || (display == DISPLAY_INLINE && text_host) || is_nested_rn_text
 }
 
-/// Applies `parent_clamp` onto `computed` when the node participates in the enclosing block's
-/// inline formatting context and did not explicitly override `-webkit-line-clamp` / `text-overflow`.
+/// Preserve explicit overrides, including an explicit reset to zero.
 #[inline]
 pub(crate) fn apply_parent_clamp(
     computed: &mut StyleComputed,
@@ -70,37 +57,20 @@ pub(crate) fn apply_parent_clamp(
     }
 }
 
-/// Computes the `ClampContext` that `node` passes down to its own children.
-///
-/// - In-flow non-atomic inline elements forward their post-propagation `number_of_lines` and
-///   any active enclosing clipping `text_overflow: ellipsis` down to deeper inline descendants
-///   (e.g. `<span><strong>text</strong></span>`).
-/// - Block/flex/grid/atomic/out-of-flow containers start a fresh context from their own
-///   `number_of_lines` and clipping `overflow_x != 0 && text_overflow == 1`.
 #[inline]
 pub(crate) fn child_clamp_context(
     computed: &StyleComputed,
     parent_clamp: ClampContext,
     participates_as_inline: bool,
 ) -> ClampContext {
-    if participates_as_inline {
-        ClampContext {
-            number_of_lines: computed.number_of_lines,
-            text_overflow: if parent_clamp.text_overflow == 1 && computed.text_overflow == 1 {
-                1
-            } else {
-                0
-            },
-        }
+    let clipped = if participates_as_inline {
+        parent_clamp.text_overflow == 1
     } else {
-        ClampContext {
-            number_of_lines: computed.number_of_lines,
-            text_overflow: if computed.overflow_x != 0 && computed.text_overflow == 1 {
-                1
-            } else {
-                0
-            },
-        }
+        computed.overflow_x != 0
+    };
+    ClampContext {
+        number_of_lines: computed.number_of_lines,
+        text_overflow: u8::from(clipped && computed.text_overflow == 1),
     }
 }
 
@@ -112,12 +82,6 @@ pub(crate) unsafe fn node_participates_in_parent_clamp(
     node: &Node,
     computed: &StyleComputed,
 ) -> bool {
-    let text_run = crate::doc::is_text_run(node);
-    let replaced = computed.display == DISPLAY_INLINE
-        && matches!(
-            node.kind,
-            Tag::Img | Tag::Image | Tag::Svg | Tag::Video | Tag::Canvas
-        );
     let nested_rn_text = !node.parent.is_null()
         && (*node.parent).kind == Tag::Text
         && node.kind == Tag::Text
@@ -126,13 +90,65 @@ pub(crate) unsafe fn node_participates_in_parent_clamp(
             .as_deref()
             .is_some_and(|c| c.declared.contains_key("display"))
         && node.style.get(StyleKey::Display).is_none();
-    is_clamp_participating_inline(
-        text_run,
+    participates(
+        crate::doc::is_text_run(node),
         computed.display,
         computed.position,
-        replaced,
+        node.kind.is_text_host(),
         nested_rn_text,
     )
+}
+
+pub(super) fn declares_clamp(node: &Node) -> bool {
+    node.style.get(StyleKey::NumberOfLines).is_some()
+        || node
+            .css_computed
+            .as_deref()
+            .is_some_and(|c| c.declared.contains_key("-webkit-line-clamp"))
+}
+
+/// Taffy measures flex items repeatedly, sometimes out of order. Share the budget only
+/// after it has placed the runs, so siblings on the same row consume that row just once.
+pub(super) unsafe fn share_lines(
+    layout: &mut crate::layout::TaffyLayout,
+    node: &Node,
+    remaining: u8,
+    line_height: &mut impl FnMut(&Node) -> f32,
+) -> bool {
+    use crate::layout::LayoutEngine;
+    if node.paragraph.is_some() || node.children.is_empty() || !node.children.iter().all(|&ptr| {
+        let child = &*ptr;
+        child.kind.is_text_host() && !declares_clamp(child)
+            && node_participates_in_parent_clamp(child, &child.computed)
+    }) {
+        return false;
+    }
+    let mut changed = false;
+    let mut row_bottom = 0.0_f32;
+    let mut row_lines = 0;
+    let mut available = remaining;
+    for &ptr in &node.children {
+        let child = &*ptr;
+        let frame = layout.frame(child.layout_id);
+        if frame.y >= row_bottom - 0.01 {
+            available = available.saturating_sub(row_lines);
+            row_lines = 0;
+        }
+        row_bottom = row_bottom.max(frame.y + frame.h);
+        if node.children.len() > 1 && available > 0 && frame.h > 0.0 {
+            let [top, _, bottom, _] = layout.content_insets(child.layout_id);
+            let lines = ((frame.h - top - bottom) / line_height(child)).round() as u8;
+            row_lines = row_lines.max(lines);
+        }
+        if !child.children.is_empty() {
+            changed |= share_lines(layout, child, available, line_height);
+        } else if available < child.computed.number_of_lines {
+            layout.mark_dirty(child.layout_id);
+            (*ptr).shared_line_limit = Some(available);
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Thin `Node` adapter applying `parent_clamp` onto `computed` during restyle.
@@ -148,11 +164,6 @@ pub(crate) unsafe fn apply_node_parent_clamp(
     if !participates {
         return;
     }
-    let has_explicit_line_clamp = node.style.get(StyleKey::NumberOfLines).is_some()
-        || node
-            .css_computed
-            .as_deref()
-            .is_some_and(|c| c.declared.contains_key("-webkit-line-clamp"));
     let has_explicit_text_overflow = node.style.get(StyleKey::TextOverflow).is_some()
         || node
             .css_computed
@@ -162,7 +173,7 @@ pub(crate) unsafe fn apply_node_parent_clamp(
         computed,
         parent_clamp,
         true,
-        has_explicit_line_clamp,
+        declares_clamp(node),
         has_explicit_text_overflow,
     );
 }
@@ -189,7 +200,7 @@ mod tests {
 
     fn style_with(display: u8) -> StyleComputed {
         let mut s = StyleComputed::resolve(
-            Tag::Span,
+            Tag::Text,
             &StyleSpecified::default(),
             InheritedStyle::default(),
             390.0,
@@ -201,19 +212,18 @@ mod tests {
     }
 
     #[test]
-    fn participation_rules_distinguish_inline_vs_block_atomic_and_oof() {
-        assert!(is_clamp_participating_inline(true, DISPLAY_BLOCK, POSITION_STATIC, false, false));
-        assert!(is_clamp_participating_inline(false, DISPLAY_INLINE, POSITION_STATIC, false, false));
-        assert!(is_clamp_participating_inline(false, DISPLAY_CONTENTS, POSITION_STATIC, false, false));
-        assert!(is_clamp_participating_inline(false, DISPLAY_FLEX, POSITION_STATIC, false, true));
-
-        assert!(!is_clamp_participating_inline(false, DISPLAY_BLOCK, POSITION_STATIC, false, false));
-        assert!(!is_clamp_participating_inline(false, DISPLAY_FLEX, POSITION_STATIC, false, false));
-        assert!(!is_clamp_participating_inline(false, DISPLAY_INLINE_BLOCK, POSITION_STATIC, false, false));
-        assert!(!is_clamp_participating_inline(false, DISPLAY_INLINE, POSITION_STATIC, true, false));
-        assert!(!is_clamp_participating_inline(false, DISPLAY_INLINE, POSITION_ABSOLUTE, false, false));
-        assert!(!is_clamp_participating_inline(false, DISPLAY_INLINE, POSITION_FIXED, false, false));
-        assert!(!is_clamp_participating_inline(false, DISPLAY_NONE, POSITION_STATIC, false, false));
+    fn clamp_follows_text_runs_and_in_flow_text_only() {
+        assert!(participates(true, DISPLAY_BLOCK, POSITION_STATIC, true, false));
+        assert!(participates(false, DISPLAY_INLINE, POSITION_STATIC, true, false));
+        assert!(participates(false, DISPLAY_CONTENTS, POSITION_STATIC, false, false));
+        assert!(participates(false, DISPLAY_FLEX, POSITION_STATIC, true, true));
+        assert!(!participates(false, DISPLAY_INLINE, POSITION_STATIC, false, false));
+        for display in [DISPLAY_NONE, DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_INLINE_BLOCK] {
+            assert!(!participates(false, display, POSITION_STATIC, true, false));
+        }
+        for position in [POSITION_ABSOLUTE, POSITION_FIXED] {
+            assert!(!participates(false, DISPLAY_INLINE, position, true, true));
+        }
     }
 
     #[test]

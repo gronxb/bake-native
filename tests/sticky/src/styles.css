@@ -1,8 +1,9 @@
-/* position: sticky / fixed fixture. Fixed px sizes; every sticky / fixed box has a
+/* Sticky elements and stationary overlays. Fixed px sizes; every sticky / fixed box has a
    background, so what it covers while stuck shows in the pixels. */
 html, body { margin: 0; }
 body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 20px; }
-.page { padding: 0 16px 72px; }
+.viewport { height: 100vh; position: relative; }
+.page { min-height: 0; padding: 0 16px 72px; }
 .bar {
   position: sticky;
   top: 0;
@@ -48,7 +49,7 @@ body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 
 .list-head { top: 0; }
 .list-foot { bottom: 0; }
 .item { height: 40px; padding: 10px 14px; box-sizing: border-box; border-bottom: 1px solid #eef0f3; }
-.strip { margin-top: 12px; display: flex; gap: 8px; overflow-x: auto; height: 72px; }
+.strip { margin-top: 12px; display: flex; flex-direction: row; gap: 8px; overflow-x: auto; height: 72px; }
 .strip-label {
   position: sticky;
   left: 0;
@@ -61,13 +62,13 @@ body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 
   color: #ffffff;
 }
 .cell { flex: 0 0 120px; height: 64px; padding: 22px 12px; box-sizing: border-box; border-radius: 8px; background-color: #e8ecf3; }
-.card { margin-top: 12px; height: 96px; padding: 12px; box-sizing: border-box; border-radius: 12px; background-color: #e8e1f5; color: #3d2a66; transform: translateX(0px); }
-.card-toast { position: fixed; right: 8px; bottom: 8px; width: 150px; height: 28px; line-height: 28px; text-align: center; border-radius: 8px; background-color: #3d2a66; color: #ffffff; font-size: 13px; }
-.card-tz { margin-top: 12px; height: 84px; padding: 12px; box-sizing: border-box; border-radius: 12px; background-color: #dff5ea; color: #164e3f; transform: translateZ(0); }
-.card-tz-toast { position: fixed; left: 8px; bottom: 8px; width: 170px; height: 28px; line-height: 28px; text-align: center; border-radius: 8px; background-color: #164e3f; color: #ffffff; font-size: 13px; }
+.card { position: relative; margin-top: 12px; height: 96px; padding: 12px; box-sizing: border-box; border-radius: 12px; background-color: #e8e1f5; color: #3d2a66; transform: translateX(0px); }
+.card-toast { position: absolute; right: 8px; bottom: 8px; width: 150px; height: 28px; line-height: 28px; text-align: center; border-radius: 8px; background-color: #3d2a66; color: #ffffff; font-size: 13px; }
+.card-tz { position: relative; margin-top: 12px; height: 84px; padding: 12px; box-sizing: border-box; border-radius: 12px; background-color: #dff5ea; color: #164e3f; transform: translateZ(0); }
+.card-tz-toast { position: absolute; left: 8px; bottom: 8px; width: 170px; height: 28px; line-height: 28px; text-align: center; border-radius: 8px; background-color: #164e3f; color: #ffffff; font-size: 13px; }
 .spacer { margin-top: 12px; height: 900px; border-radius: 12px; background-color: #dfe3ea; padding: 12px; box-sizing: border-box; color: #5b6475; }
 .footer {
-  position: fixed;
+  position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
@@ -88,10 +89,9 @@ body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 
   box-sizing: border-box;
   border-radius: 8px;
   background-color: #e8f0fe;
-  touch-action: none;
 }
 .edge-pad {
-  position: fixed;
+  position: absolute;
   left: 0;
   top: 160px;
   width: 56px;
@@ -100,7 +100,6 @@ body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 
   box-sizing: border-box;
   background-color: #fde2e1;
   font-size: 12px;
-  touch-action: none;
 }
 .pop-anchor {
   position: relative;
@@ -118,3 +117,8 @@ body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 
   background-color: #fff3b0;
   font-size: 13px;
 }
+
+.list-head, .list-foot, .item { flex-shrink: 0; }
+
+.page > * { flex-shrink: 0; }
+.level, .edge-pad { touch-action: none; }

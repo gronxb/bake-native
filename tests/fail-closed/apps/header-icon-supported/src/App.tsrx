@@ -4,12 +4,12 @@
 // name (not known at build time) and an unknown one an bake-allow comment allows.
 import { Header } from '@bake-native/octane/ui';
 
-export function App(props) @{
+export function App({ starred = false, icon = 'star' }) @{
   const left = [{ id: 'back', systemImage: 'chevron.left' }];
   <Header title="Inbox" leftItems={left}
     rightItems={[
-      { id: 'star', systemImage: props.starred ? 'star.fill' : 'star' },
-      { id: 'more', systemImage: props.icon },
+      { id: 'star', systemImage: starred ? 'star.fill' : 'star' },
+      { id: 'more', systemImage: icon },
       // bake-allow header-icon
       { id: 'magic', title: 'Magic', systemImage: 'sparkles' },
     ]} />

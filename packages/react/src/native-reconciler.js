@@ -34,15 +34,8 @@ export function flushSync(fn) {
 // A list slot (`List` marks each with its number) shows one row at a time: the row React mounts
 // there may take over the native views of the row it replaces in the same commit.
 const reusesChild = (attrs) => attrs['data-bake-slot'] !== undefined && attrs['data-bake-recycle'] !== 'off';
-// Elements whose native view holds nothing of its own besides what the props say. Form controls,
-// <details>, <dialog>, images, media and native views keep state on the host (a typed value, an
-// open state, a decoded image, a player): their views are never handed to another element.
-const plain = new Set(
-  `#text a abbr address article aside b blockquote button cite code dd dfn div dl dt em fieldset
-  figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr i kbd label legend li main mark menu nav ol p pre samp search
-  section small span strong table caption thead tbody tfoot tr td th time u ul var br svg g path rect circle ellipse line polyline polygon defs symbol use linearGradient
-  radialGradient stop clipPath mask text tspan title desc bake-container bake-text`.split(/\s+/),
-);
+// Only stateless primitive views can be recycled across list rows.
+const plain = new Set(['#text', 'bake-container', 'bake-text', 'View', 'Text']);
 const popover = (attrs) =>
   attrs.popover !== undefined || attrs.popovertarget !== undefined || attrs.popoverTarget !== undefined;
 const svgAttributes = Object.assign(Object.create(null), {
@@ -65,30 +58,9 @@ function isEventProp(key) {
   return third >= 65 && third <= 90;
 }
 
-// React DOM's onChange of a <textarea> and of an <input> of these types listens to `input`: it
-// runs on every edit, not when the value is committed (Return, blur). A checkbox, radio, select
-// or file input keeps `change`. (react-dom ChangeEventPlugin: isTextInputElement.)
-const INPUT_CHANGE_TYPES = new Set([
-  '',
-  'text',
-  'search',
-  'password',
-  'email',
-  'tel',
-  'url',
-  'number',
-  'range',
-  'date',
-  'datetime',
-  'datetime-local',
-  'month',
-  'week',
-  'time',
-  'color',
-]);
-function changeIsInput(type, props) {
-  if (type === 'textarea' || type === 'bake-textinput') return true;
-  return type === 'input' && INPUT_CHANGE_TYPES.has(typeof props.type === 'string' ? props.type.toLowerCase() : '');
+// Text edits and slider movement deliver change on each input event.
+function changeIsInput(type) {
+  return type === 'bake-textinput' || type === 'TextInput' || type === 'bake-slider' || type === 'Slider';
 }
 
 let readEvents;
@@ -107,7 +79,7 @@ function readProps(props, driver, type) {
     if (key === 'ref' || value === undefined) continue;
     if (isEventProp(key)) {
       if (value === null) continue;
-      if (key === 'onChange' && typeof value === 'function' && changeIsInput(type, props)) continue;
+      if (key === 'onChange' && typeof value === 'function' && changeIsInput(type)) continue;
       const event = driver.events.classify(key);
       if (!event || typeof value !== 'function') throw new TypeError(`Expected a supported event handler for ${key}`);
       if (events?.has(event.type)) throw new Error(`Multiple React handlers for native event '${event.type}'`);
@@ -125,10 +97,10 @@ function readProps(props, driver, type) {
           : value;
     }
   }
-  // onChange of a text field, textarea or range: on `input`, after an onInput of the same element
+  // onChange of a text field or slider: on `input`, after an onInput of the same element
   // (React DOM runs onInput, then onChange, for one input event).
   const onChange = props.onChange;
-  if (typeof onChange === 'function' && changeIsInput(type, props)) {
+  if (typeof onChange === 'function' && changeIsInput(type)) {
     const event = driver.events.classify('onInput');
     const own = events?.get(event.type);
     const callback = own

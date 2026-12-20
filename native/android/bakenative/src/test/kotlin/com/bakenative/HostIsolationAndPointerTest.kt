@@ -1,5 +1,6 @@
 package com.bakenative
 
+import com.bakenative.batch.HostNodeKind
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.Insets
@@ -73,25 +74,26 @@ class HostIsolationAndPointerTest {
         val presses = mutableListOf<Long>()
         val host = createHost(activity) { ptr, type, _, _ -> if (type == "press") presses.add(ptr) }
         val parent = BakeView(activity)
-        val button = BakeView(activity)
-        val id = host.registerView(button)
+        val registry = host.batchRegistry
+        registry.createView(2, HostNodeKind.View, 0)
+        val button = requireNotNull(registry.lookup(2))
         host.insertChild(parent, button, 0)
         host.setHandlers(button, 101L, 1)
         assertTrue(button.performClick())
         val target = requireNotNull(host.handlerBinding(presses.single()))
 
-        val sibling = BakeView(activity)
-        host.registerView(sibling)
+        registry.createView(3, HostNodeKind.View, 0)
+        val sibling = requireNotNull(registry.lookup(3))
         host.insertChild(parent, sibling, 0)
         host.setHandlers(sibling, 102L, 1)
         host.setHandlers(button, 101L, 1 or (1 shl 7))
         assertTrue(host.handlerBinding(101L) === target)
 
         host.removeChild(parent, button)
-        host.unregisterView(id)
+        registry.releaseView(2)
         assertEquals(null, host.handlerBinding(101L))
-        val replacement = BakeView(activity)
-        host.registerView(replacement)
+        registry.createView(4, HostNodeKind.View, 0)
+        val replacement = requireNotNull(registry.lookup(4))
         host.setHandlers(replacement, 101L, 1)
         assertFalse(host.handlerBinding(101L) === target)
         host.setHandlers(replacement, 103L, 1)

@@ -414,6 +414,7 @@ export function prepareBundleCheck(
   registryChunks?: Set<string>,
   nativeApiAt: (at: any) => any = nativeApiLookup(),
   preparsedProgram?: any,
+  postcss?: () => any,
 ): PreparedBundleCheck {
   // A bake dev module or split CJS chunk is checked as the factory it runs in: its parameters
   // (require, module, exports, …) are not globals. For split CJS chunks, reuse an already-parsed
@@ -443,7 +444,7 @@ export function prepareBundleCheck(
   if (chunk.code.includes('icon')) {
     for (const i of headerIconIssues(program, target)) errors.push({ ...where(i.start), ...i });
   }
-  const { issues, styles, events, views } = markupIssues(program, target, { code: chunk.code, renderer });
+  const { issues, styles, events, views } = markupIssues(program, target, { code: chunk.code, renderer, postcss });
   for (const i of issues) {
     const w = where(i.start);
     let text = '';

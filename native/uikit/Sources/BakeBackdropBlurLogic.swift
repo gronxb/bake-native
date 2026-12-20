@@ -63,16 +63,6 @@ enum BakeBackdropBlurLogic {
       && hasSuperlayer
   }
 
-  /// Whether active `backdrop-filter` views must refresh on a motion tick (both mid-transition
-  /// while `remainingMotionCount > 0` and on the settled final frame `remainingMotionCount == 0`).
-  static func shouldRefreshBackdropBlursOnMotionTick(
-    activeBlurViewCount: Int,
-    remainingMotionCount: UInt32
-  ) -> Bool {
-    _ = remainingMotionCount
-    return activeBlurViewCount > 0
-  }
-
   /// Maximum Gaussian blur sigma in physical pixels, matching `bake-core::paint_effects`.
   static let maxBlurSigmaPx: Double = 64.0
 
@@ -190,46 +180,5 @@ enum BakeBackdropBlurLogic {
       )
     }
     return tiles
-  }
-
-  /// Clamps a CSS `opacity` scalar for `UIView.alpha`, guarding against NaN/infinity/out-of-range values.
-  static func clampedViewOpacity(_ opacity: Float) -> CGFloat {
-    guard opacity.isFinite else { return 1 }
-    return CGFloat(min(1, max(0, opacity)))
-  }
-
-  /// `CALayer` action keys suppressed on host-managed decoration layers (`outerRingLayer`,
-  /// `backdropBlurLayer`, `effectsHostLayer`, `effectsImageLayer`, `gradientLayer`, `borderOverlayLayer`)
-  /// so `bake-core`-driven opacity/transform transitions never trigger Core Animation's 0.25s implicit actions.
-  static let disabledLayerActionKeys: [String] = [
-    "anchorPoint",
-    "bounds",
-    "position",
-    "frame",
-    "contents",
-    "contentsScale",
-    "hidden",
-    "opacity",
-    "cornerRadius",
-    "cornerCurve",
-    "masksToBounds",
-    "transform",
-    "zPosition",
-    "path",
-    "fillColor",
-    "strokeColor",
-    "lineWidth",
-    "colors",
-    "locations",
-  ]
-
-  /// Whether direct transforms or visual fast-path updates must resync superlayer decorations.
-  static func needsSuperlayerDecorationSync(
-    isOuterRing: Bool,
-    hasOuterRingLayer: Bool,
-    hasEffectsHostLayer: Bool,
-    hasBackdropBlurLayer: Bool
-  ) -> Bool {
-    isOuterRing || hasOuterRingLayer || hasEffectsHostLayer || hasBackdropBlurLayer
   }
 }

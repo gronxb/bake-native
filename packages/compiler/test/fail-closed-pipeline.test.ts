@@ -45,7 +45,7 @@ describe('fail-closed rule registry and diagnostic pipeline', () => {
       '  performance.memory;',
       '  // bake-allow global-window',
       '  window.open();',
-      '  return <div />;',
+      '  return <bake-container />;',
       '}',
     ].join('\n');
     const readFile = (p: string) => (p.replaceAll('\\', '/').endsWith('/src/App.tsx') ? appSource : '');

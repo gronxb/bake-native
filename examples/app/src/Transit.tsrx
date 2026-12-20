@@ -1,3 +1,4 @@
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useState, useEffect } from 'octane';
 
 // Tidewater Line: a fictional commuter rail line with an invented timetable.
@@ -116,274 +117,123 @@ export function Transit() @{
   const atTerminal = all.length === 0;
 
   <>
-    <style>
-      .clock-box {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: var(--space-1);
-      }
-      .clock {
-        width: 6rem;
-        margin: 0;
-        font-size: var(--text-lg);
-        font-weight: 600;
-        line-height: 28px;
-        text-align: right;
-      }
-      .controls {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-        gap: var(--space-1);
-      }
-      .stations {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
-        gap: var(--space-1);
-      }
-      .station {
-        display: block;
-        width: 100%;
-        padding: 6px var(--space-1);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-md);
-        background-color: transparent;
-        color: var(--text-secondary);
-        font-size: var(--text-sm);
-        font-weight: 500;
-        line-height: 20px;
-        text-align: center;
-        cursor: pointer;
-      }
-      .station-on {
-        border-color: var(--accent);
-        background-color: var(--accent-soft);
-        color: var(--accent-text);
-      }
-      .hero {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-2);
-        padding: var(--space-3);
-      }
-      .hero-top {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-2);
-      }
-      .count {
-        display: flex;
-        align-items: flex-end;
-        gap: 6px;
-      }
-      .count-num {
-        margin: 0;
-        font-size: var(--text-hero);
-        font-weight: 700;
-        line-height: 56px;
-        letter-spacing: -0.03em;
-      }
-      .count-unit {
-        margin: 0;
-        padding-bottom: 4px;
-        color: var(--text-secondary);
-        font-size: var(--text-xl);
-        font-weight: 600;
-        line-height: 28px;
-      }
-      .hero-train {
-        margin: 0;
-        font-size: var(--text-md);
-        font-weight: 600;
-        line-height: 24px;
-      }
-      .facts {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: var(--space-2);
-        padding-top: var(--space-2);
-        border-top: 1px solid var(--border);
-      }
-      .fact {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-      }
-      .fact-value {
-        margin: 0;
-        font-size: var(--text-md);
-        font-weight: 600;
-        line-height: 24px;
-      }
-      .list {
-        overflow: hidden;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      .dep {
-        display: grid;
-        grid-template-columns: 4rem minmax(0, 1fr) 4.5rem 4rem;
-        align-items: center;
-        gap: var(--space-1);
-        padding: 12px var(--space-2) 12px 13px;
-        border-left: 3px solid transparent;
-        border-top: 1px solid var(--border);
-      }
-      .dep-first {
-        border-top-color: transparent;
-      }
-      .dep-next {
-        border-left-color: var(--accent);
-        background-color: var(--accent-soft);
-      }
-      .dep-gone {
-        opacity: 0.45;
-      }
-      .dep-time {
-        margin: 0;
-        font-size: var(--text-md);
-        font-weight: 600;
-        line-height: 24px;
-      }
-      .dep-next .dep-time {
-        color: var(--accent-text);
-      }
-      .dep-train {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--text-sm);
-        line-height: 20px;
-      }
-      .dep-badge {
-        display: flex;
-      }
-      .dep-ride {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--text-sm);
-        line-height: 20px;
-        text-align: right;
-      }
-    </style>
-    <main class="demo">
-      <div class="demo-head">
-        <div class="demo-heading">
-          <h2 class="demo-title">Tidewater Line</h2>
-          <p class="demo-sub">Bayfront to Northgate, 8 stations. Simulated timetable.</p>
-        </div>
-        <div class="clock-box">
-          <p class="clock">{hhmmss(clock) as string}</p>
-          <button
+    <View accessibilityRole="main" class="demo">
+      <View class="demo-head">
+        <View class="demo-heading">
+          <Text accessibilityRole="heading" class="demo-title">Tidewater Line</Text>
+          <Text class="demo-sub">Bayfront to Northgate, 8 stations. Simulated timetable.</Text>
+        </View>
+        <View class="clock-box">
+          <Text class="clock">{hhmmss(clock) as string}</Text>
+          <Pressable
             class={fast ? 'chip chip-on' : 'chip'}
             aria-pressed={fast ? 'true' : 'false'}
-            onClick={() => setFast(!fast)}
+            onPress={() => setFast(!fast)}
           >
             {fast ? 'Fast: 1 min = 1 s' : 'Real time'}
-          </button>
-        </div>
-      </div>
+          </Pressable>
+        </View>
+      </View>
 
-      <div class="controls">
-        <div class="segmented seg-2">
+      <View class="controls">
+        <View class="segmented control-group">
           @for (const d of DIRECTIONS; key d.id) {
-            <button class={d.id === dir ? 'segment segment-on' : 'segment'} onClick={() => setDir(d.id)}>
+            <Pressable class={d.id === dir ? 'segment segment-on' : 'segment'} onPress={() => setDir(d.id)}>
               {d.label as string}
-            </button>
+            </Pressable>
           }
-        </div>
-        <div class="segmented seg-2">
+        </View>
+        <View class="segmented control-group">
           @for (const d of DAYS; key d.id) {
-            <button class={d.id === day ? 'segment segment-on' : 'segment'} onClick={() => setDay(d.id)}>
+            <Pressable class={d.id === day ? 'segment segment-on' : 'segment'} onPress={() => setDay(d.id)}>
               {d.label as string}
-            </button>
+            </Pressable>
           }
-        </div>
-      </div>
+        </View>
+      </View>
 
-      <section class="section">
-        <p class="eyebrow">Departing from</p>
-        <div class="stations">
+      <View class="section">
+        <Text class="eyebrow">Departing from</Text>
+        <View class="stations">
           @for (const s of STATIONS; key s.id) {
-            <button
+            <Pressable
               class={s.id === STATIONS[station].id ? 'station station-on' : 'station'}
-              onClick={() => setStation(STATIONS.indexOf(s))}
+              onPress={() => setStation(STATIONS.indexOf(s))}
             >
               {s.name as string}
-            </button>
+            </Pressable>
           }
-        </div>
-      </section>
+        </View>
+      </View>
 
       @if (atTerminal) {
-        <div class="card empty">
+        <View class="card empty">
           <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
             <rect x="5" y="3" width="14" height="14" rx="3" />
             <line x1="5" y1="11" x2="19" y2="11" />
             <line x1="8" y1="21" x2="10" y2="17" />
             <line x1="16" y1="21" x2="14" y2="17" />
           </svg>
-          <p class="empty-title">{stationName + ' is the end of the line'}</p>
-          <p class="empty-body">
+          <Text class="empty-title">{stationName + ' is the end of the line'}</Text>
+          <Text class="empty-body">
             {direction.label + ' trains finish here. Trains leaving ' + stationName + ' run the other way.'}
-          </p>
-          <button class="btn" onClick={() => setDir(dir === 'north' ? 'south' : 'north')}>
+          </Text>
+          <Pressable class="btn" onPress={() => setDir(dir === 'north' ? 'south' : 'north')}>
             {'Show ' + (dir === 'north' ? 'southbound' : 'northbound') + ' departures'}
-          </button>
-        </div>
+          </Pressable>
+        </View>
       } @else if (next) {
-        <div class="card hero">
-          <div class="hero-top">
-            <p class="eyebrow">{'Next train from ' + stationName}</p>
+        <View class="card hero">
+          <View class="hero-top">
+            <Text class="eyebrow">{'Next train from ' + stationName}</Text>
             @if (boarding) {
-              <span class="badge badge-accent">Boarding</span>
+              <Text class="badge badge-accent">Boarding</Text>
             } @else {
-              <span class={next.express ? 'badge badge-solid' : 'badge'}>{next.express ? 'Express' : 'Local'}</span>
+              <Text class={next.express ? 'badge badge-solid' : 'badge'}>{next.express ? 'Express' : 'Local'}</Text>
             }
-          </div>
-          <div class="count">
-            <p class="count-num">{countdown as string}</p>
-            <p class="count-unit">{boarding ? 'sec' : 'min'}</p>
-          </div>
-          <p class="hero-train">{'Train ' + next.number + ' to ' + direction.terminal}</p>
-          <div class="facts">
-            <div class="fact">
-              <p class="eyebrow">Departs</p>
-              <p class="fact-value">{hhmm(next.minute) as string}</p>
-            </div>
-            <div class="fact">
-              <p class="eyebrow">Arrives</p>
-              <p class="fact-value">{hhmm(next.minute + next.ride) as string}</p>
-            </div>
-            <div class="fact">
-              <p class="eyebrow">Ride</p>
-              <p class="fact-value">{next.ride + ' min'}</p>
-            </div>
-          </div>
-        </div>
+          </View>
+          <View class="transit-count">
+            <Text class="count-num">{countdown as string}</Text>
+            <Text class="count-unit">{boarding ? 'sec' : 'min'}</Text>
+          </View>
+          <Text class="hero-train">{'Train ' + next.number + ' to ' + direction.terminal}</Text>
+          <View class="facts">
+            <View class="fact">
+              <Text class="eyebrow">Departs</Text>
+              <Text class="fact-value">{hhmm(next.minute) as string}</Text>
+            </View>
+            <View class="fact">
+              <Text class="eyebrow">Arrives</Text>
+              <Text class="fact-value">{hhmm(next.minute + next.ride) as string}</Text>
+            </View>
+            <View class="fact">
+              <Text class="eyebrow">Ride</Text>
+              <Text class="fact-value">{next.ride + ' min'}</Text>
+            </View>
+          </View>
+        </View>
       } @else {
-        <div class="card empty">
+        <View class="card empty">
           <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="9" />
             <polyline points="12 7 12 12 15 14" />
           </svg>
-          <p class="empty-title">{'No more ' + direction.label.toLowerCase() + ' trains today'}</p>
-          <p class="empty-body">
+          <Text class="empty-title">{'No more ' + direction.label.toLowerCase() + ' trains today'}</Text>
+          <Text class="empty-body">
             {'The first train tomorrow leaves ' + stationName + ' at ' + hhmm(all[0].minute) + '.'}
-          </p>
-        </div>
+          </Text>
+        </View>
       }
 
       @if (shown.length > 0) {
-        <section class="section">
-          <div class="section-head">
-            <p class="eyebrow">Departures</p>
-            <p class="eyebrow">{'To ' + direction.terminal}</p>
-          </div>
-          <ul class="card list">
+        <View class="section">
+          <View class="section-head">
+            <Text class="eyebrow">Departures</Text>
+            <Text class="eyebrow">{'To ' + direction.terminal}</Text>
+          </View>
+          <View accessibilityRole="list" class="card transit-list">
             @for (const d of shown; key d.id) {
-              <li
+              <View accessibilityRole="listitem"
                 class={
                   'dep' +
                   (d.id === shown[0].id ? ' dep-first' : '') +
@@ -391,19 +241,19 @@ export function Transit() @{
                   (next && d.id === next.id ? ' dep-next' : '')
                 }
               >
-                <p class="dep-time">{hhmm(d.minute) as string}</p>
-                <p class="dep-train">
+                <Text class={next && d.id === next.id ? 'dep-time dep-time-next' : 'dep-time'}>{hhmm(d.minute) as string}</Text>
+                <Text class="dep-train">
                   {'Train ' + d.number}
-                </p>
-                <div class="dep-badge">
-                  <span class={d.express ? 'badge badge-solid' : 'badge'}>{d.express ? 'Express' : 'Local'}</span>
-                </div>
-                <p class="dep-ride">{d.ride + ' min'}</p>
-              </li>
+                </Text>
+                <View class="dep-badge">
+                  <Text class={d.express ? 'badge badge-solid' : 'badge'}>{d.express ? 'Express' : 'Local'}</Text>
+                </View>
+                <Text class="dep-ride">{d.ride + ' min'}</Text>
+              </View>
             }
-          </ul>
-        </section>
+          </View>
+        </View>
       }
-    </main>
+    </View>
   </>
 }

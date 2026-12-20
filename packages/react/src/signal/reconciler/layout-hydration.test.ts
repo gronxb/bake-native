@@ -130,3 +130,38 @@ test('createLayoutAndCommitScheduler coalesces microtask commits and restores pr
   assert.equal(priority, 4);
   assert.deepEqual(seen, [50, 120]);
 });
+
+test('collectChangedLayouts uses untransformed bn.layoutFrame for onParentLayout and deduplicates independently', () => {
+  const state = createRendererState();
+  const handle = {};
+  const layoutCalls: any[] = [];
+  const parentCalls: any[] = [];
+  const meta = state.getMeta(handle);
+  meta.onLayout = (ev: any) => layoutCalls.push(ev.nativeEvent.layout);
+  meta.onParentLayout = (ev: any) => parentCalls.push({ x: ev.x, y: ev.y, width: ev.width, height: ev.height });
+  state.layoutEntries.add(handle);
+
+  let painted = { x: 53, y: 41, width: 180, height: 72 };
+  let frame = { x: 10, y: 8, width: 60, height: 24 };
+  const bn = {
+    rect: () => painted,
+    layoutFrame: () => frame,
+  };
+
+  for (const item of collectChangedLayouts(state, bn)) item.fn(item.ev);
+  assert.deepEqual(layoutCalls, [{ x: 53, y: 41, width: 180, height: 72 }]);
+  assert.deepEqual(parentCalls, [{ x: 10, y: 8, width: 60, height: 24 }]);
+
+  // Changing transform (painted rect) without changing layoutFrame only re-fires onLayout
+  painted = { x: 60, y: 45, width: 180, height: 72 };
+  for (const item of collectChangedLayouts(state, bn)) item.fn(item.ev);
+  assert.equal(layoutCalls.length, 2);
+  assert.equal(parentCalls.length, 1);
+
+  // Changing layoutFrame re-fires onParentLayout
+  frame = { x: 12, y: 8, width: 60, height: 24 };
+  for (const item of collectChangedLayouts(state, bn)) item.fn(item.ev);
+  assert.equal(layoutCalls.length, 2);
+  assert.equal(parentCalls.length, 2);
+  assert.deepEqual(parentCalls[1], { x: 12, y: 8, width: 60, height: 24 });
+});

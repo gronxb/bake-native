@@ -32,10 +32,7 @@ pub(crate) fn can_lift(node: &Node) -> bool {
     if node.element_state.contains(ElementState::POPOVER_OPEN) {
         return true;
     }
-    if matches!(
-        node.kind,
-        Tag::NativeHeader | Tag::NativeTabBar | Tag::Dialog | Tag::Modal
-    ) {
+    if node.is_chrome() || node.kind == Tag::Modal {
         return false;
     }
     matches!(
@@ -86,7 +83,7 @@ pub(crate) unsafe fn establishes_stacking_context(node: *const Node, overlays: &
                 || !css.fx.filter.is_empty()
                 || !css.fx.backdrop_filter.is_empty()
         })
-        || matches!(n.kind, Tag::Dialog | Tag::Modal)
+        || n.kind == Tag::Modal
         || overlays.is_open(node)
 }
 
@@ -109,7 +106,7 @@ unsafe fn is_stacking_barrier(node: *const Node, overlays: &OverlayStack, fixed:
                 | VIEW_KIND_TABBAR
                 | VIEW_KIND_MODAL
         )
-        || matches!(n.kind, Tag::NativeHeader | Tag::NativeTabBar)
+        || n.is_chrome()
 }
 
 /// For `z-index: auto / 0` positioned descendants, stop at any ancestor that already paints in
@@ -117,7 +114,7 @@ unsafe fn is_stacking_barrier(node: *const Node, overlays: &OverlayStack, fixed:
 /// accessibility/control grouping (`<button>`, `<Pressable>`, `<a>`, `<label>`).
 fn is_zero_level_stop(anc: &Node) -> bool {
     paints_above_flow(anc)
-        || matches!(anc.kind, Tag::Button | Tag::Pressable | Tag::A | Tag::Label)
+        || matches!(anc.a11y.role_override, Some(crate::a11y::AxRole::Button | crate::a11y::AxRole::Link))
 }
 
 /// Returns the enclosing paint/host ancestor (`target != node.parent`) that `node` lifts into,
@@ -284,7 +281,7 @@ mod tests {
     fn make_node(tag: Tag, is_root: bool) -> Node {
         Node::new(
             std::ptr::null_mut(),
-            std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            Default::default(),
             tag,
             is_root,
             taffy::NodeId::from(0u64),
@@ -295,15 +292,15 @@ mod tests {
 
     #[test]
     fn lifted_parent_offset_sums_intermediate_frames_only() {
-        let mut sc = make_node(Tag::Div, false);
+        let mut sc = make_node(Tag::View, false);
         sc.applied.frame = Some(Frame { x: 100.0, y: 200.0, w: 300.0, h: 300.0 });
-        let mut w1 = make_node(Tag::Div, false);
+        let mut w1 = make_node(Tag::View, false);
         w1.parent = &mut sc;
         w1.applied.frame = Some(Frame { x: 10.0, y: 20.0, w: 200.0, h: 200.0 });
-        let mut w2 = make_node(Tag::Div, false);
+        let mut w2 = make_node(Tag::View, false);
         w2.parent = &mut w1;
         w2.applied.frame = Some(Frame { x: 5.0, y: 7.0, w: 100.0, h: 100.0 });
-        let mut inner = make_node(Tag::Div, false);
+        let mut inner = make_node(Tag::View, false);
         inner.parent = &mut w2;
         inner.applied.frame = Some(Frame { x: 3.0, y: 4.0, w: 50.0, h: 50.0 });
 
@@ -313,18 +310,20 @@ mod tests {
 
     #[test]
     fn can_lift_excludes_chrome_and_dialog_tags_unless_popover_open() {
-        for tag in [Tag::NativeHeader, Tag::NativeTabBar, Tag::Dialog, Tag::Modal] {
+        use crate::custom_view::*;
+        for (tag, id) in [(Tag::Custom, CUSTOM_TYPE_HEADER), (Tag::Custom, CUSTOM_TYPE_TABBAR), (Tag::Modal, 0)] {
             let mut n = make_node(tag, false);
+            n.custom = Some(CustomViewData { type_id: id, ..Default::default() });
             n.computed.position = POSITION_RELATIVE;
             assert!(!can_lift(&n), "{tag:?} must not lift");
         }
-        let mut pop = make_node(Tag::Dialog, false);
+        let mut pop = make_node(Tag::Modal, false);
         pop.element_state = ElementState::POPOVER_OPEN;
         assert!(can_lift(&pop));
     }
 
     fn make_range_node() -> Node {
-        let mut range = make_node(Tag::Input, false);
+        let mut range = make_node(Tag::Slider, false);
         range.control = Some(crate::controls::ControlState {
             kind: crate::controls::ControlKind::Slider,
             value: "20".to_owned(),
@@ -361,12 +360,12 @@ mod tests {
         let mut root = make_node(Tag::View, true);
         root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 300.0, h: 200.0 });
 
-        let mut container = make_node(Tag::Div, false);
+        let mut container = make_node(Tag::View, false);
         container.parent = &mut root as *mut Node;
         container.applied.frame = Some(Frame { x: 10.0, y: 10.0, w: 200.0, h: 48.0 });
         container.computed.position = POSITION_RELATIVE;
 
-        let mut front = make_node(Tag::Div, false);
+        let mut front = make_node(Tag::View, false);
         front.parent = &mut container as *mut Node;
         front.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 200.0, h: 48.0 });
 
@@ -389,7 +388,7 @@ mod tests {
         let mut root = make_node(Tag::View, true);
         root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 300.0, h: 200.0 });
 
-        let mut parent = make_isolated_stacking_context(Tag::Div);
+        let mut parent = make_isolated_stacking_context(Tag::View);
         parent.parent = &mut root as *mut Node;
         parent.applied.frame = Some(Frame { x: 10.0, y: 10.0, w: 200.0, h: 48.0 });
 
@@ -415,7 +414,7 @@ mod tests {
         root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 300.0, h: 200.0 });
 
         // overflow: hidden does not establish a stacking context, yet keeps the child from lifting.
-        let mut wrapper = make_node(Tag::Div, false);
+        let mut wrapper = make_node(Tag::View, false);
         wrapper.parent = &mut root as *mut Node;
         wrapper.applied.frame = Some(Frame { x: 10.0, y: 10.0, w: 200.0, h: 48.0 });
         wrapper.computed.position = POSITION_RELATIVE;
@@ -453,7 +452,7 @@ mod tests {
         let mut root = make_node(Tag::View, true);
         root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 300.0, h: 200.0 });
 
-        let mut plain = make_node(Tag::Div, false);
+        let mut plain = make_node(Tag::View, false);
         plain.parent = &mut root as *mut Node;
         plain.applied.frame = Some(Frame { x: 10.0, y: 10.0, w: 200.0, h: 48.0 });
         plain.computed.position = POSITION_RELATIVE;
@@ -482,11 +481,11 @@ mod tests {
         let mut root = make_node(Tag::View, true);
         root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 300.0, h: 200.0 });
 
-        let mut earlier_sibling = make_node(Tag::Div, false);
+        let mut earlier_sibling = make_node(Tag::View, false);
         earlier_sibling.parent = &mut root as *mut Node;
         earlier_sibling.applied.frame = Some(Frame { x: 10.0, y: 10.0, w: 200.0, h: 48.0 });
 
-        let mut wrapper = make_node(Tag::Div, false);
+        let mut wrapper = make_node(Tag::View, false);
         wrapper.parent = &mut root as *mut Node;
         wrapper.applied.frame = Some(Frame { x: 10.0, y: 10.0, w: 200.0, h: 48.0 });
         wrapper.applied.has_lift_candidate = true;

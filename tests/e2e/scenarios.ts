@@ -115,15 +115,12 @@ export const SCENARIOS = {
   'a11y-overlays': scenario('octane/a11y-overlays', english),
   'a11y-overlays-react': scenario('react/a11y-overlays', english),
   'heading-button': scenario('octane/heading-button', english),
-  'label-activation': scenario('octane/label-activation', english),
 
   'element-api': scenario('octane/element-api'),
   'element-api-react': scenario('react/element-api', english),
   'native-dialogs': scenario('octane/native-dialogs', english),
   'modal-dialog': scenario('react/modal-dialog', english),
   'close-watcher-react': scenario('react/close-watcher'),
-  'anchor-popover': scenario('octane/anchor-popover', english),
-  'popover-backdrop': scenario('octane/popover-backdrop', english),
   'dialog-clicks-react': scenario('react/dialog-clicks', english),
 
   images: scenario('octane/images'),

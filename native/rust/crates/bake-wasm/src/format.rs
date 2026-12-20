@@ -433,6 +433,6 @@ mod tests {
         assert_eq!(flex_dir_name(1), "column");
         assert_eq!(overflow_name(2), "scroll");
         assert_eq!(control_kind_name(ControlKind::TextInput), "text-input");
-        assert_eq!(tag_name(Tag::Div), "div");
+        assert_eq!(tag_name(Tag::View), "View");
     }
 }

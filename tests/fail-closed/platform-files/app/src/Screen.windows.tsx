@@ -1,3 +1,4 @@
+import { Text } from '@bake-native/react';
 export function Screen() {
-  return <p>platform-file[windows]</p>;
+  return <Text>platform-file[windows]</Text>;
 }

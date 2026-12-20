@@ -385,7 +385,6 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         scrolls_y: false,
         offscreen: false,
         text_selection: None,
-        options: Vec::new(),
         actions: Vec::new(),
         children: Vec::new(),
     }
@@ -464,7 +463,7 @@ mod tests {
     fn status_with_child_text_node_exposes_text_as_uia_name() {
         let mut host = crate::host::BakeDesktopHost::new(390.0, 200.0, 1.0);
         unsafe {
-            let status = host.doc.create_node(bake_core::tags::Tag::Div);
+            let status = host.doc.create_node(bake_core::tags::Tag::View);
             host.doc.set_attr(status, "role", Some("status"));
             host.doc.set_attr(status, "aria-live", Some("polite"));
             host.doc.set_attr(status, "data-testid", Some("live-status"));
@@ -576,15 +575,16 @@ mod tests {
 
         let mut host = crate::host::BakeDesktopHost::new(390.0, 200.0, 1.0);
         unsafe {
-            let g = host.doc.create_node(bake_core::tags::Tag::Div);
+            let g = host.doc.create_node(bake_core::tags::Tag::View);
             host.doc.set_attr(g, "role", Some("grid"));
             host.doc.set_attr(g, "aria-label", Some("Calendar"));
             host.doc.set_attr(g, "data-testid", Some("cal-grid"));
-            let c = host.doc.create_node(bake_core::tags::Tag::Div);
+            let c = host.doc.create_node(bake_core::tags::Tag::View);
             host.doc.set_attr(c, "role", Some("gridcell"));
             host.doc.set_attr(c, "aria-selected", Some("true"));
             host.doc.set_attr(c, "data-testid", Some("day-1"));
-            let btn = host.doc.create_node(bake_core::tags::Tag::Button);
+            let btn = host.doc.create_node(bake_core::tags::Tag::View);
+            host.doc.set_attr(btn, "role", Some("button"));
             host.doc.set_attr(btn, "aria-label", Some("November 1"));
             let txt = host.doc.create_node(bake_core::tags::Tag::Text);
             host.doc.set_text(txt, "1");

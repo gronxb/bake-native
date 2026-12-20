@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { installMeasureOnlyCanvas } from '@bake-native/react';
+import { Pressable, Text, View, installMeasureOnlyCanvas } from '@bake-native/react';
 import { Editorial } from './Editorial';
 import { Bubbles } from './Bubbles';
 import { Chat } from './Chat';
@@ -19,29 +19,29 @@ const TABS = [
 export default function App() {
   const [tab, setTab] = useState('editorial');
   return (
-    <main className="app">
-      <header className="bar">
-        <div className="brand">
-          <p className="eyebrow">Pretext on BakeNative</p>
-          <p className="title">Text layout without a DOM</p>
-        </div>
-        <nav className="tabs">
+    <View accessibilityRole="main" className="app">
+      <View accessibilityRole="banner" className="bar">
+        <View className="brand">
+          <Text className="eyebrow">Pretext on BakeNative</Text>
+          <Text className="title">Text layout without a DOM</Text>
+        </View>
+        <View accessibilityRole="navigation" className="tabs">
           {TABS.map((t) => (
-            <div
+            <Pressable
               className={tab === t.id ? t.on : t.off}
               key={t.id}
-              role="button"
-              aria-label={t.label}
-              onClick={() => setTab(t.id)}
+              accessibilityRole="button"
+              accessibilityLabel={t.label}
+              onPress={() => setTab(t.id)}
             >
               {t.label}
-            </div>
+            </Pressable>
           ))}
-        </nav>
-      </header>
-      <section className="content">
+        </View>
+      </View>
+      <View className="content">
         {tab === 'editorial' ? <Editorial /> : tab === 'bubbles' ? <Bubbles /> : <Chat />}
-      </section>
-    </main>
+      </View>
+    </View>
   );
 }

@@ -1,42 +1,36 @@
-// Input types that are not text fields: no caret, no soft keyboard.
-const NON_TEXT_INPUT_TYPES = new Set([
-  'checkbox',
-  'radio',
-  'range',
-  'button',
-  'submit',
-  'reset',
-  'hidden',
-  'file',
-  'color',
-  'image',
-]);
+import { CUSTOM_TYPE, TAG_ID } from './tags.js';
 
-/** A text field (input of a text type, textarea, TextInput): a node the soft keyboard edits. */
 export function isTextFieldRec(rec) {
-  const t = rec.type;
-  if (t === 'textarea' || t === 'TextInput' || t === 'bake-textinput') return true;
-  return t === 'input' && !NON_TEXT_INPUT_TYPES.has(String(rec.props?.type || '').toLowerCase());
+  return rec.kind === TAG_ID.TextInput;
 }
 
-/** Whether a node record is a native checkbox or radio `<input>`. */
 export function isCheckableRec(rec) {
-  const kind = String(rec?.props?.type || '').toLowerCase();
-  return rec?.type === 'input' && (kind === 'checkbox' || kind === 'radio');
+  return rec?.customTypeId === CUSTOM_TYPE.Checkbox || rec?.customTypeId === CUSTOM_TYPE.Radio;
 }
 
-/** Whether a node record is a boolean toggle control (checkbox, radio, or Switch). */
+export function isValueControl(rec) {
+  return (
+    isTextFieldRec(rec) ||
+    rec.kind === TAG_ID.Slider ||
+    (rec.customTypeId >= CUSTOM_TYPE.Checkbox && rec.customTypeId <= CUSTOM_TYPE.Color)
+  );
+}
+
 export function isToggleableRec(rec) {
-  return isCheckableRec(rec) || rec?.type === 'Switch' || rec?.type === 'bake-switch' || rec?.type === 'swiftui-toggle';
+  return isCheckableRec(rec) || rec?.kind === TAG_ID.Switch || rec?.type === 'swiftui-toggle';
 }
 
 /** Resolves pre-click and post-pre-activation `checked` state for a checkable/toggleable `press`/`click`. */
 export function resolveCheckableClickState(rec, parsedPayload) {
   const propChecked = rec.props?.checked ?? rec.props?.isOn;
   const prevChecked = Boolean(propChecked ?? rec.lastChecked ?? rec.props?.defaultChecked);
-  const kind = String(rec.props?.type || '').toLowerCase();
+  const kind = rec.customTypeId;
   const nextChecked =
-    typeof parsedPayload?.checked === 'boolean' ? parsedPayload.checked : kind === 'radio' ? true : !prevChecked;
+    typeof parsedPayload?.checked === 'boolean'
+      ? parsedPayload.checked
+      : kind === CUSTOM_TYPE.Radio
+        ? true
+        : !prevChecked;
   return { prevChecked, nextChecked };
 }
 
@@ -67,12 +61,11 @@ export function syncUncontrolledCheckableChange(
     bn.attr(targetRec.handle, 'checked', chk ? 'true' : null);
     mutated = true;
   }
-  const kind = String(targetRec.props?.type || '').toLowerCase();
+  const kind = targetRec.customTypeId;
   const name = targetRec.props?.name;
-  if (kind === 'radio' && chk && typeof name === 'string' && name.length > 0) {
+  if (kind === CUSTOM_TYPE.Radio && chk && typeof name === 'string' && name.length > 0) {
     for (const other of nodes.values()) {
-      if (other === targetRec || other.destroyed || other.type !== 'input') continue;
-      if (String(other.props?.type || '').toLowerCase() !== 'radio') continue;
+      if (other === targetRec || other.destroyed || other.customTypeId !== CUSTOM_TYPE.Radio) continue;
       if (other.props?.name !== name || other.props?.checked != null) continue;
       if (!isConnectedToRoot(other)) continue;
       const wasOtherChecked = Boolean(other.lastChecked ?? other.props?.defaultChecked);
@@ -109,9 +102,9 @@ export function restoreControlledCheckable(bn, targetRec, targetEl, type, setWri
 /** Computes label-forwarded checkable activation state before firing the synthetic `click`. */
 export function planLabelCheckableActivation(control) {
   if (!isCheckableRec(control)) return { isCheckable: false, willToggle: false, next: 0 };
-  const kind = String(control.props?.type || '').toLowerCase();
+  const kind = control.customTypeId;
   const wasChecked = Boolean(control.props?.checked ?? control.lastChecked ?? control.props?.defaultChecked);
-  const willToggle = kind === 'checkbox' || !wasChecked;
+  const willToggle = kind === CUSTOM_TYPE.Checkbox || !wasChecked;
   const next = willToggle ? (wasChecked ? 0 : 1) : wasChecked ? 1 : 0;
   return { isCheckable: true, willToggle, next };
 }
@@ -130,17 +123,8 @@ function inferKeyboardType(props) {
 export function applyInputPropsPayload(bn, rec, props, isInitial) {
   const h = rec.handle;
   if (!h) return;
-  const isSwiftField = rec.type === 'swiftui-textfield' || rec.type === 'swiftui-securefield';
   const inputType = String(props.type || '').toLowerCase();
-  const isRange = rec.type === 'swiftui-slider' || (rec.type === 'input' && inputType === 'range');
-  const isTextLike =
-    isSwiftField ||
-    rec.type === 'TextInput' ||
-    rec.type === 'bake-textinput' ||
-    rec.type === 'textarea' ||
-    (rec.type === 'input' && inputType !== 'checkbox' && inputType !== 'radio' && inputType !== 'range');
-
-  if (isRange) {
+  if (rec.kind === TAG_ID.Slider) {
     const min = props.min !== undefined ? Number(props.min) : 0;
     const max = props.max !== undefined ? Number(props.max) : 1;
     const rawVal =
@@ -167,7 +151,7 @@ export function applyInputPropsPayload(bn, rec, props, isInitial) {
     return;
   }
 
-  if (!isTextLike) return;
+  if (!isTextFieldRec(rec)) return;
 
   // Apply defaultValue as initial value when value/text is undefined
   if (isInitial && props.value === undefined && props.text === undefined && props.defaultValue !== undefined) {
@@ -185,6 +169,12 @@ export function applyInputPropsPayload(bn, rec, props, isInitial) {
   }
 
   const payload = {};
+  const multiline = Boolean(props.multiline ?? props.axis === 'vertical');
+  if (multiline || props.multiline != null || rec.multiline) payload.multiline = multiline;
+  if (multiline !== Boolean(rec.multiline)) {
+    bn.attr?.(h, 'multiline', multiline ? 'true' : null);
+    rec.multiline = multiline;
+  }
   if (props.placeholder !== undefined) payload.placeholder = String(props.placeholder);
   if (props.value !== undefined) payload.value = String(props.value);
   else if (props.text !== undefined) payload.value = String(props.text);
@@ -245,15 +235,7 @@ export function restoreControlledTextInput(
   const composingSample = inputMetaObj?.data ? String(inputMetaObj.data) : String(targetRec.lastValue ?? '');
   if (type === 'input' && Boolean(inputMetaObj?.isComposing) && /[^\x00-\x7F]/.test(composingSample)) return;
   const p = targetRec.props;
-  const inputType = String(p?.type || '').toLowerCase();
-  const isControlledText =
-    (targetRec.type === 'swiftui-textfield' ||
-      targetRec.type === 'swiftui-securefield' ||
-      targetRec.type === 'TextInput' ||
-      targetRec.type === 'bake-textinput' ||
-      targetRec.type === 'textarea' ||
-      (targetRec.type === 'input' && inputType !== 'checkbox' && inputType !== 'radio' && inputType !== 'range')) &&
-    (p?.value !== undefined || p?.text !== undefined);
+  const isControlledText = isTextFieldRec(targetRec) && (p?.value !== undefined || p?.text !== undefined);
   if (!isControlledText) return;
   const controlled = p.value !== undefined ? String(p.value) : String(p.text);
   if (targetRec.lastValue === controlled) return;

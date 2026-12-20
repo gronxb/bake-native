@@ -66,6 +66,11 @@ test('every read, at its source line, with the component path and the fix, once 
   for (const e of errors) assert.equal(e.id, 'first-screen-read');
 });
 
+test('a component invoked as an object method keeps its name in the diagnostic', () => {
+  const read = { what: 'Date.now()', stack: stack(['Object.Feed [as component]', 20]) };
+  assert.match(firstScreenErrors([bake(null, [read])], where, lineOf)[0].message, /\n  in Feed\n/);
+});
+
 test('a read in one locale only names that locale; without locales none', () => {
   const r = { what: 'Math.random()', stack: stack(['App', 10]) };
   assert.match(

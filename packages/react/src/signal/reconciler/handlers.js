@@ -154,18 +154,23 @@ export function registerHandlers(state, bn, handle, meta, props) {
     bn.handlers(handle, mask);
     meta.handlerMask = mask;
   }
-  const layoutFn =
-    typeof props.onLayout === 'function'
-      ? props.onLayout
-      : typeof props.onParentLayout === 'function'
-        ? props.onParentLayout
-        : null;
+  const layoutFn = typeof props.onLayout === 'function' ? props.onLayout : null;
+  const parentLayoutFn = typeof props.onParentLayout === 'function' ? props.onParentLayout : null;
   if (layoutFn !== null) {
     meta.onLayout = layoutFn;
-    state.layoutEntries.add(handle);
   } else if (meta.onLayout !== null) {
     meta.onLayout = null;
     meta.lastLayout = null;
+  }
+  if (parentLayoutFn !== null) {
+    meta.onParentLayout = parentLayoutFn;
+  } else if (meta.onParentLayout !== null) {
+    meta.onParentLayout = null;
+    meta.lastParentLayout = null;
+  }
+  if (layoutFn !== null || parentLayoutFn !== null) {
+    state.layoutEntries.add(handle);
+  } else {
     state.layoutEntries.delete(handle);
   }
   const hasCustomEvent = typeof props.onCustomEvent === 'function';
@@ -187,6 +192,8 @@ export function unregisterHandlers(state, handle) {
     }
     meta.onLayout = null;
     meta.lastLayout = null;
+    meta.onParentLayout = null;
+    meta.lastParentLayout = null;
     if (meta.key !== undefined) {
       state.handlersByKey.delete(meta.key);
       state.handleByKey.delete(meta.key);

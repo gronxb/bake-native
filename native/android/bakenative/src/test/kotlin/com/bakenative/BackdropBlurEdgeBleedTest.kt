@@ -1,7 +1,10 @@
 package com.bakenative
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
+import android.view.View
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -121,6 +124,35 @@ class BackdropBlurEdgeBleedTest {
         assertEquals(0f, computeBackdropBlurSigmaPx(-8f, 2f), 0.001f)
         assertEquals(0f, computeBackdropBlurSigmaPx(Float.NaN, 2f), 0.001f)
         assertEquals(0f, computeBackdropBlurSigmaPx(10f, 0f), 0.001f)
+    }
+
+    @Test
+    fun captureSkipsPlainForegroundViewsAndPreservesBackdropPaintOrder() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val root = BakeView(ctx)
+        root.applyFrame(0, 0, 20, 20)
+        fun layer(color: Int, height: Float) = View(ctx).apply {
+            setBackgroundColor(color)
+            z = height
+            root.addView(this)
+            layout(0, 0, 20, 20)
+        }
+        val foreground = layer(Color.RED, 3f)
+        layer(Color.BLUE, 1f)
+        layer(Color.GREEN, 0f)
+        val glass = BakeView(ctx)
+        glass.z = 2f
+        glass.setBackdropBlurRadius(2f)
+        root.addView(glass)
+        glass.applyFrame(0, 0, 20, 20)
+        layer(Color.YELLOW, 2f)
+
+        refreshBackdropBlur(glass, root, Color.WHITE, 1f) { _, _, _, _ -> }
+        assertEquals(Color.BLUE, glass.backdropBlur!!.bitmap!!.getPixel(10, 10))
+        assertEquals(View.VISIBLE, foreground.visibility)
+        val frame = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(frame))
+        assertEquals(Color.RED, frame.getPixel(10, 10))
     }
 
     @Test

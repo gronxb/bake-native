@@ -14,10 +14,10 @@ export const t$ = scope.signal$(null, 'translate(0px, 0px)');
 export const w$ = scope.signal$(null, '5px');
 export const label$ = scope.signal$(null, 'a');
 export function App() @{
-  <div class="page">
-    <div class="cell" style={{ width: w$, height: '5px', transform: t$ }} />
-    <p title={label$}>{'x'}</p>
-  </div>
+  <bake-container class="page">
+    <bake-container class="cell" style={{ width: w$, height: '5px', transform: t$ }} />
+    <bake-text aria-label={label$}>{'x'}</bake-text>
+  </bake-container>
 }`;
 let loads = 0;
 
@@ -54,18 +54,21 @@ function compileNative(source, file) {
 const moduleUrl = (code) => 'data:text/javascript,' + encodeURIComponent(code);
 
 function loadViews() {
-  const source = readFileSync(new URL('../../octane/src/view.tsrx', import.meta.url), 'utf8').replace(
+  const source = readFileSync(new URL('../../octane/src/view.tsrx', import.meta.url), 'utf8').replaceAll(
     'import.meta.env.BAKE_TARGET',
     "'ios'",
   );
   const hooks = moduleUrl('export function useWebLayout() {}');
-  const code = compileNative(source, 'octane/view.tsrx');
-  return moduleUrl(
-    code
-      .replace(/'@bake-native\/core\/([\w-]+)'/g, (_, name) => JSON.stringify(import.meta.resolve(`../../core/src/${name}.js`)))
+  const linked = (source, file) =>
+    compileNative(source, file)
+      .replaceAll("'octane'", JSON.stringify(import.meta.resolve('octane')))
+      .replaceAll("'@bake-native/core/host'", JSON.stringify(import.meta.resolve('@bake-native/core/host')))
+      .replaceAll("'./host-attributes.js'", JSON.stringify(import.meta.resolve('../../octane/src/host-attributes.js')))
       .replaceAll("'./style.js'", JSON.stringify(import.meta.resolve('../../octane/src/style.js')))
-      .replaceAll("'./hooks.tsrx'", JSON.stringify(hooks)),
-  );
+      .replaceAll("'./hooks.tsrx'", JSON.stringify(hooks));
+  const web = readFileSync(new URL('../../octane/src/view-web.tsrx', import.meta.url), 'utf8');
+  const webModule = moduleUrl(linked(web, 'octane/view-web.tsrx'));
+  return moduleUrl(linked(source, 'octane/view.tsrx').replaceAll("'./view-web.tsrx'", JSON.stringify(webModule)));
 }
 
 function mount(App, hooks = {}) {
@@ -181,7 +184,7 @@ test('a signal key of a bound style object updates the whole style incrementally
   // A plain prop binding updates only its own prop.
   m.scope.batch(() => m.label$.set('b'));
   await tick();
-  assert.deepEqual(batches.at(-1).commands[0].props, { title: 'b' });
+  assert.deepEqual(batches.at(-1).commands[0].props, { 'aria-label': 'b' });
 });
 
 test('updates of one batch keep the order of the writes, style and plain bindings mixed', async () => {
@@ -193,7 +196,7 @@ test('updates of one batch keep the order of the writes, style and plain binding
     m.t$.set('rotate(9deg)');
   });
   await tick();
-  const ops = batches.at(-1).commands.map((c) => [c.op, c.props.title ?? c.props.style?.transform]);
+  const ops = batches.at(-1).commands.map((c) => [c.op, c.props['aria-label'] ?? c.props.style?.transform]);
   assert.deepEqual(
     ops.map((o) => o[0]),
     ['update', 'update'],
@@ -212,12 +215,12 @@ export const scope = createScope({ scopeKey: 'image-exclude-test' });
 export const t$ = scope.signal$(null, 'translate(0px, 0px)');
 const ref = { current: null };
 export function App() @{
-  <div>
+  <bake-container>
     <Image source="a.png" style={__bakeNoDirect({ width: '5px', transform: t$ })} />
     <Image source="b.png" style={{ width: '6px', transform: t$ }} />
     <View ref={ref} style={__bakeNoDirect({ width: '7px', transform: t$ })} />
     <View ref={ref} style={{ width: '8px', transform: t$ }} />
-  </div>
+  </bake-container>
 }`,
       { view: loadViews() },
     );

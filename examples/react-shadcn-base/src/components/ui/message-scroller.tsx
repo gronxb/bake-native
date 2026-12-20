@@ -1,3 +1,4 @@
+import { Text } from '@bake-native/react';
 import * as React from 'react';
 import {
   MessageScroller as MessageScrollerPrimitive,
@@ -95,7 +96,7 @@ function MessageScrollerButton({
       {children ?? (
         <>
           <ArrowDownIcon />
-          <span className="sr-only">{direction === 'end' ? 'Scroll to end' : 'Scroll to start'}</span>
+          <Text className="sr-only">{direction === 'end' ? 'Scroll to end' : 'Scroll to start'}</Text>
         </>
       )}
     </MessageScrollerPrimitive.Button>

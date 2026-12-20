@@ -16,10 +16,58 @@ import {
   problems,
   rows,
 } from '../examples/brownfield-catalog.ts';
-import { APPS, check } from './check-brownfield.ts';
+import { APPS, check, documentTags } from './check-brownfield.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const def = () => JSON.parse(readFileSync(join(repo, 'examples/brownfield-catalog.json'), 'utf8'));
+
+test('document tags are syntax, not strings, comments, types, component names or SVG', () => {
+  const source = `// <div>
+    /* <input /> */ const example = '<button>문자</button>';
+    const result = call<span>(example);
+    const tree = <><Card.div /><Svg><title>Icon</title><path /></Svg>
+      <svg><text><tspan /></text></svg>{/* <a /> */}
+      <div>{ok && <span />}</div>
+      <button
+        disabled />
+    </>;`;
+  for (const file of ['sample.ts', 'sample.tsx']) {
+    assert.deepEqual(
+      documentTags(file, source).map((message) => message.split(';')[0]),
+      [
+        `${file}:6: HTML document tag <div>`,
+        `${file}:6: HTML document tag <span>`,
+        `${file}:7: HTML document tag <button>`,
+      ],
+    );
+  }
+  assert.deepEqual(documentTags('cast.ts', 'const result = <div>value;'), []);
+  assert.match(documentTags('broken.tsx', 'const x = <div>')[0], /cannot check markup/);
+});
+
+test('checks nested files once per catalog directory, including Octane blocks and JS', () => {
+  const root = sandbox();
+  try {
+    const { rows } = def();
+    const shared = rows.find((r) => rows.some((other) => other !== r && other.example === r.example));
+    const dir = join(root, shared.example, 'src/nested');
+    mkdirSync(dir);
+    for (const file of ['README.tsx', 'A.test.tsx', 'A.web.tsrx', 'A.d.ts']) writeFileSync(join(dir, file), '<p />');
+    writeFileSync(join(dir, 'A.tsrx'), 'function A() @{ @if (show) { <h1>Heading</h1> } }');
+    writeFileSync(join(dir, 'B.js'), 'const b = <input />;');
+    writeFileSync(join(dir, 'C.jsx'), 'const c = <section />;');
+    assert.deepEqual(
+      check({ root }).problems.map((problem) => problem.split(';')[0]),
+      [
+        `${shared.example}/src/nested/A.tsrx:1: HTML document tag <h1>`,
+        `${shared.example}/src/nested/B.js:1: HTML document tag <input>`,
+        `${shared.example}/src/nested/C.jsx:1: HTML document tag <section>`,
+      ],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('the repository: both tabs list the definition, with no exceptions', () => {
   const r = check();

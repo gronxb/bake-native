@@ -5,26 +5,46 @@ import Foundation
 import UIKit
 import XCTest
 
-/// The UIKit element of each core role (bake-core `AxRole`, the `role` of `bake_a11y_props`). A
+/// The UIKit element of each core role (bake-core `AxRole`, the `role` of `BakeResolvedA11y`). A
 /// `menuitemcheckbox` (48) or `menuitemradio` (49) is a menu item with its checked state, as a
 /// `menuitem` (26) with `aria-checked` is: VoiceOver says "menu item, checked", and XCUITest
 /// reads it back as a menu item, not a button.
 @MainActor
 final class A11yRoleTests: XCTestCase {
+  func testInlinePricesKeepIndividualAccessibleFramesWhenParagraphMoves() throws {
+    let host = BakeUIKitHost()
+    let adapter = BakeNativeUIKitHost(services: host)
+    let label = BakeText(frame: CGRect(x: 10, y: 40, width: 180, height: 20))
+    let tree = #"{"role":"text","rect":[0,0,180,20],"children":[{"role":"text","testId":"price","name":"$10","rect":[32,1,25,18]}]}"#
+    Array(tree.utf8).withUnsafeBufferPointer { bytes in
+      var payload = BakeCustomPayload()
+      payload.utf8_ptr = bytes.baseAddress
+      payload.utf8_len = bytes.count
+      adapter.applyPayload(payload, to: label)
+    }
+    _ = apply(role: 3, flags: 0, label: "Was $10", to: label, host: host)
+    XCTAssertFalse(label.isAccessibilityElement)
+    label.frame.origin.y += 50
+    let price = try XCTUnwrap(label.accessibilityElements?.first as? UIAccessibilityElement)
+    XCTAssertEqual(price.accessibilityLabel, "$10")
+    XCTAssertEqual(price.accessibilityIdentifier, "price")
+    XCTAssertEqual(price.accessibilityFrameInContainerSpace, CGRect(x: 32, y: 1, width: 25, height: 18))
+    adapter.applyPayload(BakeCustomPayload(), to: label)
+    XCTAssertNil(label.accessibilityElements)
+    XCTAssertTrue(label.isAccessibilityElement)
+  }
+
   private func apply(
     role: UInt8, flags: UInt32, label: String, to view: UIView = BakeView(frame: CGRect(x: 0, y: 0, width: 80, height: 32)),
     host: BakeUIKitHost = BakeUIKitHost()
   ) -> UIView {
-    var bytes = Array(label.utf8)
-    bytes.withUnsafeMutableBufferPointer { buf in
-      buf.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buf.count) { ptr in
-        var props = bake_a11y_props()
-        props.role = role
-        props.flags = flags
-        props.label = UnsafePointer(ptr)
-        props.label_len = buf.count
-        host.applyA11y(view: view, props: props)
-      }
+    Array(label.utf8).withUnsafeBufferPointer { buf in
+      var props = BakeResolvedA11y()
+      props.role = role
+      props.flags = flags
+      props.label_ptr = buf.baseAddress
+      props.label_len = buf.count
+      host.applyA11y(view: view, descriptor: BakeHostPayloads.accessibility(props), hint: nil)
     }
     return view
   }

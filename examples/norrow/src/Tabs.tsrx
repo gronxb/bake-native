@@ -1,3 +1,4 @@
+import { Pressable, View } from '@bake-native/octane';
 // The app's section switcher, kept in one component so it can be swapped for the system tab bar
 // (`TabBar` from @bake-native/octane/ui) without touching the screens: same props, one line in App.tsrx.
 //
@@ -10,12 +11,12 @@
 const THUMB = { shop: 'tab-thumb at-shop', browse: 'tab-thumb at-browse', orders: 'tab-thumb at-orders' };
 
 export function TabBar(props) @{
-  <nav class="tabs" role="tablist" aria-label="Sections">
-    <div class={THUMB[props.selected]}></div>
+  <View class="tabs" accessibilityRole="tablist" accessibilityLabel="Sections">
+    <View class={THUMB[props.selected]}></View>
     @for (const t of props.tabs; key t.id) {
-      <div class={t.id === props.selected ? 'tab on' : 'tab'} role="tab" aria-selected={t.id === props.selected ? 'true' : 'false'} onClick={() => props.onSelect(t.id)}>
+      <Pressable class={t.id === props.selected ? 'tab on' : 'tab'} accessibilityRole="tab" accessibilityState={{ selected: t.id === props.selected }} onPress={() => props.onSelect(t.id)}>
         {t.label as string}
-      </div>
+      </Pressable>
     }
-  </nav>
+  </View>
 }

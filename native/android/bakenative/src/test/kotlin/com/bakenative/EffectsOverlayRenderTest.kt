@@ -14,11 +14,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.nio.ByteBuffer
 
-/**
- * Verifies that `BakeEffectsOverlay` software-rasterized `filter: blur()` and `filter: drop-shadow()`
- * bitmaps (from `bake_core::paint_effects`) render identically across Android API 29, 30, and 34
- * without requiring API 31 `RenderEffect`.
- */
+/** Box effects and alpha compositing across Android API 29, 30 and 34. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 30, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -43,7 +39,47 @@ class EffectsOverlayRenderTest {
     }
 
     @Test
-    fun blurAndDropShadowOverlayPaintsOutsideViewBoundsOnApi29To34() {
+    fun visualUpdatesRetintTheEntireBoxForViewsAndText() {
+        val ctx = RuntimeEnvironment.getApplication()
+        for (target in listOf(BakeView(ctx), BakeText(ctx))) {
+            val view = target as BakeFramedView
+            view.applyFrame(0, 0, 30, 20)
+            for (color in listOf(Color.BLUE, Color.RED)) {
+                view.applyVisual(color, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+                val bitmap = Bitmap.createBitmap(30, 20, Bitmap.Config.ARGB_8888)
+                target.draw(Canvas(bitmap))
+                assertEquals(color, bitmap.getPixel(0, 0))
+                assertEquals(color, bitmap.getPixel(15, 10))
+                assertEquals(color, bitmap.getPixel(29, 19))
+            }
+        }
+    }
+
+    @Test
+    fun transparentBoxOverlayRetiresWithoutHidingOverflowingChildren() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val parent = BakeView(ctx).apply { applyFrame(0, 0, 40, 20) }
+        val box = BakeView(ctx).apply { applyFrame(0, 0, 20, 20) }
+        val child = BakeView(ctx).apply {
+            applyFrame(10, 0, 30, 20)
+            applyVisual(Color.GREEN, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        }
+        parent.addView(box)
+        box.addView(child)
+        box.applyEffectsBitmap(0f, 0f, 0f, 0f, 20, 20, ByteBuffer.allocateDirect(1600))
+        for (active in listOf(true, false)) {
+            assertEquals(active, box.isTransitionGroup)
+            assertEquals(!active, box.willNotDraw())
+            val bitmap = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888)
+            parent.draw(Canvas(bitmap))
+            assertEquals(Color.GREEN, bitmap.getPixel(15, 10))
+            assertEquals(Color.GREEN, bitmap.getPixel(25, 10))
+            box.clearEffectsBitmap()
+        }
+    }
+
+    @Test
+    fun boxShadowOverlayPaintsOutsideViewBoundsAndBehindChildren() {
         val ctx = RuntimeEnvironment.getApplication()
         val parent = BakeView(ctx)
         parent.applyVisual(
@@ -64,7 +100,7 @@ class EffectsOverlayRenderTest {
         // Frame: [30..70) x [30..70) (40x40). Outsets: L=8, T=8, R=12, B=14 -> bitmap 60x62.
         tile.applyFrame(30, 30, 70, 70)
 
-        // Child inside tile (green) that must be suppressed while suppressChildren=true.
+        // A child paints above the box overlay.
         val child = BakeView(ctx)
         child.applyVisual(
             bgArgb = Color.GREEN,
@@ -87,7 +123,7 @@ class EffectsOverlayRenderTest {
                 x in 2..7 && y in 12..46 -> intArrayOf(120, 0, 120, 160)
                 // Offset dark drop-shadow in bottom outset [48..60)
                 x in 12..54 && y in 49..58 -> intArrayOf(0, 0, 0, 140)
-                // Filtered core box (opaque magenta, distinct from red tile and green child)
+                // Rasterized core box (opaque magenta, distinct from red tile and green child)
                 x in 8..47 && y in 8..47 -> intArrayOf(220, 0, 220, 255)
                 else -> intArrayOf(0, 0, 0, 0)
             }
@@ -100,7 +136,6 @@ class EffectsOverlayRenderTest {
             widthPx = w,
             heightPx = h,
             rgba = rgba,
-            suppressChildren = true,
         )
 
         val out = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
@@ -121,12 +156,8 @@ class EffectsOverlayRenderTest {
             Color.red(bottomShadow) < 180 && Color.green(bottomShadow) < 180 && Color.blue(bottomShadow) < 180,
         )
 
-        // Suppressed green child must NOT draw over the filtered magenta core at (50, 50).
-        val center = out.getPixel(50, 50)
-        assertTrue(
-            "expected suppressed child not to paint green at center, got #${Integer.toHexString(center)}",
-            Color.red(center) > 180 && Color.blue(center) > 180 && Color.green(center) < 40,
-        )
+        assertEquals(Color.rgb(220, 0, 220), out.getPixel(35, 35))
+        assertEquals(Color.GREEN, out.getPixel(50, 50))
 
         // Clearing the effects overlay restores the red tile and green child.
         tile.clearEffectsBitmap()
@@ -176,7 +207,6 @@ class EffectsOverlayRenderTest {
             widthPx = w,
             heightPx = h,
             rgba = rgba,
-            suppressChildren = true,
         )
 
         val out = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
@@ -198,7 +228,7 @@ class EffectsOverlayRenderTest {
         val scroll = BakeScroll(ctx)
         scroll.applyFrame(0, 0, 40, 40)
         val rgba = premulRgbaBuffer(44, 44) { _, _ -> intArrayOf(10, 20, 30, 255) }
-        scroll.applyEffectsBitmap(2f, 2f, 2f, 2f, 44, 44, rgba, suppressChildren = false)
+        scroll.applyEffectsBitmap(2f, 2f, 2f, 2f, 44, 44, rgba)
         assertTrue(scroll.effectsOverlay?.isActive == true)
         scroll.clearEffectsBitmap()
         assertFalse(scroll.effectsOverlay?.isActive == true)
@@ -219,7 +249,7 @@ class EffectsOverlayRenderTest {
         text.applyEffectsBitmap(2f, 2f, 2f, 2f, 44, 24, truncatedLimit)
         assertFalse(text.effectsOverlay?.isActive == true)
 
-        scroll.applyEffectsBitmap(0f, 0f, 0f, 0f, 0, 10, tiny, suppressChildren = false)
+        scroll.applyEffectsBitmap(0f, 0f, 0f, 0f, 0, 10, tiny)
         assertFalse(scroll.effectsOverlay?.isActive == true)
     }
 
@@ -248,7 +278,7 @@ class EffectsOverlayRenderTest {
 
         // Overlay 66x66 with 8px outset on all sides
         val rgba = premulRgbaBuffer(66, 66) { _, _ -> intArrayOf(0, 0, 0, 255) }
-        scroll.applyEffectsBitmap(8f, 8f, 8f, 8f, 66, 66, rgba, suppressChildren = true)
+        scroll.applyEffectsBitmap(8f, 8f, 8f, 8f, 66, 66, rgba)
 
         val out = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
         out.eraseColor(Color.WHITE)

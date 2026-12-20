@@ -1,8 +1,8 @@
-// expect: css-inline-static-position
+// expect: css-display
 
 export function App() @{
   <>
-    <p class="row">Label <span class="badge">3</span><span class="pin">x</span></p>
+    <bake-text class="row">Label <bake-text class="badge">3</bake-text><bake-text class="pin">x</bake-text></bake-text>
     <style>.row { position: relative; } .badge { display: inline-block; } .pin { position: absolute; top: 0; }</style>
   </>
 }

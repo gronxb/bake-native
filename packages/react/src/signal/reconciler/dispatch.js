@@ -1,6 +1,7 @@
 // Native-to-React event dispatch, capture/target/bubble propagation, and priority routing.
 
 import { ContinuousEventPriority, DefaultEventPriority, DiscreteEventPriority } from 'react-reconciler/constants.js';
+import { TAG_ID } from '@bake-native/core/host';
 import { getDomElement } from './dom-element.js';
 import {
   applyEventTargetMeta,
@@ -318,7 +319,7 @@ export function createDispatcher({ state, domContext, getPriority, setPriority, 
         'value' in parsed;
       const isCompositionEvent =
         evType === 'compositionstart' || evType === 'compositionupdate' || evType === 'compositionend';
-      const isDialogDismiss = evType === 'dismiss' && targetMeta?.tagName === 'dialog';
+      const isDialogDismiss = evType === 'dismiss' && targetMeta?.kind === TAG_ID.Modal;
       const isPopoverDismiss =
         evType === 'dismiss' &&
         !isDialogDismiss &&
@@ -359,7 +360,7 @@ export function createDispatcher({ state, domContext, getPriority, setPriority, 
       const invokeCtx = {
         targetMeta,
         isCheckbox,
-        isDialogDismiss,
+        isDialogDismiss: isDialogDismiss && !directEntry?.onRequestClose,
         isPopoverDismiss,
         rawChangeVal: metaDetails.rawChangeVal,
         parsed,

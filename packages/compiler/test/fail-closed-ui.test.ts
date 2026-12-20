@@ -4,6 +4,13 @@ import { hostEmitIssues, swiftUiIssues, swiftUiTargetMessage, uiIssues } from '.
 import { UI_COMPONENTS, UI_SCOPE, UI_SWIFT_STYLE_KEYS } from '../src/ui-scope.ts';
 
 describe('fail-closed/ui-issues and ui-scope', () => {
+  test('Slider accepts its accessibility label and rejects undeclared accessibility props', () => {
+    const check = (prop: string) =>
+      uiIssues(`import { Slider } from '@bake-native/octane/ui'; const s = <Slider ${prop}="Volume" />;`, UI_SCOPE, 'windows');
+    assert.deepEqual(check('accessibilityLabel'), []);
+    assert.deepEqual(check('accessibilityHint').map((i) => i.id), ['ui-prop']);
+  });
+
   test('validates @bake-native/octane/ui imports, props, values, spreads, and SwiftUI styles', () => {
     assert.ok(UI_COMPONENTS.Button.props.includes('variant'));
     assert.ok(UI_SWIFT_STYLE_KEYS.includes('padding'));

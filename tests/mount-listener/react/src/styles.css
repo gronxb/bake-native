@@ -3,7 +3,7 @@ body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 
 .page { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .title { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; }
 .note { margin: 0; color: #4b5563; }
-.tap { height: 44px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 15px; }
+.tap { align-items: center; justify-content: center; height: 44px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 15px; }
 .count { margin: 0; font-size: 17px; line-height: 24px; }
 .var-host { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
 .var-red { --swatch-bg: #dc2626; }
@@ -13,3 +13,14 @@ body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 
 .var-middle { display: flex; }
 .var-swatch { width: var(--swatch-w, 80px); height: 36px; background-color: var(--swatch-bg, #16a34a); }
 .var-status { margin: 0; font-size: 14px; line-height: 20px; color: #4b5563; }
+
+/* Generated boxes occupy the outside tracks. The middle track shows a blurred edge. */
+.paint-strip { display: grid; grid-template-columns: repeat(3, 60px); width: 180px; height: 40px; }
+.paint-strip::before, .paint-strip::after { content: ""; display: block; }
+.paint-strip::before { background-color: red; }
+.paint-strip::after { background-color: #00cc88; }
+.split { position: relative; background-color: white; }
+.dark-half { width: 30px; height: 40px; background-color: black; }
+.glass { position: absolute; inset: 0; }
+.effects-on::before { filter: grayscale(1); }
+.effects-on .glass { backdrop-filter: blur(8px); }

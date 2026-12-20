@@ -268,7 +268,7 @@ export function prepare(
         : `const __bakeRender = () => __bakeRoot.render(C, globalThis.__bakeInitialProps || {});`,
       // bake dev: the dev client renders the app again once a render error has unmounted it and
       // new JavaScript ran (dev-web-client.ts). Set before the first render, which can throw too.
-      `if (import.meta.hot) window.__bakeRenderApp = __bakeRender;`,
+      `if (import.meta.hot) { window.__bakeRenderApp = __bakeRender; window.dispatchEvent(new Event('bake:render')); }`,
       `__bakeRender();`,
     ].join('\n'),
   );

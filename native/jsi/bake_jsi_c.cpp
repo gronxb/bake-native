@@ -1,6 +1,7 @@
 #include "bake_jsi_c.h"
 #include "bake_jsi.h"
 
+#include <cstdio>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -61,6 +62,20 @@ void reportUncaught(bake_jsi_runtime *rt, const char *what) {
   msg += (what && what[0]) ? what : "exception";
   rt->env_c.console_log(rt->env_c.ctx, 2, msg.c_str());
 }
+
+// Void C entry points report uncaught JS exceptions through the host console.
+template <class Fn>
+void withBridge(bake_jsi_runtime *rt, Fn call) {
+  if (!rt || !rt->bridge) return;
+  try {
+    call(*rt->bridge);
+  } catch (const std::exception &e) {
+    reportUncaught(rt, e.what());
+  } catch (...) {
+    reportUncaught(rt, nullptr);
+  }
+}
+
 void c_on_commit(void *ctx, const bake_commit_stats &stats) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
   if (r->env_c.on_commit) r->env_c.on_commit(r->env_c.ctx, stats);
@@ -347,39 +362,43 @@ void bake_jsi_value_free(bake_jsi_value *v) {
   delete v;
 }
 
-bake_jsi_runtime *bake_jsi_runtime_new(bake_doc *doc, const bake_jsi_env_c *env,
-                                   float viewport_w, float viewport_h, float dpr) {
-  if (!doc) return nullptr;
-  auto *rt = new bake_jsi_runtime();
-  if (env) {
-    rt->env_c = *env;
-  } else {
-    std::memset(&rt->env_c, 0, sizeof(rt->env_c));
+bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi_env_c *env,
+                                                float viewport_w, float viewport_h, float dpr) {
+  if (!doc.ctx || !doc.ops) return nullptr;
+  try {
+    auto rt = std::make_unique<bake_jsi_runtime>();
+    if (env) rt->env_c = *env;
+    auto cfg = hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build();
+    rt->hermes = facebook::hermes::makeHermesRuntime(cfg);
+
+    bake::JsiEnv jsi_env{};
+    jsi_env.ctx = rt.get();
+    jsi_env.schedule_timeout = c_schedule_timeout;
+    jsi_env.cancel_timeout = c_cancel_timeout;
+    jsi_env.request_raf = c_request_raf;
+    jsi_env.cancel_raf = c_cancel_raf;
+    jsi_env.now_ms = rt->env_c.now_ms ? c_now_ms : nullptr;
+    jsi_env.console_log = c_console_log;
+    jsi_env.on_commit = c_on_commit;
+    jsi_env.fetch_start = rt->env_c.fetch_start ? c_fetch_start : nullptr;
+    jsi_env.fetch_cancel = rt->env_c.fetch_cancel ? c_fetch_cancel : nullptr;
+    jsi_env.invoke_module = rt->env_c.invoke_module ? c_invoke_module : nullptr;
+    jsi_env.invoke_view_command = rt->env_c.invoke_view_command ? c_invoke_view_command : nullptr;
+    jsi_env.set_screen_group = rt->env_c.set_screen_group ? c_set_screen_group : nullptr;
+    jsi_env.platform_os = rt->env_c.platform_os ? rt->env_c.platform_os : "macos";
+    jsi_env.load_chunk = rt->env_c.load_chunk ? c_load_chunk : nullptr;
+    jsi_env.wake_main = rt->env_c.wake_main ? c_wake_main : nullptr;
+
+    rt->bridge = std::make_unique<bake::JsiBridge>(*rt->hermes, doc, jsi_env);
+    bake_jsi_core_init_viewport(doc.ctx, viewport_w, viewport_h);
+    rt->bridge->install(viewport_w, viewport_h, dpr);
+    return rt.release();
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "Hermes initialization failed: %s\n", e.what());
+  } catch (...) {
+    std::fputs("Hermes initialization failed\n", stderr);
   }
-  auto cfg = hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build();
-  rt->hermes = facebook::hermes::makeHermesRuntime(cfg);
-
-  bake::JsiEnv jsi_env{};
-  jsi_env.ctx = rt;
-  jsi_env.schedule_timeout = c_schedule_timeout;
-  jsi_env.cancel_timeout = c_cancel_timeout;
-  jsi_env.request_raf = c_request_raf;
-  jsi_env.cancel_raf = c_cancel_raf;
-  jsi_env.now_ms = rt->env_c.now_ms ? c_now_ms : nullptr;
-  jsi_env.console_log = c_console_log;
-  jsi_env.on_commit = c_on_commit;
-  jsi_env.fetch_start = rt->env_c.fetch_start ? c_fetch_start : nullptr;
-  jsi_env.fetch_cancel = rt->env_c.fetch_cancel ? c_fetch_cancel : nullptr;
-  jsi_env.invoke_module = rt->env_c.invoke_module ? c_invoke_module : nullptr;
-  jsi_env.invoke_view_command = rt->env_c.invoke_view_command ? c_invoke_view_command : nullptr;
-  jsi_env.set_screen_group = rt->env_c.set_screen_group ? c_set_screen_group : nullptr;
-  jsi_env.platform_os = rt->env_c.platform_os ? rt->env_c.platform_os : "macos";
-  jsi_env.load_chunk = rt->env_c.load_chunk ? c_load_chunk : nullptr;
-  jsi_env.wake_main = rt->env_c.wake_main ? c_wake_main : nullptr;
-
-  rt->bridge = std::make_unique<bake::JsiBridge>(*rt->hermes, doc, jsi_env);
-  rt->bridge->install(viewport_w, viewport_h, dpr);
-  return rt;
+  return nullptr;
 }
 
 void bake_jsi_runtime_free(bake_jsi_runtime *rt) {
@@ -414,14 +433,8 @@ void bake_jsi_set_screen_params(bake_jsi_runtime *rt, const bake_jsi_value *para
 }
 
 void bake_jsi_set_global(bake_jsi_runtime *rt, const char *name, const bake_jsi_value *value) {
-  if (!rt || !rt->bridge || !name) return;
-  try {
-    rt->bridge->setGlobal(name, value);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  if (!name) return;
+  withBridge(rt, [&](auto &bridge) { bridge.setGlobal(name, value); });
 }
 
 int bake_jsi_eval_bundle(bake_jsi_runtime *rt, const uint8_t *bytes, size_t len,
@@ -454,14 +467,7 @@ int bake_jsi_dispatch_event(bake_jsi_runtime *rt, bake_node *node, const char *t
 }
 
 void bake_jsi_dispatch_host_event(bake_jsi_runtime *rt, const char *name, const bake_jsi_value *payload) {
-  if (!rt || !rt->bridge) return;
-  try {
-    rt->bridge->dispatchHostEvent(name, payload);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  withBridge(rt, [&](auto &bridge) { bridge.dispatchHostEvent(name, payload); });
 }
 
 int bake_jsi_dispatch_stream_chunk(bake_jsi_runtime *rt, uint32_t stream_id, const uint8_t *bytes, size_t len) {
@@ -478,49 +484,21 @@ int bake_jsi_dispatch_stream_chunk(bake_jsi_runtime *rt, uint32_t stream_id, con
 }
 
 void bake_jsi_fire_timer(bake_jsi_runtime *rt, uint32_t id) {
-  if (!rt || !rt->bridge) return;
-  try {
-    rt->bridge->fireTimer(id);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  withBridge(rt, [&](auto &bridge) { bridge.fireTimer(id); });
 }
 
 void bake_jsi_fire_raf(bake_jsi_runtime *rt, uint32_t id, double timestamp_ms) {
-  if (!rt || !rt->bridge) return;
-  try {
-    rt->bridge->fireRaf(id, timestamp_ms);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  withBridge(rt, [&](auto &bridge) { bridge.fireRaf(id, timestamp_ms); });
 }
 
 void bake_jsi_settle_fetch(bake_jsi_runtime *rt, uint32_t req_id, int status,
                          const bake_jsi_value *headers, const char *body_utf8, const char *error_utf8) {
-  if (!rt || !rt->bridge) return;
-  try {
-    rt->bridge->settleFetch(req_id, status, headers, body_utf8, error_utf8);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  withBridge(rt, [&](auto &bridge) { bridge.settleFetch(req_id, status, headers, body_utf8, error_utf8); });
 }
 
 void bake_jsi_settle_promise(bake_jsi_runtime *rt, uint32_t req_id, uint8_t ok,
                              const bake_jsi_value *value, const char *error_utf8) {
-  if (!rt || !rt->bridge) return;
-  try {
-    rt->bridge->settlePromise(req_id, ok != 0, value, error_utf8);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-  }
+  withBridge(rt, [&](auto &bridge) { bridge.settlePromise(req_id, ok != 0, value, error_utf8); });
 }
 
 size_t bake_jsi_drain_worker_events(bake_jsi_runtime *rt) {

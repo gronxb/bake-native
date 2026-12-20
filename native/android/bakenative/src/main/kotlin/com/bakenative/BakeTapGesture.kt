@@ -31,11 +31,7 @@ internal class BakeTapGesture(private val slopPx: Float) {
     }
 }
 
-/**
- * Tracks whether a single-finger touch sequence on a pointer-only view (a view with
- * [HANDLER_POINTER] and without [HANDLER_PRESS]) qualifies as a tap that should still invoke
- * the nearest pressable ancestor on lift, matching Web, iOS, and desktop hosts.
- */
+/** A press or a pointer-only child can click its target only after a single-finger tap. */
 internal class PointerTapTracker(slopPx: Float) {
     private val tap = BakeTapGesture(slopPx)
     private var active = false

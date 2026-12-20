@@ -1,3 +1,4 @@
+import { Image, Pressable, Text, View } from '@bake-native/react';
 import { PAST_ORDERS, POPULAR, money } from '../../src/data.js';
 import {
   track$,
@@ -32,10 +33,10 @@ const SHOP = ROUTE[0];
 
 function Step({ cls$, label }: { cls$: Signal<string>; label: string }) {
   return (
-    <div className={useSig(cls$)}>
-      <div className="step-dot"></div>
-      <p className="step-label">{label}</p>
-    </div>
+    <View className={useSig(cls$)}>
+      <View className="step-dot"></View>
+      <Text className="step-label">{label}</Text>
+    </View>
   );
 }
 
@@ -52,7 +53,7 @@ function CourierMap() {
   const cx = useSig(courierX$);
   const cy = useSig(courierY$);
   return (
-    <div className="map" aria-label="Courier on the map">
+    <View className="map" accessibilityLabel="Courier on the map">
       <svg
         className="map-layer streets"
         width="640"
@@ -98,7 +99,7 @@ function CourierMap() {
           <circle cx={cx} cy={cy} r="7" fill="currentColor" />
         </g>
       </svg>
-    </div>
+    </View>
   );
 }
 
@@ -109,31 +110,31 @@ function Eta({ lost }: { lost: boolean }) {
   const lastSeen = useSig(lastSeen$);
   return (
     <>
-      <section className="eta" aria-label="Arriving in">
-        <p className="eta-label eta-live">
-          <span className="live-dot pulse"></span>
-          <span>
+      <View className="eta" accessibilityLabel="Arriving in">
+        <Text className="eta-label eta-live">
+          <Text className="live-dot pulse"></Text>
+          <View>
             <OrderId />
             {' · arriving in'}
-          </span>
-        </p>
-        <p className="metric metric-hero">
-          <span className="metric-num">{eta}</span>
-          <span className="metric-unit">min</span>
-        </p>
-        <p className="eta-sub">{away}</p>
-      </section>
+          </View>
+        </Text>
+        <Text className="metric metric-hero">
+          <Text className="metric-num">{eta}</Text>
+          <Text className="metric-unit">min</Text>
+        </Text>
+        <Text className="eta-sub">{away}</Text>
+      </View>
       {lost && (
-        <div className="notice" role="alert">
+        <View className="notice" accessibilityRole="alert">
           <IconSignal className="icon notice-icon" />
-          <p className="notice-text lost-text">
-            <span className="lost-title">Lost the courier's signal</span>
-            <span>{lastSeen}</span>
-          </p>
-          <div role="button" className="btn btn-sm" onClick={relocate}>
-            <span>Refresh location</span>
-          </div>
-        </div>
+          <Text className="notice-text lost-text">
+            <Text className="lost-title">Lost the courier's signal</Text>
+            <Text>{lastSeen}</Text>
+          </Text>
+          <Pressable accessibilityRole="button" className="btn btn-sm" onPress={relocate}>
+            <Text>Refresh location</Text>
+          </Pressable>
+        </View>
       )}
     </>
   );
@@ -144,42 +145,42 @@ function Tracking({ track }: { track: string }) {
     case 'locating':
       return (
         <>
-          <Sk h={148} r="16px" />
-          <Sk h={160} r="12px" />
-          <p className="muted" aria-live="polite">
+          <Sk h={148} r={16} />
+          <Sk h={160} r={12} />
+          <Text className="muted" aria-live="polite">
             Finding your courier…
-          </p>
+          </Text>
         </>
       );
     case 'delivered':
       return (
-        <section className="eta" aria-label="Delivered">
-          <p className="eta-label">
+        <View className="eta" accessibilityLabel="Delivered">
+          <View className="eta-label">
             <OrderId />
-          </p>
-          <p className="metric metric-hero">
-            <span className="metric-num">Delivered</span>
-          </p>
-          <p className="eta-sub">Left at your door. Enjoy it.</p>
-        </section>
+          </View>
+          <Text className="metric metric-hero">
+            <Text className="metric-num">Delivered</Text>
+          </Text>
+          <Text className="eta-sub">Left at your door. Enjoy it.</Text>
+        </View>
       );
     case 'idle':
       return (
-        <section className="card" aria-label="Active order">
-          <div className="order-head">
-            <div>
-              <p className="order-title">
+        <View className="card" accessibilityLabel="Active order">
+          <View className="order-head">
+            <View>
+              <View className="order-title">
                 <OrderId />
-              </p>
-              <p className="muted">3 items · $214 · Arriving today</p>
-            </div>
+              </View>
+              <Text className="muted">3 items · $214 · Arriving today</Text>
+            </View>
             <IconTruck />
-          </div>
+          </View>
           <CourierMap />
-          <div role="button" className="btn btn-primary btn-block" onClick={() => trackOrder()}>
-            <span>Track live</span>
-          </div>
-        </section>
+          <Pressable accessibilityRole="button" className="btn btn-primary btn-block" onPress={() => trackOrder()}>
+            <Text>Track live</Text>
+          </Pressable>
+        </View>
       );
     default:
       return (
@@ -199,50 +200,52 @@ export function Orders({ onOpen, onShop }: { onOpen: (p: Product) => void; onSho
       <Tracking track={track} />
 
       {track !== 'locating' && (
-        <section className="card" aria-label="Delivery steps">
-          <div className="steps">
+        <View className="card" accessibilityLabel="Delivery steps">
+          <View className="steps">
             {STEPS.map((s, i) => (
               <Step key={i} cls$={s} label={STEP_LABELS[i]} />
             ))}
-          </div>
+          </View>
           {(track === 'live' || track === 'lost') && (
-            <div role="button" className="btn" onClick={stopTracking}>
-              <span>Stop tracking</span>
-            </div>
+            <Pressable accessibilityRole="button" className="btn" onPress={stopTracking}>
+              <Text>Stop tracking</Text>
+            </Pressable>
           )}
           {track === 'delivered' && (
-            <div role="button" className="btn" onClick={onShop}>
-              <span>Back to the shop</span>
-            </div>
+            <Pressable accessibilityRole="button" className="btn" onPress={onShop}>
+              <Text>Back to the shop</Text>
+            </Pressable>
           )}
-        </section>
+        </View>
       )}
 
-      <section className="section" aria-label="Past orders">
-        <h3 className="section-title">Past orders</h3>
-        <div>
+      <View className="section" accessibilityLabel="Past orders">
+        <Text accessibilityRole="heading" className="section-title">
+          Past orders
+        </Text>
+        <View>
           {PAST_ORDERS.map(
             (o: { id: string; when: string; items: number; total: number; art: keyof typeof PHOTOS }) => (
-              <div className="past" key={o.id}>
-                <div className="tile" style={{ width: '56px', height: '56px' }}>
-                  <img className="photo" src={PHOTOS[o.art]} alt="" />
-                </div>
-                <div className="past-body">
-                  <p className="past-title">{'#' + o.id + ' · ' + money(o.total)}</p>
-                  <p className="muted">{o.when + ' · ' + o.items + (o.items === 1 ? ' item' : ' items')}</p>
-                </div>
-                <div
-                  role="button"
+              <View className="past" key={o.id}>
+                <View className="tile" style={{ width: 56, height: 56 }}>
+                  <Image className="photo" source={PHOTOS[o.art]} alt="" />
+                </View>
+                <View className="past-body">
+                  <Text className="past-title">{'#' + o.id + ' · ' + money(o.total)}</Text>
+                  <Text className="muted">{o.when + ' · ' + o.items + (o.items === 1 ? ' item' : ' items')}</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
                   className="btn btn-sm"
-                  onClick={() => onOpen(POPULAR.find((p: Product) => p.art === o.art) ?? POPULAR[0])}
+                  onPress={() => onOpen(POPULAR.find((p: Product) => p.art === o.art) ?? POPULAR[0])}
                 >
-                  <span>View item</span>
-                </div>
-              </div>
+                  <Text>View item</Text>
+                </Pressable>
+              </View>
             ),
           )}
-        </div>
-      </section>
+        </View>
+      </View>
     </>
   );
 }

@@ -1,294 +1,10 @@
-//! Exported JNI view geometry, scroll, insets, overlay/modal, screen routing, environment,
-//! SVG rasterization, and backdrop blur entry points for `com.bakenative.BakeNativeRootView`.
-
-use bake_core::doc::Doc;
-use bake_core::node::Node;
-#[cfg(feature = "hermes")]
-use bake_jsi::JsiValue;
+//! Root paint, overlay presentation, view queries and environment changes.
+use super::instance::AndroidDirectInstance;
 use jni::JNIEnv;
-use jni::objects::{GlobalRef, JByteBuffer, JClass, JObject, JString};
+use jni::objects::{JByteBuffer, JClass, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jfloat, jint, jlong, jobject};
 
-use super::encode::{
-    backdrop_blur_byte_len, blur_backdrop_mirror_slice, is_valid_intrinsic_size, normalize_locale,
-    normalize_optional_trimmed, rasterize_svg_image, rasterize_svg_viewport, resolve_screen_quad, select_scroll_limit,
-};
-use super::instance::{AndroidDirectInstance, AndroidViewHandle, find_node_by_view};
-#[cfg(feature = "hermes")]
-use super::jsi_bridge::jobject_to_jsi_value;
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetInsets<'local>(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-    top: jfloat,
-    right: jfloat,
-    bottom: jfloat,
-    left: jfloat,
-) {
-    if handle == 0 {
-        return;
-    }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    inst.doc.set_root_insets(top, right, bottom, left);
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgViewport<
-    'local,
->(
-    mut env: JNIEnv<'local>,
-    _cls: JClass<'local>,
-    xml_j: JString<'local>,
-    width_px: jint,
-    height_px: jint,
-    viewport_width: jfloat,
-    viewport_height: jfloat,
-    scale: jfloat,
-    current_color_argb: jint,
-) -> jni::sys::jbyteArray {
-    if xml_j.is_null() || width_px <= 0 || height_px <= 0 {
-        return std::ptr::null_mut();
-    }
-    let xml: String = match env.get_string(&xml_j) {
-        Ok(s) => s.into(),
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let Some(data) = rasterize_svg_viewport(
-        &xml,
-        width_px,
-        height_px,
-        viewport_width,
-        viewport_height,
-        scale,
-        current_color_argb as u32,
-    ) else {
-        return std::ptr::null_mut();
-    };
-    match env.byte_array_from_slice(&data) {
-        Ok(arr) => arr.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgImage<
-    'local,
->(
-    mut env: JNIEnv<'local>,
-    _cls: JClass<'local>,
-    xml_j: JString<'local>,
-    width_px: jint,
-    height_px: jint,
-    viewport_width: jfloat,
-    viewport_height: jfloat,
-    current_color_argb: jint,
-) -> jni::sys::jbyteArray {
-    if xml_j.is_null() || width_px <= 0 || height_px <= 0 {
-        return std::ptr::null_mut();
-    }
-    let xml: String = match env.get_string(&xml_j) {
-        Ok(s) => s.into(),
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let Some(data) = rasterize_svg_image(
-        &xml,
-        width_px,
-        height_px,
-        viewport_width,
-        viewport_height,
-        current_color_argb as u32,
-    ) else {
-        return std::ptr::null_mut();
-    };
-    match env.byte_array_from_slice(&data) {
-        Ok(arr) => arr.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror<
-    'local,
->(
-    env: JNIEnv<'local>,
-    _cls: JClass<'local>,
-    rgba_buf: JByteBuffer<'local>,
-    width_px: jint,
-    height_px: jint,
-    sigma_px: jfloat,
-) {
-    if rgba_buf.is_null() {
-        return;
-    }
-    let Some(needed) = backdrop_blur_byte_len(width_px, height_px, sigma_px) else {
-        return;
-    };
-    let Ok(ptr) = env.get_direct_buffer_address(&rgba_buf) else {
-        return;
-    };
-    let Ok(cap) = env.get_direct_buffer_capacity(&rgba_buf) else {
-        return;
-    };
-    if ptr.is_null() || cap < needed {
-        return;
-    }
-    let slice = std::slice::from_raw_parts_mut(ptr, needed);
-    let _ = blur_backdrop_mirror_slice(slice, width_px, height_px, sigma_px);
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeContentHeight<'local>(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jfloat {
-    if handle == 0 {
-        return 0.0;
-    }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
-    inst.doc.content_height()
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeScrollLimit<'local>(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    node_ptr: jlong,
-    horizontal: jboolean,
-) -> jfloat {
-    let node = node_ptr as usize as *const Node;
-    if node.is_null() || (*node).doc.is_null() {
-        return 0.0;
-    }
-    let (_, (x, y)) = (*(*node).doc).node_scroll_metrics(node);
-    select_scroll_limit(x, y, horizontal == JNI_TRUE)
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset<
-    'local,
->(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    node_ptr: jlong,
-    x: jfloat,
-    y: jfloat,
-) {
-    if node_ptr == 0 {
-        return;
-    }
-    let node = node_ptr as usize as *mut Node;
-    if !node.is_null() && !(*node).doc.is_null() {
-        (*(*node).doc).set_scroll_offset(node, x, y);
-    }
-}
-
-/// The RecyclerView bound the list's slot `slot` (its child at that index) to `row`.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetListSlotRow<'local>(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    list_ptr: jlong,
-    slot: jint,
-    row: jint,
-) {
-    let list = list_ptr as usize as *mut Node;
-    if list.is_null() || (*list).doc.is_null() {
-        return;
-    }
-    if let Some(&child) = usize::try_from(slot)
-        .ok()
-        .and_then(|i| (&(*list).children).get(i))
-    {
-        (*(*list).doc).set_list_slot_row(child, u32::try_from(row).ok());
-    }
-}
-
-/// The RecyclerView placed the list's slot `slot` (its child at that index) at `row` and
-/// content-space origin `(x_dp, y_dp)`. Negative `row` marks the slot `Unbound`.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetListSlotLayout<
-    'local,
->(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    list_ptr: jlong,
-    slot: jint,
-    row: jint,
-    x_dp: jfloat,
-    y_dp: jfloat,
-) {
-    let list = list_ptr as usize as *mut Node;
-    if list.is_null() || (*list).doc.is_null() {
-        return;
-    }
-    if let Some(&child) = usize::try_from(slot)
-        .ok()
-        .and_then(|i| (&(*list).children).get(i))
-    {
-        (*(*list).doc).set_list_slot_layout(child, u32::try_from(row).ok(), x_dp, y_dp);
-    }
-}
-
-/// The RecyclerView reported the virtualized content extent `(width_dp, height_dp)` of a `<List>`.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetListContentSize<
-    'local,
->(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    list_ptr: jlong,
-    width_dp: jfloat,
-    height_dp: jfloat,
-) {
-    let list = list_ptr as usize as *mut Node;
-    if list.is_null() || (*list).doc.is_null() {
-        return;
-    }
-    (*(*list).doc).set_list_content_size(list, width_dp, height_dp);
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetIntrinsicSize<
-    'local,
->(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    node_ptr: jlong,
-    w_dp: jfloat,
-    h_dp: jfloat,
-) {
-    if node_ptr == 0 || !is_valid_intrinsic_size(w_dp, h_dp) {
-        return;
-    }
-    let node = node_ptr as usize as *mut Node;
-    if !node.is_null() && !(*node).removed && !(*node).doc.is_null() {
-        (*(*node).doc).set_intrinsic_size(node, w_dp, h_dp);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize<
-    'local,
->(
-    env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-    view: JObject<'local>,
-    w_dp: jfloat,
-    h_dp: jfloat,
-) {
-    if handle == 0 || view.is_null() || !is_valid_intrinsic_size(w_dp, h_dp) {
-        return;
-    }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    let node = find_node_by_view(&env, inst.doc.root, &view);
-    if !node.is_null() && !(*node).removed {
-        inst.doc.set_intrinsic_size(node, w_dp, h_dp);
-    }
-}
+use super::encode::{NODE_KEY_MASK, find_node_by_key, normalize_locale};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRootBgArgb<'local>(
@@ -353,8 +69,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverl
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopOverlayView<'local>(
-    env: JNIEnv<'local>,
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopOverlayView<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
 ) -> jobject {
@@ -363,13 +81,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopOv
     }
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     let view = inst.doc.top_overlay_view();
-    if view.is_null() {
-        return std::ptr::null_mut();
-    }
-    let gref = &(*(view as *const AndroidViewHandle)).gref;
-    env.new_local_ref(gref.as_obj())
-        .map(|o| o.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    inst.view(&mut env, view).into_raw()
 }
 
 #[unsafe(no_mangle)]
@@ -391,7 +103,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeHasMo
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopModalView<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
 ) -> jobject {
@@ -400,13 +112,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopMo
     }
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     let view = inst.doc.top_modal_view();
-    if view.is_null() {
-        return std::ptr::null_mut();
-    }
-    let gref = &*(view as *const GlobalRef);
-    env.new_local_ref(gref.as_obj())
-        .map(|o| o.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    inst.view(&mut env, view).into_raw()
 }
 
 #[unsafe(no_mangle)]
@@ -430,7 +136,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopOv
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
 ) -> jobject {
@@ -439,13 +145,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOpenS
     }
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     let view = inst.doc.open_sheet_view();
-    if view.is_null() {
-        return std::ptr::null_mut();
-    }
-    let gref = &*(view as *const GlobalRef);
-    env.new_local_ref(gref.as_obj())
-        .map(|o| o.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    inst.view(&mut env, view).into_raw()
 }
 
 #[unsafe(no_mangle)]
@@ -545,7 +245,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewB
     let Ok(id) = env.get_string(&id).map(String::from) else {
         return std::ptr::null_mut();
     };
-    view_local_ref(&mut env, inst.doc.view_by_id(&id))
+    inst.view(&mut env, inst.doc.view_by_id(&id)).into_raw()
 }
 
 /// `nativeViewById` limited to the subtree of the node whose id is `scope` (a screen's key).
@@ -563,23 +263,14 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewB
         return std::ptr::null_mut();
     }
     let inst = &*(handle as usize as *const AndroidDirectInstance);
-    let (Ok(scope), Ok(id)) = (
-        env.get_string(&scope).map(String::from),
-        env.get_string(&id).map(String::from),
-    ) else {
+    let Ok(scope) = env.get_string(&scope).map(String::from) else {
         return std::ptr::null_mut();
     };
-    view_local_ref(&mut env, inst.doc.view_by_id_within(&scope, &id))
-}
-
-unsafe fn view_local_ref(env: &mut JNIEnv, view: *mut std::ffi::c_void) -> jobject {
-    if view.is_null() {
+    let Ok(id) = env.get_string(&id).map(String::from) else {
         return std::ptr::null_mut();
-    }
-    let gref = &(*(view as *const AndroidViewHandle)).gref;
-    env.new_local_ref(gref.as_obj())
-        .map(|o| o.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    };
+    inst.view(&mut env, inst.doc.view_by_id_within(&scope, &id))
+        .into_raw()
 }
 
 #[unsafe(no_mangle)]
@@ -614,11 +305,14 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetRo
         return;
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    inst.doc.set_scroll_offset(inst.doc.root, x_dp, y_dp);
+    let root = inst.doc.root;
+    inst.doc.set_scroll_offset(root, x_dp, y_dp);
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEnvironment<'local>(
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEnvironment<
+    'local,
+>(
     mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
@@ -632,7 +326,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEn
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
     let raw_loc = if !locale.is_null() {
-        env.get_string(&locale).ok().map(String::from)
+        let Ok(locale) = env.get_string(&locale) else {
+            return;
+        };
+        Some(locale.into())
     } else {
         None
     };
@@ -653,32 +350,39 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
     }
     // Narrow the `&mut` borrow so synchronous JS listeners inside `dispatch_host_event`
     // can re-enter `bake_doc_*` without aliasing `&mut AndroidDirectInstance` / `Box<Doc>`.
-    let (changed, next, committed) = {
+    let (changed, _next, committed) = {
         let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+        let _fonts = inst.services.enter();
         let prev = inst.doc.font_scale;
         inst.doc.set_font_scale(font_scale);
         let next = inst.doc.font_scale;
         let changed = (next - prev).abs() > 1e-4;
         let mut committed = false;
-        if changed && inst.doc.viewport_w > 0.0 && inst.doc.viewport_h > 0.0 && inst.doc.live_nodes > 1 {
+        if changed
+            && inst.doc.viewport_w > 0.0
+            && inst.doc.viewport_h > 0.0
+            && inst.doc.live_nodes > 1
+        {
             let (w, h) = (inst.doc.viewport_w, inst.doc.viewport_h);
-            inst.last_commit = inst.doc.commit(w, h);
+            inst.last_commit = inst.commit(w, h);
             committed = true;
         }
         (changed, next, committed)
     };
     if committed {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
+        let _fonts = inst.services.enter();
         crate::css_extras::sync_android_css_extras(inst);
     }
-    if changed {
+    #[cfg(feature = "hermes")]
+    if changed && !_env.exception_check().unwrap_or(true) {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
-        #[cfg(feature = "hermes")]
+        let _fonts = inst.services.enter();
         if let Some(ref rt) = inst.runtime {
-            rt.set_font_scale(next);
+            rt.set_font_scale(_next);
             let payload = bake_jsi::JsiValue::Object(vec![(
                 "fontScale".to_owned(),
-                bake_jsi::JsiValue::Number(f64::from(next)),
+                bake_jsi::JsiValue::Number(f64::from(_next)),
             )]);
             rt.dispatch_host_event("__bakeFontScale", &payload);
         }
@@ -687,254 +391,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetScreen<'local>(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-    screen: JString<'local>,
-) {
-    if handle == 0 {
-        return;
-    }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    let raw = if !screen.is_null() {
-        env.get_string(&screen).ok().map(String::from)
-    } else {
-        None
-    };
-    inst.screen = normalize_optional_trimmed(raw);
-    #[cfg(feature = "hermes")]
-    if let Some(ref rt) = inst.runtime {
-        rt.set_screen(inst.screen.as_deref());
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetScreenGroup<'local>(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-    group: JString<'local>,
-) {
-    if handle == 0 {
-        return;
-    }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    let raw = if !group.is_null() {
-        env.get_string(&group).ok().map(String::from)
-    } else {
-        None
-    };
-    inst.screen_group = normalize_optional_trimmed(raw);
-    #[cfg(feature = "hermes")]
-    if let Some(ref rt) = inst.runtime {
-        rt.set_screen_group(inst.screen_group.as_deref());
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetScreenParams<
-    'local,
->(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-    params_obj: JObject<'local>,
-) {
-    if handle == 0 {
-        return;
-    }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    let parsed: Vec<(String, String)> = if params_obj.is_null() {
-        Vec::new()
-    } else if env
-        .is_instance_of(&params_obj, "java/lang/String")
-        .unwrap_or(false)
-    {
-        let jstr = JString::from(params_obj);
-        env.get_string(&jstr)
-            .ok()
-            .map(String::from)
-            .as_deref()
-            .map(bake_core::screen::parse_screen_params_json)
-            .unwrap_or_default()
-    } else {
-        #[cfg(feature = "hermes")]
-        {
-            jobject_to_jsi_value(&mut env, &params_obj, 0).to_string_pairs()
-        }
-        #[cfg(not(feature = "hermes"))]
-        {
-            Vec::new()
-        }
-    };
-    inst.screen_params_json = if parsed.is_empty() {
-        None
-    } else {
-        Some(bake_core::screen::params_to_json(&parsed))
-    };
-    #[cfg(feature = "hermes")]
-    if let Some(ref rt) = inst.runtime {
-        if parsed.is_empty() {
-            rt.set_screen_params(None);
-        } else {
-            let val = JsiValue::Object(
-                parsed
-                    .into_iter()
-                    .map(|(k, v)| (k, JsiValue::String(v)))
-                    .collect(),
-            );
-            rt.set_screen_params(Some(&val));
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResolveScreen<'local>(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    manifest_json: JString<'local>,
-    explicit_screen: JString<'local>,
-    saved_group: JString<'local>,
-    explicit_params_json: JString<'local>,
-) -> jobject {
-    let manifest: Option<String> = if !manifest_json.is_null() {
-        env.get_string(&manifest_json).ok().map(String::from)
-    } else {
-        None
-    };
-    let explicit: Option<String> = if !explicit_screen.is_null() {
-        env.get_string(&explicit_screen).ok().map(String::from)
-    } else {
-        None
-    };
-    let saved_grp: Option<String> = if !saved_group.is_null() {
-        env.get_string(&saved_group).ok().map(String::from)
-    } else {
-        None
-    };
-    let params_raw: Option<String> = if !explicit_params_json.is_null() {
-        env.get_string(&explicit_params_json).ok().map(String::from)
-    } else {
-        None
-    };
-    let quad = resolve_screen_quad(
-        manifest.as_deref(),
-        explicit.as_deref(),
-        saved_grp.as_deref(),
-        params_raw.as_deref(),
-    );
-    let Ok(str_cls) = env.find_class("java/lang/String") else {
-        return std::ptr::null_mut();
-    };
-    let Ok(arr) = env.new_object_array(4, str_cls, JObject::null()) else {
-        return std::ptr::null_mut();
-    };
-    for (idx, item) in quad.iter().enumerate() {
-        if let Some(s) = item {
-            if let Ok(js) = env.new_string(s) {
-                let _ = env.set_object_array_element(&arr, idx as i32, js);
-            }
-        }
-    }
-    arr.into_raw()
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePrefetchInputKeys<
-    'local,
->(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    manifest_json: JString<'local>,
-    resolved_screen: JString<'local>,
-) -> jobject {
-    let manifest: Option<String> = if !manifest_json.is_null() {
-        env.get_string(&manifest_json).ok().map(String::from)
-    } else {
-        None
-    };
-    let Some(manifest_str) = manifest.as_deref().filter(|s| !s.is_empty()) else {
-        return std::ptr::null_mut();
-    };
-    let screen: Option<String> = if !resolved_screen.is_null() {
-        env.get_string(&resolved_screen)
-            .ok()
-            .map(String::from)
-            .filter(|s| !s.is_empty())
-    } else {
-        None
-    };
-    let Some(keys) = bake_core::prefetch::prefetch_input_keys(manifest_str, screen.as_deref())
-    else {
-        return std::ptr::null_mut();
-    };
-    let json = bake_core::prefetch::input_keys_to_json(&keys);
-    env.new_string(json)
-        .map(|s| s.into_raw())
-        .unwrap_or(std::ptr::null_mut())
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResolvePrefetches<
-    'local,
->(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    manifest_json: JString<'local>,
-    resolved_screen: JString<'local>,
-    frame_params_json: JString<'local>,
-    initial_props_json: JString<'local>,
-    storage_json: JString<'local>,
-    allow_http: jboolean,
-) -> jobject {
-    let get_opt = |env: &mut JNIEnv<'local>, js: &JString<'local>| -> Result<Option<String>, ()> {
-        if js.is_null() {
-            Ok(None)
-        } else {
-            match env.get_string(js) {
-                Ok(s) => {
-                    let st = String::from(s);
-                    Ok(if st.is_empty() { None } else { Some(st) })
-                }
-                Err(_) => {
-                    if env.exception_check().unwrap_or(false) {
-                        let _ = env.exception_clear();
-                    }
-                    Err(())
-                }
-            }
-        }
-    };
-    let Ok(Some(manifest_str)) = get_opt(&mut env, &manifest_json) else {
-        return std::ptr::null_mut();
-    };
-    let Ok(screen) = get_opt(&mut env, &resolved_screen) else {
-        return std::ptr::null_mut();
-    };
-    let params = get_opt(&mut env, &frame_params_json).ok().flatten();
-    let props = get_opt(&mut env, &initial_props_json).ok().flatten();
-    let storage = get_opt(&mut env, &storage_json).ok().flatten();
-    let items = bake_core::prefetch::resolve_prefetches(
-        &manifest_str,
-        screen.as_deref(),
-        params.as_deref(),
-        props.as_deref(),
-        storage.as_deref(),
-        allow_http != 0,
-    );
-    if items.is_empty() {
-        return std::ptr::null_mut();
-    }
-    let json = bake_core::prefetch::resolved_prefetches_to_json(&items);
-    env.new_string(json)
-        .map(|s| s.into_raw())
-        .unwrap_or(std::ptr::null_mut())
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewForNode<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
     node_ptr: jlong,
@@ -943,13 +401,102 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewF
         return std::ptr::null_mut();
     }
     let inst = &*(handle as usize as *const AndroidDirectInstance);
-    let node = node_ptr as usize as *const Node;
-    let doc_ptr = (&*inst.doc) as *const Doc as *mut Doc;
-    if (*node).doc != doc_ptr || (*node).removed || (*node).view.is_null() {
+    // Layout dumps carry diagnostic keys, distinct from event IDs. Search
+    // the live tree by key without dereferencing any caller-supplied address.
+    let node = find_node_by_key(inst.doc.root, node_ptr as u64 & NODE_KEY_MASK);
+    if node.is_null() || (*node).removed {
         return std::ptr::null_mut();
     }
-    let gref = &(*((*node).view as *const AndroidViewHandle)).gref;
-    env.new_local_ref(gref.as_obj())
-        .map(|o| o.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    inst.view(&mut env, (*node).view).into_raw()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _cls: JClass<'local>,
+    rgba_buf: JByteBuffer<'local>,
+    width_px: jint,
+    height_px: jint,
+    sigma_px: jfloat,
+) {
+    if rgba_buf.is_null() {
+        return;
+    }
+    let Some(needed) = backdrop_blur_byte_len(width_px, height_px, sigma_px) else {
+        return;
+    };
+    let Ok(ptr) = env.get_direct_buffer_address(&rgba_buf) else {
+        return;
+    };
+    let Ok(cap) = env.get_direct_buffer_capacity(&rgba_buf) else {
+        return;
+    };
+    if ptr.is_null() || cap < needed {
+        return;
+    }
+    let slice = std::slice::from_raw_parts_mut(ptr, needed);
+    let _ = blur_backdrop_mirror_slice(slice, width_px, height_px, sigma_px);
+}
+
+/// Validates backdrop blur parameters and returns the required RGBA byte count, if blur should run.
+pub(super) fn backdrop_blur_byte_len(width_px: i32, height_px: i32, sigma_px: f32) -> Option<usize> {
+    if width_px <= 0 || height_px <= 0 || !sigma_px.is_finite() || sigma_px <= 0.05 {
+        return None;
+    }
+    Some(
+        (width_px as usize)
+            .saturating_mul(height_px as usize)
+            .saturating_mul(4),
+    )
+}
+
+/// Runs mirror-edge premultiplied RGBA Gaussian blur in-place when parameters and buffer size are valid.
+pub(super) fn blur_backdrop_mirror_slice(
+    slice: &mut [u8],
+    width_px: i32,
+    height_px: i32,
+    sigma_px: f32,
+) -> bool {
+    let Some(needed) = backdrop_blur_byte_len(width_px, height_px, sigma_px) else {
+        return false;
+    };
+    if slice.len() < needed {
+        return false;
+    }
+    bake_core::paint_effects::blur_premul_rgba_mirror(
+        &mut slice[..needed],
+        width_px as u32,
+        height_px as u32,
+        sigma_px,
+    );
+    true
+}
+
+#[cfg(test)]
+mod blur_tests {
+    use super::*;
+
+    #[test]
+    fn backdrop_blur_mirror_validates_and_blurs_in_place() {
+        assert_eq!(backdrop_blur_byte_len(0, 10, 2.0), None);
+        assert_eq!(backdrop_blur_byte_len(10, 0, 2.0), None);
+        assert_eq!(backdrop_blur_byte_len(10, 10, 0.05), None);
+        assert_eq!(backdrop_blur_byte_len(10, 10, f32::NAN), None);
+        assert_eq!(backdrop_blur_byte_len(4, 3, 2.0), Some(48));
+
+        let mut short = vec![0u8; 8];
+        assert!(!blur_backdrop_mirror_slice(&mut short, 4, 4, 2.0));
+
+        // Single bright pixel in the center of a 5x5 RGBA buffer should spread after blur.
+        let mut rgba = vec![0u8; 5 * 5 * 4];
+        let center = (2 * 5 + 2) * 4;
+        rgba[center] = 255;
+        rgba[center + 3] = 255;
+        assert!(blur_backdrop_mirror_slice(&mut rgba, 5, 5, 1.5));
+        let neighbor = (2 * 5 + 1) * 4;
+        assert!(rgba[neighbor] > 0, "blur should spread energy to neighbor");
+        assert!(rgba[center] < 255, "blur should attenuate center impulse");
+    }
 }

@@ -1,9 +1,9 @@
 // expect: list-variable-height
-// List v0.1: an estimated height (measured rows) is the variable-height list of v0.2.
+// Fixed and estimated heights are mutually exclusive even with a bounded viewport.
 import { useState } from 'octane';
-import { List } from '@bake-native/octane';
+import { List, View } from '@bake-native/octane';
 
 export function App() @{
   const [h] = useState(48);
-  <List data={['a', 'b']} itemHeight={h} estimatedItemHeight={48} renderItem={({ item: s }) => <div>{s as string}</div>} />
+  <List style={{ height: 200 }} data={['a', 'b']} itemHeight={h} estimatedItemHeight={48} renderItem={({ item: s }) => <View>{s as string}</View>} />
 }

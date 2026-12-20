@@ -1,169 +1,48 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU32, Ordering};
 
-use bake_core::a11y::{AxRole, BakeA11yProps, BAKE_A11Y_CHECKED, BAKE_A11Y_CLICKABLE, BAKE_A11Y_EXPANDED, BAKE_A11Y_MODAL};
+use bake_core::a11y::{AxRole, BAKE_A11Y_CHECKED, BAKE_A11Y_CLICKABLE, BAKE_A11Y_EXPANDED, BAKE_A11Y_MODAL};
 use bake_core::baked::{
     compute_hbc_identity, encode_baked_from_doc, load_baked, BakedError, BAKED_MAGIC,
     BAKED_VERSION, HEADER_SIZE,
 };
 use bake_core::controls::ControlKind;
 use bake_core::custom_view::CUSTOM_TYPE_CHART;
-use bake_core::doc::{Doc, HostCallbacks};
+mod support;
+use support::{mock_doc, MockDoc};
+use bake_core::doc::Doc;
+use bake_host::{HostCall, HostNodeKind, MockHostConfig, MockViewId};
 use bake_core::motion::{ActiveTransition, Easing, MotionProp};
 use bake_core::overlay::{position_anchored, CloseAction};
-use bake_core::sticky::{StickyConstraint, POSITION_STICKY};
-use bake_core::style::{AppliedBgImageSpec, AppliedTextMeta, AppliedVisual, Frame, Transform2D};
+use bake_core::sticky::POSITION_STICKY;
+use bake_core::style::{AppliedBgImageSpec, Frame, Transform2D};
 use bake_core::style_keys::{
     StyleKey, HANDLER_PRESS, HANDLER_TOUCH_ACTION_NONE, HANDLER_TOUCH_ACTION_PAN_X, UNIT_DEG,
     UNIT_PERCENT, UNIT_POINT, UNIT_UNSET,
 };
 use bake_core::tags::{
-    Tag, DISPLAY_FLEX, DISPLAY_GRID, VIEW_KIND_CONTROL, VIEW_KIND_CUSTOM, VIEW_KIND_HEADER,
-    VIEW_KIND_INPUT, VIEW_KIND_SCROLL, VIEW_KIND_SVG, VIEW_KIND_TABBAR, VIEW_KIND_VIDEO,
+    Tag, DISPLAY_FLEX, DISPLAY_GRID, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_SVG,
 };
 
-#[derive(Default)]
-struct RecordingHost {
-    next_id: usize,
-    views_created: u32,
-    views_released: u32,
-    measure_calls: AtomicU32,
-    text_calls: u32,
-    custom_float_calls: u32,
-    custom_payload_calls: u32,
-    transform_calls: u32,
-    last_transform: Option<Transform2D>,
-    last_custom_type: u32,
-    last_visual: Option<AppliedVisual>,
-    last_sticky: Option<StickyConstraint>,
+fn transform_calls(doc: &MockDoc) -> impl DoubleEndedIterator<Item = bake_host::Transform2D> {
+    doc.host.calls.iter().filter_map(|call| match call {
+        HostCall::SetTransform { transform, .. } | HostCall::SetTransformDirect { transform, .. } => Some(*transform),
+        _ => None,
+    })
 }
 
-unsafe extern "C" fn rec_create_view(ctx: *mut c_void, _vk: u32) -> *mut c_void {
-    let h = &mut *(ctx as *mut RecordingHost);
-    h.next_id += 1;
-    h.views_created += 1;
-    h.next_id as *mut c_void
+fn measure_count(doc: &MockDoc) -> usize {
+    doc.host.calls.iter().filter(|c| matches!(c, HostCall::MeasureText { .. })).count()
 }
 
-unsafe extern "C" fn rec_create_custom(
-    ctx: *mut c_void,
-    _vk: u32,
-    custom_type_id: u32,
-) -> *mut c_void {
-    let h = &mut *(ctx as *mut RecordingHost);
-    h.next_id += 1;
-    h.views_created += 1;
-    h.last_custom_type = custom_type_id;
-    h.next_id as *mut c_void
-}
-
-unsafe extern "C" fn rec_release_view(ctx: *mut c_void, _v: *mut c_void) {
-    let h = &mut *(ctx as *mut RecordingHost);
-    h.views_released += 1;
-}
-
-unsafe extern "C" fn rec_set_visual(ctx: *mut c_void, _v: *mut c_void, vis: *const AppliedVisual) {
-    let h = &mut *(ctx as *mut RecordingHost);
-    h.last_visual = Some(*vis);
-}
-
-unsafe extern "C" fn rec_set_transform(
-    ctx: *mut c_void,
-    _v: *mut c_void,
-    t: *const Transform2D,
-    _ox: f32,
-    _oy: f32,
-) {
-    let h = &mut *(ctx as *mut RecordingHost);
-    h.transform_calls += 1;
-    h.last_transform = Some(*t);
-}
-
-unsafe extern "C" fn rec_set_text(
-    ctx: *mut c_void,
-    _v: *mut c_void,
-    _utf8: *const u8,
-    _len: usize,
-    _meta: *const AppliedTextMeta,
-) {
-    let h = &mut *(ctx as *mut RecordingHost);
-    h.text_calls += 1;
-}
-
-unsafe extern "C" fn rec_set_custom_floats(
-    ctx: *mut c_void,
-    _v: *mut c_void,
-    tid: u32,
-    _data: *const f32,
-    _n: usize,
-    _accent: u32,
-) {
-    let h = &mut *(ctx as *mut RecordingHost);
-    h.custom_float_calls += 1;
-    h.last_custom_type = tid;
-}
-
-unsafe extern "C" fn rec_set_custom_payload(
-    ctx: *mut c_void,
-    _v: *mut c_void,
-    tid: u32,
-    _utf8: *const u8,
-    _len: usize,
-) {
-    let h = &mut *(ctx as *mut RecordingHost);
-    h.custom_payload_calls += 1;
-    h.last_custom_type = tid;
-}
-
-unsafe extern "C" fn rec_set_sticky(
-    ctx: *mut c_void,
-    _v: *mut c_void,
-    sc: *const StickyConstraint,
-) {
-    let h = &mut *(ctx as *mut RecordingHost);
-    h.last_sticky = if sc.is_null() { None } else { Some(*sc) };
-}
-
-unsafe extern "C" fn rec_measure_text(
-    ctx: *mut c_void,
-    _utf8: *const u8,
-    len: usize,
-    font_size: f32,
-    _weight: u16,
-    _max_lines: u8,
-    _max_w: f32,
-    out_w: *mut f32,
-    out_h: *mut f32,
-) {
-    let h = &*(ctx as *const RecordingHost);
-    h.measure_calls.fetch_add(1, Ordering::Relaxed);
-    *out_w = (len as f32) * font_size * 0.6;
-    *out_h = font_size * 1.25;
-}
-
-fn make_callbacks(host: &mut RecordingHost) -> HostCallbacks {
-    HostCallbacks {
-        ctx: host as *mut RecordingHost as *mut c_void,
-        create_view: Some(rec_create_view),
-        create_custom_view: Some(rec_create_custom),
-        release_view: Some(rec_release_view),
-        set_visual: Some(rec_set_visual),
-        set_transform: Some(rec_set_transform),
-        set_text: Some(rec_set_text),
-        set_custom_floats: Some(rec_set_custom_floats),
-        set_custom_payload: Some(rec_set_custom_payload),
-        set_sticky: Some(rec_set_sticky),
-        measure_text: Some(rec_measure_text),
-        ..Default::default()
-    }
+fn text_count(doc: &MockDoc) -> usize {
+    doc.host.calls.iter().filter(|c| matches!(c, HostCall::SetText { .. })).count()
 }
 
 #[test]
 fn bound_translation_survives_restyle_and_yields_to_css_motion() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         let view = doc.create_node(Tag::View);
         doc.set_style(view, StyleKey::TranslateX, 0.0, UNIT_POINT);
@@ -171,9 +50,9 @@ fn bound_translation_survives_restyle_and_yields_to_css_motion() {
         doc.insert_node(doc.root, view, std::ptr::null_mut());
         doc.commit(320.0, 480.0);
 
-        let calls = rec.transform_calls;
+        let calls = transform_calls(&doc).count();
         assert!(doc.try_style_translate(view, 12.0, 24.0));
-        assert_eq!(rec.transform_calls, calls + 1);
+        assert_eq!(transform_calls(&doc).count(), calls + 1);
         assert_eq!(doc.commit(320.0, 480.0).nodes_visited, 0);
         doc.set_style(view, StyleKey::Width, 40.0, UNIT_POINT);
         assert!(!doc.try_style_translate(view, 3.0, 4.0));
@@ -196,11 +75,10 @@ fn bound_translation_survives_restyle_and_yields_to_css_motion() {
 
 #[test]
 fn window_insets_skip_layout_until_css_reads_them() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(":root { --bottom: env(safe-area-inset-bottom) } .safe { padding: 0 0 var(--bottom) }");
-        let page = doc.create_node(Tag::Div);
+        let page = doc.create_node(Tag::View);
         doc.insert_node(doc.root, page, std::ptr::null_mut());
         doc.commit(390.0, 797.0);
 
@@ -217,11 +95,11 @@ fn window_insets_skip_layout_until_css_reads_them() {
 }
 
 #[test]
-fn window_insets_relayout_safe_area_views_without_css() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+fn window_insets_relayout_views_using_safe_area_env() {
+    let mut doc = mock_doc();
     unsafe {
-        let safe = doc.create_node(Tag::SafeAreaView);
+        doc.load_stylesheet("bake-container { padding-bottom: env(safe-area-inset-bottom); }");
+        let safe = doc.create_node(Tag::View);
         doc.insert_node(doc.root, safe, std::ptr::null_mut());
         doc.commit(390.0, 797.0);
         doc.set_root_insets(0.0, 0.0, 34.0, 0.0);
@@ -232,8 +110,7 @@ fn window_insets_relayout_safe_area_views_without_css() {
 
 #[test]
 fn fixed_box_text_skips_layout_and_measure() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         let txt = doc.create_node(Tag::Text);
         doc.set_style(txt, StyleKey::Width, 104.0, UNIT_POINT);
@@ -242,30 +119,29 @@ fn fixed_box_text_skips_layout_and_measure() {
         doc.insert_node(doc.root, txt, std::ptr::null_mut());
         let s1 = doc.commit(384.0, 832.0);
         assert!(s1.host_calls > 0);
-        let measures_after_first = rec.measure_calls.load(Ordering::Relaxed);
-        let text_calls_after_first = rec.text_calls;
+        let measures_after_first = measure_count(&doc);
+        let text_calls_after_first = text_count(&doc);
 
         // Live-quote tick on fixed-box Text: MUST skip taffy layout and measure_text!
         doc.set_text(txt, "$98,510.25");
         let s2 = doc.commit(384.0, 832.0);
         assert_eq!(s2.layout_ms, 0.0, "fixed-box text update must skip layout");
         assert_eq!(
-            rec.measure_calls.load(Ordering::Relaxed),
+            measure_count(&doc),
             measures_after_first,
             "fixed-box text update must skip measure_text"
         );
-        assert_eq!(rec.text_calls, text_calls_after_first + 1);
+        assert_eq!(text_count(&doc), text_calls_after_first + 1);
     }
 }
 
 #[test]
-fn rn_view_and_web_div_defaults_coexist_with_css_and_inline_override() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+fn view_defaults_coexist_with_css_and_inline_override() {
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
-            .card { background-color: #112233; padding: 12px; border-radius: 8px; }
+            .card { display:block; flex-direction:row; box-sizing:content-box; background-color: #112233; padding: 12px; border-radius: 8px; }
             .card:hover { background-color: #445566; }
             .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
             "#,
@@ -279,19 +155,19 @@ fn rn_view_and_web_div_defaults_coexist_with_css_and_inline_override() {
         doc.insert_node(doc.root, rn_view, std::ptr::null_mut());
 
         // Web div with CSS class + inline override on backgroundColor
-        let web_div = doc.create_node(Tag::Div);
+        let web_div = doc.create_node(Tag::View);
         doc.set_class_list(web_div, "card");
         doc.set_style(web_div, StyleKey::BackgroundColor, 0xffff0000u32 as f64, UNIT_POINT);
         doc.set_style(web_div, StyleKey::Height, 50.0, UNIT_POINT);
         doc.insert_node(doc.root, web_div, std::ptr::null_mut());
 
         // Grid container
-        let grid = doc.create_node(Tag::Div);
+        let grid = doc.create_node(Tag::View);
         doc.set_style(grid, StyleKey::Display, DISPLAY_GRID as f64, UNIT_POINT);
         doc.set_style(grid, StyleKey::GridColumns, 2.0, UNIT_POINT);
         doc.set_style(grid, StyleKey::Width, 200.0, UNIT_POINT);
-        let g1 = doc.create_node(Tag::Div);
-        let g2 = doc.create_node(Tag::Div);
+        let g1 = doc.create_node(Tag::View);
+        let g2 = doc.create_node(Tag::View);
         doc.set_style(g1, StyleKey::Height, 30.0, UNIT_POINT);
         doc.set_style(g2, StyleKey::Height, 30.0, UNIT_POINT);
         doc.insert_node(grid, g1, std::ptr::null_mut());
@@ -328,8 +204,7 @@ fn rn_view_and_web_div_defaults_coexist_with_css_and_inline_override() {
 
 #[test]
 fn baked_roundtrip_and_all_fail_closed_refusals() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     let fake_hbc = vec![0xABu8; 64];
     let hbc_id = compute_hbc_identity(&fake_hbc);
     assert_ne!(hbc_id, 0);
@@ -346,7 +221,7 @@ fn baked_roundtrip_and_all_fail_closed_refusals() {
         doc.set_text(txt, "Hello Direct");
         doc.insert_node(box_n, txt, std::ptr::null_mut());
 
-        let chart = doc.create_node(Tag::Chart);
+        let chart = doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_CHART);
         doc.set_custom_floats(chart, &[0.0, 10.0, 50.0, 20.0]);
         doc.insert_node(box_n, chart, std::ptr::null_mut());
 
@@ -355,16 +230,15 @@ fn baked_roundtrip_and_all_fail_closed_refusals() {
     };
 
     // Decode into fresh doc and re-encode -> exact byte identity
-    let mut rec2 = RecordingHost::default();
-    let mut doc2 = Doc::new(make_callbacks(&mut rec2), 8888 as *mut c_void);
+    let mut doc2 = mock_doc();
     let hdr = load_baked(&mut doc2, &bytes1, Some(hbc_id)).expect("valid baked payload should load");
+    assert_eq!(hdr.kind_table, 4);
     assert_eq!(hdr.node_count, 3);
     let bytes2 = encode_baked_from_doc(&doc2, css, 1, hbc_id, 390.0, 844.0);
     assert_eq!(bytes1, bytes2, "baked encode->decode->encode must be byte-identical");
 
     // Fail-closed refusals
-    let mut rec3 = RecordingHost::default();
-    let mut doc3 = Doc::new(make_callbacks(&mut rec3), 7777 as *mut c_void);
+    let mut doc3 = mock_doc();
     assert_eq!(load_baked(&mut doc3, &[0u8; 10], None).unwrap_err(), BakedError::TooShort);
 
     let mut bad_magic = bytes1.clone();
@@ -380,8 +254,10 @@ fn baked_roundtrip_and_all_fail_closed_refusals() {
     assert_eq!(load_baked(&mut doc3, &bad_schema, None).unwrap_err(), BakedError::BadStyleSchema);
 
     let mut bad_kind_tbl = bytes1.clone();
-    bad_kind_tbl[14..16].copy_from_slice(&999u16.to_le_bytes());
-    assert_eq!(load_baked(&mut doc3, &bad_kind_tbl, None).unwrap_err(), BakedError::BadKindTable);
+    for version in [2u16, 3, 5, 999] {
+        bad_kind_tbl[14..16].copy_from_slice(&version.to_le_bytes());
+        assert_eq!(load_baked(&mut doc3, &bad_kind_tbl, None).unwrap_err(), BakedError::BadKindTable);
+    }
 
     assert_eq!(load_baked(&mut doc3, &bytes1, Some(hbc_id ^ 0xFF)).unwrap_err(), BakedError::HbcMismatch);
 
@@ -395,8 +271,10 @@ fn baked_roundtrip_and_all_fail_closed_refusals() {
     assert_eq!(load_baked(&mut doc3, &bad_parent, None).unwrap_err(), BakedError::BadParentOrder);
 
     let mut bad_kind = bytes1.clone();
-    bad_kind[HEADER_SIZE] = 250;
-    assert_eq!(load_baked(&mut doc3, &bad_kind, None).unwrap_err(), BakedError::BadKind);
+    for kind in [Tag::Root as u8, 14, 77, 250] {
+        bad_kind[HEADER_SIZE] = kind;
+        assert_eq!(load_baked(&mut doc3, &bad_kind, None).unwrap_err(), BakedError::BadKind);
+    }
 
     // Atomic: doc3 must still have 0 children after all failed loads
     unsafe {
@@ -408,8 +286,7 @@ fn baked_roundtrip_and_all_fail_closed_refusals() {
 #[test]
 fn layout_node_lifetime_across_finalizer_and_detach() {
     for gc_first in [true, false] {
-        let mut rec = RecordingHost::default();
-        let mut doc = Doc::new(make_callbacks(&mut rec), std::ptr::dangling_mut());
+        let mut doc = mock_doc();
         unsafe {
             let text = doc.create_node(Tag::Text);
             doc.set_text(text, "measure me");
@@ -427,7 +304,7 @@ fn layout_node_lifetime_across_finalizer_and_detach() {
                 finalize();
                 assert_eq!(doc.drain_release_queue(), 0);
                 doc.commit(400.0, 800.0);
-                assert!(rec.measure_calls.load(Ordering::Relaxed) > 0);
+                assert!(measure_count(&doc) > 0);
                 doc.remove_node(doc.root, text);
             } else {
                 doc.commit(400.0, 800.0);
@@ -437,7 +314,7 @@ fn layout_node_lifetime_across_finalizer_and_detach() {
                 assert_eq!(doc.drain_release_queue(), 1);
             }
             assert_eq!(doc.live_nodes, 1);
-            assert_eq!(rec.views_released, 1);
+            assert_eq!(doc.host.views_released, 1);
             assert_eq!(doc.drain_release_queue(), 0);
             doc.commit(400.0, 800.0);
         }
@@ -446,8 +323,7 @@ fn layout_node_lifetime_across_finalizer_and_detach() {
 
 #[test]
 fn cross_thread_release_queue_zero_leaks_10k_nodes() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 1 as *mut c_void);
+    let mut doc = mock_doc();
     assert_eq!(doc.live_nodes, 1);
 
     let mut handles: Vec<usize> = Vec::with_capacity(10_000);
@@ -481,8 +357,7 @@ fn cross_thread_release_queue_zero_leaks_10k_nodes() {
 
 #[test]
 fn custom_view_registry_controls_overlays_sticky_a11y_motion_hit_test() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 1 as *mut c_void);
+    let mut doc = mock_doc();
 
     let swatch_id = doc.register_custom_view("Swatch");
     assert!(swatch_id >= 100);
@@ -506,7 +381,9 @@ fn custom_view_registry_controls_overlays_sticky_a11y_motion_hit_test() {
         doc.insert_node(doc.root, sw, std::ptr::null_mut());
 
         // Button for focus + hit test + motion
-        let btn = doc.create_node(Tag::Button);
+        let btn = doc.create_node(Tag::View);
+        doc.set_attr(btn, "role", Some("button"));
+        doc.set_attr(btn, "tabindex", Some("0"));
         doc.set_style(btn, StyleKey::Width, 120.0, UNIT_POINT);
         doc.set_style(btn, StyleKey::Height, 44.0, UNIT_POINT);
         doc.set_attr(btn, "data-testid", Some("submit-btn"));
@@ -514,15 +391,17 @@ fn custom_view_registry_controls_overlays_sticky_a11y_motion_hit_test() {
 
         doc.commit(400.0, 800.0);
 
-        assert_eq!(rec.custom_payload_calls, 1);
-        assert_eq!(rec.last_custom_type, swatch_id);
+        let payloads: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
+            HostCall::SetCustom { payload, .. } if !payload.utf8.is_empty() => Some(payload.custom_type_id),
+            _ => None,
+        }).collect();
+        assert_eq!(payloads, [swatch_id]);
         assert_eq!((*swatch).applied.frame.unwrap().w, 80.0);
         assert_eq!((*swatch).applied.frame.unwrap().h, 40.0);
         assert_eq!((*sw).control.as_ref().unwrap().kind, ControlKind::Toggle);
-        assert!(rec.last_sticky.is_some());
 
         // Sticky offset computation
-        let sc = rec.last_sticky.unwrap();
+        let sc = doc.host.views[&MockViewId((*sw).view as usize)].sticky.unwrap();
         let (_dx, dy) = sc.offset_for_scroll(0.0, 100.0, 400.0, 800.0);
         assert!(dy >= 0.0);
 
@@ -545,7 +424,7 @@ fn custom_view_registry_controls_overlays_sticky_a11y_motion_hit_test() {
         // Direct transform + motion transition
         doc.set_transform_direct(btn, Transform2D { tx: 12.0, ty: 4.0, ..Transform2D::IDENTITY });
         doc.commit(400.0, 800.0);
-        assert_eq!(rec.transform_calls, 1);
+        assert_eq!(transform_calls(&doc).count(), 1);
 
         doc.start_transition(ActiveTransition {
             node: btn,
@@ -593,8 +472,7 @@ fn custom_view_registry_controls_overlays_sticky_a11y_motion_hit_test() {
 
 #[test]
 fn rtl_layout_svg_and_c_abi_tables() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 1 as *mut c_void);
+    let mut doc = mock_doc();
 
     unsafe {
         doc.set_environment(false, 2.0, true, "ar");
@@ -648,7 +526,7 @@ fn rtl_layout_svg_and_c_abi_tables() {
         assert!(!bake_core::ffi::bake_style_key_name(i).is_null());
     }
     let tag_count = bake_core::ffi::bake_tag_count();
-    assert!(tag_count >= 65);
+    assert_eq!(tag_count, 14);
     for i in 0..tag_count {
         assert!(!bake_core::ffi::bake_tag_name(i).is_null());
     }
@@ -656,8 +534,7 @@ fn rtl_layout_svg_and_c_abi_tables() {
 
 #[test]
 fn css_gradients_transforms_filters_safe_area_transitions_keyframes_and_content_height() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 1 as *mut c_void);
+    let mut doc = mock_doc();
 
     unsafe {
         doc.load_stylesheet(
@@ -668,6 +545,7 @@ fn css_gradients_transforms_filters_safe_area_transitions_keyframes_and_content_
               to { transform: rotate(360deg); opacity: 1.0; }
             }
             .hero {
+              box-sizing: content-box;
               background-image: linear-gradient(135deg, #ff0000 0%, #0000ff 100%);
               border-width: 2px;
               border-style: dashed;
@@ -702,23 +580,24 @@ fn css_gradients_transforms_filters_safe_area_transitions_keyframes_and_content_
             "#,
         );
 
-        let doc_ptr: *mut Doc = &mut *doc;
-        bake_core::ffi::bake_doc_set_root_insets(doc_ptr, 44.0, 0.0, 34.0, 0.0);
+        doc.set_root_insets(44.0, 0.0, 34.0, 0.0);
         assert_eq!(doc.safe_insets, [44.0, 0.0, 34.0, 0.0]);
 
-        let hero = doc.create_node(Tag::Div);
+        let hero = doc.create_node(Tag::View);
         doc.set_class_list(hero, "hero");
         doc.insert_node(doc.root, hero, std::ptr::null_mut());
 
-        let pic = doc.create_node(Tag::Img);
+        let pic = doc.create_node(Tag::Image);
         doc.set_class_list(pic, "pic");
         doc.insert_node(doc.root, pic, std::ptr::null_mut());
 
-        let btn = doc.create_node(Tag::Button);
+        let btn = doc.create_node(Tag::View);
+        doc.set_attr(btn, "role", Some("button"));
+        doc.set_attr(btn, "tabindex", Some("0"));
         doc.set_class_list(btn, "btn");
         doc.insert_node(doc.root, btn, std::ptr::null_mut());
 
-        let spinner = doc.create_node(Tag::Div);
+        let spinner = doc.create_node(Tag::View);
         doc.set_class_list(spinner, "spinner");
         doc.insert_node(doc.root, spinner, std::ptr::null_mut());
 
@@ -749,18 +628,20 @@ fn css_gradients_transforms_filters_safe_area_transitions_keyframes_and_content_
         // 2. Brownfield content height via C ABI (RC-14: root does NOT add double safe-area padding!):
         //    (120 + 44 padding-top + 4 border = 168 hero, content-box)
         //    + 80 (pic) + 44 (btn) + 24 (spinner) = 316.0
-        let content_h = bake_core::ffi::bake_node_content_height(doc_ptr);
+        let content_h = doc.content_height();
         assert!(
             (content_h - 316.0).abs() < 0.5,
             "expected content height 316.0, got {content_h}"
         );
 
         // 3. Infinite @keyframes spinner is already registered and advances smoothly on bake_doc_tick_motion
-        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 1);
-        let rem1 = bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1000.0); // binds start_ms = 1000
+        assert_eq!(u8::from(!doc.motion.is_empty()), 1);
+        doc.tick_motion_and_flush(1000.0);
+        let rem1 = doc.motion.active_count(); // binds start_ms = 1000
         assert!(rem1 >= 1);
         assert!(((*spinner).computed.opacity - 0.4).abs() < 0.02);
-        let rem2 = bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1500.0); // halfway -> 180deg, opacity 0.7
+        doc.tick_motion_and_flush(1500.0);
+        let rem2 = doc.motion.active_count(); // halfway -> 180deg, opacity 0.7
         assert!(rem2 >= 1);
         assert!(((*spinner).computed.opacity - 0.7).abs() < 0.02);
         assert!(((*spinner).computed.transform.a - (-1.0)).abs() < 0.05); // cos(180deg) = -1
@@ -772,13 +653,13 @@ fn css_gradients_transforms_filters_safe_area_transitions_keyframes_and_content_
         assert!(((*btn).computed.opacity - 1.0).abs() < 0.01);
         assert_eq!((*btn).computed.background_color, 0xff102030);
         // First tick binds start_ms = 2000; tick at 2100 is halfway through 200ms
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 2000.0);
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 2100.0);
+        doc.tick_motion_and_flush(2000.0);
+        doc.tick_motion_and_flush(2100.0);
         assert!(((*btn).computed.opacity - 0.75).abs() < 0.03);
         assert!(((*btn).computed.transform.tx - 10.0).abs() < 0.5);
         assert_eq!((*btn).computed.background_color, 0xff204060);
         // Complete at 2200ms
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 2200.0);
+        doc.tick_motion_and_flush(2200.0);
         assert!(((*btn).computed.opacity - 0.5).abs() < 0.01);
         assert!(((*btn).computed.transform.tx - 20.0).abs() < 0.1);
         assert_eq!((*btn).computed.background_color, 0xff306090);
@@ -786,50 +667,12 @@ fn css_gradients_transforms_filters_safe_area_transitions_keyframes_and_content_
 }
 
 #[derive(Default)]
-struct FullHost {
-    next_id: usize,
-    created_views: Vec<u32>,
-    created_custom_views: Vec<(u32, u32)>,
-    released_views: u32,
-    text_max_lines: Vec<u8>,
+struct HookLog {
     measure_calls: Vec<(u8, f32)>,
-    svg_payload_colors: Vec<u32>,
-    a11y_updates: Vec<(u8, u32, String, String, String)>,
-    focus_events: Vec<(usize, u8)>,
     bg_images: Vec<(String, u8, u8)>,
     motion_ends: Vec<(bool, String)>,
-    stickies: Vec<StickyConstraint>,
-    scroll_tos: Vec<(f32, f32, bool)>,
 }
 
-unsafe extern "C" fn fh_create_view(ctx: *mut c_void, vk: u32) -> *mut c_void {
-    let h = &mut *(ctx as *mut FullHost);
-    h.next_id += 1;
-    h.created_views.push(vk);
-    h.next_id as *mut c_void
-}
-unsafe extern "C" fn fh_create_custom(ctx: *mut c_void, vk: u32, tid: u32) -> *mut c_void {
-    let h = &mut *(ctx as *mut FullHost);
-    h.next_id += 1;
-    h.created_custom_views.push((vk, tid));
-    h.next_id as *mut c_void
-}
-unsafe extern "C" fn fh_release_view(ctx: *mut c_void, _v: *mut c_void) {
-    let h = &mut *(ctx as *mut FullHost);
-    h.released_views += 1;
-}
-unsafe extern "C" fn fh_set_text(
-    ctx: *mut c_void,
-    _v: *mut c_void,
-    _utf8: *const u8,
-    _len: usize,
-    meta: *const AppliedTextMeta,
-) {
-    let h = &mut *(ctx as *mut FullHost);
-    if !meta.is_null() {
-        h.text_max_lines.push((*meta).max_lines);
-    }
-}
 unsafe extern "C" fn fh_measure_text(
     ctx: *mut c_void,
     _utf8: *const u8,
@@ -841,32 +684,10 @@ unsafe extern "C" fn fh_measure_text(
     out_w: *mut f32,
     out_h: *mut f32,
 ) {
-    let h = &mut *(ctx as *mut FullHost);
+    let h = &mut *(ctx as *mut HookLog);
     h.measure_calls.push((max_lines, max_w));
     *out_w = (len as f32) * font_size * 0.6;
     *out_h = font_size * 1.25;
-}
-unsafe extern "C" fn fh_set_custom_payload(
-    ctx: *mut c_void,
-    _v: *mut c_void,
-    arg: u32,
-    _utf8: *const u8,
-    _len: usize,
-) {
-    let h = &mut *(ctx as *mut FullHost);
-    h.svg_payload_colors.push(arg);
-}
-unsafe extern "C" fn fh_set_a11y(ctx: *mut c_void, _v: *mut c_void, a11y: *const BakeA11yProps) {
-    let h = &mut *(ctx as *mut FullHost);
-    let a = &*a11y;
-    let lbl = std::str::from_utf8(std::slice::from_raw_parts(a.label, a.label_len)).unwrap_or("").to_owned();
-    let val = std::str::from_utf8(std::slice::from_raw_parts(a.value, a.value_len)).unwrap_or("").to_owned();
-    let tid = std::str::from_utf8(std::slice::from_raw_parts(a.test_id, a.test_id_len)).unwrap_or("").to_owned();
-    h.a11y_updates.push((a.role, a.flags, lbl, val, tid));
-}
-unsafe extern "C" fn fh_set_focus(ctx: *mut c_void, v: *mut c_void, focused: u8) {
-    let h = &mut *(ctx as *mut FullHost);
-    h.focus_events.push((v as usize, focused));
 }
 unsafe extern "C" fn fh_set_bg_image(
     ctx: *mut c_void,
@@ -875,7 +696,7 @@ unsafe extern "C" fn fh_set_bg_image(
     url_len: usize,
     spec: *const AppliedBgImageSpec,
 ) {
-    let h = &mut *(ctx as *mut FullHost);
+    let h = &mut *(ctx as *mut HookLog);
     let u = std::str::from_utf8(std::slice::from_raw_parts(url, url_len)).unwrap_or("").to_owned();
     let (sm, rm) = if spec.is_null() { (0, 0) } else { ((*spec).size_mode, (*spec).repeat_mode) };
     h.bg_images.push((u, sm, rm));
@@ -888,44 +709,24 @@ unsafe extern "C" fn fh_on_motion_end(
     name_len: usize,
     _elapsed: f64,
 ) {
-    let h = &mut *(ctx as *mut FullHost);
+    let h = &mut *(ctx as *mut HookLog);
     let n = std::str::from_utf8(std::slice::from_raw_parts(name, name_len)).unwrap_or("").to_owned();
     h.motion_ends.push((is_anim != 0, n));
 }
-unsafe extern "C" fn fh_set_sticky(ctx: *mut c_void, _v: *mut c_void, sc: *const StickyConstraint) {
-    let h = &mut *(ctx as *mut FullHost);
-    if !sc.is_null() {
-        h.stickies.push(*sc);
-    }
-}
-unsafe extern "C" fn fh_set_scroll_to(ctx: *mut c_void, _v: *mut c_void, x: f32, y: f32, animated: u8) {
-    let h = &mut *(ctx as *mut FullHost);
-    h.scroll_tos.push((x, y, animated != 0));
-}
-
-fn make_full_callbacks(host: &mut FullHost) -> HostCallbacks {
-    HostCallbacks {
-        ctx: host as *mut FullHost as *mut c_void,
-        create_view: Some(fh_create_view),
-        create_custom_view: Some(fh_create_custom),
-        release_view: Some(fh_release_view),
-        set_text: Some(fh_set_text),
-        measure_text: Some(fh_measure_text),
-        set_custom_payload: Some(fh_set_custom_payload),
-        set_a11y: Some(fh_set_a11y),
-        set_focus: Some(fh_set_focus),
-        set_background_image: Some(fh_set_bg_image),
-        on_motion_end: Some(fh_on_motion_end),
-        set_sticky: Some(fh_set_sticky),
-        set_scroll_to: Some(fh_set_scroll_to),
-        ..Default::default()
-    }
+// Keep the context alive and stationary until after the document drops.
+unsafe fn with_hooks(log: &mut HookLog) -> Box<MockDoc> {
+    let mut doc = mock_doc();
+    let hooks = doc.hooks_mut();
+    hooks.ctx = std::ptr::from_mut(log).cast();
+    hooks.measure_text = Some(fh_measure_text);
+    hooks.set_background_image = Some(fh_set_bg_image);
+    hooks.on_motion_end = Some(fh_on_motion_end);
+    doc
 }
 
 #[test]
 fn rc5_rc7_rc10_rc11_view_kind_routing_recreation_and_intrinsic_sizing() {
-    let mut fh = FullHost::default();
-    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -935,52 +736,56 @@ fn rc5_rc7_rc10_rc11_view_kind_routing_recreation_and_intrinsic_sizing() {
             "#,
         );
 
-        let hdr = doc.create_node(Tag::NativeHeader);
+        let hdr = doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_HEADER);
         doc.set_custom_payload(hdr, r#"{"title":"Home"}"#);
         doc.insert_node(doc.root, hdr, std::ptr::null_mut());
 
-        let tabs = doc.create_node(Tag::NativeTabBar);
+        let tabs = doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_TABBAR);
         doc.set_custom_payload(tabs, r#"{"tabs":["A","B"]}"#);
         doc.insert_node(doc.root, tabs, std::ptr::null_mut());
 
-        let sel = doc.create_node(Tag::Select);
+        let sel = doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_SELECT);
         doc.set_custom_payload(sel, r#"{"options":["One","Two"]}"#);
         doc.insert_node(doc.root, sel, std::ptr::null_mut());
 
         let vid_row = doc.create_node(Tag::View); // flex column; alignSelf: flex-start preserves intrinsic width
-        let vid = doc.create_node(Tag::Video);
+        let vid = doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_VIDEO);
         doc.set_style(vid, StyleKey::AlignSelf, 2.0, UNIT_POINT); // flex-start
         doc.set_custom_payload(vid, r#"{"src":"https://example.com/v.mp4"}"#);
         doc.insert_node(vid_row, vid, std::ptr::null_mut());
         doc.insert_node(doc.root, vid_row, std::ptr::null_mut());
 
-        let range = doc.create_node(Tag::Input);
-        doc.set_attr(range, "type", Some("range"));
+        let range = doc.create_node(Tag::Slider);
         doc.insert_node(doc.root, range, std::ptr::null_mut());
 
         // Dynamic input type change after initial commit -> recreates INPUT as CONTROL!
-        let dyn_input = doc.create_node(Tag::Input);
+        let dyn_input = doc.create_node(Tag::TextInput);
         doc.insert_node(doc.root, dyn_input, std::ptr::null_mut());
 
         // CSS overflow-y: auto -> VIEW_KIND_SCROLL
-        let scroller = doc.create_node(Tag::Div);
+        let scroller = doc.create_node(Tag::View);
         doc.set_class_list(scroller, "scroller");
         doc.insert_node(doc.root, scroller, std::ptr::null_mut());
 
-        // True CustomView -> MUST call create_custom_view
-        let chart = doc.create_node(Tag::Chart);
+        // Chart keeps its registered custom type.
+        let chart = doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_CHART);
         doc.insert_node(doc.root, chart, std::ptr::null_mut());
 
         doc.commit(390.0, 844.0);
 
-        // Only Chart used create_custom_view!
-        assert_eq!(fh.created_custom_views, vec![(VIEW_KIND_CUSTOM, CUSTOM_TYPE_CHART)]);
-        assert!(fh.created_views.contains(&VIEW_KIND_HEADER));
-        assert!(fh.created_views.contains(&VIEW_KIND_TABBAR));
-        assert!(fh.created_views.contains(&VIEW_KIND_CONTROL));
-        assert!(fh.created_views.contains(&VIEW_KIND_VIDEO));
-        assert!(fh.created_views.contains(&VIEW_KIND_INPUT));
-        assert!(fh.created_views.contains(&VIEW_KIND_SCROLL));
+        use bake_core::custom_view::{CUSTOM_TYPE_HEADER, CUSTOM_TYPE_TABBAR, CUSTOM_TYPE_SELECT, CUSTOM_TYPE_VIDEO};
+        let route = |n: *mut bake_core::node::Node| {
+            let view = &doc.host.views[&MockViewId((*n).view as usize)];
+            (view.kind, view.custom_type)
+        };
+        assert_eq!(route(chart), (HostNodeKind::Custom, CUSTOM_TYPE_CHART));
+        assert_eq!(route(hdr), (HostNodeKind::Custom, CUSTOM_TYPE_HEADER));
+        assert_eq!(route(tabs), (HostNodeKind::Custom, CUSTOM_TYPE_TABBAR));
+        assert_eq!(route(sel), (HostNodeKind::Custom, CUSTOM_TYPE_SELECT));
+        assert_eq!(route(vid), (HostNodeKind::Custom, CUSTOM_TYPE_VIDEO));
+        assert_eq!(route(range).0, HostNodeKind::Slider);
+        assert_eq!(route(dyn_input).0, HostNodeKind::TextInput);
+        assert_eq!(route(scroller).0, HostNodeKind::ScrollView);
 
         // NativeHeader & NativeTabBar were NOT hidden by CSS display:none; NativeTabBar height == 50
         assert_eq!((*hdr).applied.frame.unwrap().h, 44.0);
@@ -996,18 +801,18 @@ fn rc5_rc7_rc10_rc11_view_kind_routing_recreation_and_intrinsic_sizing() {
         assert_eq!((*dyn_input).applied.view_kind, Some(VIEW_KIND_INPUT));
 
         // Now switch dyn_input to checkbox -> view is cleanly recreated as VIEW_KIND_CONTROL
-        let released_before = fh.released_views;
+        let released_before = doc.host.views_released;
         doc.set_attr(dyn_input, "type", Some("checkbox"));
         doc.commit(390.0, 844.0);
         assert_eq!((*dyn_input).applied.view_kind, Some(VIEW_KIND_CONTROL));
-        assert_eq!(fh.released_views, released_before + 1);
+        assert_eq!(doc.host.views_released, released_before + 1);
     }
 }
 
 #[test]
 fn rc6_rc12_rc13_rc14_rc15_rc17_calc_sticky_fixed_a11y_focus_svg_bg_and_motion_end() {
-    let mut fh = FullHost::default();
-    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    let mut fh = HookLog::default();
+    let mut doc = unsafe { with_hooks(&mut fh) };
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -1032,77 +837,79 @@ fn rc6_rc12_rc13_rc14_rc15_rc17_calc_sticky_fixed_a11y_focus_svg_bg_and_motion_e
             "#,
         );
 
-        let doc_ptr: *mut Doc = &mut *doc;
-        bake_core::ffi::bake_doc_set_root_insets(doc_ptr, 47.0, 0.0, 34.0, 0.0);
+        doc.set_root_insets(47.0, 0.0, 34.0, 0.0);
 
-        // 1. SafeAreaView gets safe_insets while doc.root does NOT
+        // 1. The view consumes safe-area insets through CSS while doc.root does NOT
         assert_eq!((*doc.root).computed.padding_top, bake_core::style::Dim::Point(0.0));
-        let sav = doc.create_node(Tag::SafeAreaView);
+        let sav = doc.create_node(Tag::View);
+        doc.set_attr(sav, "style", Some("padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom)"));
         doc.insert_node(doc.root, sav, std::ptr::null_mut());
 
         // 2. calc(100% - 10px) + border-radius: 50%
-        let calc_box = doc.create_node(Tag::Div);
+        let calc_box = doc.create_node(Tag::View);
         doc.set_class_list(calc_box, "calc-box");
         doc.insert_node(doc.root, calc_box, std::ptr::null_mut());
 
         // 3. Sticky inside section below 52px banner (scrollport-relative coords!)
-        let banner = doc.create_node(Tag::Div);
+        let banner = doc.create_node(Tag::View);
         doc.set_class_list(banner, "banner");
         doc.insert_node(doc.root, banner, std::ptr::null_mut());
 
-        let sec = doc.create_node(Tag::Section);
+        let sec = doc.create_node(Tag::View);
         doc.set_class_list(sec, "sec");
-        let sticky_hdr = doc.create_node(Tag::Div);
+        let sticky_hdr = doc.create_node(Tag::View);
         doc.set_class_list(sticky_hdr, "sticky-hdr");
         doc.insert_node(sec, sticky_hdr, std::ptr::null_mut());
 
         // 4. position: fixed nested inside sec -> still lays out at viewport bottom (844 - 50 = 794)!
-        let fixed_bar = doc.create_node(Tag::Div);
+        let fixed_bar = doc.create_node(Tag::View);
         doc.set_class_list(fixed_bar, "fixed-bar");
         doc.insert_node(sec, fixed_bar, std::ptr::null_mut());
         doc.insert_node(doc.root, sec, std::ptr::null_mut());
 
         // 5. position: static wrapper does NOT capture position: absolute child
-        let rel_host = doc.create_node(Tag::Div);
+        let rel_host = doc.create_node(Tag::View);
         doc.set_class_list(rel_host, "rel-host");
-        let static_wrap = doc.create_node(Tag::Div);
+        let static_wrap = doc.create_node(Tag::View);
         doc.set_class_list(static_wrap, "static-wrap");
-        let abs_badge = doc.create_node(Tag::Div);
+        let abs_badge = doc.create_node(Tag::View);
         doc.set_class_list(abs_badge, "abs-badge");
         doc.insert_node(static_wrap, abs_badge, std::ptr::null_mut());
         doc.insert_node(rel_host, static_wrap, std::ptr::null_mut());
         doc.insert_node(doc.root, rel_host, std::ptr::null_mut());
 
         // 6. white-space: nowrap + <button> centering + inline style attr
-        let nowrap = doc.create_node(Tag::Span);
+        let nowrap = doc.create_node(Tag::Text);
         doc.set_class_list(nowrap, "nowrap-txt");
         doc.set_text(nowrap, "Long single line label");
         doc.insert_node(doc.root, nowrap, std::ptr::null_mut());
 
-        let btn = doc.create_node(Tag::Button);
+        let btn = doc.create_node(Tag::View);
+        doc.set_attr(btn, "role", Some("button"));
+        doc.set_attr(btn, "tabindex", Some("0"));
         doc.set_attr(btn, "aria-expanded", Some("true"));
         doc.set_attr(btn, "aria-checked", Some("true"));
         doc.set_attr(btn, "aria-modal", Some("true"));
         doc.set_attr(btn, "data-testid", Some("ok-btn"));
-        doc.set_attr(btn, "style", Some("--local-token: 42px;"));
-        let btn_txt = doc.create_node(Tag::Span);
+        doc.set_attr(btn, "style", Some("--local-token: 42px; display:inline-flex; align-items:center; justify-content:center;"));
+        let btn_txt = doc.create_node(Tag::Text);
         doc.set_text(btn_txt, "Save Changes");
         doc.insert_node(btn, btn_txt, std::ptr::null_mut());
         doc.insert_node(doc.root, btn, std::ptr::null_mut());
 
         // 7. SVG inherited color + background-image + finite animationend
-        let svg_wrap = doc.create_node(Tag::Div);
+        let svg_wrap = doc.create_node(Tag::View);
         doc.set_class_list(svg_wrap, "svg-wrap");
         let svg = doc.create_node(Tag::Svg);
         doc.set_custom_payload(svg, "<svg></svg>");
         doc.insert_node(svg_wrap, svg, std::ptr::null_mut());
         doc.insert_node(doc.root, svg_wrap, std::ptr::null_mut());
 
-        let bg = doc.create_node(Tag::Div);
+        let bg = doc.create_node(Tag::View);
         doc.set_class_list(bg, "bg-card");
         doc.insert_node(doc.root, bg, std::ptr::null_mut());
 
-        let fader = doc.create_node(Tag::Div);
+        let fader = doc.create_node(Tag::View);
         doc.set_class_list(fader, "fader");
         doc.insert_node(doc.root, fader, std::ptr::null_mut());
 
@@ -1134,7 +941,7 @@ fn rc6_rc12_rc13_rc14_rc15_rc17_calc_sticky_fixed_a11y_focus_svg_bg_and_motion_e
         assert!((badge_rect.x - (rel_rect.x + 390.0 - 20.0 - 6.0)).abs() < 0.5);
 
         // Verify RC-15 nowrap + button centering + inline style custom prop
-        assert!(fh.text_max_lines.contains(&1));
+        assert!(doc.host.calls.iter().any(|c| matches!(c, HostCall::SetText { runs, .. } if runs.max_lines == 1)));
         assert!(fh.measure_calls.iter().any(|&(ml, mw)| ml == 1 && mw.is_infinite()));
         assert_eq!((*btn).computed.display, bake_core::tags::DISPLAY_INLINE_FLEX);
         assert_eq!((*btn).computed.align_items, 3);
@@ -1144,15 +951,18 @@ fn rc6_rc12_rc13_rc14_rc15_rc17_calc_sticky_fixed_a11y_focus_svg_bg_and_motion_e
         assert_eq!(doc.computed_style_prop(sav, "paddingTop"), "47px");
         assert_eq!(doc.computed_style_prop(fader, "animation-name"), "fadeOut");
 
-        // Verify RC-17 SVG inherited color ARGB passed as 3rd arg of set_custom_payload
+        // Verify RC-17 inherited SVG color in the host payload
         assert_eq!((*svg).applied.view_kind, Some(VIEW_KIND_SVG));
-        assert!(fh.svg_payload_colors.contains(&0xffff0088));
+        let svg_view = &doc.host.views[&MockViewId((*svg).view as usize)];
+        assert_eq!(svg_view.custom.as_ref().unwrap().accent_argb, 0xffff0088);
 
         // Verify RC-17 set_background_image
         assert!(fh.bg_images.contains(&("https://cdn.example.com/a.png".to_owned(), 1, 0)));
 
         // Verify RC-17 set_a11y with aggregated descendant text + ARIA flags
-        assert!(fh.a11y_updates.iter().any(|(role, flags, lbl, _val, tid)| {
+        assert!(doc.host.calls.iter().any(|call| {
+            let HostCall::SetA11y { a11y, .. } = call else { return false };
+            let bake_host::OwnedA11y { role, flags, label: lbl, test_id: tid, .. } = a11y;
             *role == AxRole::Button as u8
                 && (*flags & BAKE_A11Y_CLICKABLE) != 0
                 && (*flags & BAKE_A11Y_EXPANDED) != 0
@@ -1164,18 +974,18 @@ fn rc6_rc12_rc13_rc14_rc15_rc17_calc_sticky_fixed_a11y_focus_svg_bg_and_motion_e
 
         // Verify RC-17 set_focus callback
         doc.focus_node(btn, true);
-        assert!(fh.focus_events.contains(&((*btn).view as usize, 1)));
+        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: true }));
         doc.focus_node(std::ptr::null_mut(), false);
-        assert!(fh.focus_events.contains(&((*btn).view as usize, 0)));
+        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: false }));
 
         // Verify animationend fired via bake_doc_tick_motion -> on_motion_end
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1000.0);
+        doc.tick_motion_and_flush(1000.0);
         assert!(fh.motion_ends.is_empty());
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1150.0);
+        doc.tick_motion_and_flush(1150.0);
         assert_eq!(fh.motion_ends, vec![(true, "fadeOut".to_owned())]);
         // Subsequent commit does NOT restart already-completed finite animation
         doc.commit(390.0, 844.0);
-        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 0);
+        assert_eq!(u8::from(!doc.motion.is_empty()), 0);
     }
 }
 
@@ -1209,12 +1019,9 @@ unsafe extern "C" fn multiline_measure_text(
 
 #[test]
 fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
-    let mut fh = FullHost::default();
-    let mut cb = make_full_callbacks(&mut fh);
-    cb.measure_text = Some(multiline_measure_text);
-    let mut doc = Doc::new(cb, 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
-        let doc_ptr: *mut Doc = &mut *doc;
+        doc.hooks_mut().measure_text = Some(multiline_measure_text);
         doc.load_stylesheet(
             r#"
             :root {
@@ -1226,88 +1033,90 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
             .chat-clamped { font-size: 15px; line-height: 20px; width: 90px; -webkit-line-clamp: 2; }
             [popover] { display: none; }
             [popover]:popover-open { display: block; height: 80px; box-sizing: border-box; }
-            dialog.styled::backdrop { background: rgba(10, 20, 30, 0.5); }
-            .strip { display: flex; gap: 8px; overflow-x: auto; height: 72px; width: 358px; }
+            bake-modal::backdrop { background: rgba(0,0,0,0.1); }
+            bake-modal.styled::backdrop { background: rgba(10, 20, 30, 0.5); }
+            .strip { display: flex; flex-direction:row; gap: 8px; overflow-x: auto; height: 72px; width: 358px; }
             .strip-label { position: sticky; left: 0; flex: 0 0 72px; height: 64px; }
             .cell { flex: 0 0 120px; height: 64px; }
             .card { height: 96px; width: 358px; transform: translateX(0px); }
             .card-toast { position: fixed; right: 8px; bottom: 8px; width: 150px; height: 28px; }
             "#,
         );
-        bake_core::ffi::bake_doc_set_root_insets(doc_ptr, 62.0, 0.0, 34.0, 0.0);
+        doc.set_root_insets(62.0, 0.0, 34.0, 0.0);
 
         // 1. Wrapping <label><input type="radio"/><span>Medium</span></label>
-        let lbl = doc.create_node(Tag::Label);
-        let radio = doc.create_node(Tag::Input);
+        let lbl = doc.create_node(Tag::Text);
+        doc.set_handlers(lbl, bake_core::style_keys::HANDLER_PRESS);
+        let radio = doc.create_node(Tag::TextInput);
         doc.set_attr(radio, "type", Some("radio"));
         doc.set_attr(radio, "checked", Some("true"));
-        let lbl_txt = doc.create_node(Tag::Span);
+        let lbl_txt = doc.create_node(Tag::Text);
         doc.set_text(lbl_txt, "Medium");
         doc.insert_node(lbl, radio, std::ptr::null_mut());
         doc.insert_node(lbl, lbl_txt, std::ptr::null_mut());
         doc.insert_node(doc.root, lbl, std::ptr::null_mut());
 
         // Plain leaf <label> stays AxRole::Text
-        let leaf_lbl = doc.create_node(Tag::Label);
+        let leaf_lbl = doc.create_node(Tag::Text);
         doc.set_text(leaf_lbl, "Standalone");
         doc.insert_node(doc.root, leaf_lbl, std::ptr::null_mut());
 
         // id fallback for test_id + img alt
-        let photo = doc.create_node(Tag::Img);
+        let photo = doc.create_node(Tag::Image);
         doc.set_attr(photo, "id", Some("expanded-photo"));
         doc.set_attr(photo, "alt", Some("The Lighthouse"));
         doc.insert_node(doc.root, photo, std::ptr::null_mut());
 
         // aria-label takes precedence over alt on img
-        let photo2 = doc.create_node(Tag::Img);
+        let photo2 = doc.create_node(Tag::Image);
         doc.set_attr(photo2, "aria-label", Some("Explicit Aria"));
         doc.set_attr(photo2, "alt", Some("Ignored Alt"));
         doc.insert_node(doc.root, photo2, std::ptr::null_mut());
 
         // 2. Exact line-height measurement (3 lines at 90px width -> 3 * 20 = 60px; clamped to 2 -> 40px)
-        let chat = doc.create_node(Tag::P);
+        let chat = doc.create_node(Tag::Text);
         doc.set_class_list(chat, "chat");
         // 30 chars * 15 * 0.6 = 270px / 90px = 3 lines exactly
         doc.set_text(chat, "123456789012345678901234567890");
         doc.insert_node(doc.root, chat, std::ptr::null_mut());
 
-        let chat_clamped = doc.create_node(Tag::P);
+        let chat_clamped = doc.create_node(Tag::Text);
         doc.set_class_list(chat_clamped, "chat-clamped");
         doc.set_text(chat_clamped, "123456789012345678901234567890");
         doc.insert_node(doc.root, chat_clamped, std::ptr::null_mut());
 
         // 3. Popover + Modals
-        let pop = doc.create_node(Tag::Div);
+        let pop = doc.create_node(Tag::View);
         doc.set_attr(pop, "popover", Some("auto"));
         doc.insert_node(doc.root, pop, std::ptr::null_mut());
 
-        let manual_pop = doc.create_node(Tag::Div);
+        let manual_pop = doc.create_node(Tag::View);
         doc.set_attr(manual_pop, "popover", Some("manual"));
         doc.insert_node(doc.root, manual_pop, std::ptr::null_mut());
 
-        let styled_dlg = doc.create_node(Tag::Dialog);
+        let styled_dlg = doc.create_node(Tag::Modal);
         doc.set_class_list(styled_dlg, "styled");
         doc.insert_node(doc.root, styled_dlg, std::ptr::null_mut());
 
-        let plain_dlg = doc.create_node(Tag::Dialog);
+        let plain_dlg = doc.create_node(Tag::Modal);
         doc.insert_node(doc.root, plain_dlg, std::ptr::null_mut());
 
         // 4. tests/sticky: horizontal scroll strip + transformed card with fixed toast
-        let strip = doc.create_node(Tag::Div);
+        let strip = doc.create_node(Tag::View);
         doc.set_class_list(strip, "strip");
-        let strip_label = doc.create_node(Tag::Div);
+        let strip_label = doc.create_node(Tag::View);
         doc.set_class_list(strip_label, "strip-label");
         doc.insert_node(strip, strip_label, std::ptr::null_mut());
         for _ in 0..8 {
-            let cell = doc.create_node(Tag::Div);
+            let cell = doc.create_node(Tag::View);
             doc.set_class_list(cell, "cell");
             doc.insert_node(strip, cell, std::ptr::null_mut());
         }
         doc.insert_node(doc.root, strip, std::ptr::null_mut());
 
-        let card = doc.create_node(Tag::Div);
+        let card = doc.create_node(Tag::View);
         doc.set_class_list(card, "card");
-        let card_toast = doc.create_node(Tag::Div);
+        let card_toast = doc.create_node(Tag::View);
         doc.set_class_list(card_toast, "card-toast");
         doc.insert_node(card, card_toast, std::ptr::null_mut());
         doc.insert_node(doc.root, card, std::ptr::null_mut());
@@ -1337,13 +1146,13 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
         assert!(((*chat_clamped).applied.frame.unwrap().h - 40.0).abs() < 0.1);
 
         // Verify body background color propagation + C ABI
-        assert_eq!(bake_core::ffi::bake_doc_root_bg_argb(doc_ptr), 0xff0f_172a);
+        assert_eq!(doc.root_bg_argb(), 0xff0f_172a);
         assert_eq!((*doc.root).computed.background_color, 0xff0f_172a);
 
         // Verify root scroll lock + overlay queries
-        assert_eq!(bake_core::ffi::bake_doc_root_scroll_locked(doc_ptr), 0);
-        assert_eq!(bake_core::ffi::bake_doc_overlay_backdrop_argb(doc_ptr), 0);
-        assert!(bake_core::ffi::bake_doc_top_overlay_view(doc_ptr).is_null());
+        assert_eq!(u8::from(doc.root_scroll_locked()), 0);
+        assert_eq!(doc.overlay_backdrop_argb(), 0);
+        assert!(doc.top_overlay_view().is_null());
 
         // Open auto popover -> layout_dirty triggers re-layout to 80px height
         assert_eq!((*pop).applied.frame.unwrap().h, 0.0);
@@ -1356,52 +1165,51 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
             (*pop).applied.frame,
             (*pop).computed.display
         );
-        assert_eq!(bake_core::ffi::bake_doc_top_overlay_view(doc_ptr), (*pop).view);
-        assert_eq!(bake_core::ffi::bake_doc_root_scroll_locked(doc_ptr), 0);
-        assert_eq!(bake_core::ffi::bake_doc_dismiss_top_overlay(doc_ptr), 1);
+        assert_eq!(doc.top_overlay_view(), (*pop).view);
+        assert_eq!(u8::from(doc.root_scroll_locked()), 0);
+        assert_eq!(u8::from(doc.dismiss_top_overlay()), 1);
         doc.commit(390.0, 844.0);
         assert_eq!((*pop).applied.frame.unwrap().h, 0.0);
 
         // Manual popover is NOT dismissed by bake_doc_dismiss_top_overlay
         doc.show_popover(manual_pop, false);
         doc.commit(390.0, 844.0);
-        assert_eq!(bake_core::ffi::bake_doc_dismiss_top_overlay(doc_ptr), 0);
+        assert_eq!(u8::from(doc.dismiss_top_overlay()), 0);
         doc.hide_overlay(manual_pop);
 
         // A press light-dismisses an auto popover from outside it and outside the element that
         // showed it; inside either, it does not. A manual popover is never light-dismissed.
         doc.show_popover_from(pop, true, chat);
         doc.commit(390.0, 844.0);
-        let target = |hit: *const bake_core::node::Node| bake_core::ffi::bake_doc_light_dismiss_target(doc_ptr, hit);
-        assert!(target(pop).is_null(), "inside the popover");
-        assert!(target(chat).is_null(), "on the element that showed it");
-        assert_eq!(target(doc.root), pop, "outside both");
-        assert_eq!(target(std::ptr::null()), pop, "on nothing");
+        assert!(doc.light_dismiss_target(pop).unwrap_or(std::ptr::null_mut()).is_null(), "inside the popover");
+        assert!(doc.light_dismiss_target(chat).unwrap_or(std::ptr::null_mut()).is_null(), "on the element that showed it");
+        assert_eq!(doc.light_dismiss_target(doc.root).unwrap_or(std::ptr::null_mut()), pop, "outside both");
+        assert_eq!(doc.light_dismiss_target(std::ptr::null()).unwrap_or(std::ptr::null_mut()), pop, "on nothing");
         doc.hide_overlay(pop);
         doc.show_popover(manual_pop, false);
-        assert!(target(doc.root).is_null(), "a manual popover");
+        assert!(doc.light_dismiss_target(doc.root).unwrap_or(std::ptr::null_mut()).is_null(), "a manual popover");
         doc.hide_overlay(manual_pop);
         doc.commit(390.0, 844.0);
 
         // Modal with custom ::backdrop color + root scroll lock
         doc.show_modal(styled_dlg);
         doc.commit(390.0, 844.0);
-        assert_eq!(bake_core::ffi::bake_doc_root_scroll_locked(doc_ptr), 1);
-        assert_eq!(bake_core::ffi::bake_doc_overlay_backdrop_argb(doc_ptr), 0x800a_141e);
-        assert_eq!(bake_core::ffi::bake_doc_top_overlay_view(doc_ptr), (*styled_dlg).view);
+        assert_eq!(u8::from(doc.root_scroll_locked()), 1);
+        assert_eq!(doc.overlay_backdrop_argb(), 0x800a_141e);
+        assert_eq!(doc.top_overlay_view(), (*styled_dlg).view);
         doc.hide_overlay(styled_dlg);
 
-        // Modal `<dialog>` without author ::backdrop rule resolves Chromium UA `dialog:modal::backdrop` (`rgba(0,0,0,0.1)` = 0x1A000000)
+        // The unstyled modal uses the shared 10% backdrop rule.
         doc.show_modal(plain_dlg);
         doc.commit(390.0, 844.0);
-        assert_eq!(bake_core::ffi::bake_doc_overlay_backdrop_argb(doc_ptr), 0x1A00_0000);
+        assert_eq!(doc.overlay_backdrop_argb(), 0x1A00_0000);
         doc.hide_overlay(plain_dlg);
-        assert_eq!(bake_core::ffi::bake_doc_root_scroll_locked(doc_ptr), 0);
+        assert_eq!(u8::from(doc.root_scroll_locked()), 0);
 
         // Root overflow-y: hidden locks root scroll
         doc.set_style(doc.root, StyleKey::OverflowY, 1.0, UNIT_POINT);
         doc.commit(390.0, 844.0);
-        assert_eq!(bake_core::ffi::bake_doc_root_scroll_locked(doc_ptr), 1);
+        assert_eq!(u8::from(doc.root_scroll_locked()), 1);
 
         // Verify tests/sticky fixes:
         // 1. strip-label sticky limit_w spans scrollable content width (72 + 8*120 + 8*8 = 1096), not 358px!
@@ -1420,10 +1228,10 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
 
 #[test]
 fn responsive_image_auto_height_overrides_the_html_hint_when_width_is_constrained() {
-    let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet("body { margin: 0 } img { display: block; max-width: 100% } .fluid { height: auto }");
-        let img = doc.create_node(Tag::Img);
+        let img = doc.create_node(Tag::Image);
         doc.set_attr(img, "width", Some("120"));
         doc.set_attr(img, "height", Some("80"));
         doc.set_intrinsic_size(img, 120.0, 80.0);
@@ -1446,7 +1254,7 @@ fn responsive_image_auto_height_overrides_the_html_hint_when_width_is_constraine
 fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() {
     // 1. Grid `repeat(3, minmax(0, 1fr))` & `aspect-ratio: 1 / 1` (`e2e.screens` The Lighthouse)
     {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         unsafe {
             doc.load_stylesheet(
                 r#"
@@ -1457,14 +1265,16 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
                 .mixed-grid { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 10px; }
                 "#,
             );
-            let grid = doc.create_node(Tag::Div);
+            let grid = doc.create_node(Tag::View);
             doc.set_class_list(grid, "gallery-grid");
             let mut tiles = Vec::new();
             let mut imgs = Vec::new();
             for _ in 0..3 {
-                let tile = doc.create_node(Tag::Button);
+                let tile = doc.create_node(Tag::View);
+                doc.set_attr(tile, "role", Some("button"));
+                doc.set_attr(tile, "tabindex", Some("0"));
                 doc.set_class_list(tile, "gallery-tile");
-                let img = doc.create_node(Tag::Img);
+                let img = doc.create_node(Tag::Image);
                 doc.set_class_list(img, "gallery-thumbnail");
                 doc.set_intrinsic_size(img, 800.0, 533.0);
                 doc.insert_node(tile, img, std::ptr::null_mut());
@@ -1474,10 +1284,10 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
             }
             doc.insert_node(doc.root, grid, std::ptr::null_mut());
 
-            let mixed = doc.create_node(Tag::Div);
+            let mixed = doc.create_node(Tag::View);
             doc.set_class_list(mixed, "mixed-grid");
-            let m0 = doc.create_node(Tag::Div);
-            let m1 = doc.create_node(Tag::Div);
+            let m0 = doc.create_node(Tag::View);
+            let m1 = doc.create_node(Tag::View);
             doc.set_style(m0, StyleKey::Height, 20.0, UNIT_POINT);
             doc.set_style(m1, StyleKey::Height, 20.0, UNIT_POINT);
             doc.insert_node(mixed, m0, std::ptr::null_mut());
@@ -1508,7 +1318,7 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
 
     // 2. Centered top-layer `[popover]` Dialog (`e2e.shadcn` & `e2e.ui-sdk-showcase`)
     {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         unsafe {
             doc.load_stylesheet(
                 r#"
@@ -1533,24 +1343,24 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
                 .centered-fixed-body { height: 100px; }
                 "#,
             );
-            let shifted = doc.create_node(Tag::Div);
+            let shifted = doc.create_node(Tag::View);
             doc.set_class_list(shifted, "shifted");
-            let dlg = doc.create_node(Tag::Div);
+            let dlg = doc.create_node(Tag::View);
             doc.set_attr(dlg, "popover", Some("auto"));
             doc.set_class_list(dlg, "dlg");
-            let body = doc.create_node(Tag::Div);
+            let body = doc.create_node(Tag::View);
             doc.set_class_list(body, "dlg-body");
             doc.insert_node(dlg, body, std::ptr::null_mut());
             doc.insert_node(shifted, dlg, std::ptr::null_mut());
             doc.insert_node(doc.root, shifted, std::ptr::null_mut());
 
-            let scrim = doc.create_node(Tag::Div);
+            let scrim = doc.create_node(Tag::View);
             doc.set_class_list(scrim, "scrim");
             doc.insert_node(doc.root, scrim, std::ptr::null_mut());
 
-            let cfix = doc.create_node(Tag::Div);
+            let cfix = doc.create_node(Tag::View);
             doc.set_class_list(cfix, "centered-fixed");
-            let cfix_body = doc.create_node(Tag::Div);
+            let cfix_body = doc.create_node(Tag::View);
             doc.set_class_list(cfix_body, "centered-fixed-body");
             doc.insert_node(cfix, cfix_body, std::ptr::null_mut());
             doc.insert_node(doc.root, cfix, std::ptr::null_mut());
@@ -1578,18 +1388,18 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
 
     // 3. Inline `attr("style")` `env(safe-area-inset-*)` + `calc(...)` & `set_root_insets` re-evaluation
     {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         unsafe {
-            let box1 = doc.create_node(Tag::Div);
+            let box1 = doc.create_node(Tag::View);
             doc.set_attr(box1, "style", Some("padding-top: env(safe-area-inset-top)"));
-            let c1 = doc.create_node(Tag::Div);
+            let c1 = doc.create_node(Tag::View);
             doc.set_style(c1, StyleKey::Height, 20.0, UNIT_POINT);
             doc.insert_node(box1, c1, std::ptr::null_mut());
             doc.insert_node(doc.root, box1, std::ptr::null_mut());
 
-            let box2 = doc.create_node(Tag::Div);
+            let box2 = doc.create_node(Tag::View);
             doc.set_attr(box2, "style", Some("padding-top: calc(env(safe-area-inset-top) + 8px)"));
-            let c2 = doc.create_node(Tag::Div);
+            let c2 = doc.create_node(Tag::View);
             doc.set_style(c2, StyleKey::Height, 20.0, UNIT_POINT);
             doc.insert_node(box2, c2, std::ptr::null_mut());
             doc.insert_node(doc.root, box2, std::ptr::null_mut());
@@ -1612,7 +1422,7 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
 
     // 4. `tests/images` CSS parsing with `@font-face`, `:root`, `\3c` comment, and `<main class="page img-demo">`
     {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         unsafe {
             doc.load_stylesheet(
                 r#"
@@ -1631,11 +1441,11 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
                 .img-demo { gap: 8px; }
                 "#,
             );
-            let main = doc.create_node(Tag::Main);
+            let main = doc.create_node(Tag::View);
             doc.set_class_list(main, "page img-demo");
-            let c1 = doc.create_node(Tag::Div);
+            let c1 = doc.create_node(Tag::View);
             doc.set_style(c1, StyleKey::Height, 20.0, UNIT_POINT);
-            let c2 = doc.create_node(Tag::Div);
+            let c2 = doc.create_node(Tag::View);
             doc.set_style(c2, StyleKey::Height, 20.0, UNIT_POINT);
             doc.insert_node(main, c1, std::ptr::null_mut());
             doc.insert_node(main, c2, std::ptr::null_mut());
@@ -1690,39 +1500,36 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
             }
         }
 
-        let cb = HostCallbacks {
-            measure_text: Some(uikit_like_measure),
-            ..Default::default()
-        };
-        let mut doc = Doc::new(cb, std::ptr::null_mut());
+        let mut doc = mock_doc();
         unsafe {
+            doc.hooks_mut().measure_text = Some(uikit_like_measure);
             doc.load_stylesheet(
                 r#"
-                .top { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; }
+                .top { display: flex; flex-direction:row; align-items: center; gap: 8px; padding: 14px 16px 10px; }
                 .brand { font-size: 20px; font-weight: 800; flex: 1; margin: 0; }
-                .tabs { position: relative; display: flex; width: 220px; height: 34px; }
+                .tabs { position: relative; display: flex; flex-direction:row; width: 220px; height: 34px; }
                 .tab { position: relative; flex: 1; height: 34px; display: flex; align-items: center; justify-content: center; font-size: 14px; }
                 .live { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; }
                 .live-dot { width: 10px; height: 10px; }
                 .shrinkable { font-size: 20px; font-weight: 800; flex: 1; min-width: 0; margin: 0; }
                 "#,
             );
-            let top = doc.create_node(Tag::Div);
+            let top = doc.create_node(Tag::View);
             doc.set_class_list(top, "top");
-            let brand = doc.create_node(Tag::P);
+            let brand = doc.create_node(Tag::Text);
             doc.set_class_list(brand, "brand");
             doc.set_text(brand, "BakeNative");
-            let tabs = doc.create_node(Tag::Div);
+            let tabs = doc.create_node(Tag::View);
             doc.set_class_list(tabs, "tabs");
-            let t1 = doc.create_node(Tag::Div);
+            let t1 = doc.create_node(Tag::View);
             doc.set_class_list(t1, "tab");
-            let t2 = doc.create_node(Tag::Div);
+            let t2 = doc.create_node(Tag::View);
             doc.set_class_list(t2, "tab");
             doc.insert_node(tabs, t1, std::ptr::null_mut());
             doc.insert_node(tabs, t2, std::ptr::null_mut());
-            let live = doc.create_node(Tag::Div);
+            let live = doc.create_node(Tag::View);
             doc.set_class_list(live, "live");
-            let dot = doc.create_node(Tag::Div);
+            let dot = doc.create_node(Tag::View);
             doc.set_class_list(dot, "live-dot");
             doc.insert_node(live, dot, std::ptr::null_mut());
             doc.insert_node(top, brand, std::ptr::null_mut());
@@ -1731,14 +1538,14 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
             doc.insert_node(doc.root, top, std::ptr::null_mut());
 
             // Row with explicit `min-width: 0` must still allow shrinking below word width
-            let top2 = doc.create_node(Tag::Div);
+            let top2 = doc.create_node(Tag::View);
             doc.set_class_list(top2, "top");
-            let brand2 = doc.create_node(Tag::P);
+            let brand2 = doc.create_node(Tag::Text);
             doc.set_class_list(brand2, "shrinkable");
             doc.set_text(brand2, "BakeNative");
-            let tabs2 = doc.create_node(Tag::Div);
+            let tabs2 = doc.create_node(Tag::View);
             doc.set_class_list(tabs2, "tabs");
-            let live2 = doc.create_node(Tag::Div);
+            let live2 = doc.create_node(Tag::View);
             doc.set_class_list(live2, "live");
             doc.insert_node(top2, brand2, std::ptr::null_mut());
             doc.insert_node(top2, tabs2, std::ptr::null_mut());
@@ -1763,39 +1570,38 @@ fn round3_grid_minmax_centered_dialog_inline_env_images_and_brand_min_content() 
 
 #[test]
 fn touch_action_images_text_insets_and_view_lookup() {
-    let mut fh = FullHost::default();
-    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
             .stage { width: 200px; height: 200px; touch-action: none; }
             .panx { width: 100px; height: 40px; touch-action: pan-x; }
-            .hero-img { width: 120px; height: 80px; padding: 6px; border: 2px solid #000; object-position: left top; }
+            .hero-img { object-fit:fill; width: 120px; height: 80px; padding: 6px; border: 2px solid #000; object-position: left top; }
             .pill { padding: 2px 6px; border: 1px solid #16a34a; text-transform: uppercase; }
             .bg-box { width: 160px; height: 100px; background-image: url("photo.jpg"); background-size: 60% auto; background-position: right 8px bottom 4px; background-repeat: no-repeat; }
             "#,
         );
 
-        let stage = doc.create_node(Tag::Div);
+        let stage = doc.create_node(Tag::View);
         doc.set_attr(stage, "id", Some("stage-1"));
         doc.set_class_list(stage, "stage");
         doc.insert_node(doc.root, stage, std::ptr::null_mut());
 
-        let panx = doc.create_node(Tag::Div);
+        let panx = doc.create_node(Tag::View);
         doc.set_class_list(panx, "panx");
         doc.insert_node(doc.root, panx, std::ptr::null_mut());
 
-        let img = doc.create_node(Tag::Img);
+        let img = doc.create_node(Tag::Image);
         doc.set_class_list(img, "hero-img");
         doc.set_image_source(img, "pic.png");
         doc.insert_node(doc.root, img, std::ptr::null_mut());
 
-        let pill = doc.create_node(Tag::Span);
+        let pill = doc.create_node(Tag::Text);
         doc.set_class_list(pill, "pill");
         doc.set_text(pill, "up");
         doc.insert_node(doc.root, pill, std::ptr::null_mut());
 
-        let bg_box = doc.create_node(Tag::Div);
+        let bg_box = doc.create_node(Tag::View);
         doc.set_class_list(bg_box, "bg-box");
         doc.insert_node(doc.root, bg_box, std::ptr::null_mut());
 
@@ -1805,7 +1611,7 @@ fn touch_action_images_text_insets_and_view_lookup() {
         assert_eq!((*panx).applied.handlers, Some(HANDLER_TOUCH_ACTION_PAN_X));
 
         let img_spec = (*img).applied.image_spec.as_ref().unwrap().1;
-        assert_eq!(img_spec.object_fit, 2); // Tag::Img default fill
+        assert_eq!(img_spec.object_fit, 2); // explicit fill
         assert!((img_spec.pos_x_pct - 0.0).abs() < 1e-4);
         assert!((img_spec.pos_y_pct - 0.0).abs() < 1e-4);
         assert!((img_spec.inset_top - 8.0).abs() < 0.01);
@@ -1828,7 +1634,7 @@ fn touch_action_images_text_insets_and_view_lookup() {
         assert!(doc.view_by_id("missing").is_null());
 
         let before_scroll = doc.node_rect(pill);
-        doc.set_scroll_offset(doc.root, 0.0, 50.0);
+        doc.core.set_scroll_offset(doc.core.root, 0.0, 50.0);
         let after_scroll = doc.node_rect(pill);
         assert!((after_scroll.y - (before_scroll.y - 50.0)).abs() < 0.01);
     }
@@ -1836,8 +1642,7 @@ fn touch_action_images_text_insets_and_view_lookup() {
 
 #[test]
 fn anchor_container_children_and_scrolled_fixed_hit_test() {
-    let mut fh = FullHost::default();
-    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -1850,16 +1655,17 @@ fn anchor_container_children_and_scrolled_fixed_hit_test() {
             "#,
         );
 
-        let page = doc.create_node(Tag::Main);
+        let page = doc.create_node(Tag::View);
         doc.set_class_list(page, "page");
 
         // <a class="link"><span class="link-title">Quick start</span><span class="link-body">Body copy</span></a>
-        let link = doc.create_node(Tag::A);
+        let link = doc.create_node(Tag::View);
+        doc.set_attr(link, "role", Some("link"));
         doc.set_class_list(link, "link");
-        let title = doc.create_node(Tag::Span);
+        let title = doc.create_node(Tag::Text);
         doc.set_class_list(title, "link-title");
         doc.set_text(title, "Quick start");
-        let body = doc.create_node(Tag::Span);
+        let body = doc.create_node(Tag::Text);
         doc.set_class_list(body, "link-body");
         doc.set_text(body, "Scaffold an app and mount a component.");
         doc.insert_node(link, title, std::ptr::null_mut());
@@ -1867,11 +1673,13 @@ fn anchor_container_children_and_scrolled_fixed_hit_test() {
         doc.insert_node(page, link, std::ptr::null_mut());
 
         // Fixed button nested inside <main> while doc.root scrolls
-        let flow = doc.create_node(Tag::Div);
+        let flow = doc.create_node(Tag::View);
         doc.set_class_list(flow, "flow-item");
         doc.insert_node(page, flow, std::ptr::null_mut());
 
-        let fixed_btn = doc.create_node(Tag::Button);
+        let fixed_btn = doc.create_node(Tag::View);
+        doc.set_attr(fixed_btn, "role", Some("button"));
+        doc.set_attr(fixed_btn, "tabindex", Some("0"));
         doc.set_class_list(fixed_btn, "fixed-cta");
         doc.insert_node(page, fixed_btn, std::ptr::null_mut());
 
@@ -1891,7 +1699,7 @@ fn anchor_container_children_and_scrolled_fixed_hit_test() {
         // Viewport-fixed button hit-tests at fixed screen coords even when doc.root is scrolled down
         let btn_rect = doc.node_rect(fixed_btn);
         assert_eq!(doc.hit_test(btn_rect.x + 20.0, btn_rect.y + 20.0), fixed_btn);
-        doc.set_scroll_offset(doc.root, 0.0, 420.0);
+        doc.core.set_scroll_offset(doc.core.root, 0.0, 420.0);
         let btn_rect_scrolled = doc.node_rect(fixed_btn);
         assert!((btn_rect_scrolled.y - btn_rect.y).abs() < 0.01);
         assert_eq!(
@@ -1906,21 +1714,22 @@ fn anchor_container_children_and_scrolled_fixed_hit_test() {
 /// scroll offset, as their client rects (and Chromium's AX bounds) do.
 #[test]
 fn a11y_frames_inside_a_scrolled_box_follow_its_scroll_offset_and_its_scroll_size() {
-    let mut fh = FullHost::default();
-    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
             body { margin: 0 }
-            .scroller { margin-top: 30px; height: 100px; overflow-y: auto; }
-            .item { display: block; height: 50px; }
+            .scroller { display:block; margin-top: 30px; height: 100px; overflow-y: auto; }
+            .item { display: block; height: 50px; border:2px solid; max-width:max-content; }
             "#,
         );
-        let scroller = doc.create_node(Tag::Div);
+        let scroller = doc.create_node(Tag::View);
         doc.set_class_list(scroller, "scroller");
         let mut items = Vec::new();
         for i in 0..6 {
-            let item = doc.create_node(Tag::Button);
+            let item = doc.create_node(Tag::View);
+            doc.set_attr(item, "role", Some("button"));
+            doc.set_attr(item, "tabindex", Some("0"));
             doc.set_class_list(item, "item");
             doc.set_text(item, &format!("Item {i}"));
             doc.insert_node(scroller, item, std::ptr::null_mut());
@@ -1936,7 +1745,7 @@ fn a11y_frames_inside_a_scrolled_box_follow_its_scroll_offset_and_its_scroll_siz
         }
         // scrollWidth / scrollHeight (CSSOM View) and the reachable range: 6 x 50px in 100px.
         assert_eq!(doc.node_scroll_metrics(scroller), ((390.0, 300.0), (0.0, 200.0)));
-        // A box with nothing past it: its client size (a button's 2px UA borders are not in it).
+        // The client size excludes the two 2px borders.
         // The button is as wide as its content (a block-level button fits its content).
         let border_box = doc.node_rect(items[0]);
         assert_eq!(doc.node_scroll_metrics(items[0]), ((border_box.w - 4.0, 46.0), (0.0, 0.0)));
@@ -1947,7 +1756,7 @@ fn a11y_frames_inside_a_scrolled_box_follow_its_scroll_offset_and_its_scroll_siz
         assert_eq!(after.y, 30.0 + 150.0 - 120.0, "the frame moves with the box's scroll");
         assert_eq!(after.y, doc.node_rect(items[3]).y, "as its client rect does");
         // The page's own scroll is the hosts' (frames stay in page coordinates).
-        doc.set_scroll_offset(doc.root, 0.0, 10.0);
+        doc.core.set_scroll_offset(doc.core.root, 0.0, 10.0);
         let paged = find(&doc.a11y_snapshot().unwrap(), "Item 3").expect("item 3");
         assert_eq!(paged.y, after.y);
     }
@@ -1955,13 +1764,12 @@ fn a11y_frames_inside_a_scrolled_box_follow_its_scroll_offset_and_its_scroll_siz
 
 #[test]
 fn duplicate_stylesheet_load_is_noop() {
-    let mut fh = FullHost::default();
-    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         let scoped = ".card.tsrx-abc { padding: 12px; background: #112233; }";
         let combined = format!("body {{ margin: 0; }}\n{scoped}\n");
         doc.load_stylesheet(&combined);
-        let box_node = doc.create_node(Tag::Div);
+        let box_node = doc.create_node(Tag::View);
         doc.set_class_list(box_node, "card tsrx-abc");
         doc.insert_node(doc.root, box_node, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
@@ -1979,11 +1787,9 @@ fn duplicate_stylesheet_load_is_noop() {
 
 #[test]
 fn letter_spacing_measurement_and_layout_dump_json() {
-    let mut fh = FullHost::default();
-    let mut cb = make_full_callbacks(&mut fh);
-    cb.measure_text = Some(multiline_measure_text);
-    let mut doc = Doc::new(cb, 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
+        doc.hooks_mut().measure_text = Some(multiline_measure_text);
         doc.set_environment(true, 2.0, false, "en-US");
         doc.load_stylesheet(
             r#"
@@ -1994,20 +1800,20 @@ fn letter_spacing_measurement_and_layout_dump_json() {
             "#,
         );
 
-        let card = doc.create_node(Tag::Div);
+        let card = doc.create_node(Tag::View);
         doc.set_class_list(card, "card");
 
         // `display: none` sibling at DOM index 0 must still advance DOM child indices so `hud` is at `0/1`
-        let hidden = doc.create_node(Tag::Div);
+        let hidden = doc.create_node(Tag::View);
         doc.set_class_list(hidden, "hidden");
         doc.insert_node(card, hidden, std::ptr::null_mut());
 
-        let hud = doc.create_node(Tag::Span);
+        let hud = doc.create_node(Tag::Text);
         doc.set_class_list(hud, "hud-label");
         doc.set_text(hud, "VIEWS / FRAME");
         doc.insert_node(card, hud, std::ptr::null_mut());
 
-        let plain = doc.create_node(Tag::Span);
+        let plain = doc.create_node(Tag::Text);
         doc.set_class_list(plain, "plain-label");
         doc.set_text(plain, "VIEWS / FRAME");
         doc.insert_node(card, plain, std::ptr::null_mut());
@@ -2032,11 +1838,7 @@ fn letter_spacing_measurement_and_layout_dump_json() {
             plain_f.h
         );
 
-        let doc_ptr: *mut Doc = &mut *doc;
-        let c_json = bake_core::ffi::bake_doc_layout_dump_json(doc_ptr);
-        assert!(!c_json.is_null());
-        let json_str = std::ffi::CStr::from_ptr(c_json).to_str().unwrap().to_owned();
-        bake_core::ffi::bake_core_string_free(c_json);
+        let json_str = doc.layout_dump_json();
 
         assert!(json_str.contains(r#""scheme":"dark""#), "expected dark scheme in dump: {json_str}");
         assert!(json_str.contains(r#""scale":2"#), "expected scale 2 in dump: {json_str}");
@@ -2051,16 +1853,14 @@ fn letter_spacing_measurement_and_layout_dump_json() {
 
 #[test]
 fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
-    let mut rec = RecordingHost::default();
-    let host = make_callbacks(&mut rec);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let mut doc = mock_doc();
 
     unsafe {
         doc.load_stylesheet(
             r#"
             .page-box { width: 100vw; height: 100dvh; padding-top: env(safe-area-inset-top); box-sizing: border-box; }
             .page-btn { position: fixed; left: 10px; top: 10px; width: 80px; height: 40px; }
+            bake-modal:modal::backdrop { background: rgba(0,0,0,0.1) }
             .full-modal:modal {
                 width: 100vw;
                 height: 100dvh;
@@ -2094,21 +1894,25 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
             "#,
         );
 
-        let page_box = doc.create_node(Tag::Div);
+        let page_box = doc.create_node(Tag::View);
         doc.set_class_list(page_box, "page-box");
         doc.insert_node(doc.root, page_box, std::ptr::null_mut());
 
-        let page_btn = doc.create_node(Tag::Button);
+        let page_btn = doc.create_node(Tag::View);
+        doc.set_attr(page_btn, "role", Some("button"));
+        doc.set_attr(page_btn, "tabindex", Some("0"));
         doc.set_class_list(page_btn, "page-btn");
         doc.insert_node(doc.root, page_btn, std::ptr::null_mut());
 
         // 1. `<dialog open>` sheet vs `show_modal()` top-layer
-        let sheet_dlg = doc.create_node(Tag::Dialog);
+        let sheet_dlg = doc.create_node(Tag::Modal);
         doc.set_class_list(sheet_dlg, "full-modal");
         doc.set_attr(sheet_dlg, "open", Some(""));
-        let modal_hdr = doc.create_node(Tag::Div);
+        let modal_hdr = doc.create_node(Tag::View);
         doc.set_class_list(modal_hdr, "modal-hdr");
-        let modal_btn = doc.create_node(Tag::Button);
+        let modal_btn = doc.create_node(Tag::View);
+        doc.set_attr(modal_btn, "role", Some("button"));
+        doc.set_attr(modal_btn, "tabindex", Some("0"));
         doc.set_class_list(modal_btn, "modal-btn");
         doc.insert_node(sheet_dlg, modal_hdr, std::ptr::null_mut());
         doc.insert_node(sheet_dlg, modal_btn, std::ptr::null_mut());
@@ -2120,16 +1924,16 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
 
         // Before show_modal: `<dialog open>` is detected as an open sheet, NOT a modal
         assert!(!doc.has_modal());
-        assert_eq!(bake_core::ffi::bake_doc_has_modal(doc_ptr), 0);
+        assert_eq!(u8::from(doc.has_modal()), 0);
         assert!(doc.top_modal_view().is_null());
-        assert_eq!(bake_core::ffi::bake_doc_top_overlay_is_modal(doc_ptr), 0);
+        assert_eq!(u8::from(doc.top_overlay_is_modal()), 0);
         assert_eq!(doc.open_sheet_view(), (*sheet_dlg).view);
-        assert_eq!(bake_core::ffi::bake_doc_open_sheet_view(doc_ptr), (*sheet_dlg).view);
+        assert_eq!(doc.open_sheet_view(), (*sheet_dlg).view);
         assert!(!(*sheet_dlg).element_state.contains(bake_css::ElementState::MODAL));
         assert!(!(*sheet_dlg).element_state.contains(bake_css::ElementState::POPOVER_OPEN));
 
         // 2. Open modal with full-window modal viewport (390x844) & window safe insets (top=59, bottom=34)
-        bake_core::ffi::bake_doc_set_modal_viewport(doc_ptr, 390.0, 844.0, 59.0, 0.0, 34.0, 0.0);
+        doc.set_modal_viewport(390.0, 844.0, 59.0, 0.0, 34.0, 0.0);
         doc.show_modal(sheet_dlg);
         assert!((*sheet_dlg).element_state.contains(bake_css::ElementState::MODAL));
         assert!(!(*sheet_dlg).element_state.contains(bake_css::ElementState::POPOVER_OPEN));
@@ -2137,14 +1941,14 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
 
         // Once :modal, open_sheet_view() returns null and modal queries report sheet_dlg
         assert!(doc.has_modal());
-        assert_eq!(bake_core::ffi::bake_doc_has_modal(doc_ptr), 1);
+        assert_eq!(u8::from(doc.has_modal()), 1);
         assert_eq!(doc.top_modal_view(), (*sheet_dlg).view);
-        assert_eq!(bake_core::ffi::bake_doc_top_modal_view(doc_ptr), (*sheet_dlg).view);
+        assert_eq!(doc.top_modal_view(), (*sheet_dlg).view);
         assert!(doc.top_overlay_is_modal());
-        assert_eq!(bake_core::ffi::bake_doc_top_overlay_is_modal(doc_ptr), 1);
+        assert_eq!(u8::from(doc.top_overlay_is_modal()), 1);
         assert!(doc.open_sheet_view().is_null());
-        assert!(bake_core::ffi::bake_doc_open_sheet_view(doc_ptr).is_null());
-        assert_eq!(bake_core::ffi::bake_doc_overlay_backdrop_argb(doc_ptr), 0x1A00_0000);
+        assert!(doc.open_sheet_view().is_null());
+        assert_eq!(doc.overlay_backdrop_argb(), 0x1A00_0000);
 
         // Modal fills 390x844 (100vw x 100dvh against modal_viewport) and hdr gets env(safe-area-inset-top)=59px
         let modal_f = (*sheet_dlg).applied.frame.expect("modal frame");
@@ -2153,10 +1957,10 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
         assert!((hdr_f.h - (44.0 + 59.0)).abs() < 0.5, "modal_hdr should include 59px safe-area top inset: {hdr_f:?}");
 
         // Window safe-area changes can arrive without a resize. Replaying them must be idle.
-        bake_core::ffi::bake_doc_set_modal_viewport(doc_ptr, 390.0, 844.0, 47.0, 0.0, 34.0, 0.0);
+        doc.set_modal_viewport(390.0, 844.0, 47.0, 0.0, 34.0, 0.0);
         doc.commit(390.0, 700.0);
         assert!(((*modal_hdr).applied.frame.unwrap().h - (44.0 + 47.0)).abs() < 0.5);
-        bake_core::ffi::bake_doc_set_modal_viewport(doc_ptr, 390.0, 844.0, 47.0, 0.0, 34.0, 0.0);
+        doc.set_modal_viewport(390.0, 844.0, 47.0, 0.0, 34.0, 0.0);
         assert_eq!(doc.commit(390.0, 700.0).nodes_visited, 0);
 
         // Page node behind modal keeps page viewport (390x700) and page safe-area (0px)!
@@ -2170,7 +1974,7 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
         assert_eq!(doc.hit_test(20.0, 20.0), modal_hdr); // page_btn is at (10,10..90,50), covered by modal_hdr inside modal
 
         // 4. Popover stacked on top of modal: has_modal=true, top_modal_view=sheet_dlg, top_overlay_is_modal=false
-        let pop = doc.create_node(Tag::Div);
+        let pop = doc.create_node(Tag::View);
         doc.set_attr(pop, "popover", Some("auto"));
         doc.insert_node(doc.root, pop, std::ptr::null_mut());
         doc.show_popover(pop, true);
@@ -2181,9 +1985,9 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
         doc.hide_overlay(pop);
 
         // 5. Full-screen modal via `inset: 0; margin: 0; width: auto; height: auto` stretches to 390x844 (not clamped to fit-content)
-        let stretch_dlg = doc.create_node(Tag::Dialog);
+        let stretch_dlg = doc.create_node(Tag::Modal);
         doc.set_class_list(stretch_dlg, "stretch-modal");
-        let small_child = doc.create_node(Tag::Div);
+        let small_child = doc.create_node(Tag::View);
         doc.set_style(small_child, StyleKey::Width, 100.0, UNIT_POINT);
         doc.set_style(small_child, StyleKey::Height, 50.0, UNIT_POINT);
         doc.insert_node(stretch_dlg, small_child, std::ptr::null_mut());
@@ -2200,8 +2004,9 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
         doc.hide_overlay(stretch_dlg);
         doc.hide_overlay(sheet_dlg);
         assert!(!(*sheet_dlg).element_state.contains(bake_css::ElementState::MODAL));
-        let centered_dlg = doc.create_node(Tag::Dialog);
-        let inner_box = doc.create_node(Tag::Div);
+        let centered_dlg = doc.create_node(Tag::Modal);
+        doc.set_attr(centered_dlg, "style", Some("position:fixed; inset:0; margin:auto; width:120px; height:80px"));
+        let inner_box = doc.create_node(Tag::View);
         doc.set_style(inner_box, StyleKey::Width, 120.0, UNIT_POINT);
         doc.set_style(inner_box, StyleKey::Height, 80.0, UNIT_POINT);
         doc.insert_node(centered_dlg, inner_box, std::ptr::null_mut());
@@ -2217,7 +2022,7 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
 
         // 7. clear_modal_viewport reverts modal sizing back to page viewport (390x700) & page safe insets (0px)
         doc.show_modal(sheet_dlg);
-        bake_core::ffi::bake_doc_clear_modal_viewport(doc_ptr);
+        doc.clear_modal_viewport();
         doc.commit(390.0, 700.0);
         let modal_f2 = (*sheet_dlg).applied.frame.expect("modal frame after clear");
         assert!((modal_f2.w - 390.0).abs() < 0.5 && (modal_f2.h - 700.0).abs() < 0.5, "modal_f2={modal_f2:?}");
@@ -2225,7 +2030,7 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
         assert!((hdr_f2.h - 44.0).abs() < 0.5, "modal_hdr should revert to 0px safe-area top inset: {hdr_f2:?}");
 
         // 8. RN Tag::Modal draws no backdrop (React Native and the web build draw none)
-        let mut rn_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut rn_doc = mock_doc();
         let rn_modal = rn_doc.create_node(Tag::Modal);
         rn_doc.insert_node(rn_doc.root, rn_modal, std::ptr::null_mut());
         rn_doc.show_modal(rn_modal);
@@ -2236,8 +2041,7 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
 
 #[test]
 fn post_layout_percent_translate_and_enter_animation_restore() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    let mut doc = mock_doc();
 
     unsafe {
         doc.load_stylesheet(
@@ -2272,9 +2076,9 @@ fn post_layout_percent_translate_and_enter_animation_restore() {
             "#,
         );
 
-        let dlg = doc.create_node(Tag::Div);
+        let dlg = doc.create_node(Tag::View);
         doc.set_class_list(dlg, "dlg-content");
-        let body = doc.create_node(Tag::Div);
+        let body = doc.create_node(Tag::View);
         doc.set_class_list(body, "dlg-body");
         doc.insert_node(dlg, body, std::ptr::null_mut());
         doc.insert_node(doc.root, dlg, std::ptr::null_mut());
@@ -2296,7 +2100,7 @@ fn post_layout_percent_translate_and_enter_animation_restore() {
             (*dlg).computed.transform.ty,
             -f1.h / 2.0
         );
-        let emitted1 = rec.last_transform.expect("set_transform emitted");
+        let emitted1 = transform_calls(&doc).next_back().expect("set_transform emitted");
         assert!((emitted1.tx - (-184.0)).abs() < 0.25 && (emitted1.ty - (-100.0)).abs() < 0.25);
         // Centered rect & hit-testing match visual position (left=16, top=300, 368x200)
         let r1 = doc.node_rect(dlg);
@@ -2314,17 +2118,17 @@ fn post_layout_percent_translate_and_enter_animation_restore() {
         assert!(((*dlg).computed.transform.ty - (-100.0)).abs() < 0.25);
 
         // 3. Content-height restyle (`height: auto` grows 200 -> 260) updates ty -> -130
-        let calls_before_restyle = rec.transform_calls;
+        let calls_before_restyle = transform_calls(&doc).count();
         doc.set_class_list(body, "dlg-body tall");
         doc.commit(400.0, 800.0);
         let f2 = (*dlg).applied.frame.expect("dlg frame after restyle");
         assert!((f2.w - 368.0).abs() < 0.5 && (f2.h - 260.0).abs() < 0.5, "f2={f2:?}");
         assert!(((*dlg).computed.transform.tx - (-f2.w / 2.0)).abs() < 0.25);
         assert!(((*dlg).computed.transform.ty - (-f2.h / 2.0)).abs() < 0.25);
-        assert!(rec.transform_calls > calls_before_restyle);
+        assert!(transform_calls(&doc).count() > calls_before_restyle);
 
         // 4. Viewport resize (layout-only change, no restyle on dlg): 600x900 -> w=568, h=260
-        let calls_before_resize = rec.transform_calls;
+        let calls_before_resize = transform_calls(&doc).count();
         doc.commit(600.0, 900.0);
         let f3 = (*dlg).applied.frame.expect("dlg frame after resize");
         assert!((f3.w - 568.0).abs() < 0.5 && (f3.h - 260.0).abs() < 0.5, "f3={f3:?}");
@@ -2341,10 +2145,10 @@ fn post_layout_percent_translate_and_enter_animation_restore() {
             -f3.h / 2.0
         );
         assert!(
-            rec.transform_calls > calls_before_resize,
+            transform_calls(&doc).count() > calls_before_resize,
             "viewport resize must re-emit set_transform"
         );
-        let emitted3 = rec.last_transform.expect("resize set_transform");
+        let emitted3 = transform_calls(&doc).next_back().expect("resize set_transform");
         assert!((emitted3.tx - (-284.0)).abs() < 0.25 && (emitted3.ty - (-130.0)).abs() < 0.25);
 
         // 5. Finite `@keyframes` with `fill: none` restores resolved percent translate + opacity on completion
@@ -2375,20 +2179,19 @@ fn post_layout_percent_translate_and_enter_animation_restore() {
             "expected transform restored to translate(-284, -130), got {:?}",
             (*dlg).computed.transform
         );
-        let emitted_after = rec.last_transform.expect("restored set_transform");
+        let emitted_after = transform_calls(&doc).next_back().expect("restored set_transform");
         assert!(
             (emitted_after.tx - (-284.0)).abs() < 0.25
                 && (emitted_after.ty - (-130.0)).abs() < 0.25
         );
-        let vis_after = rec.last_visual.expect("restored set_visual");
+        let vis_after = doc.host.views[&MockViewId((*dlg).view as usize)].visual.expect("restored set_visual");
         assert!((vis_after.opacity - 1.0).abs() < 0.01);
     }
 }
 
 #[test]
 fn button_inside_flex_container_vertically_centers_text() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -2398,6 +2201,7 @@ fn button_inside_flex_container_vertically_centers_text() {
               width: 320px;
             }
             .cta {
+              flex-direction:row; align-items:center; justify-content:center;
               height: 44px;
               padding: 0 14px;
               border: 0;
@@ -2406,11 +2210,13 @@ fn button_inside_flex_container_vertically_centers_text() {
             "#,
         );
 
-        let col = doc.create_node(Tag::Div);
+        let col = doc.create_node(Tag::View);
         doc.set_class_list(col, "col");
-        let btn = doc.create_node(Tag::Button);
+        let btn = doc.create_node(Tag::View);
+        doc.set_attr(btn, "role", Some("button"));
+        doc.set_attr(btn, "tabindex", Some("0"));
         doc.set_class_list(btn, "cta");
-        let lbl = doc.create_node(Tag::Span);
+        let lbl = doc.create_node(Tag::Text);
         doc.set_text(lbl, "Continue");
         doc.insert_node(btn, lbl, std::ptr::null_mut());
         doc.insert_node(col, btn, std::ptr::null_mut());
@@ -2440,8 +2246,7 @@ fn button_inside_flex_container_vertically_centers_text() {
 
 #[test]
 fn button_inside_flex_container_respects_text_align_left() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -2451,6 +2256,7 @@ fn button_inside_flex_container_respects_text_align_left() {
               width: 320px;
             }
             .left-btn {
+              flex-direction:row; align-items:center; justify-content:flex-start;
               height: 44px;
               padding: 0 14px;
               border: 0;
@@ -2460,11 +2266,13 @@ fn button_inside_flex_container_respects_text_align_left() {
             "#,
         );
 
-        let col = doc.create_node(Tag::Div);
+        let col = doc.create_node(Tag::View);
         doc.set_class_list(col, "col");
-        let btn = doc.create_node(Tag::Button);
+        let btn = doc.create_node(Tag::View);
+        doc.set_attr(btn, "role", Some("button"));
+        doc.set_attr(btn, "tabindex", Some("0"));
         doc.set_class_list(btn, "left-btn");
-        let lbl = doc.create_node(Tag::Span);
+        let lbl = doc.create_node(Tag::Text);
         doc.set_text(lbl, "Action");
         doc.insert_node(btn, lbl, std::ptr::null_mut());
         doc.insert_node(col, btn, std::ptr::null_mut());
@@ -2492,8 +2300,7 @@ fn button_inside_flex_container_respects_text_align_left() {
 
 #[test]
 fn inline_transform_transition_interpolates_smoothly_and_cancels_on_transition_none() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(
             r#"
@@ -2511,7 +2318,7 @@ fn inline_transform_transition_interpolates_smoothly_and_cancels_on_transition_n
             "#,
         );
 
-        let card = doc.create_node(Tag::Div);
+        let card = doc.create_node(Tag::View);
         doc.set_class_list(card, "card dragging");
         doc.set_style(card, StyleKey::TranslateX, 100.0, UNIT_POINT);
         doc.set_style(card, StyleKey::Rotate, 5.0, UNIT_DEG);
@@ -2691,37 +2498,30 @@ fn ffi_bake_resolve_screen_baked_unbaked_and_not_found() {
 
 // The root's handlers reach the host view the page is in (the document's pointerdown listeners
 // give the root HANDLER_POINTER), as a node's handlers reach its view; once per change.
-static ROOT_HANDLER_CALLS: std::sync::Mutex<Vec<(usize, u32)>> = std::sync::Mutex::new(Vec::new());
-unsafe extern "C" fn rec_set_handlers_root(
-    _ctx: *mut c_void,
-    view: *mut c_void,
-    node: *mut bake_core::node::Node,
-    mask: u32,
-) {
-    if (*node).is_root {
-        ROOT_HANDLER_CALLS.lock().unwrap().push((view as usize, mask));
-    }
+fn root_handlers(doc: &MockDoc) -> Vec<(MockViewId, u32)> {
+    let id = bake_host::NodeId(unsafe { u64::from((*doc.root).layout_id) } as usize);
+    doc.host.calls.iter().filter_map(|call| match call {
+        HostCall::SetHandlers { view, node_id, mask } if *node_id == id => Some((*view, *mask)),
+        _ => None,
+    }).collect()
 }
 
 #[test]
 fn root_handlers_reach_the_root_view() {
-    let mut rec = RecordingHost::default();
-    let mut cb = make_callbacks(&mut rec);
-    cb.set_handlers = Some(rec_set_handlers_root);
-    let mut doc = Doc::new(cb, 4242 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         let view = doc.create_node(Tag::View);
         doc.insert_node(doc.root, view, std::ptr::null_mut());
         doc.commit(320.0, 480.0);
-        assert!(ROOT_HANDLER_CALLS.lock().unwrap().is_empty(), "no handlers: no call");
-        doc.set_handlers(doc.root, bake_core::style_keys::HANDLER_POINTER);
+        assert!(root_handlers(&doc).is_empty(), "no handlers: no call");
+        doc.core.set_handlers(doc.core.root, bake_core::style_keys::HANDLER_POINTER);
         doc.commit(320.0, 480.0);
         doc.commit(320.0, 480.0);
-        doc.set_handlers(doc.root, 0);
+        doc.core.set_handlers(doc.core.root, 0);
         doc.commit(320.0, 480.0);
         assert_eq!(
-            *ROOT_HANDLER_CALLS.lock().unwrap(),
-            vec![(4242, bake_core::style_keys::HANDLER_POINTER), (4242, 0)]
+            root_handlers(&doc),
+            vec![(MockHostConfig::ROOT_ID, bake_core::style_keys::HANDLER_POINTER), (MockHostConfig::ROOT_ID, 0)]
         );
     }
 }
@@ -2733,13 +2533,10 @@ fn root_handlers_reach_the_root_view() {
 /// `modal-open` on mac painted the modal as a 390x195 fit-content dialog over a gray backdrop.
 #[test]
 fn rn_modal_is_not_a_ua_dialog_and_draws_no_backdrop() {
-    let mut rec = RecordingHost::default();
-    let host = make_callbacks(&mut rec);
-    let mut doc = Doc::new(host, 1 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(".page { height: 491px; }");
-        let page = doc.create_node(Tag::Div);
+        let page = doc.create_node(Tag::View);
         doc.set_class_list(page, "page");
         doc.insert_node(doc.root, page, std::ptr::null_mut());
         let modal = doc.create_node(Tag::Modal);
@@ -2755,7 +2552,7 @@ fn rn_modal_is_not_a_ua_dialog_and_draws_no_backdrop() {
         doc.insert_node(backdrop, sheet, std::ptr::null_mut());
         doc.insert_node(modal, backdrop, std::ptr::null_mut());
         doc.insert_node(page, modal, std::ptr::null_mut());
-        bake_core::ffi::bake_doc_set_modal_viewport(doc_ptr, 390.0, 844.0, 0.0, 0.0, 0.0, 0.0);
+        doc.set_modal_viewport(390.0, 844.0, 0.0, 0.0, 0.0, 0.0);
         doc.show_modal(modal);
         doc.commit(390.0, 844.0);
 
@@ -2778,7 +2575,7 @@ fn rn_modal_is_not_a_ua_dialog_and_draws_no_backdrop() {
 /// and at the row a host binds it to, less the list's scroll, after.
 #[test]
 fn list_slots_are_where_their_rows_are() {
-    let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet("body { margin: 0 }");
         let list = doc.create_node(Tag::List);
@@ -2831,11 +2628,11 @@ fn list_slots_are_where_their_rows_are() {
 /// under an auto-height root is [8, 130, 374, 0]), and a declared height holds.
 #[test]
 fn a_list_is_a_scroll_container_for_layout() {
-    let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet("body { margin: 0 }");
         let column = doc.create_node(Tag::View);
-        let mk = |doc: &mut Doc, sized: bool| {
+        let mk = |doc: &mut MockDoc, sized: bool| {
             let list = doc.create_node(Tag::List);
             if sized {
                 doc.set_style(list, StyleKey::Height, 108.0, UNIT_POINT);
@@ -2876,7 +2673,7 @@ fn list_dynamic_slot_layout_unbound_exclusion_hit_test_and_scroll_metrics() {
     use bake_core::style_keys::{
         BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_STICKY_BOTTOM,
     };
-    let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet("body { margin: 0 }");
         let list = doc.create_node(Tag::List);
@@ -2948,14 +2745,16 @@ fn list_dynamic_slot_layout_unbound_exclusion_hit_test_and_scroll_metrics() {
         assert_ne!(doc.hit_test(10.0, 250.0), slots[1].0);
 
         // H6: Keyboard focus order, is_focusable, and view_by_id must skip unbound slots and their descendants.
-        let btn_bound = doc.create_node(Tag::Button);
+        let btn_bound = doc.create_node(Tag::View);
+        doc.set_attr(btn_bound, "role", Some("button"));
+        doc.set_attr(btn_bound, "tabindex", Some("0"));
         doc.set_attr(btn_bound, "id", Some("btn-bound"));
         doc.insert_node(slots[0].0, btn_bound, std::ptr::null_mut());
-        let btn_unbound = doc.create_node(Tag::Button);
+        let btn_unbound = doc.create_node(Tag::View);
+        doc.set_attr(btn_unbound, "role", Some("button"));
+        doc.set_attr(btn_unbound, "tabindex", Some("0"));
         doc.set_attr(btn_unbound, "id", Some("btn-unbound"));
         doc.insert_node(slots[2].0, btn_unbound, std::ptr::null_mut());
-        (*btn_bound).view = 101 as *mut c_void;
-        (*btn_unbound).view = 102 as *mut c_void;
         doc.commit(390.0, 844.0);
 
         assert!(bake_core::events::is_focusable(btn_bound));
@@ -2963,35 +2762,19 @@ fn list_dynamic_slot_layout_unbound_exclusion_hit_test_and_scroll_metrics() {
         let focus_order = bake_core::events::collect_focus_order(doc.root);
         assert!(focus_order.contains(&btn_bound));
         assert!(!focus_order.contains(&btn_unbound));
-        assert_eq!(doc.view_by_id("btn-bound"), 101 as *mut c_void);
+        assert!(!(*btn_bound).view.is_null());
+        assert_eq!(doc.view_by_id("btn-bound"), (*btn_bound).view);
         assert!(doc.view_by_id("btn-unbound").is_null());
     }
 }
 
 #[test]
 fn list_item_count_shrinking_to_zero_notifies_host() {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static CALLS: AtomicU32 = AtomicU32::new(0);
-    static LAST_COUNT: AtomicU32 = AtomicU32::new(u32::MAX);
-    unsafe extern "C" fn on_list_cfg(
-        _ctx: *mut c_void,
-        _view: *mut c_void,
-        item_count: u32,
-        _item_height: f32,
-        _horizontal: u8,
-    ) {
-        CALLS.fetch_add(1, Ordering::SeqCst);
-        LAST_COUNT.store(item_count, Ordering::SeqCst);
-    }
-    unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
-        1 as *mut c_void
-    }
-    CALLS.store(0, Ordering::SeqCst);
-    LAST_COUNT.store(u32::MAX, Ordering::SeqCst);
-    let mut cb = HostCallbacks::default();
-    cb.create_view = Some(create_view);
-    cb.set_list_config = Some(on_list_cfg);
-    let mut doc = Doc::new(cb, std::ptr::null_mut());
+    let mut doc = mock_doc();
+    let counts = |doc: &MockDoc| doc.host.calls.iter().filter_map(|call| match call {
+        HostCall::SetListConfig { cfg, .. } => Some(cfg.item_count),
+        _ => None,
+    }).collect::<Vec<_>>();
     unsafe {
         let list = doc.create_node(Tag::List);
         doc.set_style(list, StyleKey::Height, 120.0, UNIT_POINT);
@@ -2999,22 +2782,20 @@ fn list_item_count_shrinking_to_zero_notifies_host() {
         doc.set_style(list, StyleKey::ListItemHeight, 40.0, UNIT_POINT);
         doc.insert_node(doc.root, list, std::ptr::null_mut());
         doc.commit(320.0, 480.0);
-        assert_eq!(LAST_COUNT.load(Ordering::SeqCst), 10);
+        assert_eq!(counts(&doc), [10]);
 
         doc.set_style(list, StyleKey::ListItemCount, 0.0, UNIT_POINT);
         doc.commit(320.0, 480.0);
-        assert_eq!(LAST_COUNT.load(Ordering::SeqCst), 0);
-        assert_eq!(CALLS.load(Ordering::SeqCst), 2);
+        assert_eq!(counts(&doc), [10, 0]);
     }
 }
 
 #[test]
 fn fractional_safe_area_matches_computed_padding() {
-    let mut fh = FullHost::default();
-    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(":root { --safe-top: env(safe-area-inset-top); } .probe { padding-top: env(safe-area-inset-top); }");
-        let probe = doc.create_node(Tag::Div);
+        let probe = doc.create_node(Tag::View);
         doc.set_attr(probe, "class", Some("probe"));
         doc.insert_node(doc.root, probe, std::ptr::null_mut());
         doc.set_root_insets(80.0 / 2.25, 0.0, 48.0, 0.0);
@@ -3027,12 +2808,13 @@ fn fractional_safe_area_matches_computed_padding() {
 #[test]
 fn placed_popover_exposes_its_buttons_after_measurement() {
     use bake_core::a11y::BAKE_A11Y_HIDDEN;
-    let mut fh = FullHost::default();
-    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(".popover { visibility: hidden; } .popover.placed { visibility: visible; }");
-        let menu = doc.create_node(Tag::Div);
-        let close = doc.create_node(Tag::Button);
+        let menu = doc.create_node(Tag::View);
+        let close = doc.create_node(Tag::View);
+        doc.set_attr(close, "role", Some("button"));
+        doc.set_attr(close, "tabindex", Some("0"));
         doc.set_attr(menu, "class", Some("popover"));
         doc.set_attr(close, "aria-label", Some("Close"));
         doc.insert_node(menu, close, std::ptr::null_mut());
@@ -3049,16 +2831,16 @@ fn placed_popover_exposes_its_buttons_after_measurement() {
 #[test]
 fn top_layer_anchor_keeps_inline_auto_over_the_popover_user_agent_insets() {
     unsafe {
-        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             ".trigger { position: fixed; top: 180px; left: 120px; width: 80px; height: 30px; anchor-name: --trigger; }
              .tip { margin: 0; padding: 0; border: none; width: 100px; height: 28px;
                     position-anchor: --trigger; bottom: anchor(top); right: anchor(left); }",
         );
-        let trigger = doc.create_node(Tag::Div);
+        let trigger = doc.create_node(Tag::View);
         doc.set_class_list(trigger, "trigger");
         doc.insert_node(doc.root, trigger, std::ptr::null_mut());
-        let tip = doc.create_node(Tag::Div);
+        let tip = doc.create_node(Tag::View);
         doc.set_class_list(tip, "tip");
         doc.set_attr(tip, "popover", Some("manual"));
         doc.insert_node(doc.root, tip, std::ptr::null_mut());
@@ -3076,14 +2858,13 @@ fn top_layer_anchor_keeps_inline_auto_over_the_popover_user_agent_insets() {
 #[test]
 fn entering_dialog_paints_its_centered_first_keyframe_before_the_first_clock_tick() {
     unsafe {
-        let mut rec = RecordingHost::default();
-        let mut doc = Doc::new(make_callbacks(&mut rec), 1 as *mut c_void);
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "@keyframes enter { from { opacity: 0; transform: scale(.95); } }
              .dialog { position: fixed; top: 50%; left: 50%; width: 300px; height: 160px;
                        translate: -50% -50%; animation: enter 100ms linear; }",
         );
-        let dialog = doc.create_node(Tag::Div);
+        let dialog = doc.create_node(Tag::View);
         doc.set_class_list(dialog, "dialog");
         doc.insert_node(doc.root, dialog, std::ptr::null_mut());
         doc.commit(400.0, 800.0);
@@ -3103,17 +2884,16 @@ fn entering_dialog_paints_its_centered_first_keyframe_before_the_first_clock_tic
 #[test]
 fn rtl_root_shifts_left_overflow_and_starts_scrolled_to_right_edge() {
     unsafe {
-        let mut rec = RecordingHost::default();
-        let mut doc = Doc::new(make_callbacks(&mut rec), 1 as *mut c_void);
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "html { direction: rtl; }
              body { margin: 0; }
              .app { width: 100%; }
              .wide { display: flex; width: 1000px; height: 40px; }",
         );
-        let app = doc.create_node(Tag::Div);
+        let app = doc.create_node(Tag::View);
         doc.set_class_list(app, "app");
-        let wide = doc.create_node(Tag::Div);
+        let wide = doc.create_node(Tag::View);
         doc.set_class_list(wide, "wide");
         doc.insert_node(app, wide, std::ptr::null_mut());
         doc.insert_node(doc.root, app, std::ptr::null_mut());
@@ -3132,16 +2912,15 @@ fn rtl_root_shifts_left_overflow_and_starts_scrolled_to_right_edge() {
 #[test]
 fn text_child_inherits_parent_inline_font_size_under_css() {
     unsafe {
-        let mut rec = RecordingHost::default();
-        let mut doc = Doc::new(make_callbacks(&mut rec), 1 as *mut c_void);
+        let mut doc = mock_doc();
         doc.load_stylesheet("article { font-size: 16px; }");
-        let article = doc.create_node(Tag::Article);
-        let p = doc.create_node(Tag::P);
+        let article = doc.create_node(Tag::View);
+        let p = doc.create_node(Tag::Text);
         doc.set_style(p, StyleKey::FontSize, 14.0, UNIT_POINT);
         let txt = doc.create_node(Tag::Text);
         doc.set_attr(txt, "data-bake-text", Some("1"));
         doc.set_text(txt, "Type ");
-        let code = doc.create_node(Tag::Code);
+        let code = doc.create_node(Tag::Text);
         doc.set_style(code, StyleKey::FontSize, 13.0, UNIT_POINT);
         doc.set_text(code, "/all");
         doc.insert_node(p, txt, std::ptr::null_mut());
@@ -3159,26 +2938,25 @@ fn text_child_inherits_parent_inline_font_size_under_css() {
 #[test]
 fn scroll_to_clamps_scroll_container_offset_on_native_scroll_hosts() {
     unsafe {
-        let mut fh = FullHost::default();
-        let mut doc = Doc::new(make_full_callbacks(&mut fh), 1 as *mut c_void);
+        let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0; }
              .scroller { width: 390px; height: 580px; overflow-y: auto; }
              .content { height: 200px; }
-             .tall-scroller { width: 390px; height: 200px; overflow-y: auto; }
+             .tall-scroller { display:block; width: 390px; height: 200px; overflow-y: auto; }
              .tall-content { height: 500px; }",
         );
 
-        let scroller = doc.create_node(Tag::Div);
+        let scroller = doc.create_node(Tag::View);
         doc.set_class_list(scroller, "scroller");
-        let content = doc.create_node(Tag::Div);
+        let content = doc.create_node(Tag::View);
         doc.set_class_list(content, "content");
         doc.insert_node(scroller, content, std::ptr::null_mut());
         doc.insert_node(doc.root, scroller, std::ptr::null_mut());
 
-        let tall_scroller = doc.create_node(Tag::Div);
+        let tall_scroller = doc.create_node(Tag::View);
         doc.set_class_list(tall_scroller, "tall-scroller");
-        let tall_content = doc.create_node(Tag::Div);
+        let tall_content = doc.create_node(Tag::View);
         doc.set_class_list(tall_content, "tall-content");
         doc.insert_node(tall_scroller, tall_content, std::ptr::null_mut());
         doc.insert_node(doc.root, tall_scroller, std::ptr::null_mut());
@@ -3189,13 +2967,13 @@ fn scroll_to_clamps_scroll_container_offset_on_native_scroll_hosts() {
         doc.scroll_to(scroller, 0.0, 580.0, false);
         assert_eq!((*scroller).scroll_y, 0.0);
         assert_eq!(doc.node_rect(content).y, 0.0);
-        assert_eq!(fh.scroll_tos.last().copied(), Some((0.0, 0.0, false)));
+        assert_eq!(doc.host.views[&MockViewId((*scroller).view as usize)].scroll_to, Some((0.0, 0.0, false)));
 
         // Overflowing scroller (content 500 > viewport 200, max_y = 300): clamps to 300.
         doc.scroll_to(tall_scroller, -10.0, 999.0, true);
         assert_eq!((*tall_scroller).scroll_x, 0.0);
         assert!(((*tall_scroller).scroll_y - 300.0).abs() < 0.5, "scroll_y={}", (*tall_scroller).scroll_y);
-        assert_eq!(fh.scroll_tos.last().copied(), Some((0.0, 300.0, true)));
+        assert_eq!(doc.host.views[&MockViewId((*tall_scroller).view as usize)].scroll_to, Some((0.0, 300.0, true)));
     }
 }
 
@@ -3219,8 +2997,7 @@ unsafe fn family_width_measure(
 
 #[test]
 fn measure_font_text_measures_in_the_fonts_own_families() {
-    let mut rec = RecordingHost::default();
-    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         let default_w = doc.measure_text_raw("nice", 15.0, 400, 1, f32::INFINITY).0;
         // No styled measure: the host's default font.
@@ -3236,20 +3013,19 @@ fn measure_font_text_measures_in_the_fonts_own_families() {
 
 #[test]
 fn view_lookup_scoped_to_a_page_finds_its_own_same_id_element() {
-    let mut fh = FullHost::default();
-    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet(".page { width: 200px; height: 200px; } .tile { width: 40px; height: 40px; }");
         let mut page = |key: &str| {
-            let page = doc.create_node(Tag::Div);
+            let page = doc.create_node(Tag::View);
             doc.set_attr(page, "id", Some(key));
             doc.set_class_list(page, "page");
             doc.insert_node(doc.root, page, std::ptr::null_mut());
-            let tile = doc.create_node(Tag::Div);
+            let tile = doc.create_node(Tag::View);
             doc.set_attr(tile, "id", Some("tile-same"));
             doc.set_class_list(tile, "tile");
             doc.insert_node(page, tile, std::ptr::null_mut());
-            let probe = doc.create_node(Tag::Div);
+            let probe = doc.create_node(Tag::View);
             doc.set_attr(probe, "data-testid", Some("probe"));
             doc.set_class_list(probe, "tile");
             doc.insert_node(page, probe, std::ptr::null_mut());
@@ -3273,21 +3049,20 @@ fn view_lookup_scoped_to_a_page_finds_its_own_same_id_element() {
 
 #[test]
 fn inline_only_opacity_and_transform_transitions_hold_frame_zero_and_advance_to_target() {
-    let mut fh = FullHost::default();
-    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
-    let doc_ptr: *mut Doc = &mut *doc;
+    let mut fh = HookLog::default();
+    let mut doc = unsafe { with_hooks(&mut fh) };
     unsafe {
         doc.load_stylesheet(
             ".mover { width: 80px; height: 40px; transition: opacity 200ms linear, transform 200ms linear; }",
         );
 
-        let class_node = doc.create_node(Tag::Div);
+        let class_node = doc.create_node(Tag::View);
         doc.set_class_list(class_node, "mover");
         doc.set_style(class_node, StyleKey::Opacity, 0.2, UNIT_POINT);
         doc.set_style(class_node, StyleKey::TranslateX, 0.0, UNIT_POINT);
         doc.insert_node(doc.root, class_node, std::ptr::null_mut());
 
-        let inline_node = doc.create_node(Tag::Div);
+        let inline_node = doc.create_node(Tag::View);
         doc.set_attr(
             inline_node,
             "style",
@@ -3301,7 +3076,7 @@ fn inline_only_opacity_and_transform_transitions_hold_frame_zero_and_advance_to_
 
         let initial = doc.commit(390.0, 844.0);
         assert!(initial.host_calls > 0);
-        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 0);
+        assert_eq!(u8::from(!doc.motion.is_empty()), 0);
 
         // Mutate ONLY inline opacity + translateX (no class/layout/attr change)
         doc.set_style(class_node, StyleKey::Opacity, 0.9, UNIT_POINT);
@@ -3313,7 +3088,7 @@ fn inline_only_opacity_and_transform_transitions_hold_frame_zero_and_advance_to_
         assert_eq!(stats.host_calls, 0, "Frame 0 holds previous applied values");
         assert_eq!(stats.layout_ms, 0.0, "inline opacity/transform does not dirty layout");
         assert_eq!(
-            bake_core::ffi::bake_doc_has_active_motion(doc_ptr),
+            u8::from(!doc.motion.is_empty()),
             1,
             "transitions must be active immediately after commit"
         );
@@ -3323,24 +3098,24 @@ fn inline_only_opacity_and_transform_transitions_hold_frame_zero_and_advance_to_
         assert!(((*inline_node).computed.transform.tx - 0.0).abs() < 1e-4);
 
         // First motion tick anchors start_ms at 1000ms
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1000.0);
-        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 1);
+        doc.tick_motion_and_flush(1000.0);
+        assert_eq!(u8::from(!doc.motion.is_empty()), 1);
 
         // Midpoint at 1100ms (t = 0.5 linear)
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1100.0);
+        doc.tick_motion_and_flush(1100.0);
         assert!(((*class_node).computed.opacity - 0.55).abs() < 1e-3);
         assert!(((*class_node).computed.transform.tx - 20.0).abs() < 1e-2);
         assert!(((*inline_node).computed.opacity - 0.625).abs() < 1e-3);
         assert!(((*inline_node).computed.transform.tx - 30.0).abs() < 1e-2);
-        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 1);
+        assert_eq!(u8::from(!doc.motion.is_empty()), 1);
 
         // Completion at 1200ms (t = 1.0)
-        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1200.0);
+        doc.tick_motion_and_flush(1200.0);
         assert!(((*class_node).computed.opacity - 0.9).abs() < 1e-4);
         assert!(((*class_node).computed.transform.tx - 40.0).abs() < 1e-3);
         assert!(((*inline_node).computed.opacity - 1.0).abs() < 1e-4);
         assert!(((*inline_node).computed.transform.tx - 60.0).abs() < 1e-3);
-        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 0);
+        assert_eq!(u8::from(!doc.motion.is_empty()), 0);
         assert!(fh.motion_ends.contains(&(false, "opacity".to_owned())));
         assert!(fh.motion_ends.contains(&(false, "transform".to_owned())));
     }

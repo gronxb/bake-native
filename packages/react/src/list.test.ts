@@ -399,10 +399,10 @@ test('by default a rebound row remounts its components and reuses its native vie
       };
     }, []);
     return h(
-      'button',
+      'bake-container',
       { onClick: () => setCount((n) => n + 1) },
-      h('span', { className: 'name', style: { color: item.id.endsWith('1') ? 'red' : 'blue' } }, item.id),
-      h('span', null, 'taps ', count),
+      h('bake-text', { className: 'name', style: { color: item.id.endsWith('1') ? 'red' : 'blue' } }, item.id),
+      h('bake-text', null, 'taps ', count),
     );
   }
   const options = {
@@ -467,16 +467,20 @@ test('rows of different shapes reuse the views that match and replace the rest',
   function Row({ item, index }) {
     if (index === 5) return 'bare ' + item.id;
     if (index === 9) return null;
-    if (index % 7 === 6) return [h('p', { key: 'a' }, 'first ' + item.id), h('p', { key: 'b' }, 'second')];
-    if (index % 4 === 3) return h('a', { className: 'link' }, h('b', null, item.id));
+    if (index % 7 === 6)
+      return [
+        h('bake-text', { key: 'bake-container' }, 'first ' + item.id),
+        h('bake-text', { key: 'bake-text' }, 'second'),
+      ];
+    if (index % 4 === 3) return h('bake-container', { className: 'link' }, h('bake-text', null, item.id));
     return h(
-      'div',
+      'bake-container',
       { className: 'row' },
-      index % 3 === 0 ? h('em', null, 'badge') : null,
-      h('span', null, item.id),
+      index % 3 === 0 ? h('bake-text', null, 'badge') : null,
+      h('bake-text', null, item.id),
       index % 2
         ? h('svg', { width: 8 }, h('path', { d: 'M0 0L' + index + ' 1', strokeWidth: 2 }))
-        : h('i', null, 'even'),
+        : h('bake-text', null, 'even'),
     );
   }
   const options = {
@@ -507,12 +511,12 @@ test('a view that holds state of its own is never handed to another row', (t) =>
   const refs = [];
   function Row({ item }) {
     return h(
-      'div',
+      'bake-container',
       null,
-      h('label', null, item.id),
-      h('input', { defaultValue: item.id }),
+      h('bake-text', null, item.id),
+      h('bake-textinput', { defaultValue: item.id }),
       h(
-        'p',
+        'bake-text',
         {
           ref: (el) => {
             refs.push(el?.id ?? null);
@@ -520,10 +524,10 @@ test('a view that holds state of its own is never handed to another row', (t) =>
         },
         'note',
       ),
-      h('details', null, h('summary', null, 'more')),
-      h('div', { popover: 'auto', id: 'tip-' + item.id }, 'tip'),
-      h('button', { popoverTarget: 'tip-' + item.id }, 'open'),
-      h('small', null, 'after ', item.id),
+      h('bake-modal', null, 'more'),
+      h('bake-container', { popover: 'auto', id: 'tip-' + item.id }, 'tip'),
+      h('bake-container', { popoverTarget: 'tip-' + item.id }, 'open'),
+      h('bake-text', null, 'after ', item.id),
     );
   }
   const options = {
@@ -542,13 +546,13 @@ test('a view that holds state of its own is never handed to another row', (t) =>
   refs.length = screen.commands.length = 0;
   screen.scroll(40);
   // The label is plain: reused. The input (a typed value), the element a ref saw (listeners,
-  // direct writes), <details> (an open state) and a popover with its invoker (the core shows
+  // direct writes), a modal (an open state) and a popover with its invoker (the core shows
   // it from a press on the invoker, without JS) are new views.
   assert.equal(screen.parent(screen.find('coin-4')).id, label);
   const destroyed = screen.commands.filter((c) => c.op === 'destroy').map((c) => c.id);
   for (const id of [input, note, details, tip, invoker]) assert.ok(destroyed.includes(id));
   assert.ok(!destroyed.includes(label) && !destroyed.includes(small));
-  // The new views stand where the old ones stood, before the reused <small>.
+  // The new views stand where the old ones stood, before the reused trailing text.
   const fresh = modelHost(t);
   fresh.render({ ...options, recycleViews: false });
   fresh.scroll(0);
@@ -556,7 +560,9 @@ test('a view that holds state of its own is never handed to another row', (t) =>
   assert.equal(screen.tree(), fresh.tree().replaceAll(',"data-bake-recycle":"off"', ''));
   assert.equal(
     screen.commands.filter(
-      (c) => c.op === 'create' && (['input', 'p', 'details', 'button'].includes(c.type) || c.props.popover),
+      (c) =>
+        c.op === 'create' &&
+        (['bake-textinput', 'bake-text', 'bake-modal', 'bake-container'].includes(c.type) || c.props.popover),
     ).length,
     5,
   );
@@ -571,7 +577,7 @@ test('a view that holds state of its own is never handed to another row', (t) =>
     itemHeight: 40,
     initialCount: 4,
     overscan: 0,
-    renderItem: ({ item }) => h('button', { onClick() {} }, h('span', null, item.id)),
+    renderItem: ({ item }) => h('bake-container', { onClick() {} }, h('bake-text', null, item.id)),
   });
   pressed.scroll(0);
   const button = pressed.parent(pressed.parent(pressed.find('coin-0'))).id;

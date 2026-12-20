@@ -100,7 +100,32 @@ interface KeyboardEventLike {
 
 type OctaneStyle<T> = StyleProp<T> | JSX.IntrinsicElements['div']['style'];
 
-export interface TextProps {
+interface StandardProps extends Pick<
+  JSX.IntrinsicElements['div'],
+  | 'onPointerDown'
+  | 'onPointerMove'
+  | 'onPointerUp'
+  | 'onPointerCancel'
+  | 'onPointerEnter'
+  | 'onPointerLeave'
+  | 'onAnimationStart'
+  | 'onAnimationEnd'
+  | 'onTransitionEnd'
+  | 'onScroll'
+  | 'onWheel'
+  | 'onFocus'
+  | 'onBlur'
+  | 'onClick'
+> {
+  id?: string;
+  tabIndex?: number;
+  onKeyDown?: (event: KeyboardEventLike) => void;
+  onKeyUp?: (event: KeyboardEventLike) => void;
+  [key: `aria-${string}`]: string | number | boolean | undefined;
+  [key: `data-${string}`]: string | number | boolean | null | undefined;
+}
+
+export interface TextProps extends StandardProps {
   children?: JSX.IntrinsicElements['div']['children'];
   class?: string;
   className?: string;
@@ -124,7 +149,9 @@ export interface TextProps {
   accessibilityLiveRegion?: 'none' | 'polite' | 'assertive';
   accessibilityElementsHidden?: boolean;
   importantForAccessibility?: 'auto' | 'yes' | 'no' | 'no-hide-descendants';
-  role?: AccessibilityRole;
+  role?: string;
+  /** Hides the view and its subtree from VoiceOver, TalkBack and other assistive technology, as on a `div`. */
+  'aria-hidden'?: boolean | 'true' | 'false';
   'aria-label'?: string;
   'aria-describedby'?: string;
   'aria-description'?: string;
@@ -135,7 +162,7 @@ export interface TextProps {
   'aria-selected'?: boolean | 'true' | 'false';
   'aria-current'?: boolean | 'true' | 'false' | 'page' | 'step' | 'location' | 'date' | 'time';
   'aria-busy'?: boolean | 'true' | 'false';
-  'aria-invalid'?: boolean | 'true' | 'false';
+  'aria-invalid'?: boolean | 'true' | 'false' | 'grammar' | 'spelling';
   'aria-required'?: boolean | 'true' | 'false';
   'aria-haspopup'?: boolean | 'false' | 'true' | 'menu' | 'listbox' | 'tree' | 'grid' | 'dialog';
   'aria-live'?: 'off' | 'none' | 'polite' | 'assertive';
@@ -152,9 +179,6 @@ export interface ViewProps extends Omit<TextProps, 'style' | 'numberOfLines' | '
   /** The view's `ViewRef`: `setTransform` and `setOpacity` from a frame loop, without a render. */
   ref?: Ref<ViewRef>;
   onLayout?: (event: LayoutChangeEvent) => void;
-  onKeyDown?: (event: KeyboardEventLike) => void;
-  /** Hides the view and its subtree from VoiceOver, TalkBack and other assistive technology, as on a `div`. */
-  'aria-hidden'?: boolean | 'true' | 'false';
 }
 
 export function View(props: ViewProps): JSX.Element;

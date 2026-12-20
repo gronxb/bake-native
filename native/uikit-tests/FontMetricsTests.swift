@@ -3,7 +3,25 @@ import CoreText
 import Foundation
 import XCTest
 
-/// The font metrics the UIKit host gives the core (`bake_host.font_metrics`) against Chromium.
+extension XCTestCase {
+  /// Exercise the same manifest reader as a packaged app.
+  @MainActor
+  func loadFontManifest(_ families: [(String, String)], into registry: BakeFontFaceRegistry) throws {
+    let files = FileManager.default
+    let dir = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: dir, withIntermediateDirectories: true)
+    addTeardownBlock { try FileManager.default.removeItem(at: dir) }
+    try files.copyItem(at: FontMetricsTests.fontURL, to: dir.appendingPathComponent("face.ttf"))
+    let entries: [[String: Any]] = families.map { family, weight in
+      ["family": family, "weight": weight, "sources": [["url": "face.ttf"]]]
+    }
+    let manifest = try JSONSerialization.data(withJSONObject: ["fonts": entries])
+    try manifest.write(to: dir.appendingPathComponent("manifest.json"))
+    registry.registerManifest(in: dir)
+  }
+}
+
+/// The font metrics the UIKit host gives the core (`BakeCHostVTable.measure_text`) against Chromium.
 /// Expected values are what Chromium 1255 on macOS reports for Bake Parity Sans
 /// (tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf), launched as parity5 launches it
 /// (`--force-device-scale-factor=<scale>`, tests/e2e/parity5/web.ts): a span's content area split
@@ -48,8 +66,9 @@ final class FontMetricsTests: XCTestCase {
 
 #if canImport(UIKit)
 import UIKit
+import CBakeNativeRust
 
-/// The host's `font_metrics` callback reports the font `measure_text` lays text out in.
+/// The host measures a line with the default font metrics at the current screen scale.
 @MainActor
 final class HostFontMetricsTests: XCTestCase {
   override func setUp() async throws {
@@ -62,21 +81,89 @@ final class HostFontMetricsTests: XCTestCase {
     BakeFontRegistry.setDefaultFamily(nil)
   }
 
+  func testNativeLayoutAlignsCustomAndDefaultBaselinesAndMeasuresTabularDigits() throws {
+    BakeFontRegistry.setDefaultFamily(nil)
+    let registry = BakeFontFaceRegistry.shared
+    try loadFontManifest([("Probe", "400")], into: registry)
+    defer { registry.registerManifest(in: nil) }
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    root.host.textScale = 1
+    bake_native_doc_set_environment(doc, 0, 1, 0, "en", 2)
+    let css = """
+      bake-container { flex-direction:row; align-items:baseline }
+      bake-text { font-family:MissingProbe; font-size:12px; font-variant-numeric:tabular-nums }
+      .custom { font-family:Probe; font-size:20px }
+      """
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    let row = try XCTUnwrap(bake_native_node_create(doc, 0))
+    let custom = try XCTUnwrap(bake_native_node_create(doc, 1))
+    let small = try XCTUnwrap(bake_native_node_create(doc, 1))
+    bake_native_node_set_attr(custom, "class", 5, "custom", 6)
+    bake_native_node_insert(bake_native_doc_root(doc), row, nil)
+    for node in [custom, small] {
+      bake_native_node_set_text(node, "11111111", 8)
+      bake_native_node_insert(row, node, nil)
+    }
+    _ = bake_native_doc_commit(doc, 320, 480)
+    var a = bake_frame(), b = bake_frame()
+    bake_native_node_get_rect(custom, &a)
+    bake_native_node_get_rect(small, &b)
+    // Chromium at 1x, from the same reference measurements as testMetricsMatchChromium.
+    XCTAssertEqual(a.h, 29, accuracy: 0.01)
+    let fallback = BakeTextMeasure.metrics(bakeFont(size: 12, weight: 400) as CTFont, scale: 1)
+    XCTAssertEqual(b.h, Float(fallback.normalLineHeight), accuracy: 0.01)
+    let leading = fallback.normalLineHeight - fallback.ascent - fallback.descent
+    XCTAssertEqual(a.y + 23, b.y + Float(fallback.ascent + floor(leading / 2)), accuracy: 0.01)
+    // Compare the laid-out width with CoreText for the requested numeric feature.
+    let (tabularWidth, _) = root.host.measureDefaultFontText(
+      "11111111", fontSize: 12, weight: 400, italic: false, maxLines: 1,
+      maxW: .infinity, fontVariantNumeric: BakeFontVariantNumeric.tabularNums
+    )
+    XCTAssertEqual(b.w, tabularWidth, accuracy: 1.0)
+  }
+
+  func testMissingFamilyMeasuresWithTheSameDefaultFaceAsDrawing() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    root.host.textScale = 3
+    bake_native_doc_set_environment(doc, 0, 3, 0, "en", 2)
+    let css = "bake-text { position:absolute; font-size:14px; font-family:MissingProbe, system-ui, sans-serif }"
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    let label = try XCTUnwrap(bake_native_node_create(doc, 1))
+    bake_native_node_set_text(label, "Enabled", 7)
+    bake_native_node_insert(bake_native_doc_root(doc), label, nil)
+    _ = bake_native_doc_commit(doc, 320, 480)
+    var frame = bake_frame()
+    bake_native_node_get_rect(label, &frame)
+    let (width, height) = root.host.measureDefaultFontText(
+      "Enabled", fontSize: 14, weight: 400, italic: false, maxLines: 0, maxW: .infinity, fontVariantNumeric: 0
+    )
+    XCTAssertEqual(frame.w, width, accuracy: 0.01)
+    XCTAssertEqual(frame.h, height, accuracy: 0.01)
+  }
+
   func testHostReportsChromiumsMetricsForItsMeasureFont() throws {
     let host = BakeUIKitHost()
-    let cb = host.makeHostCallbacks()
-    let fontMetrics = try XCTUnwrap(cb.font_metrics, "the UIKit host reports no font metrics")
+    let cb = host.nativeHost.makeVTable()
+    defer { withExtendedLifetime(host) {} }
+    let measure = try XCTUnwrap(cb.measure_text)
     for scale in [1.0, 3.0] {
       host.textScale = CGFloat(scale)
       for (s, size, a, d, n) in FontMetricsTests.chromium where s == scale {
-        var asc: Float = 0, desc: Float = 0, line: Float = 0
-        XCTAssertEqual(fontMetrics(cb.ctx, size, 400, &asc, &desc, &line), 1)
+        let metrics = BakeTextMeasure.metrics(bakeFont(size: CGFloat(size), weight: 400) as CTFont, scale: scale)
+        let (asc, desc, line) = (metrics.ascent, metrics.descent, Float(metrics.normalLineHeight))
         XCTAssertEqual(Double(asc), a, accuracy: 0.001, "\(size)px @\(scale)x ascent")
         XCTAssertEqual(Double(desc), d, accuracy: 0.001, "\(size)px @\(scale)x descent")
         XCTAssertEqual(Double(line), n, accuracy: 0.001, "\(size)px @\(scale)x line-height: normal")
         // The line measure_text gives one line of text in the same font.
-        var w: Float = 0, h: Float = 0
-        cb.measure_text?(cb.ctx, nil, 0, size, 400, 0, .infinity, &w, &h)
+        var req = BakeTextMeasureReq()
+        req.font_size = size
+        req.weight = 400
+        req.max_width = .infinity
+        let h = measure(cb.ctx, &req).height
         XCTAssertEqual(h, line, "\(size)px @\(scale)x measure_text line")
       }
     }

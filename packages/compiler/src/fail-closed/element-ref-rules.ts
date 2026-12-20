@@ -1,5 +1,5 @@
 // Closed-by-default checks on native element handles (host refs, event targets and `document.activeElement`):
-// member allow-list, ref `addEventListener` events, and `<canvas>` `getContext()` types.
+// member allow-list, ref `addEventListener` events, and Canvas view `getContext()` types.
 import { issue } from '@bake-native/core/host';
 import { lit } from './ast-utils.ts';
 import { isFeatureTestPosition, OBJECT_PROTO_MEMBERS, unwrap } from './binding-utils.ts';
@@ -79,7 +79,7 @@ export function elementRefIssues(
                   ctxType,
                   `canvas.getContext('${ctxType}')`,
                   null,
-                  "native <canvas> supports only experimental 'webgpu' contexts (other context types return null)",
+                  "the native Canvas view supports only experimental 'webgpu' contexts (other context types return null)",
                   "use `getContext('webgpu')`, SVG elements, or `measureText` from `@bake-native/core` for text measurement",
                 ),
                 start: node.arguments[0].start,

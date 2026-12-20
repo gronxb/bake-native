@@ -115,23 +115,23 @@ const styles = StyleSheet.create({
 
 function Finger({ slot }: { slot: Slot }) {
   return (
-    <div className={slot.index === 0 ? 'touch-slot' : 'touch-slot second'}>
+    <View className={slot.index === 0 ? 'touch-slot' : 'touch-slot second'}>
       {slot.dots.map((dot) => (
         <View key={dot.i} className="touch-dot" ref={dot.pose.ref()} style={styles.hidden} />
       ))}
       <View className="touch-ring" ref={slot.ring.ref()} style={styles.ring}>
-        <div className="touch-center" />
+        <View className="touch-center" />
       </View>
-    </div>
+    </View>
   );
 }
 
 export function TouchTrace({ trace }: { trace: Trace }) {
   return (
-    <div className="touch-overlay" aria-hidden="true">
+    <View className="touch-overlay" aria-hidden="true">
       <View className="touch-span" ref={trace.span.ref()} style={styles.hidden} />
       <Finger slot={trace.slots[0]} />
       <Finger slot={trace.slots[1]} />
-    </div>
+    </View>
   );
 }

@@ -22,6 +22,7 @@ export {
   tsconfigPathsPlugin,
 } from './plugins/tsconfig-paths.ts';
 export { createViteTools, loadReactRefreshWrapper, vitePostcss } from './runtime.ts';
+export { checkRnCompatImports, rnCompatPlugin } from './rn-compat-plugin.ts';
 export {
   MANAGED_VITE_BUILD_KEYS,
   type BakeViteOptions,

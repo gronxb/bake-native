@@ -1,15 +1,15 @@
 // @bake-native/octane/ui's Slider. Web and Windows: a CSS track and thumb driven by pointer events
 // (slider-css.tsrx), so both draw the same pixels (the platform range control has a different
 // size on each). iOS, macOS and Android (no raw pointer input to the core yet): the platform's
-// <input type="range">. The choice is made at module level on BAKE_TARGET, so each bundle has one.
+// Slider primitive. The choice is made at module level on BAKE_TARGET, so each bundle has one.
 import { CssSlider } from './slider-css.tsrx';
 
 const CSS = import.meta.env.BAKE_TARGET === 'web' || import.meta.env.BAKE_TARGET === 'windows';
 
 function RangeSlider(props) @{
-  <input
+  <bake-slider
     class="bake-ui-range"
-    type="range"
+    aria-label={props.accessibilityLabel}
     min={String(props.min ?? 0)}
     max={String(props.max ?? 1)}
     step={props.step == null ? 'any' : String(props.step)}

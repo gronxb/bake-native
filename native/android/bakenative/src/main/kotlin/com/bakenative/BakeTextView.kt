@@ -43,7 +43,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     }
 
     internal var bgImgDrawer: BakeBackgroundImageDrawer? = null
-    internal var maskDrawer: BakeMaskDrawer? = null
     internal var effectsOverlay: BakeEffectsOverlay? = null
     private var fontFamilies: List<String> = emptyList()
     private var fontFamilyCsv: String = ""
@@ -56,8 +55,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var resolvedRuns: List<BakeFontRun>? = null
     internal var shadowPaint: TextPaint? = null
     internal var runPaint: TextPaint? = null
-    internal var inlineFragmentRects: FloatArray? = null
-    internal var inlineFragmentTexts: Array<String>? = null
 
     internal var bundleAssetPrefix: String? = null
     internal var bundleDir: File? = null
@@ -91,32 +88,29 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     private var hasAppliedText: Boolean = false
     internal val density: Float = context.resources.displayMetrics.density
     internal var staticLayout: StaticLayout? = null
+    internal var styledText: CharSequence? = null
     internal var layoutWidthPx: Int = -1
     internal var layoutDirty: Boolean = true
     internal var canUseDirectSingleLine: Boolean = false
     internal var measuredDirectW: Float = 0f
     internal var directMeasuredWidthPx: Int = -1
     internal var explicitA11yLabel: String? = null
+    internal var inlineProvider: InlineTextProvider? = null
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
-    internal fun setInlineFragments(rects: FloatArray?, texts: Array<String>?) {
-        if (rects == null || texts == null || texts.isEmpty() || rects.size < texts.size * 8) {
-            if (inlineFragmentTexts != null) {
-                inlineFragmentRects = null
-                inlineFragmentTexts = null
-                invalidate()
-            }
-            return
-        }
-        inlineFragmentRects = rects
-        inlineFragmentTexts = texts
-        invalidate()
-    }
-
     internal var visualOpacity: Float = 1f
+
+    internal fun applyOpacity(opacity: Float) {
+        val next = opacity.coerceIn(0f, 1f)
+        if (visualOpacity != next) {
+            visualOpacity = next
+            invalidate()
+        }
+        syncEffectsAlpha()
+    }
 
     private fun syncEffectsAlpha() {
         val targetAlpha = if (effectsOverlay?.isActive == true && visualOpacity > 0f && visualOpacity < 1f) {
@@ -139,7 +133,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         val ov = effectsOverlay ?: BakeEffectsOverlay().also { effectsOverlay = it }
         ov.update(
             outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
-            widthPx, heightPx, rgba, suppressChildren = false,
+            widthPx, heightPx, rgba,
         )
         if (elevation != 0f) elevation = 0f
         syncEffectsAlpha()
@@ -153,6 +147,14 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             syncEffectsAlpha()
             invalidate()
             (parent as? View)?.invalidate()
+        }
+    }
+
+    /** A content-only commit must preserve CSS extras cached by the native host. */
+    internal fun applyRunFamily(family: String) {
+        if (fontFamilies.size > 1 && fontFamilies.first() == family) return
+        if (fontFamilyCsv != family) {
+            applyTextExtras(family, fontSynthesis, textShadowSpec, fontVariantNumeric, underlineOffsetDp)
         }
     }
 
@@ -262,8 +264,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         borderStyle: Int,
     ) {
         box.applyVisual(bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle, overflowClip)
-        visualOpacity = opacity.coerceIn(0f, 1f)
-        syncEffectsAlpha()
+        applyOpacity(opacity)
         if (elevation != elevationPx) elevation = elevationPx
         val tz = if (zIndex == 0 && BakeStickyHelper.hasActiveSticky(this)) {
             BakeStickyHelper.stickyMinZPx(this)
@@ -303,44 +304,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             invalidate()
             (parent as? View)?.invalidate()
         }
-    }
-
-    internal fun applyMask(
-        url: String,
-        sizeMode: Int,
-        repeatMode: Int,
-        widthAuto: Boolean,
-        heightAuto: Boolean,
-        widthPct: Float,
-        widthPx: Float,
-        heightPct: Float,
-        heightPx: Float,
-        posXPct: Float,
-        posXPx: Float,
-        posYPct: Float,
-        posYPx: Float,
-        maskMode: Int,
-        gradWidth: Int,
-        gradHeight: Int,
-        gradRgba: ByteBuffer?,
-        bundleAssetPrefix: String?,
-        bundleDir: File?,
-    ) {
-        val drawer = maskDrawer ?: BakeMaskDrawer().also { maskDrawer = it }
-        drawer.apply(
-            this, url, sizeMode, repeatMode, widthAuto, heightAuto,
-            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
-            maskMode, gradWidth, gradHeight, gradRgba, bundleAssetPrefix, bundleDir,
-        ) {
-            invalidate()
-        }
-    }
-
-    internal fun clearMask() {
-        val drawer = maskDrawer ?: return
-        drawer.clear()
-        maskDrawer = null
-        invalidate()
     }
 
     internal fun applyBackgroundImage(
@@ -387,7 +350,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         insetBottomPx: Float = 0f,
         insetLeftPx: Float = 0f,
     ) {
-        val textChanged = !hasAppliedText || textValue != str
+        val textChanged = !hasAppliedText || textValue != str || styledText != null
+        styledText = null
         val fontChanged = !hasAppliedText ||
             lastFontSizePx != fontSizePx ||
             lastWeight != weight ||
@@ -463,8 +427,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     internal fun dumpLineCount(): Int {
         if (textValue.isEmpty()) return 0
-        val frags = inlineFragmentTexts
-        if (frags != null && frags.isNotEmpty()) return frags.size
         val existing = staticLayout
         if (!layoutDirty && existing != null) return existing.lineCount
         val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())

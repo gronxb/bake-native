@@ -12,7 +12,7 @@ use bake_core::style::Frame;
 use objc::runtime::{BOOL, Class, Object, Sel, YES};
 use objc::{Encode, Encoding, class, msg_send, sel, sel_impl};
 
-use super::element::AxElementCache;
+use super::cache::AxElementCache;
 use super::mapping::{
     AxTextField, announcement_priority, find_focused_key, view_local_y, view_point_y_top_left,
 };
@@ -129,9 +129,6 @@ pub(super) struct AxElementData {
     pub scrolls_y: bool,
     /// A text field's text and selection, for AppKit's text attributes.
     pub text_field: Option<AxTextField>,
-    /// A native select: a pop-up button whose options a press shows, and whose value is chosen
-    /// from them, never typed.
-    pub select: bool,
     pub children: Vec<usize>,
     pub host_handle: DesktopHostHandle,
 }
@@ -148,17 +145,16 @@ pub(super) struct ViewA11yState {
     pub last_announcement_count: usize,
 }
 
-#[derive(Clone)]
-pub(super) struct MainThreadA11yHost {
-    pub host: Weak<RefCell<BakeDesktopHost>>,
-    pub content_y_offset: f32,
-    pub show_titlebar: bool,
-    pub post_notifications: bool,
-}
+pub(super) type MainThreadA11yHost = Weak<RefCell<BakeDesktopHost>>;
 
 thread_local! {
     static MAIN_THREAD_HOSTS: RefCell<HashMap<usize, MainThreadA11yHost>> =
         RefCell::new(HashMap::new());
+}
+
+pub(super) fn select_payload(d: &AxElementData) -> Option<String> {
+    let host = MAIN_THREAD_HOSTS.with(|m| m.borrow().get(&d.ns_view)?.upgrade())?;
+    host.try_borrow().ok()?.select_payload(d.node_key)
 }
 
 pub(super) fn register_main_thread_host(ns_view: usize, entry: MainThreadA11yHost) {
@@ -173,15 +169,12 @@ pub(super) fn unregister_main_thread_host(ns_view: usize) {
     });
 }
 
-/// Update `state` with the latest accessibility tree and announcements, rebuild elements if
-/// requested, and post AppKit notifications after releasing the state lock.
+/// Publish a frame and post AppKit notifications after releasing the state lock.
 pub(super) fn sync_view_state(
     ns_view: usize,
     state: &Arc<Mutex<ViewA11yState>>,
     tree: Option<DesktopA11yNode>,
     announcements: &[A11yAnnouncement],
-    rebuild_now: bool,
-    post_notifications: bool,
 ) {
     let next_focused = tree.as_ref().and_then(find_focused_key);
     let mut focus_changed = false;
@@ -205,12 +198,9 @@ pub(super) fn sync_view_state(
             pending_announcements.extend_from_slice(&announcements[st.last_announcement_count..]);
             st.last_announcement_count = announcements.len();
         }
-        if rebuild_now {
-            unsafe { st.ensure_elements() };
-        }
     }
 
-    if !post_notifications || ns_view == 0 {
+    if ns_view == 0 {
         return;
     }
 
@@ -258,11 +248,8 @@ pub(super) fn sync_view_state(
     }
 }
 
-/// Apply an `NSAccessibility` action synchronously on the main thread when the attached
-/// `BakeDesktopHost` is available and not currently borrowed, updating the AX tree before the
-/// IPC action returns so immediate reads (e.g. visibility checks after a page scroll, or
-/// chunked `AXChildren` reads after a press) never observe a stale or torn tree.
-///
+/// Commit the action synchronously, but let the window publish the corresponding
+/// AX snapshot after presenting the frame. Never wait on the AppKit run loop.
 /// Falls back to queuing `HostCommand::A11yAction` when called off-main-thread, without an
 /// attached view (`ns_view == 0`), or re-entrantly while the host is already borrowed.
 pub(super) fn dispatch_a11y_action(
@@ -272,49 +259,18 @@ pub(super) fn dispatch_a11y_action(
     action: &str,
     value: Option<String>,
 ) {
-    let entry = if ns_view != 0 {
-        MAIN_THREAD_HOSTS.with(|m| m.borrow().get(&ns_view).cloned())
-    } else {
-        None
-    };
-
-    if let Some(entry) = entry {
-        if let Some(host_rc) = entry.host.upgrade() {
-            if let Ok(mut h) = host_rc.try_borrow_mut() {
-                h.a11y_perform_action(node_key, action, value.as_deref());
-                h.commit_current();
-                if h.flush_due_timers() > 0 {
-                    h.commit_current();
-                }
-                let win_w = h.doc.viewport_w;
-                let win_h = h.doc.viewport_h + entry.content_y_offset;
-                let was_separate = h.separate_modal_layer();
-                let modal_open = h.sync_modal_layer(win_w, win_h, entry.show_titlebar);
-                if modal_open || was_separate != h.separate_modal_layer() {
-                    h.commit_current();
-                }
-                let tree = h.a11y_tree_in_window(entry.content_y_offset);
-                let announcements = h.a11y_announcements().to_vec();
-                h.mark_visual_dirty();
-                drop(h);
-
-                let state = registry().lock().ok().and_then(|reg| reg.get(&ns_view).cloned());
-                if let Some(state) = state {
-                    sync_view_state(
-                        ns_view,
-                        &state,
-                        tree,
-                        &announcements,
-                        true,
-                        entry.post_notifications,
-                    );
-                }
-                host_handle.wake();
-                return;
-            }
+    let host = MAIN_THREAD_HOSTS.with(|m| m.borrow().get(&ns_view).and_then(Weak::upgrade));
+    if let Some(host) = host && let Ok(mut h) = host.try_borrow_mut() {
+        h.a11y_perform_action(node_key, action, value.as_deref());
+        h.commit_current();
+        if h.flush_due_timers() > 0 {
+            h.commit_current();
         }
+        h.mark_visual_dirty();
+        drop(h);
+        host_handle.wake();
+        return;
     }
-
     host_handle.perform_a11y_action(node_key, action, value);
 }
 

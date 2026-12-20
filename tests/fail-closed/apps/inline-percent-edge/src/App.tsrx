@@ -2,7 +2,7 @@
 
 export function App() @{
   <>
-    <p>Name <span class="tag">value</span></p>
+    <bake-text>Name <bake-text class="tag">value</bake-text></bake-text>
     <style>.tag { padding: 0 5%; }</style>
   </>
 }
