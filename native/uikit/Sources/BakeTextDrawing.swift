@@ -5,12 +5,15 @@ import UIKit
 
 @MainActor
 extension BakeText {
+  var textScale: Double {
+    max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
+  }
+
   /// Vertical/horizontal overflow padding (pt) needed when an unclipped CoreText label's
   /// ascender/descender, underline, or text-shadow extends beyond `bounds`.
   func computeTextOverflowPadding() -> BakeTextOverflowPadding {
     let needsCoreTextTypography = underlineOffset != nil || fontVariantNumeric != 0
-    let hasText = !rawText.isEmpty
-    guard hasText,
+    guard !rawText.isEmpty,
           bounds.width > 0.5,
           bounds.height > 0.5,
           let f = font,
@@ -23,7 +26,7 @@ extension BakeText {
       && BakeFontFaceRegistry.shared.hasCustomMatch(
         familiesCSV: customFontFamilyCSV,
         defaultFamily: BakeFontRegistry.defaultFamily,
-        text: rawText.isEmpty ? nil : rawText
+        text: rawText
       )
     let padding = BakeTextOverflowPadding.forShadows(
       textShadows, clamped: clampedPrefix != nil, hasEffects: effectsOverlay != nil,
@@ -31,7 +34,7 @@ extension BakeText {
     )
     guard !clipsToBounds else { return padding }
 
-    let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
+    let scale = textScale
     let activeCTFont: CTFont = hasCustomFace
       ? (BakeFontFaceRegistry.shared.firstAvailableFont(
           familiesCSV: customFontFamilyCSV,
@@ -43,8 +46,7 @@ extension BakeText {
           fontVariantNumeric: fontVariantNumeric
         )?.font ?? (f as CTFont))
       : (f as CTFont)
-    let m = BakeTextMeasure.metrics(activeCTFont, scale: scale)
-    let (firstBaselineY, lineH) = blinkFirstLineBaselineY(ctFont: activeCTFont, meta: meta, scale: scale)
+    let (firstBaselineY, lineH, ascent, descent) = lineMetrics(activeCTFont, meta: meta, scale: scale)
     let availW = max(0, bounds.width - contentInsets.left - contentInsets.right)
     let isSingle: Bool
     if rawText.utf8.contains(0x0A) {
@@ -76,7 +78,7 @@ extension BakeText {
     ) : nil
     if isSingle {
       return padding.includingLine(boundsHeight: bounds.height, baseline: firstBaselineY,
-                                   ascent: m.ascent, descent: m.descent, underline: underline)
+                                   ascent: ascent, descent: descent, underline: underline)
     }
     guard let underline else { return padding }
     let topEdge = underline.top - 1
@@ -84,7 +86,7 @@ extension BakeText {
       baselineY: 0, fontSize: CGFloat(meta.font_size), explicitOffset: underlineOffset
     )
     let extraBelowBaseline = ul.bottom + 1
-    let lineClearance = min(CGFloat(m.descent), max(0, CGFloat(lineH) - (firstBaselineY - contentInsets.top)))
+    let lineClearance = min(CGFloat(descent), max(0, CGFloat(lineH) - (firstBaselineY - contentInsets.top)))
     let clearance = lineClearance + contentInsets.bottom
     return BakeTextOverflowPadding(
       left: padding.left,
@@ -107,14 +109,14 @@ extension BakeText {
   }
 
   /// Blink's floored device-pixel baseline below the top of a line box of height `lineH` at `scale`.
-  private func blinkFirstLineBaselineY(ctFont f: CTFont, meta: bake_text_meta, scale: Double) -> (baselineY: CGFloat, lineH: Double) {
+  private func lineMetrics(_ font: CTFont, meta: bake_text_meta, scale: Double)
+    -> (baselineY: CGFloat, lineHeight: Double, ascent: Double, descent: Double) {
+    let m = BakeTextMeasure.metrics(font, scale: scale)
     let b = BakeTextLayoutLogic.blinkFirstLineBaseline(
-      ctFont: f,
-      meta: meta,
-      insetTop: contentInsets.top,
-      scale: scale
+      ascent: m.ascent, descent: m.descent, normalLineHeight: m.normalLineHeight,
+      metaLineHeight: meta.line_height, insetTop: contentInsets.top, scale: scale
     )
-    return (b.baselineY, b.lineHeight)
+    return (b.baselineY, b.lineHeight, m.ascent, m.descent)
   }
 
   // iOS caches glyph masks at whole device pixels and rounds origins down. On high-density
@@ -293,12 +295,12 @@ extension BakeText {
     let hasTracking = abs(meta.letter_spacing) > 0.01
 
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
-    let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
+    let scale = textScale
     let fullBuilt = makeCoreTextAttributedString(rawText, meta: meta, fallbackFont: f, baseAttrs: baseAttrs)
     if !fullBuilt.isCustom {
       resolvedFontFamily = nil
     }
-    let (firstBaselineY, lineH) = blinkFirstLineBaselineY(ctFont: fullBuilt.primaryFont, meta: meta, scale: scale)
+    let (firstBaselineY, lineH, _, _) = lineMetrics(fullBuilt.primaryFont, meta: meta, scale: scale)
     let alignKind = BakeTextAlignmentKind(textAlignment)
 
     let hasNewline = rawText.utf8.contains(0x0A)
@@ -471,8 +473,8 @@ extension BakeText {
     guard let (ellFont, ellGlyph, ellAdv) = BakeTextLayoutLogic.cmapEllipsisGlyph(for: primaryCTFont) else { return false }
 
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
-    let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
-    let (firstBaselineY, lineH) = blinkFirstLineBaselineY(ctFont: primaryCTFont, meta: meta, scale: scale)
+    let scale = textScale
+    let (firstBaselineY, lineH, _, _) = lineMetrics(primaryCTFont, meta: meta, scale: scale)
     let alignKind = BakeTextAlignmentKind(textAlignment)
 
     let maxLines = max(1, Int(lastMaxLines))

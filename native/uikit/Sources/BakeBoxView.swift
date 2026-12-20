@@ -301,19 +301,9 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
 
     gradientLayer = bakeGradientLayer(for: visual, on: self, reusing: gradientLayer, z: -1000)
 
-    let tl = CGFloat(visual.radius_tl)
-    let tr = CGFloat(visual.radius_tr)
-    let br = CGFloat(visual.radius_br)
-    let bl = CGFloat(visual.radius_bl)
-    let uniformRadius = bakeHasUniformCornerRadii(tl: tl, tr: tr, br: br, bl: bl)
     bakeSyncShapeBorder(
       on: self,
       visual: visual,
-      uniformRadius: uniformRadius,
-      tl: tl,
-      tr: tr,
-      br: br,
-      bl: bl,
       cornerMaskLayer: &cornerMaskLayer,
       borderOverlayLayer: &borderOverlayLayer
     )
@@ -376,12 +366,8 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
 
   private func updateDecorationGeometry() {
     let visual = lastVisual
-    let tl = CGFloat(visual?.radius_tl ?? 0)
-    let tr = CGFloat(visual?.radius_tr ?? 0)
-    let br = CGFloat(visual?.radius_br ?? 0)
-    let bl = CGFloat(visual?.radius_bl ?? 0)
-    let uniformRadius = bakeHasUniformCornerRadii(tl: tl, tr: tr, br: br, bl: bl)
-    let clampedUniform = uniformRadius ? bakeClampedRadius(tl, bounds: bounds) : 0
+    let uniformRadius = visual?.hasUniformCornerRadii ?? true
+    let clampedUniform = uniformRadius ? bakeClampedRadius(CGFloat(visual?.radius_tl ?? 0), bounds: bounds) : 0
     let curve: CALayerCornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
 
     if let ov = effectsOverlay {
@@ -429,11 +415,6 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     bakeLayoutShapeBorder(
       in: bounds,
       visual: visual,
-      uniformRadius: uniformRadius,
-      tl: tl,
-      tr: tr,
-      br: br,
-      bl: bl,
       cornerMaskLayer: cornerMaskLayer,
       borderOverlayLayer: borderOverlayLayer
     )

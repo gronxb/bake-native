@@ -80,8 +80,6 @@ enum BakeControlLogic {
       let d = num.doubleValue
       return d.isFinite ? d : nil
     }
-    if let d = raw as? Double { return d.isFinite ? d : nil }
-    if let i = raw as? Int { return Double(i) }
     if let s = raw as? String, let d = Double(s) { return d.isFinite ? d : nil }
     return nil
   }
@@ -106,19 +104,13 @@ enum BakeControlLogic {
       }
     }
 
-    let selectedValue = obj["value"] as? String
-    let parsedMin = jsonDouble(obj["min"])
-    let parsedMax = jsonDouble(obj["max"])
-    let parsedStep = jsonDouble(obj["step"]).map { max(0, $0) }
-    let parsedVal = jsonDouble(obj["value"])
-
     return BakeControlPayload(
       options: options,
-      selectedValue: selectedValue,
-      sliderMin: parsedMin,
-      sliderMax: parsedMax,
-      sliderStep: parsedStep,
-      sliderValue: parsedVal
+      selectedValue: obj["value"] as? String,
+      sliderMin: jsonDouble(obj["min"]),
+      sliderMax: jsonDouble(obj["max"]),
+      sliderStep: jsonDouble(obj["step"]).map { max(0, $0) },
+      sliderValue: jsonDouble(obj["value"])
     )
   }
 
@@ -140,42 +132,27 @@ enum BakeControlLogic {
     return min(hi, max(lo, snapped))
   }
 
+  private static func finiteValue(_ numeric: Double, _ text: String) -> Double? {
+    if numeric.isFinite { return numeric }
+    guard let parsed = Double(text), parsed.isFinite else { return nil }
+    return parsed
+  }
+
   /// Resolves a slider's target value from `numericValue`, falling back to `textValue` or `fallbackMin`.
   static func resolveSliderValue(numericValue: Double, textValue: String, fallbackMin: Double) -> Float {
-    let safeMin = fallbackMin.isFinite ? fallbackMin : 0
-    if numericValue.isFinite {
-      return Float(numericValue)
-    }
-    if let parsed = Double(textValue), parsed.isFinite {
-      return Float(parsed)
-    }
-    return Float(safeMin)
+    Float(finiteValue(numericValue, textValue) ?? (fallbackMin.isFinite ? fallbackMin : 0))
   }
 
   /// Auto-expands implicit slider bounds when no explicit `min`/`max` payload was supplied.
   static func resolveAutoSliderBounds(value: Float, currentMin: Float, currentMax: Float) -> (min: Float, max: Float) {
     guard value.isFinite else { return (currentMin, currentMax) }
-    var lo = currentMin
-    var hi = currentMax
-    if value > hi {
-      hi = value <= 100 ? 100 : value
-    }
-    if value < lo {
-      lo = value
-    }
-    return (lo, hi)
+    let hi = value > currentMax ? max(100, value) : currentMax
+    return (value < currentMin ? value : currentMin, hi)
   }
 
   /// Normalizes a progress/meter value into `0...1`, treating values `> 1` as 0..100 percentages.
   static func normalizedProgress(numericValue: Double, textValue: String) -> Float {
-    let raw: Double
-    if numericValue.isFinite {
-      raw = numericValue
-    } else if let parsed = Double(textValue), parsed.isFinite {
-      raw = parsed
-    } else {
-      raw = 0
-    }
+    let raw = finiteValue(numericValue, textValue) ?? 0
     let normalized = raw > 1.0 ? Float(raw / 100.0) : Float(raw)
     guard normalized.isFinite else { return 0 }
     return max(0, min(1, normalized))

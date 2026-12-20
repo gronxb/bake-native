@@ -292,7 +292,7 @@ func bakeSyncPaddingBoxBackground(_ view: UIView, _ visual: bake_applied_visual,
     return b
   }()
   bg.insets = insets
-  bg.outerRadii = (CGFloat(visual.radius_tl), CGFloat(visual.radius_tr), CGFloat(visual.radius_br), CGFloat(visual.radius_bl))
+  bg.outerRadii = visual.cornerRadii
   let bgAlpha = (visual.bg_argb >> 24) & 0xFF
   bg.backgroundColor = color && bgAlpha > 0 ? bakeColor(visual.bg_argb) : .clear
   bg.place(in: view.bounds)
@@ -366,14 +366,11 @@ func applyCommonVisual(_ view: UIView, _ visual: bake_applied_visual, paddingBox
 func bakeSyncShapeBorder(
   on view: UIView,
   visual: bake_applied_visual,
-  uniformRadius: Bool,
-  tl: CGFloat,
-  tr: CGFloat,
-  br: CGFloat,
-  bl: CGFloat,
   cornerMaskLayer: inout CAShapeLayer?,
   borderOverlayLayer: inout CAShapeLayer?
 ) {
+  let (tl, tr, br, bl) = visual.cornerRadii
+  let uniformRadius = visual.hasUniformCornerRadii
   if !uniformRadius && (tl > 0 || tr > 0 || br > 0 || bl > 0) {
     view.layer.cornerRadius = 0
     if cornerMaskLayer == nil {
@@ -433,14 +430,10 @@ func bakeSyncShapeBorder(
 func bakeLayoutShapeBorder(
   in bounds: CGRect,
   visual: bake_applied_visual,
-  uniformRadius: Bool,
-  tl: CGFloat,
-  tr: CGFloat,
-  br: CGFloat,
-  bl: CGFloat,
   cornerMaskLayer: CAShapeLayer?,
   borderOverlayLayer: CAShapeLayer?
 ) {
+  let (tl, tr, br, bl) = visual.cornerRadii
   if let mask = cornerMaskLayer {
     CATransaction.begin()
     CATransaction.setDisableActions(true)

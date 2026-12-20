@@ -123,24 +123,6 @@ enum BakeTextLayoutLogic {
     return BakeTextBaselineMetrics(baselineY: baselineY, lineHeight: lineH)
   }
 
-  static func blinkFirstLineBaseline(
-    ctFont: CTFont,
-    meta: bake_text_meta,
-    insetTop: CGFloat,
-    scale: Double
-  ) -> BakeTextBaselineMetrics {
-    let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
-    let m = BakeTextMeasure.metrics(ctFont, scale: s)
-    return blinkFirstLineBaseline(
-      ascent: m.ascent,
-      descent: m.descent,
-      normalLineHeight: m.normalLineHeight,
-      metaLineHeight: meta.line_height,
-      insetTop: insetTop,
-      scale: s
-    )
-  }
-
   /// Vertical adjustment (pt) aligning single-line UILabel round-half-up centering with Blink's
   /// floored `half_leading_above` whenever `(line_height - content_area) * scale` is odd.
   static func singleLineHalfLeadingDelta(
@@ -156,10 +138,10 @@ enum BakeTextLayoutLogic {
           scale.isFinite, scale > 0
     else { return 0 }
     let s = max(1.0, scale)
-    let leading = Double(metaLineHeight) - (ascent + descent)
-    let deviceLeading = (leading * s * 64.0).rounded() / 64.0
-    let blinkAbove = floor(deviceLeading / 2.0) / s
-    let blinkBaseline = ((blinkAbove + ascent) * s).rounded() / s
+    let blinkBaseline = blinkFirstLineBaseline(
+      ascent: ascent, descent: descent, normalLineHeight: Double(fontLineHeight),
+      metaLineHeight: metaLineHeight, insetTop: 0, scale: s
+    ).baselineY
     let uiLineHDev = ceil(Double(fontLineHeight) * s)
     let boxHDev = (Double(boxHeight) * s * 64.0).rounded() / 64.0
     let uiTop = floor((boxHDev - uiLineHDev) * 0.5 + 0.5 + 1e-6) / s

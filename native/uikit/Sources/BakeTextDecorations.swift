@@ -21,26 +21,15 @@ extension BakeText {
     paddingBoxInsets = bakePaddingBoxInsets(visual)
     if paddingBoxInsets != nil { backgroundColor = .clear }
     setNeedsDisplay()
-    lastCornerRadius = CGFloat(max(visual.radius_tl, max(visual.radius_tr, max(visual.radius_br, visual.radius_bl))))
     let newOverflowClip = visual.overflow_clip != 0
     if newOverflowClip != lastOverflowClip {
       lastOverflowClip = newOverflowClip
       if !lastWasPlainText { lastMeta = nil }
     }
 
-    let tl = CGFloat(visual.radius_tl)
-    let tr = CGFloat(visual.radius_tr)
-    let br = CGFloat(visual.radius_br)
-    let bl = CGFloat(visual.radius_bl)
-    let uniformRadius = bakeHasUniformCornerRadii(tl: tl, tr: tr, br: br, bl: bl)
     bakeSyncShapeBorder(
       on: self,
       visual: visual,
-      uniformRadius: uniformRadius,
-      tl: tl,
-      tr: tr,
-      br: br,
-      bl: bl,
       cornerMaskLayer: &cornerMaskLayer,
       borderOverlayLayer: &borderOverlayLayer
     )
@@ -149,10 +138,7 @@ extension BakeText {
         overflowTextView = v
         return v
       }()
-      overflowPadLeft = pad.left
-      overflowPadTop = pad.top
-      overflowPadRight = pad.right
-      overflowPadBottom = pad.bottom
+      overflowOrigin = CGPoint(x: pad.left, y: pad.top)
       let targetFrame = CGRect(
         x: -pad.left,
         y: -pad.top,
@@ -178,10 +164,7 @@ extension BakeText {
       ov.owner = nil
       ov.removeFromSuperview()
       overflowTextView = nil
-      overflowPadLeft = 0
-      overflowPadTop = 0
-      overflowPadRight = 0
-      overflowPadBottom = 0
+      overflowOrigin = .zero
       textColor = resolvedTextColor
       if !lastWasPlainText, let attrs = lastAttributedAttrs {
         let displayText = clampedPrefix.map { $0 + "…" } ?? rawText
@@ -193,7 +176,7 @@ extension BakeText {
 
   func drawOverflowText(in ctx: CGContext) {
     ctx.saveGState()
-    ctx.translateBy(x: overflowPadLeft, y: overflowPadTop)
+    ctx.translateBy(x: overflowOrigin.x, y: overflowOrigin.y)
     if clampedPrefix != nil {
       _ = drawClampedWithCmapEllipsis(in: bounds, ctx: ctx)
     } else {
@@ -219,14 +202,8 @@ extension BakeText {
 
   func updateCornerGeometry() {
     let visual = lastVisual
-    let tl = CGFloat(visual?.radius_tl ?? 0)
-    let tr = CGFloat(visual?.radius_tr ?? 0)
-    let br = CGFloat(visual?.radius_br ?? 0)
-    let bl = CGFloat(visual?.radius_bl ?? 0)
-    let uniformRadius = bakeHasUniformCornerRadii(tl: tl, tr: tr, br: br, bl: bl)
-    let clamped = uniformRadius ? bakeClampedRadius(tl, bounds: bounds) : bakeClampedRadius(lastCornerRadius, bounds: bounds)
-    if uniformRadius {
-      layer.cornerRadius = clamped
+    if visual?.hasUniformCornerRadii ?? true {
+      layer.cornerRadius = bakeClampedRadius(CGFloat(visual?.radius_tl ?? 0), bounds: bounds)
       layer.cornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
     }
     // Keep `clipsToBounds == false` when a uniform `border-radius` pill has `overflow: visible`:
@@ -238,11 +215,6 @@ extension BakeText {
       bakeLayoutShapeBorder(
         in: bounds,
         visual: visual,
-        uniformRadius: uniformRadius,
-        tl: tl,
-        tr: tr,
-        br: br,
-        bl: bl,
         cornerMaskLayer: cornerMaskLayer,
         borderOverlayLayer: borderOverlayLayer
       )

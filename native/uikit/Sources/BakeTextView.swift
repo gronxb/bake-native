@@ -18,7 +18,6 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   private var lastClampedWidth: CGFloat = -1
   var lastAttributedAttrs: [NSAttributedString.Key: Any]?
   var lastWasPlainText: Bool = true
-  var lastCornerRadius: CGFloat = 0
   var lastOverflowClip: Bool = false
   var lastMaxLines: UInt8 = 0
   var lastEllipsis: Bool = false
@@ -32,10 +31,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var paddingBoxInsets: UIEdgeInsets?
   let gradientMask = CAShapeLayer()
   var overflowTextView: BakeOverflowTextView?
-  var overflowPadLeft: CGFloat = 0
-  var overflowPadTop: CGFloat = 0
-  var overflowPadRight: CGFloat = 0
-  var overflowPadBottom: CGFloat = 0
+  var overflowOrigin: CGPoint = .zero
   var resolvedTextColor: UIColor = .label
   var effectsOverlay: BakeEffectsOverlayView?
   var hasEffectsOverlay: Bool { effectsOverlay != nil || bakeAuxState(for: self, create: false)?.effectsHostLayer != nil }
@@ -229,7 +225,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
        insetBox.height <= ceil(f.lineHeight) * 1.55,
        !rawText.utf8.contains(0x0A)
     {
-      let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
+      let scale = textScale
       let m = BakeTextMeasure.metrics(f as CTFont, scale: scale)
       singleLineDeltaY = BakeTextLayoutLogic.singleLineHalfLeadingDelta(
         ascent: m.ascent,

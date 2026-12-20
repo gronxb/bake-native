@@ -240,8 +240,8 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
       while let parent = ancestor, parent !== self {
         if let entry = stickyEntries[ObjectIdentifier(parent)], !parent.bakeIsHoistedOverlay {
           let (x, y) = remainingScroll(above: parent)
-          let (dx, dy) = entry.constraint.offsetForScroll(x, y, vpW, vpH)
-          return (x - dx, y - dy)
+          let offset = bake_native_sticky_offset(entry.constraint, x, y, vpW, vpH)
+          return (x - offset.x, y - offset.y)
         }
         ancestor = parent.superview
       }
@@ -261,8 +261,8 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
         continue
       }
       let (x, y) = stickyEntries.count == 1 ? (scrollX, scrollY) : remainingScroll(above: v)
-      let (dx, dy) = entry.constraint.offsetForScroll(x, y, vpW, vpH)
-      v.bakeStickyOffset = CGPoint(x: CGFloat(dx), y: CGFloat(dy))
+      let offset = bake_native_sticky_offset(entry.constraint, x, y, vpW, vpH)
+      v.bakeStickyOffset = CGPoint(x: CGFloat(offset.x), y: CGFloat(offset.y))
     }
     for k in staleKeys {
       stickyEntries.removeValue(forKey: k)

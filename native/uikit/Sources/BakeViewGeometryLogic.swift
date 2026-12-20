@@ -115,10 +115,16 @@ func bakeClampedRadius(_ raw: CGFloat, bounds: CGRect) -> CGFloat {
   return raw
 }
 
-/// Returns whether all four corner radii are equal within the sub-hundredth-point threshold.
-@inline(__always)
-func bakeHasUniformCornerRadii(tl: CGFloat, tr: CGFloat, br: CGFloat, bl: CGFloat) -> Bool {
-  abs(tl - tr) < 0.01 && abs(tr - br) < 0.01 && abs(br - bl) < 0.01
+extension bake_applied_visual {
+  var cornerRadii: (tl: CGFloat, tr: CGFloat, br: CGFloat, bl: CGFloat) {
+    (CGFloat(radius_tl), CGFloat(radius_tr), CGFloat(radius_br), CGFloat(radius_bl))
+  }
+
+  /// All four corners agree within the sub-hundredth-point threshold.
+  var hasUniformCornerRadii: Bool {
+    let (tl, tr, br, bl) = cornerRadii
+    return abs(tl - tr) < 0.01 && abs(tr - br) < 0.01 && abs(br - bl) < 0.01
+  }
 }
 
 /// Builds a clockwise rounded-rectangle `CGPath` with independent corner radii.

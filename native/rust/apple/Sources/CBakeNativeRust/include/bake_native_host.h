@@ -32,6 +32,13 @@ typedef bake_shadow_spec BakeShadowSpec;
 typedef bake_gradient_spec BakeGradientSpec;
 typedef bake_sticky_constraint BakeStickyConstraint;
 
+typedef struct BakeStickyOffset {
+  float x, y;
+} BakeStickyOffset;
+
+BakeStickyOffset bake_native_sticky_offset(BakeStickyConstraint constraint, float scroll_x,
+                                           float scroll_y, float width, float height);
+
 typedef struct BakeHostSize {
   float width, height;
 } BakeHostSize;

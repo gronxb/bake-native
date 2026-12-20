@@ -62,7 +62,7 @@ extension BakeUIKitHost {
     displayLink = nil
     for task in httpStreams.values { task.cancel() }
     httpStreams.removeAll()
-    _prefetchStore?.cancelAll()
+    cancelPrefetchesIfLoaded()
     webSockets.cancelAll()
   }
 
@@ -122,22 +122,26 @@ extension BakeUIKitHost {
     let binary = parsed.binary
     let buffered = parsed.buffered
 
-    let task = Task { [weak self] in
-      var statusCode = 200
+    let task = Task { @MainActor [weak self] in
+      @MainActor func open(_ response: URLResponse) -> Int {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        let finalUrl = response.url?.absoluteString ?? urlStr
+        self?.onDispatchHostEvent?("HttpStream.open", [
+          "id": Int(streamId),
+          "status": status,
+          "headers": Self.serializeResponseHeaders(response),
+          "url": finalUrl,
+          "redirected": finalUrl != urlStr,
+        ])
+        return status
+      }
+
       do {
         if buffered {
           let (data, response) = try await URLSession.shared.data(for: req)
-          let status = (response as? HTTPURLResponse)?.statusCode ?? 200
-          let finalUrl = response.url?.absoluteString ?? urlStr
           self?.httpStreams.removeValue(forKey: streamId)
           if Task.isCancelled { return }
-          self?.onDispatchHostEvent?("HttpStream.open", [
-            "id": Int(streamId),
-            "status": status,
-            "headers": Self.serializeResponseHeaders(response),
-            "url": finalUrl,
-            "redirected": finalUrl != urlStr,
-          ])
+          let status = open(response)
           if !data.isEmpty {
             self?.onDispatchHostEvent?("HttpStream.chunk", ["id": Int(streamId), "chunk": data])
           }
@@ -146,26 +150,11 @@ extension BakeUIKitHost {
         }
         let (bytes, response) = try await session.bytes(for: req)
         if Task.isCancelled {
-          let finalStatus = statusCode
-          await MainActor.run { [weak self] in
-            self?.httpStreams.removeValue(forKey: streamId)
-            self?.onDispatchHostEvent?("HttpStream.done", ["id": Int(streamId), "status": finalStatus, "aborted": true])
-          }
+          self?.httpStreams.removeValue(forKey: streamId)
+          self?.onDispatchHostEvent?("HttpStream.done", ["id": Int(streamId), "status": 200, "aborted": true])
           return
         }
-        statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
-        let openStatus = statusCode
-        let headersDict = Self.serializeResponseHeaders(response)
-        let finalUrl = response.url?.absoluteString ?? urlStr
-        await MainActor.run { [weak self] in
-          self?.onDispatchHostEvent?("HttpStream.open", [
-            "id": Int(streamId),
-            "status": openStatus,
-            "headers": headersDict,
-            "url": finalUrl,
-            "redirected": finalUrl != urlStr,
-          ])
-        }
+        let status = open(response)
 
         var buffer: [UInt8] = []
         buffer.reserveCapacity(1024)
@@ -182,23 +171,15 @@ extension BakeUIKitHost {
           let chunk: Any = binary ? Data(buffer) : String(decoding: buffer, as: UTF8.self)
           self?.onDispatchHostEvent?("HttpStream.chunk", ["id": Int(streamId), "chunk": chunk])
         }
-        let wasCancelled = Task.isCancelled
-        let finalStatus = statusCode
-        await MainActor.run { [weak self] in
-          self?.httpStreams.removeValue(forKey: streamId)
-          self?.onDispatchHostEvent?("HttpStream.done", ["id": Int(streamId), "status": finalStatus, "aborted": wasCancelled])
-        }
+        self?.httpStreams.removeValue(forKey: streamId)
+        self?.onDispatchHostEvent?("HttpStream.done", ["id": Int(streamId), "status": status, "aborted": Task.isCancelled])
       } catch {
-        let wasCancelled = Task.isCancelled || (error as NSError).code == NSURLErrorCancelled
-        let errDesc = error.localizedDescription
-        await MainActor.run { [weak self] in
-          self?.httpStreams.removeValue(forKey: streamId)
-          self?.onDispatchHostEvent?("HttpStream.error", [
-            "id": Int(streamId),
-            "error": errDesc,
-            "aborted": wasCancelled,
-          ])
-        }
+        self?.httpStreams.removeValue(forKey: streamId)
+        self?.onDispatchHostEvent?("HttpStream.error", [
+          "id": Int(streamId),
+          "error": error.localizedDescription,
+          "aborted": Task.isCancelled || (error as NSError).code == NSURLErrorCancelled,
+        ])
       }
     }
     httpStreams[streamId] = task

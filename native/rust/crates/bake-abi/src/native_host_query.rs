@@ -7,6 +7,24 @@ use std::ffi::c_void;
 
 use super::c_str_slice;
 
+#[repr(C)]
+pub struct StickyOffset {
+    pub x: f32,
+    pub y: f32,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_native_sticky_offset(
+    constraint: bake_host::StickyConstraint,
+    scroll_x: f32,
+    scroll_y: f32,
+    width: f32,
+    height: f32,
+) -> StickyOffset {
+    let (x, y) = constraint.offset_for_scroll(scroll_x, scroll_y, width, height);
+    StickyOffset { x, y }
+}
+
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
