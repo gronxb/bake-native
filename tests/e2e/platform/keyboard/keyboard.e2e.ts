@@ -30,8 +30,10 @@ async function expectAboveToolbar(screen: Fixtures['screen'], label: string) {
   };
   await expect
     .poll(async () => {
-      const field = await screen.getByRole('textbox', label).boundingBox();
-      const bar = await screen.getByRole('button', 'Done').boundingBox();
+      const [field, bar] = await Promise.all([
+        screen.getByRole('textbox', label).boundingBox(),
+        screen.getByRole('button', 'Done').boundingBox(),
+      ]);
       last = { field, bar };
       if (!field || !bar) return false;
       // The toolbar's buttons sit inside the 44 px bar: its top is at most one button height above them.
@@ -96,9 +98,11 @@ for (const [renderer, id] of RENDERERS) {
       await expect(screen.getByText('Phases: 0 start, 0 end, no frames')).toBeVisible();
       // Each field is a <label class="field"> (flex column) around its label and input: the input
       // stretches across the form, under its label, as in Chromium; not centered or beside it.
-      const form = await screen.getByTestId('form-scroll').boundingBox();
-      const name = await screen.getByRole('textbox', 'Name').boundingBox();
-      const nameLabel = await screen.getByText('Name', { exact: true }).first().boundingBox();
+      const [form, name, nameLabel] = await Promise.all([
+        screen.getByTestId('form-scroll').boundingBox(),
+        screen.getByRole('textbox', 'Name').boundingBox(),
+        screen.getByText('Name', { exact: true }).first().boundingBox(),
+      ]);
       expect(name!.width, 'Name input spans the form').toBeGreaterThan(form!.width * 0.85);
       expect(name!.y, 'Name input below its label').toBeGreaterThanOrEqual(nameLabel!.y + nameLabel!.height);
 

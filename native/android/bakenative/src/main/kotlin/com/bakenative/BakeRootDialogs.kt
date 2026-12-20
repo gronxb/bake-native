@@ -14,6 +14,17 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 
+private open class BakeInputDialog(
+    activity: android.app.Activity,
+    theme: Int,
+    private val root: BakeNativeRootView,
+) : Dialog(activity, theme) {
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val decor = window?.decorView ?: return super.dispatchTouchEvent(ev)
+        return root.dispatchEditingTouch(decor, ev) { super.dispatchTouchEvent(ev) }
+    }
+}
+
 internal class ModalOverlayState {
     var dialog: Dialog? = null
     var container: ViewGroup? = null
@@ -186,7 +197,7 @@ private fun BakeNativeRootView.restoreHoistedModalView() {
     }
 }
 
-private fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backdropArgb: Int) {
+internal fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backdropArgb: Int) {
     (topModal as? BakeModalView)?.lightDismissEnabled = false
     val act = hostActivity()
     if (act == null || act.isFinishing || act.isDestroyed) {
@@ -227,7 +238,7 @@ private fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backdr
                 updateModalViewport(v.width, v.height, v.rootWindowInsets ?: lastModalInsets)
             }
         }
-        val newDialog = object : Dialog(act, android.R.style.Theme_Translucent_NoTitleBar) {
+        val newDialog = object : BakeInputDialog(act, android.R.style.Theme_Translucent_NoTitleBar, this) {
             @Suppress("DEPRECATION")
             override fun onBackPressed() {
                 handleBackPress()
@@ -425,7 +436,7 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
             }
         }
         val theme = if (fillsPage) android.R.style.Theme_Translucent_NoTitleBar else 0
-        val newDialog = Dialog(act, theme).apply {
+        val newDialog = BakeInputDialog(act, theme, this).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             setContentView(newContainer, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM,
