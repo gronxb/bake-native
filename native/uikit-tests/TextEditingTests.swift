@@ -216,9 +216,10 @@ final class TextEditingTests: XCTestCase {
 
   func testVisualViewportKeyboardFrameChangeAndHide() {
     let js = """
-      globalThis.__bnHostListeners["__bakeVisualViewport"] = [function(payload) {
-        var obj = typeof payload === "string" ? JSON.parse(payload) : payload;
-        console.log("VV=" + Math.round(obj.width) + "x" + Math.round(obj.height) + "@" + obj.scale);
+      __bn.observeKeyboard(4, true);
+      globalThis.__bnHostListeners["__bakeVisualViewport"] = [function() {
+        var obj = __bn.visualViewportState();
+        console.log("VV=" + Math.round(obj.width) + "x" + Math.round(obj.height) + " top=" + obj.offsetTop);
       }];
     """
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -242,8 +243,8 @@ final class TextEditingTests: XCTestCase {
     wait(for: [exp], timeout: 1.0)
 
     let vvEvents = logs.filter { $0.hasPrefix("VV=") }
-    XCTAssertTrue(vvEvents.contains("VV=390x544@1"), "Expected shrunk height 544 on keyboard frame change, got \(vvEvents)")
-    XCTAssertEqual(vvEvents.last, "VV=390x844@1", "Expected restored height 844 on keyboard hide, got \(vvEvents)")
+    XCTAssertTrue(vvEvents.contains("VV=390x544 top=0"), "Expected shrunk height 544 on keyboard frame change, got \(vvEvents)")
+    XCTAssertEqual(vvEvents.last, "VV=390x844 top=0", "Expected restored height 844 on keyboard hide, got \(vvEvents)")
     root.destroy()
   }
 
