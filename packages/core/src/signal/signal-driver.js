@@ -46,9 +46,8 @@ import { hasDocumentPointerDown, watchDocumentPointerDown } from '../document-po
 
 export { composeBakeTransformMatrix };
 
-// A text field always reports focus and blur, as a DOM text field does whatever listens: an
-// ancestor's focus listener (React's bubbling onFocus, focusin) and document.activeElement
-// follow it even when the field has no handler of its own.
+// Text fields report focus and blur for ancestor listeners and document.activeElement
+// even when the field has no handler of its own.
 const TEXT_FIELD_MASK = HANDLER_FOCUS | HANDLER_BLUR;
 
 function defaultHandlers(rec) {
@@ -348,6 +347,7 @@ export function createSignalSession(bn, opts = {}) {
       }
       store.bindHandle(rec, claimed);
       applyProps(rec, rec.props || {}, true, adoption);
+      if (rec.props.autoFocus && isTextFieldRec(rec)) events.pendingAutoFocus.push(rec);
       if (rec.handlerMask) {
         bn.handlers(claimed, rec.handlerMask);
         if (rec.toggleSwitchHandle) bn.handlers(rec.toggleSwitchHandle, rec.handlerMask);

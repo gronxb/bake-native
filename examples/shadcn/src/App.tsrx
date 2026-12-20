@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from '@bake-native/octane';
+import { Pressable, ScrollView, Text, View } from '@bake-native/octane';
 import { Picker } from '@bake-native/octane/ui';
 import { useEffect, useState } from 'octane';
 import { Accordion, AccordionItem } from './ui/accordion.tsrx';
@@ -210,9 +210,8 @@ export function App() @{
     },
   ];
 
-  <View class="relative min-h-full" onKeyDown={onKey}>
-    <Toaster toasts={toasts} onDismiss={dismiss} />
-
+  <View class="relative" style={{ height: '100dvh' }} onKeyDown={onKey}>
+    <ScrollView style={{ minHeight: 0 }} contentContainerStyle={{ flexShrink: 0 }}>
     <View accessibilityRole="main" class="mx-auto flex w-full max-w-md flex-col gap-4 px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:max-w-3xl sm:gap-5 sm:px-6 lg:max-w-6xl lg:flex-row lg:items-start lg:gap-8 lg:px-8 lg:pt-[calc(env(safe-area-inset-top)+2rem)]">
       <View accessibilityRole="complementary" class="flex flex-col gap-4 lg:w-60 lg:shrink-0 lg:gap-6">
         <View accessibilityRole="banner" class="flex flex-row items-center gap-3">
@@ -605,6 +604,8 @@ export function App() @{
         </View>
       </View>
     </View>
+    </ScrollView>
+    <Toaster toasts={toasts} onDismiss={dismiss} />
   </View>
 }
 

@@ -5,6 +5,7 @@ export function Toaster(props) @{
     <View
       accessibilityRole="status"
       aria-live="polite"
+      style={{ pointerEvents: 'none' }}
       class={cn('absolute z-50 top-auto right-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] left-4 m-0 flex-col gap-2 overflow-visible border-0 bg-transparent p-0 sm:right-6 sm:left-auto sm:w-80')}
     >
       @for (const t of props.toasts; key t.id) {
@@ -27,6 +28,7 @@ function Toast(props) @{
       <View class={t.description ? 'text-xs text-muted-foreground' : 'hidden'}>{t.description ?? ''}</View>
     </View>
     <Pressable
+      style={{ pointerEvents: 'auto' }}
       class={t.action ? 'h-7 shrink-0 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground' : 'hidden'}
       onPress={() => { t.action?.onClick(); props.onDismiss(t.id); }}
     >

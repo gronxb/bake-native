@@ -88,14 +88,6 @@ test('a prop a view does not have is left out', () => {
     [
       'bake-image',
       {
-        style: {
-          boxSizing: 'border-box',
-          display: 'block',
-          flexDirection: 'column',
-          borderStyle: 'solid',
-          borderWidth: 0,
-          objectFit: 'cover',
-        },
         src: 'cover.png',
         alt: 'Cover',
       },

@@ -28,6 +28,32 @@ function nativeRoot(classify = (name) => name === 'onClick' && { type: 'click', 
 const created = (batch) =>
   batch.commands.filter((c) => c.op === 'create' && c.type !== '#text').map((c) => [c.type, c.props]);
 
+test('native BottomSheet removes the dialog on dismissal and mounts a fresh sheet on reopen', async () => {
+  const { BottomSheet } = await import('./ui/elements.js');
+  const { root, batches } = nativeRoot((name) => name === 'onClose' && { type: 'close', priority: 'discrete' });
+  const changes = [];
+  const render = (isPresented) => h(BottomSheet, { isPresented, onIsPresentedChange: (v) => changes.push(v) }, 'Done');
+  try {
+    root.render(() => render(false), {});
+    assert.deepEqual(batches.flatMap(created), []);
+    root.render(() => render(true), {});
+    const commands = batches.at(-1).commands;
+    const sheet = commands.find((c) => c.op === 'create' && c.type === 'bake-modal');
+    assert.equal(sheet.props.role, 'dialog');
+    assert.equal(sheet.props.open, true);
+    assert.ok(!('visible' in sheet.props));
+    const close = commands.find((c) => c.type === 'close');
+    root.dispatchEvent(close.listener.id, {});
+    assert.deepEqual(changes, [false]);
+    root.render(() => render(false), {});
+    assert.ok(batches.at(-1).commands.some((c) => c.op === 'remove' && c.id === sheet.id));
+    root.render(() => render(true), {});
+    assert.equal(created(batches.at(-1))[0][0], 'bake-modal');
+  } finally {
+    root.dispose();
+  }
+});
+
 test('ScrollView delivers its layout and keeps the scroll handle attached', () => {
   const { root, batches } = nativeRoot((name) => name === 'onParentLayout' && { type: 'parentlayout' });
   const ref = createRef<any>();

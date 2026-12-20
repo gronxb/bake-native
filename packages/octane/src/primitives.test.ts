@@ -584,6 +584,21 @@ function createTestRoot() {
 }
 
 for (const target of ['windows', 'web']) {
+  test(target + ' Image keeps the default fit out of inline styles and maps center to scale-down', async () => {
+    const { Image } = await loadPrimitives(target, 'view');
+    for (const resizeMode of [undefined, 'center']) {
+      const { commands, root } = createTestRoot();
+      try {
+        root.render(Image, { class: 'photo', source: 'photo.png', resizeMode });
+        const host = commands.find((c) => c.op === 'create').props;
+        assert.equal(host.style?.objectFit, resizeMode ? 'scale-down' : undefined);
+        assert.equal(host.class ?? host.className, 'photo');
+      } finally {
+        root.unmount();
+      }
+    }
+  });
+
   test(target + ' primitive templates forward attributes and listeners without inline button defaults', async () => {
     const { View, SafeAreaView, Text } = await loadPrimitives(target, 'view');
     const { Pressable } = await loadPrimitives(target, 'components');
@@ -626,6 +641,48 @@ for (const target of ['windows', 'web']) {
     }
   });
 }
+
+test('native BottomSheet mounts only while presented', async () => {
+  const { BottomSheet } = await loadPrimitives('android', 'ui/elements');
+  const { root, commands } = createTestRoot();
+  const changes = [];
+  const props = { children: 'Done', onIsPresentedChange: (value) => changes.push(value) };
+  try {
+    root.render(BottomSheet, { ...props, isPresented: false });
+    assert.ok(!commands.some((c) => c.op === 'create' && c.type === 'bake-modal'));
+    root.render(BottomSheet, { ...props, isPresented: true });
+    const sheet = commands.find((c) => c.op === 'create' && c.type === 'bake-modal');
+    assert.equal(sheet.props.role, 'dialog');
+    assert.equal(sheet.props.open, true);
+    assert.ok(!('visible' in sheet.props));
+    const close = commands.find((c) => c.id === sheet.id && c.type === 'onClose');
+    root.dispatchEvent(close.listener.id, {});
+    assert.deepEqual(changes, [false]);
+    root.render(BottomSheet, { ...props, isPresented: false });
+    assert.ok(commands.some((c) => c.op === 'remove' && c.id === sheet.id));
+    root.render(BottomSheet, { ...props, isPresented: true });
+    assert.equal(commands.filter((c) => c.op === 'create' && c.type === 'bake-modal').length, 2);
+  } finally {
+    root.unmount();
+  }
+});
+
+test('native Modal, Pressable and TextInput forward focus scope, tab order and mount focus', async () => {
+  const { Modal, Pressable, TextInput } = await loadPrimitives('android', 'components');
+  for (const [Component, props, key, value] of [
+    [Modal, { visible: true }, 'aria-modal', 'true'],
+    [Pressable, { tabIndex: -1 }, 'tabIndex', -1],
+    [TextInput, { autoFocus: true, value: 'Pedro' }, 'autoFocus', true],
+  ]) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Component, props);
+      assert.equal(commands.find((c) => c.op === 'create').props[key], value);
+    } finally {
+      root.unmount();
+    }
+  }
+});
 
 test('native Picker.Item and both Slider hosts use supported attributes', async () => {
   const { PickerItem, Slider } = await loadPrimitives('android', 'ui/elements');

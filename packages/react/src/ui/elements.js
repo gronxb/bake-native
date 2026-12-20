@@ -338,11 +338,13 @@ function WebSheet({ isPresented, onIsPresentedChange, accessibilityLabel, childr
 export function BottomSheet(props) {
   const web = !useNativeHost();
   if (web) return h(WebSheet, props);
+  if (!props.isPresented) return null;
   return h(
     'bake-modal',
     {
-      visible: props.isPresented,
-      open: props.isPresented,
+      role: 'dialog',
+      open: true,
+      'aria-modal': 'true',
       'aria-label': props.accessibilityLabel,
       onClose: () => props.onIsPresentedChange(false),
     },

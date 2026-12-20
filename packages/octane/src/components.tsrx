@@ -475,6 +475,7 @@ export function Modal(props) @{
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}
+        aria-modal="true"
         open={true}
         visible={true}
         onKeyDown={props.onKeyDown}

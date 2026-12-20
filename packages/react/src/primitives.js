@@ -9,14 +9,6 @@ import { hostStyle, styleKind } from './style.js';
 
 export { applyA11yProps };
 
-// Image supplies its box defaults inline.
-const box = {
-  boxSizing: 'border-box',
-  display: 'flex',
-  flexDirection: 'column',
-  borderStyle: 'solid',
-  borderWidth: 0,
-};
 const insideText = createContext(false);
 const native = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ !== 'web';
 // primitives.css carries the defaults of View and Text on every target, with no specificity (as a
@@ -32,7 +24,7 @@ const pressable = styleKind('Pressable', undefined);
 const images = new Map();
 function image(fit) {
   let kind = images.get(fit);
-  if (!kind) images.set(fit, (kind = styleKind('Image', { ...box, display: 'block', objectFit: fit })));
+  if (!kind) images.set(fit, (kind = styleKind('Image', fit ? { objectFit: fit } : undefined)));
   return kind;
 }
 const viewTag = native ? 'bake-container' : 'div';
@@ -204,7 +196,8 @@ function imageHost(props) {
       src = undefined;
     }
   }
-  const host = attributes(image(fit), props);
+  // The default fit belongs to the stylesheet so a class may override it.
+  const host = attributes(image(props.resizeMode == null ? undefined : fit), props, native ? undefined : 'bake-image');
   host.src = src;
   const alt = props.alt ?? props.accessibilityLabel;
   host.alt = typeof alt === 'string' ? alt : '';

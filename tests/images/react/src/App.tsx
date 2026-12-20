@@ -33,12 +33,12 @@ export default function App() {
       <View className="img-row">
         <Image resizeMode="contain" className="fit contain" source={photoPng} alt="contain" />
         <Image className="fit cover" source={photoPng} alt="cover" />
-        <Image resizeMode="center" className="fit none" source={photoPng} alt="none" />
-        <Image className="fit scale-down" source={photoPng} alt="scale-down" />
+        <Image className="fit none" source={photoPng} alt="none" />
+        <Image resizeMode="center" className="fit scale-down" source={photoPng} alt="scale-down" />
       </View>
       <View className="img-row">
         <Image className="fit cover pos-a" source={photoPng} alt="right bottom" />
-        <Image resizeMode="center" className="fit none pos-b" source={photoPng} alt="20% 80%" />
+        <Image className="fit none pos-b" source={photoPng} alt="20% 80%" />
         <Image resizeMode="contain" className="fit contain pos-c" source={tallGif} alt="left" />
         <Image className="round" source={photoJpg} alt="rounded" />
       </View>

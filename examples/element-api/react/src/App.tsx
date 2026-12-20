@@ -96,10 +96,18 @@ export default function App() {
   const [heightExpanded, setHeightExpanded] = useState(false);
   const [heightStatus, setHeightStatus] = useState('idle');
   const sawIntermediate = useRef(false);
-  const sampleHeight = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
-    if (heightStatus !== 'animating') return;
-    if (layout.height > 44 && layout.height < 156) sawIntermediate.current = true;
-  };
+  const heightProbe = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!showHeightDemo || heightStatus !== 'animating') return;
+    // Native motion ticks can paint between layout notifications.
+    const sample = () => {
+      const height = heightProbe.current?.getBoundingClientRect().height;
+      if (height != null && height > 44 && height < 156) sawIntermediate.current = true;
+      else frame = requestAnimationFrame(sample);
+    };
+    let frame = requestAnimationFrame(sample);
+    return () => cancelAnimationFrame(frame);
+  }, [showHeightDemo, heightStatus, heightExpanded]);
   const transitionEnded = (property: string) => {
     if (property === 'height') {
       setHeightStatus(
@@ -208,9 +216,10 @@ export default function App() {
             <View
               className={`height-panel${heightExpanded ? ' expanded' : ''}`}
               testID="height-panel"
-              onLayout={sampleHeight}
               onTransitionEnd={(event) => transitionEnded(event.propertyName)}
-            />
+            >
+              <bake-container className="bounds" ref={heightProbe} />
+            </View>
             <Text testID="height-sibling">{heightStatus}</Text>
           </View>
         )}

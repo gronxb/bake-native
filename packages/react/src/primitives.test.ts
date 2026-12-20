@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { transform } from '@bake-native/core';
 import { createSignalViewRefs } from '../../core/src/signal/view-ref.js';
 import { reactRenderer } from './native-reconciler.js';
-import { Pressable, Text, View } from './primitives.js';
+import { Image, Pressable, Text, View } from './primitives.js';
 import {
   ActivityIndicator,
   Modal,
@@ -51,6 +51,13 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
   assert.match(html, /Hello <span style="font-weight:bold">reader<\/span>/);
 });
 
+test('Image leaves fit and borders to author classes unless resizeMode is explicit', () => {
+  const html = renderToStaticMarkup(h(Image, { className: 'none', source: 'photo.png' }));
+  assert.match(html, /class="bake-image none"/);
+  assert.doesNotMatch(html, /style=/);
+  assert.match(renderToStaticMarkup(h(Image, { resizeMode: 'center' })), /object-fit:scale-down/);
+});
+
 test('primitives.css uses native text tags and zero-specificity web defaults', () => {
   const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const sheets =
@@ -72,7 +79,14 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     );
   const native = parseRules(sheets[1]);
   const rules = parseRules(sheets[2]);
-  assert.deepEqual([...native.keys()], ['bake-textinput', 'bake-text', 'bake-text bake-text']);
+  assert.deepEqual([...native.keys()], ['bake-image', 'bake-textinput', 'bake-text', 'bake-text bake-text']);
+  assert.deepEqual(native.get('bake-image'), [
+    'border-style:solid',
+    'border-width:0',
+    'box-sizing:border-box',
+    'object-fit:cover',
+  ]);
+  assert.deepEqual(rules.get(':where(.bake-image)'), [...native.get('bake-image'), 'display:block'].sort());
   assert.deepEqual(native.get('bake-textinput'), rules.get(':where(bake-textinput, .bake-textinput)'));
   assert.deepEqual(
     native.get('bake-text'),
@@ -90,6 +104,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   assert.deepEqual(
     [...rules.keys()],
     [
+      ':where(.bake-image)',
       ':where(.bake-pressable)',
       ':where(.bake-view[data-bake-virtual])::after',
       ':where(bake-container, .bake-view, .bn-view)',

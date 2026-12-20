@@ -1,6 +1,9 @@
 /* Native View layout comes from the engine's UA sheet. Keep text defaults
    below app classes in specificity and let nested runs inherit typography. */
 @supports (-bake-native: true) {
+  bake-image {
+    box-sizing: border-box; border-width: 0; border-style: solid; object-fit: cover;
+  }
   bake-textinput {
     box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid;
   }
@@ -15,6 +18,9 @@
 }
 
 @supports not (-bake-native: true) {
+  :where(.bake-image) {
+    display: block; box-sizing: border-box; border-width: 0; border-style: solid; object-fit: cover;
+  }
   :where(.bake-pressable) {
     appearance: none; background-color: transparent; border: 0 solid; border-radius: 0;
     padding: 0; text-align: start; display: flex; flex-direction: column; box-sizing: border-box;

@@ -9,15 +9,14 @@
 .fit { width: 64px; height: 64px; background-color: #e0e0e0; }
 .contain { object-fit: contain; }
 .cover { object-fit: cover; }
-.none { object-fit: none !important; }
-.scale-down { object-fit: scale-down !important; }
+.none { object-fit: none; }
 .pos-a { object-position: right bottom; }
 .pos-b { object-position: 20% 80%; }
 .pos-c { object-position: left; }
 .round { width: 70px; height: 50px; object-fit: cover; border-radius: 16px; border: 3px solid #37474f; padding: 2px; background-color: #ffe082; }
 .fmt { width: 60px; }
 .img-narrow { width: 90px; background-color: #f3e5f5; }
-.fluid { width: 120px; max-width: 100%; height: auto; }
+.fluid { width: 100%; max-width: 100%; height: auto; }
 .bg { overflow: hidden; width: 64px; height: 48px; border: 2px solid #455a64; border-radius: 8px; background-color: #fff3e0; }
 .bg-contain { background-color: #e8eaf6; }
 .tiles { width: 64px; flex-direction: row; flex-wrap: wrap; }

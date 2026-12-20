@@ -6,8 +6,8 @@ import { useWebLayout } from './hooks.tsrx';
 
 function webImageStyle(props) {
   const base = octaneStyle(props.style);
+  if (props.resizeMode == null) return base;
   return {
-    display: 'block',
     objectFit: imageFit(props.resizeMode),
     ...(typeof base === 'object' ? base : {}),
   };
@@ -71,6 +71,7 @@ export function BakeNativeTextWeb(props) @{
 export function BakeNativeImageWeb(props) @{
   const cls = props.class ?? props.className;
   <img
+    data-bn-image=""
     class={cls}
     style={webImageStyle(props) /* bake-allow aot-static-style -- checked at the call site */}
     id={props.nativeID}

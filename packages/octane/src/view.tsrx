@@ -7,6 +7,7 @@ const WEB = import.meta.env.BAKE_TARGET === 'web';
 
 function nativeImageStyle(props) {
   const base = octaneStyle(props.style);
+  if (props.resizeMode == null) return base;
   return keepMark({ objectFit: imageFit(props.resizeMode), ...(typeof base === 'object' ? base : {}) }, props.style);
 }
 

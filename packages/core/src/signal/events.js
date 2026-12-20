@@ -34,6 +34,7 @@ import { popoverInvocation } from './popover-target.js';
 import {
   popoverRecord,
   findElementById,
+  findAutoFocus,
   findFirstFocusable,
   isAriaModalActive as isRecAriaModalActive,
   isDisabledRec,
@@ -161,6 +162,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   const layoutListeners = new Set();
   const capturedPointers = new Map(); // pointerId -> rendererId
   const ariaModalNodes = new Set(); // recs with aria-modal="true"
+  const pendingAutoFocus = [];
   const activeAriaModals = new Map(); // currently open/connected aria-modal rec -> prevFocusId
   // Unified LIFO stack of { kind: 'watcher' | 'modal' | 'popover' | 'overlay', ... }: `modal` is a
   // dialog opened with showModal(), `overlay` a declarative Modal.
@@ -200,13 +202,13 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (root) boundRoot = root;
     if (typeof elementFn === 'function') boundElementFn = elementFn;
     if (postBatchFlushPending) return;
-    if (layoutListeners.size === 0 && ariaModalNodes.size === 0 && activeAriaModals.size === 0) return;
+    if (!layoutListeners.size && !ariaModalNodes.size && !activeAriaModals.size && !pendingAutoFocus.length) return;
     postBatchFlushPending = true;
     scheduleAfterCommit(() => {
       if (disposed) return;
       postBatchFlushPending = false;
       if (boundRoot) flushLayoutListeners(boundRoot);
-      if (!disposed) syncAriaModalFocus(boundRoot, boundElementFn);
+      if (!disposed) syncAriaModalFocus(boundRoot, boundElementFn, pendingAutoFocus);
     });
   }
 
@@ -366,8 +368,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     pushCloseEntry({ kind: 'modal', id });
     rec.prevFocusId = activeElementId;
-    const first = findFirstFocusable(rec);
-    const focusTarget = first || rec;
+    const focusTarget = findFirstFocusable(rec) || rec;
     focusNode(focusTarget.id);
     if (boundRoot) {
       dispatchSyntheticEvent(boundRoot, boundElementFn, focusTarget, 'focus');
@@ -626,35 +627,33 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return capRec && !capRec.destroyed ? capRec : hostRec;
   }
 
-  function syncAriaModalFocus(root, elementFn) {
+  function syncAriaModalFocus(root, elementFn, mountedFields) {
     let restoreFocusId = null;
     for (const [modalRec, prevId] of [...activeAriaModals]) {
-      if (!isAriaModalActive(modalRec)) {
-        activeAriaModals.delete(modalRec);
-        restoreFocusId = modalRec.prevFocusId ?? prevId;
-      }
+      if (isAriaModalActive(modalRec)) continue;
+      activeAriaModals.delete(modalRec);
+      restoreFocusId = modalRec.prevFocusId ?? prevId;
     }
     let openedModal = null;
     for (const modalRec of ariaModalNodes) {
-      if (activeAriaModals.has(modalRec)) continue;
-      if (isAriaModalActive(modalRec)) {
-        modalRec.prevFocusId = activeElementId;
-        activeAriaModals.set(modalRec, modalRec.prevFocusId);
-        openedModal = modalRec;
-      }
+      if (activeAriaModals.has(modalRec) || !isAriaModalActive(modalRec)) continue;
+      modalRec.prevFocusId = activeElementId;
+      activeAriaModals.set(modalRec, activeElementId);
+      openedModal = modalRec;
     }
-    if (openedModal) {
-      const first = findFirstFocusable(openedModal);
-      if (first) {
-        focusNode(first.id);
-        dispatchSyntheticEvent(root, elementFn, first, 'focus');
-      }
-    } else if (restoreFocusId != null) {
-      const prevRec = nodes.get(restoreFocusId);
-      if (prevRec && !prevRec.destroyed && isConnectedToRoot(prevRec)) {
-        focusNode(prevRec.id);
-        dispatchSyntheticEvent(root, elementFn, prevRec, 'focus');
-      }
+    // Consume mount requests once, after the value and listeners have committed.
+    const field = mountedFields && findAutoFocus(mountedFields, openedModal ?? rootRec);
+    if (mountedFields) mountedFields.length = 0;
+    if (field) {
+      if (activeElementId !== field.id) focusNode(field.id);
+      return;
+    }
+    // A native sheet restores focus on close but leaves the keyboard down until a tap.
+    if (openedModal?.dialogSheetOpen) return;
+    const target = openedModal ? findFirstFocusable(openedModal) : nodes.get(restoreFocusId);
+    if (target && isConnectedToRoot(target) && target.id !== activeElementId) {
+      focusNode(target.id);
+      dispatchSyntheticEvent(root, elementFn, target, 'focus');
     }
   }
 
@@ -1493,6 +1492,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     },
     layoutListeners,
     ariaModalNodes,
+    pendingAutoFocus,
     removeCloseForNode,
     syncCloseTargets,
     schedulePostBatchFlush,

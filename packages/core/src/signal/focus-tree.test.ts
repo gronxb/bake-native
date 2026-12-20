@@ -2,6 +2,7 @@ import { resolveSignalTag } from './tags.js';
 import { describe, expect, test } from 'vitest';
 import {
   findElementById,
+  findAutoFocus,
   findFirstFocusable,
   isAriaModalActive,
   isDisabledRec,
@@ -31,6 +32,18 @@ function makeRec(type, props = {}, children = []) {
 }
 
 describe('focus-tree', () => {
+  test('a modal excludes pending fields outside it and under hidden ancestors', () => {
+    const field = () => ({ ...makeRec('TextInput', { autoFocus: true }), handle: {} });
+    const outside = field();
+    const hidden = field();
+    const inside = field();
+    const group = makeRec('View', {}, [hidden]);
+    group.hiddenState = true;
+    const modal = makeRec('View', {}, [group, inside]);
+    makeRec('Root', {}, [outside, modal]);
+    expect(findAutoFocus([outside, hidden, inside], modal)).toBe(inside);
+  });
+
   test('isFocusableRec and isDisabledRec respect native focusable tags, disabled states, and tabIndex', () => {
     expect(isFocusableRec(makeRec('View', { role: 'button' }))).toBe(true);
     expect(isFocusableRec(makeRec('View', { role: 'button', disabled: true }))).toBe(false);

@@ -25,12 +25,12 @@ export function App() @{
     <View class="img-row">
       <Image resizeMode="contain" class="fit contain" source={photoPng} alt="contain" />
       <Image class="fit cover" source={photoPng} alt="cover" />
-      <Image resizeMode="center" class="fit none" source={photoPng} alt="none" />
-      <Image class="fit scale-down" source={photoPng} alt="scale-down" />
+      <Image class="fit none" source={photoPng} alt="none" />
+      <Image resizeMode="center" class="fit scale-down" source={photoPng} alt="scale-down" />
     </View>
     <View class="img-row">
       <Image class="fit cover pos-a" source={photoPng} alt="right bottom" />
-      <Image resizeMode="center" class="fit none pos-b" source={photoPng} alt="20% 80%" />
+      <Image class="fit none pos-b" source={photoPng} alt="20% 80%" />
       <Image resizeMode="contain" class="fit contain pos-c" source={tallGif} alt="left" />
       <Image class="round" source={photoJpg} alt="rounded" />
     </View>

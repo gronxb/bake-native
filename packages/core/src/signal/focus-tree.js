@@ -57,6 +57,13 @@ export function isAriaModalActive(rec, rootRec) {
   return isRecConnectedToRoot(rec, rootRec);
 }
 
+// A newly opened modal limits mount focus to its own subtree.
+export function findAutoFocus(fields, scope) {
+  return fields.find(
+    (rec) => rec.handle && rec.props.autoFocus === true && !isDisabledRec(rec) && isRecConnectedToRoot(rec, scope),
+  );
+}
+
 export function findFirstFocusable(rec) {
   if (!rec || rec.destroyed || rec.hiddenState) return null;
   for (let i = 0; i < rec.children.length; i++) {

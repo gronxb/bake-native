@@ -326,8 +326,8 @@ export function BottomSheet(props) @{
       style={{ bottom: kb.height + 'px', maxHeight: 'calc(90vh - ' + kb.height + 'px)' }}>
       {props.children}
     </dialog>
-  } @else {
-    <bake-modal visible={props.isPresented} open={props.isPresented} aria-label={props.accessibilityLabel} onClose={() => props.onIsPresentedChange(false)}>
+  } @else if (props.isPresented) {
+    <bake-modal role="dialog" open={true} aria-modal="true" aria-label={props.accessibilityLabel} onClose={() => props.onIsPresentedChange(false)}>
       {props.children}
     </bake-modal>
   }
