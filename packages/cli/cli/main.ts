@@ -464,6 +464,15 @@ const parser = or(
   devices,
   doctor,
   command(
+    'migrate-primitives',
+    object({
+      command: constant('migrate-primitives'),
+      root: withDefault(option('--root', path, { description: message`File or directory to scan recursively.` }), '.'),
+      write: withDefault(flag('--write', { description: message`Write safe conversions in place. Defaults to a dry run.` }), false),
+    }),
+    { brief: message`Convert HTML to BakeNative primitives and report manual migration steps.` },
+  ),
+  command(
     'package',
     or(packageIos, packageAndroid, packageBoth, packageSpm, packageDesktop, packageCheck, packageHostCheck),
     {
@@ -563,6 +572,8 @@ export async function main() {
     case 'package spm':
     case 'package desktop':
       return (await import('../src/build.ts')).buildCommand(await resolveBuildOptions(input));
+    case 'migrate-primitives':
+      return (await import('./migrate-primitives.ts')).migrateCommand(resolve(input.root), input.write);
     case 'devices':
     case 'doctor': {
       const target = mobileTarget(input);
