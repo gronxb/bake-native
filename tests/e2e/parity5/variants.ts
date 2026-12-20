@@ -280,10 +280,24 @@ const ENGINE_SCREEN = [
   },
 ];
 
+const GEIST_FILE = '../../../packages/core/fonts/Geist-Variable.ttf';
+
 /** name → example dir + patches. `platformUI`: parts drawn by the platform, not by CSS.
  *  `files`: extra sources (variant path → path under tests/e2e/parity5). */
 export const VARIANTS = {
   'app-starter': { dir: 'examples/app', patches: [] },
+  'app-geist': {
+    dir: 'examples/app',
+    patches: [],
+    fonts: ['Geist'],
+    files: { 'src/Geist-Variable.ttf': GEIST_FILE },
+    processFonts: [GEIST_FILE],
+    css: `@supports not (-bake-native: true) {
+  @font-face { font-family: "Geist"; src: url("./Geist-Variable.ttf") format("truetype"); font-weight: 100 900; }
+}
+* { font-family: "Geist" !important; }
+`,
+  },
   'app-transit': { dir: 'examples/app', patches: [DEMO('transit')] },
   'app-todo': { dir: 'examples/app', patches: [DEMO('todo')] },
   'app-stats': { dir: 'examples/app', patches: [DEMO('stats')] },

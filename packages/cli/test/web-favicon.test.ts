@@ -22,7 +22,7 @@ function tempApp(config?: string) {
   mkdirSync(join(root, 'src'));
   mkdirSync(join(root, 'assets'));
   copyFileSync(ICON, join(root, 'assets/icon.png'));
-  writeFileSync(join(root, 'src/App.tsrx'), "export function App() @{\n  <div>{'favicon'}</div>\n}\n");
+  writeFileSync(join(root, 'src/App.tsrx'), "export function App() @{\n  <svg><text>{'favicon'}</text></svg>\n}\n");
   if (config) writeFileSync(join(root, 'bake.config.ts'), config);
   return root;
 }

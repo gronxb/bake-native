@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { onTestFinished, test } from 'vitest';
+
+const repo = fileURLToPath(new URL('../../../', import.meta.url));
+
+for (const [extension, source] of [
+  ['tsx', 'export function App() { return <iframe />; }'],
+  ['tsrx', 'export function App() @{ <iframe /> }'],
+  ['tsrx', 'export function App() @{ <><style>.bad { display: table }</style><iframe class="bad" /></> }'],
+]) {
+  test(`web and native reject the same host and CSS in App.${extension} (${source.includes('<style>') ? 'scoped' : 'sheet'})`, () => {
+    const root = mkdtempSync(join(tmpdir(), 'bake-support-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src', 'App.' + extension), source);
+    if (!source.includes('<style>')) writeFileSync(join(root, 'src/styles.css'), '.bad { display: table }');
+    const result = spawnSync(
+      process.execPath,
+      [join(repo, 'packages/cli/dist/bake.js'), 'check', '--root', root, '-t', 'web,windows', '--json'],
+      { encoding: 'utf8' },
+    );
+    assert.equal(result.status, 1, result.stderr + result.stdout);
+    const { targets } = JSON.parse(result.stdout);
+    for (const target of ['web', 'windows']) {
+      assert.deepEqual(
+        targets[target].errors?.map((e) => e.id).sort(),
+        ['css-display-table', 'element-iframe'],
+        JSON.stringify(targets[target]),
+      );
+    }
+  }, 90_000);
+}

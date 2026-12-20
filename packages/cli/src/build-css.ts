@@ -49,11 +49,24 @@ export const withoutBuildMode = (css: string): string => css.replace(/\n?\/\* ba
  * `sources` holds each as written. In the bundled stylesheet each file's CSS, as the app's PostCSS
  * left it (`bundled`), follows a comment naming the file (css-lower.ts `markSource`).
  */
-export function cssSources(root: string) {
+export function cssSources(root: string, web = false) {
   const sources: CssSource[] = [];
   const bundled = new Map<string, string>();
   const rel = (id: string) => relative(root, id.split('?')[0]);
+  function collectScoped(program: any, id: string, source: string) {
+    const sheets: string[] = [];
+    walk(program, (n: any) => {
+      if (n.type !== 'CallExpression' || n.callee?.name !== '__octaneRegisterStyles') return;
+      for (const el of n.arguments[1]?.elements ?? []) {
+        const css = el?.properties?.find((p: any) => (p.key.name ?? p.key.value) === 'css')?.value?.value;
+        if (typeof css === 'string') sheets.push(css);
+      }
+    });
+    const lines = styleTagLines(source);
+    sheets.forEach((css, k) => sources.push({ file: rel(id), line: lines[k] ?? 1, css }));
+  }
   return {
+    collectScoped,
     sources,
     bundled,
     baseline: rel(CONTROLS),
@@ -80,6 +93,7 @@ export function cssSources(root: string) {
             if (!/\.css$/.test(id) || id.includes('?')) return;
             code = withoutBuildMode(code);
             bundled.set(rel(id), code);
+            if (web) return;
             return { code: markSource(rel(id), code), map: null };
           },
         },
@@ -92,16 +106,7 @@ export function cssSources(root: string) {
           filter: { id: /\.tsrx(?:\?|$)/, code: '__octaneRegisterStyles(' },
           handler(this: { parse: (code: string) => any }, code: string, id: string) {
             if (!/\.tsrx$/.test(id.split('?')[0]) || !code.includes('__octaneRegisterStyles(')) return;
-            const sheets: string[] = [];
-            walk(this.parse(code), (n: any) => {
-              if (n.type !== 'CallExpression' || n.callee?.name !== '__octaneRegisterStyles') return;
-              for (const el of n.arguments[1]?.elements ?? []) {
-                const css = el?.properties?.find((p: any) => (p.key.name ?? p.key.value) === 'css')?.value?.value;
-                if (typeof css === 'string') sheets.push(css);
-              }
-            });
-            const lines = styleTagLines(readFileSync(id.split('?')[0], 'utf8'));
-            sheets.forEach((css, k) => sources.push({ file: rel(id), line: lines[k] ?? 1, css }));
+            if (!web) collectScoped(this.parse(code), id, readFileSync(id.split('?')[0], 'utf8'));
           },
         },
       },

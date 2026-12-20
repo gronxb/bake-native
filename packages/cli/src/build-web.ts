@@ -1,11 +1,11 @@
 import { rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { buildWebBundle, createFindingLedger } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
-import { webIntl } from '@bake-native/compiler';
+import { markSource, markupIssues, parseSync, refineLine, webIntl } from '@bake-native/compiler';
 import { LOCK_FILE, verifyModules } from '@bake-native/codegen';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
-import { failClosed, throwErrors, type BuildFinding, webChecks } from './build-checks.ts';
+import { sourcePosition, failClosed, throwErrors, type BuildFinding, webChecks } from './build-checks.ts';
 import {
   type BuildTools,
   movedModules,
@@ -18,7 +18,9 @@ import {
   tsconfigPathsPlugin,
   appViews,
 } from './build-bundle.ts';
-import { baselineLayer, devBaselineLayer } from './build-css.ts';
+import { checkStyles } from './build-sources.ts';
+import { NATIVE_RENDERER } from './toolchain.js';
+import { cssSources, baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
 import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
@@ -31,7 +33,7 @@ import { toBundlerPlugins } from './plugin.ts';
 export function webPlugins(
   opts: Record<string, any>,
   gen: string,
-  { octane, parseAst, react, compiler: rendererCompiler, adapter, postcss }: BuildTools,
+  { octane, parseAst, react, compiler: rendererCompiler, adapter, postcss, compile }: BuildTools,
   mode: 'build' | 'dev',
 ) {
   const dev = mode === 'dev';
@@ -50,6 +52,51 @@ export function webPlugins(
   }
   const jsx = react?.reactChecks(opts.root, 'web', appViews(opts.root));
   const sources = noticeSources(gen);
+  const styles = cssSources(opts.root, true);
+  const templates = new Map<string, string>();
+  const support = {
+    name: 'bake-web-support',
+    enforce: 'pre',
+    transform: {
+      order: 'pre',
+      filter: { id: /\.tsrx$/ },
+      handler(code: string, id: string) {
+        if (!relative(opts.root, id).startsWith('..') && !id.includes('/node_modules/')) templates.set(id, code);
+      },
+    },
+    generateBundle: {
+      order: 'post',
+      handler(_: unknown, bundle: Record<string, any>) {
+        if (!checks) return;
+        const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
+        const inline = [...(jsx?.styles ?? [])];
+        // DOM output has lost the host plans. Recompile the app's live Octane modules for
+        // analysis only, using the same universal plans and support table as native.
+        for (const id of new Set<string>(chunks.flatMap((chunk) => chunk.moduleIds))) {
+          const source = templates.get(id);
+          if (!source || !compile) continue;
+          const lowered = rendererCompiler?.lowerViews?.(source, id, 'native')?.code ?? source;
+          const plan = compile(lowered, id, {
+            mode: 'client',
+            hmr: false,
+            renderer: { id: 'native', ...NATIVE_RENDERER },
+          });
+          const where = sourcePosition(plan, opts.root, dirname(id));
+          const { program, errors } = parseSync(id + '.ts', plan.code);
+          if (errors.length) throw new Error(errors[0].message);
+          styles.collectScoped(program, id, source);
+          const found = markupIssues(program, 'web', { code: plan.code, postcss });
+          for (const issue of found.issues) {
+            const pos = where(issue.start);
+            checks.errors.push({ ...pos, ...issue, line: refineLine(source, pos.line, issue) });
+          }
+          for (const st of found.styles) inline.push({ ...where(st.start), css: st.css });
+        }
+        const marked = [...styles.bundled].map(([file, css]) => markSource(file, css)).join('\n');
+        checkStyles(opts, 'web', postcss, styles, inline, marked, chunks, checks.errors);
+      },
+    },
+  };
   // Screen.web.tsx before Screen.tsx (platform-files.ts).
   // Disable FS caches on persistent Vite dev servers so created/deleted platform overrides take effect.
   const platform = platformFiles(opts.root, 'web', { cache: !dev });
@@ -67,6 +114,7 @@ export function webPlugins(
     own(ui.plugin),
     own(images.plugin),
     pureModules(adapter),
+    ...(!dev ? [...styles.plugins, support] : []),
     ...(baseline ? [baseline.plugin] : baselineLayer(postcss)),
     ...(octane && rendererCompiler?.lowerViews ? [builtInViews('web', rendererCompiler.lowerViews)] : []),
     compiler,

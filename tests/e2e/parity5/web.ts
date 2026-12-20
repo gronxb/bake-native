@@ -125,7 +125,7 @@ const MEASURE = () => {
       Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - y),
     ];
   };
-  function walkChildren(children, parentEl, path, sel, clip, startIndex = 0) {
+  function walkChildren(children, parentEl, path, sel, clip, startIndex = 0, inheritedTransform = false) {
     let i = startIndex;
     for (const c of children) {
       if (SKIP.has(c.tagName.toUpperCase()) || isRadixBubbleInput(c)) continue;
@@ -192,6 +192,13 @@ const MEASURE = () => {
         const v = cut(n.rect, cclip);
         if (v.some((q, k) => Math.abs(q - n.rect[k]) > 0.01)) n.clip = cclip;
       }
+      n.clipRect = cclip;
+      const matrix = new DOMMatrixReadOnly(cs.transform === 'none' ? undefined : cs.transform);
+      n.transform = matrix.is2D
+        ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f]
+        : Array.from(matrix.toFloat64Array());
+      // The native flag omits identity transforms. Keep the CSS flag for paint snapping.
+      n.hasTransform = !matrix.isIdentity || (!escapes && inheritedTransform);
       if (transformed(c)) n.transformed = true;
       // Chromium draws an image here (compare.ts image allowance): a <video> showing its poster
       // is one too (the core draws it through the <img> content image path, bake_document::media).
@@ -299,7 +306,7 @@ const MEASURE = () => {
         const pad = [r.left + sx + c.clientLeft, r.top + sy + c.clientTop, c.clientWidth, c.clientHeight];
         inner = cclip ? cut(pad, cclip) : pad;
       }
-      walkChildren(c.children, c, p, s, inner, 0);
+      walkChildren(c.children, c, p, s, inner, 0, n.hasTransform);
     }
     return i;
   }
@@ -329,6 +336,8 @@ const MEASURE = () => {
   // `scroll`: the page's own scroll offset; the viewport capture starts there (compare.ts
   // moves the document-space rects by it to find a node's pixels).
   return {
+    viewport: [innerWidth, innerHeight],
+    scale: devicePixelRatio,
     nodes: out,
     document: [Math.max(de.scrollWidth, innerWidth), Math.max(de.scrollHeight, innerHeight)],
     scroll: [sx, sy],
@@ -594,8 +603,8 @@ export async function snapPage(o, page, url, engine, shot = (path) => viewportSh
     const result = {
       source: 'web',
       engine,
-      viewport: [o.width, o.height],
-      scale: o.scale,
+      viewport: m.viewport,
+      scale: m.scale,
       scheme: o.scheme,
       document: m.document,
       scroll: m.scroll,
