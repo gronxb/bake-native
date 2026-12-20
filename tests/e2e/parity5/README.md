@@ -119,6 +119,29 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
 - snapshot frame vs hydrated screen (iOS): exact (2/255, no AA allowance), like tests/e2e/flicker
 - paint: colors within 2/255 per channel, font size, weight, line count
 
+### Matching host elements
+
+At each path, identical tags match. For different tags, `compareTrees` accepts only
+the pairs below outside the existing platform UI exception. Octane can emit plain
+`div` and `span` elements without React's marker classes. A match still goes through
+the same rect, paint and font checks. Exact geometry and pixel checks are unchanged.
+
+| Native host tag | Chromium element |
+| --- | --- |
+| `bake-container` | `div`, or `button.bake-pressable` for Pressable |
+| `bake-text` | `span` |
+| `bake-image` | `img` |
+| `bake-scroll`, `bake-list`, `bake-modal` | `div` |
+| `bake-textinput` | `textarea` or `input` of type text (default), search, email, password, tel, url or number |
+| `bake-switch` | `input[type=checkbox]` |
+| `bake-slider` | `input[type=range]` |
+| `bake-spinner` | `span` |
+| `bake-webview` | `iframe` |
+
+The native layout dump already emits HTML names for some primitives, including
+`svg` and `img`. The table applies only when the dump retains a host tag.
+For example, `bake-image` against `span` still reports a different element.
+
 ## Pixels
 
 `tests/parity/lib/compare.ts` over the viewport: a pixel differs above 12/255 per channel; fail
@@ -299,8 +322,11 @@ configuration, so the measured launch's snapshot already uses them).
 | phase | snapshot frame, hydrated | hydrated | snapshot frame, hydrated | snapshot frame, hydrated | — |
 | variants | all | all | all but swift-ui (SwiftUI only exists on Apple: not applicable) | all but swift-ui (n/a) | — |
 
-`app-inline` is a variant of `examples/app` with `screens/Inline.tsrx` added as a demo and
-shown first (`VARIANTS[...].files`). `app-layout` does the same with `screens/Layout.tsrx`: a flex row aligned by
+`app-inline` opens `screens/Inline.tsrx` first in a copy of `examples/app`. It uses
+nested Text runs, an explicit newline and a wrapping row of tags. `screens/Inline.css`
+positions the raised and lowered runs and three squares for the bundled face.
+
+`app-layout` opens `screens/Layout.tsrx` with a flex row aligned by
 baseline (mixed font sizes), `order` with wrapping, and a grid placed by `grid-template-areas`,
 `grid-area` names and named lines; then a dense auto-placed grid with implicit `minmax` rows
 (`grid-auto-flow` / `grid-auto-rows`), overlapping cards whose paint order follows `order` (the

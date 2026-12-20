@@ -161,6 +161,32 @@ const fmt = (r) => `[${r.map((v) => +(+v).toFixed(2)).join(', ')}]`;
  *  LayoutUnit (1/64 device px), then round half up (`ToPixelSnappedRect`). */
 export const snapEdge = (v, scale) => Math.floor(Math.round(v * scale * 64) / 64 + 0.5) / scale;
 
+// Native host aliases (core/src/signal/tags.js) and their React/Octane web elements.
+// Octane emits plain div/span, including nested Text. The selector is diagnostic
+// except for Pressable, whose native View also backs ordinary, non-button boxes.
+const WEB_TAG = new Map([
+  ['bake-container', 'div'],
+  ['bake-text', 'span'],
+  ['bake-image', 'img'],
+  ['bake-scroll', 'div'],
+  ['bake-list', 'div'],
+  ['bake-spinner', 'span'],
+  ['bake-modal', 'div'],
+  ['bake-webview', 'iframe'],
+]);
+const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'password', 'tel', 'url', 'number']);
+
+function sameElement(n, w) {
+  if (n.tag === w.tag) return true;
+  if (n.tag === 'bake-container' && w.tag === 'button')
+    return /\.bake-pressable(?![\w-])/.test(w.sel?.split(' > ').at(-1) ?? '');
+  if (n.tag === 'bake-textinput')
+    return w.tag === 'textarea' || (w.tag === 'input' && TEXT_INPUT_TYPES.has(w.inputType ?? 'text'));
+  if (n.tag === 'bake-switch') return w.tag === 'input' && w.inputType === 'checkbox';
+  if (n.tag === 'bake-slider') return w.tag === 'input' && w.inputType === 'range';
+  return WEB_TAG.has(n.tag) && WEB_TAG.get(n.tag) === w.tag;
+}
+
 /**
  * @param native  in-app dump ({ nodes, document, ... }): where the views are on screen
  * @param web     Chromium dump
@@ -188,21 +214,6 @@ export function compareTrees(native, web, o = {}) {
   }
   const webBy = new Map(web.nodes.map((n) => [n.path, n]));
   const natBy = new Map(native.nodes.map((n) => [n.path, n]));
-  // A React View or Text is one element on each side under its own name: a bake-container or
-  // bake-text natively, a div.bake-view or span.bake-text on the web (packages/react/src/primitives.js).
-  // A Text inside a Text is an inline span without the class on the web (primitives.js inlineText).
-  const sameElement = (n, w) => {
-    if (n.tag === w.tag) return true;
-    const segs = String(w.sel ?? '').split(' > ');
-    const last = segs.at(-1);
-    const parent = segs.at(-2) ?? '';
-    return (
-      (n.tag === 'bake-container' && w.tag === 'div' && /\.bake-view(?![\w-])/.test(last)) ||
-      (n.tag === 'bake-text' &&
-        w.tag === 'span' &&
-        (/\.bake-text(?![\w-])/.test(last) || /^span\.bake-text(?![\w-])/.test(parent)))
-    );
-  };
   const shape = [],
     rects = [],
     paint = [],
@@ -1228,8 +1239,7 @@ if (process.argv[1]?.endsWith('compare.ts') && process.argv.includes('--selftest
   wrap.nodes[1].rect = [10, 10, 80, 40];
   wrap.nodes[1].lines = 2;
   wrap.nodes[2].rect = [10, 50, 80, 20];
-  // A Text inside a Text: the web's inline span has no class (primitives.js); only under a
-  // span.bake-text is a class-less span the same element as a native bake-text.
+  // Both renderers can emit class-less spans for nested Text.
   const textWeb = (parentSel) => ({
     document: [100, 100],
     nodes: [
@@ -1244,7 +1254,7 @@ if (process.argv[1]?.endsWith('compare.ts') && process.argv.includes('--selftest
   const checks = [
     ['nested Text: bake-text is the web inline span', compareTrees(textNative, textWeb('span.bake-text')).ok === true],
     [
-      'a class-less span under a View is not a Text',
+      'a class-less span under a View matches Text but rejects Image',
       (() => {
         const w = {
           document: [100, 100],
@@ -1255,6 +1265,8 @@ if (process.argv[1]?.endsWith('compare.ts') && process.argv.includes('--selftest
         };
         const n = structuredClone(textNative);
         n.nodes[0].tag = 'bake-container';
+        if (!compareTrees(n, w).ok) return false;
+        n.nodes[1].tag = 'bake-image';
         const r = compareTrees(n, w);
         return r.shape.length === 1 && r.shape[0].path === '0/0' && r.shape[0].kind === 'different element';
       })(),

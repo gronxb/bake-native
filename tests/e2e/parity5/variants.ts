@@ -43,10 +43,15 @@ const NO_NATIVE_HOST_LINE = {
   replace: 'return;',
 };
 
-// The inline formatting context screen (screens/Inline.tsrx) as a demo of examples/app,
-// only in this variant (the gallery itself is unchanged).
+// Scoped styles on component calls don't reach the View/Text host elements.
+// Load the screen's CSS through the gallery stylesheet in this variant only.
 const INLINE_SCREEN = [
   DEMO('inline'),
+  {
+    file: 'src/styles.css',
+    find: "@import './controls.css';",
+    replace: "@import './controls.css';\n@import './Inline.css';",
+  },
   {
     file: 'src/App.tsrx',
     find: "import { Controls } from './Controls.tsrx';",
@@ -320,7 +325,11 @@ export const VARIANTS = {
     targets: ['web', 'windows'],
     a11yOnly: true,
   },
-  'app-inline': { dir: 'examples/app', files: { 'src/Inline.tsrx': 'screens/Inline.tsrx' }, patches: INLINE_SCREEN },
+  'app-inline': {
+    dir: 'examples/app',
+    files: { 'src/Inline.tsrx': 'screens/Inline.tsrx', 'src/Inline.css': 'screens/Inline.css' },
+    patches: INLINE_SCREEN,
+  },
   // Web and Windows only: the Windows host is the one that maps the semantic tree (UIA) today.
   'app-a11y': {
     dir: 'examples/app',

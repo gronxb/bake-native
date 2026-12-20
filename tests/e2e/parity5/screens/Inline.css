@@ -1,0 +1,24 @@
+.demo.inline-demo { gap: 12px; }
+/* Preserve spaces at Text boundaries and the forced newline while allowing wrapping. */
+.inline-demo .ifc { margin: 0; width: 300px; font-size: 16px; line-height: normal; white-space: pre-wrap; color: #1d1d1f; }
+.inline-demo .lead { white-space: normal; line-height: 24px; }
+.inline-demo .pill { display: inline-block; padding: 2px 6px; border: 1px solid #8a8a8e; border-radius: 6px; font-size: 12px; }
+.inline-demo .pill-tall { padding: 8px 6px; }
+.inline-demo .big { display: inline-block; font-size: 24px; font-weight: 700; }
+.inline-demo .center { flex-direction: row; flex-wrap: wrap; justify-content: center; text-align: center; }
+.inline-demo .highlight { padding: 0 4px; background-color: #fff3b0; }
+/* With Bake Parity Sans at 16px, the raised and lowered runs extend
+   the normal line by 1.33px above and 2.2px below. Reserve that space
+   explicitly because relative positioning leaves the line box intact. */
+.inline-demo .metrics { padding: 1.33px 0 2.2px; }
+.inline-demo .low { position: relative; top: 4.2px; font-size: 12px; }
+.inline-demo .high { position: relative; bottom: 6.33px; font-size: 12px; }
+/* A clipped inline-block uses its bottom edge as the baseline. */
+.inline-demo .dot { display: inline-block; position: relative; overflow: hidden; width: 12px; height: 12px; background-color: #0a84ff; }
+.inline-demo .mid { bottom: 7px; }
+.inline-demo .top { bottom: 8.33px; }
+.inline-demo .bottom { top: 7.2px; }
+.inline-demo .tags { width: 220px; }
+.inline-demo .tag { display: inline-block; padding: 0 8px; margin: 2px 0; border-radius: 10px; background-color: #e5e5ea; line-height: 20px; }
+.inline-demo .outer { font-size: 20px; }
+.inline-demo .inner { display: inline-flex; flex-direction: row; align-items: baseline; font-size: 12px; }

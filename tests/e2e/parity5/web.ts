@@ -162,6 +162,7 @@ const MEASURE = () => {
       const n = {
         path: p,
         tag,
+        ...(tag === 'input' ? { inputType: c.type } : {}),
         sel: s,
         rect: [r.left + sx, r.top + sy, r.width, r.height],
         text,
