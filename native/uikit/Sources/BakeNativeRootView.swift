@@ -137,7 +137,7 @@ public final class BakeNativeRootView: UIView {
   weak var tabBarHostView: UIView?
   var tabBarBottomInset: CGFloat = 0
 
-  var overlayContainerView: UIView?
+  var overlayContainerView: BakeOverlayContainerView?
   var scrimView: UIView?
   var scrimTapGesture: BakeNativeTapGesture?
   var overlayDismissKeyboardTap: BakeDismissKeyboardTapGesture?

@@ -1,5 +1,5 @@
 // Desktop locators report points relative to the entire window, including the title bar.
-// GPUI receives drags through the system pointer. Limit them to the foreground test window.
+// GPUI receives taps and drags through the system pointer. Limit them to the foreground test window.
 import AppKit
 
 func fail(_ message: String) -> Never {
@@ -47,6 +47,10 @@ let steps = max(1, Int(ceil(duration * 60)))
 send(.mouseMoved, from)
 send(.leftMouseDown, from)
 Thread.sleep(forTimeInterval: Double(args[7])! / 1000)
+if duration == 0 && from == to {
+  send(.leftMouseUp, to)
+  exit(0)
+}
 let start = ProcessInfo.processInfo.systemUptime
 for step in 1...steps {
   let t = CGFloat(step) / CGFloat(steps)

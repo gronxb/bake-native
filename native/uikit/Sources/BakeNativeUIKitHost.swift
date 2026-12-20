@@ -49,6 +49,7 @@ final class BakeNativeUIKitHost {
   // The owner must enqueue any work that reenters the document until after
   // the current Rust call returns, including programmatic scroll notifications.
   var onEvent: Event?
+  var pendingFocusStyle = false
   let controlSubtypes = NSMapTable<UIView, NSNumber>.weakToStrongObjects()
 
   // UIKit may synchronously report scroll, focus or custom-view events while applying a patch.
@@ -218,6 +219,9 @@ final class BakeNativeUIKitHost {
     }
     table.set_focus = { ctx, ptr, focused in
       withMountedView(ctx, ptr) { owner, v in
+        // Overlay focus changes after the core has applied styles. Settle :focus and
+        // :focus-within in the existing post-commit pass, before the next frame.
+        owner.pendingFocusStyle = true
         let services = owner.services
         if services.docPtr == nil {
           services.setFocus(v, focused: focused)

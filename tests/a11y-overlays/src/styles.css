@@ -27,3 +27,5 @@
 .tabs { display: flex; flex-direction: column; gap: 4px; }
 .tab { padding: 4px 8px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
 .tab-on { background: #111; color: white; }
+.stack-action { background-color: white; }
+.stack-action:focus { background-color: #42e58b; }
