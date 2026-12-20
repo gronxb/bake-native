@@ -11,6 +11,15 @@ describe('fail-closed element guidance', () => {
     expect(htmlSourceIssues('app.tsx', 'const x = <svg><image /></svg>')).toEqual([]);
   });
 
+  test.each(['app.tsx', 'app.tsrx'])('diagnoses input types before aliasing in %s', (file) => {
+    const intrinsic = file.endsWith('.tsrx') ? () => 'TextInput' : undefined;
+    const check = (type: string) => htmlSourceIssues(file, 'const x = <input type=' + type + ' />', intrinsic);
+    expect(check('"checkbox"')[0].message).toContain('type=checkbox unsupported -> <switch value onValueChange>');
+    expect(check('{"range"}')[0].message).toContain('type=range unsupported -> <slider');
+    expect(check('"date"')[0].message).toContain('type=date unsupported');
+    expect(htmlSourceIssues('app.web.tsx', 'const x = <input type="checkbox" />')).toEqual([]);
+  });
+
   test.each(entries)('<%s> has a stable rule and a usable one-line alternative', (tag, entry) => {
     expect(entry.instead).not.toMatch(/[\r\n]/);
     const example = entry.instead.match(/`([^`]+)`$/)?.[1];

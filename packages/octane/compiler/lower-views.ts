@@ -21,8 +21,12 @@
 // that become components carry the template's scope through their class prop. The edits
 // never add or remove a line.
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
-import { parseSync } from 'bake-native/compiler';
+import { checkElement, parseSync } from 'bake-native/compiler';
+import { fileURLToPath } from 'node:url';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
+
+// Renderer templates implement the primitives with real DOM controls on the web.
+const rendererSource = fileURLToPath(new URL('../src/', import.meta.url)).replaceAll('\\', '/');
 
 type ViewComponent = 'View' | 'Text';
 
@@ -200,7 +204,7 @@ function omittedOnTarget(attr: any, target: string): boolean {
   );
 }
 
-function analyzeViews(program: any, target?: string) {
+function analyzeViews(program: any, target?: string, hostMarkup = false) {
   const omitted: any[] = [];
   const locals = new Map<string, ViewComponent>();
   const bindings = new Set<string>();
@@ -257,6 +261,7 @@ function analyzeViews(program: any, target?: string) {
   for (const { element, inScope } of uses) {
     const opening = element.openingElement;
     const name = opening.name.name;
+    if (hostMarkup && name === 'input') continue;
     const imported = locals.get(name);
     const component = imported ?? (bindings.has(name) && /^[A-Z]/.test(name) ? undefined : intrinsicComponent(opening));
     if (!component) continue;
@@ -289,9 +294,20 @@ export function lowerViews(
   if (!code.includes('<')) return null;
   const parsed = parseSync(file, code, { lang: 'tsrx' });
   if (parsed.errors?.length) return null;
-  const { hosts, aliases, omitted } = analyzeViews(parsed.program, target);
+  const hostMarkup = file.replaceAll('\\', '/').startsWith(rendererSource) || file.endsWith('.web.tsrx');
+  const { hosts, aliases, omitted } = analyzeViews(parsed.program, target, hostMarkup);
   if (!hosts.length && !aliases.length && !omitted.length) return null;
   const kind = target === 'web' ? 'web' : 'native';
+  for (const { element } of aliases) {
+    const opening = element.openingElement;
+    if (opening.name.name !== 'input') continue;
+    const type = opening.attributes.find((a: any) => a.name?.name === 'type');
+    if (!type) continue;
+    const value = (type.value?.expression ?? type.value)?.value;
+    if (value === 'text') continue;
+    const [issue] = checkElement('input', [['type', value ?? null]], [], target);
+    throw new Error(file + ':' + code.slice(0, type.start).split('\n').length + ': ' + issue.message);
+  }
   const edits = aliasEdits(aliases, code, parsed.program);
   for (const attr of omitted)
     edits.push([attr.start, attr.end, code.slice(attr.start, attr.end).replace(/[^\n]/g, '')]);

@@ -281,7 +281,7 @@
       "section": "screen",
       "order": 23,
       "title": "Text onChange",
-      "description": "onInput mirrors each keystroke; onChange counts commits: Return, or leaving an edited field (tests/e2e/scenarios/text-onchange)",
+      "description": "onChange and onChangeText mirror each edit, with separate blur and Return events (tests/e2e/scenarios/text-onchange)",
       "example": "tests/text-onchange/octane",
       "bundle": "text-onchange"
     },

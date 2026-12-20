@@ -57,6 +57,13 @@ async function checkJsx(source: string, filename = 'src/App.tsx', target = 'andr
 }
 
 describe('react compiler fail-closed checks', () => {
+  test('directs checkbox inputs to switch', async () => {
+    for (const target of ['android', 'web']) {
+      const { errors } = await checkJsx('export const box = <input type="checkbox" />', 'src/App.tsx', target);
+      assert.match(errors[0].message, /type=checkbox unsupported -> <switch value onValueChange>/);
+    }
+  });
+
   test('SVG diagnostics point at the authored attributes and handlers', async () => {
     const { errors } = await checkJsx(`export const icon = <svg viewBox="0 0 8 8" onClick={() => {}}>
   <text numberOfLines="2" />

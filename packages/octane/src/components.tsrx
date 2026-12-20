@@ -259,7 +259,13 @@ export function TextInput(props) @{
   const style = octaneStyle(props.style);
   const cls = props.class ?? props.className;
   const inputCls = cls ? `bake-textinput ${cls}` : 'bake-textinput';
-  const onInput = typeof props.onChangeText === 'function' ? (e) => props.onChangeText(e?.target?.value ?? '') : undefined;
+  // Host change means commit. TextInput reports both callbacks on the same edit.
+  const onInput = typeof props.onChangeText === 'function'
+    ? (e) => {
+      props.onChangeText(e.target.value);
+      props.onChange?.(e);
+    }
+    : props.onChange;
   const inputType = props.secureTextEntry ? 'password' : 'text';
   // As React's TextInput: onSubmitEditing gets { nativeEvent: { text } }. A native host sends
   // `submit` for the return key; the web submits on an Enter that does not end an IME word.
@@ -291,7 +297,6 @@ export function TextInput(props) @{
       readOnly={props.readOnly ? true : undefined}
       autoFocus={props.autoFocus ? true : undefined}
       onKeyDown={props.onKeyDown}
-      onChange={props.onChange}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
     />
@@ -315,7 +320,6 @@ export function TextInput(props) @{
       autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}
       onKeyDown={webKeyDown}
-      onChange={props.onChange}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
     />
@@ -343,7 +347,6 @@ export function TextInput(props) @{
       readOnly={props.readOnly ? true : undefined}
       autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}
-      onChange={props.onChange}
       onKeyDown={props.onKeyDown}
       onSubmit={nativeSubmit}
       onFocus={props.onFocus}

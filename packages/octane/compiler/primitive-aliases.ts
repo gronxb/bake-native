@@ -4,15 +4,8 @@ import { primitiveName } from '../src/native-primitives.js';
 export type PrimitiveUse = { element: any; component: string; hostTag?: string; scoped: boolean };
 export type Edit = [start: number, end: number, replacement: string];
 
-// A typed HTML input (including range and checkbox) keeps its DOM events and value semantics.
 export function intrinsicComponent(opening: any): string | undefined {
-  const name = opening.name.name;
-  if (
-    name === 'input' &&
-    opening.attributes.some((attr: any) => ['type', 'onInput', 'checked', 'onChangeCapture'].includes(attr.name?.name))
-  )
-    return;
-  return primitiveName(name);
+  return primitiveName(opening.name.name);
 }
 
 function componentModule(component: string) {

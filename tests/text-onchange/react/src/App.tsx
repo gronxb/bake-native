@@ -7,6 +7,13 @@ type Key = NonNullable<Parameters<NonNullable<TextInputProps['onKeyDown']>>[0]> 
 export default function App() {
   const [field, setField] = useState('');
   const [area, setArea] = useState('');
+  const [edits, setEdits] = useState('');
+  const [sent, setSent] = useState('');
+  const [blurs, setBlurs] = useState(0);
+  const record: TextInputProps['onChange'] = (event) => {
+    const value = event.target.value;
+    setEdits((previous) => previous + '/' + value);
+  };
   const fieldRef = useRef<HTMLInputElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const [changes, setChanges] = useState<string[]>([]);
@@ -112,6 +119,8 @@ export default function App() {
         placeholder="Name"
         value={field}
         onChangeText={setField}
+        onChange={record}
+        onBlur={() => setBlurs((n) => n + 1)}
         keyboardType={digits ? 'numeric' : 'default'}
         autoCapitalize="none"
         autoCorrect={false}
@@ -129,6 +138,7 @@ export default function App() {
         placeholder="Notes"
         value={area}
         onChangeText={setArea}
+        onChange={record}
         keyboardType={digits ? 'numeric' : 'default'}
         autoCapitalize="none"
         autoCorrect={false}
@@ -137,6 +147,12 @@ export default function App() {
       <Text className="mirror" testID="area-mirror">
         {'area: ' + area}
       </Text>
+      <Text className="mirror" testID="edits">
+        {'Edits' + edits}
+      </Text>
+      <Text className="mirror" testID="actions">
+        {'Blurs ' + blurs + ' sent ' + (sent || '-')}
+      </Text>
       <Text className="mirror">{'Committed names: ' + (changes.join(', ') || 'none')}</Text>
       <TextInput
         className="field"
@@ -144,7 +160,11 @@ export default function App() {
         testID="traits"
         accessibilityLabel="Keyboard traits"
         value={traits}
-        onChangeText={setTraits}
+        onChange={(event) => {
+          setTraits(event.target.value);
+          record(event);
+        }}
+        onSubmitEditing={(e) => setSent(e.nativeEvent.text)}
         onKeyDown={(e) => key('traits', 'D', e)}
         keyboardType="email-address"
         returnKeyType="send"

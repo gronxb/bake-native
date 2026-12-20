@@ -3,6 +3,7 @@
 // The build-time rewrite of pass-through `View` and `Text` uses to host elements: what it rewrites,
 // what stays a component, and that it moves no line.
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 import { compile } from 'octane/compiler';
 import { checkSource } from '../compiler/aot-check.ts';
@@ -17,12 +18,30 @@ ${body}
 }
 `;
 
-test('the web lint recognizes only inputs that lower to TextInput on native', () => {
-  const opening = { name: { name: 'input' }, attributes: [] };
-  assert.equal(intrinsicComponent(opening), 'TextInput');
-  assert.equal(intrinsicComponent({ ...opening, attributes: [{ name: { name: 'type' } }] }), undefined);
-  assert.match(lower(screen('  <input />')).code, /<BakeTextInput/);
-  assert.equal(lower(screen('  <input type="checkbox" />')), null);
+test('input is always a TextInput, regardless of its attributes', () => {
+  for (const name of ['type', 'onInput', 'checked', 'onChangeCapture']) {
+    assert.equal(intrinsicComponent({ name: { name: 'input' }, attributes: [{ name: { name } }] }), 'TextInput');
+  }
+  for (const target of ['web', 'ios']) {
+    assert.match(lower(screen('  <input type="text" />'), target).code, /<BakeTextInput/);
+  }
+});
+
+test('renderer implementations and browser overrides can still render DOM controls', () => {
+  for (const file of [fileURLToPath(new URL('./components.tsrx', import.meta.url)), '/app/src/App.web.tsrx']) {
+    assert.equal(lowerViews(screen('<input type="checkbox" />'), file, 'web'), null);
+  }
+});
+
+test('shared input rejects unsupported types before lowering on native and web', () => {
+  for (const target of ['android', 'web']) {
+    assert.throws(
+      () => lower(screen('  <input type="checkbox" />'), target),
+      /type=checkbox unsupported -> <switch value onValueChange>/,
+    );
+    assert.throws(() => lower(screen('  <input type={"range"} />'), target), /type=range unsupported -> <slider/);
+    assert.throws(() => lower(screen('  <input type={props.kind} />'), target), /type=.*unsupported/);
+  }
 });
 
 test('Text with a level uses the web component and keeps native role inference in core', () => {
@@ -197,7 +216,7 @@ test('AOT reports component fallbacks inside a host row and leaves host and SVG 
   assert.deepEqual(
     checkSource(source).map(({ line, column, rule, message }) => [line, column, rule, message]),
     [
-      [8, 9, 'aot-template-program', 'component <text> inside a `@for` row.'],
+      [8, 9, 'aot-template-program', 'component <text> inside a `@for` row (and 1 more in this row).'],
       [14, 13, 'aot-template-program', 'component <image> inside a `@for` row.'],
     ],
   );
