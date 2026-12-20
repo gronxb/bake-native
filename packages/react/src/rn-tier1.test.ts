@@ -1,31 +1,23 @@
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { createElement as h, createRef } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import {
-  Appearance,
-  FlatList,
-  SectionList,
-  StatusBar,
-  useColorScheme,
-  type FlatListHandle,
-  type SectionListHandle,
-} from './index.js';
+import { Appearance, SectionList, StatusBar, useColorScheme, type SectionListHandle } from './index.js';
 import { createHeightIndex } from '@bake-native/core/host';
-import { chunkRows, distanceFromEnd, flattenSections, horizontalWindow, rowInsets } from './rn-list-rows.js';
+import { distanceFromEnd, flattenSections, horizontalWindow, rowInsets } from './rn-list-rows.js';
 import { reactRenderer } from './native-reconciler.js';
 import '../../core/src/bake-prelude.js';
 import { throwIfRead } from '../../core/src/first-screen.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
-function mount() {
+function mount(metrics = {}) {
   const commands: any[] = [];
   const scrollTo = vi.fn();
   const root = reactRenderer.createRoot({
     id: 'native',
     events: { classify: (name: string) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
     updates: { classify: () => 'update' },
-    getPublicInstance: (_, id) => ({ id, scrollTo, scrollHeight: 500, scrollWidth: 800 }),
+    getPublicInstance: (_, id) => ({ id, scrollTo, scrollHeight: 500, scrollWidth: 800, ...metrics }),
     prepareBatch: (_, batch) => ({ apply: () => commands.push(...batch.commands) }),
   });
   onTestFinished(() => root.dispose());
@@ -68,11 +60,11 @@ test('row padding and gaps apply once in visual order, with a flow fallback for 
   expect(rowInsets({ justifyContent: 'center' })).toBeNull();
 });
 
-test('FlatList renders only visible slots and honors headers, empty content, footers and separating elements', () => {
+test('SectionList renders only visible slots and honors headers, empty content, footers and separating elements', () => {
   const { root, commands } = mount();
   const renderItem = vi.fn(({ item }) => h('span', null, item));
   const props = {
-    data: Array.from({ length: 1000 }, (_, i) => i),
+    sections: [{ data: Array.from({ length: 1000 }, (_, i) => i) }],
     ListHeaderComponent: () => h('span', null, 'header'),
     ListFooterComponent: h('span', null, 'footer'),
     ListEmptyComponent: () => h('span', null, 'empty'),
@@ -82,42 +74,31 @@ test('FlatList renders only visible slots and honors headers, empty content, foo
     contentContainerStyle: { padding: 8, gap: 2 },
     estimatedItemSize: 42,
   };
-  root.render(() => h(FlatList, props), {});
+  root.render(() => h(SectionList, props), {});
   const node = commands.find((c) => c.type === 'bake-list');
   expect(node.props).toMatchObject({ listItemCount: 1002, listItemHeight: 42, listFlags: 9 });
   expect(renderItem).toHaveBeenCalledTimes(23);
-  expect(renderItem).toHaveBeenCalledWith({ item: 0, index: 0 });
+  expect(renderItem).toHaveBeenCalledWith({ item: 0, index: 0, section: props.sections[0] });
   const html = (data: number[]) =>
-    renderToStaticMarkup(h(FlatList, { ...props, horizontal: true, inverted: false, data }));
+    renderToStaticMarkup(h(SectionList, { ...props, horizontal: true, inverted: false, sections: [{ data }] }));
   expect(html([])).toMatch(/header.*empty.*footer/);
   expect(html([1, 2])).toMatch(/header.*1.*between.*2.*footer/);
   expect(html([1, 2]).match(/between/g)).toHaveLength(1);
 });
 
-test('FlatList forwards layout offsets, the end command, and threshold crossings only once per visit', () => {
-  const { root, commands, scrollTo } = mount();
-  const ref = createRef<FlatListHandle>();
+test('SectionList reports threshold crossings only once per visit', () => {
+  const { root, commands } = mount();
   const onEndReached = vi.fn();
   root.render(
     () =>
-      h(FlatList, {
-        ref,
-        data: [1, 2, 3],
+      h(SectionList, {
+        sections,
         renderItem: () => null,
-        getItemLayout: (_, index) => ({ length: 40, offset: 55 * index, index }),
         onEndReached,
         onEndReachedThreshold: 0.25,
       }),
     {},
   );
-  ref.current!.scrollToOffset({ offset: 15 });
-  ref.current!.scrollToIndex({ index: 2, animated: true });
-  ref.current!.scrollToEnd();
-  expect(scrollTo.mock.calls.map(([c]) => [c.top, c.behavior])).toEqual([
-    [15, 'auto'],
-    [110, 'smooth'],
-    [500, 'auto'],
-  ]);
   const scroll = commands.find((c) => c.type === 'scroll').listener.id;
   for (const y of [350, 380, 390, 320, 400]) {
     root.dispatchEvent(scroll, {
@@ -149,12 +130,6 @@ test('SectionList re-arms the end callback on count changes, not new render func
   expect(onEndReached).toHaveBeenCalledTimes(2);
 });
 
-test('column grouping preserves partial rows and rejects invalid counts', () => {
-  expect(chunkRows([1, 2, 3], 2)).toEqual([[1, 2], [3]]);
-  expect(() => chunkRows([1], 0)).toThrow(RangeError);
-  expect(() => chunkRows([1], 1.5)).toThrow(RangeError);
-});
-
 test('horizontal spacers preserve measured widths, gaps and inverted windows', () => {
   const widths = createHeightIndex(100, 50);
   widths.setMeasured(0, 100);
@@ -164,48 +139,25 @@ test('horizontal spacers preserve measured widths, gaps and inverted windows', (
   expect(horizontalWindow(widths, 4900, 0, false, 5).end).toBe(100);
 });
 
-test('FlatList virtualizes column groups while preserving original item indices and row separators', () => {
-  const { root, commands } = mount();
-  const ref = createRef<FlatListHandle>();
-  const renderItem = vi.fn(({ item, index }) => h('span', null, item + '-' + index));
-  const props = {
-    ref,
-    numColumns: 2,
-    columnWrapperStyle: { gap: 7 },
-    data: Array.from({ length: 101 }, (_, i) => i),
-    ItemSeparatorComponent: () => h('span', null, 'between'),
-    renderItem,
-  };
-  root.render(() => h(FlatList, props), {});
-  expect(commands.find((c) => c.type === 'bake-list').props.listItemCount).toBe(51);
-  expect(renderItem).toHaveBeenCalledTimes(48);
-  expect(renderItem).toHaveBeenCalledWith({ item: 47, index: 47 });
-  root.runInput(() => ref.current!.scrollToIndex({ index: 99 }));
-  expect(commands.some((c) => c.props?.['data-bake-scroll-index'] === '1:49:0')).toBe(true);
-  const html = renderToStaticMarkup(h(FlatList, { ...props, data: [10, 11, 12] }));
-  expect(html).toMatch(/flex-direction:row.*gap:7px.*10-0.*11-1.*between.*12-2/);
-  expect(html.match(/between/g)).toHaveLength(1);
-});
-
-test('horizontal FlatList windows items along x and reports distance from the right edge', () => {
+test('horizontal SectionList windows items along x and reports distance from the right edge', () => {
   const { root, commands } = mount();
   const renderItem = vi.fn(({ item }) => h('span', null, item));
   const props = {
     horizontal: true,
-    data: Array.from({ length: 1000 }, (_, i) => i),
+    sections: [{ data: Array.from({ length: 1000 }, (_, i) => i) }],
     renderItem,
     estimatedItemSize: 50,
     onEndReached: vi.fn(),
   };
-  root.render(() => h(FlatList, props), {});
+  root.render(() => h(SectionList, props), {});
   expect(renderItem.mock.calls.length).toBeLessThan(50);
-  expect(renderItem).toHaveBeenCalledWith({ item: 0, index: 0 });
+  expect(renderItem).toHaveBeenCalledWith({ item: 0, index: 0, section: props.sections[0] });
   renderItem.mockClear();
   const scroll = commands.find((c) => c.type === 'scroll').listener.id;
   root.dispatchEvent(scroll, {
     nativeEvent: { contentOffset: { x: 49800 }, contentSize: { width: 50000 }, layoutMeasurement: { width: 200 } },
   });
-  expect(renderItem).toHaveBeenCalledWith({ item: 999, index: 999 });
+  expect(renderItem).toHaveBeenCalledWith({ item: 999, index: 999, section: props.sections[0] });
   expect(renderItem.mock.calls.length).toBeLessThan(50);
   expect(props.onEndReached).toHaveBeenCalledWith({ distanceFromEnd: 0 });
 });
@@ -218,6 +170,71 @@ test('SectionList scrollToLocation accounts for list and section decorations', (
   expect(commands.some((c) => c.props?.['data-bake-scroll-index'] === '1:6:1')).toBe(true);
   ref.current!.scrollToOffset({ offset: 12 });
   expect(scrollTo).toHaveBeenCalledWith({ left: 0, top: 12, behavior: 'auto' });
+});
+
+test('SectionList uses estimated offsets for vertical flow and ignores missing locations', () => {
+  const { root, scrollTo } = mount();
+  const ref = createRef<SectionListHandle>();
+  root.render(
+    () =>
+      h(SectionList, {
+        ref,
+        sections,
+        ...renderers,
+        contentContainerStyle: { justifyContent: 'center' },
+        estimatedItemSize: 40,
+      }),
+    {},
+  );
+  ref.current!.scrollToLocation({ sectionIndex: 1, itemIndex: 1 });
+  expect(scrollTo).not.toHaveBeenCalled();
+  ref.current!.scrollToLocation({ sectionIndex: 1, itemIndex: 0, animated: true });
+  expect(scrollTo).toHaveBeenCalledWith({ left: 0, top: 200, behavior: 'smooth' });
+});
+
+test('horizontal SectionList uses measured widths for later rows and measured positions for visible rows', () => {
+  const { root, commands, scrollTo } = mount({ clientWidth: 120 });
+  const ref = createRef<SectionListHandle>();
+  root.render(() => h(SectionList, { ref, sections, horizontal: true, renderItem: renderers.renderItem }), {});
+  const layout = commands.find((c) => c.type === 'parentlayout').listener.id;
+  root.dispatchEvent(layout, { type: 'layout', x: 8, y: 0, width: 75, height: 40 });
+  ref.current!.scrollToLocation({ sectionIndex: 0, itemIndex: 0 });
+  ref.current!.scrollToLocation({ sectionIndex: 1, itemIndex: 0 });
+  expect(scrollTo.mock.calls.map(([options]) => options.left)).toEqual([8, 125]);
+  const scroll = commands.find((c) => c.type === 'scroll' && c.listener).listener.id;
+  root.dispatchEvent(scroll, { currentTarget: {} });
+  expect(scrollTo).toHaveBeenCalledTimes(2);
+});
+
+test('inverted vertical SectionList uses scrollport metrics and counts offsets from the last row', () => {
+  const { root, commands, scrollTo } = mount();
+  const ref = createRef<SectionListHandle>();
+  const onEndReached = vi.fn();
+  root.render(
+    () =>
+      h(SectionList, {
+        ref,
+        sections,
+        inverted: true,
+        renderItem: renderers.renderItem,
+        onEndReached,
+        contentContainerStyle: { justifyContent: 'center' },
+      }),
+    {},
+  );
+  ref.current!.scrollToLocation({ sectionIndex: 0, itemIndex: 0, animated: false });
+  expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, top: 100, behavior: 'auto' });
+  const scroll = commands.find((c) => c.type === 'scroll').listener.id;
+  root.dispatchEvent(scroll, { currentTarget: { scrollTop: 25, scrollHeight: 500, clientHeight: 100 } });
+  expect(onEndReached).toHaveBeenCalledWith({ distanceFromEnd: 25 });
+});
+
+test('SectionList displays empty content without a header or footer', () => {
+  const empty = h('span', null, 'no sections');
+  const html = renderToStaticMarkup(
+    h(SectionList, { sections: [], horizontal: true, renderItem: renderers.renderItem, ListEmptyComponent: empty }),
+  );
+  expect(html).toContain('no sections');
 });
 
 test('horizontal SectionList uses row flow, inverted order, container style and both separator kinds', () => {

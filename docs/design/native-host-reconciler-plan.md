@@ -23,7 +23,7 @@ Move BakeNative to one zero-hop `NativeHostConfig` trait, `#![forbid(unsafe_code
 |---|---|---|---|
 | 0–1B | `bake-host`, `bake-services`, generic `Doc<H>`, `-13.6k` HTML/IFC delete, `bake-css` W3C subset, 0-gap JS oracles | `ceda0583c`..`cc3160ec8` | Done |
 | 2–3B & Waves A–B | GPUI, Android, and iOS live host cutovers (`Doc<H>` + generic `bake-jsi` + Rust `PrefetchStore`) + all critic fixes | `69e50de24`..`2ea8bcf55` | Done |
-| 4A–4D | RN Tier 1 (`FlatList`, `SectionList`, `StatusBar`, `Appearance`, 0-hop `Animated`), `rn-compat` alias, Octane & CLI sync | `c5be6ba14`..`a59fed639` | Done |
+| 4A–4D | RN Tier 1 (`SectionList`, `StatusBar`, `Appearance`, 0-hop `Animated`), `rn-compat` alias, Octane & CLI sync | `c5be6ba14`..`a59fed639` | Done |
 | 5A & Stage 1 | Slim 5-field `DocHooks`, WASM/headless/GPUI off `HostCallbacks`, repo-wide naming cleanup, W3C `@layer`/`@property`/`outline-*` | `e329457d1`, `65b27c26c` | Done |
 | Stage 2A–2B | Host diets (`-6,157` LOC, deleted `apple_extras*`), 238 `Doc::new()` tests migrated, `ffi.rs` off ratchet, `codex-relay` & `react-shadcn-base` CSS fixes | `dc18a1dd3`..`0dcfae865` | Done (Mac mini 1,359/1,359; 19/19 check running) |
 | Stage 3 | `tags.rs` 78→14 (`KIND_TABLE_VERSION = 4`), signal schema, `.baked` samples, 0-gap `adoption.oracle`, `native-support.json`, 82 catalog ports + 3 retirements | in progress | Wave 1A running |

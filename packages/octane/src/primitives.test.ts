@@ -68,7 +68,7 @@ test('React and Octane share the primitive surface with only the React Tier 1 ad
 
   const reactRuntime = collectExportNames(join(repo, 'packages/react/src/index.js'));
   const octaneRuntime = collectExportNames(join(repo, 'packages/octane/src/index.js'));
-  const reactTier1 = ['Animated', 'Appearance', 'FlatList', 'SectionList', 'StatusBar', 'useColorScheme'];
+  const reactTier1 = ['Animated', 'Appearance', 'SectionList', 'StatusBar', 'useColorScheme'];
   assert.deepEqual(reactRuntime, [...octaneRuntime, ...reactTier1].sort());
 
   const reactTypes = collectExportNames(join(repo, 'packages/react/src/index.d.ts'));
@@ -81,7 +81,7 @@ test('React and Octane share the primitive surface with only the React Tier 1 ad
   );
   assert.deepEqual(
     reactRuntime.filter((name) => name.endsWith('List')),
-    ['FlatList', 'List', 'SectionList'],
+    ['List', 'SectionList'],
   );
 
   for (const name of [

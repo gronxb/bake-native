@@ -16,7 +16,8 @@ name and as a native package. The two mistakes have opposite consequences.
 Tier 1 is a positive list for one module. The package exclusions are a
 negative list that applies even with compatibility disabled.
 
-These import rules were approved by maintainer 2026-12-19.
+The maintainer set the import rules on 2026-12-19 and excluded FlatList
+from Tier 1 on 2026-12-20. SectionList remains supported.
 For every react-native import, disabled compatibility takes precedence over
 namespace or default syntax, which takes precedence over reporting every
 non-Tier 1 name, and only the remaining imports alias with their names intact.
@@ -37,11 +38,10 @@ import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracl
 import fc from 'fast-check';
 import { classifyRnImport, RN_TIER1_EXPORTS, UNSUPPORTED_RN_PACKAGES } from './rn-compat.ts';
 
-const authority = 'approved by maintainer 2026-12-19';
+const authority = 'Maintainer decisions on 2026-12-19 and 2026-12-20 (exclude FlatList from Tier 1)';
 const campaign = { runs: 100, fixedSeeds: [20261210] };
 const tier = [
   'ActivityIndicator',
-  'FlatList',
   'Image',
   'ImageBackground',
   'KeyboardAvoidingView',
@@ -84,10 +84,14 @@ const replacements = new Map([
   ['react-native-unistyles', /StyleSheet|CSS|Tailwind/],
   ['react-native-keyboard-controller', /KeyboardAvoidingView|KeyboardAwareScrollView|useKeyboard/],
   ['@gorhom/bottom-sheet', /Modal|sheet/i],
-  ['@legendapp/list', /FlatList|SectionList|List/],
+  ['@legendapp/list', /SectionList|List/],
   ['expo-*', /native module|registry/i],
 ]);
-const name = fc.oneof(fc.constantFrom(...tier), fc.constantFrom('*', 'default', 'toString', '__proto__'), fc.string());
+const name = fc.oneof(
+  fc.constantFrom(...tier),
+  fc.constantFrom('*', 'default', 'FlatList', 'toString', '__proto__'),
+  fc.string(),
+);
 const inputs = fc.record({ enabled: fc.boolean(), names: fc.array(name, { maxLength: 40 }) });
 type Input = { enabled: boolean; names: string[] };
 type Plan = Input & { specifier: string };
@@ -208,6 +212,7 @@ oracleProperty<Input, Expected, Plan>({
       witness('star after unknown', 'namespace', ['Alien', '*']),
       witness('default after known', 'namespace', ['Text', 'default']),
       witness('prototype names', 'unsupported-symbol', ['View', 'toString', 'Text', '__proto__', 'constructor']),
+      witness('mixed lists', 'unsupported-symbol', ['SectionList', 'FlatList']),
       witness('unknown last', 'unsupported-symbol', ['Text', 'TurboModuleRegistry']),
       witness('empty', 'allow-alias', []),
       witness('entire Tier 1', 'allow-alias', tier),
@@ -232,6 +237,11 @@ oracleProperty<Input, Expected, Plan>({
       action: 'fail-closed',
       code: 'rn-compat-unsupported-symbol',
       rejectedSymbols: ['constructor'],
+    }),
+    wrong(rootLaw, 'mixed lists', {
+      action: 'allow-alias',
+      target: '@bake-native/react',
+      symbols: ['SectionList', 'FlatList'],
     }),
     wrong(rootLaw, 'entire Tier 1', { action: 'pass' }),
   ],

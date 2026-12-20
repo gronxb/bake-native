@@ -1,7 +1,7 @@
 import type { ComponentType, ReactElement, ReactNode, Ref } from 'react';
 import type { StyleProp, TextStyle, ViewRef, ViewStyle } from '@bake-native/core';
 import type { ViewProps, TextProps, ImageProps } from './index.js';
-import type { ListHandle, ListRenderItem } from './list.js';
+import type { ListHandle } from './list.js';
 
 export namespace Animated {
   type EasingFunction = (t: number) => number;
@@ -109,7 +109,22 @@ export namespace Animated {
 }
 
 type Decoration = ComponentType | ReactElement | null;
-interface CommonListProps<Item> {
+export interface SectionListHandle extends Pick<ListHandle, 'scrollToOffset'> {
+  scrollToLocation(options: { sectionIndex: number; itemIndex: number; animated?: boolean }): void;
+}
+export type SectionListData<Item, Section = object> = Section & {
+  key?: string;
+  data: readonly Item[];
+  keyExtractor?: SectionListProps<Item, Section>['keyExtractor'];
+  ItemSeparatorComponent?: SectionListProps<Item, Section>['ItemSeparatorComponent'];
+  renderItem?: SectionListRenderItem<Item, Section>;
+};
+export type SectionListRenderItem<Item, Section = object> = (info: {
+  item: Item;
+  index: number;
+  section: SectionListData<Item, Section>;
+}) => ReactNode;
+export interface SectionListProps<Item, Section = object> {
   keyExtractor?: (item: Item, index: number) => string;
   horizontal?: boolean;
   inverted?: boolean;
@@ -122,34 +137,6 @@ interface CommonListProps<Item> {
   onEndReachedThreshold?: number;
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
-}
-export type FlatListHandle = ListHandle;
-export interface FlatListProps<Item> extends CommonListProps<Item> {
-  ref?: Ref<FlatListHandle>;
-  numColumns?: number;
-  columnWrapperStyle?: ViewStyle;
-  data: readonly Item[] | null;
-  renderItem: ListRenderItem<Item>;
-  getItemLayout?: (data: readonly Item[], index: number) => { length: number; offset: number; index: number };
-}
-export function FlatList<Item>(props: FlatListProps<Item>): ReactElement;
-
-export interface SectionListHandle extends Pick<ListHandle, 'scrollToOffset'> {
-  scrollToLocation(options: { sectionIndex: number; itemIndex: number; animated?: boolean }): void;
-}
-export type SectionListData<Item, Section = object> = Section & {
-  key?: string;
-  data: readonly Item[];
-  keyExtractor?: CommonListProps<Item>['keyExtractor'];
-  ItemSeparatorComponent?: CommonListProps<Item>['ItemSeparatorComponent'];
-  renderItem?: SectionListRenderItem<Item, Section>;
-};
-export type SectionListRenderItem<Item, Section = object> = (info: {
-  item: Item;
-  index: number;
-  section: SectionListData<Item, Section>;
-}) => ReactNode;
-export interface SectionListProps<Item, Section = object> extends CommonListProps<Item> {
   ref?: Ref<SectionListHandle>;
   sections: readonly SectionListData<Item, Section>[];
   renderItem: SectionListRenderItem<Item, Section>;

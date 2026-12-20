@@ -5,7 +5,7 @@ import { checkRnCompatImports, createViteTools, rnCompatPlugin } from './index.t
 
 const enabled = { reactNativeCompat: true };
 const id = '/src/App.tsx';
-const tier1 = "import { View, Text, FlatList, Animated, StyleSheet, Appearance, StatusBar } from 'react-native';";
+const tier1 = "import { View, Text, SectionList, Animated, StyleSheet, Appearance, StatusBar } from 'react-native';";
 
 describe('checkRnCompatImports', () => {
   test('allows Tier 1 names, original names behind local aliases, and named re-exports', () => {
@@ -162,6 +162,10 @@ test('defineConfig forwards the policy to Vite before tree shaking and preserves
   const { defineConfig } = await import(new URL('../../cli/src/config.ts', import.meta.url).href);
   assert.throws(() => defineConfig({ reactNativeCompat: 'false' }), /must be a boolean/);
   await assert.rejects(build("export { View } from 'react-native';"), /rn-compat-disabled/);
+  await assert.rejects(
+    build("import { FlatList } from 'react-native';", enabled),
+    /rn-compat-unsupported-symbol.*FlatList/,
+  );
   await assert.rejects(build("import { UIManager } from 'react-native';", enabled), /rn-compat-unsupported-symbol/);
 });
 

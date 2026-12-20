@@ -5,7 +5,6 @@ export const RN_TIER1_EXPORTS: ReadonlySet<string> = Object.freeze(
     'Text',
     'Image',
     'ScrollView',
-    'FlatList',
     'SectionList',
     'TextInput',
     'Pressable',
@@ -45,7 +44,7 @@ export const UNSUPPORTED_RN_PACKAGES: Readonly<Record<string, string>> = Object.
   'react-native-unistyles': 'Use StyleSheet from @bake-native/react or Tailwind CSS classes.',
   'react-native-keyboard-controller': 'Use KeyboardAvoidingView or KeyboardAwareScrollView from @bake-native/react.',
   '@gorhom/bottom-sheet': 'Build a sheet with Modal and Animated from @bake-native/react.',
-  '@legendapp/list': 'Render rows with List or FlatList from @bake-native/react.',
+  '@legendapp/list': 'Render rows with List or SectionList from @bake-native/react.',
   'expo-*': 'Use a BakeNative registry module or expose the platform API through a native module.',
 });
 

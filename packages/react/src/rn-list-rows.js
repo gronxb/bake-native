@@ -1,12 +1,4 @@
-export const itemKey = (item, index) => String(item?.key ?? item?.id ?? index);
-
-export function chunkRows(data, columns) {
-  if (!Number.isInteger(columns) || columns < 1) throw new RangeError('numColumns must be a positive integer');
-  if (columns === 1) return data;
-  const rows = [];
-  for (let i = 0; i < data.length; i += columns) rows.push(data.slice(i, i + columns));
-  return rows;
-}
+const itemKey = (item, index) => String(item?.key ?? item?.id ?? index);
 
 // Each indexed width includes one gap. The container itself supplies the gap
 // between a spacer and its neighbor. Return indices in logical item order.

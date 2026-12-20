@@ -55,7 +55,7 @@ function symbols(file, types, seen = new Set()) {
   seen.add(file);
   const parsed = parseSync(file, readFileSync(file, 'utf8'));
   if (parsed.errors.length) throw new Error(`${file}: ${parsed.errors.map(({ message }) => message).join('\n')}`);
-  const names = new Set();
+  const names = new Set<string>();
   for (const { entries } of parsed.module.staticExports) {
     for (const entry of entries) {
       if (entry.exportName.kind === 'Default') names.add('default');
@@ -179,14 +179,11 @@ const RN_SHARED_ROOT = [
 
 // React Native Tier 1 drop-in exports live only on @bake-native/react (reactNativeCompat: true).
 const REACT_ONLY_RN_TIER1 = {
-  default: new Set(['Animated', 'Appearance', 'FlatList', 'SectionList', 'StatusBar', 'useColorScheme']),
+  default: new Set(['Animated', 'Appearance', 'SectionList', 'StatusBar', 'useColorScheme']),
   types: new Set([
     'Animated',
     'Appearance',
     'ColorSchemeName',
-    'FlatList',
-    'FlatListHandle',
-    'FlatListProps',
     'SectionList',
     'SectionListData',
     'SectionListHandle',
