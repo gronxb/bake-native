@@ -5,6 +5,32 @@ import { createMockHost, TAG_ID } from '@bake-native/core/host';
 import { createRenderer } from '../reconciler.js';
 import { svgPayload } from './svg.js';
 
+for (const [site, props, rule] of [
+  ['text attribute', { children: h('text', { numberOfLines: '2' }) }, /numberOfLines.*attribute-unknown/],
+  ['path attribute', { children: h('path', { bogus: 'x' }) }, /bogus.*attribute-unknown/],
+  ['path handler', { children: h('path', { onMouseEnter() {} }) }, /onMouseEnter.*event-onMouse/],
+  ['root attribute', { bogus: true }, /bogus.*attribute-unknown/],
+  ['root handler', { onMadeUp() {} }, /onMadeUp.*event-unknown/],
+] as const) {
+  test(`SVG rejects unsupported ${site} with the native rule ID`, () => {
+    assert.throws(() => svgPayload(props), rule);
+  });
+}
+
+test('supported SVG handlers stay out of the XML', () => {
+  const children = h('path', { d: 'M0 0', fillRule: 'evenodd', onClick() {} });
+  assert.equal(
+    svgPayload({ viewBox: '0 0 8 8', onClick() {}, children }),
+    '<svg viewBox="0 0 8 8"><path d="M0 0" fill-rule="evenodd"/></svg>',
+  );
+});
+
+test('SVG checks nested handlers against the rendering platform', () => {
+  const children = h(Fragment, null, h('path', { onWheel() {}, onPointerDown() {} }));
+  assert.equal(svgPayload({ children }, 'macos'), '<svg><path/></svg>');
+  assert.throws(() => svgPayload({ children }, 'ios'), /onWheel.*event-target/);
+});
+
 test('SVG descendants escape text and attributes and leave root opacity to the host', () => {
   const children = h(Fragment, null, h('g', { strokeWidth: 2 }, h('text', null, 'A & B')), h('path', { id: '"<' }));
   assert.equal(

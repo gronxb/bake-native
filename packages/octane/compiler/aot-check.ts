@@ -58,7 +58,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
 import { parseSync } from 'bake-native/compiler';
-import { passThroughViews } from './lower-views.ts';
+import { componentClassifier } from './lower-views.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -143,15 +143,6 @@ function unwrap(n: any): any {
 function jsxName(el: any): string | null {
   const n = el?.openingElement?.name;
   return n?.type === 'JSXIdentifier' ? n.name : null;
-}
-
-/** Same test as the compiler's isComponentElement. */
-function isComponentElement(el: any): boolean {
-  const n = el?.openingElement?.name;
-  if (!n) return false;
-  if (n.type === 'JSXMemberExpression' || n.type === 'JSXExpressionContainer') return true;
-  const v = n.name;
-  return typeof v === 'string' && !/^[a-z]/.test(v) && !v.includes('-');
 }
 
 function attrName(a: any): string | null {
@@ -402,7 +393,7 @@ function maybeNonText(n: any): boolean {
  * the props a host element of the body binds to an event as they are (`onClick={props.onPick}`,
  * or a destructured `onPick` without a default).
  */
-function localComponents(program: any): Map<string, { eventProps: Map<string, any> }> {
+function localComponents(program: any, isComponent: (el: any) => boolean) {
   const out = new Map<string, { eventProps: Map<string, any> }>();
   const add = (name: string | undefined, fn: any): void => {
     if (!name || !/^[A-Z]/.test(name) || !fn) return;
@@ -419,7 +410,7 @@ function localComponents(program: any): Map<string, { eventProps: Map<string, an
     const eventProps = new Map<string, any>();
     const visit = (n: any): void => {
       if (!n || typeof n !== 'object') return;
-      if (n.type === 'JSXElement' && !isComponentElement(n)) {
+      if (n.type === 'JSXElement' && !isComponent(n)) {
         for (const a of n.openingElement?.attributes ?? []) {
           const an = attrName(a);
           if (!an || !/^on[A-Z]/.test(an) || a.value?.type !== 'JSXExpressionContainer') continue;
@@ -500,10 +491,7 @@ export function checkSource(code: string, file = 'App.tsrx'): AotFinding[] {
     return { line: lo + 1, column: offset - lineStarts[lo] + 1 };
   };
   const src = (n: any): string => code.slice(n.start, n.end);
-  // A pass-through `View` or `Text` of @bake-native/octane is the host element the build puts in
-  // its place (lower-views.ts): every rule reads it as the compiler will.
-  const lowered = new Set(passThroughViews(program).map((use) => use.element.openingElement));
-  const isComponent = (el: any): boolean => isComponentElement(el) && !lowered.has(el.openingElement);
+  const isComponent = componentClassifier(program);
   const short = (n: any, max = 48): string => {
     const s = src(n).replace(/\s+/g, ' ');
     return s.length > max ? s.slice(0, max - 1) + '…' : s;
@@ -880,8 +868,7 @@ export function checkSource(code: string, file = 'App.tsrx'): AotFinding[] {
           );
           checkExpr(open.name.expression, scope, { where: 'dynamic tag' });
         }
-        const host =
-          lowered.has(open) || (!isComponentElement(node) && jsxName(node) !== null && /^[a-z]/.test(jsxName(node)!));
+        const host = !isComponent(node);
         const attrs = open?.attributes ?? [];
         const names = new Map<string, any>();
         for (const a of attrs) {
@@ -1008,7 +995,7 @@ export function checkSource(code: string, file = 'App.tsrx'): AotFinding[] {
   };
 
   // ---------------------------------------------------------------- rule 4: template programs
-  const components = localComponents(program);
+  const components = localComponents(program, isComponent);
   const RULE4 = 'aot-template-program';
   const RUN =
     "a `@for` whose rows are one static host plan mounts all of them with one `mount-template-run` (one program, the rows' slot values in one array, contiguous ids)";

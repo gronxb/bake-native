@@ -17,9 +17,9 @@
 // checks still see: a spread, a `ref` (the View's ViewRef), a `key`, `children` as an attribute,
 // an attribute the component does not take, a namespace import (`<Bake.View>`), `Image`. A file
 // that uses the imported name anywhere but in a tag (`const Box = View`, a local `View`) is left
-// alone for that name. So is a file with a scoped `<style>` block: Octane adds the block's scope
-// class to the host elements of a template and not to a component's `class` prop, so the rewrite
-// would change which of its rules match. The edits never add or remove a line.
+// alone for that name. Scoped styles keep imported components intact. Lowercase primitives
+// that become components carry the template's scope through their class prop. The edits
+// never add or remove a line.
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
 import { parseSync } from 'bake-native/compiler';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
@@ -160,6 +160,21 @@ export function passThroughViews(program: any) {
   return analyzeViews(program).hosts;
 }
 
+/** Classify the tags Octane will see, keyed by the original opening nodes for diagnostics. */
+export function componentClassifier(program: any, target?: string) {
+  const { hosts, aliases } = analyzeViews(program, target);
+  const rewritten = new Map<any, boolean>();
+  for (const { element } of hosts) rewritten.set(element.openingElement, false);
+  for (const { element, hostTag } of aliases) rewritten.set(element.openingElement, !hostTag);
+  return ({ openingElement }: any): boolean => {
+    const component = rewritten.get(openingElement);
+    if (component !== undefined) return component;
+    const tag = openingElement?.name;
+    if (tag?.type === 'JSXMemberExpression' || tag?.type === 'JSXExpressionContainer') return true;
+    return typeof tag?.name === 'string' && !/^[a-z]/.test(tag.name) && !tag.name.includes('-');
+  };
+}
+
 // A host plan lists its listeners by name even when the value is undefined.
 // Drop an explicitly disabled platform binding before Octane creates the plan.
 function omittedOnTarget(attr: any, target: string): boolean {
@@ -198,12 +213,12 @@ function analyzeViews(program: any, target?: string) {
         locals.set(sp.local.name, sp.imported.name as ViewComponent);
     }
   }
-  const uses: any[] = [];
+  const uses: { element: any; inScope: boolean }[] = [];
   let scoped = false;
-  const visit = (n: any): void => {
+  const visit = (n: any, inScope = false): void => {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) {
-      for (const c of n) visit(c);
+      for (const c of n) visit(c, inScope);
       return;
     }
     if (n.type === 'ImportDeclaration') return;
@@ -224,19 +239,22 @@ function analyzeViews(program: any, target?: string) {
       }
       const name = n.openingElement.name.name;
       if (name === 'svg') return;
-      uses.push(n);
+      uses.push({ element: n, inScope });
       if (name === 'Svg') return;
     }
     for (const k in n) {
       if (k === 'parent') continue;
       const c = n[k];
-      if (c && typeof c === 'object') visit(c);
+      if (!c || typeof c !== 'object') continue;
+      // A standalone style scopes its siblings and their descendants, up to function boundaries.
+      const ownScope = k === 'children' && Array.isArray(c) && c.some((child) => child?.type === 'JSXStyleElement');
+      visit(c, ownScope || (inScope && !/Function(Expression|Declaration)$/.test(n.type)));
     }
   };
   visit(program);
   const hosts: { element: any; component: ViewComponent }[] = [];
   const aliases: PrimitiveUse[] = [];
-  for (const element of uses) {
+  for (const { element, inScope } of uses) {
     const opening = element.openingElement;
     const name = opening.name.name;
     const imported = locals.get(name);
@@ -247,7 +265,13 @@ function analyzeViews(program: any, target?: string) {
       target === 'web' && component === 'Text' && opening.attributes.some((a: any) => a.name?.name === 'aria-level');
     if (!scoped && !needsTextRole && (component === 'View' || component === 'Text') && passesThrough(opening))
       hosts.push({ element, component });
-    else if (!imported) aliases.push({ element, component });
+    else if (!imported)
+      aliases.push({
+        element,
+        component,
+        hostTag: component === 'Svg' ? 'svg' : undefined,
+        scoped: inScope && /^[a-z]/.test(name),
+      });
   }
   return { hosts, aliases, omitted };
 }
