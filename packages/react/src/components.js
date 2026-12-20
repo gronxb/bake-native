@@ -201,8 +201,14 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
         onSubmitEditing({ nativeEvent: { text: e?.target?.value ?? e?.nativeEvent?.text ?? '' } });
     }
   } else {
-    if (onChangeText) hostProps.onChange = (e) => onChangeText(e.target.value);
-    else if (onChange) hostProps.onChange = onChange;
+    // React DOM uses one change listener for both callbacks. The native reconciler
+    // already runs onInput and then onChange for the same edit.
+    hostProps.onChange = onChangeText
+      ? (e) => {
+          onChangeText(e.target.value);
+          onChange?.(e);
+        }
+      : onChange;
     if (onKeyDown || onSubmitEditing) {
       hostProps.onKeyDown = (e) => {
         if (onKeyDown) onKeyDown(e);

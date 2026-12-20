@@ -2,7 +2,7 @@
   "name": "@bake-native/test-text-onchange-octane",
   "private": true,
   "type": "module",
-  "description": "The Octane version of ../react: onInput mirrors each keystroke, onChange is the DOM's change and counts each commit (Return, or leaving an edited field). tests/e2e/scenarios/text-onchange drives it on every host.",
+  "description": "The Octane version of ../react. TextInput reports each edit through onChange and onChangeText, with separate submit and blur callbacks. tests/e2e/scenarios/text-onchange drives it on every host.",
   "dependencies": {
     "@bake-native/octane": "*",
     "octane": "*",

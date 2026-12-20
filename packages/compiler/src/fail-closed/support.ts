@@ -1,10 +1,28 @@
 // Shared support metadata, system modules, view elements, and inline SVG CSS rules.
-import { checkElement, issue } from '@bake-native/core/host';
+import { checkElement as checkHostElement, issue } from '@bake-native/core/host';
 import { parseSync } from '@tsrx/oxc/parser';
 import { walkAst } from './ast-utils.ts';
 import { readCoreJson } from '../package-root.ts';
 
-export { checkElement };
+/** Check the authored type before a renderer can discard it when lowering an input. */
+export function checkElement(tag: string, props: [string, string | null][], handlers: string[], target?: string) {
+  if (tag === 'input') {
+    const type = props.find(([name]) => name === 'type');
+    if (type && type[1] !== 'text') {
+      const value = typeof type[1] === 'string' ? type[1].toLowerCase() : 'dynamic';
+      const instead =
+        value === 'checkbox'
+          ? '<switch value onValueChange>'
+          : value === 'range'
+            ? '<slider value onValueChange>'
+            : value === 'password'
+              ? '<TextInput secureTextEntry>'
+              : '<TextInput> with keyboardType for text, or a dedicated control';
+      return [{ id: 'element-input', subject: 'input', message: 'type=' + value + ' unsupported -> ' + instead }];
+    }
+  }
+  return checkHostElement(tag, props, handlers, target);
+}
 
 export const SUPPORT: any = /* @__PURE__ */ readCoreJson('src/native-support.json');
 
@@ -18,9 +36,11 @@ export function htmlSourceIssues(file: string, source: string, intrinsic?: (open
     if (node.type !== 'JSXOpeningElement' || node.name.type !== 'JSXIdentifier') return;
     const tag = node.name.name;
     const entry = SUPPORT.elements.unsupported[tag];
-    if (!Object.hasOwn(SUPPORT.elements.unsupported, tag) || entry.svg || tag.startsWith('bake-') || intrinsic?.(node))
-      return;
-    const [issue] = checkElement(tag, [], [], 'web');
+    if (!Object.hasOwn(SUPPORT.elements.unsupported, tag) || entry.svg || tag.startsWith('bake-')) return;
+    const type = tag === 'input' && node.attributes.find((a: any) => a.name?.name === 'type');
+    const value = type && (type.value?.expression ?? type.value)?.value;
+    if (intrinsic?.(node) && (!type || value === 'text')) return;
+    const [issue] = checkElement(tag, type ? [['type', value ?? null]] : [], [], 'web');
     const before = source.slice(0, node.start);
     findings.push({ file, line: before.split('\n').length, column: node.start - before.lastIndexOf('\n'), ...issue });
   });

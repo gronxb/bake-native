@@ -98,8 +98,10 @@ export interface TextInputProps extends Omit<ViewProps, 'children' | 'ref' | 'ar
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   autoCorrect?: boolean;
   maxLength?: number;
+  /** Receives the whole value after each edit, before onChange. */
   onChangeText?: (text: string) => void;
-  onChange?: (event: unknown) => void;
+  /** Fires once per edit. Use onSubmitEditing for Return and onBlur for loss of focus. */
+  onChange?: (event: { target: { value: string } }) => void;
   onKeyDown?: (event: KeyboardEventLike) => void;
   onSubmitEditing?: (event: { nativeEvent: { text: string } }) => void;
   onFocus?: (event: unknown) => void;
