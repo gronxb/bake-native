@@ -13,7 +13,7 @@
 // checks at all (checked.js). It runs in the render of the component the view is written in: an
 // unsupported value is reported at that line.
 //
-// A call is rewritten only when the build can read it: `jsx` or `jsxs` of react/jsx-runtime, the
+// A call is rewritten only for jsx, jsxs or jsxDEV from the React or BakeNative runtime, the
 // view imported by name from @bake-native/react, and props written one by one (no spread, no
 // computed name, no `key` among them). Anything else keeps the component: `createElement(View,
 // props)`, a namespace import, and every use in a file that names the view anywhere but as the
@@ -28,7 +28,11 @@
 import { passesThrough } from '../src/style.js';
 
 const PACKAGES = new Set(['@bake-native/react', 'react-native']);
-const RUNTIME = 'react/jsx-runtime';
+export function jsxRuntime(module: string, name: string) {
+  return /^(?:@bake-native\/)?react\/jsx-runtime$/.test(module)
+    ? name === 'jsx' || name === 'jsxs'
+    : /^(?:@bake-native\/)?react\/jsx-dev-runtime$/.test(module) && name === 'jsxDEV';
+}
 /** The host element of each primitive on a native target (primitives.js). */
 export const HOST_TAGS = {
   View: 'bake-container',
@@ -81,7 +85,10 @@ function readAsWritten(view, props) {
  * The edits ([start, end, text], in source order) that put host elements in the place of the
  * built-in view calls of `program`, a module after the JSX transform. Null when there are none.
  */
-export function hostCallEdits(program) {
+export function hostCallEdits(program, native = true) {
+  const edits = [];
+  const fallback = new Set();
+  const dev = new Set();
   const views = new Map(),
     runtime = new Set();
   for (const statement of program.body) {
@@ -91,11 +98,20 @@ export function hostCallEdits(program) {
       const imported = specifier.imported.name ?? specifier.imported.value;
       if (PACKAGES.has(statement.source.value) && Object.hasOwn(HOST_TAGS, imported))
         views.set(specifier.local.name, imported);
-      if (statement.source.value === RUNTIME && (imported === 'jsx' || imported === 'jsxs'))
+      if (jsxRuntime(statement.source.value, imported)) {
         runtime.add(specifier.local.name);
+        if (imported === 'jsxDEV') dev.add(specifier.local.name);
+      }
+      // Automatic JSX with a key after a spread imports createElement from the
+      // import source root. Keep this site intact, without disqualifying siblings.
+      if (imported === 'createElement' && ['react', '@bake-native/react'].includes(statement.source.value)) {
+        fallback.add(specifier.local.name);
+        if (statement.source.value === '@bake-native/react' && statement.specifiers.length === 1)
+          edits.push([statement.source.start, statement.source.end, '"react"']);
+      }
     }
   }
-  if (!views.size || !runtime.size) return null;
+  if (!native || !views.size || !runtime.size) return edits.length ? edits : null;
   const uses = [];
   walk(program, (node, parent, key) => {
     if (node.type === 'ImportDeclaration') return false;
@@ -126,16 +142,15 @@ export function hostCallEdits(program) {
       key === 'arguments' &&
       parent.arguments[0] === node &&
       parent.callee.type === 'Identifier' &&
-      runtime.has(parent.callee.name)
-    )
-      calls.push(parent);
-    else views.delete(node.name);
+      (runtime.has(parent.callee.name) || fallback.has(parent.callee.name))
+    ) {
+      if (!fallback.has(parent.callee.name)) calls.push(parent);
+    } else views.delete(node.name);
   }
-  const edits = [];
   for (const call of calls) {
     const [type, props] = call.arguments;
     if (!views.has(type.name)) continue;
-    if (props?.type !== 'ObjectExpression' || call.arguments.length > 3) continue;
+    if (props?.type !== 'ObjectExpression' || call.arguments.length > (dev.has(call.callee.name) ? 6 : 3)) continue;
     if (
       !props.properties.every(
         (p) => p.type === 'Property' && !p.computed && p.kind === 'init' && !p.method && name(p) !== 'key',
@@ -241,7 +256,7 @@ export function applyEdits(code, edits, source) {
 }
 
 /** The Vite plugin: after the JSX transform, for the app's and its dependencies' modules. */
-export function hostCalls() {
+export function hostCalls(native = true) {
   return {
     name: 'bake-react-host-calls',
     enforce: 'post',
@@ -249,15 +264,14 @@ export function hostCalls() {
       order: 'post' as const,
       filter: { code: /@bake-native\/react|react-native/ },
       handler(code, id) {
-        if ((!code.includes('@bake-native/react') && !code.includes('react-native')) || !code.includes(RUNTIME))
-          return null;
+        if (!code.includes('@bake-native/react') && !code.includes('react-native')) return null;
         let program;
         try {
           program = this.parse(code);
         } catch {
           return null;
         }
-        const edits = hostCallEdits(program);
+        const edits = hostCallEdits(program, native);
         return edits && applyEdits(code, edits, id);
       },
     },

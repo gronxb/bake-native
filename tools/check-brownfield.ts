@@ -78,7 +78,8 @@ export function documentTags(file: string, source: string): string[] {
       if (name.type === 'JSXIdentifier') {
         const tag = name.name;
         svg ||= tag === 'svg' || tag === 'Svg';
-        if (html.has(tag) && !(svg && tag === 'title')) {
+        const primitive = file.endsWith('x') && support.elements.authoring.includes(tag);
+        if (html.has(tag) && !primitive && !(svg && tag === 'title')) {
           const line = source.slice(0, node.start).split('\n').length;
           findings.push(`${file}:${line}: HTML document tag <${tag}>; use a BakeNative primitive`);
         }

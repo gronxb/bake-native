@@ -1,4 +1,5 @@
-import { Modal, Overlay, ScrollView, Pressable, Text, View } from '@bake-native/react';
+/** @jsxImportSource @bake-native/react */
+import { Modal, Overlay, Pressable, Text, View } from '@bake-native/react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import './styles.css';
 
@@ -205,21 +206,21 @@ export default function App() {
   return (
     <>
       <bake-container className="page" onKeyDown={activateButton}>
-        <Pressable testID="stack-open" className="stack-action" onPress={() => setStackOpen(true)}><Text>Open stack</Text></Pressable>
-      <Modal visible={stackOpen} level={3} backdropColor="#164c90" onPressOutside={() => setOutside(outside + 1)} style={{alignItems:'center', justifyContent:'center'}}>
-        <View style={{width:220, backgroundColor:'white',padding:12,gap:10}}>
-          <Text testID="stack-count">{'Outside ' + outside}</Text>
-          <Pressable testID="stack-next" className="stack-action" onPress={() => setStage(stage + 1)}><Text>{stage === 0 ? 'Show lower' : 'Tie levels'}</Text></Pressable>
-          <ScrollView testID="stack-scroll" style={{height:90,flexGrow:0}} onScroll={() => setScrolled(true)}>
-            <View style={{height:320,flexShrink:0,backgroundColor:'#164c90'}}><Text style={{color:'white'}}>Inner content</Text></View>
-          </ScrollView>
-          <Text>{scrolled ? 'Inner scrolled' : 'Inner ready'}</Text>
-          <Pressable testID="stack-close" className="stack-action" onPress={() => setStackOpen(false)}><Text>Close stack</Text></Pressable>
-        </View>
-      </Modal>
-      <Modal visible={stage > 0} level={stage === 1 ? 2 : 3} backdropColor="#903016" style={{alignItems:'center',justifyContent:'center'}}>
-        <Pressable testID="stack-detach" className="stack-action" style={{padding:24}} onPress={() => setStage(0)}><Text>Detach layer</Text></Pressable>
-      </Modal>
+        <pressable testID="stack-open" className="stack-action" onPress={() => setStackOpen(true)}><text>Open stack</text></pressable>
+      <modal visible={stackOpen} level={3} backdropColor="#164c90" onPressOutside={() => setOutside(outside + 1)} style={{alignItems:'center', justifyContent:'center'}}>
+        <view style={{width:220, backgroundColor:'white',padding:12,gap:10}}>
+          <text testID="stack-count">{'Outside ' + outside}</text>
+          <pressable testID="stack-next" className="stack-action" onPress={() => setStage(stage + 1)}><text>{stage === 0 ? 'Show lower' : 'Tie levels'}</text></pressable>
+          <scroll-view testID="stack-scroll" style={{height:90,flexGrow:0}} onScroll={() => setScrolled(true)}>
+            <view style={{height:320,flexShrink:0,backgroundColor:'#164c90'}}><text style={{color:'white'}}>Inner content</text></view>
+          </scroll-view>
+          <text>{scrolled ? 'Inner scrolled' : 'Inner ready'}</text>
+          <pressable testID="stack-close" className="stack-action" onPress={() => setStackOpen(false)}><text>Close stack</text></pressable>
+        </view>
+      </modal>
+      <modal visible={stage > 0} level={stage === 1 ? 2 : 3} backdropColor="#903016" style={{alignItems:'center',justifyContent:'center'}}>
+        <pressable testID="stack-detach" className="stack-action" style={{padding:24}} onPress={() => setStage(0)}><text>Detach layer</text></pressable>
+      </modal>
       <Overlay visible={stackOpen} level={4}>
         <View style={{position:'absolute',top:40,left:12,backgroundColor:'white'}}><Text>Floating layer</Text></View>
       </Overlay>

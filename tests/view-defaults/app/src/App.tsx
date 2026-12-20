@@ -1,3 +1,4 @@
+/** @jsxImportSource @bake-native/react */
 import { MaskIcons, CurrentColorSwatches, GradientTiles } from './PaintSamples';
 import { Pressable } from '@bake-native/react';
 import { useContext, useMemo, useState } from 'react';
@@ -8,9 +9,9 @@ function ContextEcho() {
   const value = useContext(ThemeContext);
   const memoStyle = useMemo(() => ({ paddingTop: 2, paddingBottom: 2 }), []);
   return (
-    <View style={memoStyle} testID="context-echo">
-      <Text>{value}</Text>
-    </View>
+    <view style={memoStyle} testID="context-echo">
+      <text>{value}</text>
+    </view>
   );
 }
 
@@ -20,7 +21,7 @@ function PositionedOrder() {
   const [poUnderClicks, setPoUnderClicks] = useState(0);
 
   return (
-    <View className="page" testID="view-defaults-page">
+    <view className="page" testID="view-defaults-page">
       <View className="po-fixed-wrapper">
         <Pressable
           className="po-fixed-overlay"
@@ -60,7 +61,7 @@ function PositionedOrder() {
         </Pressable>
       </View>
       <Text testID="po-status">{`po:abs=${poAbsClicks},fixed=${poFixedClicks},under=${poUnderClicks}`}</Text>
-    </View>
+    </view>
   );
 }
 

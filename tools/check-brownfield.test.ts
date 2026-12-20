@@ -41,6 +41,7 @@ test('document tags are syntax, not strings, comments, types, component names or
       ],
     );
   }
+  assert.deepEqual(documentTags('App.tsx', 'const form = <view><input onChangeText={edit} /></view>;'), []);
   assert.deepEqual(documentTags('cast.ts', 'const result = <div>value;'), []);
   assert.match(documentTags('broken.tsx', 'const x = <div>')[0], /cannot check markup/);
 });

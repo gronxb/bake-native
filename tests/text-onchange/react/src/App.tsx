@@ -1,4 +1,5 @@
-import { Pressable, Text, TextInput, View } from '@bake-native/react';
+/** @jsxImportSource @bake-native/react */
+import { Pressable, Text, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 import type { TextInputProps } from '@bake-native/react';
 type Key = NonNullable<Parameters<NonNullable<TextInputProps['onKeyDown']>>[0]> & { keyCode?: number };
@@ -111,7 +112,7 @@ export default function App() {
   }, [block]);
   return (
     <View className="page">
-      <TextInput
+      <input
         ref={fieldRef}
         className="field"
         testID="field"
@@ -129,7 +130,7 @@ export default function App() {
       <Text className="mirror" testID="field-mirror">
         {'field: ' + field}
       </Text>
-      <TextInput
+      <input
         multiline={true}
         ref={areaRef}
         className="area"
@@ -156,7 +157,7 @@ export default function App() {
         </Text>
         <Text className="mirror">{'Committed names: ' + (changes.join(', ') || 'none')}</Text>
       </View>
-      <TextInput
+      <input
         className="field"
         ref={traitsRef}
         testID="traits"
@@ -192,7 +193,7 @@ export default function App() {
         </Pressable>
       </View>
       <Text className="mirror">{'keys:' + keys}</Text>
-      <TextInput
+      <input
         className="field"
         testID="clamped"
         accessibilityLabel="Max 100"
@@ -211,7 +212,7 @@ export default function App() {
       <Text className="mirror" testID="clamped-mirror">
         {'clamped: ' + clamped}
       </Text>
-      <TextInput
+      <input
         className="field"
         ref={limitRef}
         testID="imperative"

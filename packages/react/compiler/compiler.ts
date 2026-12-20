@@ -20,10 +20,12 @@ import {
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
 } from 'bake-native/compiler';
-import { nameOf, unwrap, propName, loc, bindings, isReactModule, reference, alternatives, rootParams } from './source-bindings.ts';
+import { nameOf, propName, loc, bindings, isReactModule, reference, alternatives, rootParams } from './source-bindings.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
+import { jsxAttributes, inputIssue, intrinsicBinding, lowerViews, intrinsicComponent } from './intrinsics.ts';
+import { jsxRuntime } from './host-calls.ts';
 export { hostCalls } from './host-calls.ts';
 import { checkReactList } from './react-list-check.ts';
 import { createReactDomStubs } from './react-dom-stubs.ts';
@@ -213,8 +215,8 @@ function checkSource(
   }
 
   function host(tagNode, attributes, use = tagNode, call?: any) {
-    const binding = reference(tagNode, scope);
-    const publicName = binding?.name ?? nameOf(tagNode);
+    const binding = (shared && intrinsicBinding(tagNode)) || reference(tagNode, scope);
+    const publicName = binding?.name ?? (nameOf(tagNode) === 'svg-text' ? 'text' : nameOf(tagNode));
     const name =
       binding?.module === '@bake-native/react/ui' && publicName === 'PickerItem' ? 'Picker.Item' : publicName;
     const isReactPkg = isReactModule(binding?.module);
@@ -256,6 +258,7 @@ function checkSource(
       handlers = [];
     for (const attr of attributes) {
       if (!attr.name) {
+        if (primitive && attr.node.type === 'JSXSpreadAttribute') continue;
         if (native && intrinsic && attr.value) {
           if (call && attr.value.type === 'SpreadElement') {
             instrument?.('element', call);
@@ -279,6 +282,11 @@ function checkSource(
       }
       const { name: key, value, node: at } = attr;
       if (key === 'key') continue;
+      if (tagNode.name === 'input' && key === 'type') {
+        const issue = inputIssue(literal(value), target);
+        if (issue) report(at, issue.id, issue.message, issue.subject);
+        continue;
+      }
       if (swift && key === 'modifiers') {
         for (const part of alternatives(value, scope)) {
           if (part?.type === 'Literal' && !part.value) continue;
@@ -481,21 +489,7 @@ function checkSource(
           }
         }
       }
-      const attrs = opening.attributes.flatMap((a) => {
-        if (a.type !== 'JSXSpreadAttribute')
-          return [
-            { name: nameOf(a.name), node: a, value: a.value ? unwrap(a.value) : { type: 'Literal', value: true } },
-          ];
-        const fields = a.argument.type === 'ObjectExpression' ? a.argument.properties : null;
-        return fields?.every((p) => p.type === 'Property' && typeof propName(p) === 'string')
-          ? fields.map((p) => ({ name: propName(p), node: p, value: p.value }))
-          : [{ node: a, value: a.argument }];
-      });
-      for (const child of n.children) {
-        if (child.type === 'JSXText' && !child.value.trim()) continue;
-        attrs.push({ name: 'children', node: child, value: unwrap(child) });
-      }
-      checkTag(opening.name, attrs);
+      checkTag(opening.name, jsxAttributes(n));
     }
     if (n.type !== 'CallExpression' || !live(n.start, n.callee.end)) return;
     const binding = reference(n.callee, scope);
@@ -518,8 +512,7 @@ function checkSource(
     const clone = binding?.module === 'react' && binding.name === 'cloneElement';
     const factory =
       (binding?.module === 'react' && binding.name === 'createElement') ||
-      (['react/jsx-runtime', 'react/jsx-dev-runtime'].includes(binding?.module) &&
-        ['jsx', 'jsxs', 'jsxDEV'].includes(binding?.name));
+      jsxRuntime(binding?.module, binding?.name);
     if (!factory && !clone) return;
     const [tag, props] = n.arguments;
     if (!tag) return;
@@ -780,7 +773,7 @@ export function reactChecks(root, target, catalog = []) {
       }
     },
   };
-  return { ...result, wrappers, plugin };
+  return { ...result, wrappers, plugin, lowerViews, intrinsicComponent };
 }
 
 // Reconciler probes an optional AbortController and supplies its own cache cancellation fallback.

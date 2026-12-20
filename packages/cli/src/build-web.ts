@@ -38,7 +38,7 @@ function sharedHtml(root: string, errors: BuildFinding[], templates: Map<string,
         const file = appSourcePath(root, id);
         if (!file) return;
         if (file.endsWith('.tsrx')) templates.set(id, code);
-        errors.push(...htmlSourceIssues(file, code, file.endsWith('.tsrx') ? intrinsic : undefined));
+        errors.push(...htmlSourceIssues(file, code, intrinsic));
       },
     },
   };
@@ -125,7 +125,7 @@ export function webPlugins(
     ...(ledger ? [ledger.reset] : []),
     tsconfigPathsPlugin(opts.root),
     own(platform.plugin),
-    ...(checks ? [sharedHtml(opts.root, checks.errors, templates, rendererCompiler?.intrinsicComponent)] : []),
+    ...(checks ? [sharedHtml(opts.root, checks.errors, templates, jsx?.intrinsicComponent ?? rendererCompiler?.intrinsicComponent)] : []),
     nativeSpecModules(opts.root, { dev }),
     own(removed.plugin),
     own(moved.plugin),
@@ -134,7 +134,8 @@ export function webPlugins(
     pureModules(adapter),
     ...(dev ? [styles.check] : [...styles.plugins, support]),
     ...(baseline ? [baseline.plugin] : baselineLayer(postcss)),
-    ...(octane && rendererCompiler?.lowerViews ? [builtInViews('web', rendererCompiler.lowerViews, opts)] : []),
+    builtInViews('web', jsx?.lowerViews ?? rendererCompiler?.lowerViews, opts, !!react),
+    react?.hostCalls?.(false),
     compiler,
     ...(opts.locales?.length ? [webIntl(opts.locales, parseAst, opts.root)] : []),
     // Its findings come from the built chunks (generateBundle): `bake build` reports them.

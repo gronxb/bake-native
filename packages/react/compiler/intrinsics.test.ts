@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { transformWithOxc } from 'vite';
+import { test, vi, onTestFinished } from 'vitest';
+import { parseSync, SUPPORT } from 'bake-native/compiler';
+import { hostCalls } from './host-calls.ts';
+import { cases } from '../test/intrinsic-cases.ts';
+import { lowerViews } from './intrinsics.ts';
+
+const file = 'App.tsx';
+async function compile(source: string, target = 'ios', development = false) {
+  const lowered = lowerViews(source, file, target)?.code ?? source;
+  const { code } = await transformWithOxc(lowered, file, { jsx: { runtime: 'automatic', development } });
+  const post = hostCalls(target !== 'web').transform.handler;
+  return post.call({ parse: (js: string) => parseSync('app.js', js).program }, code, file)?.code ?? code;
+}
+
+for (const development of [false, true]) {
+  test('spread then key preserves the inner fallback and the outer host fast path, dev=' + development, async () => {
+    const code = await compile('export const App = p => <view><view {...p} key="k"/></view>', 'ios', development);
+    const explicit = await compile(
+      '/** @jsxImportSource @bake-native/react */\nexport const App = () => <view/>',
+      'ios',
+      development,
+    );
+    const runtime = development ? '@bake-native/react/jsx-dev-runtime' : '@bake-native/react/jsx-runtime';
+    assert.ok(code.includes(runtime) && explicit.includes(runtime));
+    assert.match(code, /from "react"/);
+    assert.match(code, /"bake-container", .*\$\$bakeAsWritten/);
+    assert.match(code, /_createElement\(\w+, \{\s*\.\.\.p,\s*key: "k"/);
+    if (development) assert.match(code, /_jsxDEV\([\s\S]*__source:[\s\S]*this\);/);
+  });
+}
+test('every canonical tag lowers like its component, including refs, spreads and dynamic pressables', async () => {
+  assert.deepEqual(
+    cases.map(([tag]) => tag),
+    SUPPORT.elements.authoring,
+  );
+  for (const [tag, component, props] of [
+    ...cases,
+    ['view', 'View', ' ref={p.ref}'],
+    ['view', 'View', ' {...p}'],
+    ['pressable', 'Pressable', ' style={p.style}'],
+  ]) {
+    const lower = await compile(`export const App = p => <${tag}${props}/>`);
+    const upper = await compile(
+      `import { ${component} } from '@bake-native/react'; export const App = p => <${component}${props}/>`,
+    );
+    assert.equal(lower, upper, tag + props);
+  }
+  assert.match(await compile('export const App = () => <svg><g><svg-text>Hi</svg-text></g></svg>'), /"text"/);
+});
+
+for (const target of ['ios', 'web']) {
+  test(target + ' rejects ambiguous SVG text, HTML input types and literal React factories', () => {
+    const reject = (source: string, message: string) =>
+      assert.throws(() => lowerViews(source, file, target), { message: file + ':1: ' + message });
+    reject('<svg><g><text/></g></svg>', 'Use <svg-text> inside <svg>.');
+    reject("import { Svg as Icon } from '@bake-native/react'; <Icon><text/></Icon>", 'Use <svg-text> inside <svg>.');
+    reject('<input type="checkbox"/>', 'type=checkbox unsupported -> <switch value onValueChange>');
+    assert.throws(() => lowerViews('<svg-text/>', file, target), /requires an enclosing/);
+    for (const [tag, component] of cases) {
+      const message = `Use JSX <${tag}> or <${component}> instead of createElement('${tag}').`;
+      reject(`React.createElement('${tag}')`, message);
+      reject(`createElement('${tag}')`, message);
+      reject(`import React from 'react'; React.createElement('${tag}')`, message);
+      reject(`import {createElement as h} from 'react'; h('${tag}', {})`, message);
+    }
+    assert.equal(lowerViews('<div><input type="checkbox"/></div>', 'App.web.tsx', target), null);
+    assert.equal(lowerViews("function make(createElement) { return createElement('input') }", file, target), null);
+    assert.equal(lowerViews("document.createElement('input')", file, target), null);
+  });
+}
+
+test('warnings respect aliases, generic lists and shadowed imports', () => {
+  const warnings: string[] = [];
+  const code = `import {View as Box, List, Pressable} from '@bake-native/react';
+    const Child = (Pressable) => <Pressable/>;
+    export const App = (View) => <><Box/><Box/><List<string> data={[]}/><view/><View/></>`;
+  const result = lowerViews(code, file, 'ios', false, { warn: (message) => warnings.push(message) });
+  assert.deepEqual(warnings, ['App.tsx:3: prefer <view> to <Box>.']);
+  assert.ok(result?.code.includes('View as BakeView'));
+  assert.equal(lowerViews(code, file, 'ios', false, null), null);
+});
+
+async function loadApp(code: string) {
+  const resolved = code.replace(/from "([^"]+)"/g, (_, specifier) => 'from "' + import.meta.resolve(specifier) + '"');
+  return (await import('data:text/javascript;base64,' + Buffer.from(resolved).toString('base64'))).App;
+}
+
+test('react-dom renders the primitives and SVG text as browser elements', async () => {
+  vi.stubGlobal('__BAKE_TARGET__', 'web');
+  onTestFinished(() => vi.unstubAllGlobals());
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { createElement } = await import('react');
+  const source = `export const App = p => <view><view {...p} key="k"/>
+    ${cases.map(([tag, , props]) => `<${tag}${props}/>`).join('')}
+    <pressable style={({pressed})=>({opacity:pressed?0:1})}><text>Go</text></pressable>
+    <svg><g><svg-text x={2}>Hello</svg-text></g></svg></view>`;
+  const App = await loadApp(await compile(source, 'web'));
+  const html = renderToStaticMarkup(createElement(App, { className: 'nested' }));
+  assert.match(html, /nested/);
+  assert.match(html, /<text x="2">Hello<\/text>/);
+  assert.match(html, /<iframe/);
+  assert.match(html, /role="slider"/);
+  for (const [, tag] of html.matchAll(/<([\w-]+)/g))
+    assert.ok(['div', 'img', 'input', 'button', 'span', 'svg', 'g', 'text', 'iframe', 'link'].includes(tag), tag);
+});
