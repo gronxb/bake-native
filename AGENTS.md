@@ -77,6 +77,25 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 - **Preserve every 0-hop fast path.** `ViewRef` GPU overrides (`set_transform_direct` / `set_opacity_direct`) bypass layout and reconciliation; fixed-box `<Text>` updates skip layout completely; `.baked` first-screen snapshots load directly into `NativeHostConfig`; and `HostNodeKind::List` keeps native `UICollectionView` (iOS) / `RecyclerView` (Android) recycling first-class via `set_list_config` and `list_scroll_to`.
 - **Single UA layout rule (W3C CSS Flexbox + CSS initial values).** `<View>` and `<view>` carry only three UA-origin declarations across all five targets and renderers: `display: flex`, `flex-direction: column`, and `box-sizing: border-box`. Every other property keeps its W3C CSS initial value (`flex-shrink: 1`, `flex-basis: auto`, `flex-grow: 0`, `min-width: auto`, `min-height: auto`, `align-items: normal`, `align-content: normal`, `justify-content: normal`, `position: static`, `overflow: visible`, `z-index: auto`), and raw text inside `<View>` forms an anonymous flex item per CSS Flexbox §4. React Native layout differences (`flexShrink: 0`, `minWidth/minHeight: 0`, `position: relative`, `alignContent: flex-start`) belong strictly at the RN-compat component layer as author-origin explicit styles, never in engine UA defaults.
 
+## Host semantics and hop budget
+
+- **Hosts do not decide semantics.** Implement new behavior in the Rust core first.
+  Hosts apply core-resolved `box`, `decoration`, `effect`, `clip`, and `text-run` commands.
+  They never interpret CSS values, text layout, or decoration rules. Hosts own OS bindings
+  for IME, accessibility, native scrolling and lists, media, windows, and platform widgets.
+  Document which OS constraint requires each host-only behavior fix.
+- **Share one Rust-owned `Doc`.** JS, core, and hosts use pointers or handles to the same
+  nodes. Never build a second tree or reconcile and diff a shadow tree or DisplayList.
+  Store derived paint and text commands on each node or key them by node. Recompute them
+  in place only for signaled nodes, using the 14-bit dirty mask. Direct `ViewRef` writes
+  (`set_transform_direct`, `set_opacity_direct`) trigger neither layout nor command recomputation.
+  Generate static typed accessors and setters over the shared layout with zero wrapper objects.
+- **Enforce the hop budget before merge.** For each hot path (`ViewRef` transform and opacity,
+  prop commit, layout apply, text measure, scroll and list recycling, event dispatch), keep
+  boundary crossings, thread hops, copies, and steady-state allocations at or below `origin/main`.
+  Verify A1–A7 (at most 3% regression), Android steady-state allocations (0 B per commit),
+  and CoinList and Bouncing Balls p95 and p99 against that baseline.
+
 ## Primitive & CSS subset standards (W3C/WHATWG strict subset, standard-itself dependencies)
 
 - **14 core primitives + RN/Lynx-sized W3C CSS subset + RN Tier 1 drop-in.** Native targets implement the 14 core primitives (`View`, `Text`, `Image`, `ScrollView`, `List`, `TextInput`, `Switch`, `Slider`, `ActivityIndicator`, `Modal`, `Svg`, `WebView`, `Custom`, `Root`), a deliberately small RN/Lynx-sized CSS subset (box model, flexbox, `position: relative | absolute | sticky`, inset, `z-index`, `overflow`, color/background-color/linear-gradient, border-radius, box-shadow, opacity, transform, `Text` typography/line-clamp, basic transition/animation, CSS variables, simple selectors, `@media`, `:active`/`:focus`/`:disabled`), and React Native Tier 1 drop-in (`reactNativeCompat: true`, applying RN-specific style defaults at the component layer only). Grid, `@container`, `@layer`, complex pseudo-elements, `mask`, `filter`, HTML document tags (`table`, `fieldset`, `inline_ifc`, CSSOM `offsetLeft/Top`), unsupported `display` values (`inline`, `table*`), and third-party RN libraries fail closed by default (`native/rust/crates/bake-css/src/support.rs` and `packages/core/src/native-support.json`) unless proven app demand warrants adding them with standard W3C semantics.

@@ -202,6 +202,13 @@ export const STAGES = [
     areas: ['js', 'docs', 'rust', 'apple', 'otherhost', 'rust-otherhost', 'bench', 'e2e', 'version'],
     title: 'repository rules, changesets, no tracker ids',
   },
+  // Git history can change independently of worktree contents. Never cache this report.
+  {
+    id: 'host-coupling',
+    areas: ['js', 'rust', 'apple', 'otherhost', 'rust-otherhost', 'android'],
+    reportOnly: true,
+    title: 'multi-host fixes and production host files touched (report only)',
+  },
   // The release CSS linter `bake build` runs, built once in its own cargo target directory, so the
   // stages that build apps never wait on another stage's cargo lock. `soft`: without cargo, the
   // stages that need it run without it (bake build then reports the missing linter itself).
@@ -216,7 +223,8 @@ export const STAGES = [
     id: 'deps',
     areas: ['js', 'bench', 'version'],
     needs: ['js-build', 'native-tools'],
-    title: 'package dependency rules, imports of ignored files, app module copies, version table, fail-closed rules, check plan tests',
+    title:
+      'package dependency rules, imports of ignored files, app module copies, version table, fail-closed rules, check plan tests',
   },
   {
     id: 'brownfield',
