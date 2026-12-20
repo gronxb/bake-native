@@ -126,6 +126,25 @@ impl PaintContext {
                 s.offset_for_scroll(self.nearest.0, self.nearest.1, self.viewport.0, self.viewport.1)
             }
         });
+        // Flatten into the current layer while retaining this slot's offset
+        // and inherited clipping. A direct override promotes it immediately.
+        if view.is_flat() {
+            let world = translated(self.world, frame.x + shift.0, frame.y + shift.1);
+            let bounds = if world.a == 1. && world.d == 1. && world.b == 0. && world.c == 0. {
+                Bounds { x: world.tx, y: world.ty, ..frame }
+            } else {
+                transform_aabb(frame.w, frame.h, world)
+            };
+            return Placement {
+                world,
+                bounds,
+                opacity: 1.,
+                world_opacity: self.opacity,
+                transform: GpuiTransform::default(),
+                clip,
+                shift,
+            };
+        }
         let transform = view.paint_transform();
         let world = world_transform(
             self.world, frame, shift, transform.matrix.into(),
@@ -171,27 +190,28 @@ pub fn build_scene(host: &GpuiNativeHost) -> SceneTree<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bake_host::{HostNodeKind, NativeHostConfig, ResolvedVisual, StickyConstraint};
+    use bake_host::{HostNodeKind, NativeHostConfig, StickyConstraint};
 
     #[test]
     fn sibling_z_order_is_stable_and_detached_slots_are_ignored() {
-        let mut host = GpuiNativeHost::new();
         let root = GpuiNativeHost::ROOT_ID;
-        let [a, b, c, d] = [3, -1, 3, 0].map(|z_index| {
-            let id = host.create_view(HostNodeKind::View, 0);
-            host.insert_child(root, id, u32::MAX);
-            host.set_visual(
-                id,
-                &ResolvedVisual {
-                    z_index,
-                    ..Default::default()
-                },
-            );
-            id
-        });
-        host.remove_child(root, d);
-        let ids: Vec<_> = build_scene(&host).nodes.iter().map(|n| n.id).collect();
-        assert_eq!(ids, [root, b, a, c]);
+        let mut doc = bake_core::doc::Doc::new_with_host(GpuiNativeHost::new(), root);
+        unsafe {
+            doc.load_stylesheet(".high {position:relative;z-index:3} .low {position:relative;z-index:-1}");
+            let parent = doc.root;
+            let nodes = ["high", "low", "high", ""].map(|class| {
+                let n = doc.create_node(bake_core::tags::Tag::View);
+                doc.set_class_list(n, class);
+                doc.insert_node(parent, n, std::ptr::null_mut());
+                n
+            });
+            doc.commit(240., 240.);
+            let [a, b, c, _] = nodes.map(|n| GpuiNativeHost::view_from_raw((*n).view));
+            doc.remove_node(parent, nodes[3]);
+            doc.commit(240., 240.);
+            let ids: Vec<_> = build_scene(&doc.host).nodes.iter().map(|n| n.id).collect();
+            assert_eq!(ids, [root, b, a, c]);
+        }
     }
 
     #[test]

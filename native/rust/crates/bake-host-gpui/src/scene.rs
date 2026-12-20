@@ -218,9 +218,11 @@ pub struct PaintRecord {
     pub(crate) css_effects: bake_css::Rare<bake_css::EffectsStyle>,
     pub(crate) text_color_argb: u32,
     pub radius: [f32; 4],        // tl, tr, br, bl
+    pub radius_y: Option<[f32; 4]>, // separate vertical radii for elliptical clips
     pub border_widths: [f32; 4], // t, r, b, l
     pub border_colors: [u32; 4], // t, r, b, l (ARGB)
     pub border_style: u8,
+    pub border_styles: [u8; 4],
     /// True when the border was extracted from a spread-only `box-shadow` (Tailwind `ring-*`),
     /// which paints outside `bounds` with spread corner radius instead of inside the border box.
     pub border_is_ring: bool,
@@ -234,6 +236,8 @@ pub struct PaintRecord {
     pub opacity_group: Option<OpacityGroup>,
     pub opacity_group_has_ancestor_bg: bool,
     pub shadow: ShadowSpec,
+    pub shadow_spread: f32,
+    pub shadow_inset: bool,
     pub handlers: u32,
     pub focus_visible: bool,
     pub dark_mode: bool,
@@ -245,20 +249,32 @@ pub struct PaintRecord {
 }
 
 impl PaintRecord {
+    pub(crate) fn elliptical_radii(&self) -> Option<[[f32; 2]; 4]> {
+        let y = self.radius_y?;
+        Some(crate::radii::clamp_css_radii_xy(
+            std::array::from_fn(|i| [self.radius[i], y[i]]),
+            self.bounds.w,
+            self.bounds.h,
+        ))
+    }
+
     pub(crate) fn clamped_radii(&self) -> [f32; 4] {
         crate::radii::clamp_css_radii(self.radius, self.bounds.w.max(0.), self.bounds.h.max(0.))
     }
 
     /// True when the border is not `none` and at least one side has positive width and non-zero alpha.
     pub fn has_visible_border(&self) -> bool {
-        self.border_style != 3
-            && (0..4).any(|i| self.border_widths[i] > 0.0 && ((self.border_colors[i] >> 24) & 0xFF) > 0)
+        (0..4).any(|i| self.border_styles[i] != 3
+            && self.border_widths[i] > 0.0 && self.border_colors[i] >> 24 != 0)
     }
 
     /// Returns `Some(color)` when every border side with positive width shares the same ARGB
     /// color (including `0` when no side has a border), or `None` when sides have mixed colors
     /// (for example `border-top: 1px solid #ccc; border-left: 3px solid transparent;`).
     pub fn uniform_border_color(&self) -> Option<u32> {
+        if self.border_styles != [self.border_style; 4] {
+            return None;
+        }
         let mut found: Option<u32> = None;
         for i in 0..4 {
             if self.border_widths[i] > 0.0 {
@@ -283,14 +299,15 @@ impl PaintRecord {
         if self.border_is_ring || self.background_clip != 1 || t + r + b + l <= 0.0 {
             return None;
         }
-        let inner = |radius: f32, x: f32, y: f32| [(radius - x).max(0.0), (radius - y).max(0.0)];
+        let outer = self.elliptical_radii().unwrap_or_else(|| clamped_radii.map(|r| [r, r]));
+        let inner = |[rx, ry]: [f32; 2], x: f32, y: f32| [(rx - x).max(0.0), (ry - y).max(0.0)];
         Some((
             [t, r, b, l],
             [
-                inner(clamped_radii[0], l, t),
-                inner(clamped_radii[1], r, t),
-                inner(clamped_radii[2], r, b),
-                inner(clamped_radii[3], l, b),
+                inner(outer[0], l, t),
+                inner(outer[1], r, t),
+                inner(outer[2], r, b),
+                inner(outer[3], l, b),
             ],
         ))
     }

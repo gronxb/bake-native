@@ -97,7 +97,7 @@ fn retained_tree_tracks_child_order_payloads_focus_and_release() {
         assert_eq!(p, GpuiNativeHost::view_from_raw((*panel).view));
         let retained = view(&doc, p);
         assert_eq!(retained.kind, View);
-        assert_eq!(retained.visual.opacity, 0.75);
+        assert_eq!(retained.layer.opacity, 0.75);
         assert_eq!(retained.handlers.unwrap().1, HANDLER_PRESS);
         assert_eq!(retained.a11y.as_ref().unwrap().label, "Settings");
         let [s, i, t, c] = retained.children[..] else {
@@ -171,6 +171,9 @@ fn direct_gpu_writes_are_visible_before_commit_without_layout() {
         doc.commit(320., 480.);
         let id = view(&doc, ROOT).children[0];
         let before = doc.layout_runs;
+        let recorded = doc.paint_records;
+        assert!(recorded > 0);
+        let arena = view(&doc, id).paint_list().unwrap().items.as_ptr();
         assert!(before > 0);
         assert!(doc.host.legacy_callbacks().is_none());
         for (tx, opacity) in [(8., 0.25), (-2., 0.), (0., 1.)] {
@@ -193,7 +196,7 @@ fn direct_gpu_writes_are_visible_before_commit_without_layout() {
             let node = &scene.nodes[1];
             assert_eq!(node.id, id);
             assert_eq!(scene.view(node).frame, Frame::new(0., 0., 100., 60.));
-            assert_eq!(scene.view(node).visual.bg_argb, 0xFF123456);
+            assert_eq!(scene.view(node).paint_list().unwrap().box_paint().unwrap().fill, 0xFF123456);
             assert_eq!(node.transform.matrix.tx, tx);
             assert_eq!((node.bounds.x, node.bounds.y, node.bounds.w, node.bounds.h), (tx, 0., 100., 60.));
             assert_eq!(node.opacity, opacity);
@@ -206,10 +209,14 @@ fn direct_gpu_writes_are_visible_before_commit_without_layout() {
                 let record = &frame.records[0];
                 assert_eq!(record.bounds, node.bounds);
                 assert_eq!(record.opacity, node.world_opacity);
-                assert_eq!(record.bg_argb, scene.view(node).visual.bg_argb);
+                assert_eq!(record.bg_argb, scene.view(node).paint_list().unwrap().box_paint().unwrap().fill);
             }
             assert_eq!(doc.layout_runs, before);
+            assert_eq!(doc.paint_records, recorded);
             assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
+            assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
+            assert_eq!(doc.paint_records, recorded);
+            assert_eq!(view(&doc, id).paint_list().unwrap().items.as_ptr(), arena);
             assert_eq!(doc.layout_runs, before);
         }
     }

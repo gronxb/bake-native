@@ -50,10 +50,26 @@ pub(super) fn paint_per_side_borders(
     bounds: Bounds<Pixels>,
     widths: [f32; 4],
     colors: [u32; 4],
-    bstyle: BorderStyle,
+    styles: [u8; 4],
     box_color: &impl Fn(u32) -> Hsla,
     window: &mut Window,
 ) {
+    let bstyle = BorderStyle::Solid;
+    let mut colors = colors;
+    for i in 0..4 {
+        if styles[i] == 3 {
+            colors[i] = 0;
+        } else if matches!(styles[i], 1 | 2) && widths[i] > 0. {
+            let mut edge = [px(0.); 4];
+            edge[i] = px(widths[i]);
+            let [top, right, bottom, left] = edge;
+            window.paint_quad(quad(
+                bounds, Corners::all(px(0.)), gpui::transparent_black(),
+                Edges { top, right, bottom, left }, box_color(colors[i]), BorderStyle::Dashed,
+            ));
+            colors[i] = 0;
+        }
+    }
     let x: f32 = bounds.origin.x.into();
     let y: f32 = bounds.origin.y.into();
     let w: f32 = bounds.size.width.into();
@@ -167,8 +183,8 @@ pub(super) fn resolve_box_color(rec: &PaintRecord, argb: u32) -> Hsla {
 /// (`background-origin: padding-box`), preserving transparent borders (`border: 4px solid transparent`)
 /// while ignoring spread-only box-shadow rings and `border-style: none|hidden`.
 pub(crate) fn border_insets_for_padding_box(rec: &PaintRecord) -> [f32; 4] {
-    if !rec.border_is_ring && rec.border_style != 3 {
-        rec.border_widths
+    if !rec.border_is_ring {
+        std::array::from_fn(|i| if rec.border_styles[i] == 3 { 0. } else { rec.border_widths[i] })
     } else {
         [0.0; 4]
     }
@@ -248,7 +264,7 @@ pub(super) fn paint_box_surface(
         };
 
     // 1b. Legacy fallback box shadow (RN numeric shadow / transformed box)
-    if !painted_effects && (rec.shadow.radius > 0.0 || rec.shadow.elevation > 0.0 || rec.shadow.color_argb != 0) {
+    if !painted_effects && !rec.shadow_inset && (rec.shadow.radius > 0.0 || rec.shadow.elevation > 0.0 || rec.shadow.color_argb != 0) {
         let blur = if rec.shadow.radius > 0.0 {
             rec.shadow.radius
         } else {
@@ -268,7 +284,7 @@ pub(super) fn paint_box_surface(
             color: argb_to_hsla(shadow_rgb, rec.opacity * shadow_opacity),
             offset: point(px(rec.shadow.offset_x), px(rec.shadow.offset_y)),
             blur_radius: px(blur),
-            spread_radius: px(0.0),
+            spread_radius: px(rec.shadow_spread),
         };
         window.paint_shadows(bounds, corners, &[shadow]);
     }
@@ -277,7 +293,8 @@ pub(super) fn paint_box_surface(
     let gradient_image = !painted_effects && !general_xform && crate::gradients::needs_image(&rec.css_background);
     let has_grad = !painted_effects && !gradient_image && rec.gradient.is_active();
     let has_bg = !painted_effects && !gradient_image && (has_grad || ((rec.bg_argb >> 24) & 0xFF) > 0);
-    let padding_box = rec.padding_box(clamped_r);
+    let padding_box = rec.padding_box(clamped_r)
+        .or_else(|| rec.elliptical_radii().map(|r| ([0.; 4], r)));
     let has_border = !painted_effects && rec.has_visible_border();
     let has_media_layer = gradient_image
         || rec.bg_image.is_some()
@@ -307,6 +324,7 @@ pub(super) fn paint_box_surface(
         (bounds, 0, 0)
     };
     let painted_box = (has_border || has_bg)
+        && rec.radius_y.is_none()
         && uniform_border.is_some()
         && rec.border_style == 0
         && !general_xform
@@ -563,7 +581,7 @@ pub(super) fn paint_box_surface(
                         if uniform_border.is_some() {
                             window.paint_quad(quad(bounds, corners, border_only_quad_bg(bc), borders, bc, bstyle));
                         } else {
-                            paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, bstyle, &box_color, window);
+                            paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, rec.border_styles, &box_color, window);
                         }
                     }
                 }
@@ -579,7 +597,7 @@ pub(super) fn paint_box_surface(
                                 bstyle,
                             ));
                         }
-                        paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, bstyle, &box_color, window);
+                        paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, rec.border_styles, &box_color, window);
                     } else {
                         let fill_only = has_media_layer
                             || !has_border
@@ -672,7 +690,7 @@ pub(super) fn paint_box_overlays(
                 surface.bstyle,
             ));
         } else {
-            paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, surface.bstyle, &box_color, window);
+            paint_per_side_borders(bounds, rec.border_widths, rec.border_colors, rec.border_styles, &box_color, window);
         }
     }
 

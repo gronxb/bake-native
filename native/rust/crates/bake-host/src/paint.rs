@@ -46,6 +46,17 @@ impl PaintSpan {
         (bytes <= i32::MAX as u32).then_some(bytes as usize / 4)
     }
 
+    /// Immutable counterpart to split for hosts that retain their final arena.
+    pub fn split_ref(self, words: &[u32]) -> Option<(&[PaintItem], &[u32])> {
+        if words.len() != self.words()? {
+            return None;
+        }
+        let (items, content) = words.split_at(self.count as usize * 16);
+        // SAFETY: PaintItem is 16 aligned words with no invalid bit patterns.
+        let items = unsafe { std::slice::from_raw_parts(items.as_ptr().cast(), self.count as usize) };
+        Some((items, content))
+    }
+
     pub fn split(self, words: &mut [u32]) -> Option<(&mut [PaintItem], &mut [u32])> {
         if words.len() != self.words()? {
             return None;

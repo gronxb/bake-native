@@ -1,7 +1,6 @@
 //! The snapshot borrows an immutable buffer until the next host mutation.
 //! Only indices and geometry survive a frame. No payloads or document pointers.
 use std::cell::{Cell, OnceCell};
-use std::cmp::Reverse;
 
 use super::{
     Bounds, GpuiNativeHost, GpuiRetainedView, GpuiViewId, Matrix, PaintContext, SceneNode,
@@ -109,6 +108,14 @@ impl Buffer {
         while let Some(Pending { id, parent, slot }) = self.pending.pop() {
             let view = host.view(id).expect("attached GPUI slot");
             let mut frame = view.frame;
+            let link = view.paint_link();
+            if link.tag != 0 {
+                if GpuiViewId::from_link(link) != Some(id) {
+                    continue;
+                }
+                let [x, y, w, h] = link.xywh;
+                frame = bake_host::Frame::new(x, y, w, h);
+            }
             let mut row = None;
             if let Some(parent) = parent {
                 let container = host.view(self.nodes[parent].id).unwrap();
@@ -139,9 +146,7 @@ impl Buffer {
                 dirty: Dirty::Clean,
             });
 
-            // Reverse both keys for the LIFO stack. An explicit sibling index
-            // preserves ties without the temporary allocation of stable sort.
-            let start = self.pending.len();
+            // Doc already linked the slots in CSS paint order. Reverse for LIFO.
             self.pending
                 .extend(
                     view.children
@@ -154,9 +159,6 @@ impl Buffer {
                             slot,
                         }),
                 );
-            self.pending[start..].sort_unstable_by_key(|p| {
-                Reverse((host.view(p.id).unwrap().visual.z_index, p.slot))
-            });
         }
         // In reverse preorder each child already knows its exclusive end.
         for i in (1..self.links.len()).rev() {
@@ -219,7 +221,7 @@ impl Buffer {
         };
         let p = context.place(view, frame, None);
         let scrollport = matches!(view.kind, HostNodeKind::ScrollView | HostNodeKind::List);
-        let content_clip = if scrollport || view.visual.overflow_clip {
+        let content_clip = if scrollport || view.layer.overflow_clip {
             Some(p.clipped_to(p.bounds))
         } else {
             p.clip

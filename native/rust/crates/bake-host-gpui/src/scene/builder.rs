@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 
 use crate::host::DesktopDoc as Doc;
-use bake_core::events::paint_children;
 use bake_core::paint_order::lifted_parent_offset;
 use bake_core::node::Node;
 use bake_core::style::{Frame, Transform2D};
@@ -67,7 +66,9 @@ pub unsafe fn build_scene_frame_split(
     let mut scene = SceneFrame {
         width: doc.viewport_w,
         height: doc.viewport_h,
-        records: Vec::new(),
+        // The root links give a lower bound without another count traversal.
+        records: Vec::with_capacity(doc.host.view(crate::native_host::GpuiNativeHost::ROOT_ID)
+            .map_or(0, |root| root.children.len())),
     };
     if doc.root.is_null() {
         return scene;
