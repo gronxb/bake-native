@@ -1,5 +1,6 @@
 'use client';
 
+import { View, type ViewStyle } from '@bake-native/react';
 import * as React from 'react';
 import { Drawer as DrawerPrimitive } from '@base-ui/react/drawer';
 import { cn } from 'cn';
@@ -78,14 +79,18 @@ function DrawerOverlay({ className, ...props }: DrawerPrimitive.Backdrop.Props) 
 
 function DrawerSwipeHandle({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
+    <View
       data-slot="drawer-swipe-handle"
       aria-hidden="true"
       className={cn(
         'relative z-10 flex shrink-0 cursor-grab transition-opacity duration-200 group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100 group-data-[swipe-axis=x]/drawer-popup:h-full group-data-[swipe-axis=x]/drawer-popup:w-3 group-data-[swipe-axis=x]/drawer-popup:items-center group-data-[swipe-axis=y]/drawer-popup:h-3 group-data-[swipe-axis=y]/drawer-popup:w-full group-data-[swipe-axis=y]/drawer-popup:justify-center group-data-[swipe-direction=down]/drawer-popup:items-end group-data-[swipe-direction=left]/drawer-popup:order-last group-data-[swipe-direction=left]/drawer-popup:justify-start group-data-[swipe-direction=right]/drawer-popup:justify-end group-data-[swipe-direction=up]/drawer-popup:order-last group-data-[swipe-direction=up]/drawer-popup:items-start after:block after:shrink-0 after:rounded-full after:bg-muted group-data-[swipe-axis=x]/drawer-popup:after:h-24 group-data-[swipe-axis=x]/drawer-popup:after:w-1 group-data-[swipe-axis=y]/drawer-popup:after:h-1 group-data-[swipe-axis=y]/drawer-popup:after:w-24 active:cursor-grabbing',
         className,
       )}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
     />
   );
 }
@@ -152,23 +157,31 @@ function DrawerContent({ className, children, ...props }: DrawerPrimitive.Popup.
 
 function DrawerHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
+    <View
       data-slot="drawer-header"
       className={cn(
         'flex shrink-0 flex-col gap-0.5 p-4 pb-0 group-data-[swipe-axis=y]/drawer-popup:text-center md:gap-0.5 md:text-left',
         className,
       )}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
     />
   );
 }
 
 function DrawerFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div
+    <View
       data-slot="drawer-footer"
       className={cn('mt-auto flex shrink-0 flex-col gap-2 p-4 pt-0', className)}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      role={props.role}
     />
   );
 }

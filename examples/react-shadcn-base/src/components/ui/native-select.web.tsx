@@ -1,3 +1,4 @@
+import { View } from '@bake-native/react';
 import * as React from 'react';
 import { cn } from 'cn';
 import { ChevronDownIcon } from 'lucide-react';
@@ -8,7 +9,7 @@ type NativeSelectProps = Omit<React.ComponentProps<'select'>, 'size'> & {
 
 function NativeSelect({ className, size = 'default', ...props }: NativeSelectProps) {
   return (
-    <div
+    <View
       className={cn('relative w-fit', props.disabled && 'opacity-50', className)}
       data-slot="native-select-wrapper"
       data-size={size}
@@ -28,7 +29,7 @@ function NativeSelect({ className, size = 'default', ...props }: NativeSelectPro
         aria-hidden="true"
         data-slot="native-select-icon"
       />
-    </div>
+    </View>
   );
 }
 

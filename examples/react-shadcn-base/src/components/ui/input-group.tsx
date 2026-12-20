@@ -1,5 +1,6 @@
 'use client';
 
+import { Text, View, type ViewStyle, type TextStyle } from '@bake-native/react';
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
@@ -18,7 +19,7 @@ function InputGroup({ className, ...props }: React.ComponentProps<'div'>) {
   );
   const multiline = parts.some((part) => React.isValidElement(part) && part.type === InputGroupTextarea);
   return (
-    <div
+    <View
       data-slot="input-group"
       role="group"
       className={cn(
@@ -27,7 +28,10 @@ function InputGroup({ className, ...props }: React.ComponentProps<'div'>) {
         !stacked && !multiline && 'h-10',
         className,
       )}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
     />
   );
 }
@@ -55,19 +59,25 @@ function InputGroupAddon({
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof inputGroupAddonVariants>) {
   return (
-    <div
+    <View
       role="group"
       data-slot="input-group-addon"
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
-      onClick={(e) => {
-        if (import.meta.env.BAKE_TARGET !== 'web') return;
-        if ((e.target as HTMLElement).closest('button')) {
-          return;
-        }
-        e.currentTarget.parentElement?.querySelector('input')?.focus();
-      }}
-      {...props}
+      onClick={
+        props.onClick ??
+        ((e) => {
+          if (import.meta.env.BAKE_TARGET !== 'web') return;
+          if ((e.target as HTMLElement).closest('button')) {
+            return;
+          }
+          e.currentTarget.parentElement?.querySelector('input')?.focus();
+        })
+      }
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
     />
   );
 }
@@ -108,7 +118,15 @@ function InputGroupButton({
 }
 
 function InputGroupText({ className, ...props }: React.ComponentProps<'span'>) {
-  return <span className={cn('flex items-center gap-2 text-sm text-muted-foreground', className)} {...props} />;
+  return (
+    <Text
+      className={cn('flex items-center gap-2 text-sm text-muted-foreground', className)}
+      children={props.children}
+      id={props.id}
+      style={props.style as TextStyle}
+      aria-label={props['aria-label']}
+    />
+  );
 }
 
 function InputGroupInput({ className, ...props }: React.ComponentProps<'input'>) {

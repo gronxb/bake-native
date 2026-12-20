@@ -1,16 +1,9 @@
+import { Video } from './Video';
 import { Pressable, Text, View } from '@bake-native/react';
 import { type SyntheticEvent, useRef, useState } from 'react';
 import bundledClip from './clip.mp4';
 import poster from './poster.png';
 import '../../src/styles.css';
-
-declare module 'react' {
-  namespace JSX {
-    interface IntrinsicElements {
-      'bake-view-video': IntrinsicElements['video'];
-    }
-  }
-}
 
 // The React version of examples/video (src/App.tsrx), on the same stylesheet: the built-in
 // video element on every target, the browser's on the web; natively the core lays it out (size,
@@ -105,45 +98,24 @@ export default function App({ src = undefined }: { src?: string }) {
   return (
     <View className="page">
       <Text role="heading" aria-level={1} className="title">Video</Text>
-      {import.meta.env.BAKE_TARGET === 'web' ? (
-        <video
-          ref={player}
-          className="player"
-          style={{ objectFit: fit }}
-          src={source}
-          poster={poster}
-          muted={muted}
-          playsInline
-          preload="auto"
-          aria-label="Sample video"
-          data-testid="video"
-          onLoadedMetadata={onLoadedMetadata}
-          onPlay={onPlay}
-          onPause={onPause}
-          onTimeUpdate={onTimeUpdate}
-          onEnded={onEnded}
-          onError={onError}
-        />
-      ) : (
-        <bake-view-video
-          ref={player}
-          className="player"
-          style={{ objectFit: fit }}
-          src={source}
-          poster={poster}
-          muted={muted}
-          playsInline
-          preload="auto"
-          aria-label="Sample video"
-          data-testid="video"
-          onLoadedMetadata={onLoadedMetadata}
-          onPlay={onPlay}
-          onPause={onPause}
-          onTimeUpdate={onTimeUpdate}
-          onEnded={onEnded}
-          onError={onError}
-        />
-      )}
+      <Video
+        ref={player}
+        className="player"
+        style={{ objectFit: fit }}
+        src={source}
+        poster={poster}
+        muted={muted}
+        playsInline
+        preload="auto"
+        aria-label="Sample video"
+        data-testid="video"
+        onLoadedMetadata={onLoadedMetadata}
+        onPlay={onPlay}
+        onPause={onPause}
+        onTimeUpdate={onTimeUpdate}
+        onEnded={onEnded}
+        onError={onError}
+      />
       <Text role="paragraph" className="info" testID="info">
         {info}
       </Text>

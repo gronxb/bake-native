@@ -9,6 +9,8 @@ export default {
       // Tailwind emits its theme on both :root and the browser shadow host.
       ':host',
       'appearance',
+      'outline-style',
+      'outline-width',
       'cursor',
       'user-select',
       '-webkit-user-select',

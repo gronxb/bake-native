@@ -24,7 +24,8 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>('red');
   const [wide, setWide] = useState(false);
   useEffect(() => {
-    const el = button.current!;
+    // Pressable renders a browser button but does not forward a DOM ref.
+    const el = import.meta.env.BAKE_TARGET === 'web' ? document.getElementById('mount-tap')! : button.current!;
     const controller = new AbortController();
     const onClick = () => setTaps((n) => n + 1);
     el.addEventListener('click', onClick);
@@ -53,7 +54,7 @@ export default function App() {
       </Text>
       {/* The mount effect needs the host EventTarget. Pressable only exposes press callbacks. */}
       {import.meta.env.BAKE_TARGET === 'web' ? (
-        <button ref={button} className="tap">Count a tap</button>
+        <Pressable nativeID="mount-tap" className="tap">Count a tap</Pressable>
       ) : (
         <bake-container ref={button} role="button" className="tap">Count a tap</bake-container>
       )}

@@ -9,7 +9,7 @@ import Collection from './collection';
 import { KitButton, MobileMenu, Rail, type Page } from './navigation';
 import { Gallery } from './gallery';
 import { Button } from './components/ui/button';
-import './index.css';
+import './collection/styles';
 
 export default function App() {
   const wide = !useIsMobile(960);

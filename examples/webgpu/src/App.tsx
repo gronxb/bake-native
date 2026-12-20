@@ -1,4 +1,5 @@
-import { CustomView, Pressable, Text, View } from '@bake-native/react';
+import { ArenaSurface } from './ArenaSurface';
+import { Pressable, Text, View } from '@bake-native/react';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { launchClock } from './clock';
 import { feedback } from './feedback';
@@ -203,11 +204,7 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
         onPointerUp={up}
         onPointerCancel={up}
       >
-        {import.meta.env.BAKE_TARGET === 'web' ? (
-          <canvas className="arena" ref={canvas} width={360} height={640} data-testid="arena" aria-label="Arena" />
-        ) : (
-          <CustomView className="arena" customTypeId={6} ref={attachCanvas} testID="arena" accessibilityLabel="Arena" />
-        )}
+        <ArenaSurface attach={attachCanvas} />
       </View>
       <View className={ui.hurt ? 'glass hurt' : 'glass'}>
         <View role="banner" className="header">

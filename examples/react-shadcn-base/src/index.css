@@ -14,7 +14,7 @@
 @source "./controls";
 @source "./collection";
 @source "./gallery";
-@source "./components/ui/{alert,aspect-ratio,attachment,breadcrumb,empty,field,input-group,item,kbd,label,native-select,skeleton,spinner,textarea,trace}.tsx";
+@source "./components/ui/{alert,aspect-ratio,attachment,breadcrumb,empty,field,input-group,item,kbd,skeleton,spinner,textarea,trace}.tsx";
 @source "./components/ui/{card,badge,separator,button-group,message,marker}.tsx";
 
 @custom-variant dark (&:is(.dark *));

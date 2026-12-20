@@ -102,7 +102,7 @@ function AttachmentAction({ className, variant, size = 'icon-xs', ...props }: Re
   );
 }
 
-function AttachmentTrigger({ className, ...props }: React.ComponentProps<'button'>) {
+function AttachmentTrigger({ className, ...props }: React.ComponentProps<typeof Button>) {
   return <Button variant="ghost" className={cn('absolute inset-0 z-10 outline-none', className)} {...props} />;
 }
 

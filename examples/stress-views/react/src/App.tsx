@@ -1,3 +1,4 @@
+import { Slider } from '@bake-native/react/ui';
 import { memo, useEffect, useState } from 'react';
 import { Pressable, Text, View } from '@bake-native/react';
 import {
@@ -24,14 +25,6 @@ import {
 import { revealTiles } from '../../src/tiles.js';
 import { touchHint } from '../../src/touch.js';
 import '../../src/styles.css';
-
-declare module 'react' {
-  namespace JSX {
-    interface IntrinsicElements {
-      'bake-slider': IntrinsicElements['input'];
-    }
-  }
-}
 
 // The React version of examples/stress-views (src/App.tsrx), on the same stylesheet: COUNTS[k]
 // rounded tiles, each a real native view (a View), laid out on a grid whose colors draw a
@@ -101,10 +94,8 @@ export default function App() {
   const g = loop.g;
   const groups = mode === 'touch' && !shocking ? g.groups.slice(0, visible) : g.groups;
 
-  // The speed follows the thumb: React's onChange of a range runs while it moves, on native as in
-  // React DOM.
-  const onSpeed = (e: { currentTarget: { value: string } }) => {
-    setLoopSpeed(Number(e.currentTarget.value));
+  const onSpeed = (value: number) => {
+    setLoopSpeed(value);
     setSpeed(loop.speed);
   };
   const ring = Math.round(R_OUT * 2);
@@ -196,29 +187,17 @@ export default function App() {
         {mode === 'auto' && (
           <View className="row">
             <Text className="speed-label">{'Speed ' + speed.toFixed(2) + 'x'}</Text>
-            {import.meta.env.BAKE_TARGET === 'web' ? (
-              <input type="range"
-                className="slider"
-                min="0"
-                max="3"
-                step="0.25"
+            <View className="slider">
+              <Slider
+                min={0}
+                max={3}
+                step={0.25}
                 value={speed}
-                aria-label="Speed"
-                data-testid="speed"
-                onChange={onSpeed}
+                accessibilityLabel="Speed"
+                testID="speed"
+                onValueChange={onSpeed}
               />
-            ) : (
-              <bake-slider
-                className="slider"
-                min="0"
-                max="3"
-                step="0.25"
-                value={speed}
-                aria-label="Speed"
-                data-testid="speed"
-                onChange={onSpeed}
-              />
-            )}
+            </View>
           </View>
         )}
         <View className="row">

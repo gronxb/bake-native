@@ -1,5 +1,6 @@
 'use client';
 
+import { Text, View } from '@bake-native/react';
 import * as React from 'react';
 import { Toast as ToastPrimitive } from '@base-ui/react/toast';
 import { cn } from 'cn';
@@ -144,9 +145,9 @@ function ToastIcon({ type }: { type: string | undefined }) {
   }
 
   return (
-    <span data-slot="toast-icon" className="shrink-0 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4">
+    <Text data-slot="toast-icon" className="shrink-0 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4">
       {icon}
-    </span>
+    </Text>
   );
 }
 
@@ -157,10 +158,10 @@ function ToastList() {
     <Toast key={toastItem.id} toast={toastItem}>
       <ToastContent>
         <ToastIcon type={toastItem.type} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <View className="flex min-w-0 flex-1 flex-col gap-1">
           <ToastTitle />
           <ToastDescription />
-        </div>
+        </View>
         <ToastAction />
         <ToastClose />
       </ToastContent>

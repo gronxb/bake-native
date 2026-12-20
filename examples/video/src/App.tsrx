@@ -1,3 +1,4 @@
+import { Video } from './Video';
 import { Pressable, Text, View } from '@bake-native/octane';
 import { useRef, useState } from 'octane';
 import bundledClip from './clip.mp4';
@@ -68,45 +69,18 @@ export function App({ src = undefined }) @{
 
   <View class="page">
     <Text accessibilityRole="heading" aria-level={1} class="title">{'Video'}</Text>
-    @if (WEB) {
-      <video
-        ref={player}
-        class="player"
-        style={{ objectFit: fit }}
-        src={source}
-        poster="./poster.png"
-        muted={muted}
-        playsInline
-        preload="auto"
-        aria-label="Sample video"
-        data-testid="video"
-        onLoadedMetadata={onLoadedMetadata}
-        onPlay={onPlay}
-        onPause={onPause}
-        onTimeUpdate={onTimeUpdate}
-        onEnded={onEnded}
-        onError={onError}
-      />
-    } @else {
-      <bake-view-video
-        ref={player}
-        class="player"
-        style={{ objectFit: fit }}
-        src={source}
-        poster="./poster.png"
-        muted={muted}
-        playsInline
-        preload="auto"
-        aria-label="Sample video"
-        data-testid="video"
-        onLoadedMetadata={onLoadedMetadata}
-        onPlay={onPlay}
-        onPause={onPause}
-        onTimeUpdate={onTimeUpdate}
-        onEnded={onEnded}
-        onError={onError}
-      />
-    }
+    <Video
+      player={player}
+      fit={fit}
+      src={source}
+      muted={muted}
+      onLoadedMetadata={onLoadedMetadata}
+      onPlay={onPlay}
+      onPause={onPause}
+      onTimeUpdate={onTimeUpdate}
+      onEnded={onEnded}
+      onError={onError}
+    />
     <Text accessibilityRole="paragraph" class="info" testID="info">{info}</Text>
     <Text accessibilityRole="paragraph" class="time" testID="time">{time.toFixed(2) + ' s'}</Text>
     <Text accessibilityRole="paragraph" class="time" testID="updates">{'updates ' + updates.n + ', min gap ' + updates.min + ' ms'}</Text>

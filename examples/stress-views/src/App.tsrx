@@ -1,3 +1,4 @@
+import { Slider } from '@bake-native/octane/ui';
 import { useState, useEffect } from 'octane';
 import { signal$, createScope } from 'octane/signals';
 import { exposeState } from '@bake-native/octane/devtools';
@@ -620,29 +621,17 @@ export function App() @{
       @if (mode === 'auto') {
         <View class="row">
           <Text class="speed-label">{'Speed ' + speed.toFixed(2) + 'x'}</Text>
-          @if (import.meta.env.BAKE_TARGET === 'web') {
-            <input type="range"
-              class="slider"
-              min="0"
-              max="3"
-              step="0.25"
+          <View class="slider">
+            <Slider
+              min={0}
+              max={3}
+              step={0.25}
               value={speed}
-              aria-label="Speed"
-              data-testid="speed"
-              onInput={(e) => { loop.speed = Number(e.target.value); setSpeed(loop.speed); }}
+              accessibilityLabel="Speed"
+              testID="speed"
+              onValueChange={(value) => { loop.speed = value; setSpeed(value); }}
             />
-          } @else {
-            <bake-slider
-              class="slider"
-              min="0"
-              max="3"
-              step="0.25"
-              value={speed}
-              aria-label="Speed"
-              data-testid="speed"
-              onInput={(e) => { loop.speed = Number(e.target.value); setSpeed(loop.speed); }}
-            />
-          }
+          </View>
         </View>
       }
       <View class="row">

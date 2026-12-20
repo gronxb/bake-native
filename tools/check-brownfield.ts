@@ -4,6 +4,7 @@
 // examples/ios-brownfield (build-octane.sh) and examples/android-brownfield (make.ts). Fails when
 //   - the definition is invalid (ids, renderers, sections, order, toolkits, example dirs, skip
 //     reasons), or an example lacks src/App.tsx or src/App.tsrx;
+//   - a shared or native example source renders HTML document tags;
 //   - rows or bundles on one platform differ from the other's beyond the definition's
 //     skip entries (each one names why; the goal is none);
 //   - the app's id or name differs between the definition's APP, the Xcode project and the Gradle
@@ -15,9 +16,10 @@
 //     bundle it lists is not built.
 //   node tools/check-brownfield.ts        (also a test: tools/check-brownfield.test.ts, pnpm check)
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { relative } from 'node:path';
-import { dirname, join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import support from '../packages/core/src/native-support.json' with { type: 'json' };
 import {
   APP,
   PLATFORMS,
@@ -31,6 +33,62 @@ import {
 } from '../examples/brownfield-catalog.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const { parseSync } = createRequire(new URL('../packages/compiler/package.json', import.meta.url))('@tsrx/oxc/parser');
+
+// The native manifest gives replacements for document tags. Document metadata and
+// roots are also HTML, even when the compiler only gives a generic diagnostic.
+const html = new Set([
+  ...Object.entries(support.elements.unsupported)
+    .filter(([tag, spec]) => !('svg' in spec) && !tag.startsWith('bake-'))
+    .map(([tag]) => tag),
+  'html',
+  'head',
+  'body',
+  'base',
+  'link',
+  'meta',
+  'script',
+  'noscript',
+  'style',
+  'title',
+  'area',
+  'map',
+  'bdi',
+  'bdo',
+  'data',
+  'rp',
+  'rt',
+  'ruby',
+  'wbr',
+]);
+
+/** One diagnostic per element, including markup in conditional branches and Octane blocks. */
+export function documentTags(file: string, source: string): string[] {
+  if (!source.includes('<')) return [];
+  // Prefer TypeScript for .ts (angle-bracket casts), but also check JSX in .ts and .js.
+  let parsed = parseSync(file, source);
+  if (parsed.errors.length && /\.[jt]s$/.test(file)) parsed = parseSync(file + 'x', source);
+  if (parsed.errors.length) return [`${file}: cannot check markup: ${parsed.errors[0].message}`];
+
+  const findings: string[] = [];
+  function visit(node: any, svg: boolean) {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'JSXElement') {
+      const name = node.openingElement.name;
+      if (name.type === 'JSXIdentifier') {
+        const tag = name.name;
+        svg ||= tag === 'svg' || tag === 'Svg';
+        if (html.has(tag) && !(svg && tag === 'title')) {
+          const line = source.slice(0, node.start).split('\n').length;
+          findings.push(`${file}:${line}: HTML document tag <${tag}>; use a BakeNative primitive`);
+        }
+      }
+    }
+    for (const child of Object.values(node)) visit(child, svg);
+  }
+  visit(parsed.program, false);
+  return findings;
+}
 
 /** The two shells: where their build script, sources and generated catalogs (one per tab) are. */
 export const APPS = {
@@ -134,6 +192,17 @@ export function check({
   const embedded = [...new Set(def.rows.filter((r) => r.section === 'embedded').map((r) => r.id))];
   const screens = [...new Set(def.rows.filter((r) => r.section === 'screen').map((r) => r.id))];
   const rel = (f) => f.slice(root.length + 1).replaceAll('\\', '/');
+  const examples = new Set<string>(def.rows.map((r) => r.example));
+  const markup: string[] = [];
+  for (const example of examples) {
+    for (const file of files(join(root, example, 'src'), '').sort()) {
+      const path = rel(file);
+      if (!/\.(tsx?|tsrx|jsx?)$/.test(path) || /\/README|\.(test|web)\.|\.d\.ts$/.test(path)) continue;
+      markup.push(...documentTags(path, readFileSync(file, 'utf8')));
+    }
+  }
+  if (markup.length) out.push(...markup);
+  else notes.push(`0 HTML document tags in ${def.rows.length} rows (${examples.size} examples)`);
   // A hand-written set of rows for a flag (`promoExamples: Set<String> = ["norrow"]`, `setOf("norrow")`).
   const flagged = [
     ...new Set(def.rows.filter((r) => r.promo || r.edgeToEdge || r.gallery || r.nativeModules).map((r) => r.id)),

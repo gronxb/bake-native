@@ -13,7 +13,6 @@ import { Preferences } from './preferences';
 import { Inbox } from './inbox';
 import { Reports } from './reports';
 import { Tools } from './tools';
-import './styles';
 
 export default function Collection({
   page,

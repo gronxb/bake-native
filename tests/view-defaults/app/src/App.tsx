@@ -106,21 +106,12 @@ export default function App() {
           </Text>
           <View className="pin" testID="view-pin" />
         </View>
-        {import.meta.env.BAKE_TARGET === 'web' ? (
-          <div className="stage" data-testid="div-stage">
-            <span className="tag" data-testid="div-stage-label">
-              pin
-            </span>
-            <div className="pin" data-testid="div-pin" />
-          </div>
-        ) : (
-          <View className="stage" testID="div-stage">
-            <Text className="tag" testID="div-stage-label">
-              pin
-            </Text>
-            <View className="pin reference-pin" testID="div-pin" />
-          </View>
-        )}
+        <View className="stage" testID="div-stage">
+          <Text className="tag" testID="div-stage-label">
+            pin
+          </Text>
+          <View className="pin reference-pin" testID="div-pin" />
+        </View>
         <View className="row" testID="view-row">
           <View className="cell">
             <Text testID="view-row-1">1</Text>

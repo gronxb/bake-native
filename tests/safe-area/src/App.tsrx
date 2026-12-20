@@ -27,11 +27,7 @@ export function App() @{
   <View accessibilityRole="main" class="page">
     <Header title="Safe area" hidden />
     <SafeAreaView edges={['top']} class="bar" testID="bar">
-      @if (import.meta.env.BAKE_TARGET === 'web') {
-        <h1 class="title">Safe area</h1>
-      } @else {
-        <Text accessibilityRole="heading" class="title">Safe area</Text>
-      }
+      <Text accessibilityRole="heading" aria-level={1} class="title">Safe area</Text>
     </SafeAreaView>
     <View class="rows">
       <Pressable class="read" testID="read" onClick={read}>Read insets</Pressable>

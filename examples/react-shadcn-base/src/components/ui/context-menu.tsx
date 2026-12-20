@@ -1,5 +1,6 @@
 'use client';
 
+import { Text, type TextStyle } from '@bake-native/react';
 import * as React from 'react';
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu';
 import { cn } from 'cn';
@@ -150,11 +151,11 @@ function ContextMenuCheckboxItem({
       checked={checked}
       {...props}
     >
-      <span className="pointer-events-none absolute right-2">
+      <Text className="pointer-events-none absolute right-2">
         <ContextMenuPrimitive.CheckboxItemIndicator>
           <CheckIcon />
         </ContextMenuPrimitive.CheckboxItemIndicator>
-      </span>
+      </Text>
       {children}
     </ContextMenuPrimitive.CheckboxItem>
   );
@@ -182,11 +183,11 @@ function ContextMenuRadioItem({
       )}
       {...props}
     >
-      <span className="pointer-events-none absolute right-2">
+      <Text className="pointer-events-none absolute right-2">
         <ContextMenuPrimitive.RadioItemIndicator>
           <CheckIcon />
         </ContextMenuPrimitive.RadioItemIndicator>
-      </span>
+      </Text>
       {children}
     </ContextMenuPrimitive.RadioItem>
   );
@@ -204,13 +205,16 @@ function ContextMenuSeparator({ className, ...props }: ContextMenuPrimitive.Sepa
 
 function ContextMenuShortcut({ className, ...props }: React.ComponentProps<'span'>) {
   return (
-    <span
+    <Text
       data-slot="context-menu-shortcut"
       className={cn(
         'ml-auto text-xs tracking-widest text-muted-foreground group-focus/context-menu-item:text-accent-foreground',
         className,
       )}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as TextStyle}
+      aria-label={props['aria-label']}
     />
   );
 }

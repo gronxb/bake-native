@@ -19,6 +19,7 @@ body { margin: 0; background: #050508; color: #e6e8ef; font-family: system-ui, s
 .row { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .speed-label { width: 86px; font-size: 13px; }
 .slider { flex-grow: 1; }
+.slider .bake-ui-slider, .slider .bake-ui-range { width: 100%; }
 .count { padding: 5px 10px; border-radius: 6px; border: 1px solid #2a2f40; background: #141722; color: #c9cddb; font-size: 13px; }
 .count-on { background: #7cf0c2; border-color: #7cf0c2; color: #06070b; }
 /* The stage takes touches for itself on every target: no page scroll, zoom or back gesture

@@ -1,27 +1,53 @@
+import { Pressable, Text, View, type ViewStyle, type TextStyle } from '@bake-native/react';
 import * as React from 'react';
 import { cn } from 'cn';
 
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { ChevronLeftIcon, ChevronRightIcon, MoreHorizontalIcon } from 'lucide-react';
 
 function Pagination({ className, ...props }: React.ComponentProps<'nav'>) {
   return (
-    <nav
+    <View
       role="navigation"
-      aria-label="pagination"
+      aria-label={props['aria-label'] ?? 'pagination'}
       data-slot="pagination"
       className={cn('mx-auto flex w-full justify-center', className)}
-      {...props}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      onClick={props.onClick}
     />
   );
 }
 
 function PaginationContent({ className, ...props }: React.ComponentProps<'ul'>) {
-  return <ul data-slot="pagination-content" className={cn('flex items-center gap-0.5', className)} {...props} />;
+  return (
+    <View
+      role="list"
+      data-slot="pagination-content"
+      className={cn('flex items-center gap-0.5', className)}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      onClick={props.onClick}
+    />
+  );
 }
 
 function PaginationItem({ ...props }: React.ComponentProps<'li'>) {
-  return <li data-slot="pagination-item" {...props} />;
+  return (
+    <View
+      role="listitem"
+      data-slot="pagination-item"
+      className={props.className}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      onClick={props.onClick}
+    />
+  );
 }
 
 type PaginationLinkProps = {
@@ -29,16 +55,28 @@ type PaginationLinkProps = {
 } & Pick<React.ComponentProps<typeof Button>, 'size'> &
   React.ComponentProps<'a'>;
 
-function PaginationLink({ className, isActive, size = 'icon', ...props }: PaginationLinkProps) {
+function PaginationLink({ className, isActive, size = 'icon', href, onClick, ...props }: PaginationLinkProps) {
   return (
-    <Button
-      variant={isActive ? 'outline' : 'ghost'}
-      size={size}
-      className={cn(className)}
-      nativeButton={false}
-      render={
-        <a aria-current={isActive ? 'page' : undefined} data-slot="pagination-link" data-active={isActive} {...props} />
-      }
+    <Pressable
+      role={props.role ?? 'button'}
+      tabIndex={props.tabIndex}
+      aria-disabled={props['aria-disabled']}
+      aria-current={isActive ? 'page' : undefined}
+      data-slot="pagination-link"
+      data-active={isActive}
+      className={cn(buttonVariants({ variant: isActive ? 'outline' : 'ghost', size, className }))}
+      onClick={(event) => {
+        onClick?.(event as React.MouseEvent<HTMLAnchorElement>);
+        if (href && !event.defaultPrevented) {
+          if (props.target && props.target !== '_self') window.open(href, props.target, 'noopener');
+          else window.location.assign(href);
+        }
+      }}
+      children={props.children}
+      id={props.id}
+      style={props.style as ViewStyle}
+      aria-label={props['aria-label']}
+      onKeyDown={props.onKeyDown && ((e) => props.onKeyDown?.(e as React.KeyboardEvent<HTMLAnchorElement>))}
     />
   );
 }
@@ -51,7 +89,7 @@ function PaginationPrevious({
   return (
     <PaginationLink aria-label="Go to previous page" size="default" className={cn('pl-1.5!', className)} {...props}>
       <ChevronLeftIcon data-icon="inline-start" />
-      <span className="hidden sm:block">{text}</span>
+      <Text className="hidden sm:block">{text}</Text>
     </PaginationLink>
   );
 }
@@ -63,7 +101,7 @@ function PaginationNext({
 }: React.ComponentProps<typeof PaginationLink> & { text?: string }) {
   return (
     <PaginationLink aria-label="Go to next page" size="default" className={cn('pr-1.5!', className)} {...props}>
-      <span className="hidden sm:block">{text}</span>
+      <Text className="hidden sm:block">{text}</Text>
       <ChevronRightIcon data-icon="inline-end" />
     </PaginationLink>
   );
@@ -71,15 +109,18 @@ function PaginationNext({
 
 function PaginationEllipsis({ className, ...props }: React.ComponentProps<'span'>) {
   return (
-    <span
+    <Text
       aria-hidden
       data-slot="pagination-ellipsis"
       className={cn("flex size-8 items-center justify-center [&_svg:not([class*='size-'])]:size-4", className)}
-      {...props}
+      id={props.id}
+      style={props.style as TextStyle}
+      aria-label={props['aria-label']}
+      onClick={props.onClick}
     >
       <MoreHorizontalIcon />
-      <span className="sr-only">More pages</span>
-    </span>
+      <Text className="sr-only">More pages</Text>
+    </Text>
   );
 }
 
