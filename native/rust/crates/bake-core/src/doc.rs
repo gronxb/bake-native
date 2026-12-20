@@ -514,6 +514,14 @@ unsafe fn resolve_inline_percent_transform(
     Some(Transform2D::compose(tx, ty, sx, sy, rot, skx, sky))
 }
 
+/// Widen before formatting so JSON consumers reading doubles get the exact CSS coordinates.
+pub(crate) fn write_json_rect(out: &mut String, frame: Frame) {
+    use std::fmt::Write;
+    let [x, y, w, h] = [frame.x, frame.y, frame.w, frame.h]
+        .map(|v| if v.is_finite() { f64::from(v) } else { 0.0 });
+    let _ = write!(out, ",\"rect\":[{x},{y},{w},{h}]");
+}
+
 pub(crate) fn json_escape(s: &str, out: &mut String) {
     out.push('"');
     for ch in s.chars() {

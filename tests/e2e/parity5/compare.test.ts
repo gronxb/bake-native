@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { test } from 'vitest';
-import { caughtBy } from './cell.ts';
+import { caughtBy, paintTree } from './cell.ts';
 import { compareTrees, PLATFORM_ROLES, TEXT_AA, textAA } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
 import { MUTATIONS } from './variants.ts';
@@ -67,6 +67,19 @@ test('mapped tags keep the half-pixel boundary and exact raw geometry', () => {
   assert.equal(moved.ok, false);
   assert.deepEqual(moved.rects[0].props, ['x']);
   assert.equal(exactGeometry(native(0.001).nodes, web.nodes, PLATFORM_ROLES).ok, false);
+});
+
+test('paint compares device edges while the layout check still rejects a snapped Todo box', () => {
+  const rect = [162.609375, 61, 64.796875, 34];
+  const web = { nodes: [{ ...box, tag: 'span', rect }] };
+  const native = { nodes: [{ ...box, tag: 'bake-text', rect: [...rect] }] };
+  const painted = paintTree(native, 1);
+  assert.deepEqual(painted.nodes[0].rect, [163, 61, 64, 34]);
+  assert.equal(compareTrees(painted, web, { scale: 1 }).ok, true);
+  assert.equal(exactGeometry(native.nodes, web.nodes, PLATFORM_ROLES).ok, true);
+  assert.equal(exactGeometry(painted.nodes, web.nodes, PLATFORM_ROLES).ok, false);
+  native.nodes[0].rect[0] += 1;
+  assert.equal(compareTrees(paintTree(native, 1), web, { scale: 1 }).ok, false);
 });
 
 test('the starter mutations reach the rect and paint checks on Octane Text', () => {

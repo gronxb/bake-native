@@ -84,13 +84,13 @@ fn the_tree_names_a_modal_dialog_and_the_focused_element() {
         assert!(
             json.contains(
                 "{\"role\":\"dialog\",\"name\":\"Pause weekly summary?\",\
-                 \"description\":\"Change when we send you an account summary.\",\"rect\":[8,47.92,200,20],\
+                 \"description\":\"Change when we send you an account summary.\",\"rect\":[8,47.91999816894531,200,20],\
                  \"states\":{\"modal\":true},\"children\":["
             ),
             "{json}"
         );
         assert!(json.contains("{\"role\":\"heading\",\"name\":\"Pause weekly summary?\",\"testId\":\"t\",\"level\":2,"), "{json}");
-        assert!(json.contains("{\"role\":\"button\",\"name\":\"Cancel\",\"rect\":[8,123.84,200,20],\"states\":{\"focused\":true},"), "{json}");
+        assert!(json.contains("{\"role\":\"button\",\"name\":\"Cancel\",\"rect\":[8,123.83999633789063,200,20],\"states\":{\"focused\":true},"), "{json}");
         // Names are JSON strings: the quotes are escaped, and only one element is focused.
         assert!(json.contains("\"name\":\"Edit \\\"summary\\\"\""), "{json}");
         assert_eq!(json.matches("\"focused\"").count(), 1, "{json}");

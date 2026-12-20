@@ -634,7 +634,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
             "role": "button",
             "text": "Save",
             "fontSize": 16,
-            "rect": [0, 70, 100, 44],
+            "rect": [162.609375, 61, 64.796875, 34],
             "node_ptr": 5678
           }
         ]
@@ -656,6 +656,9 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(nodes?[0]["font"] as? String, "JetBrainsMono")
     XCTAssertEqual(nodes?[0]["lines"] as? Int, 3)
     XCTAssertNil(nodes?[0]["text_node_ptr"])
+    let rect = (nodes?[1]["rect"] as? [NSNumber])?.map(\.floatValue)
+    XCTAssertNotEqual(rect, [163, 61, 64, 34])
+    XCTAssertEqual(rect?.map(\.bitPattern), [Float(162.609375), 61, 64.796875, 34].map(\.bitPattern))
     XCTAssertEqual(nodes?[1]["font"] as? String, ".SFUI")
     XCTAssertEqual(nodes?[1]["lines"] as? Int, 1)
     XCTAssertNil(nodes?[1]["node_ptr"])

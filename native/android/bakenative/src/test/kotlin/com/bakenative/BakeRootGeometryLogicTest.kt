@@ -11,21 +11,10 @@ import org.junit.Test
 
 class BakeRootGeometryLogicTest {
     @Test
-    fun dumpLineCountAndRoundingHelpers() {
+    fun dumpLineCountPreservesClippedText() {
         assertEquals(0, resolveDumpLineCount(coreLines = 0, viewLines = 3))
         assertEquals(3, resolveDumpLineCount(coreLines = 2, viewLines = 3))
         assertEquals(1, resolveDumpLineCount(coreLines = -1, viewLines = 1))
-
-        assertEquals(12.346, roundDumpMetric(12.3456), 0.00001)
-        assertEquals(-0.125, roundDumpMetric(-0.1254), 0.00001)
-    }
-
-    @Test
-    fun transformedBoundingBoxDpComputesMinMaxWithOffset() {
-        val pts = floatArrayOf(20f, 40f, 120f, 30f, 10f, 140f, 110f, 130f)
-        val rect = computeTransformedBoundingBoxDp(pts, density = 2f, offsetX = 10f, offsetY = -10f)
-        assertArrayEquals(doubleArrayOf(10.0, 10.0, 55.0, 55.0), rect, 0.0001)
-        assertArrayEquals(doubleArrayOf(0.0, 0.0, 0.0, 0.0), computeTransformedBoundingBoxDp(floatArrayOf(), 2f), 0.0001)
     }
 
     @Test
@@ -33,7 +22,7 @@ class BakeRootGeometryLogicTest {
         val raw = """
             {
               "nodes": [
-                {"id": "t1", "node_ptr": 100, "text_node_ptr": 101, "lines": 2},
+                {"id": "t1", "node_ptr": 100, "text_node_ptr": 101, "lines": 2, "rect": [162.609375, 61, 64.796875, 34]},
                 {"id": "t0", "node_ptr": 200, "lines": 0},
                 {"id": "detached", "node_ptr": 300}
               ]
@@ -44,9 +33,9 @@ class BakeRootGeometryLogicTest {
                 when (ptr) {
                     100L -> {
                         assertEquals(101L, textPtr)
-                        DumpNodeViewMetrics(doubleArrayOf(1.2345, 2.0, 50.0, 20.0), true, dumpLineCount = 4, dumpFontFamily = "Inter")
+                        DumpNodeViewMetrics(onScreen = true, dumpLineCount = 4, dumpFontFamily = "Inter")
                     }
-                    200L -> DumpNodeViewMetrics(doubleArrayOf(0.0, 0.0, 10.0, 10.0), false, dumpLineCount = 2, dumpFontFamily = "Mono")
+                    200L -> DumpNodeViewMetrics(onScreen = false, dumpLineCount = 2, dumpFontFamily = "Mono")
                     else -> null
                 }
             },
@@ -56,7 +45,13 @@ class BakeRootGeometryLogicTest {
         val n0 = nodes.getJSONObject(0)
         assertFalse(n0.has("node_ptr"))
         assertFalse(n0.has("text_node_ptr"))
-        assertEquals(1.235, n0.getJSONArray("rect").getDouble(0), 0.0001)
+        val rect = n0.getJSONArray("rect")
+        assertFalse(rect.getDouble(0) == 163.0)
+        assertArrayEquals(
+            doubleArrayOf(162.609375, 61.0, 64.796875, 34.0),
+            DoubleArray(4) { rect.getDouble(it) },
+            0.0,
+        )
         assertTrue(n0.getBoolean("onScreen"))
         assertEquals(4, n0.getInt("lines"))
         assertEquals("Inter", n0.getString("font"))

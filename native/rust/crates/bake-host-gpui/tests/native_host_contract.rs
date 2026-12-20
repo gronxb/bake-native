@@ -335,3 +335,42 @@ fn warmed_label_reuses_run_and_string_buffers() {
 
 #[path = "native_host_contract/perf.rs"]
 mod perf;
+
+#[test]
+fn fractional_layout_is_reported_while_retained_paint_stays_pixel_aligned() {
+    let mut host = bake_host_gpui::host::BakeDesktopHost::new(406.5, 844., 1.);
+    unsafe {
+        let doc = host.document_mut();
+        doc.load_stylesheet(
+            "body { margin: 0 }
+             .todo { position: absolute; left: 162.609375px; top: 61px;
+                     width: 64.796875px; height: 34px }
+             .row { display: flex; flex-direction: row; width: 406.5px }
+             .cell { flex: 1; height: 10px }",
+        );
+        let root = doc.root;
+        let todo = append(doc, root, Tag::Text);
+        doc.set_class_list(todo, "todo");
+        doc.set_text(todo, "Todo");
+        let row = append(doc, root, Tag::View);
+        doc.set_class_list(row, "row");
+        let cells = [(); 5].map(|_| {
+            let cell = append(doc, row, Tag::View);
+            doc.set_class_list(cell, "cell");
+            cell
+        });
+        doc.commit(406.5, 844.);
+        let paint = view(doc, GpuiNativeHost::view_from_raw((*todo).view)).frame;
+        assert_eq!(paint, Frame::new(163., 61., 64., 34.));
+        let measured = doc.node_rect(todo);
+        assert_eq!(measured.x.to_bits(), 162.609375_f32.to_bits());
+        assert_eq!(measured.w.to_bits(), 64.796875_f32.to_bits());
+        let x = f64::from(doc.node_rect(cells[2]).x);
+        assert_eq!(x, f64::from(162.6_f32));
+        let dump: serde_json::Value = serde_json::from_str(&host.layout_dump_json()).unwrap();
+        assert_eq!(dump["nodes"][4]["rect"][0].as_f64(), Some(x));
+        let rect = &dump["nodes"][0]["rect"];
+        assert_ne!(rect[0].as_f64().unwrap() as f32, paint.x);
+        assert_eq!(rect, &serde_json::json!([162.609375, 61, 64.796875, 34]));
+    }
+}
