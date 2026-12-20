@@ -121,14 +121,8 @@ impl DocCore {
         let hit = match surface {
             0 => std::ptr::null_mut(),
             1 => self.hit_test(x, y),
-            2 | 3 => {
-                let root = if surface == 2 {
-                    self.overlays.top_modal().unwrap_or_default()
-                } else {
-                    self.open_sheet_node()
-                };
-                crate::events::hit_test_subtree_local(root, x, y, &self.overlays)
-            }
+            2 => self.hit_test_modal_surface(x, y),
+            3 => crate::events::hit_test_subtree_local(self.open_sheet_node(), x, y, &self.overlays),
             _ => return false,
         };
         if self.input.active == hit {

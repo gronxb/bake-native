@@ -21,6 +21,12 @@ mod click;
 use super::BakeDesktopHost;
 use super::pointer_stream::{PointerRecipient, pointer_recipient};
 
+pub(super) struct OverlayPress {
+    origin: (f32, f32),
+    target: Option<(u64, Option<u64>)>,
+    interrupted: bool,
+}
+
 enum SheetHit {
     Target(*mut Node),
     Backdrop(*mut Node),
@@ -169,7 +175,7 @@ impl BakeDesktopHost {
         let f = (*node).applied.frame.unwrap_or_default();
         let nx = ox + f.x + (*node).computed.transform.tx;
         let ny = oy + f.y + (*node).computed.transform.ty;
-        x >= nx && y >= ny && x <= nx + f.w && y <= ny + f.h
+        x >= nx && y >= ny && x < nx + f.w && y < ny + f.h
     }
 
     pub(super) unsafe fn is_descendant_of(mut node: *const Node, ancestor: *const Node) -> bool {
@@ -200,7 +206,7 @@ impl BakeDesktopHost {
         let hit = unsafe { bake_core::events::hit_test_subtree_local(sheet, lx, ly, &self.doc.overlays) };
         Some(if !hit.is_null() {
             SheetHit::Target(hit)
-        } else if lx >= 0.0 && ly >= 0.0 && lx <= bounds.w && ly <= bounds.h {
+        } else if lx >= 0.0 && ly >= 0.0 && lx < bounds.w && ly < bounds.h {
             SheetHit::Target(sheet)
         } else {
             SheetHit::Backdrop(sheet)
@@ -308,6 +314,11 @@ impl BakeDesktopHost {
         unsafe { self.doc.input.set_active(hit) };
         let mut changed = prev_active != hit;
         let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
+        self.overlay_press = Some(OverlayPress {
+            origin: (x, y),
+            target: self.doc.overlays.press_target(id),
+            interrupted: false,
+        });
         let over = self.nearest_pointer_node(hit);
         changed |= self.report_pointer_over(over, x, y, false).unwrap_or(false);
         if let Some(id) = id {
@@ -332,6 +343,9 @@ impl BakeDesktopHost {
 
     /// Route a pointer-move at logical `(x, y)`.
     pub fn handle_pointer_move(&mut self, x: f32, y: f32, pressed: bool) -> bool {
+        if pressed && let Some(press) = &mut self.overlay_press {
+            press.interrupted |= !crate::element::is_within_click_slop(press.origin, (x, y));
+        }
         let prev_cursor = self.hovered_cursor_style();
         let hit = unsafe { self.hit_test_desktop(x, y) };
         let prev_hover = self.doc.input.hovered;
@@ -469,6 +483,10 @@ impl BakeDesktopHost {
         let in_press = self.pressed_at.take().is_some();
         self.touch_action_lock = 0;
         let hit = unsafe { self.hit_test_desktop(x, y) };
+        if let Some(press) = &mut self.overlay_press {
+            let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
+            press.interrupted |= press.target != self.doc.overlays.press_target(id);
+        }
         let prev_active = self.doc.input.active;
         unsafe { self.doc.input.set_active(std::ptr::null_mut()) };
         let mut changed = !prev_active.is_null();

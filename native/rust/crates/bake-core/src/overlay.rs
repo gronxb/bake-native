@@ -144,7 +144,17 @@ impl OverlayStack {
     }
 
     pub fn top_modal(&self) -> Option<*mut Node> {
-        self.entries.iter().rev().find(|e| e.is_modal).map(|e| e.node)
+        self.top_blocker().map(|e| e.node)
+    }
+
+    pub(crate) fn top_blocker(&self) -> Option<&TopLayerEntry> {
+        self.entries.iter().rev().find(|e| e.is_modal)
+    }
+
+    /// Identify a press by the live show and its target. A hide and reshow of the
+    /// same node is a new show, even when its level and view have not changed.
+    pub fn press_target(&self, hit: Option<u64>) -> Option<(u64, Option<u64>)> {
+        self.top_blocker().filter(|e| e.explicit).map(|e| (e.sequence, hit))
     }
 
     pub fn is_open(&self, node: *const Node) -> bool {

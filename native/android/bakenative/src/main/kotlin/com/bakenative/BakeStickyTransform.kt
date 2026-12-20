@@ -220,25 +220,7 @@ internal object BakeStickyHelper {
                 view.translationX = st.baseTxPx
                 view.translationY = st.baseTyPx
             }
-            if (st.stickyElevatedZ) {
-                val minZ = stickyMinZPx(view)
-                if (view.translationZ == minZ) {
-                    view.translationZ = st.savedTranslationZ
-                }
-                st.stickyElevatedZ = false
-                st.savedTranslationZ = 0f
-            }
             return
-        }
-        val minZ = stickyMinZPx(view)
-        // Core orders modal siblings in the batch. Raising a newly fixed lower layer
-        // above a repainted one would intercept the press that transfers focus.
-        if (view !is BakeModalView && view.translationZ < minZ) {
-            if (!st.stickyElevatedZ) {
-                st.savedTranslationZ = view.translationZ
-                st.stickyElevatedZ = true
-            }
-            view.translationZ = minZ
         }
         refreshEnclosingScrolls(view)
     }

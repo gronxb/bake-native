@@ -122,6 +122,7 @@ oracleProperty<{ stack: Stack; down: number; up: number; drag: boolean; swap: bo
   },
   check: check('O2'),
   calibrations: [
+    wrong('O2', 1, 'swapped blocker fired', [1, 1, [1], [0, 1]]),
     wrong('O2', 0, 'auto-hide', [1, 1, [1], [0]]),
     wrong('O2', 0, 'double fire', [1, 1, [1, 1], [0, 1]]),
     wrong('O2', 0, 'leak', [-1, -1, [], [0, 1]]),

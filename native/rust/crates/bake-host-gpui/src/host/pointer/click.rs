@@ -13,7 +13,7 @@ impl BakeDesktopHost {
                 SheetHit::Backdrop(node) => ClickRoute::DismissSheet(node),
             };
         }
-        let inside = |f: Frame| x >= f.x && y >= f.y && x <= f.x + f.w && y <= f.y + f.h;
+        let inside = |f: Frame| x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h;
 
         if !self.doc.has_modal() {
             let (headers, tabbars) = unsafe { collect_chrome_from_doc(&self.doc) };
@@ -44,6 +44,7 @@ impl BakeDesktopHost {
 
     /// Route a mouse click at logical `(x, y)`.
     pub fn handle_click(&mut self, x: f32, y: f32) -> bool {
+        let press = self.overlay_press.take();
         match self.click_route(x, y) {
             ClickRoute::DismissSheet(sheet) => {
                 unsafe { self.doc.set_attr(sheet, "open", None) };
@@ -55,6 +56,14 @@ impl BakeDesktopHost {
             }
             ClickRoute::Chrome(invoke) => self.dispatch_chrome_invoke(invoke),
             ClickRoute::Node { hit, light_dismiss } => {
+                // Pointer-up listeners can replace the blocker before click dispatch.
+                if let Some(press) = press {
+                    let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
+                    let target = self.doc.overlays.press_target(id);
+                    if press.target != target || (target.is_some() && press.interrupted) {
+                        return true;
+                    }
+                }
                 if let Some(popover) = light_dismiss {
                     let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
                     unsafe { self.doc.hide_overlay(popover) };

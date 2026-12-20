@@ -200,6 +200,7 @@ export default function App() {
   const [stackOpen, setStackOpen] = useState(false);
   const [stage, setStage] = useState(0);
   const [outside, setOutside] = useState(0);
+  const [target, setTarget] = useState('Ready to tap');
   const [scrolled, setScrolled] = useState(false);
   const activeTabPanel = TABS.find((t) => t.id === tab)?.panel ?? 'Overview panel';
 
@@ -215,6 +216,16 @@ export default function App() {
             <view style={{height:320,flexShrink:0,backgroundColor:'#164c90'}}><text style={{color:'white'}}>Inner content</text></view>
           </scroll-view>
           <text>{scrolled ? 'Inner scrolled' : 'Inner ready'}</text>
+          <view style={{ position: 'relative', width: 192, height: 40 }}>
+            <pressable testID="hit-right" style={{ position: 'absolute', left: 96, width: 96, height: 40, zIndex: 1, backgroundColor: '#dcfce7' }} onPress={() => setTarget('Right pressed')}>
+              <text>Right</text>
+            </pressable>
+            <pressable testID="hit-left" style={{ position: 'absolute', left: 0, width: 96, height: 40, zIndex: 2, backgroundColor: '#dbeafe' }} onPress={() => setTarget('Left pressed')}>
+              <text>Left</text>
+            </pressable>
+            <pressable style={{ position: 'absolute', left: 0, width: 192, height: 40 }} onPress={() => setTarget('Behind pressed')} />
+          </view>
+          <text testID="hit-result">{target}</text>
           <pressable testID="stack-close" className="stack-action" onPress={() => setStackOpen(false)}><text>Close stack</text></pressable>
         </view>
       </modal>
