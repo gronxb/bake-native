@@ -110,20 +110,21 @@ Import `Host`, `ContextMenu`, `Text`, `Button`, `Divider`, and `Menu` from your 
 ```
 
 Hold the trigger on iOS 16+ to lift the custom preview and open the native menu (omit `ContextMenu.Preview` to lift the trigger).
-Wrap HTML and CSS inside `ContextMenu.Trigger` or `ContextMenu.Preview` with `BakeView` (see below); flat exports `ContextMenuTrigger`, `ContextMenuItems`, and `ContextMenuPreview` match dot notation.
+Wrap BakeNative `View`/`Text` content inside `ContextMenu.Trigger` or `ContextMenu.Preview` with `BakeView` (see below); flat exports `ContextMenuTrigger`, `ContextMenuItems`, and `ContextMenuPreview` match dot notation.
 On macOS, the GPUI host draws only the trigger inline; Octane web opens a right-click overlay.
 
 <TeaserVideo video="swiftUiContextMenuBasicIos" caption="iOS 26, React: holding Hold to preview lifts Expanded preview above the menu, and More opens Mute." />
 
-### Use your own HTML for the card and the preview [#context-menu-html]
+### Use BakeNative views for the card and the preview [#context-menu-html]
 
-Put `div` markup inside `BakeView` for the trigger and for the preview. Replace your root component with this example.
+Put `View` and `Text` primitives inside `BakeView` for the trigger and for the preview. Replace your root component with this example.
 
-<FrameworkTabs label="HTML context menu">
+<FrameworkTabs label="BakeView context menu">
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
 import { useState } from 'react';
+import { Text as BakeText } from '@bake-native/react';
 import {
   BakeView, Button, ContextMenu, Divider, Host, Menu, Text, VStack, padding,
 } from '@bake-native/react/ui/swift-ui';
@@ -136,8 +137,8 @@ export default function App() {
         <ContextMenu>
           <ContextMenu.Trigger>
             <BakeView style={card}>
-              <div style={{ fontSize: '16px', fontWeight: 700 }}>Hold for preview</div>
-              <div style={{ fontSize: '13px', color: '#6e6e73' }}>An HTML card in a SwiftUI menu</div>
+              <BakeText style={{ fontSize: 16, fontWeight: '700' }}>Hold for preview</BakeText>
+              <BakeText style={{ fontSize: 13, color: '#6e6e73' }}>A BakeView card in a SwiftUI menu</BakeText>
             </BakeView>
           </ContextMenu.Trigger>
           <ContextMenu.Items>
@@ -154,10 +155,10 @@ export default function App() {
           </ContextMenu.Items>
           <ContextMenu.Preview>
             <BakeView style={preview}>
-              <div style={{ fontSize: '18px', fontWeight: 700 }}>Expanded preview</div>
-              <div style={{ fontSize: '14px', lineHeight: '20px', color: '#374151' }}>
-                This preview is HTML and CSS too.
-              </div>
+              <BakeText style={{ fontSize: 18, fontWeight: '700' }}>Expanded preview</BakeText>
+              <BakeText style={{ fontSize: 14, lineHeight: 20, color: '#374151' }}>
+                This preview uses BakeNative views and CSS too.
+              </BakeText>
             </BakeView>
           </ContextMenu.Preview>
         </ContextMenu>
@@ -190,6 +191,7 @@ const preview = {
 
 ```tsx title="src/App.tsrx"
 import { useState } from 'octane';
+import { Text as BakeText } from '@bake-native/octane';
 import {
   BakeView, Button, ContextMenu, Divider, Host, Menu, Text, VStack, padding,
 } from '@bake-native/octane/ui/swift-ui';
@@ -201,8 +203,8 @@ export function App() @{
       <ContextMenu>
         <ContextMenu.Trigger>
           <BakeView style={card}>
-            <div style={{ fontSize: '16px', fontWeight: 700 }}>Hold for preview</div>
-            <div style={{ fontSize: '13px', color: '#6e6e73' }}>An HTML card in a SwiftUI menu</div>
+            <BakeText style={{ fontSize: '16px', fontWeight: 700 }}>Hold for preview</BakeText>
+            <BakeText style={{ fontSize: '13px', color: '#6e6e73' }}>A BakeView card in a SwiftUI menu</BakeText>
           </BakeView>
         </ContextMenu.Trigger>
         <ContextMenu.Items>
@@ -219,10 +221,10 @@ export function App() @{
         </ContextMenu.Items>
         <ContextMenu.Preview>
           <BakeView style={preview}>
-            <div style={{ fontSize: '18px', fontWeight: 700 }}>Expanded preview</div>
-            <div style={{ fontSize: '14px', lineHeight: '20px', color: '#374151' }}>
-              This preview is HTML and CSS too.
-            </div>
+            <BakeText style={{ fontSize: '18px', fontWeight: 700 }}>Expanded preview</BakeText>
+            <BakeText style={{ fontSize: '14px', lineHeight: '20px', color: '#374151' }}>
+              This preview uses BakeNative views and CSS too.
+            </BakeText>
           </BakeView>
         </ContextMenu.Preview>
       </ContextMenu>
@@ -252,9 +254,9 @@ const preview = {
 </FrameworkTab>
 </FrameworkTabs>
 
-Hold **Hold for preview**. The HTML preview lifts above the native menu. Choose **Bookmark** to see **Last action: Bookmark**.
+Hold **Hold for preview**. The preview lifts above the native menu. Choose **Bookmark** to see **Last action: Bookmark**.
 
-<TeaserVideo video="swiftUiContextMenuHtmlIos" caption="iOS 26, React: holding the HTML card lifts the HTML preview, and Bookmark updates the text." />
+<TeaserVideo video="swiftUiContextMenuHtmlIos" caption="iOS 26, React: holding the BakeView card lifts the preview, and Bookmark updates the text." />
 
 ### Preview a web page [#context-menu-web-view]
 
@@ -271,6 +273,7 @@ npx bake add web-view
 
 ```tsx title="src/App.tsx"
 import { useState } from 'react';
+import { Text as BakeText } from '@bake-native/react';
 import {
   BakeView, Button, ContextMenu, Host, Text, VStack, padding,
 } from '@bake-native/react/ui/swift-ui';
@@ -286,8 +289,8 @@ export default function App() {
         <ContextMenu>
           <ContextMenu.Trigger>
             <BakeView style={card}>
-              <div style={{ fontSize: '16px', fontWeight: 700 }}>gronxb/bake-native</div>
-              <div style={{ fontSize: '13px', color: '#6e6e73' }}>Hold to preview on GitHub</div>
+              <BakeText style={{ fontSize: 16, fontWeight: '700' }}>gronxb/bake-native</BakeText>
+              <BakeText style={{ fontSize: 13, color: '#6e6e73' }}>Hold to preview on GitHub</BakeText>
             </BakeView>
           </ContextMenu.Trigger>
           <ContextMenu.Items>
@@ -320,6 +323,7 @@ const card = {
 
 ```tsx title="src/App.tsrx"
 import { useState } from 'octane';
+import { Text as BakeText } from '@bake-native/octane';
 import {
   BakeView, Button, ContextMenu, Host, Text, VStack, padding,
 } from '@bake-native/octane/ui/swift-ui';
@@ -334,8 +338,8 @@ export function App() @{
       <ContextMenu>
         <ContextMenu.Trigger>
           <BakeView style={card}>
-            <div style={{ fontSize: '16px', fontWeight: 700 }}>gronxb/bake-native</div>
-            <div style={{ fontSize: '13px', color: '#6e6e73' }}>Hold to preview on GitHub</div>
+            <BakeText style={{ fontSize: '16px', fontWeight: 700 }}>gronxb/bake-native</BakeText>
+            <BakeText style={{ fontSize: '13px', color: '#6e6e73' }}>Hold to preview on GitHub</BakeText>
           </BakeView>
         </ContextMenu.Trigger>
         <ContextMenu.Items>
@@ -452,14 +456,14 @@ These screenshots show an earlier build of that app on iOS 26.
 ## Put CSS content in a SwiftUI stack
 
 SwiftUI ignores `toolbarColorScheme('dark')` when `toolbarBackground('hidden')` is set—apply `environment('colorScheme', 'dark')` on `NavigationStack`.
-In React, use `BakeView` inside a SwiftUI host (including `ScrollView`, `BottomSheet`, `ContextMenu.Trigger`, and `ContextMenu.Preview`) to embed HTML and CSS. In Octane, use `class` instead of `className`.
+In React, use `BakeView` inside a SwiftUI host (including `ScrollView`, `BottomSheet`, `ContextMenu.Trigger`, and `ContextMenu.Preview`) to embed BakeNative views and CSS. In Octane, use `class` instead of `className`.
 
 ```tsx
 <NavigationStack modifiers={[environment('colorScheme', 'dark')]}>
   <ScrollView modifiers={[navigationTitle('Stats'), toolbarBackground('hidden'), background('#0b3d2e')]}>
     <BakeView className="card">
-      <h3>CSS inside SwiftUI</h3>
-      <button onClick={save}>Tap</button>
+      <BakeText accessibilityRole="heading" aria-level={3}>CSS inside SwiftUI</BakeText>
+      <Pressable onPress={save}><BakeText>Tap</BakeText></Pressable>
     </BakeView>
   </ScrollView>
 </NavigationStack>

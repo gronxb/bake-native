@@ -19,6 +19,7 @@ The layout works without an angle sensor.
 
 ```tsx title="src/App.tsx"
 import { useState } from 'react';
+import { Pressable, Text } from '@bake-native/react';
 import { ArrangementView, Primary, Secondary } from '../native/arrangement-view';
 
 export default function App() {
@@ -26,9 +27,9 @@ export default function App() {
   return (
     <ArrangementView arrangement="split" axes="both" style={{ width: '100%', height: 190 }}>
       <Primary>
-        <button onClick={() => setCount(n => n + 1)}>Count {count}</button>
+        <Pressable onPress={() => setCount(n => n + 1)}><Text>Count {count}</Text></Pressable>
       </Primary>
-      <Secondary><p>Preview</p></Secondary>
+      <Secondary><Text>Preview</Text></Secondary>
     </ArrangementView>
   );
 }
@@ -39,15 +40,16 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { useState } from 'octane';
+import { Pressable, Text } from '@bake-native/octane';
 import { ArrangementView, Primary, Secondary } from '../native/arrangement-view/index.tsrx';
 
 export function App() @{
   const [count, setCount] = useState(0);
   <ArrangementView arrangement="split" axes="both" style={{ width: '100%', height: 190 }}>
     <Primary>
-      <button onClick={() => setCount(n => n + 1)}>{'Count ' + count}</button>
+      <Pressable onPress={() => setCount(n => n + 1)}><Text>{'Count ' + count}</Text></Pressable>
     </Primary>
-    <Secondary><p>{'Preview'}</p></Secondary>
+    <Secondary><Text>{'Preview'}</Text></Secondary>
   </ArrangementView>
 }
 ```
@@ -115,8 +117,8 @@ Below that threshold only the primary pane is visible. An overlay keeps both pan
   onArrangementLayoutChange={layout => console.log(layout.axis, layout.hingeSplit)}
   onSystemLayoutChange={system => console.log(system.folds, system.occlusions)}
 >
-  <Primary><p>Editor</p></Primary>
-  <Secondary><p>Preview</p></Secondary>
+  <Primary><Text>Editor</Text></Primary>
+  <Secondary><Text>Preview</Text></Secondary>
 </ArrangementView>
 ```
 
@@ -158,11 +160,12 @@ On iPhone Duo, build with the iOS 27.1 SDK or later.
 <FrameworkTab value="React">
 
 ```tsx title="src/Posture.tsx"
+import { Text } from '@bake-native/react';
 import { useHingeSelector } from '../native/hinge';
 
 export function Posture() {
   const status = useHingeSelector(value => value?.status);
-  return <p>{status ?? 'No reading'}</p>;
+  return <Text>{status ?? 'No reading'}</Text>;
 }
 ```
 
@@ -170,11 +173,12 @@ export function Posture() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/Posture.tsrx"
+import { Text } from '@bake-native/octane';
 import { useHingeSelector } from '../native/hinge/index.tsrx';
 
 export function Posture() @{
   const status = useHingeSelector(value => value?.status);
-  <p>{status ?? 'No reading'}</p>
+  <Text>{status ?? 'No reading'}</Text>
 }
 ```
 

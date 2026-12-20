@@ -31,7 +31,7 @@ const startupStages = [
     artifact: 'frame.baked',
     title: 'Bake the first screen',
     body: 'Save the view tree and CSS at build time.',
-    nodeTag: 'View · Text · Button',
+    nodeTag: 'View · Text · Pressable',
     state: 'build',
   },
   {
@@ -52,23 +52,33 @@ const startupStages = [
   },
 ] as const;
 
-const heroReactSource = `export function OrderBar() {
+const heroReactSource = `import { useState } from 'react';
+import { Pressable, Text, View } from '@bake-native/react';
+
+export function OrderBar() {
   const [n, setN] = useState(1);
   return (
-    <div className="flex items-center gap-3">
-      <span>{n} × Pack · \${n * 24}</span>
-      <button onClick={() => setN(n + 1)}>Add</button>
-    </div>
+    <View className="flex items-center gap-3">
+      <Text>{n} × Pack · \${n * 24}</Text>
+      <Pressable onPress={() => setN(n + 1)}>
+        <Text>Add</Text>
+      </Pressable>
+    </View>
   );
 }`;
 
-const heroOctaneSource = `export function OrderBar() @{
+const heroOctaneSource = `import { useState } from 'octane';
+import { Pressable, Text, View } from '@bake-native/octane';
+
+export function OrderBar() @{
   const [n, setN] = useState(1);
 
-  <div class="flex items-center gap-3">
-    <span>{n + ' × Pack · $' + n * 24}</span>
-    <button onClick={() => setN(n + 1)}>Add</button>
-  </div>
+  <View class="flex items-center gap-3">
+    <Text>{n + ' × Pack · $' + n * 24}</Text>
+    <Pressable onPress={() => setN(n + 1)}>
+      <Text>Add</Text>
+    </Pressable>
+  </View>
 }`;
 
 const uikitMountSource = `import BakeNativeKit
@@ -139,7 +149,8 @@ npx bake add acme/haptics@1.0.0`;
 const registryConfigLineSource = `// bake.config.ts
 registries: { acme: 'https://modules.example.com/r' }`;
 
-const scanCheckoutSource = `import { Haptics } from '../native/haptics/Haptics.native'; // [!code ++]
+const scanCheckoutSource = `import { Pressable, Text, View } from '@bake-native/react';
+import { Haptics } from '../native/haptics/Haptics.native'; // [!code ++]
 import { BarcodeScanner } from '../native/views/generated/BarcodeScanner'; // [!code ++]
 
 export function ScanCheckout({ onCode }: { onCode: (v: string) => void }) {
@@ -148,16 +159,16 @@ export function ScanCheckout({ onCode }: { onCode: (v: string) => void }) {
     onCode(code);
   }
   return (
-    <div className="grid gap-3">
+    <View className="grid gap-3">
       <BarcodeScanner // [!code ++]
         className="aspect-video rounded-xl"
         active
         onScan={(e) => handleScan(e.value)}
       />
-      <button onClick={() => Haptics.impact('light')}> {/* [!code ++] */}
-        Tap feedback
-      </button>
-    </div>
+      <Pressable onPress={() => Haptics.impact('light')}> {/* [!code ++] */}
+        <Text>Tap feedback</Text>
+      </Pressable>
+    </View>
   );
 }`;
 
@@ -302,7 +313,7 @@ export default async function HomePage() {
             <h2 id="lp-platforms" className="lp-h2">
               One component, two rendering paths
             </h2>
-            <p className="lp-body">Share the same click handler across native views and the browser DOM.</p>
+            <p className="lp-body">Share the same primitives and press handler across native views and the browser DOM.</p>
           </div>
           <div className="lp-write-grid">
             <CounterDemos code={[highlight(heroReactSource, 'tsx'), highlight(heroOctaneSource, 'tsx')]} />
@@ -319,7 +330,7 @@ export default async function HomePage() {
 
           <div className="lp-arch-card" aria-label="BakeNative rendering architecture">
             <div className="lp-arch-root">
-              <span className="lp-arch-pill">React / Octane + HTML &amp; CSS</span>
+              <span className="lp-arch-pill">React / Octane + Primitives &amp; CSS</span>
             </div>
             <div className="lp-arch-branches">
               <div className="lp-arch-branch lp-arch-branch-native">

@@ -291,17 +291,17 @@ export function LaunchFrameDiagram() {
         </div>
         <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px]">
           <span className="inline-flex items-center gap-1 rounded-md border border-dashed border-sky-500/45 bg-sky-500/10 px-2 py-1 text-sky-800 dark:text-sky-300">
-            <span>{'<img src={route.search.img} />'}</span>
+            <span>{'<Image source={route.search.img} />'}</span>
             <span className="opacity-60">→</span>
             <strong className="font-semibold">{product.img}</strong>
           </span>
           <span className="inline-flex items-center gap-1 rounded-md border border-dashed border-violet-500/45 bg-violet-500/10 px-2 py-1 text-violet-800 dark:text-violet-300">
-            <span>{'<h1>{route.search.title}</h1>'}</span>
+            <span>{'<Text>{route.search.title}</Text>'}</span>
             <span className="opacity-60">→</span>
             <strong className="font-semibold">{product.title}</strong>
           </span>
           <span className="inline-flex items-center gap-1 rounded-md border border-dashed border-emerald-500/45 bg-emerald-500/10 px-2 py-1 text-emerald-800 dark:text-emerald-300">
-            <span>{'<p>{route.search.price}</p>'}</span>
+            <span>{'<Text>{route.search.price}</Text>'}</span>
             <span className="opacity-60">→</span>
             <strong className="font-semibold">{product.price}</strong>
           </span>

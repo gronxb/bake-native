@@ -32,9 +32,10 @@ Replace the root component so a button shows the result.
 
 ```tsx title="src/App.tsx"
 import { showPlatform } from './platform'; // [!code ++]
+import { Pressable, Text } from '@bake-native/react';
 
 export default function App() {
-  return <button onClick={showPlatform}>Show platform</button>;
+  return <Pressable onPress={showPlatform}><Text>Show platform</Text></Pressable>;
 }
 ```
 
@@ -43,9 +44,10 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { showPlatform } from './platform'; // [!code ++]
+import { Pressable, Text } from '@bake-native/octane';
 
 export function App() @{
-  <button onClick={showPlatform}>Show platform</button>
+  <Pressable onPress={showPlatform}><Text>Show platform</Text></Pressable>
 }
 ```
 

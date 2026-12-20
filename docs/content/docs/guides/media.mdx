@@ -1,14 +1,14 @@
 ---
 title: Images and video
-description: Share images and layout across five platforms. Play video on iOS, Android and the web.
+description: Share images and layout across five platforms. Play native video on iOS and Android via CustomView.
 ---
 
 <Availability scope="renderer" />
 
-## Choose Image or img [#images]
+## Display images [#images]
 
-Both React and Octane support `<Image>`, `<ImageBackground>` and `<img>` on phones, desktops and the web.
-Use `Image` for `source` and `resizeMode`, or `img` for `src` and CSS sizing.
+Both React and Octane export `<Image>` and `<ImageBackground>` on phones, desktops and the web.
+Pass a local asset import or a `{ uri }` object to `source`, and size it with `style` or CSS.
 
 Save a picture as `src/cover.png`. Both examples show that picture twice and load an avatar from an HTTPS URL you supply.
 
@@ -16,16 +16,16 @@ Save a picture as `src/cover.png`. Both examples show that picture twice and loa
 <FrameworkTab value="React">
 
 ```tsx title="src/AlbumArt.tsx"
-import { Image } from '@bake-native/react';
+import { Image, View } from '@bake-native/react';
 import cover from './cover.png';
 
 export function AlbumArt({ avatarUrl }: { avatarUrl: string }) {
   return (
-    <>
+    <View>
       <Image source={cover} resizeMode="contain" alt="Album cover" style={{ width: 96, height: 96 }} />
       <Image source={{ uri: avatarUrl }} resizeMode="cover" alt="Artist" style={{ width: 48, height: 48 }} />
-      <img src={cover} width={320} height={180} alt="Album cover" style={{ objectFit: 'cover', borderRadius: 12 }} />
-    </>
+      <Image source={cover} alt="Album banner" style={{ width: 320, height: 180, objectFit: 'cover', borderRadius: 12 }} />
+    </View>
   );
 }
 ```
@@ -34,16 +34,15 @@ export function AlbumArt({ avatarUrl }: { avatarUrl: string }) {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/AlbumArt.tsrx"
-import { Image } from '@bake-native/octane';
+import { Image, View } from '@bake-native/octane';
 import cover from './cover.png';
 
 export function AlbumArt(props) @{
-  <article>
+  <View>
     <Image source={cover} resizeMode="contain" alt="Album cover" style={{ width: 96, height: 96 }} />
     <Image source={{ uri: props.avatarUrl }} resizeMode="cover" alt="Artist" style={{ width: 48, height: 48 }} />
-    <img src={cover} width="320" height="180" alt="Album cover" loading="lazy"
-      style={{ objectFit: "cover", borderRadius: "12px" }} />
-  </article>
+    <Image source={cover} alt="Album banner" style={{ width: 320, height: 180, objectFit: 'cover', borderRadius: 12 }} />
+  </View>
 }
 ```
 
@@ -57,7 +56,7 @@ Import `AlbumArt` in your root component. Render `<AlbumArt avatarUrl={avatarUrl
 |---|---|
 | **Sources & formats** | Local `./path` (content-hashed into `assets/`), `https://`, `data:image/…`; PNG, JPEG, WebP, GIF (frame 1), SVG (`image-format`/`image-missing`/`image-outside` fail builds) |
 | **Sizing & clipping** | Give remote images `width`/`height` or `aspect-ratio`; supports `resizeMode` (`cover`/`contain`/`stretch`/`center`), `object-fit`, `object-position`, `border-radius`, single-layer `background-image` |
-| **Loading & callbacks** | `loading` (`eager`/`lazy`) and `decoding` (`async`/`auto`/`sync`) accepted on `<img>` (honored on web; native decodes off-thread); `onLoad` / `onError` fire on `<img>`; React first screens still need visible text/foreground |
+| **Loading & callbacks** | Native decodes images off-thread; `onLoad` / `onError` report completion; React first screens still need visible text/foreground |
 
 ### Network images on Android [#network-images-on-android]
 
@@ -76,35 +75,36 @@ Reference it from `app/src/debug/AndroidManifest.xml` with `android:networkSecur
 
 ## Play a video [#video]
 
-<Availability scope="renderer" targets="ios android web" />
+<Availability scope="renderer" targets="ios android" />
 
-`<video>` plays local MP4/M4V/MOV (H.264/HEVC + AAC) and remote `https:` streams via **`AVPlayer`** (iOS), **`MediaPlayer`** (Android), and browser `<video>` (web).
-Desktop reserves space without playing the video. Save `intro.mp4` and `intro.png` in `src/media/` for this example.
+HTML `<video>` is rejected by the fail-closed build.
+Play local MP4/M4V/MOV and remote `https:` streams on iOS and Android with a registered `CustomView` (`customTypeId={2}`).
+
+For web playback, wrap the view with `defineCustomView` and supply a `renderWeb` fallback.
+Save `intro.mp4` and `intro.png` in `src/media/` for this example.
 
 <FrameworkTabs label="Video">
 <FrameworkTab value="React">
 
 ```tsx title="src/Clip.tsx"
-import { useRef, useState } from 'react';
+import { useState } from 'react';
+import { CustomView, Pressable, Text, View } from '@bake-native/react';
 import intro from './media/intro.mp4';
 import poster from './media/intro.png';
 
 export function Clip() {
-  const video = useRef<HTMLVideoElement>(null);
-  const [time, setTime] = useState(0);
+  const [paused, setPaused] = useState(true);
   return (
-    <>
-      <video
-        ref={video} src={intro} poster={poster}
-        muted playsInline preload="metadata"
-        style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 12 }}
-        onTimeUpdate={(e) => setTime((e.target as HTMLVideoElement).currentTime)}
-        onEnded={() => console.log('done')}
+    <View>
+      <CustomView
+        customTypeId={2}
+        customPayload={{ src: intro, poster, muted: true, paused }}
+        style={{ width: '100%', aspectRatio: '16 / 9', borderRadius: 12 }}
       />
-      <button onClick={() => video.current?.play()}>Play</button>
-      <button onClick={() => video.current?.pause()}>Pause</button>
-      <p>{`${time.toFixed(1)} s`}</p>
-    </>
+      <Pressable onPress={() => setPaused(false)}><Text>Play</Text></Pressable>
+      <Pressable onPress={() => setPaused(true)}><Text>Pause</Text></Pressable>
+      <Text>{paused ? 'Paused' : 'Playing'}</Text>
+    </View>
   );
 }
 ```
@@ -113,43 +113,37 @@ export function Clip() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/Clip.tsrx"
-import { useRef, useState } from 'octane';
+import { useState } from 'octane';
+import { CustomView, Pressable, Text, View } from '@bake-native/octane';
 import intro from './media/intro.mp4';
 import poster from './media/intro.png';
 
 export function Clip() @{
-  const video = useRef(null);
-  const [time, setTime] = useState(0);
-  <>
-    <video
-      ref={video} src={intro} poster={poster}
-      style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: '12px' }}
-      muted playsInline preload="metadata"
-      onTimeUpdate={(e) => setTime(e.target.currentTime)}
-      onEnded={() => console.log('done')}
+  const [paused, setPaused] = useState(true);
+  <View>
+    <CustomView
+      customTypeId={2}
+      customPayload={{ src: intro, poster, muted: true, paused }}
+      style={{ width: '100%', aspectRatio: '16 / 9', borderRadius: 12 }}
     />
-    <button onClick={() => video.current.play()}>{'Play'}</button>
-    <button onClick={() => video.current.pause()}>{'Pause'}</button>
-    <p>{time.toFixed(1) + ' s'}</p>
-  </>
+    <Pressable onPress={() => setPaused(false)}><Text>Play</Text></Pressable>
+    <Pressable onPress={() => setPaused(true)}><Text>Pause</Text></Pressable>
+    <Text>{paused ? 'Paused' : 'Playing'}</Text>
+  </View>
 }
 ```
 
 </FrameworkTab>
 </FrameworkTabs>
 
-Import `Clip` in your root component and render `<Clip />`. On iOS, Android or web, press **Play**, then **Pause**. The elapsed time should stop changing.
+Import `Clip` in your root component and render `<Clip />`. On iOS or Android, press **Play**, then **Pause**.
 
-This web preview uses the [BakeNative demo video](/videos/bakenative-every-platform.mp4).
-
-![Video example paused in Chromium at 1.5 seconds with Play and Pause buttons](/images/media-web.jpg)
-
-| Surface | Supported `<video>` APIs |
+| Surface | Notes |
 |---|---|
-| **Attributes** | `src`, `poster`, `width`, `height`, `autoplay`, `muted`, `loop`, `playsInline`, `preload` (`auto`, `metadata`, `none`) |
-| **Events** | `onLoadedMetadata`, `onPlay`, `onPause`, `onEnded`, `onTimeUpdate` (≤ 250 ms), `onError` (`pause` fires before `ended`) |
-| **Ref & `event.target`** | `play()` (Promise), `pause()`, `currentTime` (read/seek), `duration`, `paused`, `ended`, `videoWidth`, `videoHeight`, `error` |
-| **Build errors** | `controls` (`attribute-controls`), `<source>`/`<track>` (`element-source`/`element-track`), `<audio>` (`element-audio`), WebM/Ogg (`video-format`), legacy `Video` (`view-video-removed`) |
+| **Custom view** | Register a video `CustomView` (`customTypeId={2}`) or install a [native view module](/docs/modules/views) |
+| **Web fallback** | `CustomView` renders an empty container on web unless wrapped with `defineCustomView` and `renderWeb` |
+| **Payload** | Pass `{ src, poster, muted, loop, paused }` in `customPayload` |
+| **Build errors** | HTML `<video>`, `<source>`, `<track>`, `<audio>` fail closed with replacement hints |
 
 <Accordions type="single">
 <Accordion title="How are posters sized and which formats are unsupported?">

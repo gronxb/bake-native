@@ -38,7 +38,7 @@ Read integers and floats in little-endian order. Sections start on four-byte bou
 | `6` | `u16` | `flags` | Bit flags |
 | `8` | `u32` | `node_count` | Number of 48-byte node rows |
 | `12` | `u16` | `style_schema` | `STYLE_SCHEMA_VERSION` (`3`) |
-| `14` | `u16` | `kind_table` | `KIND_TABLE_VERSION` (`3`) |
+| `14` | `u16` | `kind_table` | `KIND_TABLE_VERSION` (`4`) |
 | `16` | `u64` | `hbc_identity` | FNV-1a 64 (`0xcbf29ce484222325`, prime `0x100000001b3`) of the trailing 20 bytes of `app.hbc` (`0` if `< 20` bytes) |
 | `24` | `f32` | `ref_width` | Reference viewport width |
 | `28` | `f32` | `ref_height` | Reference viewport height |
@@ -61,7 +61,7 @@ Nodes appear in depth-first order, parents first. Each parent is an earlier row 
 
 | Offset | Type | Field | Notes |
 | ---: | --- | --- | --- |
-| `0` | `u8` | `kind` | Element tag (`0..74`) |
+| `0` | `u8` | `kind` | Primitive tag (`0..12`; `13` `Root` is reserved and rejected with `BadKind`) |
 | `1` | `u8` | `reserved` | `0` |
 | `2` | `u16` | `handlers` | Event handler bitmask (press, scroll, input, change, focus, blur, key, pointer, submit, layout, load, animation, transition, dismiss, touch-action) |
 | `4` | `u32` | `parent` | Parent row index, or `0xFFFFFFFF` for top-level children of root |
@@ -81,12 +81,8 @@ Nodes appear in depth-first order, parents first. Each parent is an earlier row 
 
 | Range | Group | Tags |
 | --- | --- | --- |
-| `0..10` | Built-in views | `0` `View`, `1` `Text`, `2` `Pressable`, `3` `ScrollView`, `4` `List`, `5` `Image`, `6` `TextInput`, `7` `SafeAreaView`, `8` `ActivityIndicator`, `9` `Switch`, `10` `Modal` |
-| `11..36` | Web block / container | `div`, `section`, `header`, `nav`, `main`, `article`, `aside`, `footer`, `ul`, `ol`, `li`, `form`, `fieldset`, `figure`, `figcaption`, `blockquote`, `details`, `summary`, `dialog`, `hr`, `table`, `thead`, `tbody`, `tr`, `th`, `td` |
-| `37..52` | Web text / inline | `span`, `p`, `h1`–`h6`, `label`, `a`, `strong`, `em`, `code`, `pre`, `small`, `br` |
-| `53..63` | Web interactive / media | `button`, `input`, `textarea`, `select`, `option`, `progress`, `meter`, `img`, `svg`, `video`, `canvas` |
-| `64..69` | Platform & extensible views | `64` `Custom`, `65` `Chart`, `66` `NativeHeader`, `67` `NativeTabBar`, `68` `SwiftUi`, `69` `Portal` |
-| `70..74` | Additional HTML elements | `legend`, `tfoot`, `caption`, `kbd`, `b` |
+| `0..9` | Core views & controls | `0` `View`, `1` `Text`, `2` `Image`, `3` `ScrollView`, `4` `List`, `5` `TextInput`, `6` `Switch`, `7` `Slider`, `8` `ActivityIndicator`, `9` `Modal` |
+| `10..13` | Vectors, web & extensible views | `10` `Svg`, `11` `WebView`, `12` `Custom`, `13` `Root` |
 
 ## Style row (`12 B`)
 
@@ -94,12 +90,12 @@ Each node's styles are stored sorted ascending by numeric `StyleKey` (matching R
 
 | Offset | Type | Field | Notes |
 | ---: | --- | --- | --- |
-| `0` | `u16` | `key` | Numeric `StyleKey` (`0..112`, 113 keys total) |
+| `0` | `u16` | `key` | Numeric `StyleKey` (`0..113`, 114 keys total) |
 | `2` | `u8` | `unit` | Numeric unit code (`0..10`, 11 units total) |
 | `3` | `u8` | `reserved` | `0` |
 | `4` | `f64` | `value` | Numeric value (lengths, packed ARGB colors, enum codes, degrees, etc.) |
 
-### `StyleKey` ranges (`STYLE_SCHEMA_VERSION = 3`, 113 keys `0..112`)
+### `StyleKey` ranges (`STYLE_SCHEMA_VERSION = 3`, 114 keys `0..113`)
 
 | Range | Category | Examples |
 | --- | --- | --- |
@@ -108,7 +104,7 @@ Each node's styles are stored sorted ascending by numeric `StyleKey` (matching R
 | `82..85` | Interaction & media | `pointerEvents` (`82`), `cursor`, `userSelect`, `objectFit` (`85`) |
 | `86..94` | Transforms | `translateX` (`86`), `translateY`, `scaleX`, `scaleY`, `rotate`, `skewX`, `skewY`, `transformOriginX`, `transformOriginY` (`94`) |
 | `95..108` | Typography | `color` (`95`), `fontSize`, `fontWeight`, `fontStyle`, `lineHeight`, `letterSpacing`, `textAlign`, `textDecoration`, `textTransform`, `whiteSpace`, `wordBreak`, `overflowWrap`, `textOverflow`, `numberOfLines` (`108`) |
-| `109..112` | List, chart & custom hints | `lineColor` (`109`), `listItemCount`, `listItemHeight`, `listHorizontal` (`112`) |
+| `109..113` | List, chart & custom hints | `lineColor` (`109`), `listItemCount`, `listItemHeight`, `listHorizontal`, `listFlags` (`113`) |
 
 ### Unit codes (`0..10`)
 

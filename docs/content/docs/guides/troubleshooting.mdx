@@ -31,8 +31,10 @@ Check the filename and export in the app's `src` directory.
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
+import { Text } from '@bake-native/react';
+
 export default function App() {
-  return <p>Hello</p>;
+  return <Text>Hello</Text>;
 }
 ```
 
@@ -40,8 +42,10 @@ export default function App() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
+import { Text } from '@bake-native/octane';
+
 export function App() @{
-  <p>Hello</p>
+  <Text>Hello</Text>
 }
 ```
 

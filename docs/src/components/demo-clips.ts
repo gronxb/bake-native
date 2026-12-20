@@ -96,7 +96,7 @@ export const demoClips = {
   swiftUiContextMenuHtmlIos: {
     src: '/videos/guides/swift-ui-context-menu-html-ios.mp4',
     poster: '/images/guides/swift-ui-context-menu-html-ios.jpg',
-    label: "Holding an HTML card on iOS lifts an HTML preview with a native menu; choosing Bookmark updates the text",
+    label: "Holding a BakeNative card on iOS lifts a View preview with a native menu; choosing Bookmark updates the text",
     portrait: true,
   },
   swiftUiContextMenuWebViewIos: {

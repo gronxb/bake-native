@@ -28,17 +28,18 @@ Your app supplies the translations: here a Korean greeting.
 ```tsx title="src/App.tsx"
 import { useState } from 'react';
 import { dir, locale } from '@bake-native/core'; // [!code ++]
+import { Pressable, Text, View } from '@bake-native/react';
 
 const greeting = locale() === 'ko' ? '안녕하세요' : 'Hello'; // [!code ++]
 
 export default function App() {
   const [language, setLanguage] = useState('');
   return (
-    <div>
-      <h1>{greeting}</h1>
-      <button onClick={() => setLanguage(locale() + ' · ' + dir())}>Show language</button>
-      <p>{language}</p>
-    </div>
+    <View>
+      <Text accessibilityRole="heading" aria-level={1}>{greeting}</Text>
+      <Pressable onPress={() => setLanguage(locale() + ' · ' + dir())}><Text>Show language</Text></Pressable>
+      <Text>{language}</Text>
+    </View>
   );
 }
 ```
@@ -49,16 +50,17 @@ export default function App() {
 ```tsx title="src/App.tsrx"
 import { useState } from 'octane';
 import { dir, locale } from '@bake-native/core'; // [!code ++]
+import { Pressable, Text, View } from '@bake-native/octane';
 
 const greeting = locale() === 'ko' ? '안녕하세요' : 'Hello'; // [!code ++]
 
 export function App() @{
   const [language, setLanguage] = useState('');
-  <div>
-    <h1>{greeting}</h1>
-    <button onClick={() => setLanguage(locale() + ' · ' + dir())}>Show language</button>
-    <p>{language}</p>
-  </div>
+  <View>
+    <Text accessibilityRole="heading" aria-level={1}>{greeting}</Text>
+    <Pressable onPress={() => setLanguage(locale() + ' · ' + dir())}><Text>Show language</Text></Pressable>
+    <Text>{language}</Text>
+  </View>
 }
 ```
 
@@ -89,11 +91,11 @@ Keep `locales: ['en', 'ko']` in [bake.config.ts](/docs/reference/config-startup#
 import { dir, locale, setLocale } from '@bake-native/core'; // [!code ++]
 ```
 
-Add these two buttons inside the `<div>`, below **Show language**:
+Add these two buttons inside the `<View>`, below **Show language**:
 
 ```tsx
-<button onClick={() => setLocale('ko')}>Use Korean next launch</button>
-<button onClick={() => setLocale(null)}>Follow device</button>
+<Pressable onPress={() => setLocale('ko')}><Text>Use Korean next launch</Text></Pressable>
+<Pressable onPress={() => setLocale(null)}><Text>Follow device</Text></Pressable>
 ```
 
 1. Press **Use Korean next launch** and reload. The heading reads **안녕하세요**, and **Show language** reads **ko · ltr**.

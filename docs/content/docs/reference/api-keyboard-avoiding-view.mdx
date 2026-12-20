@@ -15,19 +15,19 @@ Replace the root component in a [starter app](/docs/quick-start). The message fi
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
-import { KeyboardAvoidingView } from '@bake-native/react'; // [!code ++]
+import { KeyboardAvoidingView, Text, TextInput, View } from '@bake-native/react'; // [!code ++]
 
 export default function App() {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+    <View style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
       <KeyboardAvoidingView
         behavior="padding" // [!code ++]
         style={{ flex: 1, justifyContent: 'flex-end', padding: 16 }}
       >
-        <p>Type a message</p>
-        <input aria-label="Message" placeholder="Message" />
+        <Text>Type a message</Text>
+        <TextInput aria-label="Message" placeholder="Message" />
       </KeyboardAvoidingView>
-    </div>
+    </View>
   );
 }
 ```
@@ -36,18 +36,18 @@ export default function App() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
-import { KeyboardAvoidingView } from '@bake-native/octane'; // [!code ++]
+import { KeyboardAvoidingView, Text, TextInput, View } from '@bake-native/octane'; // [!code ++]
 
 export function App() @{
-  <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+  <View style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
     <KeyboardAvoidingView
       behavior="padding"
       style={{ flex: 1, justifyContent: 'flex-end', padding: 16 }}
     >
-      <p>{'Type a message'}</p>
-      <input aria-label="Message" placeholder="Message" />
+      <Text>{'Type a message'}</Text>
+      <TextInput aria-label="Message" placeholder="Message" />
     </KeyboardAvoidingView>
-  </div>
+  </View>
 }
 ```
 
