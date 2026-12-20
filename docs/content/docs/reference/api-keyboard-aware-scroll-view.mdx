@@ -15,22 +15,22 @@ Replace the root component in a [starter app](/docs/quick-start). Ten fields fil
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
-import { KeyboardAwareScrollView } from '@bake-native/react'; // [!code ++]
+import { KeyboardAwareScrollView, TextInput, View } from '@bake-native/react'; // [!code ++]
 
 const FIELDS = ['Name', 'Email', 'Phone', 'Company', 'Street', 'City', 'Region', 'Postal code', 'Country', 'Notes'];
 
 export default function App() {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+    <View style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
       <KeyboardAwareScrollView
         bottomOffset={24} // [!code ++]
         contentContainerStyle={{ gap: '16px', padding: '16px' }}
       >
         {FIELDS.map(label => (
-          <input key={label} aria-label={label} placeholder={label} style={{ height: '56px' }} />
+          <TextInput key={label} aria-label={label} placeholder={label} style={{ height: '56px' }} />
         ))}
       </KeyboardAwareScrollView>
-    </div>
+    </View>
   );
 }
 ```
@@ -39,18 +39,18 @@ export default function App() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
-import { KeyboardAwareScrollView } from '@bake-native/octane'; // [!code ++]
+import { KeyboardAwareScrollView, TextInput, View } from '@bake-native/octane'; // [!code ++]
 
 const FIELDS = ['Name', 'Email', 'Phone', 'Company', 'Street', 'City', 'Region', 'Postal code', 'Country', 'Notes'];
 
 export function App() @{
-  <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+  <View style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
     <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={{ gap: '16px', padding: '16px' }}>
       @for (const label of FIELDS; key label) {
-        <input aria-label={label} placeholder={label} style={{ height: '56px' }} />
+        <TextInput aria-label={label} placeholder={label} style={{ height: '56px' }} />
       }
     </KeyboardAwareScrollView>
-  </div>
+  </View>
 }
 ```
 

@@ -60,7 +60,7 @@ useEffect(() => {
 }, []);
 ```
 
-Render `<p>{openedAt}</p>` on both passes. See [runtime values](/docs/concepts/instant-first-frame#runtime-values) for other sources of variation.
+Render `<Text>{openedAt}</Text>` on both passes. See [runtime values](/docs/concepts/instant-first-frame#runtime-values) for other sources of variation.
 
 The same effect replaces the placeholder with a timestamp on every platform. Check the native logs above to confirm view reuse.
 

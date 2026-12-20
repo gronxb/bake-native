@@ -18,7 +18,7 @@ export const pageTitle = import.meta.env.BAKE_TARGET === 'web' ? document.title 
 
 Targets are `web`, `ios`, `android`, `mac` and `windows`. If a native build encounters an unsupported API, the error identifies the file and rule.
 
-Import `platform` from `./platform` in your root component and render `<p>{platform}</p>` below a **Build target** label.
+Import `platform` from `./platform` in your root component and render `<Text>{platform}</Text>` below a **Build target** label.
 
 [Run the screen on two targets](/docs/quick-start#run-the-counter). The same label should show `ios` on an iPhone and `web` in Chromium.
 
@@ -129,7 +129,7 @@ useEffect(() => {
 |---|---|
 | `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)), visibility (`visibilityState`, `hidden`, `visibilitychange`), `pointerdown`, and `documentElement`/`body` class, attributes, and inline style |
 | `EventSource`, `XMLHttpRequest`, `ReadableStream` constructor | `fetch` with a response reader or a [native module](/docs/guides/native-modules) |
-| `<a href>` navigation | In `onClick`, call [`router.push`](/docs/guides/router#use-router) inside the app or `Linking.openURL` for external URLs |
+| Link navigation | In `onPress`, call [`router.push`](/docs/guides/router#use-router) inside the app or `Linking.openURL` for external URLs |
 
 ## How platform APIs reach the host
 
@@ -140,6 +140,6 @@ useEffect(() => {
 <Cards>
   <Card title="Web Workers" href="/docs/guides/web-workers" description="Move heavy computation off the main thread with Dedicated Workers" />
   <Card title="Support list" href="/docs/reference/support" description="Generated list of every supported CSS property, element, and JS global" />
-  <Card title="Styling, controls & refs" href="/docs/guides/styling-and-controls" description="Native <dialog>, CloseWatcher, refs, and CSS rules" />
+  <Card title="Styling, controls & refs" href="/docs/guides/styling-and-controls" description="Native Modal, CloseWatcher, refs, and CSS rules" />
   <Card title="Native modules" href="/docs/guides/native-modules" description="Call platform APIs outside built-in web globals" />
 </Cards>

@@ -10,36 +10,41 @@ Cross-platform UI usually forces a bad choice: separate OS layout engines drift,
 
 <OneEngineStackDiagram />
 
-## Chromium defaults, real OS views
+## 14 native primitives, real OS views
 
-Every native target runs the exact same Rust CSS cascade (`bake-css`), vendored Taffy 0.16.1 layout engine, and unified accessibility tree (`a11y.rs`).
-Elements start from Blink's `html.css` and Chromium's light/dark system colors (`Canvas`, `ButtonFace`, `LinkText`, `CanvasText`, `Field`, `Highlight`) so unstyled UI never drifts by OS theme.
+Every native target runs the exact same Rust CSS cascade (`bake-css`), vendored Taffy layout engine, and unified accessibility tree (`a11y.rs`).
+Instead of emulating HTML document tags, BakeNative targets **14 core primitives** (`View`, `Text`, `Image`, `ScrollView`, `List`, `TextInput`, `Switch`, `Slider`, `ActivityIndicator`, `Modal`, `Svg`, `WebView`, `Custom`, `Root`).
+All 14 primitives share a W3C CSS subset and light/dark system colors (`Canvas`, `ButtonFace`, `LinkText`, `CanvasText`, `Field`, `Highlight`).
+
+HTML document tags (`<div>`, `<span>`, `<button>`, `<p>`, `<input>`) fail closed on both web and native with replacement hints.
+Run `bake migrate-primitives` to rewrite existing screens automatically.
 
 `bake-core` pushes `DIRTY_A11Y` updates straight to VoiceOver (iOS), Android `View` accessibility, and desktop windows—preserving native IME, momentum scrolling, and screen readers.
 
-| Intentional difference from Chromium | Native behavior |
+| Primitive group | Native behavior |
 |---|---|
-| **Table elements** | UA sheet keeps `display: block`; `bake-core` lays out `<table>` parts by tag (`table.rs`, `th` bold/centered, `caption` centered), while CSS `display: table-*` fails closed |
-| **Replaced elements** (`<img>`, `<svg>`) | Behave as atomic inline boxes (`inline-block`) |
-| **Form controls** | Use the platform UI font and native OS intrinsic sizes |
-| **`<dialog>` & `<summary>`** | `<dialog>` opens as a native sheet; `<summary>` omits the disclosure triangle |
+| **Layout & text** (`View`, `Text`, `Pressable`, `ScrollView`) | Flex/grid layout in `bake-core`; `Pressable` lowers to an interactive `View` with accessible role and press handlers |
+| **Media & vectors** (`Image`, `Svg`) | Async off-thread image decode and `bake-svg` vector rasterization; inline `<svg>` shapes are supported directly |
+| **Native controls** (`TextInput`, `Switch`, `Slider`, `ActivityIndicator`) | Real platform controls with native IME, focus, and OS intrinsic sizes |
+| **Recycled lists & overlays** (`List`, `Modal`, `WebView`, `Custom`) | Native `UICollectionView` / `RecyclerView` / GPUI virtualization, native modal sheets, and registered custom views |
 
 ## Zero bridge and built-in fast paths [#run-time-js--core--host]
 
-Hermes, `bake-core`, and the 23-pointer `bake_host` C vtable run synchronously on the UI thread for zero-jank frames.
+Hermes, `bake-core`, and the `NativeHostConfig` host layer run synchronously on the UI thread for zero-jank frames.
 Image decoding, `bake-svg`, network I/O, and async modules run off-thread.
-JavaScript writes live `bake_node*` handles directly (`__bn.*`), and a 14-bit dirty mask (`75` tags, `113` numeric `StyleKey`s) commits only changed subtrees.
+JavaScript writes live `bake_node*` handles directly (`__bn.*`), and a 14-bit dirty mask (`14` primitive tags, `114` numeric `StyleKey`s) commits only changed subtrees.
 
 <DirectFastPathDiagram />
 
 ### Use built-in views first [#use-built-in-views-first]
 
-`@bake-native/react` and `@bake-native/octane` export shared built-in views (`View`, `Text`, `Image`, `Pressable`, `ScrollView`, [`List`](/docs/guides/lists)) and platform APIs (`StyleSheet`, `Platform`, `Dimensions`, `Linking`).
+`@bake-native/react` and `@bake-native/octane` export the same built-in primitives (`View`, `Text`, `Image`, `Pressable`, `ScrollView`, `TextInput`, `Switch`, `Modal`, [`List`](/docs/guides/lists)).
+They also re-export shared platform APIs (`StyleSheet`, `Platform`, `Dimensions`, `Linking`).
 
 | Choice | Best for | What you gain | Trade-off |
 |---|---|---|---|
-| **Built-in views** | New screens, RN codebases, long lists, 60–120 FPS motion | Fixed-box `<Text>` zero-layout skip, `ViewRef` GPU motion, native recycled lists (`UICollectionView` / `RecyclerView` / GPUI) | No web-DOM-only props; `ViewRef` is on `View` only |
-| **HTML elements** (`div`, `button`, `input`, `dialog`, `svg`) | Existing web code, [shadcn/ui](/docs/guides/shadcn#the-official-react-components), form controls | Identical node tree, snapshot, and zero-view adoption across the [support list](/docs/reference/support) | Updates run through normal cascade and Taffy layout |
+| **Core primitives** (`View`, `Text`, `Pressable`, `Image`, `List`) | All shared screens, Tailwind / [shadcn/ui](/docs/guides/shadcn), long lists, 60–120 FPS motion | Identical node tree across 5 platforms, fixed-box `<Text>` zero-layout skip, `ViewRef` GPU motion, native recycled lists | HTML document tags are rejected; use `bake migrate-primitives` to convert legacy markup |
+| **Universal UI & SwiftUI** (`@bake-native/*/ui`, `ui/swift-ui`) | Platform navigation bars, tab bars, pickers, bottom sheets, iOS-native forms | Native OS chrome (`Header`, `TabBar`, `BottomSheet`, SwiftUI views) | `ui/swift-ui` targets Apple platforms (iOS & macOS) only |
 
 ### What a built-in view costs [#what-a-built-in-view-costs]
 

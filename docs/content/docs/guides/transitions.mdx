@@ -456,6 +456,7 @@ Connect the two screens in three places:
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
+import { Image, Pressable, View } from '@bake-native/react';
 import { Header } from '@bake-native/react/ui';
 import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
 import { photos } from './photos';
@@ -478,20 +479,20 @@ function Library() {
   }
 
   return (
-    <main>
+    <View accessibilityRole="main">
       <Header title="Library" transparent />
-      <div className="library">
+      <View className="library">
         {photos.map((photo) => (
-          <button key={photo.id} onClick={() => open(photo.id)}>
-            <img
+          <Pressable key={photo.id} onPress={() => open(photo.id)}>
+            <Image
               id={photo.id} // [!code ++]
-              src={photo.src}
+              source={photo.src}
               alt=""
             />
-          </button>
+          </Pressable>
         ))}
-      </div>
-    </main>
+      </View>
+    </View>
   );
 }
 
@@ -499,15 +500,15 @@ function Library() {
 function Photo({ route }: RouteProps<'/photo/$id'>) {
   const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
   return (
-    <main>
+    <View accessibilityRole="main">
       <Header title={photo.id} />
-      <img
+      <Image
         id="expanded-photo" // [!code ++]
         className="full-photo"
-        src={photo.src}
+        source={photo.src}
         alt={photo.id}
       />
-    </main>
+    </View>
   );
 }
 
@@ -525,6 +526,7 @@ export default function App() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
+import { Image, Pressable, View } from '@bake-native/octane';
 import { Header } from '@bake-native/octane/ui';
 import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/octane-router';
 import { photos } from './photos';
@@ -546,34 +548,34 @@ function Library() @{
     });
   }
 
-  <main>
+  <View accessibilityRole="main">
     <Header title="Library" transparent />
-    <div class="library">
+    <View class="library">
       @for (const photo of photos; key photo.id) {
-        <button onClick={() => open(photo.id)}>
-          <img
+        <Pressable onPress={() => open(photo.id)}>
+          <Image
             id={photo.id} // [!code ++]
-            src={photo.src}
+            source={photo.src}
             alt=""
           />
-        </button>
+        </Pressable>
       }
-    </div>
-  </main>
+    </View>
+  </View>
 }
 
 // 2. End screen: give the target view the matching destinationId.
 function Photo({ route }: RouteProps<'/photo/$id'>) @{
   const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
-  <main>
+  <View accessibilityRole="main">
     <Header title={photo.id} />
-    <img
+    <Image
       id="expanded-photo" // [!code ++]
       class="full-photo"
-      src={photo.src}
+      source={photo.src}
       alt={photo.id}
     />
-  </main>
+  </View>
 }
 
 const appRouter = createRouter([
@@ -618,17 +620,17 @@ function open(id: string) {
 function Photo({ route }: RouteProps<'/photo/$id'>) {
   const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
   return (
-    <main>
+    <View accessibilityRole="main">
       <Header title={photo.id} />
-      <img
+      <Image
         id="expanded-photo"
         className="full-photo"
-        src={photo.remoteUrl}
+        source={{ uri: photo.remoteUrl }}
         alt={photo.id}
         onLoad={() => startPostponedEnterTransition()} // [!code ++]
         onError={() => startPostponedEnterTransition()} // [!code ++]
       />
-    </main>
+    </View>
   );
 }
 ```
@@ -655,17 +657,17 @@ function open(id: string) {
 
 function Photo({ route }: RouteProps<'/photo/$id'>) @{
   const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
-  <main>
+  <View accessibilityRole="main">
     <Header title={photo.id} />
-    <img
+    <Image
       id="expanded-photo"
       class="full-photo"
-      src={photo.remoteUrl}
+      source={{ uri: photo.remoteUrl }}
       alt={photo.id}
       onLoad={() => startPostponedEnterTransition()} // [!code ++]
       onError={() => startPostponedEnterTransition()} // [!code ++]
     />
-  </main>
+  </View>
 }
 ```
 

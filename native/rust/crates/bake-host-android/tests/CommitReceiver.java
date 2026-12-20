@@ -4,7 +4,7 @@ final class CommitReceiver {
     int[] ints;
     float[] floats;
     String[] strings;
-    int commits;
+    int commits, transforms, opacities;
     long target;
     float opacity;
     float tx;
@@ -50,11 +50,13 @@ final class CommitReceiver {
 
     void setOpacityDirect(long id, float value) {
         target = id;
+        opacities++;
         opacity = value;
     }
 
     void setTransformDirect(long id, float a, float b, float c, float d, float tx, float ty, float ox, float oy) {
         if (target != id) throw new AssertionError("wrong transform target");
+        transforms++;
         this.tx = tx;
     }
 }

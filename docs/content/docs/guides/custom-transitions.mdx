@@ -302,6 +302,7 @@ Then wire both the start and end elements with matching `id` attributes (just li
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
+import { Image, Pressable, View } from '@bake-native/react';
 import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
 import { photos } from './photos';
 
@@ -323,27 +324,27 @@ function Library() {
   }
 
   return (
-    <div className="library">
+    <View className="library">
       {photos.map((photo) => (
-        <button key={photo.id} onClick={() => open(photo.id)}>
-          <img
+        <Pressable key={photo.id} onPress={() => open(photo.id)}>
+          <Image
             id={photo.id} // [!code ++]
-            src={photo.src}
+            source={photo.src}
             alt=""
           />
-        </button>
+        </Pressable>
       ))}
-    </div>
+    </View>
   );
 }
 
 function Photo({ route }: RouteProps<'/photo/$id'>) {
   const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
   return (
-    <img
+    <Image
       id="hero-photo" // [!code ++]
       className="full-photo"
-      src={photo.src}
+      source={photo.src}
       alt={photo.id}
     />
   );
@@ -363,6 +364,7 @@ export default function App() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
+import { Image, Pressable, View } from '@bake-native/octane';
 import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/octane-router';
 import { photos } from './photos';
 
@@ -383,25 +385,25 @@ function Library() @{
     });
   }
 
-  <div class="library">
+  <View class="library">
     @for (const photo of photos; key photo.id) {
-      <button onClick={() => open(photo.id)}>
-        <img
+      <Pressable onPress={() => open(photo.id)}>
+        <Image
           id={photo.id} // [!code ++]
-          src={photo.src}
+          source={photo.src}
           alt=""
         />
-      </button>
+      </Pressable>
     }
-  </div>
+  </View>
 }
 
 function Photo({ route }: RouteProps<'/photo/$id'>) @{
   const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
-  <img
+  <Image
     id="hero-photo" // [!code ++]
     class="full-photo"
-    src={photo.src}
+    source={photo.src}
     alt={photo.id}
   />
 }

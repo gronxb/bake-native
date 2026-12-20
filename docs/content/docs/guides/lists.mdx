@@ -27,23 +27,25 @@ Replace the root component in a [starter app](/docs/quick-start). The list below
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
-import { List } from '@bake-native/react';
+import { List, Text, View } from '@bake-native/react';
 
 const names = Array.from({ length: 1000 }, (_, i) => 'Contact ' + (i + 1));
 
 export default function App() {
   return (
-    <>
-      <h2>Contacts</h2>
+    <View>
+      <Text accessibilityRole="heading" aria-level={2}>Contacts</Text>
       <List
         style={{ height: 288 }}
         data={names}
         itemHeight={48}
         renderItem={({ item, index }) => (
-          <div style={{ height: 48, paddingLeft: 12 }}>{item}{index === 0 ? ' (you)' : ''}</div>
+          <View style={{ height: 48, paddingLeft: 12 }}>
+            <Text>{item}{index === 0 ? ' (you)' : ''}</Text>
+          </View>
         )}
       />
-    </>
+    </View>
   );
 }
 ```
@@ -52,22 +54,24 @@ export default function App() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
-import { List } from '@bake-native/octane';
+import { List, Text, View } from '@bake-native/octane';
 
 const names = Array.from({ length: 1000 }, (_, i) => 'Contact ' + (i + 1));
 
 export function App() @{
-  <>
-    <h2>Contacts</h2>
+  <View>
+    <Text accessibilityRole="heading" aria-level={2}>Contacts</Text>
     <List
       style={{ height: '288px' }}
       data={names}
       itemHeight={48}
       renderItem={({ item, index }) => (
-        <div style={{ height: '48px', paddingLeft: '12px' }}>{item}{index === 0 ? ' (you)' : ''}</div>
+        <View style={{ height: '48px', paddingLeft: '12px' }}>
+          <Text>{item}{index === 0 ? ' (you)' : ''}</Text>
+        </View>
       )}
     />
-  </>
+  </View>
 }
 ```
 
@@ -146,7 +150,7 @@ Use `keyExtractor` to identify each item when a row component is remounted.
   data={names}
   itemHeight={48}
   keyExtractor={(name) => name}
-  renderItem={({ item }) => <div style={{ height: 48 }}>{item}</div>}
+  renderItem={({ item }) => <View style={{ height: 48 }}><Text>{item}</Text></View>}
 />
 ```
 

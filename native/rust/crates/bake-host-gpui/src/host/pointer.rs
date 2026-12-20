@@ -270,7 +270,8 @@ impl BakeDesktopHost {
                     || (*cur).control.as_ref().is_some_and(|c| c.disabled);
                 if !disabled && ((*cur).tab_index.is_some()
                     || ((*cur).control.is_some() && bake_core::events::is_focusable(cur))
-                    || matches!(effective_role(cur), AxRole::Button | AxRole::Link))
+                    // A press handler infers an AX button but does not request pointer focus.
+                    || matches!((*cur).a11y.role_override, Some(AxRole::Button | AxRole::Link)))
                 {
                     return cur;
                 }

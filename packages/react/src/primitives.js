@@ -310,6 +310,7 @@ function useTextElement(props, writer) {
   }
   const nested = useContext(insideText);
   const host = attributes(nested ? inlineText : blockText, props, nested ? undefined : 'bake-text');
+  if (host.role == null && /^[1-6]$/.test(host['aria-level'])) host.role = 'heading';
   if (writer) host.ref = viewRefCallback(writer);
   applyPress(host, props.onPress);
   if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {

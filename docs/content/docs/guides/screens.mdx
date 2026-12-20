@@ -33,14 +33,21 @@ Already using `createRouter`? Add the thread route to your existing table. The s
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
+import { Text } from '@bake-native/react';
 import { createRouter, route, RouterProvider } from '@bake-native/react-router';
 
 const appRouter = createRouter([
-  route('/', { component: () => <h1>Home</h1> }),
+  route('/', {
+    component: () => (
+      <Text accessibilityRole="heading" aria-level={1} className="screen-title">Home</Text>
+    ),
+  }),
   route('/thread/$id', {
     defaultParams: { id: 'demo' }, defaultSearch: { tab: 'messages' },
     component: ({ route }) => (
-      <h1>Thread {route.params.id} · {route.search.tab}</h1>
+      <Text accessibilityRole="heading" aria-level={1} className="screen-title">
+        Thread {route.params.id} · {route.search.tab}
+      </Text>
     ),
   }),
 ]);
@@ -54,12 +61,17 @@ export default function App() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
+import { Text } from '@bake-native/octane';
 import { createRouter, route, RouterProvider, type RouteProps } from '@bake-native/octane-router';
 
-function Home() @{ <h1>Home</h1> }
+function Home() @{
+  <Text accessibilityRole="heading" aria-level={1} class="screen-title">Home</Text>
+}
 
 function Thread({ route }: RouteProps<'/thread/$id', { tab: string }>) @{
-  <h1>Thread {route.params.id} · {route.search.tab}</h1>
+  <Text accessibilityRole="heading" aria-level={1} class="screen-title">
+    Thread {route.params.id} · {route.search.tab}
+  </Text>
 }
 
 const appRouter = createRouter([
@@ -79,7 +91,7 @@ export function App() @{ <RouterProvider router={appRouter} /> }
 For the card shown below, append this rule to the starter stylesheet.
 
 ```css title="src/styles.css"
-h1 { margin: 16px; padding: 20px; color: #115e59; background: white; border-radius: 12px; font-size: 22px; }
+.screen-title { margin: 16px; padding: 20px; color: #115e59; background: white; border-radius: 12px; font-size: 22px; }
 ```
 
 ## Build the snapshots

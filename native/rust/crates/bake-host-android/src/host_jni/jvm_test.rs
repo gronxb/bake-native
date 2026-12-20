@@ -213,6 +213,9 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
             env.get_field(&host, "commits", "I").unwrap().i().unwrap(),
             1
         );
+        for field in ["transforms", "opacities"] {
+            assert_eq!(env.get_field(&host, field, "I").unwrap().i().unwrap(), 1);
+        }
         assert_eq!(doc.layout_runs, layouts);
         assert!(!doc.host.has_pending_commit());
         #[cfg(feature = "hermes")]

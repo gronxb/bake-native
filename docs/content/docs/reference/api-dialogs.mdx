@@ -27,9 +27,10 @@ Open the first dialog from a button press. A build-time snapshot cannot wait for
 
 ```tsx title="src/App.tsx"
 import { askForName } from './dialogs'; // [!code ++]
+import { Pressable, Text } from '@bake-native/react';
 
 export default function App() {
-  return <button onClick={askForName}>Choose a name</button>;
+  return <Pressable onPress={askForName}><Text>Choose a name</Text></Pressable>;
 }
 ```
 
@@ -38,9 +39,10 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { askForName } from './dialogs'; // [!code ++]
+import { Pressable, Text } from '@bake-native/octane';
 
 export function App() @{
-  <button onClick={askForName}>Choose a name</button>
+  <Pressable onPress={askForName}><Text>Choose a name</Text></Pressable>
 }
 ```
 

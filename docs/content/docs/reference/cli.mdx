@@ -18,6 +18,7 @@ Run commands from your app directory. Start with [`bake check`](#bake-check) to 
 | [Inspect a baked snapshot](#bake-inspect-baked) | `bake inspect baked dist/ios` or `bake inspect baked dist/ios --open` |
 | [Inspect a debug app](/docs/guides/dev-tool#bake-inspect) | `bake inspect tree`, `bake inspect errors`, `bake inspect perf` |
 | [Check source files](#bake-check) | `bake check` |
+| [Migrate HTML tags to primitives](#bake-migrate-primitives) | `bake migrate-primitives --root . --write` |
 | [Build bundles](#options) | `bake build` |
 | [Package an app or feature](#packaging) | `bake package` with a platform or output format |
 | [Check an update](/docs/guides/updates) | `bake release check` or `bake release fingerprint` |
@@ -121,6 +122,19 @@ For Octane’s compilation check alone, omit `--target` and `--style`.
 Findings fail builds by default. To allow one site, put `// bake-allow <rule> -- <reason>` on the preceding line.
 
 `--no-strict-aot` makes findings warnings. `--strict-aot` overrides `bakenative.strictAot: false` in `package.json`.
+
+## Migrate HTML tags to primitives [#bake-migrate-primitives]
+
+```npm
+# Preview replacements without editing files
+npx bake migrate-primitives --root .
+
+# Rewrite supported HTML tags to View, Text, Pressable, Image, and TextInput
+npx bake migrate-primitives --root . --write
+```
+
+Auto-rewrites common HTML tags (`div`/`section`/`main` → `View`, `h1`–`h6`/`p`/`span` → `Text`, `img` → `Image`, `button` → `Pressable`, `input`/`textarea` → `TextInput`) and updates renderer imports.
+Runs in dry-run mode by default and prints `file:line` diagnostics for manual replacements such as `<dialog>` (`Modal`) or `<a>`.
 
 ## Build bundles [#options]
 

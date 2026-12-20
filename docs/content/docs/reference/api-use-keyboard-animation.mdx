@@ -16,18 +16,18 @@ Replace the root component in your [starter app](/docs/quick-start). A blue bar 
 
 ```tsx title="src/App.tsx"
 import { Keyboard } from '@bake-native/core';
-import { useKeyboardAnimation } from '@bake-native/react'; // [!code ++]
+import { Pressable, Text, TextInput, View, useKeyboardAnimation } from '@bake-native/react'; // [!code ++]
 
 export default function App() {
   const { height, progress } = useKeyboardAnimation(); // [!code ++]
   return (
-    <div>
-      <input aria-label="Message" placeholder="Message" />
-      <p>{'Height: ' + Math.round(height)}</p>
-      <p>{'Progress: ' + progress.toFixed(2)}</p>
-      <div style={{ width: progress * 100 + '%', height: '8px', backgroundColor: '#0a84ff' }} />
-      <button onClick={() => Keyboard.dismiss()}>Done</button>
-    </div>
+    <View>
+      <TextInput aria-label="Message" placeholder="Message" />
+      <Text>{'Height: ' + Math.round(height)}</Text>
+      <Text>{'Progress: ' + progress.toFixed(2)}</Text>
+      <View style={{ width: progress * 100 + '%', height: '8px', backgroundColor: '#0a84ff' }} />
+      <Pressable onPress={() => Keyboard.dismiss()}><Text>Done</Text></Pressable>
+    </View>
   );
 }
 ```
@@ -37,17 +37,17 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { Keyboard } from '@bake-native/core';
-import { useKeyboardAnimation } from '@bake-native/octane'; // [!code ++]
+import { Pressable, Text, TextInput, View, useKeyboardAnimation } from '@bake-native/octane'; // [!code ++]
 
 export function App() @{
   const { height, progress } = useKeyboardAnimation(); // [!code ++]
-  <div>
-    <input aria-label="Message" placeholder="Message" />
-    <p>{'Height: ' + Math.round(height)}</p>
-    <p>{'Progress: ' + progress.toFixed(2)}</p>
-    <div style={{ width: progress * 100 + '%', height: '8px', backgroundColor: '#0a84ff' }} />
-    <button onClick={() => Keyboard.dismiss()}>{'Done'}</button>
-  </div>
+  <View>
+    <TextInput aria-label="Message" placeholder="Message" />
+    <Text>{'Height: ' + Math.round(height)}</Text>
+    <Text>{'Progress: ' + progress.toFixed(2)}</Text>
+    <View style={{ width: progress * 100 + '%', height: '8px', backgroundColor: '#0a84ff' }} />
+    <Pressable onPress={() => Keyboard.dismiss()}><Text>{'Done'}</Text></Pressable>
+  </View>
 }
 ```
 

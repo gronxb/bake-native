@@ -76,7 +76,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
     }
     let n = &*node;
     let role = effective_role(node);
-    let heading_level = n.a11y.heading_level;
+    let heading_level = role.level(n);
     let checked = n
         .a11y
         .checked
@@ -90,7 +90,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
     // turn the wrapper into an accessibility leaf and hide the control's checked state.
     let clickable = has_own_press(n)
         || is_clickable_role(role);
-    let is_heading = role == AxRole::Heading || heading_level > 0;
+    let is_heading = role == AxRole::Heading;
     let mut flags = 0u32;
     if n.a11y.hidden || n.computed.is_hidden() {
         flags |= BAKE_A11Y_HIDDEN;
@@ -244,7 +244,7 @@ pub unsafe fn build_a11y_snapshot(
         h: f.h,
     };
     let role = effective_role(node);
-    let heading_level = n.a11y.heading_level;
+    let heading_level = role.level(n);
 
     let label = if let Some(lbl) = n.a11y.label.as_deref() {
         lbl.to_owned()

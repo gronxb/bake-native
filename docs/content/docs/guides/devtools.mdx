@@ -103,6 +103,7 @@ Register a panel section inside your React app (Octane and non-React apps can us
 
 ```tsx title="src/App.tsx"
 import { useState } from 'react';
+import { Pressable, Text } from '@bake-native/react';
 import { useRozeniteControlsPlugin } from '@rozenite/controls-plugin';
 
 export default function App() {
@@ -122,7 +123,11 @@ export default function App() {
     }],
   });
 
-  return <button onClick={() => setCount((c) => c + 1)}>Count: {count}</button>;
+  return (
+    <Pressable accessibilityRole="button" onPress={() => setCount((c) => c + 1)}>
+      <Text>Count: {count}</Text>
+    </Pressable>
+  );
 }
 ```
 

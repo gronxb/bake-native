@@ -114,13 +114,15 @@ Under **Hello World**, press **Increment** to change the count from 0 to 1. Pres
 
 ### Change the greeting
 
-The starter mixes a BakeNative `<View>` with HTML elements. Inside the `<View>`, replace the **Hello World** line with the one below.
+The starter builds the screen with BakeNative primitives (`View`, `Text`, `Pressable`). Replace the **Hello World** `<Text>` line with the one below.
 
 <FrameworkTabs label="Starter">
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
-<div style={title}>Hello BakeNative</div>
+<Text accessibilityRole="heading" aria-level={1} className="starter-title">
+  Hello BakeNative
+</Text>
 ```
 
 | macOS · Native | Web · Chromium |
@@ -131,7 +133,7 @@ The starter mixes a BakeNative `<View>` with HTML elements. Inside the `<View>`,
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
-<div style={title}>Hello BakeNative</div>
+<Text accessibilityRole="heading" aria-level={1} class="starter-title">Hello BakeNative</Text>
 ```
 
 | macOS · Native | Web · Chromium |

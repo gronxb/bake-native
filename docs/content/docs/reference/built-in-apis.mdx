@@ -26,9 +26,10 @@ Then replace the root component with this one. Its button reads the platform and
 
 ```tsx title="src/App.tsx"
 import { showAbout } from './about'; // [!code ++]
+import { Pressable, Text } from '@bake-native/react';
 
 export default function App() {
-  return <button onClick={showAbout}>About</button>;
+  return <Pressable onPress={showAbout}><Text>About</Text></Pressable>;
 }
 ```
 
@@ -37,9 +38,10 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { showAbout } from './about'; // [!code ++]
+import { Pressable, Text } from '@bake-native/octane';
 
 export function App() @{
-  <button onClick={showAbout}>About</button>
+  <Pressable onPress={showAbout}><Text>About</Text></Pressable>
 }
 ```
 

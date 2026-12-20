@@ -7,19 +7,30 @@ description: Style one form with shared CSS and adapt it to phone safe areas, de
 
 ## Style a settings form
 
-Replace the app and stylesheet in the [blank starter](/docs/quick-start). Both versions use the same CSS.
+Replace the app and stylesheet in the [blank starter](/docs/quick-start). Both versions use the same BakeNative primitives and CSS.
 
 <FrameworkTabs label="Settings form">
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Pressable, Switch, Text, View } from '@bake-native/react';
+
 export default function App() {
+  const [digest, setDigest] = useState(true);
   return (
-    <main className="settings">
-      <h2>Notifications</h2>
-      <label><input type="checkbox" /> Weekly digest</label>
-      <button type="button">Save preferences</button>
-    </main>
+    <View accessibilityRole="main" className="settings">
+      <Text accessibilityRole="heading" aria-level={2} className="settings-title">
+        Notifications
+      </Text>
+      <View className="settings-row">
+        <Switch value={digest} onValueChange={setDigest} />
+        <Text>Weekly digest</Text>
+      </View>
+      <Pressable accessibilityRole="button" className="settings-button">
+        <Text className="settings-button-label">Save preferences</Text>
+      </Pressable>
+    </View>
   );
 }
 ```
@@ -28,12 +39,21 @@ export default function App() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Pressable, Switch, Text, View } from '@bake-native/octane';
+
 export function App() @{
-  <main class="settings">
-    <h2>Notifications</h2>
-    <label><input type="checkbox" /> Weekly digest</label>
-    <button type="button">Save preferences</button>
-  </main>
+  const [digest, setDigest] = useState(true);
+  <View accessibilityRole="main" class="settings">
+    <Text accessibilityRole="heading" aria-level={2} class="settings-title">Notifications</Text>
+    <View class="settings-row">
+      <Switch value={digest} onValueChange={setDigest} />
+      <Text>Weekly digest</Text>
+    </View>
+    <Pressable accessibilityRole="button" class="settings-button">
+      <Text class="settings-button-label">Save preferences</Text>
+    </Pressable>
+  </View>
 }
 ```
 
@@ -43,16 +63,16 @@ export function App() @{
 ```css title="src/styles.css"
 body { margin: 0; font-family: system-ui, sans-serif; }
 .settings { display: flex; flex-direction: column; gap: 16px; padding: 24px; }
-.settings h2 { margin: 0; font-size: 1.5rem; }
-.settings input { accent-color: #0f766e; }
-.settings button { padding: 12px; border: 0; border-radius: 8px;
-  background: #0f766e; color: white; font-size: 1rem; }
+.settings-title { margin: 0; font-size: 1.5rem; font-weight: 700; }
+.settings-row { display: flex; flex-direction: row; align-items: center; gap: 12px; }
+.settings-button { padding: 12px; border: 0; border-radius: 8px; background: #0f766e; }
+.settings-button-label { color: white; font-size: 1rem; text-align: center; }
 ```
 
-[Run the form](/docs/quick-start#run-the-counter) on native and web. Tap or click **Weekly digest** to toggle the same checkbox.
+[Run the form](/docs/quick-start#run-the-counter) on native and web. Tap or click **Weekly digest** to toggle the same switch.
 The **Save preferences** button only illustrates the style.
 
-![Settings form in Chromium with Weekly digest checked and a teal Save preferences button](/images/styling-web.jpg)
+![Web, React: settings form in Chromium with Weekly digest checked and a teal Save preferences button](/images/styling-web.jpg)
 
 ## Adapt to dark mode and text size
 
@@ -105,17 +125,15 @@ Import the stylesheet from JavaScript. A nested CSS `@import` or inline `<style>
 
 ## Choose a native control [#controls]
 
-Use `className="native"` in React or `class="native"` in Octane. On an input, this requests the platform appearance. On a button, it skips the default control stylesheet.
+Use BakeNative's root primitive controls (`Switch`, `ActivityIndicator`, `TextInput`, `Modal`) directly, or import `Slider`, `Picker`, `Header`, and `TabBar` from [Universal UI](/docs/guides/ui) (`@bake-native/react/ui` or `@bake-native/octane/ui`). Each control maps straight to a real OS view on native platforms.
 
-Setting `background`, `border`, `border-radius`, `appearance: none`, or non-text children switches back to CSS-drawn rendering.
-
-| Element | iOS (UIKit) | Android (Views) | Desktop (GPUI) |
-|---|---|---|---|
-| `<input type="checkbox" switch>` / `checkbox` | `UISwitch` / checkbox | `BakeControlView` (`Switch`) / `CheckBox` | GPUI toggle / checkbox |
-| `<input type="range">` / `<select>` | `UISlider` / menu picker | `SeekBar` / `Spinner` | GPUI slider / select |
-| `<progress>` / `<meter>` | `UIProgressView` / indicator | `ProgressBar` | GPUI progress / meter |
-| `<textarea>` | `UITextView` | `BakeTextArea` | GPUI multiline input |
-| `<dialog open>` / `<details>` | `BakeModalView` / disclosure | `BakeModalView` / disclosure | Top-layer modal / disclosure |
+| Control | Import | iOS (UIKit) | Android (Views) | Desktop (GPUI) |
+|---|---|---|---|---|
+| `<Switch>` | Root or `/ui` | `UISwitch` | `BakeControlView` (`Switch`) | GPUI toggle |
+| `<Slider>` | `/ui` | `UISlider` | `SeekBar` | GPUI slider |
+| `<ActivityIndicator>` | Root | `UIActivityIndicatorView` | `ProgressBar` | GPUI spinner |
+| `<TextInput multiline>` | Root | `UITextView` | `BakeTextArea` | GPUI multiline input |
+| `<Modal visible>` | Root | `BakeModalView` | `BakeModalView` | Top-layer modal |
 
 ### Back button and close requests [#back-and-close-requests]
 
@@ -130,35 +148,37 @@ useEffect(() => {
 }, [open]);
 ```
 
-- Native `<dialog>` handles back/swipe directly; ARIA modals (`role="dialog" aria-modal="true"`) receive Android Back as Escape `keydown`.
+- Native `<Modal>` handles back/swipe directly through `onRequestClose`; ARIA modals (`role="dialog" aria-modal="true"`) receive Android Back as Escape `keydown`.
 - Unlike Chromium, `cancel` is always cancelable and unactivated watchers consume one close request each.
 
-## Draw SVG and measure elements [#element-apis]
+## Draw SVG and measure views [#element-apis]
 
 Inline `<svg>` supports paths, shapes, gradients, clipping, masks, text and `currentColor`.
 Avoid filters, patterns, markers and embedded `<image>` elements.
 
-Attach a ref to a mounted element and measure it inside `useLayoutEffect`.
-Import `useRef` and `useLayoutEffect` from your framework. Add `ref={anchor}` to the button.
-
-Read inherited custom properties from a mounted element. Native targets reject `getComputedStyle` on `document.documentElement` and `document.body`.
+Use `onLayout` on `<View>` to read layout coordinates (`x`, `y`, `width`, `height`) after layout commits.
+Attach a `ViewRef` to `<View>` for direct GPU transforms and opacity without re-rendering (`setTransform`, `setOpacity`).
 
 ```tsx
-const anchor = useRef<HTMLButtonElement>(null);
-useLayoutEffect(() => {
-  const button = anchor.current;
-  if (!button) return;
-  console.log(button.getBoundingClientRect().bottom);
-  console.log(getComputedStyle(button).getPropertyValue('--safe-top'));
-}, []);
+import { useRef } from 'react';
+import { View, type ViewRef } from '@bake-native/react';
+
+export function Card() {
+  const cardRef = useRef<ViewRef>(null);
+  return (
+    <View
+      ref={cardRef}
+      onLayout={(e) => console.log(e.nativeEvent.layout.width)}
+    />
+  );
+}
 ```
 
-| Ref API | Behavior |
+| API | Behavior |
 |---|---|
-| `getBoundingClientRect()`, `getClientRects()`, `offset*`, `client*` | Viewport/offset/padding boxes through 2D transforms; flushes pending mutations |
-| `scrollLeft` / `Top` / `Width` / `Height` | Last host-reported scroll offset (read-only on native; writes fail unless guarded) |
-| `focus()`, `blur()`, `document.activeElement`, `contains()`, `inert`, `autoFocus` | Synced with host keyboard and a11y focus; modals auto-trap and restore focus |
-| `addEventListener`, `getComputedStyle(el)` | Pointer/key/focus/animation events; returns computed values (not mid-flight animation) |
+| `onLayout` on `View` | Fires with `{ x, y, width, height }` after layout commits |
+| `ViewRef` (`setTransform`, `setOpacity`) | Updates the OS GPU layer directly without reconciliation or layout |
+| `TextInput` focus (`autoFocus`, `KeyboardController`) | Synced with host keyboard and accessibility focus; `Modal` traps and restores focus |
 
 <Accordions type="single">
 <Accordion title="What changes on a phone?">
@@ -173,7 +193,7 @@ useLayoutEffect(() => {
 ## Next steps
 
 <Cards>
-  <Card title="Support list" href="/docs/reference/support" description="Every supported CSS property, HTML element, attribute, and global" />
+  <Card title="Support list" href="/docs/reference/support" description="Every supported primitive, CSS property, attribute, and global" />
   <Card title="Web APIs & platform checks" href="/docs/guides/web-apis" description="Use platform checks, fetch and system dialogs" />
   <Card title="Universal UI" href="/docs/guides/ui" description="Cross-platform native controls, Header, and TabBar" />
 </Cards>

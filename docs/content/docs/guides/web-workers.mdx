@@ -39,6 +39,7 @@ Spawn the worker with `new URL(..., import.meta.url)` inside an effect and termi
 
 ```tsx title="src/App.tsx"
 import { useEffect, useRef, useState } from 'react';
+import { Pressable, Text, View } from '@bake-native/react';
 
 export default function App() {
   const workerRef = useRef<Worker | null>(null);
@@ -62,13 +63,19 @@ export default function App() {
   }
 
   return (
-    <main>
-      <h1>Off-thread hash</h1>
-      <p>{status}</p>
-      <button onClick={() => workerRef.current?.postMessage({ seed: 'bake', rounds: 2_000_000 })}>Run hash</button>
-      <button onClick={() => setTaps((n) => n + 1)}>Main taps: {taps}</button>
-      <button onClick={terminate}>Terminate</button>
-    </main>
+    <View accessibilityRole="main">
+      <Text accessibilityRole="heading" aria-level={1}>Off-thread hash</Text>
+      <Text>{status}</Text>
+      <Pressable onPress={() => workerRef.current?.postMessage({ seed: 'bake', rounds: 2_000_000 })}>
+        <Text>Run hash</Text>
+      </Pressable>
+      <Pressable onPress={() => setTaps((n) => n + 1)}>
+        <Text>Main taps: {taps}</Text>
+      </Pressable>
+      <Pressable onPress={terminate}>
+        <Text>Terminate</Text>
+      </Pressable>
+    </View>
   );
 }
 ```
@@ -78,6 +85,7 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { useEffect, useRef, useState } from 'octane';
+import { Pressable, Text, View } from '@bake-native/octane';
 
 export function App() @{
   const workerRef = useRef(null);
@@ -100,13 +108,19 @@ export function App() @{
     setStatus('Terminated');
   }
 
-  <main>
-    <h1>{'Off-thread hash'}</h1>
-    <p>{status}</p>
-    <button onClick={() => workerRef.current?.postMessage({ seed: 'bake', rounds: 2_000_000 })}>{'Run hash'}</button>
-    <button onClick={() => setTaps((n) => n + 1)}>{'Main taps: ' + taps}</button>
-    <button onClick={terminate}>{'Terminate'}</button>
-  </main>
+  <View accessibilityRole="main">
+    <Text accessibilityRole="heading" aria-level={1}>{'Off-thread hash'}</Text>
+    <Text>{status}</Text>
+    <Pressable onPress={() => workerRef.current?.postMessage({ seed: 'bake', rounds: 2_000_000 })}>
+      <Text>{'Run hash'}</Text>
+    </Pressable>
+    <Pressable onPress={() => setTaps((n) => n + 1)}>
+      <Text>{'Main taps: ' + taps}</Text>
+    </Pressable>
+    <Pressable onPress={terminate}>
+      <Text>{'Terminate'}</Text>
+    </Pressable>
+  </View>
 }
 ```
 

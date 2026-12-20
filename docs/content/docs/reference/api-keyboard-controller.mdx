@@ -17,6 +17,7 @@ Replace the root component in a [starter app](/docs/quick-start). The buttons mo
 ```tsx title="src/App.tsx"
 import { useState } from 'react';
 import { KeyboardController } from '@bake-native/core';
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
 
 export default function App() {
   const [status, setStatus] = useState('Tap Name');
@@ -26,16 +27,16 @@ export default function App() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
-      <p>{status}</p>
-      <input aria-label="Name" placeholder="Name" />
-      <input aria-label="City" placeholder="City" />
-      <div style={{ display: 'flex', gap: '12px' }}>
-        <button onPointerDown={e => e.preventDefault()} onClick={() => move('prev')}>Previous</button>
-        <button onPointerDown={e => e.preventDefault()} onClick={() => move('next')}>Next</button>
-        <button onClick={() => KeyboardController.dismiss()}>Done</button>
-      </div>
-    </div>
+    <View style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+      <Text>{status}</Text>
+      <TextInput aria-label="Name" placeholder="Name" />
+      <TextInput aria-label="City" placeholder="City" />
+      <View style={{ display: 'flex', gap: '12px' }}>
+        <Pressable onPointerDown={e => e.preventDefault()} onPress={() => move('prev')}><Text>Previous</Text></Pressable>
+        <Pressable onPointerDown={e => e.preventDefault()} onPress={() => move('next')}><Text>Next</Text></Pressable>
+        <Pressable onPress={() => KeyboardController.dismiss()}><Text>Done</Text></Pressable>
+      </View>
+    </View>
   );
 }
 ```
@@ -46,6 +47,7 @@ export default function App() {
 ```tsx title="src/App.tsrx"
 import { useState } from 'octane';
 import { KeyboardController } from '@bake-native/core';
+import { Pressable, Text, TextInput, View } from '@bake-native/octane';
 
 export function App() @{
   const [status, setStatus] = useState('Tap Name');
@@ -54,16 +56,16 @@ export function App() @{
     setStatus(moved ? 'Moved ' + direction : 'No ' + direction + ' field');
   };
 
-  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
-    <p>{status}</p>
-    <input aria-label="Name" placeholder="Name" />
-    <input aria-label="City" placeholder="City" />
-    <div style={{ display: 'flex', gap: '12px' }}>
-      <button onPointerDown={e => e.preventDefault()} onClick={() => move('prev')}>{'Previous'}</button>
-      <button onPointerDown={e => e.preventDefault()} onClick={() => move('next')}>{'Next'}</button>
-      <button onClick={() => KeyboardController.dismiss()}>{'Done'}</button>
-    </div>
-  </div>
+  <View style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+    <Text>{status}</Text>
+    <TextInput aria-label="Name" placeholder="Name" />
+    <TextInput aria-label="City" placeholder="City" />
+    <View style={{ display: 'flex', gap: '12px' }}>
+      <Pressable onPointerDown={e => e.preventDefault()} onPress={() => move('prev')}><Text>{'Previous'}</Text></Pressable>
+      <Pressable onPointerDown={e => e.preventDefault()} onPress={() => move('next')}><Text>{'Next'}</Text></Pressable>
+      <Pressable onPress={() => KeyboardController.dismiss()}><Text>{'Done'}</Text></Pressable>
+    </View>
+  </View>
 }
 ```
 

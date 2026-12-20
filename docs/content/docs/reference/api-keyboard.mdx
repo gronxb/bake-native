@@ -17,6 +17,7 @@ Replace the root component in a [starter app](/docs/quick-start). The text shows
 ```tsx title="src/App.tsx"
 import { useEffect, useState } from 'react';
 import { Keyboard } from '@bake-native/core';
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
 
 export default function App() {
   const [height, setHeight] = useState(Keyboard.getHeight());
@@ -26,13 +27,13 @@ export default function App() {
   }, []);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
-      <p>{'Keyboard height: ' + Math.round(height)}</p>
-      <input aria-label="Message" placeholder="Message" />
-      <button onPointerDown={e => e.preventDefault()} onClick={() => Keyboard.dismiss()}>
-        Dismiss
-      </button>
-    </div>
+    <View style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+      <Text>{'Keyboard height: ' + Math.round(height)}</Text>
+      <TextInput aria-label="Message" placeholder="Message" />
+      <Pressable onPointerDown={e => e.preventDefault()} onPress={() => Keyboard.dismiss()}>
+        <Text>Dismiss</Text>
+      </Pressable>
+    </View>
   );
 }
 ```
@@ -43,6 +44,7 @@ export default function App() {
 ```tsx title="src/App.tsrx"
 import { useEffect, useState } from 'octane';
 import { Keyboard } from '@bake-native/core';
+import { Pressable, Text, TextInput, View } from '@bake-native/octane';
 
 export function App() @{
   const [height, setHeight] = useState(Keyboard.getHeight());
@@ -51,13 +53,13 @@ export function App() @{
     return () => sub.remove(); // [!code ++]
   }, []);
 
-  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
-    <p>{'Keyboard height: ' + Math.round(height)}</p>
-    <input aria-label="Message" placeholder="Message" />
-    <button onPointerDown={e => e.preventDefault()} onClick={() => Keyboard.dismiss()}>
-      {'Dismiss'}
-    </button>
-  </div>
+  <View style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+    <Text>{'Keyboard height: ' + Math.round(height)}</Text>
+    <TextInput aria-label="Message" placeholder="Message" />
+    <Pressable onPointerDown={e => e.preventDefault()} onPress={() => Keyboard.dismiss()}>
+      <Text>{'Dismiss'}</Text>
+    </Pressable>
+  </View>
 }
 ```
 
@@ -67,7 +69,7 @@ export function App() @{
 1. [Run the app](/docs/quick-start#run-the-counter) and tap **Message**. The height changes from 0 to the keyboard's height, 335 on an iPhone 17.
 2. Press **Dismiss**. The keyboard closes and the height returns to 0.
 
-`preventDefault` on pointer down keeps the button from taking focus before `onClick` runs, so the field stays focused until `dismiss()` closes it.
+`preventDefault` on pointer down keeps the button from taking focus before `onPress` runs, so the field stays focused until `dismiss()` closes it.
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">

@@ -15,17 +15,17 @@ Replace the root component in your [starter app](/docs/quick-start). It shows wh
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
-import { useFocusedInput } from '@bake-native/react'; // [!code ++]
+import { Text, TextInput, View, useFocusedInput } from '@bake-native/react'; // [!code ++]
 
 export default function App() {
   const { target, layout } = useFocusedInput(); // [!code ++]
   return (
-    <div>
-      <p>{target ? 'Editing' : 'Idle'}</p>
-      <p>{layout ? 'Top: ' + Math.round(layout.y) : 'Top: none'}</p>
-      <input aria-label="Name" placeholder="Name" />
-      <input aria-label="City" placeholder="City" />
-    </div>
+    <View>
+      <Text>{target ? 'Editing' : 'Idle'}</Text>
+      <Text>{layout ? 'Top: ' + Math.round(layout.y) : 'Top: none'}</Text>
+      <TextInput aria-label="Name" placeholder="Name" />
+      <TextInput aria-label="City" placeholder="City" />
+    </View>
   );
 }
 ```
@@ -34,16 +34,16 @@ export default function App() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
-import { useFocusedInput } from '@bake-native/octane'; // [!code ++]
+import { Text, TextInput, View, useFocusedInput } from '@bake-native/octane'; // [!code ++]
 
 export function App() @{
   const { target, layout } = useFocusedInput(); // [!code ++]
-  <div>
-    <p>{target ? 'Editing' : 'Idle'}</p>
-    <p>{layout ? 'Top: ' + Math.round(layout.y) : 'Top: none'}</p>
-    <input aria-label="Name" placeholder="Name" />
-    <input aria-label="City" placeholder="City" />
-  </div>
+  <View>
+    <Text>{target ? 'Editing' : 'Idle'}</Text>
+    <Text>{layout ? 'Top: ' + Math.round(layout.y) : 'Top: none'}</Text>
+    <TextInput aria-label="Name" placeholder="Name" />
+    <TextInput aria-label="City" placeholder="City" />
+  </View>
 }
 ```
 

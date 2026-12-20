@@ -49,6 +49,7 @@ The type import works without generating declarations.
 ```tsx title="src/App.tsx"
 import { useEffect, useState } from 'react';
 import { host, NativeModuleRegistry } from '@bake-native/core';
+import { Pressable, Text } from '@bake-native/react';
 import type { OrderScreen } from '../native/order-screen/OrderScreen.native';
 
 export function App() {
@@ -59,7 +60,11 @@ export function App() {
   function tip() {
     NativeModuleRegistry.get<OrderScreen>('OrderScreen')?.setTip(2);
   }
-  return <button onClick={tip}>{user} · {speed} delivery · Tip $2</button>;
+  return (
+    <Pressable accessibilityRole="button" onPress={tip}>
+      <Text>{user} · {speed} delivery · Tip $2</Text>
+    </Pressable>
+  );
 }
 ```
 
@@ -69,6 +74,7 @@ export function App() {
 ```tsx title="src/App.tsrx"
 import { useEffect, useState } from 'octane';
 import { host, NativeModuleRegistry } from '@bake-native/core';
+import { Pressable, Text } from '@bake-native/octane';
 import type { OrderScreen } from '../native/order-screen/OrderScreen.native';
 
 export function App() @{
@@ -80,7 +86,9 @@ export function App() @{
     NativeModuleRegistry.get<OrderScreen>('OrderScreen')?.setTip(2);
   };
 
-  <button onClick={tip}>{user} · {speed} delivery · Tip $2</button>
+  <Pressable accessibilityRole="button" onPress={tip}>
+    <Text>{user} · {speed} delivery · Tip $2</Text>
+  </Pressable>
 }
 ```
 

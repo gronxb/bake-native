@@ -61,10 +61,12 @@ export function BakeNativeSafeAreaViewWeb(props) @{
 
 export function BakeNativeTextWeb(props) @{
   const cls = props.class ?? props.className;
+  const host = textAttributes(props);
+  if (host.role == null && /^[1-6]$/.test(host['aria-level'])) host.role = 'heading';
   <span
     class={cls}
     style={webTextStyle(props)}
-    {...textAttributes(props)}
+    {...host}
   >{props.children}</span>
 }
 
@@ -76,9 +78,9 @@ export function BakeNativeImageWeb(props) @{
     style={webImageStyle(props) /* bake-allow aot-static-style -- checked at the call site */}
     id={props.nativeID}
     data-testid={props.testID}
-    aria-label={props.accessibilityLabel}
+    aria-label={props['aria-label'] ?? props.accessibilityLabel}
     aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole)}
+    role={mapRole(props.accessibilityRole ?? props.role)}
     src={imageSource(props.source)}
     alt={props.alt ?? props.accessibilityLabel ?? ''}
     onLoad={props.onLoad}

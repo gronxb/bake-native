@@ -600,6 +600,30 @@ for (const target of ['windows', 'web']) {
     }
   });
 
+  test(target + ' forwards primitive names and role overrides and infers web defaults', async () => {
+    const { Image, Text } = await loadPrimitives(target, 'view');
+    const { Switch, TextInput } = await loadPrimitives(target, 'components');
+    for (const [component, props, role] of [
+      [Text, { 'aria-level': 3 }, target === 'web' ? 'heading' : undefined],
+      [Text, { 'aria-level': 7 }, undefined],
+      [Text, { 'aria-level': 2, role: 'link' }, 'link'],
+      [Switch, {}, target === 'web' ? 'switch' : undefined],
+      [Switch, { accessibilityRole: 'checkbox' }, 'checkbox'],
+      [TextInput, { role: 'searchbox' }, 'searchbox'],
+      [Image, { role: 'presentation' }, 'presentation'],
+    ] as const) {
+      const { commands, root } = createTestRoot();
+      try {
+        root.render(component, { ...props, 'aria-label': 'Shipping' });
+        const host = commands.find((c) => c.op === 'create').props;
+        assert.equal(host.role, role);
+        assert.equal(host['aria-label'], 'Shipping');
+      } finally {
+        root.unmount();
+      }
+    }
+  });
+
   test(target + ' Image keeps the default fit out of inline styles and maps center to scale-down', async () => {
     const { Image } = await loadPrimitives(target, 'view');
     for (const resizeMode of [undefined, 'center']) {
@@ -609,6 +633,7 @@ for (const target of ['windows', 'web']) {
         const host = commands.find((c) => c.op === 'create').props;
         assert.equal(host.style?.objectFit, resizeMode ? 'scale-down' : undefined);
         assert.equal(host.class ?? host.className, 'photo');
+        assert.equal(host.alt, '');
       } finally {
         root.unmount();
       }

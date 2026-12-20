@@ -278,7 +278,8 @@ export function TextInput(props) @{
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
+      aria-label={props['aria-label'] ?? props.accessibilityLabel}
+      role={mapRole(props.accessibilityRole ?? props.role)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -301,7 +302,8 @@ export function TextInput(props) @{
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
+      aria-label={props['aria-label'] ?? props.accessibilityLabel}
+      role={mapRole(props.accessibilityRole ?? props.role)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -324,7 +326,8 @@ export function TextInput(props) @{
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
+      aria-label={props['aria-label'] ?? props.accessibilityLabel}
+      role={mapRole(props.accessibilityRole ?? props.role)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -365,7 +368,8 @@ export function Switch(props) @{
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
+      aria-label={props['aria-label'] ?? props.accessibilityLabel}
+      role={mapRole(props.accessibilityRole ?? props.role) ?? 'switch'}
       checked={value}
       disabled={disabled ? true : undefined}
       onChange={onChange}
@@ -376,7 +380,8 @@ export function Switch(props) @{
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
+      aria-label={props['aria-label'] ?? props.accessibilityLabel}
+      role={mapRole(props.accessibilityRole ?? props.role)}
       value={value}
       checked={value}
       disabled={disabled ? true : undefined}

@@ -252,80 +252,8 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   for (const issue of viewIssues(views, viewList, target)) {
     errors.push({ ...issue, ...jsx?.viewLocations?.get(issue.subject) });
   }
-  const seen = new Set<string>();
-  const unique = [...styles.sources, ...inline].filter((s) => {
-    const k = `${s.file}:${s.line}:${s.css}`;
-    return !seen.has(k) && seen.add(k);
-  });
-  // Android: the app's minSdk (bake.config.ts android.minSdk) lifts the rules of older API levels.
-  const lintTarget =
-    target === 'android' ? { target, androidMinSdk: opts.androidMinSdk ?? ANDROID_MIN_SDK } : { target };
-  // A stylesheet written for current browsers (cascade layers, registered properties, CSS Color 4:
-  // Tailwind v4) is lowered to what the engine reads, and the result is what the check reads.
-  // Any other stylesheet is checked as its sources are written.
-  const outside = unique.filter((s) => !/\.css$/.test(s.file));
-  // The check reads an app font as the app wrote it, a relative URL, not the bundler's placeholder;
-  // what it reports is moved back to its place in `text`.
-  const lintLowered = (text: string) => {
-    const read = fontsAsWritten(text);
-    return lintCSS({ sources: [{ file: LOWERED_CSS, line: 1, css: read.css }], ...lintTarget }).map((d: any) =>
-      d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d,
-    );
-  };
-  const probeTargetKey = `${target}:${lintTarget.androidMinSdk ?? ''}`;
-  const lowerKey = cssLoweringCacheKey({
-    marked,
-    baseline: styles.baseline,
-    webOnly: opts.css?.webOnly,
-    target,
-    androidMinSdk: lintTarget.androidMinSdk,
-  });
-  let lowering: any = cssLoweringCache.get(lowerKey);
-  if (!lowering) {
-    const computed = lowerCss(postcss, marked, {
-      baseline: styles.baseline,
-      webOnly: opts.css?.webOnly,
-      lint: (text: string) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS),
-      probe: (lines: string[]) =>
-        cachedProbeLines(probeTargetKey, lines, (text) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS)),
-    });
-    lowering = computed.lowered ? computed : { css: computed.css, lowered: false as const, findings: [] };
-    cssLoweringCache.set(lowerKey, lowering);
-  }
-  if (lowering.lowered) {
-    css = lowering.css;
-    const where = loweredLocations(styles, chunks, opts.root);
-    let loweredFindings = lowering.findings;
-    let outsideErrors: any[] = [];
-    if (outside.length) {
-      // Lint `LOWERED_CSS` and `outside` together so `bake-css-lint` collects CSS custom properties
-      // (`--*`) across both sources before validating `var(--...)` references in either direction.
-      const read = fontsAsWritten(css);
-      const outsideHasVarDefs = outside.some((s) => /--[a-zA-Z0-9_-]+\s*:/.test(s.css));
-      const outKey = sha256(JSON.stringify([lintTarget, sha256(read.css), outside]));
-      let combined = cssLintCache.get(outKey);
-      if (!combined) {
-        combined = lintCSS({
-          sources: [{ file: LOWERED_CSS, line: 1, css: read.css }, ...outside],
-          ...lintTarget,
-        }).map((d: any) => (d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d));
-        cssLintCache.set(outKey, combined);
-      }
-      if (outsideHasVarDefs) {
-        loweredFindings = combined.filter((d: any) => d.file === LOWERED_CSS);
-      }
-      outsideErrors = combined.filter((d: any) => d.file !== LOWERED_CSS);
-    }
-    errors.push(...loweredFindings.map(where), ...outsideErrors);
-  } else {
-    const plainKey = sha256(JSON.stringify([lintTarget, unique]));
-    let plainErrors = cssLintCache.get(plainKey);
-    if (!plainErrors) {
-      plainErrors = lintCSS({ sources: unique, ...lintTarget });
-      cssLintCache.set(plainKey, plainErrors);
-    }
-    errors.push(...plainErrors);
-  }
+  const { lowering, lintTarget } = checkStyles(opts, target, postcss, styles, inline, marked, chunks, errors);
+  if (lowering.lowered) css = lowering.css;
   // bake dev: SwiftUI left on a target it does not draw on is what `bake build` of the same
   // sources finds (swift-ui-dev.ts). A hot patch to a module that reaches it rebuilds in full.
   let swiftUiReach: string[] = [];
@@ -389,4 +317,92 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     moduleCheck,
     sourceWarnings,
   };
+}
+
+/** Web checks the same CSS inputs without replacing the browser's stylesheet. */
+export function checkStyles(
+  opts: Record<string, any>,
+  target: string,
+  postcss: () => any,
+  styles: ReturnType<typeof cssSources>,
+  inline: CssSource[],
+  marked: string,
+  chunks: any[],
+  errors: any[],
+) {
+  const seen = new Set<string>();
+  const unique = [...styles.sources, ...inline].filter((s) => {
+    const k = `${s.file}:${s.line}:${s.css}`;
+    return !seen.has(k) && seen.add(k);
+  });
+  // Android: the app's minSdk (bake.config.ts android.minSdk) lifts the rules of older API levels.
+  const lintTarget =
+    target === 'android' ? { target, androidMinSdk: opts.androidMinSdk ?? ANDROID_MIN_SDK } : { target };
+  // A stylesheet written for current browsers (cascade layers, registered properties, CSS Color 4:
+  // Tailwind v4) is lowered to what the engine reads, and the result is what the check reads.
+  // Any other stylesheet is checked as its sources are written.
+  const outside = unique.filter((s) => !/\.css$/.test(s.file));
+  // The check reads an app font as the app wrote it, a relative URL, not the bundler's placeholder;
+  // what it reports is moved back to its place in `text`.
+  const lintLowered = (text: string) => {
+    const read = fontsAsWritten(text);
+    return lintCSS({ sources: [{ file: LOWERED_CSS, line: 1, css: read.css }], ...lintTarget }).map((d: any) =>
+      d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d,
+    );
+  };
+  const probeTargetKey = `${target}:${lintTarget.androidMinSdk ?? ''}`;
+  const lowerKey = cssLoweringCacheKey({
+    marked,
+    baseline: styles.baseline,
+    webOnly: opts.css?.webOnly,
+    target,
+    androidMinSdk: lintTarget.androidMinSdk,
+  });
+  let lowering: any = cssLoweringCache.get(lowerKey);
+  if (!lowering) {
+    const computed = lowerCss(postcss, marked, {
+      baseline: styles.baseline,
+      webOnly: opts.css?.webOnly,
+      lint: (text: string) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS),
+      probe: (lines: string[]) =>
+        cachedProbeLines(probeTargetKey, lines, (text) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS)),
+    });
+    lowering = computed.lowered ? computed : { css: computed.css, lowered: false as const, findings: [] };
+    cssLoweringCache.set(lowerKey, lowering);
+  }
+  if (lowering.lowered) {
+    const css = lowering.css;
+    const where = loweredLocations(styles, chunks, opts.root);
+    let loweredFindings = lowering.findings;
+    let outsideErrors: any[] = [];
+    if (outside.length) {
+      // Lint `LOWERED_CSS` and `outside` together so `bake-css-lint` collects CSS custom properties
+      // (`--*`) across both sources before validating `var(--...)` references in either direction.
+      const read = fontsAsWritten(css);
+      const outsideHasVarDefs = outside.some((s) => /--[a-zA-Z0-9_-]+\s*:/.test(s.css));
+      const outKey = sha256(JSON.stringify([lintTarget, sha256(read.css), outside]));
+      let combined = cssLintCache.get(outKey);
+      if (!combined) {
+        combined = lintCSS({
+          sources: [{ file: LOWERED_CSS, line: 1, css: read.css }, ...outside],
+          ...lintTarget,
+        }).map((d: any) => (d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d));
+        cssLintCache.set(outKey, combined);
+      }
+      if (outsideHasVarDefs) {
+        loweredFindings = combined.filter((d: any) => d.file === LOWERED_CSS);
+      }
+      outsideErrors = combined.filter((d: any) => d.file !== LOWERED_CSS);
+    }
+    errors.push(...loweredFindings.map(where), ...outsideErrors);
+  } else {
+    const plainKey = sha256(JSON.stringify([lintTarget, unique]));
+    let plainErrors = cssLintCache.get(plainKey);
+    if (!plainErrors) {
+      plainErrors = lintCSS({ sources: unique, ...lintTarget });
+      cssLintCache.set(plainKey, plainErrors);
+    }
+    errors.push(...plainErrors);
+  }
+  return { lowering, lintTarget };
 }

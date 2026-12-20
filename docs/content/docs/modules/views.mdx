@@ -115,6 +115,7 @@ Choose a supported implementation before rendering and handle asynchronous failu
 
 ```tsx title="src/HelpPanel.tsx"
 import { Component } from 'react';
+import { Text } from '@bake-native/react';
 import { Help } from './Help';
 
 export class HelpPanel extends Component<{}, { failed: boolean }> {
@@ -123,7 +124,7 @@ export class HelpPanel extends Component<{}, { failed: boolean }> {
     return { failed: true };
   }
   render() {
-    return this.state.failed ? <p>Help unavailable</p> : <Help />;
+    return this.state.failed ? <Text>Help unavailable</Text> : <Help />;
   }
 }
 ```
@@ -132,13 +133,14 @@ export class HelpPanel extends Component<{}, { failed: boolean }> {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/HelpPanel.tsrx"
+import { Pressable, Text } from '@bake-native/octane';
 import { Help } from './Help.tsrx';
 
 export function HelpPanel() @{
   @try {
     <Help />
   } @catch (error, reset) {
-    <button onClick={() => reset()}>Retry help</button>
+    <Pressable onPress={() => reset()}><Text>Retry help</Text></Pressable>
   }
 }
 ```

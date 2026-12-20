@@ -67,7 +67,7 @@ For example, the shopping app can give Chat access to the current conversation I
 | Shared runtime | `BakeNativeKit` with `BakeNativeRust` and `hermesvm` | `com.bakenative:bakenative` with `libbakenative.so` |
 | Feature bundle | `app.hbc`, `frame.baked`, `manifest.json`, assets and fonts | Feature files under `assets/bakenative/<id>/` |
 
-The runtime provides built-ins such as `fetch`, `<img>` and `<video>`.
+The runtime provides built-ins such as `fetch`, `<Image>` and core primitives.
 Modules installed with `bake add` live in `native/<name>/`. Their SDKs follow the [shared and isolated dependency rules](/docs/guides/packaging#third-party-libraries).
 
 Each root owns a `bake_doc` and a `bake_jsi_runtime`. The engine code (`bake-core`, `bake-jsi` and `bake-svg`) is shared.

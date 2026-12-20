@@ -407,6 +407,7 @@ impl DocCore {
             }
             if ((*anc).handlers & HANDLER_PRESS) != 0
                 || (*anc).a11y.role_override.is_some()
+                || ((*anc).a11y.heading_level != 0 && AxRole::from_node(&*anc) == AxRole::Heading)
             {
                 mark_dirty(anc, DIRTY_A11Y);
                 marked_a11y_anc = true;

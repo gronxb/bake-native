@@ -52,9 +52,21 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
   assert.match(html, /Hello <span style="font-weight:bold">reader<\/span>/);
 });
 
+test('web Text infers heading levels 1 through 6 and respects explicit roles', () => {
+  for (const level of [0, 1, 2, 3, 4, 5, 6, 7, 1.5]) {
+    const html = renderToStaticMarkup(h(Text, { 'aria-level': level }, 'Shipping'));
+    assert.equal(html.includes('role="heading"'), Number.isInteger(level) && level >= 1 && level <= 6);
+  }
+  for (const key of ['role', 'accessibilityRole']) {
+    const html = renderToStaticMarkup(h(Text, { 'aria-level': 3, [key]: 'link' }, 'Shipping'));
+    assert.match(html, /role="link"/);
+  }
+});
+
 test('Image leaves fit and borders to author classes unless resizeMode is explicit', () => {
   const html = renderToStaticMarkup(h(Image, { className: 'none', source: 'photo.png' }));
   assert.match(html, /class="bake-image none"/);
+  assert.match(html, /alt=""/);
   assert.doesNotMatch(html, /style=/);
   assert.match(renderToStaticMarkup(h(Image, { resizeMode: 'center' })), /object-fit:scale-down/);
 });

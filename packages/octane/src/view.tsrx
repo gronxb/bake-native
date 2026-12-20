@@ -204,9 +204,9 @@ function BakeNativeImageNative(props) @{
     style={nativeImageStyle(props) /* bake-allow aot-static-style -- checked at the call site */}
     id={props.nativeID}
     data-testid={props.testID}
-    aria-label={props.accessibilityLabel}
+    aria-label={props['aria-label'] ?? props.accessibilityLabel}
     aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole)}
+    role={mapRole(props.accessibilityRole ?? props.role)}
     src={imageSource(props.source)}
     alt={props.alt ?? props.accessibilityLabel ?? ''}
     onLoad={props.onLoad}

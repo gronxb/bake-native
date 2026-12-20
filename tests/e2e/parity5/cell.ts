@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { chromiumArgs, chromiumSnap } from './web.ts';
 import {
+  PLATFORM_ROLES,
   PIXEL_TOLERANCES,
   TEXT_AA,
   compareFlicker,
@@ -18,6 +19,8 @@ import {
   scrollEdgeMask,
   textAA,
 } from './compare.ts';
+import { exactGeometry } from './exact-geometry.ts';
+import { inputFailures, sourceStamp } from './inputs.ts';
 import { MUTATIONS, VARIANTS, out } from './variants.ts';
 
 /** Web-only stand-ins for platform UI, hidden in the reference: the page under them is what is
@@ -163,6 +166,20 @@ export async function judge(c) {
     };
     if (!n.ok) failures.push(`native screen not still: ${n.diffPixels} px changed between two captures 400 ms apart`);
   }
+  const reference = sourceStamp(webDir);
+  // Only the deliberate self-test has a different native stylesheet.
+  const source = c.meta?.rejudgedFrom ? c.meta.source : sourceStamp(join(out, 'variants', c.variant, 'dist', c.platform));
+  failures.push(...inputFailures(h, web, source, v.mutation ? source : reference));
+  if (v.base === 'app-geist') {
+    const faces = web.nodes.flatMap((n) => n.fonts ?? []);
+    if (!faces.length || faces.some((f) => f !== 'Geist')) failures.push('Chromium did not render with bundled Geist');
+    for (const n of tree.nodes)
+      if (n.font && n.font !== 'Geist') failures.push(`native font at ${n.path}: expected Geist, got ${n.font}`);
+  }
+  const geometry = exactGeometry(tree.nodes, web.nodes, PLATFORM_ROLES);
+  if (!geometry.compared) failures.push('no comparable node geometry');
+  for (const d of geometry.differences.slice(0, 6))
+    failures.push(`geometry ${d.path} ${d.sel ?? ''} ${d.field}: native ${d.native}, Chromium ${d.web}`);
   const tr = compareTrees(tree, web, { scale, fonts: v.fonts });
   // Content a platform control moved is judged where native drew it (controlShift): the capture
   // and the dump mapped into Chromium's layout, only when the structure layer explained every
@@ -321,8 +338,11 @@ export async function judge(c) {
     deterministic,
     noise,
     ...c.meta,
+    source,
+    reference,
+    geometry,
     structure: {
-      ok: tr.ok,
+      ok: tr.ok && geometry.ok,
       compared: tr.compared,
       cascades: tr.cascades,
       documentDelta: tr.documentDelta,
