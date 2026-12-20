@@ -100,3 +100,4 @@ export {
   waitFor,
   within,
 } from './test-harness/index.js';
+export { webViewProps, webViewSpec } from './web-view.js';

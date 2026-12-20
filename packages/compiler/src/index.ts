@@ -203,3 +203,4 @@ export {
   UI_SWIFT_STYLE_KEYS,
   type UiComponentSpec,
 } from './ui-scope.ts';
+export { authoringIssue, checkPrimitiveSelectors } from './fail-closed/authoring.ts';

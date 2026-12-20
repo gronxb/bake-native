@@ -964,7 +964,7 @@ export async function tryIncrementalNativeHmr(
               images.plugin,
               pureModules(adapter),
               ...styles.plugins,
-              ...(octane && compiler?.lowerViews ? [builtInViews(target, compiler.lowerViews)] : []),
+              ...(octane && compiler?.lowerViews ? [builtInViews(target, compiler.lowerViews, opts)] : []),
               ...(graph.direct ? directExclude(opts.root, opts.direct) : []),
               octane?.({
                 ...opts.compiler,

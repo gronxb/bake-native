@@ -21,8 +21,9 @@
 // that become components carry the template's scope through their class prop. The edits
 // never add or remove a line.
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
-import { checkElement, parseSync } from 'bake-native/compiler';
+import { authoringIssue, checkElement, parseSync, patternNames } from 'bake-native/compiler';
 import { fileURLToPath } from 'node:url';
+import { primitiveTags } from '../src/native-primitives.js';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
 
 // Renderer templates implement the primitives with real DOM controls on the web.
@@ -204,7 +205,21 @@ function omittedOnTarget(attr: any, target: string): boolean {
   );
 }
 
-function analyzeViews(program: any, target?: string, hostMarkup = false) {
+interface Authoring {
+  warn?: (message: string) => void;
+  checkCss?: (css: string) => void;
+}
+
+function analyzeViews(
+  program: any,
+  target?: string,
+  hostMarkup = false,
+  app?: Authoring & { file: string; code: string },
+) {
+  const importedTags = new Map<string, string>();
+
+  const svgAliases: PrimitiveUse[] = [];
+  const warned = new Set<string>();
   const omitted: any[] = [];
   const locals = new Map<string, ViewComponent>();
   const bindings = new Set<string>();
@@ -213,19 +228,37 @@ function analyzeViews(program: any, target?: string, hostMarkup = false) {
     for (const sp of s.specifiers) bindings.add(sp.local.name);
     if (!PACKAGES.has(s.source.value) || s.importKind === 'type') continue;
     for (const sp of s.specifiers) {
-      if (sp.type === 'ImportSpecifier' && sp.importKind !== 'type' && Object.hasOwn(HOST, sp.imported.name))
-        locals.set(sp.local.name, sp.imported.name as ViewComponent);
+      if (sp.type !== 'ImportSpecifier' || sp.importKind === 'type') continue;
+      if (s.source.value === '@bake-native/octane') {
+        const tag = primitiveTags.get(sp.imported.name);
+        if (tag) importedTags.set(sp.local.name, tag);
+      }
+      if (Object.hasOwn(HOST, sp.imported.name)) locals.set(sp.local.name, sp.imported.name as ViewComponent);
     }
   }
   const uses: { element: any; inScope: boolean }[] = [];
   let scoped = false;
-  const visit = (n: any, inScope = false): void => {
+  const visit = (n: any, inScope = false, inSvg = false, tags = importedTags): void => {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) {
-      for (const c of n) visit(c, inScope);
+      for (const c of n) visit(c, inScope, inSvg, tags);
       return;
     }
     if (n.type === 'ImportDeclaration') return;
+    if (tags.size && (n.params || n.type === 'BlockStatement' || n.type === 'JSXCodeBlock')) {
+      const names: string[] = [];
+      for (const param of n.params ?? []) patternNames(param, names);
+      if (Array.isArray(n.body)) {
+        for (const stmt of n.body) {
+          if (stmt.type === 'FunctionDeclaration') patternNames(stmt.id, names);
+          if (stmt.type === 'VariableDeclaration') for (const decl of stmt.declarations) patternNames(decl.id, names);
+        }
+      }
+      if (names.some((name) => tags.has(name))) {
+        tags = new Map(tags);
+        for (const name of names) tags.delete(name);
+      }
+    }
     // The name outside a tag: a value use or another binding of it. The tags stay components.
     if (n.type === 'Identifier') {
       bindings.add(n.name);
@@ -234,6 +267,7 @@ function analyzeViews(program: any, target?: string, hostMarkup = false) {
     }
     // A scoped `<style>` block (the parser's own node for it).
     if (n.type === 'JSXStyleElement') {
+      app?.checkCss?.(n.css);
       scoped = true;
       return;
     }
@@ -242,9 +276,23 @@ function analyzeViews(program: any, target?: string, hostMarkup = false) {
         for (const attr of n.openingElement.attributes) if (omittedOnTarget(attr, target)) omitted.push(attr);
       }
       const name = n.openingElement.name.name;
-      if (name === 'svg') return;
-      uses.push({ element: n, inScope });
-      if (name === 'Svg') return;
+      if (app && /^[a-z]/.test(name)) {
+        const message = authoringIssue(name, inSvg);
+        if (message) throw new Error(app.file + ':' + app.code.slice(0, n.start).split('\n').length + ': ' + message);
+      }
+      const tag = tags.get(name);
+      if (app?.warn && tag && !warned.has(name)) {
+        // The TSRX parser drops type arguments from the opening node.
+        const generic = tag === 'list' && /^\s*</.test(app.code.slice(n.openingElement.name.end));
+        if (!generic) {
+          warned.add(name);
+          app.warn(`${app.file}:${app.code.slice(0, n.start).split('\n').length}: prefer <${tag}> to <${name}>.`);
+        }
+      }
+      if (inSvg && name === 'svg-text')
+        svgAliases.push({ element: n, component: 'text', hostTag: 'text', scoped: false });
+      if (tag === 'svg') svgAliases.push({ element: n, component: 'Svg', hostTag: 'svg', scoped: false });
+      else if (!inSvg && name !== 'svg') uses.push({ element: n, inScope });
     }
     for (const k in n) {
       if (k === 'parent') continue;
@@ -252,16 +300,20 @@ function analyzeViews(program: any, target?: string, hostMarkup = false) {
       if (!c || typeof c !== 'object') continue;
       // A standalone style scopes its siblings and their descendants, up to function boundaries.
       const ownScope = k === 'children' && Array.isArray(c) && c.some((child) => child?.type === 'JSXStyleElement');
-      visit(c, ownScope || (inScope && !/Function(Expression|Declaration)$/.test(n.type)));
+      const name = n.openingElement?.name?.name;
+      const svg =
+        inSvg ||
+        (k === 'children' && (name === 'svg' || tags.get(name) === 'svg' || (name === 'Svg' && !bindings.has(name))));
+      visit(c, ownScope || (inScope && !/Function(Expression|Declaration)$/.test(n.type)), svg, tags);
     }
   };
   visit(program);
   const hosts: { element: any; component: ViewComponent }[] = [];
-  const aliases: PrimitiveUse[] = [];
+  const aliases: PrimitiveUse[] = svgAliases;
   for (const { element, inScope } of uses) {
     const opening = element.openingElement;
     const name = opening.name.name;
-    if (hostMarkup && name === 'input') continue;
+    if (hostMarkup && /^[a-z]/.test(name)) continue;
     const imported = locals.get(name);
     const component = imported ?? (bindings.has(name) && /^[A-Z]/.test(name) ? undefined : intrinsicComponent(opening));
     if (!component) continue;
@@ -290,12 +342,15 @@ export function lowerViews(
   file: string,
   target: string,
   markWebViews = false,
+  authoring: Authoring | null = {},
 ): { code: string; count: number } | null {
-  if (!code.includes('<')) return null;
+  if (!code.includes('<') || file.endsWith('.web.tsrx')) return null;
   const parsed = parseSync(file, code, { lang: 'tsrx' });
   if (parsed.errors?.length) return null;
-  const hostMarkup = file.replaceAll('\\', '/').startsWith(rendererSource) || file.endsWith('.web.tsrx');
-  const { hosts, aliases, omitted } = analyzeViews(parsed.program, target, hostMarkup);
+  const path = file.replaceAll('\\', '/');
+  const hostMarkup = authoring === null || path.startsWith(rendererSource) || path.includes('/node_modules/');
+  const app = !hostMarkup && authoring ? { ...authoring, file, code } : undefined;
+  const { hosts, aliases, omitted } = analyzeViews(parsed.program, target, hostMarkup, app);
   if (!hosts.length && !aliases.length && !omitted.length) return null;
   const kind = target === 'web' ? 'web' : 'native';
   for (const { element } of aliases) {

@@ -335,6 +335,26 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
         label: `npm install (${entry.id})`,
       });
 
+      if (entry.id === 'octane-blank') {
+        if (existsSync(join(appDir, 'node_modules/@bake-native/react'))) throw new Error('Octane pulled in React');
+        writeFileSync(
+          join(appDir, 'intrinsics.tsx'),
+          `import { Slider, Svg, WebView } from '@bake-native/octane';
+           const screen = <view><pressable ref={v => v?.setOpacity(1)}><text numberOfLines={1}>ok</text></pressable>
+             <svg><svg-text x={1}>label</svg-text></svg><webview uri="about:blank" onLoad={() => {}} />
+             <Slider /><Svg /><WebView uri="about:blank" /></view>;
+           // @ts-expect-error SVG coordinates belong to svg-text.
+           const badText = <text x={1} />;
+           // @ts-expect-error The public property is uri.
+           const badView = <WebView sourceUrl="about:blank" />;`,
+        );
+        runCmd(process.execPath, [
+          join(repo, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--jsx', 'react-jsx',
+          '--jsxImportSource', '@bake-native/octane', '--module', 'esnext', '--moduleResolution', 'bundler',
+          '--target', 'es2022', 'intrinsics.tsx',
+        ], { cwd: appDir, env: appEnv, label: 'typecheck packed Octane intrinsics' });
+      }
+
       // Typecheck generated app (required for React templates; Octane uses .tsrx compiled by bake build)
       const hasTsc = existsSync(join(appDir, 'node_modules/.bin/tsc'));
       if (entry.renderer === 'react' && !hasTsc) {

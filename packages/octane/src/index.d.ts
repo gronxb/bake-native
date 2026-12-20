@@ -1,4 +1,3 @@
-import './intrinsics.js';
 export * from '@bake-native/core';
 export * from './keyboard.js';
 import type { KeyboardState, StyleSheetStatic } from '@bake-native/core';
@@ -67,3 +66,10 @@ export {
   type TouchableHighlightProps,
   type TouchableOpacityProps,
 } from './components.js';
+export { Slider, type SliderProps } from './ui/index.js';
+export type WebViewProps = import('@bake-native/core/host').WebViewProps &
+  Pick<import('./view.js').ViewProps, 'style' | 'class' | 'className' | 'nativeID' | 'testID' | 'accessibilityLabel'>;
+export function WebView(props: WebViewProps): import('octane/jsx-runtime').JSX.Element;
+export function Svg(
+  props: import('octane/jsx-runtime').JSX.IntrinsicElements['svg'],
+): import('octane/jsx-runtime').JSX.Element;

@@ -38,21 +38,6 @@
   }
   .bake-ui-checkbox.bake-ui-on { border-color: #007aff; background-color: #007aff; }
 
-  .bake-ui-slider { position: relative; flex: none; width: 160px; height: 28px; }
-  .bake-ui-slider-track {
-    position: absolute; left: 0; right: 0; top: 12px; height: 4px; border-radius: 2px;
-    background-color: rgba(120, 120, 128, 0.32);
-  }
-  .bake-ui-slider-fill {
-    position: absolute; left: 0; top: 12px; height: 4px; border-radius: 2px;
-    background-color: #007aff;
-  }
-  .bake-ui-slider-thumb {
-    position: absolute; top: 2px; width: 24px; height: 24px; margin-left: -12px;
-    box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 12px;
-    background-color: #ffffff;
-  }
-
   .bake-ui-picker {
     position: relative; display: flex; flex-direction: row; align-items: center; flex: none;
     box-sizing: border-box; height: 2.125rem; padding: 0 10px; gap: 10px;
@@ -210,44 +195,6 @@
   }
   :where(.bake-ui-check) {
     display: block;
-  }
-
-  /* The slider has a track, a filled segment and a thumb. */
-  :where(.bake-ui-slider) {
-    position: relative;
-    flex: none;
-    width: 160px;
-    height: 28px;
-    /* A drag on the slider moves the thumb, not the page (pointer capture does not stop panning). */
-    touch-action: none;
-  }
-  :where(.bake-ui-slider-track) {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 12px;
-    height: 4px;
-    border-radius: 2px;
-    background-color: rgba(120, 120, 128, 0.32);
-  }
-  :where(.bake-ui-slider-fill) {
-    position: absolute;
-    left: 0;
-    top: 12px;
-    height: 4px;
-    border-radius: 2px;
-    background-color: #007aff;
-  }
-  :where(.bake-ui-slider-thumb) {
-    position: absolute;
-    top: 2px;
-    width: 24px;
-    height: 24px;
-    margin-left: -12px;
-    box-sizing: border-box;
-    border: 1px solid rgba(0, 0, 0, 0.12);
-    border-radius: 12px;
-    background-color: #ffffff;
   }
 
   /* Picker: the field drawn here (the selected label and a chevron), a transparent select over it

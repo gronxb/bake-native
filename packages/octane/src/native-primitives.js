@@ -1,8 +1,8 @@
-// Intrinsic TSRX names and their canonical Octane components. Keep SVG descendants
-// in the SVG namespace, where text, image, switch and view already have meanings.
+// Intrinsic TSRX names and their canonical Octane components.
 const aliases = Object.freeze({
   view: 'View',
   text: 'Text',
+  pressable: 'Pressable',
   image: 'Image',
   'scroll-view': 'ScrollView',
   list: 'List',
@@ -12,13 +12,13 @@ const aliases = Object.freeze({
   spinner: 'ActivityIndicator',
   modal: 'Modal',
   svg: 'Svg',
-  webview: 'BakeWebView',
+  webview: 'WebView',
   custom: 'CustomView',
 });
-const components = new Set(Object.values(aliases));
+export const primitiveTags = new Map(Object.entries(aliases).map(([tag, component]) => [component, tag]));
 
 /** @param {string} name */
 export function primitiveName(name) {
   if (Object.hasOwn(aliases, name)) return aliases[name];
-  return components.has(name) ? name : undefined;
+  return primitiveTags.has(name) ? name : undefined;
 }

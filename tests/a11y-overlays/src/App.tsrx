@@ -1,3 +1,4 @@
+import { Element } from '../../../examples/host-views/Element.tsrx';
 import {activateButton as activateWebButton, dialogButtons} from './web-focus.js';
 import { Modal, Overlay, ScrollView, Pressable, Text, View } from '@bake-native/octane';
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
@@ -202,7 +203,7 @@ export function App() @{
   const activeTabPanel = TAB_PANELS[tab] ?? 'Overview panel';
 
   <>
-    <bake-container class="page" onKeyDown={activateButton}>
+    <view class="page" onKeyDown={activateButton}>
       <Pressable testID="stack-open" className="stack-action" onPress={() => setStackOpen(true)}><Text>Open stack</Text></Pressable>
       <Modal visible={stackOpen} level={3} backdropColor="#164c90" onPressOutside={() => setOutside(outside + 1)} style={{alignItems:'center', justifyContent:'center'}}>
         <View style={{width:220, backgroundColor:'white',padding:12,gap:10}}>
@@ -223,11 +224,11 @@ export function App() @{
       </Overlay>
       <View class="meta">
         <Text testID="focus-line">{'focus: ' + focus}</Text>
-        <bake-container role="status" aria-live="polite" data-testid="live-status">{status}</bake-container>
+        <view role="status" aria-live="polite" data-testid="live-status">{status}</view>
       </View>
       <View class="row">
-        <bake-container class="b" ref={trigger} aria-haspopup="dialog" onFocus={() => setFocus('Open dialog')} onClick={() => setOpen(true)} role="button" tabindex="0"><Text>Open dialog</Text></bake-container>
-        <bake-container
+        <Element class="b" ref={trigger} aria-haspopup="dialog" onFocus={() => setFocus('Open dialog')} onClick={() => setOpen(true)} role="button" tabIndex="0"><Text>Open dialog</Text></Element>
+        <Element
           class="b"
           ref={menuTrigger}
           aria-haspopup="menu"
@@ -241,23 +242,23 @@ export function App() @{
               setMenu(true);
             }
           }}
-         role="button" tabindex="0"><Text>Actions</Text></bake-container>
-        <bake-container
+         role="button" tabIndex="0"><Text>Actions</Text></Element>
+        <view
           class="b"
           aria-expanded={details ? 'true' : 'false'}
           aria-controls="details-panel"
           onFocus={() => setFocus('Details')}
           onClick={toggleDetails}
-         role="button" tabindex="0"><Text>Details</Text></bake-container>
+         role="button" tabIndex="0"><Text>Details</Text></view>
       </View>
       @if (details) {
         <View class="panel" nativeID="details-panel" accessibilityRole="region" accessibilityLabel="Details">Keyboard and overlay details</View>
       }
       @if (menu) {
         <View class="menu" accessibilityRole="menu" nativeID="actions" accessibilityLabel="Actions">
-          <bake-container class="item" role="menuitem" tabindex="-1" ref={menuCopy} onFocus={() => setFocus('Copy')} onClick={() => chooseMenuItem('Copy')} onKeyDown={(e) => onMenuKeyDown('Copy', e)}>Copy</bake-container>
-          <bake-container class="item" role="menuitem" tabindex="-1" ref={menuPaste} onFocus={() => setFocus('Paste')} onClick={() => chooseMenuItem('Paste')} onKeyDown={(e) => onMenuKeyDown('Paste', e)}>Paste</bake-container>
-          <bake-container class="item aria-disabled" role="menuitem" tabindex="-1" aria-disabled="true">Delete</bake-container>
+          <Element class="item" role="menuitem" tabIndex="-1" ref={menuCopy} onFocus={() => setFocus('Copy')} onClick={() => chooseMenuItem('Copy')} onKeyDown={(e) => onMenuKeyDown('Copy', e)}>Copy</Element>
+          <Element class="item" role="menuitem" tabIndex="-1" ref={menuPaste} onFocus={() => setFocus('Paste')} onClick={() => chooseMenuItem('Paste')} onKeyDown={(e) => onMenuKeyDown('Paste', e)}>Paste</Element>
+          <view class="item aria-disabled" role="menuitem" tabIndex="-1" aria-disabled="true">Delete</view>
         </View>
       }
       <View class="row" accessibilityRole="group" accessibilityLabel="Size">
@@ -266,16 +267,16 @@ export function App() @{
         }
       </View>
       <View class="row" accessibilityRole="radiogroup" accessibilityLabel="Plan">
-        <bake-container class={plan === 'Free' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabindex={plan === 'Free' ? '0' : '-1'} aria-checked={plan === 'Free' ? 'true' : 'false'} ref={planFree} onFocus={() => setFocus('Free')} onClick={() => selectPlan('Free', false)} onKeyDown={(e) => onPlanKeyDown('Free', e)}>Free</bake-container>
-        <bake-container class={plan === 'Pro' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabindex={plan === 'Pro' ? '0' : '-1'} aria-checked={plan === 'Pro' ? 'true' : 'false'} ref={planPro} onFocus={() => setFocus('Pro')} onClick={() => selectPlan('Pro', false)} onKeyDown={(e) => onPlanKeyDown('Pro', e)}>Pro</bake-container>
-        <bake-container class="aria-radio aria-disabled" role="radio" tabindex="-1" aria-checked="false" aria-disabled="true">Legacy</bake-container>
-        <bake-container class={plan === 'Enterprise' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabindex={plan === 'Enterprise' ? '0' : '-1'} aria-checked={plan === 'Enterprise' ? 'true' : 'false'} ref={planEnterprise} onFocus={() => setFocus('Enterprise')} onClick={() => selectPlan('Enterprise', false)} onKeyDown={(e) => onPlanKeyDown('Enterprise', e)}>Enterprise</bake-container>
+        <Element class={plan === 'Free' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabIndex={plan === 'Free' ? '0' : '-1'} aria-checked={plan === 'Free' ? 'true' : 'false'} ref={planFree} onFocus={() => setFocus('Free')} onClick={() => selectPlan('Free', false)} onKeyDown={(e) => onPlanKeyDown('Free', e)}>Free</Element>
+        <Element class={plan === 'Pro' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabIndex={plan === 'Pro' ? '0' : '-1'} aria-checked={plan === 'Pro' ? 'true' : 'false'} ref={planPro} onFocus={() => setFocus('Pro')} onClick={() => selectPlan('Pro', false)} onKeyDown={(e) => onPlanKeyDown('Pro', e)}>Pro</Element>
+        <view class="aria-radio aria-disabled" role="radio" tabIndex="-1" aria-checked="false" aria-disabled="true">Legacy</view>
+        <Element class={plan === 'Enterprise' ? 'aria-radio aria-radio-on' : 'aria-radio'} role="radio" tabIndex={plan === 'Enterprise' ? '0' : '-1'} aria-checked={plan === 'Enterprise' ? 'true' : 'false'} ref={planEnterprise} onFocus={() => setFocus('Enterprise')} onClick={() => selectPlan('Enterprise', false)} onKeyDown={(e) => onPlanKeyDown('Enterprise', e)}>Enterprise</Element>
       </View>
       <View class="row">
-        <bake-container
+        <view
           class={notify ? 'toggle toggle-on' : 'toggle'}
           role="checkbox"
-          tabindex="0"
+          tabIndex="0"
           aria-checked={notify ? 'true' : 'false'}
           onFocus={() => setFocus('Notifications')}
           onClick={toggleNotify}
@@ -285,11 +286,11 @@ export function App() @{
               toggleNotify();
             }
           }}
-        >Notifications</bake-container>
-        <bake-container
+        >Notifications</view>
+        <view
           class={compact ? 'toggle toggle-on' : 'toggle'}
           role="switch"
-          tabindex="0"
+          tabIndex="0"
           aria-checked={compact ? 'true' : 'false'}
           onFocus={() => setFocus('Compact view')}
           onClick={toggleCompact}
@@ -299,21 +300,21 @@ export function App() @{
               toggleCompact();
             }
           }}
-        >Compact view</bake-container>
+        >Compact view</view>
       </View>
       <View class="tabs">
         <View class="row" accessibilityRole="tablist" accessibilityLabel="Sections">
-          <bake-container class={tab === 'Overview' ? 'tab tab-on' : 'tab'} role="tab" tabindex={tab === 'Overview' ? '0' : '-1'} aria-selected={tab === 'Overview' ? 'true' : 'false'} ref={tabOverview} onFocus={() => setFocus('Overview')} onClick={() => selectTab('Overview', false)} onKeyDown={(e) => onTabKeyDown('Overview', e)}><Text>Overview</Text></bake-container>
-          <bake-container class={tab === 'Activity' ? 'tab tab-on' : 'tab'} role="tab" tabindex={tab === 'Activity' ? '0' : '-1'} aria-selected={tab === 'Activity' ? 'true' : 'false'} ref={tabActivity} onFocus={() => setFocus('Activity')} onClick={() => selectTab('Activity', false)} onKeyDown={(e) => onTabKeyDown('Activity', e)}><Text>Activity</Text></bake-container>
-          <bake-container class="tab aria-disabled" role="tab" tabindex="-1" aria-selected="false" aria-disabled="true"><Text>Archived</Text></bake-container>
-          <bake-container class={tab === 'Settings' ? 'tab tab-on' : 'tab'} role="tab" tabindex={tab === 'Settings' ? '0' : '-1'} aria-selected={tab === 'Settings' ? 'true' : 'false'} ref={tabSettings} onFocus={() => setFocus('Settings')} onClick={() => selectTab('Settings', false)} onKeyDown={(e) => onTabKeyDown('Settings', e)}><Text>Settings</Text></bake-container>
+          <Element class={tab === 'Overview' ? 'tab tab-on' : 'tab'} role="tab" tabIndex={tab === 'Overview' ? '0' : '-1'} aria-selected={tab === 'Overview' ? 'true' : 'false'} ref={tabOverview} onFocus={() => setFocus('Overview')} onClick={() => selectTab('Overview', false)} onKeyDown={(e) => onTabKeyDown('Overview', e)}><Text>Overview</Text></Element>
+          <Element class={tab === 'Activity' ? 'tab tab-on' : 'tab'} role="tab" tabIndex={tab === 'Activity' ? '0' : '-1'} aria-selected={tab === 'Activity' ? 'true' : 'false'} ref={tabActivity} onFocus={() => setFocus('Activity')} onClick={() => selectTab('Activity', false)} onKeyDown={(e) => onTabKeyDown('Activity', e)}><Text>Activity</Text></Element>
+          <view class="tab aria-disabled" role="tab" tabIndex="-1" aria-selected="false" aria-disabled="true"><Text>Archived</Text></view>
+          <Element class={tab === 'Settings' ? 'tab tab-on' : 'tab'} role="tab" tabIndex={tab === 'Settings' ? '0' : '-1'} aria-selected={tab === 'Settings' ? 'true' : 'false'} ref={tabSettings} onFocus={() => setFocus('Settings')} onClick={() => selectTab('Settings', false)} onKeyDown={(e) => onTabKeyDown('Settings', e)}><Text>Settings</Text></Element>
         </View>
         <View class="panel" accessibilityRole="tabpanel">{activeTabPanel}</View>
       </View>
-      <bake-container
+      <view
         role="listbox"
         aria-label="Fruit"
-        tabindex="0"
+        tabIndex="0"
         aria-activedescendant={'fruit-' + active}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {
@@ -329,9 +330,9 @@ export function App() @{
         }}
       >
         @for (const [i, f] of FRUITS.entries(); key f) {
-          <bake-container class={i === active ? 'opt opt-on' : 'opt'} role="option" id={'fruit-' + i} aria-selected={i === active ? 'true' : 'false'} onClick={() => { setActive(i); setStatus('Fruit: ' + f); }}>{f}</bake-container>
+          <view class={i === active ? 'opt opt-on' : 'opt'} role="option" id={'fruit-' + i} aria-selected={i === active ? 'true' : 'false'} onClick={() => { setActive(i); setStatus('Fruit: ' + f); }}>{f}</view>
         }
-      </bake-container>
+      </view>
       <View class="table" accessibilityRole="table" accessibilityLabel="People">
         <View class="tr" accessibilityRole="row"><Text class="cell" accessibilityRole="columnheader">Name</Text><Text class="cell" accessibilityRole="columnheader">Role</Text></View>
         <View class="tr" accessibilityRole="row"><Text class="cell" accessibilityRole="cell">Kai</Text><Text class="cell" accessibilityRole="cell">Owner</Text></View>
@@ -352,17 +353,17 @@ export function App() @{
       <View class="row">
         <Text class="tip" accessibilityRole="tooltip">Saves the file</Text>
       </View>
-    </bake-container>
+    </view>
     @if (open) {
-      <bake-container class="scrim" onKeyDown={activateButton}>
-        <bake-container class="dialog" role="dialog" aria-modal="true" aria-label="Invite" ref={content}>
+      <view class="scrim" onKeyDown={activateButton}>
+        <Element class="dialog" role="dialog" aria-modal="true" aria-label="Invite" ref={content}>
           <Text>Invite a teammate</Text>
           <Text testID="dialog-focus-line">{'dialog focus: ' + focus}</Text>
-          <bake-container class="b" onFocus={() => setFocus('Cancel')} onClick={() => { setOpen(false); setStatus('Dialog cancelled'); }} role="button" tabindex="0"><Text>Cancel</Text></bake-container>
-          <bake-container class="b aria-disabled" aria-disabled="true" role="button" tabindex="-1"><Text>Archive</Text></bake-container>
-          <bake-container class="b" onFocus={() => setFocus('Send')} onClick={() => { setOpen(false); setStatus('Invite sent'); }} role="button" tabindex="0"><Text>Send</Text></bake-container>
-        </bake-container>
-      </bake-container>
+          <view class="b" onFocus={() => setFocus('Cancel')} onClick={() => { setOpen(false); setStatus('Dialog cancelled'); }} role="button" tabIndex="0"><Text>Cancel</Text></view>
+          <view class="b aria-disabled" aria-disabled="true" role="button" tabIndex="-1"><Text>Archive</Text></view>
+          <view class="b" onFocus={() => setFocus('Send')} onClick={() => { setOpen(false); setStatus('Invite sent'); }} role="button" tabIndex="0"><Text>Send</Text></view>
+        </Element>
+      </view>
     }
   </>
 }

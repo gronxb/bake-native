@@ -205,7 +205,7 @@ export const CORE_EXPORTS = new Set([
 export const RUNTIME_DEPENDENCIES = {
   '@bake-native/bundler-vite': ['vite'],
   '@bake-native/codegen': ['@bake-native/compiler', '@bake-native/core'],
-  '@bake-native/compiler': ['@bake-native/core', '@tsrx/oxc', 'magic-string'],
+  '@bake-native/compiler': ['@bake-native/core', '@tsrx/oxc', 'magic-string', 'postcss-selector-parser'],
   '@bake-native/core': [],
   '@bake-native/debugger-frontend': [],
   '@bake-native/plugin-rozenite': [],
@@ -232,6 +232,8 @@ const RUNTIME_WHY = {
   '@tsrx/oxc':
     'The compiler loads its platform binary (@tsrx/oxc-<platform>) at run time, which a bundle cannot ' +
     'carry: keep @tsrx/oxc a direct dependency.',
+  'postcss-selector-parser':
+    '@bake-native/compiler parses CSS selectors at build time to distinguish primitive tags from classes and attributes.',
   'magic-string':
     '@bake-native/compiler rewrites source code with source maps (canvas dependency guards) using magic-string.',
 };

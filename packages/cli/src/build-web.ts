@@ -1,5 +1,6 @@
+import { appSourcePath } from './app-source.ts';
 import { rmSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildWebBundle, createFindingLedger } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import { htmlSourceIssues, markSource, markupIssues, parseSync, refineLine, webIntl } from '@bake-native/compiler';
@@ -34,10 +35,9 @@ function sharedHtml(root: string, errors: BuildFinding[], templates: Map<string,
       order: 'pre',
       filter: { id: /\.(?:[jt]sx|tsrx)$/ },
       handler(code: string, id: string) {
-        if (id.startsWith('\0')) return;
-        const file = relative(root, id).replaceAll('\\', '/');
-        if (isAbsolute(file) || /^(?:\.\.\/|\.bake\/)|(?:^|\/)node_modules\//.test(file)) return;
-        if (file.endsWith('.tsrx') && !file.endsWith('.web.tsrx')) templates.set(id, code);
+        const file = appSourcePath(root, id);
+        if (!file) return;
+        if (file.endsWith('.tsrx')) templates.set(id, code);
         errors.push(...htmlSourceIssues(file, code, file.endsWith('.tsrx') ? intrinsic : undefined));
       },
     },
@@ -132,9 +132,9 @@ export function webPlugins(
     own(ui.plugin),
     own(images.plugin),
     pureModules(adapter),
-    ...(!dev ? [...styles.plugins, support] : []),
+    ...(dev ? [styles.check] : [...styles.plugins, support]),
     ...(baseline ? [baseline.plugin] : baselineLayer(postcss)),
-    ...(octane && rendererCompiler?.lowerViews ? [builtInViews('web', rendererCompiler.lowerViews)] : []),
+    ...(octane && rendererCompiler?.lowerViews ? [builtInViews('web', rendererCompiler.lowerViews, opts)] : []),
     compiler,
     ...(opts.locales?.length ? [webIntl(opts.locales, parseAst, opts.root)] : []),
     // Its findings come from the built chunks (generateBundle): `bake build` reports them.

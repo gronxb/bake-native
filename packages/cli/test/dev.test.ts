@@ -49,7 +49,7 @@ const app = (label, extra = '') => `${extra}
 console.log('bake-dev-marker ${label}');
 
 export function App() @{
-  <bake-text>{'Hello ${label}'}</bake-text>
+  <text>{'Hello ${label}'}</text>
 }
 `;
 
@@ -168,6 +168,30 @@ test('web: saves build with no page open, and the server gives the page of the l
   assert.match(html, /<meta name="bake-plugin">/);
 });
 
+test('web dev rejects invalid shared tags and CSS on save, then recovers', async (t) => {
+  const source = (body: string) => `import './app.css'; export function App() @{ ${body} }`;
+  const root = tempApp(t, source('<view />'));
+  const css = (selector: string) => writeFileSync(join(root, 'src/app.css'), selector + ' { color: red }');
+  css('.page');
+  const dev = startDev(t, root, ['-t', 'web', '--port', '0']);
+  const round = (n: number) => dev.next((e) => e.event === 'build' && e.build === n, 'build ' + n);
+  assert.equal((await round(1)).ok, true);
+  const changes: [() => void, string | null][] = [
+    [() => save(root, source('<svg><text>Title</text></svg>')), 'Use <svg-text> inside <svg>.'],
+    [() => save(root, source('<svg><svg-text>Title</svg-text></svg>')), null],
+    [() => css('view'), 'use a class selector'],
+    [() => css('.view'), null],
+  ];
+  for (const [index, [edit, expected]] of changes.entries()) {
+    await sleep(200);
+    const next = round(index + 2);
+    edit();
+    const result = await next;
+    assert.equal(result.ok, !expected, JSON.stringify(result));
+    if (expected) assert.ok(JSON.stringify(result.targets.web.diagnostics).includes(expected), JSON.stringify(result));
+  }
+});
+
 function browser() {
   return [
     process.env.BAKE_TEST_BROWSER,
@@ -250,10 +274,10 @@ const counted = {
 ${extra}
 export function App() @{
   const [mounts] = useState(() => (window.__mounts = (window.__mounts ?? 0) + 1));
-  <div>{'${label} mounts ' + mounts}</div>
+  <view>{'${label} mounts ' + mounts}</view>
 }
 `,
-    broken: (text) => text.replace('</div>', '</span>'),
+    broken: (text) => text.replace('</view>', '</span>'),
   },
   react: {
     file: 'src/App.tsx',
@@ -277,7 +301,7 @@ test(
       `import './without-plurals.js';
 import { result } from './plural.js';
 export function App() @{
-  <div>{result}</div>
+  <view>{result}</view>
 }
 `,
     );
@@ -364,7 +388,7 @@ export function App() @{
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   if (${crash === 'always'} || (${crash === 'mounted'} && mounted)) throw new Error('render crash ${label}');
-  <div>{'${label} rendered'}</div>
+  <view>{'${label} rendered'}</view>
 }
 `,
   },
@@ -430,7 +454,7 @@ test(
 
     // A syntax error: the build fails and the page keeps build 2.
     const failed = dev.next((e) => e.event === 'build' && !e.ok, 'the failed build');
-    save(root, app('v3').replace('</bake-text>', '</span>'));
+    save(root, app('v3').replace('</text>', '</span>'));
     const f = await failed;
     assert.equal(f.build, 3);
     assert.ok(f.targets.web.diagnostics.length > 0, JSON.stringify(f));

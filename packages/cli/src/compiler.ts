@@ -1,6 +1,7 @@
 // Host capabilities shared by authoring adapters. This entry is loaded by build tools only.
 export {
   checkElement,
+  authoringIssue,
   checkImageSourceSyntax,
   checkSafeAreaEdgesSyntax,
   constNumber,

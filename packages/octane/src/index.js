@@ -28,3 +28,6 @@ export {
   TouchableHighlight,
   TouchableOpacity,
 } from './components.tsrx';
+export { Slider } from './ui/index.tsrx';
+export { Svg } from './view.tsrx';
+export { WebView } from './web-view.tsrx';

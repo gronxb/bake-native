@@ -67,6 +67,46 @@
     box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.25);
   }
 
+  /* The slider has a track, a filled segment and a thumb. */
+  :where(.bake-ui-slider) {
+    position: relative;
+    flex: none;
+    width: 160px;
+    height: 28px;
+    /* A drag on the slider moves the thumb, not the page (pointer capture does not stop panning). */
+    touch-action: none;
+  }
+  :where(.bake-ui-slider-track) {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 12px;
+    height: 4px;
+    border-radius: 2px;
+    background-color: rgba(120, 120, 128, 0.32);
+  }
+  :where(.bake-ui-slider-fill) {
+    position: absolute;
+    left: 0;
+    top: 12px;
+    height: 4px;
+    border-radius: 2px;
+    background-color: #007aff;
+  }
+  :where(.bake-ui-slider-thumb) {
+    position: absolute;
+    top: 2px;
+    width: 24px;
+    height: 24px;
+    margin-left: -12px;
+    box-sizing: border-box;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    border-radius: 12px;
+    background-color: #ffffff;
+  }
+
+  :where(.bake-ui-slider.bake-ui-disabled) { opacity: 0.4; }
+
   /* Web renders its own header and tab bar. */
   bake-header,
   bake-tabbar {
@@ -80,4 +120,23 @@
   summary::-webkit-details-marker {
     display: none;
   }
+}
+
+@supports (-bake-native: true) {
+  .bake-ui-slider { position: relative; flex: none; width: 160px; height: 28px; }
+  .bake-ui-slider-track {
+    position: absolute; left: 0; right: 0; top: 12px; height: 4px; border-radius: 2px;
+    background-color: rgba(120, 120, 128, 0.32);
+  }
+  .bake-ui-slider-fill {
+    position: absolute; left: 0; top: 12px; height: 4px; border-radius: 2px;
+    background-color: #007aff;
+  }
+  .bake-ui-slider-thumb {
+    position: absolute; top: 2px; width: 24px; height: 24px; margin-left: -12px;
+    box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 12px;
+    background-color: #ffffff;
+  }
+
+  .bake-ui-slider.bake-ui-disabled { opacity: 0.4; }
 }

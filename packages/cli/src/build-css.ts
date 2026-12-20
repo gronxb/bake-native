@@ -1,7 +1,15 @@
+import { vitePostcss } from '@bake-native/bundler-vite';
+import { appSourcePath } from './app-source.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { coreSource as here } from './toolchain.js';
-import { BASELINE_LAYER, markSource, settleBaselineLayer, usesCascadeLayers } from '@bake-native/compiler';
+import {
+  checkPrimitiveSelectors,
+  BASELINE_LAYER,
+  markSource,
+  settleBaselineLayer,
+  usesCascadeLayers,
+} from '@bake-native/compiler';
 import { sha256 } from './native-chunks.ts';
 import { type BuildFinding, type CssSource, realpathOr } from './build-checks.ts';
 
@@ -50,6 +58,18 @@ export const withoutBuildMode = (css: string): string => css.replace(/\n?\/\* ba
  * left it (`bundled`), follows a comment naming the file (css-lower.ts `markSource`).
  */
 export function cssSources(root: string, web = false) {
+  const check = {
+    name: 'bake-primitive-selectors',
+    enforce: 'pre' as const,
+    transform: {
+      order: 'pre' as const,
+      filter: { id: /\.css(?:\?|$)/ },
+      handler(code: string, id: string) {
+        const file = id.split('?')[0];
+        if (file.endsWith('.css') && appSourcePath(root, file)) checkPrimitiveSelectors(code, file, vitePostcss);
+      },
+    },
+  };
   const sources: CssSource[] = [];
   const bundled = new Map<string, string>();
   const rel = (id: string) => relative(root, id.split('?')[0]);
@@ -66,11 +86,13 @@ export function cssSources(root: string, web = false) {
     sheets.forEach((css, k) => sources.push({ file: rel(id), line: lines[k] ?? 1, css }));
   }
   return {
+    check,
     collectScoped,
     sources,
     bundled,
     baseline: rel(CONTROLS),
     plugins: [
+      check,
       {
         name: 'bake-css-sources:css',
         enforce: 'pre',

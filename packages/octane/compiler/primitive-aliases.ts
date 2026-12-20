@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url';
 import { primitiveName } from '../src/native-primitives.js';
 
 export type PrimitiveUse = { element: any; component: string; hostTag?: string; scoped: boolean };
@@ -6,15 +5,6 @@ export type Edit = [start: number, end: number, replacement: string];
 
 export function intrinsicComponent(opening: any): string | undefined {
   return primitiveName(opening.name.name);
-}
-
-function componentModule(component: string) {
-  if (component === 'Slider') return '@bake-native/octane/ui';
-  if (component === 'BakeWebView') {
-    // A private renderer module, shipped in src/ alongside the compiled adapter in dist/.
-    return fileURLToPath(new URL('../src/web-view.tsrx', import.meta.url)).replaceAll('\\', '/');
-  }
-  return '@bake-native/octane';
 }
 
 // Generate fresh bindings once per component. An alias must never refer to a local
@@ -63,19 +53,11 @@ export function aliasEdits(aliases: PrimitiveUse[], code: string, program: any):
     }
   }
   if (imports.size) {
-    const byModule = new Map<string, string[]>();
-    for (const [component, local] of imports) {
-      const source = componentModule(component);
-      const bindings = byModule.get(source) ?? [];
-      bindings.push(component + ' as ' + local);
-      byModule.set(source, bindings);
-    }
+    const bindings = Array.from(imports, ([component, local]) => component + ' as ' + local);
     const offset = program.body.find((node: any) => !node.directive)?.start ?? 0;
     if (normalize)
       edits.push([offset, offset, `import { normalizeClass as ${normalize} } from "octane/universal/native"; `]);
-    for (const [source, bindings] of byModule) {
-      edits.push([offset, offset, `import { ${bindings.join(', ')} } from ${JSON.stringify(source)}; `]);
-    }
+    edits.push([offset, offset, `import { ${bindings.join(', ')} } from "@bake-native/octane"; `]);
   }
   return edits;
 }

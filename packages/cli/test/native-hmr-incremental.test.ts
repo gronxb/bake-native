@@ -280,7 +280,7 @@ import defSuffix, { suffix } from './suffix';
 ${extra}
 export function App() @{
   const [n, setN] = useState(0);
-  <bake-container class="box" onClick={() => setN(n + 1)}>{'${label} ' + defSuffix + ' ' + suffix + ' ' + n}</bake-container>
+  <view class="box" onClick={() => setN(n + 1)}>{'${label} ' + defSuffix + ' ' + suffix + ' ' + n}</view>
 }
 `;
 
