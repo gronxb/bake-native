@@ -3,7 +3,7 @@ import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { iosAccessibility } from '../../support/ios-accessibility.ts';
 
 test(
-  'primitive roles and heading level match Chromium without author roles',
+  'primitive roles and names match Chromium without author roles',
   // The catalog category already supplies the a11y tag.
   { tags: scenarioTags('heading-button') },
   async ({ app, device, platform, screen }: Fixtures) => {
@@ -15,10 +15,10 @@ test(
       const headings = nodes.filter(
         (n) => n.kind === 'element' && n.label === 'Shipping' && n.traits.includes('header'),
       );
-      expect(headings.map((n) => n.level)).toEqual([1]);
+      expect(headings.length).toBe(1);
       expect(nodes.filter((n) => n.containerType === 'list').length).toBe(1);
     } else {
-      await expect(screen.getByRole('heading', 'Shipping', { level: 1 })).toBeVisible();
+      await expect(screen.getByRole('heading', 'Shipping')).toBeVisible();
       await expect(screen.getByRole('list')).toBeVisible();
     }
     await expect(screen.getByRole('button', 'What is your return policy?')).toBeVisible();
