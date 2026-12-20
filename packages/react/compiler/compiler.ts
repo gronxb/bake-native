@@ -667,6 +667,18 @@ export function reactChecks(root, target, catalog = []) {
       result.viewLocations.clear();
       const imports = await viewImports(this, wrappers);
       const nativeOnlyOnWeb = new Set<any>();
+      // A dependency reached exclusively through a browser implementation with a
+      // native sibling does not contribute any shared host elements.
+      const browserDependency = (id: string, seen = new Set<string>()): boolean => {
+        if (seen.has(id)) return true;
+        seen.add(id);
+        const info = this.getModuleInfo(id);
+        if (!info || info.isEntry) return false;
+        const parents = [...info.importers, ...info.dynamicImporters];
+        return parents.length > 0 && parents.every((parent) =>
+          (/\.[jt]sx?$/.test(parent) && existsSync(parent.replace(/(\.[jt]sx?)$/, '.native$1'))) ||
+          browserDependency(parent, seen));
+      };
       const chunks = Object.values<any>(bundle).filter((chunk) => chunk.type === 'chunk');
       result.errors.push(...reactDomStubs.survivingFindings(chunks));
       // A bundle of one chunk per module (bake dev) has chunks with no source: the bundler's own helpers.
@@ -698,6 +710,7 @@ export function reactChecks(root, target, catalog = []) {
           const adapterUI = normalized.startsWith(adapter + '/ui/');
           if (ownModule(normalized) && !adapterUI) continue;
           if (/\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(normalized)) continue;
+          if (target === 'web' && normalized.includes('/node_modules/') && browserDependency(normalized)) continue;
           const lines = lineStartsOf(source);
           const offsets = [...new Set<number>(points.map(([row, col]: any) => lines[row] + col))].sort((a, b) => a - b);
           const live = (start, end) => {

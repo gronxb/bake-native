@@ -66,7 +66,7 @@ export function webPlugins(
     },
     generateBundle: {
       order: 'post',
-      handler(_: unknown, bundle: Record<string, any>) {
+      handler(this: { getFileName(ref: string): string }, _: unknown, bundle: Record<string, any>) {
         if (!checks) return;
         const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
         const inline = [...(jsx?.styles ?? [])];
@@ -92,7 +92,11 @@ export function webPlugins(
           }
           for (const st of found.styles) inline.push({ ...where(st.start), css: st.css });
         }
-        const marked = [...styles.bundled].map(([file, css]) => markSource(file, css)).join('\n');
+        // Vite's intermediate asset references have no extension. Lint the resolved
+        // relative URLs, leaving the actual web output to Vite.
+        const marked = [...styles.bundled]
+          .map(([file, css]) => markSource(file, css.replace(/__VITE_ASSET__([\w$]+?)__/g, (_, ref) => './' + this.getFileName(ref))))
+          .join('\n');
         checkStyles(opts, 'web', postcss, styles, inline, marked, chunks, checks.errors);
       },
     },
