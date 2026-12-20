@@ -19,6 +19,38 @@ extension BakeA11yTraitFlags {
   }
 }
 
+/// Inline runs use the paragraph's coordinate space so scrolling moves their frames with it.
+private struct InlineElement: Decodable {
+  let role: String
+  let testId: String?
+  let name: String?
+  let rect: [CGFloat]
+  let children: [InlineElement]?
+
+  @MainActor
+  func elements(in label: BakeText) -> [UIAccessibilityElement] {
+    if let children, testId == nil, role == "text" || role == "generic" {
+      return children.flatMap { $0.elements(in: label) }
+    }
+    guard rect.count == 4, rect[2] > 0, rect[3] > 0 else { return [] }
+    let element = UIAccessibilityElement(accessibilityContainer: label)
+    element.accessibilityIdentifier = testId
+    element.accessibilityLabel = name
+    element.accessibilityTraits = role == "link" ? .link : role == "button" ? .button : .staticText
+    element.accessibilityFrameInContainerSpace = CGRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3])
+    return [element]
+  }
+}
+
+extension BakeText {
+  func applyInlineAccessibility(_ json: String) {
+    let tree = try? JSONDecoder().decode(InlineElement.self, from: Data(json.utf8))
+    let elements = tree?.children?.flatMap { $0.elements(in: self) } ?? []
+    accessibilityElements = elements.isEmpty ? nil : elements
+    isAccessibilityElement = elements.isEmpty
+  }
+}
+
 extension BakeUIKitHost {
 
   func applyA11y(view: UIView, descriptor: BakeA11yDescriptor, hint: String? = nil) {
@@ -77,7 +109,7 @@ extension BakeUIKitHost {
       }
     )
     let isLeafRole = descriptor.isAccessibilityElement(in: context)
-    view.isAccessibilityElement = isLeafRole
+    view.isAccessibilityElement = isLeafRole && (view as? BakeText)?.accessibilityElements == nil
     view.accessibilityLabel = descriptor.resolvedLabel(isAccessibilityElement: isLeafRole)
     // A heading that became a leaf before this button was made one would hide it.
     if descriptor.shouldOpenParentHeading(isAccessibilityElement: isLeafRole), let heading = view.superview {

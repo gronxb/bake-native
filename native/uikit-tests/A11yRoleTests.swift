@@ -11,6 +11,29 @@ import XCTest
 /// reads it back as a menu item, not a button.
 @MainActor
 final class A11yRoleTests: XCTestCase {
+  func testInlinePricesKeepIndividualAccessibleFramesWhenParagraphMoves() throws {
+    let host = BakeUIKitHost()
+    let adapter = BakeNativeUIKitHost(services: host)
+    let label = BakeText(frame: CGRect(x: 10, y: 40, width: 180, height: 20))
+    let tree = #"{"role":"text","rect":[0,0,180,20],"children":[{"role":"text","testId":"price","name":"$10","rect":[32,1,25,18]}]}"#
+    Array(tree.utf8).withUnsafeBufferPointer { bytes in
+      var payload = BakeCustomPayload()
+      payload.utf8_ptr = bytes.baseAddress
+      payload.utf8_len = bytes.count
+      adapter.applyPayload(payload, to: label)
+    }
+    _ = apply(role: 3, flags: 0, label: "Was $10", to: label, host: host)
+    XCTAssertFalse(label.isAccessibilityElement)
+    label.frame.origin.y += 50
+    let price = try XCTUnwrap(label.accessibilityElements?.first as? UIAccessibilityElement)
+    XCTAssertEqual(price.accessibilityLabel, "$10")
+    XCTAssertEqual(price.accessibilityIdentifier, "price")
+    XCTAssertEqual(price.accessibilityFrameInContainerSpace, CGRect(x: 32, y: 1, width: 25, height: 18))
+    adapter.applyPayload(BakeCustomPayload(), to: label)
+    XCTAssertNil(label.accessibilityElements)
+    XCTAssertTrue(label.isAccessibilityElement)
+  }
+
   private func apply(
     role: UInt8, flags: UInt32, label: String, to view: UIView = BakeView(frame: CGRect(x: 0, y: 0, width: 80, height: 32)),
     host: BakeUIKitHost = BakeUIKitHost()

@@ -15,6 +15,7 @@ pub(super) struct PaintCache {
     // Keep the original visual so a later core visual update also refreshes the override.
     visuals: HashMap<(u64, usize), (bake_core::style::AppliedVisual, f32, bool)>,
     labels: HashMap<(u64, usize), TextStyle>,
+    inline_accessibility: HashMap<(u64, usize), String>,
 }
 
 // Only replace live child paint when the entire group fits the shared box rasterizer.
@@ -179,6 +180,7 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
     let mut host = doc.host;
     let mut boxes = HashMap::new();
     let mut labels = HashMap::new();
+    let mut inline_accessibility = HashMap::new();
     while let Some((ptr, captured)) = stack.pop() {
         let Some(n) = ptr.as_ref() else { continue };
         if n.removed { continue; }
@@ -229,6 +231,28 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
         {
             clear_fn(s.ctx, n.view);
         }
+        // Inline Text has no child views. Project the core accessibility tree
+        // into the paragraph's coordinates, including changes to geometry alone.
+        if n.kind == Tag::Text {
+            let previous = s.paint.inline_accessibility.get(&key);
+            let mut json = String::new();
+            if !n.text_fragments().is_empty() {
+                let frame = n.applied.frame.unwrap_or_default();
+                if let Some(tree) = bake_core::a11y::build_a11y_snapshot(
+                    ptr, -frame.x - c.transform.tx, -frame.y - c.transform.ty, doc.input.focused,
+                ) && tree.children.iter().any(has_accessible_run) {
+                    tree.write_json(&mut json);
+                }
+            }
+            if previous.map(String::as_str).unwrap_or_default() != json {
+                host.set_custom(n.view, &bake_host::CustomPayload {
+                    utf8_ptr: json.as_ptr(),
+                    utf8_len: json.len(),
+                    ..Default::default()
+                });
+            }
+            if !json.is_empty() { inline_accessibility.insert(key, json); }
+        }
         if let Some(text_fn) = text
             && matches!(n.effective_view_kind(), VIEW_KIND_TEXT | VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA | VIEW_KIND_CONTROL)
         {
@@ -247,4 +271,11 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
     s.paint.visuals = visuals;
     s.paint.boxes = boxes;
     s.paint.labels = labels;
+    s.paint.inline_accessibility = inline_accessibility;
+}
+
+fn has_accessible_run(node: &bake_core::a11y::AxNodeSnapshot) -> bool {
+    use bake_core::a11y::AxRole;
+    !node.test_id.is_empty() || !matches!(node.role, AxRole::Text | AxRole::Generic)
+        || node.children.iter().any(has_accessible_run)
 }

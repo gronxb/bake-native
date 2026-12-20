@@ -87,7 +87,9 @@ extension BakeNativeUIKitHost {
 
   func applyPayload(_ payload: BakeCustomPayload, to view: UIView) {
     let value = BakeHostPayloads.string(payload.utf8_ptr, payload.utf8_len)
-    if value == "bake-portal-root" {
+    if let label = view as? BakeText {
+      label.applyInlineAccessibility(value)
+    } else if value == "bake-portal-root" {
       view.isHidden = true
       view.isUserInteractionEnabled = false
       view.accessibilityElementsHidden = true

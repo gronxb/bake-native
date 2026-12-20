@@ -367,3 +367,40 @@ fn filtered_gradient_child_keeps_its_color_stops_in_the_group() {
         bake_native_style_free(state);
     });
 }
+
+#[test]
+fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    use bake_host::HostCall;
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    host.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        let paragraph = (*doc).create_node(Tag::Text);
+        let price = (*doc).create_node(Tag::Text);
+        (*doc).insert_node((*doc).core.root, paragraph, std::ptr::null_mut());
+        (*doc).insert_node(paragraph, price, std::ptr::null_mut());
+        (*doc).set_attr(price, "data-testid", Some("price"));
+        bake_native_node_set_text(price, c"$10".as_ptr(), 3);
+        bake_native_doc_commit(doc, 320., 480.);
+        assert!((*price).view.is_null());
+        for _ in 0..2 {
+            bake_native_doc_apply_effects(doc, state, 1., None, None, None);
+        }
+        (*doc).set_attr(price, "aria-hidden", Some("true"));
+        bake_native_doc_commit(doc, 320., 480.);
+        bake_native_doc_apply_effects(doc, state, 1., None, None, None);
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+    let updates: Vec<_> = host.calls.iter().filter_map(|c| match c {
+        HostCall::SetCustom { payload, .. } => Some(payload.utf8.as_str()),
+        _ => None,
+    }).collect();
+    assert_eq!(updates.len(), 2);
+    assert!(updates[0].contains(r#""testId":"price""#));
+    assert!(updates[0].contains(r#""name":"$10""#));
+    assert_eq!(updates[1], "");
+}
