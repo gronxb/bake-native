@@ -6,7 +6,7 @@ import { Photo } from './Photo.tsrx';
 import { PHOTOS } from './photos.js';
 import { CARD_LIMIT } from './store.tsrx';
 import { IconBag, IconGift, IconAlert, IconMinus, IconPlus } from './Icons.tsrx';
-import { ActivityIndicator, Image, Modal, Pressable, Switch, Text, TextInput, View, NativeModuleRegistry } from '@bake-native/octane';
+import { ActivityIndicator, KeyboardAwareScrollView, Image, Modal, Pressable, Switch, Text, TextInput, View, NativeModuleRegistry } from '@bake-native/octane';
 
 // Share: Norrow's own native module (native/ios/NorrowShareModule.swift, shipped in Norrow.xcframework
 // by `bake package`). Hosts without it (web, the other native hosts) hide the action.
@@ -42,7 +42,7 @@ export function ProductSheet(props) @{
   <Modal transparent visible={props.open && !!p} accessibilityLabel="Product" onRequestClose={props.onClose} onKeyDown={(e) => { if (e.key === 'Escape') props.onClose(); }}>
     <Pressable class="sheet-backdrop" accessibilityLabel="Dismiss" onPress={props.onClose} />
     @if (p) {
-      <View class="sheet">
+      <KeyboardAwareScrollView class="sheet" style={{ flexGrow: 0 }} bottomOffset={96}>
         <View class="tile hero-tile"><Photo art={p.art} /></View>
         <View class="p-head">
           <View>
@@ -95,7 +95,7 @@ export function ProductSheet(props) @{
             <Text>{'Add to bag · ' + money(total)}</Text>
           </Pressable>
         </View>
-      </View>
+      </KeyboardAwareScrollView>
     }
   </Modal>
 }

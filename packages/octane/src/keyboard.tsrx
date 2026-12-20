@@ -85,10 +85,6 @@ export function KeyboardAwareScrollView(props) @{
   const extra = props.extraKeyboardSpace ?? 0;
   const { kb, direct } = useKeyboardFrame(enabled, true, true);
   const field = useFocusedField();
-  useEffect(() => {
-    if (!enabled) return;
-    return Keyboard._acquireManualAvoidance();
-  }, [enabled]);
   const open = enabled && kb.visible;
   const pad = open && !direct ? settledKeyboardHeight(kb) + bottomOffset + extra : 0;
   useEffect(() => {
@@ -192,10 +188,6 @@ export function KeyboardToolbar(props) @{
   const enabled = props.enabled !== false;
   const { kb, direct } = useKeyboardFrame(enabled, true, true);
   const field = useFocusedField();
-  useEffect(() => {
-    if (!enabled) return;
-    return Keyboard._acquireManualAvoidance();
-  }, [enabled]);
   const testID = props.testID ?? 'keyboard-toolbar';
   const opened = Number.isFinite(props.offset?.opened) ? props.offset.opened : 0;
   const lift = Math.max(0, kb.height - opened);

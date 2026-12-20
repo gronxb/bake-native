@@ -19,6 +19,8 @@ final class KeyboardDispatchTests: XCTestCase {
     root.addSubview(field)
     root.addSubview(notes)
     XCTAssertTrue(field.becomeFirstResponder())
+    root.handleKeyboardFrameChange(kbScreenRect: CGRect(x: 0, y: 508, width: 390, height: 336), duration: 0)
+    let origin = root.bounds.origin
     let table = root.host.nativeHost.makeVTable()
     let focus = try XCTUnwrap(table.set_focus)
     focus(table.ctx, Unmanaged.passUnretained(field).toOpaque(), 0)
@@ -29,6 +31,7 @@ final class KeyboardDispatchTests: XCTestCase {
     DispatchQueue.main.async { settled.fulfill() }
     wait(for: [settled], timeout: 1)
     XCTAssertTrue(notes.isFirstResponder)
+    XCTAssertEqual(root.bounds.origin, origin)
   }
 
   func testPointerListenerKeepsKeyboardOnlyWhenPointerDownIsCancelled() throws {

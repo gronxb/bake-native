@@ -94,7 +94,6 @@ export function App() @{
 | `isVisible()` | Return whether the host reports the keyboard as shown. |
 | `getHeight()` | Return how many pixels the keyboard covers. |
 | `dismiss()` | Ask the host to close the keyboard. |
-| `setAvoidanceMode(mode)` | Choose `'auto'` (default) or `'manual'` keyboard avoidance. |
 
 ### Events [#events]
 
@@ -122,13 +121,22 @@ The phase events fire only when the host emits them. Use `'change'` to see every
 | `duration` | Length of the current animation in milliseconds. |
 | `state` | `'willShow'`, `'didShow'`, `'willHide'`, `'didHide'` or `'move'`. |
 
-### Avoidance mode [#avoidance]
+### Choose what moves [#avoidance]
 
-On iOS and Android, `'auto'` lets the host move the page so the focused field stays visible.
-Call `Keyboard.setAvoidanceMode('manual')` when your app handles the inset itself.
+```diff
+- Keyboard.setAvoidanceMode('auto');
+- <View><TextInput placeholder="Message" /></View>
++ <KeyboardStickyView>
++   <TextInput placeholder="Message" />
++ </KeyboardStickyView>
+```
 
-[KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view), [KeyboardAwareScrollView](/docs/reference/api-keyboard-aware-scroll-view), [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view) and [KeyboardToolbar](/docs/reference/api-keyboard-toolbar) switch to manual avoidance while they are enabled.
-Leave the mode unset so they can switch back to automatic when they unmount. Once you call `setAvoidanceMode`, your choice wins.
+BakeNative no longer pans the page or adds an inset when the keyboard opens. Remove `KeyboardAvoidanceMode` and calls to `Keyboard.setAvoidanceMode`.
+If your app already handles the keyboard, keep that logic and remove the mode switch.
+
+Import [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view) from `@bake-native/react` or `@bake-native/octane` for a bottom bar.
+For a short form, wrap its fields and actions in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view).
+For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-aware-scroll-view) and leave room for an optional [KeyboardToolbar](/docs/reference/api-keyboard-toolbar).
 
 ## Platform differences [#platforms]
 

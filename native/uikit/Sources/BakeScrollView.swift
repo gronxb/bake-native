@@ -98,6 +98,10 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     if gestureRecognizer === panGestureRecognizer {
+      // Dismissing on the first movement would remove a dialog form's keyboard
+      // padding before the user could scroll its actions into view.
+      let hierarchy = sequence(first: self as UIView, next: { $0.superview })
+      keyboardDismissMode = hierarchy.contains { $0.bakeIsHoistedOverlay } ? .interactive : .onDrag
       let pt = panGestureRecognizer.location(in: self)
       let hit = hitTest(pt, with: nil)
       let axes = bakeEffectiveTouchActionAxes(from: hit, stopAt: self)

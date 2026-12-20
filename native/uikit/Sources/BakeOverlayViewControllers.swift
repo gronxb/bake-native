@@ -22,8 +22,6 @@ final class BakePassThroughContainerView: UIView {
 /// view; VoiceOver's escape inside it is the page's close request.
 @MainActor
 final class BakeOverlayContainerView: UIView {
-  var canPan: (() -> Bool)?
-
   override init(frame: CGRect) {
     super.init(frame: frame)
     isMultipleTouchEnabled = true
@@ -39,22 +37,6 @@ final class BakeOverlayContainerView: UIView {
       with: event,
       passesPointerThrough: false
     )
-  }
-
-  override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-    guard let pan = gesture as? UIPanGestureRecognizer else { return super.gestureRecognizerShouldBegin(gesture) }
-    let velocity = pan.velocity(in: self)
-    guard canPan?() == true, abs(velocity.y) > abs(velocity.x) else { return false }
-    let hit = hitTest(pan.location(in: self), with: nil)
-    guard bakeEffectiveTouchActionAxes(from: hit, stopAt: self).allowY else { return false }
-    var current = hit
-    while let view = current, view !== self {
-      if let scroll = view as? UIScrollView, scroll.isScrollEnabled, scroll.contentSize.height > scroll.bounds.height {
-        return false
-      }
-      current = view.superview
-    }
-    return true
   }
 
   var onAccessibilityEscape: (@MainActor () -> Bool)?

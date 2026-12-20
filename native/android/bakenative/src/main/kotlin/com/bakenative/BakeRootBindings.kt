@@ -152,7 +152,7 @@ internal fun BakeNativeRootView.bindViewHost() {
         val h = nativeHandle
         if (h != 0L && withDeferredListSync { nativeDrainWorkerEvents(h) } > 0 && hermesStarted) onAfterNativeMutation()
     }
-    host.onKeyboardCommand = { method, args -> handleKeyboardModuleCallTyped(method, args) }
+    host.onKeyboardCommand = { method, _ -> handleKeyboardModuleCallTyped(method) }
     host.onCloseTargetsChanged = { hasTargets ->
         if (Looper.myLooper() == Looper.getMainLooper()) backDispatcher.setHasTargets(hasTargets)
         else mainHandler.post { backDispatcher.setHasTargets(hasTargets) }
@@ -237,7 +237,6 @@ internal fun BakeNativeRootView.syncEnvironmentFromContext(cfg: Configuration = 
 internal fun BakeNativeRootView.sendHostEventValue(name: String, payload: Any?) = sendHostEventValueImpl(name, payload)
 internal fun BakeNativeRootView.updateVisibility(state: String) = updateVisibilityImpl(state)
 internal fun BakeNativeRootView.emitVisualViewportIfChanged() = emitVisualViewportIfChangedImpl()
-internal fun BakeNativeRootView.updateImeKeyboardAvoidance(explicitOverlapPx: Int? = null, explicitFocused: View? = null) = updateImeKeyboardAvoidanceImpl(explicitOverlapPx, explicitFocused)
 internal fun BakeNativeRootView.syncSystemBarsToPageBackground(overrideBg: Int? = null) = syncSystemBarsToPageBackgroundImpl(overrideBg)
 internal fun BakeNativeRootView.showScreenHeader(page: View?) = showScreenHeaderImpl(page)
 internal fun BakeNativeRootView.syncPageHeader(container: BakePageContainer, page: View, canPop: Boolean) = syncPageHeaderImpl(container, page, canPop)

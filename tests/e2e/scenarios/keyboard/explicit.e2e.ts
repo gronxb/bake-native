@@ -20,10 +20,10 @@ for (const id of ['keyboard', 'keyboard-react'] as const) {
     async ({ app, browser, device, screen, platform }: Fixtures) => {
       const fixtures = { app, browser, device, screen, platform };
       await openScenario(fixtures, id);
-      const header = screen.getByTestId('kb-status');
+      const header = screen.getByTestId('keyboard-header');
       const field = screen.getByRole('textbox', 'City');
       const toolbar = screen.getByTestId('keyboard-toolbar');
-      await expect(header).toHaveText('Keyboard: hidden');
+      await expect(screen.getByTestId('kb-status')).toHaveText('Keyboard: hidden');
       if (isMobile(platform)) await scrollPageUntilVisible(screen, true, field);
       await atRest(field);
       const top = async () => (await field.boundingBox()).y;
@@ -55,7 +55,7 @@ for (const id of ['keyboard', 'keyboard-react'] as const) {
       if (soft) await screen.getByRole('button', 'Done').tap();
       else await screen.getByTestId('dismiss').tap();
       if (isWeb(platform)) await setOverlap(fixtures, 0);
-      await expect(header).toHaveText('Keyboard: hidden');
+      await expect(screen.getByTestId('kb-status')).toHaveText('Keyboard: hidden');
       await expect(toolbar).toHaveCount(0);
       await expect.poll(top).toBeCloseTo(origin, 0);
     },

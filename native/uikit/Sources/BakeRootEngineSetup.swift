@@ -173,7 +173,7 @@ extension BakeNativeRootView {
         self.schedulePostCommitChromeSync()
       }
     }
-    host.onKeyboardCommand = { [weak self] method, args in
+    host.onKeyboardCommand = { [weak self] method, _ in
       guard let self else { return nil }
       switch method {
       case "dismiss":
@@ -186,14 +186,6 @@ extension BakeNativeRootView {
         return self.keyboardOverlap > 0.5
       case "getHeight":
         return (Double(self.keyboardOverlap) * 100.0).rounded() / 100.0
-      case "setAvoidanceMode":
-        self.keyboardAvoidanceMode = BakeKeyboardAvoidanceLogic.normalizeModuleMode(args.first as? String)
-        if self.keyboardAvoidanceMode == "manual" {
-          self.handleKeyboardAvoidanceHide()
-        } else if self.keyboardOverlap > 0, let responder = self.findFirstResponder(in: self.pageContentView) {
-          self.avoidKeyboard(for: responder)
-        }
-        return true
       default:
         return nil
       }

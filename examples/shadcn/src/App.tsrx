@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, View } from '@bake-native/octane';
+import { KeyboardAwareScrollView, Pressable, ScrollView, Text, View } from '@bake-native/octane';
 import { Picker } from '@bake-native/octane/ui';
 import { useEffect, useState } from 'octane';
 import { Accordion, AccordionItem } from './ui/accordion.tsrx';
@@ -474,22 +474,24 @@ export function App() @{
               <DialogDescription id="invite-desc">They get an email with a link to join the workspace.</DialogDescription>
             </DialogHeader>
             <DialogClose onClick={closeAll} />
-            <Label class="flex-col items-stretch gap-2">
-              Email
-              <Input aria-label="Invite email" type="email" placeholder="name@acme.dev" value={inviteEmail} onChangeText={(text) => setInviteEmail(text)} />
-            </Label>
-            <View class="flex flex-col gap-2">
-              <View class="text-sm font-medium">Role</View>
-              <RadioGroup aria-label="Role" class="gap-2">
-                @for (const r of ROLES; key r.id) {
-                  <RoleOption role={r} checked={inviteRole === r.id} onSelect={() => setInviteRole(r.id)} />
-                }
-              </RadioGroup>
-            </View>
-            <DialogFooter>
-              <Button variant="outline" onClick={closeAll}>Cancel</Button>
-              <Button onClick={invite}>Send invite</Button>
-            </DialogFooter>
+            <KeyboardAwareScrollView style={{ height: 320, flexGrow: 0 }} contentContainerStyle={{ gap: 16 }}>
+              <Label class="flex-col items-stretch gap-2">
+                Email
+                <Input aria-label="Invite email" type="email" placeholder="name@acme.dev" value={inviteEmail} onChangeText={(text) => setInviteEmail(text)} />
+              </Label>
+              <View class="flex flex-col gap-2">
+                <View class="text-sm font-medium">Role</View>
+                <RadioGroup aria-label="Role" class="gap-2">
+                  @for (const r of ROLES; key r.id) {
+                    <RoleOption role={r} checked={inviteRole === r.id} onSelect={() => setInviteRole(r.id)} />
+                  }
+                </RadioGroup>
+              </View>
+              <DialogFooter class="mx-0 mb-0">
+                <Button variant="outline" onClick={closeAll}>Cancel</Button>
+                <Button onClick={invite}>Send invite</Button>
+              </DialogFooter>
+            </KeyboardAwareScrollView>
           </Dialog>
           <Dialog open={overlay === 'remove'} role="alertdialog" class="max-w-xs sm:max-w-sm" onOpenChange={closeAll} aria-labelledby="remove-title" aria-describedby="remove-desc">
             <DialogHeader>

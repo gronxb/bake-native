@@ -58,7 +58,7 @@ class BakeBackImeTest {
         val field = EditText(activity)
         root.pageScrollView.addView(field)
         root.layout(0, 0, 400, 800)
-        field.layout(0, 0, 400, 80)
+        field.layout(0, 720, 400, 800)
         assertTrue(field.requestFocus())
 
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -70,8 +70,11 @@ class BakeBackImeTest {
             closeRequests++
             1
         }
-        root.imeBottomInsetPx = 700
         setViewRootWindowInsets(root, imeInsets(700))
+        root.applyImeWindowInsets(imeInsets(700))
+        root.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(0, root.pageScrollView.scrollY)
+        assertEquals(0f, root.pageScrollView.translationY, 0f)
 
         // First Back press dismisses the open soft keyboard without closing the CloseWatcher.
         assertTrue(root.handleBackPress())

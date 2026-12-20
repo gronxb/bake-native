@@ -1,4 +1,4 @@
-import { Image, Pressable, Text, TextInput, View } from '@bake-native/octane';
+import { Image, Pressable, KeyboardStickyView, Text, TextInput, View } from '@bake-native/octane';
 import { useState, useEffect } from 'octane';
 import './styles.css';
 
@@ -427,7 +427,7 @@ export function App() @{
         }
       </View>
 
-      <View class="composer-bar">
+      <KeyboardStickyView class="composer-bar">
         <View class="composer-row">
           <TextInput multiline
             class="composer-input"
@@ -462,7 +462,7 @@ export function App() @{
           <Text testID="char-count">{String(draft.length) + ' chars'}</Text>
           <Text testID="loaded-images">{'Images loaded: ' + String(loadedUrls.length)}</Text>
         </View>
-      </View>
+      </KeyboardStickyView>
     </View>
   </View>
 }

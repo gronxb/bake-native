@@ -97,7 +97,7 @@ function assignRef(ref, value) {
  * `bottomOffset` px clear of the keyboard's top as the keyboard shows and as focus moves between
  * fields. Its content gains bottom padding of the keyboard's height (+ `extraKeyboardSpace`) so
  * the last field can scroll above it. When the keyboard hides it scrolls back to where it was,
- * unless `disableScrollOnKeyboardHide`. While mounted the host stops panning the page itself.
+ * unless `disableScrollOnKeyboardHide`.
  */
 export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollView(
   {
@@ -118,10 +118,6 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
   const session = useRef({});
   const { kb, direct } = useKeyboardFrame(enabled, true, true);
   const field = useFocusedField();
-  useEffect(() => {
-    if (!enabled) return;
-    return Keyboard._acquireManualAvoidance();
-  }, [enabled]);
 
   const open = enabled && kb.visible;
   const pad = open && !direct ? settledKeyboardHeight(kb) + bottomOffset + extraKeyboardSpace : 0;
@@ -236,10 +232,6 @@ export function KeyboardToolbar({
 }) {
   const { kb, direct } = useKeyboardFrame(enabled, true, true);
   const field = useFocusedField();
-  useEffect(() => {
-    if (!enabled) return;
-    return Keyboard._acquireManualAvoidance();
-  }, [enabled]);
   if (!enabled || !kb.visible) return null;
   const opened = Number.isFinite(offset?.opened) ? offset.opened : 0;
   const lift = Math.max(0, kb.height - opened);

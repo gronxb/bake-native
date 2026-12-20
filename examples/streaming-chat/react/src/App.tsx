@@ -1,4 +1,4 @@
-import { Image, Pressable, Text, TextInput, View } from '@bake-native/react';
+import { Image, Pressable, KeyboardStickyView, Text, TextInput, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 import '../../src/styles.css';
 
@@ -427,7 +427,7 @@ export function App() {
           ))}
         </View>
 
-        <View className="composer-bar">
+        <KeyboardStickyView className="composer-bar">
           <View className="composer-row">
             <TextInput
               multiline
@@ -463,7 +463,7 @@ export function App() {
             <Text testID="char-count">{String(draft.length) + ' chars'}</Text>
             <Text testID="loaded-images">{'Images loaded: ' + String(loadedUrls.length)}</Text>
           </View>
-        </View>
+        </KeyboardStickyView>
       </View>
     </View>
   );

@@ -81,13 +81,13 @@ The view moves with a transform, so the layout around it does not change. To mak
 It also accepts every [View](/docs/reference/api-view) prop, such as `style` and `testID`.
 On iOS and Android, the view blends between the two offsets while the keyboard animates.
 
-While enabled, the view switches the host to [manual keyboard avoidance](/docs/reference/api-keyboard#avoidance), so the host does not also move the page. If your app called `Keyboard.setAvoidanceMode`, your choice wins instead. When the view unmounts or is disabled, and no other keyboard helper still needs manual avoidance, the host goes back to automatic avoidance.
+Wrap just the bottom bar. The rest of the page stays in place when the keyboard opens.
 
 ## Platform differences [#platforms]
 
 macOS and Windows report no keyboard, so the view stays where the layout puts it, moved by `offset.closed`.
 
-On the web, the keyboard height is estimated from `visualViewport`, so the view jumps to its new position instead of animating. Desktop browsers report no keyboard.
+On the web, BakeNative estimates keyboard height from `visualViewport`. It ignores overlaps below 80 pixels.
 
 <Cards>
   <Card title="KeyboardToolbar" href="/docs/reference/api-keyboard-toolbar" description="Add previous, next and Done buttons above the keyboard." />

@@ -497,17 +497,6 @@ export const BackHandler = {
 };
 
 const keyboardBridge = createKeyboardBridge({ readDimensions, detectOs });
-let kbManualAvoidanceRefs = 0;
-let kbExplicitMode = null;
-
-function syncNativeAvoidanceMode() {
-  const mode = kbExplicitMode ?? (kbManualAvoidanceRefs > 0 ? 'manual' : 'auto');
-  try {
-    nativeFn('Keyboard', 'setAvoidanceMode')?.(mode);
-  } catch {
-    // Host does not expose Keyboard module (e.g. web or older runtime).
-  }
-}
 
 export const Keyboard = {
   ...keyboardBridge,
@@ -525,32 +514,7 @@ export const Keyboard = {
       }
     }
   },
-  setAvoidanceMode(mode) {
-    kbExplicitMode = mode === 'manual' ? 'manual' : 'auto';
-    syncNativeAvoidanceMode();
-  },
   _syncScroll: syncKeyboardScroll,
-  _acquireManualAvoidance() {
-    keyboardBridge.getState();
-    let released = false;
-    kbManualAvoidanceRefs += 1;
-    if (kbManualAvoidanceRefs === 1 && kbExplicitMode === null) {
-      syncNativeAvoidanceMode();
-    }
-    return () => {
-      if (released) return;
-      released = true;
-      kbManualAvoidanceRefs = Math.max(0, kbManualAvoidanceRefs - 1);
-      if (kbManualAvoidanceRefs === 0 && kbExplicitMode === null) {
-        syncNativeAvoidanceMode();
-      }
-    };
-  },
-  _resetForTest() {
-    kbManualAvoidanceRefs = 0;
-    kbExplicitMode = null;
-    keyboardBridge._resetForTest();
-  },
 };
 
 // --- Focused text field and keyboard control ---

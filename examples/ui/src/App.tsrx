@@ -1,4 +1,4 @@
-import { Text as CoreText, View } from '@bake-native/octane';
+import { KeyboardAvoidingView, Text as CoreText, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Host, BottomSheet, Column, Row, Spacer, Text, Button, Switch, Checkbox, Slider, Picker, TextInput, Header, TabBar } from '@bake-native/octane/ui';
 import {
@@ -18,6 +18,14 @@ import {
 // change through its callback. Web and Windows draw the same CSS; the header is the platform's
 // navigation bar where there is one, the tab bar a CSS bar on web and Windows.
 const DEFAULT_TAB = 'controls';
+
+function SheetBody(props) @{
+  @if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac') {
+    <Column spacing={12}>{props.children}</Column>
+  } @else {
+    <KeyboardAvoidingView style={{ gap: 12 }}>{props.children}</KeyboardAvoidingView>
+  }
+}
 
 export function App() @{
   const [tab, setTab] = useState(DEFAULT_TAB);
@@ -77,11 +85,11 @@ export function App() @{
           </Row>
         </Column>
         <BottomSheet isPresented={sheet} onIsPresentedChange={setSheet} accessibilityLabel="Edit name">
-          <Column spacing={12}>
+          <SheetBody>
             <Text>Display name</Text>
             <TextInput value={name} accessibilityLabel="Display name" onChangeText={setName} enterKeyHint="done" onSubmitEditing={() => setSheet(false)} />
             <Button label="Done" onPress={() => setSheet(false)} />
-          </Column>
+          </SheetBody>
         </BottomSheet>
       </Host>
     } @else {

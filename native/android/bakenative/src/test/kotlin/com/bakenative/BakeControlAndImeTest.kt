@@ -302,58 +302,7 @@ class BakeControlAndImeTest {
     }
 
     @Test
-    fun imeAvoidancePansBottomFocusedEditTextAboveKeyboardAndResetsOnDismiss() {
-        // Non-scrollable edge-to-edge screen (800px tall, 300px IME, bottom composer at y=770px)
-        val (scroll0, pan0) = computeImeKeyboardAvoidance(
-            rootHeightPx = 800,
-            effBottomInsetPx = 0,
-            imeOverlapPx = 300,
-            focusedBottomUntranslatedPx = 770f,
-            availScrollPx = 0,
-            marginPx = 12f,
-        )
-        assertEquals(0, scroll0)
-        assertEquals(-282f, pan0, 0.01f)
-
-        // Scrollable screen with partial headroom (100px scroll + remaining pan)
-        val (scroll1, pan1) = computeImeKeyboardAvoidance(
-            rootHeightPx = 800,
-            effBottomInsetPx = 0,
-            imeOverlapPx = 300,
-            focusedBottomUntranslatedPx = 770f,
-            availScrollPx = 100,
-            marginPx = 12f,
-        )
-        assertEquals(100, scroll1)
-        assertEquals(-182f, pan1, 0.01f)
-
-        // Field already visible above keyboard -> no scroll or pan
-        val (scroll2, pan2) = computeImeKeyboardAvoidance(
-            rootHeightPx = 800,
-            effBottomInsetPx = 0,
-            imeOverlapPx = 300,
-            focusedBottomUntranslatedPx = 300f,
-            availScrollPx = 0,
-            marginPx = 12f,
-        )
-        assertEquals(0, scroll2)
-        assertEquals(0f, pan2, 0.01f)
-
-        // Keyboard dismissed -> reset to 0
-        val (scroll3, pan3) = computeImeKeyboardAvoidance(
-            rootHeightPx = 800,
-            effBottomInsetPx = 0,
-            imeOverlapPx = 0,
-            focusedBottomUntranslatedPx = 770f,
-            availScrollPx = 0,
-            marginPx = 12f,
-        )
-        assertEquals(0, scroll3)
-        assertEquals(0f, pan3, 0.01f)
-    }
-
-    @Test
-    fun keyboardModuleRoutesDismissHeightVisibleAndAvoidanceMode() {
+    fun keyboardModuleRoutesDismissHeightAndVisibility() {
         val host = host()
         val calls = mutableListOf<Pair<String, List<Any?>>>()
         host.onKeyboardCommand = { method, args ->
@@ -361,17 +310,15 @@ class BakeControlAndImeTest {
             when (method) {
                 "isVisible" -> true
                 "getHeight" -> 312.5
-                "dismiss", "setAvoidanceMode" -> true
+                "dismiss" -> true
                 else -> null
             }
         }
-        assertEquals(true, host.invokeModule("Keyboard", "setAvoidanceMode", listOf("manual")))
         assertEquals(true, host.invokeModule("Keyboard", "isVisible"))
         assertEquals(312.5, host.invokeModule("Keyboard", "getHeight"))
         assertEquals(true, host.invokeModule("Keyboard", "dismiss"))
         assertEquals(
             listOf(
-                "setAvoidanceMode" to listOf<Any?>("manual"),
                 "isVisible" to emptyList<Any?>(),
                 "getHeight" to emptyList<Any?>(),
                 "dismiss" to emptyList<Any?>(),

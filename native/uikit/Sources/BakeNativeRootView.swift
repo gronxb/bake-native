@@ -114,33 +114,13 @@ public final class BakeNativeRootView: UIView {
   nonisolated(unsafe) var keyboardChangeObserver: NSObjectProtocol?
   nonisolated(unsafe) var keyboardShowObserver: NSObjectProtocol?
   nonisolated(unsafe) var keyboardHideObserver: NSObjectProtocol?
-  /// Text field and text view focus, to bring a field focused with the keyboard up into view.
-  var editingBeganObservers: [NSObjectProtocol] = []
-  var keyboardBottomInset: CGFloat = 0
-  /// The keyboard's frame on screen (window coordinates) while it is up, and its animation.
-  var keyboardScreenRect: CGRect?
   var keyboardAnimation: (duration: Double, curve: UIView.AnimationOptions) = (0.25, [])
-  /// How far the page is panned up (the root's bounds origin) to keep a field in a
-  /// `position: fixed` box above the keyboard: Safari's visual viewport offsetTop.
-  var keyboardPan: CGFloat = 0
-  var overlayKeyboardPan: CGFloat = 0 {
-    didSet {
-      guard oldValue != overlayKeyboardPan else { return }
-      if let overlay = hoistedOverlayView {
-        overlay.bakeStickyOffset = CGPoint(x: 0, y: -overlayKeyboardPan)
-      } else {
-        applyHoistedModalFrame()
-      }
-      emitVisualViewportIfChanged()
-    }
-  }
   var resolvedScreen: String?
   var resolvedScreenGroup: String?
   var resolvedScreenParamsJson: String?
   var screenGroupDefaultsKey: String = "bakenative.screenGroup.default"
 
   var keyboardOverlap: CGFloat = 0
-  var keyboardAvoidanceMode: String = "auto"
   var keyboardLink: BakeNativeDisplayLink?
   let keyboardMotion = UIView()
   var keyboardAnimTargetH: CGFloat = 0
@@ -262,16 +242,6 @@ public final class BakeNativeRootView: UIView {
   var hoverPointerNode: OpaquePointer?
   lazy var hoverTarget = BakeNativeTargetAction { [weak self] sender in
     if let g = sender as? UIHoverGestureRecognizer { self?.handleHover(g) }
-  }
-
-  // The overlay lives outside the page scroll view. Pan it within the keyboard inset
-  // without scrolling the locked document or moving its full-window backdrop.
-  lazy var overlayPanTarget = BakeNativeTargetAction { [weak self] sender in
-    guard let self, let pan = sender as? UIPanGestureRecognizer,
-          pan.state == .began || pan.state == .changed else { return }
-    let dy = pan.translation(in: pan.view).y
-    pan.setTranslation(.zero, in: pan.view)
-    overlayKeyboardPan = min(keyboardOverlap, max(0, overlayKeyboardPan - dy))
   }
 
   /// The popover a press would close as the current press began (HTML's pointerdown record).

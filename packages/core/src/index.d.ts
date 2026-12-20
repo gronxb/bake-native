@@ -57,7 +57,6 @@ export {
   type FocusDirection,
   type FocusedInputStatic,
   type FocusedTextField,
-  type KeyboardAvoidanceMode,
   type KeyboardControllerStatic,
   type KeyboardCoordinates,
   type KeyboardEvent,

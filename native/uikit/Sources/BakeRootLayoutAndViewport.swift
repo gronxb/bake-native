@@ -217,10 +217,8 @@ extension BakeNativeRootView {
         if sub.frame.maxX > maxSubW { maxSubW = sub.frame.maxX }
       }
       let contentW = max(vpW, maxSubW)
-      let baseBottom = max(0, pageScrollView.adjustedContentInset.bottom - keyboardBottomInset)
-      let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - baseBottom)
-      let visWithKeyboardH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
-      let scrollable = (scrollsPage && (h > visVpH + 1.0 || (keyboardBottomInset > 0 && h > visWithKeyboardH + 1.0)))
+      let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
+      let scrollable = (scrollsPage && h > visVpH + 1.0)
         || contentW > vpW + 1.0
       let scrollLocked = bake_native_doc_root_scroll_locked(doc) != 0
       pageScrollView.isScrollEnabled = scrollable && !scrollLocked
@@ -247,8 +245,7 @@ extension BakeNativeRootView {
       rawHeight: rawHeight,
       usesPageScrollView: usesPageScrollView,
       adjustedTopInset: pageScrollView.adjustedContentInset.top,
-      adjustedBottomInset: pageScrollView.adjustedContentInset.bottom,
-      keyboardBottomInset: keyboardBottomInset
+      adjustedBottomInset: pageScrollView.adjustedContentInset.bottom
     )
   }
 
@@ -259,8 +256,7 @@ extension BakeNativeRootView {
     let targetBottom = BakeRootLayoutLogic.pageScrollBottomInset(
       contentInsetAdjustmentIsNever: pageScrollView.contentInsetAdjustmentBehavior == .never,
       scrollViewSafeAreaBottom: pageScrollView.safeAreaInsets.bottom,
-      tabBarBottomInset: tabBarBottomInset,
-      keyboardBottomInset: keyboardBottomInset
+      tabBarBottomInset: tabBarBottomInset
     )
     if abs(pageScrollView.contentInset.bottom - targetBottom) > 0.5 {
       var inset = pageScrollView.contentInset
@@ -294,8 +290,7 @@ extension BakeNativeRootView {
       rawWidth: rawW,
       rawHeight: rawH,
       keyboardOverlap: keyboardOverlap,
-      scrollOffset: pageScrollOffset,
-      totalPan: keyboardPan + overlayKeyboardPan
+      scrollOffset: pageScrollOffset
     ) else { return }
     if host.applyingPatch {
       host.enqueueCommand { [weak self] in self?.emitVisualViewportIfChanged() }
