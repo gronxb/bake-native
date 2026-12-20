@@ -22,6 +22,8 @@ final class BakePassThroughContainerView: UIView {
 /// view; VoiceOver's escape inside it is the page's close request.
 @MainActor
 final class BakeOverlayContainerView: UIView {
+  var passesPointerThrough = false
+
   override init(frame: CGRect) {
     super.init(frame: frame)
     isMultipleTouchEnabled = true
@@ -35,7 +37,7 @@ final class BakeOverlayContainerView: UIView {
       container: self,
       point: point,
       with: event,
-      passesPointerThrough: false
+      passesPointerThrough: passesPointerThrough
     )
   }
 

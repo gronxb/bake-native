@@ -201,6 +201,22 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   }
 
   @MainActor
+  func testOverlayFocusTransferSchedulesOneStylePass() throws {
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let table = root.host.nativeHost.makeVTable()
+    let first = try XCTUnwrap(table.create_view?(table.ctx, UInt8(BAKE_HOST_VIEW), 0) ?? nil)
+    defer { table.release_view?(table.ctx, first) }
+    let second = try XCTUnwrap(table.create_view?(table.ctx, UInt8(BAKE_HOST_VIEW), 0) ?? nil)
+    defer { table.release_view?(table.ctx, second) }
+    XCTAssertFalse(root.host.flushPendingLayoutUpdates())
+    table.set_focus?(table.ctx, first, 0)
+    table.set_focus?(table.ctx, second, 1)
+    XCTAssertTrue(root.host.flushPendingLayoutUpdates())
+    XCTAssertFalse(root.host.flushPendingLayoutUpdates())
+  }
+
+  @MainActor
   func testSliderCommitsOncePerEndAndRebindingRemovesOldActions() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }

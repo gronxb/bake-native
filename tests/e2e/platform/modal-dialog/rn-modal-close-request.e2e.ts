@@ -3,7 +3,7 @@ import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { only } from '../../support/platform.ts';
 
 // React Native's Modal in tests/modal-dialog/react: a native close request (Android's system back,
-// Escape on the desktop host) reaches its onRequestClose. The app keeps the first request open and
+// Escape on desktop and web) reaches its onRequestClose. The app keeps the first request open and
 // hides the modal on the second. Before, an open <bake-modal> never joined the close-request
 // stack, so back left the screen and Escape did nothing.
 
@@ -12,8 +12,8 @@ test(
   {
     tags: scenarioTags('modal-dialog'),
     ...only(
-      ['android', 'macos', 'windows'],
-      "sends the native close request a <bake-modal> joins: Android's system back, Escape on the desktop host; iOS has only VoiceOver's scrub, and the web Modal is a plain div with no close request",
+      ['android', 'macos', 'windows', 'web'],
+      "Android Back or desktop and web Escape. iOS has only VoiceOver's scrub.",
     ),
   },
   async ({ app, device, platform, screen }: Fixtures) => {
@@ -34,3 +34,23 @@ test(
     await expect(screen.getByText('rn modal requests: 2')).toBeVisible();
   },
 );
+
+for (const id of ['a11y-overlays', 'a11y-overlays-react'] as const) {
+  test(
+    id + ' cycles keyboard focus inside the active trap',
+    {
+      tags: scenarioTags(id),
+      ...only(['web', 'macos', 'windows'], 'Requires a hardware keyboard for Tab traversal'),
+    },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      await screen.getByTestId('stack-open').tap();
+      const first = screen.getByTestId('stack-next');
+      const last = screen.getByTestId('stack-close');
+      await first.press('Shift+Tab');
+      await expect(last).toBeFocused();
+      await last.press('Tab');
+      await expect(first).toBeFocused();
+    },
+  );
+}

@@ -302,6 +302,11 @@ export interface ActivityIndicatorProps extends Omit<ViewProps, 'children' | 're
 }
 
 export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'onLayout'> {
+  level?: number;
+  passThrough?: boolean;
+  trapFocus?: boolean;
+  onPressOutside?: () => void;
+  backdropColor?: string;
   visible?: boolean;
   transparent?: boolean;
   onRequestClose?: () => void;
@@ -386,6 +391,8 @@ export function TextInput(props: TextInputProps): ReactElement;
 export function Switch(props: SwitchProps): ReactElement;
 export function ActivityIndicator(props: ActivityIndicatorProps): ReactElement | null;
 export function Modal(props: ModalProps): ReactElement | null;
+export type OverlayProps = ModalProps;
+export function Overlay(props: OverlayProps): ReactElement | null;
 export function Chart(props: ChartProps): ReactElement;
 export function CustomView(props: CustomViewProps): ReactElement;
 export function defineCustomView<Props extends ViewProps = ViewProps>(

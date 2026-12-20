@@ -5,6 +5,47 @@ import XCTest
 
 @MainActor
 final class FixedModalTests: XCTestCase {
+  func testFloatingOverlayOnlyInterceptsTouchesOnItsContent() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    let root = BakeNativeRootView(frame: window.bounds)
+    owner.view = root
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    defer { root.destroy(); window.isHidden = true }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let js = """
+      const overlay = __bn.create(9);
+      __bn.attr(overlay, 'data-bake-level', '4');
+      __bn.attr(overlay, 'data-bake-pass', 'true');
+      __bn.attr(overlay, 'open', 'true');
+      const child = __bn.create(0);
+      __bn.className(child, 'badge');
+      __bn.insert(overlay, child, null);
+      __bn.insert(__bn.root(), overlay, null);
+      __bn.showModal(overlay);
+      __bn.commit();
+    """
+    let css = """
+      bake-modal { position: fixed; inset: 0; width: 100vw; height: 100dvh; }
+      .badge { position: absolute; top: 40px; left: 12px; width: 80px; height: 40px; }
+    """
+    try css.write(to: dir.appendingPathComponent("app.css"), atomically: true, encoding: .utf8)
+    try js.write(to: dir.appendingPathComponent("app.js"), atomically: true, encoding: .utf8)
+    root.loadBundle(at: dir, initialSize: root.bounds.size, deferHermes: false)
+    root.syncOverlayBackdrop()
+    let container = try XCTUnwrap(root.overlayContainerView)
+    let overlay = try XCTUnwrap(root.hoistedOverlayView)
+    let badge = try XCTUnwrap(overlay.subviews.first)
+    XCTAssertTrue(try XCTUnwrap(root.scrimView).isHidden)
+    XCTAssertFalse(container.accessibilityViewIsModal)
+    XCTAssertFalse(overlay.accessibilityViewIsModal)
+    XCTAssertNil(container.hitTest(CGPoint(x: 200, y: 300), with: nil))
+    XCTAssertTrue(container.hitTest(badge.convert(CGPoint(x: 10, y: 10), to: container), with: nil) === badge)
+  }
+
   func testFixedModalCoversNavigationBarWithoutPresentingANativeSheet() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()

@@ -18,14 +18,15 @@ export function macosTarget(run = promisify(execFile)) {
     name: 'macos',
     engine: defineEngine({
       ...base,
-      pointerActions: ['swipeTo', 'dragTo'],
+      pointerActions: ['tap', 'swipeTo', 'dragTo'],
       async performAt(from, action, context) {
-        if (action.kind !== 'swipeTo' && action.kind !== 'dragTo')
+        if (action.kind !== 'tap' && action.kind !== 'swipeTo' && action.kind !== 'dragTo')
           throw new EngineError('UNSUPPORTED_CAPABILITY', action.kind, { retryable: false });
-        const duration = action.kind === 'swipeTo' ? (action.durationMs ?? 300) : 300;
+        const target = action.kind === 'tap' ? from : action.target;
+        const duration = action.kind === 'tap' ? 0 : action.kind === 'swipeTo' ? (action.durationMs ?? 300) : 300;
         const hold = action.kind === 'dragTo' ? 500 : 0;
         const script = fileURLToPath(new URL('./macos-drag.swift', import.meta.url));
-        const args = [from.x, from.y, action.target.x, action.target.y, duration, hold].map(String);
+        const args = [from.x, from.y, target.x, target.y, duration, hold].map(String);
         await run('swift', [script, appPath, ...args], {
           signal: context.signal,
           timeout: context.timeoutMs,

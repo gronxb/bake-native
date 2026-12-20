@@ -16,7 +16,7 @@ extension BakeNativeRootView {
     return window
   }
 
-  private func ensureOverlayBackdropViews() -> (UIView, UIView) {
+  private func ensureOverlayBackdropViews() -> (BakeOverlayContainerView, UIView) {
     if let container = overlayContainerView, let scrim = scrimView {
       return (container, scrim)
     }
@@ -24,7 +24,6 @@ extension BakeNativeRootView {
     observeActivePress(in: container, surface: .page)
     container.backgroundColor = .clear
     container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    container.accessibilityViewIsModal = true
     container.onAccessibilityEscape = { [weak self] in self?.dispatchCloseRequest() ?? false }
 
     let scrim = UIView()
@@ -342,7 +341,11 @@ extension BakeNativeRootView {
     container.isHidden = false
     scrim.frame = container.bounds
     scrim.backgroundColor = backdropAlpha > 0 ? bakeColor(backdropArgb) : UIColor.black.withAlphaComponent(0.4)
-    scrim.isHidden = overlayView === fixedModal
+    // A floating overlay keeps its interactive children without shielding the layer below.
+    let passThrough = (overlayView as? BakeModalView)?.bakePassesPointerThrough == true
+    scrim.isHidden = passThrough || overlayView === fixedModal
+    container.passesPointerThrough = passThrough
+    container.accessibilityViewIsModal = !passThrough
 
     if hoistedOverlayView !== overlayView {
       restoreHoistedOverlay()
@@ -392,7 +395,7 @@ extension BakeNativeRootView {
     if overlayView === fixedModal {
       extendModalBackgrounds(in: overlayView, screen: container.bounds.offsetBy(dx: -rootOrigin.x, dy: -rootOrigin.y))
     }
-    overlayView.accessibilityViewIsModal = true
+    overlayView.accessibilityViewIsModal = !passThrough
     container.bringSubviewToFront(overlayView)
     hostContainer.bringSubviewToFront(container)
   }

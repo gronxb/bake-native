@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'octane';
 import { pressableChildren } from './pressable-children.js';
 import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
-  customViewBindings,
+  overlayOptions, syncOverlay, customViewBindings,
   spinWebElement,
   submitOnKey,
   viewRefCallback,
@@ -427,9 +427,20 @@ export function ActivityIndicator(props) @{
   }
 }
 
+export function Overlay(props) @{
+  <Modal transparent={true} passThrough={true} trapFocus={false} {...props}>{props.children}</Modal>
+}
 export function Modal(props) @{
   const visible = props.visible === true;
-  const transparent = props.transparent === true;
+  const options = overlayOptions(props);
+  const layer = useRef(null);
+  useEffect(() => {
+    const el = layer.current;
+    if (WEB && visible && el) return () => syncOverlay(el, null);
+  }, [visible]);
+  useEffect(() => {
+    if (WEB && visible) syncOverlay(layer.current, options);
+  }, [visible, options]);
   const prevVisibleRef = useRef(visible);
   useEffect(() => {
     if (prevVisibleRef.current && !visible) {
@@ -438,14 +449,12 @@ export function Modal(props) @{
     prevVisibleRef.current = visible;
   }, [visible]);
   const baseStyle = octaneStyle(
-    [
-      transparent ? { backgroundColor: 'transparent' } : { backgroundColor: '#ffffff' },
-      props.style,
-    ],
+    [{ backgroundColor: options.color }, props.style],
     WEB ? WEB_VIEW_DEFAULTS : undefined,
   );
   const style = {
     ...baseStyle,
+    ...(props.backdropColor != null ? { backgroundColor: options.color } : {}),
     display: 'flex',
     flexDirection: 'column',
     boxSizing: 'border-box',
@@ -461,6 +470,7 @@ export function Modal(props) @{
     margin: 0,
     padding: 0,
     zIndex: baseStyle?.zIndex ?? 1000,
+    ...(WEB ? { pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior:'contain' } : {}),
   };
   const cls = props.class ?? props.className;
   @if (visible) {
@@ -471,7 +481,10 @@ export function Modal(props) @{
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}
-        aria-modal="true"
+        ref={layer}
+        tabIndex={-1}
+        data-bake-pass={options.passThrough ? 'true' : undefined}
+        aria-modal={options.trapFocus ? 'true' : undefined}
         onKeyDown={props.onKeyDown}
       >{props.children}</div>
     } @else {
@@ -481,12 +494,22 @@ export function Modal(props) @{
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}
-        aria-modal="true"
+        aria-modal={options.trapFocus ? 'true' : undefined}
+        data-bake-pass={options.passThrough ? 'true' : undefined}
+        tabindex="-1"
+        data-bake-level={String(options.level)}
+        data-bake-listen={props.onRequestClose ? 'true' : undefined}
         open={true}
         visible={true}
         onKeyDown={props.onKeyDown}
         onClose={props.onRequestClose}
-      >{props.children}</bake-modal>
+      >
+        @if (!options.passThrough && props.onPressOutside) {
+          <bake-container tabindex="-1" aria-hidden="true" onClick={() => props.onPressOutside()}
+            style={{ position:'absolute', top:0, right:0, bottom:0, left:0, zIndex:-1 }} />
+        }
+        {props.children}
+      </bake-modal>
     }
   }
 }

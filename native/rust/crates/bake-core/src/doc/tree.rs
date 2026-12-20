@@ -184,6 +184,9 @@ impl<H: NativeHostConfig> Doc<H> {
             self.detach_view(c);
             self.detach_subtree(c);
         }
+        if (*node).kind == Tag::Modal && self.overlays.entries.iter().any(|e| e.node == node && e.explicit) {
+            self.hide_overlay(node);
+        }
         self.clear_node_references(node);
         (*node).list_slot_binding = crate::node::ListSlotBinding::Default;
 

@@ -255,12 +255,13 @@ extension BakeUIKitHost {
   /// Called synchronously after `bake_native_doc_commit` returns (outside Rust's mutable borrow) so
   /// SwiftUI hosts and `<BakeView>` portals settle on frame 1 without an async layout jump.
   func flushPendingLayoutUpdates() -> Bool {
-    guard !pendingIntrinsicSizes.isEmpty || !pendingPortalWidths.isEmpty else { return false }
+    var applied = nativeHost.pendingFocusStyle
+    nativeHost.pendingFocusStyle = false
+    guard !pendingIntrinsicSizes.isEmpty || !pendingPortalWidths.isEmpty else { return applied }
     let intrinsics = pendingIntrinsicSizes
     let widths = pendingPortalWidths
     pendingIntrinsicSizes.removeAll()
     pendingPortalWidths.removeAll()
-    var applied = false
     for (_, entry) in intrinsics {
       guard let view = entry.box.view, let node = findNode(for: view) else { continue }
       bake_native_node_set_intrinsic_size(node, Float(entry.size.width), Float(entry.size.height))

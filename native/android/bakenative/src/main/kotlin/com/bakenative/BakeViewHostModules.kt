@@ -440,6 +440,10 @@ internal fun BakeViewHost.invokeBuiltinModuleTyped(
         "Keyboard.dismiss", "Keyboard.isVisible", "Keyboard.getHeight" -> {
             arrayOf(1, onKeyboardCommand?.invoke(method, args))
         }
+        "BakeCloseRequest.exitApp" -> {
+            hostActivity()?.finish()
+            arrayOf(1, null)
+        }
         "BakeCloseRequest.setHasTargets" -> {
             val hasTargets = args.firstOrNull() as? Boolean ?: false
             onCloseTargetsChanged?.invoke(hasTargets)

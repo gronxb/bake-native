@@ -20,6 +20,7 @@ export {
   KeyboardAvoidingView,
   KeyboardStickyView,
   Modal,
+  Overlay,
   Pressable,
   ScrollView,
   Switch,

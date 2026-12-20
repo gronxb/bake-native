@@ -14,6 +14,10 @@ pub enum PopoverMode {
 pub struct TopLayerEntry {
     pub node: *mut Node,
     pub is_modal: bool,
+    pub explicit: bool,
+    pub trap: bool,
+    pub sequence: u64,
+    pub last_focus: *mut Node,
     pub light_dismiss: bool,
     pub prev_focus: *mut Node,
     /// The element that showed the popover (`showPopover({ source })`, a `popovertarget`
@@ -34,6 +38,8 @@ pub struct OverlayStack {
     pub entries: Vec<TopLayerEntry>,
     pub close_watchers: Vec<u32>,
     modal_viewport: Option<ModalViewport>,
+    sequence: u64,
+    pub(crate) pending_focus: Option<*mut Node>,
 }
 
 impl OverlayStack {
@@ -66,9 +72,14 @@ impl OverlayStack {
             self.entries.retain(|e| e.is_modal || !e.light_dismiss || e.node == node);
         }
         if !self.entries.iter().any(|e| e.node == node) {
+            self.sequence += 1;
             self.entries.push(TopLayerEntry {
                 node,
                 is_modal: false,
+                explicit: false,
+                trap: false,
+                sequence: self.sequence,
+                last_focus: std::ptr::null_mut(),
                 light_dismiss,
                 prev_focus,
                 source,
@@ -99,9 +110,14 @@ impl OverlayStack {
             return;
         }
         if !self.entries.iter().any(|e| e.node == node) {
+            self.sequence += 1;
             self.entries.push(TopLayerEntry {
                 node,
                 is_modal: true,
+                explicit: false,
+                trap: true,
+                sequence: self.sequence,
+                last_focus: std::ptr::null_mut(),
                 light_dismiss: false,
                 prev_focus,
                 source: std::ptr::null_mut(),
@@ -121,6 +137,10 @@ impl OverlayStack {
 
     pub fn has_modal(&self) -> bool {
         self.entries.iter().any(|e| e.is_modal)
+    }
+
+    pub fn focus_scope(&self) -> Option<*mut Node> {
+        self.entries.iter().rev().find(|e| e.trap).map(|e| e.node)
     }
 
     pub fn top_modal(&self) -> Option<*mut Node> {
@@ -147,7 +167,7 @@ impl OverlayStack {
             return CloseAction::CloseWatcher(watcher_id);
         }
         if let Some(top) = self.entries.last().copied() {
-            if top.light_dismiss || top.is_modal {
+            if !top.explicit && (top.light_dismiss || top.is_modal) {
                 self.entries.pop();
                 return CloseAction::DismissNode {
                     node: top.node,
@@ -169,8 +189,12 @@ impl OverlayStack {
     }
 
     pub fn remove_node(&mut self, node: *mut Node) {
+        if self.pending_focus == Some(node) {
+            self.pending_focus = Some(std::ptr::null_mut());
+        }
         self.entries.retain(|e| e.node != node);
         for e in &mut self.entries {
+            if e.last_focus == node { e.last_focus = std::ptr::null_mut(); }
             if e.prev_focus == node {
                 e.prev_focus = std::ptr::null_mut();
             }

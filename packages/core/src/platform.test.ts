@@ -253,7 +253,7 @@ describe('BackHandler', () => {
     const watchers: Array<{
       listeners: Map<string, Set<(e: { preventDefault(): void }) => void>>;
       addEventListener(type: string, fn: (e: { preventDefault(): void }) => void): void;
-      emit(type: string, e: { preventDefault(): void }): void;
+      emit(type: string, e: { cancelable?: boolean; preventDefault(): void }): void;
       close(): void;
       destroy(): void;
     }> = [];
@@ -271,7 +271,7 @@ describe('BackHandler', () => {
         }
         set.add(fn);
       }
-      emit(type: string, e: { preventDefault(): void }) {
+      emit(type: string, e: { cancelable?: boolean; preventDefault(): void }) {
         for (const fn of this.listeners.get(type) ?? []) fn(e);
       }
       close() {}
@@ -280,6 +280,7 @@ describe('BackHandler', () => {
         if (idx >= 0) watchers.splice(idx, 1);
       }
     };
+    vi.stubGlobal('window', { CloseWatcher: globalThis.CloseWatcher, addEventListener() {} });
     try {
       const order: string[] = [];
       const sub1 = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -293,6 +294,7 @@ describe('BackHandler', () => {
       expect(watchers.length).toBe(1);
       let prevented = false;
       watchers[0]!.emit('cancel', {
+        cancelable: true,
         preventDefault() {
           prevented = true;
         },
@@ -304,6 +306,7 @@ describe('BackHandler', () => {
       sub2.remove();
       expect(watchers.length).toBe(0);
     } finally {
+      vi.unstubAllGlobals();
       if (prevCW === undefined) delete (globalThis as Record<string, unknown>).CloseWatcher;
       else (globalThis as Record<string, unknown>).CloseWatcher = prevCW;
     }

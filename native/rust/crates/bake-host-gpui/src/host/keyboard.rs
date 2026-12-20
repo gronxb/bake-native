@@ -129,6 +129,10 @@ impl BakeDesktopHost {
         let word_mod = if cfg!(target_os = "macos") { alt } else { ctrl };
 
         if lower == "escape" || lower == "browserback" {
+            if let Some(marked) = self.ime_marked_text_range() {
+                self.ime_replace_text_in_range(Some(marked), "");
+                return handled;
+            }
             if let Some(rt) = &self.runtime {
                 if !self.doc.root.is_null()
                     && rt.dispatch_event(self.doc.root, "closerequest", 0.0, None)
