@@ -141,3 +141,56 @@ test('modal focus skips the backdrop and returns to the trigger once on removal'
   expect(focused.map(([id]) => id)).toEqual([key(1), cancel, key(1)]);
   session.dispose();
 });
+
+test.each(['ios', 'android'])(
+  '%s delivers committed modal focus after Octane activates listeners',
+  async (platform) => {
+    const host = createMockHost();
+    const seen = [];
+    let opener;
+    const session = createSignalSession({
+      ...host,
+      platform,
+      showModal(_modal, trigger) {
+        opener = trigger;
+      },
+      commit() {
+        const [trigger, modal] = host.root().children;
+        return { focusKey: host.key(modal ? modal.children[1] : trigger) };
+      },
+      focus() {
+        throw Error('must not write committed focus back to the host');
+      },
+    });
+    const root = { dispatchEvent: (_, event) => seen.push(event.target.id) };
+    const element = (id) => ({ id });
+    const apply = (...commands) => session.applyBatch({ commands }, root, element);
+    apply({ op: 'create', id: 1, type: 'View', props: { role: 'button' } }, { op: 'insert', id: 1 });
+    session.dispatchFromNative(root, element, null, session.getHandle(1)._key, 'press', 0, '');
+    apply(
+      { op: 'event', id: 1, type: 'focus', listener: { id: 10 } },
+      {
+        op: 'create',
+        id: 2,
+        type: 'bake-modal',
+        props: { visible: true, 'data-bake-level': '0', 'aria-modal': 'true' },
+      },
+      { op: 'insert', id: 2 },
+      { op: 'create', id: 3, type: 'View', props: { role: 'button', tabIndex: -1 } },
+      { op: 'insert', id: 3, parent: 2 },
+      { op: 'create', id: 4, type: 'View', props: { role: 'button' } },
+      { op: 'insert', id: 4, parent: 2 },
+      { op: 'event', id: 4, type: 'focus', listener: { id: 40 } },
+    );
+    expect(seen).toEqual([]);
+    await Promise.resolve();
+    expect(seen).toEqual([4]);
+    expect(opener).toBe(session.getHandle(1));
+    expect(session.activeElementId).toBe(4);
+    apply({ op: 'remove', id: 2 });
+    await Promise.resolve();
+    expect(seen).toEqual([4, 1]);
+    expect(session.activeElementId).toBe(1);
+    session.dispose();
+  },
+);

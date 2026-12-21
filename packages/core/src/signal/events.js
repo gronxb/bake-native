@@ -194,17 +194,18 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
   }
 
-  function schedulePostBatchFlush(root, elementFn) {
-    if (root) boundRoot = root;
-    if (typeof elementFn === 'function') boundElementFn = elementFn;
+  let committedFocus;
+  function schedulePostBatchFlush(focusKey) {
+    if (focusKey != null) committedFocus = byKey.get(focusKey);
     if (postBatchFlushPending) return;
-    if (!layoutListeners.size && !ariaModalNodes.size && !activeAriaModals.size && !pendingAutoFocus.length) return;
+    const needsFocus = committedFocus || ariaModalNodes.size || activeAriaModals.size || pendingAutoFocus.length;
+    if (!needsFocus && !layoutListeners.size) return;
     postBatchFlushPending = true;
     scheduleAfterCommit(() => {
       if (disposed) return;
       postBatchFlushPending = false;
       if (boundRoot) flushLayoutListeners(boundRoot);
-      if (!disposed) syncAriaModalFocus(boundRoot, boundElementFn, pendingAutoFocus);
+      if (!disposed) syncAriaModalFocus();
     });
   }
 
@@ -217,11 +218,11 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return platform === 'ios' || platform === 'android';
   }
 
-  function focusNode(id) {
+  function focusNode(id, committed = false) {
     const rec = nodes.get(id);
     const moved = activeElementId !== id;
     activeElementId = id;
-    if (rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle, focusVisible);
+    if (!committed && rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle, focusVisible);
     // Not every host echoes a focus event (macOS / Windows do not): say it here.
     if (moved) focusChangeListener?.(id);
   }
@@ -229,22 +230,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   function emitMobileFocus(id) {
     if (disposed || !boundRoot || !boundElementFn) return;
     const rec = nodes.get(id);
-    const prevId = reportedFocusedId;
-    if (prevId != null && prevId !== id && prevId !== activeElementId) {
-      const prevRec = nodes.get(prevId);
-      if (prevRec && !prevRec.destroyed && !isTextFieldRec(prevRec)) {
-        dispatchSyntheticEvent(boundRoot, boundElementFn, prevRec, 'blur');
-      }
-    }
-    if (
-      activeElementId === id &&
-      rec &&
-      !rec.destroyed &&
-      !isDisabledRec(rec) &&
-      !isTextFieldRec(rec) &&
-      isConnectedToRoot(rec) &&
-      reportedFocusedId !== id
-    ) {
+    if (reportedFocusedId != null && reportedFocusedId !== id) emitMobileBlur(reportedFocusedId);
+    if (activeElementId !== id || reportedFocusedId === id || !isConnectedToRoot(rec)) return;
+    if (!isDisabledRec(rec) && !isTextFieldRec(rec)) {
       dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'focus');
     }
   }
@@ -505,9 +493,11 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return capRec && !capRec.destroyed ? capRec : hostRec;
   }
 
-  function syncAriaModalFocus(root, elementFn, mountedFields) {
+  function syncAriaModalFocus() {
+    const committed = committedFocus;
+    committedFocus = undefined;
     let restoreFocusId = null;
-    for (const [modalRec, prevId] of [...activeAriaModals]) {
+    for (const [modalRec, prevId] of activeAriaModals) {
       if (isAriaModalActive(modalRec)) continue;
       activeAriaModals.delete(modalRec);
       restoreFocusId = modalRec.prevFocusId ?? prevId;
@@ -520,18 +510,24 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       openedModal = modalRec;
     }
     // Consume mount requests once, after the value and listeners have committed.
-    const field = mountedFields && findAutoFocus(mountedFields, openedModal ?? rootRec);
-    if (mountedFields) mountedFields.length = 0;
+    const field = findAutoFocus(pendingAutoFocus, openedModal ?? rootRec);
+    pendingAutoFocus.length = 0;
     if (field) {
       if (activeElementId !== field.id) focusNode(field.id);
       return;
+    }
+    // The core already moved focus. GPUI and native fields report the move themselves.
+    if (committed && isConnectedToRoot(committed)) {
+      if (!isMobileHost() || isTextFieldRec(committed)) return;
+      focusNode(committed.id, true);
+      return emitMobileFocus(committed.id);
     }
     // A native sheet restores focus on close but leaves the keyboard down until a tap.
     if (openedModal?.isSheet) return;
     const target = openedModal ? findFirstFocusable(openedModal) : nodes.get(restoreFocusId);
     if (target && isConnectedToRoot(target) && target.id !== activeElementId) {
       focusNode(target.id);
-      dispatchSyntheticEvent(root, elementFn, target, 'focus');
+      dispatchSyntheticEvent(boundRoot, boundElementFn, target, 'focus');
     }
   }
 
@@ -1187,7 +1183,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj, syncTargetValue, scheduleDirectCommit);
     restoreControlledCheckable(bn, targetRec, targetEl, type, setWritableProp, scheduleDirectCommit);
     if (type === 'dismiss' || type === 'toggle') {
-      schedulePostBatchFlush(root || boundRoot, elementFn || boundElementFn);
+      schedulePostBatchFlush();
     }
     if (liftedPointer) liftPointerBoundary(root, elementFn, liftedPointer);
     return (handled ? 1 : 0) | (event.defaultPrevented ? 2 : 0);

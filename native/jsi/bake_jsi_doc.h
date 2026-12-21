@@ -14,7 +14,7 @@ enum { JSI_FOCUS, JSI_BLUR };
 enum { JSI_MODAL = 1, JSI_HIDE };
 
 typedef struct JsiDocOps {
-  uint8_t (*commit_current)(void *, bake_commit_stats *);
+  uint8_t (*commit_current)(void *, bake_commit_stats *, bake_node **);
   uint8_t (*try_translate)(void *, bake_node *, double, double);
   uint8_t (*transform_direct)(void *, bake_node *, const bake_transform2d *);
   void (*opacity_direct)(void *, bake_node *, float);
@@ -56,7 +56,7 @@ void bake_jsi_core_remove(JsiDocHandle, bake_node *, bake_node *);
 void bake_jsi_core_clear(JsiDocHandle, bake_node *);
 void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);
 size_t bake_jsi_core_computed_style(void *, bake_node *, const uint8_t *, size_t, uint8_t *, size_t);
-void bake_jsi_core_overlay(JsiDocHandle, bake_node *, uint8_t);
+void bake_jsi_core_overlay(JsiDocHandle, bake_node *, uint8_t, bake_node *);
 
 // The document and callback context must outlive the runtime.
 bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi_env_c *env,

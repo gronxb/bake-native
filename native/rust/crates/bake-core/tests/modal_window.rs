@@ -99,3 +99,62 @@ fn explicit_layers_reorder_pass_hits_and_restore_focus() {
         assert_eq!(doc.hit_test(45., 70.), menu);
     }
 }
+
+#[test]
+fn a_pressed_opener_can_differ_from_the_keyboard_focus() {
+    unsafe {
+        let mut doc = mock_doc();
+        let keyboard = doc.create_node(Tag::View);
+        let trigger = doc.create_node(Tag::View);
+        let modal = doc.create_node(Tag::Modal);
+        let first = doc.create_node(Tag::View);
+        for node in [keyboard, trigger, modal] {
+            doc.insert_node(doc.root, node, null_mut());
+        }
+        doc.insert_node(modal, first, null_mut());
+        for control in [keyboard, trigger, first] {
+            doc.set_attr(control, "tabindex", Some("0"));
+        }
+        doc.set_attr(modal, "data-bake-level", Some("0"));
+        doc.set_attr(modal, "aria-modal", Some("true"));
+        doc.focus_node(keyboard, false);
+        doc.show_modal_from(modal, trigger);
+        doc.commit(320., 400.);
+        assert_eq!(doc.input.focused, first);
+        doc.remove_node(doc.root, modal);
+        doc.commit(320., 400.);
+        assert_eq!(doc.input.focused, trigger);
+    }
+}
+
+#[test]
+fn absent_or_detached_opener_restores_keyboard_focus_before_tab_order() {
+    unsafe {
+        let mut doc = mock_doc();
+        let first = doc.create_node(Tag::View);
+        let keyboard = doc.create_node(Tag::View);
+        let detached = doc.create_node(Tag::View);
+        for node in [first, keyboard, detached] {
+            doc.set_attr(node, "tabindex", Some("0"));
+        }
+        doc.insert_node(doc.root, first, null_mut());
+        doc.insert_node(doc.root, keyboard, null_mut());
+        doc.focus_node(keyboard, false);
+        for opener in [None, Some(detached)] {
+            let modal = doc.create_node(Tag::Modal);
+            doc.set_attr(modal, "data-bake-level", Some("0"));
+            doc.set_attr(modal, "aria-modal", Some("true"));
+            doc.insert_node(doc.root, modal, null_mut());
+            if let Some(node) = opener {
+                doc.show_modal_from(modal, node);
+            } else {
+                doc.show_modal(modal);
+            }
+            doc.commit(320., 400.);
+            assert!(doc.input.focused.is_null());
+            doc.remove_node(doc.root, modal);
+            doc.commit(320., 400.);
+            assert_eq!(doc.input.focused, keyboard);
+        }
+    }
+}

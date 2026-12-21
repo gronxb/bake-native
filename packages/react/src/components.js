@@ -293,7 +293,8 @@ export function Modal(props) {
   const isNative = useNativeHost();
   const ref = useRef(null);
   const options = overlayOptions(props);
-  useLayoutEffect(() => {
+  // React suppresses DOM events during layout cleanup. Restore focus after it resumes delivery.
+  useEffect(() => {
     const el = ref.current;
     if (visible && el) return () => syncOverlay(el, null);
   }, [visible]);

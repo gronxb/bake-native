@@ -9,7 +9,7 @@ export function createCommitScheduler(bn, schedulePostBatchFlush) {
     pending = false;
     dirty = false;
     if (typeof bn.commit !== 'function') return;
-    bn.commit();
+    return bn.commit()?.focusKey;
   }
 
   function flushPending() {
@@ -17,8 +17,7 @@ export function createCommitScheduler(bn, schedulePostBatchFlush) {
   }
 
   function commitDirect() {
-    flush();
-    schedulePostBatchFlush();
+    schedulePostBatchFlush(flush());
   }
 
   return {
@@ -38,14 +37,15 @@ export function createCommitScheduler(bn, schedulePostBatchFlush) {
       if (dirty || pending) commitDirect();
     },
     applyBatch(batch, writeBatch) {
+      let focusKey;
       inBatch = true;
       try {
-        if (writeBatch(batch)) flush();
+        if (writeBatch(batch)) focusKey = flush();
       } finally {
         inBatch = false;
       }
       // Layout and modal focus wait until the renderer has activated new event listeners.
-      schedulePostBatchFlush();
+      schedulePostBatchFlush(focusKey);
     },
     dispose() {
       pending = false;

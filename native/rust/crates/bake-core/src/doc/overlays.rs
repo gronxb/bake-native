@@ -106,10 +106,15 @@ impl DocCore {
     }
 
     pub unsafe fn show_modal(&mut self, node: *mut Node) {
+        self.show_modal_from(node, std::ptr::null_mut());
+    }
+
+    /// A pressed control can be active in the renderer without taking OS keyboard focus.
+    pub unsafe fn show_modal_from(&mut self, node: *mut Node, opener: *mut Node) {
         if node.is_null() || (*node).removed {
             return;
         }
-        let prev = self.input.focused;
+        let prev = if self.is_connected(opener) { opener } else { self.input.focused };
         let before = self.overlays.focus_scope();
         self.overlays.show_modal(node, prev);
         self.configure_overlay(node, before);

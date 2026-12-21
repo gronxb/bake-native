@@ -338,18 +338,19 @@ fn reject_foreign_nodes_including_secondary_arguments() {
         doc_ops::bake_jsi_core_set_handlers(handle.ctx, foreign.root, 7);
         doc_ops::bake_jsi_core_insert(handle, doc.root, foreign.root, null_mut());
         doc_ops::bake_jsi_core_insert(handle, doc.root, node, foreign.root);
-        doc_ops::bake_jsi_core_overlay(handle, node, 1);
+        doc_ops::bake_jsi_core_overlay(handle, node, 1, foreign.root);
         assert!(!doc.overlays.is_open(node));
         assert!((*doc.root).children.is_empty());
         assert!((*node).parent.is_null());
         assert_eq!((*foreign.root).handlers, 0);
         assert_eq!((ops.try_translate)(handle.ctx, null_mut(), 1., 1.), 0);
         doc_ops::bake_jsi_core_insert(handle, doc.root, node, null_mut());
-        doc_ops::bake_jsi_core_overlay(handle, foreign.root, 1);
+        doc_ops::bake_jsi_core_overlay(handle, foreign.root, 1, null_mut());
         assert!(!doc.overlays.is_open(foreign.root));
-        doc_ops::bake_jsi_core_overlay(handle, node, 1);
+        doc_ops::bake_jsi_core_overlay(handle, node, 1, foreign.root);
         assert!(doc.overlays.is_open(node));
-        doc_ops::bake_jsi_core_overlay(handle, node, 2);
+        assert!(doc.overlays.entries[0].prev_focus.is_null());
+        doc_ops::bake_jsi_core_overlay(handle, node, 2, null_mut());
         assert!(!doc.overlays.is_open(node));
         doc_ops::bake_jsi_core_remove(handle, doc.root, node);
         assert_eq!(doc_ops::bake_jsi_core_is_live(handle.ctx, node), 0);
@@ -664,4 +665,37 @@ fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
     frame.height = 200.;
     assert!(unsafe { doc.keyboard_frame(frame) });
     assert!(doc.keyboard.set_visual([390., 644., 0., 0., 0.]));
+}
+
+#[test]
+fn modal_commit_reports_the_first_control_then_the_pressed_opener_once() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, root = b.root(), modal = b.create(9);
+        function button(parent, index) {
+            var n = b.create(0);
+            b.attr(n, "tabindex", index);
+            b.insert(parent, n);
+            return n;
+        }
+        button(root, "0");
+        var trigger = button(root, "0");
+        b.commit();
+        b.attr(modal, "data-bake-level", "0");
+        b.attr(modal, "aria-modal", "true");
+        b.insert(root, modal);
+        b.showModal(modal, trigger);
+        button(modal, "-1");
+        var first = button(modal, "0");
+        button(modal, "0");
+        if (b.commit().focusKey !== b.key(first)) throw Error("missing dialog-first");
+        if (b.commit().focusKey !== undefined) throw Error("duplicate focus");
+        b.remove(root, modal);
+        if (b.commit().focusKey !== b.key(trigger)) throw Error("missing open-dialog");
+    "#,
+    );
+    assert_eq!(doc.input.focused, unsafe { (&(*doc.root).children)[1] });
 }
