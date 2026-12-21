@@ -36,8 +36,10 @@ test('Studio kit sends a reply and records a palette vote', options, async ({ ap
   await screen.getByRole('button', 'Studio kit').tap();
   await screen.getByRole(ariaRole(platform, 'tab', 'button'), 'Inbox').tap();
   await screen.getByRole('textbox', 'Reply').fill('Mint works for Bloom');
-  if (platform === 'ios') await screen.getByText('Palette uploaded').tap();
-  else if (platform === 'android') await device.dismissKeyboard();
+  if (platform === 'ios') {
+    await screen.getByText('Brand designer').tap();
+    await expect(screen.getByText('Palette uploaded')).toBeVisible(wait);
+  } else if (platform === 'android') await device.dismissKeyboard();
   await screen.getByRole('button', 'Send reply').last().tap();
   await expect(screen.getByText('Mint works for Bloom')).toBeVisible(wait);
   if (!isWeb(platform)) await reveal(screen, screen.getByRole('button', 'Vote'));
