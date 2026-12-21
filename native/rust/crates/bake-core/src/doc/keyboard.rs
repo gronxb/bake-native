@@ -307,6 +307,118 @@ mod tests {
     }
 
     #[test]
+    fn scroll_inset_survives_dismissal_and_the_plan_expires_at_rest() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let scroll = view(&mut doc, root, Tag::ScrollView);
+            let content = view(&mut doc, scroll, Tag::View);
+            doc.set_style(scroll, StyleKey::Height, 200., UNIT_POINT);
+            doc.bind_keyboard(content, SCROLL, 20., 0.);
+            doc.commit(390., 844.);
+            let height = || (*content).applied.frame.unwrap().h;
+            assert_eq!(height(), 0.);
+            doc.keyboard_frame(frame(WILL_SHOW, 1.));
+            assert_eq!(height(), 320.);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 0., 80.);
+            doc.keyboard_frame(frame(SHOWN, 300.));
+            doc.scroll_to(scroll, 0., 60., false);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 60., 90.);
+            doc.keyboard_frame(frame(MOVE, 240.));
+            assert_eq!((*content).keyboard_y, 0.);
+            doc.keyboard_frame(KeyboardFrame { target: 0., ..frame(WILL_HIDE, 240.) });
+            assert_eq!(height(), 320.);
+            doc.keyboard_frame(frame(MOVE, 180.));
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 60., -10.);
+            doc.keyboard_frame(frame(MOVE, 75.));
+            assert_eq!((*content).keyboard_y, 45.);
+            doc.keyboard_frame(KeyboardFrame::default());
+            assert_eq!(height(), 0.);
+            assert_eq!((*scroll).scroll_y, 0.);
+        }
+    }
+
+    #[test]
+    fn scroll_plan_targets_only_its_content_and_preserves_horizontal_scroll() {
+        use bake_host::HostCall;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let other = view(&mut doc, root, Tag::View);
+            doc.bind_keyboard(other, SCROLL, 0., 0.);
+            let scroll = view(&mut doc, root, Tag::ScrollView);
+            let sibling = view(&mut doc, scroll, Tag::View);
+            let content = view(&mut doc, scroll, Tag::View);
+            doc.set_attr(scroll, "style", Some("width:200px;height:200px"));
+            doc.set_attr(content, "style", Some("width:500px;height:600px;flex-shrink:0"));
+            doc.bind_keyboard(scroll, POSITION, 0., 0.);
+            doc.bind_keyboard(sibling, STICKY, 12., 8.);
+            doc.bind_keyboard(content, SCROLL, 0., 0.);
+            doc.commit(390., 844.);
+            doc.keyboard_frame(frame(WILL_SHOW, 1.));
+            doc.scroll_to(scroll, 30., 40., false);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 40., 900.);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, f32::NAN, 120.);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 40., f32::NEG_INFINITY);
+            doc.keyboard_frame(frame(MOVE, 150.));
+            assert_eq!((*scroll).keyboard_y, -150.);
+            assert_eq!((*other).keyboard_y, 0.);
+            assert_eq!((*sibling).keyboard_y, -140.);
+            assert_eq!((*content).keyboard_y, -180.);
+            doc.host.calls.clear();
+            doc.keyboard_frame(frame(SHOWN, 300.));
+            let calls = &doc.host.calls;
+            let reset = calls.iter().position(|c| matches!(c, HostCall::SetTransform { transform, .. } if transform.ty == 0.)).unwrap();
+            let scroll_to = calls.iter().position(|c| matches!(c, HostCall::SetScrollTo { x: 30., y: 400., animated: false, .. })).unwrap();
+            assert!(reset < scroll_to);
+        }
+    }
+
+    #[test]
+    fn recycled_scroll_content_drops_motion_from_the_previous_row() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let list = view(&mut doc, root, Tag::List);
+            let slot = view(&mut doc, list, Tag::View);
+            let scroll = view(&mut doc, slot, Tag::ScrollView);
+            let content = view(&mut doc, scroll, Tag::View);
+            doc.bind_keyboard(content, SCROLL, 0., 0.);
+            doc.commit(390., 844.);
+            doc.keyboard_frame(frame(MOVE, 60.));
+            assert_eq!((*content).keyboard_y, 0.);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 80., 0.);
+            doc.keyboard_frame(frame(MOVE, 150.));
+            assert_eq!((*content).keyboard_y, 40.);
+            doc.set_list_slot_row(slot, None);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 100., 0.);
+            assert!(doc.keyboard.bindings.iter().all(|b| b.scroll.is_none()));
+            doc.set_list_slot_row(slot, Some(5));
+            doc.keyboard_frame(frame(MOVE, 240.));
+            assert_eq!((*content).keyboard_y, 0.);
+        }
+    }
+
+    #[test]
+    fn unmounted_content_never_sends_motion_or_settle_calls() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            doc.commit(390., 844.);
+            doc.keyboard_frame(frame(MOVE, 60.));
+            let scroll = view(&mut doc, root, Tag::ScrollView);
+            let content = view(&mut doc, scroll, Tag::View);
+            doc.bind_keyboard(content, SCROLL, 0., 0.);
+            assert_eq!((*content).keyboard_y, 0.);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 80., 0.);
+            doc.host.calls.clear();
+            doc.keyboard_frame(frame(MOVE, 150.));
+            doc.keyboard_frame(KeyboardFrame::default());
+            assert!(doc.host.calls.is_empty());
+        }
+    }
+
+    #[test]
     fn motion_uses_only_direct_writes_and_settles_exactly_once() {
         for kind in [PADDING, HEIGHT, POSITION, STICKY, TOOLBAR] {
             unsafe {
@@ -331,6 +443,7 @@ mod tests {
                     doc.keyboard_frame(end);
                     doc.keyboard_frame(end);
                     let relayout = matches!(kind, PADDING | HEIGHT);
+                    if relayout { assert_eq!(doc.host.direct_gpu_calls - direct, 60); }
                     assert_eq!(doc.layout_runs - before, u64::from(relayout));
                     let expected = match (kind, opening) {
                         (PADDING, true) => 310.,
