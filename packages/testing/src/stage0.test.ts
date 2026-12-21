@@ -482,7 +482,7 @@ test('agentDeviceCloud: locates active sessions, rejects expired ones, and bridg
       assert.equal(healthRes.status, 200);
       const healthBody: any = await healthRes.json();
       assert.equal(healthBody.ok, true);
-      assert.equal(healthBody.version, '0.22.4');
+      assert.equal(healthBody.version, '0.22.8');
       assert.equal(healthBody.rpcProtocolVersion, 3);
 
       const unauth = await fetch(`${lease.daemon.baseUrl}/rpc`, {

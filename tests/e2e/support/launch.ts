@@ -31,7 +31,7 @@ export interface LaunchDeps {
 }
 
 /** Android launches skip activity transitions, so a screen is ready when it is shown. */
-export const ANDROID_NO_TRANSITIONS = ['-e', 'BakeE2ENoTransitions', '1'];
+export const ANDROID_NO_TRANSITIONS = ['--es', 'BakeE2ENoTransitions', '1'];
 
 /** The error of a launch option the desktop host has no equivalent for. */
 export function unsupportedOnDesktop(what: string): Error {

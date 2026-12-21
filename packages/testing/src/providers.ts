@@ -17,28 +17,19 @@
 // on the tailnet (the proxy speaks plain HTTP; only a tunnel or WireGuard may carry it), another
 // agent-device version than the engine's, an incompatible RPC protocol, or more than one worker
 // slot: `acquire` throws before any command.
-import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { promisify } from 'node:util';
-import { checkAndroidSerial, createAdb } from './adb.ts';
-import { cloudCommand } from './cloud-command.ts';
-import { withIosLaunchRetry } from './ios-launch-retry.ts';
-import { type CliOutcome, withRelaunchFenceRetry } from './relaunch-fence.ts';
-import { simctlScreenshot } from './simctl.ts';
+import { checkAndroidSerial } from './adb.ts';
+import {
+  type ApksimAndroidOptions,
+  createApksimAndroidProvider,
+  isApksimDevicePool,
+  isApksimSerial,
+} from './apksim-provider.ts';
+import { execCliAsync, startCliRpcBridge } from './cli-rpc-bridge.ts';
 
-const exec = promisify(execFile);
-function execFileAsync(
-  binary: string,
-  args: string[],
-  options: { env: NodeJS.ProcessEnv; timeout: number; maxBuffer?: number },
-) {
-  const command = cloudCommand(binary, args);
-  return exec(command.file, command.args, options);
-}
+export { isApksimDevicePool, isApksimSerial };
 
 export const PC_ANDROID_DEFAULTS = Object.freeze({
   baseUrl: 'http://127.0.0.1:4310/agent-device',
@@ -459,180 +450,12 @@ export function bridgeCliArgs(
   return buildCliArgs(command, positionals, flags, sessionName);
 }
 
-/** One agent-device CLI command, as the result its daemon would answer. */
-async function runCli(binary: string, cliArgs: string[], env: Record<string, string | undefined>): Promise<CliOutcome> {
-  try {
-    const { stdout } = await execFileAsync(binary, cliArgs, {
-      env,
-      timeout: 180_000,
-      maxBuffer: 32 * 1024 * 1024,
-    });
-    const parsed = JSON.parse(stdout.trim());
-    return parsed && typeof parsed === 'object' && 'success' in parsed
-      ? parsed.success
-        ? { ok: true, data: parsed.data ?? {} }
-        : { ok: false, error: parsed.error ?? { code: 'COMMAND_FAILED', message: 'command failed' } }
-      : { ok: true, data: parsed };
-  } catch (err: any) {
-    let parsedErr: any = null;
-    const rawOut = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`.trim();
-    // --json prints one document, on one line or pretty-printed: the whole stdout first, then lines.
-    for (const line of [String(err?.stdout ?? '').trim(), ...rawOut.split('\n').reverse()]) {
-      try {
-        const j = JSON.parse(line);
-        if (j && typeof j === 'object') {
-          parsedErr = j.error ?? j;
-          break;
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    return { ok: false, error: parsedErr ?? { code: 'COMMAND_FAILED', message: String(err?.message ?? err) } };
-  }
-}
-
-async function startCloudRpcBridge({
-  binary,
-  sessionName,
-  platform,
-  env,
-  captureDevice,
-  agentDeviceVersion,
-  attached = false,
-}: {
-  binary: string;
-  sessionName: string;
-  platform: string;
-  env: Record<string, string | undefined>;
-  captureDevice?: string;
-  agentDeviceVersion: string;
-  attached?: boolean;
-}): Promise<{ baseUrl: string; authToken: string; close: () => Promise<void> }> {
-  const authToken = randomBytes(24).toString('hex');
-  const server: Server = createServer(async (req, res) => {
-    const urlPath = (req.url ?? '/').split('?')[0];
-    if (req.method === 'GET' && urlPath.endsWith('/health')) {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          ok: true,
-          service: 'agent-device-proxy',
-          version: agentDeviceVersion,
-          rpcProtocolVersion: AGENT_DEVICE_RPC_PROTOCOL,
-          capabilities: ['checked-rpc'],
-        }),
-      );
-      return;
-    }
-    const auth = req.headers.authorization ?? '';
-    const tokenHeader = String(req.headers['x-agent-device-token'] ?? '');
-    if (auth !== `Bearer ${authToken}` && tokenHeader !== authToken) {
-      res.writeHead(401, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, error: 'Unauthorized' }));
-      return;
-    }
-    if (req.method !== 'POST' || !(urlPath.endsWith('/rpc') || urlPath.endsWith('/rpc/checked'))) {
-      res.writeHead(404, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, error: 'Not found' }));
-      return;
-    }
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(Buffer.from(chunk));
-    let rpc: any;
-    try {
-      rpc = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    } catch {
-      res.writeHead(400, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }));
-      return;
-    }
-    const id = rpc?.id ?? null;
-    const method = String(rpc?.method ?? '');
-    if (method.startsWith('agent_device.lease.')) {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id, result: { ok: true, data: { session: sessionName } } }));
-      return;
-    }
-    const params = rpc?.params ?? {};
-    const cmd = String(params.command ?? '');
-    if (!cmd) {
-      res.writeHead(400, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Missing command' } }));
-      return;
-    }
-    if (cmd === 'boot' || cmd === 'prepare') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id,
-          result: { ok: true, data: { booted: true, prepared: true, session: sessionName } },
-        }),
-      );
-      return;
-    }
-    const positionals = Array.isArray(params.positionals) ? params.positionals : [];
-    if (attached && cmd === 'close' && positionals.length === 0) {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id,
-          result: { ok: true, data: { closed: true, session: sessionName } },
-        }),
-      );
-      return;
-    }
-    const cliArgs = bridgeCliArgs({ command: cmd, positionals, input: params.input, flags: params.flags }, sessionName);
-    // The helper IME accepts text without displaying a keyboard or producing viewport insets.
-    if (platform === 'android' && cmd === 'open' && !params.flags?.testIme) cliArgs.push('--no-test-ime');
-    try {
-      // A local farm lease can capture at device resolution without a proxy
-      // artifact download. Leave any requested screenshot processing to the CLI.
-      if (captureDevice && cmd === 'screenshot' && positionals.length === 1 && cliArgs.length === 5) {
-        const path = positionals[0];
-        if (platform === 'ios') {
-          simctlScreenshot(captureDevice, path);
-        } else {
-          const adb = createAdb({ serial: captureDevice, server: env.E2E_ADB_SERVER_SOCKET });
-          writeFileSync(path, await adb.screencap());
-        }
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ jsonrpc: '2.0', id, result: { ok: true, data: { path } } }));
-        return;
-      }
-      const log = (line: string) => console.error(`agentDeviceCloud[${sessionName}]: ${line}`);
-      const request = { platform, command: cmd, flags: params.flags };
-      const result = await withIosLaunchRetry(
-        request,
-        () => withRelaunchFenceRetry(request, () => runCli(binary, cliArgs, env), { log }),
-        { log },
-      );
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
-    } catch (err: any) {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id,
-          result: { ok: false, error: { code: 'COMMAND_FAILED', message: String(err?.message ?? err) } },
-        }),
-      );
-    }
+export function apksimAndroid(options: ApksimAndroidOptions) {
+  return createApksimAndroidProvider(options, {
+    rpcProtocolVersion: AGENT_DEVICE_RPC_PROTOCOL,
+    resolveBinary: resolveCloudBinary,
+    formatCliArgs: bridgeCliArgs,
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve());
-  });
-  const addr = server.address();
-  const port = typeof addr === 'object' && addr ? addr.port : 0;
-  return {
-    baseUrl: `http://127.0.0.1:${port}/agent-device`,
-    authToken,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
 }
 
 /**
@@ -713,13 +536,13 @@ export function agentDeviceCloud({
         if (maxMinutes) args.push('--max-minutes', String(maxMinutes));
         if (maxUsd) args.push('--max-usd', String(maxUsd));
         request.log(`agent-device-cloud: booking ${sessionName} (${request.platform})`);
-        await execFileAsync(cliBinary, args, { env: runEnv, timeout: 300_000, maxBuffer: 8 * 1024 * 1024 });
+        await execCliAsync(cliBinary, args, { env: runEnv, timeout: 300_000, maxBuffer: 8 * 1024 * 1024 });
       }
 
       let found = findAgentDeviceCloudSession(sessionName, rootDir);
       if (!found && attached) {
         request.log(`agent-device-cloud: refreshing existing session "${sessionName}"`);
-        await execFileAsync(cliBinary, ['apps', '--session', sessionName], {
+        await execCliAsync(cliBinary, ['apps', '--session', sessionName], {
           env: runEnv,
           timeout: 60_000,
           maxBuffer: 8 * 1024 * 1024,
@@ -751,7 +574,7 @@ export function agentDeviceCloud({
         let alreadyInstalled = false;
         if (attached && bundleId) {
           try {
-            const { stdout } = await execFileAsync(cliBinary, ['apps', '--session', sessionName, '--json'], {
+            const { stdout } = await execCliAsync(cliBinary, ['apps', '--session', sessionName, '--json'], {
               env: runEnv,
               timeout: 60_000,
               maxBuffer: 8 * 1024 * 1024,
@@ -766,7 +589,7 @@ export function agentDeviceCloud({
           if (bundleId) installArgs.push(bundleId);
           installArgs.push(appPath, '--session', sessionName, '--json');
           request.log(`agent-device-cloud: installing ${appPath} into "${sessionName}"`);
-          await execFileAsync(cliBinary, installArgs, {
+          await execCliAsync(cliBinary, installArgs, {
             env: runEnv,
             timeout: 300_000,
             maxBuffer: 16 * 1024 * 1024,
@@ -775,17 +598,19 @@ export function agentDeviceCloud({
       }
 
       for (const args of sessionSetupCommands(request.platform, sessionName)) {
-        await execFileAsync(cliBinary, args, { env: runEnv, timeout: 120_000, maxBuffer: 8 * 1024 * 1024 });
+        await execCliAsync(cliBinary, args, { env: runEnv, timeout: 120_000, maxBuffer: 8 * 1024 * 1024 });
       }
 
-      const bridge = await startCloudRpcBridge({
+      const bridge = await startCliRpcBridge({
         binary: cliBinary,
         sessionName,
         platform: request.platform,
         env: runEnv,
         captureDevice,
-        agentDeviceVersion: request.agentDeviceVersion || '0.22.4',
+        agentDeviceVersion: request.agentDeviceVersion || '0.22.8',
+        rpcProtocolVersion: AGENT_DEVICE_RPC_PROTOCOL,
         attached,
+        formatCliArgs: bridgeCliArgs,
       });
       const leaseId = `${attached ? 'attached' : 'leased'}:${sessionName}`;
       bridges.set(leaseId, bridge.close);
@@ -815,7 +640,7 @@ export function agentDeviceCloud({
       if (!sessionName) return;
       const runEnv = { ...process.env, ...context.env };
       try {
-        await execFileAsync(
+        await execCliAsync(
           lease?._binary ?? resolveCloudBinary(binary, runEnv),
           ['disconnect', '--session', sessionName],
           {

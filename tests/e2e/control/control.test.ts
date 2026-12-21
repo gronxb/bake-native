@@ -100,6 +100,13 @@ test('an Android device is its serial, or its agent-device name when given', () 
   });
 });
 
+test('apksim:<instance> Android serials route through the apksimAndroid provider', () => {
+  const layer = localControl({ E2E_ANDROID_SERIAL: 'apksim:w1, apksim:w2' });
+  assert.equal((layer.android.device as { name: string }).name, 'apksim-android');
+  assert.equal(layer.android.pool, 2);
+  assert.deepEqual(layer.android.engineOptions, {});
+});
+
 test("another project's emulators are refused", () => {
   for (const serial of ['emulator-5554', 'emulator-5556', 'emulator-5558']) {
     assert.throws(() => localPlan('android', { E2E_ANDROID_SERIAL: serial }), /reserved for another project/);

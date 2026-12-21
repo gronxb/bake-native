@@ -123,3 +123,42 @@ export function localCaptureDevice(
   exists?: (path: string) => boolean,
 ): string | undefined;
 export function agentDeviceCloud(options?: AgentDeviceCloudOptions): AgentDeviceCloudProvider;
+
+export function isApksimSerial(serial: string): boolean;
+export function isApksimDevicePool(device: string | readonly string[] | undefined): boolean;
+
+export interface ApksimAndroidOptions {
+  serials: string | readonly string[];
+  appPath?: string;
+  bundleId?: string;
+  binary?: string;
+}
+
+export interface ApksimAndroidLease {
+  readonly id: string;
+  readonly daemon: {
+    readonly baseUrl: string;
+    readonly authToken: string;
+  };
+}
+
+export interface ApksimAndroidProvider {
+  readonly name: 'apksim-android';
+  acquire(request: {
+    platform: string;
+    runId: string;
+    targetName: string;
+    slot: number;
+    slots: number;
+    agentDeviceVersion?: string;
+    env: Readonly<Record<string, string | undefined>>;
+    signal: AbortSignal;
+    log: (line: string) => void;
+  }): Promise<ApksimAndroidLease>;
+  release(
+    lease: ApksimAndroidLease,
+    context: { env: Readonly<Record<string, string | undefined>>; timeoutMs?: number; log: (line: string) => void },
+  ): Promise<void>;
+}
+
+export function apksimAndroid(options: ApksimAndroidOptions): ApksimAndroidProvider;
