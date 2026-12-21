@@ -67,10 +67,10 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 .settings-button-label { color: white; font-size: 1rem; text-align: center; }
 ```
 
-[Run the form](/docs/quick-start#run-the-counter) on native and web. Tap or click **Weekly digest** to toggle the same switch.
+[Run the form](/docs/quick-start#run-the-counter) on native and web. Tap or click the **Weekly digest** switch to toggle it (web renders `<switch>` as a native checkbox with `role="switch"`).
 The **Save preferences** button only illustrates the style.
 
-![Web, React: settings form in Chromium with Weekly digest checked and a teal Save preferences button](/images/styling-web.jpg)
+![Web, React: settings form in Chromium with Weekly digest switch checked as a browser checkbox and a teal Save preferences button](/images/styling-web.jpg)
 
 ## Adapt to dark mode and text size
 
@@ -92,8 +92,8 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 | **Build error** | `width`, margins, padding, insets | Fails (`css-transition-property` / `css-keyframes-property`) — animate `transform` |
 
 - `onAnimationStart`, `onAnimationEnd`, and `onTransitionEnd` fire on the target (non-bubbling) for exit animations.
-- Use `vertical-align`, padding and borders on inline boxes. Mixing inline and block siblings can trigger `css-inline-formatting`.
-- Other pseudo-elements (`::marker`, `::placeholder`, `::selection`) fail (`css-pseudo-element`); `::before`/`::after` inside native buttons fail (`css-pseudo-native-control`).
+- Native views have no inline formatting context: `display: inline` fails with `css-display` and `vertical-align` fails with `css-vertical-align`; use flex containers with `align-items` or `align-self`.
+- Native supports `::before`, `::after`, `::backdrop`, and `::placeholder` (`color` and `opacity` only, else `css-placeholder-property`); other pseudo-elements (`::marker`, `::selection`, `::first-line`, `::first-letter`) fail with `css-pseudo-element`.
 
 ## Keep content clear of screen edges [#safe-area]
 
@@ -183,7 +183,7 @@ export function Card() {
 
 - Use `env()` in declarations. Native builds reject it in media queries and reject `keyboard-inset-*`.
 - Software keyboards can shrink the visible area while `vh` and fixed elements stay in place.
-- If a measurement reports `E_NO_LAYOUT`, wait until the view has mounted. For inline text reporting `E_UNSUPPORTED`, try `display: inline-block`.
+- `onLayout` fires after mount once layout commits and again whenever the view's box changes.
 
 </Accordion>
 </Accordions>

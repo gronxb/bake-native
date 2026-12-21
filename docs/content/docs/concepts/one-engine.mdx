@@ -57,7 +57,7 @@ React lowers `View`, `Text`, `Image`, and `Pressable` straight to host elements 
 
 ### Move a view without a render [#move-a-view-without-a-render]
 
-Attach a `ref` to `View` for a `ViewRef` (`setTransform`, `setOpacity`) that updates the OS GPU layer directly (`set_transform_direct` / `set_opacity_direct`), skipping reconciliation and layout.
+Attach a `ref` to `<view>` for a `ViewRef` (`setTransform`, `setOpacity`) that updates the OS GPU layer directly (`set_transform_direct` / `set_opacity_direct`), skipping reconciliation and layout.
 In Octane, a `$`-suffixed signal holding `transform().translate(x, y)` on `style.transform` takes the direct `try_style_translate` path; use `ViewRef` for direct `opacity`, `rotate`, or `scale`.
 
 <Tabs items={['React (ViewRef)', 'Octane (direct signal)']}>
