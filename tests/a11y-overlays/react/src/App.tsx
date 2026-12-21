@@ -206,7 +206,7 @@ export default function App() {
     <>
       <bake-container className="page" onKeyDown={activateButton}>
         <pressable testID="stack-open" className="stack-action" onPress={() => setStackOpen(true)}><text>Open stack</text></pressable>
-      <modal visible={stackOpen} level={3} backdropColor="#164c90" onPressOutside={() => setOutside(outside + 1)} style={{alignItems:'center', justifyContent:'center'}}>
+      <modal visible={stackOpen} level={3} onRequestClose={() => setStackOpen(false)} backdropColor="#164c90" onPressOutside={() => setOutside(outside + 1)} style={{alignItems:'center', justifyContent:'center'}}>
         <view style={{width:220, backgroundColor:'white',padding:12,gap:10}}>
           <text testID="stack-count">{'Outside ' + outside}</text>
           <pressable testID="stack-next" className="stack-action" onPress={() => setStage(stage + 1)}><text>{stage === 0 ? 'Show lower' : 'Tie levels'}</text></pressable>
@@ -227,7 +227,7 @@ export default function App() {
           <pressable testID="stack-close" className="stack-action" onPress={() => setStackOpen(false)}><text>Close stack</text></pressable>
         </view>
       </modal>
-      <modal visible={stage > 0} level={stage === 1 ? 2 : 3} backdropColor="#903016" style={{alignItems:'center',justifyContent:'center'}}>
+      <modal visible={stage > 0} onRequestClose={() => setStage(0)} level={stage === 1 ? 2 : 3} backdropColor="#903016" style={{alignItems:'center',justifyContent:'center'}}>
         <pressable testID="stack-detach" className="stack-action" style={{padding:24}} onPress={() => setStage(0)}><text>Detach layer</text></pressable>
       </modal>
       <Overlay visible={stackOpen} level={4}>
