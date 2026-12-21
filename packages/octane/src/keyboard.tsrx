@@ -190,6 +190,7 @@ export function KeyboardToolbar(props) @{
   const field = useFocusedField();
   const testID = props.testID ?? 'keyboard-toolbar';
   const opened = Number.isFinite(props.offset?.opened) ? props.offset.opened : 0;
+  const barHeight = Number.isFinite(props.style?.height) && props.style.height >= 0 ? props.style.height : BAR.height;
   const lift = Math.max(0, kb.height - opened);
   const canPrev = field != null && KeyboardController.canFocus('prev');
   const canNext = field != null && KeyboardController.canFocus('next');
@@ -200,8 +201,8 @@ export function KeyboardToolbar(props) @{
       role="toolbar"
       aria-label="Keyboard toolbar"
       data-testid={testID}
-      data-bake-ime={direct ? `5:${opened}` : undefined}
-      webRef={WEB ? Keyboard._webLift(-lift) : undefined}
+      data-bake-ime={direct ? `5:${opened}:${barHeight}` : undefined}
+      webRef={WEB ? Keyboard._webLift(-lift + barHeight * (1 - kb.progress)) : undefined}
       style={{ ...BAR, ...props.style }}
     >
       @if (showArrows) {

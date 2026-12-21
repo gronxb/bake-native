@@ -55,3 +55,20 @@ export function webKeyboardFrame(innerH, vv) {
     visible: height > 0,
   };
 }
+
+// Reject malformed attributes as an unbind, including updates to a live toolbar.
+// Negative offsets remain valid for sticky views.
+export function parseKeyboardBinding(value) {
+  const parts = value.split(':');
+  const [kind, opened, closed = 0] = parts.map(Number);
+  if (
+    !/^[1-6]$/.test(parts[0]) ||
+    parts.length !== (kind === 4 || kind === 5 ? 3 : 2) ||
+    !parts
+      .slice(1)
+      .every((v) => /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(v) && Number.isFinite(Math.fround(Number(v)))) ||
+    (kind === 5 && (opened < 0 || closed < 0))
+  )
+    return [0, 0, 0];
+  return [kind, opened, closed];
+}

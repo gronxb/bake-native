@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createMockHost, createSignalSession } from './host.js';
 import { afterEach, test } from 'vitest';
 import {
   FocusedInput,
@@ -195,6 +198,58 @@ test('keyboardPhaseListener runs start, each move, then end, and synthesizes sta
   assert.equal(settledKeyboardHeight({ visible: false, height: 120, targetHeight: 0 } as never), 0);
 });
 
+test('JS scroll plans and Web use the current bake-core band calculation', () => {
+  execFileSync(process.execPath, [
+    fileURLToPath(new URL('../../../tools/codegen/keyboard.ts', import.meta.url)),
+    '--check',
+  ]);
+});
+
+test('Octane signal updates unbind a malformed toolbar instead of retaining its last transform', () => {
+  const bindings: number[][] = [];
+  const session = createSignalSession({
+    ...createMockHost(),
+    bindKeyboard: (_node: unknown, ...values: number[]) => bindings.push(values),
+  });
+  const send = (value: string, op = 'update') =>
+    session.applyBatch(
+      {
+        commands: [
+          { op, id: 1, type: 'bake-container', props: { 'data-bake-ime': value } },
+          ...(op === 'create' ? [{ op: 'insert', id: 1 }] : []),
+        ],
+      },
+      { dispatchEvent() {} },
+      (id: number) => ({ id }),
+    );
+  try {
+    send('5:0:44', 'create');
+    assert.deepEqual(bindings.pop(), [5, 0, 44]);
+    for (const value of [
+      '5:0',
+      '5::44',
+      '5:0:',
+      '5:0:44:1',
+      '5:NaN:44',
+      '5:0:Infinity',
+      '5:-1:44',
+      '5:0:-1',
+      '5:0:1e40',
+      '5: 0:44',
+      '5:0:0x10',
+      '5.1:0:44',
+      '7:0:44',
+    ]) {
+      send('5:2:63.5');
+      assert.deepEqual(bindings.pop(), [5, 2, 63.5]);
+      send(value);
+      assert.deepEqual(bindings.pop(), [0, 0, 0], value);
+    }
+  } finally {
+    session.dispose();
+  }
+});
+
 test('revealFieldDelta scrolls a field below the keyboard up by bottomOffset, and one above the scroller down', () => {
   (globalThis as Record<string, unknown>).__bnViewport = { width: 400, height: 800, scale: 2 };
   const rect = (top: number, bottom: number) => ({ getBoundingClientRect: () => ({ top, bottom }) });
@@ -253,26 +308,49 @@ test('keyboard scroll follows the animation in both directions and restores the 
   assert.equal(frame('didHide', 0, 0, 0), 40);
 });
 
-test('opening cannot reverse a manual scroll for a field above the viewport or during a move', () => {
+test('opening and Previous field both reveal above the scrollport, regardless of smooth behavior', () => {
+  (globalThis as Record<string, unknown>).__bnViewport = { width: 400, height: 800, scale: 2 };
+  for (const shown of [false, true]) {
+    const calls: unknown[] = [];
+    const el = {
+      scrollTop: 260,
+      contains: () => true,
+      getBoundingClientRect: () => ({ top: 100, bottom: 700 }),
+      scrollTo: (options: unknown) => calls.push(options),
+    };
+    const field = { getBoundingClientRect: () => ({ top: 40, bottom: 80 }) };
+    const kb = {
+      state: 'didShow',
+      height: 300,
+      targetHeight: 300,
+      progress: 1,
+      visible: true,
+      duration: shown ? 0 : 250,
+      bottomInset: 0,
+    } as const;
+    Keyboard._syncScroll({ shown }, el, field as never, kb, 20, false);
+    assert.deepEqual(calls, [{ top: 200, behavior: shown ? 'smooth' : 'auto' }]);
+  }
+});
+
+test('manual scroll overtaking an opening frame is preserved while the focused field fits', () => {
   (globalThis as Record<string, unknown>).__bnViewport = { width: 400, height: 500, scale: 2 };
   const el = {
     scrollTop: 280,
     contains: () => true,
     getBoundingClientRect: () => ({ top: 0, bottom: 500 }),
-    scrollTo: () => assert.fail('must not scroll backward'),
+    scrollTo: () => assert.fail('must not reverse a manual scroll'),
   };
-  const sync = (bottom: number, height: number) =>
+  for (const height of [0, 100]) {
     Keyboard._syncScroll(
       { showFrom: 40 },
       el,
-      { getBoundingClientRect: () => ({ top: bottom - 40, bottom }) } as never,
+      { getBoundingClientRect: () => ({ top: 380, bottom: 420 }) } as never,
       { state: 'move', height, targetHeight: height, progress: 0.25, visible: true, duration: 250, bottomInset: 0 },
       20,
       false,
     );
-  sync(-10, 0);
-  sync(450, 0);
-  sync(420, 100);
+  }
 });
 
 test('Android adjustResize without willShow clears a field from the live user scroll and restores it', () => {

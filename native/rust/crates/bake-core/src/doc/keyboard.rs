@@ -33,8 +33,10 @@ struct ScrollPlan {
     hiding: bool,
 }
 
-fn reveal_target(current: f32, field: Frame, clearance: f32, edge: f32) -> f32 {
-    current + (field.y + field.h + clearance - edge).max(0.)
+// Also emitted for JS scroll plans and Web by tools/codegen/keyboard.ts.
+fn reveal_delta(top: f32, bottom: f32, start: f32, end: f32, keyboard: f32, gap: f32) -> f32 {
+    let below = bottom - (f32::min(end, keyboard) - gap);
+    if below > 0. { below } else { f32::min(top - start, 0.) }
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +64,8 @@ impl Binding {
                 }
                 self.layout - lift
             }
-            POSITION | TOOLBAR => -lift,
+            POSITION => -lift,
+            TOOLBAR => -lift + self.closed * (1. - progress),
             STICKY => -height + self.offset * progress + self.closed * (1. - progress),
             SCROLL if frame.phase == MOVE => self.scroll.map_or(0., |plan| {
                 let fraction = if plan.hiding { 1. - progress } else { progress };
@@ -163,7 +166,7 @@ impl DocCore {
                     b.kind == SCROLL && !b.suspended && (*b.node).parent == node
                 ) {
                     let from = (*node).scroll_y;
-                    let to = if hiding { closed } else { from + closed.max(0.) };
+                    let to = if hiding { closed } else { from + closed };
                     b.scroll = Some(ScrollPlan { from, to: to.clamp(0., max), clearance: offset, hiding });
                 }
             }
@@ -172,7 +175,9 @@ impl DocCore {
         let old = self.keyboard.remove(node);
         (*node).keyboard_y = 0.;
         let mut layout = 0.;
-        if (PADDING..=SCROLL).contains(&kind) && offset.is_finite() && closed.is_finite() {
+        if (PADDING..=SCROLL).contains(&kind) && offset.is_finite() && closed.is_finite()
+            && (kind != TOOLBAR || (offset >= 0. && closed >= 0.))
+        {
             let mut b = Binding { node, kind, offset, closed, layout, y: 0., scroll: None,
                 suspended: crate::node::is_in_unbound_list_slot(node) };
             b.update(self.keyboard.frame);
@@ -225,8 +230,8 @@ impl<H: NativeHostConfig> Doc<H> {
                     } else if !plan.hiding && contains_node(node, field) {
                         let rect = self.node_rect(field);
                         let port = self.node_rect(parent);
-                        let edge = (port.y + port.h).min(window.1 - next.height as f32);
-                        reveal_target(current, rect, plan.clearance, edge)
+                        current + reveal_delta(rect.y, rect.y + rect.h, port.y, port.y + port.h,
+                            window.1 - next.height as f32, plan.clearance)
                     } else {
                         plan.to.max(current)
                     };
@@ -263,27 +268,85 @@ mod tests {
         n
     }
 
-    fn visible(bottom: f32, gap: f32, edge: f32, y: f32, max: f32) -> bool {
-        bottom - y + gap <= edge || y == max
-    }
-
-    fn minimal(bottom: f32, gap: f32, edge: f32, y: f32, current: f32, max: f32) -> bool {
-        y == current.max(bottom + gap - edge).clamp(0., max)
+    // In content coordinates, every offset in this interval reveals the entire
+    // 40px field. The nearest such offset preserves as much user scroll as possible.
+    fn reveals(bottom: f32, gap: f32, edge: f32, y: f32, current: f32, max: f32) -> bool {
+        let first = bottom + gap - edge;
+        let last = bottom - 40.;
+        let visible = (bottom - y + gap <= edge || y == max) && (last >= y || y == 0.);
+        visible && y == current.clamp(first, last).clamp(0., max)
     }
 
     #[test]
-    fn scroll_laws_reject_a_delta_as_an_offset_and_a_missing_clearance() {
-        let (bottom, current, gap, edge, max) = (820., 260., 20., 500., 400.);
-        let delta = bottom - current + gap - edge;
-        assert!(!minimal(bottom, gap, edge, delta, current, max));
-        assert!(!visible(bottom, gap, edge, bottom - edge, max));
+    fn band_rejects_absolute_delta_missing_offset_and_both_upward_suppressions() {
+        let valid = |bottom, y| reveals(bottom, 20., 500., y, 260., 400.);
+        assert!(!valid(820., 80.)); // delta used as destination
+        assert!(!valid(820., 320.)); // no bottomOffset
+        for smooth in [true, false] {
+            assert!(!valid(120., 260.)); // ignore all negative deltas
+            let gated = if smooth { 80. } else { 260. };
+            assert_eq!(valid(120., gated), smooth); // opening must also move up
+        }
+    }
+
+    #[test]
+    fn toolbar_tracks_both_directions_and_rejects_a_zero_closed_offset() {
+        for bar in [44., 63.5] {
+            for i in (0..=100).chain((0..100).rev()) {
+                let progress = i as f32 / 100.;
+                let height = 300. * progress;
+                let keyboard_top = 800. - height;
+                let valid = |y: f32| {
+                    let bottom = 800. + y;
+                    bottom - bar >= keyboard_top - bar * progress - 0.0001
+                        && (i != 100 || bottom == keyboard_top)
+                };
+                if i == 0 { assert!(!valid(0.)); }
+                for offset in [0., 12.] {
+                    let mut b = Binding { kind: TOOLBAR, offset, closed: bar, layout: 0.,
+                        y: 0., node: null_mut(), suspended: false, scroll: None };
+                    b.update(KeyboardFrame { progress: progress as f64, ..frame(MOVE, height as f64) });
+                    if offset == 0. { assert!(valid(b.y), "frame {i}, y={}", b.y); }
+                    let bottom = 800. + b.y;
+                    let expected = (keyboard_top + offset).min(800.) + bar - bar * progress;
+                    assert!((bottom - expected).abs() < 0.0001);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_toolbar_binding_clears_previous_transform() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let bar = view(&mut doc, root, Tag::View);
+            doc.keyboard_frame(frame(SHOWN, 300.));
+            for bad in [-1., f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+                for (opened, closed) in [(bad, 44.), (0., bad)] {
+                    doc.bind_keyboard(bar, TOOLBAR, 0., 44.);
+                    assert_eq!((*bar).keyboard_y, -300.);
+                    doc.bind_keyboard(bar, TOOLBAR, opened, closed);
+                    assert!(doc.keyboard.active(bar).is_none());
+                    assert_eq!((*bar).keyboard_y, 0.);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reveal_uses_the_nearer_edge_and_prefers_the_bottom_for_oversized_fields() {
+        assert_eq!(reveal_delta(450., 500., 100., 480., 600., 12.), 32.);
+        assert_eq!(reveal_delta(50., 510., 100., 600., 500., 12.), 22.);
+        assert_eq!(reveal_delta(50., 488., 100., 600., 500., 12.), -50.);
+        assert_eq!(reveal_delta(100., 488., 100., 600., 500., 12.), 0.);
     }
 
     #[test]
     fn opening_scroll_is_visible_and_minimal_at_the_live_offset() {
         // Absolute content coordinates are the independent model, including after a resize.
         for (start, current, bottom, height, viewport) in [
-            (260., 260., 820_f32, 300., 800.), // partially obscured
+            (260_f32, 260., 820_f32, 300., 800.), // partially obscured
             (260., 260., 700., 300., 800.), // already clear
             (260., 260., 120., 300., 800.), // above the scrollport
             (260., 260., 750., 300., 800.), // only the clearance is obscured
@@ -305,13 +368,13 @@ mod tests {
                 doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
                 doc.set_attr(field, "style", Some("position:absolute;height:40px"));
                 doc.set_style(field, StyleKey::Top, (bottom - 40.) as f64, UNIT_POINT);
-                let gap = 20.;
+                let gap: f32 = 20.;
                 doc.bind_keyboard(content, SCROLL, gap + 10., 0.); // extra space is only padding
                 doc.commit(390., 800.);
                 doc.focus_node(field, true);
                 doc.set_scroll_offset(scroll, 0., start);
                 doc.keyboard_frame(frame(WILL_SHOW, 1.));
-                let delta = (bottom - start + gap - 500.).max(0.);
+                let delta = start.clamp(bottom + gap - 500., bottom - 40.) - start;
                 doc.bind_keyboard(scroll, SCROLL_PLAN, gap, delta);
                 doc.keyboard_frame(frame(MOVE, 150.));
                 assert_eq!((*content).keyboard_y, -delta.min(400. - start) / 2.);
@@ -324,8 +387,7 @@ mod tests {
                 let actual = (*scroll).scroll_y;
                 let rect = doc.node_rect(field);
                 assert_eq!(rect.y + rect.h, bottom - actual);
-                assert!(visible(bottom, gap, edge, actual, max), "visibility: {bottom}, {actual}");
-                assert!(minimal(bottom, gap, edge, actual, current, max), "minimality: {bottom}, {actual}");
+                assert!(reveals(bottom, gap, edge, actual, current, max), "bottom={bottom}, y={actual}");
             }
         }
     }

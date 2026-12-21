@@ -1,4 +1,5 @@
 // Translate renderer props and style updates into native operations for one Signal session.
+import { parseKeyboardBinding } from '../keyboard-frame.js';
 import { getStyleOverlay } from '../direct-style.js';
 import {
   TAG_ID,
@@ -596,7 +597,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         const map = rec.attrs || (rec.attrs = new Map());
         if (map.get(k) !== s) {
           if (k === 'data-bake-ime' && bn.bindKeyboard) {
-            const [kind, offset, closed = 0] = s.split(':').map(Number);
+            const [kind, offset, closed] = parseKeyboardBinding(s);
             bn.bindKeyboard(h, kind, offset, closed);
           } else bn.attr(h, k, s);
           map.set(k, s);

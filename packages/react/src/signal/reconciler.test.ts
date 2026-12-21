@@ -29,6 +29,7 @@ import {
   ImageBackground,
   KeyboardAvoidingView,
   KeyboardStickyView,
+  KeyboardToolbar,
   Modal,
   Platform,
   Pressable,
@@ -85,6 +86,29 @@ test('hydrateRoot adopts baked tree with viewsCreatedOnAdopt === 0 and dispatche
   assert.equal(live.dispatch(liveBn.key(pressNode), 'press', 0), 1);
   assert.equal(txtNode.text, 'Count: 1');
   assert.equal(liveBn._stats.nodesCreated, 0);
+});
+
+test('toolbar binds its rendered height and clears a malformed replacement', () => {
+  const bindings: number[][] = [];
+  const bn = Object.assign(createMockHost(), {
+    keyboardState: () => ({ state: 'willShow', visible: true, progress: 0, height: 0, targetHeight: 300 }),
+    bindKeyboard: (_node: unknown, ...values: number[]) => bindings.push(values),
+  });
+  const env = globalThis as Record<string, unknown>;
+  const previous = env.__bn;
+  env.__bn = bn;
+  onTestFinished(() => {
+    env.__bn = previous;
+  });
+  const root = createRenderer(bn).createRoot();
+  root.render(React.createElement(KeyboardToolbar));
+  root.render(React.createElement(KeyboardToolbar, { style: { height: 58 }, offset: { opened: 8 } }));
+  assert.deepEqual(bindings, [
+    [5, 0, 44],
+    [5, 8, 58],
+  ]);
+  root.render(React.createElement('bake-container', { 'data-bake-ime': '5:0:NaN' }));
+  assert.deepEqual(bindings.at(-1), [0, 0, 0]);
 });
 
 test('keyboard views bind once, preserve user styles and release on disable', () => {

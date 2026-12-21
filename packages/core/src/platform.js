@@ -1,5 +1,7 @@
 // Shared React Native-compatible platform APIs for both `@bake-native/react` and `@bake-native/octane`.
 
+import { parseKeyboardBinding } from './keyboard-frame.js';
+import { revealDelta } from './keyboard-geometry.js';
 import { createKeyboardBridge } from './keyboard.js';
 import { detectOs, readDimensions } from './dimensions.js';
 export { Dimensions, PixelRatio, pixelScale, syncDimensions } from './dimensions.js';
@@ -302,6 +304,7 @@ export const Keyboard = {
       }
     }
   },
+  _parseBinding: parseKeyboardBinding,
   _syncScroll: syncKeyboardScroll,
 };
 
@@ -504,10 +507,7 @@ export function revealFieldDelta(scroller, field, keyboardHeight, bottomOffset =
       : readDimensions().window.height;
   const box = scroller.getBoundingClientRect();
   const f = field.getBoundingClientRect();
-  const below = f.bottom + bottomOffset - Math.min(box.bottom, viewport - keyboardHeight);
-  if (below > 0) return below;
-  const above = box.top - f.top;
-  return above > 0 ? -above : 0;
+  return revealDelta(f.top, f.bottom, box.top, box.bottom, viewport - keyboardHeight, bottomOffset);
 }
 
 // Keep the scroll origin across focus changes. On dismissal interpolate from the user's
@@ -545,9 +545,7 @@ function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore
   // Animate to the final clearance, including the toolbar. With adjustResize the
   // viewport itself shrinks, so follow the measured geometry even at zero overlap.
   const delta = revealFieldDelta(el, field, settledKeyboardHeight(kb), bottomOffset);
-  // An opening keyboard only clears the lower edge. A field above the
-  // scrollport must not undo a manual scroll.
-  if (delta <= 0) {
+  if (delta === 0) {
     if (planScroll && kb.state === 'willShow' && field && el.contains(field))
       planScroll(el, bottomOffset, 0);
     return;
@@ -559,5 +557,6 @@ function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore
   if (session.showFrom != null && kb.targetHeight > 0 && kb.state !== 'didShow') {
     next = session.showFrom + (next - session.showFrom) * kb.progress;
   }
-  if (next > top) el.scrollTo({ top: next, behavior: smooth ? 'smooth' : 'auto' });
+  // A manual scroll can overtake an interpolated frame in either direction.
+  if ((next - top) * delta > 0) el.scrollTo({ top: next, behavior: smooth ? 'smooth' : 'auto' });
 }

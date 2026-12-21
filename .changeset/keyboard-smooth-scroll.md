@@ -1,5 +1,7 @@
 ---
 "@bake-native/core": patch
+"@bake-native/react": patch
+"@bake-native/octane": patch
 ---
 
-On iOS and Android, `KeyboardAwareScrollView` now moves the focused field with the keyboard as it opens and closes. This prevents the field from jumping into view at the end of the animation.
+On iOS and Android, `KeyboardAwareScrollView` moves the focused field with the keyboard and scrolls back up when you select a previous field above the visible area. `KeyboardToolbar` now slides into view with the keyboard so it no longer covers fields as the keyboard starts to open.

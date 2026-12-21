@@ -234,6 +234,7 @@ export function KeyboardToolbar({
   const field = useFocusedField();
   if (!enabled || !kb.visible) return null;
   const opened = Number.isFinite(offset?.opened) ? offset.opened : 0;
+  const barHeight = Number.isFinite(style?.height) && style.height >= 0 ? style.height : TOOLBAR.bar.height;
   const lift = Math.max(0, kb.height - opened);
   const canPrev = field != null && KeyboardController.canFocus('prev');
   const canNext = field != null && KeyboardController.canFocus('next');
@@ -264,8 +265,8 @@ export function KeyboardToolbar({
       role: 'toolbar',
       'aria-label': 'Keyboard toolbar',
       'data-testid': testID,
-      'data-bake-ime': direct ? `5:${opened}` : undefined,
-      ref: direct ? undefined : Keyboard._webLift(-lift),
+      'data-bake-ime': direct ? `5:${opened}:${barHeight}` : undefined,
+      ref: direct ? undefined : Keyboard._webLift(-lift + barHeight * (1 - kb.progress)),
       style: { ...TOOLBAR.bar, ...style },
     },
     showArrows
