@@ -17,7 +17,8 @@ mod mono;
 
 fn tag_from_name(name: &str) -> Tag {
     match name {
-        "div" => Tag::View,
+        // Pressable renders a button on the web and a View with role="button" on native.
+        "div" | "button" => Tag::View,
         "span" => Tag::Text,
         _ => panic!("unsupported layout fixture tag: {name}"),
     }

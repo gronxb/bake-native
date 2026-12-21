@@ -30,6 +30,10 @@ impl DocCore {
             if (*node).a11y.role_override != next {
                 (*node).a11y.role_override = next;
                 mark_dirty(node, DIRTY_A11Y);
+                if (*node).parent.as_ref().is_some_and(|p| p.get_attr("data-bake-slot").is_some()) {
+                    self.layout_state.invalidate();
+                    mark_dirty(node, DIRTY_LAYOUT);
+                }
             }
             if matches!(value, Some("status") | Some("log")) && (*node).a11y.live_region == 0 {
                 (*node).a11y.live_region = 1;
@@ -360,6 +364,16 @@ impl DocCore {
         }
 
         if (*node).set_attr(name, value) {
+            // The wrapper determines the used width of its direct button children,
+            // including when the document has no author stylesheet.
+            if name.eq_ignore_ascii_case("data-bake-slot") {
+                for &child in &(*node).children {
+                    if (*child).a11y.role_override == Some(AxRole::Button) {
+                        self.layout_state.invalidate();
+                        mark_dirty(child, DIRTY_LAYOUT);
+                    }
+                }
+            }
             if (*node).kind == Tag::Modal && matches!(name, "data-bake-level" | "data-bake-pass" | "aria-modal") {
                 self.configure_overlay(node, self.overlays.focus_scope());
             }

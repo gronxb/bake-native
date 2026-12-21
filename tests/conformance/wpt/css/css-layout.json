@@ -4,6 +4,40 @@
   "viewport": [400, 300],
   "cases": [
     {
+      "id": "layout/fit-content-row-below-min-content",
+      "spec": "CSS Flexbox 1 §9.9.3, CSS Sizing 3 §2",
+      "css": "body { margin: 0 } .slot { display: flex; flex-direction: column; width: 90px } .row { display: flex; flex-direction: row; width: fit-content; gap: 8px } .label { font: 10px/14px FixtureMono; white-space: nowrap; flex: 1; min-width: 0 } .price { width: 32px; height: 14px }",
+      "tree": {
+        "tag": "div", "classes": ["slot"],
+        "children": [
+          { "tag": "div", "key": "row", "classes": ["row"], "children": [
+            { "tag": "span", "key": "label", "classes": ["label"], "text": "Item title" },
+            { "tag": "div", "key": "price", "classes": ["price"] }
+          ] }
+        ]
+      },
+      "expect": { "row": [0, 0, 100, 14], "label": [0, 0, 60, 14], "price": [68, 0, 32, 14] }
+    },
+    {
+      "id": "layout/list-slot-auto-button-with-flexible-labels",
+      "spec": "HTML Rendering § The button element, CSS Sizing 3 §2, CSS Flexbox 1 §9.8",
+      "css": "body { margin: 0 } .slot { width: 320px; display: flex; flex-direction: column } div.slot { display: block } .row { appearance: none; padding: 0 10px; border: 0; margin: 0; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; height: 40px; gap: 8px } .labels { display: flex; flex-direction: column; flex: 1; min-width: 0; font: 10px/14px FixtureMono } .price { width: 32px; height: 20px }",
+      "tree": {
+        "tag": "div", "key": "slot", "classes": ["slot"], "attrs": { "data-bake-slot": "0" },
+        "children": [{
+          "tag": "button", "key": "row", "classes": ["row"], "attrs": { "role": "button" },
+          "children": [
+            { "tag": "div", "key": "labels", "classes": ["labels"], "children": [
+              { "tag": "span", "key": "name", "text": "Item" },
+              { "tag": "span", "key": "meta", "text": "Details" }
+            ] },
+            { "tag": "div", "key": "price", "classes": ["price"] }
+          ]
+        }]
+      },
+      "expect": { "slot": [0, 0, 320, 40], "row": [0, 0, 102, 40], "labels": [10, 6, 42, 28], "name": [10, 6, 42, 14], "meta": [10, 20, 42, 14], "price": [60, 10, 32, 20] }
+    },
+    {
       "id": "layout/nested-text-break-inside-bold",
       "spec": "CSS Text 3 §4, §5",
       "css": "body { margin: 0 } .outer { display: block; width: 171px; font: 16px/24px FixtureMono } .bold { font-weight: 700; color: red }",

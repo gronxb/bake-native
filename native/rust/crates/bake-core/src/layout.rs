@@ -264,6 +264,18 @@ impl LayoutEngine for TaffyLayout {
                 // SAFETY: node_ptr and its ancestors are live while syncing styles.
                 unsafe {
                     let node = &*node_ptr;
+                    // A List slot wraps its row in a block on the web. Its in-flow
+                    // Pressable (a button) fits its contents there. Keep that used
+                    // width in the native flex wrapper so flex: 1 inside the row
+                    // distributes only the space available to the button.
+                    if node.a11y.role_override == Some(crate::a11y::AxRole::Button)
+                        && node.kind == crate::tags::Tag::View
+                        && ts.size.width.is_auto()
+                        && ts.position != Position::Absolute
+                        && node.parent.as_ref().is_some_and(|p| p.get_attr("data-bake-slot").is_some())
+                    {
+                        ts.size.width = Dimension::fit_content();
+                    }
                     // A collapsible whitespace run generates no flex/grid item (including
                     // gaps). Keeping its id attached lets text edits restore the same box.
                     if crate::doc::is_text_run(node)
