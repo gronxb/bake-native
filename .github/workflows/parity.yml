@@ -257,10 +257,18 @@ jobs:
             [.devices[] | .[] | select(.deviceTypeIdentifier | contains(".iPhone-"))]
             | sort_by(.state != "Booted") | .[0].udid // error("No available iPhone simulator")')
           result="$RUNNER_TEMP/BakeNativeKitTests.xcresult"
-          xcodebuild test -scheme BakeNativeKitTests -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$result"
+          node tools/apple-host-tests.ts "$device" "$result"
           # A green build with UIKit compiled out must fail this gate.
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0)'
+      - name: Upload Apple host diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-host-diagnostics
+          path: |
+            ${{ runner.temp }}/apple-host-diagnostics/
+            ${{ runner.temp }}/BakeNativeKitTests.xcresult/
       - name: Save SwiftPM builds
         if: always() && env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
