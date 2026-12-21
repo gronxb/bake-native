@@ -187,21 +187,34 @@ pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &Ove
 }
 
 pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack, items: &mut Vec<(*mut Node,i32,usize)>) {
+    items.clear();
+    visit_children(parent, overlays, |child, order| items.push((child, order, items.len())));
+    // At stack level zero, positioned boxes and stacking contexts paint after
+    // in-flow content. Flex and grid use order-modified document order for ties.
+    items.sort_unstable_by_key(|&(c, order, index)| (stack_key(c,parent,overlays,order), index));
+}
+
+/// Visit paint children including lifted descendants, without sorting or allocating.
+pub(crate) unsafe fn visit_children(
+    parent: *const Node,
+    overlays: &OverlayStack,
+    mut visit: impl FnMut(*mut Node, i32),
+) {
     unsafe fn collect(
         cur: *const Node,
         target: *const Node,
         overlays: &OverlayStack,
-        out: &mut Vec<(*mut Node, i32, usize)>,
+        visit: &mut impl FnMut(*mut Node, i32),
         order: i32,
     ) {
         for &child in &(*cur).children {
             if lift_target(child, overlays).is_some_and(|t| t as *const Node == target) {
-                out.push((child, order, out.len()));
+                visit(child, order);
             }
             if (*child).applied.has_lift_candidate
                 && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
             {
-                collect(child, target, overlays, out, order);
+                collect(child, target, overlays, visit, order);
             }
         }
     }
@@ -210,21 +223,17 @@ pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack,
         (*parent).computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     );
-    items.clear();
     for &child in &(*parent).children {
         let order = if ordered { (*child).computed.order } else { 0 };
         if lift_target(child, overlays).is_none() {
-            items.push((child, order, items.len()));
+            visit(child, order);
         }
         if (*child).applied.has_lift_candidate
             && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
         {
-            collect(child, parent, overlays, items, order);
+            collect(child, parent, overlays, &mut visit, order);
         }
     }
-    // At stack level zero, positioned boxes and stacking contexts paint after
-    // in-flow content. Flex and grid use order-modified document order for ties.
-    items.sort_unstable_by_key(|&(c, order, index)| (stack_key(c,parent,overlays,order), index));
 }
 
 #[cfg(test)]

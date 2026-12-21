@@ -87,7 +87,7 @@ The Octane tab passes the label as the `children` of `Pressable`; a `Text` child
 | `visible` | `boolean` | `false` | Renders the modal while `true`. While `false` nothing is rendered. |
 | `transparent` | `boolean` | `false` | Drops the white background so the screen below shows through. Draw your own backdrop. |
 | `backdropColor` | `string` | none | Sets the full-screen background on web and native. Takes precedence over `transparent`. |
-| `onPressOutside` | `() => void` | none | Runs when a tap lands outside the children. |
+| `onPressOutside` | `() => void` | none | Runs once when a tap starts and ends outside the children of the same blocking layer. |
 | `onRequestClose` | `() => void` | none | Handles a system close request, such as Android Back or Escape. |
 | `onKeyDown` | `(event) => void` | none | Receives key presses while the modal is open. |
 
@@ -97,7 +97,9 @@ Your `style` applies to the full-screen layer, but its position, size, margin, p
 
 <Callout title="Always add a close button">
   The modal stays open until your state sets `visible` to `false`.
-  Escape also calls `onRequestClose` on the web.
+  `Modal` blocks outside taps by default. `Overlay` passes them through by default.
+
+  Use `onPressOutside` for taps and `onRequestClose` for Back or Escape. Drags and cancelled taps trigger neither callback.
 
   Give every modal a button that closes it, so it works on every platform.
 </Callout>

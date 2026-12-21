@@ -340,14 +340,7 @@ export function Modal(props) {
     hostProps.visible = true;
     hostProps.open = true;
     if (onRequestClose) hostProps.onRequestClose = onRequestClose;
-    if (!options.passThrough && props.onPressOutside) {
-      // A sibling behind the content never receives a bubbled press from a child.
-      const hit = createElement('bake-container', {
-        style: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: -1 },
-        tabIndex: -1, 'aria-hidden': 'true', onClick: () => props.onPressOutside(),
-      });
-      return createElement(tag, hostProps, hit, children);
-    }
+    if (props.onPressOutside) hostProps.onPressOutside = () => props.onPressOutside();
   }
   return createElement(tag, hostProps, children);
 }

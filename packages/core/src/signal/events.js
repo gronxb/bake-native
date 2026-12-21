@@ -19,7 +19,6 @@ import {
   HANDLER_TRANSITION,
   HANDLER_WHEEL,
 } from './style-keys.js';
-import { dispatchDocumentPointerDown, hasDocumentPointerDown } from '../document-pointer.js';
 import { syncDimensions } from '../platform.js';
 import {
   isCheckableRec,
@@ -1121,10 +1120,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       }
     };
 
-    // A pointerdown in the page reaches the document above the root (document-pointer.js).
-    const toDocument = type === 'pointerdown' && path[path.length - 1] === rootRec && hasDocumentPointerDown();
     const runDispatch = () => {
-      if (toDocument && dispatchDocumentPointerDown(event, true)) handled = true;
       // 1. Capture phase (ancestors top-down: JSX *Capture listeners + refListeners capture)
       for (let p = path.length - 1; p >= 1; p--) {
         if (stopped || immediate) break;
@@ -1149,7 +1145,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         if (!immediate) invokeListenersPhase(rec, '', fired);
         if (!immediate) invokeRefPhase(rec, '');
       }
-      if (toDocument && !stopped && !immediate && dispatchDocumentPointerDown(event, false)) handled = true;
     };
 
     try {

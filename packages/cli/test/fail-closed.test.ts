@@ -327,30 +327,30 @@ test('native viewport reads and writes direct callers to explicit keyboard APIs'
   assert.deepEqual(globalIssues(parseAst('function size(visualViewport) { return visualViewport.height }')), []);
 });
 
-test('document events: visibilitychange and pointerdown; other document events fail (document-event)', () => {
+test('document events: visibilitychange; other document events fail (document-event)', () => {
   // As bake build rewrites them (document.visibilityState -> globalThis.__bakeDocument.visibilityState, ...).
   const ids = (code) => globalIssues(parseAst(code)).map((i) => i.id);
   const doc = 'globalThis.__bakeDocument';
   assert.deepEqual(
     ids(
       `${doc}.visibilityState; ${doc}.hidden; const f = () => {}; ${doc}.addEventListener('visibilitychange', f); ${doc}.removeEventListener('visibilitychange', f, true);
-      ${doc}.addEventListener('pointerdown', f, { capture: true }); ${doc}.removeEventListener(\`pointerdown\`, f, true);`,
+      `,
     ),
     [],
   );
   // Every other type, the other pointer events and the ones published Radix also listens for.
   assert.deepEqual(
     ids(
-      ['click', 'keydown', 'pointerup', 'pointermove', 'focusin', 'mousedown', 'touchstart', 'pointerDown']
+      ['pointerdown', 'click', 'keydown', 'pointerup', 'pointermove', 'focusin', 'mousedown', 'touchstart', 'pointerDown']
         .map((t) => `${doc}.addEventListener('${t}', () => {});`)
         .join('') + `${doc}.removeEventListener(\`keydown\`, () => {});`,
     ),
-    Array(9).fill('document-event'),
+    Array(10).fill('document-event'),
   );
   const [e] = globalIssues(parseAst(`${doc}.addEventListener('click', () => {})`));
   assert.match(
     e.message,
-    /document\.addEventListener\('click'\) is not supported on native targets: the native document dispatches only 'visibilitychange' and 'pointerdown'/,
+    /document\.addEventListener\('click'\) is not supported on native targets: the native document dispatches only 'visibilitychange'.*onPressOutside.*onRequestClose/,
   );
   // A type the build cannot read is checked when it runs (visibility.js); dead branches are skipped.
   assert.deepEqual(

@@ -806,9 +806,9 @@ test('disposing a Signal session detaches only its own host, even with a pending
     first.dispose();
     first.dispose();
     assert.equal(first.dispatchFromNative({ dispatchEvent: assert.fail }, assert.fail, null, 0, 'resize'), 0);
-    doc.addEventListener('pointerdown', press);
+    assert.throws(() => doc.addEventListener('pointerdown', press), TypeError);
     assert.equal(first.bn.root().handlers & HANDLER_POINTER, 0);
-    assert.notEqual(second.bn.root().handlers & HANDLER_POINTER, 0);
+    assert.equal(second.bn.root().handlers & HANDLER_POINTER, 0);
     globalThis.__bnOnViewportChange(390, 844);
     assert.deepEqual(layouts, ['second']);
     await Promise.resolve();
@@ -817,7 +817,6 @@ test('disposing a Signal session detaches only its own host, even with a pending
     second.dispose();
     assert.equal(globalThis.__bnOnViewportChange, otherRenderer);
   } finally {
-    doc.removeEventListener('pointerdown', press);
     first.dispose();
     second.dispose();
     globalThis.__bnOnViewportChange = previous;
@@ -2303,10 +2302,7 @@ test('controlled input snaps native value back when onChange rejects or truncate
   );
 });
 
-// The document's pointerdown listeners (document-pointer.js): the stage above the root, capture
-// first and bubble last, `currentTarget` the document; the root takes HANDLER_POINTER while any
-// are registered, so hosts send a press anywhere on the page.
-test('document pointerdown: capture before the elements, bubble after them; the root takes HANDLER_POINTER', () => {
+test('element pointer capture and bubble stay local when document registration fails', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);
   const doc = installVisibility({}, new Map());
@@ -2337,13 +2333,8 @@ test('document pointerdown: capture before the elements, bubble after them; the 
   const rootHandle = session.getHandle(0);
   assert.equal(rootHandle.handlers & HANDLER_POINTER, 0, 'no document listener: the root has no pointer handler');
 
-  const capture = (e) => trace.push(`doc-cap:${e.eventPhase}:${e.currentTarget === doc}:${e.target.id}`);
-  const bubble = function (e) {
-    trace.push(`doc:${e.eventPhase}:${e.currentTarget === doc}:${this === doc}:${e.target.id}`);
-  };
-  doc.addEventListener('pointerdown', capture, { capture: true });
-  doc.addEventListener('pointerdown', bubble);
-  assert.notEqual(rootHandle.handlers & HANDLER_POINTER, 0, 'a document listener gives the root HANDLER_POINTER');
+  assert.throws(() => doc.addEventListener('pointerdown', () => {}, true), TypeError);
+  assert.equal(rootHandle.handlers & HANDLER_POINTER, 0);
   const press = (id) =>
     session.dispatchFromNative(
       root,
@@ -2356,37 +2347,17 @@ test('document pointerdown: capture before the elements, bubble after them; the 
     );
 
   assert.equal(press(2), 1);
-  assert.deepEqual(trace, ['doc-cap:1:true:2', 'outer-cap:1:1', 'inner:2:2', 'outer:3:1', 'doc:3:true:true:2']);
-
-  // A press on the root itself (no element with a pointer handler under it) reaches the document.
-  trace.length = 0;
-  assert.equal(press(0), 1);
-  assert.deepEqual(trace, ['doc-cap:1:true:0', 'doc:3:true:true:0']);
-
-  // stopPropagation in the tree keeps the press from the document's bubble listeners.
+  assert.deepEqual(trace, ['outer-cap:1:1', 'inner:2:2', 'outer:3:1']);
   trace.length = 0;
   stopAt = 2;
   press(2);
-  assert.deepEqual(trace, ['doc-cap:1:true:2', 'outer-cap:1:1', 'inner:2:2']);
+  assert.deepEqual(trace, ['outer-cap:1:1', 'inner:2:2']);
   stopAt = null;
-
-  // Only pointerdown reaches the document.
-  trace.length = 0;
-  session.dispatchFromNative(
-    root,
-    elementFn,
-    null,
-    session.keyForId(2),
-    'pointerup',
-    0,
-    JSON.stringify({ pointerId: 1 }),
-  );
-  assert.deepEqual(trace, []);
 
   // A touch host sends no `button`: the press is the primary button (0), as on the web.
   const buttons = [];
   const button = (e) => buttons.push(e.button);
-  doc.addEventListener('pointerdown', button);
+  session.registerRefListener(2, 'pointerdown', button);
   session.dispatchFromNative(
     root,
     elementFn,
@@ -2406,14 +2377,7 @@ test('document pointerdown: capture before the elements, bubble after them; the 
     JSON.stringify({ pointerId: 1, button: 2 }),
   );
   assert.deepEqual(buttons, [0, 2]);
-  doc.removeEventListener('pointerdown', button);
-
-  doc.removeEventListener('pointerdown', capture, true);
-  doc.removeEventListener('pointerdown', bubble);
-  assert.equal(rootHandle.handlers & HANDLER_POINTER, 0, 'the last listener removed: the root loses HANDLER_POINTER');
-  trace.length = 0;
-  press(2);
-  assert.deepEqual(trace, ['outer-cap:1:1', 'inner:2:2', 'outer:3:1']);
+  session.dispose();
 });
 
 for (const type of ['table', 'fieldset']) {

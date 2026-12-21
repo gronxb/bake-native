@@ -316,7 +316,10 @@ internal inline fun BakeActivePress.dispatchPress(
         }
         MotionEvent.ACTION_MOVE -> move(ev.rawX, ev.rawY)
         MotionEvent.ACTION_POINTER_UP -> up(ev.getPointerId(ev.actionIndex))
-        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> clear()
+        MotionEvent.ACTION_UP -> release(
+            ev.getPointerId(0), ev.rawX, ev.rawY, (ev.x - originX) / density, (ev.y - originY) / density,
+        )
+        MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> clear()
     }
     val handled = dispatch()
     if (activated) flushDown()
@@ -330,10 +333,7 @@ internal fun BakeNativeRootView.dispatchTouchEventImpl(
     callSuper: (MotionEvent) -> Boolean,
 ): Boolean = dispatchEditingTouch(this, ev) {
     activePress.dispatchPress(ev, BakePressSurface.PAGE, pageScrollView.x, pageScrollView.y, density) {
-        val childHandled = callSuper(ev)
-        // A press no element sent reaches the page's pointerdown listeners after the elements.
-        host.routePagePointerDown(ev)
-        childHandled
+        callSuper(ev)
     }
 }
 

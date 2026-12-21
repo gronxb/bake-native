@@ -21,10 +21,17 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetTo
     x: f32,
     y: f32,
     surface: jint,
-) -> jboolean {
+) -> jlong {
     let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
-        return JNI_FALSE;
+        return 0;
     };
+    // Bit zero requests a CSS commit. Return the target id in the same JNI
+    // call that ends :active, so dispatch uses the host's normal event path.
+    if surface == 4 {
+        let (changed, outside) = inst.doc.release_touch(x, y);
+        let id = outside.as_ref().map_or(0, |n| u64::from(n.layout_id));
+        return ((id << 1) | u64::from(changed)) as jlong;
+    }
     let changed = inst.doc.set_host_touch_active(x, y, surface as u8);
     if surface != 0 {
         // Android can post performClick after the active chain was cleared.
@@ -32,7 +39,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetTo
         inst.text_press.set((!hit.is_null() && (*hit).kind.is_text_host())
             .then(|| u64::from((*hit).layout_id)));
     }
-    u8::from(changed)
+    jlong::from(changed)
 }
 
 #[unsafe(no_mangle)]

@@ -427,7 +427,7 @@ if (signalSession) {
 }
 // document.visibilityState / hidden / visibilitychange from the host's __bakeVisibility events
 // (visibility.js). Bundled only when the app names one (bake build, __BAKE_VISIBILITY__).
-if (__BAKE_VISIBILITY__) installVisibility(globalThis, hostListeners);
+if (__BAKE_VISIBILITY__) installVisibility(globalThis, hostListeners, signalSession);
 
 // --- phase timings (BAKE_PHASE_TIMINGS=1 builds only): per batch, the time
 // from the JS entry (dispatch, timer, host event) or the previous batch to this batch's apply,

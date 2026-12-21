@@ -322,8 +322,7 @@ export function usesVisibility(program: any): boolean {
   return freeReferences(program).some((r) => r.name === '__bakeDocument');
 }
 
-/** `document.addEventListener('<type>', ...)` for a type other than visibilitychange and
- *  pointerdown: the native document dispatches only those (document-event). */
+/** Native documents dispatch visibilitychange only. Dynamic names are checked at runtime. */
 export function documentEventIssues(program: any, isDead: (pos: number) => boolean): any[] {
   const out: any[] = [];
   walkAst(program, (n) => {
@@ -343,15 +342,15 @@ export function documentEventIssues(program: any, isDead: (pos: number) => boole
       o.object.type === 'Identifier' &&
       o.object.name === 'globalThis';
     const type = lit(n.arguments[0]);
-    if (!isDocument || typeof type !== 'string' || type === 'visibilitychange' || type === 'pointerdown') return;
+    if (!isDocument || typeof type !== 'string' || type === 'visibilitychange') return;
     out.push({
       ...issue(
         'document-event',
         `document:${type}`,
         `document.${c.property.name}('${type}')`,
         null,
-        "the native document dispatches only 'visibilitychange' and 'pointerdown'",
-        'listen on an element handle from a ref, or branch on import.meta.env.BAKE_TARGET',
+        "the native document dispatches only 'visibilitychange'",
+        'use onPressOutside for outside taps and onRequestClose for Back or Escape, or listen on an element ref',
       ),
       start: n.arguments[0].start,
     });

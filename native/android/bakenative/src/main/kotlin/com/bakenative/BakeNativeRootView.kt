@@ -140,7 +140,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
     }) { x, y, surface ->
         val h = nativeHandle
-        h != 0L && nativeSetTouchActive(h, x, y, surface?.code ?: 0)
+        val result = if (h == 0L) 0L else nativeSetTouchActive(h, x, y, surface?.code ?: 0)
+        val outside = result ushr 1
+        if (outside != 0L) host.onDispatchEvent(outside, "pressoutside", 0.0, null)
+        result and 1L != 0L
     }
     internal val modalState = ModalOverlayState()
     internal val sheetState = SheetOverlayState()
@@ -505,7 +508,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeOpenSheetView(handle: Long): View?
     @PublishedApi internal external fun nativeSetModalViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
     @PublishedApi internal external fun nativeClearModalViewport(handle: Long)
-    private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, surface: Int): Boolean
+    private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, surface: Int): Long
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
     @PublishedApi internal external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)
