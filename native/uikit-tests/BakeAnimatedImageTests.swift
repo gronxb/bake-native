@@ -178,9 +178,10 @@ final class BakeAnimatedImageTests: XCTestCase {
     let innerImageView = try XCTUnwrap(view.subviews.first?.subviews.first as? UIImageView)
     let firstImage = try XCTUnwrap(innerImageView.image)
 
-    let exp = expectation(description: "animated image advances frame")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { exp.fulfill() }
-    wait(for: [exp], timeout: 1.0)
+    let deadline = Date().addingTimeInterval(1.0)
+    while innerImageView.image === firstImage && Date() < deadline {
+      RunLoop.main.run(until: min(deadline, Date().addingTimeInterval(0.01)))
+    }
     XCTAssertTrue(innerImageView.image !== firstImage, "Expected animated frame to advance")
 
     view.removeFromSuperview()
