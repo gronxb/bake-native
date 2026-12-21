@@ -1,3 +1,4 @@
+import { pointerFields } from './coalesced-pointer.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
 import { flushNodeLayoutListeners } from './layout-events.js';
 import {
@@ -664,6 +665,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       return dispatchSwiftUiEvent(targetRec, target, parsedPayload, root, elementFn, externalRefListenerRunner);
     }
 
+    if (type.startsWith('pointer')) parsedPayload = pointerFields(type, parsedPayload ?? {});
     // Pointer capture routing
     if (
       (type === 'pointermove' || type === 'pointerup' || type === 'pointercancel') &&
@@ -962,8 +964,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
     const event = {
       ...basePayload,
-      // A touch host sends no `button`: a contact going down or up is the primary button, as on the web.
-      ...((type === 'pointerdown' || type === 'pointerup') && basePayload.button === undefined ? { button: 0 } : null),
       type: resolvedEventType,
       target: targetEl,
       currentTarget: targetEl,

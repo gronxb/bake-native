@@ -1,5 +1,6 @@
 import { Pressable, Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
+import { recordMove, releaseVelocity } from './velocity';
 
 // Drag the top card. Pointer events and pointer capture move it (the same handlers run
 // on the web and on every native host, where the core hit-tests and dispatches them); on release the
@@ -15,16 +16,6 @@ const CARDS = [
 const FLING_VELOCITY = 0.6;
 /** px: a slow drag this far leaves too. */
 const FLING_DISTANCE = 120;
-
-/** Velocity (px/ms) of the samples in the last 100 ms. */
-export function releaseVelocity(samples) {
-  const last = samples[samples.length - 1];
-  if (!last) return 0;
-  const recent = samples.filter((s) => last.t - s.t <= 100);
-  const first = recent[0];
-  const dt = last.t - first.t;
-  return dt > 0 ? (last.x - first.x) / dt : 0;
-}
 
 export function App() @{
   const [index, setIndex] = useState(0);
@@ -61,8 +52,7 @@ export function App() @{
   const move = (e) => {
     const drag = gesture.drag;
     if (!drag || e.pointerId !== drag.id) return;
-    drag.samples.push({ x: e.clientX, t: e.timeStamp });
-    if (drag.samples.length > 12) drag.samples.shift();
+    recordMove(drag.samples, e);
     drag.dx = e.clientX - drag.startX;
     setDx(drag.dx);
   };

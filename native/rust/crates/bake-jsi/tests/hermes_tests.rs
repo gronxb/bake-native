@@ -491,6 +491,9 @@ fn hermes_events_host_events_and_async_promise_settlement() {
       globalThis.__bnDispatch = function(key, type, payload, extra) {
         var extraStr = (extra && typeof extra === 'object') ? ('x=' + extra.x) : (extra || '');
         seen.push(type + ':' + payload + ':' + extraStr);
+        if (type === 'pointermove') {
+          console.log('history=' + new Float64Array(extra.coalesced.buffer).join(','));
+        }
         return true;
       };
       globalThis.__bnHostListeners['push'] = [function(p) {
@@ -513,9 +516,13 @@ fn hermes_events_host_events_and_async_promise_settlement() {
     rt.eval_bundle(js, "events_test.js").expect("eval");
 
     // 1. Dispatch arbitrary event types with numeric & typed JsiValue payloads (zero JSON)
+    let history = [1.25_f64, -2., 100.5, 5., 7., 108.75].into_iter().flat_map(f64::to_ne_bytes).collect();
     for (ty, num, ex) in [
         ("pointerdown", 1.0, Some(JsiValue::Object(vec![("x".to_owned(), JsiValue::Number(10.0))]))),
-        ("pointermove", 2.0, Some(JsiValue::Object(vec![("x".to_owned(), JsiValue::Number(20.0))]))),
+        ("pointermove", 2.0, Some(JsiValue::Object(vec![
+            ("x".to_owned(), JsiValue::Number(20.0)),
+            ("coalesced".to_owned(), JsiValue::Bytes(history)),
+        ]))),
         ("pointerup", 3.0, Some(JsiValue::Object(vec![("x".to_owned(), JsiValue::Number(20.0))]))),
         ("input", 0.0, Some(JsiValue::String("hello".to_owned()))),
         ("keydown", 13.0, Some(JsiValue::String("Enter".to_owned()))),
@@ -525,6 +532,7 @@ fn hermes_events_host_events_and_async_promise_settlement() {
         assert!(rt.dispatch_event(node, ty, num, ex.as_ref()), "event {ty} handled");
     }
     rt.eval_bundle(b"__dumpSeen();", "dump.js").expect("dump");
+    assert!(env.logs.contains(&"history=1.25,-2,100.5,5,7,108.75".to_owned()));
     assert!(env.logs.iter().any(|l| l.contains("pointerdown:1:x=10")
         && l.contains("transitionend:200:opacity")
         && l.contains("animationend:1000:spin")));

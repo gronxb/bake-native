@@ -363,7 +363,12 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
     }
   }
 
-  private func dispatch(_ type: String, touch: UITouch, pointerId: Int, buttons: Int, tsMs: Double) {
+  private var moveHistory = Data()
+
+  private func dispatch(
+    _ type: String, touch: UITouch, pointerId: Int, buttons: Int, tsMs: Double,
+    history: ArraySlice<UITouch> = []
+  ) {
     let root = enclosingRootView()
     if type == "pointerup" || type == "pointercancel" {
       BakeActivePressGesture.nearest(to: touch.view ?? view)?.releaseIfPrimary(touch)
@@ -376,7 +381,7 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
     let cy = Double(pt.y - vpOrigin.y)
     let px = cx + Double(scrollOffset.x)
     let py = cy + Double(scrollOffset.y)
-    let payload: [String: Any] = [
+    var payload: [String: Any] = [
       "pointerId": pointerId,
       "clientX": cx,
       "clientY": cy,
@@ -386,6 +391,20 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
       "pointerType": Self.pointerType(of: touch),
       "timeStamp": tsMs,
     ]
+    if !history.isEmpty {
+      // Reuse the packed triples. Data keeps a queued delivery intact by copy-on-write.
+      moveHistory.count = history.count * 3 * MemoryLayout<Double>.stride
+      moveHistory.withUnsafeMutableBytes { bytes in
+        let values = bytes.bindMemory(to: Double.self)
+        for (i, sample) in history.enumerated() {
+          let point = sample.location(in: coordView)
+          values[3 * i] = Double(point.x - vpOrigin.x)
+          values[3 * i + 1] = Double(point.y - vpOrigin.y)
+          values[3 * i + 2] = sample.timestamp * 1000
+        }
+      }
+      payload["coalesced"] = moveHistory
+    }
     onPointer(type, payload)
   }
 
@@ -455,14 +474,15 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
     super.touchesMoved(touches, with: event)
     var moved = false
-    let tsMs = event.timestamp * 1000.0
     for t in touches {
       if let pid = activeTouches[ObjectIdentifier(t)] {
         if !moved {
           state = .changed
           moved = true
         }
-        dispatch("pointermove", touch: t, pointerId: pid, buttons: 1, tsMs: tsMs)
+        // UIKit ends the sequence with a copy of t. The parent supplies that point once.
+        let history: ArraySlice<UITouch> = event.coalescedTouches(for: t)?.dropLast() ?? []
+        dispatch("pointermove", touch: t, pointerId: pid, buttons: 1, tsMs: t.timestamp * 1000, history: history)
       }
     }
   }
@@ -474,6 +494,10 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
       let key = ObjectIdentifier(t)
       activeTouchObjs.removeValue(forKey: key)
       if let pid = activeTouches.removeValue(forKey: key) {
+        if let moves: ArraySlice<UITouch> = event.coalescedTouches(for: t)?.dropLast(), let last = moves.last {
+          dispatch("pointermove", touch: last, pointerId: pid, buttons: 1,
+                   tsMs: last.timestamp * 1000, history: moves.dropLast())
+        }
         dispatch("pointerup", touch: t, pointerId: pid, buttons: 0, tsMs: tsMs)
       }
     }
