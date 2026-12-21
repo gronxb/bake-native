@@ -106,7 +106,8 @@ export function Pressable(props) @{
     cancelLongPress();
     longPressedRef.current = false;
     if (!isDisabled) setPressed(true);
-    if (!isDisabled && typeof props.onLongPress === 'function') {
+    // A migrated host marks pointerdown only when it owns the deadline and activation.
+    if (!isDisabled && typeof props.onLongPress === 'function' && (WEB || e?.__bakeCoreLongPress !== true)) {
       const pressEv = {
         type: 'press',
         nativeEvent: {

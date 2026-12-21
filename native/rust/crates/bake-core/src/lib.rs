@@ -17,6 +17,7 @@ pub mod css_bridge;
 pub mod custom_view;
 pub mod doc;
 pub mod events;
+pub mod gesture;
 pub mod ffi;
 pub mod ffi_node_inspect;
 mod host_compat;

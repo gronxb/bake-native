@@ -538,8 +538,12 @@ test('dynamic Pressable keeps user pointer handlers and cancels pending long pre
         }),
       {},
     );
-    const fire = (type) =>
-      root.dispatchEvent(batches[0].commands.find((c) => c.op === 'event' && c.type === type).listener.id, {});
+    const fire = (type, payload = {}) =>
+      root.dispatchEvent(batches[0].commands.find((c) => c.op === 'event' && c.type === type).listener.id, payload);
+    fire('onPointerDown', { __bakeCoreLongPress: true });
+    vi.advanceTimersByTime(600);
+    fire('onPointerUp');
+    assert.deepEqual(seen.splice(0).sort(), ['in', 'onPointerDown', 'onPointerUp', 'out']);
     for (const end of ['onPointerCancel', 'onPointerLeave', 'onPointerUp']) {
       fire('onPointerDown');
       fire(end);
