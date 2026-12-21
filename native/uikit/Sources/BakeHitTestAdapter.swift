@@ -22,19 +22,21 @@ func bakeZOrderedHitTest(
     return nil
   }
   let children = container.subviews
-  let order = BakeHitTestLogic.partitionFrontToBack(zPositions: children.map { $0.layer.zPosition })
-
-  for idx in order.nonNegative {
-    let sub = children[idx]
-    if let hit = sub.hitTest(sub.convert(point, from: container), with: event) {
-      return resolveChildHit?(hit) ?? hit
-    }
+  func hit(_ sub: UIView) -> UIView? {
+    guard let target = sub.hitTest(sub.convert(point, from: container), with: event) else { return nil }
+    return resolveChildHit?(target) ?? target
   }
-
-  for idx in order.negative {
-    let sub = children[idx]
-    if let hit = sub.hitTest(sub.convert(point, from: container), with: event) {
-      return resolveChildHit?(hit) ?? hit
+  if container.bakeUsesCorePaintOrder {
+    for child in children.reversed() {
+      if let target = hit(child) { return target }
+    }
+  } else {
+    let order = BakeHitTestLogic.partitionFrontToBack(zPositions: children.map { $0.layer.zPosition })
+    for idx in order.nonNegative {
+      if let target = hit(children[idx]) { return target }
+    }
+    for idx in order.negative {
+      if let target = hit(children[idx]) { return target }
     }
   }
 
@@ -76,6 +78,7 @@ func bakeNoteRemovingSubview(_ subview: UIView, from parent: UIView) {
 /// back-to-front stacking without overriding `accessibilityElements`.
 @MainActor
 func bakeSyncNegativeZSubviewOrder(in parent: UIView) {
+  guard !parent.bakeUsesCorePaintOrder else { return }
   let parentId = ObjectIdentifier(parent)
   guard !bakeSyncingNegativeZContainers.contains(parentId) else { return }
   let children = parent.subviews

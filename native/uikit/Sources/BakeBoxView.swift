@@ -3,15 +3,38 @@ import CBakeNativeRust
 import UIKit
 
 extension UIView {
+  var bakeUsesCorePaintOrder: Bool {
+    if let box = self as? BakeView { return box.usesCorePaintOrder }
+    return (self as? BakeScrollView)?.usesCorePaintOrder ?? false
+  }
+
   // UIKit skips zero-sized containers even when their children paint outside the box.
   var bakeOverflowAccessibilityElements: [Any]? {
     func paintsOutside(_ v: UIView) -> Bool {
       v.bounds.isEmpty && !v.clipsToBounds && !v.isHidden && !v.accessibilityElementsHidden && !v.subviews.isEmpty
     }
-    guard subviews.contains(where: paintsOutside) else { return nil }
+    let views = subviews
+    guard views.contains(where: paintsOutside) else { return nil }
+    if bakeUsesCorePaintOrder {
+      // Read the core's depth groups front first, keeping VoiceOver reading
+      // order within each group. An empty anchor exposes its children in place.
+      var elements: [UIView] = []
+      var end = views.count
+      while end > 0 {
+        var start = end - 1
+        let z = views[start].layer.zPosition
+        while start > 0 && views[start - 1].layer.zPosition == z { start -= 1 }
+        for view in views[start..<end] {
+          if paintsOutside(view) { elements.append(contentsOf: view.subviews) }
+          else { elements.append(view) }
+        }
+        end = start
+      }
+      return elements
+    }
     // Present a raised popover before the content it covers, even when its
     // empty anchor was attached after that content. Preserve ties in DOM order.
-    let frontFirst = subviews.sorted { $0.layer.zPosition > $1.layer.zPosition }
+    let frontFirst = views.sorted { $0.layer.zPosition > $1.layer.zPosition }
     let children: [UIView] = frontFirst.flatMap { paintsOutside($0) ? $0.subviews : [$0] }
     return children
   }
@@ -21,6 +44,7 @@ extension UIView {
 
 @MainActor
 class BakeView: UIView, BakeFramedView, BakePressableView {
+  var usesCorePaintOrder = false
   private var tapGesture: BakeNativeTapGesture?
   private var gradientLayer: CAGradientLayer?
   private var cornerMaskLayer: CAShapeLayer?
@@ -39,6 +63,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
 
   func applyPaintProperties(_ p: BakePaintProperties) {
     flatPaint = p.flat != 0
+    lastVisual?.z_index = p.z_index
     lastVisual?.border_curve = p.border_curve
     lastVisual?.filter_blur = p.filter_blur
     applyDirectOpacity(p.opacity)

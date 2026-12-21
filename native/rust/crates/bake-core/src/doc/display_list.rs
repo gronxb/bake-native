@@ -28,7 +28,7 @@ fn flatten(n: &Node, v: &ResolvedVisual) -> bool {
         && n.children.iter().all(|&c| unsafe { (*c).kind == Tag::View })
 }
 
-pub(super) fn link(n: &Node, item: &mut PaintItem) {
+pub(super) fn link(n: &Node, source_index: u32, item: &mut PaintItem) {
     let mut f = n.applied.snapped_frame.unwrap_or_default();
     if let Some((_, (x, y))) = n.applied.lifted {
         f.x = x;
@@ -46,7 +46,9 @@ pub(super) fn link(n: &Node, item: &mut PaintItem) {
         xywh: [f.x, f.y, f.w, f.h],
         ..Default::default()
     };
-    item.payload[..2].copy_from_slice(&[slot as u32, (slot >> 32) as u32]);
+    // Custom containers route children by their slot before paint ordering.
+    // The callback index still places the child in back-to-front paint order.
+    item.payload[..3].copy_from_slice(&[slot as u32, (slot >> 32) as u32, source_index]);
 }
 
 impl<H: NativeHostConfig> Doc<H> {

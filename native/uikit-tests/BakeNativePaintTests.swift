@@ -46,7 +46,7 @@ final class BakePaintSpanTests: XCTestCase {
         XCTAssertEqual(item.node_id.0, UInt32(i))
         XCTAssertEqual(item.node_id.1, 9)
         let record = UnsafeRawBufferPointer(rebasing: bytes[i * 64..<(i + 1) * 64])
-        let link = BakePaintSpan(record, count: 1)?.linkedSlot
+        let link = BakePaintSpan(record, count: 1)?.childLink?.slot
         XCTAssertEqual(link, tag >= 6 && tag <= 8 ? (2 << 32) + 77 : nil)
       }
       let box = try XCTUnwrap(span.box())
@@ -184,6 +184,115 @@ final class BakeNativePaintTests: XCTestCase {
       XCTAssertEqual(menuIndex > rowIndex, positioned)
       XCTAssertEqual(overlay.layer.zPosition, text.layer.zPosition)
     }
+  }
+
+  func testCorePaintOrderExposesPopoverOutsideRaisedEmptyAnchor() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    defer { root.destroy() }
+    let anchor = try add("anchor", to: root)
+    let pop = try add("pop", to: root, parent: anchor)
+    let card = try add("card", to: root)
+    let next = try add("card", to: root)
+    try commit(root, """
+      .anchor {position:relative;z-index:1;height:0;width:200px}
+      .pop {position:absolute;top:8px;left:0;width:120px;height:32px}
+      .card {position:relative;width:200px;height:60px;transform:translateZ(0)}
+      """)
+    let raised = try view(anchor)
+    let popover = try view(pop)
+    let page = try XCTUnwrap(raised.superview)
+    XCTAssertEqual(raised.bounds.height, 0)
+    XCTAssertEqual(page.subviews, [try view(card), try view(next), raised])
+    XCTAssertEqual(raised.layer.zPosition, 1)
+    XCTAssertEqual(bake_native_doc_hit_test(root.doc, 50, 20), pop)
+    XCTAssertTrue(page.hitTest(CGPoint(x: 50, y: 20), with: nil) === popover)
+    XCTAssertEqual(page.accessibilityElements as? [UIView], [popover, try view(card), try view(next)])
+  }
+
+  func testCorePaintOrderTracksOverlappingPanesAcrossCommits() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    defer { root.destroy() }
+    let primary = try add("primary", to: root)
+    let secondary = try add("secondary", to: root)
+    for z in [1, 0, -1, 1] {
+      try commit(root, """
+        .primary, .secondary {position:absolute;top:0;left:0;width:200px;height:100px}
+        .primary {z-index:\(z)}
+        """)
+      let editor = try view(primary)
+      let preview = try view(secondary)
+      let page = try XCTUnwrap(editor.superview)
+      let order = z == 1 ? [preview, editor] : [editor, preview]
+      XCTAssertEqual(page.subviews, order)
+      XCTAssertEqual(editor.layer.zPosition, CGFloat(z))
+      let coreHit = try XCTUnwrap(bake_native_doc_hit_test(root.doc, 50, 20))
+      XCTAssertEqual(try view(coreHit), order.last)
+      XCTAssertTrue(page.hitTest(CGPoint(x: 50, y: 20), with: nil) === order.last)
+    }
+  }
+
+  func testPaintOrderDoesNotSwapCustomContainerSlots() throws {
+    final class Panes: UIView, BakeNativeChildContainer {
+      var onCustomEvent: (@MainActor (String, String?) -> Void)?
+      let slots = [UIView(), UIView()]
+      func applyCustomPayload(_ payload: String) {}
+      func contentView(forChildAt index: Int) -> UIView { slots[index] }
+    }
+
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    let panes = Panes(frame: root.bounds)
+    for slot in panes.slots.reversed() {
+      slot.frame = panes.bounds
+      panes.addSubview(slot)
+    }
+    BakeNativeCustomViewRegistry.shared.register(typeId: 4210) { panes }
+    defer {
+      root.destroy()
+      BakeNativeCustomViewRegistry.shared.unregister(typeId: 4210)
+    }
+    let doc = try XCTUnwrap(root.doc)
+    let bytes = UIKitBakedFixture.encodeBaked(roots: [.init(kind: 12, customTypeId: 4210)],
+      bundleBytes: Data(), w: 320, h: 480)
+    bytes.withUnsafeBytes { buffer in
+      XCTAssertEqual(bake_native_doc_load_baked(doc, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count), 0)
+    }
+    let parent = try XCTUnwrap(bake_native_node_first_child(bake_native_doc_root(doc)))
+    bake_native_node_set_attr(parent, "class", 5, "panes", 5)
+    let primary = try add("editor", to: root, parent: parent)
+    let secondary = try add("preview", to: root, parent: parent)
+    try commit(root, """
+      .panes {position:relative;width:200px;height:100px}
+      .editor, .preview {position:absolute;top:0;left:0;width:200px;height:100px}
+      .editor {z-index:1}
+      """)
+    XCTAssertEqual(panes.slots[0].subviews, [try view(primary)])
+    XCTAssertEqual(panes.slots[1].subviews, [try view(secondary)])
+    XCTAssertEqual(panes.hitTest(CGPoint(x: 50, y: 20), with: nil), try view(primary))
+  }
+
+  func testPropertyOnlyPaintUpdatesLayerDepthWithoutReplacingBox() throws {
+    let services = BakeUIKitHost()
+    let parent = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+    let editor = BakeView(frame: parent.bounds)
+    let preview = BakeView(frame: parent.bounds)
+    parent.addSubview(preview)
+    parent.addSubview(editor)
+    var item = BakePaintItem()
+    item.tag = 1
+    item.payload.0 = 0xff112233
+    var p = BakePaintProperties()
+    p.opacity = 1
+    try withUnsafeBytes(of: item) { bytes in
+      let full = try XCTUnwrap(BakePaintSpan(bytes, count: 1))
+      services.nativeHost.applyPaint(full, to: editor, properties: p, index: 0)
+      let empty = try XCTUnwrap(BakePaintSpan(UnsafeRawBufferPointer(rebasing: bytes.prefix(0)), count: 0))
+      p.z_index = 1
+      services.nativeHost.applyPaint(empty, to: editor, properties: p, index: 0)
+    }
+    XCTAssertEqual(editor.backgroundColor, bakeColor(0xff112233))
+    XCTAssertEqual(editor.layer.zPosition, 1)
+    XCTAssertEqual(parent.subviews, [preview, editor])
+    XCTAssertTrue(parent.hitTest(CGPoint(x: 50, y: 20), with: nil) === editor)
   }
 
   func testInvalidGradientCannotPartiallyReplaceRetainedLayers() throws {
