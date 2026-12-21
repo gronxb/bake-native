@@ -24,7 +24,8 @@ export function macosTarget(run = promisify(execFile)) {
           throw new EngineError('UNSUPPORTED_CAPABILITY', action.kind, { retryable: false });
         const target = 'target' in action ? action.target : from;
         const duration = action.kind === 'tap' ? 0 : action.kind === 'swipeTo' ? (action.durationMs ?? 300) : 300;
-        const hold = action.kind === 'dragTo' ? 500 : 0;
+        // Posting down and up together can leave GPUI with focus but no click under load.
+        const hold = action.kind === 'dragTo' ? 500 : action.kind === 'tap' ? 50 : 0;
         const script = fileURLToPath(new URL('./macos-drag.swift', import.meta.url));
         const args = [from.x, from.y, target.x, target.y, duration, hold].map(String);
         const { stdout } = await run('swift', [script, appPath, ...args], {
