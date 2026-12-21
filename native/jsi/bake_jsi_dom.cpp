@@ -439,23 +439,10 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return jsi::Value::undefined();
       });
 
-  bind("showPopover", 3,
-      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-        if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) {
-            uint8_t ld = (count >= 2 && args[1].isBool() && !args[1].getBool()) ? 0 : 1;
-            // The third argument, the node that showed the popover (`{ source }`), if any.
-            bake_node *source = count >= 3 ? unwrapNode(rt, args[2]) : nullptr;
-            bake_jsi_core_overlay(doc, node, JSI_POPOVER, ld, source);
-          }
-        }
-        return jsi::Value::undefined();
-      });
-
   bind("showModal", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_MODAL, 0, nullptr);
+          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_MODAL);
         }
         return jsi::Value::undefined();
       });
@@ -463,7 +450,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
   bind("hideOverlay", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_HIDE, 0, nullptr);
+          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_HIDE);
         }
         return jsi::Value::undefined();
       });

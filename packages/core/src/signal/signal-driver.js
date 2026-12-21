@@ -29,8 +29,7 @@ import { createDirectMutations } from './direct-mutations.js';
 import { bindOverlayClose } from './overlay-close.js';
 import { createEventDispatcher, EVENT_TO_MASK, MEDIA_EVENTS } from './events.js';
 import { isCheckableRec, isTextFieldRec } from './input-props.js';
-import { isControlLabel, popoverRecord } from './focus-tree.js';
-import { isPopoverInvoker } from './popover-target.js';
+import { isControlLabel } from './focus-tree.js';
 import { composeBakeTransformMatrix } from './style-values.js';
 import { createSubtrees } from './subtrees.js';
 import { swiftUiTag } from './swift-ui.js';
@@ -46,7 +45,6 @@ function defaultHandlers(rec) {
   if (
     rec.type === 'swiftui-button' ||
     isControlLabel(rec) ||
-    isPopoverInvoker(popoverRecord(rec)) ||
     isCheckableRec(rec)
   )
     return EVENT_TO_MASK.click;
@@ -616,7 +614,6 @@ export function createSignalSession(bn, opts = {}) {
           if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true') ariaModalNodes.add(rec);
           else ariaModalNodes.delete(rec);
           applyProps(rec, nextProps, false, adoption);
-          // A button that starts or stops naming a popover starts or stops hearing presses.
           if (rec.kind === TAG_ID.View || rec.kind === TAG_ID.Text) updateHandlerMask(rec);
           if (rec.portalHost) {
             applyPortalContainerStyles(rec);
@@ -777,7 +774,7 @@ export function createSignalSession(bn, opts = {}) {
     ...direct.api,
     commitDirect: scheduler.commitDirect,
     scheduleDirectCommit,
-    ...createElementCommands({ bn, nodes, byKey, rootHandle, scheduleDirectCommit }),
+    ...createElementCommands({ bn, nodes, byKey, scheduleDirectCommit }),
     registerRefListener(id, key, fn = null) {
       const base = key.endsWith('capture') ? key.slice(0, -7) : key;
       if (!(base in EVENT_TO_MASK) && !MEDIA_EVENTS.has(base)) {

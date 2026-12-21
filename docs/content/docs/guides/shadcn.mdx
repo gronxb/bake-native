@@ -78,12 +78,9 @@ Use `class` and pass named props explicitly. The shadcn CLI generates React comp
 <Accordions type="single">
 <Accordion title="Open an anchored menu or sheet">
 
-The [Octane menu example](https://github.com/gronxb/bake-native/blob/main/examples/shadcn/src/ui/anchor.tsrx) gives the trigger a CSS anchor name and positions the popup relative to it.
-Pass the trigger as `source` in `togglePopover({ force, source })`.
-Handle the toggle event to keep open state in sync.
-
-The [sheet example](https://github.com/gronxb/bake-native/blob/main/examples/shadcn/src/ui/sheet.tsrx) uses `popover="auto"` with a backdrop.
-Tapping outside or pressing Escape dismisses it.
+The [Octane menu example](https://github.com/gronxb/bake-native/blob/main/examples/shadcn/src/ui/anchor.tsrx) measures the trigger and positions the menu above or below it.
+The [sheet example](https://github.com/gronxb/bake-native/blob/main/examples/shadcn/src/ui/sheet.tsrx) uses the same wrapper with a dimmed [Modal](/docs/reference/api-modal).
+Tap outside or press Escape to dismiss it.
 
 </Accordion>
 </Accordions>

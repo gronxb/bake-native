@@ -29,7 +29,6 @@ import { installElementApi } from './element-api.js';
 import { installCanvas } from './signal/canvas.js';
 import { installMediaElement } from './media-element.js';
 import { installPageElements } from './page-elements.js';
-import { installCloseWatcher } from './close-watcher.js';
 import { trackUnhandledRejections } from './uncaught-errors.js';
 import { transformFunctions, unitOpacity } from './view-ref.js';
 import { bakeProps, createCaughtErrorReporter, installBakeTraps, takePropReads, throwIfRead } from './first-screen.js';
@@ -402,8 +401,6 @@ if (!globalThis.__bakeBaking) {
 }
 installWebConsole(globalThis);
 installIdleCallback(globalThis);
-// CloseWatcher: Android's back, Escape and other close requests (close-watcher.js).
-const closeRequest = installCloseWatcher(globalThis, null, signalSession);
 // crypto.getRandomValues / randomUUID (bake_jsi installs native crypto on Signal Engine hosts).
 if (__BAKE_WEB_CRYPTO__ && (!signalSession || typeof globalThis.crypto?.getRandomValues !== 'function'))
   installWebCrypto(globalThis);
@@ -556,17 +553,7 @@ const PAGE_IDS = [0xfffffff0, 0xfffffff1];
 let lastBatchVersion = 0;
 /** Sends the page elements' props (`page-elements.js`), as `update`s of their reserved ids. */
 function sendPage(elements) {
-  if (signalSession) {
-    for (let i = 0; i < elements.length; i++) {
-      const el = elements[i];
-      if (el.__index === 1) {
-        const props = el.__props();
-        const val = props.style?.overflow ?? props.style?.overflowY ?? '';
-        signalSession.setRootOverflow(val);
-      }
-    }
-    return;
-  }
+  if (signalSession) return;
   const commands = elements.map((el) => ({ op: 'update', id: PAGE_IDS[el.__index], props: el.__props() }));
   // The renderer's last batch version (the core keeps the last one it saw; page batches repeat it).
   const batch = { renderer: 'native', version: lastBatchVersion, commands };
@@ -748,61 +735,9 @@ function element(id) {
     el = Object.create(elementProtoFor(baseProto));
     el.id = id;
     if (canvasApi) canvasApi(el);
-    if (__BAKE_POPOVER__) Object.defineProperties(el, Object.getOwnPropertyDescriptors(popoverMembers(id)));
     elements.set(id, el);
   }
   return el;
-}
-// The Popover and `<dialog>` APIs: the core keeps the top layer and fires `toggle` / `cancel` /
-// `close`. Only in bundles that name a member (`bake build`: __BAKE_POPOVER__, fail-closed.ts
-// usesPopover).
-function popoverMembers(id) {
-  return {
-    showPopover(options) {
-      popover(id, 'show', undefined, options?.source?.id);
-    },
-    hidePopover() {
-      popover(id, 'hide');
-    },
-    togglePopover(options) {
-      const force = typeof options === 'boolean' ? options : options?.force;
-      return popover(id, 'toggle', typeof force === 'boolean' ? force : undefined, options?.source?.id);
-    },
-    showModal() {
-      signalSession?.showDialogModal?.(id);
-    },
-    close(returnValue) {
-      signalSession?.closeDialog?.(id, returnValue);
-    },
-    requestClose(returnValue) {
-      signalSession?.requestCloseDialog?.(id, returnValue);
-    },
-    get returnValue() {
-      return signalSession?.getDialogReturnValue?.(id) ?? '';
-    },
-    set returnValue(v) {
-      signalSession?.setDialogReturnValue?.(id, v);
-    },
-    get open() {
-      return Boolean(signalSession?.isDialogOpen?.(id));
-    },
-  };
-}
-// `sourceId`: the node that showed the popover (`{ source }`), which a light dismiss treats as
-// part of it.
-function popover(id, op, force, sourceId) {
-  if (!signalSession) return false;
-  const rec = signalSession.nodes.get(id);
-  const lightDismiss = rec?.props?.popover !== 'manual';
-  if (op === 'show') {
-    signalSession.showPopover(id, lightDismiss, sourceId);
-    return true;
-  }
-  if (op === 'hide') {
-    signalSession.hideOverlay(id);
-    return false;
-  }
-  return signalSession.togglePopover(id, force, lightDismiss, sourceId);
 }
 function dispatchDomEvent(root, message, isInactiveListenerError) {
   const { token, type, target, related, payload, deliveries } = message;
@@ -906,7 +841,7 @@ export function mountNative(App, adapter) {
       signalSession.setHostContext(root, element);
     }
     globalThis.__bnDispatch = (key, type, payload, extra) =>
-      signalSession.dispatchFromNative(root, element, closeRequest, key, type, payload, extra, mediaApi);
+      signalSession.dispatchFromNative(root, element, null, key, type, payload, extra, mediaApi);
     // Register bundled app.css stylesheet when not already embedded by frame.baked
     if (
       typeof globalThis.__bakeAppCss === 'string' &&
@@ -927,13 +862,6 @@ export function mountNative(App, adapter) {
   // the element it happened on, so that element is the currentTarget while the listener runs, as
   // in the DOM, and null once dispatch is over. The core sends the element's fields as `target`.
   globalThis.__bakeDispatch = (listener, payload) => {
-    // A close request for a CloseWatcher (bake_document::close_watch::CLOSE_WATCHER_LISTENER): a
-    // discrete user event, as a click.
-    if (listener === -1) {
-      if (root.eventScope) root.eventScope('discrete', () => closeRequest(payload.id));
-      else closeRequest(payload.id);
-      return true;
-    }
     payload = (mediaApi ? mediaApi.event(payload, element) : payload) ?? {};
     const at = payload.currentTarget ?? payload.target;
     const own = at != null && typeof at === 'object';

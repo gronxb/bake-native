@@ -71,10 +71,9 @@ test('formatDataset, normalizeScrollToArgs, normalizeBoundingRect, normalizeRefL
   });
 });
 
-test('getDomElement caches per handle and delegates DOM methods, transforms, popovers, and pointer capture', () => {
+test('getDomElement caches per handle and delegates DOM methods, transforms, and pointer capture', () => {
   const state = createRendererState();
   const handle = { id: 1 };
-  const sourceHandle = { id: 2 };
   const calls: Array<any[]> = [];
   let commitCount = 0;
 
@@ -94,8 +93,6 @@ test('getDomElement caches per handle and delegates DOM methods, transforms, pop
       return false;
     },
     opacity: (h: any, v: number) => calls.push(['opacity', v]),
-    showPopover: (h: any, ld: boolean, src: any) => calls.push(['showPopover', ld, src]),
-    hideOverlay: () => calls.push(['hideOverlay']),
     handlers: (h: any, m: number) => calls.push(['handlers', m]),
   };
 
@@ -156,13 +153,6 @@ test('getDomElement caches per handle and delegates DOM methods, transforms, pop
   assert.equal(el.hasPointerCapture(3), true);
   el.releasePointerCapture(3);
   assert.equal(el.hasPointerCapture(3), false);
-
-  // Popover toggle
-  const sourceEl = getDomElement(sourceHandle, ctx);
-  assert.equal(el.togglePopover({ source: sourceEl }), true);
-  assert.ok(calls.some(([op, ld, src]) => op === 'showPopover' && ld === true && src === sourceHandle));
-  assert.equal(el.togglePopover(), false);
-  assert.ok(calls.some(([op]) => op === 'hideOverlay'));
 });
 
 test('getDomElement addEventListener/removeEventListener enforces supported events, once, and handler bitmask', () => {

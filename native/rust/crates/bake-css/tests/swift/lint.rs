@@ -357,7 +357,7 @@ fn typography_placeholder_and_list_style_positive_and_fail_closed() {
     assert!(lint(".a { font-variant-numeric: tabular-nums; }").is_empty());
     assert!(lint(".a { font-variant-numeric: oldstyle-nums proportional-nums slashed-zero; }").is_empty());
     assert!(lint(
-        "*, ::before, ::after, ::backdrop, ::placeholder { --tw-ordinal: initial; --tw-slashed-zero: initial; --tw-numeric-figure: initial; --tw-numeric-spacing: initial; --tw-numeric-fraction: initial; }
+        "*, ::before, ::after, ::placeholder { --tw-ordinal: initial; --tw-slashed-zero: initial; --tw-numeric-figure: initial; --tw-numeric-spacing: initial; --tw-numeric-fraction: initial; }
          .tabular-nums { --tw-numeric-spacing: tabular-nums; font-variant-numeric: var(--tw-ordinal,) var(--tw-slashed-zero,) var(--tw-numeric-figure,) var(--tw-numeric-spacing,) var(--tw-numeric-fraction,); }"
     ).is_empty());
     assert_eq!(

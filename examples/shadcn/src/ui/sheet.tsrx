@@ -2,9 +2,7 @@ import { View } from '@bake-native/octane';
 import { useEffect, useState } from 'octane';
 import { cn } from '@octanejs/shadcn/cn';
 import { Overlay } from './anchor.tsrx';
-import { modalFocus } from './focus-scope.js';
 import { presence } from './presence.ts';
-import { lockPageScroll } from './scroll-lock.ts';
 
 export function Sheet(props) @{
   const side = props.side ?? 'right';
@@ -15,9 +13,6 @@ export function Sheet(props) @{
   }, [props.open]);
   const p = presence(props.open, mounted, setMounted, exit);
   const closing = p.state === 'closed';
-  useEffect(() => (props.open ? modalFocus(props['aria-labelledby'] ?? props['aria-label']) : undefined), [props.open]);
-  // The page behind does not scroll while it is open (Radix's RemoveScroll).
-  useEffect(() => (props.open ? lockPageScroll() : undefined), [props.open]);
   <Overlay open={p.present} onOpenChange={props.onOpenChange}>
     <View
       accessibilityRole="dialog"

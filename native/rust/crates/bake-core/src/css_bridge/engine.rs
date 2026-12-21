@@ -499,37 +499,6 @@ impl<B: CssBackend> CssEngine<B> {
         }
         resolver.resolve_pseudo(node, pe, base_style).map(Arc::new)
     }
-
-    /// Resolve a pseudo-element's (e.g. `::backdrop`) background color ARGB for `node`.
-    pub fn resolve_pseudo_bg_argb(&self, node: *const Node, pe: PseudoElement) -> Option<u32> {
-        if node.is_null() {
-            return None;
-        }
-        let resolve_with = |resolver: &B::Resolver| -> Option<u32> {
-            let base_style = unsafe { (*node).css_computed.as_deref() }.unwrap_or_else(|| resolver.root_style());
-            let pseudo = resolver.resolve_pseudo(node, pe, base_style)?;
-            if let Some(bg) = pseudo.background_color {
-                Some(rgba_to_argb(bg))
-            } else if pseudo.declared.contains_key("background-color") {
-                Some(0)
-            } else {
-                None
-            }
-        };
-        let cx = StyleContext {
-            modal: unsafe { (*node).element_state.contains(ElementState::MODAL) },
-            scope: unsafe { self.scope_of(node) },
-        };
-        if let Some((resolver, _)) = self.pick(cx) {
-            resolve_with(resolver)
-        } else if cx.scope.is_none() && !self.sheets.is_empty() {
-            let refs = self.sheet_refs();
-            let resolver = B::build_resolver(&refs, self.env);
-            resolve_with(&resolver)
-        } else {
-            None
-        }
-    }
 }
 
 #[cfg(test)]

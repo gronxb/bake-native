@@ -9,8 +9,8 @@
 ## Summary
 
 - **ECMAScript**: **59 / 60** (RN 59 / Bake 60)
-- **Web / JS Standard APIs**: supported **47** · planned **0** · untriaged **0** · wontfix **23** *(RN 61 / Bake 49)*
-- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **42** (`bake-jsi` **8**, `bake-jsi+js` **9**, `bake-js` **25**) · **partial spec coverage: 33**
+- **Web / JS Standard APIs**: supported **46** · planned **0** · untriaged **0** · wontfix **23** *(RN 61 / Bake 48)*
+- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **41** (`bake-jsi` **8**, `bake-jsi+js` **9**, `bake-js` **24**) · **partial spec coverage: 32**
 - **Key Object Members (`console`, `performance`, `Intl`, `crypto`)**: supported **40** · planned **0** *(total 44)*
 - **Drifts**: **2**
 
@@ -30,7 +30,6 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `alert` | `bake-js` | `partial` | `packages/core/src/dialogs.js` | Non-blocking native dialog returning Promise<void> instead of blocking synchronously as on the web. |
 | `Blob` | `bake-js` | `partial` | `packages/core/src/web-files.js` | In-memory Blob (size, type, endings, slice, text, arrayBuffer, bytes); no Blob.stream(). |
 | `cancelIdleCallback` | `bake-js` | `partial` | `packages/core/src/idle-callback.js` | Cancels pending requestIdleCallback handles. |
-| `CloseWatcher` | `bake-js` | `partial` | `packages/core/src/close-watcher.js` | Android back / Escape close requests; unlike Chromium, cancel is always cancelable and watchers are never grouped. |
 | `confirm` | `bake-js` | `partial` | `packages/core/src/dialogs.js` | Non-blocking native dialog returning Promise<boolean> instead of synchronous boolean. |
 | `CustomEvent` | `bake-js` | `full` | `packages/core/src/web-events.js` | WHATWG DOM CustomEvent subclass of Event with detail and initCustomEvent(). |
 | `Event` | `bake-js` | `full` | `packages/core/src/web-events.js` | WHATWG DOM Event (phases, composedPath, stopPropagation, stopImmediatePropagation, preventDefault, cancelBubble, returnValue, initEvent, isTrusted). |
@@ -152,11 +151,10 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `[x]` supported | `console` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | WHATWG Console (all 18 methods + %s/%d/%i/%f/%o/%O/%c formatting on main thread; Worker uses bare JSI subset); no DevTools timeStamp/createTask. |
 | `[x]` supported | `performance` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | W3C HR-Time (now, timeOrigin, toJSON), User Timing L3 (mark, measure, clear*), and Performance Timeline (getEntries*, PerformanceObserver) extending EventTarget on main thread (Worker has bare now/timeOrigin); no Navigation/Resource/Event Timing or memory. |
 
-### UI, Dialogs & Viewport (6)
+### UI, Dialogs & Viewport (5)
 
 | Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[x]` supported | `CloseWatcher` | — | ✅ `bake-js` · `partial` | `allowed` | Android back / Escape close requests; unlike Chromium, cancel is always cancelable and watchers are never grouped. |
 | `[x]` supported | `alert` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Non-blocking native dialog returning Promise<void> instead of blocking synchronously as on the web. |
 | `[x]` supported | `confirm` | — | ✅ `bake-js` · `partial` | `allowed` | Non-blocking native dialog returning Promise<boolean> instead of synchronous boolean. |
 | `[x]` supported | `getComputedStyle` | — | ✅ `bake-js` · `partial` | `allowed` | Answers only the allowlisted properties in native-support.json (element.computedStyle) plus CSS custom properties (--*); no pseudoElement argument. |

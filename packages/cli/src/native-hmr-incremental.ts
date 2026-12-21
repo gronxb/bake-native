@@ -51,7 +51,6 @@ import {
   parseSync as parseOxc,
   usesElementApi,
   usesPageElements,
-  usesPopover,
   usesViewRef,
   usesVisibility,
 } from '@bake-native/compiler';
@@ -1207,7 +1206,6 @@ export async function tryIncrementalNativeHmr(
     (!caps.media && renderedViews.has('bake-view-video')) ||
     (!caps.elementApi && (renderedViews.has('canvas') || programs.some(usesElementApi))) ||
     (!caps.pageElements && programs.some(usesPageElements)) ||
-    (!caps.popover && programs.some(usesPopover)) ||
     (!caps.viewRef && programs.some(usesViewRef)) ||
     (!caps.visibility && programs.some(usesVisibility))
   ) {

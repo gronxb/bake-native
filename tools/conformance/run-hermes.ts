@@ -55,7 +55,6 @@ function makeFullBakeDefines(): Record<string, string> {
     __BAKE_MEDIA__: 'true',
     __BAKE_PAGE_ELEMENTS__: 'true',
     __BAKE_PHASE_TIMINGS__: 'false',
-    __BAKE_POPOVER__: 'true',
     __BAKE_SCREENS__: '[]',
     __BAKE_DEFAULT_SCREEN__: 'null',
     __BAKE_VIEW_REF__: 'true',

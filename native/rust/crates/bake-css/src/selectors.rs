@@ -64,19 +64,18 @@ pub(crate) enum PseudoClass {
     Checked,
     Disabled,
     Enabled,
-    /// `:hover`, `:active`, `:focus`, `:focus-visible`, `:focus-within`, `:popover-open`, `:modal`.
+    /// `:hover`, `:active`, `:focus`, `:focus-visible`, `:focus-within`.
     State(ElementState),
     /// `:dir(rtl)` (true) / `:dir(ltr)`: HTML directionality from the nearest `dir` attribute.
     Dir(bool),
 }
 
 /// A generated-content or input pseudo-element: `::before` / `::after` (and the legacy
-/// single-colon forms), `::backdrop` of a top layer element, and `::placeholder` of a text input.
+/// single-colon forms), and `::placeholder` of a text input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PseudoElement {
     Before,
     After,
-    Backdrop,
     Placeholder,
 }
 
@@ -85,12 +84,11 @@ impl PseudoElement {
         match n {
             "before" => Some(PseudoElement::Before),
             "after" => Some(PseudoElement::After),
-            "backdrop" => Some(PseudoElement::Backdrop),
             "placeholder" => Some(PseudoElement::Placeholder),
             _ => None,
         }
     }
-    /// The single-colon spelling (`:before`, `:after`; `::backdrop` and `::placeholder` have none).
+    /// The single-colon spelling (`:before`, `:after`; `::placeholder` has none).
     pub fn from_legacy_name(n: &str) -> Option<PseudoElement> {
         Self::from_name(n).filter(|&p| matches!(p, PseudoElement::Before | PseudoElement::After))
     }
@@ -98,7 +96,6 @@ impl PseudoElement {
         match self {
             PseudoElement::Before => "before",
             PseudoElement::After => "after",
-            PseudoElement::Backdrop => "backdrop",
             PseudoElement::Placeholder => "placeholder",
         }
     }
@@ -107,7 +104,6 @@ impl PseudoElement {
         match self {
             PseudoElement::Before => 1 << 0,
             PseudoElement::After => 1 << 1,
-            PseudoElement::Backdrop => 1 << 2,
             PseudoElement::Placeholder => 1 << 3,
         }
     }
@@ -123,7 +119,7 @@ pub(crate) struct Compound {
     pub pseudos: Vec<PseudoClass>,
     /// Unsupported pseudo-elements, conflicting IDs, or non-matching pseudo-classes.
     pub never_matches: bool,
-    /// The subject's `::before` / `::after` / `::backdrop` / `::placeholder`.
+    /// The subject's `::before` / `::after` / `::placeholder`.
     pub pseudo_element: Option<PseudoElement>,
 }
 

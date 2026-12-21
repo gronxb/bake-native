@@ -1,8 +1,8 @@
 # Global API Support Matrix (RN vs BakeNative)
 
-> **TL;DR** `pnpm globals:audit` probes live BakeNative Hermes against RN 0.88.1 (`--refresh-rn` updates RN). It separates Hermes built-ins (65) from custom JSI/JS APIs (42: 10 full, 33 partial) across RN 120 vs BakeNative 107 globals.
+> **TL;DR** `pnpm globals:audit` probes live BakeNative Hermes against RN 0.88.1 (`--refresh-rn` updates RN). It separates Hermes built-ins (65) from custom JSI/JS APIs (41: 10 full, 32 partial) across RN 120 vs BakeNative 106 globals.
 
-Status: Accepted · Owner: gronxb · Date: 2026-12-17 · Type: reference
+Status: Accepted · Owner: gronxb · Date: 2026-12-20 · Type: reference
 
 ## Problem
 
@@ -26,11 +26,11 @@ Full arrays and per-API `implementations` caveats live in [support-list.json](..
 | Error, Crypto & Worker | 0 | 4 (2 JSI, 2 JSI+JS) | — | `DOMException`, `Worker`, `crypto`, `structuredClone` |
 | Events | 3 | 3 (3 JS) | — | — |
 | Console & Performance | 13 | 8 (2 JSI+JS, 6 JS) | `EventCounts`, `PerformanceEventTiming`, `PerformanceLongTaskTiming`, `PerformanceResourceTiming`, `TaskAttributionTiming` | — |
-| Dialogs, Viewport & Style | 1 | 6 (6 JS) | — | `CloseWatcher`, `confirm`, `getComputedStyle`, `prompt`, `visualViewport` |
+| Dialogs, Viewport & Style | 1 | 5 (5 JS) | — | `confirm`, `getComputedStyle`, `prompt`, `visualViewport` |
 | Global Aliases & Env | 4 | 0 | `navigator`, `process`, `self`, `window` | — |
 | DOM & Geometry | 11 | 0 | `CharacterData`, `DOMRect`, `DOMRectList`, `DOMRectReadOnly`, `Document`, +6 | — |
 
-BakeNative separates 65 Hermes built-ins from 42 custom APIs (8 `bake-jsi`, 9 `bake-jsi+js`, 25 `bake-js`). Coverage marks 10 `full` and 33 `partial` (including `Intl`).
+BakeNative separates 65 Hermes built-ins from 41 custom APIs (8 `bake-jsi`, 9 `bake-jsi+js`, 24 `bake-js`). Coverage marks 10 `full` and 32 `partial` (including `Intl`).
 Counts exclude 2 `canvas-only` globals (`navigator`, `self`), kept under `canvasOnly` and flagged as drifts.
 
 ### Key Global Object Member Differences
@@ -43,7 +43,7 @@ Counts exclude 2 `canvas-only` globals (`navigator`, `self`), kept under `canvas
 | `crypto` | 0 | 2 | — | `getRandomValues`, `randomUUID` |
 
 Detected runtime-to-spec drifts (2): `navigator` (unsupported-global-leaked-at-runtime), `self` (unsupported-global-leaked-at-runtime).
-Across standard Web APIs, 38 match, 23 exist only in RN, and 9 exist only in BakeNative (0 globals, 0 members planned).
+Across standard Web APIs, 38 match, 23 exist only in RN, and 8 exist only in BakeNative (0 globals, 0 members planned).
 
 Follow these steps to fill items one by one:
 
@@ -56,12 +56,12 @@ Follow these steps to fill items one by one:
 
 | # | Check | How | Expect | Seen |
 | --- | --- | --- | --- | --- |
-| E1 | JSON, checklist, and this doc match current snapshots | `node tools/globals-audit.ts --check` | exit 0, prints `up to date` | ✅ 2026-12-17 |
-| E2 | Classification, provenance, drift, and formatter unit tests pass | `pnpm exec vitest run tools/globals-audit.test.ts` | 10 passed, 0 failed | ✅ 2026-12-17 |
-| E3 | Offline JSON stdout has `rn`, `bakeNative.webStandardByProvider`, and `implementations` | `node tools/globals-audit.ts --no-probe --stdout` | valid JSON with rn.webStandard (61), bakeNative.webStandard (47), and 43 implementation entries | ✅ 2026-12-17 |
-| E4 | This page passes the one-page doc gate | `node tools/doc-page.ts docs/design/globals-support.md` | exit 0, prints `passes` | ✅ 2026-12-17 |
-| E5 | Live BakeNative Hermes probe succeeds end-to-end | `node tools/globals-audit.ts --stdout` | exit 0, valid JSON with live bakeNative.webStandard (47) and hermesVersion | ✅ 2026-12-17 |
-| E6 | Strict drift check flags real runtime-to-spec mismatches | `node tools/globals-audit.ts --no-probe --stdout --strict-drift` | exit 1, reports 2 drift(s) | ✅ 2026-12-17 |
+| E1 | JSON, checklist, and this doc match current snapshots | `node tools/globals-audit.ts --check` | exit 0, prints `up to date` | ⏳ |
+| E2 | Classification, provenance, drift, and formatter unit tests pass | `pnpm exec vitest run tools/globals-audit.test.ts` | 10 passed, 0 failed | ⏳ |
+| E3 | Offline JSON stdout has `rn`, `bakeNative.webStandardByProvider`, and `implementations` | `node tools/globals-audit.ts --no-probe --stdout` | valid JSON with rn.webStandard (61), bakeNative.webStandard (46), and 42 implementation entries | ⏳ |
+| E4 | This page passes the one-page doc gate | `node tools/doc-page.ts docs/design/globals-support.md` | exit 0, prints `passes` | ⏳ |
+| E5 | Live BakeNative Hermes probe succeeds end-to-end | `node tools/globals-audit.ts --stdout` | exit 0, valid JSON with live bakeNative.webStandard (46) and hermesVersion | ✅ 2026-12-20 |
+| E6 | Strict drift check flags real runtime-to-spec mismatches | `node tools/globals-audit.ts --no-probe --stdout --strict-drift` | exit 1, reports 2 drift(s) | ⏳ |
 
 ## Not doing
 

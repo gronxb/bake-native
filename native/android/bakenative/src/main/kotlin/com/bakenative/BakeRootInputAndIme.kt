@@ -22,7 +22,6 @@ internal class RootImeState(touchSlopPx: Int) {
     var tapDownFocusedEdit: EditText? = null
     val tapOutsideTracker = BakeTapOutsideTracker(touchSlopPx)
     val tapHitLoc = IntArray(2)
-    var tapDownOverPopover: Boolean = false
 }
 
 private fun BakeNativeRootView.imeOverlay(): ViewGroup? =
@@ -269,25 +268,8 @@ internal fun BakeNativeRootView.handleBackPressImpl(): Boolean {
     val h = nativeHandle
     if (h == 0L) return false
     val flags = jniDispatchEventFlags(h, 0L, "closerequest", 0.0, null)
-    if (flags != 0) {
-        onAfterNativeMutation()
-        return true
-    }
-    if (!jniTopOverlayIsModal(h)) {
-        val topView = jniTopOverlayView(h)
-        if (jniDismissTopOverlay(h)) {
-            if (topView != null) {
-                host.dispatchDismissForView(topView)
-            }
-            if (viewportWDp > 0f && viewportHDp > 0f) {
-                jniCommit(h, viewportWDp, viewportHDp, density)
-            }
-            onAfterNativeMutation()
-            return true
-        }
-    }
     onAfterNativeMutation()
-    return false
+    return flags != 0
 }
 
 internal fun BakeNativeRootView.dismissSoftKeyboardOnEscape(event: KeyEvent, focusRoot: View?): Boolean {
@@ -362,12 +344,10 @@ internal inline fun BakeNativeRootView.dispatchEditingTouch(
     ev: MotionEvent,
     dispatch: () -> Boolean,
 ): Boolean {
-    val page = source === this
     val windowRoot = source.rootView
     when (ev.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
             imeState.tapDownFocusedEdit = windowRoot.findFocus() as? EditText
-            imeState.tapDownOverPopover = page && lightDismiss.down()
             imeState.tapOutsideTracker.onDown(ev.rawX, ev.rawY)
         }
         MotionEvent.ACTION_MOVE -> imeState.tapOutsideTracker.onMove(ev.rawX, ev.rawY)
@@ -381,7 +361,6 @@ internal inline fun BakeNativeRootView.dispatchEditingTouch(
         val prevFocused = imeState.tapDownFocusedEdit
         val wasTap = imeState.tapOutsideTracker.consumeWasTap()
         imeState.tapDownFocusedEdit = null
-        if (wasTap && page) lightDismiss.tap(ev.x, ev.y, pageScrollView.x, pageScrollView.y, density)
         // A press whose pointerdown default the page prevented keeps the focus where it is.
         if (wasTap && prevFocused != null && windowRoot.findFocus() === prevFocused &&
             !host.pointerDownPrevented(ev.downTime)
@@ -406,9 +385,7 @@ internal inline fun BakeNativeRootView.dispatchEditingTouch(
             }
         }
     }
-    return handled || keepsUnclaimedPress(
-        ev.actionMasked == MotionEvent.ACTION_DOWN, handled, imeState.tapDownFocusedEdit != null, imeState.tapDownOverPopover,
-    )
+    return handled || (ev.actionMasked == MotionEvent.ACTION_DOWN && imeState.tapDownFocusedEdit != null)
 }
 
 /**

@@ -31,10 +31,7 @@ import {
   revertCheckableClick,
   syncUncontrolledCheckableChange,
 } from './input-props.js';
-import { popoverInvocation } from './popover-target.js';
 import {
-  popoverRecord,
-  findElementById,
   findAutoFocus,
   findFirstFocusable,
   isAriaModalActive as isRecAriaModalActive,
@@ -165,8 +162,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   const ariaModalNodes = new Set(); // recs with aria-modal="true"
   const pendingAutoFocus = [];
   const activeAriaModals = new Map(); // currently open/connected aria-modal rec -> prevFocusId
-  // Unified LIFO stack of { kind: 'watcher' | 'modal' | 'popover' | 'overlay', ... }: `modal` is a
-  // dialog opened with showModal(), `overlay` a declarative Modal.
   const closeStack = [];
   let reportedCloseTargets = false;
   let externalRefListenerRunner = null;
@@ -216,7 +211,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   const isConnectedToRoot = (rec) => isRecConnectedToRoot(rec, rootRec);
   const isAriaModalActive = (rec) => isRecAriaModalActive(rec, rootRec);
   const labelControl = (path) => findLabelControl(path, rootRec);
-  const elementById = (id) => findElementById(rootRec, id);
 
   function isMobileHost() {
     const platform = bn.platform ?? (typeof __bnPlatform !== 'undefined' ? __bnPlatform : undefined);
@@ -267,15 +261,10 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   function hasLiveCloseTargets() {
     for (let i = closeStack.length - 1; i >= 0; i--) {
       const entry = closeStack[i];
-      if (entry.kind === 'watcher') {
-        if (typeof entry.isActive === 'function' ? entry.isActive() : true) return true;
-        continue;
-      }
+      if (entry.kind === 'back') return true;
       const rec = nodes.get(entry.id);
       if (!rec || rec.destroyed) continue;
-      if (entry.kind === 'modal' && rec.dialogModalOpen) return true;
       if (entry.kind === 'overlay' && rec.parent && rec.modalOpen) return true;
-      if (entry.kind === 'popover' && rec.popoverOpen) return true;
     }
     return false;
   }
@@ -292,28 +281,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         // Older Android hosts without BakeCloseRequest rely on KEYCODE_BACK on API <= 35.
       }
     }
-  }
-
-  // The native node of a popover's source (`showPopover({ source })`), or null.
-  function popoverSource(sourceId) {
-    const source = sourceId == null ? undefined : nodes.get(sourceId);
-    return source?.handle && !source.destroyed ? source.handle : null;
-  }
-
-  function pushCloseEntry(entry) {
-    if (!entry) return;
-    if (entry.kind === 'modal' || entry.kind === 'popover' || entry.kind === 'overlay') {
-      for (let i = closeStack.length - 1; i >= 0; i--) {
-        if (closeStack[i].kind === entry.kind && closeStack[i].id === entry.id) {
-          closeStack.splice(i, 1);
-        }
-      }
-    } else {
-      const idx = closeStack.indexOf(entry);
-      if (idx >= 0) closeStack.splice(idx, 1);
-    }
-    closeStack.push(entry);
-    syncCloseTargets();
   }
 
   function removeCloseEntry(entry) {
@@ -334,104 +301,14 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     syncCloseTargets();
   }
 
-  function removeCloseByKindId(kind, id) {
-    for (let i = closeStack.length - 1; i >= 0; i--) {
-      if (closeStack[i].kind === kind && closeStack[i].id === id) {
-        closeStack.splice(i, 1);
-      }
-    }
-    syncCloseTargets();
-  }
-
   function removeCloseForNode(id) {
     for (let i = closeStack.length - 1; i >= 0; i--) {
       const e = closeStack[i];
-      if ((e.kind === 'modal' || e.kind === 'popover' || e.kind === 'overlay') && e.id === id) {
+      if (e.kind === 'overlay' && e.id === id) {
         closeStack.splice(i, 1);
       }
     }
     syncCloseTargets();
-  }
-
-  function isDialogSheetOpen(rec) {
-    if (!rec || rec.destroyed || !rec.isDialog) return false;
-    return Boolean(rec.dialogSheetOpen || rec.attrs?.has('open'));
-  }
-
-  function showDialogModal(id) {
-    const rec = nodes.get(id);
-    if (!rec || rec.destroyed || rec.dialogModalOpen) return;
-    rec.dialogModalOpen = true;
-    rec.modalOpen = true;
-    if (rec.handle) {
-      if (typeof bn.attr === 'function') bn.attr(rec.handle, 'open', '');
-      if (typeof bn.showModal === 'function') bn.showModal(rec.handle);
-    }
-    pushCloseEntry({ kind: 'modal', id });
-    rec.prevFocusId = activeElementId;
-    const focusTarget = findFirstFocusable(rec) || rec;
-    focusNode(focusTarget.id);
-    if (boundRoot) {
-      dispatchSyntheticEvent(boundRoot, boundElementFn, focusTarget, 'focus');
-    }
-    scheduleDirectCommit();
-  }
-
-  function closeDialog(id, returnValue) {
-    const rec = nodes.get(id);
-    if (!rec) return;
-    if (returnValue !== undefined) {
-      rec.dialogReturnValue = String(returnValue);
-    }
-    const wasModal = Boolean(rec.dialogModalOpen);
-    const wasSheet = isDialogSheetOpen(rec);
-    if (!wasModal && !wasSheet) return;
-    rec.dialogModalOpen = false;
-    rec.modalOpen = false;
-    rec.dialogSheetOpen = false;
-    removeCloseByKindId('modal', id);
-    rec.attrs?.delete('open');
-    if (rec.handle) {
-      if (typeof bn.attr === 'function') bn.attr(rec.handle, 'open', null);
-      if (typeof bn.hideOverlay === 'function') bn.hideOverlay(rec.handle);
-    }
-    scheduleDirectCommit();
-    const prevFocusId = rec.prevFocusId;
-    rec.prevFocusId = null;
-    if (prevFocusId != null) {
-      const prevRec = nodes.get(prevFocusId);
-      if (prevRec && !prevRec.destroyed && isConnectedToRoot(prevRec)) {
-        focusNode(prevRec.id);
-        if (boundRoot) {
-          dispatchSyntheticEvent(boundRoot, boundElementFn, prevRec, 'focus');
-        }
-      }
-    }
-    dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'close', { cancelable: false });
-  }
-
-  function requestCloseDialog(id, returnValue) {
-    const rec = nodes.get(id);
-    if (!rec || !rec.dialogModalOpen) return false;
-    const ev = dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'cancel', { cancelable: true });
-    if (ev?.defaultPrevented) return false;
-    closeDialog(id, returnValue);
-    return true;
-  }
-
-  function getDialogReturnValue(id) {
-    return nodes.get(id)?.dialogReturnValue ?? '';
-  }
-
-  function setDialogReturnValue(id, value) {
-    const rec = nodes.get(id);
-    if (rec) rec.dialogReturnValue = String(value);
-  }
-
-  function isDialogOpen(id) {
-    const rec = nodes.get(id);
-    if (!rec || rec.destroyed) return false;
-    return Boolean(rec.dialogModalOpen || rec.dialogSheetOpen);
   }
 
   function dispatchSyntheticEvent(root, elementFn, targetRec, type, extraProps = null) {
@@ -650,7 +527,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       return;
     }
     // A native sheet restores focus on close but leaves the keyboard down until a tap.
-    if (openedModal?.dialogSheetOpen) return;
+    if (openedModal?.isSheet) return;
     const target = openedModal ? findFirstFocusable(openedModal) : nodes.get(restoreFocusId);
     if (target && isConnectedToRoot(target) && target.id !== activeElementId) {
       focusNode(target.id);
@@ -715,25 +592,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       const runClose = () => {
         while (closeStack.length > 0) {
           const top = closeStack[closeStack.length - 1];
-          if (top.kind === 'watcher') {
-            if (typeof top.onRequestClose === 'function' && top.onRequestClose()) {
-              handledClose = true;
-              return;
-            }
-            // Stale/inactive watcher — remove and continue checking lower entries
-            const idx = closeStack.indexOf(top);
-            if (idx >= 0) closeStack.splice(idx, 1);
-            continue;
-          }
-          if (top.kind === 'modal') {
-            const modalRec = nodes.get(top.id);
-            if (!modalRec || modalRec.destroyed || !modalRec.dialogModalOpen) {
-              closeStack.pop();
-              continue;
-            }
-            requestCloseDialog(top.id);
-            // ALWAYS consumed by the open modal even if onCancel called preventDefault()
-            handledClose = true;
+          if (top.kind === 'back') {
+            handledClose = top.onRequestClose();
             return;
           }
           if (top.kind === 'overlay') {
@@ -746,24 +606,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
             }
             const type = rec.listeners?.get('requestclose')?.size ? 'requestclose' : 'close';
             dispatchSyntheticEvent(root || boundRoot, elementFn || boundElementFn, rec, type, { cancelable: false });
-            handledClose = true;
-            return;
-          }
-          if (top.kind === 'popover') {
-            const popRec = nodes.get(top.id);
-            closeStack.pop();
-            if (!popRec || popRec.destroyed || !popRec.popoverOpen) {
-              continue;
-            }
-            popRec.popoverOpen = false;
-            if (popRec.handle && typeof bn.hideOverlay === 'function') bn.hideOverlay(popRec.handle);
-            scheduleDirectCommit();
-            syncAriaModalFocus(root || boundRoot, elementFn || boundElementFn);
-            dispatchSyntheticEvent(root || boundRoot, elementFn || boundElementFn, popRec, 'toggle', {
-              newState: 'closed',
-              oldState: 'open',
-              cancelable: false,
-            });
             handledClose = true;
             return;
           }
@@ -1016,50 +858,14 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     if (type === 'headeritem' || type === 'itempress') matchTypes.push('itempress', 'headeritem');
     if (type === 'tabselect') matchTypes.push('tabselect');
-    let toggleNewState = basePayload.newState;
-    let toggleOldState = basePayload.oldState;
     if (type === 'dismiss') {
-      if (targetRec.isDialog) {
-        targetRec.dialogSheetOpen = false;
-        targetRec.dialogModalOpen = false;
-        targetRec.modalOpen = false;
-        removeCloseByKindId('modal', targetRec.id);
+      if (targetRec.isSheet) {
         targetRec.attrs?.delete('open');
-        if (targetRec.handle && typeof bn.attr === 'function') bn.attr(targetRec.handle, 'open', null);
+        bn.attr?.(targetRec.handle, 'open', null);
         matchTypes.length = 0;
         matchTypes.push('close');
         resolvedEventType = 'close';
-      } else if (
-        targetRec.popoverOpen ||
-        (targetRec.props?.popover !== undefined &&
-          targetRec.props?.popover !== false &&
-          targetRec.props?.popover !== null)
-      ) {
-        // Native popover light-dismiss: remove from closeStack and fire ONLY 'toggle'
-        targetRec.popoverOpen = false;
-        removeCloseByKindId('popover', targetRec.id);
-        if (toggleNewState === undefined) toggleNewState = 'closed';
-        if (toggleOldState === undefined) toggleOldState = 'open';
-        matchTypes.length = 0;
-        matchTypes.push('toggle');
-        resolvedEventType = 'toggle';
-      } else {
-        // `<bake-modal>` / RN `<Modal>`: preserve requestclose / dismiss / close
-        matchTypes.push('requestclose', 'close');
-      }
-    } else if (type === 'toggle') {
-      if (toggleNewState === undefined) {
-        const trimmed = strPayload.trim();
-        toggleNewState =
-          trimmed === 'open' || trimmed === 'closed' ? trimmed : targetRec.popoverOpen ? 'closed' : 'open';
-      }
-      if (toggleOldState === undefined) {
-        toggleOldState = toggleNewState === 'open' ? 'closed' : 'open';
-      }
-      targetRec.popoverOpen = toggleNewState === 'open';
-      if (toggleNewState === 'closed') {
-        removeCloseByKindId('popover', targetRec.id);
-      }
+      } else matchTypes.push('requestclose', 'close');
     }
 
     let stopped = false;
@@ -1217,7 +1023,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
             elapsedTime: typeof basePayload.elapsedTime === 'number' ? basePayload.elapsedTime : numPayload / 1000,
           }
         : null),
-      ...(toggleNewState !== undefined ? { newState: toggleNewState, oldState: toggleOldState } : null),
       get defaultPrevented() {
         return prevented;
       },
@@ -1378,11 +1183,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
         handled = true;
       }
-      const invoked = popoverInvocation(path.map(popoverRecord), elementById);
-      if (invoked) {
-        togglePopover(invoked.target.id, invoked.force, undefined, invoked.source.id);
-        handled = true;
-      }
     }
     restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj, syncTargetValue, scheduleDirectCommit);
     restoreControlledCheckable(bn, targetRec, targetEl, type, setWritableProp, scheduleDirectCommit);
@@ -1391,47 +1191,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     if (liftedPointer) liftPointerBoundary(root, elementFn, liftedPointer);
     return (handled ? 1 : 0) | (event.defaultPrevented ? 2 : 0);
-  }
-
-  function togglePopover(id, force, lightDismiss, sourceId) {
-    const rec = nodes.get(id);
-    if (!rec?.handle) return false;
-    const wantOpen = force === undefined ? !rec.popoverOpen : Boolean(force);
-    if (wantOpen) {
-      const ld = lightDismiss !== undefined ? Boolean(lightDismiss) : rec.props?.popover !== 'manual';
-      const wasOpen = !!rec.popoverOpen;
-      rec.popoverOpen = true;
-      if (ld) pushCloseEntry({ kind: 'popover', id });
-      if (typeof bn.showPopover === 'function') bn.showPopover(rec.handle, ld, popoverSource(sourceId));
-      scheduleDirectCommit();
-      if (!wasOpen) {
-        queueMicrotask(() => {
-          if (disposed || rec.destroyed) return;
-          syncAriaModalFocus(boundRoot, boundElementFn);
-          dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'toggle', {
-            newState: 'open',
-            oldState: 'closed',
-          });
-        });
-      }
-      return true;
-    }
-    const wasOpen = !!rec.popoverOpen;
-    rec.popoverOpen = false;
-    removeCloseByKindId('popover', id);
-    if (typeof bn.hideOverlay === 'function') bn.hideOverlay(rec.handle);
-    scheduleDirectCommit();
-    if (wasOpen) {
-      queueMicrotask(() => {
-        if (disposed || rec.destroyed) return;
-        syncAriaModalFocus(boundRoot, boundElementFn);
-        dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'toggle', {
-          newState: 'closed',
-          oldState: 'open',
-        });
-      });
-    }
-    return false;
   }
 
   return {
@@ -1456,14 +1215,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     api: {
       capturedPointers,
       closeStack,
-      pushCloseEntry,
       removeCloseEntry,
-      showDialogModal,
-      closeDialog,
-      requestCloseDialog,
-      getDialogReturnValue,
-      setDialogReturnValue,
-      isDialogOpen,
       dispatchFromNative,
       flushLayoutListeners,
       setFocusChangeListener(fn) {
@@ -1517,60 +1269,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         if (eventScopeDepth > 0) scheduleAfterCommit(() => emitMobileBlur(id));
         else emitMobileBlur(id);
       },
-      // `sourceId`: the node that showed the popover (`showPopover({ source })`), if any. The
-      // host does not light-dismiss the popover on a press inside it.
-      showPopover(id, lightDismiss, sourceId) {
-        const rec = nodes.get(id);
-        if (!rec?.handle) return;
-        const ld = lightDismiss !== undefined ? Boolean(lightDismiss) : rec.props?.popover !== 'manual';
-        const wasOpen = !!rec.popoverOpen;
-        rec.popoverOpen = true;
-        if (ld) pushCloseEntry({ kind: 'popover', id });
-        if (typeof bn.showPopover === 'function') bn.showPopover(rec.handle, ld, popoverSource(sourceId));
-        scheduleDirectCommit();
-        if (!wasOpen) {
-          queueMicrotask(() => {
-            if (disposed || rec.destroyed) return;
-            syncAriaModalFocus(boundRoot, boundElementFn);
-            dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'toggle', {
-              newState: 'open',
-              oldState: 'closed',
-            });
-          });
-        }
-      },
-      showModal(id) {
-        const rec = nodes.get(id);
-        if (!rec?.handle) return;
-        rec.modalOpen = true;
-        pushCloseEntry({ kind: 'overlay', id });
-        syncCloseTargets();
-        if (typeof bn.showModal === 'function') bn.showModal(rec.handle);
-        scheduleDirectCommit();
-      },
-      hideOverlay(id) {
-        const rec = nodes.get(id);
-        if (!rec?.handle) return;
-        const wasPopoverOpen = !!rec.popoverOpen;
-        rec.popoverOpen = false;
-        rec.modalOpen = false;
-        removeCloseByKindId('popover', id);
-        removeCloseByKindId('modal', id);
-        removeCloseByKindId('overlay', id);
-        if (typeof bn.hideOverlay === 'function') bn.hideOverlay(rec.handle);
-        scheduleDirectCommit();
-        if (wasPopoverOpen) {
-          queueMicrotask(() => {
-            if (disposed || rec.destroyed) return;
-            syncAriaModalFocus(boundRoot, boundElementFn);
-            dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'toggle', {
-              newState: 'closed',
-              oldState: 'open',
-            });
-          });
-        }
-      },
-      togglePopover,
     },
   };
 }

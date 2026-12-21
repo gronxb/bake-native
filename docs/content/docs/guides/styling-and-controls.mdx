@@ -135,19 +135,46 @@ These lowercase controls need no imports in either renderer. Import components s
 
 ### Back button and close requests [#back-and-close-requests]
 
-Route Android Back, desktop Escape, and iOS hardware/VoiceOver Escape through `CloseWatcher`:
+Replace `<dialog>` and `showModal()` with a controlled [`<modal>`](/docs/reference/api-modal). Use the same props in React and Octane.
+
+```tsx
+<modal
+  visible={open}
+  backdropColor="rgba(0, 0, 0, 0.4)"
+  onPressOutside={() => setOpen(false)}
+  onRequestClose={() => setOpen(false)}
+>
+  <pressable onPress={() => setOpen(false)} style={{ backgroundColor: 'white', padding: 24 }}>
+    <text>Close</text>
+  </pressable>
+</modal>
+```
+
+`backdropColor` replaces `::backdrop`. Remove writes to `document.body.style.overflow`. A visible modal locks background scrolling.
+
+For a floating panel that lets presses through, replace `popover` and `popovertarget` with state and `Overlay`.
+
+```tsx
+<pressable onPress={() => setOpen(!open)}><text>Toggle tip</text></pressable>
+<Overlay visible={open} onRequestClose={() => setOpen(false)}>
+  <text>Changes save automatically.</text>
+</Overlay>
+```
+
+For an inline panel, replace `CloseWatcher` with `BackHandler`. Import `BackHandler` and `Overlay` from `@bake-native/react` or `@bake-native/octane`.
 
 ```tsx
 useEffect(() => {
   if (!open) return;
-  const watcher = new CloseWatcher();
-  watcher.onclose = () => setOpen(false);
-  return () => watcher.destroy();
+  const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+    setOpen(false);
+    return true;
+  });
+  return () => subscription.remove();
 }, [open]);
 ```
 
-- Native `<modal>` routes Android Back and Escape directly to `onRequestClose`. Custom ARIA modals (`role="dialog" aria-modal="true"`) trap and restore focus; attach a `CloseWatcher` for Back and Escape.
-- Unlike Chromium, `cancel` is always cancelable and unactivated watchers consume one close request each.
+The topmost blocking layer receives the close request first. Without an active layer handling it, subscriptions run newest first until one returns `true`.
 
 ## Draw SVG and measure views [#element-apis]
 

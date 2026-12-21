@@ -42,10 +42,10 @@ export function Overlay(props) @{
   const alignEnd = props.align === 'end';
   const above = rect && viewport.height > 0 && below + 240 > viewport.height && rect.y > viewport.height - below;
   const dismiss = () => props.onOpenChange?.(false);
-  <Modal visible={!!props.open} transparent onRequestClose={dismiss} onKeyDown={(e) => { if (e.key === 'Escape') dismiss(); }}>
+  <Modal visible={!!props.open} backdropColor={props.anchor ? 'transparent' : 'rgba(0, 0, 0, 0.4)'} onRequestClose={dismiss}>
     <View class="relative flex flex-1 flex-col" onLayout={measure}>
       <Pressable
-        class={props.anchor ? 'absolute inset-0' : 'absolute inset-0 bg-black/40'}
+        class="absolute inset-0"
         accessibilityLabel="Dismiss"
         onPress={dismiss}
       />

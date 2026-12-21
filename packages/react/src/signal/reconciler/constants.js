@@ -64,7 +64,6 @@ export const PASSTHROUGH_ATTRS = [
   'min',
   'max',
   'step',
-  'popover',
   'open',
   'dir',
 ];

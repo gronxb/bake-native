@@ -2,9 +2,7 @@ import { Pressable, View } from '@bake-native/octane';
 import { useEffect, useState } from 'octane';
 import { cn } from '@octanejs/shadcn/cn';
 import { Overlay } from './anchor.tsrx';
-import { modalFocus } from './focus-scope.js';
 import { presence } from './presence.ts';
-import { lockPageScroll } from './scroll-lock.ts';
 
 export function Dialog(props) @{
   const [mounted, setMounted] = useState(props.open);
@@ -12,9 +10,6 @@ export function Dialog(props) @{
     if (props.open) setMounted(true);
   }, [props.open]);
   const p = presence(props.open, mounted, setMounted, 'bake-pop-out');
-  useEffect(() => (props.open ? modalFocus(props['aria-labelledby'] ?? props['aria-label']) : undefined), [props.open]);
-  // The page behind does not scroll while it is open (Radix's RemoveScroll).
-  useEffect(() => (props.open ? lockPageScroll() : undefined), [props.open]);
   <Overlay open={p.present} onOpenChange={props.onOpenChange}>
     <View
       accessibilityRole={props.role ?? 'dialog'}

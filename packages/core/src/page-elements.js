@@ -3,9 +3,7 @@
 // bundles that name them (__BAKE_PAGE_ELEMENTS__, fail-closed.ts usesPageElements). What JS sets
 // on them (className, classList, id, attributes, the inline style) goes to the core once per
 // microtask through `send` (host-runtime.js: an `update` of their reserved batch ids): their
-// selectors match it and the page styles cascade it, so a scroll lock
-// (`document.body.style.overflow = 'hidden'`, as Radix sets it) stops the page scrolling as in
-// Chromium. Reads give back what was set (the computed style is getComputedStyle's).
+// selectors match it and the page styles cascade it. Reads return the assigned values.
 
 /** Installs __bakePageHtml and __bakePageBody on `global`; `send(elements)` sends their props. */
 export function installPageElements(global, send) {

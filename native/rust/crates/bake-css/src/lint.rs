@@ -425,6 +425,9 @@ impl<'a> Linter<'a> {
         let issues = selectors::lint_selector_ast(text);
         for issue in issues {
             match issue {
+                SelectorLintIssue::HtmlOverlay => {
+                    self.report(DiagnosticKind::Selector, "css-html-overlay", start, format!("the selector `{text}`"));
+                }
                 SelectorLintIssue::InvalidSelector => {
                     self.report(DiagnosticKind::Selector, "css-selector", start, format!("the selector `{text}`"));
                 }

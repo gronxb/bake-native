@@ -455,7 +455,7 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     id: 'api-event-unsupported',
     category: 'events',
     severity: 'error',
-    summary: 'Allow only supported event types on CloseWatcher, WebSocket, FileReader, Worker, and AbortSignal',
+    summary: 'Allow only supported event types on WebSocket, FileReader, Worker, and AbortSignal',
     why: 'Each native Web API implementation only dispatches its documented event types; any other listener never fires.',
     fix: 'Listen for one of the API’s supported event types.',
     docs: `${SUPPORT_DOCS}#javascript-globals`,

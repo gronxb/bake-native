@@ -1,11 +1,10 @@
 //! CSS 2.2 Appendix E stacking-context lifting and back-to-front painting order.
 //!
-//! Positioned descendants (`position: relative | absolute | fixed`) and open top-layer popovers
+//! Positioned descendants (`position: relative | absolute | fixed`) and open overlays
 //! lift past transparent non-stacking-context wrappers to their enclosing stacking context (or
 //! positioned container for `z-index: auto / 0`), so both painting (`paint_children`), hit-testing,
 //! and native host view hierarchies (UIKit / Android) paint and route hits in CSS tree order.
 
-use bake_css::ElementState;
 
 use crate::node::Node;
 use crate::overlay::OverlayStack;
@@ -29,9 +28,6 @@ pub(crate) fn paints_above_flow(node: &Node) -> bool {
 
 /// Whether `node` can lift out of transparent wrappers into an enclosing stacking context.
 pub(crate) fn can_lift(node: &Node) -> bool {
-    if node.element_state.contains(ElementState::POPOVER_OPEN) {
-        return true;
-    }
     if node.is_chrome() || node.kind == Tag::Modal {
         return false;
     }
@@ -125,7 +121,7 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
         return None;
     }
     let dom_parent = n.parent;
-    // A popover belongs to the top layer, even in a clipping or transformed stacking context.
+    // A pass-through overlay belongs to the top layer, even in a clipping or transformed stacking context.
     // A native modal owns a separate window and its contents.
     if overlays.is_open(node) && !overlays.is_modal(node) {
         let mut p = dom_parent;
@@ -267,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn can_lift_excludes_chrome_and_dialog_tags_unless_popover_open() {
+    fn can_lift_excludes_chrome_and_dialog_tags() {
         use crate::custom_view::*;
         for (tag, id) in [(Tag::Custom, CUSTOM_TYPE_HEADER), (Tag::Custom, CUSTOM_TYPE_TABBAR), (Tag::Modal, 0)] {
             let mut n = make_node(tag, false);
@@ -275,9 +271,6 @@ mod tests {
             n.computed.position = POSITION_RELATIVE;
             assert!(!can_lift(&n), "{tag:?} must not lift");
         }
-        let mut pop = make_node(Tag::Modal, false);
-        pop.element_state = ElementState::POPOVER_OPEN;
-        assert!(can_lift(&pop));
     }
 
     fn make_range_node() -> Node {

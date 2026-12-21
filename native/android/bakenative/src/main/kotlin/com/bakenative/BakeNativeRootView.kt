@@ -150,7 +150,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var isDispatchingDraw: Boolean = false
     internal var backdropBlurDirty = false
     internal var capturingBackdropBlur = false
-    internal var lastOverlayBackdropArgb: Int = 0
 
     internal val motionFrameCallback = Choreographer.FrameCallback { onMotionFrameTick(it) }
 
@@ -259,11 +258,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var pinnedTabBar: BakeTabBarView? = null
     @set:JvmName("assignTabBarHostView")
     internal var tabBarHostView: ViewGroup? = null
-    internal val scrimView = BakeOverlayScrimView(
-        context = context,
-        rootViewProvider = { this },
-        onDismissFromScrim = { dismissTopOverlayFromScrim() },
-    )
     internal var backPressOverrideForTest: (() -> Boolean)? = null
     internal var closeRequestDispatcherForTest: (() -> Int)? = null
     internal val backDispatcher = BakeBackDispatcher(
@@ -273,20 +267,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         pressedDispatcherProvider = { (hostActivity() as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher },
         onBackInvoked = { backPressOverrideForTest?.invoke() ?: handleBackPress() },
         onUnhandledFallback = { hostActivity()?.finishAfterTransition() },
-    )
-    internal val lightDismiss = BakeLightDismiss(
-        openPopover = {
-            val h = nativeHandle
-            if (h == 0L || scrimView.visibility == VISIBLE || modalState.dialog != null || sheetState.dialog != null ||
-                nativeTopOverlayIsModal(h)
-            ) {
-                null
-            } else {
-                nativeTopOverlayView(h)
-            }
-        },
-        dismissAt = { xDp, yDp -> nativeLightDismissAt(nativeHandle, xDp, yDp) },
-        dismissed = { topView -> overlayDismissed(nativeHandle, topView) },
     )
     internal var screenStack: BakeScreenStack? = null
 
@@ -522,15 +502,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeCanvasArgb(handle: Long): Int
     @PublishedApi internal external fun nativeRootScrollLocked(handle: Long): Boolean
     @PublishedApi internal external fun nativeOverlayBackdropArgb(handle: Long): Int
-    @PublishedApi internal external fun nativeTopOverlayView(handle: Long): View?
     @PublishedApi internal external fun nativeHasModal(handle: Long): Boolean
     @PublishedApi internal external fun nativeTopModalView(handle: Long): View?
-    @PublishedApi internal external fun nativeTopOverlayIsModal(handle: Long): Boolean
     @PublishedApi internal external fun nativeOpenSheetView(handle: Long): View?
     @PublishedApi internal external fun nativeSetModalViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
     @PublishedApi internal external fun nativeClearModalViewport(handle: Long)
-    @PublishedApi internal external fun nativeDismissTopOverlay(handle: Long): Boolean
-    private external fun nativeLightDismissAt(handle: Long, xDp: Float, yDp: Float): Boolean
     private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, surface: Int): Boolean
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?

@@ -27,7 +27,6 @@ const NATIVE_DEFINES: Record<string, string> = {
   __BAKE_ELEMENT_API__: 'false',
   __BAKE_CANVAS__: 'false',
   __BAKE_MEDIA__: 'false',
-  __BAKE_POPOVER__: 'false',
   __BAKE_PHASE_TIMINGS__: 'false',
   'process.env.NODE_ENV': '"production"',
 };

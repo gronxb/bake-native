@@ -52,7 +52,6 @@ function makeBakeDefines(enabled: boolean, label: string): Record<string, string
     __BAKE_MEDIA__: String(enabled),
     __BAKE_PAGE_ELEMENTS__: String(enabled),
     __BAKE_PHASE_TIMINGS__: 'false',
-    __BAKE_POPOVER__: String(enabled),
     __BAKE_SCREENS__: '[]',
     __BAKE_DEFAULT_SCREEN__: 'null',
     __BAKE_VIEW_REF__: String(enabled),

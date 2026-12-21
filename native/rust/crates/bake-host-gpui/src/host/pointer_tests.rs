@@ -51,117 +51,6 @@ fn filter_scroll_for_touch_action_enforces_locks_only_while_pressed() {
 }
 
 #[test]
-fn a_press_outside_an_open_popover_closes_it_and_reaches_what_is_under_it() {
-    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
-    host.load_stylesheet(
-        "body { margin: 0 } .count { display: block; width: 100px; height: 40px } \
-         .menu { width: 100px; height: 100px }",
-    );
-    let js = format!(
-        r#"
-        var root = __bn.root();
-        var count = __bn.create({button});
-        __bn.attr(count, "role", "button");
-        __bn.className(count, "count");
-        __bn.handlers(count, {press});
-        __bn.insert(root, count, null);
-        var menu = __bn.create({div});
-        __bn.className(menu, "menu");
-        __bn.attr(menu, "popover", "auto");
-        __bn.insert(root, menu, null);
-        globalThis.__bnDispatch = function(key, type, payload, extra) {{
-            if (type === "press" || type === "dismiss")
-                console.log("ev=" + type + "@" + (key === __bn.key(count) ? "count" : "menu"));
-            return 1;
-        }};
-        __bn.commit();
-        __bn.showPopover(menu, true);
-        __bn.commit();
-        "#,
-        button = Tag::View as u32,
-        div = Tag::View as u32,
-        press = HANDLER_PRESS,
-    );
-    host.boot_hermes_and_eval(js.as_bytes(), "light_dismiss.js")
-        .expect("eval");
-    host.build_scene(320.0, 480.0, 1.0);
-    assert_eq!(host.doc.overlays.entries.len(), 1, "the menu is open");
-
-    assert!(host.handle_click(20.0, 20.0));
-    let events: Vec<&str> = host
-        .logs()
-        .iter()
-        .filter_map(|(_, m)| m.strip_prefix("ev="))
-        .collect();
-    assert_eq!(events, ["dismiss@menu", "press@count"]);
-    assert!(host.doc.overlays.entries.is_empty(), "the menu closed");
-}
-
-#[test]
-fn a_press_on_the_element_that_showed_the_popover_reaches_it_without_a_light_dismiss() {
-    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
-    host.load_stylesheet(
-        "body { margin: 0 } .anchor { display: block; width: 100px; height: 40px } \
-         .trigger { display: block; width: 100px; height: 40px } \
-         .other { display: block; width: 100px; height: 40px } \
-         .menu { width: 100px; height: 100px }",
-    );
-    // The menu is shown with its trigger's anchor (the trigger's parent) as the source, as
-    // `showPopover({ source })` does.
-    let js = format!(
-        r#"
-        var root = __bn.root();
-        var anchor = __bn.create({div});
-        __bn.className(anchor, "anchor");
-        __bn.insert(root, anchor, null);
-        var trigger = __bn.create({button});
-        __bn.attr(trigger, "role", "button");
-        __bn.className(trigger, "trigger");
-        __bn.handlers(trigger, {press});
-        __bn.insert(anchor, trigger, null);
-        var other = __bn.create({button});
-        __bn.attr(other, "role", "button");
-        __bn.className(other, "other");
-        __bn.handlers(other, {press});
-        __bn.insert(root, other, null);
-        var menu = __bn.create({div});
-        __bn.className(menu, "menu");
-        __bn.attr(menu, "popover", "auto");
-        __bn.insert(root, menu, null);
-        globalThis.__bnDispatch = function(key, type, payload, extra) {{
-            if (type === "press" || type === "dismiss")
-                console.log("ev=" + type + "@" + (key === __bn.key(trigger) ? "trigger"
-                    : key === __bn.key(other) ? "other" : "menu"));
-            return 1;
-        }};
-        __bn.commit();
-        __bn.showPopover(menu, true, anchor);
-        __bn.commit();
-        "#,
-        button = Tag::View as u32,
-        div = Tag::View as u32,
-        press = HANDLER_PRESS,
-    );
-    host.boot_hermes_and_eval(js.as_bytes(), "light_dismiss_source.js")
-        .expect("eval");
-    host.build_scene(320.0, 480.0, 1.0);
-    assert_eq!(host.doc.overlays.entries.len(), 1, "the menu is open");
-
-    // On the trigger: its own handler hears the press, the menu stays for it to toggle.
-    assert!(host.handle_click(20.0, 20.0));
-    assert_eq!(host.doc.overlays.entries.len(), 1, "the menu is still open");
-    // Elsewhere: the light dismiss closes it first.
-    assert!(host.handle_click(20.0, 60.0));
-    let events: Vec<&str> = host
-        .logs()
-        .iter()
-        .filter_map(|(_, m)| m.strip_prefix("ev="))
-        .collect();
-    assert_eq!(events, ["press@trigger", "dismiss@menu", "press@other"]);
-    assert!(host.doc.overlays.entries.is_empty(), "the menu closed");
-}
-
-#[test]
 fn clicking_overflowing_child_over_sibling_hits_child_and_overflow_hidden_clips() {
     let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
     host.load_stylesheet(
@@ -242,20 +131,21 @@ fn clicking_overflowing_child_over_sibling_hits_child_and_overflow_hidden_clips(
 }
 
 #[test]
-fn popover_painted_above_a_sheet_receives_pointer_and_click() {
+fn overlay_painted_above_a_sheet_receives_pointer_and_click() {
     let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
-    host.load_stylesheet("bake-modal { width: 200px; height: 120px } .menu { width: 100px; height: 100px }");
+    host.load_stylesheet("bake-modal { width: 200px; height: 120px } .menu { position: fixed; inset: 0; margin: auto; width: 100px; height: 100px }");
     let js = format!(
         r#"
         var sheet = __bn.create({dialog}), menu = __bn.create({div});
         __bn.attr(sheet, "open", "");
         __bn.insert(__bn.root(), sheet, null);
         __bn.className(menu, "menu");
-        __bn.attr(menu, "popover", "auto");
+        __bn.attr(menu, "data-bake-level", "1");
+        __bn.attr(menu, "data-bake-pass", "true");
         __bn.handlers(menu, {handlers});
         __bn.insert(__bn.root(), menu, null);
         __bn.commit();
-        __bn.showPopover(menu, true);
+        __bn.showModal(menu);
         __bn.commit();
         "#,
         dialog = Tag::Modal as u32, div = Tag::View as u32, handlers = HANDLER_POINTER | HANDLER_PRESS,

@@ -69,22 +69,6 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverl
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopOverlayView<
-    'local,
->(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jobject {
-    if handle == 0 {
-        return std::ptr::null_mut();
-    }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
-    let view = inst.doc.top_overlay_view();
-    inst.view(&mut env, view).into_raw()
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeHasModal<'local>(
     _env: JNIEnv<'local>,
     _thiz: JClass<'local>,
@@ -113,25 +97,6 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopMo
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     let view = inst.doc.top_modal_view();
     inst.view(&mut env, view).into_raw()
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopOverlayIsModal<
-    'local,
->(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jboolean {
-    if handle == 0 {
-        return JNI_FALSE;
-    }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
-    if inst.doc.top_overlay_is_modal() {
-        JNI_TRUE
-    } else {
-        JNI_FALSE
-    }
 }
 
 #[unsafe(no_mangle)]
@@ -182,53 +147,6 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeClear
     }
     let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
     inst.doc.clear_modal_viewport();
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDismissTopOverlay<
-    'local,
->(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jboolean {
-    if handle == 0 {
-        return JNI_FALSE;
-    }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    if inst.doc.dismiss_top_overlay() {
-        JNI_TRUE
-    } else {
-        JNI_FALSE
-    }
-}
-
-/// A tap at viewport `(x, y)` (CSS px) outside the top auto popover and outside the element that
-/// showed it light-dismisses that popover, as on the web: hides it and returns `true`. The core
-/// decides which popover (`Doc::light_dismiss_target` over its own hit test), as the desktop host
-/// does; the tap still goes on to what is under it.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLightDismissAt<
-    'local,
->(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-    x: jfloat,
-    y: jfloat,
-) -> jboolean {
-    if handle == 0 {
-        return JNI_FALSE;
-    }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    let hit = inst.doc.hit_test(x, y);
-    match inst.doc.light_dismiss_target(hit) {
-        Some(popover) => {
-            inst.doc.hide_overlay(popover);
-            JNI_TRUE
-        }
-        None => JNI_FALSE,
-    }
 }
 
 #[unsafe(no_mangle)]

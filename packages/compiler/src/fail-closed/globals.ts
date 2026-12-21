@@ -44,7 +44,7 @@ export function globalUsage(programs: any[], include?: (ref: FreeReference, chun
 
 /**
  * Single-pass capability scanner for native bundle Pass 1: computes `elementApi`, `pageElements`,
- * `popover`, `viewRef`, `visibility`, `customProperties`, and `globalUsage` in one `freeReferences`
+ * `viewRef`, `visibility`, `customProperties`, and `globalUsage` in one `freeReferences`
  * + one `walkAst` per chunk instead of seven separate full-bundle AST traversals.
  */
 export function scanBundleCapabilities(
@@ -55,7 +55,6 @@ export function scanBundleCapabilities(
   const names = new Set<string>();
   let elementApi = false;
   let pageElements = false;
-  let popover = false;
   let viewRef = false;
   let visibility = false;
   let customProperties = false;
@@ -73,12 +72,11 @@ export function scanBundleCapabilities(
         names.add(rname);
       }
     }
-    if (elementApi && popover && viewRef && customProperties) continue;
+    if (elementApi && viewRef && customProperties) continue;
     walkAst(program, (n) => {
       if (n.type === 'MemberExpression' && !n.computed && n.property?.type === 'Identifier') {
         const m = n.property.name;
         if (!elementApi && ELEMENT_API_MEMBERS.has(m)) elementApi = true;
-        if (!popover && POPOVER_MEMBERS.has(m)) popover = true;
         if (!viewRef && VIEW_REF_MEMBERS.has(m)) viewRef = true;
       } else if (
         !customProperties &&
@@ -103,7 +101,6 @@ export function scanBundleCapabilities(
   return {
     elementApi,
     pageElements,
-    popover,
     viewRef,
     visibility,
     customProperties,
@@ -135,34 +132,6 @@ export const ELEMENT_API_MEMBERS = new Set([
   'removeEventListener',
 ]);
 const ELEMENT_API_GLOBALS = ['getComputedStyle', '__bakeActiveElement'];
-
-/** The Popover and `<dialog>` APIs' members on element handles (host-runtime.js): in the bundle
- *  only when it names one. */
-export const POPOVER_MEMBERS = new Set([
-  'showPopover',
-  'hidePopover',
-  'togglePopover',
-  'showModal',
-  'close',
-  'requestClose',
-  'returnValue',
-]);
-
-/** Whether a bundle calls (or reads) a Popover API member of an element handle. */
-export function usesPopover(program: any): boolean {
-  let found = false;
-  walkAst(program, (n) => {
-    if (
-      !found &&
-      n.type === 'MemberExpression' &&
-      !n.computed &&
-      n.property.type === 'Identifier' &&
-      POPOVER_MEMBERS.has(n.property.name)
-    )
-      found = true;
-  });
-  return found;
-}
 
 /** Enable native View refs when the bundle names one of these methods. */
 export const VIEW_REF_MEMBERS = new Set(['setTransform', 'setOpacity']);

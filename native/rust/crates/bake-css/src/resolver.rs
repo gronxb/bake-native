@@ -131,7 +131,7 @@ pub struct StyleResolver {
     by_class: FxHashMap<String, Vec<Entry>>,
     by_tag: FxHashMap<String, Vec<Entry>>,
     universal: Vec<Entry>,
-    /// Rules whose subject is a `::before` / `::after` / `::backdrop` / `::placeholder` (never
+    /// Rules whose subject is a `::before` / `::after` / `::placeholder` (never
     /// matched against the element itself; [`Self::resolve_pseudo`] tests them).
     pseudo_entries: Vec<(PseudoElement, Entry)>,
     /// Bitmask of [`PseudoElement`] kinds present in `pseudo_entries`.
@@ -309,7 +309,7 @@ impl StyleResolver {
         self.read_safe_area.get()
     }
 
-    /// True when some active rule styles a `::before` / `::after` / `::backdrop` / `::placeholder`.
+    /// True when some active rule styles a `::before` / `::after` / `::placeholder`.
     pub fn has_pseudo_rules(&self) -> bool {
         !self.pseudo_entries.is_empty()
     }

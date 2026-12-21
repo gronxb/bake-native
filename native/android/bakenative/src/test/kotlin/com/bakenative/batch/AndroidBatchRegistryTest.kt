@@ -117,13 +117,13 @@ class AndroidBatchRegistryTest {
         val main = shadowOf(Looper.getMainLooper())
         main.idle()
         val batch = host.batchRegistry
-        val paint = DecodedVisual(resolved = true, opacity = 1f)
+        val paint = DecodedPaint(opacity = 1f)
         var pressed = 0L
         batch.commit {
             for (id in 2L..3L) {
                 batch.createView(id, HostNodeKind.View, 0)
                 batch.setFrame(id, 0f, 0f, 100f, 100f)
-                batch.setVisual(id, paint)
+                batch.applyPaint(id, paint)
                 batch.insertChild(1, id, (id - 2).toInt())
                 host.resolveView(id)!!.setOnClickListener { pressed = id }
             }

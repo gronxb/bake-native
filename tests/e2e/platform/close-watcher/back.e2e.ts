@@ -2,16 +2,7 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { only } from '../../support/platform.ts';
 
-// Close requests and CloseWatcher (tests/close-watcher/react). The screen opens an in-app panel
-// that a `CloseWatcher` closes. A close request (Android's system back; Escape on a keyboard on
-// the desktop hosts and in Chromium, the reference) goes to the newest close watcher: the panel
-// closes and the screen stays. With "Keep the panel" on, the watcher's `cancel` is canceled and
-// the panel stays. With the panel closed there is no watcher, and Android's back is the
-// Activity's again: the screen goes away.
-//
-// Before this, `CloseWatcher` was a build error on native targets and Android's back finished the
-// screen's Activity from inside the panel. The panel's own Close button, the only way out on iOS,
-// is scenarios/catalog/behavior.e2e.ts ("React panel closes explicitly even when back is guarded").
+// A BackHandler subscription consumes Back while the panel is open, including when guarded.
 
 const tags = scenarioTags('close-watcher-react');
 const closeRequest = only(

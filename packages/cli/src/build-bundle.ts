@@ -120,7 +120,6 @@ export interface NativeCapabilities {
   canvas: boolean;
   media: boolean;
   pageElements: boolean;
-  popover: boolean;
   viewRef: boolean;
   webCrypto: boolean;
   webSocket: boolean;
@@ -152,7 +151,6 @@ export function nativeDefines(
     }),
     __BAKE_MEDIA__: JSON.stringify(caps.media),
     __BAKE_PAGE_ELEMENTS__: JSON.stringify(caps.pageElements),
-    __BAKE_POPOVER__: JSON.stringify(caps.popover),
     __BAKE_VIEW_REF__: JSON.stringify(caps.viewRef),
     __BAKE_WEB_CRYPTO__: JSON.stringify(caps.webCrypto),
     __BAKE_DIALOGS__: JSON.stringify(caps.dialogs),
@@ -313,7 +311,6 @@ export async function bundleNative(
     canvas: Boolean(prevCaps?.canvas),
     media: Boolean(prevCaps?.media),
     pageElements: Boolean(prevCaps?.pageElements),
-    popover: Boolean(prevCaps?.popover),
     viewRef: Boolean(prevCaps?.viewRef),
     webCrypto: Boolean(prevCaps?.webCrypto),
     webSocket: Boolean(prevCaps?.webSocket),
@@ -355,7 +352,6 @@ export async function bundleNative(
   });
   const elementApi = startCaps.elementApi || canvas || scanned.elementApi;
   const pageElements = startCaps.pageElements || scanned.pageElements;
-  const popover = startCaps.popover || scanned.popover;
   const viewRef = startCaps.viewRef || scanned.viewRef;
   const usage = scanned.usage;
   const webSocket = startCaps.webSocket || usage.bundles.has('webSocket');
@@ -372,7 +368,6 @@ export async function bundleNative(
     canvas,
     media,
     pageElements,
-    popover,
     viewRef,
     webCrypto,
     webSocket,
@@ -387,7 +382,6 @@ export async function bundleNative(
     canvas !== startCaps.canvas ||
     media !== startCaps.media ||
     pageElements !== startCaps.pageElements ||
-    popover !== startCaps.popover ||
     viewRef !== startCaps.viewRef ||
     webCrypto !== startCaps.webCrypto ||
     webSocket !== startCaps.webSocket ||

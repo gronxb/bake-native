@@ -13,14 +13,13 @@ import {
   globalUsage,
   usesElementApi,
   usesPageElements,
-  usesPopover,
   usesViewRef,
 } from '../src/fail-closed/globals.ts';
 import { nativeGlobalsDts } from '../src/fail-closed/native-globals-dts.ts';
 import { importLine, moduleIssue, SUPPORT, svgCssIssues, SYSTEM_MODULES } from '../src/fail-closed/support.ts';
 
 describe('fail-closed/globals and support', () => {
-  test('detects global usage, element/view/popover/page/visibility/custom-property APIs', () => {
+  test('detects global usage, element/view/page/visibility/custom-property APIs', () => {
     assert.equal(globalAllowed('fetch'), true);
     assert.equal(globalAllowed('Float16Array'), true);
     assert.equal(globalAllowed('Event'), true);
@@ -32,8 +31,6 @@ describe('fail-closed/globals and support', () => {
     assert.equal(globalAllowed('Performance'), true);
     assert.equal(globalAllowed('PerformanceObserver'), true);
     assert.equal(globalAllowed('window'), false);
-    assert.equal(usesPopover(parseAst('el.showPopover()')), true);
-    assert.equal(usesPopover(parseAst('el.click()')), false);
     assert.equal(usesViewRef(parseAst('ref.current.setTransform(t)')), true);
     assert.equal(usesViewRef(parseAst('ref.current.focus()')), false);
     assert.equal(usesElementApi(parseAst('ref.current.getBoundingClientRect()')), true);

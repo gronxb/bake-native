@@ -1,4 +1,5 @@
 mod support;
+use bake_core::overlay::CloseAction;
 use bake_core::tags::Tag;
 use bake_host::MockViewId;
 use std::ptr::null_mut;
@@ -71,8 +72,12 @@ fn explicit_layers_reorder_pass_hits_and_restore_focus() {
         assert_eq!(doc.overlays.top_modal(), Some(second));
         assert!(doc.root_scroll_locked());
         assert!(!doc.dismiss_top_overlay());
+        assert_eq!(doc.request_close(), CloseAction::None);
+        assert_eq!(doc.overlays.top_modal(), Some(second));
         doc.set_attr(second, "data-bake-pass", Some("true"));
         doc.commit(320., 400.);
+        assert_eq!(doc.request_close(), CloseAction::None);
+        assert!(doc.overlays.is_open(second));
         assert_eq!(doc.hit_test(10., 10.), first);
         assert_eq!(doc.overlays.focus_scope(), Some(first));
         doc.remove_node(doc.root, first);

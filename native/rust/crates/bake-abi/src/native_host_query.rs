@@ -157,15 +157,10 @@ pub unsafe extern "C" fn bake_native_doc_top_overlay_is_modal(doc: *const Native
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_light_dismiss_target(
-    doc: *const NativeDoc,
-    hit: *const Node,
+    _doc: *const NativeDoc,
+    _hit: *const Node,
 ) -> *mut Node {
-    if doc.is_null() {
-        return std::ptr::null_mut();
-    }
-    (*doc)
-        .light_dismiss_target(hit)
-        .unwrap_or(std::ptr::null_mut())
+    std::ptr::null_mut()
 }
 
 /// # Safety

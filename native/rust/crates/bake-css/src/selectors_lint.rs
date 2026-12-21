@@ -15,6 +15,7 @@ use crate::selectors_parse::{
 /// One fail-closed selector diagnostic discovered directly on the parsed `selectors 0.44` AST.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SelectorLintIssue {
+    HtmlOverlay,
     InvalidSelector,
     PseudoElement(String),
     InteractionPseudo { name: &'static str, on_generated: bool },
@@ -67,6 +68,17 @@ fn walk_selector_lint(sel: &Selector<BakeSelectorImpl>, out: &mut Vec<SelectorLi
             Component::Root => {
                 compound_is_doc_element = true;
             }
+            Component::AttributeInNoNamespaceExists { local_name_lower: name, .. }
+            | Component::AttributeInNoNamespace { local_name: name, .. }
+                if crate::support::overlay_attribute(&name.0) => out.push(SelectorLintIssue::HtmlOverlay),
+            Component::AttributeOther(a) if crate::support::overlay_attribute(&a.local_name_lower.0) => {
+                out.push(SelectorLintIssue::HtmlOverlay);
+            }
+            Component::PseudoElement(BakePseudoElement::Unsupported(name)) if name == "backdrop" => {
+                out.push(SelectorLintIssue::HtmlOverlay);
+            }
+            Component::NonTSPseudoClass(BakeNonTSPseudoClass::Never(name))
+                if matches!(name.as_str(), "popover-open" | "modal") => out.push(SelectorLintIssue::HtmlOverlay),
             Component::Empty => {
                 out.push(SelectorLintIssue::PseudoNever(":empty".to_owned()));
             }

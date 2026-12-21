@@ -465,7 +465,6 @@ async function buildNativeTemplates(target: string, entries: string[]) {
           '@bake-native/core/host',
           '@bake-native/core/ui.css',
           '@bake-native/screens',
-          './style.js',
         ],
       },
     },

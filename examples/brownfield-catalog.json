@@ -605,7 +605,7 @@
       "section": "screen",
       "order": 52,
       "title": "Close watcher",
-      "description": "An in-app panel a CloseWatcher closes on Android's back, Escape and Browser Back; with no watcher back leaves the screen (tests/e2e/platform/close-watcher)",
+      "description": "A BackHandler subscription closes the panel or keeps it open while changes are pending.",
       "example": "tests/close-watcher/react",
       "bundle": "close-watcher"
     },
@@ -660,7 +660,7 @@
       "section": "screen",
       "order": 57,
       "title": "Modal dialog",
-      "description": "HTMLDialogElement.showModal(), close(), requestClose(), cancel/close events and <dialog open> sheets (tests/e2e/modal-dialog)",
+      "description": "Controlled full-screen Modal and content-sized sheet with close requests and keyboard input.",
       "example": "tests/modal-dialog/react",
       "bundle": "modal-dialog"
     },
