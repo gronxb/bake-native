@@ -1,6 +1,7 @@
 import { Pressable, Text, View } from '@bake-native/react';
 import { useState, type PointerEvent, type TransitionEvent } from 'react';
 import '../../src/styles.css';
+import { recordMove, releaseVelocity, type Sample } from '../../src/velocity';
 
 // The React version of examples/drag-card (src/App.tsrx), on the same stylesheet: drag the top
 // card. Pointer events and pointer capture move it; on release the velocity of the last 100 ms
@@ -17,18 +18,7 @@ const FLING_VELOCITY = 0.6;
 /** px: a slow drag this far leaves too. */
 const FLING_DISTANCE = 120;
 
-type Sample = { x: number; t: number };
 type Drag = { id: number; startX: number; dx: number; samples: Sample[] };
-
-/** Velocity (px/ms) of the samples in the last 100 ms. */
-export function releaseVelocity(samples: Sample[]) {
-  const last = samples[samples.length - 1];
-  if (!last) return 0;
-  const recent = samples.filter((s) => last.t - s.t <= 100);
-  const first = recent[0];
-  const dt = last.t - first.t;
-  return dt > 0 ? (last.x - first.x) / dt : 0;
-}
 
 export default function App() {
   const [index, setIndex] = useState(0);
@@ -65,8 +55,7 @@ export default function App() {
   const move = (e: PointerEvent<Element>) => {
     const drag = gesture.drag;
     if (!drag || e.pointerId !== drag.id) return;
-    drag.samples.push({ x: e.clientX, t: e.timeStamp });
-    if (drag.samples.length > 12) drag.samples.shift();
+    recordMove(drag.samples, e.nativeEvent);
     drag.dx = e.clientX - drag.startX;
     setDx(drag.dx);
   };
