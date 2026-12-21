@@ -13,6 +13,7 @@
 // checks the structure and the coverage of the suite without a device.
 import { defineConfig } from 'e2e';
 import { controlLayer } from './control/index.ts';
+import { singleSimulator } from './control/ios-policy.ts';
 import { workerCount } from './control/workers.ts';
 import { perfTraceReporter, resolveTraceMode } from './support/perf-trace/index.ts';
 import { androidTarget } from './targets/android.ts';
@@ -22,8 +23,8 @@ import { webTarget } from './targets/web.ts';
 import { windowsTarget } from './targets/windows.ts';
 
 const control = controlLayer();
-// Only the main process of a run that drives a device of this machine does anything here.
-control.prepareRun();
+// The main process reserves the simulator host before the mobile engine can lease any devices.
+await control.prepareRun();
 
 const ios = iosTarget(control.ios);
 const android = androidTarget(control.android);
@@ -32,9 +33,12 @@ const agentQa =
     ? (await import('./agent-qa/agents.ts')).agentQa([ios.engine, android.engine])
     : undefined;
 
+// Cap this engine even under --workers. Agent tools above need the original mobile handle.
+const simulator = control.name === 'local' && process.env.E2E_IOS_PHYSICAL !== '1';
+
 export default defineConfig({
   tests: ['scenarios/**/*.e2e.ts', 'platform/**/*.e2e.ts', ...(agentQa?.tests ?? [])],
-  targets: [ios, android, webTarget(), macosTarget(), windowsTarget()],
+  targets: [simulator ? singleSimulator(ios) : ios, android, webTarget(), macosTarget(), windowsTarget()],
   ...(agentQa ? { agents: agentQa.agents } : {}),
   assertionTimeout: 15000,
   actionTimeout: 45000,

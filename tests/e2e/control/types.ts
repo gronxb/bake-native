@@ -28,5 +28,5 @@ export interface ControlLayer {
    * mobile target of this layer. Loading a config for `e2e list`, in a worker, or for another
    * target does nothing.
    */
-  prepareRun(argv?: readonly string[]): void;
+  prepareRun(argv?: readonly string[]): void | Promise<void>;
 }
