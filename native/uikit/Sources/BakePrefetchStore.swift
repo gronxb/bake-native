@@ -157,7 +157,9 @@ final class BakePrefetchStore {
   }
 
   private var ownedSession: URLSession?
-  private let injectedSession: URLSession?
+  private let configuration: URLSessionConfiguration?
+  private(set) var isInvalidated = false
+  let transports = DispatchGroup()
   private let dispatchEvent: (String, [String: Any]) -> Void
   var onClaimed: ((Int) -> Void)?
   var onPersistStorage: ((String, String) -> Void)?
@@ -172,20 +174,19 @@ final class BakePrefetchStore {
   // An identity per claim also prevents old queued events reaching a reused ID.
   private final class Delivery: Sendable {}
   private var deliveries: [UInt32: Delivery] = [:]
-  private var generation: UInt64 = 0
   private var graceWorkItem: DispatchWorkItem?
   private(set) var startedCount: Int = 0
   private(set) var claimedCount: Int = 0
 
-  init(session: URLSession? = nil, dispatchEvent: @escaping (String, [String: Any]) -> Void) {
-    self.injectedSession = session
+  init(configuration: URLSessionConfiguration? = nil, dispatchEvent: @escaping (String, [String: Any]) -> Void) {
+    self.configuration = configuration
     self.dispatchEvent = dispatchEvent
   }
 
-  func activeSession() -> URLSession {
-    if let injectedSession { return injectedSession }
+  func activeSession() -> URLSession? {
+    guard !isInvalidated, !Task.isCancelled else { return nil }
     if let ownedSession { return ownedSession }
-    let cfg = URLSessionConfiguration.default
+    let cfg = configuration ?? URLSessionConfiguration.default
     cfg.timeoutIntervalForRequest = 30
     cfg.timeoutIntervalForResource = 30
     let sess = URLSession(configuration: cfg)
@@ -241,7 +242,7 @@ final class BakePrefetchStore {
     onPrepareRequest: ((inout URLRequest) -> Bool)? = nil,
     onPrepare: ((BakePrefetchDescriptor, inout URLRequest) -> Bool)? = nil
   ) {
-    guard let data = json.data(using: .utf8),
+    guard !isInvalidated, let data = json.data(using: .utf8),
           let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
     else { return }
 
@@ -319,6 +320,7 @@ final class BakePrefetchStore {
       }
       let normalizedDeclared = Self.normalizeHeaders(finalHeaders, ignoredKeys: Set(hostInjectedHeaders.keys))
 
+      guard !isInvalidated else { return }
       let entry = bridge.start(method: finalMethod, url: canon, credentials: credentials,
                                body: finalBody, declared: normalizedDeclared,
                                injected: hostInjectedHeaders, ttl: ttlMs)
@@ -411,7 +413,7 @@ final class BakePrefetchStore {
     guard let canon = Self.canonicalizeUrl(url, allowHttp: true) else { return false }
     let normCreds = (credentials == "include" || credentials == "omit") ? credentials : "same-origin"
     let normBody = (body?.isEmpty == false) ? body : nil
-    guard !graceExpired, deliveries[streamId] == nil else { return false }
+    guard !isInvalidated, !graceExpired, deliveries[streamId] == nil else { return false }
     deliveries[streamId] = Delivery()
     guard bridge.claim(stream: streamId, method: upper, url: canon,
         credentials: normCreds, body: normBody, headers: Self.normalizeHeaders(headers), binary: binary) != nil
@@ -431,12 +433,18 @@ final class BakePrefetchStore {
     return true
   }
 
-  func cancelAll() {
+  func invalidate() {
+    guard !isInvalidated else { return }
+    isInvalidated = true
     bridge.invalidate()
     for task in tasks.values { task.cancel() }
     tasks.removeAll()
-    graceExpired = false
-    generation &+= 1
+    // Cancellation is cooperative. Even an already-aborted transport may be
+    // between its last actor check and Foundation creating the URLSessionTask.
+    if let session = ownedSession {
+      ownedSession = nil
+      transports.notify(queue: .main) { session.invalidateAndCancel() }
+    }
     graceWorkItem?.cancel()
     graceWorkItem = nil
     deliveries.removeAll()
@@ -446,10 +454,9 @@ final class BakePrefetchStore {
 
   func scheduleGraceCleanup(after seconds: TimeInterval = 3.0) {
     graceWorkItem?.cancel()
-    let expectedGen = generation
     let item = DispatchWorkItem { [weak self] in
       MainActor.assumeIsolated {
-        guard let self, self.generation == expectedGen else { return }
+        guard let self, !self.isInvalidated else { return }
         self.graceExpired = true
         self.bridge.discardUnclaimed()
       }

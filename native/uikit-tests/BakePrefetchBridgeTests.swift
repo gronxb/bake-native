@@ -3,11 +3,17 @@
 import Foundation
 import XCTest
 
-// Hold the transport open while tests drive the response callbacks synchronously.
+// Complete token refresh locally and hold resource requests open for the tests.
 private final class HeldPrefetchRequest: URLProtocol, @unchecked Sendable {
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-  override func startLoading() {}
+  override func startLoading() {
+    guard let url = request.url, url.path == "/refresh" else { return }
+    let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Data(#"{"token":"new"}"#.utf8))
+    client?.urlProtocolDidFinishLoading(self)
+  }
   override func stopLoading() {}
 }
 
@@ -80,14 +86,16 @@ final class BakePrefetchBridgeTests: XCTestCase {
     XCTAssertEqual(events.map { $0.streamId }, [8, 8])
   }
 
-  func testAbortAfterCompletedClaimSuppressesQueuedReplayAndAllowsIDReuse() async throws {
+  private var heldConfiguration: URLSessionConfiguration {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [HeldPrefetchRequest.self]
-    let session = URLSession(configuration: config)
-    defer { session.invalidateAndCancel() }
+    return config
+  }
+
+  func testAbortAfterCompletedClaimSuppressesQueuedReplayAndAllowsIDReuse() async throws {
     var events: [String] = []
-    let store = BakePrefetchStore(session: session) { name, _ in events.append(name) }
-    defer { store.cancelAll() }
+    let store = BakePrefetchStore(configuration: heldConfiguration) { name, _ in events.append(name) }
+    defer { store.invalidate() }
     let url = "https://example.org/"
     func replay() throws {
       store.startFromResolvedJson(#"[{"url":"https://example.org/","credentials":"omit"}]"#)
@@ -107,15 +115,45 @@ final class BakePrefetchBridgeTests: XCTestCase {
     XCTAssertFalse(store.abort(streamId: 7))
   }
 
-  func testCancelAllStopsOutstandingTransport() throws {
-    let config = URLSessionConfiguration.ephemeral
-    config.protocolClasses = [HeldPrefetchRequest.self]
-    let session = URLSession(configuration: config)
-    defer { session.invalidateAndCancel() }
-    let store = BakePrefetchStore(session: session) { _, _ in XCTFail("Unexpected delivery") }
+  func testInvalidateBeforeLaunchRejectsPrefetch() {
+    let host = BakeUIKitHost()
+    let store = host.prefetchStore
+    host.cancelPrefetchesIfLoaded()
+    store.startFromResolvedJson(#"[{"url":"https://example.org/"}]"#)
+    XCTAssertNil(store.activeSession())
+    XCTAssertEqual(store.startedCount, 0)
+    XCTAssertTrue(store.tasks.isEmpty)
+    XCTAssertFalse(host.prefetchStore === store, "The next manifest needs a fresh store")
+  }
+
+  func testLaunchThenInvalidateBeforeRequestAfterRefresh() async throws {
+    let store = BakePrefetchStore(configuration: heldConfiguration) { _, _ in XCTFail("Unexpected delivery") }
+    var persisted: String?
+    // The transport awaits this callback between the refresh and the resource request.
+    store.onPersistStorage = { [weak store] _, value in
+      persisted = value
+      store?.invalidate()
+    }
+    store.startFromResolvedJson(#"""
+      [{"url":"https://example.org/","tokenRefresh":{
+        "url":"https://example.org/refresh","when":"always",
+        "mappings":[{"jsonPath":"token","header":"Authorization","storageKey":"token"}]
+      }}]
+      """#)
+    let task = try XCTUnwrap(store.tasks.values.first)
+    await task.value
+    XCTAssertEqual(persisted, "new")
+    XCTAssertNil(store.activeSession())
+    XCTAssertTrue(task.isCancelled)
+    XCTAssertTrue(store.tasks.isEmpty)
+  }
+
+  func testLaunchThenImmediatelyInvalidateCancelsQueuedTransport() async throws {
+    let store = BakePrefetchStore(configuration: heldConfiguration) { _, _ in XCTFail("Unexpected delivery") }
     store.startFromResolvedJson(#"[{"url":"https://example.org/","credentials":"omit"}]"#)
     let task = try XCTUnwrap(store.tasks.values.first)
-    store.cancelAll()
+    store.invalidate()
+    await task.value
     XCTAssertTrue(task.isCancelled)
     XCTAssertTrue(store.tasks.isEmpty)
   }
