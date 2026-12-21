@@ -63,33 +63,32 @@ fn effects_lint() {
     assert_eq!(ids(".a { filter: url(#x) }"), ["css-value"]);
     assert_eq!(ids(".a { outline: 1px double red }"), ["css-outline-style"]);
     assert_eq!(ids(".a { outline-style: auto }"), ["css-outline-style"]);
-    assert_eq!(ids(".a { backdrop-filter: blur(4px) }"), ["css-backdrop-filter"]);
-    assert_eq!(ids(".a { -webkit-backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
-    assert!(ids(".a { backdrop-filter: none }").is_empty());
-    // Target-scoped iOS backdrop blur: accepts blur(...) and @supports var(--tw) probes, rejects other functions.
-    let ios_ids = |css: &str| lint_with(css, Some("ios"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>();
-    assert!(ios_ids(".a { backdrop-filter: blur(4px) }").is_empty());
-    assert!(ios_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
-    assert_eq!(ios_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
-    let android_ids = |css: &str| {
-        lint_with(css, Some("android"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
-    };
-    assert!(android_ids(".a { backdrop-filter: blur(4px) }").is_empty());
-    assert!(android_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
-    assert_eq!(android_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
-    let mac_ids = |css: &str| {
-        lint_with(css, Some("mac"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
-    };
-    assert!(mac_ids(".a { backdrop-filter: blur(4px) }").is_empty());
-    assert!(mac_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
-    assert_eq!(mac_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
-    let win_ids = |css: &str| {
-        lint_with(css, Some("windows"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
-    };
-    assert!(win_ids(".a { backdrop-filter: blur(4px) }").is_empty());
-    assert!(win_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
-    assert_eq!(win_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
     assert_eq!(ids(".a { box-shadow: 0 0 10% red }"), ["css-value"]);
+}
+
+#[test]
+fn portable_backdrop_blur_matches_the_native_intersection() {
+    for property in ["backdrop-filter", "-webkit-backdrop-filter"] {
+        for value in ["blur(8px)", "none", "var(--tw)"] {
+            let css = format!(".a {{ {property}: {value} }}");
+            let native = NATIVE_TARGETS.map(|target| lint_with(&css, Some(target), &Vars::new()));
+            assert_eq!(lint(&css).is_empty(), native.iter().all(Vec::is_empty), "{css}");
+            assert!(native.iter().all(Vec::is_empty), "{css}: {native:?}");
+        }
+    }
+}
+
+#[test]
+fn unsupported_backdrop_filters_fail_on_every_target() {
+    for target in std::iter::once(None).chain(NATIVE_TARGETS.map(Some)) {
+        for property in ["backdrop-filter", "-webkit-backdrop-filter"] {
+            for value in ["saturate(1.5)", "url(#f)", "blur(8px) saturate(1.5)"] {
+                let css = format!(".a {{ {property}: {value} }}");
+                let ids: Vec<_> = lint_with(&css, target, &Vars::new()).iter().map(|d| d.id).collect();
+                assert_eq!(ids, ["css-backdrop-filter"], "{target:?}: {css}");
+            }
+        }
+    }
 }
 
 /// filter: blur() / drop-shadow() on Android: software-rasterized via `bake-core::paint_effects`

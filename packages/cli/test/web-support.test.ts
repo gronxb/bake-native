@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onTestFinished, test } from 'vitest';
+import { lintCSS } from '../src/build-checks.ts';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -36,3 +37,15 @@ for (const [extension, source] of [
     }
   }, 90_000);
 }
+
+test('web accepts portable backdrop blur and still rejects unsupported filters', () => {
+  const sources = [
+    { file: 'glass.css', css: '.glass { backdrop-filter: blur(8px) }' },
+    { file: 'mixed.css', css: '.mixed { backdrop-filter: blur(8px) saturate(1.5) }' },
+  ];
+  const errors = lintCSS({ sources, target: 'web' });
+  assert.deepEqual(
+    errors.map(({ file, id }) => [file, id]),
+    [['mixed.css', 'css-backdrop-filter']],
+  );
+}, 90_000);

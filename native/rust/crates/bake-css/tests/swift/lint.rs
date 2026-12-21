@@ -55,7 +55,7 @@ fn has_is_matched_except_on_the_document_element() {
 #[test]
 fn reports_what_the_engine_would_drop() {
     let css = ".a {
-  backdrop-filter: blur(2px);
+  backdrop-filter: saturate(2);
   display: contents-ish;
 }
 .b::first-line { color: red }
@@ -68,7 +68,7 @@ html:has(.d) { color: red }
 
 #[test]
 fn comments_keep_line_numbers() {
-    assert_eq!(messages("/* one\n two */\n.a { backdrop-filter: blur(1px) }"), ["3:6 property"]);
+    assert_eq!(messages("/* one\n two */\n.a { backdrop-filter: url(#f) }"), ["3:6 property"]);
 }
 
 #[test]

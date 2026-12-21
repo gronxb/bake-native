@@ -562,13 +562,13 @@ impl<'a> Linter<'a> {
         }
         if name == "backdrop-filter" || name == "-webkit-backdrop-filter" {
             // `none` draws nothing on the web either; anything else needs the backdrop.
-            // Targets with native backdrop blur (currently all four native targets) accept
-            // `blur(...)` and `@supports` `var(...)` feature probes; other functions fail closed.
             let v = text::lower(text::trim(&value));
             if matches!(v.as_str(), "none" | "inherit" | "initial" | "unset" | "revert" | "revert-layer") {
                 return;
             }
-            let allows_blur = self.target.is_some_and(|t| !support::BACKDROP_BLUR_PENDING_TARGETS.contains(&t));
+            // Portable builds require blur support on every native target.
+            let pending = &support::BACKDROP_BLUR_PENDING_TARGETS;
+            let allows_blur = self.target.map_or(pending.is_empty(), |t| !pending.contains(&t));
             if allows_blur && substitutions(&value, self.vars, 0).iter().all(|candidate| {
                 text::trim(candidate).is_empty() || backdrop_supported(candidate)
             }) {
