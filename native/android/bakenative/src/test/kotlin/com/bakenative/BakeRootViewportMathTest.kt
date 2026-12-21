@@ -269,33 +269,4 @@ class BakeRootViewportMathTest {
         )
         assertEquals(0, computeImeOverlapDisplayFramePx(2000, 0, 0, 1800, 100))
     }
-
-    @Test
-    fun visualViewportTrackerDeduplicatesAndResets() {
-        val fresh = VisualViewportTracker()
-        // Fresh seed leaves offsetTop baseline at -1f so first boot syncs offsetTop once,
-        // then subsequent identical updates deduplicate.
-        fresh.seed(360f, 700f, 0f, 0f)
-        val initialSync = fresh.updateIfChanged(360f, 700f, 0f, 0f, 0f)
-        assertNotNull(initialSync)
-        assertEquals(360.0, initialSync!!["width"])
-        assertEquals(700.0, initialSync["height"])
-        assertEquals(0.0, initialSync["offsetTop"])
-        assertEquals(1.0, initialSync["scale"])
-        assertNull(fresh.updateIfChanged(360f, 700f, 0f, 0f, 0f))
-
-        val scrolled = fresh.updateIfChanged(360f, 700f, 12f, 0f, 40f)
-        assertNotNull(scrolled)
-        assertEquals(12.0, scrolled!!["offsetTop"])
-        assertEquals(40.0, scrolled["pageTop"])
-
-        // Reload reset clears viewport/scroll fields while preserving offsetTop baseline.
-        fresh.reset()
-        assertNotNull(fresh.updateIfChanged(360f, 700f, 12f, 0f, 40f))
-
-        fresh.reset()
-        fresh.seed(400f, 800f, 10f, 20f)
-        assertNull(fresh.updateIfChanged(400f, 800f, 12f, 10f, 20f))
-        assertNotNull(fresh.updateIfChanged(400f, 800f, 0f, 10f, 20f))
-    }
 }

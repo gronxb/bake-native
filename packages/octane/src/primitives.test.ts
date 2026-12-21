@@ -352,7 +352,6 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
     'POPOVER',
     'VIEW_REF',
     'VISIBILITY',
-    'VISUAL_VIEWPORT',
     'WEB_CRYPTO',
     'WEB_FETCH',
   ]) {

@@ -257,16 +257,6 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     allowlist: () => SUPPORT.globals?.members?.DOMException ?? [],
   },
   {
-    id: 'global-visual-viewport-member',
-    category: 'global-members',
-    severity: 'error',
-    summary: 'Allow only supported visualViewport.* members',
-    why: 'Native visualViewport exposes only geometry fields (`width`, `height`, `offset*`, `page*`, `scale`) and `resize`/`scroll` listeners.',
-    fix: 'Use one of the supported visualViewport properties or branch on `import.meta.env.BAKE_TARGET`.',
-    docs: `${SUPPORT_DOCS}#javascript-globals`,
-    allowlist: () => SUPPORT.globals?.members?.visualViewport ?? [],
-  },
-  {
     id: 'global-document-member',
     category: 'global-members',
     severity: 'error',
@@ -440,16 +430,6 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     fix: 'Listen on a component ref handle or branch on `import.meta.env.BAKE_TARGET`.',
     docs: `${SUPPORT_DOCS}#event-handlers`,
     allowlist: () => SUPPORT.globals?.eventsByApi?.document ?? [],
-  },
-  {
-    id: 'visual-viewport-event',
-    category: 'events',
-    severity: 'error',
-    summary: 'Allow only resize and scroll on visualViewport.addEventListener()',
-    why: 'Native visualViewport dispatches only `resize` and `scroll`.',
-    fix: 'Listen for `"resize"` or `"scroll"`, or branch on `import.meta.env.BAKE_TARGET`.',
-    docs: `${SUPPORT_DOCS}#event-handlers`,
-    allowlist: () => SUPPORT.globals?.eventsByApi?.visualViewport ?? [],
   },
   {
     id: 'api-event-unsupported',

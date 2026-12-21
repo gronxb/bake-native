@@ -18,7 +18,6 @@ extension BakeNativeRootView {
         if let doc = self.doc, let rootNode = bake_native_doc_root(doc) {
           bake_native_doc_set_scroll_offset(doc, rootNode, Float(docOffset.x), Float(docOffset.y))
         }
-        self.emitVisualViewportIfChanged()
         self.host.refreshBackdropBlurs(in: self)
         let h = vpSize.height > 0 ? vpSize.height : self.pageScrollView.bounds.height
         let visH = max(0, h - self.pageScrollView.adjustedContentInset.top - self.pageScrollView.adjustedContentInset.bottom)

@@ -9,8 +9,8 @@
 ## Summary
 
 - **ECMAScript**: **59 / 60** (RN 59 / Bake 60)
-- **Web / JS Standard APIs**: supported **46** · planned **0** · untriaged **0** · wontfix **23** *(RN 61 / Bake 48)*
-- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **41** (`bake-jsi` **8**, `bake-jsi+js` **9**, `bake-js` **24**) · **partial spec coverage: 32**
+- **Web / JS Standard APIs**: supported **45** · planned **0** · untriaged **0** · wontfix **23** *(RN 61 / Bake 47)*
+- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **40** (`bake-jsi` **8**, `bake-jsi+js` **9**, `bake-js` **23**) · **partial spec coverage: 31**
 - **Key Object Members (`console`, `performance`, `Intl`, `crypto`)**: supported **40** · planned **0** *(total 44)*
 - **Drifts**: **2**
 
@@ -49,7 +49,6 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `Request` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/web-headers.js`, `packages/core/src/web-files.js` | Buffered BodyInit request subset with formData() parsing; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies. |
 | `requestIdleCallback` | `bake-js` | `partial` | `packages/core/src/idle-callback.js` | W3C Cooperative Scheduling requestIdleCallback simulated via setTimeout with WeakMap-branded IdleDeadline (didTimeout, timeRemaining capped at 50ms) and timeout option (not tied to native frame idle budget). |
 | `Response` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/signal-fetch.js`, `packages/core/src/web-files.js` | Supports text/json/arrayBuffer/bytes/blob/formData/clone + error()/json()/redirect(); response.body is FetchByteStream on fetched responses (not full WHATWG ReadableStream; reading .body on constructed non-null responses throws). |
-| `visualViewport` | `bake-js` | `partial` | `packages/core/src/visual-viewport.js` | Exposes width, height, offset*, page*, scale and resize/scroll events; no pinch-zoom visual offset parity on all hosts. |
 | `WebSocket` | `bake-js` | `partial` | `packages/core/src/web-socket.js` | Native host WebSocket transport with protocol/close-code validation and binaryType "blob"\|"arraybuffer". |
 | `cancelAnimationFrame` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Cancels pending rAF IDs in the JSI host map. |
 | `clearInterval` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Shares numeric timer table with clearTimeout. |
@@ -151,7 +150,7 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `[x]` supported | `console` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | WHATWG Console (all 18 methods + %s/%d/%i/%f/%o/%O/%c formatting on main thread; Worker uses bare JSI subset); no DevTools timeStamp/createTask. |
 | `[x]` supported | `performance` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | W3C HR-Time (now, timeOrigin, toJSON), User Timing L3 (mark, measure, clear*), and Performance Timeline (getEntries*, PerformanceObserver) extending EventTarget on main thread (Worker has bare now/timeOrigin); no Navigation/Resource/Event Timing or memory. |
 
-### UI, Dialogs & Viewport (5)
+### UI, Dialogs & Viewport (4)
 
 | Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
@@ -159,7 +158,6 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `[x]` supported | `confirm` | — | ✅ `bake-js` · `partial` | `allowed` | Non-blocking native dialog returning Promise<boolean> instead of synchronous boolean. |
 | `[x]` supported | `getComputedStyle` | — | ✅ `bake-js` · `partial` | `allowed` | Answers only the allowlisted properties in native-support.json (element.computedStyle) plus CSS custom properties (--*); no pseudoElement argument. |
 | `[x]` supported | `prompt` | — | ✅ `bake-js` · `partial` | `allowed` | Non-blocking native dialog returning Promise<string \| null> instead of synchronous string \| null. |
-| `[x]` supported | `visualViewport` | — | ✅ `bake-js` · `partial` | `allowed` | Exposes width, height, offset*, page*, scale and resize/scroll events; no pinch-zoom visual offset parity on all hosts. |
 
 ### Global Aliases & Env (4)
 

@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 describe('Dimensions production sync', () => {
-  it('notifies listeners when host updates __bnViewport and emits __bakeVisualViewport', () => {
+  it('notifies listeners when host updates __bnViewport and emits resize', () => {
     g.__bnPlatform = 'ios';
     g.__bnViewport = { width: 390, height: 844, scale: 3 };
     const received: Array<{ w: number; h: number; scale: number }> = [];
@@ -39,12 +39,12 @@ describe('Dimensions production sync', () => {
     });
 
     // Duplicate size emits nothing
-    emitHostEvent('__bakeVisualViewport', { width: 390, height: 844 });
+    emitHostEvent('resize', { width: 390, height: 844 });
     expect(received).toEqual([]);
 
     // Rotation / unfold updates __bnViewport
     g.__bnViewport = { width: 844, height: 390, scale: 3 };
-    emitHostEvent('__bakeVisualViewport', { width: 844, height: 390 });
+    emitHostEvent('resize', { width: 844, height: 390 });
     expect(received).toEqual([{ w: 844, h: 390, scale: 3 }]);
 
     // syncDimensions() from root resize event deduplicates unchanged values and notifies on change

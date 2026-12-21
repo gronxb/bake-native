@@ -1408,37 +1408,7 @@ function runIdleCallbackSuite(r) {
   });
 }
 
-// ------------------------------------------------------------------ 13. visualViewport
-
-function runVisualViewportSuite(r) {
-  const g = globalThis;
-  const { test } = r;
-
-  test(
-    'visualViewport',
-    'visual-viewport',
-    'properties, EventTarget inheritance, event validation, and brand checks',
-    () => {
-      const vv = g.visualViewport;
-      assert(vv && typeof vv === 'object', 'globalThis.visualViewport exists');
-      assert(vv instanceof g.EventTarget, 'visualViewport extends EventTarget');
-      for (const k of ['width', 'height', 'offsetLeft', 'offsetTop', 'pageLeft', 'pageTop', 'scale']) {
-        assert(typeof vv[k] === 'number' && Number.isFinite(vv[k]), 'finite number: ' + k);
-      }
-      assert(vv.scale > 0, 'scale > 0');
-
-      const noop = () => {};
-      vv.addEventListener('resize', noop);
-      vv.removeEventListener('resize', noop);
-      vv.addEventListener('scroll', noop);
-      vv.removeEventListener('scroll', noop);
-      assertThrows(() => vv.addEventListener('click', noop), TypeError, 'unsupported event type rejected');
-      assertThrows(() => Object.create(vv).width, TypeError, 'WeakMap brand check');
-    },
-  );
-}
-
-// ------------------------------------------------------------------ 14. Timers & Microtasks + Float16Array
+// ------------------------------------------------------------------ 13. Timers & Microtasks + Float16Array
 
 function runTimersAndEngineSuite(r) {
   const g = globalThis;
@@ -1528,7 +1498,6 @@ export function runConformanceSuites(wpt) {
   runPerformanceSuite(runner);
   runConsoleSuite(runner);
   runIdleCallbackSuite(runner);
-  runVisualViewportSuite(runner);
   runTimersAndEngineSuite(runner);
 
   Promise.all(runner.asyncTasks).then(() => {

@@ -1,4 +1,4 @@
-// Specific global API rules: getComputedStyle, crypto, visualViewport, document events, and dialogs.
+// Specific global API rules: getComputedStyle, crypto, document events, and dialogs.
 import { issue } from '@bake-native/core/host';
 import { lit, literalPrefix, VISITOR_KEYS, walkAst } from './ast-utils.ts';
 import { deadBranches } from './dead-branches.ts';
@@ -311,51 +311,6 @@ export function cryptoIssues(program: any, isDead: (pos: number) => boolean): an
         'branch on import.meta.env.BAKE_TARGET',
       ),
       start: n.property.start,
-    });
-  });
-  return out;
-}
-
-/** `visualViewport.addEventListener('<type>', ...)` for a type other than resize or scroll:
- *  visualViewport dispatches only those two (visual-viewport-event). */
-export function visualViewportEventIssues(
-  program: any,
-  isDead: (pos: number) => boolean,
-  refs?: FreeReference[],
-): any[] {
-  const free = new Set(
-    (refs ?? freeReferences(program)).filter((r) => r.name === 'visualViewport' && !r.member).map((r) => r.node),
-  );
-  if (!free.size) return [];
-  const isVisualViewport = (o: any): boolean =>
-    (o?.type === 'Identifier' && free.has(o)) ||
-    (o?.type === 'MemberExpression' &&
-      !o.computed &&
-      o.property.name === 'visualViewport' &&
-      o.object.type === 'Identifier' &&
-      o.object.name === 'globalThis');
-  const out: any[] = [];
-  walkAst(program, (n) => {
-    if (n.type !== 'CallExpression' || isDead(n.start)) return;
-    const c = n.callee;
-    if (
-      c.type !== 'MemberExpression' ||
-      c.computed ||
-      !['addEventListener', 'removeEventListener'].includes(c.property.name)
-    )
-      return;
-    const type = lit(n.arguments[0]);
-    if (!isVisualViewport(c.object) || typeof type !== 'string' || type === 'resize' || type === 'scroll') return;
-    out.push({
-      ...issue(
-        'visual-viewport-event',
-        `visualViewport:${type}`,
-        `visualViewport.${c.property.name}('${type}')`,
-        null,
-        "visualViewport dispatches only 'resize' and 'scroll'",
-        "listen for 'resize' or 'scroll', or branch on import.meta.env.BAKE_TARGET",
-      ),
-      start: n.arguments[0].start,
     });
   });
   return out;

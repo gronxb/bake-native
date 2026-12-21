@@ -1,7 +1,7 @@
 // Keyboard-aware building blocks for React on every target: frame-by-frame keyboard handlers, a
 // scroll view that keeps the focused field above the keyboard, and a toolbar that moves between
 // fields. They read the core's keyboard (platform.js Keyboard: the host's __bakeKeyboard events on
-// native, visualViewport on the web) and focused text field (FocusedInput), and position with the
+// native, browser viewport on the web) and focused text field (FocusedInput), and position with the
 // web's own element APIs (getBoundingClientRect, scrollTo), so they hold no per-platform code.
 
 import { createElement, forwardRef, useCallback, useEffect, useRef, useState } from 'react';

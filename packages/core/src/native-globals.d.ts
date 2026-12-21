@@ -292,25 +292,6 @@ declare function alert(message?: unknown): Promise<void>;
 declare function confirm(message?: unknown): Promise<boolean>;
 declare function prompt(message?: unknown, defaultValue?: unknown): Promise<string | null>;
 
-// visualViewport (visual-viewport.js): the visible viewport (shrinking when the on-screen keyboard opens).
-interface VisualViewportEvent { readonly type: 'resize' | 'scroll'; readonly target: VisualViewport; readonly currentTarget: VisualViewport | null; readonly timeStamp: number }
-interface VisualViewport extends EventTarget {
-  readonly width: number;
-  readonly height: number;
-  readonly offsetLeft: number;
-  readonly offsetTop: number;
-  readonly pageLeft: number;
-  readonly pageTop: number;
-  readonly scale: number;
-  onresize: ((event: VisualViewportEvent) => void) | null;
-  onscroll: ((event: VisualViewportEvent) => void) | null;
-  addEventListener(type: 'resize' | 'scroll', listener: (event: VisualViewportEvent) => void, options?: boolean | AddEventListenerOptions): void;
-  addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void;
-  removeEventListener(type: 'resize' | 'scroll', listener: (event: VisualViewportEvent) => void, options?: boolean | EventListenerOptions): void;
-  removeEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void;
-}
-declare var visualViewport: VisualViewport;
-
 // document.visibilityState / hidden / visibilitychange (visibility.js): the app in the foreground
 // or the background, as a tab is visible or hidden. The first render always sees "visible".
 interface BakeVisibilityChangeEvent { readonly type: 'visibilitychange'; readonly target: BakeDocument; readonly timeStamp: number }
@@ -326,16 +307,12 @@ interface BakeDocument {
   removeEventListener(type: 'pointerdown', listener: (event: BakeDocumentPointerEvent) => void, options?: boolean | { capture?: boolean }): void;
 }
 
-// Element handles (a native element's ref, an event's target): synchronous reads of the core's
-// layout and focus (host-runtime.js). getComputedStyle answers the listed properties only.
-interface BakeRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly top: number; readonly left: number; readonly right: number; readonly bottom: number }
+// Element handles (a native element's ref, an event's target): focus, scrolling and events.
+// getComputedStyle answers the listed properties only.
 interface BakeEventListenerOptions { capture?: boolean; once?: boolean; signal?: AbortSignal }
 interface BakeElement {
   readonly id: number;
-  getBoundingClientRect(): BakeRect; getClientRects(): BakeRect[];
-  readonly offsetLeft: number; readonly offsetTop: number; readonly offsetWidth: number; readonly offsetHeight: number; readonly offsetParent: BakeElement | null;
-  readonly clientLeft: number; readonly clientTop: number; readonly clientWidth: number; readonly clientHeight: number;
-  readonly scrollLeft: number; readonly scrollTop: number; readonly scrollWidth: number; readonly scrollHeight: number;
+  readonly scrollLeft: number; readonly scrollTop: number;
   focus(): void; blur(): void; contains(other: BakeElement | null): boolean;
   setPointerCapture(pointerId: number): void; releasePointerCapture(pointerId: number): void; hasPointerCapture(pointerId: number): boolean;
   addEventListener(type: string, listener: (event: any) => void, options?: boolean | BakeEventListenerOptions): void;
@@ -343,10 +320,7 @@ interface BakeElement {
   readonly ownerDocument: { readonly activeElement: BakeElement | null };
 }
 interface Element {
-  getBoundingClientRect(): BakeRect; getClientRects(): BakeRect[];
-  readonly offsetLeft: number; readonly offsetTop: number; readonly offsetWidth: number; readonly offsetHeight: number; readonly offsetParent: Element | null;
-  readonly clientLeft: number; readonly clientTop: number; readonly clientWidth: number; readonly clientHeight: number;
-  scrollLeft: number; scrollTop: number; readonly scrollWidth: number; readonly scrollHeight: number;
+  scrollLeft: number; scrollTop: number;
   scrollTo(options?: { left?: number; top?: number; behavior?: 'auto' | 'smooth' }): void;
   scrollTo(x: number, y: number): void;
   focus(): void; blur(): void; contains(other: Element | null): boolean;

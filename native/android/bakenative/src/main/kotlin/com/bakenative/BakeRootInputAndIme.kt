@@ -127,7 +127,6 @@ internal fun BakeNativeRootView.reconcileImeAfterModalDismiss() {
             progress = 0f,
             durationMs = 0L,
         )
-        emitVisualViewportIfChanged()
     }
     if (isAttachedToWindow) {
         requestApplyInsets()
@@ -415,7 +414,6 @@ internal fun BakeNativeRootView.applyImeWindowInsets(insets: WindowInsets, rootI
             targetOverlapPx = overlap,
             progress = if (overlap > 0 || imeBottomInsetPx > 0) 1f else 0f,
         )
-        emitVisualViewportIfChanged()
     }
 }
 
@@ -469,7 +467,6 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
                 progress = frac,
                 durationMs = imeAnim.durationMillis,
             )
-            emitVisualViewportIfChanged()
             return insets
         }
 
@@ -490,7 +487,6 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
                     progress = if (overlap > 0 || imeBottomInsetPx > 0) 1f else 0f,
                     durationMs = 0L,
                 )
-                emitVisualViewportIfChanged()
             }
             surface.invalidate()
         }

@@ -6,16 +6,25 @@ import { VIEWPORT } from '../../support/viewport.ts';
 // tests/visual-viewport/react, with a text field in focus (the initial viewport is the common test,
 // scenarios/visual-viewport):
 //  - iOS & Android: focusing the text field opens the software keyboard, shrinking
-//    visualViewport.height by >= 120px and firing visualViewport `resize`; dismissing restores it.
-//  - Web & desktop: a hardware keyboard covers nothing, so focus leaves visualViewport as it was.
+//    the visible height by >= 120px and firing keyboard frame events; dismissing restores it.
+//  - Web & desktop: a hardware keyboard covers nothing, so focus leaves the visible area as it was.
+
+async function expectKeyboardHeight(screen: Fixtures['screen']) {
+  await expect
+    .poll(async () => {
+      const text = await screen.getByText(/^vv kb: \d+$/).textContent();
+      return Number(/^vv kb: (\d+)$/.exec(text ?? '')?.[1]);
+    })
+    .toBeGreaterThanOrEqual(120);
+}
 
 test(
-  'focusing the field leaves visualViewport unchanged where no soft keyboard opens',
+  'focusing the field leaves the visible area unchanged where no soft keyboard opens',
   {
     tags: scenarioTags('visual-viewport'),
     ...only(
       ['web', 'macos', 'windows'],
-      'a hardware keyboard: focusing a field opens no soft keyboard, so visualViewport must not resize',
+      'a hardware keyboard: focusing a field opens no soft keyboard, so the visible area must not resize',
     ),
   },
   async ({ app, platform, screen }: Fixtures) => {
@@ -35,10 +44,10 @@ test(
 );
 
 test(
-  'visualViewport shrinks when keyboard opens and restores when dismissed (mobile)',
+  'The visible area shrinks when keyboard opens and restores when dismissed (mobile)',
   {
     tags: scenarioTags('visual-viewport'),
-    ...only(['ios', 'android'], 'opens the software keyboard and reads how far it shrinks visualViewport'),
+    ...only(['ios', 'android'], 'opens the software keyboard and reads how far it shrinks the visible area'),
   },
   async ({ device, platform, screen }: Fixtures) => {
     await openScenario({ device, platform }, 'visual-viewport');
@@ -57,12 +66,10 @@ test(
     await screen.getByRole('textbox', 'Message').tap();
     await expect(screen.getByText(/^vv resizes: [1-9]\d*$/)).toBeVisible();
 
-    const kbText = await screen.getByText(/^vv kb: \d+$/).textContent();
-    const kbMatch = /^vv kb: (\d+)$/.exec(kbText ?? '');
-    expect(kbMatch, `expected keyboard height delta, got: ${kbText}`).not.toBeNull();
-    expect(Number(kbMatch![1])).toBeGreaterThanOrEqual(120);
+    await expectKeyboardHeight(screen);
+    await expect(screen.getByText(sizeText!)).toBeHidden();
 
-    // Dismiss the keyboard and verify visualViewport restores.
+    // Dismiss the keyboard and verify the visible area restores.
     await screen.getByRole('button', 'Dismiss').tap();
     if (platform === 'android') {
       const afterDismiss = await screen.getByText(/^vv kb: \d+$/).textContent();
@@ -73,12 +80,13 @@ test(
     }
 
     await expect(screen.getByText(/^vv kb: [012]$/)).toBeVisible();
+    await expect(screen.getByText(sizeText!)).toBeVisible();
     await expect(screen.getByText(/^vv resizes: ([2-9]|[1-9]\d+)$/)).toBeVisible();
   },
 );
 
 test(
-  'scrolling the page dismisses the software keyboard and restores visualViewport (mobile)',
+  'scrolling the page dismisses the software keyboard and restores the visible area (mobile)',
   {
     tags: scenarioTags('visual-viewport'),
     ...only(['ios', 'android'], 'opens the software keyboard and drags the page to put it away'),
@@ -95,10 +103,9 @@ test(
     await screen.getByRole('textbox', 'Message').tap();
     await expect(screen.getByText('focused: yes')).toBeVisible();
     await expect(screen.getByText(/^vv resizes: [1-9]\d*$/)).toBeVisible();
-    const kbText = await screen.getByText(/^vv kb: \d+$/).textContent();
-    expect(Number(/^vv kb: (\d+)$/.exec(kbText ?? '')?.[1] ?? '0')).toBeGreaterThanOrEqual(120);
+    await expectKeyboardHeight(screen);
 
-    // Drag-scrolling the page must dismiss the soft keyboard, blur the field, and restore visualViewport.
+    // Drag-scrolling the page must dismiss the soft keyboard, blur the field, and restore the visible area.
     if (platform === 'android') {
       // Start the swipe inside the visible page region above the software keyboard (a full-screen
       // directional swipe starts inside the IME window on Android) and keep the drag short/slow

@@ -358,10 +358,10 @@ export interface PrefetchProbeError {
 }
 
 const WEB_DOM_REF_RE =
-  /^(?:document|navigator|history|screen|sessionStorage|indexedDB|HTMLElement|SVGElement|Element|Node|NodeList|DOMParser|MutationObserver|ResizeObserver|IntersectionObserver|XMLHttpRequest|WebSocket|Worker|SharedWorker|ServiceWorker|CSS|CSSStyleSheet|customElements|getComputedStyle|matchMedia|visualViewport|ShadowRoot|Range|Selection|HTMLCanvasElement|CanvasRenderingContext2D|MediaQueryList|AudioContext|Notification|BroadcastChannel|MessageChannel|FileReader|EventSource|DOMMatrix|DOMRect|addEventListener|removeEventListener|dispatchEvent|requestIdleCallback|cancelIdleCallback|getSelection|scrollTo|self|Image|CustomEvent|devicePixelRatio)\s+is not defined$/;
+  /^(?:document|navigator|history|screen|sessionStorage|indexedDB|HTMLElement|SVGElement|Element|Node|NodeList|DOMParser|MutationObserver|ResizeObserver|IntersectionObserver|XMLHttpRequest|WebSocket|Worker|SharedWorker|ServiceWorker|CSS|CSSStyleSheet|customElements|getComputedStyle|matchMedia|ShadowRoot|Range|Selection|HTMLCanvasElement|CanvasRenderingContext2D|MediaQueryList|AudioContext|Notification|BroadcastChannel|MessageChannel|FileReader|EventSource|DOMMatrix|DOMRect|addEventListener|removeEventListener|dispatchEvent|requestIdleCallback|cancelIdleCallback|getSelection|scrollTo|self|Image|CustomEvent|devicePixelRatio)\s+is not defined$/;
 
 const WEB_DOM_TYPE_RE =
-  /^(?:window|globalThis|document|navigator|CSS|visualViewport|customElements|sessionStorage|indexedDB)\.[A-Za-z_$][\w$]* is not a (?:function|constructor)\b/i;
+  /^(?:window|globalThis|document|navigator|CSS|customElements|sessionStorage|indexedDB)\.[A-Za-z_$][\w$]* is not a (?:function|constructor)\b/i;
 
 /** Return true when a webMode probe error is caused by accessing an unshimmed browser DOM API. */
 export function isWebDomProbeError(err: Pick<PrefetchProbeError, 'name' | 'message'>): boolean {

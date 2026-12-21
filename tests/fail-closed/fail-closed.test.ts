@@ -7,7 +7,7 @@
 //                       (with the app's native/, package.json and bake.config.ts when it has them)
 // plus: platform files (platform-files.ts), supported inputs and every escape hatch build clean, the generated support list and
 // native-globals.d.ts are up to date, the Hermes globals match the list, and the native type
-// definitions reject the DOM.
+// definitions are checked in packages/cli/test/fail-closed.test.ts.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
@@ -203,6 +203,11 @@ test('every app fixture fails with its errors (and escape-hatches builds clean)'
       assert.equal(e.ticket, undefined);
     }
   }
+  const viewport = results.find((r) => r.name === 'visual-viewport');
+  assert.match(
+    viewport.errors[0].message,
+    /useKeyboardFrame.*KeyboardController.*KeyboardAvoidingView.*KeyboardAwareScrollView/,
+  );
   for (const tag of ['div', 'span', 'table', 'fieldset']) {
     const result = results.find((r) => r.name === 'element-' + tag);
     assert.equal(result.errors[0].id, 'element-' + tag);
@@ -758,14 +763,4 @@ test('the Hermes globals match native-support.json', async () => {
   const missing = g.hermes.filter((n) => !names.includes(n));
   assert.deepEqual(missing, [], 'native-support.json allows globals this Hermes does not define');
   assert.deepEqual(minimal.entries.console.subKeys?.own, [...g.console].sort());
-});
-
-test('the native type definitions reject what native does not have', (t) => {
-  const tsc = join(repo, 'docs/node_modules/typescript/bin/tsc');
-  if (!existsSync(tsc)) return t.skip('typescript is not installed (docs workspace)');
-  const r = spawnSync(process.execPath, [tsc, '-p', join(here, 'types'), '--pretty', 'false'], { encoding: 'utf8' });
-  const lines = readFileSync(join(here, 'types/native.ts'), 'utf8').split('\n');
-  const want = lines.map((l, i) => (l.includes('// expect-error') ? i + 1 : 0)).filter(Boolean);
-  const got = [...r.stdout.matchAll(/native\.ts\((\d+),\d+\): error/g)].map((m) => Number(m[1]));
-  assert.deepEqual([...new Set(got)], want, r.stdout);
 });

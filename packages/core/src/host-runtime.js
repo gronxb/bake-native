@@ -24,7 +24,6 @@ import { installSignalFetch } from './signal-fetch.js';
 import { installWebCrypto } from './web-crypto.js';
 import { installDialogs } from './dialogs.js';
 import { installVisibility } from './visibility.js';
-import { installVisualViewport } from './visual-viewport.js';
 import { installElementApi } from './element-api.js';
 import { installCanvas } from './signal/canvas.js';
 import { installMediaElement } from './media-element.js';
@@ -429,9 +428,6 @@ if (signalSession) {
 // document.visibilityState / hidden / visibilitychange from the host's __bakeVisibility events
 // (visibility.js). Bundled only when the app names one (bake build, __BAKE_VISIBILITY__).
 if (__BAKE_VISIBILITY__) installVisibility(globalThis, hostListeners);
-// visualViewport from the host's __bakeVisualViewport events (visual-viewport.js).
-// Bundled only when the app names visualViewport (bake build, __BAKE_VISUAL_VIEWPORT__).
-if (__BAKE_VISUAL_VIEWPORT__) installVisualViewport(globalThis, hostListeners);
 
 // --- phase timings (BAKE_PHASE_TIMINGS=1 builds only): per batch, the time
 // from the JS entry (dispatch, timer, host event) or the previous batch to this batch's apply,

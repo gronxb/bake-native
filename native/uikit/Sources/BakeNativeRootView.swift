@@ -117,7 +117,6 @@ public final class BakeNativeRootView: UIView {
   var keyboardAnimTargetH: CGFloat = 0
   var keyboardCurrentRenderedH: CGFloat = 0
 
-  var lastVisualViewportSent: BakeVisualViewportSnapshot?
 
   var lastVisibilitySent: String = "visible"
   nonisolated(unsafe) var visibilityObservers: [NSObjectProtocol] = []

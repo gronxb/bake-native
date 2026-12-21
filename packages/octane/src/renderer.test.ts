@@ -17,7 +17,6 @@ function installNativeFlags() {
     'POPOVER',
     'VIEW_REF',
     'VISIBILITY',
-    'VISUAL_VIEWPORT',
     'WEB_CRYPTO',
     'WEB_FETCH',
   ]) {

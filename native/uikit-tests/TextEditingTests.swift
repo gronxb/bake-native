@@ -208,12 +208,12 @@ final class TextEditingTests: XCTestCase {
     root.destroy()
   }
 
-  func testVisualViewportKeyboardFrameChangeAndHide() {
+  func testKeyboardFrameChangeAndHide() {
     let js = """
-      __bn.observeKeyboard(4, true);
-      globalThis.__bnHostListeners["__bakeVisualViewport"] = [function() {
-        var obj = __bn.visualViewportState();
-        console.log("VV=" + Math.round(obj.width) + "x" + Math.round(obj.height) + " top=" + obj.offsetTop);
+      __bn.observeKeyboard(1, true);
+      globalThis.__bnHostListeners["__bakeKeyboard"] = [function() {
+        var obj = __bn.keyboardState();
+        console.log("keyboard=" + Math.round(obj.height));
       }];
     """
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -232,9 +232,9 @@ final class TextEditingTests: XCTestCase {
     )
     NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
 
-    let vvEvents = logs.filter { $0.hasPrefix("VV=") }
-    XCTAssertTrue(vvEvents.contains("VV=390x544 top=0"), "Expected shrunk height 544 on keyboard frame change, got \(vvEvents)")
-    XCTAssertEqual(vvEvents.last, "VV=390x844 top=0", "Expected restored height 844 on keyboard hide, got \(vvEvents)")
+    let frames = logs.filter { $0.hasPrefix("keyboard=") }
+    XCTAssertTrue(frames.contains("keyboard=300"), "Expected height 300 on keyboard frame change, got \(frames)")
+    XCTAssertEqual(frames.last, "keyboard=0", "Expected height 0 on keyboard hide, got \(frames)")
     root.destroy()
   }
 

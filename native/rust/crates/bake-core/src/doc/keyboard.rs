@@ -88,7 +88,6 @@ impl Binding {
 #[derive(Default)]
 pub struct KeyboardSignal {
     pub frame: KeyboardFrame,
-    pub visual: Option<[f64; 5]>,
     pub observers: u8,
     bindings: Vec<Binding>,
     window: (f32, f32),
@@ -118,13 +117,6 @@ impl KeyboardSignal {
                 _ => Dim::Point(b.layout),
             };
         }
-    }
-
-    pub fn set_visual(&mut self, next: [f64; 5]) -> bool {
-        if self.visual == Some(next) { return false; }
-        let width_changed = self.visual.is_none_or(|old| old[0] != next[0]);
-        self.visual = Some(next);
-        self.observers & 4 != 0 || (self.observers & 8 != 0 && (width_changed || self.frame.phase != MOVE))
     }
 }
 
@@ -592,7 +584,6 @@ mod tests {
                     for i in 1..=60 {
                         let height = if opening { i * 5 } else { 300 - i * 5 };
                         assert!(!doc.keyboard_frame(frame(MOVE, height as f64)));
-                        assert!(!doc.keyboard.set_visual([390., 844. - height as f64, 0., 0., 0.]));
                         doc.commit(390., 844.);
                         assert_eq!(doc.layout_runs - before, 0, "kind {kind}, step {i}");
                         assert_eq!(doc.host.direct_gpu_calls - direct, i);
@@ -610,9 +601,8 @@ mod tests {
                     };
                     assert_eq!((*node).applied.frame.unwrap().h, expected, "kind {kind}");
                     assert_eq!((*node).applied.transform.unwrap().ty, if opening && !relayout { -300. } else { 0. });
-                    doc.keyboard.observers = 5;
+                    doc.keyboard.observers = 1;
                     assert!(!doc.keyboard_frame(end));
-                    assert!(doc.keyboard.set_visual([390., 500., 0., 0., 0.]));
                     doc.keyboard.observers = 0;
                 }
             }

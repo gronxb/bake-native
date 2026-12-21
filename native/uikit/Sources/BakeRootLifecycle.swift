@@ -132,7 +132,6 @@ extension BakeNativeRootView {
     pendingPreHermesEvents.removeAll()
     metrics = BakeNativeMetrics()
     measuredContentHeight = 0
-    lastVisualViewportSent = nil
     hoverPointerNode = nil
     lastDispatchedScrollX = -.greatestFiniteMagnitude
     lastDispatchedScrollY = -.greatestFiniteMagnitude

@@ -56,7 +56,6 @@ function makeBakeDefines(enabled: boolean, label: string): Record<string, string
     __BAKE_DEFAULT_SCREEN__: 'null',
     __BAKE_VIEW_REF__: String(enabled),
     __BAKE_VISIBILITY__: String(enabled),
-    __BAKE_VISUAL_VIEWPORT__: String(enabled),
     __BAKE_WEB_CRYPTO__: String(enabled),
     __BAKE_WEB_FETCH__: String(enabled),
     __BAKE_WEB_SOCKET__: String(enabled),

@@ -159,9 +159,6 @@ impl BakeDesktopHost {
                 rt.dispatch_host_event(&name, &payload);
             }
         }
-        if !self.visual_viewport_emitted {
-            self.emit_visual_viewport();
-        }
         if had_pending {
             self.commit_current();
         }

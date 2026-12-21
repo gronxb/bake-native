@@ -53,7 +53,7 @@ function qrlBootShell(
     `};` +
     `if(g.__bakeBaking||!b||typeof b.hasBakedTree!=="function"||!b.hasBakedTree()){wake();return;}` +
     `var sd=function(k,t,p,e){` +
-    `if(t==="resize"||t==="visualviewport")return 0;` +
+    `if(t==="resize")return 0;` +
     `if(id&&!awake&&t==="press"&&typeof b.bakedNodeIndex==="function"){` +
     `var idx=b.bakedNodeIndex(k);if(idx>=0){` +
     `if(!qm){qm=__bnChunk.r(id);__bnQ.st=qm.st;}` +
@@ -64,7 +64,7 @@ function qrlBootShell(
     `return typeof g.__bnDispatch==="function"&&g.__bnDispatch!==sd?g.__bnDispatch(k,t,p,e):0;` +
     `};` +
     `var sh=function(n,p){` +
-    `if(n==="__bakeVisibility"||n==="__bakeVisualViewport")return;` +
+    `if(n==="__bakeVisibility")return;` +
     `wake();` +
     `if(typeof g.__bnHostEvent==="function")return g.__bnHostEvent(n,p);` +
     `};` +

@@ -76,7 +76,6 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeViewById();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewForNode();
-    fn Java_com_bakenative_BakeNativeRootView_nativeVisualViewport();
 }
 
 pub(crate) static CLASSES: &[Class] = &[
@@ -144,7 +143,6 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeViewById", c"(JLjava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewById),
             (c"nativeViewByIdWithin", c"(JLjava/lang/String;Ljava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin),
             (c"nativeViewForNode", c"(JJ)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewForNode),
-            (c"nativeVisualViewport", c"(JDDDDD)Z", Java_com_bakenative_BakeNativeRootView_nativeVisualViewport),
         ],
     },
 ];

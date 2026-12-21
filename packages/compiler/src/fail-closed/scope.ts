@@ -298,8 +298,13 @@ export function freeReferences(
           }
         }
         if (!scope) {
+          const viewport =
+            node.name === 'window' &&
+            parent?.type === 'MemberExpression' &&
+            key === 'object' &&
+            staticPropName(parent.property, parent.computed) === 'visualViewport';
           found.push({
-            name: node.name,
+            name: viewport ? 'visualViewport' : node.name,
             node,
             guarded: (parent?.type === 'UnaryExpression' && parent.operator === 'typeof') || isTested(node.name),
           });
