@@ -12,8 +12,8 @@ final class HostRegressionTests: XCTestCase {
     let popover = BakeView(frame: CGRect(x: 238, y: 8, width: 120, height: 32))
     popover.isAccessibilityElement = true
     anchor.addSubview(popover)
-    scroll.addSubview(anchor)
     scroll.addSubview(UIView(frame: CGRect(x: 16, y: 64, width: 358, height: 36)))
+    scroll.addSubview(anchor)
     XCTAssertTrue((scroll.accessibilityElements?.first as? UIView) === popover)
     XCTAssertTrue(scroll.hitTest(CGPoint(x: 300, y: 80), with: nil) === popover)
     anchor.clipsToBounds = true

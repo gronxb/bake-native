@@ -116,17 +116,12 @@ private func bakeHideForegroundViews(
     guard let parent = node.superview else { break }
     let siblings = parent.subviews
     if let idx = siblings.firstIndex(where: { $0 === node }) {
-      let nodeZ = node.layer.zPosition
-      for (sibIdx, sib) in siblings.enumerated() {
-        let sibZ = sib.layer.zPosition
-        let isForeground = (sib === view)
-          || (sib !== node && ((sibZ > nodeZ) || (sibZ == nodeZ && sibIdx > idx)))
-        if isForeground {
-          hideDecorations(of: sib)
-          if !sib.isHidden {
-            savedViews.append((sib, false))
-            sib.isHidden = true
-          }
+      let start = node === view ? idx : idx + 1
+      for sib in siblings[start...] {
+        hideDecorations(of: sib)
+        if !sib.isHidden {
+          savedViews.append((sib, false))
+          sib.isHidden = true
         }
       }
     } else if node === view {

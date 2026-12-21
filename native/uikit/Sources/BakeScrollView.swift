@@ -11,7 +11,6 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     var constraint: bake_sticky_constraint
   }
 
-  var usesCorePaintOrder = false
   weak var documentHost: BakeUIKitHost?
   var nodePtr: OpaquePointer?
   private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?
@@ -37,35 +36,18 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   /// Bit 3 (`0x08`) of `visual.border_curve` marks `pointer-events: none` / `box-none`.
   var bakePassesPointerThrough: Bool { ((lastVisual?.border_curve ?? 0) & 0x08) != 0 }
 
-  /// Marks `BakeNativeRootView.pageScrollView`.
-  var isPageRootScroll: Bool = false
-
   override var accessibilityElements: [Any]? {
     get { super.accessibilityElements ?? bakeOverflowAccessibilityElements }
     set { super.accessibilityElements = newValue }
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    bakeZOrderedHitTest(
+    bakeHitTest(
       container: self,
       point: point,
       with: event,
-      passesPointerThrough: bakePassesPointerThrough,
-      isRootContainer: isPageRootScroll
+      passesPointerThrough: bakePassesPointerThrough
     )
-  }
-
-  override func didAddSubview(_ subview: UIView) {
-    super.didAddSubview(subview)
-    if bakeIsSyncingNegativeZSubviewOrder(in: self) { return }
-    if !(subview is BakeDecorationView) && (subview.layer.zPosition < 0 || bakeHasNegativeZContentSubview) {
-      bakeSyncNegativeZSubviewOrder(in: self)
-    }
-  }
-
-  override func willRemoveSubview(_ subview: UIView) {
-    bakeNoteRemovingSubview(subview, from: self)
-    super.willRemoveSubview(subview)
   }
 
   override func willMove(toSuperview newSuperview: UIView?) {

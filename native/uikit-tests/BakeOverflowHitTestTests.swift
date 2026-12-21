@@ -67,9 +67,9 @@ final class BakeOverflowHitTestTests: XCTestCase {
 
     parentBox.addSubview(overflowingChild)
     grandParent.addSubview(parentBox)
-    // grandParent is inserted BEFORE laterSibling, but has higher zIndex (10 vs 0)
-    scroll.addSubview(grandParent)
+    // Core paints the raised ancestor after the later normal-flow sibling.
     scroll.addSubview(laterSibling)
+    scroll.addSubview(grandParent)
 
     XCTAssertTrue(
       scroll.hitTest(CGPoint(x: 50, y: 50), with: nil) === overflowingChild,
