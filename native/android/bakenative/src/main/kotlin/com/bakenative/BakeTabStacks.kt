@@ -44,7 +44,12 @@ internal class BakeTabFragment : Fragment() {
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?) =
-        BakeView(requireContext()).apply { id = View.generateViewId() }
+        BakeView(requireContext()).apply {
+            id = View.generateViewId()
+            // Until the first push, the tab root is a sibling underneath this empty host.
+            // Only pages mounted inside the host should intercept taps over it.
+            passesPointerThrough = true
+        }
 }
 
 internal class BakeTabStacks(
