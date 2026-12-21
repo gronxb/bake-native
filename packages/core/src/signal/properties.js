@@ -177,7 +177,7 @@ export function resetHandleProps(rec) {
 }
 
 /** `onModalOpen(rec, open)`: a `<bake-modal>` opened or closed (its close-request entry). */
-export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = null) {
+export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = null, activeHandle) {
   const dirtySelects = new Set();
 
   function collectPickerOptions(children, options) {
@@ -615,7 +615,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
 
     if (special && rec.kind === TAG_ID.Modal && !rec.isSheet && Boolean(props.visible) !== rec.modalOpen) {
       rec.modalOpen = Boolean(props.visible);
-      if (rec.modalOpen && typeof bn.showModal === 'function') bn.showModal(h);
+      if (rec.modalOpen && typeof bn.showModal === 'function') bn.showModal(h, activeHandle?.());
       else if (!rec.modalOpen && typeof bn.hideOverlay === 'function') bn.hideOverlay(h);
       onModalOpen?.(rec, rec.modalOpen, props);
     } else if (rec.modalOpen) {

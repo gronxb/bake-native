@@ -561,3 +561,34 @@ test('dynamic Pressable keeps user pointer handlers and cancels pending long pre
     vi.useRealTimers();
   }
 });
+
+test('React Modal reports core focus on entry and return without a native button focus echo', async () => {
+  const { Modal } = await import('./components.js');
+  const host = createMockHost();
+  const focused = [];
+  const session = createSignalSession({
+    ...host,
+    platform: 'ios',
+    commit() {
+      const [trigger, modal] = host.root().children[0].children;
+      return { focusKey: host.key(modal ? modal.children[0] : trigger) };
+    },
+  });
+  const { root, batches } = nativeRoot((name) => name === 'onFocus' && { type: 'focus', priority: 'discrete' });
+  function Dialog({ visible }) {
+    return h(
+      View,
+      null,
+      h(Pressable, { onFocus: () => focused.push('open-dialog') }),
+      h(Modal, { visible }, h(Pressable, { onFocus: () => focused.push('dialog-first') })),
+    );
+  }
+  for (const visible of [true, false]) {
+    root.render(Dialog, { visible });
+    for (const batch of batches.splice(0)) session.applyBatch(batch, root, (id) => ({ id }));
+    await Promise.resolve();
+  }
+  assert.deepEqual(focused, ['dialog-first', 'open-dialog']);
+  session.dispose();
+  root.dispose();
+});

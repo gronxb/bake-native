@@ -33,7 +33,7 @@ type Ctx = *mut c_void;
 /// access without reentry, and supply valid, aligned borrowed buffers for each call.
 #[repr(C)]
 pub struct JsiDocOps {
-    pub commit_current: unsafe extern "C" fn(Ctx, *mut CommitStats) -> u8,
+    pub commit_current: unsafe extern "C" fn(Ctx, *mut CommitStats, *mut *mut Node) -> u8,
     pub try_translate: unsafe extern "C" fn(Ctx, *mut Node, f64, f64) -> u8,
     pub transform_direct: unsafe extern "C" fn(Ctx, *mut Node, *const Transform2D) -> u8,
     pub opacity_direct: unsafe extern "C" fn(Ctx, *mut Node, f32),
@@ -204,11 +204,19 @@ pub unsafe extern "C" fn bake_jsi_core_stylesheet(
     0
 }
 
-unsafe extern "C" fn commit_current<H: NativeHostConfig>(ctx: Ctx, out: *mut CommitStats) -> u8 {
+unsafe extern "C" fn commit_current<H: NativeHostConfig>(
+    ctx: Ctx,
+    out: *mut CommitStats,
+    focus: *mut *mut Node,
+) -> u8 {
     let Some(doc) = ctx.cast::<Doc<H>>().as_mut() else {
         return 0;
     };
+    let before = doc.input.focused;
     let stats = doc.commit(doc.viewport_w, doc.viewport_h);
+    if before != doc.input.focused {
+        focus.write(doc.input.focused);
+    }
     if !out.is_null() {
         out.write(stats);
     }
@@ -511,6 +519,7 @@ pub unsafe extern "C" fn bake_jsi_core_overlay(
     handle: JsiDocHandle,
     node: *mut Node,
     action: u8,
+    opener: *mut Node,
 ) {
     let Some(doc) = core_owner(handle.ctx, node) else {
         return;
@@ -519,7 +528,7 @@ pub unsafe extern "C" fn bake_jsi_core_overlay(
         return;
     }
     match action {
-        1 => doc.show_modal(node),
+        1 => doc.show_modal_from(node, opener),
         2 => ((*handle.ops).hide_overlay)(handle.ctx, node),
         _ => {}
     }

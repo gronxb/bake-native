@@ -156,8 +156,9 @@ export function createSignalSession(bn, opts = {}) {
     store.bindToggle,
     subtrees,
     (rec, open, props) => overlayClose.modal(rec, open, props),
+    () => nodes.get(events.activeElementId)?.handle,
   );
-  const scheduler = createCommitScheduler(bn, () => events.schedulePostBatchFlush());
+  const scheduler = createCommitScheduler(bn, (key) => events.schedulePostBatchFlush(key));
   const { scheduleDirectCommit, hasPendingChanges } = scheduler;
 
   const events = createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit);

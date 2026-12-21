@@ -330,7 +330,8 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
       [doc = ctx.doc, env_ctx = ctx.env_ctx, on_commit = ctx.on_commit](
           jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
         bake_commit_stats stats{};
-        bool motion = doc.ops->commit_current(doc.ctx, &stats) != 0;
+        bake_node *focus = nullptr;
+        bool motion = doc.ops->commit_current(doc.ctx, &stats, &focus) != 0;
         // A canvas frame or inline accessibility change can require a host
         // refresh without layout or a packed view mutation. Idle commits stay silent.
         if (on_commit && (stats.nodes_visited || stats.host_calls || stats.layout_ms > 0.0 || motion)) {
@@ -340,6 +341,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         out.setProperty(rt, "nodesVisited", static_cast<double>(stats.nodes_visited));
         out.setProperty(rt, "hostCalls", static_cast<double>(stats.host_calls));
         out.setProperty(rt, "layoutMs", stats.layout_ms);
+        if (focus) out.setProperty(rt, "focusKey", node_event_key(focus));
         return out;
       });
 
@@ -442,7 +444,10 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
   bind("showModal", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_MODAL);
+          if (bake_node *node = unwrapNode(rt, args[0])) {
+            auto *opener = count > 1 ? unwrapNode(rt, args[1]) : nullptr;
+            bake_jsi_core_overlay(doc, node, JSI_MODAL, opener);
+          }
         }
         return jsi::Value::undefined();
       });
@@ -450,7 +455,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
   bind("hideOverlay", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 1) {
-          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_HIDE);
+          if (bake_node *node = unwrapNode(rt, args[0])) bake_jsi_core_overlay(doc, node, JSI_HIDE, nullptr);
         }
         return jsi::Value::undefined();
       });
