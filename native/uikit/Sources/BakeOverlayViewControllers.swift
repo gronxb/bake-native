@@ -23,6 +23,37 @@ final class BakePassThroughContainerView: UIView {
 @MainActor
 final class BakeOverlayContainerView: UIView {
   var passesPointerThrough = false
+  private weak var modalBranch: UIView?
+
+  // UIKit hides siblings of the modal branch from accessibility. Keep the
+  // foreground layer inside that branch, above the page's scrolling content.
+  func attach(to host: UIView, aboveInlineModalIn root: UIView?) {
+    let parent = root ?? host
+    if superview !== parent { parent.addSubview(self) }
+    frame = parent.bounds
+    isolateModalBranch(containing: root, in: host)
+  }
+
+  // UIKit limits accessibilityViewIsModal to siblings. With a floating layer
+  // above an inline modal, extend that scope to the navigation bar's level.
+  func isolateModalBranch(containing root: UIView?, in host: UIView? = nil) {
+    var branch = root
+    while let view = branch, view.superview !== (host ?? superview) {
+      branch = view.superview
+    }
+    guard branch !== modalBranch else { return }
+    modalBranch?.accessibilityViewIsModal = false
+    modalBranch = nil
+    if let branch, !branch.accessibilityViewIsModal {
+      branch.accessibilityViewIsModal = true
+      modalBranch = branch
+    }
+  }
+
+  override func willMove(toSuperview newSuperview: UIView?) {
+    if newSuperview !== superview { isolateModalBranch(containing: nil) }
+    super.willMove(toSuperview: newSuperview)
+  }
 
   override init(frame: CGRect) {
     super.init(frame: frame)

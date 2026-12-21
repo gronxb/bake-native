@@ -279,15 +279,13 @@ extension BakeNativeRootView {
     teardownFixedOverlay()
 
     let (container, scrim) = ensureOverlayBackdropViews()
-    if container.superview !== hostContainer {
-      hostContainer.addSubview(container)
-    }
-    container.frame = hostContainer.bounds
+    let passThrough = (overlayView as? BakeModalView)?.bakePassesPointerThrough == true
+    let inlineRoot = hasModal && passThrough && presentedModalVC == nil ? self : nil
+    container.attach(to: hostContainer, aboveInlineModalIn: inlineRoot)
     container.isHidden = false
     scrim.frame = container.bounds
     scrim.backgroundColor = backdropAlpha > 0 ? bakeColor(backdropArgb) : UIColor.black.withAlphaComponent(0.4)
     // A floating overlay keeps its interactive children without shielding the layer below.
-    let passThrough = (overlayView as? BakeModalView)?.bakePassesPointerThrough == true
     scrim.isHidden = passThrough || overlayView === fixedModal
     container.passesPointerThrough = passThrough
     container.accessibilityViewIsModal = !passThrough
@@ -342,7 +340,7 @@ extension BakeNativeRootView {
     }
     overlayView.accessibilityViewIsModal = !passThrough
     container.bringSubviewToFront(overlayView)
-    hostContainer.bringSubviewToFront(container)
+    container.superview?.bringSubviewToFront(container)
   }
 
   // A height cap can leave actions below the sheet in landscape. Keep its

@@ -5,6 +5,52 @@ import XCTest
 
 @MainActor
 final class FixedModalTests: XCTestCase {
+  func testInlineModalScopesVoiceOverAcrossNavigationChromeUntilDismissed() {
+    let host = UIView()
+    let page = UIView()
+    let root = UIView()
+    let overlay = BakeOverlayContainerView()
+    host.addSubview(page)
+    page.addSubview(root)
+    host.addSubview(UINavigationBar())
+    host.addSubview(overlay)
+
+    overlay.isolateModalBranch(containing: root)
+    XCTAssertTrue(page.accessibilityViewIsModal)
+    XCTAssertFalse(overlay.accessibilityViewIsModal)
+    overlay.isolateModalBranch(containing: nil)
+    XCTAssertFalse(page.accessibilityViewIsModal)
+
+    overlay.isolateModalBranch(containing: root)
+    overlay.removeFromSuperview()
+    XCTAssertFalse(page.accessibilityViewIsModal)
+
+    page.accessibilityViewIsModal = true
+    host.addSubview(overlay)
+    overlay.isolateModalBranch(containing: root)
+    overlay.removeFromSuperview()
+    XCTAssertTrue(page.accessibilityViewIsModal)
+  }
+
+  func testFloatingLayerStaysInsideTheInlineModalAccessibilityScope() {
+    let host = UIView()
+    let page = UIView()
+    let root = UIView(frame: CGRect(x: 0, y: 88, width: 390, height: 756))
+    host.addSubview(page)
+    page.addSubview(root)
+    host.addSubview(UINavigationBar())
+    let overlay = BakeOverlayContainerView()
+    overlay.attach(to: host, aboveInlineModalIn: root)
+    XCTAssertTrue(page.accessibilityViewIsModal)
+    XCTAssertTrue(overlay.isDescendant(of: page))
+    XCTAssertEqual(overlay.frame, root.bounds)
+    XCTAssertFalse(overlay.accessibilityViewIsModal)
+
+    overlay.attach(to: host, aboveInlineModalIn: nil)
+    XCTAssertFalse(page.accessibilityViewIsModal)
+    XCTAssertTrue(overlay.superview === host)
+  }
+
   func testFloatingOverlayOnlyInterceptsTouchesOnItsContent() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
