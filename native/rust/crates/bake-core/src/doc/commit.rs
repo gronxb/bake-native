@@ -10,7 +10,10 @@ impl DocCore {
             if self.css.set_environment(w, h, self.dark_mode, self.dpr) {
                 self.mark_all_dirty();
             }
-        } else if !self.layout_dirty() && (*self.root).dirty == 0 {
+        } else if !self.layout_dirty()
+            && (*self.root).dirty == 0
+            && self.overlays.pending_focus.is_none()
+        {
             return false;
         }
 
@@ -21,7 +24,21 @@ impl DocCore {
             }
         }
 
-        // 1b. Selector invalidation: restyle what a changed element's selectors reach beyond it.
+        self.restyle_commit(w, h, stats);
+        // Focus order depends on computed visibility, including newly mounted
+        // descendants. Resolve both endpoints before the single layout and paint.
+        if self.resolve_overlay_focus() {
+            self.restyle_commit(w, h, stats);
+        }
+        if self.labels_dirty {
+            self.labels_dirty = false;
+            mark_labelable_dirty(self.root);
+        }
+        true
+    }
+
+    unsafe fn restyle_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) {
+        // Selector invalidation: restyle what a changed element's selectors reach beyond it.
         self.invalidate_selectors();
 
         // 2. Recompute computed styles (fast direct path or bake-css cascade + inline override)
@@ -48,12 +65,6 @@ impl DocCore {
             h,
             stats,
         );
-        // After the restyle, which can show or hide a label.
-        if self.labels_dirty {
-            self.labels_dirty = false;
-            mark_labelable_dirty(self.root);
-        }
-        true
     }
 }
 
@@ -136,8 +147,43 @@ impl<H: NativeHostConfig> Doc<H> {
             );
         }
 
-        self.sync_overlay_focus();
+        self.sync_host_focus();
         self.host.on_commit_end();
         stats
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_host::{HostCall, MockHostConfig};
+    use std::ptr::null_mut;
+
+    #[test]
+    fn pending_focus_alone_can_wake_a_clean_tree() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let node = doc.create_node(Tag::View);
+            doc.set_attr(node, "tabindex", Some("0"));
+            doc.insert_node(doc.root, node, null_mut());
+            doc.commit(320., 400.);
+            doc.overlays.pending_focus = Some(node);
+            doc.commit(320., 400.);
+            assert_eq!(doc.input.focused, node);
+            assert_eq!((*node).dirty, 0);
+
+            doc.host.calls.clear();
+            doc.overlays.pending_focus = Some(node);
+            assert_eq!(doc.commit(320., 400.).nodes_visited, 0);
+            assert_eq!(doc.host.calls, [HostCall::OnCommitEnd]);
+
+            // An unchanged target must not double the dirty-path traversal.
+            mark_dirty(node, DIRTY_STYLE);
+            doc.overlays.pending_focus = Some(node);
+            assert_eq!(doc.commit(320., 400.).nodes_visited, 2);
+
+            doc.remove_node(doc.root, node);
+            assert!(doc.input.host_focused.is_null());
+        }
     }
 }

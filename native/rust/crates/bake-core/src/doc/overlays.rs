@@ -79,24 +79,29 @@ impl DocCore {
     }
 
     pub(super) unsafe fn configure_overlay(&mut self, node: *mut Node, before: Option<*mut Node>) {
-        if (*node).get_attr("data-bake-level").is_none() { return; }
-        let Some(entry) = self.overlays.entries.iter_mut().find(|e| e.node == node) else { return };
-        entry.explicit = true;
-        entry.is_modal = (*node).get_attr("data-bake-pass").is_none();
-        entry.trap = entry.is_modal && (*node).a11y.modal;
-        let level = |n: *mut Node| (*n).get_attr("data-bake-level")
-            .and_then(|s| s.parse::<f64>().ok()).filter(|x| x.is_finite()).unwrap_or(0.);
-        self.overlays.entries.sort_unstable_by(|a,b| level(a.node).total_cmp(&level(b.node))
-            .then(a.sequence.cmp(&b.sequence)));
-        let after = self.overlays.focus_scope();
-        if before != after {
-            let focused = self.input.focused;
-            if let Some(old) = self.overlays.entries.iter_mut().find(|e| Some(e.node) == before) {
-                old.last_focus = focused;
-            }
-            self.overlays.pending_focus = Some(std::ptr::null_mut());
+        if (*node).get_attr("data-bake-level").is_some() {
+            let Some(entry) = self.overlays.entries.iter_mut().find(|e| e.node == node) else { return };
+            entry.explicit = true;
+            entry.is_modal = (*node).get_attr("data-bake-pass").is_none();
+            entry.trap = entry.is_modal && (*node).a11y.modal;
+            let level = |n: *mut Node| (*n).get_attr("data-bake-level")
+                .and_then(|s| s.parse::<f64>().ok()).filter(|x| x.is_finite()).unwrap_or(0.);
+            self.overlays.entries.sort_unstable_by(|a,b| level(a.node).total_cmp(&level(b.node))
+                .then(a.sequence.cmp(&b.sequence)));
+            self.dirty_ranks();
         }
-        self.dirty_ranks();
+        self.update_focus_scope(before);
+    }
+
+    fn update_focus_scope(&mut self, before: Option<*mut Node>) {
+        if before == self.overlays.focus_scope() {
+            return;
+        }
+        let focused = self.input.focused;
+        if let Some(old) = self.overlays.entries.iter_mut().find(|e| Some(e.node) == before) {
+            old.last_focus = focused;
+        }
+        self.overlays.pending_focus = Some(std::ptr::null_mut());
     }
 
     pub(super) unsafe fn dirty_ranks(&self) {
@@ -121,19 +126,23 @@ impl DocCore {
         (*node).element_state = (*node).element_state.union(bake_css::ElementState::MODAL);
         self.mark_subtree_dirty_for_modal(node);
     }
-}
 
-impl<H: NativeHostConfig> Doc<H> {
-    pub(super) unsafe fn sync_overlay_focus(&mut self) {
-        let Some(opener) = self.overlays.pending_focus.take() else { return };
+    pub(super) unsafe fn resolve_overlay_focus(&mut self) -> bool {
+        let Some(opener) = self.overlays.pending_focus.take() else { return false };
         let root = self.overlays.focus_scope().unwrap_or(self.root);
         let live = crate::events::collect_focus_order(root);
         let last = self.overlays.entries.iter().find(|e| e.node == root).map(|e| e.last_focus);
         let target = [Some(opener), last, live.first().copied()].into_iter().flatten()
             .find(|n| live.contains(n)).unwrap_or_default();
-        self.focus_node(target, false);
+        if self.input.focused == target {
+            return false;
+        }
+        self.input.set_focus(target, false);
+        true
     }
+}
 
+impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn hide_overlay(&mut self, node: *mut Node) {
         if node.is_null() {
             return;
@@ -145,8 +154,8 @@ impl<H: NativeHostConfig> Doc<H> {
             self.dirty_ranks();
             if explicit {
                 if restore { self.overlays.pending_focus = Some(prev_focus); }
-            } else if self.is_connected(prev_focus) {
-                self.focus_node(prev_focus, false);
+            } else if restore {
+                self.restore_modal_focus(prev_focus);
             }
         }
         self.layout_state.invalidate();
@@ -177,11 +186,15 @@ impl<H: NativeHostConfig> Doc<H> {
                     mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
                 }
             }
-            if self.is_connected(restore_focus) {
-                self.focus_node(restore_focus, false);
-            }
+            self.restore_modal_focus(restore_focus);
         }
         action
+    }
+
+    unsafe fn restore_modal_focus(&mut self, opener: *mut Node) {
+        self.overlays.pending_focus = None;
+        let target = if self.is_connected(opener) { opener } else { std::ptr::null_mut() };
+        self.input.set_focus(target, false);
     }
 }
 
