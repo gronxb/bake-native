@@ -26,11 +26,11 @@ struct BakePaintSpan {
 
   /// Only the core's single-item link callback carries a live child handle.
   /// Text and image contents were bound to that same slot by set_text/set_image.
-  var linkedSlot: UInt? {
+  var childLink: (slot: UInt, sourceIndex: Int)? {
     guard count == 1, bytes.count == content else { return nil }
     let link = item(at: 0)
     guard (6...8).contains(link.tag) else { return nil }
-    return UInt(link.payload.0) | UInt(link.payload.1) << 32
+    return (UInt(link.payload.0) | UInt(link.payload.1) << 32, Int(link.payload.2))
   }
 
   func box() -> BakeBoxPaint? {
@@ -140,8 +140,10 @@ import UIKit
 extension BakeNativeUIKitHost {
   func applyPaint(_ span: BakePaintSpan, to view: UIView, properties: BakePaintProperties?, index: Int) {
     guard let p = properties else {
-      guard let slot = span.linkedSlot, let handle = UnsafeMutableRawPointer(bitPattern: slot) else { return }
-      services.insertChild(parent: view, child: bakeMountedView(handle), index: index)
+      guard let link = span.childLink, let handle = UnsafeMutableRawPointer(bitPattern: link.slot) else { return }
+      if let box = view as? BakeView { box.usesCorePaintOrder = true }
+      else if let scroll = view as? BakeScrollView { scroll.usesCorePaintOrder = true }
+      services.insertChild(parent: view, child: bakeMountedView(handle), index: index, sourceIndex: link.sourceIndex)
       return
     }
 
@@ -152,7 +154,11 @@ extension BakeNativeUIKitHost {
     if span.count == 0 {
       // CSS filter bitmaps and captured children are bound by applyEffects
       // after commit. Changing their visibility must leave local paint intact.
+      if view.layer.zPosition != CGFloat(p.z_index) {
+        bakeApplyZPosition(CGFloat(p.z_index), to: view)
+      }
       if let leaf = view as? BakeHostLeaf {
+        leaf.visual?.z_index = p.z_index
         leaf.visual?.opacity = p.opacity
         leaf.directOpacity = nil
       }
@@ -160,6 +166,7 @@ extension BakeNativeUIKitHost {
         box.applyPaintProperties(p)
       } else {
         if let label = view as? BakeText {
+          label.lastVisual?.z_index = p.z_index
           label.lastVisual?.opacity = p.opacity
           label.lastVisual?.filter_blur = p.filter_blur
         }
@@ -170,6 +177,9 @@ extension BakeNativeUIKitHost {
     }
     box.style.border_curve = p.border_curve
     box.style.overflow_clip = p.overflow_clip
+    // Child links supply paint order. UIKit also needs the resolved depth for
+    // accessibility hit testing through zero-height overflow containers.
+    box.style.z_index = p.z_index
     box.style.opacity = p.opacity
     box.style.filter_blur = p.filter_blur
     if let leaf = view as? BakeHostLeaf {

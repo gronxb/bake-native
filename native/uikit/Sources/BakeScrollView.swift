@@ -11,6 +11,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     var constraint: bake_sticky_constraint
   }
 
+  var usesCorePaintOrder = false
   weak var documentHost: BakeUIKitHost?
   var nodePtr: OpaquePointer?
   private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?

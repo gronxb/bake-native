@@ -715,10 +715,11 @@ fn e4_boundary_work() {
 fn e2_slot_links_and_e4_retained_properties() {
     use bake_host::{*, paint::*};
     use std::ffi::c_void;
-
+    const ROOT: usize = 1;
     // Unlike a legacy insert_child callback, this host lends final link storage.
     #[derive(Default)]
     struct Arena {
+        root_links: Vec<PaintItem>,
         links: Vec<PaintItem>,
         spans: Vec<(usize, PaintSpan)>,
         next: usize,
@@ -732,10 +733,11 @@ fn e2_slot_links_and_e4_retained_properties() {
             self.next += 1;
             usize::MAX / 2 - self.next
         }
-        fn link_slot(&mut self, _: usize, _: usize, index: u32) -> Option<&mut PaintItem> {
-            assert_eq!(index as usize, self.links.len());
-            self.links.push(PaintItem::default());
-            self.links.last_mut()
+        fn link_slot(&mut self, parent: usize, _: usize, index: u32) -> Option<&mut PaintItem> {
+            let links = if parent == ROOT { &mut self.root_links } else { &mut self.links };
+            assert_eq!(index as usize, links.len());
+            links.push(PaintItem::default());
+            links.last_mut()
         }
         fn reserve_paint(&mut self, v: usize, _: &ResolvedVisual, span: PaintSpan) -> Option<&mut [u32]> {
             self.spans.push((v, span));
@@ -768,22 +770,28 @@ fn e2_slot_links_and_e4_retained_properties() {
     }
 
     unsafe {
-        let mut doc = Doc::new_with_host(Arena::default(), 1);
+        let mut doc = Doc::new_with_host(Arena::default(), ROOT);
         let root = doc.root;
+        append(&mut doc, root, Tag::View);
+        let panes = doc.create_custom_node(4210);
+        doc.insert_node(doc.root, panes, null_mut());
         let nodes = [Tag::View, Tag::Text, Tag::Image].map(|tag| {
-            let n = append(&mut doc, root, tag);
+            let n = append(&mut doc, panes, tag);
             doc.set_attr(n, "style", Some("position:absolute;left:4px;top:9px;width:30px;height:12px"));
             n
         });
         doc.set_text(nodes[1], "slot");
+        doc.set_style(nodes[0], StyleKey::ZIndex, 1., UNIT_POINT);
         doc.commit(320., 480.);
         let decode = |w: &[u32]| u64::from(w[0]) | (u64::from(w[1]) << 32);
+        assert_eq!(doc.host.root_links.len(), 2);
+        assert_eq!(doc.host.root_links[1].payload[2], 0, "only custom containers route source slots");
         assert_eq!(doc.host.links.len(), 3);
-        for ((n, tag), link) in nodes.into_iter().zip([DRAW_VIEW, TEXT, IMAGE]).zip(&doc.host.links) {
-            assert_eq!(link.tag, tag);
+        for ((i, tag), link) in [(1, TEXT), (2, IMAGE), (0, DRAW_VIEW)].into_iter().zip(&doc.host.links) {
+            assert_eq!((link.tag, link.payload[2]), (tag, i as u32), "source slot must survive paint ordering");
             assert_eq!(link.xywh, [4., 9., 30., 12.]);
-            assert_eq!(decode(&link.node_id), u64::from((*n).layout_id));
-            assert_eq!(decode(&link.payload), (*n).view.addr() as u64);
+            assert_eq!(decode(&link.node_id), u64::from((*nodes[i]).layout_id));
+            assert_eq!(decode(&link.payload), (*nodes[i]).view.addr() as u64);
         }
         let n = nodes[0];
         for mask in [HANDLER_PRESS, 0] {

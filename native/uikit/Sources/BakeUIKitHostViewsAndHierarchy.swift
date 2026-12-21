@@ -277,7 +277,7 @@ extension BakeUIKitHost {
     return applied
   }
 
-  func insertChild(parent: UIView, child: UIView, index: Int) {
+  func insertChild(parent: UIView, child: UIView, index: Int, sourceIndex: Int? = nil) {
     if let root = portalRootView, parent === root {
       let key = ObjectIdentifier(child)
       if let meta = portalMetaByView[key] {
@@ -287,7 +287,9 @@ extension BakeUIKitHost {
     }
     if type(of: parent) != BakeView.self, !(parent is BakeScrollView),
        let container = parent as? BakeNativeChildContainer {
-      let slot = container.contentView(forChildAt: index)
+      // Separate native canvases belong to source children even when the
+      // core paints them in a different order within a shared parent.
+      let slot = container.contentView(forChildAt: sourceIndex ?? index)
       if slot !== parent {
         insertChild(parent: slot, child: child, index: 0)
         return

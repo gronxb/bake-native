@@ -107,8 +107,9 @@ impl<H: NativeHostConfig> Doc<H> {
         (*node).paint_order_dirty = false;
         let mut scratch = std::mem::take(&mut self.core.paint_scratch);
         crate::paint_order::collect_order(node, &self.overlays, &mut scratch);
+        let custom = (*node).kind == Tag::Custom;
         let mut attach_idx = 0u32;
-        for &(c, _, _) in &scratch {
+        for &(c, _, source_index) in &scratch {
             if (*c).applied.lifted.is_some_and(|(p, _)| p != node) {
                 continue;
             }
@@ -120,9 +121,10 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             if !(*c).view_attached || (*node).move_children {
                 if self.host.supports(|h| h.insert_child.is_some()) {
+                    let slot = if custom { source_index as u32 } else { 0 };
                     self.host.with_link(
                         H::view_from_raw((*node).view), H::view_from_raw((*c).view), attach_idx,
-                        |item| display_list::link(&*c, item),
+                        |item| display_list::link(&*c, slot, item),
                     );
                     stats.host_calls += 1;
                 }
