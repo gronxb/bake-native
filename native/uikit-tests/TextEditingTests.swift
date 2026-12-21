@@ -122,7 +122,7 @@ final class TextEditingTests: XCTestCase {
     ])
   }
 
-  func testTextInputReturnKeyRespectsPreventDefault() {
+  func testTextInputReturnKeyRespectsPreventDefault() async throws {
     let field = BakeTextInput(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
     var submitted = false
     var preventEnter = true
@@ -148,9 +148,7 @@ final class TextEditingTests: XCTestCase {
     XCTAssertEqual(phases, ["D", "U"])
 
     // Advance past 50ms debounce and allow Enter
-    let exp = expectation(description: "return debounce")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.07) { exp.fulfill() }
-    wait(for: [exp], timeout: 1.0)
+    try await Task.sleep(for: .milliseconds(70))
 
     phases.removeAll()
     preventEnter = false
@@ -205,10 +203,6 @@ final class TextEditingTests: XCTestCase {
     NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
     NotificationCenter.default.post(name: UIScene.willEnterForegroundNotification, object: nil)
 
-    let exp = expectation(description: "visibility notifications delivered")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exp.fulfill() }
-    wait(for: [exp], timeout: 1.0)
-
     let visEvents = logs.filter { $0.hasPrefix("VIS=") }
     XCTAssertEqual(visEvents, ["VIS=hidden", "VIS=visible"], "Expected deduplicated hidden -> visible, got \(visEvents)")
     root.destroy()
@@ -238,10 +232,6 @@ final class TextEditingTests: XCTestCase {
     )
     NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
 
-    let exp = expectation(description: "visualViewport events delivered")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exp.fulfill() }
-    wait(for: [exp], timeout: 1.0)
-
     let vvEvents = logs.filter { $0.hasPrefix("VV=") }
     XCTAssertTrue(vvEvents.contains("VV=390x544 top=0"), "Expected shrunk height 544 on keyboard frame change, got \(vvEvents)")
     XCTAssertEqual(vvEvents.last, "VV=390x844 top=0", "Expected restored height 844 on keyboard hide, got \(vvEvents)")
@@ -269,12 +259,13 @@ final class TextEditingTests: XCTestCase {
     """
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     var logs: [String] = []
-    root.onJsLog = { _, msg in logs.append(msg) }
+    let settled = expectation(description: "detached dialogs settle")
+    root.onJsLog = { _, msg in
+      logs.append(msg)
+      if msg.hasPrefix("DIALOGS=") { settled.fulfill() }
+    }
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: CGSize(width: 390, height: 844), deferHermes: false)
-
-    let exp = expectation(description: "detached dialogs settle")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exp.fulfill() }
-    wait(for: [exp], timeout: 1.0)
+    wait(for: [settled], timeout: 1.0)
 
     let line = logs.first(where: { $0.hasPrefix("DIALOGS=") }) ?? ""
     XCTAssertTrue(line.contains("E_UNAVAILABLE"), "Expected E_UNAVAILABLE rejection for detached root, got logs=\(logs)")

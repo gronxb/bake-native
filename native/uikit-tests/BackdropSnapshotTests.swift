@@ -39,12 +39,12 @@ final class BackdropSnapshotTests: XCTestCase {
 
   func testALayoutTheTreeOwesRunsWithTheBlurredElementShown() {
     let (window, root, scrim) = scene()
+    defer { window.isHidden = true }
     root.sawHidden = []
     root.setNeedsLayout()
     bakeRefreshBackdropBlur(for: scrim, in: root, radiusPt: 4)
     XCTAssertFalse(root.sawHidden.contains(true), "a layout pass saw the scrim hidden: \(root.sawHidden)")
     XCTAssertFalse(scrim.isHidden)
-    _ = window
   }
 
   func testBlurBlendsBackdropPixelsButExcludesTheElementAndForeground() throws {
@@ -92,6 +92,7 @@ final class BackdropSnapshotTests: XCTestCase {
     root.addSubview(glass)
     window.addSubview(root)
     window.isHidden = false
+    defer { window.isHidden = true }
     root.layoutIfNeeded()
 
     var visual = bake_applied_visual()
@@ -149,7 +150,6 @@ final class BackdropSnapshotTests: XCTestCase {
     } else {
       XCTFail("expected both blurLayer and glass.layer in root.layer.sublayers")
     }
-    _ = window
   }
 
   func testMotionTickRefreshesBackdropBlurForBehindAndSelfOpacityTransitions() {
@@ -158,6 +158,7 @@ final class BackdropSnapshotTests: XCTestCase {
     root.backgroundColor = .white
     window.addSubview(root)
     window.isHidden = false
+    defer { window.isHidden = true }
     root.layoutIfNeeded()
 
     let behind = BakeView(frame: CGRect(x: 20, y: 20, width: 120, height: 120))
@@ -207,7 +208,6 @@ final class BackdropSnapshotTests: XCTestCase {
     let endRGB = sampleCenterRGB(of: endCG)
     XCTAssertGreaterThan(endRGB.r, 200)
     XCTAssertLessThan(endRGB.g, 60)
-    _ = window
   }
 
   func testTransitioningSiblingStaysVisibleAboveBackdropBlurLayer() {
@@ -216,6 +216,7 @@ final class BackdropSnapshotTests: XCTestCase {
     root.backgroundColor = .white
     window.addSubview(root)
     window.isHidden = false
+    defer { window.isHidden = true }
     root.layoutIfNeeded()
 
     let glass = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 80))
@@ -245,7 +246,6 @@ final class BackdropSnapshotTests: XCTestCase {
       XCTAssertLessThan(blurIdx, glassIdx)
       XCTAssertLessThan(blurLayer.zPosition, toast.layer.zPosition)
     }
-    _ = window
   }
 
   private func sampleRGB(of cgImage: CGImage, x: Int, y: Int) -> (r: UInt8, g: UInt8, b: UInt8) {
@@ -279,6 +279,7 @@ final class BackdropSnapshotTests: XCTestCase {
     root.addSubview(darkBox)
     window.addSubview(root)
     window.isHidden = false
+    defer { window.isHidden = true }
     root.layoutIfNeeded()
 
     bakeSetBackdropBlurRadius(20, on: glass)
@@ -303,7 +304,6 @@ final class BackdropSnapshotTests: XCTestCase {
       XCTAssertLessThanOrEqual(abs(Int(edge.g) - Int(center.g)), 4)
       XCTAssertLessThanOrEqual(abs(Int(edge.b) - Int(center.b)), 4)
     }
-    _ = window
   }
 }
 #endif

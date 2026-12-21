@@ -106,17 +106,11 @@ final class KeyboardAvoidanceTests: XCTestCase {
     XCTAssertTrue(root.pendingHostEvents.contains { $0.0 == "removal" })
   }
 
-  private func settle() {
-    let exp = expectation(description: "main queue drained")
-    DispatchQueue.main.async { exp.fulfill() }
-    wait(for: [exp], timeout: 1.0)
-  }
-
   private func screenMaxY(_ v: UIView) -> CGFloat {
     v.convert(v.bounds, to: nil).maxY
   }
 
-  func testFieldTransferKeepsFirstResponderUntilTheNextFieldTakesIt() throws {
+  func testFieldTransferKeepsFirstResponderUntilTheNextFieldTakesIt() async throws {
     let (window, root) = makeRoot(contentHeight: 900)
     defer { window.isHidden = true }
     let zip = field(root, y: 400)
@@ -131,10 +125,10 @@ final class KeyboardAvoidanceTests: XCTestCase {
     focus(callbacks.ctx, zipPtr, 0)
     XCTAssertTrue(zip.isFirstResponder, "a synchronous blur would start dismissing the keyboard")
     focus(callbacks.ctx, notesPtr, 1)
-    settle()
+    await drainMainQueue()
     XCTAssertTrue(notes.isFirstResponder)
     focus(callbacks.ctx, notesPtr, 0)
-    settle()
+    await drainMainQueue()
     XCTAssertFalse(notes.isFirstResponder, "a blur without a replacement still dismisses")
   }
 
@@ -162,13 +156,14 @@ final class KeyboardAvoidanceTests: XCTestCase {
 
   func testKeyboardLeavesPageScrollAndInsetsUnchanged() throws {
     let (window, root) = makeRoot(contentHeight: 1400)
-    _ = window
+    defer { window.isHidden = true }
     let tf = field(root, y: 760)
     let offset = root.pageScrollView.contentOffset
     let inset = root.pageScrollView.contentInset
     XCTAssertTrue(tf.becomeFirstResponder())
     postKeyboard(keyboard)
-    settle()
+    window.layoutIfNeeded()
+    XCTAssertEqual(root.keyboardOverlap, keyboard.height)
     XCTAssertEqual(root.pageScrollView.contentOffset, offset)
     XCTAssertEqual(root.pageScrollView.contentInset, inset)
     root.destroy()
@@ -176,15 +171,17 @@ final class KeyboardAvoidanceTests: XCTestCase {
 
   func testFocusTransferWithKeyboardOpenDoesNotScroll() throws {
     let (window, root) = makeRoot(contentHeight: 2000)
-    _ = window
+    defer { window.isHidden = true }
     let first = field(root, y: 200)
     let second = field(root, y: 1300)
     XCTAssertTrue(first.becomeFirstResponder())
     postKeyboard(keyboard)
-    settle()
+    window.layoutIfNeeded()
+    XCTAssertEqual(root.keyboardOverlap, keyboard.height)
     let offset = root.pageScrollView.contentOffset
     XCTAssertTrue(second.becomeFirstResponder())
-    settle()
+    window.layoutIfNeeded()
+    XCTAssertTrue(second.isFirstResponder)
     XCTAssertEqual(root.pageScrollView.contentOffset, offset)
     root.destroy()
   }
@@ -229,13 +226,21 @@ final class KeyboardAvoidanceTests: XCTestCase {
     return { phases }
   }
 
+  private func waitForPhase(_ phase: String, in phases: () -> [String], file: StaticString = #filePath, line: UInt = #line) {
+    let deadline = Date().addingTimeInterval(2)
+    while phases().last != phase && Date() < deadline {
+      RunLoop.main.run(until: min(deadline, Date().addingTimeInterval(0.01)))
+    }
+    XCTAssertEqual(phases().last, phase, "keyboard phases: \(phases())", file: file, line: line)
+  }
+
   /// One keyboard show or hide is one start/end pair for JS (`useKeyboardHandler`'s onStart /
   /// onEnd), as on Android and the web: iOS posts keyboardWillChangeFrame and keyboardWillShow
   /// (or keyboardWillHide) for the same transition, and reposts an unchanged frame when focus
   /// moves between fields; neither may restart the transition or report another phase.
   func testOneShowAndOneHideReportOnePhasePairEach() throws {
     let (window, root) = makeRoot(contentHeight: 844)
-    _ = window
+    defer { window.isHidden = true }
     let phases = observeKeyboard(root)
     let animated = 0.25
     let info: (CGRect) -> [AnyHashable: Any] = { frame in
@@ -244,16 +249,11 @@ final class KeyboardAvoidanceTests: XCTestCase {
         UIResponder.keyboardAnimationDurationUserInfoKey: animated,
       ]
     }
-    let waitForAnimation = {
-      let exp = self.expectation(description: "keyboard animation ended")
-      DispatchQueue.main.asyncAfter(deadline: .now() + animated + 0.25) { exp.fulfill() }
-      self.wait(for: [exp], timeout: 2.0)
-    }
     let count = { (state: String) in phases().filter { $0 == state }.count }
 
     NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil, userInfo: info(keyboard))
     NotificationCenter.default.post(name: UIResponder.keyboardWillShowNotification, object: nil, userInfo: info(keyboard))
-    waitForAnimation()
+    waitForPhase("didShow", in: phases)
     XCTAssertEqual(count("willShow"), 1, "one show starts once: \(phases())")
     XCTAssertEqual(count("didShow"), 1, "one show ends once: \(phases())")
     XCTAssertGreaterThan(count("move"), 0, "the show is animated")
@@ -263,13 +263,13 @@ final class KeyboardAvoidanceTests: XCTestCase {
     let before = phases().count
     NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil, userInfo: info(keyboard))
     NotificationCenter.default.post(name: UIResponder.keyboardWillShowNotification, object: nil, userInfo: info(keyboard))
-    waitForAnimation()
+    XCTAssertNil(root.keyboardLink, "an unchanged frame must not start an animation")
     XCTAssertEqual(phases().count, before, "an unchanged keyboard reports no phase")
 
     let offscreen = keyboard.offsetBy(dx: 0, dy: keyboard.height)
     NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil, userInfo: info(offscreen))
     NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil, userInfo: info(offscreen))
-    waitForAnimation()
+    waitForPhase("didHide", in: phases)
     XCTAssertEqual(count("willHide"), 1, "one hide starts once: \(phases())")
     XCTAssertEqual(count("didHide"), 1, "one hide ends once: \(phases())")
     XCTAssertEqual(phases().last, "didHide")
@@ -282,7 +282,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
   /// so every start has its end.
   func testKeyboardRetargetedMidTransitionKeepsStartsAndEndsPaired() throws {
     let (window, root) = makeRoot(contentHeight: 844)
-    _ = window
+    defer { window.isHidden = true }
     let phases = observeKeyboard(root)
     let animated = 0.3
     let post = { (name: Notification.Name, frame: CGRect) in
@@ -291,26 +291,21 @@ final class KeyboardAvoidanceTests: XCTestCase {
         UIResponder.keyboardAnimationDurationUserInfoKey: animated,
       ])
     }
-    let run = { (seconds: Double) in
-      let exp = self.expectation(description: "run loop ran")
-      DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { exp.fulfill() }
-      self.wait(for: [exp], timeout: seconds + 1.0)
-    }
     let states = { phases().filter { $0 != "move" } }
     let numeric = CGRect(x: 0, y: 844 - 302, width: 390, height: 302)
 
     post(UIResponder.keyboardWillShowNotification, numeric)
-    run(0.1)
+    waitForPhase("move", in: phases)
     post(UIResponder.keyboardWillChangeFrameNotification, keyboard)
-    run(animated + 0.25)
+    waitForPhase("didShow", in: phases)
     XCTAssertEqual(states(), ["willShow", "didShow"], "a show retargeted while moving is one pair")
     let height = (root.invokeKeyboardModuleForTesting("getHeight") as? NSNumber)?.doubleValue ?? 0
     XCTAssertEqual(height, 336, accuracy: 1.0, "the keyboard ends at the height it moved on to")
 
     post(UIResponder.keyboardWillChangeFrameNotification, numeric)
-    run(0.1)
+    waitForPhase("move", in: phases)
     post(UIResponder.keyboardWillHideNotification, keyboard.offsetBy(dx: 0, dy: keyboard.height))
-    run(animated + 0.25)
+    waitForPhase("didHide", in: phases)
     XCTAssertEqual(
       states(), ["willShow", "didShow", "willShow", "didShow", "willHide", "didHide"],
       "a resize reversed into a hide ends before the hide starts"
@@ -320,7 +315,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
 
   func testKeyboardModuleReportsOverlapAndDismissesWithoutPanning() throws {
     let (window, root) = makeRoot(contentHeight: 844)
-    _ = window
+    defer { window.isHidden = true }
     let viewportH = root.pageScrollView.bounds.height
     root.pageContentView.frame.size.height = viewportH
     root.pageScrollView.contentSize.height = viewportH
@@ -333,7 +328,8 @@ final class KeyboardAvoidanceTests: XCTestCase {
 
     XCTAssertTrue(tf.becomeFirstResponder())
     postKeyboard(keyboard)
-    settle()
+    window.layoutIfNeeded()
+    XCTAssertEqual(root.keyboardOverlap, keyboard.height)
 
     XCTAssertEqual(root.invokeKeyboardModuleForTesting("isVisible") as? Bool, true)
     let heightVal = (root.invokeKeyboardModuleForTesting("getHeight") as? NSNumber)?.doubleValue ?? 0

@@ -478,7 +478,7 @@ final class BakeListUIKitTests: XCTestCase {
     let (window, root) = try makeHostedRoot(js: js, width: 390, height: 600)
     defer {
       root.destroy()
-      _ = window
+      window.isHidden = true
     }
 
     guard let list = findDescendants(in: root, matching: { $0 is BakeCollectionList }).first as? BakeCollectionList else {
@@ -571,7 +571,7 @@ final class BakeListUIKitTests: XCTestCase {
     let (window, root) = try makeHostedRoot(js: js, width: 390, height: 600)
     defer {
       root.destroy()
-      _ = window
+      window.isHidden = true
     }
 
     guard let list = findDescendants(in: root, matching: { $0 is BakeCollectionList }).first as? BakeCollectionList else {
@@ -748,7 +748,7 @@ final class BakeListUIKitTests: XCTestCase {
     root.onJsLog = { _, msg in logs.append(msg) }
     defer {
       root.destroy()
-      _ = window
+      window.isHidden = true
     }
 
     guard let list = findDescendants(in: root, matching: { $0 is BakeCollectionList }).first as? BakeCollectionList else {
@@ -810,7 +810,7 @@ final class BakeListUIKitTests: XCTestCase {
     let (window, root) = try makeHostedRoot(js: js, width: 390, height: 600)
     defer {
       root.destroy()
-      _ = window
+      window.isHidden = true
     }
 
     guard let list = findDescendants(in: root, matching: { $0 is BakeCollectionList }).first as? BakeCollectionList else {
@@ -1292,7 +1292,7 @@ final class BakeListUIKitTests: XCTestCase {
     let (window, root) = try makeHostedRoot(js: js, width: 390, height: 600)
     defer {
       root.destroy()
-      _ = window
+      window.isHidden = true
     }
     guard let list = findDescendants(in: root, matching: { $0 is BakeCollectionList }).first as? BakeCollectionList else {
       return XCTFail("expected BakeCollectionList")
