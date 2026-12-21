@@ -7,11 +7,12 @@ import type { PostcssModule, ViteBundlerTools } from './types.ts';
 /** Keep the Vite dependency lazy for commands that don't compile an app. */
 export async function createViteTools(
   { reactNativeCompat, ...options }: UserConfig & { reactNativeCompat?: boolean } = {},
+  compilerIssuer?: string,
 ): Promise<ViteBundlerTools> {
   const vite = await import('vite');
   const configure = (base: InlineConfig): InlineConfig => {
     const config = mergeViteConfig(options, base, vite.mergeConfig);
-    config.plugins = [rnCompatPlugin({ reactNativeCompat }), ...(config.plugins ?? [])];
+    config.plugins = [rnCompatPlugin({ reactNativeCompat }, compilerIssuer), ...(config.plugins ?? [])];
     return config;
   };
   return {

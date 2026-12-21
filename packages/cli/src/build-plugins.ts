@@ -1,3 +1,4 @@
+import { libraryIntrinsics, privateReact, reactLibraryHooks } from './intrinsic-libraries.ts';
 import { appSourcePath } from './app-source.ts';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { vitePostcss } from '@bake-native/bundler-vite';
@@ -381,7 +382,7 @@ export function builtInViews(
     file: string,
     target: string,
     markWebViews?: boolean,
-    authoring?: { warn?: (message: string) => void; checkCss: (css: string) => void } | null,
+    authoring?: { importSource?: string; warn?: (message: string) => void; checkCss: (css: string) => void } | null,
   ) => { code: string; count: number; map?: any } | null,
   opts?: Record<string, any>,
   react = false,
@@ -392,32 +393,36 @@ export function builtInViews(
     warnings.add(message);
     console.warn('warning: ' + message);
   }
+  const transform = {
+    order: 'pre' as const,
+    filter: { id: react ? /\.[cm]?[jt]sx?(?:\?|$)/ : /\.tsrx(?:\?|$)/ },
+    handler(code: string, id: string) {
+      if (!lowerViews) return null;
+      const file = id.split('?')[0];
+      if (!react && !file.endsWith('.tsrx')) return null;
+      const app = opts && appSourcePath(opts.root, file);
+      const library = !app && libraryIntrinsics(file, react);
+      const lowered = lowerViews(
+        code,
+        file,
+        target,
+        target === 'web',
+        app || library
+          ? {
+              importSource: library && react ? privateReact : undefined,
+              warn: library || opts?.vite?.reactNativeCompat ? undefined : warn,
+              checkCss: (css) => checkPrimitiveSelectors(css, file, vitePostcss),
+            }
+          : null,
+      );
+      return lowered ? { code: lowered.code, map: lowered.map ?? null } : null;
+    },
+  };
   return {
     name: 'bake-built-in-views',
-    enforce: 'pre',
-    transform: {
-      order: 'pre' as const,
-      filter: { id: react ? /\.[cm]?[jt]sx?(?:\?|$)/ : /\.tsrx(?:\?|$)/ },
-      handler(code: string, id: string) {
-        if (!lowerViews) return null;
-        const file = id.split('?')[0];
-        if (!react && !file.endsWith('.tsrx')) return null;
-        const app = opts && appSourcePath(opts.root, file);
-        const lowered = lowerViews(
-          code,
-          file,
-          target,
-          target === 'web',
-          app
-            ? {
-                warn: opts.vite?.reactNativeCompat ? undefined : warn,
-                checkCss: (css) => checkPrimitiveSelectors(css, file, vitePostcss),
-              }
-            : null,
-        );
-        return lowered ? { code: lowered.code, map: lowered.map ?? null } : null;
-      },
-    },
+    enforce: 'pre' as const,
+    transform,
+    ...(react && opts ? reactLibraryHooks(opts.root, transform) : {}),
   };
 }
 

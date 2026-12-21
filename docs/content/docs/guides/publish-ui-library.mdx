@@ -1,0 +1,101 @@
+---
+title: Publish a UI library
+description: Ship React JSX without a BakeNative peer or declare a renderer peer to use its APIs.
+---
+
+<Availability scope="renderer" />
+
+## Tier A · Share React components without a BakeNative peer
+
+```json title="package.json"
+{
+  "name": "example-save-button",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "bake-react": "./button.jsx",
+      "default": "./button.js"
+    }
+  },
+  "bakeNative": { "intrinsics": "^1" },
+  "peerDependencies": { "react": "^19.0.0" }
+}
+```
+
+Put `bake-react` before `default`. Package resolvers choose the first matching key.
+BakeNative React apps select the same JSX on iOS, Android, macOS, Windows and the web.
+
+```jsx title="button.jsx"
+export function SaveButton({ onSave }) {
+  return (
+    <view>
+      <pressable accessibilityRole="button" onPress={onSave}>
+        <text>Save</text>
+      </pressable>
+    </view>
+  );
+}
+```
+
+Publish this file with JSX intact. The app compiler replaces lowercase tags with the app's primitives.
+Compiling JSX to calls such as `jsx("view", ...)` before publishing loses that step.
+
+```js title="button.js"
+import { createElement } from 'react';
+
+export function SaveButton({ onSave }) {
+  return createElement('button', { type: 'button', onClick: onSave }, 'Save');
+}
+```
+
+Other React web apps use this fallback. Include both files in your package.
+
+<Callout title="Check the contract version">
+  The range describes the intrinsic tags, independently of the CLI version.
+  Use a release range such as `^1` or `>=1 <2` for the current contract, `1.0.0`.
+  A build rejects `^2`, prerelease suffixes and malformed ranges.
+</Callout>
+
+## Tier B · Use renderer APIs
+
+```json title="package.json"
+{
+  "name": "example-window-size",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": { ".": "./size.jsx" },
+  "peerDependencies": {
+    "@bake-native/react": "^0.12.0",
+    "react": "^19.3.0"
+  }
+}
+```
+
+```jsx title="size.jsx"
+import { Dimensions } from '@bake-native/react';
+
+export function WindowSize({ onMeasure }) {
+  return (
+    <pressable accessibilityRole="button" onPress={() => onMeasure(Dimensions.get('window').width)}>
+      <text>Measure width</text>
+    </pressable>
+  );
+}
+```
+
+Declare the renderer you import as a peer so the library and app share one instance.
+Read the window width when the user presses the button, after the app has mounted on the device.
+
+An Octane library declares `@bake-native/octane` as a peer and ships `.tsrx` source. The `bake-react` condition is specific to React.
+
+## Check the published files
+
+```sh
+npm pack --dry-run
+```
+
+Check that every export target appears in the file list. Install the tarball from `npm pack` in a [starter app](/docs/quick-start).
+
+Import the component by package name and [run the app](/docs/quick-start#run-the-counter).
+For Tier A, verify that pressing Save calls `onSave` and that the browser shows no literal `<view>` element.

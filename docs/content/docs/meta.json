@@ -47,6 +47,7 @@
     "guides/troubleshooting",
     "---[Package]Build & Release---",
     "guides/packaging",
+    "guides/publish-ui-library",
     "guides/binary-distribution",
     "guides/updates",
     "guides/crash-symbolication",
