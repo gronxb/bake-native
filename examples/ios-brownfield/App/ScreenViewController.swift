@@ -471,8 +471,11 @@ final class ScreenViewController: UIViewController {
     let winSize = view.window?.bounds.size ?? view.bounds.size
     let appStyle = view.window?.traitCollection.userInterfaceStyle ?? traitCollection.userInterfaceStyle
     let r3: (CGFloat) -> Double = { (Double($0) * 1000.0).rounded() / 1000.0 }
+    // The held frame has no tree in the saved capture, but uses the same layout environment.
+    guard let tree = rootView.e2eLayoutDump(), let fontScale = tree["fontScale"] as? Double else { return }
     var dumpObj: [String: Any] = [
       "dump": 1,
+      "fontScale": fontScale,
       "phase": phase,
       "viewport": [r3(viewportRect.width), r3(viewportRect.height)],
       "window": [r3(winSize.width), r3(winSize.height)],
@@ -482,7 +485,7 @@ final class ScreenViewController: UIViewController {
       "os": UIDevice.current.systemVersion,
       "errors": [] as [String],
     ]
-    if !rootView.isSnapshotHeld, let tree = rootView.e2eLayoutDump() {
+    if !rootView.isSnapshotHeld {
       dumpObj["tree"] = tree
       if let window = view.window {
         func rect(_ frame: CGRect) -> [Double] {

@@ -644,11 +644,13 @@ final class BakeRootLayoutLogicTests: XCTestCase {
       jsonString: rawJson,
       defaultFontFamily: ".SFUI",
       displayScale: 3.0,
+      fontScale: 1.713,
       contentSizeCategory: "UICTContentSizeCategoryL",
       resolveNodeFontFamily: { ptr in ptr == 1234 ? "JetBrainsMono" : nil }
     )
     XCTAssertEqual(enriched?["source"] as? String, "ios")
     XCTAssertEqual(enriched?["scale"] as? CGFloat, 3.0)
+    XCTAssertEqual(enriched?["fontScale"] as? Double, Double(Float(1.713)))
     XCTAssertEqual(enriched?["contentSize"] as? String, "UICTContentSizeCategoryL")
 
     let nodes = enriched?["nodes"] as? [[String: Any]]
@@ -668,6 +670,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
         jsonString: "not-json",
         defaultFontFamily: ".SFUI",
         displayScale: 2.0,
+        fontScale: 1,
         contentSizeCategory: "M",
         resolveNodeFontFamily: { _ in nil }
       )

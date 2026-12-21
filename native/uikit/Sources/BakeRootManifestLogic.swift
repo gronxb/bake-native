@@ -129,11 +129,12 @@ enum BakeLayoutDumpLogic {
   }
 
   /// Enriches raw `bake_native_doc_layout_dump_json` output with resolved fonts, line counts,
-  /// stripped pointer fields, and iOS metadata (`source`, `scale`, `contentSize`).
+  /// stripped pointer fields, and iOS metadata (`source`, `scale`, `fontScale`, `contentSize`).
   static func enrichLayoutDump(
     jsonString: String,
     defaultFontFamily: String,
     displayScale: CGFloat,
+    fontScale: Float,
     contentSizeCategory: String,
     resolveNodeFontFamily: (UInt) -> String?
   ) -> [String: Any]? {
@@ -182,6 +183,7 @@ enum BakeLayoutDumpLogic {
     }
     obj["source"] = "ios"
     obj["scale"] = displayScale
+    obj["fontScale"] = Double(fontScale)
     obj["contentSize"] = contentSizeCategory
     return obj
   }
