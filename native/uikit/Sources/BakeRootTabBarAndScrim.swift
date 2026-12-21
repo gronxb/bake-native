@@ -24,15 +24,55 @@ extension BakeNativeRootView {
     view.bakeHoistedOriginOffset = nil
     if wasInContainer {
       view.removeFromSuperview()
-      if let origParent = originalParent, (doc == nil || host.findNode(for: view) != nil) {
-        let idx = max(0, min(originalIndex, origParent.subviews.count))
+      if let origParent = originalParent, (host.applyingPatch || doc == nil || host.findNode(for: view) != nil) {
+        let count = (origParent as? BakeView)?.plainSubviewCount ?? origParent.subviews.count
+        let idx = max(0, min(originalIndex, count))
         origParent.insertSubview(view, at: idx)
         applyFixedHoistedFrame(view, view.bakeLayoutFrame)
       }
     }
   }
 
-  func teardownFixedOverlay() {
+  // Core link indices still count the siblings hoisted above the navigation bar.
+  // Keep them mounted (a dialog may own the first responder) and shift their saved
+  // slots in place. Decorations only exist in UIKit, outside the core index space.
+  func fixedParentInsertionIndex(_ index: Int, in parent: UIView) -> Int {
+    guard activeFixedScrimOriginalParent === parent else { return index }
+    guard (parent as? BakeView)?.plainSubviewCount != nil else {
+      restoreFixedSubviews()
+      return index
+    }
+    var local = index
+    if activeFixedScrimOriginalIndex < index { local -= 1 }
+    else { activeFixedScrimOriginalIndex += 1 }
+    for i in hoistedFixedForegroundViews.indices {
+      if hoistedFixedForegroundViews[i].originalIndex < index { local -= 1 }
+      else { hoistedFixedForegroundViews[i].originalIndex += 1 }
+    }
+    return local
+  }
+
+  func willRemoveFixedSibling(_ child: UIView, from parent: UIView) {
+    guard activeFixedScrimOriginalParent === parent else { return }
+    if child === activeFixedScrimView {
+      restoreFixedSubviews()
+    } else if let slot = hoistedFixedForegroundViews.firstIndex(where: { $0.view === child }) {
+      hoistedFixedForegroundViews.remove(at: slot)
+      for i in slot..<hoistedFixedForegroundViews.count {
+        hoistedFixedForegroundViews[i].originalIndex -= 1
+      }
+    } else if let local = parent.subviews.firstIndex(of: child) {
+      if local < activeFixedScrimOriginalIndex { activeFixedScrimOriginalIndex -= 1 }
+      for i in hoistedFixedForegroundViews.indices {
+        // The scrim and i preceding foreground views are absent from the parent.
+        if local < hoistedFixedForegroundViews[i].originalIndex - 1 - i {
+          hoistedFixedForegroundViews[i].originalIndex -= 1
+        }
+      }
+    }
+  }
+
+  private func restoreFixedSubviews() {
     if let scrim = activeFixedScrimView {
       if let savedBg = savedWrapperScrimBg {
         if scrim.backgroundColor == nil || scrim.backgroundColor == .clear {
@@ -49,18 +89,21 @@ extension BakeNativeRootView {
       savedWrapperScrimBg = nil
     }
 
-    let sortedForeground = hoistedFixedForegroundViews.sorted { $0.originalIndex < $1.originalIndex }
-    for entry in sortedForeground {
+    for entry in hoistedFixedForegroundViews {
       guard let v = entry.view else { continue }
       restoreSingleFixedView(v, originalParent: entry.originalParent, originalIndex: entry.originalIndex)
     }
 
-    hoistedFixedForegroundViews.removeAll()
+    hoistedFixedForegroundViews.removeAll(keepingCapacity: true)
     activeFixedScrimView = nil
     activeFixedScrimOriginalParent = nil
     activeFixedScrimOriginalIndex = 0
     fixedWrapperBackdropView?.removeFromSuperview()
     fixedWrapperBackdropView = nil
+  }
+
+  func teardownFixedOverlay() {
+    restoreFixedSubviews()
     fixedOverlayContainer?.removeFromSuperview()
     fixedOverlayContainer = nil
     fixedOverlayDismissKeyboardTap = nil
@@ -304,89 +347,51 @@ extension BakeNativeRootView {
     rootOrigin: CGPoint
   ) {
     if activeFixedScrimView !== match.view {
-      let origParent = match.view.superview
-      let origIndex = origParent?.subviews.firstIndex(of: match.view) ?? 0
-      var initialSiblings: [(UIView, Int)] = []
-      if let origParent, origIndex + 1 < origParent.subviews.count {
-        for idx in (origIndex + 1)..<origParent.subviews.count {
-          let sib = origParent.subviews[idx]
-          if !sib.isHidden && (sib.bakeIsFixedPosition || sib.accessibilityViewIsModal) {
-            initialSiblings.append((sib, idx))
-          }
-        }
-      }
+      activeFixedScrimOriginalParent = match.view.superview
+      activeFixedScrimOriginalIndex = match.view.superview?.subviews.firstIndex(of: match.view) ?? 0
       activeFixedScrimView = match.view
-      activeFixedScrimOriginalParent = origParent
-      activeFixedScrimOriginalIndex = origIndex
-      match.view.bakeIsHoistedOverlay = true
-      match.view.bakeHoistedOriginOffset = nil
-      match.view.bakeStickyOffset = .zero
-      match.view.removeFromSuperview()
+    }
+    match.view.bakeIsHoistedOverlay = true
+    match.view.bakeHoistedOriginOffset = nil
+    match.view.bakeStickyOffset = .zero
+    if match.view.superview !== container {
       container.insertSubview(match.view, at: 0)
-
-      for (sib, idx) in initialSiblings {
-        sib.bakeIsHoistedOverlay = true
-        sib.bakeStickyOffset = .zero
-        sib.removeFromSuperview()
-        container.addSubview(sib)
-        hoistedFixedForegroundViews.append(
-          HoistedFixedEntry(view: sib, originalParent: origParent, originalIndex: idx)
-        )
-      }
-    } else {
-      if match.view.superview !== container {
-        match.view.removeFromSuperview()
-        container.insertSubview(match.view, at: 0)
-      }
-      match.view.bakeIsHoistedOverlay = true
-      match.view.bakeHoistedOriginOffset = nil
-      match.view.bakeStickyOffset = .zero
-
-      // Prune removed, hidden, or demoted foreground siblings.
-      var kept: [HoistedFixedEntry] = []
-      for entry in hoistedFixedForegroundViews {
-        guard let v = entry.view else { continue }
-        if v.superview !== container {
-          continue
-        }
-        if v.isHidden || (!v.bakeIsFixedPosition && !v.accessibilityViewIsModal) {
-          restoreSingleFixedView(v, originalParent: entry.originalParent, originalIndex: entry.originalIndex)
-          continue
-        }
-        kept.append(entry)
-      }
-      hoistedFixedForegroundViews = kept
-
-      // Pick up any foreground fixed/modal siblings mounted or unhidden after initial hoist.
-      if let origParent = activeFixedScrimOriginalParent {
-        let startIdx = min(activeFixedScrimOriginalIndex, origParent.subviews.count)
-        if startIdx < origParent.subviews.count {
-          var newlyFound: [(UIView, Int)] = []
-          for idx in startIdx..<origParent.subviews.count {
-            let sib = origParent.subviews[idx]
-            if sib !== match.view,
-               !sib.isHidden,
-               (sib.bakeIsFixedPosition || sib.accessibilityViewIsModal),
-               !hoistedFixedForegroundViews.contains(where: { $0.view === sib })
-            {
-              newlyFound.append((sib, idx + 1))
-            }
-          }
-          for (sib, origIdx) in newlyFound {
-            sib.bakeIsHoistedOverlay = true
-            sib.bakeStickyOffset = .zero
-            sib.removeFromSuperview()
-            container.addSubview(sib)
-            hoistedFixedForegroundViews.append(
-              HoistedFixedEntry(view: sib, originalParent: origParent, originalIndex: origIdx)
-            )
-          }
-        }
-      }
     }
 
+    // Keep the projected siblings in core order even when a middle sibling
+    // becomes visible. The scrim and already hoisted siblings occupy saved slots.
+    if let parent = activeFixedScrimOriginalParent {
+      func foreground(_ view: UIView) -> Bool {
+        !view.isHidden && (view.bakeIsFixedPosition || view.accessibilityViewIsModal)
+      }
+      for i in hoistedFixedForegroundViews.indices.reversed() {
+        let entry = hoistedFixedForegroundViews[i]
+        if let view = entry.view, view.superview === container {
+          if foreground(view) { continue }
+          restoreSingleFixedView(view, originalParent: parent, originalIndex: entry.originalIndex - 1 - i)
+        }
+        hoistedFixedForegroundViews.remove(at: i)
+      }
+      var slot = 0
+      var originalIndex = activeFixedScrimOriginalIndex + 1
+      for sibling in parent.subviews.dropFirst(activeFixedScrimOriginalIndex) {
+        while slot < hoistedFixedForegroundViews.count,
+              hoistedFixedForegroundViews[slot].originalIndex == originalIndex {
+          slot += 1
+          originalIndex += 1
+        }
+        defer { originalIndex += 1 }
+        guard foreground(sibling) else { continue }
+        sibling.bakeIsHoistedOverlay = true
+        sibling.bakeStickyOffset = .zero
+        container.insertSubview(sibling, at: slot + 1)
+        hoistedFixedForegroundViews.insert(
+          HoistedFixedEntry(view: sibling, originalParent: parent, originalIndex: originalIndex), at: slot
+        )
+        slot += 1
+      }
+    }
     applyFixedHoistedFrame(match.view, container.bounds)
-    container.sendSubviewToBack(match.view)
     bakeLayoutBackdropBlurLayer(of: match.view)
 
     for entry in hoistedFixedForegroundViews {
@@ -405,7 +410,6 @@ extension BakeNativeRootView {
       v.bakeHoistedOriginOffset = offset
       v.bakeStickyOffset = .zero
       applyFixedHoistedFrame(v, raw.offsetBy(dx: offset.x, dy: offset.y))
-      container.bringSubviewToFront(v)
     }
     let scrimPassingThrough = (match.view as? BakeView)?.bakePassesPointerThrough == true
     container.isUserInteractionEnabled = !(scrimPassingThrough && hoistedFixedForegroundViews.isEmpty)

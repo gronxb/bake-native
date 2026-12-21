@@ -141,8 +141,6 @@ extension BakeNativeUIKitHost {
   func applyPaint(_ span: BakePaintSpan, to view: UIView, properties: BakePaintProperties?, index: Int) {
     guard let p = properties else {
       guard let link = span.childLink, let handle = UnsafeMutableRawPointer(bitPattern: link.slot) else { return }
-      if let box = view as? BakeView { box.usesCorePaintOrder = true }
-      else if let scroll = view as? BakeScrollView { scroll.usesCorePaintOrder = true }
       services.insertChild(parent: view, child: bakeMountedView(handle), index: index, sourceIndex: link.sourceIndex)
       return
     }
@@ -155,7 +153,7 @@ extension BakeNativeUIKitHost {
       // CSS filter bitmaps and captured children are bound by applyEffects
       // after commit. Changing their visibility must leave local paint intact.
       if view.layer.zPosition != CGFloat(p.z_index) {
-        bakeApplyZPosition(CGFloat(p.z_index), to: view)
+        view.layer.zPosition = CGFloat(p.z_index)
       }
       if let leaf = view as? BakeHostLeaf {
         leaf.visual?.z_index = p.z_index

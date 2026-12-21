@@ -318,7 +318,6 @@ internal final class BakeViewAuxState {
   var effectsHostLayer: CALayer?
   var effectsImageLayer: CALayer?
   var effectsHostRect: CGRect = .zero
-  var hasNegativeZContentSubview: Bool = false
 }
 
 @MainActor
@@ -419,17 +418,6 @@ extension UIView {
   var bakeTouchActionMask: UInt32 {
     get { bakeAuxState(for: self, create: false)?.touchActionMask ?? 0 }
     set { bakeAuxState(for: self, create: true)?.touchActionMask = newValue }
-  }
-
-  var bakeHasNegativeZContentSubview: Bool {
-    get { bakeAuxState(for: self, create: false)?.hasNegativeZContentSubview ?? false }
-    set {
-      if newValue {
-        bakeAuxState(for: self, create: true)?.hasNegativeZContentSubview = true
-      } else {
-        bakeAuxState(for: self, create: false)?.hasNegativeZContentSubview = false
-      }
-    }
   }
 
   func bakeApplyCombinedTransform() {

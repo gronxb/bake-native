@@ -304,9 +304,7 @@ extension BakeUIKitHost {
       return
     }
     if child.superview !== parent {
-      if let oldParent = child.superview {
-        bakeNoteRemovingSubview(child, from: oldParent)
-      }
+      let index = (rootView as? BakeNativeRootView)?.fixedParentInsertionIndex(index, in: parent) ?? index
       child.removeFromSuperview()
       // The core's index counts children only: a background the view draws in a subview
       // (padding-box background, background image) is not one.
@@ -320,9 +318,6 @@ extension BakeUIKitHost {
         } else {
           parent.addSubview(child)
         }
-      }
-      if !child.bakeIsDecoration && (child.layer.zPosition < 0 || parent.bakeHasNegativeZContentSubview) {
-        bakeSyncNegativeZSubviewOrder(in: parent)
       }
       updateStickyOwners(in: child)
     }
@@ -363,14 +358,13 @@ extension BakeUIKitHost {
       ))
       return
     }
-    if child.bakeIsHoistedOverlay {
+    (rootView as? BakeNativeRootView)?.willRemoveFixedSibling(child, from: parent)
+    // A paint-order move reuses the sticky constraint across detach and attach.
+    if child.bakeIsHoistedOverlay && stickyPlacements[key] == nil {
       child.bakeIsFixedPosition = false
     }
     child.bakeIsHoistedOverlay = false
     child.bakeHoistedOriginOffset = nil
-    if let superview = child.superview {
-      bakeNoteRemovingSubview(child, from: superview)
-    }
     child.removeFromSuperview()
     updateStickyOwners(in: child)
     if let sui = portalHosts[ObjectIdentifier(parent)]?.host {
