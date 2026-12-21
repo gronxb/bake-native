@@ -44,10 +44,12 @@ pub struct InputState {
     pub focused: *mut Node,
     pub focus_visible: bool,
     pub pointer_capture: *mut Node,
+    pub(crate) arena: crate::gesture::Arena<*mut Node>,
 }
 
 impl InputState {
     pub unsafe fn clear_node(&mut self, node: *mut Node) {
+        self.arena.remove(node);
         if self.hovered == node {
             self.hovered = std::ptr::null_mut();
         }

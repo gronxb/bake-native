@@ -299,3 +299,79 @@ unsafe fn find_by_id(root: *const Node, id: &str) -> *const Node {
         direct
     }
 }
+
+use crate::gesture::{Gesture, Phase, Recognizers, ScrollAxes};
+
+impl DocCore {
+    /// Host-internal pointer entry point. Use viewport coordinates, distinct live
+    /// pointer IDs and monotonic milliseconds. Only the winning sample emits a
+    /// gesture. A tap is the sole activation signal for migrated hosts.
+    pub unsafe fn gesture_down(
+        &mut self,
+        id: u32,
+        point: (f32, f32),
+        now: u64,
+        mut options: Recognizers,
+    ) -> Option<(*mut Node, Option<Gesture>)> {
+        let hit = self.hit_test(point.0, point.1);
+        if hit.is_null() {
+            return None;
+        }
+        // Intersect touch-action through the scrollport. Scroll ranges are
+        // committed layout metrics, independent of scroll event subscriptions.
+        let mut axes = ScrollAxes { x: true, y: true };
+        let mut node = hit;
+        while !node.is_null() {
+            let n = &*node;
+            match n.computed.touch_action {
+                1 => axes = ScrollAxes::default(),
+                2 => axes.y = false,
+                3 => axes.x = false,
+                _ => {}
+            }
+            if matches!(n.computed.touch_action, 1..=4) {
+                options.pinch = false;
+            }
+            if n.is_root || matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+                let (_, (x, y)) = self.node_scroll_metrics(node);
+                axes.x &= x > 0.;
+                axes.y &= y > 0.;
+                break;
+            }
+            node = n.parent;
+        }
+        let blocker = self.overlays.top_blocker().map(|e| e.sequence);
+        let win = self.input.arena.down(id, point, hit, now, options, axes, blocker);
+        Some((hit, win))
+    }
+
+    /// A tick checks the original press without sampling a new point.
+    pub unsafe fn gesture_event(
+        &mut self,
+        id: u32,
+        phase: Phase,
+        point: (f32, f32),
+        now: u64,
+    ) -> Option<(*mut Node, Option<Gesture>)> {
+        let blocker = self.overlays.top_blocker().map(|e| e.sequence);
+        let hit = || {
+            let hit = hit_test(self.root, &self.overlays, point.0, point.1);
+            (!hit.is_null()).then_some(hit)
+        };
+        self.input.arena.dispatch(id, phase, point, now, hit, blocker)
+    }
+
+    pub unsafe fn set_pointer_capture(&mut self, id: u32, owner: *mut Node) {
+        if self.is_connected(owner) {
+            self.input.arena.capture(id, Some(owner));
+        }
+    }
+
+    pub fn release_pointer_capture(&mut self, id: u32) {
+        self.input.arena.capture(id, None);
+    }
+
+    pub fn pointer_capture(&self, id: u32) -> Option<*mut Node> {
+        self.input.arena.owner(id)
+    }
+}

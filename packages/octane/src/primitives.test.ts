@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { build as viteBuild, parseAst } from 'vite';
 import { parseSync } from 'bake-native/compiler';
 import { compile } from 'octane/compiler';
@@ -724,6 +724,26 @@ for (const target of ['windows', 'web']) {
     }
   });
 }
+
+test('native Pressable hands off only the long presses claimed by this host', async () => {
+  const { Pressable } = await loadPrimitives('android', 'components');
+  const { commands, root } = createTestRoot();
+  vi.useFakeTimers();
+  try {
+    const seen = [];
+    root.render(Pressable, { onLongPress: () => seen.push('long'), delayLongPress: 40 });
+    const down = commands.find((c) => c.op === 'event' && c.type === 'onPointerDown').listener.id;
+    root.dispatchEvent(down, { __bakeCoreLongPress: true });
+    vi.advanceTimersByTime(80);
+    assert.deepEqual(seen, []);
+    root.dispatchEvent(down, {});
+    vi.advanceTimersByTime(40);
+    assert.deepEqual(seen, ['long']);
+  } finally {
+    root.unmount();
+    vi.useRealTimers();
+  }
+});
 
 test('native BottomSheet mounts only while presented', async () => {
   const { BottomSheet } = await loadPrimitives('android', 'ui/elements');

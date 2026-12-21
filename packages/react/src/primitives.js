@@ -390,7 +390,8 @@ function PressableDynamic(props) {
     if (!disabled) setPressed(true);
     longPressFiredRef.current = false;
     clearLongPress();
-    if (onLongPress) {
+    // A migrated host marks pointerdown only when it owns the deadline and activation.
+    if (onLongPress && !(direct && e?.__bakeCoreLongPress === true)) {
       const pressEv = makePressEvent(e);
       longPressTimerRef.current = setTimeout(() => {
         longPressTimerRef.current = null;
