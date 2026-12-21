@@ -80,7 +80,7 @@ final class BakePrefetchBridgeTests: XCTestCase {
     XCTAssertEqual(events.map { $0.streamId }, [8, 8])
   }
 
-  func testAbortAfterCompletedClaimSuppressesQueuedReplayAndAllowsIDReuse() throws {
+  func testAbortAfterCompletedClaimSuppressesQueuedReplayAndAllowsIDReuse() async throws {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [HeldPrefetchRequest.self]
     let session = URLSession(configuration: config)
@@ -102,9 +102,7 @@ final class BakePrefetchBridgeTests: XCTestCase {
     XCTAssertTrue(store.abort(streamId: 7))
     XCTAssertFalse(store.abort(streamId: 7))
     try replay()
-    let drained = expectation(description: "main queue drained")
-    DispatchQueue.main.async { drained.fulfill() }
-    wait(for: [drained], timeout: 1)
+    await drainMainQueue()
     XCTAssertEqual(events, ["HttpStream.open", "HttpStream.chunk", "HttpStream.done"])
     XCTAssertFalse(store.abort(streamId: 7))
   }

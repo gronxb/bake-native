@@ -6,7 +6,7 @@ import XCTest
 
 @MainActor
 final class KeyboardDispatchTests: XCTestCase {
-  func testFocusTransferCannotReenterTheRendererDuringCommit() throws {
+  func testFocusTransferCannotReenterTheRendererDuringCommit() async throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
     let root = BakeNativeRootView(frame: window.bounds)
@@ -27,9 +27,7 @@ final class KeyboardDispatchTests: XCTestCase {
     focus(table.ctx, Unmanaged.passUnretained(notes).toOpaque(), 1)
     root.host.flushPendingListUpdates()
     XCTAssertTrue(field.isFirstResponder, "flushing layout still runs inside the renderer's commit")
-    let settled = expectation(description: "UIKit transferred focus")
-    DispatchQueue.main.async { settled.fulfill() }
-    wait(for: [settled], timeout: 1)
+    await drainMainQueue()
     XCTAssertTrue(notes.isFirstResponder)
     XCTAssertEqual(root.bounds.origin, origin)
   }
