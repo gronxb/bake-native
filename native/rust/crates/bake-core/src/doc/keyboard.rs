@@ -14,6 +14,8 @@ pub struct KeyboardFrame {
 
 const HIDDEN: u8 = 0;
 const SHOWN: u8 = 1;
+const WILL_SHOW: u8 = 2;
+const WILL_HIDE: u8 = 3;
 const MOVE: u8 = 4;
 const PADDING: u8 = 1;
 const HEIGHT: u8 = 2;
@@ -21,6 +23,21 @@ const POSITION: u8 = 3;
 const STICKY: u8 = 4;
 const TOOLBAR: u8 = 5;
 const SCROLL: u8 = 6;
+const SCROLL_PLAN: u8 = 7;
+
+#[derive(Clone, Copy)]
+struct ScrollPlan {
+    from: f32,
+    to: f32,
+    clearance: f32,
+    hiding: bool,
+}
+
+// Also emitted for JS scroll plans and Web by tools/codegen/keyboard.ts.
+fn reveal_delta(top: f32, bottom: f32, start: f32, end: f32, keyboard: f32, gap: f32) -> f32 {
+    let below = bottom - (f32::min(end, keyboard) - gap);
+    if below > 0. { below } else { f32::min(top - start, 0.) }
+}
 
 #[derive(Clone, Copy)]
 struct Binding {
@@ -31,6 +48,7 @@ struct Binding {
     layout: f32,
     y: f32,
     suspended: bool,
+    scroll: Option<ScrollPlan>,
 }
 
 impl Binding {
@@ -46,10 +64,16 @@ impl Binding {
                 }
                 self.layout - lift
             }
-            POSITION | TOOLBAR => -lift,
+            POSITION => -lift,
+            TOOLBAR => -lift + self.closed * (1. - progress),
             STICKY => -height + self.offset * progress + self.closed * (1. - progress),
+            SCROLL if frame.phase == MOVE => self.scroll.map_or(0., |plan| {
+                let fraction = if plan.hiding { 1. - progress } else { progress };
+                (plan.from - plan.to) * fraction
+            }),
             SCROLL => {
-                if frame.phase != MOVE {
+                self.scroll = None;
+                if frame.phase != WILL_HIDE {
                     self.layout = if frame.visible {
                         (frame.target.max(frame.height) as f32 + self.offset).max(0.)
                     } else { 0. };
@@ -68,6 +92,7 @@ pub struct KeyboardSignal {
     pub observers: u8,
     bindings: Vec<Binding>,
     window: (f32, f32),
+    hiding: bool,
 }
 
 impl KeyboardSignal {
@@ -117,6 +142,7 @@ impl DocCore {
             let suspended = crate::node::is_in_unbound_list_slot(node);
             if suspended != b.suspended {
                 b.suspended = suspended;
+                b.scroll = None;
                 b.update(self.keyboard.frame);
                 (*node).keyboard_y = if suspended { 0. } else { b.y };
                 if b.layout != 0. { self.keyboard_layout_dirty(node); }
@@ -128,11 +154,31 @@ impl DocCore {
     /// # Safety
     /// The node must be live and owned by this document.
     pub unsafe fn bind_keyboard(&mut self, node: *mut Node, kind: u8, offset: f32, closed: f32) {
+        // Opening supplies clearance and a viewport delta. Android can deliver the
+        // offset to core without a JS scroll event, so only the node knows the origin.
+        // Dismissal supplies the original absolute destination.
+        if kind == SCROLL_PLAN {
+            let phase = self.keyboard.frame.phase;
+            if matches!(phase, WILL_SHOW | WILL_HIDE | MOVE) && offset.is_finite() && closed.is_finite() {
+                let (_, (_, max)) = self.node_scroll_metrics(node);
+                let hiding = self.keyboard.hiding;
+                if let Some(b) = self.keyboard.bindings.iter_mut().find(|b|
+                    b.kind == SCROLL && !b.suspended && (*b.node).parent == node
+                ) {
+                    let from = (*node).scroll_y;
+                    let to = if hiding { closed } else { from + closed };
+                    b.scroll = Some(ScrollPlan { from, to: to.clamp(0., max), clearance: offset, hiding });
+                }
+            }
+            return;
+        }
         let old = self.keyboard.remove(node);
         (*node).keyboard_y = 0.;
         let mut layout = 0.;
-        if (PADDING..=SCROLL).contains(&kind) && offset.is_finite() && closed.is_finite() {
-            let mut b = Binding { node, kind, offset, closed, layout, y: 0.,
+        if (PADDING..=SCROLL).contains(&kind) && offset.is_finite() && closed.is_finite()
+            && (kind != TOOLBAR || (offset >= 0. && closed >= 0.))
+        {
+            let mut b = Binding { node, kind, offset, closed, layout, y: 0., scroll: None,
                 suspended: crate::node::is_in_unbound_list_slot(node) };
             b.update(self.keyboard.frame);
             if !b.suspended { (*node).keyboard_y = b.y; }
@@ -157,9 +203,11 @@ impl<H: NativeHostConfig> Doc<H> {
         next.duration = round(next.duration, 100.);
         let window = (self.viewport_w, self.viewport_h);
         if next == self.keyboard.frame && window == self.keyboard.window { return false; }
+        if next.phase != MOVE { self.keyboard.hiding = next.phase == WILL_HIDE; }
         self.keyboard.frame = next;
         self.keyboard.window = window;
         let mut layout = false;
+        let mut settled = false;
         for i in 0..self.keyboard.bindings.len() {
             let b = &mut self.keyboard.bindings[i];
             if b.suspended { continue; }
@@ -167,15 +215,39 @@ impl<H: NativeHostConfig> Doc<H> {
             b.update(next);
             let node = old.node;
             (*node).keyboard_y = b.y;
-            if old.layout != b.layout {
+            let resized = old.layout != b.layout;
+            if let Some(plan) = old.scroll.filter(|_| matches!(next.phase, HIDDEN | SHOWN)) {
+                // Queue the reset before the imperative scroll flushes the Android batch.
+                let parent = (*node).parent;
+                if !parent.is_null() && !(*node).view.is_null() {
+                    self.apply_view_transform(node, false);
+                    // Re-measure after removing the motion transform. The viewport,
+                    // focus, keyboard target or user scroll may have changed mid-flight.
+                    let field = self.input.focused;
+                    let current = (*parent).scroll_y;
+                    let y = if next.phase == HIDDEN {
+                        plan.to
+                    } else if !plan.hiding && contains_node(node, field) {
+                        let rect = self.node_rect(field);
+                        let port = self.node_rect(parent);
+                        current + reveal_delta(rect.y, rect.y + rect.h, port.y, port.y + port.h,
+                            window.1 - next.height as f32, plan.clearance)
+                    } else {
+                        plan.to.max(current)
+                    };
+                    self.scroll_to(parent, (*parent).scroll_x, y, false);
+                    settled = true;
+                }
+            } else if !resized && b.y != old.y && !(*node).view.is_null() {
+                self.apply_view_transform(node, true);
+            }
+            if resized {
                 layout = true;
                 self.keyboard_layout_dirty(node);
                 mark_dirty(node, DIRTY_TRANSFORM);
-            } else if b.y != old.y && !(*node).view.is_null() {
-                self.apply_view_transform(node, true);
             }
         }
-        if layout { self.commit(window.0, window.1); }
+        if layout { self.commit(window.0, window.1); } else if settled { self.host.on_commit_end(); }
         self.keyboard.observers & (if next.phase == MOVE { 1 } else { 3 }) != 0
     }
 }
@@ -194,6 +266,314 @@ mod tests {
         let n = doc.create_baked_node(kind);
         doc.insert_node(parent, n, null_mut());
         n
+    }
+
+    // In content coordinates, every offset in this interval reveals the entire
+    // 40px field. The nearest such offset preserves as much user scroll as possible.
+    fn reveals(bottom: f32, gap: f32, edge: f32, y: f32, current: f32, max: f32) -> bool {
+        let first = bottom + gap - edge;
+        let last = bottom - 40.;
+        let visible = (bottom - y + gap <= edge || y == max) && (last >= y || y == 0.);
+        visible && y == current.clamp(first, last).clamp(0., max)
+    }
+
+    #[test]
+    fn band_rejects_absolute_delta_missing_offset_and_both_upward_suppressions() {
+        let valid = |bottom, y| reveals(bottom, 20., 500., y, 260., 400.);
+        assert!(!valid(820., 80.)); // delta used as destination
+        assert!(!valid(820., 320.)); // no bottomOffset
+        for smooth in [true, false] {
+            assert!(!valid(120., 260.)); // ignore all negative deltas
+            let gated = if smooth { 80. } else { 260. };
+            assert_eq!(valid(120., gated), smooth); // opening must also move up
+        }
+    }
+
+    #[test]
+    fn toolbar_tracks_both_directions_and_rejects_a_zero_closed_offset() {
+        for bar in [44., 63.5] {
+            for i in (0..=100).chain((0..100).rev()) {
+                let progress = i as f32 / 100.;
+                let height = 300. * progress;
+                let keyboard_top = 800. - height;
+                let valid = |y: f32| {
+                    let bottom = 800. + y;
+                    bottom - bar >= keyboard_top - bar * progress - 0.0001
+                        && (i != 100 || bottom == keyboard_top)
+                };
+                if i == 0 { assert!(!valid(0.)); }
+                for offset in [0., 12.] {
+                    let mut b = Binding { kind: TOOLBAR, offset, closed: bar, layout: 0.,
+                        y: 0., node: null_mut(), suspended: false, scroll: None };
+                    b.update(KeyboardFrame { progress: progress as f64, ..frame(MOVE, height as f64) });
+                    if offset == 0. { assert!(valid(b.y), "frame {i}, y={}", b.y); }
+                    let bottom = 800. + b.y;
+                    let expected = (keyboard_top + offset).min(800.) + bar - bar * progress;
+                    assert!((bottom - expected).abs() < 0.0001);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_toolbar_binding_clears_previous_transform() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let bar = view(&mut doc, root, Tag::View);
+            doc.keyboard_frame(frame(SHOWN, 300.));
+            for bad in [-1., f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+                for (opened, closed) in [(bad, 44.), (0., bad)] {
+                    doc.bind_keyboard(bar, TOOLBAR, 0., 44.);
+                    assert_eq!((*bar).keyboard_y, -300.);
+                    doc.bind_keyboard(bar, TOOLBAR, opened, closed);
+                    assert!(doc.keyboard.active(bar).is_none());
+                    assert_eq!((*bar).keyboard_y, 0.);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reveal_uses_the_nearer_edge_and_prefers_the_bottom_for_oversized_fields() {
+        assert_eq!(reveal_delta(450., 500., 100., 480., 600., 12.), 32.);
+        assert_eq!(reveal_delta(50., 510., 100., 600., 500., 12.), 22.);
+        assert_eq!(reveal_delta(50., 488., 100., 600., 500., 12.), -50.);
+        assert_eq!(reveal_delta(100., 488., 100., 600., 500., 12.), 0.);
+    }
+
+    #[test]
+    fn opening_scroll_is_visible_and_minimal_at_the_live_offset() {
+        // Absolute content coordinates are the independent model, including after a resize.
+        for (start, current, bottom, height, viewport) in [
+            (260_f32, 260., 820_f32, 300., 800.), // partially obscured
+            (260., 260., 700., 300., 800.), // already clear
+            (260., 260., 120., 300., 800.), // above the scrollport
+            (260., 260., 750., 300., 800.), // only the clearance is obscured
+            (260., 260., 1180., 300., 800.), // clamped
+            (260., 370., 820., 300., 800.), // user scrolled during the animation
+            (260., 420., 820., 300., 800.), // past the new maximum
+            (260., 260., 700., 380., 800.), // retarget now obscures the field
+            (260., 260., 820., 240., 800.), // shorter keyboard retarget
+            (260., 260., 820., 200., 700.), // resized viewport with residual overlap
+            (260., 260., 820., 0., 500.), // adjustResize, no overlap
+        ] {
+            unsafe {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                let root = doc.root;
+                let scroll = view(&mut doc, root, Tag::ScrollView);
+                let content = view(&mut doc, scroll, Tag::View);
+                let field = view(&mut doc, content, Tag::TextInput);
+                doc.set_attr(scroll, "style", Some("height:100%"));
+                doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
+                doc.set_attr(field, "style", Some("position:absolute;height:40px"));
+                doc.set_style(field, StyleKey::Top, (bottom - 40.) as f64, UNIT_POINT);
+                let gap: f32 = 20.;
+                doc.bind_keyboard(content, SCROLL, gap + 10., 0.); // extra space is only padding
+                doc.commit(390., 800.);
+                doc.focus_node(field, true);
+                doc.set_scroll_offset(scroll, 0., start);
+                doc.keyboard_frame(frame(WILL_SHOW, 1.));
+                let delta = start.clamp(bottom + gap - 500., bottom - 40.) - start;
+                doc.bind_keyboard(scroll, SCROLL_PLAN, gap, delta);
+                doc.keyboard_frame(frame(MOVE, 150.));
+                assert_eq!((*content).keyboard_y, -delta.min(400. - start) / 2.);
+                doc.set_scroll_offset(scroll, 0., current);
+                doc.commit(390., viewport);
+                doc.keyboard_frame(KeyboardFrame { visible: true, target: height, ..frame(SHOWN, height) });
+
+                let edge = viewport - height as f32;
+                let max = 1200. - viewport;
+                let actual = (*scroll).scroll_y;
+                let rect = doc.node_rect(field);
+                assert_eq!(rect.y + rect.h, bottom - actual);
+                assert!(reveals(bottom, gap, edge, actual, current, max), "bottom={bottom}, y={actual}");
+            }
+        }
+    }
+
+    // Every motion frame places the field between its two settled screen positions.
+    // The last translation and the real scroll must trade places in one host commit.
+    #[test]
+    fn scroll_follows_keyboard_and_settles_without_a_flash() {
+        use bake_host::HostCall;
+        for modal in [false, true] {
+            unsafe {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                let mut parent = doc.root;
+                if modal {
+                    parent = view(&mut doc, parent, Tag::Modal);
+                    doc.show_modal(parent);
+                }
+                let scroll = view(&mut doc, parent, Tag::ScrollView);
+                let content = view(&mut doc, scroll, Tag::View);
+                let field = view(&mut doc, content, Tag::TextInput);
+                doc.set_style(scroll, StyleKey::Height, 500., UNIT_POINT);
+                doc.set_style(content, StyleKey::Height, 900., UNIT_POINT);
+                doc.set_style(content, StyleKey::FlexShrink, 0., UNIT_POINT);
+                doc.set_attr(field, "style", Some("margin-top:690px;height:40px;flex-shrink:0"));
+                doc.bind_keyboard(content, SCROLL, 20., 0.);
+                doc.commit(390., 844.);
+                doc.focus_node(field, true);
+                doc.scroll_to(scroll, 0., 40., false);
+                doc.keyboard.observers = 2;
+                let initial = doc.node_rect(field).y;
+                for opening in [true, false] {
+                    let (from, to) = if opening { (40., 250.) } else { (270., 40.) };
+                    // A user scroll while shown changes the starting position for dismissal.
+                    if !opening { doc.scroll_to(scroll, 0., from, false); }
+                    let mut start = frame(if opening { WILL_SHOW } else { WILL_HIDE }, if opening { 0. } else { 300. });
+                    start.visible = true;
+                    if !opening { start.target = 0.; }
+                    assert!(doc.keyboard_frame(start));
+                    if opening {
+                        doc.bind_keyboard(scroll, SCROLL_PLAN, 20., to - from);
+                    } else {
+                        doc.bind_keyboard(scroll, SCROLL_PLAN, from, to);
+                    }
+                    let layouts = doc.layout_runs;
+                    let writes = doc.host.direct_gpu_calls;
+                    let mut last = initial + 40. - from;
+                    for i in 1..=50 {
+                        let height = if opening { i * 6 } else { 300 - i * 6 };
+                        assert!(!doc.keyboard_frame(frame(MOVE, height as f64)));
+                        let y = doc.node_rect(field).y;
+                        let expected = initial + 40. - from + (from - to) * i as f32 / 50.;
+                        assert!((y - expected).abs() < 0.01, "modal={modal}, opening={opening}, frame {i}: {y} vs {expected}");
+                        assert!((y - last).abs() <= 7. && (y - last) * (from - to) > 0.);
+                        assert_eq!((*scroll).scroll_y, from);
+                        last = y;
+                    }
+                    assert_eq!(doc.layout_runs, layouts);
+                    assert_eq!(doc.host.direct_gpu_calls - writes, 50);
+                    doc.host.calls.clear();
+                    let end = if opening { frame(SHOWN, 300.) } else { KeyboardFrame::default() };
+                    assert!(doc.keyboard_frame(end));
+                    assert_eq!((*content).applied.transform.unwrap().ty, 0.);
+                    assert_eq!((*scroll).scroll_y, to);
+                    assert!((doc.node_rect(field).y - last).abs() < 0.01);
+                    let calls = &doc.host.calls;
+                    assert!(calls.iter().any(|c| matches!(c, HostCall::SetScrollTo { y, animated: false, .. } if *y == to)));
+                    assert!(calls.iter().any(|c| matches!(c, HostCall::SetTransform { transform, .. } if transform.ty == 0.)));
+                    assert_eq!(calls.iter().filter(|c| matches!(c, HostCall::OnCommitEnd)).count(), 1);
+                    assert!(matches!(calls.last(), Some(HostCall::OnCommitEnd)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scroll_inset_survives_dismissal_and_the_plan_expires_at_rest() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let scroll = view(&mut doc, root, Tag::ScrollView);
+            let content = view(&mut doc, scroll, Tag::View);
+            doc.set_style(scroll, StyleKey::Height, 200., UNIT_POINT);
+            doc.bind_keyboard(content, SCROLL, 20., 0.);
+            doc.commit(390., 844.);
+            let height = || (*content).applied.frame.unwrap().h;
+            assert_eq!(height(), 0.);
+            doc.keyboard_frame(frame(WILL_SHOW, 1.));
+            assert_eq!(height(), 320.);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 0., 80.);
+            doc.keyboard_frame(frame(SHOWN, 300.));
+            doc.scroll_to(scroll, 0., 60., false);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 60., 90.);
+            doc.keyboard_frame(frame(MOVE, 240.));
+            assert_eq!((*content).keyboard_y, 0.);
+            doc.keyboard_frame(KeyboardFrame { target: 0., ..frame(WILL_HIDE, 240.) });
+            assert_eq!(height(), 320.);
+            doc.keyboard_frame(frame(MOVE, 180.));
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 60., -10.);
+            doc.keyboard_frame(frame(MOVE, 75.));
+            assert_eq!((*content).keyboard_y, 45.);
+            doc.keyboard_frame(KeyboardFrame::default());
+            assert_eq!(height(), 0.);
+            assert_eq!((*scroll).scroll_y, 0.);
+        }
+    }
+
+    #[test]
+    fn scroll_plan_targets_only_its_content_and_preserves_horizontal_scroll() {
+        use bake_host::HostCall;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let other = view(&mut doc, root, Tag::View);
+            doc.bind_keyboard(other, SCROLL, 0., 0.);
+            let scroll = view(&mut doc, root, Tag::ScrollView);
+            let sibling = view(&mut doc, scroll, Tag::View);
+            let content = view(&mut doc, scroll, Tag::View);
+            doc.set_attr(scroll, "style", Some("width:200px;height:200px"));
+            doc.set_attr(content, "style", Some("width:500px;height:600px;flex-shrink:0"));
+            doc.bind_keyboard(scroll, POSITION, 0., 0.);
+            doc.bind_keyboard(sibling, STICKY, 12., 8.);
+            doc.bind_keyboard(content, SCROLL, 0., 0.);
+            doc.commit(390., 844.);
+            doc.keyboard_frame(frame(WILL_SHOW, 1.));
+            doc.scroll_to(scroll, 30., 40., false);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 40., 900.);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, f32::NAN, 120.);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 40., f32::NEG_INFINITY);
+            doc.keyboard_frame(frame(MOVE, 150.));
+            assert_eq!((*scroll).keyboard_y, -150.);
+            assert_eq!((*other).keyboard_y, 0.);
+            assert_eq!((*sibling).keyboard_y, -140.);
+            assert_eq!((*content).keyboard_y, -180.);
+            doc.host.calls.clear();
+            doc.keyboard_frame(frame(SHOWN, 300.));
+            let calls = &doc.host.calls;
+            let reset = calls.iter().position(|c| matches!(c, HostCall::SetTransform { transform, .. } if transform.ty == 0.)).unwrap();
+            let scroll_to = calls.iter().position(|c| matches!(c, HostCall::SetScrollTo { x: 30., y: 400., animated: false, .. })).unwrap();
+            assert!(reset < scroll_to);
+        }
+    }
+
+    #[test]
+    fn recycled_scroll_content_drops_motion_from_the_previous_row() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let list = view(&mut doc, root, Tag::List);
+            let slot = view(&mut doc, list, Tag::View);
+            let scroll = view(&mut doc, slot, Tag::ScrollView);
+            let content = view(&mut doc, scroll, Tag::View);
+            doc.bind_keyboard(content, SCROLL, 0., 0.);
+            doc.commit(390., 844.);
+            doc.keyboard_frame(frame(MOVE, 60.));
+            assert_eq!((*content).keyboard_y, 0.);
+            doc.keyboard_frame(KeyboardFrame { target: 0., ..frame(WILL_HIDE, 240.) });
+            doc.set_scroll_offset(scroll, 0., 80.);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 80., 0.);
+            doc.keyboard_frame(frame(MOVE, 150.));
+            assert_eq!((*content).keyboard_y, 40.);
+            doc.set_list_slot_row(slot, None);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 100., 0.);
+            assert!(doc.keyboard.bindings.iter().all(|b| b.scroll.is_none()));
+            doc.set_list_slot_row(slot, Some(5));
+            doc.keyboard_frame(frame(MOVE, 240.));
+            assert_eq!((*content).keyboard_y, 0.);
+        }
+    }
+
+    #[test]
+    fn unmounted_content_never_sends_motion_or_settle_calls() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            doc.commit(390., 844.);
+            doc.keyboard_frame(frame(MOVE, 60.));
+            let scroll = view(&mut doc, root, Tag::ScrollView);
+            let content = view(&mut doc, scroll, Tag::View);
+            doc.bind_keyboard(content, SCROLL, 0., 0.);
+            assert_eq!((*content).keyboard_y, 0.);
+            doc.bind_keyboard(scroll, SCROLL_PLAN, 80., 0.);
+            doc.host.calls.clear();
+            doc.keyboard_frame(frame(MOVE, 150.));
+            doc.keyboard_frame(KeyboardFrame::default());
+            assert!(doc.host.calls.is_empty());
+        }
     }
 
     #[test]
@@ -221,6 +601,7 @@ mod tests {
                     doc.keyboard_frame(end);
                     doc.keyboard_frame(end);
                     let relayout = matches!(kind, PADDING | HEIGHT);
+                    if relayout { assert_eq!(doc.host.direct_gpu_calls - direct, 60); }
                     assert_eq!(doc.layout_runs - before, u64::from(relayout));
                     let expected = match (kind, opening) {
                         (PADDING, true) => 310.,

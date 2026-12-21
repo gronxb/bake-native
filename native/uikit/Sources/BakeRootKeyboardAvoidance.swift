@@ -21,10 +21,14 @@ extension BakeNativeRootView {
     }
     let visible = spec.height > 0.5 || (phase == 2 && spec.targetHeight > 0.5)
     UIView.performWithoutAnimation {
-      if bake_native_doc_keyboard(
+      let observed = bake_native_doc_keyboard(
         doc, Double(spec.height), Double(spec.targetHeight), Double(self.cssSafeInsets().bottom),
         spec.progress, spec.durationMs, phase, visible
-      ) {
+      )
+      // UIScrollView callbacks can reenter Rust. Drain queued scroll commands after
+      // the call returns, still inside the transform reset's UIKit transaction.
+      if !host.pendingCommands.isEmpty { _ = host.flushPendingListUpdates() }
+      if observed {
         self.sendHostEventValue("__bakeKeyboard", payload: nil)
       }
     }
@@ -69,7 +73,7 @@ extension BakeNativeRootView {
     // Sample UIKit's keyboard curve in the display's refresh cycle, including in
     // tracking mode. The zero-size view carries the animation, not any content.
     let start = CACurrentMediaTime()
-    let animated = UIView.areAnimationsEnabled && window?.windowScene?.activationState == .foregroundActive
+    let animated = keyboardFrameDriver == nil && UIView.areAnimationsEnabled && window?.windowScene?.activationState == .foregroundActive
     if animated {
       keyboardMotion.layer.removeAllAnimations()
       keyboardMotion.center.y = startH
@@ -84,9 +88,8 @@ extension BakeNativeRootView {
         layer.add(motion, forKey: "position")
       }
     }
-    keyboardLink = BakeNativeDisplayLink { [weak self] link in
+    let tick = { [weak self] (elapsed: TimeInterval) in
       guard let self else { return }
-      let elapsed = max(0, link.targetTimestamp - start)
       var presentationY: CGFloat? = nil
       if animated && elapsed < duration {
         guard let layer = self.keyboardMotion.layer.presentation() else { return }
@@ -109,7 +112,12 @@ extension BakeNativeRootView {
       self.keyboardCurrentRenderedH = step.renderedHeight
       self.emitKeyboardEvent(step.event)
     }
-    keyboardLink?.add()
+    keyboardLink = BakeNativeDisplayLink { link in tick(max(0, link.targetTimestamp - start)) }
+    if let keyboardFrameDriver {
+      keyboardFrameDriver(tick)
+    } else {
+      keyboardLink?.add()
+    }
   }
 
   func handleKeyboardFrameChange(kbScreenRect: CGRect, duration: Double, curve: UInt = 7) {

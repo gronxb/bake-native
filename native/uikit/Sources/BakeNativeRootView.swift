@@ -112,6 +112,7 @@ public final class BakeNativeRootView: UIView {
 
   var keyboardOverlap: CGFloat = 0
   var keyboardLink: BakeNativeDisplayLink?
+  var keyboardFrameDriver: ((@escaping (TimeInterval) -> Void) -> Void)?
   let keyboardMotion = UIView()
   var keyboardAnimTargetH: CGFloat = 0
   var keyboardCurrentRenderedH: CGFloat = 0

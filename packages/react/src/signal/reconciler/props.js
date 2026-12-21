@@ -1,5 +1,6 @@
 // Prop, attribute, style, media, chart, modal, and input payload synchronization.
 
+import { Keyboard } from '@bake-native/core';
 import {
   CUSTOM_TYPE,
   STYLE_KEY,
@@ -122,7 +123,7 @@ export function syncAttributes(bn, handle, meta, props) {
       const strVal =
         k === 'open' && meta.kind === TAG_ID.Modal && next === true ? '' : next === true ? 'true' : String(next);
       if (k === 'data-bake-ime' && bn.bindKeyboard) {
-        const [kind, offset, closed = 0] = strVal.split(':').map(Number);
+        const [kind, offset, closed] = Keyboard._parseBinding(strVal);
         bn.bindKeyboard(handle, kind, offset, closed);
       } else if (canAttr) bn.attr(handle, k, strVal);
       meta.attrs.set(k, next);

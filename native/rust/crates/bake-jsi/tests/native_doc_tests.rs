@@ -631,6 +631,27 @@ fn layout_frame_preserves_parent_coordinates_under_nested_transforms() {
 }
 
 #[test]
+fn toolbar_binding_rejects_invalid_bridge_numbers_before_narrowing() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(&rt, r#"
+        var b = __bn, box = b.create(0);
+        b.insert(b.root(), box, null);
+        b.commit();
+        var y = b.rect(box).y;
+        for (var args of [[5.5, 0, 44], [5, -1, 44], [5, 0, -1], [5, NaN, 44],
+                          [5, 0, Infinity], [5, 0, 1e40], [5, 0], [5, 0, '44'], [5, 0, 44, 1]]) {
+            b.bindKeyboard(box, ...args);
+            b.commit();
+            if (b.rect(box).y !== y) throw Error('accepted ' + args);
+        }
+        b.bindKeyboard(box, 5, 0, 44);
+        b.commit();
+        if (b.rect(box).y !== y + 44) throw Error('visible before opening');
+    "#);
+}
+
+#[test]
 fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 390., 844., 1.) };
