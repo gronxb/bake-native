@@ -21,15 +21,13 @@ export function A11y() @{
       <text accessibilityRole="heading" aria-level={3} id="a11y-form-title" class="a11y-sub">Form</text>
       <text id="a11y-email-label">Email</text>
       <input class="a11y-field" aria-labelledby="a11y-email-label" testID="email" placeholder="you@example.com" />
-      <pressable class="a11y-row" accessibilityRole="checkbox" accessibilityLabel="Remember me" accessibilityState={{ checked: remember }} testID="remember" onPress={() => setRemember(!remember)}>
-        <text>{remember ? '[x] Remember me' : '[ ] Remember me'}</text>
-      </pressable>
+      <view class="a11y-row"><switch accessibilityRole="checkbox" accessibilityLabel="Remember me" value={remember} testID="remember" onValueChange={setRemember} />{' Remember me'}</view>
       <input class="a11y-field" accessibilityRole="searchbox" placeholder="Search tasks" testID="search" />
-      <Picker accessibilityLabel="Size" testID="size" selectedValue={size} onValueChange={setSize}>
+      <Picker appearance="native" accessibilityLabel="Size" testID="size" selectedValue={size} onValueChange={setSize}>
         <Picker.Item value="s" label="Small" />
         <Picker.Item value="m" label="Medium" />
       </Picker>
-      <slider accessibilityLabel="Volume" min={0} max={10} value={3} testID="volume" />
+      <slider appearance="native" accessibilityLabel="Volume" min={0} max={10} value={3} testID="volume" />
       <view class="a11y-meter" role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="200" aria-valuenow="50" aria-valuetext="25 percent" testID="upload">
         <view class="a11y-meter-fill" />
       </view>
@@ -55,14 +53,14 @@ export function A11y() @{
     <style>
       .a11y-demo { gap: 10px; }
       .a11y-group { display: flex; flex-direction: column; gap: 6px; }
-      .a11y-sub { margin: 0; font-size: 16px; }
-      .a11y-field { width: 240px; }
+      .a11y-sub { font-weight: bold; margin: 0; font-size: 16px; }
+      .a11y-field { width: 240px; font-size: 0.875em; line-height: normal; color: inherit; background-color: transparent; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 6px; padding: 4px 8px; margin: 0; }
       .a11y-meter { width: 240px; height: 8px; border-radius: 4px; background: #d1d1d6; }
       .a11y-meter-fill { width: 25%; height: 8px; border-radius: 4px; background: #34c759; }
       .a11y-row { display: flex; flex-direction: row; align-items: center; gap: 4px; }
       .a11y-tabs { display: flex; flex-direction: row; gap: 8px; }
       .a11y-tab { padding: 4px 10px; border: 1px solid #8a8a8e; border-radius: 6px; }
-      .a11y-button { align-self: flex-start; }
+      .a11y-button { display: inline-block; font-size: 0.875em; line-height: normal; text-align: center; background-color: rgba(127, 127, 127, 0.16); border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 6px; padding: 4px 12px; align-self: flex-start; }
       .a11y-hint { font-size: 12px; }
       .a11y-actions { display: flex; flex-direction: column; gap: 6px; }
       .a11y-status { margin: 0; }

@@ -4,7 +4,7 @@
   "cases": [
     {
       "id": "sticky_header_in_the_page",
-      "css": ".intro { height: 60px } .header { position: sticky; top: 0; height: 40px; background-color: #123 } .rows { height: 1200px }",
+      "css": ".intro { height: 60px } .header { position: sticky; top: 0; height: 40px } .rows { height: 1200px }",
       "markup": "<view class=\"intro\" testID=\"n0\" /><view class=\"header\" testID=\"n1\" /><view class=\"rows\" testID=\"n2\" />",
       "states": [{ "root": 0 }, { "root": 30 }, { "root": 60 }, { "root": 100 }, { "root": 500 }, { "root": 1000 }]
     },
@@ -46,7 +46,7 @@
     },
     {
       "id": "fixed_footer",
-      "css": ".rows { height: 1000px } .wrap { margin: 30px; padding: 10px; position: relative } .footer { position: fixed; bottom: 0; left: 0; right: 0; height: 40px } .badge { position: fixed; top: 20px; left: 30px; width: 100px; height: 20px } .auto { position: fixed; width: 50px; height: 10px }",
+      "css": ".case { display: block } .rows { height: 1000px } .wrap { margin: 30px; padding: 10px; position: relative } .footer { position: fixed; bottom: 0; left: 0; right: 0; height: 40px } .badge { position: fixed; top: 20px; left: 30px; width: 100px; height: 20px } .auto { position: fixed; width: 50px; height: 10px }",
       "markup": "<view class=\"wrap\" testID=\"n0\"><view class=\"badge\" testID=\"n1\" /><view class=\"auto\" testID=\"n2\" /></view><view class=\"rows\" testID=\"n3\" /><view class=\"footer\" testID=\"n4\" />",
       "states": [{ "root": 0 }, { "root": 250 }, { "root": 700 }, { "root": 870 }]
     },

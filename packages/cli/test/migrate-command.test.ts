@@ -60,3 +60,26 @@ test('a second --write makes zero file changes for React and Octane', () => {
   expect(write).not.toHaveBeenCalled();
   expect(output).toHaveBeenCalledWith('Write mode | 2 files | 0 converted | 0 flagged');
 });
+
+test('keeps the external card and button styles in a single-screen Octane app', () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  const sheet = join('app', 'styles.css');
+  files.set(
+    join('app', 'App.tsrx'),
+    'function App() @{ <section><div class="title">Title</div><button class="btn">Tap</button></section> }',
+  );
+  files.set(
+    sheet,
+    '.title { font-size: 18px; } .btn { padding: 8px; background: white; border: 0; border-radius: 10px; }',
+  );
+  migrateCommand('app', false);
+  expect(write).not.toHaveBeenCalled();
+  migrateCommand('app', true);
+  expect(files.get(sheet)).toContain('.title { display: block; font-size: 18px; }');
+  expect(files.get(sheet)).toContain(
+    '.btn { display: inline-block; font-size: 0.875em; line-height: normal; text-align: center; padding: 8px;',
+  );
+  write.mockClear();
+  migrateCommand('app', true);
+  expect(write).not.toHaveBeenCalled();
+});

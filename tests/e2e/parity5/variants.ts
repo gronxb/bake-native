@@ -598,7 +598,7 @@ export const VARIANTS = {
       markup: '<view class="rounded-full pill" /><view class="rounded-full circle" />',
       css: `.case { display: flex; flex-direction: row; gap: 16px; padding: 16px; }
 .rounded-full { border-radius: 3.40282e38px; width: 56px; height: 56px; background: #2563eb; }
-.pill { width: 112px; border: 1px solid transparent; }`,
+.pill { box-sizing: content-box; width: 112px; border: 1px solid transparent; }`,
     },
   },
 };

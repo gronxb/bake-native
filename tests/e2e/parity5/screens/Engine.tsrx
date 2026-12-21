@@ -37,7 +37,7 @@ export function Engine() @{
     <style>
       .engine-demo { gap: 12px; }
       .buttons { display: grid; grid-template-columns: 150px 150px; gap: 8px; }
-      .b { width: 150px; height: 56px; padding: 4px 10px; font-size: 15px; color: #1d1d1f; background-color: #e8f0fe;
+      .b { display: inline-block; line-height: normal; text-align: center; width: 150px; height: 56px; padding: 4px 10px; font-size: 15px; color: #1d1d1f; background-color: #e8f0fe;
         border: 1px solid #1d1d1f; border-radius: 0; }
       .left { text-align: left; }
       .flex { display: flex; flex-direction: row; }

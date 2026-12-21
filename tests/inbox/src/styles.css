@@ -39,11 +39,11 @@ body { background-color: var(--bg); color: var(--text); font-size: 15px; line-he
 .top { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
 .title { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.02em; }
 .seg { display: flex; flex-direction: row; padding: 3px; border-radius: 10px; background-color: var(--code-bg); }
-.seg-b { padding: 5px 14px; border-radius: 8px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-2); cursor: pointer; }
+.seg-b { display: block; padding: 5px 14px; border-radius: 8px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-2); cursor: pointer; }
 .seg-on { background-color: var(--panel); color: var(--text); }
 
 .folders { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
-.folder { display: flex; flex-direction: row; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border);
+.folder { box-sizing: content-box; display: flex; flex-direction: row; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border);
   border-radius: 16px; font-size: 14px; line-height: 20px; color: var(--text-2); cursor: pointer; }
 .folder-on { border-color: var(--accent); background-color: var(--accent-soft); color: var(--text); font-weight: 600; }
 .count { min-width: 20px; padding: 0 6px; border-radius: 10px; background-color: var(--accent); color: var(--on-accent);
@@ -85,7 +85,7 @@ body { background-color: var(--bg); color: var(--text); font-size: 15px; line-he
 .r-t { flex: 1; min-width: 0; }
 .code { padding: 1px 5px; border-radius: 4px; background-color: var(--code-bg); font-size: 13px; }
 .files { display: flex; flex-direction: row; flex-wrap: wrap; gap: 10px; }
-.file { display: flex; flex-direction: row; align-items: center; gap: 10px; width: 220px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.file { box-sizing: content-box; display: flex; flex-direction: row; align-items: center; gap: 10px; width: 220px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
 .file-icon { display: flex; flex-direction: row; align-items: center; justify-content: center; width: 36px; height: 44px; border-radius: 6px;
   background-color: var(--accent-soft); }
 .file-ext { font-size: 10px; line-height: 14px; font-weight: 700; color: var(--accent); }
@@ -94,7 +94,7 @@ body { background-color: var(--bg); color: var(--text); font-size: 15px; line-he
 .file-size { font-size: 12px; line-height: 16px; color: var(--text-3); }
 
 .actions { display: flex; flex-direction: row; gap: 8px; }
-.btn { display: flex; flex-direction: row; align-items: center; justify-content: center; height: 36px; padding: 0 16px; border: 1px solid var(--border);
+.btn { box-sizing: content-box; display: flex; flex-direction: row; align-items: center; justify-content: center; height: 36px; padding: 0 16px; border: 1px solid var(--border);
   border-radius: 8px; font-size: 14px; line-height: 20px; font-weight: 600; cursor: pointer; }
 .btn-primary { border-color: var(--accent); background-color: var(--accent); color: var(--on-accent); }
 
@@ -109,6 +109,8 @@ body { background-color: var(--bg); color: var(--text); font-size: 15px; line-he
 .input { height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background-color: var(--bg);
   color: var(--text); font-size: 15px; box-sizing: border-box; }
 .area { height: 76px; padding: 8px 10px; line-height: 20px; }
+.select { height: 36px; }
+.radio-input { width: 13px; height: 13px; margin: 3px 3px 0 5px; }
 .radios { display: flex; flex-direction: column; gap: 8px; }
 .radio, .check { display: flex; flex-direction: row; align-items: center; gap: 10px; font-size: 15px; line-height: 20px; }
 .g-note { font-size: 13px; line-height: 18px; color: var(--text-3); }

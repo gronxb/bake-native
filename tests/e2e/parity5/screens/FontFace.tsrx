@@ -21,7 +21,7 @@ export function FontFace() @{
     <text class="ff-sample ff-solo">Solo bold italic, no synthesis: Sphinx of black quartz.</text>
     <style>
       .ff-demo { padding: 16px; }
-      .ff-sample { margin: 0 0 10px; font-size: 17px; line-height: normal; }
+      .ff-sample { margin: 1em 0; line-height: 1.6; }
       .ff-bold { font-family: "Bake Face" !important; font-weight: 700; font-size: 24px; }
       .ff-regular { font-family: "Bake Face" !important; font-weight: 400; }
       .ff-semi { font-family: "Bake Face" !important; font-weight: 500; }

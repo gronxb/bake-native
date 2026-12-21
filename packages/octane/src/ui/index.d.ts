@@ -81,6 +81,7 @@ export declare function Switch(props: ToggleProps): unknown;
 export declare function Checkbox(props: ToggleProps): unknown;
 
 export interface SliderProps {
+  appearance?: 'native';
   accessibilityLabel?: string;
   value?: number;
   onValueChange?: (value: number) => void;
@@ -94,9 +95,10 @@ export declare function Slider(props: SliderProps): unknown;
 
 export interface PickerProps<T extends string | number = string | number> {
   children?: Children;
+  class?: string;
   selectedValue?: T;
   onValueChange?: (value: T) => void;
-  appearance?: 'menu' | 'wheel';
+  appearance?: 'menu' | 'wheel' | 'native';
   enabled?: boolean;
   accessibilityLabel?: string;
   testID?: string;

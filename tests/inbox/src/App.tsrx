@@ -48,7 +48,7 @@ function Reader() @{
       }
     </view>
     <text class="r-p">Numbers are from the <text class="code">retention_weekly</text> dashboard, filtered to <text class="msg-bold">new accounts</text> only. {OPEN.closing}</text>
-    <text class="r-p">Thanks,{'\n'}{OPEN.sign}</text>
+    <text class="r-p">Thanks,<text style={{ whiteSpace: 'pre' }}>{'\n'}</text>{OPEN.sign}</text>
     <view class="files">
       @for (const f of OPEN.attachments; key f.name) {
         <view class="file">
@@ -94,7 +94,7 @@ function Settings() @{
       <text class="g-desc">The list and the reading pane.</text>
       <view class="field">
         <text class="f-label">Preview lines</text>
-        <Picker selectedValue={preview} accessibilityLabel="Preview lines" onValueChange={setPreview}>
+        <Picker appearance="native" class="select" selectedValue={preview} accessibilityLabel="Preview lines" onValueChange={setPreview}>
           <Picker.Item value="0" label="None" />
           <Picker.Item value="1" label="1 line" />
           <Picker.Item value="2" label="2 lines" />
@@ -103,12 +103,14 @@ function Settings() @{
       </view>
       <view class="radios" role="group" aria-label="Density">
         <text class="f-label">Density</text>
-        <pressable class="radio" accessibilityRole="radio" accessibilityLabel="Compact" accessibilityState={{ checked: density === 'compact' }} onPress={() => setDensity('compact')}>
-          <text>{density === 'compact' ? '(x) Compact' : '( ) Compact'}</text>
-        </pressable>
-        <pressable class="radio" accessibilityRole="radio" accessibilityLabel="Comfortable" accessibilityState={{ checked: density === 'comfortable' }} onPress={() => setDensity('comfortable')}>
-          <text>{density === 'comfortable' ? '(x) Comfortable' : '( ) Comfortable'}</text>
-        </pressable>
+        <view class="radio">
+          <switch accessibilityRole="radio" name="density" formValue="compact" class="radio-input" accessibilityLabel="Compact" value={density === 'compact'} onValueChange={() => setDensity('compact')} />
+          <text>Compact</text>
+        </view>
+        <view class="radio">
+          <switch accessibilityRole="radio" name="density" formValue="comfortable" class="radio-input" accessibilityLabel="Comfortable" value={density === 'comfortable'} onValueChange={() => setDensity('comfortable')} />
+          <text>Comfortable</text>
+        </view>
       </view>
     </view>
     <view class="group">

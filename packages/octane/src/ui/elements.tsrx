@@ -180,35 +180,48 @@ export function Picker(props) @{
     const v = e.target.value;
     props.onValueChange?.(values.has(v) ? values.get(v) : v);
   };
-  <Box class={cls('bake-ui-picker', props.enabled === false ? 'bake-ui-disabled' : '')} data-testid={props.testID}>
-    <PickerContext value={{ mode: 'label', selected, values }}>
-      <Label class="bake-ui-picker-label">{props.children}</Label>
-    </PickerContext>
-    <svg class="bake-ui-chevron" width="10" height="6" viewBox="0 0 10 6">
-      <path d="M1 1 5 5 9 1" fill="none" stroke="#8e8e93" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
-    </svg>
-    @if (WEB) {
-      <select
-        class="bake-ui-picker-menu"
-        value={selected}
-        disabled={props.enabled === false}
-        aria-label={props.accessibilityLabel}
-        onChange={change}
-      >
-        <PickerContext value={{ mode: 'option', selected, values }}>{props.children}</PickerContext>
-      </select>
-    } @else {
-      <bake-custom customTypeId={CUSTOM_TYPE.Select}
-        class="bake-ui-picker-menu"
-        value={selected}
-        disabled={props.enabled === false}
-        aria-label={props.accessibilityLabel}
-        onChange={change}
-      >
-        <PickerContext value={{ mode: 'option', selected, values }}>{props.children}</PickerContext>
-      </bake-custom>
-    }
-  </Box>
+  @if (WEB && props.appearance === 'native') {
+    <select
+      class={props.class}
+      value={selected}
+      disabled={props.enabled === false}
+      aria-label={props.accessibilityLabel}
+      data-testid={props.testID}
+      onChange={change}
+    >
+      <PickerContext value={{ mode: 'option', selected, values }}>{props.children}</PickerContext>
+    </select>
+  } @else {
+    <Box class={cls('bake-ui-picker', props.enabled === false ? 'bake-ui-disabled' : '', props.class)} data-testid={props.testID}>
+      <PickerContext value={{ mode: 'label', selected, values }}>
+        <Label class="bake-ui-picker-label">{props.children}</Label>
+      </PickerContext>
+      <svg class="bake-ui-chevron" width="10" height="6" viewBox="0 0 10 6">
+        <path d="M1 1 5 5 9 1" fill="none" stroke="#8e8e93" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+      </svg>
+      @if (WEB) {
+        <select
+          class="bake-ui-picker-menu"
+          value={selected}
+          disabled={props.enabled === false}
+          aria-label={props.accessibilityLabel}
+          onChange={change}
+        >
+          <PickerContext value={{ mode: 'option', selected, values }}>{props.children}</PickerContext>
+        </select>
+      } @else {
+        <bake-custom customTypeId={CUSTOM_TYPE.Select}
+          class="bake-ui-picker-menu"
+          value={selected}
+          disabled={props.enabled === false}
+          aria-label={props.accessibilityLabel}
+          onChange={change}
+        >
+          <PickerContext value={{ mode: 'option', selected, values }}>{props.children}</PickerContext>
+        </bake-custom>
+      }
+    </Box>
+  }
 }
 
 /** One option of a Picker: its <option> in the menu, its label in the field when selected. */

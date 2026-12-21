@@ -19,7 +19,7 @@ export function Images() @{
     <view class="img-row">
       <image class="img-natural" source={photo} alt="natural" />
       <image source={photo} style={{ width: 60 }} alt="width attribute" />
-      <image source={photo} style={{ width: 90, height: 30 }} alt="both attributes" />
+      <image source={photo} style={{ width: 90, height: 30, objectFit: 'fill' }} alt="both attributes" />
     </view>
     <view class="img-row">
       <image class="fit contain" source={photo} alt="contain" />

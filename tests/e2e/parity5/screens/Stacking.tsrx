@@ -55,7 +55,7 @@ export function Stacking() @{
       .st-menu { position: absolute; left: 20px; top: 16px; width: 120px; height: 50px; z-index: 10; background-color: #fde2e1; }
       .st-card { position: relative; width: 300px; height: 50px; font-size: 12px; background-color: #e8f0fe; }
       .st-traps { position: relative; width: 300px; height: 90px; font-size: 11px; }
-      .st-trap { position: absolute; top: 0; width: 70px; height: 30px; background-color: #f2f2f7; }
+      .st-trap { display: block; position: absolute; top: 0; width: 70px; height: 30px; background-color: #f2f2f7; }
       .st-op { left: 0; opacity: 0.95; }
       .st-tr { left: 75px; transform: translateX(0px); }
       .st-iso { left: 150px; isolation: isolate; }

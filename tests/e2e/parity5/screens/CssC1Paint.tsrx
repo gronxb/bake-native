@@ -40,7 +40,7 @@ export function CssC1Paint() @{
     <style>
       .p-demo { gap: 10px; }
       .p-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: 26px; padding: 14px; width: 340px; }
-      .p-tile { width: 80px; height: 50px; background-color: #e0e7ff; }
+      .p-tile { display: block; width: 80px; height: 50px; background-color: #e0e7ff; }
       .p-shadow { box-shadow: 4px 6px 12px 2px rgba(0, 0, 0, 0.35); }
       .p-shadow-multi { border-radius: 12px; box-shadow: 0 0 0 3px #6366f1, 8px 8px 0 #f59e0b, -4px -4px 10px rgba(16, 185, 129, 0.6); }
       .p-inset { border: 2px solid #334155; border-radius: 10px; box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.5), inset 0 0 0 4px #ef4444; }
@@ -65,7 +65,9 @@ export function CssC1Paint() @{
       .p-big { width: 120px; height: 80px; background-color: #f472b6; }
       .p-moved { opacity: 0.8; box-shadow: 4px 4px 0 #0ea5e9; outline: 2px solid #f43f5e; }
       .p-plain { background-color: transparent; }
-      .p-bgclip-span { border: 4px solid transparent; background: red; background-clip: padding-box; }
+      .p-bgclip-span { width: fit-content; margin-top: -4px; line-height: normal; border: 4px solid transparent; background: red; background-clip: padding-box; }
+      /* The test face has 1px of leading above the inline border at high density. */
+      @media (min-resolution: 2dppx) { .p-bgclip-span { margin-top: -3px; } }
       .p-bgclip-unequal { border-style: solid; border-color: #1e3a8a; border-width: 2px 8px; border-radius: 10px; background-color: #ef4444; background-clip: padding-box; }
       .p-sr { position: relative; }
       .p-sr-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; white-space: nowrap; border-width: 0; }

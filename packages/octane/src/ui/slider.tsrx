@@ -1,10 +1,10 @@
-// @bake-native/octane/ui's Slider. Web and Windows: a CSS track and thumb driven by pointer events
+// By default web and Windows use a CSS track and thumb driven by pointer events
 // (slider-css.tsrx), so both draw the same pixels (the platform range control has a different
 // size on each). iOS, macOS and Android (no raw pointer input to the core yet): the platform's
-// Slider primitive. The choice is made at module level on BAKE_TARGET, so each bundle has one.
+// Slider primitive. Web can opt into the browser control with appearance="native".
 import { CssSlider } from './slider-css.tsrx';
 
-const CSS = import.meta.env.BAKE_TARGET === 'web' || import.meta.env.BAKE_TARGET === 'windows';
+const WEB = import.meta.env.BAKE_TARGET === 'web';
 
 function RangeSlider(props) @{
   <bake-slider
@@ -20,4 +20,22 @@ function RangeSlider(props) @{
   />
 }
 
-export const Slider = CSS ? CssSlider : RangeSlider;
+function TrackSlider(props) @{
+  @if (WEB && props.appearance === 'native') {
+    <input
+      type="range"
+      aria-label={props.accessibilityLabel}
+      min={props.min ?? 0}
+      max={props.max ?? 1}
+      step={props.step ?? 'any'}
+      value={props.value ?? props.min ?? 0}
+      disabled={props.disabled ?? false}
+      data-testid={props.testID}
+      onInput={(e) => props.onValueChange?.(Number(e.target.value))}
+    />
+  } @else {
+    <CssSlider {...props} />
+  }
+}
+
+export const Slider = WEB || import.meta.env.BAKE_TARGET === 'windows' ? TrackSlider : RangeSlider;
