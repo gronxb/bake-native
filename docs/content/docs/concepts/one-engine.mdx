@@ -84,22 +84,21 @@ export function Ball() {
 <Tab value="Octane (direct signal)">
 
 ```tsx title="src/Ball.tsrx"
-import { useEffect, useState } from 'octane';
+import { useEffect, useInitialValue } from 'octane';
 import { createScope } from 'octane/signals';
 import { transform } from '@bake-native/octane';
 
 export function Ball() @{
-  const [motion] = useState(() => {
+  const motion = useInitialValue(() => {
     const scope = createScope({ scopeKey: 'ball' });
     return { scope, pose$: scope.signal$(null, transform().translate(0, 0)) };
   });
   useEffect(() => {
-    let id = requestAnimationFrame(function tick(t) {
-      motion.pose$.set(transform().translate((t / 10) % 300, 0));
-      id = requestAnimationFrame(tick);
-    });
-    return () => { cancelAnimationFrame(id); motion.scope.dispose(); };
-  }, []);
+    const id = setInterval(() => {
+      motion.pose$.set(transform().translate((performance.now() / 10) % 300, 0));
+    }, 16);
+    return () => { clearInterval(id); motion.scope.dispose(); };
+  });
   <view class="ball" style={{ transform: motion.pose$ }} />
 }
 ```
