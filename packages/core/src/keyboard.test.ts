@@ -253,6 +253,55 @@ test('keyboard scroll follows the animation in both directions and restores the 
   assert.equal(frame('didHide', 0, 0, 0), 40);
 });
 
+test('native keyboard scroll hands off both endpoints and restores from a manual scroll', () => {
+  const env = globalThis as Record<string, unknown>;
+  env.__bnViewport = { width: 400, height: 800, scale: 2 };
+  const plans: number[][] = [];
+  const session = {};
+  const field = { getBoundingClientRect: () => ({ top: 740 - el.scrollTop, bottom: 780 - el.scrollTop }) };
+  const el = {
+    contains: (child: unknown) => child === field,
+    getBoundingClientRect: () => ({ top: 100, bottom: 800 }),
+    scrollTop: 40,
+    scrollTo: () => assert.fail('native scroll settles in core'),
+  };
+  env.__bakeTextFields = {
+    planScroll: (scroller: unknown, from: number, to: number) => {
+      assert.equal(scroller, el);
+      plans.push([from, to]);
+    },
+  };
+  const sync = (state: KeyboardState['state'], height: number, targetHeight: number, progress: number) =>
+    Keyboard._syncScroll(
+      session,
+      el,
+      field as never,
+      {
+        state,
+        height,
+        targetHeight,
+        progress,
+        visible: state !== 'didHide',
+        duration: 250,
+        bottomInset: 0,
+      },
+      60,
+      false,
+    );
+  sync('willShow', 0, 300, 0);
+  assert.deepEqual(plans, [[40, 340]]);
+  el.scrollTop = 340;
+  sync('didShow', 300, 300, 1);
+  el.scrollTop = 360;
+  sync('willHide', 300, 0, 1);
+  assert.deepEqual(plans, [
+    [40, 340],
+    [360, 40],
+  ]);
+  el.scrollTop = 40;
+  sync('didHide', 0, 0, 0);
+});
+
 test('late web keyboard subscription samples the current visual viewport before resize', () => {
   const env = globalThis as Record<string, unknown>;
   const visualViewport = Object.assign(new EventTarget(), { height: 508, offsetTop: 0 });
