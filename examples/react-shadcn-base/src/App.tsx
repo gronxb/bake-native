@@ -1,4 +1,4 @@
-import { Text, View } from '@bake-native/react';
+import { KeyboardAwareScrollView, Text, View } from '@bake-native/react';
 import { useState } from 'react';
 import { useIsMobile } from './hooks/use-mobile';
 import { ChevronRight } from 'lucide-react';
@@ -26,9 +26,10 @@ export default function App() {
     setProject(item);
   }
   const [gallery, showGallery] = useState(false);
-  if (gallery) return <Gallery close={() => showGallery(false)} />;
   const nav = { page, project, navigate, open };
-  return (
+  const content = gallery ? (
+    <Gallery close={() => showGallery(false)} />
+  ) : (
     <View className="relative flex min-h-screen w-full flex-row">
       {wide && <Rail {...nav} />}
       <View className="min-w-0 flex-1">
@@ -93,5 +94,11 @@ export default function App() {
         </View>
       </View>
     </View>
+  );
+  // Leave space for the status line below Reply and the actions below form fields.
+  return (
+    <KeyboardAwareScrollView style={{ height: '100dvh' }} bottomOffset={80}>
+      {content}
+    </KeyboardAwareScrollView>
   );
 }

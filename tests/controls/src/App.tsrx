@@ -1,5 +1,5 @@
 import { NativeChoice } from '../../host-views/NativeChoice.tsrx';
-import { Pressable, Switch, Text, TextInput, View } from '@bake-native/octane';
+import { KeyboardAwareScrollView, Pressable, Switch, Text, TextInput, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Picker, Slider } from '@bake-native/octane/ui';
 
@@ -46,7 +46,7 @@ export function App() @{
     setPreventedLog(cur ? cur + ',' + entry : entry);
   };
 
-  <View class="page">
+  <KeyboardAwareScrollView style={{ height: '100dvh' }} contentContainerClass="page" bottomOffset={16}>
     <View class="row">
       <Pressable class="t" onPress={() => setNat(!nat)} accessibilityLabel="toggle native"><Text>toggle native</Text></Pressable>
       <Pressable class="t" onPress={() => setOff(!off)} accessibilityLabel="toggle disabled"><Text>toggle disabled</Text></Pressable>
@@ -114,5 +114,5 @@ export function App() @{
         </View>
       </View>
     </View>
-  </View>
+  </KeyboardAwareScrollView>
 }
