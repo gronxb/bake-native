@@ -348,7 +348,7 @@ export function lowerViews(
   const parsed = parseSync(file, code, { lang: 'tsrx' });
   if (parsed.errors?.length) return null;
   const path = file.replaceAll('\\', '/');
-  const hostMarkup = authoring === null || path.startsWith(rendererSource) || path.includes('/node_modules/');
+  const hostMarkup = authoring === null || path.startsWith(rendererSource);
   const app = !hostMarkup && authoring ? { ...authoring, file, code } : undefined;
   const { hosts, aliases, omitted } = analyzeViews(parsed.program, target, hostMarkup, app);
   if (!hosts.length && !aliases.length && !omitted.length) return null;
