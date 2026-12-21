@@ -71,9 +71,8 @@ extension BakePrefetchStore {
     return val
   }
 
-  nonisolated private static func executeTokenRefresh(
+  nonisolated private func executeTokenRefresh(
     _ config: TokenRefreshConfig,
-    session: URLSession,
     allowHttp: Bool
   ) async -> (headers: [String: String], persisted: [(String, String)])? {
     guard let url = URL(string: config.url),
@@ -90,6 +89,7 @@ extension BakePrefetchStore {
     }
     let delegate = BakePrefetchRedirectDelegate(allowHttp: allowHttp, credentials: "omit", sensitiveHeaders: [])
     do {
+      guard let session = await activeSession() else { return nil }
       let (data, response) = try await session.data(for: req, delegate: delegate)
       guard !delegate.blockedRedirect,
             let http = response as? HTTPURLResponse,
@@ -125,14 +125,16 @@ extension BakePrefetchStore {
     sensitiveHeaders: Set<String>,
     tokenRefresh: TokenRefreshConfig?
   ) {
-    let sess = activeSession()
-    tasks[entry] = Task.detached(priority: .userInitiated) { [weak self] in
+    guard !isInvalidated else { return }
+    transports.enter()
+    tasks[entry] = Task.detached(priority: .userInitiated) { [weak self, transports] in
+      defer { transports.leave() }
       var currentReq = request
       var statusCode = 200
 
       // Pre-flight refresh (`when: "always"`).
       if let tr = tokenRefresh, tr.when == "always" {
-        if let refreshed = await Self.executeTokenRefresh(tr, session: sess, allowHttp: allowHttp) {
+        if let refreshed = await self?.executeTokenRefresh(tr, allowHttp: allowHttp) {
           for (hk, hv) in refreshed.headers {
             currentReq.setValue(hv, forHTTPHeaderField: hk)
           }
@@ -151,14 +153,15 @@ extension BakePrefetchStore {
           sensitiveHeaders: sensitiveHeaders
         )
         do {
-          let (bytes, response) = try await sess.bytes(for: currentReq, delegate: redirectDelegate)
+          guard let session = await self?.activeSession() else { return }
+          let (bytes, response) = try await session.bytes(for: currentReq, delegate: redirectDelegate)
           if Task.isCancelled || redirectDelegate.blockedRedirect {
             await self?.finishEntry(entry, error: nil, aborted: true)
             return
           }
           statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
           if statusCode == 401, attempt == 0, let tr = tokenRefresh, tr.when == "on401" {
-            if let refreshed = await Self.executeTokenRefresh(tr, session: sess, allowHttp: allowHttp) {
+            if let refreshed = await self?.executeTokenRefresh(tr, allowHttp: allowHttp) {
               for (hk, hv) in refreshed.headers {
                 currentReq.setValue(hv, forHTTPHeaderField: hk)
               }

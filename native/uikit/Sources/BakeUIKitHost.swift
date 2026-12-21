@@ -133,7 +133,8 @@ final class BakeUIKitHost {
   var prefetchClaimedCount: Int { _prefetchStore?.claimedCount ?? 0 }
 
   func cancelPrefetchesIfLoaded() {
-    _prefetchStore?.cancelAll()
+    _prefetchStore?.invalidate()
+    _prefetchStore = nil
   }
 
   func schedulePrefetchGraceCleanupIfLoaded(after seconds: TimeInterval = 3.0) {
