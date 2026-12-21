@@ -20,6 +20,14 @@ internal data class BakeImageTransform(
  * Pure object-fit / object-position transform math, cache keys, and bundled asset path candidates.
  */
 internal object BakeImageLayoutMath {
+    // Bitmap coordinates start inside both border and padding, unlike the padding-box clip.
+    fun contentRadii(outer: FloatArray, left: Float, top: Float, right: Float, bottom: Float, out: FloatArray) {
+        for (i in 0..7 step 2) {
+            out[i] = max(0f, outer[i] - if (i == 0 || i == 6) left else right)
+            out[i + 1] = max(0f, outer[i + 1] - if (i < 4) top else bottom)
+        }
+    }
+
     fun selectScaleMode(
         hasPendingSvg: Boolean,
         objectFit: Int,

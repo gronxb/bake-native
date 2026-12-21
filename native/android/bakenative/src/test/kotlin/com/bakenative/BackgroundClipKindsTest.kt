@@ -1,5 +1,8 @@
 package com.bakenative
 
+import com.bakenative.batch.DecodedPaint
+import com.bakenative.batch.FloatQuad
+import com.bakenative.batch.ColorQuad
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -115,6 +118,11 @@ class BackgroundClipKindsTest {
         assertEquals(red, bitmap.getPixel(0, 0))
         view.applyGradient(90f, 2, Color.BLUE, Color.BLUE, 0, 0, 0f, 1f, 0f, 0f)
         view.applyVisual(red, 16f, 0f, 0f, 0f, 4f, Color.GREEN, 1f, true, 0f)
+        view.box.applyResolved(DecodedPaint(
+            radiusY = FloatQuad(16f), stroke = FloatQuad(14f),
+            contour = floatArrayOf(12f, 12f, 0f, 0f, 0f, 0f, 0f, 0f),
+            borderColors = ColorQuad(Color.GREEN, Color.GREEN, Color.GREEN, Color.GREEN),
+        ), 1f)
         val child = BakeView(context)
         view.addView(child)
         child.applyFrame(0, 0, 10, 10)
@@ -177,6 +185,10 @@ class BackgroundClipKindsTest {
         view.applyFrame(0, 0, 60, 40)
         view.applyVisual(red, 10f, 10f, 10f, 10f, 8f, 0x00000000, 1f, false, 0f, 0, 0x1F0)
         view.applyBorderWidths(2f, 8f, 2f, 8f)
+        view.box.applyResolved(DecodedPaint(
+            radiusY = FloatQuad(10f, 10f, 10f, 10f),
+            contour = floatArrayOf(2f, 8f, 2f, 8f, 2f, 8f, 2f, 8f), unequal = true,
+        ), 1f)
         view.measure(View.MeasureSpec.makeMeasureSpec(60, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(40, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, 60, 40)
         val bmp = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888)
@@ -201,6 +213,8 @@ class BackgroundClipKindsTest {
                 is BakeTextInput -> view.applyBorderWidths(2f, 8f, 2f, 8f)
                 is BakeSvgView -> view.applyBorderWidths(2f, 8f, 2f, 8f)
             }
+            val box = if (view is BakeView) view.box else (view.background as BakeBoxDrawable).box
+            box.applyResolved(DecodedPaint(unequal = true, borderColors = ColorQuad(blue, blue, blue, blue)), 1f)
             view.measure(View.MeasureSpec.makeMeasureSpec(60, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(40, View.MeasureSpec.EXACTLY))
             view.layout(0, 0, 60, 40)
             val bmp = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888)

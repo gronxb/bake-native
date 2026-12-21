@@ -459,38 +459,15 @@ class BakeNegativeZRangeTouchTest {
             isClickable = true
             setOnClickListener { underTextClicks++ }
         }
-        // DOM order: positioned overlay FIRST, normal-flow text SECOND (overlapping identical bounds).
-        container.addView(overlay)
-        container.addView(underText)
-        host.setVisual(
-            overlay,
-            bgArgb = 0xFF2563EB.toInt(),
-            rTL = 0f, rTR = 0f, rBR = 0f, rBL = 0f,
-            borderWidthDp = 0f, borderArgb = 0, opacity = 1f, overflowClip = 0, elevationDp = 0f,
-            zIndex = 0,
-            borderStyle = BORDER_STYLE_POSITIONED_FLAG,
-        )
-        host.setVisual(
-            underText,
-            bgArgb = 0,
-            rTL = 0f, rTR = 0f, rBR = 0f, rBL = 0f,
-            borderWidthDp = 0f, borderArgb = 0, opacity = 1f, overflowClip = 0, elevationDp = 0f,
-            zIndex = 0,
-            borderStyle = 0,
-        )
+        // Core sends flow text first and the positioned overlay last.
+        host.insertChild(container, underText, 0)
+        host.insertChild(container, overlay, 1)
         attach(container)
         container.applyFrame(0, 0, 240, 60)
         overlay.applyFrame(0, 0, 240, 60)
         underText.applyFrame(0, 0, 240, 60)
 
-        assertTrue(
-            "z-index: auto positioned overlay must have strictly higher Z than following normal-flow text",
-            overlay.z > underText.z,
-        )
-        val reverseOrder = BakeHitTestLogic.reversePaintOrderIndices(floatArrayOf(overlay.z, underText.z))
-        assertEquals(0, reverseOrder[0])
-        assertEquals(1, reverseOrder[1])
-
+        assertEquals(underText.z, overlay.z, 0f)
         sendTapAndDrag(container, 120f, 30f, 120f, 30f)
         assertEquals("positioned overlay must receive tap", 1, overlayClicks)
         assertEquals("following normal-flow text must NOT intercept tap", 0, underTextClicks)

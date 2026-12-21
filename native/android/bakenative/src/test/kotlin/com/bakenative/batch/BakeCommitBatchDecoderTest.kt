@@ -9,7 +9,7 @@ import org.junit.Test
 class BakeCommitBatchDecoderTest {
     // Literal lanes from bake-host-android/src/batch/tests.rs, independent of Kotlin tags.
     private val name = "한글\u0000🌄"
-    private val ops = byteArrayOf(1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 6, 12, 12, 7, 13, 18, 4, 2)
+    private val ops = byteArrayOf(1, 3, 5, 8, 8, 9, 10, 11, 11, 17, 12, 12, 7, 13, 18, 4, 2)
     private val ints = intArrayOf(
         2, 0, 12, 501,
         1, 0, 2, 0, 7,
@@ -23,8 +23,6 @@ class BakeCommitBatchDecoderTest {
         2, 0, -1, 0xaa00_ffff.toInt(), 3,
         2, 0, 0, 0, 0,
         2, 0, 12, 3, Int.MIN_VALUE + 1,
-        2, 0, 0xff00_ff00.toInt(), 1, -1, 10, 11, 12, 13, 2,
-        Int.MIN_VALUE, 4, 14, 15, 16, 17, 1, -43, 3,
         2, 0, 1, 15, 2, 0, 0,
         2, 0,
         2, 0, 1, 2, 0, 0,
@@ -36,8 +34,6 @@ class BakeCommitBatchDecoderTest {
         0f, 0f, 0f, 0f,
         0.25f, 6f, 0.75f, -5f, 4f, 3f, 2f, 1f,
         -Float.MAX_VALUE, 2f, Float.MAX_VALUE,
-        1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 0.75f,
-        -2f, -1f, 10f, 0.3f, 22f, 67f, 0f, 0.2f, 0.4f, 0.8f, 0.9f, 3.7f,
         1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 11f, 12f,
         1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f,
         15f, 16f,
@@ -71,12 +67,6 @@ class BakeCommitBatchDecoderTest {
             SetCustom(2, DecodedCustomPayload(-1, 0xaa00_ffff.toInt(), name, listOf(-Float.MAX_VALUE, 2f, Float.MAX_VALUE))),
             SetCustom(2, DecodedCustomPayload(0, 0, "", emptyList())),
             SetA11y(2, DecodedA11y(12, 3, Int.MIN_VALUE + 1, name, "42", "id", "Example")),
-            SetVisual(2, DecodedVisual(
-                0xff00_ff00.toInt(), quad, 1, 5f, FloatQuad(6f, 7f, 8f, 9f), -1, ColorQuad(10, 11, 12, 13),
-                2, 0.75f, DecodedShadow(Int.MIN_VALUE, -2f, -1f, 10f, 0.3f, 22f),
-                DecodedGradient(67f, 4, ColorQuad(14, 15, 16, 17), FloatQuad(0f, 0.2f, 0.4f, 0.8f)),
-                true, -43, 3,
-            )),
             SetSticky(2, DecodedStickyConstraint(15, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 11f, 12f)),
             SetSticky(2, null),
             SetTransform(2, DecodedTransform2D(1f, 2f, 3f, 4f, 5f, 6f), 7f, 8f),
@@ -181,7 +171,7 @@ class BakeCommitBatchDecoderTest {
 
     @Test
     fun rejectsInvalidEnumsFlagsCountsAndNarrowIntegers() {
-        for (tag in listOf(0, 19, 255)) {
+        for (tag in listOf(0, 6, 19, 255)) {
             assertTrue(reject(tags = ops + tag.toByte()).contains("opcode $tag"))
         }
         fun bad(tag: Int, vararg data: Int) = reject(byteArrayOf(tag.toByte()), intArrayOf(1, 0) + data)

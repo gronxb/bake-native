@@ -189,8 +189,8 @@ impl NativeHostConfig for CHostVTable {
             overflow_clip: v.overflow_clip.into(),
             flat: span.flat.into(),
         };
-        // One slot has at most clip, shadow, fill, gradient, border and four stops.
-        let mut storage = [0u32; 5 * 16 + 4 * 2];
+        // One slot has at most clip, shadow, fill, gradient, border, contour, ring and four stops.
+        let mut storage = [0u32; 7 * 16 + 4 * 2];
         let Some(words) = span.words().and_then(|n| storage.get_mut(..n)) else { return };
         if span.count != 0 {
             record(words);

@@ -255,7 +255,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       let ctx = UIGraphicsGetCurrentContext()
     {
       ctx.setFillColor(bakeColor(v.bg_argb).cgColor)
-      ctx.addPath(bakePaddingBoxPath(v, insets: insets, bounds: bounds))
+      ctx.addPath(bakeBorderPaint.path(in: bounds.inset(by: insets)))
       ctx.fillPath()
     }
     // When `overflowTextView` owns rendering (so descenders/ascenders paint unclipped outside

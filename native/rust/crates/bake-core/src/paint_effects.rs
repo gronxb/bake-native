@@ -9,6 +9,7 @@
 //! shares one identical implementation.
 
 mod box_pipeline;
+pub mod display;
 mod filters;
 mod geometry;
 mod gradient;
@@ -17,6 +18,8 @@ mod gradient_tests;
 mod mask;
 mod mask_composite;
 mod outline;
+pub mod radii;
+pub mod replay;
 
 pub use box_pipeline::{
     raster_box_effects_premul_rgba, raster_box_effects_premul_rgba_subpixel,

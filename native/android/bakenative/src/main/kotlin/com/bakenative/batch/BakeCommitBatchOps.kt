@@ -28,7 +28,7 @@ internal data class DecodedGradient(
     val stops: FloatQuad = FloatQuad(),
 )
 
-internal data class DecodedVisual(
+internal data class DecodedPaint(
     var bgArgb: Int = 0,
     val radius: FloatQuad = FloatQuad(),
     var borderCurve: Int = 0,
@@ -41,9 +41,14 @@ internal data class DecodedVisual(
     val shadow: DecodedShadow = DecodedShadow(),
     val gradient: DecodedGradient = DecodedGradient(),
     var overflowClip: Boolean = false,
-    var zIndex: Int = 0,
     var backgroundClip: Int = 0,
-    var resolved: Boolean = false,
+    var split: Boolean = false,
+    var activeSide: Int = 0,
+    var unequal: Boolean = false,
+    val contour: FloatArray = FloatArray(8),
+    val stroke: FloatQuad = FloatQuad(),
+    var dash: Float = 0f,
+    var gap: Float = 0f,
     val radiusY: FloatQuad = FloatQuad(),
     var flat: Boolean = false,
     var propertiesOnly: Boolean = false,

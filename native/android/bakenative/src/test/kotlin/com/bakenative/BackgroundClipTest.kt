@@ -29,6 +29,7 @@ class BackgroundClipTest {
         val box = BakeBoxVisual()
         // borderStyle: solid (0), all four sides (0xF0), plus the clip bit.
         box.applyVisual(blue, radius, radius, radius, radius, 4f, red, 0xF0 or styleBits, false)
+        if (radius == 10f) box.contour.fill(6f)
         if (gradient) box.applyGradient(90f, 2, 0xFF00FF00.toInt(), 0xFF00FF00.toInt(), 0, 0, 0f, 1f, 0f, 0f)
         box.drawBackground(canvas, 100f, 40f)
         box.drawBorder(canvas, 100f, 40f)
@@ -65,7 +66,7 @@ class BackgroundClipTest {
         assertTrue(Color.blue(rounded.getPixel(12, 12)) > 200)
         val box = BakeBoxVisual()
         box.applyVisual(blue, 3f, 3f, 3f, 3f, 4f, red, 0x1F0, false)
-        assertTrue(box.paddingBoxRadii(100f, 40f).all { it == 0f })
+        assertTrue(box.contour.all { it == 0f })
     }
 
     @Test

@@ -405,7 +405,7 @@ final class TextParityTests: XCTestCase {
     vis.shadow.color_argb = 0x290F_172A // alpha 0x29 (~0.16)
     vis.shadow.offset_x = 0
     vis.shadow.offset_y = 3
-    vis.shadow.radius = 6
+    vis.shadow.radius = 3 // Display-list sigma for a 6pt blur.
     vis.shadow.opacity = 0.16
     view.applyVisual(vis)
 

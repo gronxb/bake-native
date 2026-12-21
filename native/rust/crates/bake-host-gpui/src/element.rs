@@ -24,7 +24,7 @@ pub use geometry::{
     ring_quad_bounds_and_corners,
 };
 #[allow(unused_imports)]
-pub(crate) use box_paint::{border_insets_for_padding_box, paint_with_opacity};
+pub(crate) use box_paint::paint_with_opacity;
 #[allow(unused_imports)]
 pub(crate) use geometry::{
     argb_to_hsla, compute_object_fit_box, font_weight_for_gpui_family,
@@ -122,7 +122,7 @@ fn paint_record(
         origin: point(origin.x + px(aabb.x), origin.y + px(aabb.y)),
         size: size(px(aabb.w.max(0.0)), px(aabb.h.max(0.0))),
     };
-    let clamped_r = rec.clamped_radii();
+    let clamped_r = rec.radius;
     let corners = Corners {
         top_left: px(clamped_r[0]),
         top_right: px(clamped_r[1]),

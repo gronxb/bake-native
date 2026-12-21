@@ -153,8 +153,8 @@ fn gpui_tailwind_v4_pill_radius_ring_border_and_instant_dark_mode_flip() {
         card_rec.border_widths
     );
     assert!(card_rec.border_is_ring, "ring-1 must set border_is_ring so GPUI paints it outside bounds");
-    assert!(card_rec.padding_box([12.0; 4]).is_none(), "outer ring must not inset padding_box");
-    assert_ne!(card_rec.uniform_border_color().unwrap_or(0), 0, "ring-1 must extract non-zero border color");
+    assert!(card_rec.border.padding.is_none(), "outer ring must not inset padding_box");
+    assert_ne!(card_rec.border.uniform.unwrap_or(0), 0, "ring-1 must extract non-zero border color");
 
     // 2. Tailwind v4 rounded-full (3.40282e38px) clamps from f32::MAX to finite <= 9999px
     assert!(

@@ -43,7 +43,7 @@ internal class BakePageContainer(
     }
 
     private fun chromeTranslationZ(): Float =
-        max(page.z, BakeStickyHelper.stickyMinZPx(this)) + 32f * density
+        page.z + 32f * density
 
     init {
         clipChildren = false

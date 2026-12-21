@@ -42,7 +42,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    layer.cornerRadius = bakeClampedRadius(lastCornerRadius, bounds: bounds)
+    layer.cornerRadius = lastCornerRadius
     bakePlaceBoxDecorations(of: self)  // fixed while the text scrolls
     let inset = textContainerInset
     let pad = textContainer.lineFragmentPadding
@@ -53,13 +53,13 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
 
   func applyFrame(_ rect: CGRect) {
     bakeApplyFrame(self, rect)
-    layer.cornerRadius = bakeClampedRadius(lastCornerRadius, bounds: bounds)
+    layer.cornerRadius = lastCornerRadius
   }
 
   func applyVisual(_ visual: bake_applied_visual) {
-    applyCommonVisual(self, visual)
+    bakeApplyLayers(self, visual)
     lastCornerRadius = CGFloat(max(visual.radius_tl, max(visual.radius_tr, max(visual.radius_br, visual.radius_bl))))
-    layer.cornerRadius = bakeClampedRadius(lastCornerRadius, bounds: bounds)
+    layer.cornerRadius = lastCornerRadius
   }
 
   func applyA11yLabel(_ label: String?) {

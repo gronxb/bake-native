@@ -58,7 +58,7 @@ class AndroidBatchRegistryTest {
         val main = shadowOf(Looper.getMainLooper())
         main.idle()
         val batch = host.batchRegistry
-        val paint = DecodedVisual(resolved = true, opacity = 1f)
+        val paint = DecodedPaint(opacity = 1f)
         val fixed = DecodedStickyConstraint(edgeMask = 16)
         batch.commit {
             batch.createView(2, HostNodeKind.View, 0)
@@ -72,7 +72,7 @@ class AndroidBatchRegistryTest {
             batch.setFrame(2, 0f, 0f, 100f, 100f)
             batch.setFrame(4, 0f, 0f, 100f, 40f)
             batch.setFrame(6, 0f, 60f, 100f, 40f)
-            batch.setVisual(3, paint)
+            batch.applyPaint(3, paint)
             batch.setSticky(3, fixed)
             batch.insertChild(2, 3, 0)
             batch.setFocus(4, true)
@@ -93,8 +93,8 @@ class AndroidBatchRegistryTest {
 
         // Opening a lower layer repaints both ranks. Only the new layer needs a fixed constraint.
         batch.commit {
-            batch.setVisual(3, paint)
-            batch.setVisual(5, paint)
+            batch.applyPaint(3, paint)
+            batch.applyPaint(5, paint)
             batch.setSticky(5, fixed)
             batch.insertChild(2, 5, 0)
             batch.insertChild(2, 3, 1)
@@ -148,7 +148,7 @@ class AndroidBatchRegistryTest {
         val bounds = child.left to child.top
         val w = 100f * host.density
         val h = 80f * host.density
-        assertEquals(70f * host.density, child.box.fillClampedRadii(w,h)[0], 0f)
+        assertEquals(70f * host.density, child.box.radii[0], 0f)
         host.setOpacityDirect(2, 0.5f)
         assertFalse(child.flatPaint)
         assertSame(child, host.resolveView(2))
@@ -302,29 +302,11 @@ class AndroidBatchRegistryTest {
     }
 
     @Test
-    fun reservedVisualFloatsDoNotAffectPaintingOrTheNextFrame() {
-        val floats = FloatArray(22)
-        floats[9] = 1f
-        floats[20] = 8f
-        floats[21] = 16f
-        host.flushCommitBatch(
-            byteArrayOf(1, 6, 5),
-            intArrayOf(2, 0, 0, 0, 2, 0, android.graphics.Color.RED) + IntArray(16) + intArrayOf(2, 0),
-            floats + floatArrayOf(0f, 0f, 30f, 20f), emptyArray(),
-        )
-        val view = host.resolveView(2) as BakeView
-        assertEquals(android.graphics.Color.RED, view.currentBackgroundArgb())
-        assertNull(view.effectsOverlay)
-        assertEquals((30f * host.density).toInt(), view.width)
-        assertEquals((20f * host.density).toInt(), view.height)
-    }
-
-    @Test
-    fun truncatedVisualIsRejectedBeforeViewCreation() {
+    fun legacyVisualTagIsRejectedBeforeViewCreation() {
         assertThrows(IllegalArgumentException::class.java) {
             host.flushCommitBatch(
                 byteArrayOf(1, 6), intArrayOf(2, 0, 0, 0, 2, 0) + IntArray(17),
-                FloatArray(21), emptyArray(),
+                FloatArray(22), emptyArray(),
             )
         }
         assertNull(host.resolveView(2))

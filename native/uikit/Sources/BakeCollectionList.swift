@@ -679,7 +679,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   func applyVisual(_ visual: bake_applied_visual) {
     hasBorder = visual.border_width > 0
-    applyCommonVisual(self, visual)
+    bakeApplyLayers(self, visual)
     clipsToBounds = true
   }
 

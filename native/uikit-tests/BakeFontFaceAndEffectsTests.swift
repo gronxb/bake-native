@@ -163,28 +163,5 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
     XCTAssertNil(effects?.superlayer)
     XCTAssertFalse(bakeHasSuperlayerDecorations(input))
   }
-
-  @MainActor
-  func testBakeTextRoundedPillKeepsDescendersUnclipped() {
-    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 72, height: 20))
-    var vis = bake_applied_visual()
-    vis.opacity = 1
-    vis.bg_argb = 0xFF_E5_E5_EA
-    vis.radius_tl = 999
-    vis.radius_tr = 999
-    vis.radius_br = 999
-    vis.radius_bl = 999
-    vis.overflow_clip = 0
-    label.applyVisual(vis)
-    label.applyTextForTesting("gamma", fontSize: 16, lineHeight: 20)
-    XCTAssertFalse(label.clipsToBounds)
-    XCTAssertEqual(label.layer.cornerRadius, 10, accuracy: 0.01)
-    XCTAssertNotNil(label.layer.backgroundColor)
-    XCTAssertEqual(label.backgroundColor, .clear)
-    XCTAssertTrue(
-      label.subviews.contains { $0.frame.maxY > label.bounds.height },
-      "Expected overflow text overlay to extend below bounds for hanging descenders"
-    )
-  }
 #endif
 }

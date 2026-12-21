@@ -128,6 +128,7 @@ fn batch(env: &mut JNIEnv, host: &JObject) -> PackedCommitBatch {
         let strings =
             JObjectArray::from(env.get_field(host, "strings", "[Ljava/lang/String;")?.l()?);
         let mut out = PackedCommitBatch {
+            trace: vec![],
             ops: env.convert_byte_array(ops)?,
             ints: vec![0; env.get_array_length(&ints)? as usize],
             floats: vec![0.; env.get_array_length(&floats)? as usize],
@@ -144,7 +145,7 @@ fn batch(env: &mut JNIEnv, host: &JObject) -> PackedCommitBatch {
                 })?,
             );
         }
-        Ok(crate::batch::decode::fixture_lanes(out))
+        Ok(out)
     })
     .unwrap()
 }
@@ -463,6 +464,7 @@ fn check_direct_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirect
     use crate::batch::AndroidFlushSink;
     let sink = &mut inst.doc.host.sink;
     let mut input = PackedCommitBatch {
+        trace: vec![],
         ops: vec![11],
         ints: vec![1, 0, 0, -1, 16384],
         floats: vec![1.25; 16384],

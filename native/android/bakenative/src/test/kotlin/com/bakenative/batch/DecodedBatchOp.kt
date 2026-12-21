@@ -38,7 +38,7 @@ internal sealed interface DecodedBatchOp {
     data class InsertChild(val parent: Long, val child: Long, val index: Int) : DecodedBatchOp
     data class RemoveChild(val parent: Long, val child: Long) : DecodedBatchOp
     data class SetFrame(val view: Long, val x: Float, val y: Float, val w: Float, val h: Float) : DecodedBatchOp
-    data class SetVisual(val view: Long, val visual: DecodedVisual) : DecodedBatchOp
+    data class ApplyPaint(val view: Long, val visual: DecodedPaint) : DecodedBatchOp
     data class SetTransform(val view: Long, val transform: DecodedTransform2D, val ox: Float, val oy: Float) : DecodedBatchOp
     data class SetText(val view: Long, val runs: DecodedTextRuns) : DecodedBatchOp
     data class SetImage(val view: Long, val image: DecodedImage) : DecodedBatchOp
@@ -83,8 +83,9 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
         calls.add(DecodedBatchOp.SetFrame(view, x, y, w, h))
     }
 
-    override fun setVisual(view: Long, visual: DecodedVisual) {
-        calls.add(DecodedBatchOp.SetVisual(view, visual.copy(
+    override fun applyPaint(view: Long, visual: DecodedPaint) {
+        calls.add(DecodedBatchOp.ApplyPaint(view, visual.copy(
+            contour = visual.contour.copyOf(), stroke = visual.stroke.copy(),
             radiusY = visual.radiusY.copy(), endpoints = visual.endpoints.copy(), box = visual.box.copy(),
             radius = visual.radius.copy(), borderWidths = visual.borderWidths.copy(), borderColors = visual.borderColors.copy(),
             shadow = visual.shadow.copy(), gradient = visual.gradient.copy(

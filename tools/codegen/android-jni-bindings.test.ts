@@ -34,7 +34,7 @@ describe('Android JNI bindings', () => {
       'INSERT_CHILD',
       'REMOVE_CHILD',
       'SET_FRAME',
-      'SET_VISUAL',
+      'APPLY_PAINT',
       'SET_TRANSFORM',
       'SET_TEXT',
       'SET_IMAGE',

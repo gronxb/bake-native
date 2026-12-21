@@ -8,26 +8,6 @@ import XCTest
 
 @MainActor
 final class StickyAndTextTests: XCTestCase {
-  func testPositionedMenuPaintsAboveFlowUntilItReturnsToFlow() {
-    let menu = BakeView(frame: .zero)
-    let row = BakeText(frame: .zero)
-    var v = bake_applied_visual()
-    v.opacity = 1
-    for _ in 0..<2 {
-      v.border_curve = 0x04
-      menu.applyVisual(v)
-      XCTAssertEqual(menu.layer.zPosition, 10)
-      XCTAssertGreaterThan(menu.layer.zPosition, row.layer.zPosition)
-      v.z_index = 1
-      menu.applyVisual(v)
-      XCTAssertGreaterThan(menu.layer.zPosition, 10)
-      v.z_index = 0
-      v.border_curve = 0
-      menu.applyVisual(v)
-      XCTAssertEqual(menu.layer.zPosition, row.layer.zPosition)
-    }
-  }
-
   func testZIndexAutoPositionedOverlayHitsAboveFollowingText() {
     let container = BakeView(frame: CGRect(x: 0, y: 0, width: 240, height: 60))
     let overlay = BakeView(frame: container.bounds)
@@ -43,11 +23,9 @@ final class StickyAndTextTests: XCTestCase {
     flowVis.opacity = 1
     underText.applyVisual(flowVis)
 
-    // DOM order: positioned overlay FIRST, normal-flow text SECOND.
-    container.addSubview(overlay)
     container.addSubview(underText)
-
-    XCTAssertGreaterThan(overlay.layer.zPosition, underText.layer.zPosition)
+    container.addSubview(overlay)
+    XCTAssertEqual(overlay.layer.zPosition, underText.layer.zPosition)
     XCTAssertTrue(
       container.hitTest(CGPoint(x: 120, y: 30), with: nil) === overlay,
       "z-index: auto positioned overlay must receive hits before following normal-flow text"
@@ -159,17 +137,17 @@ final class StickyAndTextTests: XCTestCase {
 
     XCTAssertEqual(fixedFooter.bakeStickyOffset.y, 250, accuracy: 0.5)
     XCTAssertEqual(stickyHeader.bakeStickyOffset.y, 130, accuracy: 0.5)
-    XCTAssertGreaterThanOrEqual(fixedFooter.layer.zPosition, 10)
-    XCTAssertGreaterThanOrEqual(stickyHeader.layer.zPosition, 10)
+    XCTAssertEqual(fixedFooter.layer.zPosition, 0)
+    XCTAssertEqual(stickyHeader.layer.zPosition, 0)
 
-    // Subsequent visual update with z_index == 0 must not reset zPosition below 10.
+    // Sticky offsets preserve the core ordering on repaint.
     var visual = bake_applied_visual()
     visual.opacity = 1
     visual.z_index = 0
     fixedFooter.applyVisual(visual)
     stickyHeader.applyVisual(visual)
-    XCTAssertGreaterThanOrEqual(fixedFooter.layer.zPosition, 10)
-    XCTAssertGreaterThanOrEqual(stickyHeader.layer.zPosition, 10)
+    XCTAssertEqual(fixedFooter.layer.zPosition, 0)
+    XCTAssertEqual(stickyHeader.layer.zPosition, 0)
 
     // Scrolling innerScroll updates innerSticky (nearest scroller) without moving fixedFooter.
     innerScroll.contentOffset = CGPoint(x: 0, y: 140)

@@ -248,7 +248,6 @@ internal fun BakeViewHost.setVisualImpl(
     zIndex: Int,
     borderStyle: Int,
 ) {
-    val level = computeVisualZLevel(borderStyle, zIndex, BakeStickyHelper.stickyMinZPx(view))
     BakePointerPassThrough.set(view, (borderStyle and BORDER_STYLE_PASSES_POINTER_FLAG) != 0)
     if (view is BakeFramedView) {
         view.applyVisual(
@@ -262,17 +261,12 @@ internal fun BakeViewHost.setVisualImpl(
             opacity = opacity,
             overflowClip = overflowClip != 0,
             elevationPx = elevationDp * density,
-            zIndex = level,
+            zIndex = zIndex,
             borderStyle = borderStyle and BORDER_STYLE_MASK,
         )
     } else {
         view.alpha = opacity
-        val tz = computeFallbackTranslationZ(
-            level = level,
-            hasActiveSticky = BakeStickyHelper.hasActiveSticky(view),
-            stickyMinZPx = BakeStickyHelper.stickyMinZPx(view),
-        )
-        if (view.translationZ != tz) view.translationZ = tz
+        view.translationZ = zIndex.toFloat()
     }
 }
 

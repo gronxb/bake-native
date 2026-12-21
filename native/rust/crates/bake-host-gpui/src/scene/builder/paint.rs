@@ -1,21 +1,17 @@
 //! Walk the ordered slot links, borrowing each box span exactly during
 //! its visit. Keep fractional document geometry for text and transforms.
 use super::{Node, VisitEnv, VisitState, lifted_parent_offset};
-use bake_core::style::Frame;
+use bake_core::paint_effects::replay::{BorderPaint, clip_box};
 use bake_host::paint::{DRAW_VIEW, IMAGE, TEXT};
 use crate::native_host::{GpuiRetainedView, GpuiViewId};
 use bake_core::tags::{
-    VIEW_KIND_CUSTOM, VIEW_KIND_HEADER, VIEW_KIND_IMAGE, VIEW_KIND_LIST, VIEW_KIND_SCROLL,
-    VIEW_KIND_SVG, VIEW_KIND_TABBAR, VIEW_KIND_TEXT, VIEW_KIND_VIDEO,
+    VIEW_KIND_HEADER, VIEW_KIND_IMAGE, VIEW_KIND_LIST, VIEW_KIND_SCROLL,
+    VIEW_KIND_TABBAR, VIEW_KIND_TEXT,
 };
 
-use crate::radii::inset_radii;
 use crate::scene::chrome;
 use crate::scene::content::{PaintScale, build_node_content, has_subpixel_transform, paint_effects};
-use crate::scene::geometry::{
-    apply_rounded_clip_to_radius, classify_world_transform, composite_argb_over,
-    intersect, layer_record, resolve_opacity_group,
-};
+use crate::scene::geometry::{classify_world_transform, intersect, layer_record};
 use crate::scene::retained::translated;
 use crate::scene::{BgImagePaint, PaintContent, PaintRecord};
 
@@ -108,26 +104,9 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
     }
     let (record_bounds, record_transform, scale_x, scale_y) =
         classify_world_transform(raw_f.w, raw_f.h, placed.world);
-    let local_opacity = placed.opacity;
-    let effective_bg_argb = composite_argb_over(paint.fill, st.parent_bg_argb);
-    let own_bg_alpha = (paint.fill >> 24) & 0xFF;
     let css_background = n.css_computed.as_ref().map(|c| c.bg.clone()).unwrap_or_default();
-    let node_is_non_solid = paint.gradient.stop_count >= 2
-        || crate::gradients::needs_image(&css_background)
-        || n.applied.background_image.is_some()
-        || matches!(
-            vk,
-            VIEW_KIND_IMAGE | VIEW_KIND_SVG | VIEW_KIND_VIDEO | VIEW_KIND_CUSTOM
-        );
-    let next_bg_solid = !node_is_non_solid
-        && (st.parent_bg_solid || (own_bg_alpha == 0xFF && local_opacity >= 0.999));
-    let (opacity_group, opacity_group_has_ancestor_bg, next_group_has_bg) = resolve_opacity_group(
-        st.parent_opacity_group,
-        st.parent_group_has_bg,
-        st.parent_bg_argb,
-        st.parent_bg_solid,
-        local_opacity,
-        own_bg_alpha,
+    let (backdrop, opacity_group_has_ancestor_bg) = paint.backdrop(
+        st.backdrop, placed.opacity, vk, &css_background, n.applied.background_image.is_some(),
     );
 
     let bg_image = n
@@ -139,25 +118,9 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
             spec: *spec,
         });
     let scale = PaintScale::new(scale_x, scale_y);
-    let content = build_node_content(doc, node, view, vk, env.text_edits, scale, effective_bg_argb);
+    let content = build_node_content(doc, node, view, vk, env.text_edits, scale, backdrop.color);
     let mut css_effects = paint_effects(n, &content);
-    // Preserve the complete CSS filter chain when supplied. Native blur
-    // properties without a CSS chain use the same GPUI filter pipeline.
-    if layer.filter_blur > 0. && css_effects.filter.is_empty() {
-        css_effects.write().filter.push(bake_css::CssFilterOp::Blur(layer.filter_blur.into()));
-    }
-    if paint.inset && css_effects.box_shadow.is_empty() {
-        let s = paint.shadow;
-        let [alpha, r, g, b] = s.color_argb.to_be_bytes().map(|v| f64::from(v) / 255.);
-        css_effects.write().box_shadow.push(bake_css::CssShadow {
-            color: bake_css::Rgba::new(r, g, b, if s.opacity > 0. { s.opacity.into() } else { alpha }),
-            x: s.offset_x.into(),
-            y: s.offset_y.into(),
-            blur: s.radius.into(),
-            spread: paint.spread.into(),
-            inset: true,
-        });
-    }
+    paint.apply_effects(&mut css_effects, layer.filter_blur);
     let focus_visible = doc.input.focused == node && doc.input.focus_visible;
     let subpixel_transform = has_subpixel_transform(node, doc.dpr);
     let mut record = PaintRecord {
@@ -176,18 +139,21 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
         radius: paint.radii.map(|[x, _]| x * scale.font),
         radius_y: paint.radii.iter().any(|[x, y]| x != y)
             .then(|| paint.radii.map(|[_, y]| y * scale.font)),
+        border: BorderPaint::resolve(scale.sides(paint.widths), paint.colors, paint.styles,
+            layer.border_is_ring, layer.background_clip == 1, paint.radii.map(|pair| pair.map(|v| v * scale.font)),
+            paint.contour.map(|r| r.map(|[x,y]| [x * scale.x, y * scale.y]))),
         border_widths: scale.sides(paint.widths),
         border_colors: paint.colors,
-        border_style: paint.styles[0],
         border_styles: paint.styles,
         border_is_ring: layer.border_is_ring,
-        ring_width: n.computed.ring_width * scale.font,
-        ring_color_argb: n.computed.ring_color,
+        ring_width: paint.ring_width * scale.font,
+        ring_radii: paint.outer_radii(layer.border_is_ring).map(|r| r * scale.font),
+        ring_color_argb: paint.ring_color,
         background_clip: layer.background_clip,
         opacity,
-        opacity_group,
+        opacity_group: backdrop.group,
         opacity_group_has_ancestor_bg,
-        shadow: paint.shadow,
+        shadow: bake_core::style::ShadowSpec { color_argb: paint.shadow_color, ..paint.shadow },
         shadow_spread: paint.spread,
         shadow_inset: paint.inset,
         handlers: view.handlers.map_or(n.handlers, |(_, mask)| mask),
@@ -199,35 +165,12 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
         subpixel_transform,
         content,
     };
-    let general = record.has_general_transform();
-    let mut rounded_clip = st.rounded_clip;
-    if !general && let Some(rc) = rounded_clip {
-        apply_rounded_clip_to_radius(record.bounds, &mut record.radius, rc);
-    }
-    if layer.overflow_clip {
-        let padding_box = if general {
-            world_box
-        } else if record.border_is_ring {
-            record.bounds
-        } else {
-            let [t, r, b, l] = record.border_widths;
-            let f = record.bounds;
-            Frame {
-                x: f.x + l,
-                y: f.y + t,
-                w: (f.w - l - r).max(0.0),
-                h: (f.h - t - b).max(0.0),
-            }
-        };
-        record.content_clip = Some(placed.clipped_to(padding_box));
-        if !general && record.radius.iter().any(|&r| r > 0.) {
-            let outer = record.clamped_radii();
-            let inner = if record.border_is_ring { outer } else { inset_radii(outer, record.border_widths) };
-            if inner.iter().any(|&r| r > 0.) {
-                rounded_clip = Some((padding_box, inner));
-            }
-        }
-    }
+    let (clip, rounded_clip) = if record.has_general_transform() {
+        (layer.overflow_clip.then_some(world_box), st.rounded_clip)
+    } else {
+        clip_box(record.bounds, &mut record.radius, st.rounded_clip, layer.overflow_clip, record.border.origin)
+    };
+    record.content_clip = clip.map(|frame| placed.clipped_to(frame));
     let next_clip = record.content_clip
         .or_else(|| (vk == VIEW_KIND_LIST).then(|| placed.clipped_to(world_box)))
         .or(effective_clip);
@@ -240,10 +183,7 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
     let mut child = VisitState {
         geometry: st.geometry.children(&placed, (n.scroll_x, n.scroll_y), scrollport, next_clip),
         rounded_clip,
-        parent_bg_argb: effective_bg_argb,
-        parent_bg_solid: next_bg_solid,
-        parent_opacity_group: opacity_group,
-        parent_group_has_bg: next_group_has_bg,
+        backdrop,
         skip_node: st.skip_node,
     };
     if vk == VIEW_KIND_LIST && let Some(list) = view.list.as_deref() {

@@ -1,7 +1,6 @@
 //! Pure color, geometry, radius clamping, object-fit, baseline alignment, and focus-ring math
 //! for `BakeGpuiRootElement`. Testable directly without a GPUI window.
 
-use crate::radii::clamp_css_radii_xy;
 use bake_core::style::Transform2D;
 use gpui::{Bounds, Corners, FontWeight, GlyphId, Hsla, PathBuilder, Pixels, Point, point, px, rgba, size};
 
@@ -154,7 +153,7 @@ pub(super) fn build_transformed_ellipse_rect_path(
     if w <= 0.1 || h <= 0.1 {
         return None;
     }
-    let [[tlx, tly], [trx, try_], [brx, bry], [blx, bly]] = clamp_css_radii_xy(radii, w, h);
+    let [[tlx, tly], [trx, try_], [brx, bry], [blx, bly]] = radii;
     let mut pb = match stroke_width {
         Some(sw) => PathBuilder::stroke(px(sw)),
         None => PathBuilder::fill(),
@@ -192,12 +191,10 @@ pub fn border_only_quad_bg(bc: Hsla) -> Hsla {
     Hsla { a: 0.0, ..bc }
 }
 
-/// Outer bounds and corner radii for a CSS spread-only `box-shadow` (Tailwind `ring-*`):
-/// expands outward by `[top, right, bottom, left]` and adds the adjacent spread width to each
-/// non-zero corner radius (CSS Backgrounds & Borders 3 §7.1).
+/// Convert the recorded outer contour to a GPUI quad around the snapped bounds.
 pub fn ring_quad_bounds_and_corners(
     bounds: Bounds<Pixels>,
-    clamped_r: [f32; 4],
+    outer: [f32; 4],
     widths: [f32; 4],
 ) -> (Bounds<Pixels>, Corners<Pixels>) {
     let [t, r, b, l] = widths.map(|w| w.max(0.0));
@@ -205,15 +202,8 @@ pub fn ring_quad_bounds_and_corners(
         origin: point(bounds.origin.x - px(l), bounds.origin.y - px(t)),
         size: size(bounds.size.width + px(l + r), bounds.size.height + px(t + b)),
     };
-    let spread = |rad: f32, wa: f32, wb: f32| -> Pixels {
-        if rad > 0.0 { px(rad + wa.max(wb)) } else { px(0.0) }
-    };
-    let ring_corners = Corners {
-        top_left: spread(clamped_r[0], t, l),
-        top_right: spread(clamped_r[1], t, r),
-        bottom_right: spread(clamped_r[2], b, r),
-        bottom_left: spread(clamped_r[3], b, l),
-    };
+    let [top_left, top_right, bottom_right, bottom_left] = outer.map(px);
+    let ring_corners = Corners { top_left, top_right, bottom_right, bottom_left };
     (ring_bounds, ring_corners)
 }
 
@@ -390,12 +380,12 @@ mod tests {
     }
 
     #[test]
-    fn ring_quad_expands_outward_and_spreads_nonzero_radii() {
+    fn ring_quad_expands_bounds_and_uses_recorded_radii() {
         let bounds = Bounds {
             origin: point(px(24.0), px(104.0)),
             size: size(px(342.0), px(134.0)),
         };
-        let (rb, rc) = ring_quad_bounds_and_corners(bounds, [12.0, 12.0, 0.0, 8.0], [1.0, 1.0, 1.0, 1.0]);
+        let (rb, rc) = ring_quad_bounds_and_corners(bounds, [13.0, 13.0, 0.0, 9.0], [1.0, 1.0, 1.0, 1.0]);
         assert_eq!(f32::from(rb.origin.x), 23.0);
         assert_eq!(f32::from(rb.origin.y), 103.0);
         assert_eq!(f32::from(rb.size.width), 344.0);

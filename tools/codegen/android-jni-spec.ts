@@ -57,6 +57,7 @@ export type Operation = {
   args: string;
   // Preserve the bridge's original in-place lane writes for small operations.
   inline?: true;
+  direct?: true;
   copies?: Record<string, string>;
   writes: Write[];
 };
@@ -91,32 +92,10 @@ export const operations: Operation[] = [
   },
   {
     code: 6,
-    name: 'set_visual',
-    args: 'v: &ResolvedVisual',
-    copies: { shadow: 'v.shadow', gradient: 'v.gradient' },
-    writes: [
-      { ints: [word('v.bg_argb'), small('v.border_curve'), word('v.border_argb')] },
-      { colors: 'v.border_colors' },
-      { ints: [small('v.border_style'), word('shadow.color_argb'), small('gradient.stop_count')] },
-      { colors: 'gradient.colors' },
-      { ints: [small('v.overflow_clip'), 'v.z_index', small('v.background_clip')] },
-      { quad: 'v.radius' },
-      { floats: ['v.border_width'] },
-      { quad: 'v.border_widths' },
-      {
-        floats: [
-          'v.opacity',
-          'shadow.offset_x',
-          'shadow.offset_y',
-          'shadow.radius',
-          'shadow.opacity',
-          'shadow.elevation',
-          'gradient.angle_deg',
-        ],
-      },
-      { quad: 'gradient.stops' },
-      { floats: ['v.filter_blur', 'v.backdrop_blur'] },
-    ],
+    name: 'apply_paint',
+    direct: true,
+    args: '',
+    writes: [],
   },
   {
     code: 7,

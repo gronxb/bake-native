@@ -97,6 +97,7 @@ mod tests {
     #[test]
     fn aligned_native_lanes_and_repeated_ids_reuse_storage() {
         let batch = PackedCommitBatch {
+            trace: vec![],
             ops: vec![1, 2, 3],
             ints: vec![i32::MIN],
             floats: vec![f32::from_bits(0xffc5_6789)],

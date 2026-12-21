@@ -178,11 +178,12 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     fn reserve_paint(&mut self, view: AndroidViewId, v: &ResolvedVisual, span: bake_host::paint::PaintSpan) -> Option<&mut [u32]> {
         if !self.creation_pending(view) { self.pending_visuals.push(view); }
         let Some(record) = self.sink.reserve_direct(8 + span.words().unwrap()) else {
-            self.batch.set_visual(view, v);
+            self.batch.ops.push(tag::APPLY_PAINT);
+            self.batch.trace.push((view, *v));
             return None;
         };
         self.direct_pending = true;
-        super::direct::header(record, self.batch.ops.len(), tag::SET_VISUAL, view);
+        super::direct::header(record, self.batch.ops.len(), tag::APPLY_PAINT, view);
         let flags = v.border_curve as u32 | ((v.background_clip as u32) << 8)
             | ((v.overflow_clip as u32) << 16) | ((span.flat as u32) << 17);
         record[4..8].copy_from_slice(&[span.count, span.content_bytes, v.opacity.to_bits(), flags]);
@@ -190,10 +191,9 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     }
 
     fn set_visual(&mut self, view: AndroidViewId, visual: &ResolvedVisual) {
-        if !self.creation_pending(view) {
-            self.pending_visuals.push(view);
-        }
-        self.batch.set_visual(view, visual);
+        // Legacy trait calls have no box span. Preserve only the subtree properties
+        // on JNI. Recording sinks still observe the complete logical host call.
+        self.reserve_paint(view, visual, Default::default());
     }
 
     fn set_transform(&mut self, view: AndroidViewId, t: &Transform2D, ox: f32, oy: f32) {

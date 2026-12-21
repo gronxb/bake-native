@@ -399,11 +399,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
             alpha = targetOpacity
         }
         if (elevation != elevationPx) elevation = elevationPx
-        val tz = if (zIndex == 0 && BakeStickyHelper.hasActiveSticky(this)) {
-            BakeStickyHelper.stickyMinZPx(this)
-        } else {
-            zIndex.toFloat()
-        }
+        val tz = zIndex.toFloat()
         if (translationZ != tz) translationZ = tz
         updateWillNotDraw()
         if (box.hasDrawableContent || overflowClip || backdropBlur != null) {

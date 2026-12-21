@@ -118,21 +118,6 @@ final class BakeNativeUIKitHost {
         owner.applyPaint(span, to: v, properties: props?.pointee, index: Int(index))
       }
     }
-    table.set_visual = { ctx, ptr, visual in
-      withPayload(ctx, ptr, visual) { owner, v, visual in
-        guard let visual else { return }
-        if visual.pointee.backdrop_blur > 0 || owner.services.backdropBlurViews.count > 0 {
-          owner.services.setBackdropBlur(CGFloat(visual.pointee.backdrop_blur), on: v)
-        }
-        let style = BakeHostPayloads.visual(visual.pointee)
-        if let leaf = v as? BakeHostLeaf {
-          leaf.visual = style
-          leaf.directOpacity = nil
-        }
-        if let framed = v.bakeFramedView { framed.applyVisual(style) }
-        else { applyCommonVisual(v, style) }
-      }
-    }
     table.set_transform = { ctx, ptr, transform, ox, oy in
       guard let matrix = transform?.pointee else { return }
       withMountedView(ctx, ptr) { _, v in BakeNativeUIKitHost.transform(v, matrix, ox, oy) }

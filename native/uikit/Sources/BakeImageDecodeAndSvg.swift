@@ -422,7 +422,7 @@ final class BakeChartView: UIView, BakeFramedView {
   }
 
   func applyVisual(_ visual: bake_applied_visual) {
-    applyCommonVisual(self, visual)
+    bakeApplyLayers(self, visual)
   }
 
   func applyChart(pointer: UnsafePointer<Float>?, count: Int, colorArgb: UInt32) {
@@ -500,7 +500,7 @@ final class BakeSvgView: UIView, BakeFramedView, BakePressableView {
   }
 
   func applyVisual(_ visual: bake_applied_visual) {
-    applyCommonVisual(self, visual)
+    bakeApplyLayers(self, visual)
   }
 
   func setPressHandler(_ handler: (@MainActor () -> Void)?) {

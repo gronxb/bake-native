@@ -179,17 +179,6 @@ pub(super) fn resolve_box_color(rec: &PaintRecord, argb: u32) -> Hsla {
     argb_to_hsla(argb, rec.opacity)
 }
 
-/// Returns the `[top, right, bottom, left]` border widths that inset the CSS `padding-box`
-/// (`background-origin: padding-box`), preserving transparent borders (`border: 4px solid transparent`)
-/// while ignoring spread-only box-shadow rings and `border-style: none|hidden`.
-pub(crate) fn border_insets_for_padding_box(rec: &PaintRecord) -> [f32; 4] {
-    if !rec.border_is_ring {
-        std::array::from_fn(|i| if rec.border_styles[i] == 3 { 0. } else { rec.border_widths[i] })
-    } else {
-        [0.0; 4]
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_box_surface(
     rec: &PaintRecord,
@@ -204,12 +193,12 @@ pub(super) fn paint_box_surface(
     cx: &mut App,
 ) -> BoxSurfaceState {
     // Rasterize multiple and inset box shadows and outlines together.
-    let uniform_border = rec.uniform_border_color();
+    let uniform_border = rec.border.uniform;
     let has_media_for_fx = rec.bg_image.is_some() || matches!(rec.content, PaintContent::Image { .. });
     let painted_effects = !general_xform
         && !has_media_for_fx
         && uniform_border.is_some()
-        && rec.border_style == 0
+        && rec.border_styles[0] == 0
         && !rec.opacity_group_has_ancestor_bg
         && crate::effects::has_box_effects(&rec.css_effects, rec.border_is_ring)
         && {
@@ -218,12 +207,12 @@ pub(super) fn paint_box_surface(
             let bw: f32 = fx_src.size.width.into();
             let bh: f32 = fx_src.size.height.into();
             let [ot, or, ob, ol] = crate::effects::effects_outsets(&rec.css_effects, scale);
-            let real_border = rec.has_visible_border() && !rec.border_is_ring;
+            let real_border = rec.border.visible && !rec.border_is_ring;
             let spec = crate::effects::BoxEffectSpec {
                 w: bw,
                 h: bh,
                 radii: clamped_r,
-                border_widths: border_insets_for_padding_box(rec),
+                border_widths: rec.border.origin,
                 border_color: if real_border { uniform_border.unwrap_or(0) } else { 0 },
                 bg_argb: rec.bg_argb,
                 text_color_argb: rec.text_color_argb,
@@ -263,27 +252,11 @@ pub(super) fn paint_box_surface(
                 })
         };
 
-    // 1b. Legacy fallback box shadow (RN numeric shadow / transformed box)
-    if !painted_effects && !rec.shadow_inset && (rec.shadow.radius > 0.0 || rec.shadow.elevation > 0.0 || rec.shadow.color_argb != 0) {
-        let blur = if rec.shadow.radius > 0.0 {
-            rec.shadow.radius
-        } else {
-            rec.shadow.elevation * 2.0
-        };
-        let shadow_opacity = if rec.shadow.opacity > 0.0 {
-            rec.shadow.opacity
-        } else {
-            0.25
-        };
-        let shadow_rgb = if rec.shadow.opacity > 0.0 {
-            rec.shadow.color_argb | 0xFF00_0000
-        } else {
-            rec.shadow.color_argb
-        };
+    if !painted_effects && !rec.shadow_inset && rec.shadow.color_argb >> 24 != 0 {
         let shadow = BoxShadow {
-            color: argb_to_hsla(shadow_rgb, rec.opacity * shadow_opacity),
+            color: argb_to_hsla(rec.shadow.color_argb, rec.opacity),
             offset: point(px(rec.shadow.offset_x), px(rec.shadow.offset_y)),
-            blur_radius: px(blur),
+            blur_radius: px(rec.shadow.radius),
             spread_radius: px(rec.shadow_spread),
         };
         window.paint_shadows(bounds, corners, &[shadow]);
@@ -293,9 +266,9 @@ pub(super) fn paint_box_surface(
     let gradient_image = !painted_effects && !general_xform && crate::gradients::needs_image(&rec.css_background);
     let has_grad = !painted_effects && !gradient_image && rec.gradient.is_active();
     let has_bg = !painted_effects && !gradient_image && (has_grad || ((rec.bg_argb >> 24) & 0xFF) > 0);
-    let padding_box = rec.padding_box(clamped_r)
+    let padding_box = rec.border.padding
         .or_else(|| rec.elliptical_radii().map(|r| ([0.; 4], r)));
-    let has_border = !painted_effects && rec.has_visible_border();
+    let has_border = !painted_effects && rec.border.visible;
     let has_media_layer = gradient_image
         || rec.bg_image.is_some()
         || matches!(rec.content, PaintContent::Image { .. });
@@ -305,7 +278,7 @@ pub(super) fn paint_box_surface(
         bottom: px(rec.border_widths[2]),
         left: px(rec.border_widths[3]),
     };
-    let bstyle = match rec.border_style {
+    let bstyle = match rec.border_styles[0] {
         1 | 2 => BorderStyle::Dashed,
         _ => BorderStyle::Solid,
     };
@@ -326,7 +299,7 @@ pub(super) fn paint_box_surface(
     let painted_box = (has_border || has_bg)
         && rec.radius_y.is_none()
         && uniform_border.is_some()
-        && rec.border_style == 0
+        && rec.border_styles[0] == 0
         && !general_xform
         && !has_media_layer
         && !has_grad
@@ -390,11 +363,11 @@ pub(super) fn paint_box_surface(
     if general_xform {
         if has_bg {
             let bg: Background = if has_grad {
-                let last_idx = (rec.gradient.stop_count as usize).min(4) - 1;
+                let last_idx = rec.gradient.stop_count as usize - 1;
                 let c0 = box_color(rec.gradient.colors[0]);
                 let c1 = box_color(rec.gradient.colors[last_idx]);
-                let s0 = rec.gradient.stops[0].clamp(0.0, 1.0);
-                let s1 = rec.gradient.stops[last_idx].clamp(0.0, 1.0);
+                let s0 = rec.gradient.stops[0];
+                let s1 = rec.gradient.stops[last_idx];
                 linear_gradient(
                     rec.gradient.angle_deg,
                     linear_color_stop(c0, s0),
@@ -432,11 +405,11 @@ pub(super) fn paint_box_surface(
         }
     } else if !painted_box && (has_bg || (has_border && !has_media_layer)) {
         let bg: Background = if has_grad {
-            let last_idx = (rec.gradient.stop_count as usize).min(4) - 1;
+            let last_idx = rec.gradient.stop_count as usize - 1;
             let c0 = box_color(rec.gradient.colors[0]);
             let c1 = box_color(rec.gradient.colors[last_idx]);
-            let s0 = rec.gradient.stops[0].clamp(0.0, 1.0);
-            let s1 = rec.gradient.stops[last_idx].clamp(0.0, 1.0);
+            let s0 = rec.gradient.stops[0];
+            let s1 = rec.gradient.stops[last_idx];
             linear_gradient(
                 rec.gradient.angle_deg,
                 linear_color_stop(c0, s0),
@@ -495,7 +468,7 @@ pub(super) fn paint_box_surface(
             if has_border && !has_media_layer {
                 let ring_src = if rec.subpixel_transform { content_bounds } else { bounds };
                 let (ring_bounds, ring_corners) =
-                    ring_quad_bounds_and_corners(ring_src, clamped_r, rec.border_widths);
+                    ring_quad_bounds_and_corners(ring_src, rec.ring_radii, rec.border_widths);
                 let (rb, rsx, rsy) = if rec.subpixel_transform {
                     subpixel_rounded(ring_bounds, scale)
                 } else {
@@ -627,7 +600,7 @@ pub(super) fn paint_box_surface(
                 [0.0; 4],
             )
         } else {
-            (bounds, clamped_r, border_insets_for_padding_box(rec))
+            (bounds, clamped_r, rec.border.origin)
         };
         let image = svg_cache
             .borrow_mut()
@@ -677,7 +650,7 @@ pub(super) fn paint_box_overlays(
     if surface.has_border && surface.has_media_layer {
         if surface.uniform_border.is_some() {
             let (b_bounds, b_corners) = if rec.border_is_ring {
-                ring_quad_bounds_and_corners(bounds, clamped_r, rec.border_widths)
+                ring_quad_bounds_and_corners(bounds, rec.ring_radii, rec.border_widths)
             } else {
                 (bounds, corners)
             };
@@ -698,7 +671,7 @@ pub(super) fn paint_box_overlays(
     if !surface.painted_effects && rec.ring_width > 0.0 && ((rec.ring_color_argb >> 24) & 0xFF) > 0 {
         let rc = argb_to_hsla(rec.ring_color_argb, rec.opacity);
         let rw = [rec.ring_width; 4];
-        let (r_bounds, r_corners) = ring_quad_bounds_and_corners(bounds, clamped_r, rw);
+        let (r_bounds, r_corners) = ring_quad_bounds_and_corners(bounds, rec.ring_radii, rw);
         window.paint_quad(quad(
             r_bounds,
             r_corners,
@@ -717,7 +690,8 @@ pub(super) fn paint_box_overlays(
     {
         let snapped = snapped_box(bounds, window.scale_factor());
         for (spread, width, color) in ua_focus_ring_strokes(cfg!(target_os = "windows"), rec.dark_mode) {
-            let (outer, radii) = ring_quad_bounds_and_corners(snapped, clamped_r, [spread; 4]);
+            let focus = crate::radii::spread_radii(clamped_r, [spread; 4]);
+            let (outer, radii) = ring_quad_bounds_and_corners(snapped, focus, [spread; 4]);
             let stroke = argb_to_hsla(color, rec.opacity);
             window.paint_quad(quad(
                 outer,

@@ -1,14 +1,22 @@
 //! Native-endian paint spans. No pointers, implicit padding, or target-sized words.
 use std::mem::{align_of, offset_of, size_of};
 
+/// Payload: ARGB, four stroke radii, dash, gap, stroke width. Flags: unequal
+/// solid (bit 0), padding clip (1), split colors (2), style/sides (8..15),
+/// representative BORDER color index (16..17).
 pub const FILL: u32 = 1;
 pub const BORDER: u32 = 2;
 pub const CLIP_RECT: u32 = 3;
+/// Flags hold the effective ARGB for drawing. Payload keeps source color and opacity.
 pub const BOX_SHADOW: u32 = 4;
 pub const GRADIENT: u32 = 5;
 pub const TEXT: u32 = 6;
 pub const IMAGE: u32 = 7;
 pub const DRAW_VIEW: u32 = 8;
+/// Eight alternating x/y radii for the inner border edge or the outside of a spread ring.
+pub const BORDER_CONTOUR: u32 = 9;
+/// Spread ring alongside an explicit border. Payload: color, width and four outer radii.
+pub const OUTER_RING: u32 = 10;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
