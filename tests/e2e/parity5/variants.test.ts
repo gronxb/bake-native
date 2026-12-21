@@ -1,0 +1,84 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { build } from 'vite';
+import { expect, test } from 'vitest';
+import { insertVariantCss } from './variant-imports.ts';
+import { makeVariant, out, repo, VARIANTS } from './variants.ts';
+
+function fixture(onTestFinished: (cleanup: () => void) => void) {
+  const project = mkdtempSync(join(process.env.AGENT_TMP ?? tmpdir(), 'parity5-css-'));
+  const name = basename(project);
+  onTestFinished(() => {
+    Reflect.deleteProperty(VARIANTS, name);
+    rmSync(join(out, 'variants', name), { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true });
+  });
+  function write(file: string, text: string) {
+    mkdirSync(dirname(join(project, file)), { recursive: true });
+    writeFileSync(join(project, file), text);
+  }
+  write('package.json', '{"type":"module"}');
+  return { name, project, write };
+}
+
+test('comments between CSS imports keep both imports ahead of the parity rules', () => {
+  const base = "@import 'tailwindcss';\n/* theme */\n@import './theme.css';\n.app { color: red }";
+  const css = insertVariantCss(base, '* { transition: none }');
+  expect(css.indexOf('./theme.css')).toBeGreaterThan(css.indexOf('tailwindcss'));
+  expect(css.indexOf('transition')).toBeGreaterThan(css.indexOf('./theme.css'));
+  expect(css.indexOf('.app')).toBeGreaterThan(css.indexOf('transition'));
+});
+
+test('the default stylesheet can import shared CSS outside src', ({ onTestFinished }) => {
+  const { name } = fixture(onTestFinished);
+  Object.assign(VARIANTS, { [name]: VARIANTS['norrow-shop'] });
+  const root = makeVariant(name);
+  const styles = readFileSync(join(root, 'src/styles.css'), 'utf8');
+  const imported = styles.match(/@import ['"]([^'"]+)['"]/)!;
+  expect(readFileSync(resolve(root, 'src', imported[1]), 'utf8')).toBe(
+    readFileSync(join(repo, 'examples/norrow/react/src/norrow.css'), 'utf8'),
+  );
+});
+
+test('direct and transitive imports bundle once in source order, including nested CSS', async ({ onTestFinished }) => {
+  const { name, project, write } = fixture(onTestFinished);
+  write('src/App.tsx', "import '../shared/first.css'; import './panel'; import '../shared/last.css';");
+  write('src/panel/index.ts', "export * from './details.js';");
+  write('src/panel/details.js', "import '../../shared/middle.css'; import '../../shared/./first.css';");
+  write('shared/first.css', '.first { color: red }');
+  write('shared/middle.css', '@import url("nested.css"); .middle { color: green }');
+  write('shared/nested.css', '.nested { color: blue }');
+  write('shared/last.css', '.last { color: black }');
+  Object.assign(VARIANTS, { [name]: { dir: relative(repo, project), app: 'src/App.tsx', patches: [] } });
+  const root = makeVariant(name);
+  const result = await build({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    build: { write: false, rolldownOptions: { input: join(root, 'src/App.tsx') } },
+  });
+  if (!('output' in result)) throw new Error('Expected one web bundle');
+  const css = result.output.find((file) => file.type === 'asset' && file.fileName.endsWith('.css'));
+  expect(css?.type === 'asset' && String(css.source).match(/\.\w+/g)).toEqual([
+    '.first',
+    '.nested',
+    '.middle',
+    '.last',
+  ]);
+});
+
+test('missing, package and non-CSS imports are left for the build to resolve', ({ onTestFinished }) => {
+  const { name, project, write } = fixture(onTestFinished);
+  const source = "import 'pkg/theme.css'; import '../missing.css'; import '../image.png';";
+  write('src/App.tsrx', source + " import './Panel.tsrx';");
+  write('src/Panel.tsrx', "import './App.tsrx'; import '../theme.css';");
+  write('theme.css', '.theme { color: red }');
+  write('image.png', 'asset');
+  Object.assign(VARIANTS, { [name]: { dir: relative(repo, project), patches: [] } });
+  const root = makeVariant(name);
+  expect(readFileSync(join(root, 'src/App.tsrx'), 'utf8')).toContain(source);
+  const panel = readFileSync(join(root, 'src/Panel.tsrx'), 'utf8');
+  const theme = panel.match(/['"]([^'"]+theme.css)['"]/)!;
+  expect(readFileSync(resolve(root, 'src', theme[1]), 'utf8')).toContain('.theme');
+});
