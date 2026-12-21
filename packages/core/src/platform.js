@@ -513,6 +513,12 @@ export function revealFieldDelta(scroller, field, keyboardHeight, bottomOffset =
 // Keep the scroll origin across focus changes. On dismissal interpolate from the user's
 // current position, including any manual scroll while the keyboard was open.
 function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore) {
+  // Android sends node scroll events only to subscribed views. Keep scrollTop
+  // current for restoration and for adjustResize events without a willShow.
+  if (detectOs() === 'android' && session.scroller !== el) {
+    session.scroller = el;
+    el.addEventListener('scroll', () => {});
+  }
   if (!kb?.visible) {
     if (session.origin != null && !disableRestore && el.scrollTop !== session.origin)
       el.scrollTo({ top: session.origin });
@@ -539,13 +545,19 @@ function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore
   // Animate to the final clearance, including the toolbar. With adjustResize the
   // viewport itself shrinks, so follow the measured geometry even at zero overlap.
   const delta = revealFieldDelta(el, field, settledKeyboardHeight(kb), bottomOffset);
-  if (!delta) return;
+  // An opening keyboard only clears the lower edge. A field above the
+  // scrollport must not undo a manual scroll.
+  if (delta <= 0) {
+    if (planScroll && kb.state === 'willShow' && field && el.contains(field))
+      planScroll(el, bottomOffset, 0);
+    return;
+  }
   const top = el.scrollTop;
   session.origin ??= top;
   let next = top + delta;
-  if (planScroll && kb.state === 'willShow' && !smooth) return planScroll(el, top, next);
+  if (planScroll && kb.state === 'willShow' && !smooth) return planScroll(el, bottomOffset, delta);
   if (session.showFrom != null && kb.targetHeight > 0 && kb.state !== 'didShow') {
     next = session.showFrom + (next - session.showFrom) * kb.progress;
   }
-  if (next !== top) el.scrollTo({ top: Math.max(0, next), behavior: smooth ? 'smooth' : 'auto' });
+  if (next > top) el.scrollTo({ top: next, behavior: smooth ? 'smooth' : 'auto' });
 }

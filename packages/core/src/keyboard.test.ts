@@ -253,7 +253,63 @@ test('keyboard scroll follows the animation in both directions and restores the 
   assert.equal(frame('didHide', 0, 0, 0), 40);
 });
 
-test('native keyboard scroll hands off both endpoints and restores from a manual scroll', () => {
+test('opening cannot reverse a manual scroll for a field above the viewport or during a move', () => {
+  (globalThis as Record<string, unknown>).__bnViewport = { width: 400, height: 500, scale: 2 };
+  const el = {
+    scrollTop: 280,
+    contains: () => true,
+    getBoundingClientRect: () => ({ top: 0, bottom: 500 }),
+    scrollTo: () => assert.fail('must not scroll backward'),
+  };
+  const sync = (bottom: number, height: number) =>
+    Keyboard._syncScroll(
+      { showFrom: 40 },
+      el,
+      { getBoundingClientRect: () => ({ top: bottom - 40, bottom }) } as never,
+      { state: 'move', height, targetHeight: height, progress: 0.25, visible: true, duration: 250, bottomInset: 0 },
+      20,
+      false,
+    );
+  sync(-10, 0);
+  sync(450, 0);
+  sync(420, 100);
+});
+
+test('Android adjustResize without willShow clears a field from the live user scroll and restores it', () => {
+  const env = globalThis as Record<string, unknown>;
+  env.__bnPlatform = 'android';
+  env.__bnViewport = { width: 400, height: 500, scale: 2 };
+  const session = {};
+  let offset = 0;
+  let subscribed = false;
+  const el = {
+    contains: () => true,
+    getBoundingClientRect: () => ({ top: 0, bottom: 500 }),
+    addEventListener(type: string) {
+      if (type === 'scroll') subscribed = true;
+    },
+    get scrollTop() {
+      return subscribed ? offset : 0;
+    },
+    scrollTo({ top }: { top: number }) {
+      offset = top;
+    },
+  };
+  const field = { getBoundingClientRect: () => ({ top: 780 - offset, bottom: 820 - offset }) };
+  const sync = (kb: KeyboardState | null) => Keyboard._syncScroll(session, el, field as never, kb, 20, false);
+  try {
+    sync(null);
+    offset = 260;
+    sync({ state: 'didShow', height: 0, targetHeight: 0, progress: 1, visible: true, duration: 0, bottomInset: 0 });
+    assert.equal(offset, 340);
+    sync(null);
+    assert.equal(offset, 260);
+  } finally {
+    delete env.__bnPlatform;
+  }
+});
+
+test('native keyboard scroll hands off clearance and delta and restores from a manual scroll', () => {
   const env = globalThis as Record<string, unknown>;
   env.__bnViewport = { width: 400, height: 800, scale: 2 };
   const plans: number[][] = [];
@@ -289,13 +345,13 @@ test('native keyboard scroll hands off both endpoints and restores from a manual
       false,
     );
   sync('willShow', 0, 300, 0);
-  assert.deepEqual(plans, [[40, 340]]);
+  assert.deepEqual(plans, [[60, 300]]);
   el.scrollTop = 340;
   sync('didShow', 300, 300, 1);
   el.scrollTop = 360;
   sync('willHide', 300, 0, 1);
   assert.deepEqual(plans, [
-    [40, 340],
+    [60, 300],
     [360, 40],
   ]);
   el.scrollTop = 40;
