@@ -514,16 +514,19 @@ export function revealFieldDelta(scroller, field, keyboardHeight, bottomOffset =
 // current position, including any manual scroll while the keyboard was open.
 function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore) {
   if (!kb?.visible) {
-    if (session.origin != null && !disableRestore) el.scrollTo({ top: session.origin });
+    if (session.origin != null && !disableRestore && el.scrollTop !== session.origin)
+      el.scrollTo({ top: session.origin });
     session.origin = session.showFrom = session.hideFrom = null;
     session.shown = false;
     return;
   }
+  const planScroll = globalThis.__bakeTextFields?.planScroll;
   if (kb.state === 'willShow') session.showFrom = el.scrollTop;
   if (kb.state === 'willHide') session.hideFrom = el.scrollTop;
   if (kb.state === 'willShow' || kb.state === 'didShow') session.hideFrom = null;
   if (session.hideFrom != null) {
     if (session.origin != null && !disableRestore) {
+      if (planScroll) return planScroll(el, session.hideFrom, session.origin);
       el.scrollTo({ top: session.origin + (session.hideFrom - session.origin) * kb.progress });
     }
     return;
@@ -540,6 +543,7 @@ function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore
   const top = el.scrollTop;
   session.origin ??= top;
   let next = top + delta;
+  if (planScroll && kb.state === 'willShow' && !smooth) return planScroll(el, top, next);
   if (session.showFrom != null && kb.targetHeight > 0 && kb.state !== 'didShow') {
     next = session.showFrom + (next - session.showFrom) * kb.progress;
   }

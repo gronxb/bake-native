@@ -314,19 +314,19 @@ if (!globalThis.__bakeBaking) installIntlNumberFormatPolyfill(globalThis);
 // through `__bn.*` NativeState handles. The JSON `post` fallback serves build-time baking
 // and Node VM tests that mount a bundle without a native Signal Engine host.
 const signalSession = globalThis.__bn ? createSignalSession(globalThis.__bn) : null;
-// Text fields for the keyboard APIs (platform.js FocusedInput, KeyboardController): their tree
-// order, the focused one, focus, and each focus change the host reports.
+// Focus, field order and scroll plans for the keyboard APIs in platform.js.
 if (signalSession) {
+  const { bindKeyboard } = globalThis.__bn;
   const focusWatchers = new Set();
   const handle = (id) => (id == null ? null : element(id));
-  // The last text field that had focus, kept from launch: pressing a button moves focus off the
-  // field before a handler first asks KeyboardController for the next one.
+  // A button can blur the field before its handler asks for the next one.
   let lastTextFieldId = null;
   signalSession.setFocusChangeListener((id) => {
     if (id != null && signalSession.isTextField(id)) lastTextFieldId = id;
     for (const fn of [...focusWatchers]) fn(handle(id));
   });
   globalThis.__bakeTextFields = {
+    planScroll: bindKeyboard && ((el, from, to) => bindKeyboard(signalSession.getHandle(el.id), 7, from, to)),
     order: () => signalSession.textFieldIds().map(handle),
     active: () => handle(signalSession.activeElementId),
     last: () => handle(lastTextFieldId),
