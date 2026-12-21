@@ -15,6 +15,30 @@ impl DocCore {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
+    // CSS Display 3 §2.5. Clear retained geometry without creating views or
+    // consuming pending style/content updates needed when the subtree returns.
+    unsafe fn clear_hidden_frames(&mut self, node: *mut Node, stats: &mut CommitStats) {
+        let lifted = (*node).applied.lifted.is_some();
+        if lifted {
+            stats.host_calls += self.detach_view(node);
+        }
+        (*node).applied.snapped_origin = (0., 0.);
+        self.sync_frame(node, Frame::default(), Frame::default(), lifted, stats);
+        self.clear_skipped_children(node, true, stats);
+    }
+
+    // Inline descendants are placed by their paragraph, outside the host walk.
+    // Its line boxes omit display:none spans, including nested ones.
+    unsafe fn clear_skipped_children(&mut self, node: *mut Node, hidden: bool, stats: &mut CommitStats) {
+        for &child in &(*node).children {
+            if hidden || (*child).computed.display == DISPLAY_NONE {
+                self.clear_hidden_frames(child, stats);
+            } else if (*child).paragraph.is_some() {
+                self.clear_skipped_children(child, false, stats);
+            }
+        }
+    }
+
     pub(super) unsafe fn apply_tree(
         &mut self,
         node: *mut Node,
@@ -56,23 +80,11 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
 
-        // CSS Display §2.2: `display: none` generates no box for itself or its descendants.
-        // Do not allocate host views for hidden subtrees (e.g. a closed Radix Select's hidden
-        // item collection); detach cleanly if a previously visible node becomes `display: none`.
-        // `NativeHeader` / `NativeTabBar` stay exempt because their hidden payload drives native
-        // navigation/tab chrome visibility on iOS/Android.
-        if !(*node).is_root
-            && (*node).computed.display == DISPLAY_NONE
-            && !(*node).is_chrome()
-        {
-            (*node).applied.frame = Some(Frame {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            });
+        // Chrome stays mounted to deliver its hidden payload to the native bars.
+        let hidden = !(*node).is_root && (*node).computed.display == DISPLAY_NONE;
+        if hidden && !(*node).is_chrome() {
+            self.clear_hidden_frames(node, stats);
             stats.host_calls += self.detach_view(node);
-            self.detach_lifted_descendants(node, stats);
             (*node).dirty = 0;
             return;
         }
@@ -98,6 +110,8 @@ impl<H: NativeHostConfig> Doc<H> {
             };
             (*node).applied.frame = Some(rf);
             (rf, (0.0, 0.0), (0.0, 0.0), rf)
+        } else if hidden {
+            (Frame::default(), (0., 0.), (0., 0.), Frame::default())
         } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 || text_width.is_some() {
             let is_top_layer = self.overlays.is_open(node);
             let mut raw = self.layout.frame((*node).layout_id);
@@ -185,6 +199,8 @@ impl<H: NativeHostConfig> Doc<H> {
             if self.host.supports(|h| h.create_view.is_some() || (use_custom && h.create_custom_view.is_some())) {
                 (*node).view = self.host.create_node_view(vk, args.1, args.0);
                 (*node).host_view_args = Some(args);
+                // A first view still needs its frame when it opens at zero size.
+                (*node).applied.snapped_frame = None;
                 stats.host_calls += 1;
             }
             (*node).applied.view_kind = Some(vk);
@@ -444,7 +460,8 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
-        if (*node).paragraph.is_some() {
+        if hidden || (*node).paragraph.is_some() {
+            self.clear_skipped_children(node, hidden, stats);
             (*node).dirty = 0;
             return;
         }

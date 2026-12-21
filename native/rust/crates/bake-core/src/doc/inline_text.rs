@@ -378,6 +378,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             stats.host_calls += self.detach_view(child);
             (*child).applied.frame = Some(rect);
+            (*child).applied.snapped_frame = None;
             let mut meta = build_applied_text_meta(&*child, [0.; 4]);
             if meta.max_lines > 0 {
                 meta.max_lines = meta.max_lines.min(lines[i]);

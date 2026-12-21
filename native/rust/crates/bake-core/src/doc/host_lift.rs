@@ -76,7 +76,19 @@ impl<H: NativeHostConfig> Doc<H> {
         if !(*node).view_attached && !parent.is_null() {
             (*parent).paint_order_dirty = true;
         }
-        if (*node).applied.snapped_frame != Some(emit_frame) || previous != lifted {
+        self.sync_frame(node, emit_frame, exact_frame, previous != lifted, stats);
+    }
+
+    pub(super) unsafe fn sync_frame(
+        &mut self,
+        node: *mut Node,
+        emit_frame: Frame,
+        exact_frame: Frame,
+        lift_changed: bool,
+        stats: &mut CommitStats,
+    ) {
+        if (*node).applied.snapped_frame != Some(emit_frame) || lift_changed {
+            let lifted = (*node).applied.lifted;
             if !(*node).view.is_null() {
                 if self.host.supports(|h| h.set_frame.is_some()) {
                     self.host.set_frame(
