@@ -719,6 +719,7 @@ fn e2_slot_links_and_e4_retained_properties() {
     // Unlike a legacy insert_child callback, this host lends final link storage.
     #[derive(Default)]
     struct Arena {
+        root_links: Vec<PaintItem>,
         links: Vec<PaintItem>,
         spans: Vec<(usize, PaintSpan)>,
         next: usize,
@@ -733,10 +734,10 @@ fn e2_slot_links_and_e4_retained_properties() {
             usize::MAX / 2 - self.next
         }
         fn link_slot(&mut self, parent: usize, _: usize, index: u32) -> Option<&mut PaintItem> {
-            if parent == ROOT { return None; } // Capture only links inside the custom container.
-            assert_eq!(index as usize, self.links.len());
-            self.links.push(PaintItem::default());
-            self.links.last_mut()
+            let links = if parent == ROOT { &mut self.root_links } else { &mut self.links };
+            assert_eq!(index as usize, links.len());
+            links.push(PaintItem::default());
+            links.last_mut()
         }
         fn reserve_paint(&mut self, v: usize, _: &ResolvedVisual, span: PaintSpan) -> Option<&mut [u32]> {
             self.spans.push((v, span));
@@ -770,6 +771,8 @@ fn e2_slot_links_and_e4_retained_properties() {
 
     unsafe {
         let mut doc = Doc::new_with_host(Arena::default(), ROOT);
+        let root = doc.root;
+        append(&mut doc, root, Tag::View);
         let panes = doc.create_custom_node(4210);
         doc.insert_node(doc.root, panes, null_mut());
         let nodes = [Tag::View, Tag::Text, Tag::Image].map(|tag| {
@@ -781,6 +784,8 @@ fn e2_slot_links_and_e4_retained_properties() {
         doc.set_style(nodes[0], StyleKey::ZIndex, 1., UNIT_POINT);
         doc.commit(320., 480.);
         let decode = |w: &[u32]| u64::from(w[0]) | (u64::from(w[1]) << 32);
+        assert_eq!(doc.host.root_links.len(), 2);
+        assert_eq!(doc.host.root_links[1].payload[2], 0, "only custom containers route source slots");
         assert_eq!(doc.host.links.len(), 3);
         for ((i, tag), link) in [(1, TEXT), (2, IMAGE), (0, DRAW_VIEW)].into_iter().zip(&doc.host.links) {
             assert_eq!((link.tag, link.payload[2]), (tag, i as u32), "source slot must survive paint ordering");
