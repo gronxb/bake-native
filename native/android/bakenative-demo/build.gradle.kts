@@ -2,6 +2,15 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Registry views ship their Robolectric tests alongside the implementation.
+val registryViewSources = layout.buildDirectory.dir("generated/registry-views")
+val copyRegistryViews = tasks.register<Sync>("copyRegistryViews") {
+    from("../../../registry/modules/enriched-markdown")
+    include("**/*.kt")
+    exclude("**/*Test.kt", "**/tests/**")
+    into(registryViewSources)
+}
+
 android {
     namespace = "com.bakenative.demo"
     compileSdk = 37
@@ -29,13 +38,12 @@ android {
         jniLibs.useLegacyPackaging = false
     }
 
-    sourceSets {
-        getByName("main") {
-            kotlin.directories.add("../../../registry/modules/enriched-markdown")
-        }
-    }
+    sourceSets.getByName("main").kotlin.directories += registryViewSources.get().asFile.path
 }
+
+tasks.named("preBuild") { dependsOn(copyRegistryViews) }
 
 dependencies {
     implementation(project(":bakenative"))
+    testImplementation(libs.junit)
 }
