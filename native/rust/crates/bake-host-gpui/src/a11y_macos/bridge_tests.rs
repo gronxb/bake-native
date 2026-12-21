@@ -571,3 +571,29 @@ fn a_text_field_element_answers_the_text_attributes_and_a_button_has_none() {
 
 #[path = "bridge_action_tests.rs"]
 mod actions;
+
+#[test]
+fn macos_button_exposes_each_single_axis_scroll_target() {
+    autoreleasepool(|| unsafe {
+        let host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        let mut group = test_node(1, "group");
+        let mut button = test_node(2, "button");
+        let mut horizontal = test_node(3, "generic");
+        horizontal.scrolls_x = true;
+        let mut vertical = test_node(4, "generic");
+        vertical.scrolls_y = true;
+        button.children = vec![horizontal, vertical];
+        group.children.push(button);
+
+        let ax = TestAxTree::build(&group, &host.host_handle());
+        let element = ax.cache.element_of(2) as *mut Object;
+        assert!(!element.is_null());
+        let children = ns_array_objects(msg_send![element, accessibilityChildren]);
+        assert_eq!(children.len(), 2);
+        for (child, key) in children.iter().zip([3, 4]) {
+            assert_eq!(*child as usize, ax.cache.element_of(key));
+            let parent: *mut Object = msg_send![*child, accessibilityParent];
+            assert_eq!(parent, element);
+        }
+    });
+}
