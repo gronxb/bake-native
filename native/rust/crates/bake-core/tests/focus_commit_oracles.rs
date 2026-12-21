@@ -160,6 +160,28 @@ fn restore_repaints_the_previous_target_too() {
 }
 
 #[test]
+fn restore_repaints_focus_outside_the_closing_modal() {
+    unsafe {
+        let (mut doc, opener) = page(false);
+        let root = doc.root;
+        let outside = button(&mut doc, root);
+        let (modal, _) = modal(&mut doc, true);
+        doc.show_modal_from(modal, opener);
+        doc.commit(320., 400.);
+
+        // Closing the modal invalidates its subtree, but not this sibling.
+        doc.focus_node(outside, false);
+        doc.commit(320., 400.);
+        assert_eq!((*outside).computed.background_color, GREEN);
+        doc.host.calls.clear();
+
+        doc.hide_overlay(modal);
+        doc.commit(320., 400.);
+        check(&doc, outside, opener, false, false);
+    }
+}
+
+#[test]
 fn direct_focus_and_blur_paint_in_the_next_commit() {
     unsafe {
         for layout in [false, true] {
