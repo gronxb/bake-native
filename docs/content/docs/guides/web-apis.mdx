@@ -121,13 +121,15 @@ useEffect(() => {
 
 - Fires when iOS backgrounds, Android stops showing the window, macOS hides/minimizes, Windows minimizes, or a browser tab hides.
 - On native targets, the first render sees `'visible'`. Browser tabs can start hidden.
-- Native builds reject document events other than `visibilitychange` and `pointerdown` (`document-event`).
+- On native targets, `document.addEventListener` accepts only `visibilitychange` for the current root.
+  Use [`onPressOutside` on Modal](/docs/reference/api-modal#props) for outside taps and `onRequestClose` for Back or Escape.
+  Listen for `pointerdown` on an element ref.
 
 ## Replace browser-only APIs
 
 | Unavailable API | Replacement |
 |---|---|
-| `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)), visibility (`visibilityState`, `hidden`, `visibilitychange`), `pointerdown`, and `documentElement`/`body` class, attributes, and inline style |
+| `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)), visibility (`visibilityState`, `hidden`, `visibilitychange`), and `documentElement`/`body` class, attributes, and inline style |
 | `EventSource`, `XMLHttpRequest`, `ReadableStream` constructor | `fetch` with a response reader or a [native module](/docs/guides/native-modules) |
 | Link navigation | In `onPress`, call [`router.push`](/docs/guides/router#use-router) inside the app or `Linking.openURL` for external URLs |
 

@@ -7,6 +7,27 @@ import org.junit.Test
 
 class BakeActivePressTest {
     @Test
+    fun onlyTheOriginalPointerCanFinishATapAndFinalMotionCanCancelIt() {
+        val calls = mutableListOf<Triple<Float, Float, BakePressSurface?>>()
+        val press = BakeActivePress(8, {}) { x, y, surface -> calls.add(Triple(x, y, surface)) }
+        press.down(1, 20f, 20f, 10f, 10f, BakePressSurface.MODAL)
+        press.release(2, 80f, 80f, 40f, 40f)
+        press.release(1, 22f, 24f, 11f, 12f)
+        press.release(1, 22f, 24f, 11f, 12f)
+        press.down(3, 20f, 20f, 10f, 10f)
+        press.release(3, 29f, 20f, 14.5f, 10f)
+        assertEquals(
+            listOf(
+                Triple(10f, 10f, BakePressSurface.MODAL),
+                Triple(11f, 12f, BakePressSurface.RELEASE),
+                Triple(10f, 10f, BakePressSurface.PAGE),
+                Triple(0f, 0f, null),
+            ),
+            calls,
+        )
+    }
+
+    @Test
     fun primaryDownAndReleaseOnlyWithoutAHandler() {
         val calls = mutableListOf<Triple<Float, Float, Boolean>>()
         var commits = 0

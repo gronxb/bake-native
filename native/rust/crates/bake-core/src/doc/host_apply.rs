@@ -445,7 +445,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
-        // The root's handlers (HANDLER_POINTER while the document listens for pointerdown) go to the
+        // The root's handlers go to the
         // host view the page is in, so a host that routes input by its views sends a press there.
         if (*node).is_root && !(*node).view.is_null() {
             let handlers = (*node).handlers;

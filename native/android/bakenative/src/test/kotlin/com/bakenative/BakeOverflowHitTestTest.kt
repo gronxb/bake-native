@@ -485,7 +485,7 @@ class BakeOverflowHitTestTest {
         // Tap overflowing portion of close button (y = 175 is outside modal [200..500], over backdrop)
         tap(container, 330f, 175f)
         assertEquals(
-            listOf(Triple(280f / density, -25f / density, BakePressSurface.MODAL), Triple(0f, 0f, null)),
+            listOf(Triple(280f / density, -25f / density, BakePressSurface.MODAL), Triple(280f / density, -25f / density, BakePressSurface.RELEASE)),
             presses,
         )
         assertEquals("overflowing modal child must receive tap", 1, closeClicks)

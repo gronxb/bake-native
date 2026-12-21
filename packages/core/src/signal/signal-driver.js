@@ -10,7 +10,6 @@ import {
   HANDLER_INPUT,
   HANDLER_LAYOUT,
   HANDLER_LIST_BIND_ONLY,
-  HANDLER_POINTER,
   STYLE_KEY,
   TAG_ID,
   CUSTOM_TYPE,
@@ -33,7 +32,6 @@ import { isControlLabel } from './focus-tree.js';
 import { composeBakeTransformMatrix } from './style-values.js';
 import { createSubtrees } from './subtrees.js';
 import { swiftUiTag } from './swift-ui.js';
-import { hasDocumentPointerDown, watchDocumentPointerDown } from '../document-pointer.js';
 
 export { composeBakeTransformMatrix };
 
@@ -164,8 +162,6 @@ export function createSignalSession(bn, opts = {}) {
   const events = createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit);
   const overlayClose = bindOverlayClose(events);
   const { layoutListeners, ariaModalNodes, removeCloseForNode } = events;
-  const unwatchPointerDown = watchDocumentPointerDown(() => updateHandlerMask(rootRec));
-  if (hasDocumentPointerDown()) updateHandlerMask(rootRec);
 
   const tree = bn.takeHydrationTree?.();
   let adoption = tree && createHydrationAdoptionSession(bn, rootHandle, tree.children);
@@ -465,8 +461,6 @@ export function createSignalSession(bn, opts = {}) {
         mask |= EVENT_TO_MASK[base] || 0;
       }
     }
-    // The document's pointerdown listeners hear a press anywhere in the page (document-pointer.js).
-    if (rec === rootRec && hasDocumentPointerDown()) mask |= HANDLER_POINTER;
     if (
       rec.customTypeId >= 100 &&
       mask === 0 &&
@@ -757,7 +751,7 @@ export function createSignalSession(bn, opts = {}) {
     /** Call when retiring this session and its native host. */
     dispose() {
       scheduler.dispose();
-      unwatchPointerDown();
+      this.disposeVisibility?.();
       overlayClose.dispose();
       events.dispose();
     },

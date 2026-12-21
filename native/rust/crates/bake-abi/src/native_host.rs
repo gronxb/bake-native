@@ -459,6 +459,17 @@ pub unsafe extern "C" fn bake_native_doc_set_touch_active(
 }
 
 /// # Safety
+/// The caller owns the live document and writable result on its thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_release_touch(
+    doc: *mut NativeDoc, x: f32, y: f32, changed: *mut u8,
+) -> *mut Node {
+    let (commit, outside) = (*doc).release_touch(x, y);
+    *changed = u8::from(commit);
+    outside
+}
+
+/// # Safety
 /// Use a live document or null on its thread, without reentry.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_tick_motion(doc: *mut NativeDoc, now_ms: f64) -> u32 {

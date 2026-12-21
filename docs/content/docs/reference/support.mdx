@@ -371,7 +371,7 @@ The build checks dot access, literal keys, destructuring and const aliases. Guar
 <SupportTable
   columns={["API","Supported events"]}
   rows={[
-    ["`document`","`visibilitychange`, `pointerdown`"],
+    ["`document`","`visibilitychange`"],
     ["`visualViewport`","`resize`, `scroll`"],
     ["`AbortSignal`","`abort`"],
     ["`WebSocket`","`open`, `message`, `error`, `close`"],
@@ -384,7 +384,7 @@ The build checks dot access, literal keys, destructuring and const aliases. Guar
   columns={["Global","Why","Instead"]}
   rows={[
     ["`CloseWatcher`","native overlays are controlled by application state","BackHandler.addEventListener('hardwareBackPress', handler) or <Modal onRequestClose={close}>"],
-    ["`document`","there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, the visibilitychange and pointerdown events, and the class, id, attributes and inline style of document.documentElement and document.body, are supported","element handles from refs (getBoundingClientRect, focus, contains, addEventListener); branch on import.meta.env.BAKE_TARGET === 'web' for web-only code"],
+    ["`document`","there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, the visibilitychange event, and the class, id, attributes and inline style of document.documentElement and document.body, are supported","element handles from refs (getBoundingClientRect, focus, contains, addEventListener); branch on import.meta.env.BAKE_TARGET === 'web' for web-only code"],
     ["`window`","there is no DOM window on native targets","globalThis, or branch on import.meta.env.BAKE_TARGET === 'web'"],
     ["`self`","there is no DOM window on native targets","globalThis"],
     ["`navigator`","there is no navigator on native targets","import.meta.env.BAKE_TARGET, or a native module"],

@@ -509,11 +509,8 @@ export function Modal(props) @{
         visible={true}
         onKeyDown={props.onKeyDown}
         onClose={props.onRequestClose}
+        onPressOutside={props.onPressOutside ? () => props.onPressOutside() : undefined}
       >
-        @if (!options.passThrough && props.onPressOutside) {
-          <bake-container tabindex="-1" aria-hidden="true" onClick={() => props.onPressOutside()}
-            style={{ position:'absolute', top:0, right:0, bottom:0, left:0, zIndex:-1 }} />
-        }
         {props.children}
       </bake-modal>
     }

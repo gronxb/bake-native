@@ -428,7 +428,7 @@ if (signalSession) {
 }
 // document.visibilityState / hidden / visibilitychange from the host's __bakeVisibility events
 // (visibility.js). Bundled only when the app names one (bake build, __BAKE_VISIBILITY__).
-if (__BAKE_VISIBILITY__) installVisibility(globalThis, hostListeners);
+if (__BAKE_VISIBILITY__) installVisibility(globalThis, hostListeners, signalSession);
 // visualViewport from the host's __bakeVisualViewport events (visual-viewport.js).
 // Bundled only when the app names visualViewport (bake build, __BAKE_VISUAL_VIEWPORT__).
 if (__BAKE_VISUAL_VIEWPORT__) installVisualViewport(globalThis, hostListeners);

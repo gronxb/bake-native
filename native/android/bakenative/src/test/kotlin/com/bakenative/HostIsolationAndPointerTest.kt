@@ -357,13 +357,8 @@ class HostIsolationAndPointerTest {
         assertEquals(Color.LTGRAY, win.navigationBarColor)
     }
 
-    // The document's pointerdown (the page root's node has pointer handlers): a press the page's
-    // elements did not send reaches the root's node, after the elements had it, wherever it lands
-    // on the page: on a ScrollView that consumed it, on a button, on text. A press under a view
-    // with pointer handlers is that view's; the root takes no OnTouchListener (it would stop the
-    // page from scrolling).
     @Test
-    fun pagePointerDownReachesTheRootNodeWhenNoElementSendsIt() {
+    fun pageScrollKeepsItsListenerAndOnlyLocalPointerHandlersReceiveTouches() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()
         val events = ArrayList<Pair<Long, String>>()
         val host = createPointerTestHost(activity) { node, type, _, _ -> events.add(node to type) }
@@ -396,7 +391,7 @@ class HostIsolationAndPointerTest {
         host.setHandlers(button, 902L, 1 shl 0) // HANDLER_PRESS (a click consumer)
         var rootScrolls = 0
         pageScroll.setScrollDetailHandler { _, _, _ -> rootScrolls++ }
-        host.setHandlers(pageScroll, 900L, 1 shl 7) // the root: the document listens
+        host.setHandlers(pageScroll, 900L, 1 shl 7)
 
         val loc = IntArray(2)
         rootContainer.getLocationOnScreen(loc)
@@ -408,9 +403,7 @@ class HostIsolationAndPointerTest {
             val down = MotionEvent.obtain(time, time, MotionEvent.ACTION_DOWN, x + loc[0], y + loc[1], 0)
             down.offsetLocation(-loc[0].toFloat(), -loc[1].toFloat())
             try {
-                // As BakeNativeRootView: the children first, then the page root's node.
                 rootContainer.dispatchTouchEvent(down)
-                host.routePagePointerDown(down)
             } finally {
                 down.recycle()
             }
@@ -418,25 +411,24 @@ class HostIsolationAndPointerTest {
             up.offsetLocation(-loc[0].toFloat(), -loc[1].toFloat())
             try {
                 rootContainer.dispatchTouchEvent(up)
-                host.routePagePointerDown(up)
             } finally {
                 up.recycle()
             }
         }
 
         press(700f, 300f) // on the inner ScrollView, which consumed it
-        assertEquals(listOf(900L to "pointerdown"), events)
+        assertEquals(emptyList<Pair<Long, String>>(), events)
         press(200f, 150f) // on a button (a click consumer)
-        assertEquals(listOf(900L to "pointerdown"), events.filter { it.second == "pointerdown" })
+        assertEquals(emptyList<Pair<Long, String>>(), events.filter { it.second == "pointerdown" })
         press(700f, 2000f) // on the page's empty space
-        assertEquals(listOf(900L to "pointerdown"), events)
+        assertEquals(emptyList<Pair<Long, String>>(), events)
         // Under a view with pointer handlers: that view's press, not sent again to the root.
         press(200f, 900f)
         assertEquals(listOf(901L to "pointerdown", 901L to "pointerup"), events)
         // The page root keeps the root view's scroll handler (setHandlers does not replace it).
         pageScroll.scrollToDp(0f, 50f, animated = false)
         assertTrue("the root view still hears the page scroll", rootScrolls > 0)
-        // Calibration: without document listeners nothing reaches the root.
+        // Clearing the root mask must also leave the ScrollView alone.
         host.setHandlers(pageScroll, 900L, 0)
         press(700f, 2000f)
         assertEquals(emptyList<Pair<Long, String>>(), events)

@@ -26,6 +26,7 @@ pub struct OverlayStack {
     pub entries: Vec<TopLayerEntry>,
     modal_viewport: Option<ModalViewport>,
     sequence: u64,
+    outside_down: Option<u64>,
     pub(crate) pending_focus: Option<*mut Node>,
 }
 
@@ -98,6 +99,23 @@ impl OverlayStack {
     /// same node is a new show, even when its level and view have not changed.
     pub fn press_target(&self, hit: Option<u64>) -> Option<(u64, Option<u64>)> {
         self.top_blocker().filter(|e| e.explicit).map(|e| (e.sequence, hit))
+    }
+
+    /// One primary contact per document. Hosts retain the OS pointer ID and
+    /// deliver only its matching release, or cancel on drag and interruption.
+    pub fn begin_outside(&mut self, hit: *mut Node) {
+        self.outside_down = self.top_blocker()
+            .filter(|e| e.explicit && e.node == hit)
+            .map(|e| e.sequence);
+    }
+
+    pub fn cancel_outside(&mut self) {
+        self.outside_down = None;
+    }
+
+    pub fn take_outside(&mut self) -> Option<*mut Node> {
+        let show = self.outside_down.take()?;
+        self.top_blocker().filter(|e| e.sequence == show).map(|e| e.node)
     }
 
     pub fn is_open(&self, node: *const Node) -> bool {

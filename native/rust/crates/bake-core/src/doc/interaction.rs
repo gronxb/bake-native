@@ -117,6 +117,7 @@ impl DocCore {
 
     /// See bake_doc_set_touch_active. A native presentation relocates the dialog, so use
     /// its host-placed origin instead of the DOM parent's offset or the page scroll.
+    #[inline]
     pub unsafe fn set_host_touch_active(&mut self, x: f32, y: f32, surface: u8) -> bool {
         let hit = match surface {
             0 => std::ptr::null_mut(),
@@ -125,6 +126,16 @@ impl DocCore {
             3 => crate::events::hit_test_subtree_local(self.open_sheet_node(), x, y, &self.overlays),
             _ => return false,
         };
+        if surface == 0 {
+            self.overlays.cancel_outside();
+        } else if !self.overlays.entries.is_empty() {
+            self.overlays.begin_outside(hit);
+        }
+        self.apply_touch_hit(hit)
+    }
+
+    #[inline]
+    unsafe fn apply_touch_hit(&mut self, hit: *mut Node) -> bool {
         if self.input.active == hit {
             return false;
         }
@@ -133,6 +144,16 @@ impl DocCore {
         let commit = self.css.tests_active(self.input.active) || self.css.tests_active(hit);
         self.input.set_active(hit);
         commit
+    }
+
+    /// End the primary contact on the existing :active release path. A child
+    /// of the blocker or of a higher floating layer owns its own release.
+    #[inline]
+    pub unsafe fn release_touch(&mut self, x: f32, y: f32) -> (bool, *mut Node) {
+        let outside = self.overlays.take_outside().filter(|&blocker| {
+            crate::events::outside_at(&self.overlays, blocker, x, y)
+        });
+        (self.apply_touch_hit(std::ptr::null_mut()), outside.unwrap_or_default())
     }
 
     pub unsafe fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {

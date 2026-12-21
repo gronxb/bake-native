@@ -306,3 +306,110 @@ fn h2_a_pass_through_miss_is_not_retested_in_scrolled_page_coordinates() {
         assert_eq!(doc.hit_test(10., 20.), page);
     }
 }
+
+// R1 (W2): for every document the highest eligible child or blocker in
+// (level, show) order wins. The other document has identical coordinates.
+#[test]
+fn r1_independent_layers() {
+    unsafe {
+        for level in [-1, 0, 1] {
+            for pass in [false, true] {
+                let mut a = mock_doc();
+                let mut b = mock_doc();
+                let foreign = layer(&mut b, "9", false);
+                let lower = layer(&mut a, "0", false);
+                let upper = layer(&mut a, &level.to_string(), pass);
+                // Overlapping siblings at the same paint level prefer the later child.
+                add(&mut a, upper, Tag::View, 50., 0.);
+                let child = add(&mut a, upper, Tag::View, 50., 0.);
+                for x in [10., 60.] {
+                    let expected = if level < 0 {
+                        lower
+                    } else if x >= 50. {
+                        child
+                    } else if pass {
+                        lower
+                    } else {
+                        upper
+                    };
+                    assert_eq!(a.hit_test(x, 10.), expected);
+                    assert_eq!(b.hit_test(x, 10.), foreign);
+                    assert_ne!(expected, foreign, "cross-document calibration");
+                    if level == 0 && x < 50. {
+                        assert_ne!(
+                            expected,
+                            if pass { upper } else { lower },
+                            "miss or tie calibration"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+// R2 (W2): for every uninterrupted primary tap outside the same live blocker
+// at both endpoints the host gets one recipient on up and visibility stays put.
+// OS drag and cancel both terminate the active contact before a late up.
+#[test]
+fn r2_outside_release() {
+    unsafe {
+        for surface in [1, 2] {
+            for start in [49., 50.] {
+                for end in [49., 50.] {
+                    for action in [
+                        "tap",
+                        "drag",
+                        "cancel",
+                        "replace",
+                        "cover",
+                        "pass",
+                        "pass-child",
+                    ] {
+                        let mut a = mock_doc();
+                        let mut b = mock_doc();
+                        let modal = layer(&mut a, "1", false);
+                        add(&mut a, modal, Tag::View, 50., 0.);
+                        let other = layer(&mut b, "1", false);
+                        b.set_host_touch_active(10., 10., surface);
+                        a.set_host_touch_active(start, 10., surface);
+                        match action {
+                            "drag" | "cancel" => {
+                                a.set_host_touch_active(0., 0., 0);
+                            }
+                            "replace" => {
+                                a.hide_overlay(modal);
+                                a.show_modal(modal);
+                            }
+                            "cover" => {
+                                layer(&mut a, "2", false);
+                            }
+                            "pass" => {
+                                layer(&mut a, "2", true);
+                            }
+                            "pass-child" => {
+                                let floating = layer(&mut a, "2", true);
+                                add(&mut a, floating, Tag::View, 0., 0.);
+                            }
+                            _ => {}
+                        }
+                        let before = a.overlays.entries.clone();
+                        let expected = start < 50. && end < 50. && matches!(action, "tap" | "pass");
+                        let (_, target) = a.release_touch(end, 10.);
+                        assert!(a.input.active.is_null(), "terminal contact cleared");
+                        let (_, duplicate) = a.release_touch(end, 10.);
+                        let trace = [target, duplicate];
+                        let owed = [if expected { modal } else { null_mut() }, null_mut()];
+                        assert_eq!(trace, owed, "{action} {start} -> {end}");
+                        assert_ne!(owed, [modal, modal], "double delivery calibration");
+                        if !expected {
+                            assert_ne!(owed, [modal, null_mut()], "premature delivery calibration");
+                        }
+                        assert_eq!(before, a.overlays.entries);
+                        assert_eq!(b.release_touch(10., 10.).1, other);
+                    }
+                }
+            }
+        }
+    }
+}

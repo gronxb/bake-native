@@ -9,26 +9,23 @@
 //
 // `bake build` rewrites `document.visibilityState`, `document.hidden`,
 // `document.addEventListener` and `document.removeEventListener` to `globalThis.__bakeDocument`
-// and bundles this file only when the app names one. The document also takes `pointerdown`
-// listeners, which the Signal driver runs as the stage above the root (document-pointer.js). Other
-// event types are a build error when written as a literal (fail-closed.ts, document-event) and a
-// TypeError here otherwise.
-import { addDocumentPointerDown, removeDocumentPointerDown, setPointerDocument } from './document-pointer.js';
+// and bundles this file only when the app names one. Other document events fail at
+// build time for literal names and at registration for dynamic names.
 import { NativeListenerList } from './native-listeners.js';
 
 export const VISIBILITY_EVENT = '__bakeVisibility';
 /** The event types the native document dispatches. */
-export const DOCUMENT_EVENTS = ['visibilitychange', 'pointerdown'];
+export const DOCUMENT_EVENTS = ['visibilitychange'];
 
 /** Installs `g.__bakeDocument`; `hostListeners`: the host event listeners (host-runtime.js). */
-export function installVisibility(g, hostListeners) {
+export function installVisibility(g, hostListeners, session) {
   let state = 'visible';
   const listeners = new NativeListenerList();
   const capture = (options) => (typeof options === 'boolean' ? options : !!options?.capture);
   const check = (type, what) => {
     if (!DOCUMENT_EVENTS.includes(type)) {
       throw new TypeError(
-        `document.${what}('${type}'): native targets have only the 'visibilitychange' and 'pointerdown' events on document`,
+        `document.${what}('${type}'): native document supports only 'visibilitychange'. Use onPressOutside for outside taps and onRequestClose for Back or Escape.`,
       );
     }
   };
@@ -42,22 +39,11 @@ export function installVisibility(g, hostListeners) {
     },
     addEventListener(type, fn, options) {
       check(type, 'addEventListener');
-      if (fn == null) return;
-      const c = capture(options);
-      if (type === 'pointerdown') {
-        addDocumentPointerDown(fn, c, options);
-        return;
-      }
-      listeners.add(fn, options, c);
+      listeners.add(fn, options, capture(options));
     },
     removeEventListener(type, fn, options) {
       check(type, 'removeEventListener');
-      const c = capture(options);
-      if (type === 'pointerdown') {
-        removeDocumentPointerDown(fn, c);
-        return;
-      }
-      listeners.remove(fn, c);
+      listeners.remove(fn, capture(options));
     },
   };
 
@@ -95,7 +81,12 @@ export function installVisibility(g, hostListeners) {
   let set = hostListeners.get(VISIBILITY_EVENT);
   if (!set) hostListeners.set(VISIBILITY_EVENT, (set = new Set()));
   set.add(change);
-  setPointerDocument(doc);
+  if (session) {
+    session.disposeVisibility = () => {
+      set.delete(change);
+      listeners.clear();
+    };
+  }
   Object.defineProperty(g, '__bakeDocument', { value: doc, writable: true, configurable: true, enumerable: false });
   return doc;
 }

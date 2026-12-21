@@ -103,7 +103,6 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
             releaseView(id)
         }
         host.pendingCommit = false
-        host.pagePointerNode = 0L
         host.hoverPointerNode = 0L
         host.handlerBindings.clear()
         host.nodeViews.clear()

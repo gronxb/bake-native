@@ -360,6 +360,7 @@ class BakeModalView(context: Context) : BakeView(context) {
                 return true
             }
         }
-        return super.onTouchEvent(event)
+        // A blocking background needs the terminal event even without a clickable child.
+        return super.onTouchEvent(event) || !BakePointerPassThrough.isPassThrough(this)
     }
 }

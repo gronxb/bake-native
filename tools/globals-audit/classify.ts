@@ -554,9 +554,9 @@ export function buildAuditReport(opts: {
     drifts,
     compileTimeRewrites: [
       {
-        api: 'document.visibilityState / hidden / addEventListener("visibilitychange" | "pointerdown")',
+        api: 'document.visibilityState / hidden / addEventListener("visibilitychange")',
         backing: 'globalThis.__bakeDocument',
-        note: 'Rewritten at build time by bake build (visibility.js, document-pointer.js)',
+        note: 'Rewritten at build time by bake build (visibility.js)',
       },
       {
         api: 'document.activeElement',

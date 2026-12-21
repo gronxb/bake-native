@@ -161,7 +161,7 @@ pub unsafe fn hit_test(
     for entry in overlays.entries.iter().rev() {
         if !entry.node.is_null() && !(*entry.node).removed {
             let (ox, oy) = absolute_origin(entry.node);
-            let hit = hit_test_node(entry.node, x - ox, y - oy, 0.0, 0.0, overlays);
+            let hit = hit_test_node::<false>(entry.node, x - ox, y - oy, 0.0, 0.0, overlays);
             if !hit.is_null() {
                 return hit;
             }
@@ -174,7 +174,21 @@ pub unsafe fn hit_test(
     if root.is_null() {
         return std::ptr::null_mut();
     }
-    hit_test_node(root, x, y, 0.0, 0.0, overlays)
+    hit_test_node::<false>(root, x, y, 0.0, 0.0, overlays)
+}
+
+pub(crate) unsafe fn outside_at(overlays: &OverlayStack, blocker: *mut Node, x: f32, y: f32) -> bool {
+    for entry in overlays.entries.iter().rev() {
+        let (ox, oy) = absolute_origin(entry.node);
+        let hit = hit_test_node::<true>(entry.node, x - ox, y - oy, 0., 0., overlays);
+        if !hit.is_null() && hit != blocker {
+            return false;
+        }
+        if entry.node == blocker {
+            return true;
+        }
+    }
+    false
 }
 
 #[inline]
@@ -202,7 +216,7 @@ fn inverse_transform_local(n: &Node, f: Frame, rel_x: f32, rel_y: f32) -> Option
 }
 
 // Both viewport hits and host-placed surfaces arrive here in pre-transform box coordinates.
-unsafe fn hit_test_local(
+unsafe fn hit_test_local<const ANY: bool>(
     node: *mut Node,
     x: f32,
     y: f32,
@@ -240,29 +254,44 @@ unsafe fn hit_test_local(
         return if inside && pe != 1 && pe != 2 { node } else { std::ptr::null_mut() };
     }
     let self_matches = inside && pe != 1 && pe != 2 && !n.is_root;
-    if pe != 3 {
+    if pe != 3 && !n.children.is_empty() {
         let child_x = px + n.scroll_x;
         let child_y = py + n.scroll_y;
-        for child in paint_children(node, overlays).into_iter().rev() {
-            // The stack already tested every open layer in window coordinates.
-            // Never retry a miss through the scrolled or transformed DOM parent.
-            if overlays.is_open(child) {
-                continue;
-            }
-            // Appendix E paints a stacking context's own box behind negative
-            // children. A plain wrapper that trapped them paints in front.
-            if self_matches
-                && crate::paint_order::classify_hit_layer((*child).computed.z_index)
-                    == crate::paint_order::HitTestLayer::Negative
-                && !crate::paint_order::establishes_stacking_context(node, overlays)
-            {
-                return node;
-            }
+        let test_child = |child: *mut Node| {
             let (ox, oy) = crate::paint_order::lifted_parent_offset(child, node);
-            let hit = hit_test_node(child, child_x - ox, child_y - oy,
-                acc_sx + n.scroll_x, acc_sy + n.scroll_y, overlays);
-            if !hit.is_null() {
-                return hit;
+            hit_test_node::<ANY>(child, child_x - ox, child_y - oy,
+                acc_sx + n.scroll_x, acc_sy + n.scroll_y, overlays)
+        };
+        // Outside release only asks if *any* child covers the point. Its
+        // identity and paint rank cannot affect the answer.
+        if ANY {
+            let mut found: *mut Node = std::ptr::null_mut();
+            crate::paint_order::visit_children(node, overlays, |child, _| {
+                if found.is_null() && !overlays.is_open(child) {
+                    found = test_child(child);
+                }
+            });
+            if !found.is_null() { return found; }
+        } else {
+            for child in paint_children(node, overlays).into_iter().rev() {
+                // The stack already tested every open layer in window coordinates.
+                // Never retry a miss through the scrolled or transformed DOM parent.
+                if overlays.is_open(child) {
+                    continue;
+                }
+                // Appendix E paints a stacking context's own box behind negative
+                // children. A plain wrapper that trapped them paints in front.
+                if self_matches
+                    && crate::paint_order::classify_hit_layer((*child).computed.z_index)
+                        == crate::paint_order::HitTestLayer::Negative
+                    && !crate::paint_order::establishes_stacking_context(node, overlays)
+                {
+                    return node;
+                }
+                let hit = test_child(child);
+                if !hit.is_null() {
+                    return hit;
+                }
             }
         }
     }
@@ -282,10 +311,10 @@ pub unsafe fn hit_test_subtree_local(
     if node.is_null() {
         return std::ptr::null_mut();
     }
-    hit_test_local(node, local_x, local_y, 0., 0., overlays)
+    hit_test_local::<false>(node, local_x, local_y, 0., 0., overlays)
 }
 
-unsafe fn hit_test_node(
+unsafe fn hit_test_node<const ANY: bool>(
     node: *mut Node,
     local_x: f32,
     local_y: f32,
@@ -303,7 +332,7 @@ unsafe fn hit_test_node(
         sticky_offset_for_node(node)
     };
 
-    hit_test_local(
+    hit_test_local::<ANY>(
         node,
         local_x - f.x - lx - sticky_dx,
         local_y - f.y - ly - sticky_dy,

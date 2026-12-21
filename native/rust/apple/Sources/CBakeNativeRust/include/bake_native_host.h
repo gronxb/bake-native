@@ -346,6 +346,7 @@ void     bake_native_doc_set_external_chrome(BakeNativeDoc *doc, uint8_t externa
 int      bake_native_doc_set_stylesheet(BakeNativeDoc *doc, const char *key, size_t key_len,
                                  const char *css, size_t css_len);
 uint8_t bake_native_doc_set_touch_active(BakeNativeDoc *doc, float x, float y, uint8_t surface);
+bake_node *bake_native_doc_release_touch(BakeNativeDoc *doc, float x, float y, uint8_t *changed);
 uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
 void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);
