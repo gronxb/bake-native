@@ -158,6 +158,7 @@ final class BakePrefetchStore {
 
   private var ownedSession: URLSession?
   private let configuration: URLSessionConfiguration?
+  private let sessionDelegate: URLSessionDelegate?
   private(set) var isInvalidated = false
   let transports = DispatchGroup()
   private let dispatchEvent: (String, [String: Any]) -> Void
@@ -178,7 +179,12 @@ final class BakePrefetchStore {
   private(set) var startedCount: Int = 0
   private(set) var claimedCount: Int = 0
 
-  init(configuration: URLSessionConfiguration? = nil, dispatchEvent: @escaping (String, [String: Any]) -> Void) {
+  init(
+    configuration: URLSessionConfiguration? = nil,
+    sessionDelegate: URLSessionDelegate? = nil,
+    dispatchEvent: @escaping (String, [String: Any]) -> Void
+  ) {
+    self.sessionDelegate = sessionDelegate
     self.configuration = configuration
     self.dispatchEvent = dispatchEvent
   }
@@ -189,7 +195,7 @@ final class BakePrefetchStore {
     let cfg = configuration ?? URLSessionConfiguration.default
     cfg.timeoutIntervalForRequest = 30
     cfg.timeoutIntervalForResource = 30
-    let sess = URLSession(configuration: cfg)
+    let sess = URLSession(configuration: cfg, delegate: sessionDelegate, delegateQueue: nil)
     ownedSession = sess
     return sess
   }

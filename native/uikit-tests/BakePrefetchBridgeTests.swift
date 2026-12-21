@@ -5,16 +5,38 @@ import XCTest
 
 // Complete token refresh locally and hold resource requests open for the tests.
 private final class HeldPrefetchRequest: URLProtocol, @unchecked Sendable {
+  static let started = Notification.Name("HeldPrefetchRequest.started")
+  static let stopped = Notification.Name("HeldPrefetchRequest.stopped")
+
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func startLoading() {
+    if request.url?.path == "/stalled" {
+      // Leave the request pending without blocking Foundation’s protocol thread.
+      NotificationCenter.default.post(name: Self.started, object: self)
+      return
+    }
     guard let url = request.url, url.path == "/refresh" else { return }
     let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
     client?.urlProtocol(self, didLoad: Data(#"{"token":"new"}"#.utf8))
     client?.urlProtocolDidFinishLoading(self)
   }
-  override func stopLoading() {}
+  override func stopLoading() {
+    // Observe cancellation without synthesizing a failure to resume bytes(for:).
+    if request.url?.path == "/stalled" {
+      NotificationCenter.default.post(name: Self.stopped, object: self)
+    }
+  }
+}
+
+private final class PrefetchSessionDelegate: NSObject, URLSessionDelegate {
+  let invalidated = XCTestExpectation(description: "Session invalidated")
+
+  func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
+    XCTAssertNil(error)
+    invalidated.fulfill()
+  }
 }
 
 @MainActor
@@ -126,6 +148,39 @@ final class BakePrefetchBridgeTests: XCTestCase {
     XCTAssertFalse(host.prefetchStore === store, "The next manifest needs a fresh store")
   }
 
+  private func waitForExit(_ task: Task<Void, Never>, and expectations: [XCTestExpectation] = []) async {
+    let exited = XCTestExpectation(description: "Prefetch transport exited")
+    Task {
+      await task.value
+      exited.fulfill()
+    }
+    let result = await XCTWaiter.fulfillment(of: [exited] + expectations, timeout: 2)
+    XCTAssertEqual(result, .completed)
+  }
+
+  func testInvalidateReturnsWhileRequestIsStalled() async throws {
+    let delegate = PrefetchSessionDelegate()
+    let store = BakePrefetchStore(configuration: heldConfiguration, sessionDelegate: delegate) { _, _ in
+      XCTFail("Unexpected delivery")
+    }
+    defer { store.invalidate() }
+    let started = XCTNSNotificationExpectation(name: HeldPrefetchRequest.started)
+    let stopped = XCTNSNotificationExpectation(name: HeldPrefetchRequest.stopped)
+    store.startFromResolvedJson(#"[{"url":"https://example.org/stalled"}]"#)
+    let task = try XCTUnwrap(store.tasks.values.first)
+    guard await XCTWaiter.fulfillment(of: [started], timeout: 2) == .completed else {
+      return XCTFail("Request never started")
+    }
+
+    let elapsed = ContinuousClock().measure { store.invalidate() }
+    XCTAssertLessThan(elapsed, .milliseconds(100))
+    XCTAssertTrue(store.isInvalidated)
+    XCTAssertNil(store.activeSession())
+    XCTAssertTrue(store.tasks.isEmpty)
+    XCTAssertTrue(task.isCancelled)
+    await waitForExit(task, and: [stopped, delegate.invalidated])
+  }
+
   func testLaunchThenInvalidateBeforeRequestAfterRefresh() async throws {
     let store = BakePrefetchStore(configuration: heldConfiguration) { _, _ in XCTFail("Unexpected delivery") }
     var persisted: String?
@@ -141,7 +196,7 @@ final class BakePrefetchBridgeTests: XCTestCase {
       }}]
       """#)
     let task = try XCTUnwrap(store.tasks.values.first)
-    await task.value
+    await waitForExit(task)
     XCTAssertEqual(persisted, "new")
     XCTAssertNil(store.activeSession())
     XCTAssertTrue(task.isCancelled)
@@ -153,7 +208,7 @@ final class BakePrefetchBridgeTests: XCTestCase {
     store.startFromResolvedJson(#"[{"url":"https://example.org/","credentials":"omit"}]"#)
     let task = try XCTUnwrap(store.tasks.values.first)
     store.invalidate()
-    await task.value
+    await waitForExit(task)
     XCTAssertTrue(task.isCancelled)
     XCTAssertTrue(store.tasks.isEmpty)
   }
