@@ -22,28 +22,26 @@ final class BakeHitTestUIKitTests: XCTestCase {
     return slider
   }
 
-  func testFrontSiblingBlocksDomLaterNegativeZSliderInsideBakeView() {
-    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 48))
-    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 48))
-    let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 200, height: 48), zIndex: -1)
-
-    container.addSubview(frontCard)
-    container.addSubview(slider)
-
-    let hit = container.hitTest(CGPoint(x: 140, y: 24), with: nil)
-    XCTAssertTrue(hit === frontCard, "front BakeView must block DOM-later z-index: -1 slider")
-  }
-
-  func testFrontSiblingBlocksDomLaterNegativeZSliderInsideBakeScrollView() {
-    let scroll = BakeScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 48))
-    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 48))
-    let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 200, height: 48), zIndex: -1)
-
-    scroll.addSubview(frontCard)
-    scroll.addSubview(slider)
-
-    let hit = scroll.hitTest(CGPoint(x: 140, y: 24), with: nil)
-    XCTAssertTrue(hit === frontCard, "BakeScrollView must respect zPosition and hit frontCard over z-index: -1 slider")
+  func testPaintOrderWinsOverLayerDepthForEveryContainer() {
+    let frame = CGRect(x: 0, y: 0, width: 200, height: 48)
+    let root = BakeNativeRootView(frame: frame)
+    defer { root.destroy() }
+    let containers: [UIView] = [
+      root, BakePassThroughContainerView(frame: frame), BakeOverlayContainerView(frame: frame),
+      BakeView(frame: frame), BakeScrollView(frame: frame), UIView(frame: frame)
+    ]
+    for container in containers {
+      let back = BakeView(frame: frame)
+      let front = BakeView(frame: frame)
+      container.addSubview(back)
+      container.addSubview(front)
+      // A layer-only update must neither move the view nor change the hit target.
+      front.applyVisual(makeVisual(zIndex: -1))
+      XCTAssertTrue(container.subviews.last === front)
+      XCTAssertTrue(container.hitTest(CGPoint(x: 100, y: 24), with: nil) === front, "\(type(of: container))")
+      front.isHidden = true
+      XCTAssertTrue(container.hitTest(CGPoint(x: 100, y: 24), with: nil) === back)
+    }
   }
 
   func testStackingContextParentAllowsHittingUncoveredVisibleNegativeZSliderChild() {
@@ -68,8 +66,8 @@ final class BakeHitTestUIKitTests: XCTestCase {
     overlay.applyVisual(makeVisual(zIndex: 0, passesPointerThrough: true))
     let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 200, height: 48), zIndex: -1)
 
-    parent.addSubview(overlay)
     parent.addSubview(slider)
+    parent.addSubview(overlay)
 
     let hit = parent.hitTest(CGPoint(x: 140, y: 24), with: nil)
     XCTAssertNotNil(hit)
@@ -83,11 +81,7 @@ final class BakeHitTestUIKitTests: XCTestCase {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 240))
     defer { root.destroy() }
 
-    guard let contentView = root.pageContentView as? BakeView else {
-      XCTFail("pageContentView must be a BakeView")
-      return
-    }
-    XCTAssertTrue(contentView.isRootContainer, "pageContentView must be marked isRootContainer")
+    let contentView = root.pageContentView
     contentView.frame = CGRect(x: 0, y: 0, width: 320, height: 240)
 
     let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 200, height: 48), zIndex: -1)
@@ -101,140 +95,25 @@ final class BakeHitTestUIKitTests: XCTestCase {
     // Adding a front sibling (e.g. a non-stacking wrapper whose negative-z child lifted to root)
     // blocks the negative-z slider behind it.
     let frontWrapper = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 48))
-    contentView.insertSubview(frontWrapper, at: 0) // earlier in DOM, but higher zPosition (0 > -1)
+    root.host.insertChild(parent: contentView, child: frontWrapper, index: 1)
     let coveredHit = contentView.hitTest(CGPoint(x: 140, y: 24), with: nil)
     XCTAssertTrue(coveredHit === frontWrapper, "front z=0 sibling in pageContentView must block z=-1 slider")
   }
 
-  func testNegativeZSliderMovesBeforeFrontCoverCardInSubviewsWhileDecorationsStayAtBack() {
-    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let deco = BakePaddingBoxBackground(frame: container.bounds)
-    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    frontCard.applyVisual(makeVisual(zIndex: 2))
-    let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
-
-    container.insertSubview(deco, at: 0)
-    container.addSubview(frontCard)
-    container.addSubview(slider)
-
-    XCTAssertEqual(container.subviews.count, 3)
-    XCTAssertTrue(container.subviews[0] === deco, "decoration must remain at the very back")
-    XCTAssertTrue(container.subviews[1] === slider, "negative-z slider must precede front cover card in subviews")
-    XCTAssertTrue(container.subviews[2] === frontCard, "front cover card must stay last (unobstructed) in subviews")
-    XCTAssertNil(container.accessibilityElements, "accessibilityElements must remain nil on normal/decorated views")
-  }
-
-  func testApplyingNegativeZAfterAddSubviewSyncsSubviewOrder() {
-    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let deco = BakeBorderRing(frame: container.bounds)
-    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: 0)
-
-    container.insertSubview(deco, at: 0)
-    container.addSubview(frontCard)
-    container.addSubview(slider)
-    XCTAssertTrue(container.subviews[1] === frontCard)
-    XCTAssertTrue(container.subviews[2] === slider)
-
-    // Applying z-index: -1 after attachment reorders subviews back-to-front.
-    slider.applyVisual(makeVisual(zIndex: -1))
-    XCTAssertTrue(container.subviews[0] === deco)
-    XCTAssertTrue(container.subviews[1] === slider)
-    XCTAssertTrue(container.subviews[2] === frontCard)
-    XCTAssertNil(container.accessibilityElements)
-  }
-
-  func testNonNegativeSiblingsAndDecoratedViewsStayUntouchedAndAccessibilityElementsRemainsNil() {
-    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let deco = BakePaddingBoxBackground(frame: container.bounds)
-    let stickyHeader = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 24))
-    stickyHeader.applyVisual(makeVisual(zIndex: 10))
-    let body = BakeView(frame: CGRect(x: 0, y: 24, width: 280, height: 24))
-    body.applyVisual(makeVisual(zIndex: 0))
-
-    container.insertSubview(deco, at: 0)
-    container.addSubview(stickyHeader)
-    container.addSubview(body)
-    bakeSyncNegativeZSubviewOrder(in: container)
-
-    XCTAssertEqual(container.subviews.count, 3)
-    XCTAssertTrue(container.subviews[0] === deco)
-    XCTAssertTrue(container.subviews[1] === stickyHeader, "non-negative siblings must stay in DOM order")
-    XCTAssertTrue(container.subviews[2] === body)
-    XCTAssertNil(container.accessibilityElements, "decorated container must not override accessibilityElements")
-  }
-
-  func testPlainSubviewCountStaysAccurateAcrossNegativeZReorderAndRemoval() {
-    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    frontCard.applyVisual(makeVisual(zIndex: 2))
-    let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
-
-    container.addSubview(frontCard)
-    XCTAssertEqual(container.plainSubviewCount, 1)
-
-    // Reordering `slider` below `frontCard` via `insertSubview(_:belowSubview:)` must not
-    // double-increment `plainSubviewCount` on UIKit's re-entrant `didAddSubview(_:)`.
-    container.addSubview(slider)
-    XCTAssertEqual(container.subviews.count, 2)
-    XCTAssertEqual(container.plainSubviewCount, 2)
-    XCTAssertTrue(container.subviews[0] === slider)
-    XCTAssertTrue(container.subviews[1] === frontCard)
-
-    // Re-applying a lower negative z-index triggers another reorder without drifting the count.
-    slider.applyVisual(makeVisual(zIndex: -5))
-    XCTAssertEqual(container.plainSubviewCount, 2)
-
-    slider.removeFromSuperview()
-    XCTAssertEqual(container.subviews.count, 1)
-    XCTAssertEqual(container.plainSubviewCount, 1)
-
-    frontCard.removeFromSuperview()
-    XCTAssertEqual(container.subviews.count, 0)
-    XCTAssertEqual(container.plainSubviewCount, 0)
-  }
-
-  func testClearingNegativeZPositionResetsHasNegativeZFlag() {
-    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
-
-    container.addSubview(frontCard)
-    container.addSubview(slider)
-    XCTAssertTrue(container.bakeHasNegativeZContentSubview)
-
-    bakeApplyZPosition(0, to: slider)
-    XCTAssertFalse(container.bakeHasNegativeZContentSubview)
-  }
-
-  func testRemovingNegativeZSubviewResetsHasNegativeZFlag() {
-    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let sliderA = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
-    let sliderB = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -2)
-
-    container.addSubview(frontCard)
-    container.addSubview(sliderA)
-    container.addSubview(sliderB)
-    XCTAssertTrue(container.bakeHasNegativeZContentSubview)
-
-    // Removing one of two negative-z subviews keeps the flag true until the last is removed.
-    sliderA.removeFromSuperview()
-    XCTAssertTrue(container.bakeHasNegativeZContentSubview)
-
-    sliderB.removeFromSuperview()
-    XCTAssertFalse(container.bakeHasNegativeZContentSubview)
-
-    // Same flag cleanup on BakeScrollView.
-    let scroll = BakeScrollView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let scrollFront = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
-    let scrollSlider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
-    scroll.addSubview(scrollFront)
-    scroll.addSubview(scrollSlider)
-    XCTAssertTrue(scroll.bakeHasNegativeZContentSubview)
-
-    scrollSlider.removeFromSuperview()
-    XCTAssertFalse(scroll.bakeHasNegativeZContentSubview)
+  func testCoreInsertIndicesExcludeDecorationsInPlainAndBoxContainers() {
+    let host = BakeUIKitHost()
+    let frame = CGRect(x: 0, y: 0, width: 280, height: 48)
+    for parent in [UIView(frame: frame), BakeView(frame: frame)] {
+      let decoration = BakePaddingBoxBackground(frame: frame)
+      parent.addSubview(decoration)
+      let front = BakeView(frame: frame)
+      let slider = makeRangeControl(frame: frame)
+      host.insertChild(parent: parent, child: front, index: 0)
+      host.insertChild(parent: parent, child: slider, index: 0)
+      XCTAssertEqual(parent.subviews, [decoration, slider, front])
+      XCTAssertTrue(parent.hitTest(CGPoint(x: 140, y: 24), with: nil) === front)
+      XCTAssertNil(parent.accessibilityElements)
+    }
   }
 }
 #endif

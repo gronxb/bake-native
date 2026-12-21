@@ -39,7 +39,15 @@ final class FixedModalTests: XCTestCase {
     let container = try XCTUnwrap(root.overlayContainerView)
     let overlay = try XCTUnwrap(root.hoistedOverlayView)
     let badge = try XCTUnwrap(overlay.subviews.first)
-    XCTAssertTrue(try XCTUnwrap(root.scrimView).isHidden)
+    let scrim = try XCTUnwrap(root.scrimView)
+    XCTAssertTrue(scrim.isHidden)
+    XCTAssertEqual(container.subviews, [scrim, overlay])
+    for scrolls in [false, true] {
+      root.scrollsPage = scrolls
+      XCTAssertTrue(root.subviews.first === (scrolls ? root.pageScrollView : root.pageContentView))
+      XCTAssertTrue(root.subviews.last === container)
+      XCTAssertTrue(root.hitTest(badge.convert(CGPoint(x: 10, y: 10), to: root), with: nil) === badge)
+    }
     XCTAssertFalse(container.accessibilityViewIsModal)
     XCTAssertFalse(overlay.accessibilityViewIsModal)
     XCTAssertNil(container.hitTest(CGPoint(x: 200, y: 300), with: nil))

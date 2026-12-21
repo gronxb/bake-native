@@ -66,18 +66,8 @@ public final class BakeNativeRootView: UIView {
     screenStack = BakeScreenStack(root: self, owner: owner, templates: templates)
   }
 
-  let pageScrollView: BakeScrollView = {
-    let scroll = BakeScrollView()
-    scroll.isPageRootScroll = true
-    return scroll
-  }()
-  // A positioned child can be attached directly to the page. Keep the same overflow
-  // accessibility and z-ordered touch dispatch as nested layout containers.
-  let pageContentView: UIView = {
-    let view = BakeView(frame: .zero)
-    view.isRootContainer = true
-    return view
-  }()
+  let pageScrollView = BakeScrollView()
+  let pageContentView: UIView = BakeView(frame: .zero)
   var hasExplicitScrollsPage: Bool = false
   var usesPageScrollView: Bool {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
@@ -419,12 +409,11 @@ public final class BakeNativeRootView: UIView {
         }
       }
     }
-    return bakeZOrderedHitTest(
+    return bakeHitTest(
       container: self,
       point: point,
       with: event,
-      passesPointerThrough: false,
-      isRootContainer: true
+      passesPointerThrough: false
     )
   }
 

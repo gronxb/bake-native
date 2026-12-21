@@ -186,6 +186,33 @@ final class BakeNativePaintTests: XCTestCase {
     }
   }
 
+  func testBakedFirstFrameHitsInCorePaintOrderBeforeHydration() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    defer { root.destroy() }
+    root.holdHydration = true
+    let bundle = Data("throw new Error('unexpected hydration')".utf8)
+    let size: [(UInt16, UInt8, Double)] = [(3, 0, 200), (4, 0, 100)]
+    let absolute = size + [(34, 0, 1), (35, 0, 0), (38, 0, 0)]
+    let baked = UIKitBakedFixture.encodeBaked(roots: [
+      .init(kind: 0, styles: absolute),
+      .init(kind: 0, styles: size),
+      .init(kind: 0, styles: absolute + [(39, 0, -1)])
+    ], bundleBytes: bundle, w: 320, h: 480)
+    root.loadBundle(baked: baked, bundle: bundle, initialSize: root.bounds.size, deferHermes: true)
+    XCTAssertTrue(root.isSnapshotHeld)
+
+    let doc = try XCTUnwrap(root.doc)
+    let positioned = try XCTUnwrap(bake_native_node_first_child(bake_native_doc_root(doc)))
+    let flow = try XCTUnwrap(bake_native_node_next_sibling(positioned))
+    let negative = try XCTUnwrap(bake_native_node_next_sibling(flow))
+    // Appendix E paints positioned auto above later normal flow at the same layer depth.
+    let front = try view(positioned)
+    XCTAssertEqual(front.layer.zPosition, try view(flow).layer.zPosition)
+    XCTAssertEqual(root.pageContentView.subviews, [try view(negative), try view(flow), front])
+    XCTAssertEqual(bake_native_doc_hit_test(doc, 50, 20), positioned)
+    XCTAssertTrue(root.hitTest(CGPoint(x: 50, y: 20), with: nil) === front)
+  }
+
   func testCorePaintOrderExposesPopoverOutsideRaisedEmptyAnchor() throws {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
     defer { root.destroy() }
@@ -229,6 +256,47 @@ final class BakeNativePaintTests: XCTestCase {
       XCTAssertEqual(try view(coreHit), order.last)
       XCTAssertTrue(page.hitTest(CGPoint(x: 50, y: 20), with: nil) === order.last)
     }
+  }
+
+  func testFixedScrimKeepsCoreOrderWhenMiddleSiblingAppearsAndMoves() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 520))
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 40, width: 320, height: 480))
+    window.addSubview(root)
+    defer { root.destroy() }
+    let scrim = try add("scrim", to: root)
+    let high = try add("high", to: root)
+    let low = try add("low", to: root)
+    let css = """
+      .scrim {position:fixed;inset:0;background-color:rgba(0,0,0,0.5)}
+      .high, .low, .middle {position:fixed;top:0;left:0;width:160px;height:80px}
+      .high {z-index:3}
+      .low {z-index:1}
+      """
+    try commit(root, css)
+    root.syncFixedScrimTopBand()
+    let container = try XCTUnwrap(root.fixedOverlayContainer)
+    let backdrop = try view(scrim), back = try view(low), front = try view(high)
+    XCTAssertEqual(container.subviews, [backdrop, back, front])
+
+    let middle = try add("middle", to: root)
+    for z in [2, 4] {
+      try commit(root, css + ".middle {z-index:\(z)}")
+      root.syncFixedScrimTopBand()
+      let added = try view(middle)
+      XCTAssertEqual(root.host.fixedViewCount, 4)
+      let order = z == 2 ? [backdrop, back, added, front] : [backdrop, back, front, added]
+      XCTAssertEqual(container.subviews, order)
+      XCTAssertTrue(container.hitTest(CGPoint(x: 50, y: 60), with: nil) === order.last)
+    }
+    front.isHidden = true
+    root.syncFixedScrimTopBand()
+    XCTAssertEqual(container.subviews, [backdrop, back, try view(middle)])
+    front.isHidden = false
+    root.syncFixedScrimTopBand()
+    let expected = [backdrop, back, front, try view(middle)]
+    XCTAssertEqual(container.subviews, expected)
+    root.teardownFixedOverlay()
+    XCTAssertEqual(root.pageContentView.subviews, expected)
   }
 
   func testPaintOrderDoesNotSwapCustomContainerSlots() throws {

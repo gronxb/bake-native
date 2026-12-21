@@ -9,7 +9,7 @@ import UIKit
 @MainActor
 final class BakePassThroughContainerView: UIView {
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    bakeZOrderedHitTest(
+    bakeHitTest(
       container: self,
       point: point,
       with: event,
@@ -33,7 +33,7 @@ final class BakeOverlayContainerView: UIView {
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    bakeZOrderedHitTest(
+    bakeHitTest(
       container: self,
       point: point,
       with: event,

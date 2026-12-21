@@ -95,7 +95,7 @@ final class BakeHeaderView: UIView, BakeFramedView {
   func applyVisual(_ visual: bake_applied_visual) {
     visualOpacity = CGFloat(visual.opacity)
     alpha = hostedExternally ? 0 : visualOpacity
-    bakeApplyZPosition(CGFloat(visual.z_index), to: self)
+    self.layer.zPosition = CGFloat(visual.z_index)
     let bgAlpha = (visual.bg_argb >> 24) & 0xFF
     if bgAlpha > 0 {
       backgroundColor = bakeColor(visual.bg_argb)
@@ -409,7 +409,7 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
 
   func applyVisual(_ visual: bake_applied_visual) {
     alpha = CGFloat(visual.opacity)
-    bakeApplyZPosition(CGFloat(visual.z_index), to: self)
+    self.layer.zPosition = CGFloat(visual.z_index)
   }
 
   func applyPayload(_ json: String) {
