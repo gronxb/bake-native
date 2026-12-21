@@ -50,7 +50,7 @@ export const REFERENCE_CSS = {
 };
 
 /**
- * The system text size (iOS Dynamic Type, `fontScale` in the native dump) in the reference. The
+ * The system text size (including iOS Dynamic Type) in the reference. The
  * core scales the initial font size (`medium`, 16px) by it, as a browser's default font size
  * setting does (bake-css `clamp_font_scale`), so `rem` and `em` follow it and px lengths do not.
  * CDP `Page.setFontSizes` takes whole px only (31.06px at AccessibilityL), so the reference gets
@@ -62,6 +62,21 @@ export function rootFontCSS(fontScale) {
   if (!(fontScale > 0) || !Number.isFinite(fontScale) || Math.abs(fontScale - 1) < 1e-6) return null;
   const scale = Math.min(Math.max(fontScale, 0.5), 4); // bake-css FONT_SCALE_MIN / FONT_SCALE_MAX
   return `:where(html) { font-size: ${16 * scale}px; }`;
+}
+
+export function referenceCSS(
+  platform: string,
+  dump: { fontScale?: number; contentSize?: string },
+  platformUI?: string,
+) {
+  // Brownfield reports the actual UIKit category, including in saved and scrolled dumps.
+  // For the two sizes in ios.e2e.ts, UIFont's preferred body is 17 pt (L) or 33 pt
+  // (Accessibility L). BakeRootLayoutLogic divides the body size by 17.
+  const big = platform === 'ios' && dump.contentSize === 'UICTContentSizeCategoryAccessibilityL';
+  const fontScale = dump.fontScale ?? (big ? 33 / 17 : 1);
+  return [platformUI && WEB_PLATFORM_CSS[platformUI], REFERENCE_CSS[platform], rootFontCSS(fontScale)]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function variantOf(name) {
@@ -135,9 +150,7 @@ export async function judge(c) {
     pngNoText: join(c.dir, 'chromium-notext.png'),
     innerScroll: c.innerScroll,
     actions: c.actions,
-    injectCSS: [WEB_PLATFORM_CSS[v.platformUI], REFERENCE_CSS[c.platform], rootFontCSS(h.fontScale)]
-      .filter(Boolean)
-      .join('\n'),
+    injectCSS: referenceCSS(c.platform, h, v.platformUI),
   };
   let web;
   // `c.reference(options)`: a second Chromium (the Android WebView) whose glyph raster judges
@@ -182,7 +195,9 @@ export async function judge(c) {
   }
   const reference = sourceStamp(webDir);
   // Only the deliberate self-test has a different native stylesheet.
-  const source = c.meta?.rejudgedFrom ? c.meta.source : sourceStamp(join(out, 'variants', c.variant, 'dist', c.platform));
+  const source = c.meta?.rejudgedFrom
+    ? c.meta.source
+    : sourceStamp(join(out, 'variants', c.variant, 'dist', c.platform));
   failures.push(...inputFailures(h, web, source, v.mutation ? source : reference));
   if (v.base === 'app-geist') {
     const faces = web.nodes.flatMap((n) => n.fonts ?? []);
