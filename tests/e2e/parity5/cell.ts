@@ -53,7 +53,7 @@ export const REFERENCE_CSS = {
  * The system text size (including iOS Dynamic Type) in the reference. The
  * core scales the initial font size (`medium`, 16px) by it, as a browser's default font size
  * setting does (bake-css `clamp_font_scale`), so `rem` and `em` follow it and px lengths do not.
- * CDP `Page.setFontSizes` takes whole px only (31.06px at AccessibilityL), so the reference gets
+ * CDP `Page.setFontSizes` takes whole px only, so the reference gets
  * the same root size as a zero-specificity rule: a page that sets its own root size keeps it.
  * Not covered: font-size keywords below the root and `em` / `rem` in media queries (they use
  * Chromium's default size); no test page uses them at its viewport. Null at scale 1.
@@ -64,16 +64,16 @@ export function rootFontCSS(fontScale) {
   return `:where(html) { font-size: ${16 * scale}px; }`;
 }
 
-export function referenceCSS(
-  platform: string,
-  dump: { fontScale?: number; contentSize?: string },
-  platformUI?: string,
-) {
-  // Brownfield reports the actual UIKit category, including in saved and scrolled dumps.
-  // For the two sizes in ios.e2e.ts, UIFont's preferred body is 17 pt (L) or 33 pt
-  // (Accessibility L). BakeRootLayoutLogic divides the body size by 17.
-  const big = platform === 'ios' && dump.contentSize === 'UICTContentSizeCategoryAccessibilityL';
-  const fontScale = dump.fontScale ?? (big ? 33 / 17 : 1);
+function dumpFontScale(platform: string, dump: { fontScale?: unknown }) {
+  const { fontScale } = dump;
+  if (platform === 'ios' && (typeof fontScale !== 'number' || !Number.isFinite(fontScale) || fontScale <= 0)) {
+    throw new Error('iOS parity5 dump requires a finite, positive numeric fontScale');
+  }
+  return fontScale;
+}
+
+export function referenceCSS(platform: string, dump: { fontScale?: unknown }, platformUI?: string) {
+  const fontScale = dumpFontScale(platform, dump);
   return [platformUI && WEB_PLATFORM_CSS[platformUI], REFERENCE_CSS[platform], rootFontCSS(fontScale)]
     .filter(Boolean)
     .join('\n');
@@ -115,6 +115,9 @@ export async function judge(c) {
     notes = [];
   const h = c.hydrated.dump,
     tree = h.tree;
+  const injectCSS = referenceCSS(c.platform, h, v.platformUI);
+  if (c.hydrated.dump2) dumpFontScale(c.platform, c.hydrated.dump2);
+  if (c.snapshot) dumpFontScale(c.platform, c.snapshot.dump);
   if (!tree) throw new Error(`no laid-out tree in the post-hydration dump (phase ${h.phase})`);
   // Determinism: the same tree twice.
   const t2 = c.hydrated.dump2?.tree;
@@ -150,7 +153,7 @@ export async function judge(c) {
     pngNoText: join(c.dir, 'chromium-notext.png'),
     innerScroll: c.innerScroll,
     actions: c.actions,
-    injectCSS: referenceCSS(c.platform, h, v.platformUI),
+    injectCSS,
   };
   let web;
   // `c.reference(options)`: a second Chromium (the Android WebView) whose glyph raster judges

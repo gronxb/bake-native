@@ -180,6 +180,37 @@ final class BakeUIKitTests: XCTestCase {
   }
 
   @MainActor
+  func testLayoutDumpPreservesAppliedFontScaleThroughHydrationAndScroll() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 400))
+    defer { root.destroy() }
+    let scale: Float = 1.713
+    root.fontScaleOverride = scale
+    root.holdHydration = true
+    let bundle = Data("__bn.takeHydrationTree(); __bn.commit();".utf8)
+    let baked = UIKitBakedFixture.encodeBaked(
+      roots: [BakedNodeSpec(kind: BakeTag.view, styles: [(BakeKey.width, 0, 320), (BakeKey.height, 0, 1000)])],
+      bundleBytes: bundle, w: 320, h: 400
+    )
+    func checkDump() throws {
+      let dump = try XCTUnwrap(root.e2eLayoutDump())
+      XCTAssertEqual(dump["fontScale"] as? Double, Double(scale))
+      let data = try JSONSerialization.data(withJSONObject: dump)
+      let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      XCTAssertEqual(saved["fontScale"] as? Double, Double(scale))
+    }
+    root.loadBundle(baked: baked, bundle: bundle, initialSize: root.bounds.size, deferHermes: true)
+    XCTAssertTrue(root.isSnapshotHeld)
+    try checkDump()
+    root.startHermesIfNeeded()
+    XCTAssertFalse(root.isSnapshotHeld)
+    try checkDump()
+    // Give the detached page a scroll range without relying on a window layout pass.
+    root.pageScrollView.contentSize = CGSize(width: 320, height: 1000)
+    XCTAssertEqual(root.scrollContainerForTest(testId: "root", x: 0, y: 180)?.y, 180)
+    try checkDump()
+  }
+
+  @MainActor
   func testColdStartBakedAdoptZeroViewsAndFixedBoxZeroLayout() {
     let js = """
       var tree = __bn.takeHydrationTree();

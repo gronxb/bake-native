@@ -534,6 +534,8 @@ extension BakeNativeRootView {
       jsonString: jsonStr,
       defaultFontFamily: defaultFam,
       displayScale: traitCollection.displayScale,
+      // Use the exact value installed on this document by syncEnvironment().
+      fontScale: lastEnvFontScale,
       contentSizeCategory: traitCollection.preferredContentSizeCategory.rawValue,
       resolveNodeFontFamily: { nodePtrVal in
         guard let rawView = bake_native_doc_node_view(doc, nodePtrVal) else { return nil }
