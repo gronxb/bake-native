@@ -42,6 +42,8 @@ pub struct InputState {
     pub hovered: *mut Node,
     pub active: *mut Node,
     pub focused: *mut Node,
+    /// Last focus delivered to a mounted view. Cleared before the node is freed.
+    pub(crate) host_focused: *mut Node,
     pub focus_visible: bool,
     pub pointer_capture: *mut Node,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
@@ -57,6 +59,9 @@ impl InputState {
             // The parent chain is still intact during detach. Clear it before losing the hit.
             self.set_active(std::ptr::null_mut());
         }
+        if self.host_focused == node {
+            self.host_focused = std::ptr::null_mut();
+        }
         if self.focused == node {
             self.focused = std::ptr::null_mut();
             self.focus_visible = false;
@@ -68,6 +73,11 @@ impl InputState {
 
     pub unsafe fn set_focus(&mut self, target: *mut Node, visible: bool) -> (*mut Node, *mut Node) {
         let prev = self.focused;
+        // Detach already cleared this node's references. A retained handle
+        // must not put it back into the document before its final release.
+        if !target.is_null() && (*target).removed {
+            return (prev, prev);
+        }
         if prev == target && self.focus_visible == visible {
             return (prev, target);
         }
@@ -80,13 +90,12 @@ impl InputState {
             mark_dirty(prev, DIRTY_STYLE);
         }
         let is_text_input = !target.is_null()
-            && !(*target).removed
             && (*target).kind == crate::tags::Tag::TextInput
             && (*target).effective_view_kind() != crate::tags::VIEW_KIND_CONTROL;
         let effective_visible = visible || is_text_input;
         self.focused = target;
         self.focus_visible = effective_visible;
-        if !target.is_null() && !(*target).removed {
+        if !target.is_null() {
             let mut flags = ElementState::FOCUS;
             if effective_visible {
                 flags = flags.union(ElementState::FOCUS_VISIBLE);

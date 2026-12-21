@@ -209,30 +209,32 @@ impl DocCore {
 
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn focus_node(&mut self, node: *mut Node, visible: bool) -> (*mut Node, *mut Node) {
-        let (old, new) = self.input.set_focus(node, visible);
-        if old != new {
-            if !old.is_null() && !(*old).removed && !(*old).view.is_null() {
-                self.host.set_focus(H::view_from_raw((*old).view), false);
-            }
-            if !new.is_null() && !(*new).removed && !(*new).view.is_null() {
-                self.host.set_focus(H::view_from_raw((*new).view), true);
-            }
-        }
-        (old, new)
+        let change = self.input.set_focus(node, visible);
+        self.sync_host_focus();
+        change
     }
 
     pub unsafe fn focus_next(&mut self, reverse: bool) -> *mut Node {
-        let prev = self.input.focused;
         let next = move_focus_next(self.root, &self.core.overlays, &mut self.core.input, reverse);
-        if prev != next {
-            if !prev.is_null() && !(*prev).removed && !(*prev).view.is_null() {
-                self.host.set_focus(H::view_from_raw((*prev).view), false);
-            }
-            if !next.is_null() && !(*next).removed && !(*next).view.is_null() {
-                self.host.set_focus(H::view_from_raw((*next).view), true);
-            }
-        }
+        self.sync_host_focus();
         next
+    }
+
+    // Direct commands on mounted views are synchronous. If the destination still
+    // needs a view, commit delivers the whole handoff after attaching it.
+    pub(super) unsafe fn sync_host_focus(&mut self) {
+        let old = self.input.host_focused;
+        let new = self.input.focused;
+        if old == new || (!new.is_null() && (*new).view.is_null()) {
+            return;
+        }
+        self.input.host_focused = new;
+        if !old.is_null() && !(*old).view.is_null() {
+            self.host.set_focus(H::view_from_raw((*old).view), false);
+        }
+        if !new.is_null() {
+            self.host.set_focus(H::view_from_raw((*new).view), true);
+        }
     }
 }
 
