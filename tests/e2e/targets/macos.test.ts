@@ -1,16 +1,28 @@
 import { expect, test, vi } from 'vitest';
 import { macosTarget } from './macos.ts';
 
+const context = {
+  signal: new AbortController().signal,
+  timeoutMs: 3000,
+  runId: 'run',
+  attemptId: 'one',
+  origin: 'test',
+} as const;
+
+test.each(['', 'down', 'up'])(
+  'macOS rejects an incomplete tap even when Swift exits successfully (%j)',
+  async (stdout) => {
+    const { engine } = macosTarget(vi.fn().mockResolvedValue({ stdout }));
+    await expect(engine.performAt!({ x: 51.5, y: 335 }, { kind: 'tap' }, context)).rejects.toMatchObject({
+      code: 'ACTION_MAY_HAVE_COMMITTED',
+      retryable: false,
+    });
+  },
+);
+
 test('macOS sends taps and the exact swipe path and duration to the test window and holds only for dragTo', async () => {
-  const run = vi.fn();
+  const run = vi.fn().mockResolvedValue({ stdout: 'down\nup\n' });
   const { app, engine } = macosTarget(run);
-  const context = {
-    signal: new AbortController().signal,
-    timeoutMs: 3000,
-    runId: 'run',
-    attemptId: 'one',
-    origin: 'test',
-  } as const;
   const from = { x: 10.5, y: 463 };
   const target = { x: 10.5, y: 157 };
   expect(engine.pointerActions).toContain('tap');
