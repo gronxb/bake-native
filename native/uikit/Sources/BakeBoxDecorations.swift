@@ -301,7 +301,7 @@ func bakeApplyLayers(_ view: UIView, _ visual: bake_applied_visual, paddingBox: 
   view.layer.cornerRadius = r
   view.layer.cornerCurve = (visual.border_curve & 0x01) == 1 ? .continuous : .circular
   view.clipsToBounds = visual.overflow_clip != 0
-  bakeApplyZPosition(CGFloat(visual.z_index), to: view)
+  view.layer.zPosition = CGFloat(visual.z_index)
   let borderStyleKind = visual.border_style & 0x0F
   let borderSides = (visual.border_style >> 4) & 0x0F
   let isAllSides = borderSides == 0 || borderSides == 0x0F

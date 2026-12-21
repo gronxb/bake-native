@@ -3,11 +3,6 @@ import CBakeNativeRust
 import UIKit
 
 extension UIView {
-  var bakeUsesCorePaintOrder: Bool {
-    if let box = self as? BakeView { return box.usesCorePaintOrder }
-    return (self as? BakeScrollView)?.usesCorePaintOrder ?? false
-  }
-
   // UIKit skips zero-sized containers even when their children paint outside the box.
   var bakeOverflowAccessibilityElements: [Any]? {
     func paintsOutside(_ v: UIView) -> Bool {
@@ -15,28 +10,21 @@ extension UIView {
     }
     let views = subviews
     guard views.contains(where: paintsOutside) else { return nil }
-    if bakeUsesCorePaintOrder {
-      // Read the core's depth groups front first, keeping VoiceOver reading
-      // order within each group. An empty anchor exposes its children in place.
-      var elements: [UIView] = []
-      var end = views.count
-      while end > 0 {
-        var start = end - 1
-        let z = views[start].layer.zPosition
-        while start > 0 && views[start - 1].layer.zPosition == z { start -= 1 }
-        for view in views[start..<end] {
-          if paintsOutside(view) { elements.append(contentsOf: view.subviews) }
-          else { elements.append(view) }
-        }
-        end = start
+    // Read the core's depth groups front first, keeping VoiceOver reading
+    // order within each group. An empty anchor exposes its children in place.
+    var elements: [UIView] = []
+    var end = views.count
+    while end > 0 {
+      var start = end - 1
+      let z = views[start].layer.zPosition
+      while start > 0 && views[start - 1].layer.zPosition == z { start -= 1 }
+      for view in views[start..<end] {
+        if paintsOutside(view) { elements.append(contentsOf: view.subviews) }
+        else { elements.append(view) }
       }
-      return elements
+      end = start
     }
-    // Present a raised popover before the content it covers, even when its
-    // empty anchor was attached after that content. Preserve ties in DOM order.
-    let frontFirst = views.sorted { $0.layer.zPosition > $1.layer.zPosition }
-    let children: [UIView] = frontFirst.flatMap { paintsOutside($0) ? $0.subviews : [$0] }
-    return children
+    return elements
   }
 }
 
@@ -44,7 +32,6 @@ extension UIView {
 
 @MainActor
 class BakeView: UIView, BakeFramedView, BakePressableView {
-  var usesCorePaintOrder = false
   private var tapGesture: BakeNativeTapGesture?
   private var gradientLayer: CAGradientLayer?
   private var cornerMaskLayer: CAShapeLayer?
@@ -92,10 +79,6 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   /// Bit 3 (`0x08`) of `visual.border_curve` marks `pointer-events: none` / `box-none`.
   var bakePassesPointerThrough: Bool { ((lastVisual?.border_curve ?? 0) & 0x08) != 0 }
 
-  /// Marks the page's root content host (`BakeNativeRootView.pageContentView`) where root DOM
-  /// children and lifted negative-z descendants live.
-  var isRootContainer: Bool = false
-
   private func syncPointerInteraction(ignoring removed: UIView? = nil) {
     // Preserve `isUserInteractionEnabled = false` on hidden portal roots (`BakeUIKitHost`).
     if isHidden && accessibilityElementsHidden { return }
@@ -104,12 +87,11 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    bakeZOrderedHitTest(
+    bakeHitTest(
       container: self,
       point: point,
       with: event,
-      passesPointerThrough: bakePassesPointerThrough,
-      isRootContainer: isRootContainer
+      passesPointerThrough: bakePassesPointerThrough
     ) { hit in
       // An accessible leaf control (e.g. checkbox/radio with an expanded ::after
       // hit box, or an icon button wrapping non-accessible subviews) owns hits on its
@@ -146,7 +128,6 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
 
   override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
-    if bakeIsSyncingNegativeZSubviewOrder(in: self) { return }
     if let count = plainSubviewCount {
       plainSubviewCount = subview.bakeIsDecoration ? nil : count + 1
     }
@@ -162,15 +143,11 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if let bl = borderOverlayLayer {
       layer.addSublayer(bl)
     }
-    if !subview.bakeIsDecoration && (subview.layer.zPosition < 0 || bakeHasNegativeZContentSubview) {
-      bakeSyncNegativeZSubviewOrder(in: self)
-    }
     syncPointerInteraction()
   }
 
   override func willRemoveSubview(_ subview: UIView) {
     if let count = plainSubviewCount { plainSubviewCount = count - 1 }
-    bakeNoteRemovingSubview(subview, from: self)
     super.willRemoveSubview(subview)
     syncPointerInteraction(ignoring: subview)
   }
@@ -331,7 +308,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         bakeLayoutOuterRing(of: self)
       }
       if prev.z_index != visual.z_index {
-        bakeApplyZPosition(CGFloat(visual.z_index), to: self)
+        self.layer.zPosition = CGFloat(visual.z_index)
         bakeLayoutOuterRing(of: self)
       }
       return
