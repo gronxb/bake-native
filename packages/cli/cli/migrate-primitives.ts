@@ -10,7 +10,7 @@ function* sources(dir: string): Generator<string> {
     if (item.name.startsWith('.') || item.isSymbolicLink()) continue;
     const file = join(dir, item.name);
     if (item.isDirectory() && !ignored.has(item.name)) yield* sources(file);
-    if (item.isFile() && sourceFile(file)) yield file;
+    if (item.isFile() && (sourceFile(file) || item.name === 'styles.css')) yield file;
   }
 }
 
@@ -22,9 +22,22 @@ export function migrateCommand(root: string, write: boolean) {
   let converted = 0,
     flagged = 0,
     scanned = 0;
-  for (const path of info.isDirectory() ? sources(root) : [root]) {
+  const paths = info.isDirectory() ? [...sources(root)] : [root];
+  const sheets = new Set(paths.filter((path) => path.endsWith('.css')));
+  const views = paths.filter((path) => /\.(?:[jt]sx|tsrx)$/.test(path));
+  for (const path of paths) {
+    if (sheets.has(path)) continue;
     const file = relative(base, path).replaceAll('\\', '/');
-    const result = migratePrimitives(file, readFileSync(path, 'utf8'));
+    const sheet = join(dirname(path), 'styles.css');
+    const css =
+      path.endsWith('.tsrx') && sheets.has(sheet) && !views.some((v) => v !== path && dirname(v) === dirname(path))
+        ? readFileSync(sheet, 'utf8')
+        : undefined;
+    const result = migratePrimitives(file, readFileSync(path, 'utf8'), css);
+    if (result.css !== undefined && result.css !== css) {
+      console.log(relative(base, sheet) + '  layout defaults');
+      if (write) writeFileSync(sheet, result.css);
+    }
     scanned++;
     converted += result.converted;
     flagged += result.flags.length;

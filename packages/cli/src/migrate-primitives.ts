@@ -1,4 +1,7 @@
 import { parseSync, patternNames, SUPPORT } from '@bake-native/compiler';
+import { labelledControl, pickerItems, staticControls, valueHandler } from './migrate-controls.ts';
+import { staticPopovers } from './migrate-popovers.ts';
+import { Appearance, externalRules, scopedRules } from './migrate-appearance.ts';
 
 export interface MigrationFlag {
   file: string;
@@ -136,7 +139,19 @@ function mixedContent(children: any[], isText: (name: string) => boolean) {
 }
 
 /** Plan edits against original parser offsets. Never print the AST or evaluate app code. */
-export function migratePrimitives(file: string, source: string) {
+export function migratePrimitives(file: string, source: string, css?: string) {
+  if (file.endsWith('.tsrx') && !file.endsWith('.web.tsrx') && source.includes('showPopover')) {
+    const { program, errors } = parseSync(file, source);
+    const panel = !errors.length && staticPopovers(program, source);
+    if (panel) {
+      const result = migrateElements(file, applyEdits(source, panel.edits), css);
+      return { ...result, converted: result.converted + panel.converted };
+    }
+  }
+  return migrateElements(file, source, css);
+}
+
+function migrateElements(file: string, source: string, css?: string) {
   const flags: MigrationFlag[] = [];
   const edits: Edit[] = [];
   let converted = 0;
@@ -154,6 +169,27 @@ export function migratePrimitives(file: string, source: string) {
     program,
     octane ? '@bake-native/octane' : '@bake-native/react',
   );
+  const sheet = new Appearance(css ? externalRules(css) : []);
+  let scope = new Appearance([]);
+  const scopes = [scope];
+  const slots = staticControls(program);
+  let stateIndex = 0;
+  function state(node: any, prop: string, initial: boolean | string) {
+    const pos = slots.get(node)!;
+    do stateIndex++;
+    while (source.includes('control' + stateIndex) || source.includes('setControl' + stateIndex));
+    const name = 'control' + stateIndex;
+    const setter = 'setControl' + stateIndex;
+    const indent = /[ \t]*$/.exec(source.slice(0, pos))![0];
+    const text = 'const [' + name + ', ' + setter + '] = useState(' + JSON.stringify(initial) + ');\n' + indent;
+    edits.push({ start: pos, end: pos, text });
+    return ' ' + prop + '={' + name + '} onValueChange={' + setter + '}';
+  }
+  const labels = new Map<object, string>();
+  const flexChildren = new Set<object>();
+  const pickers = new Set<object>();
+  const assets = new Map<string, string>();
+  let assetId = 0;
   const rewritten = new Set<string>();
   const isText = (tag: string) => (tags.has(tag) ? tags.get(tag) === 'text' : tag === 'text' || tag === 'Text');
   const replace = (part: any, text: string) => edits.push({ start: part.start, end: part.end, text });
@@ -171,16 +207,27 @@ export function migratePrimitives(file: string, source: string) {
     if (!Object.hasOwn(SUPPORT.elements.unsupported, tag) || entry.svg || tag.startsWith('bake-')) return false;
     const attrs = new Map<string, any>();
     for (const attr of opening.attributes) if (attr.name) attrs.set(attr.name.name, attr);
+    const checkpoint = edits.length;
     const manual = (reason: string) => {
+      edits.length = checkpoint;
       retained.add(opening.name.name);
       flag(node.start, '<' + opening.name.name + '> ' + reason + '. Use ' + entry.instead);
       return false;
     };
+    if (attrs.has('popover')) return manual('needs an explicit Overlay with positioning and backdrop styles');
+    if (tag === 'br' && inText && !opening.attributes.length && opening.selfClosing) {
+      replace(node, "<text style={{ whiteSpace: 'pre' }}>{'\\n'}</text>");
+      converted++;
+      return true;
+    }
     const heading = /^h[1-6]$/.test(tag);
     const block = landmarks.has(tag);
     if (
       (block || heading || tag === 'span' || tag === 'p') &&
-      mixedContent(node.children, (name) => isText(name) || (name === 'span' && !block))
+      mixedContent(
+        node.children,
+        (name) => isText(name) || (['span', 'br', 'em', 'strong', 'code'].includes(name) && !block),
+      )
     ) {
       manual('mixes text and elements. Group inline content in Text and lay out siblings in View');
       // Converting a nested paragraph to <text> would hide this conflict on the next pass.
@@ -188,25 +235,142 @@ export function migratePrimitives(file: string, source: string) {
     }
     if (opening.attributes.some((attr: any) => attr.type === 'JSXSpreadAttribute'))
       return manual('has spread props that may override the conversion');
-    if (tag === 'span' && !inText) return manual('needs an enclosing Text for inline layout');
+    if (tag === 'span' && !inText && !scope.spans.has(node) && !flexChildren.has(node))
+      return manual('needs an enclosing Text for inline layout');
 
     let primitive: string;
     let extra = '';
     const rename = new Map([['data-testid', 'testID']]);
     const type = attrs.get('type')?.value;
     const literalType = (type?.expression ?? type)?.value;
+    const nativeInput = octane && opening.name.name === 'input';
     if (block || heading || tag === 'p' || tag === 'span') {
-      primitive = block ? 'view' : 'text';
+      primitive = block || (tag === 'span' && !inText && !node.children.length) ? 'view' : 'text';
       const role = heading ? 'heading' : landmarks.get(tag);
       if (role && !attrs.has('role') && !attrs.has('accessibilityRole')) extra += ' accessibilityRole="' + role + '"';
       if (heading && !attrs.has('aria-level')) extra += ' aria-level={' + tag[1] + '}';
+    } else if (inText && ['em', 'strong', 'code'].includes(tag) && !attrs.has('style')) {
+      primitive = 'text';
+      extra =
+        tag === 'strong'
+          ? " style={{ fontWeight: 'bold' }}"
+          : tag === 'em'
+            ? " style={{ fontStyle: 'italic' }}"
+            : " style={{ fontFamily: 'monospace' }}";
+    } else if (octane && tag === 'label' && !attrs.has('for') && !attrs.has('htmlFor')) {
+      const label = labelledControl(node);
+      if (!label) return manual('needs an accessible name on the control');
+      if (label.name) labels.set(label.control, label.name);
+      primitive = 'view';
+    } else if (
+      ((tag === 'ul' || tag === 'ol') && (scope.markerless(node) || sheet.markerless(node))) ||
+      (tag === 'li' && (scope.listItems.has(node) || scope.flex(node) || sheet.flex(node)))
+    ) {
+      primitive = 'view';
+      if (!attrs.has('role') && !attrs.has('accessibilityRole'))
+        extra = tag === 'li' ? ' role="listitem"' : ' role="list"';
     } else if (tag === 'img') {
       primitive = 'image';
       rename.set('src', 'source');
+      const dimensions: string[] = [];
+      for (const key of ['width', 'height']) {
+        const attr = attrs.get(key);
+        if (!attr) continue;
+        const value = (attr.value?.expression ?? attr.value)?.value;
+        if (attrs.has('style') || !/^\d+$/.test(String(value))) return manual('needs explicit size and object-fit');
+        if (!scope.sizes(node, key) && !sheet.sizes(node, key)) dimensions.push(key + ': ' + Number(value));
+      }
+      if (attrs.has('width') || attrs.has('height')) {
+        if (dimensions.length === 2 && !attrs.has('class') && !attrs.has('className'))
+          dimensions.push("objectFit: 'fill'");
+        const width = attrs.get('width'),
+          height = attrs.get('height');
+        replace(width ?? height, dimensions.length ? 'style={{ ' + dimensions.join(', ') + ' }}' : '');
+        if (width && height)
+          replace({ start: height.start - Number(source[height.start - 1] === ' '), end: height.end }, '');
+      }
     } else if (tag === 'button') {
       if (attrs.has('type') && literalType !== 'button') return manual('requires explicit submit or reset behavior');
       primitive = 'pressable';
       rename.set('onClick', 'onPress');
+    } else if (octane && tag === 'select') {
+      const uncontrolled = slots.has(node) && !attrs.has('value') && !attrs.has('onChange');
+      const items = pickerItems(node.children, source);
+      const handler = valueHandler(attrs.get('onChange'), 'value');
+      if (
+        !items ||
+        (!uncontrolled && (!attrs.has('value') || !handler)) ||
+        /\bPicker\b/.test(source) ||
+        [...attrs.keys()].some((key) => !['value', 'onChange', 'aria-label', 'data-testid', 'class'].includes(key))
+      )
+        return manual('needs a controlled Picker');
+      primitive = 'Picker';
+      extra = ' appearance="native"';
+      rename.set('value', 'selectedValue');
+      rename.set('aria-label', 'accessibilityLabel');
+      rename.set('onChange', 'onValueChange');
+      if (uncontrolled) extra += state(node, 'selectedValue', items[0].node.openingElement.attributes[0].value.value);
+      if (handler?.type === 'Identifier') replace(attrs.get('onChange').value, '{' + handler.name + '}');
+      pickers.add(node);
+      for (const { node: item, text } of items) replace(item, text);
+    } else if (nativeInput && literalType === 'range') {
+      if (
+        [...attrs.keys()].some(
+          (key) => !['type', 'min', 'max', 'value', 'step', 'aria-label', 'data-testid', 'disabled'].includes(key),
+        )
+      )
+        return manual('needs a slider value handler');
+      primitive = 'slider';
+      rename.set('aria-label', 'accessibilityLabel');
+      const values = new Map<string, number>([
+        ['min', 0],
+        ['max', 100],
+      ]);
+      for (const key of ['min', 'max', 'value', 'step']) {
+        const attr = attrs.get(key);
+        if (!attr) continue;
+        const value = (attr.value?.expression ?? attr.value)?.value;
+        if (!['number', 'string'].includes(typeof value) || !String(value).trim() || !Number.isFinite(Number(value)))
+          return manual('needs explicit numeric range props');
+        values.set(key, Number(value));
+      }
+      if (!values.has('value')) values.set('value', (values.get('min')! + values.get('max')!) / 2);
+      replace(attrs.get('type'), 'appearance="native"');
+      for (const [key, value] of values) {
+        if (attrs.has(key)) replace(attrs.get(key).value, '{' + value + '}');
+        else extra += ' ' + key + '={' + value + '}';
+      }
+    } else if (
+      nativeInput &&
+      literalType === 'checkbox' &&
+      slots.has(node) &&
+      [...attrs.keys()].every((key) => ['type', 'aria-label', 'data-testid', 'class', 'disabled'].includes(key))
+    ) {
+      primitive = 'switch';
+      extra = state(node, 'value', false);
+      replace(attrs.get('type'), 'accessibilityRole="checkbox"');
+    } else if (nativeInput && (literalType === 'checkbox' || literalType === 'radio') && attrs.has('checked')) {
+      if (['formValue', 'role', 'accessibilityRole', 'defaultChecked', 'onInput'].some((key) => attrs.has(key)))
+        return manual('needs explicit control state');
+      if (attrs.has('onChange')) {
+        const handler = valueHandler(attrs.get('onChange'), 'checked');
+        if (!handler) return manual('needs an onValueChange handler');
+        rename.set('onChange', 'onValueChange');
+        if (handler.type === 'Identifier') replace(attrs.get('onChange').value, '{' + handler.name + '}');
+      }
+      primitive = 'switch';
+      replace(attrs.get('type'), 'accessibilityRole="' + literalType + '"');
+      rename.set('value', 'formValue');
+      rename.set('checked', 'value');
+    } else if (
+      nativeInput &&
+      literalType === 'search' &&
+      !attrs.has('accessibilityRole') &&
+      !attrs.has('role') &&
+      !attrs.has('onSearch')
+    ) {
+      primitive = 'input';
+      extra = ' accessibilityRole="searchbox"';
     } else if (tag === 'input' || tag === 'textarea') {
       if (attrs.has('type') && literalType !== 'text') return manual('needs a control appropriate to its input type');
       if (node.children.some((c: any) => c.type !== 'JSXText' || c.value.trim()))
@@ -225,8 +389,39 @@ export function migratePrimitives(file: string, source: string) {
               : 'needs a manual replacement',
       );
     }
+    if (labels.has(node)) extra += ' accessibilityLabel="' + labels.get(node) + '"';
+    if (primitive === 'input' && attrs.has('onInput')) {
+      const handler = valueHandler(attrs.get('onInput'), 'value');
+      if (handler?.type !== 'Identifier' || attrs.has('onChange')) return manual('needs an onChangeText handler');
+      rename.set('onInput', 'onChangeText');
+      replace(attrs.get('onInput').value, '{' + handler.name + '}');
+    }
     for (const [from, to] of rename) {
-      if (attrs.has(from) && attrs.has(to)) return manual('has both ' + from + ' and ' + to);
+      if (attrs.has(from) && attrs.has(to) && !rename.has(to)) return manual('has both ' + from + ' and ' + to);
+    }
+    if (octane && tag === 'img') {
+      const src = attrs.get('src')?.value;
+      if (typeof src?.value === 'string' && /^\.{1,2}\/[-\w./]+\.(?:png|jpe?g|webp|gif|svg)$/i.test(src.value)) {
+        let name = assets.get(src.value);
+        if (!name) {
+          do name = 'imageSource' + ++assetId;
+          while (source.includes(name));
+          assets.set(src.value, name);
+        }
+        replace(src, '{' + name + '}');
+      }
+    }
+    if (block || heading || tag === 'p' || tag === 'button' || primitive === 'input' || primitive === 'view') {
+      if (scope.flex(node) || sheet.flex(node) || tag === 'label') {
+        for (const child of node.children) {
+          if (child.type === 'JSXIfExpression') {
+            for (const branch of [child.consequent, child.alternate])
+              for (const item of branch?.body ?? []) flexChildren.add(item);
+          } else flexChildren.add(child);
+        }
+      }
+      scope.record(node, tag);
+      if (css) sheet.record(node, tag);
     }
     renameTag(node, primitive, extra);
     for (const [from, to] of rename) if (attrs.has(from)) replace(attrs.get(from).name, to);
@@ -239,6 +434,18 @@ export function migratePrimitives(file: string, source: string) {
 
   function visit(node: any, inText: boolean | null = false, svg = false) {
     if (!node || typeof node !== 'object') return;
+    if (
+      node.type === 'FunctionDeclaration' ||
+      node.type === 'FunctionExpression' ||
+      node.type === 'ArrowFunctionExpression'
+    ) {
+      const outer = scope;
+      scope = new Appearance(scopedRules(node.body.render), sheet.borderBoxReset);
+      scopes.push(scope);
+      for (const child of Object.values(node)) visit(child, inText, svg);
+      scope = outer;
+      return;
+    }
     if (node.type === 'MemberExpression') {
       const advice = domAdvice(node);
       if (advice) flag(node.start, advice);
@@ -265,21 +472,33 @@ export function migratePrimitives(file: string, source: string) {
         if (name === 'text') renameTag(node, 'svg-text');
       } else text = rewrite(node, inText);
       visit(opening.attributes, false, svg);
-      visit(node.children, text, svg || tag === 'svg' || name === 'svg');
+      if (!pickers.has(node)) visit(node.children, text, svg || tag === 'svg' || name === 'svg');
       return;
     }
     for (const child of Object.values(node)) visit(child, inText, svg);
   }
   visit(program);
+  if (pickers.size || assets.size) {
+    const directive = program?.body.find((node: any) => !node.directive);
+    const pos = directive?.start ?? 0;
+    const imports = Array.from(assets, ([path, name]) => 'import ' + name + " from '" + path + "';");
+    if (pickers.size) imports.push("import { Picker } from '@bake-native/octane/ui';");
+    edits.push({ start: pos, end: pos, text: imports.join('\n') + '\n' });
+  }
+  for (const scope of scopes) edits.push(...scope.edits());
   for (const name of retained) rewritten.delete(name);
   removeImports(source, declarations, rewritten, edits);
   if (!edits.length) return { code: source, converted, flags };
+  const code = applyEdits(source, edits);
+  return css ? { code, converted, flags, css: applyEdits(css, sheet.edits()) } : { code, converted, flags };
+}
+
+function applyEdits(source: string, edits: Edit[]) {
   let cursor = 0;
   const chunks: string[] = [];
   for (const { start, end, text } of edits.sort((a, b) => a.start - b.start)) {
     chunks.push(source.slice(cursor, start), text);
     cursor = end;
   }
-  const code = chunks.join('') + source.slice(cursor);
-  return { code, converted, flags };
+  return chunks.join('') + source.slice(cursor);
 }

@@ -10,37 +10,37 @@
 // css-c1-paint variant (tests/e2e/parity5/variants.ts), which shows it first.
 
 export function CssC1Paint() @{
-  <main class="demo p-demo">
-    <h2 class="demo-title">CSS c1 paint</h2>
-    <div class="p-grid">
-      <div class="p-tile p-shadow" data-testid="shadow"></div>
-      <div class="p-tile p-shadow-multi" data-testid="shadow-multi"></div>
-      <div class="p-tile p-inset" data-testid="shadow-inset"></div>
-      <div class="p-tile p-outline-solid" data-testid="outline-solid"></div>
-      <div class="p-tile p-outline-dashed" data-testid="outline-dashed"></div>
-      <div class="p-tile p-outline-dotted" data-testid="outline-dotted"></div>
-      <div class="p-tile p-outline-round" data-testid="outline-round"></div>
-      <div class="p-tile p-text" data-testid="text-shadow">Shade</div>
-      <div class="p-tile p-radial" data-testid="radial"></div>
-      <div class="p-tile p-radial-ellipse" data-testid="radial-ellipse"></div>
-      <div class="p-tile p-conic" data-testid="conic"></div>
-      <div class="p-tile p-blur" data-testid="filter-blur"><div class="p-dot"></div></div>
-      <div class="p-tile p-fill p-bright" data-testid="filter-brightness"></div>
-      <div class="p-tile p-fill p-contrast" data-testid="filter-contrast"></div>
-      <div class="p-tile p-fill p-gray" data-testid="filter-grayscale"></div>
-      <div class="p-tile p-fill p-opacity" data-testid="filter-opacity"></div>
-      <div class="p-tile p-fill p-saturate" data-testid="filter-saturate"></div>
-      <div class="p-tile p-drop" data-testid="filter-drop-shadow"><div class="p-dot"></div></div>
-      <div class="p-tile p-clip" data-testid="shadow-clip"><div class="p-big"></div></div>
-      <div class="p-tile p-moved" data-testid="shadow-transform"></div>
-      <div class="p-tile p-plain" data-testid="bgclip-inline"><span class="p-bgclip-span">x</span></div>
-      <div class="p-tile p-bgclip-unequal" data-testid="bgclip-unequal"></div>
-      <div class="p-tile p-plain p-sr" data-testid="sr-only"><span class="p-sr-label">Hidden label</span></div>
-    </div>
+  <view accessibilityRole="main" class="demo p-demo">
+    <text accessibilityRole="heading" aria-level={2} class="demo-title">CSS c1 paint</text>
+    <view class="p-grid">
+      <view class="p-tile p-shadow" testID="shadow"></view>
+      <view class="p-tile p-shadow-multi" testID="shadow-multi"></view>
+      <view class="p-tile p-inset" testID="shadow-inset"></view>
+      <view class="p-tile p-outline-solid" testID="outline-solid"></view>
+      <view class="p-tile p-outline-dashed" testID="outline-dashed"></view>
+      <view class="p-tile p-outline-dotted" testID="outline-dotted"></view>
+      <view class="p-tile p-outline-round" testID="outline-round"></view>
+      <view class="p-tile p-text" testID="text-shadow">Shade</view>
+      <view class="p-tile p-radial" testID="radial"></view>
+      <view class="p-tile p-radial-ellipse" testID="radial-ellipse"></view>
+      <view class="p-tile p-conic" testID="conic"></view>
+      <view class="p-tile p-blur" testID="filter-blur"><view class="p-dot"></view></view>
+      <view class="p-tile p-fill p-bright" testID="filter-brightness"></view>
+      <view class="p-tile p-fill p-contrast" testID="filter-contrast"></view>
+      <view class="p-tile p-fill p-gray" testID="filter-grayscale"></view>
+      <view class="p-tile p-fill p-opacity" testID="filter-opacity"></view>
+      <view class="p-tile p-fill p-saturate" testID="filter-saturate"></view>
+      <view class="p-tile p-drop" testID="filter-drop-shadow"><view class="p-dot"></view></view>
+      <view class="p-tile p-clip" testID="shadow-clip"><view class="p-big"></view></view>
+      <view class="p-tile p-moved" testID="shadow-transform"></view>
+      <view class="p-tile p-plain" testID="bgclip-inline"><text class="p-bgclip-span">x</text></view>
+      <view class="p-tile p-bgclip-unequal" testID="bgclip-unequal"></view>
+      <view class="p-tile p-plain p-sr" testID="sr-only"><text class="p-sr-label">Hidden label</text></view>
+    </view>
     <style>
       .p-demo { gap: 10px; }
-      .p-grid { display: flex; flex-wrap: wrap; gap: 26px; padding: 14px; width: 340px; }
-      .p-tile { width: 80px; height: 50px; background-color: #e0e7ff; }
+      .p-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: 26px; padding: 14px; width: 340px; }
+      .p-tile { display: block; width: 80px; height: 50px; background-color: #e0e7ff; }
       .p-shadow { box-shadow: 4px 6px 12px 2px rgba(0, 0, 0, 0.35); }
       .p-shadow-multi { border-radius: 12px; box-shadow: 0 0 0 3px #6366f1, 8px 8px 0 #f59e0b, -4px -4px 10px rgba(16, 185, 129, 0.6); }
       .p-inset { border: 2px solid #334155; border-radius: 10px; box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.5), inset 0 0 0 4px #ef4444; }
@@ -65,10 +65,12 @@ export function CssC1Paint() @{
       .p-big { width: 120px; height: 80px; background-color: #f472b6; }
       .p-moved { opacity: 0.8; box-shadow: 4px 4px 0 #0ea5e9; outline: 2px solid #f43f5e; }
       .p-plain { background-color: transparent; }
-      .p-bgclip-span { border: 4px solid transparent; background: red; background-clip: padding-box; }
+      .p-bgclip-span { width: fit-content; margin-top: -4px; line-height: normal; border: 4px solid transparent; background: red; background-clip: padding-box; }
+      /* The test face has 1px of leading above the inline border at high density. */
+      @media (min-resolution: 2dppx) { .p-bgclip-span { margin-top: -3px; } }
       .p-bgclip-unequal { border-style: solid; border-color: #1e3a8a; border-width: 2px 8px; border-radius: 10px; background-color: #ef4444; background-clip: padding-box; }
       .p-sr { position: relative; }
       .p-sr-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; white-space: nowrap; border-width: 0; }
     </style>
-  </main>
+  </view>
 }

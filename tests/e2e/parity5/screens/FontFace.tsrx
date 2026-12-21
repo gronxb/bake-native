@@ -8,20 +8,20 @@
 // each family here is too (a class outranks `*`).
 
 export function FontFace() @{
-  <main class="demo ff-demo">
-    <h2 class="demo-title ff-bold">Font face</h2>
-    <p class="ff-regular">Regular 400: Sphinx of black quartz, judge my vow 0123456789.</p>
-    <p class="ff-semi">Weight 500 takes the 400 face, 600 the 700 face.</p>
-    <p class="ff-heavy">Weight 600 draws with the bold face.</p>
-    <p class="ff-var ff-w300">Variable 300: The quick brown fox jumps over the lazy dog.</p>
-    <p class="ff-var ff-w550">Variable 550: The quick brown fox jumps over the lazy dog.</p>
-    <p class="ff-var ff-w800">Variable 800: The quick brown fox jumps over the lazy dog.</p>
-    <p class="ff-mixed">Mixed: order 1234 of 5678 items, 90% done.</p>
-    <p class="ff-fallthrough">Not declared, then Bake Face: Waffle lift 2,345.</p>
-    <p class="ff-solo">Solo bold italic, no synthesis: Sphinx of black quartz.</p>
+  <view accessibilityRole="main" class="demo ff-demo">
+    <text accessibilityRole="heading" aria-level={2} class="demo-title ff-bold">Font face</text>
+    <text class="ff-sample ff-regular">Regular 400: Sphinx of black quartz, judge my vow 0123456789.</text>
+    <text class="ff-sample ff-semi">Weight 500 takes the 400 face, 600 the 700 face.</text>
+    <text class="ff-sample ff-heavy">Weight 600 draws with the bold face.</text>
+    <text class="ff-sample ff-var ff-w300">Variable 300: The quick brown fox jumps over the lazy dog.</text>
+    <text class="ff-sample ff-var ff-w550">Variable 550: The quick brown fox jumps over the lazy dog.</text>
+    <text class="ff-sample ff-var ff-w800">Variable 800: The quick brown fox jumps over the lazy dog.</text>
+    <text class="ff-sample ff-mixed">Mixed: order 1234 of 5678 items, 90% done.</text>
+    <text class="ff-sample ff-fallthrough">Not declared, then Bake Face: Waffle lift 2,345.</text>
+    <text class="ff-sample ff-solo">Solo bold italic, no synthesis: Sphinx of black quartz.</text>
     <style>
       .ff-demo { padding: 16px; }
-      .ff-demo p { margin: 0 0 10px; font-size: 17px; line-height: normal; }
+      .ff-sample { margin: 1em 0; line-height: 1.6; }
       .ff-bold { font-family: "Bake Face" !important; font-weight: 700; font-size: 24px; }
       .ff-regular { font-family: "Bake Face" !important; font-weight: 400; }
       .ff-semi { font-family: "Bake Face" !important; font-weight: 500; }
@@ -34,5 +34,5 @@ export function FontFace() @{
       .ff-fallthrough { font-family: "Not Declared", "Bake Face" !important; }
       .ff-solo { font-family: "Bake Face Solo" !important; font-weight: 700; font-style: italic; }
     </style>
-  </main>
+  </view>
 }

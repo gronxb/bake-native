@@ -9,20 +9,20 @@
 // Built only into the app-engine variant (tests/e2e/parity5/variants.ts), which shows it first.
 
 export function Engine() @{
-  <main class="demo engine-demo">
-    <h2 class="demo-title">Engine</h2>
-    <div class="buttons">
-      <button class="b">Block</button>
-      <button class="b left">Left</button>
-      <button class="b flex center">Centered</button>
-      <button class="b flex">Flex start</button>
-      <button class="b flex end">Flex end</button>
-      <button class="b flex between">Between</button>
-      <button class="b column">Column</button>
-      <button class="b grid">Grid</button>
-      <button class="b narrow">Two line label</button>
-      <button class="b flex center narrow">Two line flex</button>
-    </div>
+  <view accessibilityRole="main" class="demo engine-demo">
+    <text accessibilityRole="heading" aria-level={2} class="demo-title">Engine</text>
+    <view class="buttons">
+      <pressable class="b">Block</pressable>
+      <pressable class="b left">Left</pressable>
+      <pressable class="b flex center">Centered</pressable>
+      <pressable class="b flex">Flex start</pressable>
+      <pressable class="b flex end">Flex end</pressable>
+      <pressable class="b flex between">Between</pressable>
+      <pressable class="b column">Column</pressable>
+      <pressable class="b grid">Grid</pressable>
+      <pressable class="b narrow">Two line label</pressable>
+      <pressable class="b flex center narrow">Two line flex</pressable>
+    </view>
     <svg class="art" width="320" height="96" viewBox="0 0 320 96" fill="none" aria-hidden="true">
       <g class="streets" stroke="currentColor" stroke-width="10" stroke-linecap="round">
         <path d="M0 24h320" />
@@ -37,10 +37,10 @@ export function Engine() @{
     <style>
       .engine-demo { gap: 12px; }
       .buttons { display: grid; grid-template-columns: 150px 150px; gap: 8px; }
-      .b { width: 150px; height: 56px; padding: 4px 10px; font-size: 15px; color: #1d1d1f; background-color: #e8f0fe;
+      .b { display: inline-block; line-height: normal; text-align: center; width: 150px; height: 56px; padding: 4px 10px; font-size: 15px; color: #1d1d1f; background-color: #e8f0fe;
         border: 1px solid #1d1d1f; border-radius: 0; }
       .left { text-align: left; }
-      .flex { display: flex; }
+      .flex { display: flex; flex-direction: row; }
       .center { justify-content: center; align-items: center; }
       .end { justify-content: flex-end; align-items: flex-end; }
       .between { justify-content: space-between; align-items: center; }
@@ -53,5 +53,5 @@ export function Engine() @{
       .pin { color: #1565c0; }
       @media (prefers-color-scheme: dark) { .streets { color: #ef9a9a; } .pin { color: #90caf9; } }
     </style>
-  </main>
+  </view>
 }

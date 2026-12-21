@@ -80,9 +80,9 @@ export function App() @{
           <Text modifiers={[font({ textStyle: 'title2' }), font({ weight: 'bold' })]}>A native sheet</Text>
           <Text modifiers={[foregroundStyle('secondary')]}>Drag it between medium and large, or swipe it away.</Text>
           <BakeView class="css-card">
-            <div class="css-title">CSS inside SwiftUI</div>
-            <div class="css-sub">{'This card is page content (BakeView): tapped ' + count + ' times'}</div>
-            <button class="css-btn" onClick={() => setCount(count + 1)}>Tap the CSS button</button>
+            <text class="css-title">CSS inside SwiftUI</text>
+            <text class="css-sub">{'This card is page content (BakeView): tapped ' + count + ' times'}</text>
+            <pressable class="css-btn" onPress={() => setCount(count + 1)}>Tap the CSS button</pressable>
           </BakeView>
           <TextField placeholder="Sheet name" text={name} onTextChange={setName} enterKeyHint="done" />
           <Button label="Done" onPress={() => setSheet(false)} modifiers={[buttonStyle('glassProminent'), controlSize('large')]} />

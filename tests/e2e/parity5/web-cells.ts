@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { chromium } from 'playwright';
 import { WEB_PLATFORM_CSS, variantOf } from './cell.ts';
+import { checkReferenceCoverage } from './coverage.ts';
 import { FONT_FAMILY } from './compare.ts';
 import { ALL, actionCells, out, scrollCells } from './variants.ts';
 import { chromiumArgs, chromiumSnap } from './web.ts';
@@ -69,9 +70,16 @@ for (const variant of ALL) {
       });
   }
 }
+if (!only)
+  checkReferenceCoverage(
+    ALL,
+    cells.map((cell) => cell.variant),
+  );
 const selected = (only ? cells.filter((c) => only.some((o) => c.name.includes(o))) : cells).filter(
   (_, i) => i % shardN === shardK - 1,
 );
+
+if (!selected.length) throw new Error('parity5 web selection matched no cells');
 
 const pngEqual = (a, b) => {
   const x = PNG.sync.read(readFileSync(a)),

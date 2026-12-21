@@ -109,6 +109,9 @@ export interface TextInputProps extends Omit<ViewProps, 'children' | 'ref' | 'ar
 }
 
 export interface SwitchProps extends Omit<ViewProps, 'children' | 'ref' | 'aria-hidden'> {
+  /** Browser form group and submission value, independent of the checked state. */
+  name?: string;
+  formValue?: string;
   value?: boolean;
   onValueChange?: (value: boolean) => void;
   disabled?: boolean;

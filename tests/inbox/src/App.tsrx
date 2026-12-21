@@ -1,3 +1,4 @@
+import { Picker } from '@bake-native/octane/ui';
 import { useState } from 'octane';
 import { FOLDERS, MESSAGES, OPEN } from './data.js';
 
@@ -10,61 +11,61 @@ const POINTS = OPEN.points.map((text, i) => ({ n: i + 1, text }));
 
 function Item(props) @{
   const m = props.m;
-  <li class={m.id === props.selected ? 'msg msg-on' : 'msg'} role="button" aria-label={m.subject} onClick={() => props.onOpen(m.id)}>
-    <div class="msg-top">
-      <span class={m.unread ? 'dot dot-unread' : 'dot'}></span>
-      <p class={m.unread ? 'msg-from msg-bold' : 'msg-from'}>{m.from}</p>
-      <p class="msg-time">{m.time}</p>
-    </div>
-    <p class="msg-subject">{m.subject}</p>
-    <p class="msg-preview">{m.preview}</p>
-    <div class="msg-tags">
-      <span class="tag">{m.tag}</span>
+  <view class={m.id === props.selected ? 'msg msg-on' : 'msg'} role="button" aria-label={m.subject} onClick={() => props.onOpen(m.id)}>
+    <view class="msg-top">
+      <view class={m.unread ? 'dot dot-unread' : 'dot'} />
+      <text class={m.unread ? 'msg-from msg-bold' : 'msg-from'}>{m.from}</text>
+      <text class="msg-time">{m.time}</text>
+    </view>
+    <text class="msg-subject">{m.subject}</text>
+    <text class="msg-preview">{m.preview}</text>
+    <view class="msg-tags">
+      <text class="tag">{m.tag}</text>
       @if (m.flagged) {
-        <span class="tag tag-flag">Flagged</span>
+        <text class="tag tag-flag">Flagged</text>
       }
-    </div>
-  </li>
+    </view>
+  </view>
 }
 
 function Reader() @{
-  <article class="reader" aria-label="Message">
-    <h2 class="r-subject">{OPEN.subject}</h2>
-    <div class="r-meta">
-      <div class="avatar"><span class="avatar-letter">M</span></div>
-      <div class="r-who">
-        <p class="r-from"><strong>{OPEN.from}</strong>{' '}<span class="r-addr">{'<' + OPEN.address + '>'}</span></p>
-        <p class="r-to">{'To: ' + OPEN.to + ' · ' + OPEN.date}</p>
-      </div>
-    </div>
+  <view accessibilityRole="article" class="reader" aria-label="Message">
+    <text accessibilityRole="heading" aria-level={2} class="r-subject">{OPEN.subject}</text>
+    <view class="r-meta">
+      <view class="avatar"><text class="avatar-letter">M</text></view>
+      <view class="r-who">
+        <text class="r-from"><text class="msg-bold">{OPEN.from}</text>{' '}<text class="r-addr">{'<' + OPEN.address + '>'}</text></text>
+        <text class="r-to">{'To: ' + OPEN.to + ' · ' + OPEN.date}</text>
+      </view>
+    </view>
     @for (const p of OPEN.paragraphs; key p) {
-      <p class="r-p">{p}</p>
+      <text class="r-p">{p}</text>
     }
-    <p class="r-p">The three changes I would like us to <em>commit to</em> for next quarter:</p>
-    <ol class="r-list">
+    <text class="r-p">The three changes I would like us to <text class="emphasis">commit to</text> for next quarter:</text>
+    <view role="list" class="r-list">
       @for (const p of POINTS; key p.n) {
-        <li class="r-li"><span class="r-n">{p.n + '.'}</span><span class="r-t">{p.text}</span></li>
+        <view role="listitem" class="r-li"><text class="r-n">{p.n + '.'}</text><text class="r-t">{p.text}</text></view>
       }
-    </ol>
-    <p class="r-p">Numbers are from the <code class="code">retention_weekly</code> dashboard, filtered to <strong>new accounts</strong> only. {OPEN.closing}</p>
-    <p class="r-p">Thanks,<br />{OPEN.sign}</p>
-    <div class="files">
+    </view>
+    <text class="r-p">Numbers are from the <text class="code">retention_weekly</text> dashboard, filtered to <text class="msg-bold">new accounts</text> only. {OPEN.closing}</text>
+    <text class="r-p">Thanks,<text style={{ whiteSpace: 'pre' }}>{'\n'}</text>{OPEN.sign}</text>
+    <view class="files">
       @for (const f of OPEN.attachments; key f.name) {
-        <div class="file">
-          <div class="file-icon"><span class="file-ext">{f.name.split('.').pop().toUpperCase()}</span></div>
-          <div class="file-body">
-            <p class="file-name">{f.name}</p>
-            <p class="file-size">{f.size}</p>
-          </div>
-        </div>
+        <view class="file">
+          <view class="file-icon"><text class="file-ext">{f.name.split('.').pop().toUpperCase()}</text></view>
+          <view class="file-body">
+            <text class="file-name">{f.name}</text>
+            <text class="file-size">{f.size}</text>
+          </view>
+        </view>
       }
-    </div>
-    <div class="actions">
-      <div class="btn btn-primary" role="button"><span>Reply</span></div>
-      <div class="btn" role="button"><span>Forward</span></div>
-      <div class="btn" role="button"><span>Archive</span></div>
-    </div>
-  </article>
+    </view>
+    <view class="actions">
+      <view class="btn btn-primary" role="button"><text>Reply</text></view>
+      <view class="btn" role="button"><text>Forward</text></view>
+      <view class="btn" role="button"><text>Archive</text></view>
+    </view>
+  </view>
 }
 
 function Settings() @{
@@ -74,50 +75,56 @@ function Settings() @{
   const [preview, setPreview] = useState('2');
   const [notify, setNotify] = useState(true);
   const [sounds, setSounds] = useState(false);
-  <section class="settings" aria-label="Settings">
-    <section class="group">
-      <h2 class="g-title">Account</h2>
-      <p class="g-desc">How your name and signature appear on the mail you send.</p>
-      <label class="field">
-        <span class="f-label">Display name</span>
-        <input class="input" type="text" value={name} aria-label="Display name" onInput={(e) => setName(e.target.value)} />
-      </label>
-      <label class="field">
-        <span class="f-label">Signature</span>
-        <textarea class="input area" rows="3" value={sig} aria-label="Signature" onInput={(e) => setSig(e.target.value)}></textarea>
-        <span class="f-help">Added below every new message and reply.</span>
-      </label>
-    </section>
-    <section class="group">
-      <h2 class="g-title">Reading</h2>
-      <p class="g-desc">The list and the reading pane.</p>
-      <label class="field">
-        <span class="f-label">Preview lines</span>
-        <select class="select" value={preview} aria-label="Preview lines" onChange={(e) => setPreview(e.target.value)}>
-          <option value="0">None</option>
-          <option value="1">1 line</option>
-          <option value="2">2 lines</option>
-          <option value="3">3 lines</option>
-        </select>
-      </label>
-      <div class="radios" role="group" aria-label="Density">
-        <p class="f-label">Density</p>
-        <label class="radio"><input type="radio" name="density" value="compact" checked={density === 'compact'} onChange={() => setDensity('compact')} /><span>Compact</span></label>
-        <label class="radio"><input type="radio" name="density" value="comfortable" checked={density === 'comfortable'} onChange={() => setDensity('comfortable')} /><span>Comfortable</span></label>
-      </div>
-    </section>
-    <section class="group">
-      <h2 class="g-title">Notifications</h2>
-      <p class="g-desc">When a message arrives while the app is in the background.</p>
-      <label class="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /><span>Show a notification for new mail</span></label>
-      <label class="check"><input type="checkbox" checked={sounds} onChange={(e) => setSounds(e.target.checked)} /><span>Play a sound</span></label>
-      <p class="g-note">Flagged senders always notify, even in Do Not Disturb.</p>
-    </section>
-    <div class="actions">
-      <div class="btn btn-primary" role="button"><span>Save changes</span></div>
-      <div class="btn" role="button"><span>Cancel</span></div>
-    </div>
-  </section>
+  <view class="settings" aria-label="Settings">
+    <view class="group">
+      <text accessibilityRole="heading" aria-level={2} class="g-title">Account</text>
+      <text class="g-desc">How your name and signature appear on the mail you send.</text>
+      <view class="field">
+        <text class="f-label">Display name</text>
+        <input class="input" value={name} aria-label="Display name" onChangeText={setName} />
+      </view>
+      <view class="field">
+        <text class="f-label">Signature</text>
+        <input multiline class="input area" value={sig} aria-label="Signature" onChangeText={setSig} />
+        <text class="f-help">Added below every new message and reply.</text>
+      </view>
+    </view>
+    <view class="group">
+      <text accessibilityRole="heading" aria-level={2} class="g-title">Reading</text>
+      <text class="g-desc">The list and the reading pane.</text>
+      <view class="field">
+        <text class="f-label">Preview lines</text>
+        <Picker appearance="native" class="select" selectedValue={preview} accessibilityLabel="Preview lines" onValueChange={setPreview}>
+          <Picker.Item value="0" label="None" />
+          <Picker.Item value="1" label="1 line" />
+          <Picker.Item value="2" label="2 lines" />
+          <Picker.Item value="3" label="3 lines" />
+        </Picker>
+      </view>
+      <view class="radios" role="group" aria-label="Density">
+        <text class="f-label">Density</text>
+        <view class="radio">
+          <switch accessibilityRole="radio" name="density" formValue="compact" class="radio-input" accessibilityLabel="Compact" value={density === 'compact'} onValueChange={() => setDensity('compact')} />
+          <text>Compact</text>
+        </view>
+        <view class="radio">
+          <switch accessibilityRole="radio" name="density" formValue="comfortable" class="radio-input" accessibilityLabel="Comfortable" value={density === 'comfortable'} onValueChange={() => setDensity('comfortable')} />
+          <text>Comfortable</text>
+        </view>
+      </view>
+    </view>
+    <view class="group">
+      <text accessibilityRole="heading" aria-level={2} class="g-title">Notifications</text>
+      <text class="g-desc">When a message arrives while the app is in the background.</text>
+      <view class="check"><switch value={notify} onValueChange={setNotify} accessibilityLabel="Show a notification for new mail" /><text>Show a notification for new mail</text></view>
+      <view class="check"><switch value={sounds} onValueChange={setSounds} accessibilityLabel="Play a sound" /><text>Play a sound</text></view>
+      <text class="g-note">Flagged senders always notify, even in Do Not Disturb.</text>
+    </view>
+    <view class="actions">
+      <view class="btn btn-primary" role="button"><text>Save changes</text></view>
+      <view class="btn" role="button"><text>Cancel</text></view>
+    </view>
+  </view>
 }
 
 export function App() @{
@@ -126,41 +133,41 @@ export function App() @{
   const [selected, setSelected] = useState(1);
   const list = folder === 'flagged' ? MESSAGES.filter((m) => m.flagged) : folder === 'inbox' ? MESSAGES : [];
 
-  <main class="app">
-    <header class="top">
-      <h1 class="title">{view === 'settings' ? 'Settings' : 'Mail'}</h1>
-      <div class="seg">
-        <div class={view === 'inbox' ? 'seg-b seg-on' : 'seg-b'} role="button" onClick={() => setView('inbox')}><span>Mail</span></div>
-        <div class={view === 'settings' ? 'seg-b seg-on' : 'seg-b'} role="button" onClick={() => setView('settings')}><span>Settings</span></div>
-      </div>
-    </header>
+  <view accessibilityRole="main" class="app">
+    <view accessibilityRole="banner" class="top">
+      <text accessibilityRole="heading" aria-level={1} class="title">{view === 'settings' ? 'Settings' : 'Mail'}</text>
+      <view class="seg">
+        <view class={view === 'inbox' ? 'seg-b seg-on' : 'seg-b'} role="button" onClick={() => setView('inbox')}><text>Mail</text></view>
+        <view class={view === 'settings' ? 'seg-b seg-on' : 'seg-b'} role="button" onClick={() => setView('settings')}><text>Settings</text></view>
+      </view>
+    </view>
     @if (view === 'settings') {
       <Settings />
     } @else {
       <>
-        <nav class="folders" aria-label="Folders">
+        <view accessibilityRole="navigation" class="folders" aria-label="Folders">
           @for (const f of FOLDERS; key f.id) {
-            <div class={f.id === folder ? 'folder folder-on' : 'folder'} role="button" onClick={() => setFolder(f.id)}>
-              <span class="folder-label">{f.label}</span>
+            <view class={f.id === folder ? 'folder folder-on' : 'folder'} role="button" onClick={() => setFolder(f.id)}>
+              <text class="folder-label">{f.label}</text>
               // bake-allow aot-template-program -- parity fixture: an empty folder has no count badge, as in the browser reference
               @if (f.count > 0) {
-                <span class="count">{String(f.count)}</span>
+                <text class="count">{String(f.count)}</text>
               }
-            </div>
+            </view>
           }
-        </nav>
-        <div class="split">
-          <section class="list-col" aria-label="Messages">
-            <p class="list-head">{list.length + ' messages · ' + list.filter((m) => m.unread).length + ' unread'}</p>
-            <ul class="list">
+        </view>
+        <view class="split">
+          <view class="list-col" aria-label="Messages">
+            <text class="list-head">{list.length + ' messages · ' + list.filter((m) => m.unread).length + ' unread'}</text>
+            <view role="list" class="list">
               @for (const m of list; key m.id) {
                 <Item m={m} selected={selected} onOpen={setSelected} />
               }
-            </ul>
-          </section>
+            </view>
+          </view>
           <Reader />
-        </div>
+        </view>
       </>
     }
-  </main>
+  </view>
 }

@@ -1,48 +1,43 @@
-// parity5: the built-in <video> against Chrome, as the first frame shows it (bake_core::media).
-// No src: nothing plays on any target, so every box shows what the core draws: the poster (a
-// bundle asset, through the image pipeline) with object-fit / object-position, clipped with
-// border-radius, border and padding; or the empty box. Sizes: the poster's natural size and
-// ratio, the width / height attributes, CSS sizes, and Chrome's 300 x 150 default (no ratio).
-// Built only into the `video` variant (tests/e2e/parity5/variants.ts), which shows it first.
-// The last two rows are controls: <img> twins of posters above (same box, style and image;
-// object-fit contain is <video>'s default). A difference both show is the host's image path;
-// one only the poster shows is the <video> path.
+// Poster-only first frames, with the same sizing, clipping and object fit as the image controls.
+// No playback. Without a poster the default replaced box is 300 by 150.
+import photo from './images/photo.png';
+import tileUrl from './images/tile.png';
 export function Video() @{
-  <main class="demo vid-demo">
-    <h2 class="demo-title">Video</h2>
-    <div class="vid-row">
-      <video class="vid" poster="./images/photo.png" />
-      <video class="vid" poster="./images/photo.png" width="60" />
-      <video class="vid" poster="./images/photo.png" width="90" height="30" />
-    </div>
-    <div class="vid-row">
-      <video class="vid vfit" poster="./images/photo.png" />
-      <video class="vid vfit cover" poster="./images/photo.png" />
-      <video class="vid vfit fill" poster="./images/photo.png" />
-      <video class="vid vfit none pos" poster="./images/photo.png" />
-    </div>
-    <div class="vid-row">
-      <video class="vid round" poster="./images/photo.png" />
-      <video class="vid vfit cover top-left" poster="./images/tile.png" />
-    </div>
-    <div class="vid-row">
-      <video class="vid" width="120" />
-      <video class="vid" height="40" />
-    </div>
-    <div class="vid-narrow">
-      <video class="vid fluid" poster="./images/photo.png" />
-    </div>
-    <div class="vid-row">
-      <img class="vid contain" src="./images/photo.png" width="90" height="30" alt="twin 90x30" />
-      <img class="vid round" src="./images/photo.png" alt="twin round" />
-      <img class="vid vfit cover top-left" src="./images/tile.png" alt="twin tile" />
-    </div>
-    <div class="vid-narrow">
-      <img class="vid fluid" src="./images/photo.png" alt="twin fluid" />
-    </div>
+  <view accessibilityRole="main" class="demo vid-demo">
+    <text accessibilityRole="heading" aria-level={2} class="demo-title">Video</text>
+    <view class="vid-row">
+      <image class="vid contain" source={photo} />
+      <image class="vid contain" source={photo} style={{ width: 60 }} />
+      <image class="vid contain" source={photo} style={{ width: 90, height: 30 }} />
+    </view>
+    <view class="vid-row">
+      <image class="vid contain vfit" source={photo} />
+      <image class="vid contain vfit cover" source={photo} />
+      <image class="vid contain vfit fill" source={photo} />
+      <image class="vid contain vfit none pos" source={photo} />
+    </view>
+    <view class="vid-row">
+      <image class="vid contain round" source={photo} />
+      <image class="vid contain vfit cover top-left" source={tileUrl} />
+    </view>
+    <view class="vid-row">
+      <view class="vid" style={{ width: 120, height: 150 }} />
+      <view class="vid" style={{ width: 300, height: 40 }} />
+    </view>
+    <view class="vid-narrow">
+      <image class="vid contain fluid" source={photo} />
+    </view>
+    <view class="vid-row">
+      <image class="vid contain" source={photo} style={{ width: 90, height: 30 }} alt="twin 90x30" />
+      <image class="vid round" source={photo} alt="twin round" />
+      <image class="vid vfit cover top-left" source={tileUrl} alt="twin tile" />
+    </view>
+    <view class="vid-narrow">
+      <image class="vid fluid" source={photo} alt="twin fluid" />
+    </view>
     <style>
       .vid-demo { gap: 8px; }
-      .vid-row { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
+      .vid-row { display: flex; flex-direction: row; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
       .vid { display: block; background-color: #e0e0e0; }
       .vfit { width: 64px; height: 64px; }
       .contain { object-fit: contain; }
@@ -55,5 +50,5 @@ export function Video() @{
       .vid-narrow { width: 90px; background-color: #f3e5f5; }
       .fluid { max-width: 100%; }
     </style>
-  </main>
+  </view>
 }

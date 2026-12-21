@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { exactGeometry } from './exact-geometry.ts';
 import { inputFailures, sourceStamp, stampInputs } from './inputs.ts';
@@ -49,17 +49,20 @@ test('viewport, DPR and source must all agree without rounding', () => {
   assert.equal(inputFailures({ viewport: [390.1, 843.9], scale: 2.01 }, web, 'old', 'new').length, 4);
 });
 
-test('rebuilding one target after a font change leaves detectable stale output', () => {
-  const root = mkdtempSync(join(tmpdir(), 'parity-inputs-'));
-  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  for (const dir of ['dist/web', 'dist/mac', 'fonts']) mkdirSync(join(root, dir), { recursive: true });
-  const font = join(root, 'fonts/Geist.ttf');
-  writeFileSync(font, 'original');
-  stampInputs(root, 'web');
-  stampInputs(root, 'mac');
-  const stamp = (target: string) => sourceStamp(join(root, 'dist', target));
-  assert.equal(stamp('web'), stamp('mac'));
-  writeFileSync(font, 'changed');
-  stampInputs(root, 'mac');
-  assert.notEqual(stamp('web'), stamp('mac'));
-});
+test.each(['fonts/Geist.ttf', 'src/parity5-imports/react/src/norrow.css'])(
+  'rebuilding one target after changing %s exposes stale output',
+  (file) => {
+    const root = mkdtempSync(join(tmpdir(), 'parity-inputs-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    for (const dir of ['dist/web', 'dist/mac', dirname(file)]) mkdirSync(join(root, dir), { recursive: true });
+    const input = join(root, file);
+    writeFileSync(input, 'original');
+    stampInputs(root, 'web');
+    stampInputs(root, 'mac');
+    const stamp = (target: string) => sourceStamp(join(root, 'dist', target));
+    assert.equal(stamp('web'), stamp('mac'));
+    writeFileSync(input, 'changed');
+    stampInputs(root, 'mac');
+    assert.notEqual(stamp('web'), stamp('mac'));
+  },
+);

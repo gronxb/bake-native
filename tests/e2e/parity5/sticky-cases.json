@@ -1,83 +1,83 @@
 {
-  "base": "html, body { margin: 0 } div { box-sizing: border-box } #root { width: 400px }",
+  "base": "html, body { margin: 0 } .case { width: 400px } .case * { flex-shrink: 0; background-color: #c9d4ea } .case * * { background-color: #8fa3cc } .case * * * { background-color: #4f6aa3 }",
   "viewport": [400, 300],
   "cases": [
     {
       "id": "sticky_header_in_the_page",
-      "css": ".intro { height: 60px } .header { position: sticky; top: 0; height: 40px; background-color: #123 } .rows { height: 1200px }",
-      "html": "<div class=\"intro\"></div><div class=\"header\"></div><div class=\"rows\"></div>",
+      "css": ".intro { height: 60px } .header { position: sticky; top: 0; height: 40px } .rows { height: 1200px }",
+      "markup": "<view class=\"intro\" testID=\"n0\" /><view class=\"header\" testID=\"n1\" /><view class=\"rows\" testID=\"n2\" />",
       "states": [{ "root": 0 }, { "root": 30 }, { "root": 60 }, { "root": 100 }, { "root": 500 }, { "root": 1000 }]
     },
     {
       "id": "sticky_headers_leave_with_their_section",
       "css": ".section { height: 400px; padding-top: 6px } .h { position: sticky; top: 10px; height: 40px; margin-top: 4px } .tail { height: 600px }",
-      "html": "<div class=\"section\"><div class=\"h\"></div></div><div class=\"section\"><div class=\"h\"></div></div><div class=\"tail\"></div>",
+      "markup": "<view class=\"section\" testID=\"n0\"><view class=\"h\" testID=\"n1\" /></view><view class=\"section\" testID=\"n2\"><view class=\"h\" testID=\"n3\" /></view><view class=\"tail\" testID=\"n4\" />",
       "states": [{ "root": 0 }, { "root": 200 }, { "root": 350 }, { "root": 380 }, { "root": 400 }, { "root": 450 }, { "root": 760 }]
     },
     {
       "id": "sticky_percentage_top",
       "css": ".intro { height: 100px } .header { position: sticky; top: 10%; height: 40px } .rows { height: 900px }",
-      "html": "<div class=\"intro\"></div><div class=\"header\"></div><div class=\"rows\"></div>",
+      "markup": "<view class=\"intro\" testID=\"n0\" /><view class=\"header\" testID=\"n1\" /><view class=\"rows\" testID=\"n2\" />",
       "states": [{ "root": 0 }, { "root": 70 }, { "root": 71 }, { "root": 300 }, { "root": 740 }]
     },
     {
       "id": "sticky_in_an_inner_scroller",
       "css": ".pad { height: 20px } .list { height: 200px; overflow-y: auto; margin: 0 20px; border: 3px solid #000 } .h { position: sticky; top: 0; height: 30px } .rows { height: 600px }",
-      "html": "<div class=\"pad\"></div><div class=\"list\" id=\"list\"><div class=\"rows-a\"></div><div class=\"h\"></div><div class=\"rows\"></div></div>",
+      "markup": "<view class=\"pad\" testID=\"n0\" /><view class=\"list\" testID=\"list\"><view class=\"rows-a\" testID=\"n1\" /><view class=\"h\" testID=\"n2\" /><view class=\"rows\" testID=\"n3\" /></view>",
       "states": [{ "list": [0, 0] }, { "list": [0, 10] }, { "list": [0, 100] }, { "list": [0, 400] }]
     },
     {
       "id": "sticky_in_an_inner_scroller_with_padding",
       "css": ".list { height: 200px; overflow-y: auto; padding: 10px 12px; border: 2px solid #000 } .lead { height: 50px } .h { position: sticky; top: 4px; height: 30px } .rows { height: 600px }",
-      "html": "<div class=\"list\" id=\"list\"><div class=\"lead\"></div><div class=\"h\"></div><div class=\"rows\"></div></div>",
+      "markup": "<view class=\"list\" testID=\"list\"><view class=\"lead\" testID=\"n0\" /><view class=\"h\" testID=\"n1\" /><view class=\"rows\" testID=\"n2\" /></view>",
       "states": [{ "list": [0, 0] }, { "list": [0, 30] }, { "list": [0, 60] }, { "list": [0, 300] }, { "list": [0, 500] }]
     },
     {
       "id": "sticky_header_ends_with_its_group_in_an_inner_scroller",
       "css": ".list { height: 200px; overflow-y: auto } .group { height: 250px } .h { position: sticky; top: 0; height: 30px } .tail { height: 300px }",
-      "html": "<div class=\"list\" id=\"list\"><div class=\"group\"><div class=\"h\"></div></div><div class=\"group\"><div class=\"h\"></div></div><div class=\"tail\"></div></div>",
+      "markup": "<view class=\"list\" testID=\"list\"><view class=\"group\" testID=\"n0\"><view class=\"h\" testID=\"n1\" /></view><view class=\"group\" testID=\"n2\"><view class=\"h\" testID=\"n3\" /></view><view class=\"tail\" testID=\"n4\" /></view>",
       "states": [{ "list": [0, 0] }, { "list": [0, 100] }, { "list": [0, 230] }, { "list": [0, 260] }, { "list": [0, 500] }]
     },
     {
       "id": "sticky_left_in_a_horizontal_strip",
-      "css": ".strip { width: 300px; height: 60px; overflow-x: auto; display: flex } .label { position: sticky; left: 0; flex: 0 0 80px; height: 40px } .cell { flex: 0 0 100px; height: 40px }",
-      "html": "<div class=\"strip\" id=\"strip\"><div class=\"cell\"></div><div class=\"label\"></div><div class=\"cell\"></div><div class=\"cell\"></div><div class=\"cell\"></div><div class=\"cell\"></div></div>",
+      "css": ".strip { width: 300px; height: 60px; overflow-x: auto; display: flex; flex-direction: row } .label { position: sticky; left: 0; flex: 0 0 80px; height: 40px } .cell { flex: 0 0 100px; height: 40px }",
+      "markup": "<view class=\"strip\" testID=\"strip\"><view class=\"cell\" testID=\"n0\" /><view class=\"label\" testID=\"n1\" /><view class=\"cell\" testID=\"n2\" /><view class=\"cell\" testID=\"n3\" /><view class=\"cell\" testID=\"n4\" /><view class=\"cell\" testID=\"n5\" /></view>",
       "states": [{ "strip": [0, 0] }, { "strip": [50, 0] }, { "strip": [120, 0] }, { "strip": [280, 0] }]
     },
     {
       "id": "fixed_footer",
-      "css": ".rows { height: 1000px } .wrap { margin: 30px; padding: 10px; position: relative } .footer { position: fixed; bottom: 0; left: 0; right: 0; height: 40px } .badge { position: fixed; top: 20px; left: 30px; width: 100px; height: 20px } .auto { position: fixed; width: 50px; height: 10px }",
-      "html": "<div class=\"wrap\"><div class=\"badge\"></div><div class=\"auto\"></div></div><div class=\"rows\"></div><div class=\"footer\"></div>",
+      "css": ".case { display: block } .rows { height: 1000px } .wrap { margin: 30px; padding: 10px; position: relative } .footer { position: fixed; bottom: 0; left: 0; right: 0; height: 40px } .badge { position: fixed; top: 20px; left: 30px; width: 100px; height: 20px } .auto { position: fixed; width: 50px; height: 10px }",
+      "markup": "<view class=\"wrap\" testID=\"n0\"><view class=\"badge\" testID=\"n1\" /><view class=\"auto\" testID=\"n2\" /></view><view class=\"rows\" testID=\"n3\" /><view class=\"footer\" testID=\"n4\" />",
       "states": [{ "root": 0 }, { "root": 250 }, { "root": 700 }, { "root": 870 }]
     },
     {
       "id": "fixed_inside_an_inner_scroller",
       "css": ".list { height: 150px; overflow-y: auto } .rows { height: 500px } .fab { position: fixed; right: 16px; bottom: 16px; width: 48px; height: 48px } .page { height: 700px }",
-      "html": "<div class=\"list\" id=\"list\"><div class=\"rows\"></div><div class=\"fab\"></div></div><div class=\"page\"></div>",
+      "markup": "<view class=\"list\" testID=\"list\"><view class=\"rows\" testID=\"n0\" /><view class=\"fab\" testID=\"n1\" /></view><view class=\"page\" testID=\"n2\" />",
       "states": [{ "root": 0 }, { "root": 300, "list": [0, 0] }, { "root": 120, "list": [0, 200] }]
     },
     {
       "id": "sticky_bottom",
       "css": ".a { height: 500px } .foot { position: sticky; bottom: 0; height: 40px } .b { height: 500px }",
-      "html": "<div class=\"a\"></div><div class=\"foot\"></div><div class=\"b\"></div>",
+      "markup": "<view class=\"a\" testID=\"n0\" /><view class=\"foot\" testID=\"n1\" /><view class=\"b\" testID=\"n2\" />",
       "states": [{ "root": 0 }, { "root": 100 }, { "root": 240 }, { "root": 300 }, { "root": 740 }]
     },
     {
       "id": "sticky_bottom_in_an_inner_scroller",
       "css": ".list { height: 200px; overflow-y: auto } .rows { height: 300px } .foot { position: sticky; bottom: 10px; height: 30px } .more { height: 100px }",
-      "html": "<div class=\"list\" id=\"list\"><div class=\"rows\"></div><div class=\"foot\"></div><div class=\"more\"></div></div>",
+      "markup": "<view class=\"list\" testID=\"list\"><view class=\"rows\" testID=\"n0\" /><view class=\"foot\" testID=\"n1\" /><view class=\"more\" testID=\"n2\" /></view>",
       "states": [{ "list": [0, 0] }, { "list": [0, 100] }, { "list": [0, 140] }, { "list": [0, 230] }]
     },
     {
       "id": "nested_sticky",
       "css": ".lead { height: 50px } .section { height: 600px } .outer { position: sticky; top: 0; height: 300px } .gap { height: 20px } .inner { position: sticky; top: 30px; height: 30px } .fill { height: 100px } .tail { height: 800px }",
-      "html": "<div class=\"lead\"></div><div class=\"section\"><div class=\"outer\"><div class=\"gap\"></div><div class=\"inner\"></div><div class=\"fill\"></div></div></div><div class=\"tail\"></div>",
+      "markup": "<view class=\"lead\" testID=\"n0\" /><view class=\"section\" testID=\"n1\"><view class=\"outer\" testID=\"n2\"><view class=\"gap\" testID=\"n3\" /><view class=\"inner\" testID=\"n4\" /><view class=\"fill\" testID=\"n5\" /></view></view><view class=\"tail\" testID=\"n6\" />",
       "states": [{ "root": 0 }, { "root": 30 }, { "root": 60 }, { "root": 100 }, { "root": 300 }, { "root": 400 }, { "root": 700 }]
     },
     {
       "id": "sticky_top_and_bottom",
       "css": ".a { height: 400px } .both { position: sticky; top: 10px; bottom: 10px; height: 40px } .b { height: 600px }",
-      "html": "<div class=\"a\"></div><div class=\"both\"></div><div class=\"b\"></div>",
+      "markup": "<view class=\"a\" testID=\"n0\" /><view class=\"both\" testID=\"n1\" /><view class=\"b\" testID=\"n2\" />",
       "states": [{ "root": 0 }, { "root": 100 }, { "root": 300 }, { "root": 390 }, { "root": 500 }]
     }
   ]
