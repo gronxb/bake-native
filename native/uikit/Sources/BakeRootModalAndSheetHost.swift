@@ -291,6 +291,7 @@ extension BakeNativeRootView {
     scrim.isHidden = passThrough || overlayView === fixedModal
     container.passesPointerThrough = passThrough
     container.accessibilityViewIsModal = !passThrough
+    container.isolateModalBranch(containing: hasModal && passThrough ? self : nil)
 
     if hoistedOverlayView !== overlayView {
       restoreHoistedOverlay()
