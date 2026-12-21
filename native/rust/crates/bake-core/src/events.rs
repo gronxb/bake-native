@@ -199,16 +199,32 @@ fn inverse_transform_local(n: &Node, f: Frame, rel_x: f32, rel_y: f32) -> Option
     ))
 }
 
-unsafe fn hit_test_children_and_self(
+// Both viewport hits and host-placed surfaces arrive here in pre-transform box coordinates.
+unsafe fn hit_test_local(
     node: *mut Node,
-    px: f32,
-    py: f32,
-    inside: bool,
-    next_sx: f32,
-    next_sy: f32,
+    x: f32,
+    y: f32,
+    acc_sx: f32,
+    acc_sy: f32,
     overlays: &OverlayStack,
 ) -> *mut Node {
     let n = &*node;
+    if n.removed || n.computed.is_hidden() || n.computed.clip_path_empty || crate::node::is_list_slot_unbound(node) {
+        return std::ptr::null_mut();
+    }
+    let f = n.applied.frame.unwrap_or_default();
+    let Some((px, py)) = inverse_transform_local(n, f, x, y) else {
+        return std::ptr::null_mut();
+    };
+    // Half-open CSS boxes give a shared edge to the box starting there, even
+    // if the box ending there paints later. The same rule applies to clips.
+    let inside = px >= 0.0 && py >= 0.0 && px < f.w && py < f.h;
+    let clips = n.computed.overflow_x != 0
+        || n.computed.overflow_y != 0
+        || n.effective_view_kind() == VIEW_KIND_LIST;
+    if clips && !inside && !n.is_root {
+        return std::ptr::null_mut();
+    }
     // pointer-events: 0=auto, 1=none, 2=box-none, 3=box-only
     let pe = if n.kind == crate::tags::Tag::Modal && n.get_attr("data-bake-pass").is_some() {
         2
@@ -221,67 +237,34 @@ unsafe fn hit_test_children_and_self(
         }
         return if inside && pe != 1 && pe != 2 { node } else { std::ptr::null_mut() };
     }
-    let ordered = if pe != 3 {
-        paint_children(node, overlays)
-    } else {
-        Vec::new()
-    };
-    let child_x = px + n.scroll_x;
-    let child_y = py + n.scroll_y;
-    let test_child = |child: *mut Node| -> *mut Node {
-        if (*child).parent == node {
-            hit_test_node(child, child_x, child_y, next_sx, next_sy, overlays)
-        } else if overlays.is_open(child) {
-            let (ox, oy) = absolute_origin(child);
-            hit_test_node(child, px - ox, py - oy, 0.0, 0.0, overlays)
-        } else {
-            let (ox, oy) = crate::paint_order::lifted_parent_offset(child, node);
-            hit_test_node(child, child_x - ox, child_y - oy, next_sx, next_sy, overlays)
-        }
-    };
-
-    // 1. Test non-negative z-index and normal-flow children front-to-back.
-    for &child in ordered.iter().rev() {
-        if crate::paint_order::classify_hit_layer((*child).computed.z_index)
-            != crate::paint_order::HitTestLayer::NonNegative
-        {
-            continue;
-        }
-        let hit = test_child(child);
-        if !hit.is_null() {
-            return hit;
-        }
-    }
-
-    // 2. Per CSS 2.2 Appendix E, a stacking context paints its own background/borders (Step 1)
-    //    behind its `z-index < 0` children (Step 2). So inside a stacking context (or root),
-    //    uncovered `z-index < 0` children are hit-tested BEFORE `node` itself.
-    //    For a non-stacking container (e.g. `overflow: hidden` that kept a `z-index < 0` child
-    //    from lifting), test `node` itself BEFORE `z-index < 0` children so an opaque wrapper
-    //    blocks hits to negative-z children behind it.
     let self_matches = inside && pe != 1 && pe != 2 && !n.is_root;
-    let is_sc = crate::paint_order::establishes_stacking_context(node, overlays);
-    if !is_sc && self_matches {
-        return node;
-    }
-
-    // 3. Test negative z-index children front-to-back.
-    for &child in ordered.iter().rev() {
-        if crate::paint_order::classify_hit_layer((*child).computed.z_index)
-            != crate::paint_order::HitTestLayer::Negative
-        {
-            continue;
+    if pe != 3 {
+        let child_x = px + n.scroll_x;
+        let child_y = py + n.scroll_y;
+        for child in paint_children(node, overlays).into_iter().rev() {
+            // The stack already tested every open layer in window coordinates.
+            // Never retry a miss through the scrolled or transformed DOM parent.
+            if overlays.is_open(child) {
+                continue;
+            }
+            // Appendix E paints a stacking context's own box behind negative
+            // children. A plain wrapper that trapped them paints in front.
+            if self_matches
+                && crate::paint_order::classify_hit_layer((*child).computed.z_index)
+                    == crate::paint_order::HitTestLayer::Negative
+                && !crate::paint_order::establishes_stacking_context(node, overlays)
+            {
+                return node;
+            }
+            let (ox, oy) = crate::paint_order::lifted_parent_offset(child, node);
+            let hit = hit_test_node(child, child_x - ox, child_y - oy,
+                acc_sx + n.scroll_x, acc_sy + n.scroll_y, overlays);
+            if !hit.is_null() {
+                return hit;
+            }
         }
-        let hit = test_child(child);
-        if !hit.is_null() {
-            return hit;
-        }
     }
-
-    if is_sc && self_matches {
-        return node;
-    }
-    std::ptr::null_mut()
+    if self_matches { node } else { std::ptr::null_mut() }
 }
 
 /// 2D hit-test inside a subtree root `node` at `(local_x, local_y)` relative to `node`'s
@@ -297,22 +280,7 @@ pub unsafe fn hit_test_subtree_local(
     if node.is_null() {
         return std::ptr::null_mut();
     }
-    let n = &*node;
-    if n.removed || n.computed.is_hidden() || crate::node::is_list_slot_unbound(node) {
-        return std::ptr::null_mut();
-    }
-    let f = n.applied.frame.unwrap_or_default();
-    let Some((px, py)) = inverse_transform_local(n, f, local_x, local_y) else {
-        return std::ptr::null_mut();
-    };
-    let inside = px >= 0.0 && py >= 0.0 && px <= f.w && py <= f.h;
-    let clips = n.computed.overflow_x != 0
-        || n.computed.overflow_y != 0
-        || n.effective_view_kind() == VIEW_KIND_LIST;
-    if clips && !inside && !n.is_root {
-        return std::ptr::null_mut();
-    }
-    hit_test_children_and_self(node, px, py, inside, n.scroll_x, n.scroll_y, overlays)
+    hit_test_local(node, local_x, local_y, 0., 0., overlays)
 }
 
 unsafe fn hit_test_node(
@@ -324,9 +292,6 @@ unsafe fn hit_test_node(
     overlays: &OverlayStack,
 ) -> *mut Node {
     let n = &*node;
-    if n.removed || n.computed.is_hidden() || crate::node::is_list_slot_unbound(node) {
-        return std::ptr::null_mut();
-    }
     let f = n.applied.frame.unwrap_or_default();
     let (lx, ly) = crate::node::list_slot_offset(node);
     let is_vp_fixed = n.computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
@@ -336,27 +301,14 @@ unsafe fn hit_test_node(
         sticky_offset_for_node(node)
     };
 
-    // Inverse transform point relative to node frame (compensating sticky/fixed/list-slot offsets)
-    let Some((px, py)) = inverse_transform_local(
-        n,
-        f,
+    hit_test_local(
+        node,
         local_x - f.x - lx - sticky_dx,
         local_y - f.y - ly - sticky_dy,
-    ) else {
-        return std::ptr::null_mut();
-    };
-
-    let inside = px >= 0.0 && py >= 0.0 && px <= f.w && py <= f.h;
-    let clips = n.computed.overflow_x != 0
-        || n.computed.overflow_y != 0
-        || n.effective_view_kind() == VIEW_KIND_LIST;
-    if clips && !inside && !n.is_root {
-        return std::ptr::null_mut();
-    }
-
-    let next_sx = acc_sx - sticky_dx + n.scroll_x;
-    let next_sy = acc_sy - sticky_dy + n.scroll_y;
-    hit_test_children_and_self(node, px, py, inside, next_sx, next_sy, overlays)
+        acc_sx - sticky_dx,
+        acc_sy - sticky_dy,
+        overlays,
+    )
 }
 
 /// A sticky ancestor already carries its descendants by its own displacement.

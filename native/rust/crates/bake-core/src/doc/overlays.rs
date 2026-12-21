@@ -260,6 +260,19 @@ impl DocCore {
         self.overlays.has_modal()
     }
 
+    pub(super) unsafe fn hit_test_modal_surface(&self, x: f32, y: f32) -> *mut Node {
+        let Some(blocker) = self.overlays.top_blocker() else {
+            return std::ptr::null_mut();
+        };
+        if blocker.explicit {
+            // Explicit layers fill the same window. A higher pass-through layer
+            // may still own the point, even if it does not own the focus scope.
+            hit_test(std::ptr::null_mut(), &self.overlays, x, y)
+        } else {
+            crate::events::hit_test_subtree_local(blocker.node, x, y, &self.overlays)
+        }
+    }
+
     /// Host view pointer of the topmost open modal overlay, or NULL if none.
     pub fn top_modal_view(&self) -> *mut c_void {
         // A window for a lower blocker would cover the pass-through layer above it.

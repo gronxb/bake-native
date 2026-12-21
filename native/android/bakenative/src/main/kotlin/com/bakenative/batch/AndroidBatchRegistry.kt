@@ -27,6 +27,7 @@ import com.bakenative.BakeChart
 import com.bakenative.BakeSvgView
 import com.bakenative.BakeControlView
 import com.bakenative.BakeRecyclerList
+import com.bakenative.BakeStickyConstraint
 import com.bakenative.BakeStickyHelper
 import com.bakenative.BakeText
 import com.bakenative.BakeTextInput
@@ -266,13 +267,12 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
 
     override fun setSticky(view: Long, sticky: DecodedStickyConstraint?) {
         val target = resolve(view)
-        if (sticky == null) return BakeStickyHelper.setSticky(target, null)
-        with(sticky) {
-            host.applySticky(
-                target, edgeMask, insetTop, insetRight, insetBottom, insetLeft,
+        BakeStickyHelper.setSticky(target, sticky?.run {
+            BakeStickyConstraint(
+                edgeMask, insetTop, insetRight, insetBottom, insetLeft,
                 flowX, flowY, flowW, flowH, limitX, limitY, limitW, limitH,
             )
-        }
+        })
     }
 
     override fun setText(view: Long, runs: DecodedTextRuns) = host.applyBatchText(resolve(view), runs)

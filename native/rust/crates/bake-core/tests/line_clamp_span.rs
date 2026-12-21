@@ -368,6 +368,33 @@ fn short_runs_on_one_row_leave_one_line_for_a_nested_run() {
 }
 
 #[test]
+fn paragraph_fallback_respects_pointer_events_and_the_edges_of_the_box() {
+    unsafe {
+        let mut doc = make_doc(BASE_CSS);
+        let root = doc.root;
+        let paragraph = el(&mut doc, root, Tag::Text, "box");
+        let span = text_el(&mut doc, paragraph, Tag::Text, "", "Hi");
+        text_run(&mut doc, paragraph, " there");
+        doc.commit(390., 844.);
+        // The span owns the first 20px. The remaining text and trailing space
+        // fall back to the paragraph only when its own box accepts the hit.
+        for (events, fallback) in [
+            (0, paragraph),
+            (1, std::ptr::null_mut()),
+            (2, std::ptr::null_mut()),
+        ] {
+            (*paragraph).computed.inherited.pointer_events = events;
+            assert_eq!(doc.hit_test(5., 10.), span);
+            assert_eq!(doc.hit_test(20., 10.), fallback);
+            assert_eq!(doc.hit_test(99., 10.), fallback);
+            assert!(doc.hit_test(100., 10.).is_null());
+        }
+        (*paragraph).computed.inherited.pointer_events = 3;
+        assert_eq!(doc.hit_test(5., 10.), paragraph);
+    }
+}
+
+#[test]
 fn wrapped_bold_span_shares_both_lines_and_only_hits_its_fragments() {
     unsafe {
         let mut doc = make_doc(BASE_CSS);

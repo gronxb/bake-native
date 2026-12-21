@@ -1,0 +1,308 @@
+//! DocCore::hit_test and local surface presses own uncaptured CSS point targeting.
+//! hit_test(100., 50.) → the second of two adjacent 100px boxes, in either DOM order.
+//! hit_test(10., 10.) → the top overlay's child, or the next blocker on a pass-through miss.
+//!
+//! H1 (CSS 2.2 Appendix E, half-open border boxes). For every uncaptured point the
+//! frontmost eligible clipped and transformed box in paint order wins, or none.
+//! Model the visible intervals in viewport space, independently of inverse traversal.
+//! H2 (Overlay O2). For every blocking layer with a listener, only an uninterrupted
+//! outside tap against that same highest blocker fires once without auto-hide.
+//! These tests check native endpoints. overlay.oracle.test.ts checks listener calls,
+//! including swaps between endpoints. Capture and drag recognition belong to the host.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::{
+    events::{bounding_client_rect, hit_test_subtree_local},
+    node::Node,
+    sticky::{POSITION_FIXED, POSITION_RELATIVE},
+    style::Frame,
+    tags::Tag,
+};
+use std::ptr::null_mut;
+use support::{MockDoc, mock_doc};
+
+unsafe fn add(doc: &mut MockDoc, parent: *mut Node, kind: Tag, x: f32, y: f32) -> *mut Node {
+    let node = doc.create_node(kind);
+    doc.insert_node(parent, node, null_mut());
+    (*node).applied.frame = Some(Frame {
+        x,
+        y,
+        w: 100.,
+        h: 100.,
+    });
+    node
+}
+
+#[test]
+fn h1_adjacent_boxes_have_one_owner_on_each_axis() {
+    unsafe {
+        for vertical in [false, true] {
+            for reversed in [true, false] {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let point = |v| if vertical { (50., v) } else { (v, 50.) };
+                let first = add(&mut doc, root, Tag::View, 0., 0.);
+                let second = add(
+                    &mut doc,
+                    root,
+                    Tag::View,
+                    if vertical { 0. } else { 100. },
+                    if vertical { 100. } else { 0. },
+                );
+                if reversed {
+                    (*root).children.reverse();
+                }
+                for v in [-0.25, 0., 99.75, 100., 100.25, 199.75, 200.] {
+                    let (x, y) = point(v);
+                    let expected = if (0.0..100.).contains(&v) {
+                        first
+                    } else if (100.0..200.).contains(&v) {
+                        second
+                    } else {
+                        null_mut()
+                    };
+                    assert_eq!(
+                        doc.hit_test(x, y),
+                        expected,
+                        "vertical={vertical} reversed={reversed} v={v}"
+                    );
+                    assert_eq!(hit_test_subtree_local(root, x, y, &doc.overlays), expected);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn h1_covered_negative_slider_never_wins_through_a_transparent_target_or_empty_clip() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let cover = add(&mut doc, root, Tag::View, 0., 0.);
+        let slider = add(&mut doc, root, Tag::Slider, 0., 0.);
+        (*slider).computed.z_index = -1;
+        (*cover).computed.opacity = 0.;
+        for covered in [true, false] {
+            (*cover).computed.inherited.pointer_events = u8::from(!covered);
+            for clipped in [false, true] {
+                (*slider).computed.clip_path_empty = clipped;
+                let expected = if covered {
+                    cover
+                } else if clipped {
+                    null_mut()
+                } else {
+                    slider
+                };
+                assert_eq!(
+                    doc.hit_test(50., 50.),
+                    expected,
+                    "covered={covered} clipped={clipped}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn h1_transformed_descendant_of_none_is_clipped_after_scroll() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let parent = add(&mut doc, root, Tag::View, 10., 0.);
+        (*parent).computed.inherited.pointer_events = 1;
+        (*parent).computed.overflow_x = 1;
+        let child = add(&mut doc, parent, Tag::View, 0., 0.);
+        (*child).computed.inherited.pointer_events = 0;
+        (*child).computed.transform.a = 0.5;
+        (*child).computed.transform.tx = 40.;
+        for scroll in [0., 20., 80.] {
+            doc.set_scroll_offset(parent, scroll, 0.);
+            // Scaling about center maps [0,100) to [25,75), then translate by 40.
+            let visible = (75_f32 - scroll).max(10.)..(125_f32 - scroll).min(110.);
+            for x in 0..=125 {
+                let x = x as f32;
+                let expected = if visible.contains(&x) {
+                    child
+                } else {
+                    null_mut()
+                };
+                assert_eq!(doc.hit_test(x, 50.), expected, "x={x} scroll={scroll}");
+            }
+        }
+    }
+}
+
+#[test]
+fn h1_recycled_slots_hit_only_the_visible_part_of_the_bound_row() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let list = add(&mut doc, root, Tag::List, 0., 0.);
+        let slot = add(&mut doc, list, Tag::View, 0., 0.);
+        doc.set_scroll_offset(list, 10., 20.);
+        doc.set_list_slot_layout(slot, Some(4), 40., 70.);
+        // The row starts at (30, 50) and extends beyond both list edges.
+        for x in [29., 30., 99., 100.] {
+            for y in [49., 50., 99., 100.] {
+                let expected = if x >= 100. || y >= 100. {
+                    null_mut()
+                } else if x >= 30. && y >= 50. {
+                    slot
+                } else {
+                    list
+                };
+                assert_eq!(doc.hit_test(x, y), expected, "x={x} y={y}");
+            }
+        }
+        (*slot).computed.inherited.visibility = 1;
+        assert_eq!(doc.hit_test(50., 60.), list);
+        (*slot).computed.inherited.visibility = 0;
+        doc.set_list_slot_row(slot, None);
+        assert_eq!(doc.hit_test(50., 60.), list);
+    }
+}
+
+#[test]
+fn h1_clipping_wrapper_paints_over_negative_children_unless_it_forms_a_context() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let wrapper = add(&mut doc, root, Tag::View, 0., 0.);
+        (*wrapper).computed.overflow_y = 1;
+        let child = add(&mut doc, wrapper, Tag::View, 0., 10.);
+        (*child).computed.position = POSITION_RELATIVE;
+        (*child).computed.z_index = -1;
+        for (opacity, expected) in [(1., wrapper), (0.5, child)] {
+            (*wrapper).computed.opacity = opacity;
+            assert_eq!(doc.hit_test(10., 10.), expected);
+            assert_eq!(doc.hit_test(10., 100.), null_mut());
+        }
+    }
+}
+
+#[test]
+fn h1_lifted_box_uses_both_parent_offsets_and_scales_around_its_center() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let wrapper = add(&mut doc, root, Tag::View, 30., 40.);
+        (*wrapper).computed.inherited.pointer_events = 1;
+        (*wrapper).applied.has_lift_candidate = true;
+        let child = add(&mut doc, wrapper, Tag::View, 10., 20.);
+        (*child).computed.position = POSITION_RELATIVE;
+        (*child).computed.z_index = 1;
+        (*child).computed.transform.a = 0.5;
+        (*child).computed.transform.d = 0.5;
+        // Center (90, 110), half extent 25 on each axis.
+        let bounds = bounding_client_rect(child);
+        assert_eq!(
+            (bounds.x, bounds.y, bounds.w, bounds.h),
+            (65., 85., 50., 50.)
+        );
+        for x in [64., 65., 114., 115.] {
+            for y in [84., 85., 134., 135.] {
+                let inside = (65.0..115.).contains(&x) && (85.0..135.).contains(&y);
+                assert_eq!(doc.hit_test(x, y), if inside { child } else { null_mut() });
+            }
+        }
+    }
+}
+
+#[test]
+fn h1_nested_fixed_boxes_cancel_the_page_scroll_once() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let outer = add(&mut doc, root, Tag::View, 0., 0.);
+        let inner = add(&mut doc, outer, Tag::View, 20., 30.);
+        (*outer).computed.position = POSITION_FIXED;
+        (*inner).computed.position = POSITION_FIXED;
+        for (sx, sy) in [(0., 0.), (50., 0.), (0., 60.), (50., 60.)] {
+            doc.set_scroll_offset(root, sx, sy);
+            assert_eq!(doc.hit_test(20., 30.), inner);
+            assert_eq!(doc.hit_test(19., 30.), outer);
+            assert_eq!(doc.hit_test(20., 29.), outer);
+            assert_eq!(doc.hit_test(119., 129.), inner);
+        }
+    }
+}
+
+unsafe fn layer(doc: &mut MockDoc, level: &str, pass: bool) -> *mut Node {
+    let node = add(doc, doc.root, Tag::Modal, 0., 0.);
+    doc.set_attr(node, "data-bake-level", Some(level));
+    if pass {
+        doc.set_attr(node, "data-bake-pass", Some("true"));
+    }
+    doc.show_modal(node);
+    node
+}
+
+#[test]
+fn h2_modal_surface_and_page_route_to_the_same_child_or_highest_blocker_after_swap() {
+    unsafe {
+        let mut doc = mock_doc();
+        let a = layer(&mut doc, "2", false);
+        let b = layer(&mut doc, "1", false);
+        let floating = layer(&mut doc, "3", true);
+        let child = add(&mut doc, floating, Tag::View, 50., 0.);
+        for (level, blocker) in [("1", b), ("2", a), ("0", b)] {
+            doc.set_attr(a, "data-bake-level", Some(level));
+            for (x, expected) in [(10., blocker), (60., child)] {
+                assert_eq!(doc.hit_test(x, 20.), expected);
+                doc.set_host_touch_active(x, 20., 2);
+                assert_eq!(doc.input.active, expected, "level={level} x={x}");
+                doc.set_host_touch_active(0., 0., 0);
+                assert_eq!(doc.overlays.top_modal(), Some(blocker));
+            }
+        }
+    }
+}
+
+#[test]
+fn h2_press_identity_tracks_the_blocking_show_and_the_hit() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let dialog = add(&mut doc, root, Tag::Modal, 0., 0.);
+        doc.show_modal(dialog);
+        assert_eq!(
+            hit_test_subtree_local(dialog, 10., 10., &doc.overlays),
+            dialog
+        );
+        assert_eq!(doc.overlays.press_target(Some(42)), None);
+        doc.hide_overlay(dialog);
+
+        let blocker = layer(&mut doc, "1", false);
+        let (show, hit) = doc.overlays.press_target(None).unwrap();
+        assert_eq!(hit, None);
+        let floating = layer(&mut doc, "3", true);
+        for target in [None, Some(42), Some(73)] {
+            assert_eq!(doc.overlays.press_target(target), Some((show, target)));
+        }
+        let other = layer(&mut doc, "2", false);
+        assert_ne!(doc.overlays.press_target(None).unwrap().0, show);
+        doc.hide_overlay(other);
+        doc.hide_overlay(floating);
+        assert_eq!(doc.overlays.press_target(None), Some((show, None)));
+
+        doc.hide_overlay(blocker);
+        assert_eq!(doc.overlays.press_target(None), None);
+        doc.show_modal(blocker);
+        assert_ne!(doc.overlays.press_target(None).unwrap().0, show);
+    }
+}
+
+#[test]
+fn h2_a_pass_through_miss_is_not_retested_in_scrolled_page_coordinates() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let page = add(&mut doc, root, Tag::View, 0., 0.);
+        let floating = layer(&mut doc, "1", true);
+        let child = add(&mut doc, floating, Tag::View, 0., 60.);
+        doc.set_scroll_offset(root, 0., 50.);
+        assert_eq!(doc.hit_test(10., 70.), child);
+        assert_eq!(doc.hit_test(10., 20.), page);
+    }
+}

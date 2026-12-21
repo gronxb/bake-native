@@ -15,7 +15,7 @@ const CLICK_SLOP_SQ: f32 = 36.0;
 const SCROLL_LINE_PX: f32 = 24.0;
 
 #[inline]
-pub(super) fn is_within_click_slop(start: (f32, f32), end: (f32, f32)) -> bool {
+pub(crate) fn is_within_click_slop(start: (f32, f32), end: (f32, f32)) -> bool {
     let dx = end.0 - start.0;
     let dy = end.1 - start.1;
     dx * dx + dy * dy <= CLICK_SLOP_SQ

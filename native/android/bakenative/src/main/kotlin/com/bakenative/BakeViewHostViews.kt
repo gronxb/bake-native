@@ -348,9 +348,20 @@ internal fun BakeViewHost.applyStickyImpl(
     limitW: Float,
     limitH: Float,
 ) {
+    // Only legacy visual calls need a fallback elevation. Display-list batches
+    // already insert children in paint order and apply geometry directly.
+    val st = BakeStickyHelper.state(view)
+    val minZ = BakeStickyHelper.stickyMinZPx(view)
     if (edgeMask == 0) {
+        if (st.stickyElevatedZ && view.translationZ == minZ) view.translationZ = st.savedTranslationZ
+        st.stickyElevatedZ = false
         BakeStickyHelper.setSticky(view, null)
     } else {
+        if (view.translationZ < minZ) {
+            if (!st.stickyElevatedZ) st.savedTranslationZ = view.translationZ
+            st.stickyElevatedZ = true
+            view.translationZ = minZ
+        }
         BakeStickyHelper.setSticky(
             view,
             BakeStickyConstraint(
