@@ -115,6 +115,7 @@ class BakeScroll(context: Context) : BakeView(context) {
         } else {
             if (!scroller.isFinished) scroller.abortAnimation()
             scrollTo(tx, ty)
+            invalidate()
             updateStickyDescendants()
             dispatchScrollIfChanged()
         }
