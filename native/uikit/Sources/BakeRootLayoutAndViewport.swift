@@ -181,7 +181,6 @@ extension BakeNativeRootView {
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     syncPostCommitChrome()
-    emitVisualViewportIfChanged()
     if sizeChanged || notifySafeAreaChange {
       notifyJsViewportChange()
     }
@@ -274,32 +273,12 @@ extension BakeNativeRootView {
     schedulePostCommitChromeSync()
   }
 
-  // MARK: - Page Visibility & VisualViewport
+  // MARK: - Page Visibility
 
   func sendVisibility(_ state: String) {
     guard state != lastVisibilitySent else { return }
     lastVisibilitySent = state
     sendHostEventValue("__bakeVisibility", payload: state)
-  }
-
-  func emitVisualViewportIfChanged() {
-    let safeFrame = effectiveSafeFrame()
-    let rawW = safeFrame.width > 0 ? safeFrame.width : viewportSize.width
-    let rawH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
-    guard let snap = BakeVisualViewportSnapshot.make(
-      rawWidth: rawW,
-      rawHeight: rawH,
-      keyboardOverlap: keyboardOverlap,
-      scrollOffset: pageScrollOffset
-    ) else { return }
-    if host.applyingPatch {
-      host.enqueueCommand { [weak self] in self?.emitVisualViewportIfChanged() }
-      return
-    }
-    guard let doc, bake_native_doc_visual_viewport(
-      doc, snap.width, snap.height, snap.offsetTop, snap.pageLeft, snap.pageTop
-    ) else { return }
-    sendHostEventValue("__bakeVisualViewport", payload: nil)
   }
 
   // MARK: - Environment & Pointer Hover

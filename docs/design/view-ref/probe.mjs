@@ -5,7 +5,7 @@
 //           `bake build` defines; the session's node lookup is stubbed for element id 42.
 //   node docs/design/view-ref/probe.mjs
 for (const k of ['CANVAS', 'DEV', 'DIALOGS', 'ELEMENT_API', 'FRAME_EXCLUDED', 'MEDIA', 'PAGE_ELEMENTS', 'PHASE_TIMINGS',
-  'POPOVER', 'VISIBILITY', 'VISUAL_VIEWPORT', 'WEB_CRYPTO', 'WEB_FETCH'])
+  'POPOVER', 'VISIBILITY', 'WEB_CRYPTO', 'WEB_FETCH'])
   Reflect.set(globalThis, `__BAKE_${k}__`, false);
 Reflect.set(globalThis, '__BAKE_VIEW_REF__', true);
 

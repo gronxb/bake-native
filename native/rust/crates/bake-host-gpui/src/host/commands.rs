@@ -1,5 +1,5 @@
 //! Host configuration setters, custom view/module registration, host-event dispatch,
-//! visibility / visualViewport notifications, and `HostCommand` queue draining.
+//! visibility notifications, and `HostCommand` queue draining.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
@@ -174,27 +174,6 @@ impl BakeDesktopHost {
         if self.runtime.is_some() {
             self.commit_current();
         }
-    }
-
-    pub(super) fn emit_visual_viewport(&mut self) {
-        let w = self.doc.viewport_w as f64;
-        let h = self.doc.viewport_h as f64;
-        let (sx, sy) = if self.doc.root.is_null() {
-            (0.0, 0.0)
-        } else {
-            unsafe { ((*self.doc.root).scroll_x as f64, (*self.doc.root).scroll_y as f64) }
-        };
-        let payload = JsiValue::Object(vec![
-            ("width".to_owned(), JsiValue::Number(w)),
-            ("height".to_owned(), JsiValue::Number(h)),
-            ("offsetLeft".to_owned(), JsiValue::Number(0.0)),
-            ("offsetTop".to_owned(), JsiValue::Number(0.0)),
-            ("pageLeft".to_owned(), JsiValue::Number(sx)),
-            ("pageTop".to_owned(), JsiValue::Number(sy)),
-            ("scale".to_owned(), JsiValue::Number(1.0)),
-        ]);
-        self.visual_viewport_emitted = true;
-        self.dispatch_or_queue_host_event("__bakeVisualViewport", payload);
     }
 
     /// Drain all queued [`HostCommand`]s sent through [`DesktopHostHandle`] (settling async

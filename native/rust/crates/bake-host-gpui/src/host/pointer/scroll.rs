@@ -172,6 +172,5 @@ impl BakeDesktopHost {
             ]);
             rt.dispatch_host_event("scroll", &payload);
         }
-        self.emit_visual_viewport();
     }
 }

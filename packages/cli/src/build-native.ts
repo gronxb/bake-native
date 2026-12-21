@@ -191,7 +191,6 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     webSocket,
     dialogs,
     visibility,
-    visualViewport,
     customProperties,
   } = bundle;
   const ownModules = support.available;
@@ -552,7 +551,6 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(webSocket ? ['websocket'] : []),
       ...(dialogs ? ['dialogs'] : []),
       ...(visibility ? ['visibility'] : []),
-      ...(visualViewport ? ['visual-viewport'] : []),
       ...(customProperties ? ['custom-properties'] : []),
       ...(emittedChunks.length ? ['lazy-chunks'] : []),
       ...(uniqueWorkerChunks.length ? ['worker'] : []),

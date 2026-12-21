@@ -123,7 +123,6 @@ internal fun BakeNativeRootView.bindViewHost() {
                 val effH = if (hDp > 0f) hDp else if (viewportHDp > 0f) viewportHDp else height.toFloat() / density
                 sendHostEventValue("scroll", linkedMapOf<String, Any?>("y" to yDp.toDouble(), "height" to effH.toDouble()))
             }
-            emitVisualViewportIfChanged()
         }
     }
     addView(pageScrollView)
@@ -229,7 +228,6 @@ internal fun BakeNativeRootView.syncEnvironmentFromContext(cfg: Configuration = 
 
 internal fun BakeNativeRootView.sendHostEventValue(name: String, payload: Any?) = sendHostEventValueImpl(name, payload)
 internal fun BakeNativeRootView.updateVisibility(state: String) = updateVisibilityImpl(state)
-internal fun BakeNativeRootView.emitVisualViewportIfChanged() = emitVisualViewportIfChangedImpl()
 internal fun BakeNativeRootView.syncSystemBarsToPageBackground(overrideBg: Int? = null) = syncSystemBarsToPageBackgroundImpl(overrideBg)
 internal fun BakeNativeRootView.showScreenHeader(page: View?) = showScreenHeaderImpl(page)
 internal fun BakeNativeRootView.syncPageHeader(container: BakePageContainer, page: View, canPop: Boolean) = syncPageHeaderImpl(container, page, canPop)

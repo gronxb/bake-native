@@ -1,52 +1,54 @@
-import { Pressable, Text, TextInput, View } from '@bake-native/react';
+import {
+  KeyboardAvoidingView,
+  KeyboardController,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+  useKeyboardState,
+  useWindowDimensions,
+} from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 
-function readViewport() {
-  const vv = visualViewport;
-  return {
-    width: vv?.width ?? 0,
-    height: vv?.height ?? 0,
-    offsetTop: vv?.offsetTop ?? 0,
-    scale: vv?.scale ?? 1,
-  };
-}
-
-// visualViewport (tests/e2e/visual-viewport): reads the deterministic no-keyboard viewport on
-// initial render and subscribes to visualViewport `resize` events so keyboard show/hide shrinks
-// and restores visualViewport.height.
-export default function App() {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [initial] = useState(() => readViewport());
-  const [vv, setVv] = useState(() => readViewport());
+function Readings() {
+  const window = useWindowDimensions();
+  const [initial] = useState(window);
+  const keyboard = useKeyboardState();
+  const kb = Math.round(keyboard.height);
+  const height = Math.max(0, Math.round(window.height - keyboard.height));
   const [resizes, setResizes] = useState(0);
-  const [focused, setFocused] = useState(false);
 
+  const previous = useRef({ width: window.width, height });
   useEffect(() => {
-    const target = visualViewport;
-    if (!target) return;
-    const onResize = () => {
-      setVv(readViewport());
-      setResizes((n) => n + 1);
-    };
-    target.addEventListener('resize', onResize);
-    return () => target.removeEventListener('resize', onResize);
-  }, []);
-
-  const kb = Math.max(0, Math.round(initial.height - vv.height - vv.offsetTop));
+    if (previous.current.width === window.width && previous.current.height === height) return;
+    previous.current = { width: window.width, height };
+    setResizes((count) => count + 1);
+  }, [window.width, height]);
 
   return (
-    <View className="page">
+    <>
+      <Text className="metric">{`initial: ${Math.round(initial.width)}x${Math.round(initial.height)} s=1`}</Text>
+      <Text className="metric">{`vv size: ${Math.round(window.width)}x${height}`}</Text>
+      <Text className="metric">vv scale: 1</Text>
+      <Text className="metric">{`vv resizes: ${resizes}`}</Text>
+      <Text className="metric">{`vv kb: ${kb}`}</Text>
+    </>
+  );
+}
+
+export default function App() {
+  const [focused, setFocused] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  return (
+    <KeyboardAvoidingView className="page">
       <Text accessibilityRole="heading" aria-level={1} className="title">
         Visual viewport
       </Text>
-      <Text className="metric">{`initial: ${Math.round(initial.width)}x${Math.round(initial.height)} s=${initial.scale}`}</Text>
-      <Text className="metric">{`vv size: ${Math.round(vv.width)}x${Math.round(vv.height)}`}</Text>
-      <Text className="metric">{`vv scale: ${vv.scale}`}</Text>
-      <Text className="metric">{`vv resizes: ${resizes}`}</Text>
-      <Text className="metric">{`vv kb: ${kb}`}</Text>
+      {mounted && <Readings />}
       <Text className="metric">{`focused: ${focused ? 'yes' : 'no'}`}</Text>
       <TextInput
-        ref={inputRef}
         className="field"
         testID="message"
         accessibilityLabel="Message"
@@ -54,7 +56,7 @@ export default function App() {
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
       />
-      <Pressable className="action" onPress={() => inputRef.current?.blur()} accessibilityLabel="Dismiss">
+      <Pressable className="action" onPress={() => KeyboardController.dismiss()} accessibilityLabel="Dismiss">
         <Text>Dismiss</Text>
       </Pressable>
       <View className="scroll-spacer">
@@ -62,6 +64,6 @@ export default function App() {
           <Text key={i} className="spacer-row">{`Scroll item ${i + 1}`}</Text>
         ))}
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

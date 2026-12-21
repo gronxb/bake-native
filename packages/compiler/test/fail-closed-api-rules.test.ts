@@ -105,8 +105,6 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       const s = WebSocket.OPEN;
       const d = FileReader.DONE;
       const e = DOMException.ABORT_ERR + DOMException.DATA_CLONE_ERR + DOMException.INDEX_SIZE_ERR;
-      const w = visualViewport.width;
-      visualViewport.dispatchEvent(new Event('resize'));
       const f16 = new Float16Array(2);
       const et = new EventTarget();
       et.addEventListener('custom-evt', () => {});
@@ -144,7 +142,6 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       FileReader.NONEXISTENT;
       DOMException.NONEXISTENT;
       PerformanceObserver.foo;
-      visualViewport.zoom;
       if (typeof performance.memory === 'undefined') { performance.memory; }
     `);
     const ids = new Set(globalIssues(bad).map((i) => i.id));
@@ -159,7 +156,6 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       'global-filereader-member',
       'global-dom-exception-member',
       'global-performance-observer-member',
-      'global-visual-viewport-member',
     ]) {
       assert.ok(ids.has(expected), `expected ${expected} in ${[...ids].join(', ')}`);
     }

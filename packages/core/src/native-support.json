@@ -389,8 +389,7 @@
       "webFetch": ["fetch", "Request", "Response", "Headers", "AbortController", "AbortSignal", "DOMException", "URL", "URLSearchParams", "Blob", "File", "FileReader", "FormData"],
       "webSocket": ["WebSocket"],
       "webCrypto": ["crypto"],
-      "dialogs": ["alert", "confirm", "prompt"],
-      "visualViewport": ["visualViewport"]
+      "dialogs": ["alert", "confirm", "prompt"]
     },
     "crypto": ["getRandomValues", "randomUUID"],
     "members": {
@@ -404,12 +403,10 @@
       "FileReader": ["EMPTY", "LOADING", "DONE", "prototype"],
       "DOMException": ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR", "WRONG_DOCUMENT_ERR", "INVALID_CHARACTER_ERR", "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR", "NOT_FOUND_ERR", "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR", "INVALID_STATE_ERR", "SYNTAX_ERR", "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR", "VALIDATION_ERR", "TYPE_MISMATCH_ERR", "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR", "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR", "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR", "prototype"],
       "PerformanceObserver": ["supportedEntryTypes", "prototype"],
-      "visualViewport": ["width", "height", "offsetLeft", "offsetTop", "pageLeft", "pageTop", "scale", "onresize", "onscroll", "addEventListener", "removeEventListener", "dispatchEvent"],
       "document": ["visibilityState", "hidden", "addEventListener", "removeEventListener"]
     },
     "eventsByApi": {
       "document": ["visibilitychange", "pointerdown"],
-      "visualViewport": ["resize", "scroll"],
       "AbortSignal": ["abort"],
       "WebSocket": ["open", "message", "error", "close"],
       "FileReader": ["loadstart", "progress", "load", "error", "abort", "loadend"],
@@ -429,6 +426,7 @@
     "unsupported": {
       "CloseWatcher": { "why": "native overlays are controlled by application state", "instead": "BackHandler.addEventListener('hardwareBackPress', handler) or <Modal onRequestClose={close}>" },
       "document": { "why": "there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, the visibilitychange and pointerdown events, and the class, id, attributes and inline style of document.documentElement and document.body, are supported", "instead": "element handles from refs (getBoundingClientRect, focus, contains, addEventListener); branch on import.meta.env.BAKE_TARGET === 'web' for web-only code" },
+      "visualViewport": { "why": "the visual viewport is a browser API", "instead": "useKeyboardState (backed by useKeyboardFrame) for keyboard frames, KeyboardController for focus and dismissal, KeyboardAvoidingView or KeyboardAwareScrollView for layout" },
       "window": { "why": "there is no DOM window on native targets", "instead": "globalThis, or branch on import.meta.env.BAKE_TARGET === 'web'" },
       "self": { "why": "there is no DOM window on native targets", "instead": "globalThis" },
       "navigator": { "why": "there is no navigator on native targets", "instead": "import.meta.env.BAKE_TARGET, or a native module" },

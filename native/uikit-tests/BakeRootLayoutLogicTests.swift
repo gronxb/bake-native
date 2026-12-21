@@ -186,50 +186,6 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     )
   }
 
-  // MARK: - Visual Viewport Snapshot Diffing
-
-  func testVisualViewportSnapshotCreationDiffingAndPayload() {
-    XCTAssertNil(
-      BakeVisualViewportSnapshot.make(
-        rawWidth: 0,
-        rawHeight: 844,
-        keyboardOverlap: 0,
-        scrollOffset: .zero
-      )
-    )
-
-    let s1 = BakeVisualViewportSnapshot.make(
-      rawWidth: 390,
-      rawHeight: 785,
-      keyboardOverlap: 300,
-      scrollOffset: CGPoint(x: -10, y: 120.456)
-    )
-    let s2 = BakeVisualViewportSnapshot.make(
-      rawWidth: 390,
-      rawHeight: 785,
-      keyboardOverlap: 300,
-      scrollOffset: CGPoint(x: 0, y: 120.459)
-    )
-    let s3 = BakeVisualViewportSnapshot.make(
-      rawWidth: 390,
-      rawHeight: 785,
-      keyboardOverlap: 336,
-      scrollOffset: CGPoint(x: 0, y: 120.456)
-    )
-
-    XCTAssertNotNil(s1)
-    XCTAssertEqual(s1, s2, "sub-hundredth scroll noise rounds to equal snapshots")
-    XCTAssertNotEqual(s1, s3, "keyboard height change produces a distinct snapshot")
-
-    let payload = s1!.payloadDictionary()
-    XCTAssertEqual(payload["width"] as? Double, 390)
-    XCTAssertEqual(payload["height"] as? Double, 485)
-    XCTAssertEqual(payload["offsetTop"] as? Double, 0)
-    XCTAssertEqual(payload["pageLeft"] as? Double, 0)
-    XCTAssertEqual(payload["pageTop"] as? Double, 120.46)
-    XCTAssertEqual(payload["scale"] as? Double, 1.0)
-  }
-
   // MARK: - Fixed Hoisted Origin Offset & Scrim / Dark Page Detection
 
   func testComputeFixedHoistedOriginOffsetAcrossScrollModalAndLandscapeOverflow() {

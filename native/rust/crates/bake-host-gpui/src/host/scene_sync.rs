@@ -34,9 +34,6 @@ impl BakeDesktopHost {
         if let Some(rt) = &self.runtime {
             rt.update_viewport(w, h, dpr);
         }
-        if changed || !self.visual_viewport_emitted {
-            self.emit_visual_viewport();
-        }
         if changed {
             self.dispatch_or_queue_host_event("resize", bake_jsi::JsiValue::Null);
         }

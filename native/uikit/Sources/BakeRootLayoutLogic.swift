@@ -22,45 +22,6 @@ struct BakeRootInsets: Equatable, Sendable {
   }
 }
 
-/// Snapshot of the visual viewport reported to JS (`__bakeVisualViewport`).
-struct BakeVisualViewportSnapshot: Equatable, Sendable {
-  var width: Double
-  var height: Double
-  var offsetTop: Double
-  var pageLeft: Double
-  var pageTop: Double
-
-  static func make(
-    rawWidth: CGFloat,
-    rawHeight: CGFloat,
-    keyboardOverlap: CGFloat,
-    scrollOffset: CGPoint
-  ) -> BakeVisualViewportSnapshot? {
-    guard rawWidth > 0, rawHeight > 0 else { return nil }
-    let visH = max(0, rawHeight - keyboardOverlap)
-    return BakeVisualViewportSnapshot(
-      // Match the Float viewport passed to JSI at launch, including fractional points on 3x screens.
-      width: Double(Float(rawWidth)),
-      height: Double(Float(visH)),
-      offsetTop: 0,
-      pageLeft: (Double(max(0, scrollOffset.x)) * 100.0).rounded() / 100.0,
-      pageTop: (Double(max(0, scrollOffset.y)) * 100.0).rounded() / 100.0
-    )
-  }
-
-  func payloadDictionary() -> [String: Any] {
-    [
-      "width": width,
-      "height": height,
-      "offsetLeft": 0.0,
-      "offsetTop": offsetTop,
-      "pageLeft": pageLeft,
-      "pageTop": pageTop,
-      "scale": 1.0,
-    ]
-  }
-}
-
 /// Pure layout, safe-area, viewport, scrim, and luminance calculations for `BakeNativeRootView`.
 enum BakeRootLayoutLogic {
   /// The insets the page box keeps clear. The bottom is never one of them: the page runs to

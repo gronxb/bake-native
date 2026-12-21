@@ -125,7 +125,6 @@ export interface NativeCapabilities {
   webSocket: boolean;
   dialogs: boolean;
   visibility: boolean;
-  visualViewport: boolean;
 }
 
 export function nativeDefines(
@@ -155,14 +154,12 @@ export function nativeDefines(
     __BAKE_WEB_CRYPTO__: JSON.stringify(caps.webCrypto),
     __BAKE_DIALOGS__: JSON.stringify(caps.dialogs),
     __BAKE_VISIBILITY__: JSON.stringify(caps.visibility),
-    __BAKE_VISUAL_VIEWPORT__: JSON.stringify(caps.visualViewport),
     'document.activeElement': 'globalThis.__bakeActiveElement()',
     'document.documentElement': 'globalThis.__bakePageHtml',
     'document.body': 'globalThis.__bakePageBody',
     'window.alert': 'globalThis.alert',
     'window.confirm': 'globalThis.confirm',
     'window.prompt': 'globalThis.prompt',
-    'window.visualViewport': 'globalThis.visualViewport',
     'document.visibilityState': 'globalThis.__bakeDocument.visibilityState',
     'document.hidden': 'globalThis.__bakeDocument.hidden',
     'document.addEventListener': 'globalThis.__bakeDocument.addEventListener',
@@ -316,7 +313,6 @@ export async function bundleNative(
     webSocket: Boolean(prevCaps?.webSocket),
     dialogs: Boolean(prevCaps?.dialogs),
     visibility: Boolean(prevCaps?.visibility),
-    visualViewport: Boolean(prevCaps?.visualViewport),
   };
   let outputs = await bundle(startCaps);
   let webFetch = startWebFetch;
@@ -359,7 +355,6 @@ export async function bundleNative(
   else if (forced !== '1' && forced !== '0') webFetch = startWebFetch || usage.bundles.has('webFetch');
   const webCrypto = startCaps.webCrypto || usage.bundles.has('webCrypto');
   const dialogs = startCaps.dialogs || usage.bundles.has('dialogs');
-  const visualViewport = startCaps.visualViewport || usage.bundles.has('visualViewport');
   const visibility = startCaps.visibility || scanned.visibility;
   const customProperties = scanned.customProperties;
   const finalCaps: NativeCapabilities = {
@@ -373,7 +368,6 @@ export async function bundleNative(
     webSocket,
     dialogs,
     visibility,
-    visualViewport,
   };
   if (opts.checkOnly) lastCheckCapsByRoot.set(rootKey, finalCaps);
   if (
@@ -386,8 +380,7 @@ export async function bundleNative(
     webCrypto !== startCaps.webCrypto ||
     webSocket !== startCaps.webSocket ||
     dialogs !== startCaps.dialogs ||
-    visibility !== startCaps.visibility ||
-    visualViewport !== startCaps.visualViewport
+    visibility !== startCaps.visibility
   ) {
     images = imageAssets(opts.root, target);
     outputs = await bundle(finalCaps);
@@ -464,7 +457,6 @@ export async function bundleNative(
     webSocket,
     dialogs,
     visibility,
-    visualViewport,
     customProperties,
   };
 }

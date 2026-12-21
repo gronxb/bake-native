@@ -1220,8 +1220,7 @@ export async function tryIncrementalNativeHmr(
     (!caps.webSocket && usage.bundles.has('webSocket')) ||
     (!caps.webFetch && (usage.bundles.has('webFetch') || usage.bundles.has('webSocket'))) ||
     (!caps.webCrypto && usage.bundles.has('webCrypto')) ||
-    (!caps.dialogs && usage.bundles.has('dialogs')) ||
-    (!caps.visualViewport && usage.bundles.has('visualViewport'))
+    (!caps.dialogs && usage.bundles.has('dialogs'))
   ) {
     return fallback(`new-global-capability:${[...usage.bundles].join(',')}`);
   }

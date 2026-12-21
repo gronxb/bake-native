@@ -1,5 +1,5 @@
 import { ArenaSurface } from './ArenaSurface';
-import { Pressable, Text, View } from '@bake-native/react';
+import { Dimensions, Pressable, Text, View } from '@bake-native/react';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { launchClock } from './clock';
 import { feedback } from './feedback';
@@ -72,6 +72,8 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
     };
     // Read after the first commit: the baked first screen renders without the host's props.
     const rate = launchClock(clock, import.meta.env.BAKE_TARGET === 'web' ? (globalThis.location?.search ?? '') : '');
+    const viewport = import.meta.env.BAKE_TARGET === 'web' ? window.visualViewport : null;
+    const dimensions = viewport ? null : Dimensions.addEventListener('change', resize);
     function fail(error: unknown) {
       if (!closed) setStatus(String(error));
     }
@@ -104,14 +106,15 @@ export default function App({ clock = '' }: { clock?: string } = {}) {
           feedback,
           rate,
         );
-        if (typeof visualViewport !== 'undefined') visualViewport?.addEventListener('resize', resize);
+        viewport?.addEventListener('resize', resize);
         setStatus('');
         loop.current.wake();
       })
       .catch(fail);
     return () => {
       closed = true;
-      if (typeof visualViewport !== 'undefined') visualViewport?.removeEventListener('resize', resize);
+      viewport?.removeEventListener('resize', resize);
+      dimensions?.remove();
       loop.current?.stop();
       loop.current = null;
       view?.dispose();

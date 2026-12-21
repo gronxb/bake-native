@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { FAIL_CLOSED_RULES, lookupFailClosedRule, parseSync, SUPPORT } from '@bake-native/compiler';
 import { installPageElements } from '../../core/src/page-elements.js';
-import { installVisualViewport } from '../../core/src/visual-viewport.js';
 import { installWebCrypto } from '../../core/src/web-crypto.js';
 import { installWebFetch } from '../../core/src/web-fetch.js';
 import { installWebSocket } from '../../core/src/web-socket.js';
@@ -34,12 +33,10 @@ function publicOwnNames(obj: object): string[] {
 
 function bootRuntimeGlobals(): Record<string, any> {
   const g: Record<string, any> = {
-    __bnViewport: { width: 390, height: 844, scale: 3 },
   };
   installWebFetch(g, () => {});
   installWebSocket(g, () => new Uint8Array());
   installWebCrypto(g, (count: number) => new Array(count).fill(0));
-  installVisualViewport(g, new Map());
   installPageElements(g, () => {});
   return g;
 }
@@ -78,7 +75,6 @@ describe('fail-closed SSOT (native-support.json) vs live runtime contract sync',
       'WebSocket',
       'FileReader',
       'DOMException',
-      'visualViewport',
     ] as const;
 
     for (const api of installedApis) {
@@ -96,9 +92,7 @@ describe('fail-closed SSOT (native-support.json) vs live runtime contract sync',
       }
     }
 
-    // Bidirectional 1:1 check on non-constructor singleton objects (crypto, visualViewport)
     expect(publicOwnNames(g.crypto)).toEqual([...SUPPORT.globals.members.crypto].sort());
-    expect(publicOwnNames(g.visualViewport)).toEqual([...SUPPORT.globals.members.visualViewport].sort());
 
     // Bidirectional 1:1 check on static properties of constructors installed by web-fetch / web-socket
     for (const ctorApi of ['URL', 'AbortSignal', 'Response', 'WebSocket', 'FileReader', 'DOMException'] as const) {
@@ -155,7 +149,6 @@ describe('fail-closed SSOT (native-support.json) vs live runtime contract sync',
 
     const eventRuleByApi: Record<string, string> = {
       document: 'global-document-event',
-      visualViewport: 'visual-viewport-event',
       AbortSignal: 'abort-signal-event',
       WebSocket: 'websocket-event',
       FileReader: 'file-reader-event',

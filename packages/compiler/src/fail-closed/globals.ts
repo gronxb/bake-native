@@ -12,7 +12,7 @@ import {
   pageElementIssues,
   timerStringIssues,
 } from './api-rules.ts';
-import { computedStyleIssues, dialogIssues, documentEventIssues, visualViewportEventIssues } from './globals-rules.ts';
+import { computedStyleIssues, dialogIssues, documentEventIssues } from './globals-rules.ts';
 import { freeReferences, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
@@ -204,7 +204,7 @@ export function globalIssues(
   for (const r of refs) {
     refNames.add(r.name);
     if (isDead(r.node.start)) continue;
-    if (r.guarded || r.name === 'Intl' || globalAllowed(r.name)) continue;
+    if ((r.guarded && r.name !== 'visualViewport') || r.name === 'Intl' || globalAllowed(r.name)) continue;
     const e = g.unsupported[r.name];
     const entry = typeof e?.instead === 'object' ? { ...e, instead: e.instead[renderer] } : e;
     const what = r.member ? `globalThis.${r.name}` : `the global \`${r.name}\``;
@@ -234,6 +234,5 @@ export function globalIssues(
     out.push(...dialogIssues(program, isDead, refs));
   }
   if (refNames.has('__bakeDocument')) out.push(...documentEventIssues(program, isDead));
-  if (refNames.has('visualViewport')) out.push(...visualViewportEventIssues(program, isDead, refs));
   return out;
 }

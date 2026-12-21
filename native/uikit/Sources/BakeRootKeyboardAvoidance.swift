@@ -128,7 +128,6 @@ extension BakeNativeRootView {
     keyboardOverlap = overlap
     keyboardAnimation = (duration, UIView.AnimationOptions(rawValue: curve << 16))
     driveKeyboardTransition(to: overlap, duration: duration)
-    emitVisualViewportIfChanged()
   }
 
   func handleKeyboardWillHide() {
@@ -139,7 +138,6 @@ extension BakeNativeRootView {
     let duration = keyboardAnimation.0
     keyboardOverlap = 0
     driveKeyboardTransition(to: 0, duration: duration)
-    emitVisualViewportIfChanged()
   }
 }
 #endif

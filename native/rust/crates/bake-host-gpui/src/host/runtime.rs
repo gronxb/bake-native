@@ -68,7 +68,6 @@ impl BakeDesktopHost {
             touch_action_lock: 0,
             visibility_sent: true,
             pending_host_events: Vec::new(),
-            visual_viewport_emitted: false,
             separate_modal_layer: false,
             modal_insets: [0.0; 4],
             views_before_hermes: 0,
@@ -198,7 +197,6 @@ impl BakeDesktopHost {
         self.touch_action_lock = 0;
         self.visibility_sent = true;
         self.pending_host_events.clear();
-        self.visual_viewport_emitted = false;
         self.separate_modal_layer = false;
         self.views_before_hermes = 0;
         self.views_created_on_adopt = 0;

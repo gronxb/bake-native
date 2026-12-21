@@ -3,14 +3,14 @@ import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { isMobile } from '../../support/platform.ts';
 import { VIEWPORT } from '../../support/viewport.ts';
 
-// tests/visual-viewport/react: before any keyboard, window.visualViewport is the whole viewport at
+// tests/visual-viewport/react: before any keyboard, the visible area is the whole viewport at
 // scale 1, what the first render read is what it still reports, and no `resize` has fired.
 //  - Web and desktop: the suite fixes the viewport (the Chromium viewport, the content area of the
 //    desktop host's window), so the size is exactly VIEWPORT.
 //  - iOS and Android: the device decides the size.
 // What a keyboard does to it is in platform/visual-viewport.
 test(
-  'the initial visualViewport is the whole viewport at scale 1 with no keyboard inset',
+  'the initial visible area is the whole viewport at scale 1 with no keyboard inset',
   { tags: scenarioTags('visual-viewport') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'visual-viewport');

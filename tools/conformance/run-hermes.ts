@@ -59,7 +59,6 @@ function makeFullBakeDefines(): Record<string, string> {
     __BAKE_DEFAULT_SCREEN__: 'null',
     __BAKE_VIEW_REF__: 'true',
     __BAKE_VISIBILITY__: 'true',
-    __BAKE_VISUAL_VIEWPORT__: 'true',
     __BAKE_WEB_CRYPTO__: 'true',
     __BAKE_WEB_FETCH__: 'true',
     __BAKE_WEB_SOCKET__: 'true',

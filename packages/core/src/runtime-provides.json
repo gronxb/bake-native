@@ -450,7 +450,6 @@
     "websocket",
     "dialogs",
     "visibility",
-    "visual-viewport",
     "custom-properties",
     "lazy-chunks",
     "worker",
