@@ -1,4 +1,5 @@
-import { cva } from 'class-variance-authority';
+import type { TextProps } from '@bake-native/octane';
+import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
 export const badgeVariants = cva(
@@ -18,7 +19,9 @@ export const badgeVariants = cva(
   },
 );
 
-export function Badge(props) @{
+type BadgeProps = Pick<TextProps, 'class' | 'children'> & VariantProps<typeof badgeVariants>;
+
+export function Badge(props: BadgeProps) @{
   <text data-slot="badge" class={cn(badgeVariants({ variant: props.variant }), props.class)}>
     {props.children}
   </text>
