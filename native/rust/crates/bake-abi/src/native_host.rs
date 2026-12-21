@@ -513,7 +513,7 @@ pub unsafe extern "C" fn bake_native_doc_dismiss_top_overlay(doc: *mut NativeDoc
 mod tests;
 
 /// # Safety
-/// Serialize both frame inputs with all other document mutations.
+/// Serialize keyboard frames with all other document mutations.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_keyboard(
     doc: *mut NativeDoc, height: f64, target: f64, inset: f64, progress: f64,
@@ -522,13 +522,4 @@ pub unsafe extern "C" fn bake_native_doc_keyboard(
     doc.as_mut().is_some_and(|doc| doc.keyboard_frame(bake_core::doc::KeyboardFrame {
         height, target, inset, progress, duration, phase, visible,
     }))
-}
-
-/// # Safety
-/// The document must be live and exclusively accessible.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_native_doc_visual_viewport(
-    doc: *mut NativeDoc, width: f64, height: f64, offset: f64, left: f64, top: f64,
-) -> bool {
-    doc.as_mut().is_some_and(|doc| doc.keyboard.set_visual([width, height, offset, left, top]))
 }

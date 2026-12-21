@@ -239,7 +239,6 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
                 targetOverlapPx = overlap,
                 progress = if (overlap > 0 || imeBottomInsetPx > 0) 1f else 0f,
             )
-            emitVisualViewportIfChanged()
         }
         devState.globalLayoutListener = listener
         viewTreeObserver.addOnGlobalLayoutListener(listener)
@@ -423,7 +422,6 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     pendingHbc = null
     devState.intrinsicCommitPending = false
     measuredContentHeightDp = 0f
-    visualViewportTracker.reset()
     devState.devShown = null
     metrics = BakeNativeMetrics()
     pageScrollView.scrollTo(0, 0)

@@ -276,13 +276,15 @@ class OverlayInputTest {
         dialog.show()
         root.modalState.dialog = dialog
         root.modalState.container = container
+        shadowOf(Looper.getMainLooper()).idle()
+        dialog.window!!.decorView.layout(0, 0, 600, 1000)
         container.layout(0, 0, 600, 1000)
         field.layout(0, 120, 500, 180)
         assertTrue(field.requestFocus())
         root.imeBottomInsetPx = 400
         assertEquals(0, container.scrollY)
         field.layout(0, 820, 500, 880)
-        root.emitVisualViewportIfChanged()
+        assertTrue(field.bottom > container.rootView.height - root.computeImeOverlapPx())
         assertEquals(820, field.top)
         assertEquals(0, container.scrollY)
         dialog.dismiss()

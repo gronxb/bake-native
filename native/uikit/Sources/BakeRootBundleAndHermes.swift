@@ -411,7 +411,6 @@ extension BakeNativeRootView {
     if isBackground {
       sendVisibility("hidden")
     }
-    emitVisualViewportIfChanged()
 
     syncPostCommitChrome()
     notifyJsViewportChange()

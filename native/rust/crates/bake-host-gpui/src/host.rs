@@ -99,7 +99,6 @@ pub struct BakeDesktopHost {
     touch_action_lock: u8,
     visibility_sent: bool,
     pending_host_events: Vec<(String, JsiValue)>,
-    visual_viewport_emitted: bool,
     separate_modal_layer: bool,
     /// Safe-area insets (top, right, bottom, left) of the full-window modal layer.
     modal_insets: [f32; 4],

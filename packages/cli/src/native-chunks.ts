@@ -30,8 +30,8 @@ function resumableBootShell(mainLogicalId: string, wakeAfterFrame: boolean): str
   return (
     `(function(){var ph=globalThis.__bnHostEvent,w=false${idleDecl};function wake(){if(w)return;w=true;${idleClear}globalThis.__bnHostEvent=ph;__bnChunk.r(${JSON.stringify(mainLogicalId)});}globalThis.__bnWake=wake;` +
     `if(globalThis.__bakeBaking||!globalThis.__bn||typeof globalThis.__bn.hasBakedTree!=="function"||!globalThis.__bn.hasBakedTree()){wake();return;}` +
-    `var sd=function(k,t,p,e){if(t==="resize"||t==="visualviewport")return 0;wake();return typeof globalThis.__bnDispatch==="function"&&globalThis.__bnDispatch!==sd?globalThis.__bnDispatch(k,t,p,e):0;};` +
-    `var sh=function(n,p){if(n==="__bakeVisibility"||n==="__bakeVisualViewport")return;wake();if(typeof globalThis.__bnHostEvent==="function")return globalThis.__bnHostEvent(n,p);};` +
+    `var sd=function(k,t,p,e){if(t==="resize")return 0;wake();return typeof globalThis.__bnDispatch==="function"&&globalThis.__bnDispatch!==sd?globalThis.__bnDispatch(k,t,p,e):0;};` +
+    `var sh=function(n,p){if(n==="__bakeVisibility")return;wake();if(typeof globalThis.__bnHostEvent==="function")return globalThis.__bnHostEvent(n,p);};` +
     `globalThis.__bnDispatch=sd;globalThis.__bnHostEvent=sh;${idleSchedule}})();\n//# sourceURL=app.js\n`
   );
 }

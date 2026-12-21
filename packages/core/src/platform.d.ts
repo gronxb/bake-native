@@ -144,7 +144,14 @@ export interface KeyboardStatic {
 export const Keyboard: KeyboardStatic;
 
 /** A focused text field: an element handle (a DOM element on the web). */
-export type FocusedTextField = { focus(): void; blur(): void; getBoundingClientRect(): Readonly<ReturnType<Element['getBoundingClientRect']>> };
+export type FocusedTextField = {
+  focus(): void;
+  blur(): void;
+  getBoundingClientRect(): Readonly<Element extends { getBoundingClientRect(): infer R } ? R : {
+    x: number; y: number; width: number; height: number;
+    top: number; right: number; bottom: number; left: number;
+  }>;
+};
 
 export interface FocusedInputStatic {
   /** The focused text field (input of a text type, textarea), or null. */

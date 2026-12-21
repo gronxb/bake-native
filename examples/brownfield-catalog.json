@@ -671,7 +671,7 @@
       "section": "screen",
       "order": 58,
       "title": "Visual viewport",
-      "description": "window.visualViewport size, scale and keyboard resize events (tests/e2e/visual-viewport)",
+      "description": "Visible area and resize events as the keyboard opens and closes",
       "example": "tests/visual-viewport/react",
       "bundle": "visual-viewport"
     },

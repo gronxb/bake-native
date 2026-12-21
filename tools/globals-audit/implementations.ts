@@ -292,13 +292,6 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
     sources: ['packages/core/src/dialogs.js'],
     specNotes: 'Non-blocking native dialog returning Promise<string | null> instead of synchronous string | null.',
   },
-  visualViewport: {
-    provider: 'bake-js',
-    specCoverage: 'partial',
-    sources: ['packages/core/src/visual-viewport.js'],
-    specNotes:
-      'Exposes width, height, offset*, page*, scale and resize/scroll events; no pinch-zoom visual offset parity on all hosts.',
-  },
   getComputedStyle: {
     provider: 'bake-js',
     specCoverage: 'partial',

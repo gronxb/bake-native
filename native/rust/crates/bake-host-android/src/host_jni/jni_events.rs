@@ -419,12 +419,3 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeKeybo
         height, target, inset, progress, duration, phase: phase as u8, visible: visible != JNI_FALSE,
     }).into()
 }
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeVisualViewport<'local>(
-    _env: JNIEnv<'local>, _thiz: JClass<'local>, handle: jlong, w: jdouble, h: jdouble,
-    offset: jdouble, left: jdouble, top: jdouble,
-) -> jboolean {
-    let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else { return JNI_FALSE };
-    inst.doc.keyboard.set_visual([w, h, offset, left, top]).into()
-}

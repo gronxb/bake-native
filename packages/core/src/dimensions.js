@@ -82,7 +82,7 @@ export function syncDimensions() {
 function ensureDimensionsBridge() {
   const hostMap = (globalThis.__bakeHostListeners ??= new Map());
   if (dimAttachedHostMap !== hostMap) {
-    for (const eventName of ['__bakeVisualViewport', '__bakeFontScale', 'resize', 'orientationchange']) {
+    for (const eventName of ['__bakeFontScale', 'resize', 'orientationchange']) {
       let set = hostMap.get(eventName);
       if (!set) hostMap.set(eventName, (set = new Set()));
       set.add(syncDimensions);
@@ -115,13 +115,11 @@ export const Dimensions = {
         lastNotifiedDims = readDimensions().window;
       }
       dimListeners.add(handler);
-      globalThis.__bn?.observeKeyboard?.(8, true);
     }
     return {
       remove() {
         dimListeners.delete(handler);
         if (dimListeners.size === 0) {
-          globalThis.__bn?.observeKeyboard?.(8, false);
           lastNotifiedDims = null;
         }
       },

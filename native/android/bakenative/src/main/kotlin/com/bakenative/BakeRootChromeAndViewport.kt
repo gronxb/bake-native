@@ -195,7 +195,6 @@ internal fun BakeNativeRootView.onFitsContentChanged(value: Boolean) {
         layoutRootChildren(width, height)
         syncViewportForSize(width, height)
     }
-    emitVisualViewportIfChanged()
 }
 
 internal fun BakeNativeRootView.onIgnoresSafeAreaChanged() {
@@ -206,7 +205,6 @@ internal fun BakeNativeRootView.onIgnoresSafeAreaChanged() {
         layoutRootChildren(width, height)
         syncViewportForSize(width, height)
     }
-    emitVisualViewportIfChanged()
 }
 
 internal fun BakeNativeRootView.onSyncsHostWindowChromeChanged(value: Boolean) {
@@ -301,7 +299,6 @@ internal fun BakeNativeRootView.onApplyWindowInsetsImpl(insets: WindowInsets) {
         }
         sendEvent("safeArea", null)
     }
-    emitVisualViewportIfChanged()
 }
 
 internal fun BakeNativeRootView.effectiveSafeInsetsPx(): IntArray {
@@ -321,26 +318,6 @@ internal fun BakeNativeRootView.notifyJsViewportChange() {
     if (!hermesStarted || h == 0L || viewportWDp <= 0f || viewportHDp <= 0f) return
     jniDispatchEvent(h, 0L, "resize", 0.0, null)
     onAfterNativeMutation()
-}
-
-internal fun BakeNativeRootView.emitVisualViewportIfChangedImpl() {
-    if (!hermesStarted || nativeHandle == 0L) return
-    val (effW, effH) = computeViewportSizePx(width, height, effectiveSafeInsetsPx())
-    val wDp = if (effW > 0) effW.toFloat() / density else viewportWDp
-    val baseHDp = if (effH > 0) effH.toFloat() / density else viewportHDp
-    if (wDp <= 0f || baseHDp <= 0f) return
-    val overlapDp = computeImeOverlapPx().toFloat() / density
-    val visHDp = (baseHDp - overlapDp).coerceAtLeast(0f)
-    val pageLeftDp = pageScrollView.scrollX.toFloat() / density
-    val pageTopDp = pageScrollView.scrollY.toFloat() / density
-    if (host.batchRegistry.applying) {
-        host.batchRegistry.afterBatch { emitVisualViewportIfChanged() }
-        return
-    }
-    if (nativeVisualViewport(nativeHandle, wDp.toDouble(), visHDp.toDouble(), 0.0,
-            pageLeftDp.toDouble(), pageTopDp.toDouble())) {
-        sendHostEventValue("__bakeVisualViewport", null)
-    }
 }
 
 internal fun BakeNativeRootView.syncViewportForSize(w: Int, h: Int) {
@@ -376,7 +353,6 @@ internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
             }
         }
     }
-    emitVisualViewportIfChanged()
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
         syncDecorOuterScrim()
     }
@@ -385,7 +361,6 @@ internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
 internal fun BakeNativeRootView.onSizeChangedImpl(w: Int, h: Int) {
     if (w <= 0 || h <= 0) return
     syncViewportForSize(w, h)
-    emitVisualViewportIfChanged()
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
         syncDecorOuterScrim()
     }

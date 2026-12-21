@@ -2,6 +2,8 @@
 // The fail-closed checks of fail-closed.ts on their own (the fixtures in tests/fail-closed build
 // whole apps).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { parseAst } from 'vite';
@@ -33,7 +35,6 @@ import { installWebFetch } from '../../core/src/web-fetch.js';
 import { UI_SCOPE } from '@bake-native/compiler';
 
 const usesDialogs = (p: any) => globalUsage([p]).bundles.has('dialogs');
-const usesVisualViewport = (p: any) => globalUsage([p]).bundles.has('visualViewport');
 const usesWebCrypto = (p: any) => globalUsage([p]).bundles.has('webCrypto');
 
 test('native global syntax selects the same runtime bundle without matching shadowed names', () => {
@@ -72,6 +73,16 @@ test('the web fetch bundle installs exactly the declared globals beyond Hermes a
   assert.deepEqual(actual.sort(), [...SUPPORT.globals.bundles.webFetch].sort());
   const types = nativeGlobalsDts();
   for (const name of installed) assert.match(types, new RegExp(`declare (?:var|function) ${name}\\b`));
+});
+
+test('the native type definitions reject what native does not have', () => {
+  const tsc = fileURLToPath(new URL('../../../node_modules/typescript/bin/tsc', import.meta.url));
+  const types = new URL('../../../tests/fail-closed/types/', import.meta.url);
+  const r = spawnSync(process.execPath, [tsc, '-p', fileURLToPath(types), '--pretty', 'false'], { encoding: 'utf8' });
+  const lines = readFileSync(new URL('native.ts', types), 'utf8').split('\n');
+  const want = lines.map((l, i) => (l.includes('// expect-error') ? i + 1 : 0)).filter(Boolean);
+  const got = [...r.stdout.matchAll(/native\.ts\((\d+),\d+\): error/g)].map((m) => Number(m[1]));
+  assert.deepEqual([...new Set(got)], want, r.stdout);
 });
 
 test('HTML remains unsupported even with custom view metadata', () => {
@@ -299,36 +310,21 @@ test('confirm and prompt: awaited or returned; a sync use or .then fails the bui
   assert.equal(usesDialogs(parseAst(`const alert = () => {}; const prompt = () => {}; alert(); prompt();`)), false);
 });
 
-test('visualViewport: resize and scroll events; other literal event types fail (visual-viewport-event)', () => {
-  const ids = (code) => globalIssues(parseAst(code)).map((i) => i.id);
-  assert.deepEqual(
-    ids(
-      `visualViewport.width; visualViewport.height; visualViewport.scale; const f = () => {}; visualViewport.addEventListener('resize', f); visualViewport.removeEventListener('scroll', f, true); globalThis.visualViewport.addEventListener('scroll', f);`,
-    ),
-    [],
-  );
-  assert.deepEqual(
-    ids(
-      `visualViewport.addEventListener('click', () => {}); globalThis.visualViewport.removeEventListener(\`wheel\`, () => {});`,
-    ),
-    ['visual-viewport-event', 'visual-viewport-event'],
-  );
-  const [e] = globalIssues(parseAst(`visualViewport.addEventListener('click', () => {})`));
-  assert.match(
-    e.message,
-    /visualViewport\.addEventListener\('click'\) is not supported on native targets: visualViewport dispatches only 'resize' and 'scroll'/,
-  );
-  // Dynamic type, shadowed local, and dead branches are skipped.
-  assert.deepEqual(
-    ids(
-      `const t = 'x'; visualViewport.addEventListener(t, () => {}); function f(visualViewport) { visualViewport.addEventListener('click', () => {}); } function universalIf() {} var W = false; universalIf(W, () => visualViewport.addEventListener('click', () => {}));`,
-    ),
-    [],
-  );
-  assert.equal(usesVisualViewport(parseAst(`visualViewport.height`)), true);
-  assert.equal(usesVisualViewport(parseAst(`globalThis.visualViewport?.width`)), true);
-  assert.equal(usesVisualViewport(parseAst(`typeof visualViewport !== 'undefined'`)), true);
-  assert.equal(usesVisualViewport(parseAst(`const visualViewport = {}; visualViewport.height;`)), false);
+test('native viewport reads and writes direct callers to explicit keyboard APIs', () => {
+  for (const source of [
+    'visualViewport.height',
+    'typeof visualViewport',
+    'window.visualViewport.height',
+    'window["visualViewport"]',
+    'globalThis.visualViewport?.width',
+    'globalThis.visualViewport = {}',
+    'const { visualViewport: viewport } = globalThis',
+  ]) {
+    const [error] = globalIssues(parseAst(source));
+    assert.equal(error?.id, 'global-visualViewport', source);
+    assert.match(error.message, /useKeyboardFrame.*KeyboardController.*KeyboardAvoidingView.*KeyboardAwareScrollView/);
+  }
+  assert.deepEqual(globalIssues(parseAst('function size(visualViewport) { return visualViewport.height }')), []);
 });
 
 test('document events: visibilitychange and pointerdown; other document events fail (document-event)', () => {

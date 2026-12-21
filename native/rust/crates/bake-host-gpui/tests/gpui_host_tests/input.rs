@@ -52,16 +52,14 @@ fn gpui_visibility_transitions_deduplicate_and_flush_after_boot() {
 }
 
 #[test]
-fn gpui_visual_viewport_and_keyboard_prevent_default_and_keyup() {
+fn gpui_keyboard_prevent_default_and_keyup() {
     let mut host = BakeDesktopHost::new(400.0, 300.0, 2.0);
 
     let js = format!(
         r#"
-        globalThis.__vvLogs = [];
         globalThis.__bnHostEvent = function(name, payload) {{
-            if (name === "__bakeVisualViewport") {{
-                globalThis.__vvLogs.push(payload);
-                console.log("vv:" + payload.width + "x" + payload.height + "@" + payload.scale);
+            if (name === "resize") {{
+                console.log("resize:" + __bnViewport.width + "x" + __bnViewport.height);
             }}
         }};
 
@@ -106,37 +104,25 @@ fn gpui_visual_viewport_and_keyboard_prevent_default_and_keyup() {
         h = StyleKey::Height as u32,
     );
 
-    host.boot_hermes_and_eval(js.as_bytes(), "vv_keys.js")
-        .expect("eval vv_keys");
+    host.boot_hermes_and_eval(js.as_bytes(), "keys.js")
+        .expect("eval keys");
 
-    // 1. Initial boot emits __bakeVisualViewport with scale: 1
-    assert!(
-        host.logs().iter().any(|(_, m)| m == "vv:400x300@1"),
-        "expected initial __bakeVisualViewport, logs={:?}",
-        host.logs()
-    );
-
-    // 2. set_viewport emits updated __bakeVisualViewport with scale: 1
     host.set_viewport(640.0, 480.0, 2.0);
-    assert!(
-        host.logs().iter().any(|(_, m)| m == "vv:640x480@1"),
-        "expected resized __bakeVisualViewport, logs={:?}",
-        host.logs()
-    );
+    assert!(host.logs().iter().any(|(_, m)| m == "resize:640x480"));
 
-    // 3. Focus input by clicking inside it
+    // Focus input by clicking inside it
     let _ = host.build_scene(640.0, 480.0, 2.0);
     host.handle_click(50.0, 18.0);
     assert!(!host.document().input.focused.is_null(), "input should be focused");
 
-    // 4. Allowed printable key 'c' dispatches keydown + mutates value to "abc" + keyup fires
+    // Allowed printable key 'c' dispatches keydown + mutates value to "abc" + keyup fires
     assert!(host.handle_key_down_with_char("c", false, Some("c")));
     assert!(host.handle_key_up("c", Some("c")));
     assert!(host.logs().iter().any(|(_, m)| m == "kd:c|KeyC|67|false"));
     assert!(host.logs().iter().any(|(_, m)| m == "inp:abc"));
     assert!(host.logs().iter().any(|(_, m)| m == "ku:c|KeyC|67|false"));
 
-    // 5. Prevented keys ('x', Backspace, Enter) fire keydown but MUST NOT mutate text or press
+    // Prevented keys ('x', Backspace, Enter) fire keydown but MUST NOT mutate text or press
     assert!(host.handle_key_down_with_char("x", false, Some("x")));
     assert!(host.handle_key_down_with_char("backspace", false, None));
     assert!(host.handle_key_down_with_char("enter", false, None));

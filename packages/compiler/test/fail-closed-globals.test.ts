@@ -61,7 +61,7 @@ describe('fail-closed/globals and support', () => {
     assert.ok(ids.has('global-window'));
     assert.ok(ids.has('global-console'));
     assert.ok(ids.has('global-crypto-subtle'));
-    assert.ok(ids.has('visual-viewport-event'));
+    assert.ok(ids.has('global-visualViewport'));
     assert.ok(ids.has('document-event'));
     assert.ok(ids.has('element-computed-style'));
     assert.ok(ids.has('global-confirm-sync'));

@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { installVisualViewport } from '../../packages/core/src/visual-viewport.js';
 import { installWebConsole } from '../../packages/core/src/web-console.js';
 import { installWebCrypto } from '../../packages/core/src/web-crypto.js';
 import { installWebEvents } from '../../packages/core/src/web-events.js';
@@ -65,14 +64,12 @@ function makeMinimalSupport(overrides: Partial<NativeSupportGlobalsSpec> = {}): 
 
 function probeLiveBakeRuntimeInSandbox(): RuntimeSnapshot {
   const g: Record<string, unknown> = {
-    __bnViewport: { width: 390, height: 844, scale: 3 },
     console: { log() {}, warn() {}, error() {} },
   };
   installWebEvents(g);
   installWebFetch(g, () => {});
   installWebSocket(g, () => new Uint8Array());
   installWebCrypto(g, (n: number) => new Array(n).fill(0));
-  installVisualViewport(g, new Map());
   installWebPerformance(g);
   installWebConsole(g);
 
@@ -209,14 +206,14 @@ describe('surface-audit', () => {
     const snap = probeLiveBakeRuntimeInSandbox();
     const res = auditApiSurfaces(snap, nativeSupport.globals);
 
-    expect(res.apis.length).toBe(AUDITED_SURFACE_APIS.length);
+    expect(snap.entries.visualViewport).toBeUndefined();
+    expect(res.apis.map((row) => row.api).sort()).toEqual(
+      AUDITED_SURFACE_APIS.filter((api) => api !== 'visualViewport').sort(),
+    );
     expect(res.drifts).toEqual([]);
 
     const poRow = res.apis.find((a) => a.api === 'PerformanceObserver');
     expect(poRow?.presentStaticCount).toBe(1);
     expect(poRow?.presentProtoCount).toBe(3);
-
-    const vvRow = res.apis.find((a) => a.api === 'visualViewport');
-    expect(vvRow?.presentStaticCount).toBe(12);
   });
 });

@@ -342,14 +342,6 @@ internal fun BakeNativeRootView.startHermesIfNeeded() {
     hermesStarting = false
     // Drain any worker events queued during initial bundle evaluation before hermesStarted flipped.
     jniDrainWorkerEvents(h)
-    // Seed visualViewport dedupe baseline from the exact initial viewport passed to Hermes so
-    // hydration does not emit a redundant initial resize event.
-    visualViewportTracker.seed(
-        widthDp = viewportWDp,
-        heightDp = viewportHDp,
-        pageLeftDp = pageScrollView.scrollX.toFloat() / density,
-        pageTopDp = pageScrollView.scrollY.toFloat() / density,
-    )
     val tEnd = SystemClock.uptimeMillis()
     val pssAfterKb = if (measureHermesPss) Debug.getPss() else -1L
 
@@ -372,7 +364,6 @@ internal fun BakeNativeRootView.startHermesIfNeeded() {
     }
     flushPendingHostEvents()
     replayPendingPreHermesEvents()
-    emitVisualViewportIfChanged()
     noteDevShown("hydrated")
 
     val pssSuffix = if (measureHermesPss) {

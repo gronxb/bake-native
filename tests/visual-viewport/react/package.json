@@ -2,7 +2,7 @@
   "name": "@bake-native/test-visual-viewport",
   "private": true,
   "type": "module",
-  "description": "window.visualViewport fixture: deterministic initial size/scale and keyboard resize tracking (tests/e2e/visual-viewport).",
+  "description": "Visible area and resize events as the keyboard opens and closes",
   "scripts": {
     "build": "bake build --target web,ios,android,mac,windows"
   },
