@@ -242,6 +242,8 @@ final class KeyboardAvoidanceTests: XCTestCase {
     let (window, root) = makeRoot(contentHeight: 844)
     defer { window.isHidden = true }
     let phases = observeKeyboard(root)
+    var tick: ((TimeInterval) -> Void)?
+    root.keyboardFrameDriver = { tick = $0 }
     let animated = 0.25
     let info: (CGRect) -> [AnyHashable: Any] = { frame in
       [
@@ -253,6 +255,8 @@ final class KeyboardAvoidanceTests: XCTestCase {
 
     NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil, userInfo: info(keyboard))
     NotificationCenter.default.post(name: UIResponder.keyboardWillShowNotification, object: nil, userInfo: info(keyboard))
+    try XCTUnwrap(tick)(animated / 2)
+    try XCTUnwrap(tick)(animated)
     waitForPhase("didShow", in: phases)
     XCTAssertEqual(count("willShow"), 1, "one show starts once: \(phases())")
     XCTAssertEqual(count("didShow"), 1, "one show ends once: \(phases())")
@@ -269,6 +273,8 @@ final class KeyboardAvoidanceTests: XCTestCase {
     let offscreen = keyboard.offsetBy(dx: 0, dy: keyboard.height)
     NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil, userInfo: info(offscreen))
     NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil, userInfo: info(offscreen))
+    try XCTUnwrap(tick)(animated / 2)
+    try XCTUnwrap(tick)(animated)
     waitForPhase("didHide", in: phases)
     XCTAssertEqual(count("willHide"), 1, "one hide starts once: \(phases())")
     XCTAssertEqual(count("didHide"), 1, "one hide ends once: \(phases())")
@@ -284,6 +290,8 @@ final class KeyboardAvoidanceTests: XCTestCase {
     let (window, root) = makeRoot(contentHeight: 844)
     defer { window.isHidden = true }
     let phases = observeKeyboard(root)
+    var tick: ((TimeInterval) -> Void)?
+    root.keyboardFrameDriver = { tick = $0 }
     let animated = 0.3
     let post = { (name: Notification.Name, frame: CGRect) in
       NotificationCenter.default.post(name: name, object: nil, userInfo: [
@@ -295,16 +303,20 @@ final class KeyboardAvoidanceTests: XCTestCase {
     let numeric = CGRect(x: 0, y: 844 - 302, width: 390, height: 302)
 
     post(UIResponder.keyboardWillShowNotification, numeric)
+    try XCTUnwrap(tick)(animated / 2)
     waitForPhase("move", in: phases)
     post(UIResponder.keyboardWillChangeFrameNotification, keyboard)
+    try XCTUnwrap(tick)(animated)
     waitForPhase("didShow", in: phases)
     XCTAssertEqual(states(), ["willShow", "didShow"], "a show retargeted while moving is one pair")
     let height = (root.invokeKeyboardModuleForTesting("getHeight") as? NSNumber)?.doubleValue ?? 0
     XCTAssertEqual(height, 336, accuracy: 1.0, "the keyboard ends at the height it moved on to")
 
     post(UIResponder.keyboardWillChangeFrameNotification, numeric)
+    try XCTUnwrap(tick)(animated / 2)
     waitForPhase("move", in: phases)
     post(UIResponder.keyboardWillHideNotification, keyboard.offsetBy(dx: 0, dy: keyboard.height))
+    try XCTUnwrap(tick)(animated)
     waitForPhase("didHide", in: phases)
     XCTAssertEqual(
       states(), ["willShow", "didShow", "willShow", "didShow", "willHide", "didHide"],
