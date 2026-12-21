@@ -30,15 +30,6 @@ private final class HeldPrefetchRequest: URLProtocol, @unchecked Sendable {
   }
 }
 
-private final class PrefetchSessionDelegate: NSObject, URLSessionDelegate {
-  let invalidated = XCTestExpectation(description: "Session invalidated")
-
-  func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
-    XCTAssertNil(error)
-    invalidated.fulfill()
-  }
-}
-
 @MainActor
 final class BakePrefetchBridgeTests: XCTestCase {
   func testEmptyManifestRequiresNoPrefetchInputs() {
@@ -159,13 +150,14 @@ final class BakePrefetchBridgeTests: XCTestCase {
   }
 
   func testInvalidateReturnsWhileRequestIsStalled() async throws {
-    let delegate = PrefetchSessionDelegate()
-    let store = BakePrefetchStore(configuration: heldConfiguration, sessionDelegate: delegate) { _, _ in
+    let store = BakePrefetchStore(configuration: heldConfiguration) { _, _ in
       XCTFail("Unexpected delivery")
     }
     defer { store.invalidate() }
     let started = XCTNSNotificationExpectation(name: HeldPrefetchRequest.started)
     let stopped = XCTNSNotificationExpectation(name: HeldPrefetchRequest.stopped)
+    let invalidated = XCTestExpectation(description: "Session invalidated")
+    store.onSessionInvalidated = { invalidated.fulfill() }
     store.startFromResolvedJson(#"[{"url":"https://example.org/stalled"}]"#)
     let task = try XCTUnwrap(store.tasks.values.first)
     guard await XCTWaiter.fulfillment(of: [started], timeout: 2) == .completed else {
@@ -178,7 +170,7 @@ final class BakePrefetchBridgeTests: XCTestCase {
     XCTAssertNil(store.activeSession())
     XCTAssertTrue(store.tasks.isEmpty)
     XCTAssertTrue(task.isCancelled)
-    await waitForExit(task, and: [stopped, delegate.invalidated])
+    await waitForExit(task, and: [stopped, invalidated])
   }
 
   func testLaunchThenInvalidateBeforeRequestAfterRefresh() async throws {

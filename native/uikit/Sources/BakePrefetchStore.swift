@@ -158,12 +158,12 @@ final class BakePrefetchStore {
 
   private var ownedSession: URLSession?
   private let configuration: URLSessionConfiguration?
-  private let sessionDelegate: URLSessionDelegate?
   private(set) var isInvalidated = false
   let transports = DispatchGroup()
   private let dispatchEvent: (String, [String: Any]) -> Void
   var onClaimed: ((Int) -> Void)?
   var onPersistStorage: ((String, String) -> Void)?
+  var onSessionInvalidated: (() -> Void)?
   var tasks: [UInt64: Task<Void, Never>] = [:]
   private var graceExpired = false
   private lazy var bridge: BakePrefetchBridge = {
@@ -179,12 +179,7 @@ final class BakePrefetchStore {
   private(set) var startedCount: Int = 0
   private(set) var claimedCount: Int = 0
 
-  init(
-    configuration: URLSessionConfiguration? = nil,
-    sessionDelegate: URLSessionDelegate? = nil,
-    dispatchEvent: @escaping (String, [String: Any]) -> Void
-  ) {
-    self.sessionDelegate = sessionDelegate
+  init(configuration: URLSessionConfiguration? = nil, dispatchEvent: @escaping (String, [String: Any]) -> Void) {
     self.configuration = configuration
     self.dispatchEvent = dispatchEvent
   }
@@ -195,7 +190,7 @@ final class BakePrefetchStore {
     let cfg = configuration ?? URLSessionConfiguration.default
     cfg.timeoutIntervalForRequest = 30
     cfg.timeoutIntervalForResource = 30
-    let sess = URLSession(configuration: cfg, delegate: sessionDelegate, delegateQueue: nil)
+    let sess = URLSession(configuration: cfg)
     ownedSession = sess
     return sess
   }
@@ -449,7 +444,12 @@ final class BakePrefetchStore {
     // between its last actor check and Foundation creating the URLSessionTask.
     if let session = ownedSession {
       ownedSession = nil
-      transports.notify(queue: .main) { session.invalidateAndCancel() }
+      let onInvalidated = onSessionInvalidated
+      onSessionInvalidated = nil
+      transports.notify(queue: .main) {
+        session.invalidateAndCancel()
+        onInvalidated?()
+      }
     }
     graceWorkItem?.cancel()
     graceWorkItem = nil
