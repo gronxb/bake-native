@@ -250,14 +250,17 @@ jobs:
           df -h .
       - name: pnpm check (apple-host, apple-text)
         run: pnpm check --only apple-host,apple-text --no-cache
+      - name: Boot iOS Simulator
+        id: boot-sim
+        timeout-minutes: 10
+        run: node tools/apple-boot-sim.ts
       - name: Apple host tests (iOS Simulator)
         shell: bash
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: |
-          device=$(xcrun simctl list devices available -j | jq -er '
-            [.devices[] | .[] | select(.deviceTypeIdentifier | contains(".iPhone-"))]
-            | sort_by(.state != "Booted") | .[0].udid // error("No available iPhone simulator")')
           result="$RUNNER_TEMP/BakeNativeKitTests.xcresult"
-          node tools/apple-host-tests.ts "$device" "$result"
+          node tools/apple-host-tests.ts "$DEVICE_UDID" "$result"
           # A green build with UIKit compiled out must fail this gate.
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0)'
