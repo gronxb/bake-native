@@ -25,6 +25,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { checkReferenceCoverage } from './coverage.ts';
 import { stampInputs } from './inputs.ts';
 import { checkFreeSimulator } from '../agent-device-runner.ts';
 import { IOS_APP_STAMP, checkInstalled, writeStamp } from './app-stamp.ts';
@@ -65,10 +66,13 @@ const roots = Object.fromEntries([...variants, ...mutated].map((v) => [v, makeVa
 console.log(`parity5 variants: ${Object.keys(roots).join(', ')}`);
 
 if (targets.includes('web')) {
+  const built = [];
   for (const v of variants.filter((x) => onTarget(x, 'web'))) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'web']);
     stampInputs(roots[v], 'web');
+    built.push(v);
   }
+  if (!argv.includes('--variants')) checkReferenceCoverage(ALL, built);
 }
 
 if (targets.includes('mac')) {

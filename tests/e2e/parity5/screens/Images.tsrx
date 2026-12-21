@@ -1,59 +1,64 @@
 // parity5: images against Chrome. Bundle assets of every format (PNG, JPEG, GIF's first
-// frame, WebP, SVG), an imported asset and a data: URL; natural size, `width` / `height`
-// attributes and their ratio, CSS sizes with max-width, every `object-fit`, `object-position`,
+// frame, WebP, SVG), an imported asset and a data: URL; natural size, explicit width and height
+// dimensions and their ratio, CSS sizes with max-width, every `object-fit`, `object-position`,
 // `border-radius` clipping with border and padding, and `background-image: url()` with
 // `background-size` / `-position` / `-repeat`. Built only into the `images` variant
 // (tests/e2e/parity5/variants.ts), which shows it first. No network: deterministic.
+import photo from './images/photo.png';
+import jpeg from './images/photo.jpg';
+import webp from './images/photo.webp';
+import tall from './images/tall.gif';
+import badge from './images/badge.svg';
 import tileUrl from './images/tile.png';
 
 const DOT = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2216%22%3E%3Crect width=%2224%22 height=%2216%22 fill=%22%2300897b%22/%3E%3Ccircle cx=%2212%22 cy=%228%22 r=%226%22 fill=%22%23ffffff%22/%3E%3C/svg%3E';
 
 export function Images() @{
-  <main class="demo img-demo">
-    <h2 class="demo-title">Images</h2>
-    <div class="img-row">
-      <img class="img-natural" src="./images/photo.png" alt="natural" />
-      <img src="./images/photo.png" width="60" alt="width attribute" />
-      <img src="./images/photo.png" width="90" height="30" alt="both attributes" />
-    </div>
-    <div class="img-row">
-      <img class="fit contain" src="./images/photo.png" alt="contain" />
-      <img class="fit cover" src="./images/photo.png" alt="cover" />
-      <img class="fit none" src="./images/photo.png" alt="none" />
-      <img class="fit scale-down" src="./images/photo.png" alt="scale-down" />
-    </div>
-    <div class="img-row">
-      <img class="fit cover pos-a" src="./images/photo.png" alt="right bottom" />
-      <img class="fit none pos-b" src="./images/photo.png" alt="20% 80%" />
-      <img class="fit contain pos-c" src="./images/tall.gif" alt="left" />
-      <img class="round" src="./images/photo.jpg" alt="rounded" />
-    </div>
-    <div class="img-row">
-      <img class="fmt" src="./images/photo.jpg" alt="jpeg" />
-      <img class="fmt" src="./images/photo.webp" alt="webp" />
-      <img class="fmt" src="./images/tall.gif" alt="gif" />
-      <img src="./images/badge.svg" alt="svg" />
-      <img src={DOT} alt="data url" />
-      <img src={tileUrl} width="32" alt="imported" />
-    </div>
-    <div class="img-row">
-      <img class="shrink contain" src="./images/photo.png" width="90" height="30" alt="downscaled 2.67x" />
-      <img class="shrink" src="./images/photo.png" width="45" height="30" alt="downscaled 2.67x fill" />
-      <img class="shrink" src="./images/photo.png" width="24" height="16" alt="downscaled 5x" />
-    </div>
-    <div class="img-narrow">
-      <img class="fluid" src="./images/photo.png" width="120" height="80" alt="fluid" />
-    </div>
-    <div class="img-row">
-      <div class="bg bg-cover"></div>
-      <div class="bg bg-contain"></div>
-      <div class="bg bg-tile"></div>
-      <div class="bg bg-x"></div>
-      <div class="bg bg-pos"></div>
-    </div>
+  <view accessibilityRole="main" class="demo img-demo">
+    <text accessibilityRole="heading" aria-level={2} class="demo-title">Images</text>
+    <view class="img-row">
+      <image class="img-natural" source={photo} alt="natural" />
+      <image source={photo} style={{ width: 60 }} alt="width attribute" />
+      <image source={photo} style={{ width: 90, height: 30 }} alt="both attributes" />
+    </view>
+    <view class="img-row">
+      <image class="fit contain" source={photo} alt="contain" />
+      <image class="fit cover" source={photo} alt="cover" />
+      <image class="fit none" source={photo} alt="none" />
+      <image class="fit scale-down" source={photo} alt="scale-down" />
+    </view>
+    <view class="img-row">
+      <image class="fit cover pos-a" source={photo} alt="right bottom" />
+      <image class="fit none pos-b" source={photo} alt="20% 80%" />
+      <image class="fit contain pos-c" source={tall} alt="left" />
+      <image class="round" source={jpeg} alt="rounded" />
+    </view>
+    <view class="img-row">
+      <image class="fmt" source={jpeg} alt="jpeg" />
+      <image class="fmt" source={webp} alt="webp" />
+      <image class="fmt" source={tall} alt="gif" />
+      <image source={badge} alt="svg" />
+      <image source={DOT} alt="data url" />
+      <image source={tileUrl} style={{ width: 32 }} alt="imported" />
+    </view>
+    <view class="img-row">
+      <image class="shrink contain" source={photo} style={{ width: 90, height: 30 }} alt="downscaled 2.67x" />
+      <image class="shrink" source={photo} style={{ width: 45, height: 30 }} alt="downscaled 2.67x fill" />
+      <image class="shrink" source={photo} style={{ width: 24, height: 16 }} alt="downscaled 5x" />
+    </view>
+    <view class="img-narrow">
+      <image class="fluid" source={photo} style={{ width: 120 }} alt="fluid" />
+    </view>
+    <view class="img-row">
+      <view class="bg bg-cover"></view>
+      <view class="bg bg-contain"></view>
+      <view class="bg bg-tile"></view>
+      <view class="bg bg-x"></view>
+      <view class="bg bg-pos"></view>
+    </view>
     <style>
       .img-demo { gap: 8px; }
-      .img-row { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
+      .img-row { display: flex; flex-direction: row; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
       .fit { width: 64px; height: 64px; background-color: #e0e0e0; }
       .contain { object-fit: contain; }
       .cover { object-fit: cover; }
@@ -74,5 +79,5 @@ export function Images() @{
       .bg-x { background-image: url(./images/tile.png); background-repeat: repeat-x; background-position: 0 50%; }
       .bg-pos { background-image: url(./images/badge.svg); background-repeat: no-repeat; background-position: right 4px bottom 4px; background-size: 24px; }
     </style>
-  </main>
+  </view>
 }

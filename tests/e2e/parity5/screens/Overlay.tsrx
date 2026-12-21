@@ -2,23 +2,23 @@ import { Overlay as Layer } from '@bake-native/octane';
 
 // Both triggers stay on the page. The anchored panels escape the clipping context.
 export function Overlay() @{
-  <main class="demo overlay-demo">
-    <h2 class="demo-title">Top layer</h2>
-    <div class="ov-clip">
-      <div class="ov-trigger" data-testid="ov-trigger">Menu trigger</div>
-    </div>
-    <div class="ov-high" data-testid="ov-high">z-index 9999</div>
-    <div class="ov-page" data-testid="ov-page">Page content under the backdrop</div>
-    <div class="ov-bottom" data-testid="ov-bottom">Fixed trigger</div>
+  <view accessibilityRole="main" class="demo overlay-demo">
+    <text accessibilityRole="heading" aria-level={2} class="demo-title">Top layer</text>
+    <view class="ov-clip">
+      <view class="ov-trigger" testID="ov-trigger">Menu trigger</view>
+    </view>
+    <view class="ov-high" testID="ov-high">z-index 9999</view>
+    <view class="ov-page" testID="ov-page">Page content under the backdrop</view>
+    <view class="ov-bottom" testID="ov-bottom">Fixed trigger</view>
     <Layer visible>
-      <div class="ov-menu" data-testid="ov-menu">
-        <div class="ov-item">Anchored below its trigger</div>
-        <div class="ov-item">Out of the clip, above z 9999</div>
-      </div>
-      <div class="ov-flip" data-testid="ov-flip">Flipped above, as wide as the trigger</div>
+      <view class="ov-menu" testID="ov-menu">
+        <view class="ov-item">Anchored below its trigger</view>
+        <view class="ov-item">Out of the clip, above z 9999</view>
+      </view>
+      <view class="ov-flip" testID="ov-flip">Flipped above, as wide as the trigger</view>
     </Layer>
     <Layer visible backdropColor="rgba(0, 0, 0, 0.2)">
-      <div class="ov-center" data-testid="ov-center">Centered popover</div>
+      <view class="ov-center" testID="ov-center">Centered popover</view>
     </Layer>
     <style>
       .overlay-demo { gap: 12px; }
@@ -34,5 +34,5 @@ export function Overlay() @{
         width: anchor-size(width); height: 48px; position-try-fallbacks: flip-block; font-size: 12px; color: #1d1d1f; background-color: #e5e5ea; }
       .ov-center { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; border: solid; padding: 4px; background-color: white; color: black; font-size: 14px; }
     </style>
-  </main>
+  </view>
 }

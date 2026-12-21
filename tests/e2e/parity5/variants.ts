@@ -16,6 +16,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkReferenceCoverage } from './coverage.ts';
 import { insertVariantCss, stageVariantImports } from './variant-imports.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -44,146 +45,35 @@ const NO_NATIVE_HOST_LINE = {
   replace: 'return;',
 };
 
+function screen(id: string, component: string) {
+  const controls = "import { Controls } from './Controls.tsrx';";
+  const branch = "      @case 'controls': {";
+  return [
+    DEMO(id),
+    {
+      file: 'src/App.tsrx',
+      find: controls,
+      replace: `${controls}\nimport { ${component} } from './${component}.tsrx';`,
+    },
+    {
+      file: 'src/App.tsrx',
+      find: branch,
+      replace: `      @case '${id}': {\n        <${component} />\n      }\n${branch}`,
+    },
+  ];
+}
+
 // Scoped styles on component calls don't reach the View/Text host elements.
 // Load the screen's CSS through the gallery stylesheet in this variant only.
 const INLINE_SCREEN = [
-  DEMO('inline'),
+  ...screen('inline', 'Inline'),
   {
     file: 'src/styles.css',
     find: "@import './controls.css';",
     replace: "@import './controls.css';\n@import './Inline.css';",
   },
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { Inline } from './Inline.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'inline': {\n        <Inline />\n      }\n      @case 'controls': {",
-  },
 ];
 
-// The flex / grid screen (screens/Layout.tsrx: baseline, order, grid areas, named lines).
-const LAYOUT_SCREEN = [
-  DEMO('layout'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { Layout } from './Layout.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'layout': {\n        <Layout />\n      }\n      @case 'controls': {",
-  },
-];
-
-// Stacking (screens/Stacking.tsrx: z-index, stacking contexts) and the top layer with anchor
-// positioning (screens/Overlay.tsrx: popovers shown after the first render).
-const STACKING_SCREEN = [
-  DEMO('stacking'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { Stacking } from './Stacking.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'stacking': {\n        <Stacking />\n      }\n      @case 'controls': {",
-  },
-];
-const OVERLAY_SCREEN = [
-  DEMO('overlay'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { Overlay } from './Overlay.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'overlay': {\n        <Overlay />\n      }\n      @case 'controls': {",
-  },
-];
-
-// The accessibility screen (screens/A11y.tsrx: labelled fields, tabs, toggle and
-// disclosure buttons, a live region), for the a11y parity and UI Automation checks.
-const A11Y_SCREEN = [
-  DEMO('a11y'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { A11y } from './A11y.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'a11y': {\n        <A11y />\n      }\n      @case 'controls': {",
-  },
-];
-
-// The CSS c1 screen (screens/CssC1.tsrx: truncation, line breaking, aspect-ratio,
-// ::before / ::after, pointer-events), only in this variant.
-const CSS_C1_SCREEN = [
-  DEMO('cssc1'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { CssC1 } from './CssC1.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'cssc1': {\n        <CssC1 />\n      }\n      @case 'controls': {",
-  },
-];
-
-// The CSS c1 paint screen (screens/CssC1Paint.tsrx: shadows, outlines, text shadows,
-// radial / conic gradients, filters), only in this variant.
-const CSS_C1_PAINT_SCREEN = [
-  DEMO('cssc1paint'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { CssC1Paint } from './CssC1Paint.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'cssc1paint': {\n        <CssC1Paint />\n      }\n      @case 'controls': {",
-  },
-];
-// The images screen (screens/Images.tsrx and its bundle assets in screens/images/).
-const IMAGES_SCREEN = [
-  DEMO('images'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { Images } from './Images.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'images': {\n        <Images />\n      }\n      @case 'controls': {",
-  },
-];
-// The <video> screen (screens/Video.tsrx: posters from screens/images/, no playback).
-const VIDEO_SCREEN = [
-  DEMO('video'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { Video } from './Video.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'video': {\n        <Video />\n      }\n      @case 'controls': {",
-  },
-];
 const IMAGE_FILES = Object.fromEntries(
   ['photo.png', 'photo.jpg', 'photo.webp', 'tall.gif', 'tile.png', 'badge.svg'].map((f) => [
     `src/images/${f}`,
@@ -196,19 +86,6 @@ const IMAGE_FILES = Object.fromEntries(
 // (`fontFaces`: appended after the determinism CSS, outside @supports), bundled by bake build into
 // <bundle>/fonts and registered by the host before the first frame.
 const FACE_DIR = '../../../native/rust/crates/bake-text/corpus/fonts/face';
-const FONT_FACE_SCREEN = [
-  DEMO('fontface'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { FontFace } from './FontFace.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'fontface': {\n        <FontFace />\n      }\n      @case 'controls': {",
-  },
-];
 const FONT_FACE_CSS = `/* parity5 font-face: the same rules on web and native */
 @font-face { font-family: "Bake Face"; src: url(./fonts/BakeFace-Regular.ttf) format("truetype"); font-weight: 400; }
 @font-face { font-family: "Bake Face"; src: url(./fonts/BakeFace-Bold.ttf) format("truetype"); font-weight: 700; }
@@ -226,19 +103,6 @@ const FONT_FACE_TTF_CSS = FONT_FACE_CSS.replace(
 // The right-to-left screen (screens/Rtl.tsrx): Hebrew and Arabic from the parity RTL faces
 // (fonts/build_rtl.py, OFL), declared with @font-face for web and native alike and listed after
 // Bake Parity Sans, so only Hebrew / Arabic letters fall back to them.
-const RTL_SCREEN = [
-  DEMO('rtl'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { Rtl } from './Rtl.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'rtl': {\n        <Rtl />\n      }\n      @case 'controls': {",
-  },
-];
 // The faces are registered like Bake Parity Sans: @font-face on the web, the bundle's fonts/ for
 // the native hosts (`processFonts`). The Apple hosts' @font-face path applies neither
 // -webkit-font-smoothing nor font-synthesis: none yet (a separate fix), so it is not used here.
@@ -253,38 +117,10 @@ const RTL_FONT_CSS = `/* parity5 rtl */
 
 // A right-to-left document wider than the viewport (screens/RtlRoot.tsrx): `direction: rtl` on
 // html makes the root scroller start at the page's right end.
-const RTL_ROOT_SCREEN = [
-  DEMO('rtl-root'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { RtlRoot } from './RtlRoot.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'rtl-root': {\n        <RtlRoot />\n      }\n      @case 'controls': {",
-  },
-];
 const RTL_ROOT_CSS = `${RTL_FONT_CSS}html { direction: rtl; }
 .rtl-root-demo { gap: 10px; }
 .rtl-root-demo, .rtl-root-demo * { font-family: "Bake Parity Sans", "Bake Parity Hebrew" !important; }
 `;
-
-// The engine screen (screens/Engine.tsrx: button labels, class colors inside an <svg>).
-const ENGINE_SCREEN = [
-  DEMO('engine'),
-  {
-    file: 'src/App.tsrx',
-    find: "import { Controls } from './Controls.tsrx';",
-    replace: "import { Controls } from './Controls.tsrx';\nimport { Engine } from './Engine.tsrx';",
-  },
-  {
-    file: 'src/App.tsrx',
-    find: "      @case 'controls': {",
-    replace: "      @case 'engine': {\n        <Engine />\n      }\n      @case 'controls': {",
-  },
-];
 
 const GEIST_FILE = '../../../packages/core/fonts/Geist-Variable.ttf';
 
@@ -335,7 +171,7 @@ export const VARIANTS = {
   'app-a11y': {
     dir: 'examples/app',
     files: { 'src/A11y.tsrx': 'screens/A11y.tsrx' },
-    patches: A11Y_SCREEN,
+    patches: screen('a11y', 'A11y'),
     targets: ['web', 'windows'],
   },
   // `hitProbes`: pairs of overlapping elements (data-testid); parity5/hit.ts checks which one a
@@ -343,7 +179,7 @@ export const VARIANTS = {
   'app-layout': {
     dir: 'examples/app',
     files: { 'src/Layout.tsrx': 'screens/Layout.tsrx' },
-    patches: LAYOUT_SCREEN,
+    patches: screen('layout', 'Layout'),
     hitProbes: [
       ['card-three', 'card-two'],
       ['card-two', 'card-one'],
@@ -356,7 +192,7 @@ export const VARIANTS = {
   'app-stacking': {
     dir: 'examples/app',
     files: { 'src/Stacking.tsrx': 'screens/Stacking.tsrx' },
-    patches: STACKING_SCREEN,
+    patches: screen('stacking', 'Stacking'),
     hitProbes: [
       ['st-a', 'st-b'],
       ['st-c', 'st-b'],
@@ -373,21 +209,21 @@ export const VARIANTS = {
   'app-overlay': {
     dir: 'examples/app',
     files: { 'src/Overlay.tsrx': 'screens/Overlay.tsrx' },
-    patches: OVERLAY_SCREEN,
+    patches: screen('overlay', 'Overlay'),
     hydratedOnly: true,
   },
   // CSS c1 (every host applies the c1 fields and draws the Effects record).
   'css-c1': {
     dir: 'examples/app',
     files: { 'src/CssC1.tsrx': 'screens/CssC1.tsrx' },
-    patches: CSS_C1_SCREEN,
+    patches: screen('cssc1', 'CssC1'),
     targets: ['web', 'ios', 'mac', 'windows', 'android'],
   },
   // Full CSS paint effects across all five targets (including Android default minSdk 29+).
   'css-c1-paint': {
     dir: 'examples/app',
     files: { 'src/CssC1Paint.tsrx': 'screens/CssC1Paint.tsrx' },
-    patches: CSS_C1_PAINT_SCREEN,
+    patches: screen('cssc1paint', 'CssC1Paint'),
     targets: ['web', 'ios', 'mac', 'windows', 'android'],
   },
   // Legacy Android baseline variant without filter: blur() / drop-shadow() (unfiltered box parity).
@@ -396,7 +232,7 @@ export const VARIANTS = {
     files: { 'src/CssC1Paint.tsrx': 'screens/CssC1Paint.tsrx' },
     targets: ['web', 'android'],
     patches: [
-      ...CSS_C1_PAINT_SCREEN,
+      ...screen('cssc1paint', 'CssC1Paint'),
       { file: 'src/CssC1Paint.tsrx', find: '.p-blur { filter: blur(3px); }', replace: '.p-blur { }' },
       { file: 'src/CssC1Paint.tsrx', find: 'filter: drop-shadow(4px 4px 4px rgba(0, 0, 0, 0.5)); }', replace: '}' },
     ],
@@ -405,18 +241,18 @@ export const VARIANTS = {
   images: {
     dir: 'examples/app',
     files: { 'src/Images.tsrx': 'screens/Images.tsrx', ...IMAGE_FILES },
-    patches: IMAGES_SCREEN,
+    patches: screen('images', 'Images'),
   },
-  // The poster frame of <video> on every target (the player never starts: no src).
+  // Poster and empty-box layout without playback.
   video: {
     dir: 'examples/app',
     files: { 'src/Video.tsrx': 'screens/Video.tsrx', ...IMAGE_FILES },
-    patches: VIDEO_SCREEN,
+    patches: screen('video', 'Video'),
   },
   // @font-face on web, Windows, macOS and iOS (the variable face as WOFF2).
   'font-face': {
     dir: 'examples/app',
-    patches: FONT_FACE_SCREEN,
+    patches: screen('fontface', 'FontFace'),
     targets: ['web', 'windows', 'mac', 'ios'],
     css: FONT_FACE_CSS,
     // The faces' own family names (what Chromium reports) and the CSS names (native).
@@ -428,11 +264,15 @@ export const VARIANTS = {
       'src/fonts/BakeFaceVar.woff2': `${FACE_DIR}/BakeFaceVar.woff2`,
     },
   },
-  'app-engine': { dir: 'examples/app', files: { 'src/Engine.tsrx': 'screens/Engine.tsrx' }, patches: ENGINE_SCREEN },
+  'app-engine': {
+    dir: 'examples/app',
+    files: { 'src/Engine.tsrx': 'screens/Engine.tsrx' },
+    patches: screen('engine', 'Engine'),
+  },
   // Right to left on every target (CoreText, Android, DirectWrite, and the browser).
   'app-rtl': {
     dir: 'examples/app',
-    patches: RTL_SCREEN,
+    patches: screen('rtl', 'Rtl'),
     targets: ['web', 'mac', 'ios', 'android', 'windows'],
     css: RTL_FONT_CSS,
     fonts: ['Bake Parity Hebrew', 'Bake Parity Arabic'],
@@ -447,7 +287,7 @@ export const VARIANTS = {
   // its right end.
   'app-rtl-root': {
     dir: 'examples/app',
-    patches: RTL_ROOT_SCREEN,
+    patches: screen('rtl-root', 'RtlRoot'),
     targets: ['web', 'mac', 'ios', 'android', 'windows'],
     css: RTL_ROOT_CSS,
     fonts: ['Bake Parity Hebrew'],
@@ -461,7 +301,7 @@ export const VARIANTS = {
   // The same screen on Android, the variable face as TrueType.
   'font-face-ttf': {
     dir: 'examples/app',
-    patches: FONT_FACE_SCREEN,
+    patches: screen('fontface', 'FontFace'),
     targets: ['web', 'android'],
     css: FONT_FACE_TTF_CSS,
     fonts: ['Bake Face', 'Bake Face Var', 'Bake Face Mixed', 'Bake Face Solo'],
@@ -707,8 +547,8 @@ export const VARIANTS = {
     patches: [{ file: 'src/App.tsrx', find: "useState('markets')", replace: "useState('motion')" }],
   },
   // A mail app (tests/inbox): mostly text (a message list, a reading pane with mixed inline styles,
-  // an ordered list, a <br>), two columns from 760 px; scrolled to the reading pane; and its
-  // settings form (text field, textarea, select, radios, checkboxes).
+  // a numbered list, a line break), two columns from 760 px; scrolled to the reading pane; and its
+  // settings form (text fields, picker, radios, switches).
   inbox: { dir: 'tests/inbox', patches: [], innerScroll: { root: [0, 700] } },
   'inbox-settings': {
     dir: 'tests/inbox',
@@ -734,12 +574,13 @@ export const VARIANTS = {
     targets: ['ios', 'web'],
     patches: [],
     gen: {
-      html: '<p class="accent" data-testid="accent">ÁÁ</p><section class="shadow" data-testid="shadow"><svg width="100" height="16" viewBox="0 0 100 16"><rect width="100" height="16" fill="#ff4400" /></svg></section>',
-      css: `html, body, p { margin: 0; }
+      markup:
+        '<text class="accent" testID="accent">ÁÁ</text><view class="shadow" testID="shadow"><svg width="100" height="16" viewBox="0 0 100 16"><rect width="100" height="16" fill="#ff4400" /></svg></view>',
+      css: `html, body { margin: 0; }
 .case { position: relative; height: 3200px; background-color: white; }
 .accent { position: absolute; top: calc(100vh + 50px); left: 16px; height: 10px; font-size: 180px; line-height: 10px; color: #aa0000; white-space: nowrap; }
 .shadow { position: absolute; top: 1360px; left: 120px; width: 100px; height: 16px; filter: drop-shadow(0 300px 0 #0088ff); }
-.shadow svg { display: block; }`,
+.shadow > * { display: block; }`,
     },
     innerScroll: { root: [0, 1600 + 1 / 3] },
   },
@@ -754,8 +595,8 @@ export const VARIANTS = {
     oneCell: true,
     patches: [],
     gen: {
-      html: '<section class="rounded-full pill"></section><section class="rounded-full circle"></section>',
-      css: `.case { display: flex; gap: 16px; padding: 16px; }
+      markup: '<view class="rounded-full pill" /><view class="rounded-full circle" />',
+      css: `.case { display: flex; flex-direction: row; gap: 16px; padding: 16px; }
 .rounded-full { border-radius: 3.40282e38px; width: 56px; height: 56px; background: #2563eb; }
 .pill { width: 112px; border: 1px solid transparent; }`,
     },
@@ -764,8 +605,8 @@ export const VARIANTS = {
 
 /**
  * Sticky / fixed test cases (tests/e2e/parity5/sticky-cases.json) as
- * apps: the case's elements in a 400 px wide `main` (Chromium's `#root` there), every element a
- * `data-testid` (`id` when it has one: the scroll keys, else n<index>) and a background. Each scroll
+ * apps: the case's elements in a 400 px wide `view` (Chromium's `#root` there), every element a
+ * `testID` (a scroll key or n<index>) and a background. Each scroll
  * state after the first is a cell of its own (`root` scrolls the page, other keys the container
  * with that test id); the reference is Chromium at the device viewport, as for every variant.
  */
@@ -778,9 +619,9 @@ function stickyCases() {
     );
     out[`sticky-case-${c.id.replaceAll('_', '-')}`] = {
       gen: {
-        css: `${data.base.replace('#root', '.case')}
+        css: `${data.base}
 ${c.css}`,
-        html: c.html,
+        markup: c.markup,
       },
       patches: [],
       oneCell: true,
@@ -789,16 +630,6 @@ ${c.css}`,
     };
   }
   return out;
-}
-
-/** The case's HTML as template markup: `class`, an `id` becomes the test id, n<i> otherwise. */
-function caseMarkup(html) {
-  let i = 0;
-  return html.replace(/<div((?:\s+[a-z-]+="[^"]*")*)\s*>/g, (_, attrs) => {
-    const id = /\sid="([^"]*)"/.exec(attrs)?.[1];
-    const cls = /\sclass="([^"]*)"/.exec(attrs)?.[1];
-    return `<div${cls ? ` class="${cls}"` : ''} data-testid="${id ?? `n${i++}`}">`;
-  });
 }
 
 /** Scroll cells of variant `v`: `[{ suffix, innerScroll }]` (`scrollStates`, else `innerScroll`). */
@@ -890,12 +721,9 @@ export function makeVariant(name) {
     cpSync(join(repo, 'tests/sticky/package.json'), join(root, 'package.json'));
     writeFileSync(
       join(root, 'src/App.tsrx'),
-      `// ${name} (generated by tests/e2e/parity5/variants.ts)\nexport function App() @{\n  <main class="case" data-testid="case">${caseMarkup(v.gen.html)}</main>\n}\n`,
+      `// ${name} (generated by tests/e2e/parity5/variants.ts)\nexport function App() @{\n  <view accessibilityRole="main" class="case" testID="case">${v.gen.markup}</view>\n}\n`,
     );
-    writeFileSync(
-      join(root, 'src/styles.css'),
-      `${v.gen.css}\n.case div { background-color: #c9d4ea; } .case div div { background-color: #8fa3cc; } .case div div div { background-color: #4f6aa3; }\n`,
-    );
+    writeFileSync(join(root, 'src/styles.css'), v.gen.css);
   } else {
     cpSync(join(repo, v.dir, 'src'), join(root, 'src'), { recursive: true });
     cpSync(join(repo, v.dir, 'package.json'), join(root, 'package.json'));
@@ -936,6 +764,10 @@ export function makeVariant(name) {
 }
 
 export const ALL = Object.keys(VARIANTS);
+checkReferenceCoverage(
+  ALL,
+  ALL.filter((name) => onTarget(name, 'web')),
+);
 /** SwiftUI is Apple only; the platform tab bar is not drawn on Windows (CSS bar there). */
 export const ANDROID_NOT_APPLICABLE = ALL.filter((v) => VARIANTS[v].platformUI === 'swiftUI');
 export const ANDROID_VARIANTS = ALL.filter((v) => !ANDROID_NOT_APPLICABLE.includes(v) && onTarget(v, 'android'));
