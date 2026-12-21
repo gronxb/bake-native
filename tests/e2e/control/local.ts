@@ -12,6 +12,7 @@ import { armIosRun, iosRun } from '../ios-target.ts';
 import { ensureLocalDaemon } from '../mobile-run.ts';
 import type { MobilePlatform } from '../support/platform.ts';
 import { BUNDLE_ID, hostApp } from './app.ts';
+import { prepareIosHost } from './ios-host.ts';
 import { type LocalPlan, localPlan, localRunSteps, planPool } from './local-plan.ts';
 import type { ControlLayer, Env, MobileControl } from './types.ts';
 
@@ -44,24 +45,24 @@ function control(platform: MobilePlatform, plan: LocalPlan, env: Env): MobileCon
 }
 
 /**
- * The protection a run on a device of this machine needs, taken in the runner's main process
- * before any worker starts: the lock of the iOS session, the simulator preflight (and the cleanup
- * of this run's XCUITest runner at exit), and the shared agent-device daemon. `localRunSteps`
- * decides which apply; `e2e list`, a worker, an unselected target and a leased device get none.
+ * Reserve the Mac before preflight or provider acquisition. Attached Simlock sessions share
+ * the host too, even though only local devices need the session lock and daemon steps.
  */
-export function prepareLocalRun(
+export async function prepareLocalRun(
   plans: Record<MobilePlatform, LocalPlan>,
   env: Env = process.env,
   argv: readonly string[] = process.argv,
-): void {
+): Promise<void> {
   const steps = localRunSteps(plans, env, argv, isMainProcess());
-  if (steps.includes('ios-preflight')) {
-    // Takes the session lock and starts the daemon too, before it looks at the simulator.
-    iosRun('set it to a free booted simulator (or comma-separated pool) with the brownfield app installed');
-  } else if (steps.includes('ios-lock')) {
-    armIosRun('ios');
-  }
-  if (steps.includes('ios-daemon')) ensureLocalDaemon('ios', plans.ios.kind === 'device');
+  await prepareIosHost(env, argv, () => {
+    if (steps.includes('ios-preflight')) {
+      // Takes the session lock and starts the daemon too, before it looks at the simulator.
+      iosRun('set it to a free booted simulator (or comma-separated pool) with the brownfield app installed');
+    } else if (steps.includes('ios-lock')) {
+      armIosRun('ios');
+    }
+    if (steps.includes('ios-daemon')) ensureLocalDaemon('ios', plans.ios.kind === 'device');
+  });
   if (steps.includes('android-daemon')) ensureLocalDaemon('android', plans.android.kind === 'device');
 }
 

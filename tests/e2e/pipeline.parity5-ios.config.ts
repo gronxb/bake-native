@@ -1,7 +1,9 @@
 import type { E2EConfig } from 'e2e';
 import { mobile } from '@e2e-dev/mobile';
 import { cloudMobileTarget } from '@bake-native/testing/targets';
-import { ios, iosRun, onRunExit } from './ios-target';
+import { prepareIosHost } from './control/ios-host.ts';
+import { singleSimulator } from './control/ios-policy.ts';
+import { ios, iosRun, onRunExit } from './ios-target.ts';
 
 // A measurement pipeline, not E2E (E2E is `pnpm e2e:ios`, e2e.config.ts).
 // parity5, iOS leg (parity5/ios.e2e.ts): the test variants in the brownfield app (Debug,
@@ -16,11 +18,18 @@ const session = process.env.E2E_IOS_CLOUD_SESSIONS?.trim();
 if (session) {
   if (session.includes(',') || !process.env.E2E_IOS_DEVICE || process.env.E2E_IOS_DEVICE.includes(','))
     throw new Error('parity5 needs one leased session and its local E2E_IOS_DEVICE for simctl captures');
-} else iosRun('set it to a free booted simulator (the run never picks one)');
+}
+await prepareIosHost(process.env, process.argv, () => {
+  if (!session && process.argv.includes('run')) iosRun('set it to a free booted simulator (the run never picks one)');
+});
 onRunExit('parity5/report.ts');
 export default {
   tests: ['parity5/**/*.e2e.ts'],
-  targets: [session ? cloudMobileTarget(mobile, { platform: 'ios', provider: { sessions: [session] } }) : ios()],
+  targets: [
+    singleSimulator(
+      session ? cloudMobileTarget(mobile, { platform: 'ios', provider: { sessions: [session] } }) : ios(),
+    ),
+  ],
   actionTimeout: 90000,
   workers: 1,
   retries: 0,

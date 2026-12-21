@@ -26,6 +26,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { stampInputs } from './inputs.ts';
+import { acquireIosHost } from '../control/ios-host.ts';
 import { checkFreeSimulator } from '../agent-device-runner.ts';
 import { IOS_APP_STAMP, checkInstalled, writeStamp } from './app-stamp.ts';
 import { defaultHermesc } from '../../../packages/cli/dist/internal.js';
@@ -61,6 +62,7 @@ if (!hermesc && targets.some((t) => t !== 'web')) {
 const bake = join(repo, 'packages/cli/dist/bake.js');
 const run = (cmd, args, o = {}) => execFileSync(cmd, args, { stdio: 'inherit', cwd: repo, ...o });
 
+if (targets.includes('ios')) process.once('exit', await acquireIosHost());
 const roots = Object.fromEntries([...variants, ...mutated].map((v) => [v, makeVariant(v)]));
 console.log(`parity5 variants: ${Object.keys(roots).join(', ')}`);
 
