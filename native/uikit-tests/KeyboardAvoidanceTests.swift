@@ -191,7 +191,7 @@ final class KeyboardAvoidanceTests: XCTestCase {
 
   func testFixedComposerStaysAtTheBottom() throws {
     let (window, root) = makeRoot(contentHeight: 844)
-    _ = window
+    defer { window.isHidden = true }
     let viewportH = root.pageScrollView.bounds.height
     root.pageContentView.frame.size.height = viewportH
     root.pageScrollView.contentSize.height = viewportH
@@ -200,12 +200,15 @@ final class KeyboardAvoidanceTests: XCTestCase {
     root.pageContentView.addSubview(composer)
     let tf = field(root, y: 12, in: composer)
     XCTAssertTrue(tf.becomeFirstResponder())
+    // Zero-duration notifications finish synchronously. Flush layout before measuring each state.
     postKeyboard(keyboard)
-    settle()
+    window.layoutIfNeeded()
+    XCTAssertEqual(root.keyboardOverlap, keyboard.height)
     XCTAssertEqual(screenMaxY(composer), 844, accuracy: 0.5)
 
     NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
-    settle()
+    window.layoutIfNeeded()
+    XCTAssertEqual(root.keyboardOverlap, 0)
     XCTAssertEqual(screenMaxY(composer), 844, accuracy: 0.5, "the box is back at the bottom once the keyboard is down")
     root.destroy()
   }

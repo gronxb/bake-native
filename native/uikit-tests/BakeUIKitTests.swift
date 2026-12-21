@@ -779,7 +779,11 @@ final class BakeUIKitTests: XCTestCase {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     var logs: [String] = []
     var receivedTip: Int = 0
-    root.onJsLog = { _, msg in logs.append(msg) }
+    let exp = expectation(description: "async promise settles")
+    root.onJsLog = { _, msg in
+      logs.append(msg)
+      if msg.hasPrefix("ASYNC_RES=") { exp.fulfill() }
+    }
     root.initialProps = ["variant": "delivery"]
     root.registerModule("OrderScreen") { method, args in
       if method == "setTip", let n = (args.first as? NSNumber)?.intValue, n == 5 {
@@ -798,8 +802,6 @@ final class BakeUIKitTests: XCTestCase {
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: CGSize(width: 390, height: 844), deferHermes: false)
     root.sendEvent("speed", payload: "express")
 
-    let exp = expectation(description: "async promise settles")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exp.fulfill() }
     wait(for: [exp], timeout: 1.0)
 
     XCTAssertEqual(receivedTip, 5)
