@@ -5,7 +5,7 @@ use bake_text::{FixedBackend, FontMetrics, LineBox, PaintTarget, Paragraph, Shap
 #[derive(Default)]
 pub(super) struct Advances {
     fonts: Vec<(TextStyle, FontMetrics)>,
-    widths: Vec<f64>,
+    pub(super) widths: Vec<f64>,
     pub(super) has_tabs: bool,
 }
 

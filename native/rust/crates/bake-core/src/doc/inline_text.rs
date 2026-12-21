@@ -2,10 +2,12 @@
 //! and event identity, but never create competing host text views.
 use super::*;
 use bake_host::ResolvedTextRun;
-use bake_text::inline::{InlineBox, InlineItem, InlineLayout, InlineParagraph};
+use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineParagraph};
 use bake_text::{BlockStyle, LineHeight, TextAlign, TextStyle, WhiteSpace};
 use measurement::Measurement;
 
+mod fragments;
+mod geometry;
 mod shaping;
 use shaping::Advances;
 
@@ -15,7 +17,8 @@ pub(super) unsafe fn is_paragraph(n: &Node) -> bool {
         && n.children
             .iter()
             .any(|&c| (*c).text.is_some() || (*c).paragraph.is_some())
-        && !matches!(n.computed.display, DISPLAY_GRID | DISPLAY_INLINE_FLEX)
+        && n.computed.display != DISPLAY_GRID
+        && (n.computed.display != DISPLAY_INLINE_FLEX || (!n.parent.is_null() && (*n.parent).kind == Tag::Text))
         && !(n.computed.display == DISPLAY_FLEX
             && (n.style.get(StyleKey::Display).is_some()
                 || n.css_computed
@@ -36,6 +39,19 @@ pub(crate) struct ParagraphState {
     runs: Vec<Run>,
     boxes: Vec<(*mut Node, Option<usize>)>,
     hits: Vec<(usize, LayoutNodeId, Frame)>,
+    paint: Vec<PaintFragment>,
+    atoms: Vec<Atom>,
+    basis: f32,
+    positioned: bool,
+    relative_basis: bool,
+}
+
+struct Atom {
+    index: usize,
+    item: usize,
+    offset: usize,
+    geometry: geometry::AtomicBox,
+    boxes: Vec<BoxFragment>,
     paint: Vec<PaintFragment>,
 }
 
@@ -185,7 +201,16 @@ impl Builder {
         }
     }
 
-    unsafe fn collect(&mut self, ptr: *mut Node, parent: Option<usize>, s: BlockStyle, dpr: f32) {
+    unsafe fn collect(
+        &mut self,
+        ptr: *mut Node,
+        parent: Option<usize>,
+        s: BlockStyle,
+        metrics: &mut Measurement<impl NativeHostConfig>,
+        styled: Option<StyledMeasureFn>,
+        font: Option<StyledFontMetricsFn>,
+    ) {
+        let dpr = metrics.dpr;
         let n = &*ptr;
         self.state.handlers |= n.handlers;
         if let Some(raw) = n.text.as_deref() {
@@ -206,18 +231,50 @@ impl Builder {
             let index = self.boxes.len();
             let cs = style(c, dpr);
             self.state.boxes.push((child, parent));
-            self.boxes.push(InlineBox {
-                parent,
-                style: cs.text.clone(),
-                line_height: cs.line_height,
-                vertical_align: Default::default(),
-                margin: [0.; 2],
-                border: [0.; 2],
-                padding: [0.; 2],
-                block_edges: [0.; 2],
-            });
+            self.state.relative_basis |= geometry::depends_on_width(&c.computed);
+            let bx = geometry::edges(&c.computed, self.state.basis, parent, &cs);
+            let vertical_align = bx.vertical_align;
+            self.boxes.push(bx);
+            // The cascade blockifies flex items. Keep anonymous runs in the
+            // surrounding line so a preserved space before an item still advances.
+            if matches!(c.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+                || (n.computed.display == DISPLAY_INLINE_FLEX && c.computed.display == DISPLAY_BLOCK && !is_text_run(c))
+            {
+                if let Some(i) = self.pending_space.take() {
+                    self.state.runs[i].text.push(' ');
+                }
+                self.has_text = true;
+                let mut inner = prepare(child, metrics, styled, font, self.state.basis, false);
+                layout_lines(&mut inner, MeasureWidth::MaxContent, 0);
+                inner.position();
+                let geometry = geometry::atomic(&c.computed, &self.boxes[index], self.state.basis, &inner.layout);
+                let item = self.items.len();
+                self.items.push(InlineItem::Atomic { parent, vertical_align });
+                self.state.handlers |= inner.handlers;
+                self.state.relative_basis |= inner.relative_basis;
+                let first = self.state.runs.len();
+                for f in &mut inner.paint {
+                    f.run += first;
+                }
+                for mut run in inner.runs {
+                    run.item = item;
+                    self.state.runs.push(run);
+                }
+                let start = self.state.boxes.len();
+                for f in &mut inner.layout.boxes {
+                    f.inline_box += start;
+                }
+                for (node, p) in inner.boxes {
+                    self.state.boxes.push((node, Some(p.map_or(index, |i| i + start))));
+                }
+                self.boxes.extend_from_slice(inner.shaped.unwrap().boxes());
+                self.state.atoms.push(Atom {
+                    index, item, offset: 0, geometry, boxes: inner.layout.boxes, paint: inner.paint,
+                });
+                continue;
+            }
             self.items.push(InlineItem::Open(index));
-            self.collect(child, Some(index), cs, dpr);
+            self.collect(child, Some(index), cs, metrics, styled, font);
             self.items.push(InlineItem::Close(index));
         }
     }
@@ -228,15 +285,20 @@ unsafe fn prepare(
     metrics: &mut Measurement<impl NativeHostConfig>,
     styled: Option<StyledMeasureFn>,
     font: Option<StyledFontMetricsFn>,
+    basis: f32,
+    reuse: bool,
 ) -> ParagraphState {
     let root = &*ptr;
     let block = style(root, metrics.dpr);
     let mut b = Builder::default();
-    b.collect(ptr, None, block.clone(), metrics.dpr);
+    b.state.basis = basis;
+    b.collect(ptr, None, block.clone(), metrics, styled, font);
     // A viewport or media change restyles every node. If only geometry
     // changed, break the existing shaped paragraph at its new width.
-    let previous = (*ptr).paragraph.as_mut().unwrap();
-    if previous.runs == b.state.runs
+    if reuse && b.state.atoms.is_empty()
+        && let Some(previous) = (*ptr).paragraph.as_mut()
+        && previous.atoms.is_empty()
+        && previous.runs == b.state.runs
         && previous.boxes == b.state.boxes
         && previous
             .shaped
@@ -251,6 +313,18 @@ unsafe fn prepare(
             text.clone_from(&r.text);
         }
     }
+    let mut start = 0;
+    let mut offset = 0;
+    for atom in &mut b.state.atoms {
+        for item in &b.items[start..atom.item] {
+            if let InlineItem::Text { text, .. } = item {
+                offset += text.encode_utf16().count();
+            }
+        }
+        atom.offset = offset;
+        offset += 1;
+        start = atom.item + 1;
+    }
     let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
@@ -258,8 +332,15 @@ unsafe fn prepare(
         for (&(child, _), bx) in b.state.boxes.iter().zip(&b.boxes) {
             backend.add_font(&*child, &bx.style, metrics, font);
         }
-        for r in &b.state.runs {
-            backend.append(&*r.node, &r.text, metrics, styled);
+        for (i, item) in b.items.iter().enumerate() {
+            match item {
+                InlineItem::Atomic { .. } => backend.widths.push(0.),
+                InlineItem::Text { text, .. } => {
+                    let run = b.state.runs.partition_point(|r| r.item < i);
+                    backend.append(&*b.state.runs[run].node, text, metrics, styled);
+                }
+                _ => {}
+            }
         }
         Arc::new(backend)
     });
@@ -275,29 +356,28 @@ pub(super) unsafe fn layout(
     font: Option<StyledFontMetricsFn>,
 ) -> (f32, f32) {
     let old = (*ptr).paragraph.as_ref().unwrap();
-    if old.refresh || old.shaped.is_none() {
-        let prepared = prepare(ptr, metrics, styled, font);
+    let basis = match width { MeasureWidth::Definite(w) => w, _ => 0. };
+    if old.refresh || old.shaped.is_none() || (old.relative_basis && old.basis != basis) {
+        let prepared = prepare(ptr, metrics, styled, font, basis, true);
         (*ptr).paragraph = Some(Box::new(prepared));
     }
     let state = (*ptr).paragraph.as_mut().unwrap();
     if state.width != Some(width) {
-        state.width = Some(width);
-        state.layout = layout_lines(
-            state.shaped.as_ref().unwrap(),
-            width,
-            (*ptr).computed.number_of_lines as usize,
-        );
+        layout_lines(state, width, (*ptr).computed.number_of_lines as usize);
     }
     (state.layout.width as f32, state.layout.height as f32)
 }
 
-fn layout_lines(paragraph: &InlineParagraph, width: MeasureWidth, limit: usize) -> InlineLayout {
+fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
+    state.width = Some(width);
+    state.positioned = false;
     let width = match width {
         MeasureWidth::MaxContent => None,
         MeasureWidth::MinContent => Some(0.),
         MeasureWidth::Definite(w) => Some(w as f64),
     };
-    let mut result = paragraph.layout(width, &[]);
+    let metrics: Vec<AtomicMetrics> = state.atoms.iter().map(|a| a.geometry.metrics).collect();
+    let mut result = state.shaped.as_ref().unwrap().layout(width, &metrics);
     if limit > 0 && result.lines.len() > limit {
         result.lines.truncate(limit);
         result.fragments.retain(|f| f.line < limit);
@@ -305,7 +385,7 @@ fn layout_lines(paragraph: &InlineParagraph, width: MeasureWidth, limit: usize) 
         let last = result.lines[limit - 1];
         result.height = last.top + last.height;
     }
-    result
+    state.layout = result;
 }
 
 impl<H: NativeHostConfig> Doc<H> {
@@ -322,23 +402,33 @@ impl<H: NativeHostConfig> Doc<H> {
             font,
         );
         let p = (*ptr).paragraph.as_mut().unwrap();
-        let paragraph = p.shaped.as_ref().unwrap();
-        p.paint.clear();
-        p.hits.clear();
-        for f in &p.layout.fragments {
-            let run = p.runs.partition_point(|r| r.item < f.item);
-            p.paint.push(PaintFragment {
-                run,
-                text: paragraph.fragment_text(f),
-                baseline: f.baseline as f32,
-                frame: Frame {
-                    x: f.x as f32,
-                    y: (f.baseline - f.ascent) as f32,
-                    w: f.width as f32,
-                    h: (f.ascent + f.descent) as f32,
-                },
-            });
+        if !p.positioned {
+            p.position();
+            // Relative positioning moves the fragment and its descendants
+            // together after line breaking, leaving the next run in flow.
+            let shift = |mut node: *mut Node| {
+                let (mut x, mut y) = (0., 0.);
+                while node != ptr {
+                    let (dx, dy) = geometry::offset(&(*node).computed, width);
+                    x += dx;
+                    y += dy;
+                    node = (*node).parent;
+                }
+                (x, y)
+            };
+            for f in &mut p.layout.boxes {
+                let (x, y) = shift(p.boxes[f.inline_box].0);
+                f.x += x;
+                f.y += y;
+            }
+            for f in &mut p.paint {
+                let (x, y) = shift(p.runs[f.run].node);
+                f.frame.x += x as f32;
+                f.frame.y += y as f32;
+                f.baseline += y as f32;
+            }
         }
+        p.hits.clear();
         let mut bounds = vec![None; p.boxes.len()];
         let mut lines = vec![0u8; p.boxes.len()];
         for f in &p.layout.boxes {
