@@ -6,7 +6,9 @@ use objc::runtime::{Class, Object};
 use objc::{msg_send, sel, sel_impl};
 
 use super::element::bake_a11y_element_class;
-use super::mapping::{AxTextField, is_meaningful_mac_node, lists_children, mac_label_and_value};
+use super::mapping::{
+    AxTextField, button_targets, is_meaningful_mac_node, lists_children, mac_label_and_value,
+};
 use super::objc_ffi::AxElementData;
 use super::text_element::bake_a11y_text_element_class;
 use crate::a11y::DesktopA11yNode;
@@ -108,7 +110,10 @@ impl Build<'_> {
             }
             return flattened;
         }
+        vec![self.element(node, parent)]
+    }
 
+    unsafe fn element(&mut self, node: &DesktopA11yNode, parent: usize) -> usize {
         // A node that became a text field, or stopped being one, gets an element of the other class.
         let class = if node.text_selection.is_some() {
             bake_a11y_text_element_class()
@@ -129,7 +134,9 @@ impl Build<'_> {
         let obj_addr = obj as usize;
 
         let mut child_objs = Vec::new();
-        if lists_children(node) {
+        if node.role == "button" {
+            button_targets(node, &mut |c| child_objs.push(self.element(c, obj_addr)));
+        } else if lists_children(node) {
             for c in &node.children {
                 child_objs.extend(self.elements(c, obj_addr));
             }
@@ -179,6 +186,6 @@ impl Build<'_> {
                 .push(Box::from_raw(before as *mut AxElementData));
         }
         self.by_key.insert(node.node_key, obj_addr);
-        vec![obj_addr]
+        obj_addr
     }
 }

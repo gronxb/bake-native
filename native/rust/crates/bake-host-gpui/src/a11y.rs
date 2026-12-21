@@ -8,6 +8,7 @@ use bake_core::a11y::{AxNodeSnapshot, AxRole, TriState};
 use crate::host::DesktopDoc as Doc;
 use bake_core::node::Node;
 use bake_core::style::Frame;
+use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use serde_json::{Value, json};
 
@@ -465,6 +466,14 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
         let ptr = node.node_key as usize as *const bake_core::node::Node;
         if !ptr.is_null() {
             let n = unsafe { &*ptr };
+            // An accessibility invoke dispatches pointerdown/up and press even when the
+            // target's own role is generic. Keep that fact while the node is live.
+            if node.actions.is_empty()
+                && !node.disabled
+                && n.handlers & (HANDLER_POINTER | HANDLER_PRESS) != 0
+            {
+                node.actions.push("invoke");
+            }
             if let Some(ctrl) = &n.control {
                 if ctrl.secure {
                     node.secure = true;
