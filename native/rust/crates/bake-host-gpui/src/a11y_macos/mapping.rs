@@ -228,6 +228,19 @@ fn holds_more_than_text(node: &DesktopA11yNode) -> bool {
         .any(|child| !matches!(child.role, "text" | "generic") || holds_more_than_text(child))
 }
 
+/// A button owns its label and icons. Walk through that content to the first independent
+/// targets on each branch, which AppKit must be able to reach via accessibilityChildren.
+pub(super) fn button_targets(node: &DesktopA11yNode, visit: &mut impl FnMut(&DesktopA11yNode)) {
+    for child in &node.children {
+        if child.focusable || child.focused || !child.actions.is_empty() || child.scrolls_x || child.scrolls_y
+        {
+            visit(child);
+        } else {
+            button_targets(child, visit);
+        }
+    }
+}
+
 /// Whether an element lists its node's children. A control is one element: the text in it is
 /// its name, not something under it. A heading is too, unless it holds more than text: the
 /// heading of an accordion section holds the button that opens the section.

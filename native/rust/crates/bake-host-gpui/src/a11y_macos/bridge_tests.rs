@@ -348,6 +348,73 @@ unsafe fn perform(element: usize, action: &str) {
 }
 
 #[test]
+fn macos_button_exposes_independent_targets_through_wrappers() {
+    use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
+
+    autoreleasepool(|| unsafe {
+        let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        let doc = &mut host.doc;
+        let parent = doc.create_node(Tag::View);
+        doc.set_handlers(parent, HANDLER_PRESS);
+        doc.set_attr(parent, "data-testid", Some("pointer-parent"));
+        doc.insert_node(doc.root, parent, std::ptr::null_mut());
+        let label = doc.create_node(Tag::Text);
+        doc.set_text(label, "Actions");
+        doc.insert_node(parent, label, std::ptr::null_mut());
+        let wrapper = doc.create_node(Tag::View);
+        doc.set_attr(wrapper, "data-testid", Some("wrapper"));
+        doc.insert_node(parent, wrapper, std::ptr::null_mut());
+        let pointer = doc.create_node(Tag::View);
+        doc.set_handlers(pointer, HANDLER_POINTER);
+        doc.set_attr(pointer, "data-testid", Some("pointer-child"));
+        let click = doc.create_node(Tag::View);
+        doc.set_handlers(click, HANDLER_PRESS);
+        let focus = doc.create_node(Tag::View);
+        doc.set_attr(focus, "tabindex", Some("0"));
+        for child in [pointer, click, focus] {
+            doc.insert_node(wrapper, child, std::ptr::null_mut());
+        }
+        host.commit_current();
+
+        let tree = host.a11y_tree().unwrap();
+        let button = tree.find_by_test_id("pointer-parent").unwrap();
+        assert_eq!(button.role, "button");
+        let ax = TestAxTree::build(button, &host.host_handle());
+        let element = ax.roots[0] as *mut Object;
+        let children = ns_array_objects(msg_send![element, accessibilityChildren]);
+        assert_eq!(children.len(), 3);
+        assert_eq!(
+            ns_str_to_option(msg_send![children[0], accessibilityIdentifier]).as_deref(),
+            Some("pointer-child")
+        );
+        for (child, node) in children.iter().zip([pointer, click, focus]) {
+            assert_eq!(*child as usize, ax.cache.element_of(crate::a11y::node_key_of(node as usize)));
+            let owner: *mut Object = msg_send![*child, accessibilityParent];
+            assert_eq!(owner, element);
+        }
+    });
+}
+
+#[test]
+fn macos_button_owns_its_label_and_icon() {
+    autoreleasepool(|| unsafe {
+        let host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        let mut button = test_node(1, "button");
+        button.label = "Save".into();
+        let mut icon = test_node(2, "img");
+        icon.test_id = "save-icon".into();
+        let mut text = test_node(3, "text");
+        text.label = button.label.clone();
+        button.children = vec![icon, text];
+        let ax = TestAxTree::build(&button, &host.host_handle());
+        let element = ax.roots[0] as *mut Object;
+        assert_eq!(ns_str_to_option(msg_send![element, accessibilityRole]).as_deref(), Some("AXButton"));
+        assert_eq!(ns_str_to_option(msg_send![element, accessibilityTitle]).as_deref(), Some("Save"));
+        assert!(ns_array_objects(msg_send![element, accessibilityChildren]).is_empty());
+    });
+}
+
+#[test]
 fn a_combobox_is_pressable_and_a_text_field_accepts_values() {
     autoreleasepool(|| {
         let host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
@@ -504,3 +571,29 @@ fn a_text_field_element_answers_the_text_attributes_and_a_button_has_none() {
 
 #[path = "bridge_action_tests.rs"]
 mod actions;
+
+#[test]
+fn macos_button_exposes_each_single_axis_scroll_target() {
+    autoreleasepool(|| unsafe {
+        let host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        let mut group = test_node(1, "group");
+        let mut button = test_node(2, "button");
+        let mut horizontal = test_node(3, "generic");
+        horizontal.scrolls_x = true;
+        let mut vertical = test_node(4, "generic");
+        vertical.scrolls_y = true;
+        button.children = vec![horizontal, vertical];
+        group.children.push(button);
+
+        let ax = TestAxTree::build(&group, &host.host_handle());
+        let element = ax.cache.element_of(2) as *mut Object;
+        assert!(!element.is_null());
+        let children = ns_array_objects(msg_send![element, accessibilityChildren]);
+        assert_eq!(children.len(), 2);
+        for (child, key) in children.iter().zip([3, 4]) {
+            assert_eq!(*child as usize, ax.cache.element_of(key));
+            let parent: *mut Object = msg_send![*child, accessibilityParent];
+            assert_eq!(parent, element);
+        }
+    });
+}

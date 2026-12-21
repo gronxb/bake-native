@@ -220,3 +220,37 @@ fn a_scroll_box_scrolls_along_the_axis_its_content_overflows() {
         "nothing is out of view"
     );
 }
+
+#[test]
+fn invoke_is_a_fallback_for_enabled_press_and_pointer_targets_only() {
+    use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS, HANDLER_SCROLL};
+
+    let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+    unsafe {
+        let doc = &mut host.doc;
+        for (id, role, handlers) in [
+            ("press", "group", HANDLER_PRESS),
+            ("pointer", "group", HANDLER_POINTER),
+            ("disabled", "group", HANDLER_POINTER),
+            ("scroll", "group", HANDLER_SCROLL),
+            ("button", "button", HANDLER_PRESS),
+        ] {
+            let node = doc.create_node(Tag::View);
+            doc.set_attr(node, "data-testid", Some(id));
+            doc.set_attr(node, "role", Some(role));
+            if id == "disabled" {
+                doc.set_attr(node, "aria-disabled", Some("true"));
+            }
+            doc.set_handlers(node, handlers);
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+        }
+    }
+    host.commit_current();
+    let tree = host.a11y_tree().unwrap();
+    let actions = |id| tree.find_by_test_id(id).unwrap().actions.as_slice();
+    assert_eq!(actions("press"), ["invoke"]);
+    assert_eq!(actions("pointer"), ["invoke"]);
+    assert!(actions("disabled").is_empty());
+    assert!(actions("scroll").is_empty());
+    assert_eq!(actions("button"), ["invoke", "focus"]);
+}
