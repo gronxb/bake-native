@@ -7,7 +7,7 @@
 //   E2E_ANDROID_SERIAL / E2E_ANDROID_DEVICE (+ E2E_ANDROID_SESSION)
 //       a simulator, emulator or phone of this machine, or a comma-separated pool.
 //   nothing: the engine takes a free booted device.
-import { agentDeviceCloud } from '@bake-native/testing/providers';
+import { agentDeviceCloud, apksimAndroid, isApksimDevicePool } from '@bake-native/testing/providers';
 import { armIosRun, iosRun } from '../ios-target.ts';
 import { ensureLocalDaemon } from '../mobile-run.ts';
 import type { MobilePlatform } from '../support/platform.ts';
@@ -23,6 +23,19 @@ function control(platform: MobilePlatform, plan: LocalPlan, env: Env): MobileCon
   const app = { bundleId: BUNDLE_ID[platform] };
   const pool = planPool(plan);
   if (plan.kind === 'device' || plan.kind === 'free') {
+    if (platform === 'android' && plan.kind === 'device' && isApksimDevicePool(plan.device)) {
+      const appPath = hostApp(platform, env);
+      return {
+        device: apksimAndroid({
+          serials: plan.device,
+          ...(appPath ? { appPath } : {}),
+          bundleId: app.bundleId,
+        }),
+        engineOptions: {},
+        app,
+        pool,
+      };
+    }
     return {
       device: plan.kind === 'device' ? plan.device : undefined,
       engineOptions: plan.session ? { session: plan.session } : {},

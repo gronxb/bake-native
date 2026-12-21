@@ -45,7 +45,7 @@
     "@e2e-dev/mobile": "0.13.1",
     "@e2e-dev/web": "0.17.2",
     "@types/ws": "^8.18.2",
-    "agent-device": "0.22.4",
+    "agent-device": "0.22.8",
     "ai": "^7.1.4",
     "e2e": "0.26.1",
     "playwright": "1.65.1",

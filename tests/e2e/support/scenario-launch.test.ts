@@ -13,7 +13,7 @@ test('a plain open names the catalog screen on mobile and the example elsewhere'
   const plan = scenarioLaunchPlan(spec);
   assert.deepEqual(plan.web(), { path: '/examples/scheme-auth/dist/web/', clearState: false });
   assert.deepEqual(plan.ios(), ['-BakeE2EOpen', 'react/scheme-auth', '-AppleLanguages', '(en)']);
-  assert.deepEqual(plan.android(), ['-e', 'BakeE2ENoTransitions', '1', '--es', 'open', 'react/scheme-auth']);
+  assert.deepEqual(plan.android(), ['--es', 'BakeE2ENoTransitions', '1', '--es', 'open', 'react/scheme-auth']);
   assert.deepEqual(plan.desktop(), {
     example: 'examples/scheme-auth',
     screen: undefined,
@@ -70,7 +70,7 @@ test('clearScreen clears state on every target', () => {
   const plan = scenarioLaunchPlan(spec, { clearScreen: true });
   assert.equal(plan.web().clearState, true);
   assert.deepEqual(plan.ios().slice(-2), ['-BakeE2EClearScreen', '1']);
-  assert.deepEqual(plan.android().slice(-3), ['-e', 'BakeE2EClearScreen', '1']);
+  assert.deepEqual(plan.android().slice(-3), ['--es', 'BakeE2EClearScreen', '1']);
   assert.equal(plan.desktop().clearState, true);
 });
 

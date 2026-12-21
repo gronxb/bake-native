@@ -51,7 +51,7 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
         '--es',
         'open',
         spec.screen,
-        ...(options.clearScreen ? ['-e', 'BakeE2EClearScreen', '1'] : []),
+        ...(options.clearScreen ? ['--es', 'BakeE2EClearScreen', '1'] : []),
         ...(options.screen ? ['--es', 'BakeE2EScreen', options.screen] : []),
         ...(params ? ['--es', 'BakeE2EScreenParamsEncoded', params] : []),
         ...(options.holdHydration ? ['--es', 'BakeHydration', 'manual'] : []),

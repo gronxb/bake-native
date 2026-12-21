@@ -67,7 +67,7 @@ catalogs:
       version: 19.3.1
 
 overrides:
-  '@e2e-dev/mobile>agent-device': 0.22.4
+  '@e2e-dev/mobile>agent-device': 0.22.8
 
 importers:
 
@@ -936,19 +936,6 @@ importers:
         specifier: catalog:devtools
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
 
-  tests/anchor-popover:
-    dependencies:
-      octane:
-        specifier: catalog:octane
-        version: 0.34.0(@tsrx/oxc@0.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-    devDependencies:
-      '@bake-native/octane':
-        specifier: workspace:*
-        version: link:../../packages/octane
-      vite:
-        specifier: catalog:devtools
-        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
-
   tests/android-runtime-aar:
     dependencies:
       octane:
@@ -1026,8 +1013,8 @@ importers:
         specifier: ^8.18.2
         version: 8.18.2
       agent-device:
-        specifier: 0.22.4
-        version: 0.22.4(ai@7.1.4(zod@4.6.7))
+        specifier: 0.22.8
+        version: 0.22.8(ai@7.1.4(zod@4.6.7))
       ai:
         specifier: ^7.1.4
         version: 7.1.4(zod@4.6.7)
@@ -1186,19 +1173,6 @@ importers:
         specifier: catalog:devtools
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
 
-  tests/label-activation:
-    dependencies:
-      octane:
-        specifier: catalog:octane
-        version: 0.34.0(@tsrx/oxc@0.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-    devDependencies:
-      '@bake-native/octane':
-        specifier: workspace:*
-        version: link:../../packages/octane
-      vite:
-        specifier: catalog:devtools
-        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
-
   tests/library-css:
     dependencies:
       octane:
@@ -1259,19 +1233,6 @@ importers:
       pngjs:
         specifier: 7.0.0
         version: 7.0.0
-
-  tests/popover-backdrop:
-    dependencies:
-      octane:
-        specifier: catalog:octane
-        version: 0.34.0(@tsrx/oxc@0.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-    devDependencies:
-      '@bake-native/octane':
-        specifier: workspace:*
-        version: link:../../packages/octane
-      vite:
-        specifier: catalog:devtools
-        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
 
   tests/safe-area:
     dependencies:
@@ -5102,8 +5063,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  agent-device@0.22.4:
-    resolution: {integrity: sha512-TL5XZPUqoVAQRAcOoMXaGPFPrImNVVlPtx69BaOBUs/YU5lCDCqDkCA48apMUYRK4671E7ylA7JVQqzg3U3b/w==}
+  agent-device@0.22.8:
+    resolution: {integrity: sha512-ZzhwHMiObFzW40SSnSLRktt2oNQL+DjXtPFaNYcZFdYQUZu9Osn7YFEUM2iTB+BjsU4Ohiky5G72/MdA1Vw1hQ==}
     engines: {node: '>=22.12'}
     hasBin: true
     peerDependencies:
@@ -8219,7 +8180,7 @@ snapshots:
     dependencies:
       '@e2e-dev/core': 0.26.1(ai@7.1.4(zod@4.6.7))
       '@napi-rs/image': 1.16.0
-      agent-device: 0.22.4(ai@7.1.4(zod@4.6.7))
+      agent-device: 0.22.8(ai@7.1.4(zod@4.6.7))
       zod: 4.6.7
     optionalDependencies:
       ai: 7.1.4(zod@4.6.7)
@@ -10981,7 +10942,7 @@ snapshots:
 
   acorn@8.19.0: {}
 
-  agent-device@0.22.4(ai@7.1.4(zod@4.6.7)):
+  agent-device@0.22.8(ai@7.1.4(zod@4.6.7)):
     optionalDependencies:
       ai: 7.1.4(zod@4.6.7)
 

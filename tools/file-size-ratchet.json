@@ -24,7 +24,6 @@
   "packages/core/src/web-url.js": 2325,
   "packages/octane/compiler/aot-check.ts": 1768,
   "packages/testing/src/index.ts": 1054,
-  "packages/testing/src/providers.ts": 832,
   "tools/build-hermes/intl/PlatformIntlBake.cpp": 2521,
   "tools/check.ts": 1122,
   "tools/conformance/hermes-suites.js": 1568,

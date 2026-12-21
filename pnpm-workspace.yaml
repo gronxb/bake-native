@@ -49,4 +49,4 @@ onlyBuiltDependencies:
 
 overrides:
   # Keep the engine's attach-only SDK and the CLI that starts its daemon on the same version.
-  '@e2e-dev/mobile>agent-device': 0.22.4
+  '@e2e-dev/mobile>agent-device': 0.22.8
