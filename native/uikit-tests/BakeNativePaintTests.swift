@@ -261,6 +261,8 @@ final class BakeNativePaintTests: XCTestCase {
   func testFixedScrimKeepsCoreOrderWhenMiddleSiblingAppearsAndMoves() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 520))
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 40, width: 320, height: 480))
+    // Match the 320×480 core viewport regardless of the simulator's top inset.
+    root.ignoresSafeArea = true
     window.addSubview(root)
     defer { root.destroy() }
     let scrim = try add("scrim", to: root)
@@ -286,6 +288,9 @@ final class BakeNativePaintTests: XCTestCase {
       XCTAssertEqual(root.host.fixedViewCount, 4)
       let order = z == 2 ? [backdrop, back, added, front] : [backdrop, back, front, added]
       XCTAssertEqual(container.subviews, order)
+      for sibling in order.dropFirst() {
+        XCTAssertEqual(sibling.frame, CGRect(x: 0, y: 40, width: 160, height: 80))
+      }
       XCTAssertTrue(container.hitTest(CGPoint(x: 50, y: 60), with: nil) === order.last)
     }
     front.isHidden = true
