@@ -1,6 +1,8 @@
 /* ---------------------------------------------------------------- views (tabs) */
 
 .views {
+  /* Put the service filter before the tall charts on a single-column phone. */
+  order: -1;
   gap: 0;
   padding: 0;
 }
