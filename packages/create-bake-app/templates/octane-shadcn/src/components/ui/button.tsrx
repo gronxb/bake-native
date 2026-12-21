@@ -1,5 +1,5 @@
-import { Pressable } from '@bake-native/octane';
-import { cva } from 'class-variance-authority';
+import type { PressableProps } from '@bake-native/octane';
+import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
 export const buttonVariants = cva(
@@ -30,8 +30,13 @@ export const buttonVariants = cva(
   },
 );
 
-export function Button(props) @{
-  <Pressable
+type ButtonProps = Pick<PressableProps, 'class' | 'children' | 'disabled'> & {
+  'aria-label'?: string;
+  onClick?: () => void;
+} & VariantProps<typeof buttonVariants>;
+
+export function Button(props: ButtonProps) @{
+  <pressable
     accessibilityRole="button"
     data-slot="button"
     disabled={props.disabled}
@@ -40,5 +45,5 @@ export function Button(props) @{
     onPress={props.onClick}
   >
     {props.children}
-  </Pressable>
+  </pressable>
 }

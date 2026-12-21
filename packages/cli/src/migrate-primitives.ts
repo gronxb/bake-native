@@ -36,59 +36,81 @@ function domAdvice(node: any) {
     return member + ' needs declarative View children or styles';
 }
 
-// Existing aliases must be value imports. Reserve identifiers throughout the module so a
-// new import cannot shadow an existing binding, including one inside a component.
-function primitiveImports(program: any, source: string, pkg: string) {
-  const existing = new Map<string, string>();
-  const added = new Map<string, string>();
-  let mergeAt: number | undefined;
-  for (const statement of program.body) {
-    if (statement.type !== 'ImportDeclaration' || statement.source.value !== pkg || statement.importKind === 'type')
-      continue;
+const primitives = new Map(
+  Object.entries({
+    View: 'view',
+    Text: 'text',
+    Pressable: 'pressable',
+    Image: 'image',
+    ScrollView: 'scroll-view',
+    List: 'list',
+    TextInput: 'input',
+    Switch: 'switch',
+    Slider: 'slider',
+    ActivityIndicator: 'spinner',
+    Modal: 'modal',
+    Svg: 'svg',
+    WebView: 'webview',
+    CustomView: 'custom',
+  }),
+);
+
+function primitiveImports(program: any, pkg: string) {
+  const tags = new Map<string, string>();
+  const declarations = program.body.filter(
+    (node: any) => node.type === 'ImportDeclaration' && node.source.value === pkg && node.importKind !== 'type',
+  );
+  for (const statement of declarations) {
     for (const spec of statement.specifiers) {
-      if (spec.type !== 'ImportSpecifier') continue;
-      mergeAt ??= spec.start;
-      if (spec.importKind !== 'type' && /^[A-Z]/.test(spec.local.name))
-        existing.set(spec.imported.name, spec.local.name);
+      const tag = primitives.get(spec.imported?.name);
+      if (tag && spec.importKind !== 'type' && /^[A-Z]/.test(spec.local.name)) tags.set(spec.local.name, tag);
     }
   }
-  const reserved = new Set<string>();
+
+  // If a local binding can shadow an import, leave that name for manual migration.
   const shadowed: string[] = [];
+  const retained = new Set<string>();
   function collect(node: any) {
-    if (!node || typeof node !== 'object') return;
-    // A bare <Text> can share the new import. A real binding is recorded as an Identifier.
-    if (node.type === 'Identifier' || (node.type === 'JSXIdentifier' && node.name !== 'Text')) reserved.add(node.name);
+    if (!node || typeof node !== 'object' || node.type === 'ImportDeclaration') return;
+    if (node.type === 'Identifier') retained.add(node.name);
+    if (node.type === 'JSXMemberExpression') retained.add(node.object.name);
     if (node.id) patternNames(node.id, shadowed);
     if (node.type === 'CatchClause') patternNames(node.param, shadowed);
     if (Array.isArray(node.params)) for (const param of node.params) patternNames(param, shadowed);
     for (const child of Object.values(node)) collect(child);
   }
-  collect(program);
-  for (const [name, local] of existing) if (shadowed.includes(local)) existing.delete(name);
-  return {
-    isText: (name: string) => name === 'Text' || (!!name && name === existing.get('Text')),
-    use(name: string) {
-      const local = existing.get(name) ?? added.get(name);
-      if (local) return local;
-      let fresh = name;
-      if (reserved.has(fresh)) fresh = 'Bake' + name;
-      while (reserved.has(fresh)) fresh += '_';
-      added.set(name, fresh);
-      reserved.add(fresh);
-      return fresh;
-    },
-    insert(edits: Edit[]) {
-      if (!added.size) return;
-      const names = Array.from(added, ([name, local]) => (name === local ? name : name + ' as ' + local)).join(', ');
-      if (mergeAt !== undefined) {
-        edits.push({ start: mergeAt, end: mergeAt, text: names + ', ' });
-        return;
-      }
-      const start = program.body.find((s: any) => s.directive === undefined)?.start ?? 0;
-      const newline = source.includes('\r\n') ? '\r\n' : '\n';
-      edits.push({ start, end: start, text: 'import { ' + names + " } from '" + pkg + "';" + newline });
-    },
-  };
+  if (tags.size) collect(program);
+  for (const name of shadowed) tags.delete(name);
+  return { tags, retained, declarations };
+}
+
+function removeImports(source: string, declarations: any[], unused: Set<string>, edits: Edit[]) {
+  for (const statement of declarations) {
+    const specs = statement.specifiers;
+    const keep = specs.filter((spec: any) => !unused.has(spec.local.name));
+    if (keep.length === specs.length) continue;
+    if (!keep.length) {
+      const newline = /^\r?\n/.exec(source.slice(statement.end));
+      edits.push({ start: statement.start, end: statement.end + (newline?.[0].length ?? 0), text: '' });
+      continue;
+    }
+    if (keep.length === 1 && keep[0].type === 'ImportDefaultSpecifier') {
+      edits.push({ start: keep[0].end, end: source.lastIndexOf('}', statement.source.start) + 1, text: '' });
+      continue;
+    }
+    // Remove runs of adjacent specifiers with one comma, retaining the original formatting.
+    for (let i = 0; i < specs.length; i++) {
+      if (!unused.has(specs[i].local.name)) continue;
+      const first = i;
+      while (i + 1 < specs.length && unused.has(specs[i + 1].local.name)) i++;
+      const next = specs[i + 1];
+      edits.push({
+        start: next ? specs[first].start : specs[first - 1].end,
+        end: next?.start ?? specs[i].end,
+        text: '',
+      });
+    }
+  }
 }
 
 function mixedContent(children: any[], isText: (name: string) => boolean) {
@@ -121,34 +143,49 @@ export function migratePrimitives(file: string, source: string) {
   function flag(start: number, message: string) {
     flags.push({ file, line: source.slice(0, start).split('\n').length, message });
   }
+  if (/\.web\.[^.]+$/.test(file)) return { code: source, converted, flags };
   const { program, errors } = parseSync(file, source);
   if (errors.length) {
     flag(errors[0].labels[0]?.start ?? 0, 'Cannot parse source. ' + errors[0].message);
     return { code: source, converted, flags };
   }
   const octane = file.endsWith('.tsrx');
-  const imports = primitiveImports(program, source, octane ? '@bake-native/octane' : '@bake-native/react');
+  const { tags, retained, declarations } = primitiveImports(
+    program,
+    octane ? '@bake-native/octane' : '@bake-native/react',
+  );
+  const rewritten = new Set<string>();
+  const isText = (tag: string) => (tags.has(tag) ? tags.get(tag) === 'text' : tag === 'text' || tag === 'Text');
+  const replace = (part: any, text: string) => edits.push({ start: part.start, end: part.end, text });
+  function renameTag(node: any, tag: string, extra = '') {
+    replace(node.openingElement.name, tag + extra);
+    if (node.closingElement) replace(node.closingElement.name, tag);
+    converted++;
+  }
 
-  function rewrite(node: any, inText: boolean): boolean {
+  function rewrite(node: any, inText: boolean, tag = node.openingElement.name.name): boolean | null {
     const opening = node.openingElement;
-    const tag = opening.name.name;
     if (opening.name.type !== 'JSXIdentifier') return false;
-    if (imports.isText(tag) || (octane && tag === 'text')) return true;
+    if (isText(tag)) return true;
     const entry = SUPPORT.elements.unsupported[tag];
     if (!Object.hasOwn(SUPPORT.elements.unsupported, tag) || entry.svg || tag.startsWith('bake-')) return false;
     const attrs = new Map<string, any>();
     for (const attr of opening.attributes) if (attr.name) attrs.set(attr.name.name, attr);
     const manual = (reason: string) => {
-      flag(node.start, '<' + tag + '> ' + reason + '. Use ' + entry.instead);
+      retained.add(opening.name.name);
+      flag(node.start, '<' + opening.name.name + '> ' + reason + '. Use ' + entry.instead);
       return false;
     };
     const heading = /^h[1-6]$/.test(tag);
     const block = landmarks.has(tag);
     if (
       (block || heading || tag === 'span' || tag === 'p') &&
-      mixedContent(node.children, (name) => imports.isText(name) || (name === 'span' && !block))
-    )
-      return manual('mixes text and elements. Group inline content in Text and lay out siblings in View');
+      mixedContent(node.children, (name) => isText(name) || (name === 'span' && !block))
+    ) {
+      manual('mixes text and elements. Group inline content in Text and lay out siblings in View');
+      // Converting a nested paragraph to <text> would hide this conflict on the next pass.
+      return null;
+    }
     if (opening.attributes.some((attr: any) => attr.type === 'JSXSpreadAttribute'))
       return manual('has spread props that may override the conversion');
     if (tag === 'span' && !inText) return manual('needs an enclosing Text for inline layout');
@@ -159,22 +196,23 @@ export function migratePrimitives(file: string, source: string) {
     const type = attrs.get('type')?.value;
     const literalType = (type?.expression ?? type)?.value;
     if (block || heading || tag === 'p' || tag === 'span') {
-      primitive = block ? 'View' : 'Text';
+      primitive = block ? 'view' : 'text';
       const role = heading ? 'heading' : landmarks.get(tag);
       if (role && !attrs.has('role') && !attrs.has('accessibilityRole')) extra += ' accessibilityRole="' + role + '"';
       if (heading && !attrs.has('aria-level')) extra += ' aria-level={' + tag[1] + '}';
     } else if (tag === 'img') {
-      primitive = 'Image';
+      primitive = 'image';
       rename.set('src', 'source');
     } else if (tag === 'button') {
       if (attrs.has('type') && literalType !== 'button') return manual('requires explicit submit or reset behavior');
-      primitive = 'Pressable';
+      primitive = 'pressable';
       rename.set('onClick', 'onPress');
     } else if (tag === 'input' || tag === 'textarea') {
       if (attrs.has('type') && literalType !== 'text') return manual('needs a control appropriate to its input type');
       if (node.children.some((c: any) => c.type !== 'JSXText' || c.value.trim()))
         return manual('needs an explicit defaultValue');
-      primitive = 'TextInput';
+      if (opening.name.name === 'input' && !attrs.has('type') && !attrs.has('data-testid')) return false;
+      primitive = 'input';
       if (tag === 'textarea' && !attrs.has('multiline')) extra = ' multiline';
     } else {
       return manual(
@@ -190,37 +228,51 @@ export function migratePrimitives(file: string, source: string) {
     for (const [from, to] of rename) {
       if (attrs.has(from) && attrs.has(to)) return manual('has both ' + from + ' and ' + to);
     }
-    const local = imports.use(primitive);
-    const replace = (part: any, text: string) => edits.push({ start: part.start, end: part.end, text });
-    replace(opening.name, local + extra);
-    if (node.closingElement) replace(node.closingElement.name, local);
+    renameTag(node, primitive, extra);
     for (const [from, to] of rename) if (attrs.has(from)) replace(attrs.get(from).name, to);
-    if ((tag === 'button' || tag === 'input') && attrs.has('type')) {
+    if ((tag === 'button' || primitive === 'input') && attrs.has('type')) {
       const { start, end } = attrs.get('type');
       edits.push({ start: source[start - 1] === ' ' ? start - 1 : start, end, text: '' });
     }
-    converted++;
-    return primitive === 'Text';
+    return primitive === 'text';
   }
 
-  function visit(node: any, inText = false, svg = false) {
+  function visit(node: any, inText: boolean | null = false, svg = false) {
     if (!node || typeof node !== 'object') return;
     if (node.type === 'MemberExpression') {
       const advice = domAdvice(node);
       if (advice) flag(node.start, advice);
     }
     if (node.type === 'JSXElement') {
-      const name = node.openingElement.name.name;
-      svg ||= name === 'svg' || name === 'Svg';
-      const text = !svg && rewrite(node, inText);
-      visit(node.openingElement.attributes, false, svg);
-      visit(node.children, text, svg);
+      const opening = node.openingElement;
+      const name = opening.name.name;
+      const tag = tags.get(name);
+      let text: boolean | null = false;
+      if (inText === null || (name === 'Svg' && !tag)) {
+        if (tag) retained.add(name);
+        text = null;
+      } else if (tag) {
+        // TSRX omits typeArguments from the AST. Lowercase tags cannot carry JSX generics.
+        const generic = opening.typeArguments || /^\s*</.test(source.slice(opening.name.end, opening.end));
+        if (generic || svg) retained.add(name);
+        else {
+          if (tag === 'input') rewrite(node, inText, tag);
+          else renameTag(node, tag);
+          rewritten.add(name);
+          text = tag === 'text';
+        }
+      } else if (svg) {
+        if (name === 'text') renameTag(node, 'svg-text');
+      } else text = rewrite(node, inText);
+      visit(opening.attributes, false, svg);
+      visit(node.children, text, svg || tag === 'svg' || name === 'svg');
       return;
     }
     for (const child of Object.values(node)) visit(child, inText, svg);
   }
   visit(program);
-  imports.insert(edits);
+  for (const name of retained) rewritten.delete(name);
+  removeImports(source, declarations, rewritten, edits);
   if (!edits.length) return { code: source, converted, flags };
   let cursor = 0;
   const chunks: string[] = [];

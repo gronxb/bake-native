@@ -33,7 +33,7 @@ for (const renderer of RENDERERS) {
       }
       assert.ok(files.includes('src/App' + extension));
       const app = readFileSync(join(dir, 'src/App' + extension), 'utf8');
-      assert.match(app, /<Text\b[^>]*accessibilityRole="heading"/);
+      assert.match(app, /<text\b[^>]*accessibilityRole="heading"/);
       const button =
         template === 'shadcn'
           ? readFileSync(
@@ -41,16 +41,23 @@ for (const renderer of RENDERERS) {
               'utf8',
             )
           : app;
-      assert.match(button, /<Pressable\b[^>]*accessibilityRole="button"[^>]*onPress=/);
-      for (const file of files.filter((file) => file.startsWith('src/') && file.endsWith(extension))) {
+      assert.match(button, /<pressable\b[^>]*accessibilityRole="button"[^>]*onPress=/);
+      for (const file of files.filter(
+        (file) => file.startsWith('src/') && file.endsWith(extension) && !file.includes('.web.'),
+      )) {
+        const source = readFileSync(join(dir, file), 'utf8');
         assert.doesNotMatch(
-          readFileSync(join(dir, file), 'utf8'),
-          /<(?:div|span|button|p|h[1-6]|header|footer|main|section|article|nav|aside|ul|ol|li|a|label|form|input|textarea|select|option|img|hr|br|table|thead|tbody|tr|td|th)\b/,
+          source,
+          /<(?:View|Text|Pressable|Image|ScrollView|List|TextInput|Switch|Slider|ActivityIndicator|Modal|Svg|WebView|CustomView)\b/,
+        );
+        assert.doesNotMatch(
+          source,
+          /<(?:div|span|button|p|h[1-6]|header|footer|main|section|article|nav|aside|ul|ol|li|a|label|form|textarea|select|option|img|hr|br|table|thead|tbody|tr|td|th)\b/,
           `Use BakeNative primitives in ${name}/${file}`,
         );
       }
       if (template === 'blank') {
-        assert.match(app, /<View\b[^>]*>[\s\S]*<Text\b[^>]*>\s*Hello World\s*<\/Text>/);
+        assert.match(app, /<view\b[^>]*>[\s\S]*<text\b[^>]*>\s*Hello World\s*<\/text>/);
         assert.ok(app.includes('src/App' + extension));
         assert.ok(app.includes('AGENTS.md'));
         assert.ok(app.includes('Increment') && app.includes('Reset'));
@@ -82,12 +89,12 @@ for (const renderer of RENDERERS) {
         createApp({ dir: blank, name: 'sample', renderer, template: 'blank', targets: ['web'] });
         assert.deepEqual(readFileSync(join(dir, 'src/styles.css')), readFileSync(join(blank, 'src/styles.css')));
         assert.ok(app.includes("router.push('/about/$name', { params: { name: APP } })"));
-        assert.match(app, />\s*Go About\s*<\/Pressable>/);
+        assert.match(app, />\s*Go About\s*<\/pressable>/);
         assert.ok(app.includes("hideTabBarOn: ['/about/$name']"));
         assert.ok(app.includes("hideTabBarOn: ['/message']"));
         assert.ok(app.includes('route.params.name'));
         assert.ok(app.includes('Hello World') && app.includes('https://bake-native.com/demo/'));
-        assert.match(app, />\s*Back\s*<\/Pressable>/);
+        assert.match(app, />\s*Back\s*<\/pressable>/);
         assert.ok(app.includes('router.back()'));
         assert.doesNotMatch(app, /Increment|setCount/);
       }

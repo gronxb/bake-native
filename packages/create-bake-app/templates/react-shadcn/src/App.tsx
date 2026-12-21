@@ -1,4 +1,3 @@
-import { ScrollView, Text, View } from '@bake-native/react';
 import { useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { Button } from './components/ui/button';
@@ -14,47 +13,47 @@ export default function App() {
   const { visible, hours } = dashboard(shipped, filter);
   const navigation = <Navigation filter={filter} select={select} />;
   return (
-    <ScrollView className="h-screen">
-      <View
+    <scroll-view className="h-screen">
+      <view
         className={
           dark
             ? 'dark flex flex-row shrink-0 min-h-screen bg-background text-foreground'
             : 'flex flex-row shrink-0 min-h-screen bg-background text-foreground'
         }
       >
-        <View
+        <view
           accessibilityRole="complementary"
           className="hidden w-60 flex-col gap-10 border-r bg-card px-5 py-8 lg:flex"
         >
           <Brand />
           {navigation}
-        </View>
-        <View
+        </view>
+        <view
           accessibilityRole="main"
           className="mx-auto flex w-full min-w-0 max-w-5xl flex-1 flex-col gap-5 px-4 pb-16 pt-5 lg:gap-7 lg:px-10 lg:pt-10"
         >
-          <View className="flex flex-row items-center justify-between gap-3">
-            <View className="min-w-0 lg:hidden">
+          <view className="flex flex-row items-center justify-between gap-3">
+            <view className="min-w-0 lg:hidden">
               <Brand />
-            </View>
-            <Text
+            </view>
+            <text
               accessibilityRole="heading"
               aria-level={1}
               className="hidden text-3xl font-semibold tracking-tight lg:flex"
             >
               Project overview
-            </Text>
+            </text>
             <Button variant="outline" onClick={() => setDark(!dark)}>
               {dark ? <Sun size={16} /> : <Moon size={16} />}
               {dark ? 'Light' : 'Dark'}
             </Button>
-          </View>
-          <View className="flex flex-col gap-4 lg:hidden">
-            <Text accessibilityRole="heading" aria-level={1} className="text-2xl font-semibold tracking-tight">
+          </view>
+          <view className="flex flex-col gap-4 lg:hidden">
+            <text accessibilityRole="heading" aria-level={1} className="text-2xl font-semibold tracking-tight">
               Project overview
-            </Text>
+            </text>
             {navigation}
-          </View>
+          </view>
           <Activity hours={hours} total={projects.length} shipped={shipped.length} />
           <ProjectList
             visible={visible}
@@ -62,8 +61,8 @@ export default function App() {
             change={(name) => setShipped((current) => toggle(current, name))}
             reset={() => select('All')}
           />
-        </View>
-      </View>
-    </ScrollView>
+        </view>
+      </view>
+    </scroll-view>
   );
 }

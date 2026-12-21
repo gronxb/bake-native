@@ -16,8 +16,8 @@ Every native target runs the exact same Rust CSS cascade (`bake-css`), vendored 
 Instead of emulating HTML document tags, BakeNative targets **14 core primitives** (`<view>`, `<text>`, `<image>`, `<scroll-view>`, `<list>`, `<input>`, `<switch>`, `<slider>`, `<spinner>`, `<modal>`, `<svg>`, `<webview>`, `<custom>`, `Root`).
 All 14 primitives share a W3C CSS subset and light/dark system colors (`Canvas`, `ButtonFace`, `LinkText`, `CanvasText`, `Field`, `Highlight`).
 
-Lowercase tags (`<view>`, `<text>`, `<pressable>`) are the default zero-import syntax, while imported `View`, `Text`, and `Pressable` components act as zero-overhead wrappers.
-Lowercase tags work in Octane today and are rolling out to React via `jsxImportSource`; until then, React screens use the imported wrappers.
+React and Octane share lowercase tags such as `<view>`, `<text>` and `<pressable>`.
+React starters inherit `jsxImportSource: "@bake-native/react"` from `@bake-native/react/tsconfig.native.json`.
 HTML document tags (`<div>`, `<span>`, `<button>`, `<p>`) fail closed on both web and native; run `bake migrate-primitives` to rewrite existing screens.
 
 `bake-core` pushes `DIRTY_A11Y` updates straight to VoiceOver (iOS), Android `View` accessibility, and desktop windows—preserving native IME, momentum scrolling, and screen readers.
@@ -25,7 +25,7 @@ HTML document tags (`<div>`, `<span>`, `<button>`, `<p>`) fail closed on both we
 | Primitive group | Native behavior |
 |---|---|
 | **Layout & text** (`View`, `Text`, `Pressable`, `ScrollView`) | Flex/grid layout in `bake-core`; `Pressable` lowers to an interactive `View` with accessible role and press handlers |
-| **Media & vectors** (`Image`, `Svg`) | Async off-thread image decode and `bake-svg` vector rasterization; inline `<svg>` shapes and `<text>` (`<svg-text>` rolling out) |
+| **Media & vectors** (`Image`, `Svg`) | Async off-thread image decode and `bake-svg` vector rasterization; inline `<svg>` shapes and `<svg-text>` |
 | **Native controls** (`TextInput`, `Switch`, `Slider`, `ActivityIndicator`) | Real platform controls with native IME, focus, and OS intrinsic sizes |
 | **Recycled lists & overlays** (`List`, `Modal`, `WebView`, `Custom`) | Native `UICollectionView` / `RecyclerView` / GPUI virtualization, native modal sheets, and registered custom views |
 
@@ -57,7 +57,7 @@ React lowers `View`, `Text`, `Image`, and `Pressable` straight to host elements 
 
 ### Move a view without a render [#move-a-view-without-a-render]
 
-Attach a `ref` to `View` for a `ViewRef` (`setTransform`, `setOpacity`) that updates the OS GPU layer directly (`set_transform_direct` / `set_opacity_direct`), skipping reconciliation and layout.
+Attach a `ref` to `<view>` for a `ViewRef` (`setTransform`, `setOpacity`) that updates the OS GPU layer directly (`set_transform_direct` / `set_opacity_direct`), skipping reconciliation and layout.
 In Octane, a `$`-suffixed signal holding `transform().translate(x, y)` on `style.transform` takes the direct `try_style_translate` path; use `ViewRef` for direct `opacity`, `rotate`, or `scale`.
 
 <Tabs items={['React (ViewRef)', 'Octane (direct signal)']}>
@@ -65,7 +65,7 @@ In Octane, a `$`-suffixed signal holding `transform().translate(x, y)` on `style
 
 ```tsx title="src/Ball.tsx"
 import { useEffect, useRef } from 'react';
-import { View, transform, type ViewRef } from '@bake-native/react';
+import { transform, type ViewRef } from '@bake-native/react';
 
 export function Ball() {
   const ball = useRef<ViewRef>(null);
@@ -76,7 +76,7 @@ export function Ball() {
     });
     return () => cancelAnimationFrame(id);
   }, []);
-  return <View ref={ball} className="ball" style={{ transform: 'translate(0px, 0px)' }} />;
+  return <view ref={ball} className="ball" style={{ transform: 'translate(0px, 0px)' }} />;
 }
 ```
 
@@ -84,23 +84,22 @@ export function Ball() {
 <Tab value="Octane (direct signal)">
 
 ```tsx title="src/Ball.tsrx"
-import { useEffect, useState } from 'octane';
+import { useEffect, useInitialValue } from 'octane';
 import { createScope } from 'octane/signals';
-import { View, transform } from '@bake-native/octane';
+import { transform } from '@bake-native/octane';
 
 export function Ball() @{
-  const [motion] = useState(() => {
+  const motion = useInitialValue(() => {
     const scope = createScope({ scopeKey: 'ball' });
     return { scope, pose$: scope.signal$(null, transform().translate(0, 0)) };
   });
   useEffect(() => {
-    let id = requestAnimationFrame(function tick(t) {
-      motion.pose$.set(transform().translate((t / 10) % 300, 0));
-      id = requestAnimationFrame(tick);
-    });
-    return () => { cancelAnimationFrame(id); motion.scope.dispose(); };
-  }, []);
-  <View class="ball" style={{ transform: motion.pose$ }} />
+    const id = setInterval(() => {
+      motion.pose$.set(transform().translate((performance.now() / 10) % 300, 0));
+    }, 16);
+    return () => { clearInterval(id); motion.scope.dispose(); };
+  });
+  <view class="ball" style={{ transform: motion.pose$ }} />
 }
 ```
 
