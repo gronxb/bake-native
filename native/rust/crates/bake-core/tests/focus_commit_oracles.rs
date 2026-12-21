@@ -228,6 +228,35 @@ fn removed_opener_falls_back_to_last_focus_in_the_lower_modal() {
 }
 
 #[test]
+fn plain_modal_without_a_live_opener_preserves_current_focus() {
+    unsafe {
+        for request in [false, true] {
+            let (mut doc, opener) = page(false);
+            let (modal, action) = modal(&mut doc, false);
+            doc.show_modal(modal);
+            doc.commit(320., 400.);
+            doc.remove_node(doc.root, opener);
+            doc.host.calls.clear();
+            if request {
+                doc.request_close();
+            } else {
+                doc.hide_overlay(modal);
+            }
+            doc.commit(320., 400.);
+            assert_eq!(doc.input.focused, action);
+            assert_eq!((*action).computed.background_color, GREEN);
+            assert_eq!((*action).dirty, 0);
+            assert!(
+                !doc.host
+                    .calls
+                    .iter()
+                    .any(|c| matches!(c, HostCall::SetFocus { .. }))
+            );
+        }
+    }
+}
+
+#[test]
 fn empty_modal_blurs_and_invalidates_a_clean_sibling() {
     unsafe {
         let (mut doc, opener) = page(false);

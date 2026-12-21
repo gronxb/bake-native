@@ -193,8 +193,9 @@ impl<H: NativeHostConfig> Doc<H> {
 
     unsafe fn restore_modal_focus(&mut self, opener: *mut Node) {
         self.overlays.pending_focus = None;
-        let target = if self.is_connected(opener) { opener } else { std::ptr::null_mut() };
-        self.input.set_focus(target, false);
+        if self.is_connected(opener) {
+            self.input.set_focus(opener, false);
+        }
     }
 }
 
