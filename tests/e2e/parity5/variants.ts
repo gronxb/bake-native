@@ -16,6 +16,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { insertVariantCss, stageVariantImports } from './variant-imports.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const repo = resolve(here, '../../..');
@@ -925,19 +926,12 @@ export function makeVariant(name) {
   for (const f of v.processFonts ?? []) cpSync(join(here, f), join(root, 'fonts', basename(f)));
   const css = join(root, v.styles ?? 'src/styles.css');
   const base = existsSync(css) ? readFileSync(css, 'utf8') : '';
-  // A stylesheet's @import rules stay first (Tailwind's `@import "tailwindcss"`).
-  const imports = base.match(/^(?:\s*@import\b[^;]*;)+\s*/)?.[0] ?? '';
-  writeFileSync(
-    css,
-    imports +
-      DETERMINISM_CSS('./BakeParitySans-Regular.ttf') +
-      (v.css ?? '') +
-      base.slice(imports.length) +
-      (mutation?.css ?? ''),
-  );
+  const rules = DETERMINISM_CSS('./BakeParitySans-Regular.ttf') + (v.css ?? '');
+  writeFileSync(css, insertVariantCss(base, rules) + (mutation?.css ?? ''));
   writeFileSync(join(root, 'src/parity5-freeze.js'), FREEZE_JS);
   const app = join(root, v.app ?? 'src/App.tsrx');
   writeFileSync(app, `import './parity5-freeze.js';\n` + readFileSync(app, 'utf8'));
+  if (!v.gen) stageVariantImports(join(repo, v.dir), root, [app, css]);
   return root;
 }
 
