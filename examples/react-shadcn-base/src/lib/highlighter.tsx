@@ -77,11 +77,11 @@ export async function loadHighlighter(language: string) {
     // Returns one React node per line, and the grammar state after the last
     // line. Pass that state back to continue where the code left off.
     highlight(code: string, state?: GrammarState) {
+      const theme = globalThis.document?.documentElement.classList.contains('dark') ? 'github-dark' : 'github-light';
       const tokenize = (text: string) =>
         shiki.codeToTokens(text, {
           lang,
-          themes: { light: 'github-light', dark: 'github-dark' },
-          defaultColor: false,
+          theme,
           grammarState: state,
         }).tokens;
 
@@ -92,13 +92,7 @@ export async function loadHighlighter(language: string) {
       return {
         lines: tokens.map((line) =>
           line.map((token, index) => (
-            <Text
-              key={index}
-              data-light={token.htmlStyle?.['--shiki-light']}
-              data-dark={token.htmlStyle?.['--shiki-dark']}
-              data-slot="code-token"
-              className="text-(--shiki-light) dark:text-(--shiki-dark)"
-            >
+            <Text key={index} data-slot="code-token" style={{ color: token.color }}>
               {token.content}
             </Text>
           )),
