@@ -89,9 +89,9 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 | **Compositor** | `opacity`, `transform`, `background-color` | Host compositor; interrupted/reversed transitions match Chromium |
 | **Repaint-only** | `color`, border colors, `outline-color`, `box-shadow`, `filter` | Per-frame repaint without layout |
 | **Also supported** | `height`, `translate`, `rotate`, `scale` | Animated natively; `display` / `fill` / `stroke` are transition no-ops |
-| **Build error** | `width`, margins, padding, insets | Fails (`css-transition-property` / `css-keyframes-property`) ??animate `transform` |
+| **Build error** | `width`, margins, padding, insets | Fails (`css-transition-property` / `css-keyframes-property`) — animate `transform` |
 
-- `onAnimationStart`, `onAnimationEnd`, and `onTransitionEnd` fire on the target (non-bubbling) for exit animations.
+- `onAnimationEnd` and `onTransitionEnd` fire on the target (non-bubbling), for example to unmount after an exit animation.
 - Native views have no inline formatting context: `display: inline` fails with `css-display` and `vertical-align` fails with `css-vertical-align`; use flex containers with `align-items` or `align-self`.
 - Native supports `::before`, `::after`, `::backdrop`, and `::placeholder` (`color` and `opacity` only, else `css-placeholder-property`); other pseudo-elements (`::marker`, `::selection`, `::first-line`, `::first-letter`) fail with `css-pseudo-element`.
 
@@ -130,12 +130,12 @@ These lowercase controls need no imports in either renderer. Import components s
 | `<switch>` | `UISwitch` | `BakeControlView` (`Switch`) | GPUI toggle |
 | `<slider>` | `UISlider` | `SeekBar` | GPUI slider |
 | `<spinner>` | `UIActivityIndicatorView` | `ProgressBar` | GPUI spinner |
-| `<input multiline>` | `UITextView` | `BakeTextArea` | GPUI multiline input |
+| `<input multiline>` | `UITextView` | `BakeTextInput` (`EditText`) | GPUI multiline input |
 | `<modal visible>` | `BakeModalView` | `BakeModalView` | Top-layer modal |
 
 ### Back button and close requests [#back-and-close-requests]
 
-Route Android Back, desktop Escape/Cmd+`.`, and iOS hardware/VoiceOver Escape through `CloseWatcher`:
+Route Android Back, desktop Escape, and iOS hardware/VoiceOver Escape through `CloseWatcher`:
 
 ```tsx
 useEffect(() => {
@@ -146,7 +146,7 @@ useEffect(() => {
 }, [open]);
 ```
 
-- Native `<modal>` handles back/swipe directly through `onRequestClose`; ARIA modals (`role="dialog" aria-modal="true"`) receive Android Back as Escape `keydown`.
+- Native `<modal>` routes Android Back and Escape directly to `onRequestClose`. Custom ARIA modals (`role="dialog" aria-modal="true"`) trap and restore focus; attach a `CloseWatcher` for Back and Escape.
 - Unlike Chromium, `cancel` is always cancelable and unactivated watchers consume one close request each.
 
 ## Draw SVG and measure views [#element-apis]
