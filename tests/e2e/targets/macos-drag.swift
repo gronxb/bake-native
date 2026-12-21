@@ -11,9 +11,9 @@ let args = CommandLine.arguments
 let path = URL(fileURLWithPath: args[1]).resolvingSymlinksInPath().path
 let apps = NSWorkspace.shared.runningApplications.filter { $0.bundleURL?.resolvingSymlinksInPath().path == path }
 guard apps.count == 1, let app = apps.first else { fail("Expected one running test app at \(path)") }
+let deadline = Date(timeIntervalSinceNow: 1)
 if !app.isActive {
   app.activate(options: [])
-  let deadline = Date(timeIntervalSinceNow: 1)
   while !app.isActive && Date() < deadline { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01)) }
 }
 
@@ -29,12 +29,20 @@ let from = CGPoint(x: frame.minX + Double(args[2])!, y: frame.minY + Double(args
 let to = CGPoint(x: frame.minX + Double(args[4])!, y: frame.minY + Double(args[5])!)
 guard frame.contains(from), frame.contains(to) else { fail("Drag outside test window") }
 
-var hit: AXUIElement?
-var owner: pid_t = 0
-guard app.isActive,
-      AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(from.x), Float(from.y), &hit) == .success,
-      let hit, AXUIElementGetPid(hit, &owner) == .success, owner == app.processIdentifier
-else { fail("The drag would start outside the focused test app") }
+// AppKit activation and the system accessibility hit test can settle separately
+// after a relaunch. Wait for both before posting any pointer event.
+let system = AXUIElementCreateSystemWide()
+while true {
+  var hit: AXUIElement?
+  var owner: pid_t = 0
+  if app.isActive,
+     AXUIElementCopyElementAtPosition(system, Float(from.x), Float(from.y), &hit) == .success,
+     let hit, AXUIElementGetPid(hit, &owner) == .success, owner == app.processIdentifier { break }
+  guard Date() < deadline else {
+    fail("The drag would start outside the focused test app (active: \(app.isActive), owner: \(owner), expected: \(app.processIdentifier))")
+  }
+  RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01))
+}
 
 // Posting is asynchronous. Keep the sender alive until Quartz routes its release
 // to this app. Report only this process's button events, never another click.
