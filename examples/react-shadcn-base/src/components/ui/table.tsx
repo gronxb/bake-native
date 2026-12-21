@@ -8,7 +8,7 @@ function Table({ className, ...props }: React.ComponentProps<'table'>) {
       <View
         role="table"
         data-slot="table"
-        className={cn('w-full caption-bottom text-sm', className)}
+        className={cn('flex w-full flex-col text-sm', className)}
         children={props.children}
         id={props.id}
         style={props.style as ViewStyle}
@@ -70,7 +70,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
       role="row"
       data-slot="table-row"
       className={cn(
-        'border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted',
+        'flex flex-row items-center border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted',
         className,
       )}
       children={props.children}
@@ -88,7 +88,7 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
       role="columnheader"
       data-slot="table-head"
       className={cn(
-        'h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0',
+        'flex h-10 min-w-0 flex-1 flex-col justify-center px-2 text-left font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0',
         className,
       )}
       children={props.children}
@@ -105,7 +105,7 @@ function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
     <View
       role="cell"
       data-slot="table-cell"
-      className={cn('p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0', className)}
+      className={cn('min-w-0 flex-1 p-2 whitespace-nowrap [&:has([role=checkbox])]:pr-0', className)}
       children={props.children}
       id={props.id}
       style={props.style as ViewStyle}

@@ -22,7 +22,7 @@ function QuestionnaireProgress({ className, ...props }: React.ComponentProps<typ
   return (
     <QuestionnairePrimitive.Progress
       data-slot="questionnaire-progress"
-      className={cn('min-h-[1lh] w-fit min-w-[14ch] text-xs font-medium text-muted-foreground tabular-nums', className)}
+      className={cn('min-h-4 w-fit min-w-[8em] text-xs font-medium text-muted-foreground tabular-nums', className)}
       {...props}
     />
   );
