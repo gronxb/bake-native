@@ -8,7 +8,7 @@ import type {
   ThreadGoal,
 } from "codex-relay/api-schema";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Keyboard, KeyboardStickyView, SafeAreaView, StyleSheet, View } from "@bake-native/react";
+import { Keyboard, KeyboardAvoidingView, KeyboardStickyView, SafeAreaView, StyleSheet, View } from "@bake-native/react";
 import { useSafeAreaInsets } from "@/lib/app-router";
 
 import { ThemedView } from "@/components/themed-view";
@@ -157,7 +157,7 @@ export function ChatShell({
           {banner}
 
           <View style={styles.chatBody}>
-            <View style={styles.timeline}>
+            <KeyboardAvoidingView style={styles.timeline}>
               <MessageTimeline
                 isLoading={isLoadingMessages}
                 isRunning={isRunning}
@@ -170,7 +170,7 @@ export function ChatShell({
                 bottomAccessoryHeight={queuedPromptPanelHeight}
                 threadId={threadId}
               />
-            </View>
+            </KeyboardAvoidingView>
 
             <KeyboardStickyView style={styles.composerDock}>
               <ChatComposer

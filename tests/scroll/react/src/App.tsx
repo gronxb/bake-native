@@ -1,4 +1,4 @@
-import { ScrollView, Text, TextInput, View } from '@bake-native/react';
+import { KeyboardAwareScrollView, ScrollView, Text, TextInput, View } from '@bake-native/react';
 import { useState } from 'react';
 import '../../src/styles.css';
 
@@ -45,7 +45,12 @@ export default function App() {
           </View>
         ))}
       </ScrollView>
-      <ScrollView className="panel" testID="panel">
+      <KeyboardAwareScrollView
+        className="panel"
+        testID="panel"
+        contentContainerClassName="panel-content"
+        bottomOffset={12}
+      >
         <Text className="panel-text">A panel that scrolls on its own, with a strip of chips inside it.</Text>
         <ScrollView horizontal className="chips">
           {CHIPS.map((c) => (
@@ -60,7 +65,7 @@ export default function App() {
           </Text>
         ))}
         <TextInput className="field" testID="panel-field" placeholder="A field at the bottom" />
-      </ScrollView>
+      </KeyboardAwareScrollView>
       <View className="spacer">The page scrolls past this block.</View>
       <ScrollView className="tail" testID="tail">
         {TAIL.map((r) => (

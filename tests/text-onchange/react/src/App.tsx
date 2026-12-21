@@ -1,5 +1,5 @@
 /** @jsxImportSource @bake-native/react */
-import { Pressable, Text, View } from '@bake-native/react';
+import { KeyboardAwareScrollView, Pressable, Text, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 import type { TextInputProps } from '@bake-native/react';
 type Key = NonNullable<Parameters<NonNullable<TextInputProps['onKeyDown']>>[0]> & { keyCode?: number };
@@ -111,7 +111,7 @@ export default function App() {
     return () => cleanups.forEach((remove) => remove());
   }, [block]);
   return (
-    <View className="page">
+    <KeyboardAwareScrollView style={{ height: '100dvh' }} contentContainerClassName="page" bottomOffset={32}>
       <input
         ref={fieldRef}
         className="field"
@@ -231,6 +231,6 @@ export default function App() {
       <Text className="mirror" testID="imperative-mirror">
         {'imperative: ' + imperativeSeen}
       </Text>
-    </View>
+    </KeyboardAwareScrollView>
   );
 }

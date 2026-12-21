@@ -1,4 +1,4 @@
-import { Keyboard, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, TextInput, View } from '@bake-native/react';
+import { Keyboard, KeyboardAvoidingView, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, TextInput, View } from '@bake-native/react';
 import { useCallback, useEffect, type ReactNode } from 'react';
 
 import { Fonts } from '@/constants/theme';
@@ -87,7 +87,7 @@ export function AppBottomSheet({
 
   return (
     <Modal visible={visible} transparent onRequestClose={handleClose}>
-      <View className="codex-root-shell" style={styles.overlayRoot} testID={testID}>
+      <KeyboardAvoidingView className="codex-root-shell" style={styles.overlayRoot} testID={testID}>
         <Pressable
           accessibilityLabel={`Close ${title}`}
           accessibilityRole="button"
@@ -122,7 +122,7 @@ export function AppBottomSheet({
             <View style={styles.content}>{content}</View>
           )}
         </SafeAreaView>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
