@@ -49,6 +49,10 @@ class BatchAllocationTest {
 
     private val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
     private inline fun measure(commit: (Int) -> Unit): Long {
+        // Give HotSpot time to finish tiered compilation before counting the
+        // original 10,000 warmup and 1,000 measured commits in e5AllTags.
+        repeat(100_000) { commit(it) }
+        registry.links = 0
         repeat(10000) { commit(it) }
         registry.total = 0f
         val start = bean.currentThreadAllocatedBytes
@@ -56,6 +60,16 @@ class BatchAllocationTest {
         val bytes = bean.currentThreadAllocatedBytes - start
         assertEquals(504500f, registry.total, 0f)
         return bytes
+    }
+
+    @Volatile private var allocationSink: Any? = null
+
+    @Test fun detectsOneAllocationPerCommit() {
+        val bytes = measure {
+            registry.total += it + 5f
+            allocationSink = Any()
+        }
+        org.junit.Assert.assertTrue("Expected an allocation on every commit", bytes > 0L)
     }
 
     // With four fresh lane arrays and the original decoder this workload allocated
