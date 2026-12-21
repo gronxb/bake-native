@@ -22,15 +22,22 @@ export function macosTarget(run = promisify(execFile)) {
       async performAt(from, action, context) {
         if (action.kind !== 'tap' && action.kind !== 'swipeTo' && action.kind !== 'dragTo')
           throw new EngineError('UNSUPPORTED_CAPABILITY', action.kind, { retryable: false });
-        const target = action.kind === 'tap' ? from : action.target;
+        const target = 'target' in action ? action.target : from;
         const duration = action.kind === 'tap' ? 0 : action.kind === 'swipeTo' ? (action.durationMs ?? 300) : 300;
         const hold = action.kind === 'dragTo' ? 500 : 0;
         const script = fileURLToPath(new URL('./macos-drag.swift', import.meta.url));
         const args = [from.x, from.y, target.x, target.y, duration, hold].map(String);
-        await run('swift', [script, appPath, ...args], {
+        const { stdout } = await run('swift', [script, appPath, ...args], {
           signal: context.signal,
           timeout: context.timeoutMs,
         });
+        if (stdout.trim() !== 'down\nup') {
+          throw new EngineError(
+            'ACTION_MAY_HAVE_COMMITTED',
+            `Incomplete ${action.kind} delivery to the test app (${stdout.trim() || 'no events'})`,
+            { retryable: false },
+          );
+        }
       },
     }),
     app: {

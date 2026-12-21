@@ -36,6 +36,24 @@ guard app.isActive,
       let hit, AXUIElementGetPid(hit, &owner) == .success, owner == app.processIdentifier
 else { fail("The drag would start outside the focused test app") }
 
+// Posting is asynchronous. Keep the sender alive until Quartz routes its release
+// to this app. Report only this process's button events, never another click.
+let buttons = (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.leftMouseUp.rawValue)
+guard let tap = CGEvent.tapCreateForPid(
+  pid: app.processIdentifier, place: .tailAppendEventTap, options: .listenOnly,
+  eventsOfInterest: CGEventMask(buttons), callback: { _, type, event, _ in
+    if event.getIntegerValueField(.eventSourceUnixProcessID) == getpid() {
+      if type == .leftMouseDown { print("down") }
+      if type == .leftMouseUp {
+        print("up")
+        CFRunLoopStop(CFRunLoopGetCurrent())
+      }
+    }
+    return Unmanaged.passUnretained(event)
+  }, userInfo: nil
+) else { fail("Cannot observe pointer delivery to the test app") }
+CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, tap, 0), .defaultMode)
+
 func send(_ type: CGEventType, _ point: CGPoint) {
   let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!
   event.setIntegerValueField(.mouseEventClickState, value: 1)
@@ -43,17 +61,13 @@ func send(_ type: CGEventType, _ point: CGPoint) {
 }
 
 let duration = Double(args[6])! / 1000
-let steps = max(1, Int(ceil(duration * 60)))
+let steps = duration == 0 && from == to ? 0 : max(1, Int(ceil(duration * 60)))
 send(.mouseMoved, from)
 send(.leftMouseDown, from)
 Thread.sleep(forTimeInterval: Double(args[7])! / 1000)
-if duration == 0 && from == to {
-  send(.leftMouseUp, to)
-  exit(0)
-}
 let start = ProcessInfo.processInfo.systemUptime
-for step in 1...steps {
-  let t = CGFloat(step) / CGFloat(steps)
+for step in 0..<steps {
+  let t = CGFloat(step + 1) / CGFloat(steps)
   Thread.sleep(forTimeInterval: max(0, start + duration * t - ProcessInfo.processInfo.systemUptime))
   guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
     send(.leftMouseUp, CGEvent(source: nil)!.location)
@@ -62,3 +76,4 @@ for step in 1...steps {
   send(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t))
 }
 send(.leftMouseUp, to)
+CFRunLoopRunInMode(.defaultMode, 2, false)
