@@ -1,7 +1,7 @@
 // Unified React Native-compatible components for `@bake-native/octane`.
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
-import { useEffect, useRef, useState } from 'octane';
+import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
 import { pressableChildren } from './pressable-children.js';
 import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
@@ -438,11 +438,12 @@ export function Modal(props) @{
   const visible = props.visible === true;
   const options = overlayOptions(props);
   const layer = useRef(null);
-  useEffect(() => {
+  // Install the web focus scope and backdrop listeners before the first visible frame.
+  useLayoutEffect(() => {
     const el = layer.current;
     if (WEB && visible && el) return () => syncOverlay(el, null);
   }, [visible]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (WEB && visible) syncOverlay(layer.current, options);
   }, [visible, options]);
   const prevVisibleRef = useRef(visible);
