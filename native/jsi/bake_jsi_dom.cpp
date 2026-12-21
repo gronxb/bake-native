@@ -59,7 +59,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *a, size_t n) {
         if (n >= 4 && a[1].isNumber() && a[2].isNumber() && a[3].isNumber()) {
           double kind = a[1].getNumber();
-          if (kind >= 0 && kind <= 6)
+          if (kind >= 0 && kind <= 7)
             bake_jsi_core_bind_keyboard(doc.ctx, unwrapNode(rt, a[0]), static_cast<uint8_t>(kind),
                 static_cast<float>(a[2].getNumber()), static_cast<float>(a[3].getNumber()));
         }
