@@ -164,6 +164,13 @@ impl DocCore {
                     }
                 }
             }
+            // A bar hosted outside the page has no layout box. Measuring just its
+            // height as zero still lets flex stretch it to the viewport width.
+            if (self.external_header && (*node).is_custom(crate::custom_view::CUSTOM_TYPE_HEADER))
+                || (self.external_tabbar && (*node).is_custom(crate::custom_view::CUSTOM_TYPE_TABBAR))
+            {
+                computed_for_layout.display = DISPLAY_NONE;
+            }
             // A List scrolls its rows inside itself: for layout it is a scroll container along its
             // axis (automatic minimum size 0, its rows don't size it), as the web's List is.
             if (*node).effective_view_kind() == VIEW_KIND_LIST {

@@ -11,7 +11,7 @@ use std::ffi::c_void;
 mod support;
 use support::mock_doc;
 use bake_core::node::Node;
-use bake_core::style::AppliedVisual;
+use bake_core::style::{AppliedVisual, Frame};
 use bake_core::tags::Tag;
 
 unsafe extern "C" fn measure(
@@ -190,5 +190,187 @@ fn top_layer_popover_paints_above_author_z_index() {
         doc.hide_overlay(pop);
         doc.commit(390.0, 844.0);
         assert_eq!((*pop).computed.z_index, 0);
+    }
+}
+
+/// CSS Display 3 §2.5. For every node with computed display:none, the snapped
+/// frame and every descendant's are 0×0. Chromium also reports a zero origin.
+#[test]
+fn display_none_clears_and_restores_subtree_frames() {
+    use bake_host::{HostCall, MockViewId};
+
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet("
+            body { margin: 0; }
+            .outer { padding: 11px; margin-top: 8px; }
+            .moved { margin-top: 18px; }
+            .panel { display: flex; height: 60px; padding: 5px; }
+            .child { width: 80px; height: 40px; padding: 3px; }
+            .leaf { position: relative; width: 24px; height: 12px; }
+            .hide { display: none; }
+        ");
+        let [outer, panel, child, leaf] = std::array::from_fn(|_| doc.create_node(Tag::View));
+        let root = doc.root;
+        for (parent, node, class) in [
+            (root, outer, "outer"), (outer, panel, "panel hide"),
+            (panel, child, "child"), (child, leaf, "leaf"),
+        ] {
+            doc.set_class_list(node, class);
+            doc.insert_node(parent, node, std::ptr::null_mut());
+        }
+
+        for (step, hidden) in [true, false, true, false].into_iter().enumerate() {
+            doc.host.calls.clear();
+            doc.set_class_list(panel, if hidden { "panel hide" } else { "panel" });
+            doc.commit(390.0, 844.0);
+            for (node, shown) in [
+                (panel, Frame { x: 11., y: 11., w: 368., h: 60. }),
+                (child, Frame { x: 5., y: 5., w: 80., h: 40. }),
+                (leaf, Frame { x: 3., y: 3., w: 24., h: 12. }),
+            ] {
+                let f = if hidden { Frame::default() } else { shown };
+                assert_eq!(doc.node_layout_frame(node), f, "layout at step {step}");
+                assert_eq!((*node).applied.snapped_frame, Some(f), "snap at step {step}");
+                if hidden {
+                    assert_eq!(doc.node_rect(node), Frame::default());
+                    assert_eq!((*node).applied.snapped_origin, (0., 0.));
+                    assert!((*node).applied.lifted.is_none());
+                }
+                if step == 0 {
+                    assert!((*node).view.is_null());
+                } else {
+                    let id = MockViewId((*node).view as usize);
+                    // The positioned leaf is attached to the root while shown.
+                    let expected = if node == leaf && !hidden {
+                        bake_host::Frame::new(19., 27., 24., 12.)
+                    } else {
+                        bake_host::Frame::new(f.x, f.y, f.w, f.h)
+                    };
+                    assert!(doc.host.calls.contains(&HostCall::SetFrame { view: id, frame: expected }),
+                        "missing frame for {id:?} at step {step}");
+                }
+            }
+            if step == 2 {
+                doc.host.calls.clear();
+                doc.commit(390., 900.);
+                assert!(!doc.host.calls.iter().any(|call| matches!(call, HostCall::SetFrame { .. })));
+            }
+        }
+        // Only the lifted origin changes when an ancestor moves after restoration.
+        doc.set_class_list(outer, "outer moved");
+        doc.commit(390., 844.);
+        let view = &doc.host.views[&MockViewId((*leaf).view as usize)];
+        assert_eq!(view.frame, Some(bake_host::Frame::new(19., 37., 24., 12.)));
+    }
+}
+
+#[test]
+fn external_chrome_keeps_its_view_without_a_page_box() {
+    use bake_core::custom_view::{CUSTOM_TYPE_HEADER, CUSTOM_TYPE_TABBAR};
+
+    unsafe {
+        for (kind, height) in [(CUSTOM_TYPE_HEADER, 44.), (CUSTOM_TYPE_TABBAR, 50.)] {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let bar = doc.create_custom_node(kind);
+            doc.set_custom_payload(bar, r#"{"title":"Home"}"#);
+            doc.insert_node(root, bar, std::ptr::null_mut());
+            for (header, tabs) in [(true, false), (false, true), (true, false)] {
+                doc.set_external_chrome(header, tabs);
+                let external = if kind == CUSTOM_TYPE_HEADER { header } else { tabs };
+                doc.commit(390., 844.);
+                let expected = if external { Frame::default() } else {
+                    Frame { x: 0., y: 0., w: 390., h: height }
+                };
+                assert_eq!(doc.node_layout_frame(bar), expected);
+                assert_eq!((*bar).applied.snapped_frame, Some(expected));
+                assert!((*bar).view_attached);
+            }
+        }
+    }
+}
+
+#[test]
+fn display_none_clears_nested_inline_boxes() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
+        doc.load_stylesheet("bake-text { display: inline; } .hide { display: none; }");
+        let root = doc.root;
+        let paragraph = doc.create_node(Tag::Text);
+        let span = doc.create_node(Tag::Text);
+        let leaf = doc.create_node(Tag::Text);
+        doc.insert_node(root, paragraph, std::ptr::null_mut());
+        let wrapper = doc.create_node(Tag::Text);
+        doc.insert_node(paragraph, wrapper, std::ptr::null_mut());
+        doc.insert_node(wrapper, span, std::ptr::null_mut());
+        doc.insert_node(span, leaf, std::ptr::null_mut());
+        doc.set_text(leaf, "inline");
+        for class in ["", "hide", ""] {
+            doc.set_class_list(span, class);
+            doc.commit(390., 844.);
+            for node in [span, leaf] {
+                if class == "hide" {
+                    assert_eq!(doc.node_layout_frame(node), Default::default());
+                    assert_eq!((*node).applied.snapped_frame, Some(Default::default()));
+                } else {
+                    assert!(doc.node_layout_frame(node).w > 0.);
+                    assert!((*node).applied.snapped_frame.unwrap_or(doc.node_layout_frame(node)).w > 0.);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn hidden_header_keeps_its_payload_view_and_clears_its_children() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet("
+            bake-header { display: none; position: absolute; }
+            .item { width: 32px; height: 24px; }
+        ");
+        let root = doc.root;
+        let header = doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_HEADER);
+        let item = doc.create_node(Tag::View);
+        doc.set_class_list(item, "item");
+        let outer = doc.create_node(Tag::View);
+        doc.insert_node(root, outer, std::ptr::null_mut());
+        doc.insert_node(outer, header, std::ptr::null_mut());
+        doc.insert_node(header, item, std::ptr::null_mut());
+        doc.set_custom_payload(header, r#"{"hidden":true}"#);
+        doc.commit(390., 844.);
+        assert!((*header).view_attached);
+        assert!((*item).view.is_null());
+        doc.set_custom_payload(header, r#"{"hidden":false}"#);
+        doc.commit(390., 844.);
+        assert_eq!(doc.node_layout_frame(item).w, 32.);
+        let view = (*header).view;
+        doc.set_custom_payload(header, r#"{"hidden":true}"#);
+        doc.commit(390., 844.);
+        assert!((*header).view_attached);
+        assert_eq!((*header).view, view);
+        for node in [header, item] {
+            assert_eq!((*node).applied.snapped_frame, Some(Frame::default()));
+            assert_eq!(doc.node_layout_frame(node), Frame::default());
+        }
+    }
+}
+
+#[test]
+fn first_view_gets_a_frame_even_when_it_opens_at_zero_size() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet("body { margin: 0; } .hide { display: none; } .empty { width: 0; height: 0; }");
+        let root = doc.root;
+        let node = doc.create_node(Tag::View);
+        doc.insert_node(root, node, std::ptr::null_mut());
+        doc.set_class_list(node, "hide");
+        doc.commit(390., 844.);
+        doc.set_class_list(node, "empty");
+        doc.commit(390., 844.);
+        let view = &doc.host.views[&bake_host::MockViewId((*node).view as usize)];
+        assert_eq!(view.frame, Some(bake_host::Frame::ZERO));
     }
 }

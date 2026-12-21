@@ -413,6 +413,9 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
     let mut viewport_fixed = (*node).computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
     let mut cur = (*node).parent;
     while !cur.is_null() {
+        if (*cur).computed.display == crate::tags::DISPLAY_NONE {
+            return Transform2D::IDENTITY;
+        }
         let cf = (*cur).applied.frame.unwrap_or_default();
         if in_top_layer {
             m = Transform2D::multiply(at(cf.x, cf.y), m);
@@ -444,7 +447,7 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
 
 /// Absolute bounding rect of `node` in root logical coordinates (`getBoundingClientRect`).
 pub unsafe fn bounding_client_rect(node: *const Node) -> Frame {
-    if node.is_null() {
+    if node.is_null() || (*node).computed.display == crate::tags::DISPLAY_NONE {
         return Frame::default();
     }
     let f = (*node).applied.frame.unwrap_or_default();
