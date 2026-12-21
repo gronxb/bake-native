@@ -88,8 +88,8 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 |---|---|---|
 | **Compositor** | `opacity`, `transform`, `background-color` | Host compositor; interrupted/reversed transitions match Chromium |
 | **Repaint-only** | `color`, border colors, `outline-color`, `box-shadow`, `filter` | Per-frame repaint without layout |
-| **Also supported** | `height`, `translate`, `rotate`, `scale` | Animated natively; `display` / `fill` / `stroke` are no-ops |
-| **Build error** | `width`, margins, padding, insets | Fails (`css-transition-property` / `css-keyframes-property`) — animate `transform` |
+| **Also supported** | `height`, `translate`, `rotate`, `scale` | Animated natively; `display` / `fill` / `stroke` are transition no-ops |
+| **Build error** | `width`, margins, padding, insets | Fails (`css-transition-property` / `css-keyframes-property`) ??animate `transform` |
 
 - `onAnimationStart`, `onAnimationEnd`, and `onTransitionEnd` fire on the target (non-bubbling) for exit animations.
 - Native views have no inline formatting context: `display: inline` fails with `css-display` and `vertical-align` fails with `css-vertical-align`; use flex containers with `align-items` or `align-self`.
@@ -119,7 +119,7 @@ Put the font in `src/fonts/` and declare it in the app stylesheet. You can also 
 
 Use TTF or OTF for all targets. Android rejects WOFF2 and `local()`.
 
-Import the stylesheet from JavaScript. A nested CSS `@import` or inline `<style>` can cause `css-font-face-import`.
+Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-face-import`, and `@font-face` in a component `<style>` causes `css-font-face-scoped`.
 
 ## Choose a native control [#controls]
 
