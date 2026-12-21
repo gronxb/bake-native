@@ -20,7 +20,7 @@ pnpm create bake-app my-app --template router --renderer react --targets web,ios
 
 | Template | Description |
 | --- | --- |
-| `blank` | Hello World with `<View>` and `<div>`, a counter, and links to docs and examples. Replace `src/App.tsx` (React) or `src/App.tsrx` (Octane) to remove the whole example. |
+| `blank` | Hello World with `<view>` and `<text>`, a counter, and links to docs and examples. Replace `src/App.tsx` (React) or `src/App.tsrx` (Octane) to remove the whole example. |
 | `router` | Home, Inbox and Settings with separate stacks, native headers and a tab bar. The former `--template tabs` flag also selects this starter. |
 | `shadcn` | React gets a Base UI dashboard with Nova and Tailwind v4. Octane gets Button, Card and Badge. |
 

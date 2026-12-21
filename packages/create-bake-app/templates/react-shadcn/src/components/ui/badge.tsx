@@ -1,4 +1,3 @@
-import { View } from '@bake-native/react';
 import type { ReactNode } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
@@ -25,7 +24,7 @@ function Badge({
   variant = 'default',
   children,
 }: { className?: string; children?: ReactNode } & VariantProps<typeof badgeVariants>) {
-  return <View data-slot="badge" className={cn(badgeVariants({ variant }), className)} children={children} />;
+  return <view data-slot="badge" className={cn(badgeVariants({ variant }), className)} children={children} />;
 }
 
 export { Badge, badgeVariants };

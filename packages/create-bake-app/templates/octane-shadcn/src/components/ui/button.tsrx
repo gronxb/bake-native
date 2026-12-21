@@ -1,4 +1,3 @@
-import { Pressable } from '@bake-native/octane';
 import { cva } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
@@ -31,7 +30,7 @@ export const buttonVariants = cva(
 );
 
 export function Button(props) @{
-  <Pressable
+  <pressable
     accessibilityRole="button"
     data-slot="button"
     disabled={props.disabled}
@@ -40,5 +39,5 @@ export function Button(props) @{
     onPress={props.onClick}
   >
     {props.children}
-  </Pressable>
+  </pressable>
 }

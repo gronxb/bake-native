@@ -1,4 +1,3 @@
-import { Text, View } from '@bake-native/react';
 import type { ReactNode } from 'react';
 import { cn } from '../../lib/utils';
 
@@ -6,7 +5,7 @@ type CardProps = { className?: string; children?: ReactNode };
 
 function Card({ className, children }: CardProps) {
   return (
-    <View
+    <view
       data-slot="card"
       className={cn(
         'flex flex-col gap-4 overflow-hidden rounded-xl border border-border bg-card py-5 text-sm text-card-foreground',
@@ -18,12 +17,12 @@ function Card({ className, children }: CardProps) {
 }
 
 function CardHeader({ className, children }: CardProps) {
-  return <View data-slot="card-header" className={cn('flex flex-col gap-1 px-5', className)} children={children} />;
+  return <view data-slot="card-header" className={cn('flex flex-col gap-1 px-5', className)} children={children} />;
 }
 
 function CardTitle({ className, children }: CardProps) {
   return (
-    <Text
+    <text
       accessibilityRole="heading"
       aria-level={2}
       data-slot="card-title"
@@ -35,17 +34,17 @@ function CardTitle({ className, children }: CardProps) {
 
 function CardDescription({ className, children }: CardProps) {
   return (
-    <Text data-slot="card-description" className={cn('text-sm text-muted-foreground', className)} children={children} />
+    <text data-slot="card-description" className={cn('text-sm text-muted-foreground', className)} children={children} />
   );
 }
 
 function CardContent({ className, children }: CardProps) {
-  return <View data-slot="card-content" className={cn('px-5', className)} children={children} />;
+  return <view data-slot="card-content" className={cn('px-5', className)} children={children} />;
 }
 
 function CardFooter({ className, children }: CardProps) {
   return (
-    <View
+    <view
       data-slot="card-footer"
       className={cn('-mb-5 flex flex-row items-center gap-2 border-t border-border bg-muted/40 px-5 py-4', className)}
       children={children}

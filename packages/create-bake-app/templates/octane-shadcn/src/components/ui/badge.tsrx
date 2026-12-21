@@ -1,4 +1,3 @@
-import { Text } from '@bake-native/octane';
 import { cva } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
@@ -20,7 +19,7 @@ export const badgeVariants = cva(
 );
 
 export function Badge(props) @{
-  <Text data-slot="badge" class={cn(badgeVariants({ variant: props.variant }), props.class)}>
+  <text data-slot="badge" class={cn(badgeVariants({ variant: props.variant }), props.class)}>
     {props.children}
-  </Text>
+  </text>
 }

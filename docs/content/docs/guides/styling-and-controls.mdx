@@ -14,23 +14,22 @@ Replace the app and stylesheet in the [blank starter](/docs/quick-start). Both v
 
 ```tsx title="src/App.tsx"
 import { useState } from 'react';
-import { Pressable, Switch, Text, View } from '@bake-native/react';
 
 export default function App() {
   const [digest, setDigest] = useState(true);
   return (
-    <View accessibilityRole="main" className="settings">
-      <Text accessibilityRole="heading" aria-level={2} className="settings-title">
+    <view accessibilityRole="main" className="settings">
+      <text accessibilityRole="heading" aria-level={2} className="settings-title">
         Notifications
-      </Text>
-      <View className="settings-row">
-        <Switch value={digest} onValueChange={setDigest} />
-        <Text>Weekly digest</Text>
-      </View>
-      <Pressable accessibilityRole="button" className="settings-button">
-        <Text className="settings-button-label">Save preferences</Text>
-      </Pressable>
-    </View>
+      </text>
+      <view className="settings-row">
+        <switch value={digest} onValueChange={setDigest} />
+        <text>Weekly digest</text>
+      </view>
+      <pressable accessibilityRole="button" className="settings-button">
+        <text className="settings-button-label">Save preferences</text>
+      </pressable>
+    </view>
   );
 }
 ```
@@ -40,20 +39,19 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { useState } from 'octane';
-import { Pressable, Switch, Text, View } from '@bake-native/octane';
 
 export function App() @{
   const [digest, setDigest] = useState(true);
-  <View accessibilityRole="main" class="settings">
-    <Text accessibilityRole="heading" aria-level={2} class="settings-title">Notifications</Text>
-    <View class="settings-row">
-      <Switch value={digest} onValueChange={setDigest} />
-      <Text>Weekly digest</Text>
-    </View>
-    <Pressable accessibilityRole="button" class="settings-button">
-      <Text class="settings-button-label">Save preferences</Text>
-    </Pressable>
-  </View>
+  <view accessibilityRole="main" class="settings">
+    <text accessibilityRole="heading" aria-level={2} class="settings-title">Notifications</text>
+    <view class="settings-row">
+      <switch value={digest} onValueChange={setDigest} />
+      <text>Weekly digest</text>
+    </view>
+    <pressable accessibilityRole="button" class="settings-button">
+      <text class="settings-button-label">Save preferences</text>
+    </pressable>
+  </view>
 }
 ```
 
@@ -125,15 +123,15 @@ Import the stylesheet from JavaScript. A nested CSS `@import` or inline `<style>
 
 ## Choose a native control [#controls]
 
-Use BakeNative's root primitive controls (`Switch`, `ActivityIndicator`, `TextInput`, `Modal`) directly, or import `Slider`, `Picker`, `Header`, and `TabBar` from [Universal UI](/docs/guides/ui) (`@bake-native/react/ui` or `@bake-native/octane/ui`). Each control maps straight to a real OS view on native platforms.
+These lowercase controls need no imports in either renderer. Import components such as `Picker`, `Header` and `TabBar` from [Universal UI](/docs/guides/ui).
 
-| Control | Import | iOS (UIKit) | Android (Views) | Desktop (GPUI) |
-|---|---|---|---|---|
-| `<Switch>` | Root or `/ui` | `UISwitch` | `BakeControlView` (`Switch`) | GPUI toggle |
-| `<Slider>` | `/ui` | `UISlider` | `SeekBar` | GPUI slider |
-| `<ActivityIndicator>` | Root | `UIActivityIndicatorView` | `ProgressBar` | GPUI spinner |
-| `<TextInput multiline>` | Root | `UITextView` | `BakeTextArea` | GPUI multiline input |
-| `<Modal visible>` | Root | `BakeModalView` | `BakeModalView` | Top-layer modal |
+| Control | iOS (UIKit) | Android (Views) | Desktop (GPUI) |
+|---|---|---|---|
+| `<switch>` | `UISwitch` | `BakeControlView` (`Switch`) | GPUI toggle |
+| `<slider>` | `UISlider` | `SeekBar` | GPUI slider |
+| `<spinner>` | `UIActivityIndicatorView` | `ProgressBar` | GPUI spinner |
+| `<input multiline>` | `UITextView` | `BakeTextArea` | GPUI multiline input |
+| `<modal visible>` | `BakeModalView` | `BakeModalView` | Top-layer modal |
 
 ### Back button and close requests [#back-and-close-requests]
 
@@ -148,25 +146,25 @@ useEffect(() => {
 }, [open]);
 ```
 
-- Native `<Modal>` handles back/swipe directly through `onRequestClose`; ARIA modals (`role="dialog" aria-modal="true"`) receive Android Back as Escape `keydown`.
+- Native `<modal>` handles back/swipe directly through `onRequestClose`; ARIA modals (`role="dialog" aria-modal="true"`) receive Android Back as Escape `keydown`.
 - Unlike Chromium, `cancel` is always cancelable and unactivated watchers consume one close request each.
 
 ## Draw SVG and measure views [#element-apis]
 
-Inline `<svg>` supports paths, shapes, gradients, clipping, masks, SVG `<text>` (`<svg-text>` rolling out with lowercase intrinsics), and `currentColor`.
+Inline `<svg>` supports paths, shapes, gradients, clipping, masks, `<svg-text>`, and `currentColor`.
 Avoid filters, patterns, markers and embedded `<image>` elements.
 
-Use `onLayout` on `<View>` to read layout coordinates (`x`, `y`, `width`, `height`) after layout commits.
-Attach a `ViewRef` to `<View>` for direct GPU transforms and opacity without re-rendering (`setTransform`, `setOpacity`).
+Use `onLayout` on `<view>` to read layout coordinates (`x`, `y`, `width`, `height`) after layout commits.
+Attach a `ViewRef` to `<view>` for direct GPU transforms and opacity without re-rendering (`setTransform`, `setOpacity`).
 
 ```tsx
 import { useRef } from 'react';
-import { View, type ViewRef } from '@bake-native/react';
+import type { ViewRef } from '@bake-native/react';
 
 export function Card() {
   const cardRef = useRef<ViewRef>(null);
   return (
-    <View
+    <view
       ref={cardRef}
       onLayout={(e) => console.log(e.nativeEvent.layout.width)}
     />
@@ -176,9 +174,9 @@ export function Card() {
 
 | API | Behavior |
 |---|---|
-| `onLayout` on `View` | Fires with `{ x, y, width, height }` after layout commits |
+| `onLayout` on `<view>` | Fires with `{ x, y, width, height }` after layout commits |
 | `ViewRef` (`setTransform`, `setOpacity`) | Updates the OS GPU layer directly without reconciliation or layout |
-| `TextInput` focus (`autoFocus`, `KeyboardController`) | Synced with host keyboard and accessibility focus; `Modal` traps and restores focus |
+| `<input>` focus (`autoFocus`, `KeyboardController`) | Synced with host keyboard and accessibility focus; `<modal>` traps and restores focus |
 
 <Accordions type="single">
 <Accordion title="What changes on a phone?">

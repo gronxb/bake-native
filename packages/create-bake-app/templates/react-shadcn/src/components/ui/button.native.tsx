@@ -1,4 +1,4 @@
-import { Pressable, type PressableProps } from '@bake-native/react';
+import type { PressableProps } from '@bake-native/react';
 import type { VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 import { buttonVariants } from './button-variants';
@@ -9,7 +9,7 @@ type ButtonProps = Pick<PressableProps, 'children' | 'className' | 'disabled' | 
 
 function Button({ className, variant = 'default', size = 'default', onClick, ...props }: ButtonProps) {
   return (
-    <Pressable
+    <pressable
       accessibilityRole="button"
       onPress={onClick}
       data-slot="button"

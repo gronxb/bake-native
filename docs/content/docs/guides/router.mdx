@@ -35,7 +35,6 @@ npm install @bake-native/react-router
 Replace `src/App.tsx` and append the styles below to `src/styles.css`.
 
 ```tsx title="src/App.tsx"
-import { Pressable, Text, View } from '@bake-native/react';
 import { createRouter, route, RouterProvider, useIsFocused, useRouter, useRouterState, type RouteProps } from '@bake-native/react-router';
 
 function Home() {
@@ -43,14 +42,14 @@ function Home() {
   const focused = useIsFocused();
   const open = () => router.push('/thread/$id', { params: { id: '42' }, search: { tab: 'files' } });
   return (
-    <View accessibilityRole="main" className="page">
-      <View className="card">
-        <Text accessibilityRole="heading" aria-level={1} className="title">Home</Text>
-        <Pressable accessibilityRole="button" className="btn primary" disabled={!focused} onPress={open}>
-          <Text>Open thread</Text>
-        </Pressable>
-      </View>
-    </View>
+    <view accessibilityRole="main" className="page">
+      <view className="card">
+        <text accessibilityRole="heading" aria-level={1} className="title">Home</text>
+        <pressable accessibilityRole="button" className="btn primary" disabled={!focused} onPress={open}>
+          <text>Open thread</text>
+        </pressable>
+      </view>
+    </view>
   );
 }
 
@@ -58,16 +57,16 @@ function Thread({ route }: RouteProps<'/thread/$id', { tab: string }>) {
   const router = useRouter();
   const canBack = useRouterState((state) => state.canGoBack);
   return (
-    <View accessibilityRole="main" className="page">
-      <View className="card">
-        <Text accessibilityRole="heading" aria-level={1} className="title">
+    <view accessibilityRole="main" className="page">
+      <view className="card">
+        <text accessibilityRole="heading" aria-level={1} className="title">
           Thread {route.params.id} · {route.search.tab}
-        </Text>
-        <Pressable accessibilityRole="button" className="btn primary" onPress={() => canBack ? router.back() : router.reset('/')}>
-          <Text>{canBack ? 'Back' : 'Home'}</Text>
-        </Pressable>
-      </View>
-    </View>
+        </text>
+        <pressable accessibilityRole="button" className="btn primary" onPress={() => canBack ? router.back() : router.reset('/')}>
+          <text>{canBack ? 'Back' : 'Home'}</text>
+        </pressable>
+      </view>
+    </view>
   );
 }
 
@@ -89,36 +88,35 @@ npm install @bake-native/octane-router
 Replace `src/App.tsrx` and append the styles below to `src/styles.css`.
 
 ```tsx title="src/App.tsrx"
-import { Pressable, Text, View } from '@bake-native/octane';
 import { createRouter, route, RouterProvider, useIsFocused, useRouter, useRouterState, type RouteProps } from '@bake-native/octane-router';
 
 function Home() @{
   const router = useRouter<typeof appRouter>();
   const focused = useIsFocused();
   const open = () => router.push('/thread/$id', { params: { id: '42' }, search: { tab: 'files' } });
-  <View accessibilityRole="main" class="page">
-    <View class="card">
-      <Text accessibilityRole="heading" aria-level={1} class="title">Home</Text>
-      <Pressable accessibilityRole="button" class="btn primary" disabled={!focused} onPress={open}>
-        <Text>Open thread</Text>
-      </Pressable>
-    </View>
-  </View>
+  <view accessibilityRole="main" class="page">
+    <view class="card">
+      <text accessibilityRole="heading" aria-level={1} class="title">Home</text>
+      <pressable accessibilityRole="button" class="btn primary" disabled={!focused} onPress={open}>
+        <text>Open thread</text>
+      </pressable>
+    </view>
+  </view>
 }
 
 function Thread({ route }: RouteProps<'/thread/$id', { tab: string }>) @{
   const router = useRouter();
   const canBack = useRouterState((state) => state.canGoBack);
-  <View accessibilityRole="main" class="page">
-    <View class="card">
-      <Text accessibilityRole="heading" aria-level={1} class="title">
+  <view accessibilityRole="main" class="page">
+    <view class="card">
+      <text accessibilityRole="heading" aria-level={1} class="title">
         Thread {route.params.id} · {route.search.tab}
-      </Text>
-      <Pressable accessibilityRole="button" class="btn primary" onPress={() => canBack ? router.back() : router.reset('/')}>
-        <Text>{canBack ? 'Back' : 'Home'}</Text>
-      </Pressable>
-    </View>
-  </View>
+      </text>
+      <pressable accessibilityRole="button" class="btn primary" onPress={() => canBack ? router.back() : router.reset('/')}>
+        <text>{canBack ? 'Back' : 'Home'}</text>
+      </pressable>
+    </view>
+  </view>
 }
 
 const appRouter = createRouter([

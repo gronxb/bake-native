@@ -470,7 +470,7 @@ const parser = or(
       root: withDefault(option('--root', path, { description: message`File or directory to scan recursively.` }), '.'),
       write: withDefault(flag('--write', { description: message`Write safe conversions in place. Defaults to a dry run.` }), false),
     }),
-    { brief: message`Convert HTML to BakeNative primitives and report manual migration steps.` },
+    { brief: message`Convert HTML and imported primitives to lowercase tags and report manual migration steps.` },
   ),
   command(
     'package',
