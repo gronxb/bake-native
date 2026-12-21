@@ -1,4 +1,4 @@
-import { Pressable, Text, TextInput, View } from '@bake-native/react';
+import { KeyboardAwareScrollView, Pressable, Text, TextInput, View } from '@bake-native/react';
 import { Picker } from '@bake-native/react/ui';
 import { useEffect, useState } from 'react';
 import { attrs } from '@ui-sdk/core/renderer';
@@ -218,8 +218,9 @@ export function App() {
     setTimeout(() => setDeploys((list) => list.map((d) => (d.id === id ? { ...d, status: 'live' } : d))), 2600);
   };
 
-  return (
-    <View className="root" onKeyDown={onKey}>
+  // Keep the service count below the filter reachable along with Clear.
+  const dashboard = (
+    <KeyboardAwareScrollView style={{ height: '100dvh' }} bottomOffset={64}>
       <View accessibilityRole="main" className="page">
         <View accessibilityRole="banner" className="top">
           <View className="brand">
@@ -725,7 +726,12 @@ export function App() {
           </View>
         </View>
       </View>
+    </KeyboardAwareScrollView>
+  );
 
+  return (
+    <View className="root" onKeyDown={onKey}>
+      {dashboard}
       <Overlays
         shown={shown}
         modal={modal}

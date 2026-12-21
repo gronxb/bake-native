@@ -1,4 +1,4 @@
-import { KeyboardAvoidingView, Text as CoreText, View } from '@bake-native/octane';
+import { KeyboardAvoidingView, KeyboardAwareScrollView, Text as CoreText, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Host, BottomSheet, Column, Row, Spacer, Text, Button, Switch, Checkbox, Slider, Picker, TextInput, Header, TabBar } from '@bake-native/octane/ui';
 import {
@@ -41,7 +41,7 @@ export function App() @{
   const [presses, setPresses] = useState(0);
   const [contextAction, setContextAction] = useState('idle');
 
-  <>
+  <KeyboardAwareScrollView style={{ height: '100dvh' }} bottomOffset={16}>
     <Header title={tab === 'controls' ? 'Controls' : 'About'} />
     @if (tab === 'controls') {
       <Host style={{ padding: '16px' }}>
@@ -172,5 +172,5 @@ export function App() @{
       selected={tab}
       onSelect={(id) => setTab(id)}
     />
-  </>
+  </KeyboardAwareScrollView>
 }

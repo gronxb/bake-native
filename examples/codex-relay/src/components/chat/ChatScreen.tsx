@@ -30,6 +30,7 @@ import {
   Alert,
   AppState,
   Keyboard,
+  KeyboardStickyView,
   Linking,
   Modal,
   Pressable,
@@ -2314,12 +2315,12 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
                 <ThemedText type="smallBold">Close</ThemedText>
               </Pressable>
             </View>
-            <View style={styles.scannerFooter}>
+            <KeyboardStickyView style={styles.scannerFooter}>
               <ThemedText type="smallBold" style={styles.scannerMessage}>
                 {scannerMessage}
               </ThemedText>
               {manualPairingRow}
-            </View>
+            </KeyboardStickyView>
           </SafeAreaView>
         </View>
       </Modal>

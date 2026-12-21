@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from '@bake-native/octane';
+import { KeyboardAwareScrollView, Pressable, Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Starter } from './Starter.tsrx';
 import { Transit } from './Transit.tsrx';
@@ -21,7 +21,7 @@ const DEMOS = [
 export function App() @{
   const [demo, setDemo] = useState(DEFAULT_DEMO);
 
-  <View class="app">
+  <KeyboardAwareScrollView style={{ height: '100dvh' }} contentContainerClass="app" bottomOffset={16}>
     <View accessibilityRole="banner" class="appbar">
       <View class="brand-row">
         <Text accessibilityRole="heading" class="brand">BakeNative</Text>
@@ -56,5 +56,5 @@ export function App() @{
         <Starter />
       }
     }
-  </View>
+  </KeyboardAwareScrollView>
 }

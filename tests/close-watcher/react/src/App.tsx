@@ -1,4 +1,12 @@
-import { BackHandler, Pressable, Text, TextInput, useKeyboardState, View } from '@bake-native/react';
+import {
+  BackHandler,
+  KeyboardAwareScrollView,
+  Pressable,
+  Text,
+  TextInput,
+  useKeyboardState,
+  View,
+} from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 
 // A panel can consume Back without closing while the user has unsaved work.
@@ -26,7 +34,7 @@ export default function App() {
     }).remove;
   }, [open]);
   return (
-    <View className="page">
+    <KeyboardAwareScrollView style={{ height: '100dvh' }} contentContainerClassName="page" bottomOffset={72}>
       <Text accessibilityRole="heading" aria-level={1} className="title">
         Close watcher
       </Text>
@@ -89,6 +97,6 @@ export default function App() {
         </View>
       </View>
       <Text className="count">{`Clipped child: ${clippedHits}, Behind clipped: ${clippedBackHits}`}</Text>
-    </View>
+    </KeyboardAwareScrollView>
   );
 }
