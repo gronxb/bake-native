@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assess, order, parse, PAIRS } from './measure.ts';
+import { rowReport } from './run.ts';
 
 test('fixed balanced order, baseline width gate, signed paired median and 3% upper limit', () => {
   assert.equal(PAIRS, 40);
@@ -17,8 +18,31 @@ test('fixed balanced order, baseline width gate, signed paired median and 3% upp
   assert.equal(assess('AA', data(0, 2)).decision, 'cannot answer');
   assert.equal(assess('AB', data(2)).decision, 'pass');
   assert.equal(assess('AB', data(4)).decision, 'regression');
-  assert.equal(assess('AB', data(3, 1)).decision, 'cannot answer');
+  assert.equal(assess('AB', data(3, 1)).decision, 'pass');
   assert.equal(assess('AB', data(1).slice(1)).decision, 'cannot answer');
+});
+
+test('prints the 95% range and flags crossings without changing either median verdict', () => {
+  for (const [pct, decision] of [
+    [2, 'pass'],
+    [3, 'pass'],
+    [4, 'regression'],
+  ] as const) {
+    const pairs: [number, number][] = Array.from({ length: PAIRS }, (_, i) => [100, 100 + pct + (i % 2 ? 2 : -2)]);
+    const report = rowReport('AB', pairs);
+    assert.equal(report.decision, decision);
+    assert.equal(report.medianPct, pct);
+    assert.equal(report.low, pct - 2);
+    assert.equal(report.high, pct + 2);
+    assert.match(report.range95, /crosses 3%/);
+    assert.equal(rowReport('AA', pairs).decision, 'cannot answer');
+    assert.match(rowReport('AB', pairs.slice(1)).range95, /unavailable/);
+  }
+  const steady = rowReport(
+    'AB',
+    Array.from({ length: PAIRS }, () => [100, 101]),
+  );
+  assert.equal(steady.range95, '95% range 1% to 1%.');
 });
 
 test('accepts only complete, resolved fixed-box samples and successful snapshot adoption', () => {

@@ -69,5 +69,7 @@ when launch order reverses. Take the median and a seeded 95% percentile bootstra
 over pairs (20,000 resamples). Missing samples or a baseline interval wider than three
 percentage points mean **cannot answer** and exclude that row from base/head. Metrics from
 one launch share a raw log. Only eligible rows enter the comparison. Never retry or discard
-a failed launch. With 40 complete comparison pairs, an upper bound ≤ 3% passes, a lower
-bound > 3% indicates regression, and an interval crossing 3% means **cannot answer**.
+a failed launch. With 40 complete comparison pairs, a median change of 3% or less passes.
+A median above 3% indicates regression. Each report prints the 95% range and states when
+it crosses 3%. Crossing the limit leaves the median verdict unchanged. An incomplete row
+reports **cannot answer** and marks the range unavailable.

@@ -28,6 +28,16 @@ export const revisions = {
   base: '31b3670504560800c4dc2810bbed1024900addd5',
   head: 'd195504c226210f303e1a31634de0650e56cec6b',
 };
+
+export function rowReport(phase: Phase, pairs: [number, number][]) {
+  const report = assess(phase, pairs);
+  const range95 =
+    report.low === undefined
+      ? '95% range unavailable because samples are missing.'
+      : `95% range ${report.low}% to ${report.high}%.${report.crossesLimit ? ' The range crosses 3%.' : ''}`;
+  return { ...report, range95 };
+}
+
 export async function run(platform: Platform) {
   const out = resolve(env('OUT'));
   mkdirSync(out); // exclusive: never reuse a run or overwrite a failed sample
@@ -97,7 +107,7 @@ export async function run(platform: Platform) {
       }
       for (const [metric, values] of pairs) {
         const row = work + '/' + metric;
-        const report = assess(phase, values);
+        const report = rowReport(phase, values);
         if (report.decision === 'eligible') eligible.add(row);
         else if (report.decision !== 'pass') failed = true;
         record({ phase, row, ...report });

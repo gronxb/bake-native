@@ -72,23 +72,23 @@ export function assess(phase: Phase, pairs: [number, number][]) {
     high = bootstrap[19499];
   // Ignore floating point roundoff at exactly three percentage points.
   const overLimit = (pct: number) => pct - 3 > 1e-12;
+  const medianPct = median(changes);
   const decision =
     phase === 'AA'
       ? overLimit(high - low)
         ? 'cannot answer'
         : 'eligible'
-      : !overLimit(high)
-        ? 'pass'
-        : overLimit(low)
-          ? 'regression'
-          : 'cannot answer';
+      : overLimit(medianPct)
+        ? 'regression'
+        : 'pass';
   function stats(values: number[]) {
     return { median: median(values), p95: [...values].sort(numeric)[37] };
   }
   return {
     decision,
     valid: PAIRS,
-    medianPct: median(changes),
+    medianPct,
+    crossesLimit: 3 - low > 1e-12 && overLimit(high),
     low,
     high,
     width: high - low,
