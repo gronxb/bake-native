@@ -16,6 +16,8 @@ import {
 } from '@bake-native/core/host';
 export { octaneRenderer } from '../octane-renderer.js';
 
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
+
 export function createOctaneSignalAdapter(bnOverride) {
   const getBn = () => {
     const bn = bnOverride || globalThis.__bn;
@@ -52,6 +54,12 @@ export function createOctaneSignalAdapter(bnOverride) {
     if (styleMeta.mayHaveExtra || state.extra !== '') {
       const extraCss = styleMeta.mayHaveExtra ? encodeExtraInlineCss(styleProp) : '';
       if (extraCss !== state.extra && typeof bn.attr === 'function') {
+        if (IS_DEV && extraCss && typeof bn.lintInlineStyle === 'function') {
+          const lintErr = bn.lintInlineStyle(extraCss);
+          if (lintErr) {
+            throw new Error(`Invalid inline style \`${extraCss}\` on native targets: ${lintErr}`);
+          }
+        }
         bn.attr(handle, 'style', extraCss || null);
         state.extra = extraCss;
       }

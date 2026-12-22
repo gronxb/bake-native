@@ -66,9 +66,9 @@ describe('encodePropsStyles transform fixed-CB support', () => {
     });
   });
 
-  it('enforces argument counts and rejects empty, invalid, or unsupported functions consistently with bake-css', () => {
+  it('accepts transform: "none" as valid identity and rejects empty, invalid, or unsupported functions consistently with bake-css', () => {
+    expect(toRecord({ transform: 'none' })).toEqual({});
     for (const invalid of [
-      'none',
       'scale()',
       'scale(1, )',
       'scale(1, 2, 3)',
@@ -87,7 +87,13 @@ describe('encodePropsStyles transform fixed-CB support', () => {
       'translateZ(auto)',
       'perspective(500px)',
     ]) {
-      expect(toRecord({ transform: invalid }), invalid).toEqual({});
+      expect(() => encodePropsStyles({ style: { transform: invalid } }, { checked: true }), invalid).toThrow(
+        /transform/,
+      );
+      expect(
+        Object.fromEntries(encodePropsStyles({ style: { transform: invalid } }, { checked: false })),
+        invalid,
+      ).toEqual({});
     }
   });
 
@@ -124,7 +130,20 @@ describe('encodePropsStyles transform fixed-CB support', () => {
       [STYLE_KEY.scaleX]: { value: 0.5, unit: UNIT_POINT },
       [STYLE_KEY.scaleY]: { value: 0.5, unit: UNIT_POINT },
     });
-    expect(toRecord({ transform: [{ scale: '' }, { translateZ: 'bogus' }, { scaleZ: 'NaN' }] })).toEqual({});
+    expect(() =>
+      encodePropsStyles(
+        { style: { transform: [{ scale: '' }, { translateZ: 'bogus' }, { scaleZ: 'NaN' }] } },
+        { checked: true },
+      ),
+    ).toThrow(/transform/);
+    expect(
+      Object.fromEntries(
+        encodePropsStyles(
+          { style: { transform: [{ scale: '' }, { translateZ: 'bogus' }, { scaleZ: 'NaN' }] } },
+          { checked: false },
+        ),
+      ),
+    ).toEqual({});
   });
 
   it('encodes Transform builder instances directly into STYLE_KEY entries', () => {

@@ -1882,7 +1882,7 @@ oracleProperty({
       'return',
       capture(() => {
         const checkFallbackIsEmpty = (t: unknown) =>
-          encodePropsStyles({ style: { transform: t } }).size === 0 &&
+          encodePropsStyles({ style: { transform: t } }, { checked: false }).size === 0 &&
           encodeTransformFallbackCss(t, TRANSFORM_FALLBACK_DEPS) === '';
         if (h.form === 'invalid' && h.kind === 'scale-num-edges') {
           const extraChecks =
@@ -2020,12 +2020,14 @@ oracleProperty({
           ];
           const extraChecks =
             cases.every(checkFallbackIsEmpty) &&
-            encodePropsStyles({ style: { transform: transform().translate(10, Number.NaN).scale(2) } }).get(
-              STYLE_KEY.scaleX,
-            )?.value === 2 &&
-            encodePropsStyles({ style: { transform: { $$bakeTransform: [99, 1, 2, 1, 5, 6] } } }).get(
-              STYLE_KEY.translateX,
-            )?.value === 5;
+            encodePropsStyles(
+              { style: { transform: transform().translate(10, Number.NaN).scale(2) } },
+              { checked: false },
+            ).get(STYLE_KEY.scaleX)?.value === 2 &&
+            encodePropsStyles(
+              { style: { transform: { $$bakeTransform: [99, 1, 2, 1, 5, 6] } } },
+              { checked: false },
+            ).get(STYLE_KEY.translateX)?.value === 5;
           return {
             mode: 'none',
             hasTransform: false,
@@ -2051,7 +2053,10 @@ oracleProperty({
           };
         }
         const input = materializeTransformInput(h);
-        const map = encodePropsStyles({ style: { transform: input } });
+        const map = encodePropsStyles(
+          { style: { transform: input } },
+          h.form === 'invalid' ? { checked: false } : undefined,
+        );
         const fallbackRaw = encodeTransformFallbackCss(input, TRANSFORM_FALLBACK_DEPS);
         const extraCss = encodeExtraInlineCss({ transform: input });
         const hasDirect = TRANSFORM_STYLE_KEYS.some((k) => map.has(k));
