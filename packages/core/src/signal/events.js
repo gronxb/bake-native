@@ -1,6 +1,7 @@
 import { pointerFields } from './coalesced-pointer.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
 import { flushNodeLayoutListeners } from './layout-events.js';
+import { watchViewportChange } from './viewport-hook.js';
 import {
   TAG_ID,
   HANDLER_ANIMATION,
@@ -118,43 +119,6 @@ const BUBBLING_EVENTS = new Set([
   'change',
   'submit',
 ]);
-
-// Sessions sharing a runtime can detach in any order. Keep other renderers' hooks intact.
-const viewportHooks = new WeakMap();
-
-function installViewportHook(previous) {
-  const listeners = new Set();
-  const hook = (...args) => {
-    if (typeof previous === 'function') {
-      try {
-        previous(...args);
-      } catch {}
-    }
-    let failure;
-    for (const flush of listeners) {
-      try {
-        flush();
-      } catch (error) {
-        failure = error;
-      }
-    }
-    if (failure) throw failure;
-  };
-  const group = { previous, listeners, hook };
-  viewportHooks.set(hook, group);
-  globalThis.__bnOnViewportChange = hook;
-  return group;
-}
-
-function watchViewportChange(listener) {
-  const current = typeof globalThis.__bnOnViewportChange === 'function' ? globalThis.__bnOnViewportChange : undefined;
-  const { previous, listeners, hook } = viewportHooks.get(current) ?? installViewportHook(current);
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-    if (!listeners.size && globalThis.__bnOnViewportChange === hook) globalThis.__bnOnViewportChange = previous;
-  };
-}
 
 export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit) {
   const layoutListeners = new Set();
