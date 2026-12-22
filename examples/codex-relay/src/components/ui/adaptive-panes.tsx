@@ -49,7 +49,7 @@ export function AdaptivePanes({
         </View>
       </Primary>
       <Secondary hidden={!folded && (!previewShown || (paging && selectedPane === 0))}
-        overlayStyle={wide ? {left: "auto", right: 0, width: secondaryWidth} : undefined}>
+        overlayStyle={wide ? {left: "100%", marginLeft: -secondaryWidth, width: secondaryWidth} : undefined}>
         <SafeAreaView edges={["left", "right"]} style={styles.fill}>
           <View style={[styles.content, !previewShown ? styles.hidden : null]}
             aria-hidden={!previewShown} importantForAccessibility={previewShown ? "auto" : "no-hide-descendants"}>

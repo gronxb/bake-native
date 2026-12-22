@@ -12,7 +12,7 @@ export function RadioGroupItem(props) @{
     accessibilityRole="radio"
     accessibilityState={{ checked: props.checked }}
     accessibilityLabel={props['aria-label']}
-    class={cn('flex aspect-square size-4 shrink-0 items-center justify-center rounded-full border border-input text-primary outline-none focus-visible:border-ring data-[state=checked]:border-primary dark:bg-input/30', props.class)}
+    class={cn('flex flex-row aspect-square size-4 shrink-0 items-center justify-center rounded-full border border-input text-primary outline-none focus-visible:border-ring dark:bg-input/30', props.checked ? 'border-primary' : '', props.class)}
     onPress={props.onSelect}
   >
     @if (props.checked) {

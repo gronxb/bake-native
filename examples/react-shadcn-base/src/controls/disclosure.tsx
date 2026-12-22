@@ -37,7 +37,7 @@ export function AccordionItem({ children }: { children: ReactNode; value: string
 export function AccordionTrigger({ children }: TriggerProps) {
   const { open, toggle } = useContext(State)!;
   return (
-    <Pressable aria-expanded={open} className="h-10 border-t text-left font-medium" onPress={toggle}>
+    <Pressable aria-expanded={open} className="h-10 justify-center border-t text-left font-medium" onPress={toggle}>
       {children}
     </Pressable>
   );

@@ -3,7 +3,7 @@ import { cn } from '@octanejs/shadcn/cn';
 import { buttonVariants } from './button.tsrx';
 
 export function Pagination(props) @{
-  <View accessibilityRole="navigation" accessibilityLabel="pagination" class={cn('mx-auto flex w-full justify-center', props.class)}>
+  <View accessibilityRole="navigation" accessibilityLabel="pagination" class={cn('mx-auto flex flex-row w-full justify-center', props.class)}>
     <View class="flex flex-row items-center gap-0.5">
       <Pressable accessibilityLabel="Go to previous page" disabled={props.page <= 1} class={buttonVariants({ variant: 'ghost', size: 'default' })} onPress={() => props.onPageChange(props.page - 1)}>
         Previous

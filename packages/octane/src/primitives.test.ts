@@ -768,15 +768,21 @@ test('native BottomSheet mounts only while presented', async () => {
     root.render(BottomSheet, { ...props, isPresented: false });
     assert.ok(!commands.some((c) => c.op === 'create' && c.type === 'bake-modal'));
     root.render(BottomSheet, { ...props, isPresented: true });
-    const sheet = commands.find((c) => c.op === 'create' && c.type === 'bake-modal');
-    assert.equal(sheet.props.role, 'dialog');
-    assert.equal(sheet.props.open, true);
-    assert.ok(!('visible' in sheet.props));
-    const close = commands.find((c) => c.id === sheet.id && c.type === 'onClose');
+    const modal = commands.find((c) => c.op === 'create' && c.type === 'bake-modal');
+    assert.equal(modal.props.visible, true);
+    assert.equal(modal.props.open, true);
+    assert.equal(modal.props['aria-modal'], 'true');
+    assert.equal(modal.props['data-bake-listen'], 'true');
+    assert.equal(modal.props.style.justifyContent, 'flex-end');
+    const dialog = commands.find((c) => c.op === 'create' && c.type === 'bake-container' && c.props.role === 'dialog');
+    assert.equal(dialog.props.class, 'bake-ui-sheet');
+    const close = commands.find((c) => c.id === modal.id && c.type === 'onClose');
     root.dispatchEvent(close.listener.id, {});
-    assert.deepEqual(changes, [false]);
+    const pressOutside = commands.find((c) => c.id === modal.id && c.type === 'onPressOutside');
+    root.dispatchEvent(pressOutside.listener.id, {});
+    assert.deepEqual(changes, [false, false]);
     root.render(BottomSheet, { ...props, isPresented: false });
-    assert.ok(commands.some((c) => c.op === 'remove' && c.id === sheet.id));
+    assert.ok(commands.some((c) => c.op === 'remove' && c.id === modal.id));
     root.render(BottomSheet, { ...props, isPresented: true });
     assert.equal(commands.filter((c) => c.op === 'create' && c.type === 'bake-modal').length, 2);
   } finally {

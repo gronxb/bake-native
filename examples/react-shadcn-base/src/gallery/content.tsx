@@ -26,7 +26,7 @@ function Loading({ skeleton = false }: { skeleton?: boolean }) {
   const [loading, set] = useState(true);
   return (
     <>
-      {loading ? skeleton ? <Skeleton className="h-14 w-full" /> : <Spinner /> : <Text>Preview ready</Text>}
+      {loading ? skeleton ? <Skeleton className="h-14 w-full" /> : <Spinner /> : <Text className="text-base">Preview ready</Text>}
       <Button variant="outline" onClick={() => set(!loading)}>
         {loading ? 'Finish loading' : 'Load again'}
       </Button>
@@ -109,9 +109,9 @@ export const content = {
   ),
   separator: (
     <>
-      <Text>Design</Text>
+      <Text className="text-base">Design</Text>
       <Separator />
-      <Text>Engineering</Text>
+      <Text className="text-base">Engineering</Text>
     </>
   ),
   kbd: (

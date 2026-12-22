@@ -325,16 +325,17 @@ export function TextInput(props) @{
 }
 
 export function BottomSheet(props) @{
-  @if (WEB) {
-    const dismiss = () => props.onIsPresentedChange(false);
-    <Modal visible={props.isPresented}
-      backdropColor="rgba(0, 0, 0, 0.1)" onRequestClose={dismiss} onPressOutside={dismiss}
-      style={{ justifyContent: 'flex-end' }}>
-      <div role="dialog" aria-label={props.accessibilityLabel} style={{ backgroundColor: 'Canvas' }}>{props.children}</div>
-    </Modal>
-  } @else if (props.isPresented) {
-    <bake-modal role="dialog" open={true} aria-modal="true" aria-label={props.accessibilityLabel} onClose={() => props.onIsPresentedChange(false)}>
-      {props.children}
-    </bake-modal>
-  }
+  const dismiss = () => props.onIsPresentedChange(false);
+  <Modal visible={props.isPresented}
+    backdropColor={WEB ? 'rgba(0, 0, 0, 0.1)' : 'rgba(0, 0, 0, 0.2)'}
+    onRequestClose={dismiss} onPressOutside={dismiss}
+    style={{ justifyContent: 'flex-end' }}>
+    @if (WEB) {
+      <div role="dialog" class="bake-ui-sheet" aria-label={props.accessibilityLabel} style={{ backgroundColor: 'Canvas' }}>{props.children}</div>
+    } @else {
+      <bake-container role="dialog" class="bake-ui-sheet" aria-modal="true" aria-label={props.accessibilityLabel}>
+        <bake-scroll class="bake-ui-sheet-body">{props.children}</bake-scroll>
+      </bake-container>
+    }
+  </Modal>
 }

@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'vitest';
-import { Picker, PickerItem, Slider, Text } from './elements.js';
+import { DirectHost } from '../host-target.js';
+import { BottomSheet, Picker, PickerItem, Slider, Text } from './elements.js';
 
 const css = readFileSync(new URL('../../../core/src/ui/ui.css', import.meta.url), 'utf8');
 const nativeCss = css.slice(0, css.indexOf('@supports not (-bake-native: true)'));
@@ -80,4 +81,72 @@ test('Picker overlays its transparent menu inside the field on both native and w
   );
   assert.equal((html.match(/class="bake-ui-picker-menu"/g) ?? []).length, 1);
   assert.match(html, /class="bake-ui-picker-menu"[^>]*aria-label="Color theme"/);
+});
+
+test('BottomSheet gives native hosts an opaque light/dark scrollable sheet surface and hides when closed', () => {
+  const closed = renderToStaticMarkup(
+    h(
+      DirectHost.Provider,
+      { value: true },
+      h(BottomSheet, { isPresented: false, onIsPresentedChange: () => {}, accessibilityLabel: 'Edit name' }, 'Body'),
+    ),
+  );
+  assert.equal(closed, '');
+
+  const tallRows = Array.from({ length: 40 }, (_, i) => h(Text, { key: i }, `Row ${i + 1}`));
+  const nativeOpen = renderToStaticMarkup(
+    h(
+      DirectHost.Provider,
+      { value: true },
+      h(
+        BottomSheet,
+        { isPresented: true, onIsPresentedChange: () => {}, accessibilityLabel: 'Edit name' },
+        ...tallRows,
+        h('button', { type: 'button' }, 'Done'),
+      ),
+    ),
+  );
+  assert.match(nativeOpen, /^<bake-modal\b/);
+  assert.match(nativeOpen, /justify-content:flex-end/);
+  assert.match(nativeOpen, /\bopen=""/);
+  assert.match(nativeOpen, /\baria-modal="true"/);
+  assert.match(nativeOpen, /\bdata-bake-listen="true"/);
+  assert.match(
+    nativeOpen,
+    /<bake-container[^>]*\brole="dialog"[^>]*\bclass="bake-ui-sheet"[^>]*\baria-modal="true"[^>]*\baria-label="Edit name"[^>]*><bake-scroll class="bake-ui-sheet-body">[\s\S]*Row 40[\s\S]*Done[\s\S]*<\/bake-scroll><\/bake-container>/,
+  );
+
+  const webOpen = renderToStaticMarkup(
+    h(
+      BottomSheet,
+      { isPresented: true, onIsPresentedChange: () => {}, accessibilityLabel: 'Edit name' },
+      ...tallRows,
+      h('button', { type: 'button' }, 'Done'),
+    ),
+  );
+  assert.match(webOpen, /<div[^>]*\brole="dialog"[^>]*\bclass="bake-ui-sheet"[\s\S]*Row 40[\s\S]*Done/);
+
+  const nativeSheetRule = rule('.bake-ui-sheet', nativeCss);
+  assert.doesNotMatch(nativeSheetRule, /position:\s*fixed;/);
+  assert.match(nativeSheetRule, /max-height:\s*90dvh;/);
+  assert.match(nativeSheetRule, /border-radius:\s*20px 20px 0 0;/);
+  assert.match(nativeSheetRule, /background-color:\s*#ffffff;/);
+  assert.match(nativeSheetRule, /color:\s*#1c1c1e;/);
+  assert.doesNotMatch(nativeCss, /\bCanvas(?:Text)?\b/);
+
+  const nativeBodyRule = rule('.bake-ui-sheet-body', nativeCss);
+  assert.match(nativeBodyRule, /overflow-y:\s*auto;/);
+  assert.match(nativeBodyRule, /min-height:\s*0;/);
+  assert.match(nativeBodyRule, /env\(safe-area-inset-bottom\)/);
+
+  const darkBlock = nativeCss.slice(nativeCss.indexOf('@media (prefers-color-scheme: dark)'));
+  assert.match(rule('.bake-ui-sheet', darkBlock), /background-color:\s*#1c1c1e;/);
+  assert.match(rule('.bake-ui-sheet', darkBlock), /color:\s*#f2f2f7;/);
+
+  const webCss = css.slice(css.indexOf('@supports not (-bake-native: true)'));
+  const webSheetRule = rule(':where(.bake-ui-sheet)', webCss);
+  assert.match(webSheetRule, /max-height:\s*90vh;/);
+  assert.match(webSheetRule, /overflow-y:\s*auto;/);
+  assert.match(webSheetRule, /border-radius:\s*20px 20px 0 0;/);
+  assert.match(webSheetRule, /env\(safe-area-inset-bottom\)/);
 });

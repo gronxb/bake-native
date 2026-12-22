@@ -44,7 +44,7 @@ function Pages() {
   const [page, set] = useState(1);
   return (
     <>
-      <Text>Page {page} of 3</Text>
+      <Text className="text-base">Page {page} of 3</Text>
       <Pagination>
         <PaginationContent>
           {[1, 2, 3].map((i) => (
@@ -91,9 +91,9 @@ function ReadingOrder() {
   const rtl = useDirection() === 'rtl';
   return (
     <View className={rtl ? 'flex flex-row-reverse justify-between' : 'flex flex-row justify-between'}>
-      <Text>Start</Text>
-      <Text>{rtl ? 'Right to left' : 'Left to right'}</Text>
-      <Text>End</Text>
+      <Text className="text-base">Start</Text>
+      <Text className="text-base">{rtl ? 'Right to left' : 'Left to right'}</Text>
+      <Text className="text-base">End</Text>
     </View>
   );
 }
@@ -121,7 +121,7 @@ function Rail() {
           </SidebarContent>
         </Sidebar>
       </SidebarProvider>
-      <Text>Viewing {folder}</Text>
+      <Text className="text-base">Viewing {folder}</Text>
     </>
   );
 }
@@ -145,7 +145,7 @@ export const navigation = {
   'scroll-area': (
     <ScrollArea className="h-48 rounded-lg border">
       {Array.from({ length: 20 }, (_, i) => (
-        <Text className="border-b p-3" key={i}>
+        <Text className="border-b p-3 text-base" key={i}>
           Revision {i + 1}
         </Text>
       ))}

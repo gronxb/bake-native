@@ -51,7 +51,7 @@ export function ProjectList({
             return (
               <view key={project.name} accessibilityRole="row" className="flex flex-row items-center border-t">
                 <view accessibilityRole="cell" className="min-w-0 flex-1 flex-row items-center gap-3 p-4">
-                  <view className={'size-9 shrink-0 items-center justify-center rounded-xl ' + project.swatch}>
+                  <view className={'size-9 shrink-0 flex-row items-center justify-center rounded-xl ' + project.swatch}>
                     <text className="text-xs font-semibold text-[#30261f]">{project.initials}</text>
                   </view>
                   <view className="min-w-0 gap-1">

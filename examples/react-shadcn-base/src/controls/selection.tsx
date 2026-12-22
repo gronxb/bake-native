@@ -53,7 +53,7 @@ export function TabsTrigger({ children, value }: Option) {
       role="tab"
       aria-selected={selected}
       className={cn(
-        'h-9 min-w-0 flex-1 rounded-lg text-sm font-medium',
+        'h-9 min-w-0 flex-1 items-center justify-center rounded-lg text-sm font-medium',
         selected ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground',
       )}
       onPress={() => group.choose(value)}
@@ -90,7 +90,7 @@ export function ToggleGroupItem({ children, value }: Option) {
   return (
     <Pressable
       aria-pressed={value === group.value}
-      className={cn('h-9 rounded-lg border px-3', value === group.value ? 'bg-secondary' : 'bg-card')}
+      className={cn('h-9 items-center justify-center rounded-lg border px-3', value === group.value ? 'bg-secondary' : 'bg-card')}
       onPress={() => group.choose(value)}
     >
       {children}

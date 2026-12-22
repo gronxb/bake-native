@@ -265,7 +265,7 @@ export function App() @{
           <Badge variant="secondary">{PLANS.find((p) => p.id === plan).name}</Badge>
         </View>
 
-        <Pressable accessibilityRole="button" accessibilityLabel="Open command palette" aria-haspopup="dialog" class="flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted-foreground" onPress={() => open('command')}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Search settings, open command palette" aria-haspopup="dialog" class="flex flex-row h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted-foreground" onPress={() => open('command')}>
           <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="8" />
             <path d="m21 21-4.3-4.3" />
@@ -614,7 +614,7 @@ export function App() @{
 function SectionLink(props) @{
   <Pressable
     aria-current={props.current ? 'page' : undefined}
-    class={props.current ? 'flex h-9 items-center rounded-lg border border-transparent bg-muted px-3 text-left text-sm font-medium text-foreground' : 'flex h-9 items-center rounded-lg border border-transparent px-3 text-left text-sm text-muted-foreground'}
+    class={props.current ? 'flex flex-row h-9 items-center rounded-lg border border-transparent bg-muted px-3 text-left text-sm font-medium text-foreground' : 'flex flex-row h-9 items-center rounded-lg border border-transparent px-3 text-left text-sm text-muted-foreground'}
     onPress={props.onSelect}
   >
     {props.name}

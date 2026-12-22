@@ -61,9 +61,27 @@
     border-top: 1px solid rgba(127, 127, 127, 0.25); background-color: #f9f9f9;
   }
   .bake-ui-tabbar.bake-ui-unlabeled { height: 45px; }
+  .bake-ui-sheet {
+    display: flex; flex-direction: column; box-sizing: border-box;
+    width: 100%; max-width: 40rem; max-height: 90dvh; margin: 0 auto;
+    overflow: hidden;
+    border-top: 1px solid rgba(127, 127, 127, 0.25);
+    border-radius: 20px 20px 0 0;
+    background-color: #ffffff; color: #1c1c1e;
+    box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.2);
+  }
+  .bake-ui-sheet-body {
+    display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0;
+    box-sizing: border-box; overflow-y: auto;
+    padding: 20px 20px calc(24px + env(safe-area-inset-bottom));
+  }
   @media (prefers-color-scheme: dark) {
     .bake-ui-tabbar {
       background-color: #1c1c1e;
+    }
+    .bake-ui-sheet {
+      background-color: #1c1c1e;
+      color: #f2f2f7;
     }
   }
   .bake-ui-tab {
@@ -264,9 +282,28 @@
   :where(.bake-ui-tabbar.bake-ui-unlabeled) {
     height: 45px;
   }
+  :where(.bake-ui-sheet) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 40rem;
+    max-height: 90vh;
+    margin: 0 auto;
+    overflow-y: auto;
+    padding: 24px 20px calc(32px + env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    background-color: #ffffff;
+    color: #1c1c1e;
+    box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.25);
+  }
   @media (prefers-color-scheme: dark) {
     :where(.bake-ui-tabbar) {
       background-color: #1c1c1e;
+    }
+    :where(.bake-ui-sheet) {
+      background-color: #1c1c1e;
+      color: #f2f2f7;
     }
   }
   :where(.bake-ui-tab) {

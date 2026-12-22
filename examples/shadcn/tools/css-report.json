@@ -1,5 +1,5 @@
 {
-  "notes": { "mixes": 28, "properties": 28, "derivedTokens": 16 },
+  "notes": { "mixes": 29, "properties": 28, "derivedTokens": 16 },
   "webOnly": [
     { "selector": ".table", "at": [], "rule": ".table", "ids": [ "css-display-table", "css-display-table@android", "css-display-table@windows" ] },
     { "selector": ".select-none", "at": [], "rule": ".select-none", "ids": [ "css-property", "css-property@android", "css-property@windows" ] }
