@@ -261,12 +261,15 @@ export const STAGES = [
   {
     id: 'android-host',
     areas: ['android', 'rust'],
+    // Both stages compile :bakenative in native/android, so into the same build folder.
+    locks: ['native/android:gradle'],
     title: 'Android host unit and Robolectric tests',
   },
   {
     id: 'android-api',
     areas: ['android-lint'],
     needs: ['js-build'],
+    locks: ['native/android:gradle'],
     slow: true,
     title: 'Android Lint: no unguarded API above the lowest version, except tools/android-api/list.json',
   },
