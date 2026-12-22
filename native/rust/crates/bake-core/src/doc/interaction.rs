@@ -281,6 +281,18 @@ impl<H: NativeHostConfig> Doc<H> {
         next
     }
 
+    /// Focuses the view again that a move to another parent detached, unless the focus went elsewhere.
+    pub(super) unsafe fn restore_moved_focus(&mut self) {
+        let node = self.input.focused;
+        if std::mem::take(&mut self.input.focus_moved)
+            && !node.is_null()
+            && node == self.input.host_focused
+            && (*node).view_attached
+        {
+            self.host.set_focus(H::view_from_raw((*node).view), true);
+        }
+    }
+
     // Direct commands on mounted views are synchronous. If the destination still
     // needs a view, commit delivers the whole handoff after attaching it.
     pub(super) unsafe fn sync_host_focus(&mut self) {

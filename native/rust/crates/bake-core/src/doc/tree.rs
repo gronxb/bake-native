@@ -107,6 +107,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let parent = n.applied.lifted.map_or(n.parent, |(p, _)| p);
         n.view_attached = false;
+        n.reordered = false;
         n.applied.lifted = None;
         if self.host.supports(|h| h.remove_child.is_some()) {
             if !parent.is_null() && !(*parent).view.is_null() && !n.view.is_null() {
@@ -138,8 +139,13 @@ impl<H: NativeHostConfig> Doc<H> {
             if old_parent != parent {
                 (*child).list_slot_binding = crate::node::ListSlotBinding::Default;
             }
-            self.detach_view(child);
-            self.detach_lifted_descendants_quiet(child);
+            // As the DOM's `moveBefore`: a move keeps the state of the view. A new order under the
+            // same parent needs no detach, and a detached view gets its focus back.
+            if old_parent != parent || !self.reorder_view(child) {
+                self.input.focus_moved |= (*child).view_attached && self.input.is_focus_within(child);
+                self.detach_view(child);
+            }
+            self.reorder_lifted_descendants(child, old_parent == parent);
             mark_dirty(old_parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
         }
 

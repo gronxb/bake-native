@@ -21,6 +21,7 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   private var onFocusHandler: (@MainActor () -> Void)?
   private var onBlurHandler: (@MainActor () -> Void)?
   private var onSubmitHandler: (@MainActor (String) -> Void)?
+  var focusMoving = false
   private var valueAtFocus: String = ""
   private var isReadOnly: Bool = false
   private var maxLength: Int?
@@ -330,6 +331,8 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   }
 
   func textFieldDidBeginEditing(_ textField: UITextField) {
+    BakeFocusMove.editing = self
+    if focusMoving { return }
     let current = textField.text ?? ""
     valueAtFocus = current
     textEditing.reset(value: current)
@@ -337,7 +340,12 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   }
 
   func textFieldDidEndEditing(_ textField: UITextField) {
-    let current = textField.text ?? ""
+    if focusMoving { return }
+    reportBlur()
+  }
+
+  func reportBlur() {
+    let current = text ?? ""
     if current != valueAtFocus {
       valueAtFocus = current
       onChangeHandler?(current)

@@ -180,6 +180,7 @@ typedef struct BakeCHostVTable {
   void *ctx;
   void *(*create_view)(void *, BakeHostNodeKind, uint32_t custom_type);
   void (*release_view)(void *, void *);
+  /* A child the parent already has moves to index, counted without it, and is not removed. */
   void (*insert_child)(void *, void *parent, void *child, uint32_t index);
   void (*remove_child)(void *, void *parent, void *child);
   void (*set_frame)(void *, void *, float x, float y, float w, float h);

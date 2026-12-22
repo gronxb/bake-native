@@ -1,5 +1,7 @@
 //! Host view lifting, detaching, and tree-order attachment for CSS stacking contexts.
 use super::*;
+use super::child_order::{place, Slot};
+use crate::tags::{VIEW_KIND_MODAL, VIEW_KIND_VIEW};
 
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn detach_lifted_descendants(&mut self, node: *mut Node, stats: &mut CommitStats) {
@@ -13,15 +15,34 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
-    pub(super) unsafe fn detach_lifted_descendants_quiet(&mut self, node: *mut Node) {
+    /// Views lifted out of a moved node move with it. `keep`: it stays under the same parent.
+    pub(super) unsafe fn reorder_lifted_descendants(&mut self, node: *mut Node, keep: bool) {
         if (*node).applied.has_lift_candidate {
             for &child in &(*node).children {
-                if (*child).applied.lifted.is_some() {
+                if (*child).applied.lifted.is_some() && (!keep || !self.reorder_view(child)) {
+                    self.input.focus_moved |= (*child).view_attached && self.input.is_focus_within(child);
                     self.detach_view(child);
                 }
-                self.detach_lifted_descendants_quiet(child);
+                self.reorder_lifted_descendants(child, keep);
             }
         }
+    }
+
+    /// Gives an attached view a new place among its siblings in the next commit, without a detach:
+    /// focus, scroll offset, touches and running native animations stay. False when the host
+    /// parent orders its children another way (list slots, custom views) and needs a detach.
+    pub(super) unsafe fn reorder_view(&mut self, node: *mut Node) -> bool {
+        let parent = (*node).applied.lifted.map_or((*node).parent, |(p, _)| p);
+        if parent.is_null()
+            || !(*node).view_attached
+            || !self.host.can_move_children()
+            || !matches!((*parent).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_SCROLL | VIEW_KIND_MODAL)
+        {
+            return false;
+        }
+        (*node).reordered = true;
+        (*parent).paint_order_dirty = true;
+        true
     }
 
     pub(super) unsafe fn detach_views_lifted_to(&mut self, host: *mut Node, cur: *mut Node, stats: &mut CommitStats) {
@@ -59,11 +80,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 if (*node).stack_key.is_some_and(|k| k.2 != key.2) {
                     self.detach_lifted_descendants(node, stats);
                 }
-                if (*node).view_attached && self.host.can_move_children()
-                    && !(*parent).is_root && (*parent).effective_view_kind() == crate::tags::VIEW_KIND_VIEW {
-                    (*parent).paint_order_dirty = true;
-                    (*parent).move_children = true;
-                } else {
+                if !self.reorder_view(node) {
                     stats.host_calls += self.detach_view(node);
                 }
                 (*node).stack_key = Some(key);
@@ -120,31 +137,32 @@ impl<H: NativeHostConfig> Doc<H> {
         let mut scratch = std::mem::take(&mut self.core.paint_scratch);
         crate::paint_order::collect_order(node, &self.overlays, &mut scratch);
         let custom = (*node).kind == Tag::Custom;
-        let mut attach_idx = 0u32;
-        for &(c, _, source_index) in &scratch {
-            if (*c).applied.lifted.is_some_and(|(p, _)| p != node) {
-                continue;
+        scratch.retain(|&(c, _, _)| {
+            (*c).applied.lifted.is_none_or(|(p, _)| p == node)
+                && ((*c).computed.display != DISPLAY_NONE || (*c).is_chrome())
+                && !(*c).view.is_null()
+        });
+        let slot_of = |i: usize| match &*scratch[i].0 {
+            c if !c.view_attached => Slot::New,
+            c if c.reordered => Slot::Moved,
+            _ => Slot::Kept,
+        };
+        let inserts = self.host.supports(|h| h.insert_child.is_some());
+        place(scratch.len(), slot_of, |i, index| {
+            let (c, _, source_index) = scratch[i];
+            if inserts {
+                let slot = if custom { source_index as u32 } else { 0 };
+                self.host.with_link(
+                    H::view_from_raw((*node).view), H::view_from_raw((*c).view), index,
+                    |item| display_list::link(&*c, slot, item),
+                );
+                stats.host_calls += 1;
             }
-            if ((*c).computed.display == DISPLAY_NONE
-                && !(*c).is_chrome())
-                || (*c).view.is_null()
-            {
-                continue;
-            }
-            if !(*c).view_attached || (*node).move_children {
-                if self.host.supports(|h| h.insert_child.is_some()) {
-                    let slot = if custom { source_index as u32 } else { 0 };
-                    self.host.with_link(
-                        H::view_from_raw((*node).view), H::view_from_raw((*c).view), attach_idx,
-                        |item| display_list::link(&*c, slot, item),
-                    );
-                    stats.host_calls += 1;
-                }
-                (*c).view_attached = true;
-            }
-            attach_idx += 1;
+        });
+        for &(c, _, _) in &scratch {
+            (*c).view_attached = true;
+            (*c).reordered = false;
         }
-        (*node).move_children = false;
         scratch.clear();
         self.core.paint_scratch = scratch;
     }

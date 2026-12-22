@@ -101,6 +101,9 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     internal var softEditDispatcher: ((type: String, payload: Double, extra: Any?) -> Int)? = null
     internal var onTextChangedListener: ((String) -> Unit)? = null
     internal var onChangeListener: ((String) -> Unit)? = null
+    /** The field changes its parent: the focus it loses and gets back is not reported. */
+    internal var focusMoving = false
+
     private var onFocusListener: (() -> Unit)? = null
     private var onBlurListener: (() -> Unit)? = null
     internal var onKeyDownListener: ((Map<String, Any?>) -> Unit)? = null
@@ -130,6 +133,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
             }
         })
         setOnFocusChangeListener { _, hasFocus ->
+            if (focusMoving) return@setOnFocusChangeListener
             if (hasFocus) {
                 lastInputSig = (text?.toString() ?: "") to composingText(text)
                 onFocusListener?.invoke()

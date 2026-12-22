@@ -1,0 +1,206 @@
+//! `insert_node` on a mounted node is the DOM's `moveBefore`: the node keeps its view and the state
+//! of that view. Under the same parent the host only gets a new order. Under another parent the view
+//! is detached and attached in one commit, and gets its focus back at the end of it.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::{node::Node, tags::Tag};
+use bake_host::{HostCall, MockViewId};
+use std::ptr::null_mut;
+use support::{MockDoc, mock_doc};
+
+unsafe fn child(doc: &mut MockDoc, parent: *mut Node, class: &str) -> *mut Node {
+    let node = doc.create_node(Tag::View);
+    doc.set_class_list(node, class);
+    doc.insert_node(parent, node, null_mut());
+    node
+}
+
+/// Two mounted boxes, `rows` rows in the first one, and no recorded calls.
+unsafe fn page(css: &str, rows: usize) -> (Box<MockDoc>, [*mut Node; 2], Vec<*mut Node>) {
+    let mut doc = mock_doc();
+    doc.load_stylesheet(".row { width: 40px; height: 20px }");
+    doc.load_stylesheet(css);
+    let root = doc.root;
+    let boxes = [child(&mut doc, root, "box"), child(&mut doc, root, "box")];
+    let rows = (0..rows).map(|_| child(&mut doc, boxes[0], "row")).collect();
+    doc.commit(320., 480.);
+    doc.host.calls.clear();
+    (doc, boxes, rows)
+}
+
+fn view(node: *mut Node) -> MockViewId {
+    MockViewId(unsafe { (*node).view as usize })
+}
+
+/// The commit's insertions and removals, after checking the host order of `parent`.
+unsafe fn commit(doc: &mut MockDoc, parent: *mut Node) -> (usize, usize) {
+    doc.commit(320., 480.);
+    let expected: Vec<_> = (*parent).children.iter().map(|&c| view(c)).collect();
+    assert_eq!(doc.host.views[&view(parent)].children, expected);
+    let count = |f: fn(&HostCall) -> bool| doc.host.calls.iter().filter(|c| f(c)).count();
+    let result = (
+        count(|c| matches!(c, HostCall::InsertChild { .. })),
+        count(|c| matches!(c, HostCall::RemoveChild { .. })),
+    );
+    assert_eq!(count(|c| matches!(c, HostCall::CreateView { .. })), 0);
+    doc.host.calls.clear();
+    result
+}
+
+#[test]
+fn one_moved_row_is_one_host_call_in_a_short_and_a_long_parent() {
+    for len in [3, 1000] {
+        unsafe {
+            let (mut doc, [list, _], rows) = page("", len);
+            let [first, middle, last] = [rows[0], rows[len / 2], rows[len - 1]];
+            for (row, before) in [(last, first), (first, null_mut()), (middle, last), (first, middle)] {
+                doc.insert_node(list, row, before);
+                assert_eq!(commit(&mut doc, list), (1, 0), "{len} rows");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_reversed_list_sends_each_row_at_most_once() {
+    unsafe {
+        let (mut doc, [list, _], rows) = page("", 1000);
+        for &row in rows.iter().rev().skip(1) {
+            doc.insert_node(list, row, null_mut());
+        }
+        assert_eq!(commit(&mut doc, list), (999, 0));
+    }
+}
+
+#[test]
+fn moves_mix_with_new_removed_and_hidden_rows() {
+    unsafe {
+        let (mut doc, [list, _], rows) = page(".hide { display: none }", 6);
+        doc.insert_node(list, rows[4], rows[1]);
+        doc.insert_node(list, rows[2], null_mut());
+        doc.remove_node(list, rows[3]);
+        let new = doc.create_node(Tag::View);
+        doc.set_class_list(new, "row");
+        doc.insert_node(list, new, rows[5]);
+        doc.commit(320., 480.);
+        let order = [rows[0], rows[4], rows[1], new, rows[5], rows[2]].map(view);
+        assert_eq!(doc.host.views[&view(list)].children, order);
+        // A row that is moved and hidden in one commit leaves the host, and comes back in place.
+        doc.insert_node(list, rows[5], rows[0]);
+        doc.set_class_list(rows[5], "row hide");
+        doc.commit(320., 480.);
+        assert!(!doc.host.views[&view(list)].children.contains(&view(rows[5])));
+        doc.set_class_list(rows[5], "row");
+        commit(&mut doc, list);
+    }
+}
+
+#[test]
+fn a_scroll_container_reorders_and_a_list_binds_its_slots_again() {
+    unsafe {
+        for (tag, removals) in [(Tag::ScrollView, 0), (Tag::List, 1)] {
+            let mut doc = mock_doc();
+            let parent = doc.create_node(tag);
+            doc.insert_node(doc.root, parent, null_mut());
+            let rows = [(); 3].map(|_| child(&mut doc, parent, ""));
+            doc.commit(320., 480.);
+            doc.host.calls.clear();
+            doc.insert_node(parent, rows[2], rows[0]);
+            assert_eq!(commit(&mut doc, parent), (1, removals), "{tag:?}");
+        }
+    }
+}
+
+#[test]
+fn views_lifted_out_of_a_moved_row_move_with_it() {
+    unsafe {
+        let (mut doc, [list, _], rows) = page(".up { position: relative; z-index: 1 }", 3);
+        let up = [rows[0], rows[2]].map(|row| child(&mut doc, row, "up"));
+        doc.commit(320., 480.);
+        let host = (*up[0]).applied.lifted.expect("the child is lifted").0;
+        let order = |doc: &MockDoc| {
+            let children = &doc.host.views[&view(host)].children;
+            up.map(|node| children.iter().position(|&c| c == view(node)).unwrap())
+        };
+        assert!(order(&doc)[0] < order(&doc)[1]);
+        doc.host.calls.clear();
+        doc.insert_node(list, rows[0], null_mut());
+        doc.commit(320., 480.);
+        assert!(order(&doc)[0] > order(&doc)[1]);
+        assert!(!doc.host.calls.iter().any(|c| matches!(c, HostCall::RemoveChild { .. })));
+    }
+}
+
+#[test]
+fn the_focused_view_keeps_its_focus_under_the_same_and_another_parent() {
+    unsafe {
+        let (mut doc, [list, other], rows) = page("", 3);
+        let field = child(&mut doc, rows[2], "row");
+        doc.set_attr(field, "tabindex", Some("0"));
+        doc.commit(320., 480.);
+        doc.focus_node(field, false);
+        doc.commit(320., 480.);
+        let focus = |doc: &mut MockDoc| {
+            doc.commit(320., 480.);
+            let calls = std::mem::take(&mut doc.host.calls);
+            assert_eq!(doc.input.focused, field);
+            let at = |f: &dyn Fn(&HostCall) -> bool| calls.iter().rposition(f);
+            let set: Vec<_> = calls
+                .iter()
+                .filter_map(|c| match c {
+                    HostCall::SetFocus { view, focused } => Some((*view, *focused)),
+                    _ => None,
+                })
+                .collect();
+            let after = at(&|c| matches!(c, HostCall::SetFocus { .. }))
+                > at(&|c| matches!(c, HostCall::InsertChild { .. }));
+            (set, after)
+        };
+        doc.host.calls.clear();
+        doc.insert_node(list, rows[2], rows[0]);
+        assert_eq!(focus(&mut doc).0, [], "the same parent leaves the focus alone");
+        doc.insert_node(other, rows[2], null_mut());
+        assert_eq!(focus(&mut doc), (vec![(view(field), true)], true));
+        doc.insert_node(list, rows[1], null_mut());
+        doc.insert_node(other, rows[1], null_mut());
+        assert_eq!(focus(&mut doc).0, [], "another row does not touch the focus");
+    }
+}
+
+#[test]
+fn a_moved_row_continues_its_transition_and_its_animation() {
+    const CSS: &str = "
+        @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+        .fade { animation: fade 200ms linear forwards }
+        .slow { transition: opacity 200ms linear; opacity: 1 }
+        .dim { opacity: 0 }";
+    unsafe {
+        for class in ["fade", "slow dim"] {
+            for same_parent in [true, false] {
+                let run = |moved: bool| {
+                    let (mut doc, [list, other], rows) = page(CSS, 3);
+                    let row = rows[2];
+                    doc.set_class_list(row, "row slow");
+                    doc.commit(320., 480.);
+                    doc.set_class_list(row, &format!("row {class}"));
+                    doc.commit(320., 480.);
+                    let mut seen = vec![];
+                    for now in [0., 100., 150., 250., 300.] {
+                        doc.tick_motion_and_flush(now);
+                        if moved && now == 100. {
+                            let (parent, before) = if same_parent { (list, rows[0]) } else { (other, null_mut()) };
+                            doc.insert_node(parent, row, before);
+                        }
+                        doc.commit(320., 480.);
+                        seen.push((*row).computed.opacity);
+                    }
+                    seen
+                };
+                let still = run(false);
+                assert!(still[1] > 0.1 && still[1] < 0.9, "{class}: {still:?}");
+                assert_eq!(run(true), still, "{class}, same parent: {same_parent}");
+            }
+        }
+    }
+}
