@@ -34,7 +34,7 @@ export const NO_TEXT_CSS =
 
 /** In the page: every element under #root (skipping elements that never render a box), its
  *  document-space rect, a CSS selector, and the paint-relevant computed values. */
-const MEASURE = () => {
+export const MEASURE = () => {
   const root = document.getElementById('root');
   // Document x from the left end of what the root scrolls over, as the native hosts have it: a
   // right-to-left document wider than the viewport overflows on the left, where Chromium's
@@ -109,8 +109,12 @@ const MEASURE = () => {
   };
   // Under a CSS transform (its own or an ancestor's): Chromium paints the box where the
   // transform puts it, not snapped to device px (compare.ts compares these unsnapped).
+  const active = (value) => !!value && value !== 'none';
   const transformed = (el) => {
-    for (let e = el; e && e !== root; e = e.parentElement) if (getComputedStyle(e).transform !== 'none') return true;
+    for (let e = el; e && e !== root; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      if (active(cs.transform) || active(cs.translate) || active(cs.rotate) || active(cs.scale)) return true;
+    }
     return false;
   };
   // `clip`: the part of the document the element's overflow ancestors leave visible (their
@@ -195,12 +199,17 @@ const MEASURE = () => {
         if (v.some((q, k) => Math.abs(q - n.rect[k]) > 0.01)) n.clip = cclip;
       }
       n.clipRect = cclip;
-      const matrix = new DOMMatrixReadOnly(cs.transform === 'none' ? undefined : cs.transform);
+      const matrix = new DOMMatrixReadOnly(active(cs.transform) ? cs.transform : undefined);
       n.transform = matrix.is2D
         ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f]
         : Array.from(matrix.toFloat64Array());
-      // The native flag omits identity transforms. Keep the CSS flag for paint snapping.
-      n.hasTransform = !matrix.isIdentity || (!escapes && inheritedTransform);
+      // Individual properties are absent from cs.transform. Native omits identities, while
+      // even an explicit identity affects CSS paint snapping and fixed containing blocks.
+      const individual =
+        (active(cs.translate) && !/^0(px|%)( 0(px|%))*$/.test(cs.translate)) ||
+        (active(cs.rotate) && !/(^| )0deg$/.test(cs.rotate)) ||
+        (active(cs.scale) && cs.scale !== '1');
+      n.hasTransform = !matrix.isIdentity || individual || (!escapes && inheritedTransform);
       if (transformed(c)) n.transformed = true;
       // Chromium draws an image here (compare.ts image allowance): a <video> showing its poster
       // is one too (the core draws it through the <img> content image path, bake_document::media).
