@@ -315,6 +315,23 @@ impl BakeDesktopHost {
                         self.a11y_perform_action(node_key, &action, value.as_deref());
                         pass_processed += 1;
                     }
+                    HostCommand::CommitSelectMenu {
+                        node_key,
+                        layout_id,
+                        document_epoch,
+                        value,
+                        label,
+                    } => {
+                        if self.commit_select_menu_selection(
+                            node_key,
+                            layout_id,
+                            document_epoch,
+                            &value,
+                            &label,
+                        ) {
+                            pass_processed += 1;
+                        }
+                    }
                     HostCommand::Quit => {
                         should_quit = true;
                         pass_processed += 1;

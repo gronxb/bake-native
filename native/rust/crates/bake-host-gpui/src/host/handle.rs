@@ -105,6 +105,13 @@ pub(crate) enum HostCommand {
         action: String,
         value: Option<String>,
     },
+    CommitSelectMenu {
+        node_key: u64,
+        layout_id: u64,
+        document_epoch: u64,
+        value: String,
+        label: String,
+    },
     Quit,
     /// A frame from the dev server (`bake dev`), applied on the UI thread.
     Dev(ServerFrame),
@@ -326,6 +333,27 @@ impl DesktopHostHandle {
                 node_key,
                 action: action.into(),
                 value,
+            });
+            self.pending.store(true, Ordering::Release);
+        }
+        self.wake.notify();
+    }
+
+    pub fn commit_select_menu(
+        &self,
+        node_key: u64,
+        layout_id: u64,
+        document_epoch: u64,
+        value: String,
+        label: String,
+    ) {
+        if let Ok(tx) = self.tx.lock() {
+            let _ = tx.send(HostCommand::CommitSelectMenu {
+                node_key,
+                layout_id,
+                document_epoch,
+                value,
+                label,
             });
             self.pending.store(true, Ordering::Release);
         }

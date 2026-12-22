@@ -1,6 +1,7 @@
 //! Native `<select>` (`ControlKind::Select`) pointer click, keyboard activation (`Space`,
 //! `Enter`, `Alt+ArrowDown`/`ArrowUp` to open the native popup menu; `ArrowDown`/`ArrowUp`/`Home`/
-//! `End` to step through enabled options), and value commit (`input` -> `change`).
+//! `End` to step through enabled options), live liveness checks for open menus, and value commit
+//! (`input` -> `change`).
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
@@ -12,8 +13,8 @@ use bake_jsi::JsiValue;
 
 use crate::a11y::{DesktopA11yNode, node_key_of};
 use crate::select_menu::{
-    SelectKeyAction, SelectMenuRequest, classify_select_key, parse_select_menu_options,
-    step_select_option,
+    OpenSelectIdentity, SelectKeyAction, SelectMenuRequest, classify_select_key,
+    parse_select_menu_options, step_select_option, validate_menu_selection,
 };
 
 use super::BakeDesktopHost;
@@ -32,6 +33,43 @@ impl BakeDesktopHost {
     /// or accessibility invoke.
     pub fn take_pending_select_menu(&mut self) -> Option<SelectMenuRequest> {
         self.pending_select_menu.take()
+    }
+
+    /// Returns `true` when `target` still refers to the same live, attached, enabled
+    /// `ControlKind::Select` node in the current document epoch.
+    pub fn is_live_enabled_select(&self, target: OpenSelectIdentity) -> bool {
+        if target.node_key == 0 || target.document_epoch != self.document_epoch {
+            return false;
+        }
+        let Some(node) = self.live_node(target.layout_id) else {
+            return false;
+        };
+        if node_key_of(node as usize) != target.node_key {
+            return false;
+        }
+        unsafe {
+            let n = &*node;
+            let Some(ctrl) = n.control.as_ref() else {
+                return false;
+            };
+            ctrl.kind == ControlKind::Select && !n.a11y.disabled && !ctrl.disabled
+        }
+    }
+
+    /// Returns `true` when an open native select popup menu must be dismissed because its owning
+    /// `<select>` control was unmounted, disabled, or replaced by a document reload.
+    pub fn should_dismiss_open_select(&self, open: Option<OpenSelectIdentity>) -> bool {
+        open.is_some_and(|id| !self.is_live_enabled_select(id))
+    }
+
+    /// Drop any queued-but-not-yet-presented select menu request whose owning control is no longer
+    /// live and enabled.
+    pub(super) fn prune_stale_pending_select_menu(&mut self) {
+        if let Some(req) = &self.pending_select_menu
+            && !self.is_live_enabled_select(req.identity())
+        {
+            self.pending_select_menu = None;
+        }
     }
 
     /// Find the nearest live `ControlKind::Select` ancestor (including `target` itself),
@@ -62,7 +100,7 @@ impl BakeDesktopHost {
 
     /// Build a [`SelectMenuRequest`] for an enabled `ControlKind::Select` node.
     fn build_select_menu_request(&self, target: *mut Node) -> Option<SelectMenuRequest> {
-        let (node_key, current_value, options) = unsafe {
+        let (node_key, layout_id, current_value, options) = unsafe {
             let node = &*target;
             let ctrl = node.control.as_ref()?;
             if ctrl.kind != ControlKind::Select || node.a11y.disabled || ctrl.disabled {
@@ -72,6 +110,7 @@ impl BakeDesktopHost {
             let options = parse_select_menu_options(payload, &ctrl.value)?;
             (
                 node_key_of(target as usize),
+                u64::from(node.layout_id),
                 ctrl.value.clone(),
                 options,
             )
@@ -82,6 +121,8 @@ impl BakeDesktopHost {
             .unwrap_or_else(|| unsafe { (*target).applied.frame.unwrap_or_default() });
         Some(SelectMenuRequest {
             node_key,
+            layout_id,
+            document_epoch: self.document_epoch,
             frame,
             current_value,
             options,
@@ -126,6 +167,56 @@ impl BakeDesktopHost {
         }
         self.commit_current();
         true
+    }
+
+    /// Commit an item chosen from a native popup menu snapshot `(picked_value, picked_label)`,
+    /// validating that the same `<select>` node is still live, enabled, and still contains an
+    /// enabled option matching BOTH `picked_value` and `picked_label` (regardless of index shifts).
+    pub fn commit_select_menu_selection(
+        &mut self,
+        node_key: u64,
+        layout_id: u64,
+        document_epoch: u64,
+        picked_value: &str,
+        picked_label: &str,
+    ) -> bool {
+        let identity = OpenSelectIdentity {
+            node_key,
+            layout_id,
+            document_epoch,
+        };
+        if !self.is_live_enabled_select(identity) {
+            return false;
+        }
+        let Some(target) = self.live_node(layout_id) else {
+            return false;
+        };
+        if self.doc.input.focused != target {
+            self.set_focus_with_events(target, false);
+        }
+        if !self.is_live_enabled_select(identity) {
+            return false;
+        }
+        let Some(target) = self.live_node(layout_id) else {
+            return false;
+        };
+        let validated = unsafe {
+            let node = &*target;
+            let Some(ctrl) = node.control.as_ref() else {
+                return false;
+            };
+            let Some(payload) = node.custom.as_ref().and_then(|c| c.payload.as_deref()) else {
+                return false;
+            };
+            let Some(live_options) = parse_select_menu_options(payload, &ctrl.value) else {
+                return false;
+            };
+            validate_menu_selection(&live_options, picked_value, picked_label).map(str::to_owned)
+        };
+        let Some(valid_value) = validated else {
+            return false;
+        };
+        self.commit_select_value(target, &valid_value)
     }
 
     /// Activate `target` when it is (or is inside) a `ControlKind::Select`.
@@ -198,9 +289,7 @@ impl BakeDesktopHost {
     ) -> Option<KeyDownOutcome> {
         let (is_select, disabled) = unsafe {
             let node = &*focused;
-            let Some(ctrl_state) = node.control.as_ref() else {
-                return None;
-            };
+            let ctrl_state = node.control.as_ref()?;
             (
                 ctrl_state.kind == ControlKind::Select,
                 node.a11y.disabled || ctrl_state.disabled,
@@ -251,176 +340,5 @@ impl BakeDesktopHost {
 }
 
 #[cfg(test)]
-mod tests {
-    use bake_core::style_keys::{HANDLER_KEY, HANDLER_PRESS};
-
-    use crate::host::BakeDesktopHost;
-
-    fn events(host: &BakeDesktopHost) -> Vec<String> {
-        host.logs()
-            .iter()
-            .filter_map(|(_, m)| m.strip_prefix("ev=").map(str::to_owned))
-            .collect()
-    }
-
-    fn host_with_select(prevent_key: bool, prevent_press: bool) -> (BakeDesktopHost, u64) {
-        let mut host = BakeDesktopHost::new(400.0, 600.0, 1.0);
-        host.load_stylesheet(
-            "body { margin: 0 } .sel { display: block; width: 160px; height: 36px }",
-        );
-        let js = format!(
-            r#"
-            var root = __bn.root();
-            var sel = __bn.createCustom({kind});
-            __bn.className(sel, "sel");
-            __bn.attr(sel, "aria-label", "Color theme");
-            __bn.attr(sel, "value", "system");
-            __bn.handlers(sel, {handlers});
-            __bn.customPayload(sel, JSON.stringify({{
-                options: [
-                    {{ value: "system", label: "System" }},
-                    {{ value: "locked", label: "Locked", disabled: true }},
-                    {{ value: "dark", label: "Dark mode" }},
-                    {{ value: "light", label: "Light mode" }}
-                ],
-                value: "system"
-            }}));
-            __bn.insert(root, sel, null);
-            globalThis.__bnDispatch = function(key, type, payload, extra) {{
-                if (type === "input" || type === "change") {{
-                    console.log("ev=" + type + ":" + extra);
-                }} else if (type === "keydown" && {prevent_key}) {{
-                    return 3;
-                }} else if (type === "press" && {prevent_press}) {{
-                    return 3;
-                }}
-                return 1;
-            }};
-            __bn.commit();
-            "#,
-            kind = bake_core::custom_view::CUSTOM_TYPE_SELECT,
-            handlers = HANDLER_KEY | if prevent_press { HANDLER_PRESS } else { 0 },
-        );
-        host.boot_hermes_and_eval(js.as_bytes(), "select_activation.js")
-            .expect("eval");
-        host.build_scene(400.0, 600.0, 1.0);
-        let node = unsafe { (&(*host.doc.root).children)[0] };
-        (host, crate::a11y::node_key_of(node as usize))
-    }
-
-    #[test]
-    fn clicking_enabled_select_focuses_and_queues_popup_menu_request() {
-        let (mut host, key) = host_with_select(false, false);
-        assert!(host.handle_click(40.0, 18.0));
-
-        let req = host
-            .take_pending_select_menu()
-            .expect("click should queue select menu");
-        assert_eq!(req.node_key, key);
-        assert_eq!(req.current_value, "system");
-        assert_eq!(req.frame.w, 160.0);
-        assert_eq!(req.frame.h, 36.0);
-        assert_eq!(req.options.len(), 4);
-        assert!(req.options[0].selected);
-        assert!(req.options[1].disabled);
-        assert_eq!(req.options[2].label, "Dark mode");
-        assert!(host.take_pending_select_menu().is_none());
-        assert!(!host.doc.input.focused.is_null());
-    }
-
-    #[test]
-    fn disabled_select_ignores_click_and_keyboard_activation() {
-        let (mut host, _key) = host_with_select(false, false);
-        let node = unsafe { (&(*host.doc.root).children)[0] };
-        unsafe { host.doc.set_attr(node, "disabled", Some("true")) };
-        host.commit_current();
-
-        assert!(!host.handle_click(40.0, 18.0));
-        assert!(host.take_pending_select_menu().is_none());
-
-        // Even if focused directly, a disabled select refuses keyboard menu open or stepping.
-        host.doc.input.focused = node;
-        for key in [" ", "Enter", "ArrowDown", "ArrowUp", "Home", "End"] {
-            let outcome = host.handle_key_down_outcome(key, false, false, false, false, None, false);
-            assert!(outcome.stop_propagation);
-            assert!(host.take_pending_select_menu().is_none());
-        }
-        assert!(events(&host).is_empty());
-    }
-
-    #[test]
-    fn space_enter_and_alt_arrows_open_menu_while_arrows_home_end_step_enabled_options() {
-        let (mut host, key) = host_with_select(false, false);
-        // Focus the select via a11y focus.
-        assert!(host.a11y_perform_action(key, "focus", None));
-
-        // Space, Enter, Alt+ArrowDown, Alt+ArrowUp all open the popup menu.
-        for (k, alt) in [
-            (" ", false),
-            ("Enter", false),
-            ("ArrowDown", true),
-            ("ArrowUp", true),
-        ] {
-            let out = host.handle_key_down_outcome(k, false, false, alt, false, None, false);
-            assert!(out.dirty && out.stop_propagation, "key={k} alt={alt}");
-            assert_eq!(
-                host.take_pending_select_menu().map(|r| r.node_key),
-                Some(key),
-                "key={k} alt={alt}"
-            );
-        }
-
-        // Ctrl+ArrowDown is not swallowed by select.
-        let _ = host.handle_key_down_outcome("ArrowDown", false, true, false, false, None, false);
-        assert!(host.take_pending_select_menu().is_none());
-        assert!(events(&host).is_empty());
-
-        // ArrowDown skips disabled "locked" and selects "dark", emitting input then change.
-        let out = host.handle_key_down_outcome("ArrowDown", false, false, false, false, None, false);
-        assert!(out.dirty && out.stop_propagation);
-        assert_eq!(events(&host), ["input:dark", "change:dark"]);
-
-        // End jumps to "light".
-        let before = events(&host).len();
-        host.handle_key_down("End", false);
-        assert_eq!(&events(&host)[before..], ["input:light", "change:light"]);
-
-        // ArrowDown at end is a no-op (no duplicate input/change).
-        let before = events(&host).len();
-        host.handle_key_down("ArrowDown", false);
-        assert!(events(&host)[before..].is_empty());
-
-        // ArrowUp moves back to "dark".
-        host.handle_key_down("ArrowUp", false);
-        assert_eq!(&events(&host)[before..], ["input:dark", "change:dark"]);
-
-        // Home jumps back to "system".
-        let before = events(&host).len();
-        host.handle_key_down("Home", false);
-        assert_eq!(&events(&host)[before..], ["input:system", "change:system"]);
-    }
-
-    #[test]
-    fn prevent_default_on_keydown_or_press_suppresses_select_menu_and_stepping() {
-        let (mut host, key) = host_with_select(true, false);
-        assert!(host.a11y_perform_action(key, "focus", None));
-        host.handle_key_down(" ", false);
-        host.handle_key_down("ArrowDown", false);
-        assert!(host.take_pending_select_menu().is_none());
-        assert!(events(&host).is_empty());
-
-        let (mut host, _key) = host_with_select(false, true);
-        assert!(host.handle_click(40.0, 18.0));
-        assert!(host.take_pending_select_menu().is_none());
-    }
-
-    #[test]
-    fn a11y_invoke_on_select_queues_popup_menu_request() {
-        let (mut host, key) = host_with_select(false, false);
-        assert!(host.a11y_perform_action(key, "invoke", None));
-        assert_eq!(
-            host.take_pending_select_menu().map(|r| r.node_key),
-            Some(key)
-        );
-    }
-}
+#[path = "select_activation_tests.rs"]
+mod tests;

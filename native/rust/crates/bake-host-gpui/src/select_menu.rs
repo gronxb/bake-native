@@ -3,7 +3,8 @@
 //!
 //! - **Pure logic** (platform-independent, zero OS dependencies): option payload parsing,
 //!   keyboard key classification and closed-select stepping, 1-based command-ID mapping,
-//!   Win32 mnemonic escaping, and DPI-aware screen anchor + exclusion-rect calculation.
+//!   snapshot-to-live selection validation, Win32 mnemonic escaping, and DPI-aware screen
+//!   anchor + exclusion-rect calculation.
 //! - **Windows**: presents a native Win32 popup menu (`CreatePopupMenu` + `AppendMenuW` +
 //!   `TrackPopupMenuEx`) on the GPUI window's UI thread via a `SetWindowSubclass` `WM_APP`
 //!   message so GPUI's `RefCell` borrows are never re-entered while tracking.
@@ -30,15 +31,36 @@ pub struct SelectMenuOption {
     pub selected: bool,
 }
 
+/// Identity of the currently open native `<select>` control across layout generations and
+/// document reloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenSelectIdentity {
+    pub node_key: u64,
+    pub layout_id: u64,
+    pub document_epoch: u64,
+}
+
 /// Cross-platform request emitted by [`crate::host::BakeDesktopHost`] when a user clicks or
 /// keyboard-activates an enabled `<select>` control.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectMenuRequest {
     pub node_key: u64,
+    pub layout_id: u64,
+    pub document_epoch: u64,
     /// Viewport-relative logical bounding box of the `<select>` control.
     pub frame: Frame,
     pub current_value: String,
     pub options: Vec<SelectMenuOption>,
+}
+
+impl SelectMenuRequest {
+    pub fn identity(&self) -> OpenSelectIdentity {
+        OpenSelectIdentity {
+            node_key: self.node_key,
+            layout_id: self.layout_id,
+            document_epoch: self.document_epoch,
+        }
+    }
 }
 
 /// Navigation step for keyboard selection on a closed `<select>`.
@@ -215,12 +237,40 @@ pub fn menu_command_id(index: usize) -> Option<usize> {
     index.checked_add(1).filter(|&id| id <= usize::from(u16::MAX))
 }
 
+/// Resolve a 1-based Win32 `TrackPopupMenuEx(..., TPM_RETURNCMD)` return value back to the
+/// snapshot [`SelectMenuOption`] (both `value` and `label`). Returns `None` on cancel (`0`),
+/// out-of-range IDs, or disabled options.
+pub fn resolve_menu_option(
+    options: &[SelectMenuOption],
+    command_id: u32,
+) -> Option<&SelectMenuOption> {
+    let idx = command_id.checked_sub(1)? as usize;
+    let opt = options.get(idx)?;
+    (!opt.disabled).then_some(opt)
+}
+
 /// Resolve a 1-based Win32 `TrackPopupMenuEx(..., TPM_RETURNCMD)` return value back to an enabled
 /// option's value. Returns `None` on cancel (`0`), out-of-range IDs, or disabled options.
 pub fn resolve_menu_selection(options: &[SelectMenuOption], command_id: u32) -> Option<&str> {
-    let idx = command_id.checked_sub(1)? as usize;
-    let opt = options.get(idx)?;
-    (!opt.disabled).then_some(opt.value.as_str())
+    resolve_menu_option(options, command_id).map(|opt| opt.value.as_str())
+}
+
+/// Validate a popup menu choice `(picked_value, picked_label)` captured from the menu's open-time
+/// snapshot against the live options currently mounted on the `<select>` control.
+///
+/// Returns `Some(value)` only when an enabled option with BOTH the exact same `value` and `label`
+/// is still present in `live_options` — even if its index shifted (e.g. an option was prepended or
+/// removed earlier in the list). Returns `None` if the option was removed, disabled, or reassigned
+/// to a different label, never silently selecting an unrelated item that shifted into the old index.
+pub fn validate_menu_selection<'a>(
+    live_options: &'a [SelectMenuOption],
+    picked_value: &str,
+    picked_label: &str,
+) -> Option<&'a str> {
+    live_options
+        .iter()
+        .find(|opt| !opt.disabled && opt.value == picked_value && opt.label == picked_label)
+        .map(|opt| opt.value.as_str())
 }
 
 /// Escape literal `&` characters as `&&` so Win32 `AppendMenuW` renders them verbatim instead of
@@ -311,276 +361,37 @@ impl SelectMenuPresenter {
             false
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn opt(value: &str, label: &str, disabled: bool, selected: bool) -> SelectMenuOption {
-        SelectMenuOption {
-            value: value.into(),
-            label: label.into(),
-            disabled,
-            selected,
+    /// Identity of the `<select>` control whose native popup menu is currently open, if any.
+    pub fn open_identity(&self) -> Option<OpenSelectIdentity> {
+        #[cfg(target_os = "windows")]
+        {
+            self.inner
+                .as_ref()
+                .and_then(win32::WinSelectMenuPresenter::open_identity)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            None
         }
     }
 
-    #[test]
-    fn parse_select_menu_options_handles_values_labels_disabled_and_fallback_selection() {
-        let payload = r#"{
-            "options": [
-                {"value": "system", "label": "System"},
-                {"value": "dark", "label": "Dark mode"},
-                {"value": "locked", "label": "Locked", "disabled": true},
-                {"label": "Auto"},
-                {"value": 42, "label": 42, "disabled": "true"},
-                {"value": "ok", "label": "Ok", "disabled": "false"}
-            ],
-            "value": "dark"
-        }"#;
-
-        // Empty ctrl.value falls back to payload.value ("dark").
-        let opts = parse_select_menu_options(payload, "").expect("parsed");
-        assert_eq!(
-            opts,
-            vec![
-                opt("system", "System", false, false),
-                opt("dark", "Dark mode", false, true),
-                opt("locked", "Locked", true, false),
-                opt("Auto", "Auto", false, false),
-                opt("42", "42", true, false),
-                opt("ok", "Ok", false, false),
-            ]
-        );
-
-        // Explicit ctrl.value overrides payload.value.
-        let opts = parse_select_menu_options(payload, "system").expect("parsed");
-        assert!(opts[0].selected);
-        assert!(!opts[1].selected);
-
-        // Unmatched value falls back to index 0 (matching SelectOptions::selected_label).
-        let opts = parse_select_menu_options(payload, "missing").expect("parsed");
-        assert!(opts[0].selected);
-
-        // Boolean scalar values work too.
-        let bool_payload = r#"{"options":[{"value":true,"label":false}]}"#;
-        assert_eq!(
-            parse_select_menu_options(bool_payload, "true"),
-            Some(vec![opt("true", "false", false, true)])
-        );
-
-        // Invalid or empty payloads return None.
-        assert_eq!(parse_select_menu_options("not json", ""), None);
-        assert_eq!(parse_select_menu_options(r#"{"options":[]}"#, ""), None);
-        assert_eq!(parse_select_menu_options(r#"{"value":"a"}"#, ""), None);
-        assert_eq!(parse_select_menu_options(r#"{"options":["bad"]}"#, ""), None);
-    }
-
-    #[test]
-    fn classify_select_key_maps_open_step_and_modifier_rules() {
-        assert_eq!(
-            classify_select_key(" ", false, false, false),
-            Some(SelectKeyAction::OpenMenu)
-        );
-        assert_eq!(
-            classify_select_key("Enter", false, false, false),
-            Some(SelectKeyAction::OpenMenu)
-        );
-        assert_eq!(
-            classify_select_key("ArrowDown", true, false, false),
-            Some(SelectKeyAction::OpenMenu)
-        );
-        assert_eq!(
-            classify_select_key("ArrowUp", true, false, false),
-            Some(SelectKeyAction::OpenMenu)
-        );
-        assert_eq!(classify_select_key(" ", true, false, false), None);
-
-        assert_eq!(
-            classify_select_key("ArrowDown", false, false, false),
-            Some(SelectKeyAction::Step(SelectStep::Next))
-        );
-        assert_eq!(
-            classify_select_key("ArrowUp", false, false, false),
-            Some(SelectKeyAction::Step(SelectStep::Prev))
-        );
-        assert_eq!(
-            classify_select_key("Home", false, false, false),
-            Some(SelectKeyAction::Step(SelectStep::First))
-        );
-        assert_eq!(
-            classify_select_key("End", false, false, false),
-            Some(SelectKeyAction::Step(SelectStep::Last))
-        );
-
-        // Ctrl and Meta shortcuts are never consumed by select.
-        assert_eq!(classify_select_key("ArrowDown", false, true, false), None);
-        assert_eq!(classify_select_key("Enter", false, false, true), None);
-        assert_eq!(classify_select_key("a", false, false, false), None);
-    }
-
-    #[test]
-    fn step_select_option_skips_disabled_clamps_bounds_and_handles_unselected() {
-        let opts = vec![
-            opt("a", "A", false, true),
-            opt("b", "B", true, false),
-            opt("c", "C", false, false),
-            opt("d", "D", true, false),
-        ];
-
-        assert_eq!(step_select_option(&opts, SelectStep::Next), Some("c"));
-        assert_eq!(step_select_option(&opts, SelectStep::Prev), None);
-        assert_eq!(step_select_option(&opts, SelectStep::First), None);
-        assert_eq!(step_select_option(&opts, SelectStep::Last), Some("c"));
-
-        let at_c = vec![
-            opt("a", "A", false, false),
-            opt("b", "B", true, false),
-            opt("c", "C", false, true),
-            opt("d", "D", true, false),
-        ];
-        assert_eq!(step_select_option(&at_c, SelectStep::Next), None);
-        assert_eq!(step_select_option(&at_c, SelectStep::Prev), Some("a"));
-        assert_eq!(step_select_option(&at_c, SelectStep::First), Some("a"));
-        assert_eq!(step_select_option(&at_c, SelectStep::Last), None);
-
-        // No option marked selected yet: Next/First pick first enabled, Prev/Last pick last enabled.
-        let none_selected = vec![
-            opt("x", "X", true, false),
-            opt("a", "A", false, false),
-            opt("b", "B", false, false),
-        ];
-        assert_eq!(
-            step_select_option(&none_selected, SelectStep::Next),
-            Some("a")
-        );
-        assert_eq!(
-            step_select_option(&none_selected, SelectStep::Prev),
-            Some("b")
-        );
-        assert_eq!(
-            step_select_option(&none_selected, SelectStep::First),
-            Some("a")
-        );
-        assert_eq!(
-            step_select_option(&none_selected, SelectStep::Last),
-            Some("b")
-        );
-
-        // Step Next from index 1 to index 2 (kills i + 1 -> i * 1 and i - 1).
-        let mid = vec![
-            opt("a", "A", false, false),
-            opt("b", "B", false, true),
-            opt("c", "C", false, false),
-        ];
-        assert_eq!(step_select_option(&mid, SelectStep::Next), Some("c"));
-
-        // Duplicate value produces no change.
-        let dup = vec![opt("same", "One", false, true), opt("same", "Two", false, false)];
-        assert_eq!(step_select_option(&dup, SelectStep::Next), None);
-
-        // All disabled produces no change.
-        let all_disabled = vec![opt("a", "A", true, true), opt("b", "B", true, false)];
-        assert_eq!(step_select_option(&all_disabled, SelectStep::Next), None);
-    }
-
-    #[test]
-    fn command_id_mapping_selection_resolution_and_mnemonic_escaping() {
-        assert_eq!(menu_command_id(0), Some(1));
-        assert_eq!(menu_command_id(65534), Some(65535));
-        assert_eq!(menu_command_id(65535), None);
-
-        let opts = vec![
-            opt("system", "System", false, true),
-            opt("dark", "Dark & Dim", false, false),
-            opt("locked", "Locked", true, false),
-        ];
-        assert_eq!(resolve_menu_selection(&opts, 0), None);
-        assert_eq!(resolve_menu_selection(&opts, 1), Some("system"));
-        assert_eq!(resolve_menu_selection(&opts, 2), Some("dark"));
-        assert_eq!(resolve_menu_selection(&opts, 3), None);
-        assert_eq!(resolve_menu_selection(&opts, 4), None);
-
-        assert_eq!(escape_win32_menu_label("Plain"), "Plain");
-        assert_eq!(escape_win32_menu_label("Black & White"), "Black && White");
-        assert_eq!(escape_win32_menu_label("A&B&C"), "A&&B&&C");
-    }
-
-    #[test]
-    fn compute_menu_anchor_applies_titlebar_offset_dpi_scale_and_client_origin() {
-        let frame = Frame {
-            x: 20.0,
-            y: 100.0,
-            w: 140.0,
-            h: 34.0,
-        };
-        assert_eq!(
-            compute_menu_anchor(frame, 34.0, 1.5, (300, 200)),
-            MenuAnchor {
-                x: 330,
-                y: 452,
-                exclude_left: 330,
-                exclude_top: 401,
-                exclude_right: 540,
-                exclude_bottom: 452,
-            }
-        );
-
-        // Non-positive or non-finite scale falls back to 1.0, negative dimensions clamp to 0.
-        assert_eq!(
-            compute_menu_anchor(
-                Frame {
-                    x: 10.0,
-                    y: 20.0,
-                    w: -5.0,
-                    h: -2.0,
-                },
-                0.0,
-                0.0,
-                (100, 50)
-            ),
-            MenuAnchor {
-                x: 110,
-                y: 70,
-                exclude_left: 110,
-                exclude_top: 70,
-                exclude_right: 110,
-                exclude_bottom: 70,
-            }
-        );
-        assert_eq!(
-            compute_menu_anchor(frame, 0.0, f64::NAN, (0, 0)),
-            MenuAnchor {
-                x: 20,
-                y: 134,
-                exclude_left: 20,
-                exclude_top: 100,
-                exclude_right: 160,
-                exclude_bottom: 134,
-            }
-        );
-        assert_eq!(
-            compute_menu_anchor(frame, 0.0, -2.0, (0, 0)),
-            MenuAnchor {
-                x: 20,
-                y: 134,
-                exclude_left: 20,
-                exclude_top: 100,
-                exclude_right: 160,
-                exclude_bottom: 134,
-            }
-        );
-        assert_eq!(
-            compute_menu_anchor(frame, 0.0, f64::INFINITY, (0, 0)),
-            MenuAnchor {
-                x: 20,
-                y: 134,
-                exclude_left: 20,
-                exclude_top: 100,
-                exclude_right: 160,
-                exclude_bottom: 134,
-            }
-        );
+    /// Dismiss any currently open native popup menu without committing a selection.
+    /// Returns `true` when an open popup menu was dismissed.
+    pub fn dismiss(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(win32::WinSelectMenuPresenter::dismiss)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            false
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "select_menu/tests.rs"]
+mod tests;

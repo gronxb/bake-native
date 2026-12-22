@@ -30,6 +30,12 @@ export function App() @{
   const [paint, setPaint] = useState(false);
   const [theme, setTheme] = useState('system');
   const [pickerEnabled, setPickerEnabled] = useState(true);
+  const [pickerMounted, setPickerMounted] = useState(true);
+  const [optionsPrepended, setOptionsPrepended] = useState(false);
+  const [tickTimers, setTickTimers, getTickTimers] = useState(0);
+  const [tickRafs, setTickRafs, getTickRafs] = useState(0);
+  const [tickAnimEnded, setTickAnimEnded] = useState(false);
+  const [tickAnimRunning, setTickAnimRunning] = useState(false);
   const [cbClicks, setCbClicks, getCbClicks] = useState(0);
   const [radioClicks, setRadioClicks, getRadioClicks] = useState(0);
   const [orderLog, setOrderLog, getOrderLog] = useState('');
@@ -44,6 +50,31 @@ export function App() @{
   const appendPrevented = (entry: string) => {
     const cur = getPreventedLog();
     setPreventedLog(cur ? cur + ',' + entry : entry);
+  };
+  const startMenuActivityProbe = () => {
+    setTickTimers(0);
+    setTickRafs(0);
+    setTickAnimEnded(false);
+    setTickAnimRunning(false);
+    setTimeout(() => {
+      let active = true;
+      const stopAt = Date.now() + 2500;
+      const interval = setInterval(() => {
+        const next = getTickTimers() + 1;
+        setTickTimers(next);
+        if (next === 2) setTickAnimRunning(true);
+        if (Date.now() >= stopAt) {
+          active = false;
+          clearInterval(interval);
+        }
+      }, 40);
+      const step = () => {
+        if (!active) return;
+        setTickRafs(getTickRafs() + 1);
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }, 250);
   };
 
   <KeyboardAwareScrollView style={{ height: '100dvh' }} contentContainerClass="page" bottomOffset={16}>
@@ -69,10 +100,15 @@ export function App() @{
       <TextInput multiline={true} class="native" placeholder="Multi-line" accessibilityLabel="Multi-line" testID="multi-line" />
     </View>
     <View class="row">
-      <Picker accessibilityLabel="Color theme" selectedValue={theme} onValueChange={setTheme} enabled={pickerEnabled}>
-        <Picker.Item label="System" value="system" />
-        <Picker.Item label="Dark mode" value="dark" />
-      </Picker>
+      @if (pickerMounted) {
+        <Picker accessibilityLabel="Color theme" selectedValue={theme} onValueChange={setTheme} enabled={pickerEnabled}>
+          @if (optionsPrepended) {
+            <Picker.Item label="Auto" value="auto" />
+          }
+          <Picker.Item label="System" value="system" />
+          <Picker.Item label="Dark mode" value="dark" />
+        </Picker>
+      }
       <Pressable class="t" onPress={() => setPickerEnabled(!pickerEnabled)}><Text>{pickerEnabled ? 'Disable theme picker' : 'Enable theme picker'}</Text></Pressable>
       <Text>{'Theme setting: ' + theme}</Text>
     </View>
@@ -113,6 +149,17 @@ export function App() @{
           <Slider testID="behind-range" min={0} max={100} value={behindRangeVal} onValueChange={setBehindRangeVal} />
         </View>
       </View>
+    </View>
+    <View class="row">
+      <Pressable class="t" onPress={startMenuActivityProbe}><Text>Arm menu timers</Text></Pressable>
+      <Pressable class="t" onPress={() => setTimeout(() => setOptionsPrepended(true), 250)}><Text>Arm prepend option</Text></Pressable>
+      <Pressable class="t" onPress={() => setTimeout(() => setPickerMounted(false), 250)}><Text>Arm unmount picker</Text></Pressable>
+      <Text testID="menu-activity">{'Menu activity: t=' + tickTimers + ' r=' + tickRafs + ' a=' + (tickAnimEnded ? 1 : 0)}</Text>
+      <Text>{'Prepended: ' + (optionsPrepended ? 'yes' : 'no')}</Text>
+      <View
+        class={tickAnimRunning ? 'picker-anim-box picker-anim-run' : 'picker-anim-box'}
+        onAnimationEnd={() => setTickAnimEnded(true)}
+      />
     </View>
   </KeyboardAwareScrollView>
 }

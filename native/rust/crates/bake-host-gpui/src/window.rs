@@ -190,7 +190,7 @@ impl BakeGpuiView {
             let mut last_font_scale_poll = Instant::now();
             loop {
                 let delay = match this.update(cx, |view, cx| {
-                    let (should_notify, a11y_sync, pending_select, delay) = {
+                    let (should_notify, a11y_sync, dismiss_select, pending_select, delay) = {
                         let mut h = view.host.borrow_mut();
                         let mut font_scale_changed = false;
                         if cfg!(target_os = "windows")
@@ -226,8 +226,14 @@ impl BakeGpuiView {
                             (motion_before || remaining > 0, remaining)
                         };
                         let visual_dirty = h.take_visual_dirty();
+                        let dismiss_select =
+                            h.should_dismiss_open_select(view.select_menu.open_identity());
                         was_animating = motion_remaining > 0;
-                        let host_changed = cmds > 0 || fired > 0 || ticked_motion || font_scale_changed;
+                        let host_changed = cmds > 0
+                            || fired > 0
+                            || ticked_motion
+                            || font_scale_changed
+                            || dismiss_select;
                         a11y_sync_tracker.note_host_change(host_changed || visual_dirty);
                         // An idle visible window may not have drawn for seconds.
                         // Only occlusion permits publishing ahead of a Mac frame.
@@ -276,8 +282,17 @@ impl BakeGpuiView {
                             delay = delay.min(Duration::from_millis(40));
                         }
                         let pending_select = h.take_pending_select_menu();
-                        (host_changed || visual_dirty, a11y_sync, pending_select, delay)
+                        (
+                            host_changed || visual_dirty,
+                            a11y_sync,
+                            dismiss_select,
+                            pending_select,
+                            delay,
+                        )
                     };
+                    if dismiss_select {
+                        view.select_menu.dismiss();
+                    }
                     if let Some(req) = pending_select {
                         view.select_menu.present(req);
                     }
@@ -451,7 +466,7 @@ impl Render for BakeGpuiView {
         let win_h: f32 = win_sz.height.into();
         self.last_render_at.set(Some(Instant::now()));
 
-        let (page_bg_argb, show_titlebar_text, should_quit, needs_next_frame, focus_text_input, has_modal, a11y_sync, pending_select) = {
+        let (page_bg_argb, show_titlebar_text, should_quit, needs_next_frame, focus_text_input, has_modal, a11y_sync, dismiss_select, pending_select) = {
             let mut h = self.host.borrow_mut();
             let (_cmds, quit) = h.drain_host_commands();
             Self::sync_document(&h, &self.svg_cache, &mut self.document_epoch);
@@ -464,6 +479,7 @@ impl Render for BakeGpuiView {
             let needs_next = motion_active > 0
                 || h.has_pending_rafs()
                 || h.has_pending_host_commands();
+            let dismiss_select = h.should_dismiss_open_select(self.select_menu.open_identity());
             let a11y_payload = if self.a11y_bridge.is_some() || self.win_a11y_bridge.is_some() {
                 let page_top = if self.show_titlebar {
                     TITLEBAR_HEIGHT
@@ -485,9 +501,13 @@ impl Render for BakeGpuiView {
                 h.focused_is_text_input(),
                 modal_open,
                 a11y_payload,
+                dismiss_select,
                 h.take_pending_select_menu(),
             )
         };
+        if dismiss_select {
+            self.select_menu.dismiss();
+        }
         if let Some(req) = pending_select {
             self.select_menu.present(req);
         }
