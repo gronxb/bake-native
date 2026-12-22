@@ -5,22 +5,78 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetClientRect, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindow, IsWindowVisible, WS_EX_TOPMOST,
+    EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetClientRect, GetWindow, GetWindowLongW,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WS_EX_TOPMOST,
 };
 use windows::core::BOOL;
 
 use crate::geometry::scale_of_dpi;
 use crate::protocol::{Failure, Reply, Request};
+use crate::uia_retry::owner_chain_reaches;
+
+/// Whether `hwnd` still refers to a live window (`IsWindow(hwnd)`).
+pub fn is_alive(hwnd: HWND) -> bool {
+    unsafe { IsWindow(Some(hwnd)) }.as_bool()
+}
 
 /// The window a request names with `hwnd`.
 pub fn of(request: &Request) -> Result<HWND, Failure> {
     let hwnd = HWND(request.handle("hwnd")? as *mut _);
-    if unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+    if is_alive(hwnd) {
         Ok(hwnd)
     } else {
         Err(Failure::new("no-window", "`hwnd`: no such window (the app closed it or exited)"))
     }
+}
+
+unsafe extern "system" fn collect_child(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let children = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+    children.push(hwnd);
+    true.into()
+}
+
+struct OwnedSearch {
+    main_hwnd: HWND,
+    main_pid: u32,
+    found: Vec<HWND>,
+}
+
+unsafe extern "system" fn collect_owned(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let search = unsafe { &mut *(lparam.0 as *mut OwnedSearch) };
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    if pid == search.main_pid
+        && owner_chain_reaches(hwnd, search.main_hwnd, |h| {
+            unsafe { GetWindow(h, GW_OWNER) }.ok().filter(|owner| !owner.0.is_null())
+        })
+    {
+        search.found.push(hwnd);
+    }
+    true.into()
+}
+
+/// All live child HWNDs (`WS_CHILD`) and owned dialog/popup HWNDs (plus their child controls)
+/// belonging to `main_hwnd`. Used to detect a child/dialog HWND closing mid-`uia-tree` walk.
+pub fn related_child_windows(main_hwnd: HWND) -> Vec<HWND> {
+    let mut main_pid = 0u32;
+    unsafe { GetWindowThreadProcessId(main_hwnd, Some(&mut main_pid)) };
+    let mut related = Vec::new();
+    unsafe {
+        let _ = EnumChildWindows(Some(main_hwnd), Some(collect_child), LPARAM(&mut related as *mut Vec<HWND> as isize));
+    }
+    if main_pid != 0 {
+        let mut owned = OwnedSearch { main_hwnd, main_pid, found: Vec::new() };
+        unsafe {
+            let _ = EnumWindows(Some(collect_owned), LPARAM(&mut owned as *mut OwnedSearch as isize));
+        }
+        for dialog in owned.found {
+            related.push(dialog);
+            unsafe {
+                let _ = EnumChildWindows(Some(dialog), Some(collect_child), LPARAM(&mut related as *mut Vec<HWND> as isize));
+            }
+        }
+    }
+    related
 }
 
 /// Physical pixels per DIP of the window.

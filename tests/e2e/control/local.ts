@@ -15,6 +15,7 @@ import { BUNDLE_ID, hostApp } from './app.ts';
 import { prepareIosHost } from './ios-host.ts';
 import { type LocalPlan, localPlan, localRunSteps, planPool } from './local-plan.ts';
 import type { ControlLayer, Env, MobileControl } from './types.ts';
+import { prepareWindowsHost } from './windows-host.ts';
 
 /** The runner's main process: workers are forked with an IPC channel. */
 const isMainProcess = () => typeof process.send !== 'function';
@@ -77,6 +78,7 @@ export async function prepareLocalRun(
     if (steps.includes('ios-daemon')) ensureLocalDaemon('ios', plans.ios.kind === 'device');
   });
   if (steps.includes('android-daemon')) ensureLocalDaemon('android', plans.android.kind === 'device');
+  await prepareWindowsHost(env, argv);
 }
 
 export function localControl(env: Env = process.env): ControlLayer {
