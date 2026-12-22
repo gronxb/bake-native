@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# run.sh <adb serial>   from the repository root after build.sh. Writes build/ime-probe/<case>.txt, about 15 s per case.
+set -eu
+A="adb -s $1"; P=com.bakenative.imeprobe; cd build/ime-probe
+$A install -r probe.apk >/dev/null
+$A shell settings put secure show_ime_with_hard_keyboard 1
+for c in nothing nothing,second nothing,edge,second nothing,dialog nothing,dialog,second pan pan,dialog resize resize,edge resize,second; do
+  extras="--es mode ${c%%,*}"
+  for flag in edge dialog second; do case ",$c," in *,$flag,*) extras="$extras --ez $flag true" ;; esac; done
+  $A shell am force-stop $P; $A logcat -c
+  $A shell am start -W -n $P/.Probe $extras >/dev/null
+  sleep 5; $A shell dumpsys input_method | grep -m1 -o 'mInputShown=[a-z]*' >"$c.txt" || true
+  $A shell dumpsys window windows >"$c-windows.txt"
+  for _ in $(seq 20); do $A logcat -d -v raw -s ImeProbe | grep -q "== wait-for-back" && break; sleep 0.5; done
+  $A shell input keyevent 4; sleep 7
+  $A shell dumpsys input_method | grep -m1 -o 'mInputShown=[a-z]*' >>"$c.txt" || true
+  $A logcat -d -v raw -s ImeProbe:I AndroidRuntime:E | grep -v '^-' >>"$c.txt" || true
+  echo "== $c"; grep -E 'mInputShown|settled|BACK|FATAL' "$c.txt" || echo 'FAIL: no output'
+done

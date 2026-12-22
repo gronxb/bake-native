@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.bakenative.imeprobe" android:versionCode="1">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+  <application android:label="IME probe" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <activity android:name=".Probe" android:exported="true"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden" />
+  </application>
+</manifest>
