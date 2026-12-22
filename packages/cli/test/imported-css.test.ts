@@ -12,7 +12,8 @@ import { buildNativeSources } from '../src/build-sources.ts';
 import { loadBuildTools } from '../src/build-tools.ts';
 import { buildWeb } from '../src/build-web.ts';
 import { preflight } from '../src/build.ts';
-import { rebuildNativeCssIncremental } from '../src/native-hmr-css.ts';
+import { type NativeDevState } from '../src/build-hmr.ts';
+import { createNativeHmrGraph, tryIncrementalNativeHmr } from '../src/native-hmr-incremental.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const NATIVE = ['ios', 'android', 'mac', 'windows'] as const;
@@ -77,7 +78,8 @@ const ENTRIES: Record<string, { js?: string; files: Files; at: string }> = {
   'composes in a CSS module': {
     js: `import chip from './chip.module.css';\nglobalThis.chip = chip;`,
     files: { 'src/chip.module.css': `.ok { composes: chip from './chip-b.css'; }\n`, 'src/chip-b.css': dashed('chip') },
-    at: 'src/chip-b.css:3',
+    // The bundler keeps no source for a composed rule: the error is at the `composes` and names the file.
+    at: 'src/chip.module.css:1',
   },
   'a .pcss file': { js: `import './post.pcss';`, files: { 'src/post.pcss': dashed('post') }, at: 'src/post.pcss:3' },
 };
@@ -123,12 +125,16 @@ function project(renderer: Renderer, files: Files, js: string): string {
   return root;
 }
 
+/** The last build's error, for its messages. */
+let failure: any;
 const located = (e: any): string[] => {
   if (!Array.isArray(e.errors)) throw e;
+  failure = e;
   return e.errors.map((f: any) => `${f.rule} ${f.loc.file.replaceAll('\\', '/')}:${f.loc.line}`).sort();
 };
 
-const options = (root: string, target: string) => ({
+const options = (root: string, target: string, vite?: object) => ({
+  ...(vite && { vite }),
   command: 'build',
   root,
   targets: [target],
@@ -144,8 +150,8 @@ const options = (root: string, target: string) => ({
 });
 
 /** What the build for `target` reports: `<rule> <file>:<line>`. */
-async function findings(root: string, renderer: Renderer, target: string): Promise<string[]> {
-  const opts = options(root, target);
+async function findings(root: string, renderer: Renderer, target: string, vite?: object): Promise<string[]> {
+  const opts = options(root, target, vite);
   try {
     if (renderer === 'plain') {
       const { build, parseAst, postcss } = await loadBuildTools(repo, 'octane');
@@ -172,6 +178,7 @@ for (const renderer of ['react', 'octane', 'plain'] as const) {
   test(`${renderer}: a rule is reported where it is written, however its stylesheet gets in`, async () => {
     const root = project(renderer, everyFile, everyImport);
     assert.deepEqual(await findings(root, renderer, 'ios'), expected);
+    assert.match(failure.errors.map((e: any) => e.message).join('\n'), /takes the rule from src\/chip-b\.css:3\./);
   }, 60_000);
 
   test(`${renderer}: an @import with layer() is reported where it is written`, async () => {
@@ -226,23 +233,142 @@ for (const [where, a, b, at] of [
     assert.deepEqual(await findings(root, 'react', 'ios'), [`${DASHED} ${at}`]);
   }, 60_000);
 
-test('the CSS reload of bake dev reports what the build reports', async () => {
-  const root = project('react', IMPORT.files, IMPORT.js!);
-  const pre = await preflight(options(root, 'ios'));
-  await assert.rejects(
-    rebuildNativeCssIncremental({
-      opts: { ...options(root, 'ios'), ...pre.opts },
-      target: 'ios',
-      tools: pre.tools,
-      cssEntryFiles: [join(root, 'src/local.css').replaceAll('\\', '/')],
-      prevFontFilesHash: '',
-      prevAssetPaths: new Map(),
-      appFilePaths: [],
-      outDir: join(root, '.bake/dev'),
-    }),
-    (e: any) => {
-      assert.deepEqual(located(e), [`${DASHED} ${IMPORT.at}`]);
-      return true;
+// A declaration the author wrote is checked before anything takes it out of the stylesheet.
+const OVERRIDDEN = `.a {\n  border: 1px dashed red;\n  border: 1px solid red;\n}\n`;
+for (const [what, vite] of [
+  ['a minifier', { build: { cssMinify: true } }],
+  ['Lightning CSS', { css: { transformer: 'lightningcss' } }],
+  [
+    'a plugin that runs last',
+    {
+      plugins: [
+        {
+          name: 'drop',
+          transform: { filter: { id: /a\.css$/ }, handler: () => ({ code: '.a { color: red; }', map: null }) },
+        },
+      ],
     },
+  ],
+] as const)
+  test(`a rule that ${what} removes is reported`, async () => {
+    const root = project(
+      'react',
+      { 'src/a.css': `@import './b.css';\n`, 'src/b.css': OVERRIDDEN },
+      `import './a.css';`,
+    );
+    assert.deepEqual(await findings(root, 'react', 'ios', vite), [`${DASHED} src/b.css:2`]);
+  }, 60_000);
+
+test('a rule in a CSS module nobody uses is reported', async () => {
+  const root = project('react', { 'src/a.module.css': dashed('a') }, `import a from './a.module.css';`);
+  assert.deepEqual(await findings(root, 'react', 'ios'), [`${DASHED} src/a.module.css:3`]);
+}, 60_000);
+
+test('a rule with no source is reported in the stylesheet the app imports, as generated', async () => {
+  const root = project(
+    'react',
+    {
+      'src/a.css': '.a { color: red; }\n',
+      'postcss.config.mjs': `export default { plugins: [{
+  postcssPlugin: 'adds',
+  Once(root, { parse }) {
+    const rule = parse('.added { border: 1px dashed red; }').first;
+    rule.walk((node) => { node.source = undefined; });
+    rule.source = undefined;
+    if (root.source.input.file.endsWith('a.css')) root.append(rule);
+  },
+}] };\n`,
+    },
+    `import './a.css';`,
   );
+  assert.deepEqual(await findings(root, 'react', 'ios'), [`${DASHED} src/a.css:3`]);
+  assert.match(
+    failure.errors[0].message,
+    /The class `added` generates this CSS \(src\/a\.css, line 3 after bundling\)/,
+  );
+}, 60_000);
+
+// `?inline` is text for JavaScript (the HTML of a <WebView>, say), not a stylesheet of the app.
+test('?inline CSS is not checked and is not in the stylesheet', async () => {
+  const root = project(
+    'react',
+    { 'src/inline.css': dashed('inline'), 'src/a.css': '.a { color: red; }\n' },
+    `import './a.css';\nimport css from './inline.css?inline';\nglobalThis.css = css;`,
+  );
+  const opts = options(root, 'ios');
+  const pre = await preflight(opts);
+  const built = await buildNativeSources({ ...opts, ...pre.opts }, pre.gen, 'ios', pre.tools);
+  assert.match(built.css, /\.a \{ color: red/);
+  assert.doesNotMatch(built.css, /\.inline/);
+  assert.match(built.js, /\.inline \{ border: 1px dashed red/);
+}, 60_000);
+
+// The ways such text could still become a stylesheet are refused.
+for (const [renderer, entry, code] of [
+  ['react', 'src/App.tsx', 'export const App = () => <style>{css}</style>;'],
+  ['octane', 'src/App.tsrx', 'export function App() @{ <style>{css}</style> }'],
+] as const)
+  test(`${renderer}: a <style> with text that is not written in it is refused`, async () => {
+    const root = project(
+      renderer,
+      { 'src/inline.css': dashed('inline'), [entry]: `import css from './inline.css?inline';\n${code}\n` },
+      '',
+    );
+    const { report } = await preflight(options(root, 'ios'));
+    assert.equal(report.ok, false);
+    assert.match(JSON.stringify(report), /<style> is not supported on native targets/);
+  }, 60_000);
+
+test('octane: registerUniversalStyles in an app is refused', async () => {
+  const root = project(
+    'octane',
+    { 'src/inline.css': dashed('inline') },
+    `import css from './inline.css?inline';
+import { registerUniversalStyles } from '@bake-native/octane/renderer';
+registerUniversalStyles('x', [{ id: 'x', css }]);`,
+  );
+  assert.deepEqual(await findings(root, 'octane', 'ios'), ['css-runtime-stylesheet src/all.js:2']);
+}, 60_000);
+
+test('the CSS reload of bake dev reports what the build reports, until the file is fixed', async () => {
+  const root = project('react', { ...IMPORT.files, 'src/local-b.css': '.local { color: red; }\n' }, IMPORT.js!);
+  const opts = { ...options(root, 'ios'), command: 'dev' };
+  const pre = await preflight(opts);
+  const round = { ...opts, ...pre.opts, hmr: {} };
+  const full = await buildNativeSources(round, pre.gen, 'ios', pre.tools);
+  const { capabilities, direct, images, loadedModules } = full.bundle;
+  const state: NativeDevState = {
+    target: 'ios',
+    modules: new Map(full.dev!.modules.map((m) => [m.id, m.hash])),
+    css: full.css,
+    base: '',
+    dir: join(root, '.bake/out/ios'),
+    capabilities,
+    incremental: createNativeHmrGraph({
+      opts: round,
+      target: 'ios',
+      dev: full.dev!,
+      stylesSources: full.stylesSources,
+      markedCss: full.markedCss,
+      capabilities,
+      direct,
+      nativeModuleNames: full.support.linked,
+      viewTags: full.viewTags,
+      hasIntl: false,
+      hasWorkers: false,
+      assetEntries: images.assets,
+      loadedModules,
+    }),
+  };
+  const save = (text: string) => {
+    write(root, { 'src/local-b.css': text });
+    return tryIncrementalNativeHmr({ ...round, changedFiles: ['src/local-b.css'] }, 'ios', pre.tools, state);
+  };
+  await assert.rejects(save(dashed('local')), (e: any) => {
+    assert.deepEqual(located(e), [`${DASHED} ${IMPORT.at}`]);
+    return true;
+  });
+  const fixed = await save('.local { border: 1px solid red; }\n');
+  assert.equal(fixed?.kind, 'css');
+  assert.match((fixed as { css: string }).css, /1px solid red/);
 }, 60_000);

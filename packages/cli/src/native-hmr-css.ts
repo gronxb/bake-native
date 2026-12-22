@@ -7,23 +7,14 @@
 // and image assets didn't change.
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { resolveConditionsForTarget } from '@bake-native/bundler-vite';
+import { CHECKED_CSS, resolveConditionsForTarget } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import type { BuildTools } from './build-bundle.ts';
-import {
-  LOWERED_CSS,
-  type BuildFinding,
-  failClosed,
-  lintCSS,
-  loweredLocations,
-  realpathOr,
-  throwErrors,
-} from './build-checks.ts';
-import { cssSources, fontAssets, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
-import { lowerCss, withoutSourceMarks } from '@bake-native/compiler';
-import { cachedProbeLines, cssLintCache, cssLoweringCache, cssLoweringCacheKey } from './dev-cache.ts';
+import { type BuildFinding, failClosed, realpathOr, throwErrors } from './build-checks.ts';
+import { cssSources, fontAssets, fontFaceBlocks } from './build-css.ts';
+import { withoutSourceMarks } from '@bake-native/compiler';
+import { checkStyles } from './css-check.ts';
 import { sha256 } from './native-chunks.ts';
-import { ANDROID_MIN_SDK } from '@bake-native/codegen';
 
 const CSS_ENTRY_BASENAME = '__bake_hmr_css_entry__.js';
 const CSS_ENTRY_VIRTUAL = '\0bake-hmr-css-entry.js';
@@ -80,9 +71,11 @@ export async function rebuildNativeCssIncremental(params: {
     configFile: false,
     ...(conditions && { resolve: { conditions } }),
     logLevel: 'silent',
+    css: CHECKED_CSS,
     plugins: [entryPlugin, images.plugin, ...styles.plugins, fonts.plugin],
     build: {
       write: false,
+      sourcemap: 'hidden',
       minify: false,
       cssCodeSplit: false,
       reportCompressedSize: false,
@@ -130,54 +123,9 @@ export async function rebuildNativeCssIncremental(params: {
     });
   }
 
-  const lintTarget =
-    target === 'android' ? { target, androidMinSdk: opts.androidMinSdk ?? ANDROID_MIN_SDK } : { target };
-  const lintLowered = (text: string) => {
-    const read = fontsAsWritten(text);
-    return lintCSS({ sources: [{ file: LOWERED_CSS, line: 1, css: read.css }], ...lintTarget }).map((d: any) =>
-      d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d,
-    );
-  };
-  const probeTargetKey = `${target}:${lintTarget.androidMinSdk ?? ''}`;
-  const lowerKey = cssLoweringCacheKey({
-    marked,
-    baseline: styles.baseline,
-    webOnly: opts.css?.webOnly,
-    target,
-    androidMinSdk: lintTarget.androidMinSdk,
-  });
-
-  let lowering: any = cssLoweringCache.get(lowerKey);
-  if (!lowering) {
-    const computed = lowerCss(tools.postcss, marked, {
-      baseline: styles.baseline,
-      webOnly: opts.css?.webOnly,
-      lint: (text: string) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS),
-      probe: (lines: string[]) =>
-        cachedProbeLines(probeTargetKey, lines, (text) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS)),
-    });
-    lowering = computed.lowered ? computed : { css: computed.css, lowered: false as const, findings: [] };
-    cssLoweringCache.set(lowerKey, lowering);
-  }
-
-  if (lowering.lowered) {
-    css = lowering.css;
-    const where = loweredLocations(styles, [{ moduleIds: [...appFilePaths] }], opts.root);
-    errors.push(...lowering.findings.map(where));
-  } else {
-    const seen = new Set<string>();
-    const unique = styles.sources.filter((s) => {
-      const k = `${s.file}:${s.line}:${s.css}`;
-      return !seen.has(k) && seen.add(k);
-    });
-    const plainKey = sha256(JSON.stringify([lintTarget, unique]));
-    let plainErrors = cssLintCache.get(plainKey);
-    if (!plainErrors) {
-      plainErrors = lintCSS({ sources: unique, ...lintTarget });
-      cssLintCache.set(plainKey, plainErrors);
-    }
-    errors.push(...plainErrors);
-  }
+  const chunks = [{ moduleIds: [...appFilePaths] }];
+  const { lowering } = checkStyles(opts, target, tools.postcss, styles, [], marked, chunks, errors);
+  if (lowering.lowered) css = lowering.css;
   if (errors.length) {
     throwErrors(failClosed(errors, opts.root), target);
   }
