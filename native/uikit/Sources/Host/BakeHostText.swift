@@ -109,7 +109,9 @@ enum BakeHostText {
             attrs[.foregroundColor] = bakeColor(part.argb)
             if part.text_decoration & 1 != 0 { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
             if part.text_decoration & 2 != 0 { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            value.append(NSAttributedString(string: textStr, attributes: attrs))
+            if !textStr.isEmpty {
+              value.append(NSAttributedString(string: textStr, attributes: attrs))
+            }
           }
           label.applyInlineRuns(inlineRuns)
           label.applyParagraph(value, meta: meta)

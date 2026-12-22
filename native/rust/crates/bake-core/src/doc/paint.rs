@@ -130,11 +130,9 @@ pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedT
         max_lines: effective_max_lines,
         text_align: node.computed.inherited.text_align,
         text_decoration: node.computed.text_decoration,
-        // A plain single-node line clamp ends in an ellipsis; inline paragraphs require
-        // explicit `text-overflow: ellipsis` so line-clamp without it clips without `…`.
-        text_overflow: if node.paragraph.is_some() {
-            node.computed.text_overflow
-        } else if node.computed.number_of_lines > 0 {
+        // A line clamp (`line-clamp`, RN `numberOfLines`) ends its last line in an ellipsis
+        // whatever `text-overflow` says; `white-space: nowrap` (also one line) only clips.
+        text_overflow: if node.computed.number_of_lines > 0 {
             1
         } else {
             node.computed.text_overflow

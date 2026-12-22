@@ -221,13 +221,9 @@ class BakeInlinePaintTest {
             radiusTl = 4f, radiusTr = 4f, radiusBr = 4f, radiusBl = 4f,
             opacity = 1f, backgroundClip = 0, borderIsRing = false,
         )
-        val outsets = computeInlineBoxOverflowOutsets(listOf(tallPill), widthDp = 100f, heightDp = 22f)
-        assertEquals(0f, outsets.left, 1e-5f)
-        assertEquals(3f, outsets.top, 1e-5f)
-        assertEquals(0f, outsets.right, 1e-5f)
-        assertEquals(3f, outsets.bottom, 1e-5f)
         val visual = BakeBoxVisual()
         visual.applyInlineBox(tallPill, 2f)
+        assertFalse("tall inline pill must not force overflowClip", visual.overflowClip)
         val prepared = PreparedInlineBox(visual, tallPill.x * 2f, tallPill.y * 2f, tallPill.w * 2f, tallPill.h * 2f)
         assertEquals(-6f, prepared.yPx, 1e-5f)
         assertEquals(56f, prepared.hPx, 1e-5f)
@@ -238,8 +234,29 @@ class BakeInlinePaintTest {
         val text = "Hi 😀 world"
         assertEquals("😀", sliceInlineFragmentText(text, 3, 5, false))
         assertEquals("…", sliceInlineFragmentText(text, 0, 0, true))
+        assertEquals("…", sliceInlineFragmentText("", 0, 0, true))
         assertEquals("", sliceInlineFragmentText(text, 5, 2, false))
         assertEquals("", sliceInlineFragmentText(text, 0, 99, false))
+    }
+
+    @Test
+    fun ellipsisFragmentResolvesBlockStyleRunOnLineBaselineNotCutSpanStyle() {
+        val runs = listOf(
+            BakeInlineRun("RedBig", "", 0xFFFF_0000.toInt(), 24f, 700, false, 0, 0f, 28f),
+            BakeInlineRun("", "", 0xFF11_2233.toInt(), 16f, 400, false, 0, 0f, 22f),
+        )
+        val ellFrag = BakeInlineTextFragment(
+            x = 56f, y = 10f, w = 12f, h = 18f,
+            runIndex = 1, rtl = false, isEllipsis = true,
+            baseline = 26f, ascent = 13f, descent = 4f,
+            utf16Start = 0, utf16End = 0, line = 0,
+        )
+        val ellRun = runs[ellFrag.runIndex]
+        assertEquals("…", sliceInlineFragmentText(ellRun.text, ellFrag.utf16Start, ellFrag.utf16End, ellFrag.isEllipsis))
+        assertEquals(16f, ellRun.fontSizeDp, 1e-5f)
+        assertEquals(400, ellRun.weight)
+        assertEquals(0xFF11_2233.toInt(), ellRun.argb)
+        assertEquals(26f, ellFrag.baseline, 1e-5f)
     }
 
     @Test

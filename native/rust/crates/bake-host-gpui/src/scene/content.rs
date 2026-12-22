@@ -556,6 +556,44 @@ mod tests {
     }
 
     #[test]
+    fn inline_ellipsis_uses_block_style_rather_than_cut_span_style() {
+        unsafe {
+            let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+            doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+                Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+            });
+            doc.set_stylesheet(
+                "test",
+                r#"
+                .p { width: 100px; font-size: 16px; line-height: 24px; color: #112233; -webkit-line-clamp: 1; overflow: hidden; }
+                .big-red { font-size: 24px; font-weight: 700; color: #ff0000; }
+                "#,
+            );
+            let p = doc.create_node(Tag::Text);
+            doc.set_attr(p, "class", Some("p"));
+            doc.insert_node(doc.root, p, std::ptr::null_mut());
+            let span = doc.create_node(Tag::Text);
+            doc.set_attr(span, "class", Some("big-red"));
+            doc.set_text(span, "BIG RED OVERFLOWING SPAN");
+            doc.insert_node(p, span, std::ptr::null_mut());
+
+            doc.commit(200., 200.);
+            let view = doc.host.retained(&*p).unwrap();
+            let paint = view.paint_list().unwrap().box_paint().unwrap();
+            let PaintContent::Text { text, fragments, .. } =
+                build_text_content(&*p, view, &paint, PaintScale::new(1., 1.), 0)
+            else {
+                panic!("expected Text")
+            };
+            assert_eq!(text, "BIG RED OVERFLOWING SPAN", "synthetic block ellipsis run must not alter plain text");
+            let ell = fragments.iter().find(|f| f.run.text == "…").expect("ellipsis fragment");
+            assert_eq!(ell.run.font_size, 16.0);
+            assert_eq!(ell.run.weight, 400);
+            assert_eq!(ell.run.argb, 0xff11_2233);
+        }
+    }
+
+    #[test]
     fn build_text_content_strips_trailing_preserved_newline_without_mutating_dom() {
         unsafe {
             let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);

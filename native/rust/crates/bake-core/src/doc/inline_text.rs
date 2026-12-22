@@ -50,6 +50,8 @@ pub(crate) struct ParagraphState {
     box_lines: Vec<u8>,
     pub(crate) insets: [f32; 4],
     run_argbs: Vec<u32>,
+    block_font_family: String,
+    block_ellipsis_argb: u32,
     has_box_layout: bool,
     clamped: bool,
     has_ellipsis: bool,
@@ -127,7 +129,8 @@ impl ParagraphState {
     }
 
     pub(super) unsafe fn resolved_runs(&self, root: *const Node) -> Vec<ResolvedTextRun> {
-        self.runs
+        let mut out: Vec<ResolvedTextRun> = self
+            .runs
             .iter()
             .map(|r| {
                 let n = &*r.node;
@@ -145,7 +148,24 @@ impl ParagraphState {
                     m.line_height,
                 )
             })
-            .collect()
+            .collect();
+        if self.has_ellipsis {
+            // CSS Overflow 4 §4.1: ellipsis is styled according to the block (not the cut span).
+            // Empty text leaves plain-text concatenation / a11y unchanged while carrying exact block style.
+            let m = build_applied_text_meta(&*root, [0.; 4]);
+            out.push(ResolvedTextRun::from_str(
+                "",
+                &self.block_font_family,
+                m.argb,
+                m.font_size,
+                m.weight,
+                m.italic,
+                0,
+                m.letter_spacing,
+                m.line_height,
+            ));
+        }
+        out
     }
 
     pub(crate) unsafe fn hit(&self, root: &Node, x: f32, y: f32) -> Option<*mut Node> {
@@ -478,7 +498,7 @@ fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     state.layout = result;
 }
 
-unsafe fn measure_inline_str(
+pub(super) unsafe fn measure_inline_str(
     n: &Node,
     text: &str,
     m: &mut Measurement<impl NativeHostConfig>,
@@ -564,7 +584,10 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let now_emits = p.emits_inline_paint();
         p.last_emitted_inline = now_emits;
-        let argbs_changed = sync_run_argbs(p, ptr as *const Node);
+        let block_argb = (*ptr).computed.inherited.color;
+        let block_changed = p.has_ellipsis && p.block_ellipsis_argb != block_argb;
+        p.block_ellipsis_argb = block_argb;
+        let argbs_changed = sync_run_argbs(p, ptr as *const Node) || block_changed;
         let runs_changed = argbs_changed || (!old_emits && now_emits);
         let paint_changed = paint_boxes_changed || old_emits != now_emits;
         for &(child, _) in &p.boxes {
@@ -581,6 +604,8 @@ impl<H: NativeHostConfig> Doc<H> {
         let styled = self.styled_measure;
         let font = self.styled_font_metrics;
         let was_emitting = (*ptr).paragraph.as_deref().is_some_and(|p| p.last_emitted_inline);
+        let had_ellipsis = (*ptr).paragraph.as_deref().is_some_and(|p| p.has_ellipsis);
+        let prev_block_argb = (*ptr).paragraph.as_deref().map_or(0, |p| p.block_ellipsis_argb);
         let prev_argbs = (*ptr)
             .paragraph
             .as_mut()
@@ -594,6 +619,12 @@ impl<H: NativeHostConfig> Doc<H> {
             font,
         );
         let p = (*ptr).paragraph.as_mut().unwrap();
+        let families = text_measure::node_font_families(&*ptr);
+        p.block_font_family = match families {
+            [] => String::new(),
+            [single] => single.clone(),
+            many => many.join(", "),
+        };
         if !p.positioned {
             p.position();
             // Relative positioning moves the fragment and its descendants
@@ -621,34 +652,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 f.is_ellipsis = false;
             }
             p.has_ellipsis = false;
-            if (*ptr).computed.text_overflow == 1 && !p.layout.lines.is_empty() {
-                let last_line = p.layout.lines.len() - 1;
-                let line_box = p.layout.lines[last_line];
-                let rtl = (*ptr).computed.inherited.direction == 1;
-                let mut m = self.measurement();
-                let ell_w = measure_inline_str(&*ptr, "…", &mut m, styled);
-                let line_baseline = line_box.baseline as f32;
-                let line_ascent = (line_box.baseline - line_box.top).max(0.0) as f32;
-                let line_descent = (line_box.top + line_box.height - line_box.baseline).max(0.0) as f32;
-                let run_nodes: Vec<*mut Node> = p.runs.iter().map(|r| r.node).collect();
-                p.has_ellipsis = ellipsis::apply_inline_ellipsis(
-                    &mut p.paint,
-                    &mut p.layout.boxes,
-                    last_line,
-                    line_baseline,
-                    line_ascent,
-                    line_descent,
-                    width,
-                    rtl,
-                    p.clamped,
-                    ell_w,
-                    0,
-                    |run_idx, prefix| {
-                        let rn = run_nodes.get(run_idx).copied().unwrap_or(ptr);
-                        measure_inline_str(&*rn, prefix, &mut m, styled)
-                    },
-                );
-            }
+            let hooks = self.hooks;
+            let mut m = self.measurement();
+            p.has_ellipsis =
+                ellipsis::apply_paragraph_ellipsis(p, ptr, width, &hooks, &mut m, styled, font);
         }
         p.hits.clear();
         p.insets = [top, right, bottom, left];
@@ -695,7 +702,11 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         p.box_lines = lines.clone();
         p.run_argbs = prev_argbs;
-        let argbs_changed = sync_run_argbs(p, ptr as *const Node);
+        let block_argb = (*ptr).computed.inherited.color;
+        p.block_ellipsis_argb = block_argb;
+        let argbs_changed = sync_run_argbs(p, ptr as *const Node)
+            || (p.has_ellipsis != had_ellipsis)
+            || (p.has_ellipsis && prev_block_argb != block_argb);
         let now_emitting = p.emits_inline_paint();
         p.last_emitted_inline = now_emitting;
         let runs_need_sync = (!was_emitting && now_emitting) || argbs_changed;
