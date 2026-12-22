@@ -20,6 +20,7 @@ function nativeImageStyle(props) {
   if (props.resizeMode == null) return base;
   return mapStyle(base, (value) =>
     keepMark({ objectFit: imageFit(props.resizeMode), ...(typeof value === 'object' ? value : {}) }, props.style),
+    'fit:' + props.resizeMode,
   );
 }
 
@@ -29,7 +30,7 @@ function nativeImageStyle(props) {
 export function NativeBox(p) @{
   const props = p.input;
   const ref = props.ref == null ? undefined : viewRefCallback(props.ref);
-  const style = ref === undefined ? p.style : mapStyle(p.style, (value) => keepMark(writtenStyle(value), props.style));
+  const style = ref === undefined ? p.style : mapStyle(p.style, (value) => keepMark(writtenStyle(value), props.style), 'written');
   const host = p.handlers ?? hostAttributes(props, NATIVE_BOX_EXPLICIT_ATTRS);
   <bake-container
     ref={ref}
@@ -112,7 +113,7 @@ export function NativeBox(p) @{
 
 function BakeNativeSafeAreaViewImpl(props) @{
   const normalized = octaneStyle(props.style);
-  const style = mapStyleValues(normalized, (value) => safeAreaStyle(value, props.edges));
+  const style = mapStyleValues(normalized, (value) => safeAreaStyle(value, props.edges), 'edges:' + props.edges);
   <NativeBox input={props} style={style}>{props.children}</NativeBox>
 }
 

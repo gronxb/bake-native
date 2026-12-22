@@ -54,6 +54,7 @@ function scrollAreaStyle(style) {
     typeof value === 'string'
       ? 'position:relative;overflow-y:auto;' + value
       : withDefaults({ position: 'relative', overflowY: 'auto' }, value),
+    'scroll',
   );
 }
 

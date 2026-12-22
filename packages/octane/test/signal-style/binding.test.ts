@@ -2,10 +2,23 @@ import assert from 'node:assert/strict';
 import { createScope } from 'octane/signals';
 import { test } from 'vitest';
 import { lowerViews } from '../../compiler/lower-views.ts';
+import { mapStyle } from '../../src/style-binding.js';
 import { octaneStyle } from '../../src/style.js';
 
 const scope = createScope({ scopeKey: 'binding' });
 const style$ = scope.signal$(null, { width: 1 });
+const size$ = scope.signal$(null, 10);
+
+test('every render of the same style object gets the same binding', () => {
+  const list = [{ height: 2 }, style$];
+  const object = { fontSize: size$ };
+  for (const style of [list, object, style$]) assert.equal(octaneStyle(style), octaneStyle(style));
+  assert.notEqual(octaneStyle(list), octaneStyle([...list]));
+  const lines = (count: number) => mapStyle(octaneStyle(list), (value: any) => ({ ...value, count }), 'lines:' + count);
+  assert.equal(lines(2), lines(2));
+  assert.notEqual(lines(2), lines(3));
+  assert.equal(lines(3).get().count, 3);
+});
 
 test('a value that contains itself is no signal', () => {
   const cyclic: any = {};

@@ -61,7 +61,11 @@ function flattenLoose(style, out) {
 /** A signal of `normalize(style)`: with the values in place, so that a shorthand can be split. */
 function bind(style, defaults, normalize) {
   if (!defaults && isSignal(style) && normalize === octaneStyle) return bindWhole(style, wholeStyle);
-  return bindStyle(style, (value) => keepMark(normalize(value, defaults) ?? {}, style));
+  return bindStyle(
+    style,
+    (value) => keepMark(normalize(value, defaults) ?? {}, style),
+    defaults ? undefined : normalize === octaneStyle ? 'style' : 'loose',
+  );
 }
 
 const wholeStyle = (value) => octaneStyle(value);

@@ -11,7 +11,7 @@ function webImageStyle(props) {
   return mapStyle(base, (value) => ({
     objectFit: imageFit(props.resizeMode),
     ...(typeof value === 'object' ? value : {}),
-  }));
+  }), 'fit:' + props.resizeMode);
 }
 
 function webTextStyle(props) {
@@ -23,7 +23,7 @@ function webTextStyle(props) {
       display: '-webkit-box',
       WebkitLineClamp: props.numberOfLines,
       WebkitBoxOrient: 'vertical',
-    }));
+    }), 'lines:' + props.numberOfLines);
   }
   return base;
 }
@@ -40,7 +40,7 @@ export function BakeNativeContainerWeb(props) @{
           return viewCb?.(node);
         };
   const normalized = octaneStyle(props.style);
-  const style = viewCb === undefined ? normalized : mapStyle(normalized, (value) => keepMark(writtenStyle(value), props.style));
+  const style = viewCb === undefined ? normalized : mapStyle(normalized, (value) => keepMark(writtenStyle(value), props.style), 'written');
   const cls = props.class ?? props.className;
   const dom = isSignal(style) ? useDomStyle(style, combinedRef) : null;
   <div
@@ -57,7 +57,11 @@ export function ForwardedViewWeb(p) @{
 }
 
 export function BakeNativeSafeAreaViewWeb(props) @{
-  const style = mapStyleValues(looseStyle(props.style), (value) => inOrder(safeAreaStyle(value, props.edges)));
+  const style = mapStyleValues(
+    looseStyle(props.style),
+    (value) => inOrder(safeAreaStyle(value, props.edges)),
+    'edges:' + props.edges,
+  );
   <BakeNativeContainerWeb {...props} style={style}>{props.children}</BakeNativeContainerWeb>
 }
 

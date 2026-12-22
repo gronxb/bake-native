@@ -91,7 +91,7 @@ export function Pressable(props) @{
   const style = octaneStyle(resolvedStyle);
   const cls = props.class ?? props.className;
   const webStyle =
-    !WEB || props.ref == null ? style : mapStyle(style, (value) => keepMark(writtenStyle(value), resolvedStyle));
+    !WEB || props.ref == null ? style : mapStyle(style, (value) => keepMark(writtenStyle(value), resolvedStyle), 'written');
   const webRef = props.ref == null ? elRef : (node) => {
     elRef.current = node;
     return node == null ? undefined : viewRefCallback(props.ref)(node);

@@ -99,29 +99,34 @@ class StyleBinding {
   }
 }
 
-const whole = new WeakMap();
+const bindings = new WeakMap();
 
-/** A signal of `select(style)`. */
-export function bindStyle(style, select) {
-  return new StyleBinding(style, select);
-}
-
-/** The binding of a style that is one signal: the same one on every render. */
-export function bindWhole(signal, select) {
-  if (signal instanceof StyleBinding) return signal;
-  let binding = whole.get(signal);
-  if (binding === undefined) whole.set(signal, (binding = new StyleBinding(signal, select)));
+/**
+ * A signal of `select(style)`. With a `key` that names what `select` does, every render of the same
+ * style object gets the same binding, so nothing subscribes again.
+ */
+export function bindStyle(style, select, key) {
+  if (key === undefined) return new StyleBinding(style, select);
+  let byKey = bindings.get(style);
+  if (byKey === undefined) bindings.set(style, (byKey = new Map()));
+  let binding = byKey.get(key);
+  if (binding === undefined) byKey.set(key, (binding = new StyleBinding(style, select)));
   return binding;
 }
 
-/** `fn(style)`, now or each time a signal in it changes. */
-export function mapStyle(style, fn) {
-  return isSignal(style) ? new StyleBinding(style, fn) : fn(style);
+/** The binding of a style that is one signal. */
+export function bindWhole(signal, select) {
+  return signal instanceof StyleBinding ? signal : bindStyle(signal, select, 'style');
+}
+
+/** `fn(style)`, now or each time a signal in it changes. `key`: see `bindStyle`. */
+export function mapStyle(style, fn, key) {
+  return isSignal(style) ? bindStyle(style, fn, key) : fn(style);
 }
 
 /** As `mapStyle`, for an `fn` that calculates with a property and so needs its value. */
-export function mapStyleValues(style, fn) {
-  return hasSignal(style) ? new StyleBinding(style, fn) : fn(style);
+export function mapStyleValues(style, fn, key) {
+  return hasSignal(style) ? bindStyle(style, fn, key) : fn(style);
 }
 
 /** The style as it is now. */
