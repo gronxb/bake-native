@@ -38,7 +38,7 @@ internal class BakeFontAssets(
     packagePath: String,
     private val prefix: String,
 ) : BakeFontSource {
-    override val location = if (packagePath.isEmpty()) null else "assets:$packagePath!$prefix"
+    override val location = if (packagePath.isEmpty()) "assets:!$prefix" else "assets:${System.identityHashCode(assets)}!$prefix"
 
     override fun manifest(): String? = runCatching {
         assets.open("$prefix/manifest.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
