@@ -184,8 +184,8 @@ one difference parity5 accepts, and only where it can be told apart from everyth
   layer that does paint (a menu beside its transparent dismiss backdrop), only the painting boxes
   keep their pixels, and only when both dumps record `paints` for every box of the layer
   (`layer-paint.ts`). A box without `paints` counts as painting, and the whole layer keeps its
-  pixels. The native dump (`layout_dump.rs`) does not write `paints` yet, so on real captures
-  such a layer still keeps its whole box.
+  pixels: a native dump saved before the core recorded `paints` (`dump_paints.rs`) is judged that
+  way.
 - **Colour.** Each native glyph pixel must be a mix of the background under it (from the no-glyph
   capture) and the node's colour: per-channel coverage within [-0.15, 1.15], spread ≤ 0.3.
 - **Amount.** Per text node, native ink / Chromium ink within `inkRatio[smoothing]`.
