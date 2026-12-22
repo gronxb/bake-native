@@ -34,6 +34,7 @@ pub mod plugin;
 pub mod prefetch;
 use bake_core::paint_effects::radii;
 pub mod scene;
+pub mod select_menu;
 pub mod text_edit;
 pub mod text_measure;
 mod views;

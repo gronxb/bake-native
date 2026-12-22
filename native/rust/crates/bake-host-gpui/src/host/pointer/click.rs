@@ -86,6 +86,9 @@ impl BakeDesktopHost {
             }
             return dirty;
         }
+        if let Some(dirty) = self.activate_select_control(hit, false) {
+            return dirty;
+        }
         let mut cur = hit;
         while !cur.is_null() {
             let mask = unsafe { (*cur).handlers };

@@ -35,6 +35,7 @@ pub(crate) use geometry::{
 
 use crate::host::BakeDesktopHost;
 use crate::scene::{PaintContent, PaintRecord, SceneFrame};
+use crate::select_menu::SelectMenuPresenter;
 
 use box_paint::{paint_box_overlays, paint_box_surface};
 use controls_paint::{ControlPaintParams, paint_control_content};
@@ -53,6 +54,7 @@ pub struct BakeGpuiRootElement {
     pub drag_origin: Rc<RefCell<Option<(f32, f32)>>>,
     pub focus_handle: Option<FocusHandle>,
     pub ime_register: Option<ImeRegisterFn>,
+    pub select_menu: Option<Rc<SelectMenuPresenter>>,
 }
 
 impl IntoElement for BakeGpuiRootElement {
@@ -498,6 +500,7 @@ impl Element for BakeGpuiRootElement {
                 &prepaint.hitbox,
                 &self.drag_origin,
                 &self.focus_handle,
+                &self.select_menu,
                 bounds,
                 origin,
                 true,
@@ -516,6 +519,7 @@ pub struct BakeGpuiModalOverlayElement {
     pub drag_origin: Rc<RefCell<Option<(f32, f32)>>>,
     pub focus_handle: Option<FocusHandle>,
     pub ime_register: Option<ImeRegisterFn>,
+    pub select_menu: Option<Rc<SelectMenuPresenter>>,
 }
 
 impl IntoElement for BakeGpuiModalOverlayElement {
@@ -660,6 +664,7 @@ impl Element for BakeGpuiModalOverlayElement {
             &prepaint.hitbox,
             &self.drag_origin,
             &self.focus_handle,
+            &self.select_menu,
             bounds,
             origin,
             false,

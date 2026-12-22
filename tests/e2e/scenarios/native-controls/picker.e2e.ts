@@ -29,13 +29,40 @@ test(
       await picker.tap();
       await expect(item('Dark mode')).toBeVisible();
       await item('Dark mode').tap();
+    } else if (platform === 'windows') {
+      // Real coordinate click on the picker opens the native Win32 popup menu (no UIA SetValue).
+      const box = await picker.boundingBox();
+      await screen.tapAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      await expect(picker, 'the transparent picker receives the pointer press').toBeFocused();
+      await expect(picker, 'clicking Picker opens the native popup menu').toBeExpanded();
+      await app.screenshot('picker-tapped');
+      await picker.press('ArrowDown');
+      await picker.press('ArrowDown');
+      await picker.press('Enter');
+      await expect(picker, 'choosing an option closes the popup menu').not.toBeExpanded();
+      await expect(screen.getByText('Theme setting: dark')).toBeVisible();
+
+      // Keyboard on focused Picker: arrows step enabled options, Space/Enter open the menu, Escape dismisses.
+      await picker.press('ArrowUp');
+      await expect(screen.getByText('Theme setting: system')).toBeVisible();
+      await picker.press('ArrowDown');
+      await expect(screen.getByText('Theme setting: dark')).toBeVisible();
+
+      await picker.press('Space');
+      await expect(picker, 'Space opens the native popup menu').toBeExpanded();
+      await picker.press('Escape');
+      await expect(picker, 'Escape dismisses the popup menu without changing value').not.toBeExpanded();
+      await expect(screen.getByText('Theme setting: dark')).toBeVisible();
+
+      await picker.press('Enter');
+      await expect(picker, 'Enter opens the native popup menu').toBeExpanded();
+      await picker.press('ArrowDown');
+      await picker.press('Enter');
+      await expect(picker).not.toBeExpanded();
+      await expect(screen.getByText('Theme setting: system')).toBeVisible();
+
+      await picker.press('ArrowDown');
     } else {
-      if (platform === 'windows') {
-        const box = await picker.boundingBox();
-        await screen.tapAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
-        await expect(picker, 'the transparent picker receives the pointer press').toBeFocused();
-        await app.screenshot('picker-tapped');
-      }
       await picker.selectOption(option(platform, 'Dark mode', 'dark'));
     }
     await expect(screen.getByText('Theme setting: dark')).toBeVisible();
@@ -65,6 +92,7 @@ test(
       expect(refused, 'the press on the disabled Picker is refused').toContain('disabled');
     }
     if (isMobile(platform)) await expect(item('System')).toHaveCount(0);
+    if (platform === 'windows') await expect(picker, 'a disabled Picker opens no menu').not.toBeExpanded();
     await expect(screen.getByText('Theme setting: dark'), 'the disabled Picker keeps its value').toBeVisible();
     await expect(screen.getByRole('button', 'Enable theme picker')).toBeVisible();
   },

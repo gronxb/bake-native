@@ -9,6 +9,8 @@ use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -22,6 +24,7 @@ use crate::a11y_macos::MacA11yBridge;
 use crate::a11y_windows::WinA11yBridge;
 use crate::element::{BakeGpuiModalOverlayElement, BakeGpuiRootElement, SvgImageCache};
 use crate::host::BakeDesktopHost;
+use crate::select_menu::SelectMenuPresenter;
 use crate::visibility::{WindowVisibilityObserver, extract_native_window_handle};
 
 mod launch;
@@ -84,6 +87,7 @@ pub struct BakeGpuiView {
     _visibility_observer: Option<WindowVisibilityObserver>,
     a11y_bridge: Option<MacA11yBridge>,
     win_a11y_bridge: Option<WinA11yBridge>,
+    select_menu: Rc<SelectMenuPresenter>,
     last_render_at: Rc<Cell<Option<Instant>>>,
     focus_handle: FocusHandle,
     _appearance_sub: Subscription,
@@ -127,7 +131,19 @@ impl BakeGpuiView {
         host.set_modal_insets(desktop_modal_insets(show_titlebar));
         let titlebar_offset = if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 };
         let host_handle = host.host_handle();
-        let win_a11y_bridge = WinA11yBridge::attach(window, host_handle.clone(), titlebar_offset);
+        let open_select_key = Arc::new(AtomicU64::new(0));
+        let win_a11y_bridge = WinA11yBridge::attach(
+            window,
+            host_handle.clone(),
+            titlebar_offset,
+            open_select_key.clone(),
+        );
+        let select_menu = Rc::new(SelectMenuPresenter::attach(
+            window,
+            host_handle.clone(),
+            titlebar_offset,
+            open_select_key,
+        ));
         let shared_media = host.shared_media_cache();
         let document_epoch = host.document_epoch();
         let wake = host.wake_signal();
@@ -174,7 +190,7 @@ impl BakeGpuiView {
             let mut last_font_scale_poll = Instant::now();
             loop {
                 let delay = match this.update(cx, |view, cx| {
-                    let (should_notify, a11y_sync, delay) = {
+                    let (should_notify, a11y_sync, dismiss_select, pending_select, delay) = {
                         let mut h = view.host.borrow_mut();
                         let mut font_scale_changed = false;
                         if cfg!(target_os = "windows")
@@ -210,8 +226,14 @@ impl BakeGpuiView {
                             (motion_before || remaining > 0, remaining)
                         };
                         let visual_dirty = h.take_visual_dirty();
+                        let dismiss_select =
+                            h.should_dismiss_open_select(view.select_menu.open_identity());
                         was_animating = motion_remaining > 0;
-                        let host_changed = cmds > 0 || fired > 0 || ticked_motion || font_scale_changed;
+                        let host_changed = cmds > 0
+                            || fired > 0
+                            || ticked_motion
+                            || font_scale_changed
+                            || dismiss_select;
                         a11y_sync_tracker.note_host_change(host_changed || visual_dirty);
                         // An idle visible window may not have drawn for seconds.
                         // Only occlusion permits publishing ahead of a Mac frame.
@@ -255,8 +277,21 @@ impl BakeGpuiView {
                         if a11y_sync_tracker.is_pending() {
                             delay = delay.min(Duration::from_millis(40));
                         }
-                        (host_changed || visual_dirty, a11y_sync, delay)
+                        let pending_select = h.take_pending_select_menu();
+                        (
+                            host_changed || visual_dirty,
+                            a11y_sync,
+                            dismiss_select,
+                            pending_select,
+                            delay,
+                        )
                     };
+                    if dismiss_select {
+                        view.select_menu.dismiss();
+                    }
+                    if let Some(req) = pending_select {
+                        view.select_menu.present(req);
+                    }
                     if let Some((tree, announcements)) = a11y_sync {
                         if let Some(bridge) = view.a11y_bridge.as_mut() {
                             bridge.sync(tree, &announcements);
@@ -292,6 +327,7 @@ impl BakeGpuiView {
             _visibility_observer: visibility_observer,
             a11y_bridge,
             win_a11y_bridge,
+            select_menu,
             last_render_at,
             focus_handle,
             _appearance_sub: appearance_sub,
@@ -426,7 +462,7 @@ impl Render for BakeGpuiView {
         let win_h: f32 = win_sz.height.into();
         self.last_render_at.set(Some(Instant::now()));
 
-        let (page_bg_argb, show_titlebar_text, should_quit, needs_next_frame, focus_text_input, has_modal, a11y_sync) = {
+        let (page_bg_argb, show_titlebar_text, should_quit, needs_next_frame, focus_text_input, has_modal, a11y_sync, dismiss_select, pending_select) = {
             let mut h = self.host.borrow_mut();
             let (_cmds, quit) = h.drain_host_commands();
             Self::sync_document(&h, &self.svg_cache, &mut self.document_epoch);
@@ -439,6 +475,7 @@ impl Render for BakeGpuiView {
             let needs_next = motion_active > 0
                 || h.has_pending_rafs()
                 || h.has_pending_host_commands();
+            let dismiss_select = h.should_dismiss_open_select(self.select_menu.open_identity());
             let a11y_payload = if self.a11y_bridge.is_some() || self.win_a11y_bridge.is_some() {
                 let page_top = if self.show_titlebar {
                     TITLEBAR_HEIGHT
@@ -460,8 +497,16 @@ impl Render for BakeGpuiView {
                 h.focused_is_text_input(),
                 modal_open,
                 a11y_payload,
+                dismiss_select,
+                h.take_pending_select_menu(),
             )
         };
+        if dismiss_select {
+            self.select_menu.dismiss();
+        }
+        if let Some(req) = pending_select {
+            self.select_menu.present(req);
+        }
         if let Some((tree, announcements)) = a11y_sync {
             if let Some(bridge) = self.win_a11y_bridge.as_mut() {
                 bridge.sync(tree, &announcements);
@@ -508,10 +553,10 @@ impl Render for BakeGpuiView {
             } else {
                 None
             };
-            let outcome = {
+            let (outcome, pending_select) = {
                 let mut h = this.host.borrow_mut();
                 let has_ime = h.focused_is_text_input();
-                h.handle_key_down_outcome(
+                let outcome = h.handle_key_down_outcome(
                     key,
                     mods.shift,
                     mods.control,
@@ -519,7 +564,8 @@ impl Render for BakeGpuiView {
                     mods.platform,
                     printable,
                     !has_ime,
-                )
+                );
+                (outcome, h.take_pending_select_menu())
             };
             if outcome.stop_propagation {
                 cx.stop_propagation();
@@ -527,6 +573,9 @@ impl Render for BakeGpuiView {
             if outcome.dirty {
                 window.refresh();
                 cx.notify();
+            }
+            if let Some(req) = pending_select {
+                this.select_menu.present(req);
             }
         });
 
@@ -564,6 +613,7 @@ impl Render for BakeGpuiView {
                     drag_origin: self.drag_origin.clone(),
                     focus_handle: Some(self.focus_handle.clone()),
                     ime_register: Some(ime_register),
+                    select_menu: Some(self.select_menu.clone()),
                 });
         }
 
@@ -599,6 +649,7 @@ impl Render for BakeGpuiView {
                         drag_origin: self.drag_origin.clone(),
                         focus_handle: Some(self.focus_handle.clone()),
                         ime_register: Some(ime_register.clone()),
+                        select_menu: Some(self.select_menu.clone()),
                     }),
             );
 
@@ -610,6 +661,7 @@ impl Render for BakeGpuiView {
                     drag_origin: self.modal_drag_origin.clone(),
                     focus_handle: Some(self.focus_handle.clone()),
                     ime_register: Some(ime_register),
+                    select_menu: Some(self.select_menu.clone()),
                 }),
             );
         }

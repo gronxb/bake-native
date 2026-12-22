@@ -4,6 +4,7 @@
 #![allow(non_upper_case_globals)]
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bake_core::style::Frame;
@@ -32,7 +33,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UiaAppendRuntimeId,
     UiaHostProviderFromHwnd, UiaRect,
 };
-use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+use windows::Win32::UI::WindowsAndMessaging::{EndMenu, GetClientRect};
 use windows_core::{BOOL, BSTR, IUnknown, IUnknownImpl, Interface, Result as WinResult, implement};
 
 use super::mapping::{
@@ -56,6 +57,7 @@ pub(super) struct WinA11yShared {
     pub content_y_offset: f32,
     pub scale_factor: f32,
     pub host_handle: DesktopHostHandle,
+    pub open_select_key: Arc<AtomicU64>,
     // Hold the mutex only to publish or acquire a snapshot. Win32, COM and
     // waking the host can all re-enter the provider on the window thread.
     pub tree: Mutex<Arc<FlattenedUiaTree>>,
@@ -453,6 +455,9 @@ impl IToggleProvider_Impl for BakeUiaNodeProvider_Impl {
 
 impl IExpandCollapseProvider_Impl for BakeUiaNodeProvider_Impl {
     fn Expand(&self) -> WinResult<()> {
+        if self.shared.open_select_key.load(Ordering::Acquire) == self.node_key {
+            return Ok(());
+        }
         if self.snapshot().and_then(|n| n.expanded) != Some(true) {
             self.dispatch_action("invoke", None);
         }
@@ -460,6 +465,10 @@ impl IExpandCollapseProvider_Impl for BakeUiaNodeProvider_Impl {
     }
 
     fn Collapse(&self) -> WinResult<()> {
+        if self.shared.open_select_key.load(Ordering::Acquire) == self.node_key {
+            let _ = unsafe { EndMenu() };
+            return Ok(());
+        }
         if self.snapshot().and_then(|n| n.expanded) == Some(true) {
             self.dispatch_action("invoke", None);
         }
@@ -467,6 +476,9 @@ impl IExpandCollapseProvider_Impl for BakeUiaNodeProvider_Impl {
     }
 
     fn ExpandCollapseState(&self) -> WinResult<ExpandCollapseState> {
+        if self.shared.open_select_key.load(Ordering::Acquire) == self.node_key {
+            return Ok(ExpandCollapseState(1));
+        }
         let state = self
             .snapshot()
             .map(|n| uia_expand_collapse_state(&n))
@@ -592,6 +604,7 @@ pub(super) fn test_root_provider(
         content_y_offset: 0.0,
         scale_factor: 1.0,
         host_handle,
+        open_select_key: Arc::new(AtomicU64::new(0)),
         tree: Mutex::new(Arc::new(tree)),
     });
     BakeUiaRootProvider::new(shared).into()

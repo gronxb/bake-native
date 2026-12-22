@@ -10,6 +10,7 @@ use gpui::{
 };
 
 use crate::host::BakeDesktopHost;
+use crate::select_menu::SelectMenuPresenter;
 
 const CLICK_SLOP_SQ: f32 = 36.0;
 const SCROLL_LINE_PX: f32 = 24.0;
@@ -79,6 +80,7 @@ pub(super) fn register_pointer_handlers(
     hitbox: &Hitbox,
     drag_origin: &Rc<RefCell<Option<(f32, f32)>>>,
     focus_handle: &Option<FocusHandle>,
+    select_menu: &Option<Rc<SelectMenuPresenter>>,
     bounds: Bounds<Pixels>,
     origin: Point<Pixels>,
     clamp_non_negative_y: bool,
@@ -202,23 +204,30 @@ pub(super) fn register_pointer_handlers(
     // Mouse up -> bake-core pointerup + click when travel <= 6px
     let host_up = host.clone();
     let drag_up = drag_origin.clone();
+    let select_menu_up = select_menu.clone();
     window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, _cx| {
         if phase == DispatchPhase::Bubble && ev.button == MouseButton::Left {
             let x: f32 = (ev.position.x - origin.x).into();
             let y: f32 = (ev.position.y - origin.y).into();
             let start = drag_up.borrow_mut().take();
-            let mut h = host_up.borrow_mut();
-            let mut changed = h.handle_mouse_release(x, y);
-            if let Some(s) = start {
-                if (!clamp_non_negative_y || y >= 0.0)
-                    && is_within_click_slop(s, (x, y))
-                    && h.handle_click(x, y)
-                {
-                    changed = true;
+            let (changed, pending_select) = {
+                let mut h = host_up.borrow_mut();
+                let mut changed = h.handle_mouse_release(x, y);
+                if let Some(s) = start {
+                    if (!clamp_non_negative_y || y >= 0.0)
+                        && is_within_click_slop(s, (x, y))
+                        && h.handle_click(x, y)
+                    {
+                        changed = true;
+                    }
                 }
-            }
+                (changed, h.take_pending_select_menu())
+            };
             if changed {
                 window.refresh();
+            }
+            if let (Some(presenter), Some(req)) = (&select_menu_up, pending_select) {
+                presenter.present(req);
             }
         }
     });

@@ -19,7 +19,7 @@ use crate::host::BakeDesktopHost;
 
 #[test]
 fn invoking_a_provider_releases_the_tree_before_waking_the_window() {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
     use std::task::{Context, Wake, Waker};
 
@@ -41,6 +41,7 @@ fn invoking_a_provider_releases_the_tree_before_waking_the_window() {
         content_y_offset: 0.0,
         scale_factor: 1.0,
         host_handle: host.host_handle(),
+        open_select_key: Arc::new(AtomicU64::new(0)),
         tree: Mutex::default(),
     });
     let window = Arc::new(Window {

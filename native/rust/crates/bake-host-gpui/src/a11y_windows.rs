@@ -55,6 +55,7 @@ impl WinA11yBridge {
         _window: &gpui::Window,
         _host_handle: crate::host::DesktopHostHandle,
         _content_y_offset: f32,
+        _open_select_key: std::sync::Arc<std::sync::atomic::AtomicU64>,
     ) -> Option<Self> {
         None
     }

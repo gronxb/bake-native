@@ -10,3 +10,9 @@
 .neg-z-front { position: relative; display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 280px; height: 48px; padding: 0 8px; background: #e5e7eb; border: 1px solid #9ca3af; border-radius: 6px; box-sizing: border-box; }
 .neg-z-card { flex: 1; height: 100%; display: flex; flex-direction: row; align-items: center; }
 .neg-z-range { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+@keyframes pickerSlide {
+  0% { opacity: 0.2; transform: translateX(0px); }
+  100% { opacity: 1; transform: translateX(32px); }
+}
+.picker-anim-box { width: 20px; height: 20px; background: #2563eb; border-radius: 4px; }
+.picker-anim-run { animation: pickerSlide 160ms linear 1 forwards; }
