@@ -106,6 +106,18 @@ unsafe fn host_families(page: &Page) -> Vec<String> {
     out
 }
 
+/// No page resets `body`, here or in `web.test.ts`, so web and native start at the same point.
+#[test]
+fn the_page_starts_inside_the_default_body_margin() {
+    for (bundle, sheets) in BUNDLES {
+        unsafe {
+            let page = page(sheets, "");
+            let rect = page.doc.node_rect(page.texts[0].1);
+            assert_eq!((rect.x, rect.y), (8.0, 8.0), "{bundle}");
+        }
+    }
+}
+
 #[test]
 fn text_without_a_style_has_the_initial_values_in_the_system_font() {
     for (bundle, sheets) in BUNDLES {

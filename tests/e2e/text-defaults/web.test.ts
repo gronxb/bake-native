@@ -188,6 +188,17 @@ const pick = (styles: Awaited<ReturnType<typeof textStyles>>, property: keyof St
 const everywhere = (value: string) => Object.fromEntries(TEXTS.map((id) => [id, value]));
 
 describe.each(pages)('text without a style: %s', (name) => {
+  // No page resets `body`, here or in text_defaults.rs, so web and native start at the same point.
+  test('starts inside the default body margin', async () => {
+    const origin = await withCss(name, '', (page) =>
+      page.getByTestId('outer').evaluate((el) => {
+        const { x, y } = el.getBoundingClientRect();
+        return { x, y };
+      }),
+    );
+    assert.deepEqual(origin, { x: 8, y: 8 });
+  });
+
   test('is in the system font', async () => {
     assert.deepEqual(pick(await textStyles(name), 'font-family'), everywhere('system-ui'));
   });
