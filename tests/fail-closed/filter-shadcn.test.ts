@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -32,6 +31,7 @@ interface Finding {
   id: string;
   file: string;
   line: number;
+  message: string;
 }
 
 function check(root: string, targets: string[]): Promise<Record<string, { ok: boolean; errors?: Finding[] }>> {
@@ -75,34 +75,98 @@ function linkDependencies(dir: string) {
 }
 
 const passes = async (root: string) => {
-  const targets = await check(root, NATIVE);
-  assert.deepEqual(Object.keys(targets).sort(), [...NATIVE].sort());
-  for (const [target, result] of Object.entries(targets)) {
+  const results = await check(root, NATIVE);
+  assert.deepEqual(Object.keys(results).sort(), [...NATIVE].sort());
+  for (const [target, result] of Object.entries(results)) {
     assert.ok(result.ok, `${target}: ${JSON.stringify(result, null, 1)}`);
   }
 };
 
-test('the shadcn catalog with tw-animate-css builds for every native target', () => passes(catalog), TIMEOUT);
+const targets: BakeTarget[] = ['web', 'ios', 'android', 'mac', 'windows'];
+
+async function starter(renderer: (typeof RENDERERS)[number], template: (typeof TEMPLATES)[number]): Promise<string> {
+  const dir = temporary(`${renderer}-${template}`);
+  createApp({ dir, name: 'sample', renderer, template, targets });
+  await addDefaultModules(dir, { targets });
+  linkDependencies(dir);
+  return dir;
+}
+
+function edit(path: string, from: string, to: string) {
+  const source = readFileSync(path, 'utf8');
+  assert.ok(source.includes(from), `${path} has no ${from}`);
+  writeFileSync(
+    path,
+    source.replace(from, () => to),
+  );
+}
+
+/** The React shadcn starter with tw-animate-css, as `shadcn init` adds it, and one element with `classes`. */
+async function animated(classes: string): Promise<string> {
+  const dir = await starter('react', 'shadcn');
+  const link = join(dir, 'node_modules/tw-animate-css');
+  symlinkSync(realpathSync(join(catalog, 'node_modules/tw-animate-css')), link, 'junction');
+  edit(
+    join(dir, 'src/styles.css'),
+    '@import "tailwindcss/utilities.css"',
+    '@import "tw-animate-css";\n@import "tailwindcss/utilities.css"',
+  );
+  writeFileSync(
+    join(dir, 'src/App.tsx'),
+    `import './styles.css';\n\nexport default function App() {\n  return <view className="${classes}" />;\n}\n`,
+  );
+  return dir;
+}
+
+/** Each native target must report exactly these classes, all on the element's line. Gives the messages. */
+async function refuses(root: string, names: string[]): Promise<string[]> {
+  const all: string[] = [];
+  for (const [target, result] of Object.entries(await check(root, NATIVE))) {
+    const found = result.errors ?? [];
+    assert.deepEqual(
+      found.map((e) => `${e.id} ${e.file}:${e.line}`),
+      names.map(() => 'css-filter-function src/App.tsx:4'),
+      `${target}: ${JSON.stringify(result)}`,
+    );
+    for (const name of names)
+      assert.ok(
+        found.some((e) => e.message.includes(`\`${name}\``)),
+        `${target}: ${name}`,
+      );
+    all.push(...found.map((e) => e.message));
+  }
+  return all;
+}
+
+test('the shadcn catalog builds for every native target', () => passes(catalog), TIMEOUT);
 
 test(
-  '`blur-in` on a catalog dialog is an error at the class',
+  'tw-animate-css builds while no class sets a blur',
+  async () => passes(await animated('animate-in fade-in zoom-in-95 slide-in-from-top-2 animate-out blur-in-0')),
+  TIMEOUT,
+);
+
+test(
+  '`blur-in` is an error at the class',
+  async () => void (await refuses(await animated('animate-in blur-in'), ['blur-in'])),
+  TIMEOUT,
+);
+
+// shadcn's Base UI drawer dims itself under a nested one with this class.
+test(
+  "the filter of shadcn's drawer builds after the one line the error names",
   async () => {
-    const root = temporary('blur-in');
-    symlinkSync(join(catalog, 'node_modules'), join(root, 'node_modules'), 'junction');
-    cpSync(catalog, root, { recursive: true, filter: (path) => !path.includes('node_modules') });
-    const file = 'src/components/ui/dialog.tsx';
-    const source = readFileSync(join(root, file), 'utf8');
-    const changed = source.replace('data-open:animate-in', 'data-open:blur-in data-open:animate-in');
-    assert.notEqual(changed, source);
-    writeFileSync(join(root, file), changed);
-    const line = changed.slice(0, changed.indexOf('data-open:blur-in')).split('\n').length;
-    for (const [target, result] of Object.entries(await check(root, NATIVE))) {
-      assert.deepEqual(
-        result.errors?.map((e) => `${e.id} ${e.file}:${e.line}`),
-        [`css-filter-function ${file}:${line}`],
-        target,
-      );
+    const drawer = 'data-nested-drawer-open:brightness-95';
+    const root = await animated(`animate-in ${drawer}`);
+    // The line names the variable: `filter` itself comes from a rule every filter class shares.
+    for (const message of await refuses(root, [drawer])) {
+      assert.match(message, /add this line to css\.webOnly in bake\.config\.ts: `'--tw-brightness',`$/);
     }
+    edit(join(root, 'bake.config.ts'), 'webOnly: [', "webOnly: [\n      '--tw-brightness',");
+    await passes(root);
+    // Only brightness is left out: every other filter class stays an error.
+    edit(join(root, 'src/App.tsx'), 'animate-in', 'animate-in blur-in grayscale');
+    await refuses(root, ['blur-in', 'grayscale']);
   },
   TIMEOUT,
 );
@@ -111,14 +175,7 @@ for (const renderer of RENDERERS) {
   for (const template of TEMPLATES) {
     test(
       `the ${renderer} ${template} starter builds for every native target`,
-      async () => {
-        const targets: BakeTarget[] = ['web', 'ios', 'android', 'mac', 'windows'];
-        const dir = temporary(`${renderer}-${template}`);
-        createApp({ dir, name: 'sample', renderer, template, targets });
-        await addDefaultModules(dir, { targets });
-        linkDependencies(dir);
-        await passes(dir);
-      },
+      async () => passes(await starter(renderer, template)),
       TIMEOUT,
     );
   }
