@@ -194,4 +194,262 @@ class BatchAllocationTest {
         println("all paint tags = ${bytes / 1000.0} B/commit")
         org.junit.Assert.assertTrue(withinBudget(bytes))
     }
+
+    private class FakeOverlayNode(val name: String) {
+        var parent: FakeOverlayNode? = null
+        val children = ArrayList<FakeOverlayNode>(4)
+        var hoisted = false
+        var a11y = 0
+        var l = 0
+        var t = 0
+        var r = 0
+        var b = 0
+    }
+
+    private class SpyOverlayHostOps : com.bakenative.OverlayHostOps {
+        var requestLayoutCount = 0
+        var bringToFrontCount = 0
+        var reparentCount = 0
+        var frameWriteCount = 0
+        var a11yWriteCount = 0
+
+        override fun parentOf(view: Any): Any? = (view as FakeOverlayNode).parent
+        override fun indexOfChild(parent: Any, child: Any): Int =
+            (parent as FakeOverlayNode).children.indexOf(child as FakeOverlayNode)
+        override fun childCount(container: Any): Int = (container as FakeOverlayNode).children.size
+        override fun childAt(container: Any, index: Int): Any? {
+            val list = (container as FakeOverlayNode).children
+            return if (index in 0 until list.size) list[index] else null
+        }
+        override fun removeFromParent(parent: Any, child: Any) {
+            val p = parent as FakeOverlayNode
+            val c = child as FakeOverlayNode
+            p.children.remove(c)
+            c.parent = null
+            reparentCount++
+            requestLayoutCount++
+        }
+        override fun addChild(container: Any, child: Any) {
+            val p = container as FakeOverlayNode
+            val c = child as FakeOverlayNode
+            p.children.add(c)
+            c.parent = p
+            reparentCount++
+            requestLayoutCount++
+        }
+        override fun addChildAt(container: Any, child: Any, index: Int) {
+            val p = container as FakeOverlayNode
+            val c = child as FakeOverlayNode
+            p.children.add(index.coerceIn(0, p.children.size), c)
+            c.parent = p
+            reparentCount++
+            requestLayoutCount++
+        }
+        override fun bringToFront(child: Any) {
+            val c = child as FakeOverlayNode
+            val p = c.parent ?: return
+            p.children.remove(c)
+            p.children.add(c)
+            bringToFrontCount++
+            requestLayoutCount++
+        }
+        override fun setHoisted(view: Any, active: Boolean) {
+            (view as FakeOverlayNode).hoisted = active
+        }
+        override fun clearStickyOffset(view: Any) {}
+        override fun getA11y(view: Any): Int = (view as FakeOverlayNode).a11y
+        override fun setA11y(view: Any, value: Int) {
+            val n = view as FakeOverlayNode
+            if (n.a11y != value) {
+                n.a11y = value
+                a11yWriteCount++
+            }
+        }
+        override fun applyFrame(
+            view: Any,
+            isModal: Boolean,
+            xDp: Float,
+            yDp: Float,
+            wDp: Float,
+            hDp: Float,
+            density: Float,
+            rec: com.bakenative.HoistedOverlayRecord,
+        ) {
+            val n = view as FakeOverlayNode
+            val l = Math.round(xDp * density)
+            val t = Math.round(yDp * density)
+            val r = Math.round((xDp + wDp) * density)
+            val b = Math.round((yDp + hDp) * density)
+            if (rec.appliedFrameL != l || rec.appliedFrameT != t || rec.appliedFrameR != r || rec.appliedFrameB != b ||
+                n.l != l || n.t != t || n.r != r || n.b != b
+            ) {
+                n.l = l; n.t = t; n.r = r; n.b = b
+                rec.appliedFrameL = l; rec.appliedFrameT = t; rec.appliedFrameR = r; rec.appliedFrameB = b
+                frameWriteCount++
+                requestLayoutCount++
+            }
+        }
+        override fun reapplyFrameOnRestore(view: Any) {
+            frameWriteCount++
+        }
+        override fun disableLightDismiss(view: Any) {}
+        override fun frameMatches(
+            view: Any,
+            isModal: Boolean,
+            l: Int,
+            t: Int,
+            r: Int,
+            b: Int,
+            rec: com.bakenative.HoistedOverlayRecord,
+        ): Boolean {
+            if (rec.appliedFrameL != l || rec.appliedFrameT != t || rec.appliedFrameR != r || rec.appliedFrameB != b) {
+                return false
+            }
+            if (isModal) return true
+            val n = view as FakeOverlayNode
+            return n.l == l && n.t == t && n.r == r && n.b == b
+        }
+
+        fun resetCounts() {
+            requestLayoutCount = 0
+            bringToFrontCount = 0
+            reparentCount = 0
+            frameWriteCount = 0
+            a11yWriteCount = 0
+        }
+    }
+
+    @Test
+    fun openMenuAndModalSteadyStateCommitsAllocateZeroBytesAndZeroLayoutPasses() {
+        val applier = BakeCommitBatchApplier(registry)
+        val lanes = fixtureBuffer(ops, ints, floats, strings)
+        val buffer = java.nio.ByteBuffer.allocateDirect(40 + lanes.capacity()).order(java.nio.ByteOrder.nativeOrder())
+        buffer.put(0, 254.toByte()).putInt(4, 40)
+        buffer.putInt(8, 1).putInt(12, 6).putLong(16, 2)
+        buffer.position(40)
+        lanes.rewind()
+        buffer.put(lanes)
+        buffer.rewind()
+        applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, 0, strings)
+
+        val opsSpy = SpyOverlayHostOps()
+        val clipParent = FakeOverlayNode("clip")
+        val pageParent = FakeOverlayNode("page")
+        val inlineContainer = FakeOverlayNode("inlineContainer")
+        val modalContainer = FakeOverlayNode("modalContainer")
+        val backdrop = FakeOverlayNode("backdrop")
+        opsSpy.addChild(modalContainer, backdrop)
+
+        val menuView = FakeOverlayNode("menuOverlay")
+        val modalView = FakeOverlayNode("modalDialog")
+        opsSpy.addChild(clipParent, menuView)
+        opsSpy.addChild(pageParent, modalView)
+
+        val activeScratch = ArrayList<com.bakenative.ResolvedOverlaySlot>(2).apply {
+            add(com.bakenative.ResolvedOverlaySlot())
+            add(com.bakenative.ResolvedOverlaySlot())
+        }
+        val inlineRecords = ArrayList<com.bakenative.HoistedOverlayRecord>(2)
+        val modalRecords = ArrayList<com.bakenative.HoistedOverlayRecord>(2)
+        val retainedScratch = ArrayList<com.bakenative.HoistedOverlayRecord>(2)
+        val density = 3f
+
+        fun populateAndSync() {
+            activeScratch[0].set(menuView, 40f, 241f, 200f, 66f, isModal = false, explicitLayer = true, trapFocus = false)
+            activeScratch[1].set(modalView, 0f, 0f, 390f, 844f, isModal = true, explicitLayer = true, trapFocus = true)
+            com.bakenative.reconcileOverlaySlice(
+                entries = activeScratch,
+                start = 0,
+                end = 1,
+                container = inlineContainer,
+                baseChildIndex = 0,
+                records = inlineRecords,
+                retainedScratch = retainedScratch,
+                density = density,
+                ops = opsSpy,
+                a11yHideValue = 4,
+            )
+            com.bakenative.reconcileOverlaySlice(
+                entries = activeScratch,
+                start = 1,
+                end = 2,
+                container = modalContainer,
+                baseChildIndex = 1,
+                records = modalRecords,
+                retainedScratch = retainedScratch,
+                density = density,
+                ops = opsSpy,
+                a11yHideValue = 4,
+            )
+        }
+
+        // Initial hoist moves both views into their overlay containers.
+        populateAndSync()
+        assertEquals(inlineContainer, menuView.parent)
+        assertEquals(modalContainer, modalView.parent)
+
+        // Warm up HotSpot tiered compilation before measuring allocation and 1-frame commit cost.
+        opsSpy.resetCounts()
+        repeat(100_000) {
+            buffer.putFloat(44 + ints.size * 4, it.toFloat())
+            applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, strings.size, null)
+            populateAndSync()
+        }
+        assertEquals(0, opsSpy.requestLayoutCount)
+
+        // Measure baseline 1-frame commit cost (no overlay sync, matching origin/main empty path).
+        repeat(10_000) {
+            buffer.putFloat(44 + ints.size * 4, it.toFloat())
+            applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, strings.size, null)
+        }
+        val baseStartNs = System.nanoTime()
+        repeat(10_000) {
+            buffer.putFloat(44 + ints.size * 4, it.toFloat())
+            applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, strings.size, null)
+        }
+        val baseNsPerCommit = (System.nanoTime() - baseStartNs) / 10_000.0
+
+        // Measure 100 steady-state commits behind open menu + open modal: MUST be 0 B and 0 requestLayout passes.
+        opsSpy.resetCounts()
+        val allocStart = bean.currentThreadAllocatedBytes
+        val overlayStartNs = System.nanoTime()
+        repeat(100) {
+            buffer.putFloat(44 + ints.size * 4, it.toFloat())
+            applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, strings.size, null)
+            populateAndSync()
+        }
+        val overlay100Ns = System.nanoTime() - overlayStartNs
+        val allocBytes100 = bean.currentThreadAllocatedBytes - allocStart
+
+        // Also measure 10,000 commits for stable 1-frame timing comparison.
+        val overlay10kStartNs = System.nanoTime()
+        repeat(10_000) {
+            buffer.putFloat(44 + ints.size * 4, it.toFloat())
+            applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, strings.size, null)
+            populateAndSync()
+        }
+        val overlayNsPerCommit = (System.nanoTime() - overlay10kStartNs) / 10_000.0
+
+        println(
+            "openMenuAndModal 100 commits: alloc=${allocBytes100} B (${allocBytes100 / 100.0} B/commit), " +
+                "requestLayout=${opsSpy.requestLayoutCount}, bringToFront=${opsSpy.bringToFrontCount}, " +
+                "reparent=${opsSpy.reparentCount}, frameWrites=${opsSpy.frameWriteCount}, a11yWrites=${opsSpy.a11yWriteCount}; " +
+                "1-frame cost: baseline=${String.format("%.1f", baseNsPerCommit)} ns vs open-overlays=${String.format("%.1f", overlayNsPerCommit)} ns " +
+                "(100-commit avg=${String.format("%.1f", overlay100Ns / 100.0)} ns)",
+        )
+        assertEquals("Expected 0 B allocated across 100 steady-state commits behind open menu + modal", 0L, allocBytes100)
+        assertEquals("Expected 0 extra requestLayout() passes", 0, opsSpy.requestLayoutCount)
+        assertEquals("Expected 0 bringToFront() calls", 0, opsSpy.bringToFrontCount)
+        assertEquals("Expected 0 reparenting calls", 0, opsSpy.reparentCount)
+        assertEquals("Expected 0 frame writes", 0, opsSpy.frameWriteCount)
+        assertEquals("Expected 0 a11y writes", 0, opsSpy.a11yWriteCount)
+
+        // Closing overlays shrinks active count to 0 and clears all scratch view references.
+        com.bakenative.restoreHoistedOverlayList(inlineRecords, inlineContainer, opsSpy)
+        com.bakenative.restoreHoistedOverlayList(modalRecords, modalContainer, opsSpy)
+        com.bakenative.clearTrailingOverlaySlots(activeScratch, 0)
+        assertEquals(null, activeScratch[0].view)
+        assertEquals(null, activeScratch[1].view)
+        assertEquals(0, retainedScratch.size)
+    }
 }

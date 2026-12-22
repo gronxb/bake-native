@@ -30,7 +30,7 @@ final class BakeOverlayContainerView: UIView {
   func attach(to host: UIView, aboveInlineModalIn root: UIView?) {
     let parent = root ?? host
     if superview !== parent { parent.addSubview(self) }
-    frame = parent.bounds
+    if frame != parent.bounds { frame = parent.bounds }
     isolateModalBranch(containing: root, in: host)
   }
 

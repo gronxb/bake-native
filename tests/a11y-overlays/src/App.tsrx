@@ -198,10 +198,13 @@ export function App() @{
   const [stage, setStage] = useState(0);
   const [outside, setOutside] = useState(0);
   const [scrolled, setScrolled] = useState(false);
+  const [clipOpen, setClipOpen] = useState(false);
+  const [clipDark, setClipDark] = useState(false);
+  const [clipPicked, setClipPicked] = useState('Clip ready');
   const activeTabPanel = TAB_PANELS[tab] ?? 'Overview panel';
 
   <>
-    <view class="page" onKeyDown={activateButton}>
+    <view class={clipDark ? 'page page-dark' : 'page'} onKeyDown={activateButton}>
       <Pressable testID="stack-open" className="stack-action" onPress={() => setStackOpen(true)}><Text>Open stack</Text></Pressable>
       <Modal visible={stackOpen} level={3} onRequestClose={() => setStackOpen(false)} backdropColor="#164c90" onPressOutside={() => setOutside(outside + 1)} style={{alignItems:'center', justifyContent:'center'}}>
         <View style={{width:220, backgroundColor:'white',padding:12,gap:10}}>
@@ -219,6 +222,24 @@ export function App() @{
       </Modal>
       <Overlay visible={stackOpen} level={4}>
         <View style={{position:'absolute',top:40,left:12,backgroundColor:'white'}}><Text>Floating layer</Text></View>
+      </Overlay>
+      <View class="clip-menu-row">
+        <View class="clip-menu-host" testID="clip-menu-host">
+          <Pressable testID="clip-menu-open" class="b" onPress={() => setClipOpen(true)}><Text>Open clipped menu</Text></Pressable>
+          <Overlay visible={clipOpen} level={1}>
+            <View class="clip-menu-card" testID="clip-menu-card">
+              <Text style={{color:'white'}}>Anchored menu header</Text>
+              <Pressable testID="clip-menu-item" class="clip-menu-btn" onPress={() => { setClipPicked('Clipped action picked'); setClipOpen(false); }}>
+                <Text>Clipped menu action</Text>
+              </Pressable>
+            </View>
+          </Overlay>
+        </View>
+        <Text testID="clip-menu-result">{clipPicked}</Text>
+        <Pressable testID="clip-theme-toggle" class="b" onPress={() => setClipDark(!clipDark)}><Text>{clipDark ? 'Dark' : 'Light'}</Text></Pressable>
+      </View>
+      <Overlay visible={clipOpen} level={2} backdropColor="rgba(0, 0, 0, 0.15)">
+        <View class="clip-upper-chip" testID="clip-upper-chip"><Text>Upper backdrop chip</Text></View>
       </Overlay>
       <View class="meta">
         <Text testID="focus-line">{'focus: ' + focus}</Text>

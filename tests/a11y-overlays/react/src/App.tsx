@@ -200,40 +200,128 @@ export default function App() {
   const [outside, setOutside] = useState(0);
   const [target, setTarget] = useState('Ready to tap');
   const [scrolled, setScrolled] = useState(false);
+  const [clipOpen, setClipOpen] = useState(false);
+  const [clipDark, setClipDark] = useState(false);
+  const [clipPicked, setClipPicked] = useState('Clip ready');
   const activeTabPanel = TABS.find((t) => t.id === tab)?.panel ?? 'Overview panel';
 
   return (
     <>
-      <bake-container className="page" onKeyDown={activateButton}>
-        <pressable testID="stack-open" className="stack-action" onPress={() => setStackOpen(true)}><text>Open stack</text></pressable>
-      <modal visible={stackOpen} level={3} onRequestClose={() => setStackOpen(false)} backdropColor="#164c90" onPressOutside={() => setOutside(outside + 1)} style={{alignItems:'center', justifyContent:'center'}}>
-        <view style={{width:220, backgroundColor:'white',padding:12,gap:10}}>
-          <text testID="stack-count">{'Outside ' + outside}</text>
-          <pressable testID="stack-next" className="stack-action" onPress={() => setStage(stage + 1)}><text>{stage === 0 ? 'Show lower' : 'Tie levels'}</text></pressable>
-          <scroll-view testID="stack-scroll" style={{height:90,flexGrow:0}} onScroll={() => setScrolled(true)}>
-            <view style={{height:320,flexShrink:0,backgroundColor:'#164c90'}}><text style={{color:'white'}}>Inner content</text></view>
-          </scroll-view>
-          <text>{scrolled ? 'Inner scrolled' : 'Inner ready'}</text>
-          <view style={{ position: 'relative', width: 192, height: 40 }}>
-            <pressable testID="hit-right" style={{ position: 'absolute', left: 96, width: 96, height: 40, zIndex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#dcfce7' }} onPress={() => setTarget('Right pressed')}>
-              <text>Right</text>
+      <bake-container className={clipDark ? 'page page-dark' : 'page'} onKeyDown={activateButton}>
+        <pressable testID="stack-open" className="stack-action" onPress={() => setStackOpen(true)}>
+          <text>Open stack</text>
+        </pressable>
+        <modal
+          visible={stackOpen}
+          level={3}
+          onRequestClose={() => setStackOpen(false)}
+          backdropColor="#164c90"
+          onPressOutside={() => setOutside(outside + 1)}
+          style={{ alignItems: 'center', justifyContent: 'center' }}
+        >
+          <view style={{ width: 220, backgroundColor: 'white', padding: 12, gap: 10 }}>
+            <text testID="stack-count">{'Outside ' + outside}</text>
+            <pressable testID="stack-next" className="stack-action" onPress={() => setStage(stage + 1)}>
+              <text>{stage === 0 ? 'Show lower' : 'Tie levels'}</text>
             </pressable>
-            <pressable testID="hit-left" style={{ position: 'absolute', left: 0, width: 96, height: 40, zIndex: 2, alignItems: 'center', justifyContent: 'center', backgroundColor: '#dbeafe' }} onPress={() => setTarget('Left pressed')}>
-              <text>Left</text>
+            <scroll-view testID="stack-scroll" style={{ height: 90, flexGrow: 0 }} onScroll={() => setScrolled(true)}>
+              <view style={{ height: 320, flexShrink: 0, backgroundColor: '#164c90' }}>
+                <text style={{ color: 'white' }}>Inner content</text>
+              </view>
+            </scroll-view>
+            <text>{scrolled ? 'Inner scrolled' : 'Inner ready'}</text>
+            <view style={{ position: 'relative', width: 192, height: 40 }}>
+              <pressable
+                testID="hit-right"
+                style={{
+                  position: 'absolute',
+                  left: 96,
+                  width: 96,
+                  height: 40,
+                  zIndex: 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: '#dcfce7',
+                }}
+                onPress={() => setTarget('Right pressed')}
+              >
+                <text>Right</text>
+              </pressable>
+              <pressable
+                testID="hit-left"
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  width: 96,
+                  height: 40,
+                  zIndex: 2,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: '#dbeafe',
+                }}
+                onPress={() => setTarget('Left pressed')}
+              >
+                <text>Left</text>
+              </pressable>
+              <pressable
+                style={{ position: 'absolute', left: 0, width: 192, height: 40 }}
+                onPress={() => setTarget('Behind pressed')}
+              />
+            </view>
+            <text testID="hit-result">{target}</text>
+            <pressable testID="stack-close" className="stack-action" onPress={() => setStackOpen(false)}>
+              <text>Close stack</text>
             </pressable>
-            <pressable style={{ position: 'absolute', left: 0, width: 192, height: 40 }} onPress={() => setTarget('Behind pressed')} />
           </view>
-          <text testID="hit-result">{target}</text>
-          <pressable testID="stack-close" className="stack-action" onPress={() => setStackOpen(false)}><text>Close stack</text></pressable>
-        </view>
-      </modal>
-      <modal visible={stage > 0} onRequestClose={() => setStage(0)} level={stage === 1 ? 2 : 3} backdropColor="#903016" style={{alignItems:'center',justifyContent:'center'}}>
-        <pressable testID="stack-detach" className="stack-action" style={{padding:24}} onPress={() => setStage(0)}><text>Detach layer</text></pressable>
-      </modal>
-      <Overlay visible={stackOpen} level={4}>
-        <View style={{position:'absolute',top:40,left:12,backgroundColor:'white'}}><Text>Floating layer</Text></View>
-      </Overlay>
-      <View className="meta">
+        </modal>
+        <modal
+          visible={stage > 0}
+          onRequestClose={() => setStage(0)}
+          level={stage === 1 ? 2 : 3}
+          backdropColor="#903016"
+          style={{ alignItems: 'center', justifyContent: 'center' }}
+        >
+          <pressable testID="stack-detach" className="stack-action" style={{ padding: 24 }} onPress={() => setStage(0)}>
+            <text>Detach layer</text>
+          </pressable>
+        </modal>
+        <Overlay visible={stackOpen} level={4}>
+          <View style={{ position: 'absolute', top: 40, left: 12, backgroundColor: 'white' }}>
+            <Text>Floating layer</Text>
+          </View>
+        </Overlay>
+        <View className="clip-menu-row">
+          <View className="clip-menu-host" testID="clip-menu-host">
+            <Pressable testID="clip-menu-open" className="b" onPress={() => setClipOpen(true)}>
+              <Text>Open clipped menu</Text>
+            </Pressable>
+            <Overlay visible={clipOpen} level={1}>
+              <View className="clip-menu-card" testID="clip-menu-card">
+                <Text style={{ color: 'white' }}>Anchored menu header</Text>
+                <Pressable
+                  testID="clip-menu-item"
+                  className="clip-menu-btn"
+                  onPress={() => {
+                    setClipPicked('Clipped action picked');
+                    setClipOpen(false);
+                  }}
+                >
+                  <Text>Clipped menu action</Text>
+                </Pressable>
+              </View>
+            </Overlay>
+          </View>
+          <Text testID="clip-menu-result">{clipPicked}</Text>
+          <Pressable testID="clip-theme-toggle" className="b" onPress={() => setClipDark(!clipDark)}>
+            <Text>{clipDark ? 'Dark' : 'Light'}</Text>
+          </Pressable>
+        </View>
+        <Overlay visible={clipOpen} level={2} backdropColor="rgba(0, 0, 0, 0.15)">
+          <View className="clip-upper-chip" testID="clip-upper-chip">
+            <Text>Upper backdrop chip</Text>
+          </View>
+        </Overlay>
+        <View className="meta">
           <Text testID="focus-line">{'focus: ' + focus}</Text>
           <bake-container role="status" aria-live="polite" data-testid="live-status">
             {status}

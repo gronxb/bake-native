@@ -153,6 +153,34 @@ pub unsafe extern "C" fn bake_native_doc_top_overlay_is_modal(doc: *const Native
 }
 
 /// # Safety
+/// Use a live native document or null, serialized without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_overlay_count(doc: *const NativeDoc) -> u32 {
+    if doc.is_null() {
+        return 0;
+    }
+    (*doc).overlay_count() as u32
+}
+
+/// # Safety
+/// Use a live native document and a writable `out` pointer, serialized without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_overlay_at(
+    doc: *const NativeDoc,
+    index: u32,
+    out: *mut bake_core::doc::HostOverlayEntry,
+) -> u8 {
+    if doc.is_null() || out.is_null() {
+        return 0;
+    }
+    let Some(entry) = (*doc).overlay_entry(index as usize) else {
+        return 0;
+    };
+    *out = entry;
+    1
+}
+
+/// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]

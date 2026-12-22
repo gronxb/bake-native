@@ -501,6 +501,17 @@ pub fn load_baked_with_params(
                 created[item.parent as usize]
             };
             doc.link_child(parent_ptr, node, std::ptr::null_mut());
+            let is_open = |name: &str| {
+                (*node)
+                    .get_attr(name)
+                    .is_some_and(|v| !v.eq_ignore_ascii_case("false") && v != "0")
+            };
+            if item.kind == Tag::Modal
+                && (*node).get_attr("data-bake-level").is_some()
+                && (is_open("open") || is_open("visible"))
+            {
+                doc.show_modal(node);
+            }
             created.push(node);
         }
     }

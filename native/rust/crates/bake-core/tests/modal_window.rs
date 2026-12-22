@@ -223,3 +223,180 @@ fn modal_emits_css_children_instead_of_masked_sheet_leaf_in_layout_dump() {
         assert_eq!(label_node["text"].as_str(), Some("Menu action"));
     }
 }
+
+#[test]
+fn overlay_stack_exposes_all_open_overlays_in_order_escaping_clip_and_transform() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            "body { margin: 0 }
+             .ov-clip {
+                 position: relative; overflow: hidden; margin: 199px 0 0 24px;
+                 width: 300px; height: 44px; z-index: 1; transform: translateX(0px);
+             }
+             .ov-trigger { anchor-name: --ov-menu; margin: 6px 0 0 16px; width: 120px; height: 32px; }
+             bake-modal {
+                 position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
+                 width: 100vw; height: 100dvh; max-width: none; max-height: none;
+             }
+             .ov-menu {
+                 z-index: 10000; position: fixed; inset: auto; margin: 0; padding: 0; border: 0;
+                 position-anchor: --ov-menu; top: calc(anchor(bottom) + 4px); left: anchor(left);
+                 width: 200px; height: 66px;
+             }
+             .ov-center {
+                 z-index: 10001; position: fixed; inset: 0; margin: auto; width: 140px; height: 32px;
+             }",
+        );
+        assert_eq!(doc.overlay_count(), 0);
+        assert!(doc.overlay_entry(0).is_none());
+
+        let clip = doc.create_node(Tag::View);
+        doc.set_class_list(clip, "ov-clip");
+        let trigger = doc.create_node(Tag::View);
+        doc.set_class_list(trigger, "ov-trigger");
+        doc.insert_node(clip, trigger, null_mut());
+
+        let lower_layer = doc.create_node(Tag::Modal);
+        doc.set_attr(lower_layer, "data-bake-level", Some("0"));
+        doc.set_attr(lower_layer, "data-bake-pass", Some("true"));
+        let menu = doc.create_node(Tag::View);
+        doc.set_class_list(menu, "ov-menu");
+        doc.insert_node(lower_layer, menu, null_mut());
+        doc.insert_node(clip, lower_layer, null_mut());
+        doc.insert_node(doc.root, clip, null_mut());
+
+        let upper_layer = doc.create_node(Tag::Modal);
+        doc.set_attr(upper_layer, "data-bake-level", Some("0"));
+        doc.set_attr(upper_layer, "data-bake-pass", Some("true"));
+        let center = doc.create_node(Tag::View);
+        doc.set_class_list(center, "ov-center");
+        doc.insert_node(upper_layer, center, null_mut());
+        doc.insert_node(doc.root, upper_layer, null_mut());
+
+        doc.show_modal(lower_layer);
+        doc.show_modal(upper_layer);
+        doc.commit(390., 844.);
+
+        assert_eq!(doc.overlay_count(), 2);
+        let e0 = doc.overlay_entry(0).expect("lower overlay entry");
+        let e1 = doc.overlay_entry(1).expect("upper overlay entry");
+        assert!(doc.overlay_entry(2).is_none());
+        assert_eq!(e0.view, (*lower_layer).view);
+        assert_eq!((e0.x, e0.y, e0.width, e0.height), (0., 0., 390., 844.));
+        assert_eq!((e0.is_modal, e0.explicit_layer, e0.trap_focus), (0, 1, 0));
+        assert_eq!(e1.view, (*upper_layer).view);
+        assert_eq!((e1.x, e1.y, e1.width, e1.height), (0., 0., 390., 844.));
+        assert_eq!((e1.is_modal, e1.explicit_layer, e1.trap_focus), (0, 1, 0));
+
+        // Hit-test at (100, 274) passes through upper_layer and reaches menu below .ov-clip (bottom 243).
+        assert_eq!(doc.hit_test(100., 274.), menu);
+        // Layout dump emits <Overlay>/<Modal> as ("bake-modal", "box") and descends into .ov-menu at [40,241,200,66].
+        let dump = doc.layout_dump_json();
+        assert!(dump.contains("\"tag\":\"bake-modal\",\"role\":\"box\""), "dump missing bake-modal box role: {dump}");
+        assert!(dump.contains("\"rect\":[40,241,200,66]"), "dump missing anchored menu rect: {dump}");
+
+        // Reordering level swaps the reported stack order.
+        doc.set_attr(lower_layer, "data-bake-level", Some("5"));
+        doc.commit(390., 844.);
+        assert_eq!(doc.overlay_entry(0).unwrap().view, (*upper_layer).view);
+        assert_eq!(doc.overlay_entry(1).unwrap().view, (*lower_layer).view);
+
+        // Two blocking modals with modal_viewport both report window coordinates in stack order.
+        doc.set_attr(lower_layer, "data-bake-pass", None);
+        doc.set_attr(lower_layer, "aria-modal", Some("true"));
+        doc.set_attr(upper_layer, "data-bake-pass", None);
+        doc.set_attr(upper_layer, "aria-modal", Some("true"));
+        doc.set_modal_viewport(390., 844., 59., 0., 34., 0.);
+        doc.commit(390., 700.);
+        assert_eq!(doc.overlay_count(), 2);
+        let m0 = doc.overlay_entry(0).unwrap();
+        let m1 = doc.overlay_entry(1).unwrap();
+        assert_eq!(m0.view, (*upper_layer).view);
+        assert_eq!((m0.x, m0.y, m0.width, m0.height), (0., 0., 390., 844.));
+        assert_eq!((m0.is_modal, m0.trap_focus), (1, 1));
+        assert_eq!(m1.view, (*lower_layer).view);
+        assert_eq!((m1.x, m1.y, m1.width, m1.height), (0., 0., 390., 844.));
+        assert_eq!((m1.is_modal, m1.trap_focus), (1, 1));
+
+        doc.hide_overlay(lower_layer);
+        doc.hide_overlay(upper_layer);
+        doc.commit(390., 700.);
+        assert_eq!(doc.overlay_count(), 0);
+    }
+}
+
+#[test]
+fn baked_open_overlay_registers_in_top_layer_on_frame_zero_without_sheet_hijack() {
+    let mut src = mock_doc();
+    let css = r#"
+        .ov-clip { position: relative; overflow: hidden; width: 300px; height: 44px; margin-top: 199px; margin-left: 24px; }
+        .ov-menu { position: fixed; left: 40px; top: 241px; width: 200px; height: 66px; }
+        .ov-center { position: fixed; left: 100px; top: 380px; width: 190px; height: 44px; }
+    "#;
+    let bytes = unsafe {
+        src.load_stylesheet(css);
+        let clip = src.create_node(Tag::View);
+        src.set_class_list(clip, "ov-clip");
+
+        let lower = src.create_node(Tag::Modal);
+        src.set_attr(lower, "data-bake-level", Some("0"));
+        src.set_attr(lower, "data-bake-pass", Some("true"));
+        src.set_attr(lower, "open", Some("true"));
+        src.set_attr(lower, "visible", Some("true"));
+        let menu = src.create_node(Tag::View);
+        src.set_class_list(menu, "ov-menu");
+        src.insert_node(lower, menu, null_mut());
+        src.insert_node(clip, lower, null_mut());
+        src.insert_node(src.root, clip, null_mut());
+
+        let upper = src.create_node(Tag::Modal);
+        src.set_attr(upper, "data-bake-level", Some("0"));
+        src.set_attr(upper, "data-bake-pass", Some("true"));
+        src.set_attr(upper, "open", Some("true"));
+        src.set_attr(upper, "visible", Some("true"));
+        let center = src.create_node(Tag::View);
+        src.set_class_list(center, "ov-center");
+        src.insert_node(upper, center, null_mut());
+        src.insert_node(src.root, upper, null_mut());
+
+        // A closed overlay with explicit visible="false" must NOT register on Frame 0.
+        let closed = src.create_node(Tag::Modal);
+        src.set_attr(closed, "data-bake-level", Some("0"));
+        src.set_attr(closed, "visible", Some("false"));
+        src.insert_node(src.root, closed, null_mut());
+
+        src.commit(390., 844.);
+        bake_core::baked::encode_baked_from_doc(&src, css, 0, 0, 390., 844.)
+    };
+
+    let mut doc = mock_doc();
+    unsafe {
+        bake_core::baked::load_baked(&mut doc, &bytes, None).expect("load .baked");
+        doc.commit(390., 844.);
+
+        // Frame 0 (.baked): both open overlays are already registered in stack order and
+        // neither is hijacked as a legacy <dialog open> BottomSheet.
+        assert_eq!(doc.overlay_count(), 2, "open overlays must hoist on Frame 0 (.baked)");
+        assert!(
+            doc.open_sheet_view().is_null(),
+            "explicit <Overlay> with data-bake-level must never be treated as a legacy BottomSheet"
+        );
+        let e0 = doc.overlay_entry(0).expect("lower overlay on Frame 0");
+        let e1 = doc.overlay_entry(1).expect("upper overlay on Frame 0");
+        assert_eq!((e0.is_modal, e0.explicit_layer, e0.trap_focus), (0, 1, 0));
+        assert_eq!((e1.is_modal, e1.explicit_layer, e1.trap_focus), (0, 1, 0));
+
+        let dump = doc.layout_dump_json();
+        assert!(dump.contains("\"rect\":[40,241,200,66]"), "Frame 0 dump missing unclipped .ov-menu rect: {dump}");
+        assert!(dump.contains("\"rect\":[100,380,190,44]"), "Frame 0 dump missing .ov-center rect: {dump}");
+
+        // Hydration calling show_modal again on the already-open nodes must be idempotent.
+        let lower_node = doc.overlays.entries[0].node;
+        let upper_node = doc.overlays.entries[1].node;
+        doc.show_modal(lower_node);
+        doc.show_modal(upper_node);
+        doc.commit(390., 844.);
+        assert_eq!(doc.overlay_count(), 2);
+    }
+}

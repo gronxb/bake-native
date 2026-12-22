@@ -1,5 +1,6 @@
 .b, .item, .tab, .toggle, .aria-radio, .opt { display: flex; flex-direction: column; box-sizing: border-box; }
-.page { display: flex; flex-direction: column; gap: 8px; padding: 12px; font-family: var(--font-sans, system-ui); font-size: 13px; }
+.page { display: flex; flex-direction: column; gap: 8px; padding: 12px; font-family: var(--font-sans, system-ui); font-size: 13px; background: #ffffff; }
+.page-dark { background: #1e293b; color: #f8fafc; }
 .row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; align-items: center; }
 .meta { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 12px; }
 .b { align-items: center; justify-content: center; padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
@@ -31,3 +32,11 @@
 .tab-on { background: #111; color: white; }
 .stack-action { align-items: center; justify-content: center; padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background-color: white; }
 .stack-action:focus { background-color: #42e58b; }
+.clip-menu-row { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.clip-menu-host { position: relative; overflow: hidden; width: 200px; height: 36px; background: #f2f2f7; }
+.clip-menu-card { position: fixed; top: 140px; left: 24px; width: 220px; height: 112px; padding: 8px; gap: 8px; background: #16a34a; border: 1px solid #14532d; }
+.clip-menu-btn { padding: 10px 12px; background: #ffffff; border-radius: 6px; }
+.clip-upper-chip { position: fixed; right: 16px; bottom: 24px; padding: 8px 12px; background: #ffffff; border: 1px solid #888; border-radius: 6px; }
+@supports (-bake-native: true) {
+  .clip-menu-host { z-index: 1; transform: translateX(0px); }
+}

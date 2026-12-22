@@ -211,8 +211,8 @@ impl DocCore {
                 let (x, y) = child_base;
                 // As getBoundingClientRect: the box where its own and its ancestors' transforms
                 // paint it (the bounds of its transformed corners).
-                let popover = doc.overlays.is_open(ptr) && !doc.overlays.is_modal(ptr);
-                let acc = if popover { Transform2D::IDENTITY } else { acc };
+                let top_layer = doc.overlays.is_open(ptr);
+                let acc = if top_layer { Transform2D::IDENTITY } else { acc };
                 let own_tf = n.direct_transform.is_some() || n.computed.has_transform;
                 let tf = n.direct_transform.unwrap_or(n.computed.transform);
                 let m = if own_tf && !tf.is_identity() {
@@ -260,7 +260,7 @@ impl DocCore {
                 // As the web dump: an element with element children has no text of its own; a
                 // `<Text>` (a span on the web) is an element, so it is never folded into its parent.
                 let fold_children = is_leaf_role && role != "text";
-                let has_tf = (ancestor_transformed && !popover)
+                let has_tf = (ancestor_transformed && !top_layer)
                     || n.direct_transform.is_some_and(|t| !t.is_identity())
                     || (n.computed.has_transform && !n.computed.transform.is_identity());
                 let r3 = |v: f32| ((v as f64) * 1000.0).round() / 1000.0;

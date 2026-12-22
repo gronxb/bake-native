@@ -197,6 +197,20 @@ internal object BakeStickyHelper {
         }
     }
 
+    fun clearStickyOffset(view: View) {
+        if (states.isEmpty()) return
+        val st = states[view] ?: return
+        if (st.stickyTxPx == 0f && st.stickyTyPx == 0f) return
+        st.stickyTxPx = 0f
+        st.stickyTyPx = 0f
+        if (st.useMatrix) {
+            applyAnimationMatrix(view, st)
+        } else {
+            view.translationX = st.baseTxPx
+            view.translationY = st.baseTyPx
+        }
+    }
+
     fun setSticky(view: View, constraint: BakeStickyConstraint?) {
         val st = state(view)
         val activeConstraint = constraint?.takeIf { it.edgeMask != 0 }

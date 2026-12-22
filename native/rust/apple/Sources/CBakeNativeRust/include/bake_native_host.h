@@ -370,6 +370,21 @@ void    *bake_native_doc_top_overlay_view(const BakeNativeDoc *doc);
 uint8_t  bake_native_doc_has_modal(const BakeNativeDoc *doc);
 void    *bake_native_doc_top_modal_view(const BakeNativeDoc *doc);
 uint8_t  bake_native_doc_top_overlay_is_modal(const BakeNativeDoc *doc);
+
+typedef struct {
+  void    *view;
+  float    x;
+  float    y;
+  float    width;
+  float    height;
+  uint8_t  is_modal;
+  uint8_t  explicit_layer;
+  uint8_t  trap_focus;
+  uint8_t  _pad;
+} bake_overlay_entry;
+
+uint32_t bake_native_doc_overlay_count(const BakeNativeDoc *doc);
+uint8_t  bake_native_doc_overlay_at(const BakeNativeDoc *doc, uint32_t index, bake_overlay_entry *out);
 bake_node *bake_native_doc_light_dismiss_target(const BakeNativeDoc *doc, const bake_node *hit);
 void    *bake_native_doc_open_sheet_view(const BakeNativeDoc *doc);
 float    bake_native_node_content_height(const BakeNativeDoc *doc);

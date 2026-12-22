@@ -674,6 +674,12 @@ internal fun BakeNativeRootView.layoutRootChildren(w: Int, h: Int) {
     ) {
         pageScrollView.layout(layout.scrollLeftPx, layout.scrollTopPx, layout.scrollRightPx, layout.scrollBottomPx)
     }
+    modalState.inlineContainer?.takeIf { it.parent === this }?.layout(
+        layout.scrollLeftPx,
+        layout.scrollTopPx,
+        layout.scrollRightPx,
+        layout.scrollBottomPx,
+    )
     if (headerVisible && layout.headerTotalHeightPx > 0) {
         hdr!!.applyPinnedFrame(0, 0, w, layout.headerTotalHeightPx)
     }
