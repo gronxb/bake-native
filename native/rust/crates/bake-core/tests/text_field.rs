@@ -582,26 +582,73 @@ fn text_input_intrinsic_width_matches_blink_avg_and_max_char_width_formula() {
         win2x.insert_node(w2col, w2_13, std::ptr::null_mut());
         win2x.commit(390.0, 844.0);
         assert_eq!((*w2_13).applied.frame.unwrap().w, 166.0);
+    }
+}
 
-        // 4. Without any host measurer, no hardcoded 180px fallback is used: width scales with `size`.
-        let mut headless = mock_doc();
-        headless.load_stylesheet(
-            "body { margin: 0; }
-             .col { display: flex; flex-direction: column; align-items: flex-start; width: 390px; }
-             .f { font-size: 10px; border: 0; padding: 0; }",
-        );
-        let hcol = field(&mut headless, Tag::View, "col");
-        let h10 = headless.create_node(Tag::TextInput);
-        headless.set_class_list(h10, "f");
-        headless.set_attr(h10, "size", Some("10"));
-        headless.insert_node(hcol, h10, std::ptr::null_mut());
-        let h20 = headless.create_node(Tag::TextInput);
-        headless.set_class_list(h20, "f");
-        headless.insert_node(hcol, h20, std::ptr::null_mut());
-        headless.commit(390.0, 844.0);
-        // FixedBackend proportions at 10px: avg = 6, max = round(8) = 8 -> size 10 = 62px, size 20 = 122px.
-        assert_eq!((*h10).applied.frame.unwrap().w, 62.0);
-        assert_eq!((*h20).applied.frame.unwrap().w, 122.0);
+const UNSIZED_FIELDS: &str = "body { margin: 0; }
+    .col { display: flex; flex-direction: column; align-items: flex-start; width: 390px; }
+    .f { font-size: 10px; border: 0; padding: 0; }
+    .cancelled { font-family: Helvetica; letter-spacing: -10px; }";
+
+/// Lays out one `<input>` of 10px text per `(class, size)` and returns the widths.
+unsafe fn unsized_widths<H: bake_host::NativeHostConfig>(
+    doc: &mut bake_core::doc::Doc<H>,
+    fields: &[(&str, Option<&str>)],
+) -> Vec<f32> {
+    doc.load_stylesheet(UNSIZED_FIELDS);
+    let col = doc.create_node(Tag::View);
+    doc.set_class_list(col, "col");
+    let root = doc.root;
+    doc.insert_node(root, col, std::ptr::null_mut());
+    let nodes: Vec<_> = fields
+        .iter()
+        .map(|(class, size)| {
+            let input = doc.create_node(Tag::TextInput);
+            doc.set_class_list(input, class);
+            doc.set_attr(input, "size", *size);
+            doc.insert_node(col, input, std::ptr::null_mut());
+            input
+        })
+        .collect();
+    doc.commit(390.0, 844.0);
+    nodes.iter().map(|&n| (*n).applied.frame.unwrap().w).collect()
+}
+
+unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
+    std::ptr::dangling_mut()
+}
+
+/// A host without a text measurer (bake_headless, Studio outside the browser) gets the estimate:
+/// average 0.6em and maximum 0.8em, so `6 * size + (8 - 6)` at 10px.
+#[test]
+fn text_input_width_is_estimated_when_the_host_measures_no_text() {
+    use bake_host::NativeHostConfig;
+    unsafe {
+        let host = bake_core::doc::HostCallbacks { create_view: Some(create_view), ..Default::default() };
+        assert!(!host.supports_measure_text());
+        let mut doc = bake_core::doc::Doc::new(host, std::ptr::dangling_mut());
+        assert_eq!(unsized_widths(&mut doc, &[("f", Some("10")), ("f", None)]), [62.0, 122.0]);
+    }
+}
+
+/// A host that measures text but reports no font metrics gets its own measured average and no
+/// maximum: the mock advances 0.6em per character, so `6 * size` at 10px.
+#[test]
+fn text_input_width_adds_no_maximum_when_the_host_reports_no_font_metrics() {
+    use bake_host::NativeHostConfig;
+    unsafe {
+        let mut doc = mock_doc();
+        assert!(doc.host.supports_measure_text());
+        assert_eq!(unsized_widths(&mut doc, &[("f", Some("10")), ("f", None)]), [60.0, 120.0]);
+    }
+}
+
+/// Blink distrusts Helvetica's average and uses the width of '0' plus `letter-spacing`. When they
+/// cancel out, the measured width is 0 and no estimate replaces it.
+#[test]
+fn text_input_keeps_a_measured_width_of_zero() {
+    unsafe {
+        assert_eq!(unsized_widths(&mut mock_doc(), &[("f cancelled", None)]), [0.0]);
     }
 }
 

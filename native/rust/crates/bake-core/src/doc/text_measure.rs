@@ -121,6 +121,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     };
                     // A host that reports no widths gets Blink's Apple rule
                     // (`SimpleFontData::PlatformInit`): the advance of 'x' and the rounded ascent.
+                    // Without font metrics the ascent is 0 (unknown), which adds nothing: the average is
+                    // measured, so it is not mixed with an estimated maximum.
                     let widths = crate::text_field_size::CharWidths {
                         avg: if font.avg_char_width > 0.0 { font.avg_char_width } else { advance("x") },
                         max: if font.max_char_width > 0.0 { font.max_char_width } else { font.ascent },

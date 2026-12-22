@@ -219,18 +219,10 @@ where
             } else {
                 measured_h
             };
-            let intrinsic_w = if measured_w > 0.0 {
-                measured_w
-            } else {
-                let size = crate::controls::input_size(node.get_attr("size"));
-                crate::text_field_size::fallback_width(
-                    size,
-                    node.computed.inherited.font_size,
-                    env.dpr,
-                )
-            };
+            // `measure` already estimates the width when the host measures no text, so 0 is a
+            // real answer here (a `letter-spacing` that cancels the width of '0').
             return Size {
-                width: known_dims.width.unwrap_or(intrinsic_w),
+                width: known_dims.width.unwrap_or(measured_w),
                 height: known_dims.height.unwrap_or(lh),
             };
         }

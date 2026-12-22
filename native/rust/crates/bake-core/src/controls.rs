@@ -69,9 +69,9 @@ impl ControlKind {
             Self::Date | Self::Time | Self::DateTime => Some((140.0, 34.0)),
             // The 50x27 color well includes a 1px border and 1px 2px padding.
             Self::Color => Some((44.0, 23.0)),
-            Self::TextInput => Some((crate::text_field_size::fallback_width(20, font_size, 1.0), 36.0)),
             Self::TextArea => Some((220.0, 88.0)),
-            Self::None => None,
+            // Layout sizes a text input from its font (`text_field_size`), never from a default.
+            Self::TextInput | Self::None => None,
         }
     }
 }
