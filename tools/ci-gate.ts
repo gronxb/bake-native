@@ -20,6 +20,7 @@ export interface GateDecision {
 /** Every CI job the gate waits for. A planned job names the `plan` output that says if it must run. */
 export const GATED_JOBS: Readonly<Record<string, { readonly planOutput?: string }>> = {
   'js-and-rules': {},
+  'catalog-bundles': { planOutput: 'catalog_bundles' },
   android: {},
   'web-and-docs': {},
   plan: {},
@@ -39,6 +40,14 @@ export function decideGate(needs: Readonly<Record<string, JobNeed | undefined>>)
   const plan = needs['plan'];
   for (const [job, { planOutput }] of Object.entries(GATED_JOBS)) {
     const result = needs[job]?.result;
+    // A matrix has one aggregate result. Require a distinct completion output from each runner.
+    if (job === 'catalog-bundles' && result === 'success') {
+      const missing = [1, 2, 3, 4].filter((shard) => needs[job]?.outputs?.['shard_' + shard] !== 'true');
+      if (missing.length) {
+        report(false, job, 'missing shard ' + missing.join(', '));
+        continue;
+      }
+    }
     if (result !== 'skipped' || planOutput === undefined) {
       report(result === 'success', job, result ?? 'no result');
     } else if (plan?.result === 'success' && plan.outputs?.[planOutput] === 'false') {

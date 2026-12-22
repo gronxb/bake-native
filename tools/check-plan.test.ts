@@ -342,3 +342,10 @@ test('after cache hits, a prerequisite runs only for the stages that still run',
   const noCargo = plan(null, { cargo: false }).run;
   assert.ok(!withoutCached(noCargo, new Set()).run.includes('native-tools'));
 });
+
+test('stages that run Gradle in native/android never run at the same time: they share its build folder', () => {
+  for (const id of ['android-host', 'android-api']) {
+    const stage = STAGES.find((s) => s.id === id);
+    assert.ok(stage?.locks?.includes('native/android:gradle'), id);
+  }
+});

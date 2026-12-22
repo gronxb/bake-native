@@ -10,6 +10,9 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { load } from '../examples/brownfield-catalog.ts';
+import { catalogExamples } from '../tests/e2e/prepare/plan.ts';
+import { needsCatalogBundles } from './check-plan.ts';
 
 export interface PathRule {
   test: RegExp;
@@ -478,6 +481,8 @@ async function main(): Promise<void> {
       ? detectPrChangedFiles({ baseSha: process.env.PR_BASE_SHA, headSha: process.env.PR_HEAD_SHA }, runGit)
       : null;
 
+  const catalogBundles = needsCatalogBundles(changedFiles, catalogExamples(load().rows));
+
   // Evaluate path filters first so JS/web/docs-only PRs skip even the Hermes cache API call.
   const preliminary = decideParityJobs({ eventName, changedFiles, hermesCacheHit: false });
   const cacheLookup = preliminary.needsHermes
@@ -500,6 +505,7 @@ async function main(): Promise<void> {
 
   console.log(`event=${eventName}`);
   console.log(`changed_files=${changedFiles === null ? 'all' : changedFiles.length}`);
+  console.log(`catalog_bundles=${catalogBundles}`);
   console.log(`signal_engine_and_rust=${decision.signalEngineAndRust}`);
   console.log(`apple_host=${decision.appleHost}`);
   console.log(`hermes_key=${hermesKey}`);
@@ -516,6 +522,7 @@ async function main(): Promise<void> {
   const outputPath = process.env.GITHUB_OUTPUT;
   if (outputPath) {
     const lines = [
+      `catalog_bundles=${catalogBundles}`,
       `signal_engine_and_rust=${decision.signalEngineAndRust}`,
       `apple_host=${decision.appleHost}`,
       `hermes=${decision.hermes}`,

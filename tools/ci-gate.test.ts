@@ -7,21 +7,43 @@ import { test } from 'vitest';
 import { decideGate, GATED_JOBS, type JobNeed } from './ci-gate.ts';
 
 const workflows = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), '.github/workflows');
-const PLANNED = ['hermes', 'signal-engine-and-rust', 'apple-host'];
+const PLANNED = ['catalog-bundles', 'hermes', 'signal-engine-and-rust', 'apple-host'];
 
 /** Every job passed and the plan asked for all of them. */
 function allPassed(planOutputs: Record<string, string> = {}): Record<string, JobNeed> {
   const needs: Record<string, JobNeed> = {};
   for (const job of Object.keys(GATED_JOBS)) needs[job] = { result: 'success' };
+  needs['catalog-bundles'] = {
+    result: 'success',
+    outputs: { shard_1: 'true', shard_2: 'true', shard_3: 'true', shard_4: 'true' },
+  };
   needs['plan'] = {
     result: 'success',
-    outputs: { hermes: 'true', signal_engine_and_rust: 'true', apple_host: 'true', ...planOutputs },
+    outputs: {
+      catalog_bundles: 'true',
+      hermes: 'true',
+      signal_engine_and_rust: 'true',
+      apple_host: 'true',
+      ...planOutputs,
+    },
   };
   return needs;
 }
 
 test('passes when every job passed', () => {
   assert.equal(decideGate(allPassed()).passed, true);
+});
+
+test('even a successful catalog matrix must report every shard complete', () => {
+  for (const shard of [1, 2, 3, 4]) {
+    const needs = allPassed();
+    const outputs = { ...needs['catalog-bundles']!.outputs };
+    delete outputs['shard_' + shard];
+    needs['catalog-bundles'] = { result: 'success', outputs };
+    const decision = decideGate(needs);
+    assert.equal(decision.passed, false);
+    assert.ok(decision.lines.some((line) => line.includes('FAIL catalog-bundles: missing shard ' + shard)));
+  }
 });
 
 test('fails when any single job failed, was cancelled or has no result', () => {
@@ -88,6 +110,12 @@ test('the workflow gate always runs, needs every other job, and its name is used
   const jobs = ci.slice(ci.indexOf('\njobs:\n') + 1);
   const ids = [...jobs.matchAll(/^ {2}([\w-]+):$/gm)].map((match) => match[1]!);
   assert.deepEqual(ids.filter((id) => id !== 'ci-gate').sort(), Object.keys(GATED_JOBS).sort());
+
+  const catalog = jobs.split('\n  catalog-bundles:\n')[1]!.split(/^  [\w-]+:$/m)[0]!;
+  for (const id of [1, 2, 3, 4]) {
+    assert.ok(catalog.includes('shard_' + id + ': ${{ steps.complete.outputs.shard_' + id + ' }}'));
+  }
+  assert.ok(catalog.includes('echo "shard_${{ matrix.shard }}=true" >> "$GITHUB_OUTPUT"'));
 
   const gate = jobs.slice(jobs.indexOf('\n  ci-gate:\n'));
   const needs = [...gate.slice(gate.indexOf('needs:'), gate.indexOf('runs-on:')).matchAll(/^ {6}- ([\w-]+)$/gm)];
