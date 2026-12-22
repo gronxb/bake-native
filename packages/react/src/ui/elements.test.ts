@@ -107,12 +107,14 @@ test('BottomSheet gives native hosts an opaque light/dark scrollable sheet surfa
     ),
   );
   assert.match(nativeOpen, /^<bake-modal\b/);
-  assert.match(nativeOpen, /\brole="dialog"/);
-  assert.match(nativeOpen, /\bclass="bake-ui-sheet"/);
+  assert.match(nativeOpen, /justify-content:flex-end/);
   assert.match(nativeOpen, /\bopen=""/);
   assert.match(nativeOpen, /\baria-modal="true"/);
-  assert.match(nativeOpen, /\baria-label="Edit name"/);
-  assert.match(nativeOpen, /<bake-scroll class="bake-ui-sheet-body">[\s\S]*Row 40[\s\S]*Done[\s\S]*<\/bake-scroll>/);
+  assert.match(nativeOpen, /\bdata-bake-listen="true"/);
+  assert.match(
+    nativeOpen,
+    /<bake-container[^>]*\brole="dialog"[^>]*\bclass="bake-ui-sheet"[^>]*\baria-modal="true"[^>]*\baria-label="Edit name"[^>]*><bake-scroll class="bake-ui-sheet-body">[\s\S]*Row 40[\s\S]*Done[\s\S]*<\/bake-scroll><\/bake-container>/,
+  );
 
   const webOpen = renderToStaticMarkup(
     h(
@@ -125,7 +127,7 @@ test('BottomSheet gives native hosts an opaque light/dark scrollable sheet surfa
   assert.match(webOpen, /<div[^>]*\brole="dialog"[^>]*\bclass="bake-ui-sheet"[\s\S]*Row 40[\s\S]*Done/);
 
   const nativeSheetRule = rule('.bake-ui-sheet', nativeCss);
-  assert.match(nativeSheetRule, /bottom:\s*0;/);
+  assert.doesNotMatch(nativeSheetRule, /position:\s*fixed;/);
   assert.match(nativeSheetRule, /max-height:\s*90dvh;/);
   assert.match(nativeSheetRule, /border-radius:\s*20px 20px 0 0;/);
   assert.match(nativeSheetRule, /background-color:\s*#ffffff;/);

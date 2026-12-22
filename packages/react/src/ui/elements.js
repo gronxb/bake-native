@@ -312,40 +312,36 @@ export function TextInput(p) {
 
 export function BottomSheet(props) {
   const web = !useNativeHost();
-  if (web) {
-    const dismiss = () => props.onIsPresentedChange(false);
-    return h(
-      Modal,
-      {
-        visible: props.isPresented,
-        backdropColor: 'rgba(0, 0, 0, 0.1)',
-        onRequestClose: dismiss,
-        onPressOutside: dismiss,
-        style: { justifyContent: 'flex-end' },
-      },
-      h(
-        'div',
-        {
-          role: 'dialog',
-          className: 'bake-ui-sheet',
-          'aria-label': props.accessibilityLabel,
-          style: { backgroundColor: 'Canvas' },
-        },
-        props.children,
-      ),
-    );
-  }
-  if (!props.isPresented) return null;
+  const dismiss = () => props.onIsPresentedChange(false);
   return h(
-    'bake-modal',
+    Modal,
     {
-      role: 'dialog',
-      className: 'bake-ui-sheet',
-      open: true,
-      'aria-modal': 'true',
-      'aria-label': props.accessibilityLabel,
-      onClose: () => props.onIsPresentedChange(false),
+      visible: props.isPresented,
+      backdropColor: web ? 'rgba(0, 0, 0, 0.1)' : 'rgba(0, 0, 0, 0.2)',
+      onRequestClose: dismiss,
+      onPressOutside: dismiss,
+      style: { justifyContent: 'flex-end' },
     },
-    h('bake-scroll', { className: 'bake-ui-sheet-body' }, props.children),
+    web
+      ? h(
+          'div',
+          {
+            role: 'dialog',
+            className: 'bake-ui-sheet',
+            'aria-label': props.accessibilityLabel,
+            style: { backgroundColor: 'Canvas' },
+          },
+          props.children,
+        )
+      : h(
+          'bake-container',
+          {
+            role: 'dialog',
+            className: 'bake-ui-sheet',
+            'aria-modal': 'true',
+            'aria-label': props.accessibilityLabel,
+          },
+          h('bake-scroll', { className: 'bake-ui-sheet-body' }, props.children),
+        ),
   );
 }

@@ -62,7 +62,6 @@
   }
   .bake-ui-tabbar.bake-ui-unlabeled { height: 45px; }
   .bake-ui-sheet {
-    position: fixed; left: 0; right: 0; bottom: 0;
     display: flex; flex-direction: column; box-sizing: border-box;
     width: 100%; max-width: 40rem; max-height: 90dvh; margin: 0 auto;
     overflow: hidden;
