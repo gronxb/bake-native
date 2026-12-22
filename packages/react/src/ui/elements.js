@@ -323,7 +323,16 @@ export function BottomSheet(props) {
         onPressOutside: dismiss,
         style: { justifyContent: 'flex-end' },
       },
-      h('div', { role: 'dialog', 'aria-label': props.accessibilityLabel, style: { backgroundColor: 'Canvas' } }, props.children),
+      h(
+        'div',
+        {
+          role: 'dialog',
+          className: 'bake-ui-sheet',
+          'aria-label': props.accessibilityLabel,
+          style: { backgroundColor: 'Canvas' },
+        },
+        props.children,
+      ),
     );
   }
   if (!props.isPresented) return null;
@@ -331,6 +340,7 @@ export function BottomSheet(props) {
     'bake-modal',
     {
       role: 'dialog',
+      className: 'bake-ui-sheet',
       open: true,
       'aria-modal': 'true',
       'aria-label': props.accessibilityLabel,
