@@ -14,6 +14,7 @@
 import { defineConfig } from 'e2e';
 import { controlLayer } from './control/index.ts';
 import { singleSimulator } from './control/ios-policy.ts';
+import { withStableTapTarget } from './control/stable-tap.ts';
 import { workerCount } from './control/workers.ts';
 import { perfTraceReporter, resolveTraceMode } from './support/perf-trace/index.ts';
 import { androidTarget } from './targets/android.ts';
@@ -38,7 +39,14 @@ const simulator = control.name === 'local' && process.env.E2E_IOS_PHYSICAL !== '
 
 export default defineConfig({
   tests: ['scenarios/**/*.e2e.ts', 'platform/**/*.e2e.ts', ...(agentQa?.tests ?? [])],
-  targets: [simulator ? singleSimulator(ios) : ios, android, webTarget(), macosTarget(), windowsTarget()],
+  // Native targets wait for stable element bounds before tapping (web delegates to Playwright's own stability check).
+  targets: [
+    withStableTapTarget(simulator ? singleSimulator(ios) : ios),
+    withStableTapTarget(android),
+    webTarget(),
+    withStableTapTarget(macosTarget()),
+    withStableTapTarget(windowsTarget()),
+  ],
   ...(agentQa ? { agents: agentQa.agents } : {}),
   assertionTimeout: 15000,
   actionTimeout: 45000,
