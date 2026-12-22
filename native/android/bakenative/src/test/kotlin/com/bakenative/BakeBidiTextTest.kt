@@ -19,6 +19,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 
 private const val SHALOM = "\u05e9\u05dc\u05d5\u05dd"
+private const val LETTERS = "\u05d0\u05d1\u05d2\u05d3\u05d4"
 private const val OLAM = "\u05e2\u05d5\u05dc\u05dd"
 
 /**
@@ -46,6 +47,7 @@ class BakeBidiTextTest {
 
     private val cases = listOf(
         Case("$SHALOM RTL 120", false, SHALOM, " RTL 120"),
+        Case("$LETTERS WWWW 888", false, LETTERS, " WWWW 888"),
         Case("$SHALOM RTL 120", true, "RTL 120", " ", SHALOM),
         Case("$SHALOM 120 $OLAM", false, OLAM, " ", "120", " ", SHALOM),
         Case("$SHALOM 120 $OLAM", true, OLAM, " ", "120", " ", SHALOM),
