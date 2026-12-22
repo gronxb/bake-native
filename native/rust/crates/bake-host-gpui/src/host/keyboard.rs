@@ -124,6 +124,7 @@ impl BakeDesktopHost {
             dirty: true,
             stop_propagation: true,
         };
+        self.doc.note_key_down(ctrl || alt || meta);
         let lower = key.to_ascii_lowercase();
         let primary = if cfg!(target_os = "macos") { meta } else { ctrl };
         let word_mod = if cfg!(target_os = "macos") { alt } else { ctrl };

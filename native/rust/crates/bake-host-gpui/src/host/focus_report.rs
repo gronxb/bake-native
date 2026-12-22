@@ -221,7 +221,7 @@ mod host_tests {
             __bn.handlers(next, {press});
             globalThis.__bnDispatch = function(key, type, payload, extra) {{
                 if (type === "focus" || type === "blur" || type === "press") console.log("ev=" + type + "@" + names[key]);
-                if (type === "press") {{ __bn.focus(zip, false); __bn.commit(); }}
+                if (type === "press") {{ __bn.focus(zip); __bn.commit(); }}
                 return 1;
             }};
             __bn.commit();
