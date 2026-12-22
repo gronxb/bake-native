@@ -442,6 +442,8 @@ internal fun BakeNativeRootView.resetForReload(h: Long) {
     measuredContentHeightDp = 0f
     devState.devShown = null
     metrics = BakeNativeMetrics()
+    // The page survives registry.reset(), but the previous document offset must not.
+    host.batchRegistry.cancelDensityScroll(pageScrollView)
     pageScrollView.scrollTo(0, 0)
     // The new document starts with what this root told the old one.
     syncEnvironmentFromContext()
