@@ -520,7 +520,7 @@ fn text_input_intrinsic_width_matches_blink_avg_and_max_char_width_formula() {
         let inp_deny = apple.create_node(Tag::TextInput);
         apple.set_class_list(inp_deny, "denylist");
         apple.insert_node(col, inp_deny, std::ptr::null_mut());
-        let spaced = |doc: &mut Doc<MockHostConfig>, class: &str| {
+        let spaced = |doc: &mut Doc, class: &str| {
             let input = doc.create_node(Tag::TextInput);
             doc.set_class_list(input, class);
             doc.insert_node(col, input, std::ptr::null_mut());
@@ -568,7 +568,7 @@ fn text_input_intrinsic_width_matches_blink_avg_and_max_char_width_formula() {
 
         // 3. Windows zoom-for-DSF at 2x DPR (13.333333px -> 166px content, matching Chromium --force-device-scale-factor=2).
         let mut win2x = mock_doc();
-        win2x.set_dpr(2.0);
+        win2x.dpr = 2.0;
         win2x.hooks_mut().measure_text = Some(measure_parity_sans);
         win2x.styled_font_metrics = Some(windows_styled_metrics);
         win2x.load_stylesheet(
