@@ -341,13 +341,16 @@ extension UIView {
     bakeAuxState(for: self, create: false)?.pointerRecognizer != nil
   }
 
-  func bakeSetPointerHandler(_ handler: (@MainActor (String, [String: Any]) -> Void)?) {
+  func bakeSetPointerHandler(
+    rootView: BakeNativeRootView? = nil,
+    _ handler: (@MainActor (String, [String: Any]) -> Void)?
+  ) {
     if let existing = bakeAuxState(for: self, create: false)?.pointerRecognizer {
       removeGestureRecognizer(existing)
       bakeAuxState(for: self, create: false)?.pointerRecognizer = nil
     }
     if let handler {
-      let rec = BakePointerRecognizer(onPointer: handler)
+      let rec = BakePointerRecognizer(rootView: rootView, onPointer: handler)
       addGestureRecognizer(rec)
       bakeAuxState(for: self, create: true)?.pointerRecognizer = rec
       isUserInteractionEnabled = true

@@ -1,15 +1,15 @@
-import { Pressable, Text, View } from '@bake-native/react';
+import { Pressable, Text, View, type ViewRef } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 import { Popup } from './anchor';
 
-const WEB = import.meta.env.BAKE_TARGET === 'web';
-
 export function DeployRow(props: any) {
   const d = props.deploy;
+  const triggerRef = useRef<ViewRef>(null);
   const anchor = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
-  const measure = (e: { currentTarget: Element }) => {
-    const rect = e.currentTarget.getBoundingClientRect?.();
-    if (rect) anchor.current = rect;
+  const measure = () => {
+    triggerRef.current?.measureInWindow((x, y, width, height) => {
+      if (width > 0 || height > 0) anchor.current = { x, y, width, height };
+    });
   };
   return (
     <View className="row">
@@ -22,13 +22,14 @@ export function DeployRow(props: any) {
         {d.status}
       </View>
       <Pressable
+        ref={triggerRef}
         className="icon-button"
-        onLayout={({ nativeEvent }) => {
-          anchor.current = nativeEvent.layout;
-        }}
         onPointerDown={measure}
         onFocus={measure}
-        onPress={props.onMenu}
+        onPress={() => {
+          measure();
+          props.onMenu?.();
+        }}
         accessibilityRole="button"
         accessibilityLabel={'Actions for ' + d.service + ' deploy'}
         aria-haspopup="menu"
@@ -139,7 +140,7 @@ export function IncidentItem(props: any) {
 }
 
 // The canary share: the `range` primitive's value and ARIA on a pointer-driven track. The track's
-// box comes from onLayout on native and getBoundingClientRect on the web; Arrow keys step it.
+// window box comes from getBoundingClientRect() on press (matching event.clientX); Arrow keys step it.
 export function RangeSlider(props: any) {
   const st = (props.instance as any).get();
   const pct = ((st.value - st.min) / (st.max - st.min)) * 100;
@@ -147,13 +148,9 @@ export function RangeSlider(props: any) {
   // The pointer that pressed the track, until it lifts or is canceled: moves are followed by
   // pointer id, not by `buttons`.
   const drag = useRef(-1);
-  const at = (e) => {
-    if (WEB) {
-      const r = e.currentTarget.getBoundingClientRect();
-      box.current = { x: r.left + window.scrollX, width: r.width };
-    }
+  const at = (e: { clientX: number }) => {
     const { x, width } = box.current;
-    if (width > 0) (props.instance as any).api.set(st.min + ((e.pageX - x) / width) * (st.max - st.min));
+    if (width > 0) (props.instance as any).api.set(st.min + ((e.clientX - x) / width) * (st.max - st.min));
   };
   return (
     <View
@@ -164,14 +161,9 @@ export function RangeSlider(props: any) {
       aria-valuemax={Number(props.aria['aria-valuemax'])}
       aria-valuenow={Number(props.aria['aria-valuenow'])}
       aria-valuetext={props.aria['aria-valuetext']}
-      onLayout={
-        WEB
-          ? undefined
-          : ({ nativeEvent: { layout: e } }) => {
-              box.current = { x: e.x, width: e.width };
-            }
-      }
       onPointerDown={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        box.current = { x: r.left, width: r.width };
         drag.current = e.pointerId;
         e.currentTarget.setPointerCapture?.(e.pointerId);
         at(e);

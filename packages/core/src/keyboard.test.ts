@@ -266,6 +266,27 @@ test('revealFieldDelta scrolls a field below the keyboard up by bottomOffset, an
   // the scroller now ends at 500 and the field still has to move into it.
   const resized = { ...rect(100, 500), contains: (el: unknown) => el === field };
   assert.equal(revealFieldDelta(resized, field as never, 0, 16), 116, 'resized window, no overlap');
+
+  // Offset native root below an opaque header (rootTop = 186, root viewport height = 500 ->
+  // window Y [186, 686]): getBoundingClientRect returns OS window coords while keyboardHeight (200)
+  // is the overlap with the root, so keyboard top is at window Y = 186 + 500 - 200 = 486.
+  const prevBn = (globalThis as Record<string, unknown>).__bn;
+  (globalThis as Record<string, unknown>).__bnViewport = { width: 320, height: 500, scale: 2 };
+  const rootHandle = { id: 0 };
+  (globalThis as Record<string, unknown>).__bn = {
+    root: () => rootHandle,
+    rect: (h: unknown) =>
+      h === rootHandle ? { x: 24, y: 186, width: 320, height: 500 } : { x: 0, y: 0, width: 0, height: 0 },
+  };
+  try {
+    const offsetField = rect(186 + 440, 186 + 480);
+    const offsetScroller = { ...rect(186, 186 + 500), contains: (el: unknown) => el === offsetField };
+    // Visible edge is 486; field bottom is 666; with 16px clearance: 666 - (486 - 16) = 196.
+    assert.equal(revealFieldDelta(offsetScroller, offsetField as never, 200, 16), 196);
+  } finally {
+    (globalThis as Record<string, unknown>).__bn = prevBn;
+    (globalThis as Record<string, unknown>).__bnViewport = { width: 400, height: 800, scale: 2 };
+  }
 });
 
 test('keyboard scroll follows the animation in both directions and restores the original scroll position', () => {

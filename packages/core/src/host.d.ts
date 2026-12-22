@@ -180,6 +180,21 @@ export declare function unitOpacity(o: unknown): number;
 export declare function viewRef(el: unknown): any;
 export declare function viewRefCallback(ref: unknown): any;
 export declare function writtenStyle(style: unknown): unknown;
+export interface NativeLayoutEvent {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  nativeEvent: { layout: { x: number; y: number; width: number; height: number } };
+}
+export declare function createLayoutEvent(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  rootTop: number,
+): NativeLayoutEvent;
+export declare function listPageTop(event: { y: number }, scrollY: number): number;
 export declare function virtualFirst(
   scrollY: number,
   top: number,

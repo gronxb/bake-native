@@ -4,7 +4,7 @@
 //! `selectors::attr::AttrSelectorOperator::eval_str` so whitespace (`\r`, `\f`, etc.) and
 //! ASCII-only case-insensitive (`i`) matching follow Selectors Level 4 §6 strictly.
 
-use selectors::attr::{AttrSelectorOperator, CaseSensitivity};
+use selectors::attr::{AttrSelectorOperator, CaseSensitivity, ParsedCaseSensitivity};
 
 use crate::element::El;
 use crate::layers::Specificity;
@@ -25,11 +25,14 @@ pub(crate) enum Combinator {
 
 #[derive(Clone)]
 pub(crate) struct AttrSelector {
+    /// Exact parsed attribute local name (used on non-HTML elements such as `<svg>`).
     pub name: String,
+    /// ASCII-lowercased local name (used on HTML elements in an HTML document).
+    pub name_lower: String,
     /// `None` means `[attr]` existence check; `Some(op)` delegates to `AttrSelectorOperator::eval_str`.
     pub op: Option<AttrSelectorOperator>,
     pub value: String,
-    pub case_sensitivity: CaseSensitivity,
+    pub case_sensitivity: ParsedCaseSensitivity,
 }
 
 impl std::fmt::Debug for AttrSelector {
@@ -221,18 +224,36 @@ pub(crate) fn matches_compound<E: CssElement>(c: &Compound, el: &El<E>) -> bool 
     true
 }
 
+fn resolve_case_sensitivity(cs: ParsedCaseSensitivity, is_html: bool) -> CaseSensitivity {
+    match cs {
+        ParsedCaseSensitivity::AsciiCaseInsensitive => CaseSensitivity::AsciiCaseInsensitive,
+        ParsedCaseSensitivity::AsciiCaseInsensitiveIfInHtmlElementInHtmlDocument => {
+            if is_html {
+                CaseSensitivity::AsciiCaseInsensitive
+            } else {
+                CaseSensitivity::CaseSensitive
+            }
+        }
+        ParsedCaseSensitivity::CaseSensitive | ParsedCaseSensitivity::ExplicitCaseSensitive => {
+            CaseSensitivity::CaseSensitive
+        }
+    }
+}
+
 fn matches_attr<E: CssElement>(a: &AttrSelector, el: &El<E>) -> bool {
-    let raw: Option<std::borrow::Cow<'_, str>> = match a.name.as_str() {
+    let is_html = el.is_html_element();
+    let lookup = if is_html { a.name_lower.as_str() } else { a.name.as_str() };
+    let raw: Option<std::borrow::Cow<'_, str>> = match lookup {
         "class" => el
             .attribute("class")
             .or_else(|| (!el.classes().is_empty()).then(|| std::borrow::Cow::Owned(el.classes().join(" ")))),
         "id" => el.attribute("id").or_else(|| el.id().map(std::borrow::Cow::Borrowed)),
-        _ => el.attribute(&a.name),
+        _ => el.attribute(lookup),
     };
     let Some(val) = raw else { return false };
     match a.op {
         None => true,
-        Some(op) => op.eval_str(val.as_ref(), &a.value, a.case_sensitivity),
+        Some(op) => op.eval_str(val.as_ref(), &a.value, resolve_case_sensitivity(a.case_sensitivity, is_html)),
     }
 }
 
