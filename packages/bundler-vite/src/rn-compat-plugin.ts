@@ -23,9 +23,9 @@ interface Compiler {
   RN_TIER1_EXPORTS: ReadonlySet<string>;
 }
 
-let compiler: Compiler | undefined;
-function loadCompiler(): Compiler {
-  return (compiler ??= createRequire(import.meta.resolve('bake-native/package.json'))('@bake-native/compiler'));
+// Resolve from the CLI that owns the compiler dependency, even when PnP disables fallback.
+function loadCompiler(issuer?: string): Compiler {
+  return createRequire(issuer ?? import.meta.resolve('bake-native/package.json'))('@bake-native/compiler');
 }
 
 const dependency = /(?:^|[\\/])node_modules[\\/]/;
@@ -40,18 +40,18 @@ function hasCandidate(code: string, excluded: Compiler['UNSUPPORTED_RN_PACKAGES'
 }
 
 /** Inspect original names before Vite can erase unused bindings or resolve aliases. */
-export function checkRnCompatImports(code: string, id: string, options: Options) {
+export function checkRnCompatImports(code: string, id: string, options: Options, compiler = loadCompiler()) {
   const diagnostics: Diagnostic[] = [];
   const file = id.split(/[?#]/, 1)[0];
   if (dependency.test(file) || !/\.(?:[jt]sx?|[cm][jt]s|tsrx)$/i.test(file) || !/\b(?:import|export)\b/.test(code))
     return { diagnostics, shouldAlias: false };
 
-  const { parseSync, classifyRnImport, UNSUPPORTED_RN_PACKAGES } = loadCompiler();
+  const { parseSync, classifyRnImport, UNSUPPORTED_RN_PACKAGES } = compiler;
   const keyboard = /setAvoidanceMode|KeyboardAvoidanceMode/.test(code);
   if (!keyboard && !hasCandidate(code, UNSUPPORTED_RN_PACKAGES)) return { diagnostics, shouldAlias: false };
   const { program } = parseSync(file, code);
   if (keyboard && program) {
-    for (const i of loadCompiler().globalIssues(program)) {
+    for (const i of compiler.globalIssues(program)) {
       if (i.id === 'keyboard-avoidance-removed')
         diagnostics.push({ code: i.id, source: i.subject, message: i.message, instead: '', start: i.start });
     }
@@ -97,8 +97,8 @@ function viteError(issue: Finding) {
 const compatId = '\0bake:react-native-compat';
 const primitives = ['View', 'Pressable', 'SafeAreaView', 'Text', 'Image'];
 
-function compatModule() {
-  const forwarded = [...loadCompiler().RN_TIER1_EXPORTS].filter((name) => !primitives.includes(name));
+function compatModule(compiler: Compiler) {
+  const forwarded = [...compiler.RN_TIER1_EXPORTS].filter((name) => !primitives.includes(name));
   return `
     import { createElement } from 'react';
     import { RN_VIEW_COMPAT_DEFAULTS } from '@bake-native/core/host';
@@ -130,22 +130,23 @@ function compatModule() {
   `;
 }
 
-export function rnCompatPlugin({ reactNativeCompat = false }: Partial<Options> = {}): Plugin {
+export function rnCompatPlugin({ reactNativeCompat = false }: Partial<Options> = {}, compilerIssuer?: string): Plugin {
+  const compiler = loadCompiler(compilerIssuer);
   const options = { reactNativeCompat: reactNativeCompat === true };
   return {
     name: 'bake-rn-compat',
     enforce: 'pre',
     async resolveId(source, importer) {
       if (importer && dependency.test(importer)) return null;
-      const decision = loadCompiler().classifyRnImport(source, [], options);
+      const decision = compiler.classifyRnImport(source, [], options);
       if (decision.action === 'fail-closed') this.error(viteError(decision));
       return decision.action === 'allow-alias' ? compatId : null;
     },
     load(id) {
-      return options.reactNativeCompat && id === compatId ? compatModule() : null;
+      return options.reactNativeCompat && id === compatId ? compatModule(compiler) : null;
     },
     transform(code, id) {
-      const [issue] = checkRnCompatImports(code, id, options).diagnostics;
+      const [issue] = checkRnCompatImports(code, id, options, compiler).diagnostics;
       if (issue) this.error(viteError(issue), issue.start);
       return null;
     },

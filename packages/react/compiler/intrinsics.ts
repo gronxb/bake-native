@@ -58,7 +58,7 @@ export function lowerViews(
   file: string,
   target: string,
   _web = false,
-  authoring: { warn?: (message: string) => void } | null = {},
+  authoring: { importSource?: string; warn?: (message: string) => void } | null = {},
 ) {
   if (!authoring || /\.web\.[^.]+$/.test(file) || (!code.includes('<') && !code.includes('createElement'))) return null;
   const { program, errors } = parseSync(file, code);
@@ -143,10 +143,11 @@ export function lowerViews(
   if (!jsx) return null;
   const specs = [...imports].map(([name, local]) => (name === local ? name : name + ' as ' + local));
   // Leave file directives and JSX pragmas ahead of all imports.
+  const source = authoring.importSource ?? '@bake-native/react';
   if (specs.length) {
     const first = program.body.find((statement) => !statement.directive);
-    output.appendLeft(first.start, `import { ${specs.join(', ')} } from '@bake-native/react';\n`);
+    output.appendLeft(first.start, `import { ${specs.join(', ')} } from '${source}';\n`);
   }
-  if (!code.includes('@jsxImportSource')) output.prepend('/** @jsxImportSource @bake-native/react */\n');
+  if (!code.includes('@jsxImportSource')) output.prepend(`/** @jsxImportSource ${source} */\n`);
   return { code: output.toString(), map: output.generateMap({ hires: true }), count: imports.size };
 }

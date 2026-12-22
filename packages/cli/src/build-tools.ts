@@ -66,7 +66,7 @@ export function loadReactCompiler(root: string) {
 export async function loadBuildTools(root: string, renderer = 'octane', options?: BakeViteOptions): Promise<any> {
   const manifest = pathToFileURL(join(root, 'package.json'));
   const resolve = (specifier: string) => resolveAppTool(root, renderer, specifier);
-  const vite = await createViteTools(options);
+  const vite = await createViteTools(options, import.meta.url);
   if (renderer === 'react') {
     const contract = await loadReactCompiler(root);
     const adapter = dirname(fileURLToPath(resolve('@bake-native/react/renderer')));
