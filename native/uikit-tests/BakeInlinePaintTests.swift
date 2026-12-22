@@ -77,7 +77,7 @@ final class BakeInlinePaintTests: XCTestCase {
     label.applyTextExtras(
       fontFamilyCSV: "",
       fontSynthesis: bakeFontSynthesisAll,
-      textShadowSpec: "24 0 0 #ff0000"
+      textShadowSpec: "24,0,0,4294901760"
     )
     label.applyInlinePaint(boxes: [], fragments: [makeFrag("H", x: 2, baseline: 26, width: 20)])
     label.applyInlineRuns([makeRun("H", argb: 0xff00_0000, fontSize: 22)])
