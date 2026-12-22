@@ -1219,7 +1219,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         boundMediaApi = api || null;
       },
       setHostContext(root, elementFn) {
-        if (root) boundRoot = root;
+        if (root !== undefined) boundRoot = root;
         if (typeof elementFn === 'function') boundElementFn = elementFn;
       },
       focus(id) {

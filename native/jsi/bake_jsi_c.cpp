@@ -408,6 +408,14 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
 
 void bake_jsi_runtime_free(bake_jsi_runtime *rt) {
   if (!rt) return;
+  // Both reload and final teardown reach here with the document and bridge still live.
+  withBridge(rt, [&](bake::JsiBridge &) {
+    auto &js = *rt->hermes;
+    auto unmount = js.global().getProperty(js, "__bakeUnmount");
+    if (unmount.isObject() && unmount.getObject(js).isFunction(js)) {
+      unmount.getObject(js).getFunction(js).call(js);
+    }
+  });
   rt->bridge.reset();
   rt->hermes.reset();
   delete rt;

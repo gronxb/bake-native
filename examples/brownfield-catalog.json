@@ -1,5 +1,5 @@
 {
-  "$comment": "The catalog of the Brownfield app (examples/ios-brownfield and examples/android-brownfield): one list, read only through examples/brownfield-catalog.ts (tools/check-brownfield.ts checks both platforms against it). renderer: octane or react, the renderer of the row (it matches the example: src/App.tsrx or src/App.tsx; the row's bundle carries that renderer); ids and bundles are unique within a renderer. category: the home interest and E2E tag. group: shared example id when renderer ids differ. section: screen (a whole screen) or embedded (a section in a native screen; toolkit names the native UI per platform, the id the native screen: order or home). gallery: true on the embedded row whose bundle also draws the BakeNative Navigation photo library (route gallery). fonts: { geist: false } (the example’s own font, not the catalog’s Geist) or { mono: true } (Geist Mono too). promo: filmed as is (no debug HUD). ios / android: { title, description, icon } that platform’s own text (icon: the iOS row’s SF Symbol). skip: { <platform>: \"<why>\" } leaves a row out of one platform: none. e2e: { padStatements: N } marks a row of e2e builds only (tests/e2e/first-frame; android-brownfield make.ts --e2e, brownfield-catalog.ts --e2e), its example copied with app.hbc padded by N statements of code that never runs (tools/perf/hbc-pad.ts).",
+  "$comment": "The catalog of the Brownfield app (examples/ios-brownfield and examples/android-brownfield): one list, read only through examples/brownfield-catalog.ts (tools/check-brownfield.ts checks both platforms against it). renderer: vanilla, octane or react, the renderer of the row (it matches the example: src/App.js, src/App.tsrx or src/App.tsx; the row's bundle carries that renderer); ids and bundles are unique within a renderer. category: the home interest and E2E tag. group: shared example id when renderer ids differ. section: screen (a whole screen) or embedded (a section in a native screen; toolkit names the native UI per platform, the id the native screen: order or home). gallery: true on the embedded row whose bundle also draws the BakeNative Navigation photo library (route gallery). fonts: { geist: false } (the example’s own font, not the catalog’s Geist) or { mono: true } (Geist Mono too). promo: filmed as is (no debug HUD). ios / android: { title, description, icon } that platform’s own text (icon: the iOS row’s SF Symbol). skip: { <platform>: \"<why>\" } leaves a row out of one platform: none. e2e: { padStatements: N } marks a row of e2e builds only (tests/e2e/first-frame; android-brownfield make.ts --e2e, brownfield-catalog.ts --e2e), its example copied with app.hbc padded by N statements of code that never runs (tools/perf/hbc-pad.ts).",
   "rows": [
     {
       "id": "app",
@@ -1151,11 +1151,22 @@
       "bundle": "header-viewport"
     },
     {
+      "id": "core-tree",
+      "renderer": "vanilla",
+      "category": "apps",
+      "section": "screen",
+      "order": 91,
+      "title": "Plain JavaScript",
+      "description": "Edit a native tree, enter text, open a modal and remount the app",
+      "example": "examples/vanilla",
+      "bundle": "core-tree"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 91,
+      "order": 92,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

@@ -61,6 +61,7 @@
 		A43A0C10491715843A917A02 /* HingeSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51BC4FF9A0ECFF356068B47B /* HingeSpec.swift */; };
 		A4B3278320C12DBF785D0630 /* BakePerfWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D43514823E1223D3E0C9F269 /* BakePerfWindow.swift */; };
 		A60546B703E8766039143B9E /* ReactBundle in Resources */ = {isa = PBXBuildFile; fileRef = E5A8AD934EB1E393FEDEEC25 /* ReactBundle */; };
+		BA5246720AB1C3D2E125842C /* VanillaBundle in Resources */ = {isa = PBXBuildFile; fileRef = BA5246720AB1C3D2E125842D /* VanillaBundle */; };
 		AC406EEC624DE47EAC0AD292 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8E8BDD94899CF561B1C0E7E0 /* AVFoundation.framework */; };
 		B26DA0EE37C8176B2B598D8C /* Audio.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEA5BB4CB2986D1DFE76972B /* Audio.swift */; };
 		B3743CE9A040CB434814E0F0 /* NotificationsSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B9211A5CB312F5DD870895B /* NotificationsSpec.swift */; };
@@ -165,6 +166,7 @@
 		E12A896F8C42D34048DF2ED4 /* libBrownfieldModules.a */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = archive.ar; path = libBrownfieldModules.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		E21320D4CDD252C6E90C8A9A /* BiometricsSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricsSpec.swift; sourceTree = "<group>"; };
 		E5A8AD934EB1E393FEDEEC25 /* ReactBundle */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ReactBundle; path = App/ReactBundle; sourceTree = SOURCE_ROOT; };
+		BA5246720AB1C3D2E125842D /* VanillaBundle */ = {isa = PBXFileReference; lastKnownFileType = folder; name = VanillaBundle; path = App/VanillaBundle; sourceTree = SOURCE_ROOT; };
 		EE00F260A014E927B4B26B16 /* SqliteSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SqliteSpec.swift; sourceTree = "<group>"; };
 		EEA5BB4CB2986D1DFE76972B /* Audio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Audio.swift; sourceTree = "<group>"; };
 		EF9D565A20917BEA0AA9927E /* Notifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
@@ -342,6 +344,7 @@
 				5F935C479D54FDCD7C97454D /* OctaneBundle */,
 				78A61BFE2B040B9365170144 /* OctaneBundle */,
 				E5A8AD934EB1E393FEDEEC25 /* ReactBundle */,
+				BA5246720AB1C3D2E125842D /* VanillaBundle */,
 				8EFCB1A9D4B0AA8990AB67D8 /* App */,
 				E4A90B1C3C3BCDBB586D6018 /* arrangement-view */,
 				0C53F29A862632B4BC6A489C /* enriched-markdown */,
@@ -512,6 +515,7 @@
 				0EB292DE9A9113890CD94887 /* GeistMono-Variable.ttf in Resources */,
 				2AECDA596484332E23EB7EA3 /* OctaneBundle in Resources */,
 				A60546B703E8766039143B9E /* ReactBundle in Resources */,
+				BA5246720AB1C3D2E125842C /* VanillaBundle in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

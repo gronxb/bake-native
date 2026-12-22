@@ -57,6 +57,7 @@ function scenario(screen: string, options: ScenarioOptions = {}): ScenarioSpec {
 
 /** Stable test ids for the catalog screens. A spec under scenarios/ or platform/ is collected by e2e.config.ts. */
 export const SCENARIOS = {
+  'core-tree': scenario('vanilla/core-tree'),
   'starter-app': scenario('octane/app', english),
   showcase: scenario('octane/showcase'),
   'showcase-react': scenario('react/showcase'),

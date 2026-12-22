@@ -19,12 +19,12 @@
 //                           examples.json on iOS, build/<renderer>/examples.json on Android)
 //   problems(def)           what is wrong with a definition ([] when it is valid)
 // CLI (build-octane.sh):
-//   node examples/brownfield-catalog.ts <ios|android> bundles --renderer <octane|react> [--e2e]
+//   node examples/brownfield-catalog.ts <ios|android> bundles --renderer <octane|react|vanilla> [--e2e]
 //        bundle|example|title|description|flags lines (flags: own-font, mono: the row's fonts;
 //        baked: a React row, whose first screen is always baked)
-//   node examples/brownfield-catalog.ts <ios|android> embedded --renderer <octane|react>
+//   node examples/brownfield-catalog.ts <ios|android> embedded --renderer <octane|react|vanilla>
 //        the embedded section's bundle line
-//   node examples/brownfield-catalog.ts <ios|android> json --renderer <octane|react> [--e2e]
+//   node examples/brownfield-catalog.ts <ios|android> json --renderer <octane|react|vanilla> [--e2e]
 //        examples.json
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -55,10 +55,11 @@ export const CATEGORIES = {
 export const RENDERER = {
   react: { label: 'React', ios: 'App/ReactBundle', android: 'react' },
   octane: { label: 'Octane', ios: 'App/OctaneBundle', android: 'octane' },
+  vanilla: { label: 'JavaScript', ios: 'App/VanillaBundle', android: 'vanilla' },
 };
 export const RENDERERS = Object.keys(RENDERER);
-/** The source file that makes an example a React or an Octane app (`bake build` picks the renderer by it). */
-export const ENTRY = { octane: 'App.tsrx', react: 'App.tsx' };
+/** The entry that identifies the renderer (`bake build` picks the renderer by it). */
+export const ENTRY = { vanilla: 'App.js', octane: 'App.tsrx', react: 'App.tsx' };
 /** The native screens of the embedded rows: a row's id names one. */
 export const EMBEDDED_SCREENS = ['order', 'home', 'offset-card'];
 
@@ -147,7 +148,10 @@ export function problems(def, { root = repo } = {}) {
     if (typeof r?.example === 'string') {
       const exampleDir = join(root, r.example);
       const found = detectExampleRenderers(exampleDir);
-      if (!found.length) out.push(`${at}: ${r.example} needs src/App.tsx (React) or src/App.tsrx (Octane)`);
+      if (!found.length)
+        out.push(
+          `${at}: ${r.example} needs src/App.js (plain JavaScript), src/App.tsx (React) or src/App.tsrx (Octane)`,
+        );
       else if (RENDERERS.includes(r?.renderer) && !found.includes(r.renderer))
         out.push(
           `${at}: renderer is ${r.renderer} but ${r.example} has src/${ENTRY[found[0]]} (${found[0]}): list it in the ${found[0]} tab, or set renderer: ${found[0]}`,
@@ -217,7 +221,7 @@ export function problems(def, { root = repo } = {}) {
   return out;
 }
 
-/** Renderers declared by an example (`src/App.{tsx,tsrx}` or screen entries in `bake.config.*`). */
+/** Renderers declared by an example (`src/App.{js,tsx,tsrx}` or screen entries in `bake.config.*`). */
 export function detectExampleRenderers(exampleDir) {
   const found = RENDERERS.filter((x) => existsSync(join(exampleDir, 'src', ENTRY[x])));
   if (found.length) return found;
@@ -279,7 +283,7 @@ export function rows(platform, def = load(), { renderer, e2e = false }: { render
 /** The bundles of the `renderer` tab on `platform`, once each, in row order. */
 export function bundles(platform, def = load(), { renderer, ...opts }: Record<string, any> = {}) {
   if (!rendererOf(renderer))
-    throw new Error("bundles: name the renderer (octane or react): bundle names are a tab's own");
+    throw new Error("bundles: name the renderer (octane, react or vanilla): bundle names are a tab's own");
   const seen = new Map();
   for (const r of rows(platform, def, { renderer, ...opts }))
     if (!seen.has(r.bundle))
@@ -312,7 +316,7 @@ export function exceptions(def = load()) {
  * bundle. `gallery`: the row's bundle also draws the BakeNative Navigation photo library.
  */
 export function examplesJson(platform, def = load(), { renderer, ...opts }: Record<string, any> = {}) {
-  if (!rendererOf(renderer)) throw new Error('examplesJson: name the renderer (octane or react)');
+  if (!rendererOf(renderer)) throw new Error('examplesJson: name the renderer (octane, react or vanilla)');
   const list = rows(platform, def, { renderer, ...opts }).map((r) => ({
     name: r.id,
     category: CATEGORIES[r.category],
@@ -371,7 +375,7 @@ if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(f
     process.stdout.write(examplesJson(platform, undefined, opts));
   } else {
     console.error(
-      'usage: node examples/brownfield-catalog.ts <ios|android> <bundles|embedded|json> --renderer <octane|react> [--e2e]',
+      'usage: node examples/brownfield-catalog.ts <ios|android> <bundles|embedded|json> --renderer <octane|react|vanilla> [--e2e]',
     );
     process.exit(2);
   }

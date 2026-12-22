@@ -30,281 +30,9 @@ import { trackUnhandledRejections } from './uncaught-errors.js';
 import { createFallbackViewRefs } from './view-ref.js';
 import { bakeProps, createCaughtErrorReporter, installBakeTraps, takePropReads, throwIfRead } from './first-screen.js';
 import { syncDimensions } from './platform.js';
+import { installIntlNumberFormatPolyfill } from './intl-number-format.js';
+import { createNativeMounts } from './native-mounts.js';
 
-// Lightweight polyfill for Intl.NumberFormat `notation: 'compact'` and `formatToParts` on
-// Hermes iOS/Foundation runtimes where either is missing or ignored. Never runs during baking.
-function installIntlNumberFormatPolyfill(g) {
-  const I = g.Intl;
-  if (!I || typeof I.NumberFormat !== 'function') return;
-  const RealNF = I.NumberFormat;
-  let needsCompact = false;
-  let needsParts = typeof RealNF.prototype.formatToParts !== 'function';
-  let needsJpyFullwidth = false;
-  try {
-    const out = new RealNF('en-US', { notation: 'compact' }).format(1234567);
-    if (!/m/i.test(String(out))) needsCompact = true;
-  } catch {
-    needsCompact = true;
-  }
-  if (!needsParts) {
-    try {
-      const ps = new RealNF('en-US', { style: 'currency', currency: 'USD' }).formatToParts(-1234.5);
-      if (!Array.isArray(ps) || !ps.some((p) => p && p.type === 'currency') || !ps.some((p) => p.type === 'integer')) {
-        needsParts = true;
-      }
-    } catch {
-      needsParts = true;
-    }
-  }
-  try {
-    needsJpyFullwidth = String(new RealNF('ja-JP', { style: 'currency', currency: 'JPY' }).format(1)).includes(
-      '\u00a5',
-    );
-  } catch {}
-  if (!needsCompact && !needsParts && !needsJpyFullwidth) return;
-
-  function isJaLocale(locales, inst) {
-    let loc = Array.isArray(locales) ? locales[0] : locales;
-    if (loc == null && inst && typeof inst.resolvedOptions === 'function') {
-      try {
-        loc = inst.resolvedOptions().locale;
-      } catch {}
-    }
-    if (typeof loc !== 'string') return false;
-    const lower = loc.toLowerCase();
-    return lower === 'ja' || lower.startsWith('ja-') || lower.startsWith('ja_');
-  }
-
-  function shouldNormalizeJpy(locales, opts, inst) {
-    if (!needsJpyFullwidth) return false;
-    if (opts?.style !== 'currency') return false;
-    if (String(opts.currency || '').toUpperCase() !== 'JPY') return false;
-    if (opts.currencyDisplay !== undefined && opts.currencyDisplay !== 'symbol') return false;
-    return isJaLocale(locales, inst);
-  }
-
-  function normalizeJpyStr(s) {
-    return typeof s === 'string' ? s.replace(/\u00a5/g, '\uffe5') : s;
-  }
-
-  function normalizeJpyParts(parts) {
-    return Array.isArray(parts)
-      ? parts.map((p) =>
-          p && typeof p.value === 'string' && p.value.includes('\u00a5')
-            ? { ...p, value: p.value.replace(/\u00a5/g, '\uffe5') }
-            : p,
-        )
-      : parts;
-  }
-
-  const meta = new WeakMap();
-  const COMPACT_TIERS = [
-    [1e12, 'T', ' trillion'],
-    [1e9, 'B', ' billion'],
-    [1e6, 'M', ' million'],
-    [1e3, 'K', ' thousand'],
-  ];
-
-  function localeSeparators(locales) {
-    let decimal = '.';
-    let group = ',';
-    try {
-      const decStr = new RealNF(locales, { useGrouping: false }).format(1.1);
-      const dm = /^1([^\d]+)1$/.exec(decStr);
-      if (dm) decimal = dm[1];
-    } catch {}
-    try {
-      const grpStr = new RealNF(locales, { useGrouping: true }).format(1000);
-      const gm = /^1([^\d]+)000$/.exec(grpStr);
-      if (gm) group = gm[1];
-    } catch {}
-    return { decimal, group };
-  }
-
-  function compactFormatParts(locales, options, value) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) {
-      const s = new RealNF(locales, { ...options, notation: undefined }).format(n);
-      return [{ type: Number.isNaN(n) ? 'nan' : 'infinity', value: s }];
-    }
-    const neg = n < 0 || Object.is(n, -0);
-    const abs = Math.abs(n);
-    const long = options?.compactDisplay === 'long';
-    let divisor = 1;
-    let suffix = '';
-    for (let i = 0; i < COMPACT_TIERS.length; i++) {
-      if (abs >= COMPACT_TIERS[i][0]) {
-        divisor = COMPACT_TIERS[i][0];
-        suffix = long ? COMPACT_TIERS[i][2] : COMPACT_TIERS[i][1];
-        break;
-      }
-    }
-    const scaled = (neg ? -abs : abs) / divisor;
-    const baseOpts = { ...options };
-    delete baseOpts.notation;
-    delete baseOpts.compactDisplay;
-    if (baseOpts.maximumFractionDigits === undefined && baseOpts.minimumFractionDigits === undefined && divisor > 1) {
-      baseOpts.minimumFractionDigits = 0;
-      baseOpts.maximumFractionDigits = Math.abs(scaled) < 10 ? 1 : 0;
-    }
-    const inner = new RealNF(locales, baseOpts);
-    const parts = splitFormattedToParts(inner.format(scaled), locales, baseOpts, scaled);
-    if (suffix) parts.push({ type: 'compact', value: suffix });
-    return parts;
-  }
-
-  function splitFormattedToParts(str, locales, options, value) {
-    const n = Number(value);
-    if (Number.isNaN(n)) return [{ type: 'nan', value: str }];
-    if (!Number.isFinite(n)) {
-      const out = [];
-      let rest = str;
-      if (rest.startsWith('-') || rest.startsWith('\u2212')) {
-        out.push({ type: 'minusSign', value: rest[0] });
-        rest = rest.slice(1);
-      }
-      out.push({ type: 'infinity', value: rest });
-      return out;
-    }
-    const { decimal, group } = localeSeparators(locales);
-    const style = options?.style || 'decimal';
-    const out = [];
-    let i = 0;
-    const len = str.length;
-    const isDigit = (c) => c >= '0' && c <= '9';
-
-    function pushPrefixOrSuffix(seg) {
-      if (!seg) return;
-      let j = 0;
-      while (j < seg.length) {
-        const ch = seg[j];
-        if (ch === '-' || ch === '\u2212') {
-          out.push({ type: 'minusSign', value: ch });
-          j++;
-        } else if (ch === '+') {
-          out.push({ type: 'plusSign', value: ch });
-          j++;
-        } else if (ch === '%' && style === 'percent') {
-          out.push({ type: 'percentSign', value: '%' });
-          j++;
-        } else if (/\s/.test(ch)) {
-          let k = j + 1;
-          while (k < seg.length && /\s/.test(seg[k])) k++;
-          out.push({ type: 'literal', value: seg.slice(j, k) });
-          j = k;
-        } else {
-          let k = j + 1;
-          while (k < seg.length && !/[\s+\-\u2212%]/.test(seg[k])) k++;
-          const tok = seg.slice(j, k);
-          out.push({
-            type: style === 'currency' ? 'currency' : style === 'unit' ? 'unit' : 'literal',
-            value: tok,
-          });
-          j = k;
-        }
-      }
-    }
-
-    // Locate the numeric span (first digit to last digit)
-    let firstDigit = -1;
-    let lastDigit = -1;
-    for (let k = 0; k < len; k++) {
-      if (isDigit(str[k])) {
-        if (firstDigit === -1) firstDigit = k;
-        lastDigit = k;
-      }
-    }
-    if (firstDigit === -1) return [{ type: 'literal', value: str }];
-
-    if (firstDigit > 0) pushPrefixOrSuffix(str.slice(0, firstDigit));
-
-    const numPart = str.slice(firstDigit, lastDigit + 1);
-    const decIdx = decimal ? numPart.lastIndexOf(decimal) : -1;
-    const intPart = decIdx >= 0 ? numPart.slice(0, decIdx) : numPart;
-    const fracPart = decIdx >= 0 ? numPart.slice(decIdx + decimal.length) : '';
-
-    i = 0;
-    while (i < intPart.length) {
-      if (isDigit(intPart[i])) {
-        let j = i + 1;
-        while (j < intPart.length && isDigit(intPart[j])) j++;
-        out.push({ type: 'integer', value: intPart.slice(i, j) });
-        i = j;
-      } else if (group && intPart.startsWith(group, i)) {
-        out.push({ type: 'group', value: group });
-        i += group.length;
-      } else {
-        out.push({ type: 'group', value: intPart[i] });
-        i++;
-      }
-    }
-    if (decIdx >= 0) {
-      out.push({ type: 'decimal', value: decimal });
-      if (fracPart.length > 0) out.push({ type: 'fraction', value: fracPart });
-    }
-    if (lastDigit + 1 < len) pushPrefixOrSuffix(str.slice(lastDigit + 1));
-    return out;
-  }
-
-  function PatchedNumberFormat(locales, options) {
-    const opts = options && typeof options === 'object' ? { ...options } : undefined;
-    const isCompact = needsCompact && opts?.notation === 'compact';
-    let innerOpts = opts;
-    if (isCompact) {
-      innerOpts = { ...opts };
-      delete innerOpts.notation;
-      delete innerOpts.compactDisplay;
-    }
-    const inst = new RealNF(locales, innerOpts);
-    const fixJpy = shouldNormalizeJpy(locales, opts, inst);
-    meta.set(inst, { locales, options: opts, isCompact, fixJpy });
-    if (isCompact) {
-      const boundFormat = (value) => {
-        const s = compactFormatParts(locales, opts, value)
-          .map((p) => p.value)
-          .join('');
-        return fixJpy ? normalizeJpyStr(s) : s;
-      };
-      Object.defineProperty(inst, 'format', { value: boundFormat, configurable: true, writable: true });
-      const origResolved = typeof inst.resolvedOptions === 'function' ? inst.resolvedOptions.bind(inst) : () => ({});
-      inst.resolvedOptions = () => ({
-        ...origResolved(),
-        notation: 'compact',
-        compactDisplay: opts.compactDisplay || 'short',
-      });
-    } else if (fixJpy) {
-      const origFormat = inst.format.bind(inst);
-      const boundFormat = (value) => normalizeJpyStr(origFormat(value));
-      Object.defineProperty(inst, 'format', { value: boundFormat, configurable: true, writable: true });
-    }
-    if (needsParts || isCompact) {
-      inst.formatToParts = function formatToParts(value) {
-        const parts = isCompact
-          ? compactFormatParts(locales, opts, value)
-          : splitFormattedToParts(inst.format(value), locales, opts, value);
-        return fixJpy ? normalizeJpyParts(parts) : parts;
-      };
-    } else if (fixJpy && typeof inst.formatToParts === 'function') {
-      const origFormatToParts = inst.formatToParts.bind(inst);
-      inst.formatToParts = function formatToParts(value) {
-        return normalizeJpyParts(origFormatToParts(value));
-      };
-    }
-    return inst;
-  }
-  PatchedNumberFormat.prototype = RealNF.prototype;
-  PatchedNumberFormat.supportedLocalesOf = RealNF.supportedLocalesOf;
-  if (needsParts) {
-    RealNF.prototype.formatToParts = function formatToParts(value) {
-      const m = meta.get(this);
-      const parts = m?.isCompact
-        ? compactFormatParts(m.locales, m.options, value)
-        : splitFormattedToParts(this.format(value), m?.locales, m?.options, value);
-      return m?.fixJpy ? normalizeJpyParts(parts) : parts;
-    };
-  }
-  I.NumberFormat = PatchedNumberFormat;
-}
 if (!globalThis.__bakeBaking) installIntlNumberFormatPolyfill(globalThis);
 
 // Signal Engine host (`globalThis.__bn`): all mutations, styles, and events go directly
@@ -417,7 +145,7 @@ if (signalSession) {
   globalThis.__bnHostEvent = (name, payload) => {
     if (name === 'resize' || name === 'orientationchange') {
       syncDimensions();
-      signalSession.flushLayoutListeners(mountedRoot);
+      for (const mount of mounts.live) mount.session.flushLayoutListeners(mount.root);
     }
     if (typeof prevBnHostEvent === 'function') prevBnHostEvent(name, payload);
     return true;
@@ -447,79 +175,84 @@ function timeEntries() {
 if (__BAKE_VIEW_REF__) {
   globalThis.__bakeViewRefs = signalSession ? createSignalViewRefs(signalSession) : createFallbackViewRefs();
 }
-let mountedRoot = null;
+const mounts = createNativeMounts(globalThis);
+const hostEvent = globalThis.__bakeHostEvent;
+const hostTimer = globalThis.__bakeTimer;
+globalThis.__bakeUnmount = mounts.unmountAll;
 
 // --- driver: every accepted commit becomes one batch for the native host ---
 const EVENT_ALIASES = { press: 'click', doubleclick: 'dblclick' };
-const driver = {
-  id: 'native',
-  signal: signalSession,
-  // Installed only by an opted-in UI-thread host. The baker and Octane keep their usual path.
-  finishReactCommit: globalThis.__bakeFinishReactCommit,
-  trackStyleBinding:
-    typeof globalThis.__bn?.tryStyleTranslate === 'function' ? signalSession.trackStyleBinding : undefined,
-  updates: {
-    // `changed` (optional host-provided hint): `next` is `previous` with only `next[changed.name]`
-    // replaced, a style object differing from the previous one only in `changed.keys`.
-    // `onlyTransform` (React, which compares the props once in commitUpdate): whether `next` is
-    // `previous` with only `style.transform` replaced, between style objects with the same keys.
-    classify(_type, previous, next, changed) {
-      if (signalSession) {
-        if (changed?.name === 'style' && changed.keys.length === 1 && changed.keys[0] === 'transform') {
-          signalSession.classifyTranslation(previous, next);
-        }
-      }
-      return 'update';
-    },
-  },
-  events: {
-    classify(name) {
-      if (!/^on[A-Z]/.test(name)) return null;
-      const type = name.slice(2).toLowerCase();
-      return { type: EVENT_ALIASES[type] ?? type, priority: 'discrete' };
-    },
-  },
-  // Encoded when applied, not when prepared: Octane may hold a prepared batch (suspended) and
-  // abort it after later batches were sent, and the stream's definitions must follow the order
-  // batches reach the core.
-  prepareBatch(_container, batch) {
-    return {
-      apply() {
-        // Destroyed nodes: their handles and addEventListener listeners go (ids are not reused).
-        if (elements.size !== 0) {
-          for (const c of batch.commands) {
-            if (c.op === 'destroy' && elements.has(c.id)) {
-              elements.delete(c.id);
-              if (__BAKE_ELEMENT_API__) elementApi.destroyRefListeners(c.id);
-            }
+function createDriver(signalSession, mount) {
+  return {
+    id: 'native',
+    signal: signalSession,
+    // Installed only by an opted-in UI-thread host. The baker and Octane keep their usual path.
+    finishReactCommit: globalThis.__bakeFinishReactCommit,
+    trackStyleBinding:
+      typeof globalThis.__bn?.tryStyleTranslate === 'function' ? signalSession.trackStyleBinding : undefined,
+    updates: {
+      // `changed` (optional host-provided hint): `next` is `previous` with only `next[changed.name]`
+      // replaced, a style object differing from the previous one only in `changed.keys`.
+      // `onlyTransform` (React, which compares the props once in commitUpdate): whether `next` is
+      // `previous` with only `style.transform` replaced, between style objects with the same keys.
+      classify(_type, previous, next, changed) {
+        if (signalSession) {
+          if (changed?.name === 'style' && changed.keys.length === 1 && changed.keys[0] === 'transform') {
+            signalSession.classifyTranslation(previous, next);
           }
         }
-        mediaApi?.track(batch.commands);
-        if (signalSession) {
-          signalSession.applyBatch(batch, mountedRoot, element);
-          return;
-        }
-        const t0 = wallNow ? wallNow() : 0;
-        post('batch', JSON.stringify(batch));
-        if (__BAKE_PHASE_TIMINGS__ && wallNow && phaseAt !== 0) {
-          console.log('\u0001bake:phase render ' + (t0 - phaseAt));
-          phaseAt = wallNow();
-        }
+        return 'update';
       },
-      abort() {},
-    };
-  },
-  // Refs get the same element handle as event targets (`event.target === ref.current`).
-  getPublicInstance(_container, id) {
-    return element(id);
-  },
-  // A node with a handle (a ref, an event's target) may have listeners, pointer capture, media
-  // state or direct writes behind it, which go only when the node is destroyed: a renderer that
-  // reuses native views for other elements leaves such a node alone.
-  hasPublicInstance(id) {
-    return elements.has(id);
-  },
-};
+    },
+    events: {
+      classify(name) {
+        if (!/^on[A-Z]/.test(name)) return null;
+        const type = name.slice(2).toLowerCase();
+        return { type: EVENT_ALIASES[type] ?? type, priority: 'discrete' };
+      },
+    },
+    // Encoded when applied, not when prepared: Octane may hold a prepared batch (suspended) and
+    // abort it after later batches were sent, and the stream's definitions must follow the order
+    // batches reach the core.
+    prepareBatch(_container, batch) {
+      return {
+        apply() {
+          // Destroyed nodes: their handles and addEventListener listeners go (ids are not reused).
+          if (elements.size !== 0) {
+            for (const c of batch.commands) {
+              if (c.op === 'destroy' && elements.has(c.id)) {
+                elements.delete(c.id);
+                if (__BAKE_ELEMENT_API__) elementApi.destroyRefListeners(c.id);
+              }
+            }
+          }
+          mediaApi?.track(batch.commands);
+          if (signalSession) {
+            signalSession.applyBatch(batch, mount.root, element);
+            return;
+          }
+          const t0 = wallNow ? wallNow() : 0;
+          post('batch', JSON.stringify(batch));
+          if (__BAKE_PHASE_TIMINGS__ && wallNow && phaseAt !== 0) {
+            console.log('\u0001bake:phase render ' + (t0 - phaseAt));
+            phaseAt = wallNow();
+          }
+        },
+        abort() {},
+      };
+    },
+    // Refs get the same element handle as event targets (`event.target === ref.current`).
+    getPublicInstance(_container, id) {
+      return element(id);
+    },
+    // A node with a handle (a ref, an event's target) may have listeners, pointer capture, media
+    // state or direct writes behind it, which go only when the node is destroyed: a renderer that
+    // reuses native views for other elements leaves such a node alone.
+    hasPublicInstance(id) {
+      return elements.has(id);
+    },
+  };
+}
 
 // --- element handles: on Signal Engine, back __bakeElement directly via __bn.rect/focus/blur ---
 if (signalSession) {
@@ -779,93 +512,120 @@ function dispatchDomEvent(root, message, isInactiveListenerError) {
   return true;
 }
 
-/** The adapter supplies render, prepare and dispatchEvent. The host owns the first commit and wire protocol. */
+/** The adapter supplies render, prepare, dispatchEvent and dispose. Only the returned handle retires the root. */
 export function mountNative(App, adapter) {
-  // bake dev: an update no module accepted evaluates the entry again (hmr-runtime.js), which
-  // mounts again. The root that is mounted renders the new component with the props it has; the
-  // window, the runtime and every module the update did not reach stay as they are.
-  if (typeof __BAKE_DEV__ !== 'undefined' && __BAKE_DEV__ && mountedRoot?.rerender) {
-    mountedRoot.rerender(App);
-    return;
+  const current = mounts.current;
+  // An accepted dev update keeps the existing component state. A full reload
+  // retires the document via __bakeUnmount before evaluating the new bundle.
+  if (typeof __BAKE_DEV__ !== 'undefined' && __BAKE_DEV__ && current) {
+    current.root.rerender(App);
+    return current.handle;
   }
-  const root = adapter.createRoot(driver, {
-    scheduleMicrotask: signalSession?.scheduleAfterCommit ?? queueMicrotask,
+  // Renderer ids are local to a root. Only concurrent roots need another node store.
+  const session = signalSession && current ? createSignalSession(globalThis.__bn) : signalSession;
+  const mount = { session };
+  const root = adapter.createRoot(createDriver(session, mount), {
+    scheduleMicrotask: session?.scheduleAfterCommit ?? queueMicrotask,
     onUncaughtError: report && ((e) => report('render', e)),
     onCaughtError: createCaughtErrorReporter(globalThis, post),
   });
-  mountedRoot = root;
-  if (signalSession) {
-    if (typeof signalSession.setHostContext === 'function') {
-      signalSession.setHostContext(root, element);
+  mount.root = root;
+  if (session) {
+    if (typeof session.setHostContext === 'function') {
+      session.setHostContext(root, element);
     }
-    globalThis.__bnDispatch = (key, type, payload, extra) =>
-      signalSession.dispatchFromNative(root, element, null, key, type, payload, extra, mediaApi);
     // Register bundled app.css stylesheet when not already embedded by frame.baked
     if (
       typeof globalThis.__bakeAppCss === 'string' &&
       globalThis.__bakeAppCss.length > 0 &&
-      signalSession.adoptedCount === 0
+      session.adoptedCount === 0
     ) {
       // Keyed: bake dev replaces this sheet when only the app's CSS changed.
-      signalSession.addStylesheet(globalThis.__bakeAppCss, 'app.css');
+      session.addStylesheet(globalThis.__bakeAppCss, 'app.css');
     }
   }
-  if (root.runInput) {
-    for (const name of ['__bakeHostEvent', '__bakeTimer']) {
-      const dispatch = globalThis[name];
-      globalThis[name] = (...args) => root.runInput(() => dispatch(...args));
+  mount.activate = () => {
+    globalThis.__bakeRoot = { ...mount.handle, lifetime: root.lifetime };
+    if (session)
+      globalThis.__bnDispatch = (key, type, payload, extra) => {
+        if (!mount.live) return 0;
+        let owner = mount;
+        if (mounts.live.size > 1 && key && !session.byKey.has(key)) {
+          for (const candidate of mounts.live)
+            if (candidate.session.byKey.has(key)) {
+              owner = candidate;
+              break;
+            }
+        }
+        return mounts.run(owner, () =>
+          owner.session.dispatchFromNative(owner.root, element, null, key, type, payload, extra, mediaApi),
+        );
+      };
+    for (const [name, dispatch] of [
+      ['__bakeHostEvent', hostEvent],
+      ['__bakeTimer', hostTimer],
+    ]) {
+      if (dispatch)
+        globalThis[name] = (...args) =>
+          mount.live && (root.runInput ? root.runInput(() => dispatch(...args)) : dispatch(...args));
     }
-  }
-  // A target-only event (input, change, scroll, submit, media, ...) goes to the one listener of
-  // the element it happened on, so that element is the currentTarget while the listener runs, as
-  // in the DOM, and null once dispatch is over. The core sends the element's fields as `target`.
-  globalThis.__bakeDispatch = (listener, payload) => {
-    payload = (mediaApi ? mediaApi.event(payload, element) : payload) ?? {};
-    const at = payload.currentTarget ?? payload.target;
-    const own = at != null && typeof at === 'object';
-    if (own) payload.currentTarget = at;
-    try {
-      if (listener !== 0) root.dispatchEvent(listener, payload);
-    } finally {
-      if (own) payload.currentTarget = null;
-    }
-    // A target-only event an element handle listens to: `__bakeNode` names it.
-    const node = __BAKE_ELEMENT_API__ ? payload.__bakeNode : null;
-    if (__BAKE_ELEMENT_API__ && node != null && refListeners.has(node)) {
-      // These events do not bubble here, and their default action (a click's) already ran.
-      const target = element(node);
-      if (payload.type === 'change') Object.assign(target, payload.target);
-      const event = Object.assign({}, payload, {
-        target,
-        currentTarget: target,
-        eventPhase: 2,
-        defaultPrevented: false,
-        preventDefault() {
-          if (payload.cancelable) event.defaultPrevented = true;
-        },
-        stopPropagation() {},
-        stopImmediatePropagation() {
-          event.__immediate = true;
-        },
-      });
-      delete event.__bakeNode;
+    // A target-only event (input, change, scroll, submit, media, ...) goes to the one listener of
+    // the element it happened on, so that element is the currentTarget while the listener runs, as
+    // in the DOM, and null once dispatch is over. The core sends the element's fields as `target`.
+    globalThis.__bakeDispatch = (listener, payload) => {
+      if (!mount.live) return false;
+      payload = (mediaApi ? mediaApi.event(payload, element) : payload) ?? {};
+      const at = payload.currentTarget ?? payload.target;
+      const own = at != null && typeof at === 'object';
+      if (own) payload.currentTarget = at;
       try {
-        // At the target both phases run, capture first.
-        runRefListeners(node, payload.type + 'capture', event);
-        if (!event.__immediate) runRefListeners(node, payload.type, event);
+        if (listener !== 0) root.dispatchEvent(listener, payload);
       } finally {
-        event.currentTarget = null;
+        if (own) payload.currentTarget = null;
       }
-    }
-    return true;
+      // A target-only event an element handle listens to: `__bakeNode` names it.
+      const node = __BAKE_ELEMENT_API__ ? payload.__bakeNode : null;
+      if (__BAKE_ELEMENT_API__ && node != null && refListeners.has(node)) {
+        // These events do not bubble here, and their default action (a click's) already ran.
+        const target = element(node);
+        if (payload.type === 'change') Object.assign(target, payload.target);
+        const event = Object.assign({}, payload, {
+          target,
+          currentTarget: target,
+          eventPhase: 2,
+          defaultPrevented: false,
+          preventDefault() {
+            if (payload.cancelable) event.defaultPrevented = true;
+          },
+          stopPropagation() {},
+          stopImmediatePropagation() {
+            event.__immediate = true;
+          },
+        });
+        delete event.__bakeNode;
+        try {
+          // At the target both phases run, capture first.
+          runRefListeners(node, payload.type + 'capture', event);
+          if (!event.__immediate) runRefListeners(node, payload.type, event);
+        } finally {
+          event.currentTarget = null;
+        }
+      }
+      return true;
+    };
+    globalThis.__bakeDispatchEvent = (event) =>
+      mount.live && dispatchDomEvent(root, event, adapter.isInactiveListenerError);
   };
-  globalThis.__bakeDispatchEvent = (event) => dispatchDomEvent(root, event, adapter.isInactiveListenerError);
-  globalThis.__bakeRoot = root;
+  mounts.add(mount, () => {
+    if (session !== signalSession) session.dispose();
+    else session?.setHostContext(null, element);
+  });
   // The props of the last render, for `rerender`.
   let lastProps = {};
   const render = (Component, next) => {
+    if (!mount.live) return;
     lastProps = next;
-    root.render(Component, next);
+    mounts.run(mount, () => root.render(Component, next));
   };
   root.rerender = (Component) => render(Component, lastProps);
   if (__BAKE_PHASE_TIMINGS__ && wallNow) timeEntries();
@@ -894,7 +654,7 @@ export function mountNative(App, adapter) {
     if (prepared) {
       const attempt = root.prepare(App, first);
       if (attempt.status === 'prepared') {
-        if (signalSession) signalSession.applyBatch(attempt.batch, root, element);
+        if (session) session.applyBatch(attempt.batch, root, element);
         else post('batch', JSON.stringify(attempt.batch));
       }
     } else {
@@ -908,6 +668,7 @@ export function mountNative(App, adapter) {
       throwIfRead();
     }
   } catch (e) {
+    mount.handle.unmount();
     // A render that broke on a stand-in value fails with the reads that caused it, and the error it
     // threw as their cause: a dev build's own reads are not the app's (bake dev reports the error).
     if (restore && e?.name !== 'FirstScreenReads') throwIfRead(e);
@@ -917,5 +678,7 @@ export function mountNative(App, adapter) {
   } finally {
     restore?.();
   }
-  if (!prefetchProbe && !excluded && !prepared && Object.keys(props).length) setTimeout(() => render(App, props), 0);
+  if (!prefetchProbe && !excluded && !prepared && Object.keys(props).length)
+    mounts.run(mount, () => setTimeout(() => render(App, props), 0));
+  return mount.handle;
 }

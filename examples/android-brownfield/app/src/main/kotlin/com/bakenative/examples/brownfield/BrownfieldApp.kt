@@ -13,7 +13,8 @@ import org.json.JSONObject
 /** The catalog's bundle folders (examples/brownfield-catalog.ts RENDERER). */
 enum class Renderer(val folder: String, val label: String) {
     REACT("react", "React"),
-    OCTANE("octane", "Octane");
+    OCTANE("octane", "Octane"),
+    VANILLA("vanilla", "JavaScript");
 
     companion object {
         fun fromFolder(folder: String?): Renderer =
