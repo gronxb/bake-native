@@ -227,11 +227,7 @@ impl BakeGpuiView {
                             };
                             let win_w = h.doc.viewport_w;
                             let win_h = h.doc.viewport_h + page_top;
-                            let was_separate = h.separate_modal_layer();
-                            let modal_open = h.sync_modal_layer(win_w, win_h, view.show_titlebar);
-                            if modal_open || was_separate != h.separate_modal_layer() {
-                                h.commit_current();
-                            }
+                            let _ = h.sync_modal_layer(win_w, win_h, view.show_titlebar);
                             Some((
                                 h.a11y_tree_in_window(page_top),
                                 h.a11y_announcements().to_vec(),

@@ -385,7 +385,7 @@ pub(super) fn point_in_frame(vx: f32, vy: f32, frame: Frame) -> bool {
     vx >= frame.x && vy >= frame.y && vx <= frame.x + frame.w && vy <= frame.y + frame.h
 }
 
-pub(super) fn view_local_y(frame_y: f32, frame_h: f32, bounds_h: f64, flipped: bool) -> f64 {
+pub(crate) fn view_local_y(frame_y: f32, frame_h: f32, bounds_h: f64, flipped: bool) -> f64 {
     if flipped {
         frame_y as f64
     } else {

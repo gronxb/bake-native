@@ -27,6 +27,9 @@ mod mapping;
 #[cfg(target_os = "macos")]
 mod objc_ffi;
 
+#[cfg(test)]
+pub(crate) use mapping::view_local_y;
+
 pub use mapping::{is_meaningful_mac_node, mac_ax_role, mac_ax_subrole};
 
 #[cfg(target_os = "macos")]

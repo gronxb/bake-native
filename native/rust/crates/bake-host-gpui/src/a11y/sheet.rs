@@ -221,4 +221,218 @@ mod tests {
             frame(&laid_out, "button", "Open")
         );
     }
+
+    fn host_with_bottom_anchored_modal_textbox(
+        page_w: f32,
+        page_h: f32,
+        page_top: f32,
+    ) -> crate::host::BakeDesktopHost {
+        use bake_core::tags::Tag;
+        let mut host = crate::host::BakeDesktopHost::new(page_w, page_h, 1.0);
+        host.set_modal_insets([page_top, 0.0, 0.0, 0.0]);
+        host.load_stylesheet(
+            "body { margin: 0 } \
+             bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100vw; height: 100vh; display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box } \
+             .sheet { display: flex; flex-direction: column; height: 200px; padding: 20px; box-sizing: border-box } \
+             .field { width: 240px; height: 48px }",
+        );
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var modal = __bn.create({modal});
+            __bn.attr(modal, "aria-label", "Bottom sheet");
+            var sheet = __bn.create({view});
+            __bn.attr(sheet, "class", "sheet");
+            var input = __bn.create({input});
+            __bn.attr(input, "class", "field");
+            __bn.attr(input, "aria-label", "Sheet input");
+            __bn.insert(sheet, input, null);
+            __bn.insert(modal, sheet, null);
+            __bn.insert(root, modal, null);
+            __bn.commit();
+            __bn.showModal(modal);
+            __bn.commit();
+            "#,
+            modal = Tag::Modal as u32,
+            view = Tag::View as u32,
+            input = Tag::TextInput as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "a11y_bottom_modal.js")
+            .expect("eval");
+        host
+    }
+
+    fn painted_frame_for(scene: &crate::scene::SceneFrame, node_key: u64) -> Frame {
+        scene
+            .records
+            .iter()
+            .find(|r| crate::a11y::node_key_of(r.node_ptr) == node_key)
+            .expect("painted modal textbox record")
+            .world_aabb()
+    }
+
+    #[test]
+    fn first_frame_modal_a11y_matches_painted_rect_on_windows() {
+        // Windows path: TITLEBAR_HEIGHT = 34.0, page 400x800, window 400x834.
+        let win_page_top = crate::TITLEBAR_HEIGHT;
+        let win_h = 800.0 + win_page_top;
+        let mut win_host = host_with_bottom_anchored_modal_textbox(400.0, 800.0, win_page_top);
+        assert!(win_host.sync_modal_layer(400.0, win_h, true));
+        let win_tree = win_host
+            .a11y_tree_in_window(win_page_top)
+            .expect("windows a11y tree");
+        let win_field = win_tree.find_by_role("textbox", Some("Sheet input"))[0];
+        let win_field_key = win_field.node_key;
+        let win_field_frame = win_field.frame;
+        let win_scene = win_host.build_modal_scene(400.0, win_h);
+        let win_painted = painted_frame_for(&win_scene, win_field_key);
+
+        assert!(
+            ((win_field_frame.y + win_page_top) - win_painted.y).abs() <= 0.5,
+            "Windows first-frame modal a11y y ({}) must match painted window y ({}) (diff = {})",
+            win_field_frame.y + win_page_top,
+            win_painted.y,
+            (win_field_frame.y + win_page_top) - win_painted.y,
+        );
+        for scale in [1.0, 1.5] {
+            let a11y_px = crate::a11y_windows::frame_to_client_rect_px(
+                win_field_frame,
+                win_page_top,
+                scale,
+            );
+            let drawn_px =
+                crate::a11y_windows::frame_to_client_rect_px(win_painted, 0.0, scale);
+            assert_eq!(
+                a11y_px, drawn_px,
+                "Windows UIA client rect must match painted modal rect at scale {scale}"
+            );
+        }
+    }
+
+    #[test]
+    fn first_frame_modal_a11y_matches_painted_rect_on_macos() {
+        // macOS path: page_top = 38.0, page 400x800, window 400x838.
+        let mac_page_top = 38.0;
+        let mac_h = 800.0 + mac_page_top;
+        let mut mac_host = host_with_bottom_anchored_modal_textbox(400.0, 800.0, mac_page_top);
+        assert!(mac_host.sync_modal_layer(400.0, mac_h, true));
+        let mac_tree = mac_host
+            .a11y_tree_in_window(mac_page_top)
+            .expect("macOS a11y tree");
+        let mac_field = mac_tree.find_by_role("textbox", Some("Sheet input"))[0];
+        let mac_field_key = mac_field.node_key;
+        let mac_field_frame = mac_field.frame;
+        let mac_scene = mac_host.build_modal_scene(400.0, mac_h);
+        let mac_painted = painted_frame_for(&mac_scene, mac_field_key);
+
+        let mac_window_y = mac_field_frame.y + mac_page_top;
+        assert!(
+            (mac_window_y - mac_painted.y).abs() <= 0.5,
+            "macOS first-frame modal a11y y ({mac_window_y}) must match painted window y ({}) (diff = {})",
+            mac_painted.y,
+            mac_window_y - mac_painted.y,
+        );
+        for flipped in [false, true] {
+            let a11y_local_y = crate::a11y_macos::view_local_y(
+                mac_window_y,
+                mac_field_frame.h,
+                mac_h as f64,
+                flipped,
+            );
+            let drawn_local_y = crate::a11y_macos::view_local_y(
+                mac_painted.y,
+                mac_painted.h,
+                mac_h as f64,
+                flipped,
+            );
+            assert!(
+                (a11y_local_y - drawn_local_y).abs() <= 0.5,
+                "macOS view_local_y(flipped={flipped}) mismatch: a11y={a11y_local_y}, drawn={drawn_local_y}",
+            );
+        }
+    }
+
+    #[test]
+    fn sync_modal_layer_is_zero_cost_when_unchanged_and_commits_on_transitions() {
+        use bake_core::tags::Tag;
+        let page_top = crate::TITLEBAR_HEIGHT;
+        let mut host = crate::host::BakeDesktopHost::new(400.0, 800.0, 1.0);
+        host.set_modal_insets([page_top, 0.0, 0.0, 0.0]);
+        host.load_stylesheet(
+            "body { margin: 0 } \
+             bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100vw; height: 100vh; display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box } \
+             .sheet { display: flex; flex-direction: column; height: 200px; padding: 20px; box-sizing: border-box } \
+             .field { width: 240px; height: 48px }",
+        );
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var modal = __bn.create({modal});
+            __bn.attr(modal, "aria-label", "Bottom sheet");
+            var sheet = __bn.create({view});
+            __bn.attr(sheet, "class", "sheet");
+            var input = __bn.create({input});
+            __bn.attr(input, "class", "field");
+            __bn.attr(input, "aria-label", "Sheet input");
+            __bn.insert(sheet, input, null);
+            __bn.insert(modal, sheet, null);
+            __bn.insert(root, modal, null);
+            __bn.commit();
+            globalThis.__modal = modal;
+            "#,
+            modal = Tag::Modal as u32,
+            view = Tag::View as u32,
+            input = Tag::TextInput as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "a11y_modal_lifecycle.js")
+            .expect("eval");
+        host.build_scene(400.0, 800.0, 1.0);
+
+        // 1. Ordinary non-modal frame: zero layout cost.
+        let runs_idle = host.doc.layout_runs;
+        assert!(!host.sync_modal_layer(400.0, 800.0 + page_top, true));
+        assert_eq!(host.doc.layout_runs, runs_idle);
+
+        // 2. Open modal -> sync_modal_layer commits once for the new modal viewport.
+        let modal_ptr = unsafe {
+            let root = host.doc.root;
+            (&(*root).children)[0]
+        };
+        unsafe { host.doc.show_modal(modal_ptr) };
+        host.commit_current();
+        let runs_before_open = host.doc.layout_runs;
+        assert!(host.sync_modal_layer(400.0, 800.0 + page_top, true));
+        assert!(host.doc.layout_runs > runs_before_open);
+
+        // 3. Steady modal frame (unchanged window size): zero redundant layout cost.
+        let runs_steady = host.doc.layout_runs;
+        assert!(host.sync_modal_layer(400.0, 800.0 + page_top, true));
+        assert_eq!(host.doc.layout_runs, runs_steady);
+
+        // 4. Window resize while modal is open -> commits and updates a11y to new height.
+        let resized_h = 900.0;
+        let runs_before_resize = host.doc.layout_runs;
+        assert!(host.sync_modal_layer(400.0, resized_h, true));
+        assert!(host.doc.layout_runs > runs_before_resize);
+        let resized_tree = host.a11y_tree_in_window(page_top).expect("resized tree");
+        let resized_field = resized_tree.find_by_role("textbox", Some("Sheet input"))[0];
+        let resized_scene = host.build_modal_scene(400.0, resized_h);
+        let resized_painted = painted_frame_for(&resized_scene, resized_field.node_key);
+        assert!(
+            ((resized_field.frame.y + page_top) - resized_painted.y).abs() <= 0.5,
+            "Resized modal a11y y ({}) must match painted y ({})",
+            resized_field.frame.y + page_top,
+            resized_painted.y,
+        );
+
+        // 5. Modal closes -> clears modal viewport and commits once; next ordinary frame is free.
+        unsafe { host.doc.hide_overlay(modal_ptr) };
+        host.commit_current();
+        assert!(!host.sync_modal_layer(400.0, resized_h, true));
+        assert!(!host.separate_modal_layer());
+        assert!(host.doc.modal_viewport().is_none());
+        let runs_after_close = host.doc.layout_runs;
+        assert!(!host.sync_modal_layer(400.0, resized_h, true));
+        assert_eq!(host.doc.layout_runs, runs_after_close);
+    }
 }
