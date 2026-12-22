@@ -3,8 +3,8 @@ import { composeBakeTransformMatrix, parseCssInlineString } from './style-values
 import { isValueControl, isCheckableRec } from './input-props.js';
 import { createGeometryReader } from './geometry.js';
 
-export function createElementCommands({ bn, nodes, byKey, scheduleDirectCommit }) {
-  const geometry = createGeometryReader({ bn, nodes, byKey });
+export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirectCommit }) {
+  const geometry = createGeometryReader({ bn, nodes, byKey, rootRec });
   const keyedSheets = new Set();
   return {
     getHandle(id) {
@@ -103,6 +103,7 @@ export function createElementCommands({ bn, nodes, byKey, scheduleDirectCommit }
       return true;
     },
     getRect: geometry.getRect,
+    measureInWindow: geometry.measureInWindow,
     getOffsetMetrics: geometry.getOffsetMetrics,
     getScrollSize: geometry.getScrollSize,
     getScrollOffset: geometry.getScrollOffset,

@@ -21,7 +21,14 @@
 // that become components carry the template's scope through their class prop. The edits
 // never add or remove a line.
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
-import { authoringIssue, checkElement, parseSync, patternNames, UI_COMPONENTS } from 'bake-native/compiler';
+import {
+  authoringIssue,
+  checkElement,
+  parseSync,
+  patternNames,
+  pressableStyleDisplayWarnings,
+  UI_COMPONENTS,
+} from 'bake-native/compiler';
 import { fileURLToPath } from 'node:url';
 import { primitiveTags } from '../src/native-primitives.js';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
@@ -398,12 +405,23 @@ function analyzeViews(
           app.warn(`${app.file}:${app.code.slice(0, n.start).split('\n').length}: prefer <${tag}> to <${name}>.`);
         }
       }
+      if (app?.warn && (name === 'pressable' || tag === 'pressable')) {
+        for (const item of pressableStyleDisplayWarnings(n.openingElement)) {
+          app.warn(`${app.file}:${app.code.slice(0, item.start).split('\n').length}: ${item.message}`);
+        }
+      }
       if (inSvg && name === 'svg-text')
         svgAliases.push({ element: n, component: 'text', hostTag: 'text', scoped: false });
       if (tag === 'svg') svgAliases.push({ element: n, component: 'Svg', hostTag: 'svg', scoped: false });
       else if (!inSvg && name !== 'svg') uses.push({ element: n, inScope, importedPrimitive: prims.has(name) });
     } else if (n.type === 'JSXElement' && n.openingElement?.name?.type === 'JSXMemberExpression') {
-      if (!inSvg && inScope && resolveScopedMember(n.openingElement.name, namespaces)) {
+      const member = resolveScopedMember(n.openingElement.name, namespaces);
+      if (app?.warn && member?.source === '@bake-native/octane' && member.prop === 'Pressable') {
+        for (const item of pressableStyleDisplayWarnings(n.openingElement)) {
+          app.warn(`${app.file}:${app.code.slice(0, item.start).split('\n').length}: ${item.message}`);
+        }
+      }
+      if (!inSvg && inScope && member) {
         memberScopedElements.push(n);
       }
     }

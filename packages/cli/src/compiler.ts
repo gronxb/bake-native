@@ -11,6 +11,7 @@ export {
   lineStartsOf,
   parseSync,
   patternNames,
+  pressableStyleDisplayWarnings,
   REACT_DOM_UNSUPPORTED_SUBPATHS,
   reactDomImportIssues,
   reactDomSubpathIssue,

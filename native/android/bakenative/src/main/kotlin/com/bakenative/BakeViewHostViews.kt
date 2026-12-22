@@ -156,6 +156,9 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
         }
         return
     }
+    if (BakeHoistedOverlays.isHoisted(child)) {
+        return
+    }
     val vg = parent as? ViewGroup ?: return
     val existingParent = child.parent as? ViewGroup
     if (existingParent === vg && vg is BakePaintGroup) {
@@ -193,6 +196,7 @@ internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
         }
         return
     }
+    BakeHoistedOverlays.setHoisted(child, false)
     // A hoisted dialog can move back to the page on blur. Outside a batch
     // blur first. During a batch the native callback must wait for Rust.
     if (child.parent !== parent) {

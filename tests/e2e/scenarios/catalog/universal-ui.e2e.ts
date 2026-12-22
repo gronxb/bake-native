@@ -95,4 +95,36 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
       await moveSliderToFraction(screen, platform, 0.75, narrowBox);
     },
   );
+
+  test(
+    `${id}: clicking and dragging the Volume slider updates its value`,
+    { tags: [...scenarioTags(id), 'input'] },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const slider = screen.getByRole('slider');
+      await expect(slider).toBeVisible();
+      await expect(screen.getByText('40%', { exact: true })).toBeVisible();
+
+      const box = await slider.boundingBox();
+      const midY = box.y + box.height / 2;
+      const x25 = box.x + box.width * 0.25;
+      const x75 = box.x + box.width * 0.75;
+
+      if (platform === 'ios') {
+        // UIKit UISlider ignores single track taps away from the thumb; drag from the 40% thumb.
+        const thumbInset = Math.min(14, box.width / 4);
+        const usable = Math.max(0, box.width - 2 * thumbInset);
+        const thumb40 = box.x + thumbInset + 0.4 * usable;
+        await screen.swipe({ from: { x: thumb40, y: midY }, to: { x: x25, y: midY }, duration: 250 });
+        await expect(screen.getByText(/^(10|20|30)%$/)).toBeVisible();
+        await screen.swipe({ from: { x: x25, y: midY }, to: { x: x75, y: midY }, duration: 250 });
+        await expect(screen.getByText(/^(70|80|90)%$/)).toBeVisible();
+      } else {
+        await screen.tapAt({ x: x25, y: midY });
+        await expect(screen.getByText(/^(20|30)%$/)).toBeVisible();
+        await screen.swipe({ from: { x: x25, y: midY }, to: { x: x75, y: midY }, duration: 200 });
+        await expect(screen.getByText(/^(70|80)%$/)).toBeVisible();
+      }
+    },
+  );
 }

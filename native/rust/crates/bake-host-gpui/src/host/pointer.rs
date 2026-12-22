@@ -169,7 +169,11 @@ impl BakeDesktopHost {
             vy - page_top
         };
         let mut keys = Vec::new();
-        let mut cur = unsafe { self.hit_test_desktop(vx, hit_y) };
+        let mut cur = match self.click_route(vx, hit_y) {
+            ClickRoute::Chrome(invoke) => invoke.node_ptr as *mut Node,
+            ClickRoute::DismissSheet(_) => std::ptr::null_mut(),
+            ClickRoute::Node { hit } => hit,
+        };
         while !cur.is_null() {
             keys.push(crate::a11y::node_key_of(cur as usize));
             cur = unsafe { (*cur).parent };

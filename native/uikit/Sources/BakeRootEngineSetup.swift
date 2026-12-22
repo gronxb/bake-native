@@ -61,6 +61,10 @@ extension BakeNativeRootView {
     addGestureRecognizer(hover)
 
     host.rootView = self
+    host.onRootWindowOrigin = { [weak self] in
+      guard let self, let win = self.window else { return .zero }
+      return self.convert(self.pageViewportOrigin, to: win)
+    }
     host.isRuntimeReady = false
     host.onLoadChunk = { [weak self] chunkId in
       guard let self, let dir = self.bundleDirectory else { return nil }

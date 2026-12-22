@@ -77,9 +77,9 @@ test('a prop a view does not have is left out', () => {
       h(
         View,
         { className: 'screen', onPress() {}, onClick() {}, title: 'x', hidden: true },
-        h(Text, { ref, onLayout() {}, ellipsizeMode: 'tail', className: 'title' }, 'Title'),
-        h(Image, { source: 'cover.png', onPress() {}, alt: 'Cover' }, h(Text, null, 'child')),
-        h(Pressable, { onHoverIn() {}, ref, onPress() {} }, 'Go'),
+        h(Text, { onLayout() {}, ellipsizeMode: 'tail', className: 'title' }, 'Title'),
+        h(Image, { source: 'cover.png', onPress() {}, ref, alt: 'Cover' }, h(Text, null, 'child')),
+        h(Pressable, { onHoverIn() {}, onPress() {} }, 'Go'),
       ),
     {},
   );
@@ -96,7 +96,7 @@ test('a prop a view does not have is left out', () => {
     ['bake-container', { role: 'button', accessibilityRole: 'button' }],
   ]);
   assert.deepEqual(events(batches[0]), ['click', 'click']);
-  assert.equal(ref.current, null, 'only a View takes the ref');
+  assert.equal(ref.current, null, 'Image does not take a ref');
   root.dispose();
 });
 

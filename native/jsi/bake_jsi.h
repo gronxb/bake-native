@@ -72,6 +72,8 @@ struct JsiEnv {
   // Called from a background Worker thread (coalesced) to ask the host to schedule
   // `drainWorkerEvents()` on the main (UI) thread.
   void (*wake_main)(void *ctx) = nullptr;
+  // On-demand query for the BakeNative root viewport's top-left origin in OS window CSS px / dp.
+  void (*root_window_origin)(void *ctx, float *out_x, float *out_y) = nullptr;
 };
 
 class JsiBridge {

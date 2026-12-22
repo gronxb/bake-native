@@ -112,6 +112,34 @@ internal fun BakeNativeRootView.bindViewHost() {
         defaultFocusHighlightEnabled = false
     }
     host.rootScrollProvider = { pageScrollView.scrollX to pageScrollView.scrollY }
+    host.rootWindowOriginProvider = {
+        fun snapshot(v: View?): WindowOriginCandidate? {
+            if (v == null) return null
+            val loc = IntArray(2)
+            if (v.isAttachedToWindow) v.getLocationOnScreen(loc)
+            return WindowOriginCandidate(
+                attached = v.isAttachedToWindow,
+                laidOut = v.isLaidOut,
+                width = v.width,
+                height = v.height,
+                screenX = loc[0],
+                screenY = loc[1],
+            )
+        }
+        val pageLoc = IntArray(2)
+        if (pageScrollView.isAttachedToWindow) pageScrollView.getLocationOnScreen(pageLoc)
+        // Always reference the stable Activity decorView (falling back to rootView) rather than
+        // modalState.container so measuring during Android <Modal> Dialog enter/exit animations or
+        // before the Dialog's first layout traversal never shifts or jumps.
+        resolveRootWindowOriginDp(
+            pageAttached = pageScrollView.isAttachedToWindow,
+            pageScreenX = pageLoc[0],
+            pageScreenY = pageLoc[1],
+            activityDecor = snapshot(hostActivity()?.window?.decorView),
+            fallbackRoot = snapshot(rootView),
+            density = density,
+        )
+    }
     host.onHeaderUpdated = { syncHeaderChrome() }
     pageScrollView.setBackgroundColor(Color.TRANSPARENT)
     pageScrollView.setScrollDetailHandler { xDp, yDp, hDp ->
@@ -202,6 +230,9 @@ internal fun BakeNativeRootView.jniRootScrollLocked(h: Long): Boolean = nativeRo
 internal fun BakeNativeRootView.jniOverlayBackdropArgb(h: Long): Int = nativeOverlayBackdropArgb(h)
 internal fun BakeNativeRootView.jniHasModal(h: Long): Boolean = nativeHasModal(h)
 internal fun BakeNativeRootView.jniTopModalView(h: Long): View? = nativeTopModalView(h)
+internal fun BakeNativeRootView.jniOverlayCount(h: Long): Int = nativeOverlayCount(h)
+internal fun BakeNativeRootView.jniOverlayViewAt(h: Long, index: Int, outMeta: FloatArray): View? =
+    nativeOverlayViewAt(h, index, outMeta)
 internal fun BakeNativeRootView.jniOpenSheetView(h: Long): View? = nativeOpenSheetView(h)
 internal fun BakeNativeRootView.jniSetModalViewport(h: Long, w: Float, hDp: Float, top: Float, right: Float, bottom: Float, left: Float) = nativeSetModalViewport(h, w, hDp, top, right, bottom, left)
 internal fun BakeNativeRootView.jniClearModalViewport(h: Long) = nativeClearModalViewport(h)

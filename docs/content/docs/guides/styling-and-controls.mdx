@@ -93,7 +93,7 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 
 - `onAnimationEnd` and `onTransitionEnd` fire on the target (non-bubbling), for example to unmount after an exit animation.
 - Native views have no inline formatting context: `display: inline` fails with `css-display` and `vertical-align` fails with `css-vertical-align`; use flex containers with `align-items` or `align-self`.
-- Native supports `::before`, `::after`, `::backdrop`, and `::placeholder` (`color` and `opacity` only, else `css-placeholder-property`); other pseudo-elements (`::marker`, `::selection`, `::first-line`, `::first-letter`) fail with `css-pseudo-element`.
+- Native supports `::before`, `::after`, and `::placeholder` (`color` and `opacity` only, else `css-placeholder-property`). Use `backdropColor` on `<modal>` instead of `::backdrop` (`css-html-overlay`), and avoid other pseudo-elements (`css-pseudo-element`).
 
 ## Keep content clear of screen edges [#safe-area]
 
@@ -181,27 +181,91 @@ The topmost blocking layer receives the close request first. Without an active l
 Inline `<svg>` supports paths, shapes, gradients, clipping, masks, `<svg-text>`, and `currentColor`.
 Avoid filters, patterns, markers and embedded `<image>` elements.
 
-Use `onLayout` on `<view>` to read layout coordinates (`x`, `y`, `width`, `height`) after layout commits.
-Attach a `ViewRef` to `<view>` for direct GPU transforms and opacity without re-rendering (`setTransform`, `setOpacity`).
+Use `onLayout` on `<view>` or `<pressable>` to read parent-relative layout (`x`, `y`, `width`, `height`) after layout commits.
+Attach a `ViewRef` to `<view>`, `<text>`, or `<pressable>` to update transforms and opacity (`setTransform`, `setOpacity`) or measure window bounds on demand (`measureInWindow`).
+
+`measureInWindow(callback)` passes `(x, y, width, height)` in OS window CSS pixels, matching `<Modal>` coordinates.
+It includes scroll offsets and transforms, reads layout on demand with no per-commit cost, and calls `callback(0, 0, 0, 0)` when detached or unmounted.
+
+<FrameworkTabs label="Measure a trigger in window coordinates">
+<FrameworkTab value="React">
 
 ```tsx
-import { useRef } from 'react';
-import type { ViewRef } from '@bake-native/react';
+import { useRef, useState } from 'react';
+import { Modal, Pressable, Text, View, type ViewRef } from '@bake-native/react';
 
-export function Card() {
-  const cardRef = useRef<ViewRef>(null);
+export function AnchoredMenu() {
+  const triggerRef = useRef<ViewRef>(null); // [!code ++]
+  const [box, setBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+
   return (
-    <view
-      ref={cardRef}
-      onLayout={(e) => console.log(e.nativeEvent.layout.width)}
-    />
+    <View>
+      <Pressable
+        ref={triggerRef} // [!code ++]
+        onPress={() => {
+          triggerRef.current?.measureInWindow((x, y, width, height) => { // [!code ++]
+            setBox({ x, y, width, height }); // [!code ++]
+          }); // [!code ++]
+        }}
+      >
+        <Text>Open menu</Text>
+      </Pressable>
+      <Modal visible={box !== null} transparent onPressOutside={() => setBox(null)} onRequestClose={() => setBox(null)}>
+        {box ? (
+          <View style={{ position: 'absolute', left: box.x, top: box.y + box.height + 4 }}>
+            <Pressable onPress={() => setBox(null)}>
+              <Text>Menu item</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </Modal>
+    </View>
   );
 }
 ```
 
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx
+import { useRef, useState } from 'octane';
+import { Modal, Pressable, Text, View, type ViewRef } from '@bake-native/octane';
+
+export function AnchoredMenu() @{
+  const triggerRef = useRef<ViewRef>(null); // [!code ++]
+  const [box, setBox] = useState(null);
+
+  <View>
+    <Pressable
+      ref={triggerRef} // [!code ++]
+      onPress={() => {
+        triggerRef.current?.measureInWindow((x, y, width, height) => { // [!code ++]
+          setBox({ x, y, width, height }); // [!code ++]
+        }); // [!code ++]
+      }}
+    >
+      <Text>Open menu</Text>
+    </Pressable>
+    <Modal visible={box !== null} transparent onPressOutside={() => setBox(null)} onRequestClose={() => setBox(null)}>
+      @if (box) {
+        <View style={{ position: 'absolute', left: box.x, top: box.y + box.height + 4 }}>
+          <Pressable onPress={() => setBox(null)}>
+            <Text>Menu item</Text>
+          </Pressable>
+        </View>
+      }
+    </Modal>
+  </View>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
 | API | Behavior |
 |---|---|
-| `onLayout` on `<view>` | Fires with `{ x, y, width, height }` after layout commits |
+| `onLayout` on `<view>` / `<pressable>` | Fires with parent-relative `{ x, y, width, height }` after layout commits |
+| `ViewRef.measureInWindow(cb)` | Reads OS window `(x, y, width, height)` on demand, including scroll offsets and transforms |
 | `ViewRef` (`setTransform`, `setOpacity`) | Updates the OS GPU layer directly without reconciliation or layout |
 | `<input>` focus (`autoFocus`, `KeyboardController`) | Synced with host keyboard and accessibility focus; `<modal>` traps and restores focus |
 

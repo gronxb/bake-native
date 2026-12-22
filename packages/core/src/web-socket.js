@@ -228,7 +228,7 @@ export function installWebSocket(g, blobBytes) {
   };
   const syntax = (message) => makeDOMException(message, 'SyntaxError');
 
-  function endSocket(ws, st, type, code, reason) {
+  function endSocket(ws, st, type, code, reason, wireFallbackCode) {
     if (st.deadline != null) {
       g.clearTimeout(st.deadline);
       st.deadline = null;
@@ -239,8 +239,20 @@ export function installWebSocket(g, blobBytes) {
       dispatchTrustedEvent(ws, createCloseEvent(1006, '', false));
       return;
     }
-    const finalCode = code === undefined || code === null ? 1005 : code;
+    let finalCode = code === undefined || code === null ? 1005 : code;
     const finalReason = reason === undefined || reason === null ? '' : String(reason);
+    // When the client called close() with no status code and a native transport had to synthesize
+    // a wire close code (Android OkHttp rejects 0/1005 and sends 1000), map an echoed fallback
+    // code with an empty reason back to RFC 6455 §7.1.5 code 1005. Preserve any different code or
+    // non-empty reason sent by the server.
+    if (
+      st.closeArgs?.[0] === null &&
+      wireFallbackCode != null &&
+      finalCode === wireFallbackCode &&
+      finalReason === ''
+    ) {
+      finalCode = 1005;
+    }
     const wasClean = finalCode !== 1006;
     dispatchTrustedEvent(ws, createCloseEvent(finalCode, finalReason, wasClean));
   }
@@ -388,12 +400,17 @@ export function installWebSocket(g, blobBytes) {
       // URLSession cancels outstanding sends when asked to close. Drain them first.
       // Include the drain in the deadline, even if the peer stops reading.
       st.deadline = g.setTimeout(() => cancelSocket(this, st), 30_000);
-      st.closeArgs = [closeCode, reason];
+      // Native wire contract for WebSocket.close(id, code, reason):
+      // - code === null (with reason === ''): send an RFC 6455 Close frame with an empty 0-byte body.
+      // - numeric code (1000 or 3000..4999): send a 2-byte big-endian code + UTF-8 reason payload.
+      // Per WHATWG WebSocket close() + RFC 6455 §5.5.1, a non-empty reason without a code uses 1000.
+      const wireCode = closeCode !== undefined ? closeCode : reasonBytes > 0 ? 1000 : null;
+      st.closeArgs = [wireCode, wireCode === null ? '' : reason];
       if (!st.pending) finishClose(this, st);
     }
   }
 
-  function receive({ id, type, data, code, reason }) {
+  function receive({ id, type, data, code, reason, wireFallbackCode }) {
     const socket = sockets.get(id);
     if (!socket) return;
     const st = WS_STATE.get(socket);
@@ -427,7 +444,7 @@ export function installWebSocket(g, blobBytes) {
     } else if (type === 'close' || type === 'error') {
       sockets.delete(id);
       if (type === 'error') endSocket(socket, st, 'error', 1006, '');
-      else endSocket(socket, st, 'close', code, reason);
+      else endSocket(socket, st, 'close', code, reason, wireFallbackCode);
     }
   }
 

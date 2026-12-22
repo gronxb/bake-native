@@ -1,5 +1,20 @@
 use super::*;
 
+/// Host-facing snapshot of one active top-layer overlay entry, ordered back-to-front.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HostOverlayEntry {
+    pub view: *mut c_void,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub is_modal: u8,
+    pub explicit_layer: u8,
+    pub trap_focus: u8,
+    pub _pad: u8,
+}
+
 impl DocCore {
     pub fn modal_viewport(&self) -> Option<(f32, f32)> {
         self.overlays.modal_viewport().map(|vp| vp.size)
@@ -298,6 +313,7 @@ impl DocCore {
             let node = &*n;
             if node.kind == Tag::Modal
                 && node.get_attr("open").is_some()
+                && node.get_attr("data-bake-level").is_none()
                 && !node.element_state.contains(bake_css::ElementState::MODAL)
                 && !node.view.is_null()
             {
@@ -321,6 +337,64 @@ impl DocCore {
             return std::ptr::null_mut();
         }
         (*entry.node).view
+    }
+
+    /// Number of live mounted top-layer overlays in back-to-front stack order.
+    /// Zero-cost fast path when no overlay is open.
+    pub fn overlay_count(&self) -> usize {
+        if self.overlays.entries.is_empty() {
+            return 0;
+        }
+        self.overlays
+            .entries
+            .iter()
+            .filter(|entry| unsafe {
+                !entry.node.is_null()
+                    && !(*entry.node).removed
+                    && (*entry.node).computed.display != DISPLAY_NONE
+                    && !(*entry.node).view.is_null()
+            })
+            .count()
+    }
+
+    /// Snapshot of the `index`-th live top-layer overlay in exact back-to-front stack order.
+    /// Coordinates `(x, y, width, height)` are pixel-snapped in the overlay's target viewport
+    /// (`modal_viewport` when `is_modal` and active, else the page viewport), independent of
+    /// any DOM ancestor offset, scroll, or CSS transform.
+    pub fn overlay_entry(&self, index: usize) -> Option<HostOverlayEntry> {
+        if self.overlays.entries.is_empty() {
+            return None;
+        }
+        let mut live_idx = 0usize;
+        for entry in &self.overlays.entries {
+            unsafe {
+                if entry.node.is_null()
+                    || (*entry.node).removed
+                    || (*entry.node).computed.display == DISPLAY_NONE
+                    || (*entry.node).view.is_null()
+                {
+                    continue;
+                }
+                if live_idx == index {
+                    let n = &*entry.node;
+                    let sf = n.applied.snapped_frame.or(n.applied.frame).unwrap_or_default();
+                    let (x, y) = n.applied.snapped_origin;
+                    return Some(HostOverlayEntry {
+                        view: n.view,
+                        x,
+                        y,
+                        width: sf.w,
+                        height: sf.h,
+                        is_modal: u8::from(entry.is_modal),
+                        explicit_layer: u8::from(entry.explicit),
+                        trap_focus: u8::from(entry.trap),
+                        _pad: 0,
+                    });
+                }
+                live_idx += 1;
+            }
+        }
+        None
     }
 }
 

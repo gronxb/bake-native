@@ -109,6 +109,41 @@ test('web Modal resets focus outline at zero specificity without overriding bord
   assert.deepEqual(declarations, ['outline: none']);
 });
 
+test('Octane Pressable static display check warns on block/inline-block and ignores allowed values and View', () => {
+  const warnings: string[] = [];
+  const source = `import { Pressable, View } from '@bake-native/octane';
+export function App() @{
+  <view>
+    <pressable style={{ display: 'block' }} />
+    <Pressable style={{ display: 'inline-block' }} />
+    <pressable style="display: flow-root; height: 48px" />
+    <pressable style={{ display: 'flex' }} />
+    <pressable style={{ display: 'inline-flex' }} />
+    <pressable style={{ display: 'grid' }} />
+    <pressable style={{ display: 'inline-grid' }} />
+    <pressable style={{ display: 'none' }} />
+    <pressable style={{ display: 'contents' }} />
+    <View style={{ display: 'block' }} />
+    <view style={{ display: 'inline-block' }} />
+  </view>
+}`;
+  lowerViews(source, file, 'web', true, { warn: (message) => warnings.push(message) });
+  const displayWarnings = warnings.filter((w) => w.includes('display:'));
+  assert.equal(displayWarnings.length, 3);
+  assert.match(
+    displayWarnings[0],
+    /:4:.*display: "block".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
+  );
+  assert.match(
+    displayWarnings[1],
+    /:5:.*display: "inline-block".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
+  );
+  assert.match(
+    displayWarnings[2],
+    /:6:.*display: "flow-root".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
+  );
+});
+
 test('View UA CSS has only the shared three declarations and never overlays author signals', () => {
   const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8').replace(/\s+/g, ' ');
   assert.ok(css.includes(formatViewUaCss(':where([data-bn-view])')));

@@ -180,12 +180,13 @@ fn a_range_input_reports_its_step_as_the_small_change() {
             ("Volume", None),
             ("Zoom", Some("any")),
         ] {
-            let slider = host.doc.create_node(Tag::Slider);
+            let slider = host.doc.create_node(Tag::View);
+            host.doc.set_attr(slider, "role", Some("slider"));
             host.doc.set_attr(slider, "aria-label", Some(label));
-            host.doc.set_attr(slider, "min", Some("0"));
-            host.doc.set_attr(slider, "max", Some("4"));
+            host.doc.set_attr(slider, "aria-valuemin", Some("0"));
+            host.doc.set_attr(slider, "aria-valuemax", Some("4"));
             host.doc.set_attr(slider, "step", step);
-            host.doc.set_attr(slider, "value", Some("2"));
+            host.doc.set_attr(slider, "aria-valuenow", Some("2"));
             host.doc.insert_node(root, slider, std::ptr::null_mut());
         }
     }

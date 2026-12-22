@@ -404,6 +404,7 @@ impl Element for BakeGpuiRootElement {
         let h: f32 = bounds.size.height.into();
         let dpr = window.scale_factor();
         let mut h_mut = self.host.borrow_mut();
+        h_mut.set_root_window_origin(f32::from(bounds.origin.x), f32::from(bounds.origin.y));
         h_mut.ensure_text_system(window.text_system().clone());
         let include_modals = !h_mut.separate_modal_layer();
         let scene = h_mut.build_scene_split(w, h, dpr, include_modals);

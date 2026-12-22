@@ -308,6 +308,11 @@ impl BakeDesktopHost {
         }
     }
 
+    /// Record the BakeNative root viewport's live top-left origin in OS window logical px.
+    pub fn set_root_window_origin(&mut self, x: f32, y: f32) {
+        self.state.root_window_origin = (x, y);
+    }
+
     /// Build the full-window modal overlay scene spanning `(0, 0, win_w, win_h)` above GPUI chrome.
     pub fn build_modal_scene(&mut self, win_w: f32, win_h: f32) -> SceneFrame {
         let [top, right, bottom, left] = self.modal_insets;

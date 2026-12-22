@@ -353,7 +353,9 @@ test('View forwards the signal ref across renders and clears object and callback
   });
   const root = reactRenderer.createRoot({
     id: 'native',
-    events: { classify: () => null },
+    events: {
+      classify: (name) => (/^on[A-Z]/.test(name) ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null),
+    },
     updates: { classify: () => 'update' },
     prepareBatch: (_container, batch) => ({
       apply() {
@@ -408,15 +410,13 @@ test('View forwards the signal ref across renders and clears object and callback
   }
 });
 
-test('only View takes a ref; the web markup of a written View isolates it', () => {
+test('View, Text, and Pressable take a ViewRef; TouchableOpacity, TouchableHighlight, and Modal reject ref', () => {
   const ref = createRef();
   assert.match(renderToStaticMarkup(h(View, { ref, style: { opacity: 0.5 } })), /isolation:isolate/);
   assert.doesNotMatch(renderToStaticMarkup(h(View, { style: { opacity: 0.5 } })), /isolation/);
-  assert.throws(
-    () => renderToStaticMarkup(h(Text, { ref }, 'x')),
-    /Unsupported Text prop "ref"\. Wrap the Text in a View and put the ref on that View\./,
-  );
-  assert.throws(() => renderToStaticMarkup(h(Pressable, { ref })), /Unsupported Pressable prop "ref"/);
+  assert.match(renderToStaticMarkup(h(Pressable, { ref, style: { opacity: 0.5 } })), /isolation:isolate/);
+  assert.doesNotMatch(renderToStaticMarkup(h(Pressable, { style: { opacity: 0.5 } })), /isolation/);
+  assert.equal(renderToStaticMarkup(h(Text, { ref }, 'x')), '<span class="bake-text">x</span>');
   assert.throws(() => renderToStaticMarkup(h(TouchableOpacity, { ref })), /Unsupported TouchableOpacity prop "ref"/);
   assert.throws(
     () => renderToStaticMarkup(h(TouchableHighlight, { ref })),
@@ -428,6 +428,99 @@ test('only View takes a ref; the web markup of a written View isolates it', () =
     /Unsupported Modal prop "onLayout"/,
   );
   assert.throws(() => renderToStaticMarkup(h(View, { ref: 'ball' })), /ref must be a ref object or a callback/);
+  assert.throws(() => renderToStaticMarkup(h(Pressable, { ref: 'btn' })), /ref must be a ref object or a callback/);
+  assert.throws(() => renderToStaticMarkup(h(Text, { ref: 'lbl' })), /ref must be a ref object or a callback/);
+});
+
+test('web View, Text, and Pressable refs expose measureInWindow on mount and return zeros when detached', () => {
+  const rectsById = new Map<number, { x: number; y: number; width: number; height: number }>();
+  const domById = new Map<number, any>();
+  const getDom = (id: number) => {
+    let el = domById.get(id);
+    if (!el) {
+      el = {
+        style: {},
+        isConnected: true,
+        getBoundingClientRect: () => rectsById.get(id) ?? { x: 0, y: 0, width: 0, height: 0 },
+      };
+      domById.set(id, el);
+    }
+    return el;
+  };
+  const root = reactRenderer.createRoot({
+    id: 'web-test',
+    events: {
+      classify: (name) => (/^on[A-Z]/.test(name) ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null),
+    },
+    updates: { classify: () => 'update' },
+    prepareBatch: (_container, batch) => ({
+      apply() {
+        const byTestId: Record<string, { x: number; y: number; width: number; height: number }> = {
+          v: { x: 18, y: 54, width: 100, height: 40 },
+          t: { x: 18, y: 102, width: 84, height: 18 },
+          p: { x: 32, y: 130, width: 120, height: 36 },
+          dp: { x: 32, y: 174, width: 110, height: 32 },
+        };
+        for (const cmd of batch.commands) {
+          if (cmd.op === 'create' && cmd.props?.['data-testid'] && byTestId[cmd.props['data-testid']]) {
+            rectsById.set(cmd.id, byTestId[cmd.props['data-testid']]);
+          }
+          if (cmd.op === 'remove' || cmd.op === 'destroy') {
+            const el = domById.get(cmd.id);
+            if (el) el.isConnected = false;
+          }
+        }
+      },
+    }),
+    getPublicInstance: (_container, id) => getDom(id),
+  });
+
+  const vRef = createRef<any>();
+  const tRef = createRef<any>();
+  const pRef = createRef<any>();
+  const dpRef = createRef<any>();
+  const mountMeasured: Record<string, number[]> = {};
+  let retainedView: any = null;
+
+  function Screen({ shown = true }) {
+    useLayoutEffect(() => {
+      if (!shown) return;
+      retainedView = vRef.current;
+      vRef.current?.measureInWindow((x, y, w, h) => (mountMeasured.view = [x, y, w, h]));
+      tRef.current?.measureInWindow((x, y, w, h) => (mountMeasured.text = [x, y, w, h]));
+      pRef.current?.measureInWindow((x, y, w, h) => (mountMeasured.pressable = [x, y, w, h]));
+      dpRef.current?.measureInWindow((x, y, w, h) => (mountMeasured.dynamicPressable = [x, y, w, h]));
+    }, [shown]);
+    if (!shown) return null;
+    return h(
+      View,
+      null,
+      h(View, { ref: vRef, testID: 'v' }),
+      h(Text, { ref: tRef, testID: 't' }, 'Label'),
+      h(Pressable, { ref: pRef, testID: 'p' }, h(Text, null, 'Action')),
+      h(Pressable, { ref: dpRef, testID: 'dp', style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }) }, 'Dynamic'),
+    );
+  }
+
+  try {
+    root.render(Screen, { shown: true });
+    assert.deepEqual(mountMeasured, {
+      view: [18, 54, 100, 40],
+      text: [18, 102, 84, 18],
+      pressable: [32, 130, 120, 36],
+      dynamicPressable: [32, 174, 110, 32],
+    });
+    root.render(Screen, { shown: false });
+    assert.equal(vRef.current, null);
+    assert.equal(tRef.current, null);
+    assert.equal(pRef.current, null);
+    assert.equal(dpRef.current, null);
+    const detached: number[][] = [];
+    retainedView.measureInWindow((x, y, w, h) => detached.push([x, y, w, h]));
+    assert.deepEqual(detached, [[0, 0, 0, 0]]);
+  } finally {
+    root.dispose();
+  }
 });
 
 test('defineCustomView uses deterministic customViewTypeId and renders web implementation cleanly', () => {

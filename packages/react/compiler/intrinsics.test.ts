@@ -82,6 +82,41 @@ test('warnings respect aliases, generic lists and shadowed imports', () => {
   assert.equal(lowerViews(code, file, 'ios', false, null), null);
 });
 
+test('Pressable static display check warns on block/inline-block and ignores allowed values and View', () => {
+  const warnings: string[] = [];
+  const code = `import { Pressable, View } from '@bake-native/react';
+    export const App = () => (
+      <view>
+        <pressable style={{ display: 'block' }} />
+        <Pressable style={{ display: 'inline-block' }} />
+        <pressable style={({ pressed }) => ({ display: pressed ? 'flow-root' : 'flex' })} />
+        <pressable style={{ display: 'flex' }} />
+        <pressable style={{ display: 'inline-flex' }} />
+        <pressable style={{ display: 'grid' }} />
+        <pressable style={{ display: 'inline-grid' }} />
+        <pressable style={{ display: 'none' }} />
+        <pressable style={{ display: 'contents' }} />
+        <View style={{ display: 'block' }} />
+        <view style={{ display: 'inline-block' }} />
+      </view>
+    );`;
+  lowerViews(code, file, 'web', true, { warn: (message) => warnings.push(message) });
+  const displayWarnings = warnings.filter((w) => w.includes('display:'));
+  assert.equal(displayWarnings.length, 3);
+  assert.match(
+    displayWarnings[0],
+    /App\.tsx:4:.*display: "block".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
+  );
+  assert.match(
+    displayWarnings[1],
+    /App\.tsx:5:.*display: "inline-block".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
+  );
+  assert.match(
+    displayWarnings[2],
+    /App\.tsx:6:.*display: "flow-root".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
+  );
+});
+
 async function loadApp(code: string) {
   const resolved = code.replace(/from "([^"]+)"/g, (_, specifier) => 'from "' + import.meta.resolve(specifier) + '"');
   return (await import('data:text/javascript;base64,' + Buffer.from(resolved).toString('base64'))).App;

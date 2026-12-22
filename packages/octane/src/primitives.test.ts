@@ -12,6 +12,7 @@ import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
 import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { lowerViews } from '../compiler/lower-views.ts';
 import { createTestRoot } from '../test/host-commands.js';
+import { octaneRenderer } from './octane-renderer.js';
 import { pressableChildren } from './pressable-children.js';
 import { StyleSheet, mapRole, octaneStyle, wrapNativeLayoutHandler, wrapPressHandler } from './style.js';
 import { Alert, AppState, Dimensions, Linking, PixelRatio, Platform, Share } from '@bake-native/core';
@@ -606,6 +607,7 @@ for (const [name, tag, component, attrs] of [
           import assert from 'node:assert/strict';
           import { serialize } from 'node:v8';
           import { createTestRoot } from '../test/host-commands.js';
+import { octaneRenderer } from './octane-renderer.js';
           ${linked}
           const { root, commands } = createTestRoot();
           const ref = { current: null };
@@ -964,5 +966,128 @@ test('web Modal attaches bake-modal without inline outline or border and preserv
     assert.equal(host.props.style.outline, '3px dashed #2563eb');
   } finally {
     styled.root.unmount();
+  }
+});
+
+test('Octane View, Text, and Pressable refs expose measureInWindow on web and native targets', async () => {
+  const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
+  const { createSignalSession } = await import('@bake-native/core/host');
+  const { usesViewRef } = await import('../../compiler/src/index.ts');
+
+  // Compiler enables __BAKE_VIEW_REF__ when a bundle calls only .measureInWindow(.
+  const ast = parseAst('export function f(r) { r.current?.measureInWindow((x, y, w, h) => {}); }');
+  assert.equal(usesViewRef(ast), true);
+
+  // Native target: View, Text, and Pressable all attach SignalViewRef with window origin & unmount zeros.
+  const { View: NativeView, Text: NativeText } = await loadPrimitives('ios', 'view');
+  const { Pressable: NativePressable } = await loadPrimitives('ios', 'components');
+  const bn = createMockHost();
+  bn.rootWindowOrigin = () => ({ x: 10, y: 98 });
+  const rectById = new Map<number, { x: number; y: number; width: number; height: number }>();
+  bn.rect = (h: any) => rectById.get(h._key) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const session = createSignalSession(bn);
+  globalThis.__bakeViewRefs = createSignalViewRefs(session);
+  try {
+    for (const [label, Component, props, expected] of [
+      ['View', NativeView, {}, [22, 118, 120, 44]],
+      ['Text', NativeText, { children: 'Hello' }, [30, 138, 72, 20]],
+      ['Pressable', NativePressable, { children: 'Tap' }, [40, 168, 96, 36]],
+    ] as const) {
+      const { root, commands } = createTestRoot();
+      const ref = { current: null as any };
+      try {
+        root.render(Component, { ...props, ref });
+        session.applyBatch({ commands: commands.splice(0) }, root, (id: number) => ({ id }));
+        const created = bn.root().children.at(-1);
+        rectById.set(bn.key(created), {
+          x: expected[0] - 10,
+          y: expected[1] - 98,
+          width: expected[2],
+          height: expected[3],
+        });
+        assert.ok(ref.current, `${label} ref attached`);
+        const retained = ref.current;
+        const out: number[][] = [];
+        retained.measureInWindow((x: number, y: number, w: number, h: number) => out.push([x, y, w, h]));
+        assert.deepEqual(out, [expected], `${label} measureInWindow includes host rootWindowOrigin`);
+        root.unmount();
+        session.applyBatch({ commands: commands.splice(0) }, root, (id: number) => ({ id }));
+        assert.equal(ref.current, null, `${label} ref cleared on unmount`);
+        retained.measureInWindow((x: number, y: number, w: number, h: number) => out.push([x, y, w, h]));
+        assert.deepEqual(out.at(-1), [0, 0, 0, 0], `${label} detached ref returns zeros`);
+      } finally {
+        root.unmount();
+      }
+    }
+    let neverAttachedCalls = 0;
+    globalThis.__bakeViewRefs.ref({ id: 9999 }).measureInWindow(() => {
+      neverAttachedCalls++;
+    });
+    assert.equal(neverAttachedCalls, 0, 'never-attached native ref does not invoke callback');
+  } finally {
+    delete globalThis.__bakeViewRefs;
+  }
+
+  // Web target: View, Text, and Pressable attach WebView ViewRef calling getBoundingClientRect().
+  const { View: WebViewComp, Text: WebTextComp } = await loadPrimitives('web', 'view');
+  const { Pressable: WebPressableComp } = await loadPrimitives('web', 'components');
+  const prevTarget = (globalThis as any).__BAKE_TARGET__;
+  (globalThis as any).__BAKE_TARGET__ = 'web';
+  try {
+    for (const [label, Component, props] of [
+      ['View', WebViewComp, {}],
+      ['Text', WebTextComp, { children: 'Hello' }],
+      ['Pressable', WebPressableComp, { children: 'Tap' }],
+    ] as const) {
+      const ref = { current: null as any };
+      const domNodes = new Map<number, any>();
+      const root = octaneRenderer.createRoot(
+        {
+          id: 'native',
+          events: { classify: (type) => (/^on[A-Z]/.test(type) ? { type, priority: 'discrete' } : null) },
+          updates: { classify: () => 'update' },
+          getPublicInstance: (_, id) => {
+            let node = domNodes.get(id);
+            if (!node) {
+              node = {
+                style: {},
+                isConnected: true,
+                getBoundingClientRect: () => ({ x: 55, y: 77, width: 120, height: 32 }),
+              };
+              domNodes.set(id, node);
+            }
+            return node;
+          },
+          prepareBatch: (_, batch) => ({
+            apply() {
+              for (const cmd of batch.commands) {
+                if (cmd.op === 'remove' || cmd.op === 'destroy') {
+                  const node = domNodes.get(cmd.id);
+                  if (node) node.isConnected = false;
+                }
+              }
+            },
+            abort() {},
+          }),
+        },
+        { scheduleMicrotask: queueMicrotask },
+      );
+      try {
+        root.render(Component, { ...props, ref });
+        assert.ok(ref.current, `web ${label} ref attached`);
+        const retained = ref.current;
+        const out: number[][] = [];
+        retained.measureInWindow((x: number, y: number, w: number, h: number) => out.push([x, y, w, h]));
+        assert.deepEqual(out, [[55, 77, 120, 32]], `web ${label} measureInWindow`);
+        root.unmount();
+        retained.measureInWindow((x: number, y: number, w: number, h: number) => out.push([x, y, w, h]));
+        assert.deepEqual(out.at(-1), [0, 0, 0, 0], `web ${label} detached ref returns zeros`);
+      } finally {
+        root.unmount();
+      }
+    }
+  } finally {
+    if (prevTarget === undefined) delete (globalThis as any).__BAKE_TARGET__;
+    else (globalThis as any).__BAKE_TARGET__ = prevTarget;
   }
 });

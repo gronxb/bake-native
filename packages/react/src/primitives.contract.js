@@ -51,11 +51,12 @@ const view = [...common, 'onLayout', 'onKeyDown', 'ref', 'aria-hidden'];
 export const primitiveProps = {
   View: [...standard, 'onLayout', 'ref'],
   SafeAreaView: [...standard, 'onLayout', 'ref', 'edges'],
-  Text: [...standard, 'numberOfLines', 'onPress'],
+  Text: [...standard, 'ref', 'numberOfLines', 'onPress'],
   Image: [...common.filter((key) => key !== 'children'), 'source', 'resizeMode', 'alt', 'onLoad', 'onError'],
   Pressable: [
     ...standard,
     'onLayout',
+    'ref',
     'onPress',
     'onLongPress',
     'delayLongPress',
@@ -137,7 +138,19 @@ export const primitiveProps = {
     'hidesWhenStopped',
   ],
   // As ModalProps: no ref, onLayout, animationType or onShow (none of them reach the modal).
-  Modal: [...common, 'level', 'trapFocus', 'passThrough', 'backdropColor', 'onPressOutside', 'visible', 'transparent', 'onRequestClose', 'onDismiss', 'onKeyDown'],
+  Modal: [
+    ...common,
+    'level',
+    'trapFocus',
+    'passThrough',
+    'backdropColor',
+    'onPressOutside',
+    'visible',
+    'transparent',
+    'onRequestClose',
+    'onDismiss',
+    'onKeyDown',
+  ],
 };
 
 const roles = [

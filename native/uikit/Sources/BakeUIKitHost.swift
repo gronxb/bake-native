@@ -81,6 +81,7 @@ final class BakeUIKitHost {
   var onCommit: ((bake_commit_stats) -> Void)?
   var onRequestCommit: (() -> Void)?
   var onLog: ((Int32, String) -> Void)?
+  var onRootWindowOrigin: (() -> CGPoint)?
 
   weak var rootView: UIView?
   var dialogs: [UInt32: PresentedDialog] = [:]
@@ -421,6 +422,14 @@ final class BakeUIKitHost {
           host.onDrainWorkerEvents?()
         }
       }
+    }
+
+    env.root_window_origin = { ctx, outX, outY in
+      guard let ctx else { return }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let origin = MainActor.assumeIsolated { host.onRootWindowOrigin?() ?? .zero }
+      outX?.pointee = Float(origin.x)
+      outY?.pointee = Float(origin.y)
     }
 
     env.fetch_start = { ctx, reqId, urlPtr, methodPtr, headersVal, bodyPtr in

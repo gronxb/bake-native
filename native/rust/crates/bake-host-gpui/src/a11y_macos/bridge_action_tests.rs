@@ -18,14 +18,6 @@ fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
             host.doc.set_attr(sw, "data-testid", Some("fast-switch"));
             host.doc.insert_node(root, sw, std::ptr::null_mut());
 
-            let slider = host.doc.create_node(Tag::Slider);
-            host.doc.set_attr(slider, "aria-label", Some("Volume"));
-            host.doc.set_attr(slider, "min", Some("0"));
-            host.doc.set_attr(slider, "max", Some("10"));
-            host.doc.set_attr(slider, "value", Some("4"));
-            host.doc.set_attr(slider, "data-testid", Some("volume"));
-            host.doc.insert_node(root, slider, std::ptr::null_mut());
-
             let search = host.doc.create_node(Tag::TextInput);
             host.doc.set_attr(search, "type", Some("search"));
             host.doc.set_attr(search, "aria-label", Some("Search"));
@@ -42,7 +34,7 @@ fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
 
         let tree = host.a11y_tree().expect("live a11y tree");
         let ax_tree = TestAxTree::build(&tree, &host.host_handle());
-        assert_eq!(ax_tree.roots.len(), 5);
+        assert_eq!(ax_tree.roots.len(), 4);
 
         unsafe {
             let cb_el = ax_tree.roots[0] as *mut Object;
@@ -71,16 +63,7 @@ fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
             let sw_ok: BOOL = msg_send![sw_el, accessibilityPerformPress];
             assert_eq!(sw_ok, YES);
 
-            let slider_el = ax_tree.roots[2] as *mut Object;
-            assert_eq!(
-                ns_str_to_option(msg_send![slider_el, accessibilityRole]).as_deref(),
-                Some("AXSlider")
-            );
-            assert_eq!(ns_num_f64(msg_send![slider_el, accessibilityValue]), 4.0);
-            let seven: *mut Object = msg_send![class!(NSNumber), numberWithDouble: 7.0f64];
-            let _: () = msg_send![slider_el, setAccessibilityValue: seven];
-
-            let search_el = ax_tree.roots[3] as *mut Object;
+            let search_el = ax_tree.roots[2] as *mut Object;
             assert_eq!(
                 ns_str_to_option(msg_send![search_el, accessibilityRole]).as_deref(),
                 Some("AXTextField")
@@ -92,7 +75,7 @@ fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
             let rust_str = ns_string("rust");
             let _: () = msg_send![search_el, setAccessibilityValue: rust_str];
 
-            let email_el = ax_tree.roots[4] as *mut Object;
+            let email_el = ax_tree.roots[3] as *mut Object;
             assert_eq!(
                 ns_str_to_option(msg_send![email_el, accessibilityRole]).as_deref(),
                 Some("AXTextField")
@@ -104,7 +87,7 @@ fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
 
         let (processed, should_quit) = host.drain_host_commands();
         assert!(!should_quit);
-        assert_eq!(processed, 6);
+        assert_eq!(processed, 5);
 
         let updated = host.a11y_tree().expect("updated a11y tree");
         let cb_after = updated.find_by_test_id("remember").unwrap();
@@ -112,9 +95,6 @@ fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
 
         let sw_after = updated.find_by_test_id("fast-switch").unwrap();
         assert_eq!(sw_after.checked, Some(true));
-
-        let slider_after = updated.find_by_test_id("volume").unwrap();
-        assert_eq!(slider_after.range_now, Some(7.0));
 
         let search_after = updated.find_by_test_id("search").unwrap();
         assert_eq!(search_after.value, "rust");
@@ -131,16 +111,13 @@ fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
             let sw_el = ax_after.roots[1] as *mut Object;
             assert_eq!(ns_num_i64(msg_send![sw_el, accessibilityValue]), 1);
 
-            let slider_el = ax_after.roots[2] as *mut Object;
-            assert_eq!(ns_num_f64(msg_send![slider_el, accessibilityValue]), 7.0);
-
-            let search_el = ax_after.roots[3] as *mut Object;
+            let search_el = ax_after.roots[2] as *mut Object;
             assert_eq!(
                 ns_str_to_option(msg_send![search_el, accessibilityValue]).as_deref(),
                 Some("rust")
             );
 
-            let email_el = ax_after.roots[4] as *mut Object;
+            let email_el = ax_after.roots[3] as *mut Object;
             assert_eq!(
                 ns_str_to_option(msg_send![email_el, accessibilityValue]).as_deref(),
                 Some("a@b.c")
@@ -149,6 +126,65 @@ fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
             assert_eq!(email_focused, YES);
             assert_eq!(email_el as usize, ax_after.focused);
         }
+    });
+}
+
+#[test]
+fn macos_nsaccessibility_slider_set_value_drives_role_slider_keydown() {
+    autoreleasepool(|| {
+        let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var slider = __bn.create({view});
+            __bn.attr(slider, "role", "slider");
+            __bn.attr(slider, "tabindex", "0");
+            __bn.attr(slider, "aria-label", "Volume");
+            __bn.attr(slider, "aria-valuemin", "0");
+            __bn.attr(slider, "aria-valuemax", "10");
+            __bn.attr(slider, "aria-valuenow", "4");
+            __bn.attr(slider, "data-testid", "volume");
+            __bn.handlers(slider, {keys});
+            __bn.insert(root, slider, null);
+            var value = 4;
+            globalThis.__bnDispatch = function(key, type, payload, extra) {{
+                if (type !== "keydown" || key !== __bn.key(slider)) return 0;
+                if (extra.key === "ArrowRight") value = Math.min(10, value + 1);
+                else if (extra.key === "ArrowLeft") value = Math.max(0, value - 1);
+                else if (extra.key === "Home") value = 0;
+                else if (extra.key === "End") value = 10;
+                else return 0;
+                __bn.attr(slider, "aria-valuenow", String(value));
+                __bn.commit();
+                return 1;
+            }};
+            __bn.commit();
+            "#,
+            view = Tag::View as u32,
+            keys = bake_core::style_keys::HANDLER_KEY,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "ax_role_slider.js").expect("eval");
+
+        let tree = host.a11y_tree().expect("live a11y tree");
+        let ax_tree = TestAxTree::build(&tree, &host.host_handle());
+        unsafe {
+            let slider_el = ax_tree.roots[0] as *mut Object;
+            assert_eq!(
+                ns_str_to_option(msg_send![slider_el, accessibilityRole]).as_deref(),
+                Some("AXSlider")
+            );
+            assert_eq!(ns_num_f64(msg_send![slider_el, accessibilityValue]), 4.0);
+            let seven: *mut Object = msg_send![class!(NSNumber), numberWithDouble: 7.0f64];
+            let _: () = msg_send![slider_el, setAccessibilityValue: seven];
+        }
+
+        let (processed, should_quit) = host.drain_host_commands();
+        assert!(!should_quit);
+        assert_eq!(processed, 1);
+
+        let updated = host.a11y_tree().expect("updated a11y tree");
+        let slider_after = updated.find_by_test_id("volume").unwrap();
+        assert_eq!(slider_after.range_now, Some(7.0));
     });
 }
 

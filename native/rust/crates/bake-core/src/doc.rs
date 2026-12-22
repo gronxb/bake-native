@@ -23,6 +23,7 @@ mod layout_pass;
 mod layout_state;
 pub(crate) mod line_clamp;
 mod overlays;
+pub use overlays::HostOverlayEntry;
 mod paint;
 mod display_list;
 mod pseudo;

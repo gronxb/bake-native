@@ -509,29 +509,51 @@ mod tests {
     #[test]
     fn windows_com_patterns_mutate_live_bake_core_document() {
         let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
-        unsafe {
-            let root = host.doc.root;
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var cb = __bn.createCustom({checkbox});
+            __bn.attr(cb, "aria-label", "Remember me");
+            __bn.attr(cb, "data-testid", "remember");
+            __bn.insert(root, cb, null);
 
-            let cb = host.doc.create_custom_node(bake_core::custom_view::CUSTOM_TYPE_CHECKBOX);
-            host.doc.set_attr(cb, "aria-label", Some("Remember me"));
-            host.doc.set_attr(cb, "data-testid", Some("remember"));
-            host.doc.insert_node(root, cb, std::ptr::null_mut());
+            var slider = __bn.create({view});
+            __bn.attr(slider, "role", "slider");
+            __bn.attr(slider, "tabindex", "0");
+            __bn.attr(slider, "aria-label", "Volume");
+            __bn.attr(slider, "aria-valuemin", "0");
+            __bn.attr(slider, "aria-valuemax", "10");
+            __bn.attr(slider, "aria-valuenow", "4");
+            __bn.attr(slider, "data-testid", "volume");
+            __bn.handlers(slider, {keys});
+            __bn.insert(root, slider, null);
 
-            let slider = host.doc.create_node(Tag::Slider);
-            host.doc.set_attr(slider, "aria-label", Some("Volume"));
-            host.doc.set_attr(slider, "min", Some("0"));
-            host.doc.set_attr(slider, "max", Some("10"));
-            host.doc.set_attr(slider, "value", Some("4"));
-            host.doc.set_attr(slider, "data-testid", Some("volume"));
-            host.doc.insert_node(root, slider, std::ptr::null_mut());
+            var email = __bn.create({input});
+            __bn.attr(email, "type", "text");
+            __bn.attr(email, "aria-label", "Email");
+            __bn.attr(email, "data-testid", "email");
+            __bn.insert(root, email, null);
 
-            let email = host.doc.create_node(Tag::TextInput);
-            host.doc.set_attr(email, "type", Some("text"));
-            host.doc.set_attr(email, "aria-label", Some("Email"));
-            host.doc.set_attr(email, "data-testid", Some("email"));
-            host.doc.insert_node(root, email, std::ptr::null_mut());
-        }
-        host.commit_current();
+            var value = 4;
+            globalThis.__bnDispatch = function(key, type, payload, extra) {{
+                if (type !== "keydown" || key !== __bn.key(slider)) return 0;
+                if (extra.key === "ArrowRight") value = Math.min(10, value + 1);
+                else if (extra.key === "ArrowLeft") value = Math.max(0, value - 1);
+                else if (extra.key === "Home") value = 0;
+                else if (extra.key === "End") value = 10;
+                else return 0;
+                __bn.attr(slider, "aria-valuenow", String(value));
+                __bn.commit();
+                return 1;
+            }};
+            __bn.commit();
+            "#,
+            checkbox = bake_core::custom_view::CUSTOM_TYPE_CHECKBOX,
+            view = Tag::View as u32,
+            input = Tag::TextInput as u32,
+            keys = bake_core::style_keys::HANDLER_KEY,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "uia_patterns.js").expect("eval");
 
         let tree = host.a11y_tree().expect("live a11y tree");
         let root_prov: IRawElementProviderFragmentRoot =

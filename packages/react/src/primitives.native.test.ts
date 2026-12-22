@@ -7,11 +7,12 @@ import { test, vi } from 'vitest';
 
 // The build defines the target; primitives.js reads it when it loads.
 globalThis.__BAKE_TARGET__ = 'ios';
-const { createElement: h, createRef, useState } = await import('react');
+const { createElement: h, createRef, useLayoutEffect, useState } = await import('react');
 const { reactRenderer } = await import('./native-reconciler.js');
 const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
 const { CustomView, ScrollView, Switch, TextInput, defineCustomView } = await import('./components.js');
 const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
+const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
 function nativeRoot(classify = (name) => name === 'onClick' && { type: 'click', priority: 'discrete' }) {
@@ -260,8 +261,8 @@ test('unsupported input fails on a native target as on the web', () => {
     () => root.render(() => h(Text, { style: { margin: 'wide' } }, 'x'), {}),
     /Unsupported value for style "margin"/,
   );
-  assert.throws(() => root.render(() => h(Text, { ref: createRef() }, 'x'), {}), /ref/);
   assert.throws(() => root.render(() => h(View, { onPress() {} }), {}), /onPress/);
+  assert.throws(() => root.render(() => h(Text, { onLayout() {} }, 'x'), {}), /onLayout/);
   root.dispose();
   // `bake build` calls these in the place of the components (host-calls.ts). A view it read in
   // full is checked first, by the same function, and then hands React its props.
@@ -625,4 +626,95 @@ test('React Modal reports core focus on entry and return without a native button
   assert.deepEqual(focused, ['dialog-first', 'open-dialog']);
   session.dispose();
   root.dispose();
+});
+
+test('native View, Text, and Pressable refs expose measureInWindow on mount with fresh committed layout, add root origin, return zeros after unmount, and skip callback when never attached', () => {
+  const bn = createMockHost();
+  const rects = new Map<number, { x: number; y: number; width: number; height: number }>();
+  bn.rootWindowOrigin = () => ({ x: 8, y: 34 });
+  bn.rect = (node: any) => rects.get(bn.key(node)) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const session = createSignalSession(bn);
+  const refs = createSignalViewRefs(session);
+  globalThis.__bakeViewRefs = refs;
+
+  const handles = new Map<number, { id: number }>();
+  const getEl = (id: number) => {
+    let el = handles.get(id);
+    if (!el) handles.set(id, (el = { id }));
+    return el;
+  };
+  const root = reactRenderer.createRoot({
+    id: 'native',
+    events: {
+      classify: (name) => (/^on[A-Z]/.test(name) ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null),
+    },
+    updates: { classify: () => 'update' },
+    prepareBatch: (_container, batch) => ({
+      apply() {
+        session.applyBatch(batch, root, getEl);
+        const rootChildren = bn.root().children[0]?.children ?? [];
+        const [vNode, tNode, pNode, dpNode] = rootChildren;
+        if (vNode) rects.set(bn.key(vNode), { x: 10, y: 20, width: 100, height: 40 });
+        if (tNode) rects.set(bn.key(tNode), { x: 10, y: 68, width: 84, height: 18 });
+        if (pNode) rects.set(bn.key(pNode), { x: 24, y: 96, width: 120, height: 36 });
+        if (dpNode) rects.set(bn.key(dpNode), { x: 24, y: 140, width: 110, height: 32 });
+      },
+    }),
+    getPublicInstance: (_container, id) => getEl(id),
+  });
+
+  const vRef = createRef<any>();
+  const tRef = createRef<any>();
+  const pRef = createRef<any>();
+  const dpRef = createRef<any>();
+  const mountMeasured: Record<string, number[]> = {};
+  let retainedView: any = null;
+
+  function Screen({ shown = true }) {
+    useLayoutEffect(() => {
+      if (!shown) return;
+      retainedView = vRef.current;
+      vRef.current?.measureInWindow((x, y, w, h) => (mountMeasured.view = [x, y, w, h]));
+      tRef.current?.measureInWindow((x, y, w, h) => (mountMeasured.text = [x, y, w, h]));
+      pRef.current?.measureInWindow((x, y, w, h) => (mountMeasured.pressable = [x, y, w, h]));
+      dpRef.current?.measureInWindow((x, y, w, h) => (mountMeasured.dynamicPressable = [x, y, w, h]));
+    }, [shown]);
+    if (!shown) return null;
+    return h(
+      View,
+      null,
+      h(View, { ref: vRef }),
+      h(Text, { ref: tRef }, 'Label'),
+      h(Pressable, { ref: pRef }, h(Text, null, 'Action')),
+      h(Pressable, { ref: dpRef, style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }) }, 'Dynamic'),
+    );
+  }
+
+  try {
+    root.render(Screen, { shown: true });
+    assert.deepEqual(mountMeasured, {
+      view: [18, 54, 100, 40],
+      text: [18, 102, 84, 18],
+      pressable: [32, 130, 120, 36],
+      dynamicPressable: [32, 174, 110, 32],
+    });
+    let neverAttachedCalls = 0;
+    refs.ref({ id: 9999 }).measureInWindow(() => {
+      neverAttachedCalls++;
+    });
+    assert.equal(neverAttachedCalls, 0);
+
+    root.render(Screen, { shown: false });
+    assert.equal(vRef.current, null);
+    assert.equal(tRef.current, null);
+    assert.equal(pRef.current, null);
+    assert.equal(dpRef.current, null);
+    const detached: number[][] = [];
+    retainedView.measureInWindow((x, y, w, h) => detached.push([x, y, w, h]));
+    assert.deepEqual(detached, [[0, 0, 0, 0]]);
+  } finally {
+    session.dispose();
+    root.dispose();
+    delete globalThis.__bakeViewRefs;
+  }
 });

@@ -768,8 +768,9 @@ export function createSignalSession(bn, opts = {}) {
     applyBatch,
     ...direct.api,
     commitDirect: scheduler.commitDirect,
+    hasPendingChanges: scheduler.hasPendingChanges,
     scheduleDirectCommit,
-    ...createElementCommands({ bn, nodes, byKey, scheduleDirectCommit }),
+    ...createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirectCommit }),
     registerRefListener(id, key, fn = null) {
       const base = key.endsWith('capture') ? key.slice(0, -7) : key;
       if (!(base in EVENT_TO_MASK) && !MEDIA_EVENTS.has(base)) {

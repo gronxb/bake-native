@@ -130,6 +130,7 @@ final class CatalogViewController: UITableViewController {
         switch entry.name {
         case "order": return EmbeddedOrderViewController(entry: entry)
         case "home": return EmbeddedActivityViewController(entry: entry)
+        case "offset-card": return EmbeddedOffsetCardViewController(entry: entry)
         default: break
         }
       }

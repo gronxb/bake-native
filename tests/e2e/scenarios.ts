@@ -152,6 +152,7 @@ export const SCENARIOS = {
   'order-embed': scenario('octane/order', embedded),
   'order-embed-react': scenario('react/order', { ...english, ...embedded }),
   'home-embed': scenario('octane/home', { ...english, ...embedded }),
+  'offset-card-react': scenario('react/offset-card', { ...english, ...embedded }),
   gallery: scenario('gallery', embedded),
 };
 

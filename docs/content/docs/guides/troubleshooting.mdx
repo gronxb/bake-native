@@ -88,8 +88,8 @@ For a diagnostic build, set `BAKE_DEV_CHECKS=1` before building.
 
 ### The bundle was built without View refs [#view-ref-transform-and-opacity-refused]
 
-Call the method directly, for example `ref.current?.setOpacity(0.5)`, then rebuild.
-BakeNative leaves out the writer when it finds no direct `.setTransform(` or `.setOpacity(` call.
+Call the method directly, for example `ref.current?.setOpacity(0.5)` or `ref.current?.measureInWindow(...)`, then rebuild.
+BakeNative leaves out the writer when it finds no direct `.setTransform(`, `.setOpacity(`, or `.measureInWindow(` call.
 
 ## Scrolling or animations stutter on a phone
 
