@@ -780,9 +780,9 @@ function materialize(h: InlineOrderHistory): { style: any; effectiveDecls: Decl[
     }
     Object.freeze(baseObj);
     const last = decls[decls.length - 1]!;
-    const obj: Record<string, any> = { ...baseObj };
-    if (last.key in obj) delete obj[last.key];
-    obj[last.key] = last.val;
+    // getDerivedStyle in style.js is the only production caller of setStyleOverlay and builds exactly
+    // this object: a key that the base has keeps its place. Production never moves it to the end.
+    const obj: Record<string, any> = { ...baseObj, [last.key]: last.val };
     setStyleOverlay(obj, { base: baseObj, key: last.key, val: last.val });
     return { style: obj, effectiveDecls: Object.entries(obj).map(([key, val]) => ({ key, val })) };
   }
