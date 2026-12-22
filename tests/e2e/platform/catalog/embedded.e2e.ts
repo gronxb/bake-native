@@ -22,50 +22,6 @@ for (const renderer of ['Octane', 'React']) {
       );
     },
   );
-
-  test(
-    renderer + ' order embedded offset card measures in OS window coordinates and aligns Modal cover within 0.5px',
-    {
-      tags: scenarioTags(orderEmbed),
-      ...only(
-        ['ios', 'android'],
-        'embeds BakeNative in a native offset card smaller than the window (UIKit insetGrouped / Android padded ScrollView)',
-      ),
-    },
-    async ({ device, platform, screen }: Fixtures) => {
-      await openScenario({ device, platform }, orderEmbed);
-      const target = screen.getByTestId('embed-measure-target');
-      await expect(target).toBeVisible();
-      const targetBox = await target.boundingBox();
-      // Root sits inside a native offset card smaller than the OS window: non-zero x and y.
-      expect(targetBox.x, 'embedded card target x in OS window').toBeGreaterThan(10);
-      expect(targetBox.y, 'embedded card target y in OS window').toBeGreaterThan(100);
-
-      await target.tap();
-      const cover = screen.getByTestId('embed-measure-cover');
-      await expect(cover).toBeVisible();
-
-      const reading = ((await screen.getByTestId('embed-measure-reading').textContent()) ?? '').trim();
-      const match = /^CardRect (-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(reading);
-      expect(match, `CardRect reading: ${reading}`).not.toBeNull();
-      const [mx, my, mw, mh] = [Number(match![1]), Number(match![2]), Number(match![3]), Number(match![4])];
-      expect(mx, 'measured x in OS window').toBeGreaterThan(10);
-      expect(my, 'measured y in OS window').toBeGreaterThan(100);
-      expect(mw, 'measured width').toBeGreaterThan(0);
-      expect(mh, 'measured height').toBeGreaterThan(0);
-
-      const coverBox = await cover.boundingBox();
-      for (const key of ['x', 'y', 'width', 'height'] as const) {
-        expect(
-          Math.abs(coverBox[key] - targetBox[key]),
-          `Modal cover ${key} aligns with embedded offset card target within 0.5px`,
-        ).toBeLessThanOrEqual(0.5);
-      }
-
-      await screen.getByRole('button', 'Close card overlay').tap();
-      await expect(cover).toBeHidden();
-    },
-  );
 }
 
 test(

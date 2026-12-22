@@ -618,3 +618,137 @@ final class EmbeddedActivityViewController: UIHostingController<EmbeddedActivity
   @available(*, unavailable)
   required dynamic init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 }
+
+// MARK: - UIKit: Fixed-Size Offset Card (`case "offset-card":`)
+
+@MainActor
+final class EmbeddedOffsetCardViewController: UIViewController {
+  private let entry: CatalogModel.Entry
+  private let scrollView = UIScrollView()
+  private let rootView = BakeNativeRootView()
+  private var didLoad = false
+
+  private let cardWidth: CGFloat = 280
+  private let cardHeight: CGFloat = 360
+
+  init(entry: CatalogModel.Entry) {
+    self.entry = entry
+    super.init(nibName: nil, bundle: nil)
+    title = entry.title
+    navigationItem.largeTitleDisplayMode = .never
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
+
+  deinit {
+    MainActor.assumeIsolated { rootView.destroy() }
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .systemGroupedBackground
+
+    let topBar = UIView()
+    topBar.translatesAutoresizingMaskIntoConstraints = false
+    topBar.backgroundColor = .secondarySystemGroupedBackground
+
+    let hostLabel = UILabel()
+    hostLabel.translatesAutoresizingMaskIntoConstraints = false
+    hostLabel.text = "Native host above card"
+    hostLabel.font = AppFont.font(14, .semibold)
+
+    let scrollBtn = UIButton(type: .system)
+    scrollBtn.translatesAutoresizingMaskIntoConstraints = false
+    scrollBtn.setTitle("Scroll native host", for: .normal)
+    scrollBtn.accessibilityLabel = "Scroll native host"
+    scrollBtn.accessibilityIdentifier = "native-scroll-btn"
+    scrollBtn.addAction(
+      UIAction { [weak self] _ in
+        guard let self else { return }
+        let maxY = max(0, self.scrollView.contentSize.height - self.scrollView.bounds.height)
+        let nextY = min(maxY, self.scrollView.contentOffset.y + 80)
+        self.scrollView.setContentOffset(CGPoint(x: 0, y: nextY), animated: false)
+      },
+      for: .touchUpInside
+    )
+
+    topBar.addSubview(hostLabel)
+    topBar.addSubview(scrollBtn)
+    view.addSubview(topBar)
+
+    scrollView.translatesAutoresizingMaskIntoConstraints = false
+    scrollView.accessibilityIdentifier = "native-offset-scroll"
+    view.addSubview(scrollView)
+
+    let topSpacer = UIView()
+    topSpacer.translatesAutoresizingMaskIntoConstraints = false
+    topSpacer.backgroundColor = .tertiarySystemFill
+    scrollView.addSubview(topSpacer)
+
+    let leftRail = UIView()
+    leftRail.translatesAutoresizingMaskIntoConstraints = false
+    leftRail.backgroundColor = .systemFill
+    scrollView.addSubview(leftRail)
+
+    rootView.translatesAutoresizingMaskIntoConstraints = false
+    rootView.fitsContent = false
+    rootView.clipsToBounds = true
+    scrollView.addSubview(rootView)
+
+    let bottomSpacer = UIView()
+    bottomSpacer.translatesAutoresizingMaskIntoConstraints = false
+    scrollView.addSubview(bottomSpacer)
+
+    NSLayoutConstraint.activate([
+      topBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+      topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      topBar.heightAnchor.constraint(equalToConstant: 56),
+
+      hostLabel.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 16),
+      hostLabel.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+
+      scrollBtn.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -16),
+      scrollBtn.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+
+      scrollView.topAnchor.constraint(equalTo: topBar.bottomAnchor),
+      scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+      topSpacer.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+      topSpacer.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+      topSpacer.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+      topSpacer.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
+      topSpacer.heightAnchor.constraint(equalToConstant: 60),
+
+      leftRail.topAnchor.constraint(equalTo: topSpacer.bottomAnchor, constant: 16),
+      leftRail.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+      leftRail.widthAnchor.constraint(equalToConstant: 32),
+      leftRail.heightAnchor.constraint(equalToConstant: cardHeight),
+
+      rootView.topAnchor.constraint(equalTo: topSpacer.bottomAnchor, constant: 16),
+      rootView.leadingAnchor.constraint(equalTo: leftRail.trailingAnchor),
+      rootView.widthAnchor.constraint(equalToConstant: cardWidth),
+      rootView.heightAnchor.constraint(equalToConstant: cardHeight),
+
+      bottomSpacer.topAnchor.constraint(equalTo: rootView.bottomAnchor, constant: 16),
+      bottomSpacer.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+      bottomSpacer.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+      bottomSpacer.heightAnchor.constraint(equalToConstant: 500),
+      bottomSpacer.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+    ])
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    if !didLoad && rootView.bounds.width > 0 && rootView.bounds.height > 0 {
+      didLoad = true
+      rootView.loadBundle(
+        at: CatalogModel.bundleDirectory(for: entry),
+        initialSize: CGSize(width: cardWidth, height: cardHeight)
+      )
+    }
+  }
+}

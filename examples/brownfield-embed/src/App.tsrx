@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'octane';
-import { hasNative, host, Modal, NativeModuleRegistry, Pressable, Text, View } from '@bake-native/octane';
+import { hasNative, host, NativeModuleRegistry, Pressable, Text, View } from '@bake-native/octane';
 import { Gallery } from './Gallery.tsrx';
 
 // The Octane section examples/ios-brownfield places in the middle of its own screens (not a
@@ -81,8 +81,6 @@ function DeliveryCard() @{
   const [pulse, firePulse] = usePulse();
   const [fromNative, showFromNative] = useNote();
   const [sent, showSent] = useNote();
-  const courierRef = useRef(null);
-  const [cover, setCover] = useState(null);
   useEffect(() => host.on('speed', (s) => {
     setSpeed(s === 'express' ? 'express' : 'standard');
     firePulse();
@@ -107,21 +105,13 @@ function DeliveryCard() @{
         </View>
       }
     </View>
-    <Pressable
-      ref={courierRef}
-      testID="embed-measure-target"
-      class="courier"
-      accessibilityLabel="Min-jun K."
-      onPress={() => {
-        courierRef.current?.measureInWindow((x, y, width, height) => setCover({ x, y, width, height }));
-      }}
-    >
+    <View class="courier">
       <View class="avatar"><Text class="initials">{'MK'}</Text></View>
       <View class="who">
         <Text class="name">{'Min-jun K.'}</Text>
         <Text class="muted">{speed === 'express' ? 'Express courier · e-bike' : 'Courier · van'}</Text>
       </View>
-    </Pressable>
+    </View>
     <Pressable class={door ? 'option on' : 'option'} aria-pressed={door ? 'true' : 'false'} onPress={() => { setDoor(!door); const orderScreen = NativeModuleRegistry.get('OrderScreen'); if (orderScreen) { orderScreen.setDropOff(!door); showSent(); } }}>
       <Text class="option-label">{'Leave at the door'}</Text>
       <Text class="option-state">{door ? 'On' : 'Off'}</Text>
@@ -134,34 +124,6 @@ function DeliveryCard() @{
       }
     </View>
     <Text class={sent ? 'hint sent' : 'hint'} accessibilityRole="status">{sent ? '↑ Sent to native' : 'The tip and drop-off update your order above'}</Text>
-    <Modal visible={cover !== null} transparent onRequestClose={() => setCover(null)}>
-      <View style={{ flex: 1 }}>
-        @if (cover) {
-          <View
-            testID="embed-measure-cover"
-            style={{
-              position: 'absolute',
-              left: cover.x,
-              top: cover.y,
-              width: cover.width,
-              height: cover.height,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              overflow: 'hidden',
-              backgroundColor: 'rgba(22, 163, 74, 0.35)',
-            }}
-          >
-            <Text testID="embed-measure-reading">
-              {'CardRect ' + cover.x.toFixed(2) + ',' + cover.y.toFixed(2) + ',' + cover.width.toFixed(2) + ',' + cover.height.toFixed(2)}
-            </Text>
-            <Pressable accessibilityLabel="Close card overlay" onPress={() => setCover(null)}>
-              <Text>{'Close'}</Text>
-            </Pressable>
-          </View>
-        }
-      </View>
-    </Modal>
   </View>
 }
 

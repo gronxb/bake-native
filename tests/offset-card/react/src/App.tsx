@@ -1,0 +1,160 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Modal, Overlay, Pressable, ScrollView, Text, TextInput, View, type ViewRef } from '@bake-native/react';
+import { Header } from '@bake-native/react/ui';
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+const fmtRect = (r: Rect | null) =>
+  r ? `${r.x.toFixed(2)},${r.y.toFixed(2)},${r.width.toFixed(2)},${r.height.toFixed(2)}` : 'Pending';
+
+export default function App() {
+  const targetRef = useRef<ViewRef>(null);
+  const [cardText, setCardText] = useState('');
+  const [modalText, setModalText] = useState('');
+  const [measured, setMeasured] = useState<Rect | null>(null);
+  const [cover, setCover] = useState<Rect | null>(null);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    targetRef.current?.measureInWindow((x, y, width, height) => setMeasured({ x, y, width, height }));
+  }, []);
+
+  return (
+    <View style={{ flex: 1, padding: 12, gap: 8, backgroundColor: '#ffffff' }}>
+      <Header title="Card header" />
+      <TextInput
+        testID="offset-card-input"
+        placeholder="Card input"
+        value={cardText}
+        onChangeText={setCardText}
+        style={{
+          height: 32,
+          paddingHorizontal: 8,
+          borderWidth: 1,
+          borderColor: '#cbd5e1',
+          borderRadius: 6,
+        }}
+      />
+      <Pressable
+        ref={targetRef}
+        testID="offset-card-target"
+        accessibilityLabel="Measure card target"
+        style={{
+          width: 160,
+          height: 36,
+          paddingHorizontal: 10,
+          justifyContent: 'center',
+          backgroundColor: '#e2e8f0',
+          borderRadius: 6,
+        }}
+        onPress={() => {
+          targetRef.current?.measureInWindow((x, y, width, height) => {
+            const rect = { x, y, width, height };
+            setMeasured(rect);
+            setCover(rect);
+          });
+        }}
+      >
+        <Text>Measure card target</Text>
+      </Pressable>
+      <Text testID="offset-card-reading">CardMeasure {fmtRect(measured)}</Text>
+      <Pressable
+        testID="offset-card-overlay-btn"
+        accessibilityLabel="Toggle overlay"
+        style={{
+          width: 140,
+          height: 30,
+          paddingHorizontal: 8,
+          justifyContent: 'center',
+          backgroundColor: '#f1f5f9',
+          borderRadius: 6,
+        }}
+        onPress={() => setOverlayOpen((v) => !v)}
+      >
+        <Text>{overlayOpen ? 'Hide overlay' : 'Show overlay'}</Text>
+      </Pressable>
+      <ScrollView
+        testID="offset-card-scroll"
+        style={{
+          height: 84,
+          borderWidth: 1,
+          borderColor: '#e2e8f0',
+          borderRadius: 6,
+          padding: 6,
+        }}
+      >
+        <Text style={{ height: 32 }}>Card row 1</Text>
+        <Text style={{ height: 32 }}>Card row 2</Text>
+        <Text style={{ height: 32 }}>Card row 3</Text>
+        <Text style={{ height: 32 }}>Card row 4</Text>
+        <Text style={{ height: 32 }}>Card row 5</Text>
+      </ScrollView>
+
+      <Overlay visible={overlayOpen} onRequestClose={() => setOverlayOpen(false)}>
+        <View
+          testID="offset-card-overlay"
+          style={{
+            position: 'absolute',
+            left: 24,
+            bottom: 48,
+            padding: 10,
+            backgroundColor: '#0f172a',
+            borderRadius: 8,
+            gap: 6,
+          }}
+        >
+          <Text style={{ color: '#ffffff' }}>Floating overlay</Text>
+          <Pressable accessibilityLabel="Close overlay" onPress={() => setOverlayOpen(false)}>
+            <Text style={{ color: '#93c5fd' }}>Close overlay</Text>
+          </Pressable>
+        </View>
+      </Overlay>
+
+      <Modal visible={cover !== null} transparent onRequestClose={() => setCover(null)}>
+        <View style={{ flex: 1 }}>
+          <View
+            style={{
+              position: 'absolute',
+              left: 16,
+              bottom: 32,
+              width: 200,
+              padding: 8,
+              backgroundColor: '#ffffff',
+              borderWidth: 1,
+              borderColor: '#cbd5e1',
+              borderRadius: 8,
+            }}
+          >
+            <TextInput
+              testID="offset-card-modal-input"
+              placeholder="Modal input"
+              value={modalText}
+              onChangeText={setModalText}
+              style={{ height: 30, paddingHorizontal: 6 }}
+            />
+          </View>
+          {cover ? (
+            <View
+              testID="offset-card-cover"
+              style={{
+                position: 'absolute',
+                left: cover.x,
+                top: cover.y,
+                width: cover.width,
+                height: cover.height,
+                overflow: 'hidden',
+                justifyContent: 'center',
+                paddingHorizontal: 8,
+                backgroundColor: 'rgba(22, 163, 74, 0.35)',
+              }}
+            >
+              <Pressable accessibilityLabel="Close modal" onPress={() => setCover(null)}>
+                <Text>Close modal</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+    </View>
+  );
+}

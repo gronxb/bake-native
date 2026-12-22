@@ -1122,11 +1122,29 @@
       "bundle": "rn-migration"
     },
     {
+      "id": "offset-card",
+      "renderer": "react",
+      "category": "embedded",
+      "section": "embedded",
+      "order": 89,
+      "title": "Offset card",
+      "description": "A fixed-size embedded card with left and top offsets inside a scrollable native parent, holding Header, TextInput, Modal, Overlay, and ScrollView",
+      "example": "tests/offset-card/react",
+      "bundle": "offset-card",
+      "toolkit": {
+        "ios": "UIKit",
+        "android": "Android Views"
+      },
+      "ios": {
+        "icon": "rectangle.inset.filled"
+      }
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 89,
+      "order": 90,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

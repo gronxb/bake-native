@@ -374,6 +374,7 @@ class CatalogActivity : ComponentActivity() {
         val target = when (e.name) {
             "order" -> OrderActivity::class.java
             "home" -> HomeActivity::class.java
+            "offset-card" -> OffsetCardActivity::class.java
             else -> return null
         }
         return Intent(this, target)
