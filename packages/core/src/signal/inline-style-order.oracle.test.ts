@@ -1313,6 +1313,10 @@ oracleProperty<InlineOrderHistory, ExpectedResult>({
           declIds: [idx('paddingTop', 'env(safe-area-inset-top)'), idx('padding', 16), idx('paddingTop', 4)],
         },
       },
+      {
+        name: 'an overlay with a blank value replaces the value of the base',
+        history: { form: 'overlay', declIds: [idx('resizeMode', 'stretch'), idx('resizeMode', '   ')] },
+      },
     ],
     constructed: constructedHistories,
   },
