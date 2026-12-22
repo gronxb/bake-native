@@ -56,6 +56,46 @@ final class BakeListOrderTests: XCTestCase {
   }
 
   @MainActor
+  func testGrowthAfterHydrationBindsOnlyNewlyVisibleRows() throws {
+    let host = BakeUIKitHost()
+    host.isRuntimeReady = false
+    let list = try XCTUnwrap(host.createView(kind: BAKE_VIEW_KIND_LIST) as? BakeCollectionList)
+    let slots = (0..<12).map { _ in UILabel() }
+    for (index, label) in slots.enumerated() {
+      label.text = String(index)
+      list.registerSlot(label, at: index)
+    }
+    list.applyFrame(CGRect(x: 0, y: 0, width: 402, height: 320))
+    list.setListConfig(itemCount: 20, itemHeight: 64)
+    list.layoutIfNeeded()
+
+    var binds: [Int] = []
+    list.setBindHandlers(onBind: { slot, row in
+      binds.append(row)
+      slots[slot].text = String(row)
+    }, onUnbind: nil)
+    host.flushPendingCustomEvents()
+    list.layoutIfNeeded()
+    func orderedCells() -> [UICollectionViewCell] {
+      list.visibleCells.sorted { $0.frame.minY < $1.frame.minY }
+    }
+    let original = orderedCells()
+    XCTAssertEqual(original.count, 5)
+    binds.removeAll()
+
+    list.applyFrame(CGRect(x: 0, y: 0, width: 402, height: 512))
+    list.layoutIfNeeded()
+    XCTAssertEqual(binds.sorted(), [5, 6, 7])
+    let cells = orderedCells()
+    XCTAssertEqual(Array(cells.prefix(5)), original)
+    let rows = try cells.map { cell in
+      let label = try XCTUnwrap(cell.contentView.subviews.first as? UILabel)
+      return try XCTUnwrap(label.text.flatMap(Int.init))
+    }
+    XCTAssertEqual(rows, Array(0...7))
+  }
+
+  @MainActor
   func testResizePreservesVisibleBindings() {
     let list = BakeCollectionList()
     var bindings = 0

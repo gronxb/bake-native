@@ -1,5 +1,6 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
 
 const asset = /Asset #(\d+)/;
 
@@ -9,6 +10,8 @@ async function expectAssets(screen: Screen, state: 'top' | 'scrolled' | 'gainers
   const list = screen.getByRole('list');
   const cells = screen.getByRole('listitem', asset);
   const rows = (await cells.count()) ? cells : screen.getByRole('button', asset);
+  // Wait for deceleration before reading labels and geometry in separate calls.
+  await atRest(rows.first());
   const port = (await list.count()) ? await list.boundingBox() : null;
   const labels = await rows.allTextContents();
   const boxes = await Promise.all((await rows.all()).map((row) => row.boundingBox()));
@@ -42,12 +45,11 @@ test(
     const scroller = (await list.count()) ? list : screen;
     for (const direction of ['down', 'up'] as const) {
       await scroller.swipe({ direction });
-      // Let deceleration finish before reading labels and geometry in separate calls.
-      await new Promise((resolve) => setTimeout(resolve, 800));
       await expectAssets(screen, direction === 'down' ? 'scrolled' : 'top');
     }
 
-    const gainers = screen.getByRole('switch');
+    // Android exposes two switch nodes for the single Gainers control.
+    const gainers = screen.getByRole('switch').first();
     await gainers.tap();
     await expect(screen.getByText(/2500 assets/)).toBeVisible();
     await expectAssets(screen, 'gainers');
