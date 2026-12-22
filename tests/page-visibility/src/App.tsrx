@@ -12,6 +12,14 @@ const log: string[] = [];
 export function App() @{
   const appState = useAppState();
   const [status, setStatus] = useState('AppState ' + appState.currentState);
+  useEffect(() => {
+    const transitions: string[] = [];
+    const subscription = appState.addEventListener('change', state => {
+      transitions.push(state);
+      setStatus('AppState ' + transitions.join(' '));
+    });
+    return () => subscription.remove();
+  }, [appState]);
   const checkRoots = () => {
     const other = mountRootLifetime();
     const here: string[] = [];

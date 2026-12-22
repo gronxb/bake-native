@@ -221,8 +221,14 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
                 devState.activityStopped = false
                 if (isShown && windowVisibility == View.VISIBLE) updateVisibility("visible")
             }
-            override fun onActivityResumed(activity: Activity) {}
-            override fun onActivityPaused(activity: Activity) {}
+            // A translucent activity can pause its host while the page is still visible.
+            private fun notifyVisibleRoot(activity: Activity, state: String) {
+                if (activity === act && devState.visibilityTracker.currentState == "visible") {
+                    sendHostEventValue("__bakeAppState", state)
+                }
+            }
+            override fun onActivityResumed(activity: Activity) = notifyVisibleRoot(activity, "active")
+            override fun onActivityPaused(activity: Activity) = notifyVisibleRoot(activity, "inactive")
             override fun onActivityStopped(activity: Activity) {
                 if (activity !== act) return
                 devState.activityStopped = true

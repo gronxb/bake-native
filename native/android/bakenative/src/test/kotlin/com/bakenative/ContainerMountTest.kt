@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Insets
 import android.view.View
 import android.view.WindowInsets
@@ -20,10 +21,10 @@ import org.robolectric.annotation.Config
 class ContainerMountTest {
     private val container = FrameLayout(RuntimeEnvironment.getApplication())
 
-    private fun newRoot(): BakeNativeRootView {
+    private fun newRoot(context: Context = container.context): BakeNativeRootView {
         BakeNativeRootView.skipNativeInitForTest = true
         return try {
-            BakeNativeRootView(container.context)
+            BakeNativeRootView(context)
         } finally {
             BakeNativeRootView.skipNativeInitForTest = false
         }
@@ -56,6 +57,33 @@ class ContainerMountTest {
         roots.stop(card)
         app.destroy()
         card.destroy()
+    }
+
+    @Test
+    fun pauseAndResumeChangeAppStateOnlyForVisibleRoots() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        activity.get().setContentView(container)
+        val page = newRoot(activity.get())
+        val card = newRoot(activity.get())
+        container.addView(page)
+        container.addView(card)
+        card.onVisibilityAggregated(false)
+
+        // Capture the actual host events in the pre-Hermes queue without loading JNI.
+        page.nativeHandle = 1L
+        card.nativeHandle = 2L
+        try {
+            activity.pause().resume()
+            assertEquals(
+                listOf("__bakeAppState" to "inactive", "__bakeAppState" to "active"),
+                page.devState.pendingHostEvents.drain(),
+            )
+            assertTrue(card.devState.pendingHostEvents.drain().isEmpty())
+        } finally {
+            page.nativeHandle = 0L
+            card.nativeHandle = 0L
+            activity.pause().stop().destroy()
+        }
     }
 
     @Test

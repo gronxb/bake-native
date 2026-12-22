@@ -14,6 +14,7 @@
  * W4 lifecycle contract (built-in APIs and brownfield guides):
  * For every root, visible/active means active, hidden/background means
  * background and inactive means inactive. Other payloads leave it alone.
+ * A visible pause and resume change AppState without a visibilitychange.
  * For every subscription, only transitions while registered reach it once.
  * For every disposed generation, no listener survives or fires again.
  * For every pair of roots, a change belongs only to its recipient.
@@ -30,6 +31,7 @@
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
 import { createAppStateBinding } from './app-state-binding.js';
 import { createRootRegistry } from './root-lifetime.js';
+import { installVisibility } from './visibility.js';
 import type { AppStateStatic } from './platform.js';
 
 const authority = 'W4 AppState A1–A6, reference/built-in-apis and guides/brownfield';
@@ -92,6 +94,52 @@ oracleProperty<string[], unknown>({
   },
   check: check('A1'),
   calibrations: [wrong('A1', 'hidden stays active', ['active', 'active', 'active'])],
+});
+
+// A pause can end in a resume without the page ever becoming hidden.
+oracleProperty<string[], unknown>({
+  id: 'A1 visible interruptions',
+  owns: ['packages/core/src/root-lifetime.js', 'packages/core/src/app-state-binding.js'],
+  law: {
+    statement: 'For every visible pause and resume, AppState follows the interruption while the page stays visible.',
+    authority,
+    limits: 'Native host events, including repeated notifications. Host callbacks are tested on each platform.',
+  },
+  histories: [
+    ['inactive', 'active'],
+    ['inactive', 'inactive', 'active'],
+    ['inactive', 'active', 'active'],
+    ['inactive', 'active', 'inactive', 'active'],
+  ],
+  model(events) {
+    const reads = states(events);
+    return [reads, changes(reads), reads.map(() => 'visible'), []];
+  },
+  driver(events, observe) {
+    record(observe, () => {
+      const listeners = new Map<string, Set<(state: string) => void>>();
+      const env = { __bakeHostListeners: listeners };
+      const page = installVisibility(env, listeners);
+      const root = createAppStateBinding(env, () => {}).mountRootLifetime();
+      const reads = [root.appState.currentState],
+        visibility = [page.visibilityState];
+      const notifications: string[] = [],
+        pageChanges: string[] = [];
+      listen(root.appState, notifications);
+      page.addEventListener('visibilitychange', () => pageChanges.push(page.visibilityState));
+      for (const state of events) {
+        for (const handler of listeners.get('__bakeAppState') ?? []) handler(state);
+        reads.push(root.appState.currentState);
+        visibility.push(page.visibilityState);
+      }
+      root.dispose();
+      return [reads, notifications, visibility, pageChanges];
+    });
+  },
+  check: check('A1'),
+  calibrations: [
+    wrong('A1', 'empty pause handler', [['active', 'active', 'active'], [], ['visible', 'visible', 'visible'], []]),
+  ],
 });
 
 function registry(allowed = true, initial = 'active', errors: unknown[] = []) {
