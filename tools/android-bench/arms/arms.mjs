@@ -26,7 +26,10 @@ async function measure(arm) {
     if (/ARM FAILED|FATAL/.test(log)) throw new Error(`${arm}: ${log}`);
     if (log.includes('ARM done')) {
       adb('shell', 'am', 'force-stop', id(arm));
-      return { rows: Object.fromEntries([...log.matchAll(/^ARM (.+) = ([\d.E-]+)/gm)].map((m) => [m[1], +m[2]])), texts: log.match(/^TEXT .*/gm) };
+      return {
+        rows: Object.fromEntries([...log.matchAll(/^ARM (.+) = ([\d.E-]+)/gm)].map((m) => [m[1], +m[2]])),
+        texts: log.match(/^(?:TEXT|SPREAD) .*/gm),
+      };
     }
     await sleep(500);
   }
@@ -56,7 +59,9 @@ console.log(`| Row | ${arms[0]}, µs | ${arms.slice(1).join(' | ')} | Answer |\n
 for (const row of Object.keys(rounds[0][arms[0]])) {
   const [control, ...changes] = arms.slice(1).map((arm) => compare(row, arm));
   const open = control.high - control.low > 3 || Math.abs(control.median) > 1;
-  const answer = open ? 'cannot answer' : changes.map((c, i) => `${arms[i + 2]} ${c.median > 3 ? 'TOO SLOW' : 'ok'}`).join(', ');
+  const answer = open
+    ? 'cannot answer'
+    : changes.map((c, i) => `${arms[i + 2]} ${c.median > 3 ? 'TOO SLOW' : 'ok'}`).join(', ');
   const base = middle(rounds.map((r) => r[arms[0]][row]).sort((a, b) => a - b)).toFixed(1);
   console.log(`| ${row} | ${base} | ${[control, ...changes].map(show).join(' | ')} | ${answer} |`);
 }
