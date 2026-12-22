@@ -31,7 +31,6 @@ import { createFallbackViewRefs } from './view-ref.js';
 import { bakeProps, createCaughtErrorReporter, installBakeTraps, takePropReads, throwIfRead } from './first-screen.js';
 import { syncDimensions } from './platform.js';
 import { installIntlNumberFormatPolyfill } from './intl-number-format.js';
-import { createNativeMounts } from './native-mounts.js';
 
 if (!globalThis.__bakeBaking) installIntlNumberFormatPolyfill(globalThis);
 
@@ -145,7 +144,7 @@ if (signalSession) {
   globalThis.__bnHostEvent = (name, payload) => {
     if (name === 'resize' || name === 'orientationchange') {
       syncDimensions();
-      for (const mount of mounts.live) mount.session.flushLayoutListeners(mount.root);
+      if (current?.live) signalSession.flushLayoutListeners(current.root);
     }
     if (typeof prevBnHostEvent === 'function') prevBnHostEvent(name, payload);
     return true;
@@ -175,14 +174,20 @@ function timeEntries() {
 if (__BAKE_VIEW_REF__) {
   globalThis.__bakeViewRefs = signalSession ? createSignalViewRefs(signalSession) : createFallbackViewRefs();
 }
-const mounts = createNativeMounts(globalThis);
+let current;
 const hostEvent = globalThis.__bakeHostEvent;
 const hostTimer = globalThis.__bakeTimer;
-globalThis.__bakeUnmount = mounts.unmountAll;
+// The host drops the document immediately after Hermes. Disconnect its nodes
+// before running cleanup so even a cached view ref cannot write during deinit.
+globalThis.__bakeUnmount = () => {
+  if (!current?.live) return;
+  current.closing = true;
+  current.handle.unmount();
+};
 
 // --- driver: every accepted commit becomes one batch for the native host ---
 const EVENT_ALIASES = { press: 'click', doubleclick: 'dblclick' };
-function createDriver(signalSession, mount) {
+function createDriver(mount) {
   return {
     id: 'native',
     signal: signalSession,
@@ -217,10 +222,15 @@ function createDriver(signalSession, mount) {
     prepareBatch(_container, batch) {
       return {
         apply() {
-          // Destroyed nodes: their handles and addEventListener listeners go (ids are not reused).
+          if (mount.closing || current !== mount) return;
+          // A replacement root can reuse renderer ids. Invalidate old refs before that happens.
           if (elements.size !== 0) {
             for (const c of batch.commands) {
-              if (c.op === 'destroy' && elements.has(c.id)) {
+              if (c.op === 'destroy') {
+                const el = elements.get(c.id);
+                if (!el) continue;
+                if (__BAKE_VIEW_REF__) globalThis.__bakeViewRefs.detach?.(el);
+                el.id = null;
                 elements.delete(c.id);
                 if (__BAKE_ELEMENT_API__) elementApi.destroyRefListeners(c.id);
               }
@@ -514,118 +524,119 @@ function dispatchDomEvent(root, message, isInactiveListenerError) {
 
 /** The adapter supplies render, prepare, dispatchEvent and dispose. Only the returned handle retires the root. */
 export function mountNative(App, adapter) {
-  const current = mounts.current;
   // An accepted dev update keeps the existing component state. A full reload
   // retires the document via __bakeUnmount before evaluating the new bundle.
-  if (typeof __BAKE_DEV__ !== 'undefined' && __BAKE_DEV__ && current) {
+  if (typeof __BAKE_DEV__ !== 'undefined' && __BAKE_DEV__ && current?.live) {
     current.root.rerender(App);
     return current.handle;
   }
-  // Renderer ids are local to a root. Only concurrent roots need another node store.
-  const session = signalSession && current ? createSignalSession(globalThis.__bn) : signalSession;
-  const mount = { session };
-  const root = adapter.createRoot(createDriver(session, mount), {
-    scheduleMicrotask: session?.scheduleAfterCommit ?? queueMicrotask,
+  if (current) throw new Error('A native root is already mounted. Call unmount() before mounting again.');
+  const mount = { live: true, closing: false, handle: { unmount } };
+  const driver = createDriver(mount);
+  const root = adapter.createRoot(driver, {
+    scheduleMicrotask: signalSession?.scheduleAfterCommit ?? queueMicrotask,
     onUncaughtError: report && ((e) => report('render', e)),
     onCaughtError: createCaughtErrorReporter(globalThis, post),
   });
   mount.root = root;
-  if (session) {
-    if (typeof session.setHostContext === 'function') {
-      session.setHostContext(root, element);
+  current = mount;
+  function unmount() {
+    if (!mount.live) return;
+    mount.live = false;
+    try {
+      if (mount.closing) {
+        driver.finishReactCommit = undefined;
+        signalSession?.dispose();
+      }
+      root.dispose();
+    } finally {
+      signalSession?.setHostContext(null, element);
+      current = null;
+      globalThis.__bakeRoot = null;
+      globalThis.__bakeHostEvent = hostEvent;
+      globalThis.__bakeTimer = hostTimer;
+      globalThis.__bnDispatch = () => 0;
+      globalThis.__bakeDispatch = globalThis.__bakeDispatchEvent = () => false;
+    }
+  }
+  if (signalSession) {
+    if (typeof signalSession.setHostContext === 'function') {
+      signalSession.setHostContext(root, element);
     }
     // Register bundled app.css stylesheet when not already embedded by frame.baked
     if (
       typeof globalThis.__bakeAppCss === 'string' &&
       globalThis.__bakeAppCss.length > 0 &&
-      session.adoptedCount === 0
+      signalSession.adoptedCount === 0
     ) {
       // Keyed: bake dev replaces this sheet when only the app's CSS changed.
-      session.addStylesheet(globalThis.__bakeAppCss, 'app.css');
+      signalSession.addStylesheet(globalThis.__bakeAppCss, 'app.css');
     }
   }
-  mount.activate = () => {
-    globalThis.__bakeRoot = { ...mount.handle, lifetime: root.lifetime };
-    if (session)
-      globalThis.__bnDispatch = (key, type, payload, extra) => {
-        if (!mount.live) return 0;
-        let owner = mount;
-        if (mounts.live.size > 1 && key && !session.byKey.has(key)) {
-          for (const candidate of mounts.live)
-            if (candidate.session.byKey.has(key)) {
-              owner = candidate;
-              break;
-            }
-        }
-        return mounts.run(owner, () =>
-          owner.session.dispatchFromNative(owner.root, element, null, key, type, payload, extra, mediaApi),
-        );
-      };
-    for (const [name, dispatch] of [
-      ['__bakeHostEvent', hostEvent],
-      ['__bakeTimer', hostTimer],
-    ]) {
-      if (dispatch)
-        globalThis[name] = (...args) =>
-          mount.live && (root.runInput ? root.runInput(() => dispatch(...args)) : dispatch(...args));
+  globalThis.__bakeRoot = { ...mount.handle, lifetime: root.lifetime };
+  if (signalSession)
+    globalThis.__bnDispatch = (key, type, payload, extra) =>
+      mount.live ? signalSession.dispatchFromNative(root, element, null, key, type, payload, extra, mediaApi) : 0;
+  for (const [name, dispatch] of [
+    ['__bakeHostEvent', hostEvent],
+    ['__bakeTimer', hostTimer],
+  ]) {
+    if (dispatch)
+      globalThis[name] = (...args) =>
+        mount.live && (root.runInput ? root.runInput(() => dispatch(...args)) : dispatch(...args));
+  }
+  // A target-only event (input, change, scroll, submit, media, ...) goes to the one listener of
+  // the element it happened on, so that element is the currentTarget while the listener runs, as
+  // in the DOM, and null once dispatch is over. The core sends the element's fields as `target`.
+  globalThis.__bakeDispatch = (listener, payload) => {
+    if (!mount.live) return false;
+    payload = (mediaApi ? mediaApi.event(payload, element) : payload) ?? {};
+    const at = payload.currentTarget ?? payload.target;
+    const own = at != null && typeof at === 'object';
+    if (own) payload.currentTarget = at;
+    try {
+      if (listener !== 0) root.dispatchEvent(listener, payload);
+    } finally {
+      if (own) payload.currentTarget = null;
     }
-    // A target-only event (input, change, scroll, submit, media, ...) goes to the one listener of
-    // the element it happened on, so that element is the currentTarget while the listener runs, as
-    // in the DOM, and null once dispatch is over. The core sends the element's fields as `target`.
-    globalThis.__bakeDispatch = (listener, payload) => {
-      if (!mount.live) return false;
-      payload = (mediaApi ? mediaApi.event(payload, element) : payload) ?? {};
-      const at = payload.currentTarget ?? payload.target;
-      const own = at != null && typeof at === 'object';
-      if (own) payload.currentTarget = at;
+    // A target-only event an element handle listens to: `__bakeNode` names it.
+    const node = __BAKE_ELEMENT_API__ ? payload.__bakeNode : null;
+    if (__BAKE_ELEMENT_API__ && node != null && refListeners.has(node)) {
+      // These events do not bubble here, and their default action (a click's) already ran.
+      const target = element(node);
+      if (payload.type === 'change') Object.assign(target, payload.target);
+      const event = Object.assign({}, payload, {
+        target,
+        currentTarget: target,
+        eventPhase: 2,
+        defaultPrevented: false,
+        preventDefault() {
+          if (payload.cancelable) event.defaultPrevented = true;
+        },
+        stopPropagation() {},
+        stopImmediatePropagation() {
+          event.__immediate = true;
+        },
+      });
+      delete event.__bakeNode;
       try {
-        if (listener !== 0) root.dispatchEvent(listener, payload);
+        // At the target both phases run, capture first.
+        runRefListeners(node, payload.type + 'capture', event);
+        if (!event.__immediate) runRefListeners(node, payload.type, event);
       } finally {
-        if (own) payload.currentTarget = null;
+        event.currentTarget = null;
       }
-      // A target-only event an element handle listens to: `__bakeNode` names it.
-      const node = __BAKE_ELEMENT_API__ ? payload.__bakeNode : null;
-      if (__BAKE_ELEMENT_API__ && node != null && refListeners.has(node)) {
-        // These events do not bubble here, and their default action (a click's) already ran.
-        const target = element(node);
-        if (payload.type === 'change') Object.assign(target, payload.target);
-        const event = Object.assign({}, payload, {
-          target,
-          currentTarget: target,
-          eventPhase: 2,
-          defaultPrevented: false,
-          preventDefault() {
-            if (payload.cancelable) event.defaultPrevented = true;
-          },
-          stopPropagation() {},
-          stopImmediatePropagation() {
-            event.__immediate = true;
-          },
-        });
-        delete event.__bakeNode;
-        try {
-          // At the target both phases run, capture first.
-          runRefListeners(node, payload.type + 'capture', event);
-          if (!event.__immediate) runRefListeners(node, payload.type, event);
-        } finally {
-          event.currentTarget = null;
-        }
-      }
-      return true;
-    };
-    globalThis.__bakeDispatchEvent = (event) =>
-      mount.live && dispatchDomEvent(root, event, adapter.isInactiveListenerError);
+    }
+    return true;
   };
-  mounts.add(mount, () => {
-    if (session !== signalSession) session.dispose();
-    else session?.setHostContext(null, element);
-  });
+  globalThis.__bakeDispatchEvent = (event) =>
+    mount.live && dispatchDomEvent(root, event, adapter.isInactiveListenerError);
   // The props of the last render, for `rerender`.
   let lastProps = {};
   const render = (Component, next) => {
     if (!mount.live) return;
     lastProps = next;
-    mounts.run(mount, () => root.render(Component, next));
+    root.render(Component, next);
   };
   root.rerender = (Component) => render(Component, lastProps);
   if (__BAKE_PHASE_TIMINGS__ && wallNow) timeEntries();
@@ -654,7 +665,7 @@ export function mountNative(App, adapter) {
     if (prepared) {
       const attempt = root.prepare(App, first);
       if (attempt.status === 'prepared') {
-        if (session) session.applyBatch(attempt.batch, root, element);
+        if (signalSession) signalSession.applyBatch(attempt.batch, root, element);
         else post('batch', JSON.stringify(attempt.batch));
       }
     } else {
@@ -668,17 +679,19 @@ export function mountNative(App, adapter) {
       throwIfRead();
     }
   } catch (e) {
-    mount.handle.unmount();
+    report?.('render', e);
+    try {
+      unmount();
+    } catch {
+      // Cleanup cannot replace the original render failure.
+    }
     // A render that broke on a stand-in value fails with the reads that caused it, and the error it
     // threw as their cause: a dev build's own reads are not the app's (bake dev reports the error).
     if (restore && e?.name !== 'FirstScreenReads') throwIfRead(e);
-    // The first render throws out of the bundle's evaluation; reported as a render error first.
-    report?.('render', e);
     throw e;
   } finally {
     restore?.();
   }
-  if (!prefetchProbe && !excluded && !prepared && Object.keys(props).length)
-    mounts.run(mount, () => setTimeout(() => render(App, props), 0));
+  if (!prefetchProbe && !excluded && !prepared && Object.keys(props).length) setTimeout(() => render(App, props), 0);
   return mount.handle;
 }

@@ -52,8 +52,11 @@ test.each(['ios', 'android', 'mac', 'windows'])(
         stats: host._stats,
         dispatch,
         close() {
+          const { commits } = host._stats;
+          const tree = [...host.root().children];
           env.__bakeUnmount();
-          expect(host.root().children).toHaveLength(0);
+          expect(host._stats.commits).toBe(commits);
+          expect(host.root().children).toEqual(tree);
         },
       };
     }
