@@ -325,6 +325,7 @@ final class BakeInlinePaintTests: XCTestCase {
       .outer { display: block; font-size: 16px; line-height: 26px; width: 300px }
       .green { background-color: #00ff00 }
       .pill { background-color: #ff0000 }
+      .flex { display: flex }
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
     func setClass(_ node: OpaquePointer, _ value: String) {
@@ -365,6 +366,21 @@ final class BakeInlinePaintTests: XCTestCase {
     commit()
     XCTAssertNil(label.inlinePaint)
     XCTAssertEqual(label.lastVisual?.bg_argb, 0xff00_ff00)
+
+    // A flex container is no paragraph and gets a plain view. The label that follows it is a new one.
+    setClass(span, "pill")
+    commit()
+    XCTAssertTrue(label.hasInlinePaint)
+    setClass(outer, "outer flex")
+    commit()
+    setClass(outer, "outer")
+    commit()
+    let next = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(outer))) as? BakeText)
+    XCTAssertFalse(next === label, "the view must be a new one")
+    let inline = try XCTUnwrap(next.inlinePaint)
+    XCTAssertEqual(inline.boxes.map(\.bgArgb), [0xffff_0000])
+    XCTAssertEqual(inline.fragments.count, 2)
+    XCTAssertEqual(inline.runs.map(\.text), ["before ", "pill"])
   }
 }
 #endif
