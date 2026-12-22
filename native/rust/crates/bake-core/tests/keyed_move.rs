@@ -91,8 +91,9 @@ fn moves_mix_with_new_removed_and_hidden_rows() {
         doc.set_class_list(rows[5], "row hide");
         doc.commit(320., 480.);
         assert!(!doc.host.views[&view(list)].children.contains(&view(rows[5])));
+        doc.host.calls.clear();
         doc.set_class_list(rows[5], "row");
-        commit(&mut doc, list);
+        assert_eq!(commit(&mut doc, list), (1, 0));
     }
 }
 
@@ -170,7 +171,10 @@ fn the_focused_view_keeps_its_focus_under_the_same_and_another_parent() {
 
 #[test]
 fn a_moved_row_continues_its_transition_and_its_animation() {
+    // The other row gets a new class at the same time. A restyle shows the value without the running
+    // @keyframes until the next frame, with or without a move.
     const CSS: &str = "
+        .restyled { color: red }
         @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
         .fade { animation: fade 200ms linear forwards }
         .slow { transition: opacity 200ms linear; opacity: 1 }
@@ -188,9 +192,11 @@ fn a_moved_row_continues_its_transition_and_its_animation() {
                     let mut seen = vec![];
                     for now in [0., 100., 150., 250., 300.] {
                         doc.tick_motion_and_flush(now);
-                        if moved && now == 100. {
+                        if now == 100. && moved {
                             let (parent, before) = if same_parent { (list, rows[0]) } else { (other, null_mut()) };
                             doc.insert_node(parent, row, before);
+                        } else if now == 100. {
+                            doc.set_class_list(row, &format!("row {class} restyled"));
                         }
                         doc.commit(320., 480.);
                         seen.push((*row).computed.opacity);
@@ -198,7 +204,7 @@ fn a_moved_row_continues_its_transition_and_its_animation() {
                     seen
                 };
                 let still = run(false);
-                assert!(still[1] > 0.1 && still[1] < 0.9, "{class}: {still:?}");
+                assert!(still[2] > 0.1 && still[2] < 0.9, "{class}: {still:?}");
                 assert_eq!(run(true), still, "{class}, same parent: {same_parent}");
             }
         }
