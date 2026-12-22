@@ -190,6 +190,41 @@ fn a_view_created_again_gets_the_runs_and_items_of_an_unchanged_paragraph() {
 }
 
 #[test]
+fn two_runs_with_inline_paint_reach_a_new_view_and_a_reused_one() {
+    unsafe {
+        let mut m = mixed("p", "pill");
+        let end = *(*m.p).children.last().unwrap();
+        m.doc.remove_node(m.p, end);
+        m.commit();
+        let texts = |m: &Mixed| {
+            let id = MockHostConfig::view_from_raw((*m.p).view);
+            let runs = &m.doc.host.views[&id].text_runs.as_ref().unwrap().runs;
+            runs.iter().map(|r| r.text.clone()).collect::<Vec<_>>()
+        };
+        let old = MockHostConfig::view_from_raw((*m.p).view);
+        assert_eq!(texts(&m), ["Hi ", "one"]);
+
+        // The paragraph has inline items before the view is created again, so their appearance
+        // cannot be what sends the runs.
+        assert_ne!((*m.p).inline_items, 0);
+        m.doc.set_custom_type(m.p, 501);
+        assert_eq!(m.commit(), (1, 1));
+        let new = MockHostConfig::view_from_raw((*m.p).view);
+        assert_ne!(new, old);
+        assert_eq!(texts(&m), ["Hi ", "one"]);
+        let paint = decoded_paint(&m.doc, m.p);
+        assert_eq!((paint.inline_boxes.len(), paint.inline_texts.len()), (1, 2));
+
+        // A list slot shows another row in the same view. Equal widths: the paint stays as it is.
+        m.doc.set_text(m.lead, "Yo ");
+        m.doc.set_text(m.span, "two");
+        assert_eq!(m.commit(), (0, 1));
+        assert_eq!(MockHostConfig::view_from_raw((*m.p).view), new);
+        assert_eq!(texts(&m), ["Yo ", "two"]);
+    }
+}
+
+#[test]
 fn a_run_uses_its_live_font_list_after_it_shrinks_and_grows_back() {
     unsafe {
         let mut m = mixed("p", "pair");
