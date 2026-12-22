@@ -99,19 +99,41 @@ class Parity5Activity : Activity() {
                         decode[i] = bench.batch - bench.text - bench.paint
                     }
                     bench.mode = 0
+                    // Each sample: a commit, its first draw, and a second draw without a commit.
                     val draw = LongArray((n / 10).coerceAtLeast(20))
-                    for (i in draw.indices) {
-                        v.benchStep(1)
-                        val picture = android.graphics.Picture()
+                    val redraw = LongArray(draw.size)
+                    val frame = LongArray(draw.size)
+                    fun record(picture: android.graphics.Picture): Long {
                         val canvas = picture.beginRecording(v.width, v.height)
                         val t = System.nanoTime()
                         v.draw(canvas)
-                        draw[i] = System.nanoTime() - t
+                        val ns = System.nanoTime() - t
                         picture.endRecording()
+                        return ns
+                    }
+                    for (i in draw.indices) {
+                        val commit = v.benchStep(1)
+                        draw[i] = record(android.graphics.Picture())
+                        frame[i] = commit + draw[i]
+                        redraw[i] = record(android.graphics.Picture())
+                    }
+                    // What those draws recorded, with each of the two texts.
+                    for (shot in 1..2) {
+                        v.benchStep(1)
+                        val picture = android.graphics.Picture()
+                        record(picture)
+                        val bitmap = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888)
+                        val canvas = android.graphics.Canvas(bitmap)
+                        canvas.drawColor(-1)
+                        canvas.drawPicture(picture)
+                        java.io.File(getExternalFilesDir(null), "$name-$shot.png").outputStream().use {
+                            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                        bitmap.recycle()
                     }
                     out.append(" $name.total=${median(total)} $name.rust=${median(rust)} $name.kotlin=${median(kotlin)}")
                     out.append(" $name.text=${median(text)} $name.paint=${median(paint)} $name.decode=${median(decode)}")
-                    out.append(" $name.draw=${median(draw)} $name.bytes=$bytes")
+                    out.append(" $name.draw=${median(draw)} $name.redraw=${median(redraw)} $name.frame=${median(frame)} $name.bytes=$bytes")
                     v.benchStep(0)
                 }
                 out.append(" END")
