@@ -1,9 +1,37 @@
 //! Bidirectional text of an inline paragraph (UAX #9): embedding levels, runs of one level, and
 //! their order on the line.
-use super::{InlineParagraph, Item, Kind, TextFragment};
+use std::sync::Arc;
+
+use super::{InlineBox, InlineItem, InlineParagraph, Item, Kind, TextFragment};
+use crate::backend::TextBackend;
 use crate::layout::{ceil_px, hangs};
+use crate::style::BlockStyle;
 
 impl InlineParagraph {
+    pub fn new(backend: Arc<dyn TextBackend>, items: Vec<InlineItem>, boxes: Vec<InlineBox>, block: BlockStyle) -> InlineParagraph {
+        let levels = Self::levels(&items, block.rtl);
+        Self::with_levels(backend, items, boxes, block, levels)
+    }
+
+    /// The UAX #9 embedding level of each UTF-16 unit of the paragraph. The base direction is
+    /// `rtl`, the CSS `direction` of the block, whatever the first letter is. None when all of it
+    /// is left to right: one look at the text, without a copy of it. A caller that measures the
+    /// text itself takes the direction of each part from here, so that it is measured as it is drawn.
+    pub fn levels(items: &[InlineItem], rtl: bool) -> Option<Vec<u8>> {
+        let texts = || {
+            items.iter().map(|item| match item {
+                InlineItem::Text { text, .. } => text.as_str(),
+                InlineItem::Atomic { .. } => "\u{FFFC}",
+                InlineItem::Break { .. } => "\n",
+                InlineItem::Open(_) | InlineItem::Close(_) => "",
+            })
+        };
+        if !rtl && !texts().any(may_have_rtl) {
+            return None;
+        }
+        levels(&texts().collect::<String>(), rtl)
+    }
+
     /// A right-to-left fragment that ends in white space, as the text before it and the white
     /// space. The space is on the left of the text, but platforms do not agree on where they draw
     /// it when both are one line: Core Text puts it outside the line's origin. None for any other
@@ -27,16 +55,16 @@ impl InlineParagraph {
     }
 }
 
-/// UAX #9 embedding levels per UTF-16 unit of `text` with base direction rtl / ltr, or None when
-/// it is all left to right (no strong right-to-left character, ltr base): the common case skips
-/// the bidi algorithm.
-pub(super) fn levels(text: &str, rtl: bool) -> Option<Vec<u8>> {
-    let may_have_rtl = text.chars().any(|c| {
+/// Whether `text` can have right-to-left characters. Without one the bidi algorithm is skipped.
+fn may_have_rtl(text: &str) -> bool {
+    text.chars().any(|c| {
         matches!(c as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF | 0x200F | 0x202B | 0x202E | 0x2067)
-    });
-    if !rtl && !may_have_rtl {
-        return None;
-    }
+    })
+}
+
+/// UAX #9 embedding levels per UTF-16 unit of `text` with base direction rtl / ltr, or None when
+/// it is all left to right.
+fn levels(text: &str, rtl: bool) -> Option<Vec<u8>> {
     let base = if rtl { unicode_bidi::Level::rtl() } else { unicode_bidi::Level::ltr() };
     let info = unicode_bidi::BidiInfo::new(text, Some(base));
     if !rtl && !info.has_rtl() {

@@ -76,7 +76,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
         text_overflow,
         ell_w,
         runs.len(),
-        |run, prefix| measure_inline_str(&*runs[run].node, prefix, metrics, styled),
+        |run, prefix, rtl| measure_inline_str(&*runs[run].node, prefix, rtl, metrics, styled),
     )
 }
 
@@ -183,7 +183,7 @@ pub(super) fn apply_inline_ellipsis(
     text_overflow_ellipsis: bool,
     ellipsis_w: f32,
     block_run: usize,
-    mut measure_prefix: impl FnMut(usize, &str) -> f32,
+    mut measure_prefix: impl FnMut(usize, &str, bool) -> f32,
 ) -> bool {
     let last_u32 = last_line as u32;
     if !fragments.iter().any(|f| f.line == last_u32) && !boxes.iter().any(|b| b.line == last_line) {
@@ -230,10 +230,10 @@ pub(super) fn apply_inline_ellipsis(
                         continue;
                     }
                     let f = &mut fragments[frag];
-                    let run = f.run;
-                    if let Some((bytes, w)) =
-                        fit_prefix_bytes(&f.text, end - start, cut - start, !kept_any, |s| measure_prefix(run, s))
-                    {
+                    let (run, piece_rtl) = (f.run, f.rtl);
+                    if let Some((bytes, w)) = fit_prefix_bytes(&f.text, end - start, cut - start, !kept_any, |s| {
+                        measure_prefix(run, s, piece_rtl)
+                    }) {
                         f.text.truncate(bytes);
                         f.utf8_end = f.utf8_start + bytes as u32;
                         f.utf16_end = f.utf16_start + f.text.encode_utf16().count() as u32;
@@ -241,7 +241,7 @@ pub(super) fn apply_inline_ellipsis(
                         // As in `split_trailing_space`: the space of a right-to-left piece is on its own.
                         let text = f.text.trim_end_matches(|c: char| u16::try_from(c as u32).is_ok_and(hangs)).len();
                         if f.rtl && text > 0 && text < f.text.len() {
-                            let width = measure_prefix(run, &f.text[..text]).min(w);
+                            let width = measure_prefix(run, &f.text[..text], piece_rtl).min(w);
                             let space = split_piece(f, text, width);
                             fragments.push(space);
                         }
@@ -431,7 +431,7 @@ mod tests {
         let (no_boxes, no_frags) = (vec![None; boxes.len()], vec![None; frags.len()]);
         apply_inline_ellipsis(
             frags, boxes, &no_boxes, &no_frags, 0, &l, 14.0, 4.0,
-            content_width, rtl, clamped, true, 10.0, 9, |_, s| s.chars().count() as f32 * 10.0,
+            content_width, rtl, clamped, true, 10.0, 9, |_, s, _| s.chars().count() as f32 * 10.0,
         )
     }
 
@@ -549,7 +549,7 @@ mod tests {
         let mut boxes = vec![chip(0, 40.0, 130.0), chip(1, 60.0, 20.0)];
         assert!(apply_inline_ellipsis(
             &mut frags, &mut boxes, &[Some(0), Some(1)], &[None], 0, &line(0.0, 170.0, 16.0), 14.0, 4.0,
-            100.0, false, false, true, 10.0, 9, |_, s| s.chars().count() as f32 * 10.0,
+            100.0, false, false, true, 10.0, 9, |_, s, _| s.chars().count() as f32 * 10.0,
         ));
         assert!(boxes.is_empty());
         assert_eq!(frags[1].frame.x, 40.0);
@@ -565,7 +565,7 @@ mod tests {
         }];
         let ok = apply_inline_ellipsis(
             &mut frags, &mut boxes, &[None], &[None], 0, &line(0.0, 108.0, 18.0), 13.0, 4.0,
-            70.0, false, false, true, 10.0, 99, |_, s| s.chars().count() as f32 * 10.0,
+            70.0, false, false, true, 10.0, 99, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(ok);
         assert_eq!(frags.len(), 2);
@@ -585,7 +585,7 @@ mod tests {
         }];
         let rok = apply_inline_ellipsis(
             &mut rfrags, &mut rboxes, &[None], &[None], 0, &line(-24.0, 104.0, 18.0), 13.0, 4.0,
-            80.0, true, false, true, 10.0, 99, |_, s| s.chars().count() as f32 * 10.0,
+            80.0, true, false, true, 10.0, 99, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(rok);
         assert_eq!(rfrags[0].text, "0123456");
@@ -605,7 +605,7 @@ mod tests {
         }];
         let ok = apply_inline_ellipsis(
             &mut frags, &mut boxes, &[Some(0)], &[None, Some(0)], 0, &line(0.0, 102.0, 16.0), 14.0, 4.0,
-            70.0, false, false, true, 10.0, 2, |_, s| s.chars().count() as f32 * 10.0,
+            70.0, false, false, true, 10.0, 2, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(ok);
         assert_eq!(boxes.len(), 0, "overflowing atomic inline-block must be hidden whole");
@@ -619,7 +619,7 @@ mod tests {
         let mut nboxes = Vec::new();
         let nok = apply_inline_ellipsis(
             &mut nfrags, &mut nboxes, &[], &[None], 0, &line(0.0, 40.0, 16.0), 14.0, 4.0,
-            15.0, false, false, true, 10.0, 1, |_, s| s.chars().count() as f32 * 10.0,
+            15.0, false, false, true, 10.0, 1, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(nok);
         assert_eq!(nfrags.len(), 2);
@@ -635,7 +635,7 @@ mod tests {
         }];
         let aok = apply_inline_ellipsis(
             &mut afrags, &mut aboxes, &[Some(0)], &[Some(0)], 0, &line(0.0, 50.0, 16.0), 14.0, 4.0,
-            20.0, false, false, true, 10.0, 1, |_, s| s.chars().count() as f32 * 10.0,
+            20.0, false, false, true, 10.0, 1, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(aok);
         assert_eq!(aboxes.len(), 1, "first atomic inline on line must be kept (clipped, not hidden)");

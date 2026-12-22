@@ -88,8 +88,6 @@ struct Run {
     text: String,
     item: usize,
     nowrap: bool,
-    /// CSS `direction`. A change of it shapes the paragraph again.
-    rtl: bool,
 }
 
 /// A visible range positioned by the paragraph's line boxes.
@@ -277,7 +275,6 @@ impl Builder {
             text: String::new(),
             item: self.items.len(),
             nowrap: !ws.wraps(),
-            rtl: (*node).computed.inherited.direction == 1,
         });
         let collapse = matches!(ws, WhiteSpace::Normal | WhiteSpace::Nowrap | WhiteSpace::PreLine);
         let mut chars = raw.chars().peekable();
@@ -436,6 +433,7 @@ unsafe fn prepare(
         offset += 1;
         start = atom.item + 1;
     }
+    let levels = InlineParagraph::levels(&b.items, block.rtl);
     let backend = bake_text::TextSystem::installed().unwrap_or_else(|| {
         let mut backend = Advances::default();
         backend.has_tabs = b.state.runs.iter().any(|r| r.text.contains('\t'));
@@ -448,14 +446,14 @@ unsafe fn prepare(
                 InlineItem::Atomic { .. } => backend.widths.push(0.),
                 InlineItem::Text { text, .. } => {
                     let run = b.state.runs.partition_point(|r| r.item < i);
-                    backend.append(&*b.state.runs[run].node, text, metrics, styled);
+                    backend.append(&*b.state.runs[run].node, text, levels.as_deref(), metrics, styled);
                 }
                 _ => {}
             }
         }
         Arc::new(backend)
     });
-    b.state.shaped = Some(InlineParagraph::new(backend, b.items, b.boxes, block));
+    b.state.shaped = Some(InlineParagraph::with_levels(backend, b.items, b.boxes, block, levels));
     b.state
 }
 
@@ -502,9 +500,11 @@ fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     state.layout = result;
 }
 
+/// `rtl`: the direction `text` is drawn in.
 pub(super) unsafe fn measure_inline_str(
     n: &Node,
     text: &str,
+    rtl: bool,
     m: &mut Measurement<impl NativeHostConfig>,
     styled: Option<StyledMeasureFn>,
 ) -> f32 {
@@ -512,7 +512,7 @@ pub(super) unsafe fn measure_inline_str(
         return 0.0;
     }
     if let Some(sys) = bake_text::TextSystem::installed() {
-        let block = style(n, m.dpr);
+        let block = BlockStyle { rtl, ..style(n, m.dpr) };
         let item = InlineItem::Text {
             text: text.to_owned(),
             style: block.text.clone(),
@@ -525,10 +525,16 @@ pub(super) unsafe fn measure_inline_str(
     }
     let i = &n.computed.inherited;
     let numeric = crate::text_extras::inherited_font_variant_numeric(n as *const Node);
-    let base = styled
-        .and_then(|cb| m.styled(cb, n, text, 1, f32::INFINITY, numeric))
-        .unwrap_or_else(|| m.measure(Some(n), text, i.font_size, i.font_weight, 1, f32::INFINITY))
-        .0;
+    // The other measure calls do not take a direction and read the text from left to right.
+    let directed = m.run_advances.filter(|_| rtl).and_then(|shape| shaping::shape_part(n, text, rtl, shape));
+    let base = if let Some(widths) = directed {
+        widths.iter().sum::<f32>()
+    } else {
+        styled
+            .and_then(|cb| m.styled(cb, n, text, 1, f32::INFINITY, numeric))
+            .unwrap_or_else(|| m.measure(Some(n), text, i.font_size, i.font_weight, 1, f32::INFINITY))
+            .0
+    };
     if i.letter_spacing.abs() > 0.001 {
         (base + i.letter_spacing * text.chars().count() as f32).max(0.0)
     } else {
