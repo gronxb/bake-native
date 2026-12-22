@@ -280,21 +280,18 @@ internal fun BakeNativeRootView.updateWindowSafeArea(insets: WindowInsets): Bool
 internal fun BakeNativeRootView.onApplyWindowInsetsImpl(insets: WindowInsets) {
     applyImeWindowInsets(insets, rootImePx = windowImeBottomPx())
     if (isContainerMounted) mountedInsets = insets
+    val resizesSent = viewportRequests.resizesSent
     val safeChanged = updateWindowSafeArea(insets)
     if (safeChanged && !fitsContent) {
-        var notified = false
         if (!ignoresSafeArea) {
             screenStack?.syncPageHeaders()
             requestLayout()
             if (width > 0 && height > 0) {
                 layoutRootChildren(width, height)
-                val prevW = viewportWDp
-                val prevH = viewportHDp
                 syncViewportForSize(width, height)
-                notified = prevW != viewportWDp || prevH != viewportHDp
             }
         }
-        if (!notified) {
+        if (viewportRequests.resizesSent == resizesSent) {
             notifyJsViewportChange()
         }
         sendEvent("safeArea", null)
@@ -311,30 +308,6 @@ internal fun BakeNativeRootView.effectiveSafeInsetsPx(): IntArray {
         fitsContent, ignoresSafeArea, headerVisible, tabVisible,
         windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx,
     )
-}
-
-internal fun BakeNativeRootView.notifyJsViewportChange() {
-    val h = nativeHandle
-    if (!hermesStarted || h == 0L || viewportWDp <= 0f || viewportHDp <= 0f) return
-    jniDispatchEvent(h, 0L, "resize", 0.0, null)
-    onAfterNativeMutation()
-}
-
-internal fun BakeNativeRootView.syncViewportForSize(w: Int, h: Int) {
-    if (w <= 0 || h <= 0) return
-    val layout = computeRootChildrenLayout(buildRootChildrenLayoutInput(w, h))
-    val (effW, effH) = computePageViewportSizePx(layout, activeInlineHeaderInsetTopPx())
-    val (wDp, hDp) = computeViewportDp(effW, effH, density, fitsContent, measuredContentHeightDp)
-    if (wDp != viewportWDp || (!fitsContent && hDp != viewportHDp)) {
-        viewportWDp = wDp
-        if (!fitsContent) viewportHDp = hDp
-        val handle = nativeHandle
-        if (handle != 0L) {
-            jniCommit(handle, viewportWDp, viewportHDp, density)
-            onAfterNativeMutation()
-            notifyJsViewportChange()
-        }
-    }
 }
 
 internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
@@ -386,7 +359,7 @@ internal fun BakeNativeRootView.hasActiveInlineHeader(): Boolean {
     return resolveActivePageContainer()?.headerView != null
 }
 
-private fun BakeNativeRootView.activeInlineHeaderInsetTopPx(): Int {
+internal fun BakeNativeRootView.activeInlineHeaderInsetTopPx(): Int {
     if (fitsContent) return 0
     return resolveActivePageContainer()?.contentInsetTopPx ?: 0
 }
@@ -471,6 +444,10 @@ internal fun BakeNativeRootView.syncPageHeaderImpl(container: BakePageContainer,
 
 internal fun BakeNativeRootView.syncHeaderChrome() {
     if (host.headerViewCount <= 0 && activeHeader == null) return
+    arrangeChrome { arrangeHeaderChrome() }
+}
+
+private fun BakeNativeRootView.arrangeHeaderChrome() {
     screenStack?.syncPageHeaders()
     val page = headerPage ?: pageScrollView
     val hdr = if (!fitsContent && page is ViewGroup) findHeaderView(page) else null
@@ -657,7 +634,7 @@ internal fun BakeNativeRootView.syncPinnedTabBar() {
     }
 }
 
-private fun BakeNativeRootView.buildRootChildrenLayoutInput(w: Int, h: Int): RootChildrenLayoutInput {
+internal fun BakeNativeRootView.buildRootChildrenLayoutInput(w: Int, h: Int): RootChildrenLayoutInput {
     val hdr = pinnedHeader
     val headerVisible = !fitsContent && hdr != null && hdr.parent === this && hdr.visibility == View.VISIBLE
     val inlineHeaderVisible = !headerVisible && hasActiveInlineHeader()

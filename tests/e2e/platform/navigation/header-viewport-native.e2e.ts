@@ -42,6 +42,9 @@ test(
     // Switching to transparent header overlays the page -> restores full root height.
     await screen.getByText('Transparent', { exact: true }).tap();
     await expect(screen.getByText('mode: transparent', { exact: true })).toBeVisible();
+    // An Android host Toolbar gives its space back on the next layout pass, so until then the old
+    // sizes still match each other. Wait for the shown size itself to change.
+    await expect(screen.getByText(`winH: ${opaqueLargeWinH}`, { exact: true })).toHaveCount(0);
     await expect(screen.getByText('match: yes', { exact: true })).toBeVisible();
     const transparentWinH = await readMetric(screen, 'winH');
     const transparentPageH = await readMetric(screen, 'pageH');
@@ -59,6 +62,7 @@ test(
     // and the 100vh page still refuses to scroll on swipe.
     await screen.getByText('Opaque Inline', { exact: true }).tap();
     await expect(screen.getByText('mode: inline', { exact: true })).toBeVisible();
+    await expect(screen.getByText(`winH: ${hiddenWinH}`, { exact: true })).toHaveCount(0);
     await expect(screen.getByText('match: yes', { exact: true })).toBeVisible();
     const opaqueInlineWinH = await readMetric(screen, 'winH');
     const opaqueInlinePageH = await readMetric(screen, 'pageH');

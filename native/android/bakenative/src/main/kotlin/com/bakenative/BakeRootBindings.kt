@@ -140,7 +140,8 @@ internal fun BakeNativeRootView.bindViewHost() {
             density = density,
         )
     }
-    host.onHeaderUpdated = { syncHeaderChrome() }
+    // Inside a batch the tree is half applied; its onNativeCommit syncs the header afterwards.
+    host.onHeaderUpdated = { if (!host.batchRegistry.applying) syncHeaderChrome() }
     pageScrollView.setBackgroundColor(Color.TRANSPARENT)
     pageScrollView.setScrollDetailHandler { xDp, yDp, hDp ->
         host.batchRegistry.afterBatch {
