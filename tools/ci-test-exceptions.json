@@ -91,12 +91,6 @@
       "issue": 487
     },
     {
-      "file": "packages/cli/test/web-favicon.test.ts",
-      "test": "bake dev -t web serves the icon its page links, before and after the first build",
-      "reason": "product bug: bake dev -t web cannot read a package folder outside the app",
-      "issue": 566
-    },
-    {
       "file": "packages/cli/test/web-support.test.ts",
       "test": "web and native reject the same host and CSS in App.tsx (sheet)",
       "reason": "product bug: bake check reports only the first refused tag",
