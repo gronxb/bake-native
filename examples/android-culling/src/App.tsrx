@@ -1,11 +1,9 @@
 import { useState } from 'octane';
 
-// The screen of the Android culling test (tests/e2e/android-app/culling.e2e.ts). The Android host
-// records only the children near the screen of a box with more children than its culling threshold
-// (48, NodeView.drawChild); this box holds what must never be left undrawn: a block flying in from
-// 4,000 px below (a transition of transform), a nested scroller with its own 60 rows (the last one
+// A long box on Android. A host may leave out what is far from the screen; this box holds what must
+// never be left undrawn: a block flying in from 4,000 px below (a transition of transform), a nested scroller with its own 60 rows (the last one
 // lime), and rows in two colors with no gaps between them (a blank band shows as background
-// between them). Colors are what the test reads.
+// between them). The colors make a gap easy to see.
 export function App() @{
   const [fly, setFly] = useState(false);
   const before = Array.from({ length: 30 }, (_, i) => i);
@@ -25,22 +23,22 @@ export function App() @{
       .irow { height: 30px; flex-shrink: 0; background: #888888; }
       .ilast { height: 30px; flex-shrink: 0; background: #00ff00; }
     </style>
-    <main class="cull">
-      <button class="go" onClick={() => setFly(true)}>fly in</button>
-      <div class="big">
-        <div class="fly" style={{ transform: fly ? 'translateY(0px)' : 'translateY(4000px)' }} />
+    <view accessibilityRole="main" class="cull">
+      <pressable accessibilityRole="button" class="go" onPress={() => setFly(true)}>fly in</pressable>
+      <view class="big">
+        <view class="fly" style={{ transform: fly ? 'translateY(0px)' : 'translateY(4000px)' }} />
         @for (const i of before; key i) {
-          <div class={'crow c' + (i % 2)} />
+          <view class={'crow c' + (i % 2)} />
         }
-        <div class="inner">
+        <scroll-view class="inner">
           @for (const i of inner; key i) {
-            <div class={i === inner.length - 1 ? 'ilast' : 'irow'} />
+            <view class={i === inner.length - 1 ? 'ilast' : 'irow'} />
           }
-        </div>
+        </scroll-view>
         @for (const i of after; key i) {
-          <div class={'crow c' + (i % 2)} />
+          <view class={'crow c' + (i % 2)} />
         }
-      </div>
-    </main>
+      </view>
+    </view>
   </>
 }

@@ -2,7 +2,7 @@
   "name": "@bake-native/example-android-culling",
   "private": true,
   "type": "module",
-  "description": "The screen of the Android culling test (tests/e2e/android-app/culling.e2e.ts): a box of 82 children with a block flying in by a transform, a nested scroller and rows in two colors without gaps",
+  "description": "A box of 82 children with a block flying in by a transform, a nested scroller and rows in two colors without gaps",
   "scripts": {
     "build": "bake build --target android"
   },
