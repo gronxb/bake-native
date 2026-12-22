@@ -1,5 +1,6 @@
 /*
-This oracle owns packages/core/src/style.js and packages/core/src/signal/style-transform.js.
+This oracle owns packages/core/src/style.js, packages/core/src/css-var-validation.js
+and packages/core/src/signal/style-transform.js.
 StyleSheet composition preserves the winning declarations, checked calls reject invalid input,
 hostStyle returns the same units, edges and flex values on a fresh conversion and on a cached
 sheet, and signal transform encoding preserves the W3C CSS Transforms matrix across canonical
@@ -338,6 +339,7 @@ const patches = [
   'nested patch',
   'triple',
   'empty patch',
+  'unsupported patch',
 ];
 const patchInputs = fc.record({ shape: fc.constantFrom(...patches), n: dp, warm: fc.boolean() });
 oracleProperty({
@@ -369,6 +371,7 @@ oracleProperty({
       'nested patch': { height: n },
       triple: { height: n },
       'empty patch': {},
+      'unsupported patch': { madeUp: n },
       falsy: {},
       unsheeted: { top: n },
       limit: { left: n },
@@ -418,6 +421,7 @@ oracleProperty({
             stable &&
             (shape !== 'one' || (actual === repeat && Object.isFrozen(actual) && !getStyleOverlay(actual))) &&
             (shape !== 'empty patch' || actual === cached) &&
+            (shape !== 'unsupported patch' || actual === cached) &&
             (shape !== 'falsy' || (actual === cached && hostStyle(kind, [null, first]) === cached)),
           clean: isDeepStrictEqual(cached, hostStyle(kind, { ...base })),
           matches: isDeepStrictEqual(actual, fresh) && isDeepStrictEqual(repeat, fresh),
@@ -2131,16 +2135,17 @@ oracleProperty({
 
 import { customProperties } from '../test/custom-properties.ts';
 
-const customShapes = ['fresh', 'cached', 'reserved'];
+const customShapes = ['fresh', 'cached', 'reserved', 'leading', 'trailing', 'between'];
 oracleProperty({
   id: 'style-custom-properties',
-  owns: ['packages/core/src/style.js'],
+  owns: ['packages/core/src/style.js', 'packages/core/src/css-var-validation.js'],
+  work: { ratio: 1 },
   law: {
     statement:
       'For every inline primitive style, checked and unchecked conversion preserve the same case-sensitive custom properties when accepted. The last entry wins, numbers are unitless text and nullish, boolean and empty values erase. Invalid or out-of-subset values throw when checked and are omitted otherwise.',
     authority: 'CSS Custom Properties Level 1 §2, React DOM with Chromium (test/custom-properties.ts), #457.',
     limits:
-      'Current styles only: invalid writes do not retain a previous DOM value. Objects and functions are rejected instead of stringified. Unlike CSS the engine excludes blank text, braces, line breaks, unclosed constructs at EOF, nonfinite numbers and unsupported units and functions.',
+      'Current styles only: invalid writes do not retain a previous DOM value. Objects and functions are rejected instead of stringified. Unlike CSS the engine excludes blank or comment-only text, braces, line breaks, unclosed constructs at EOF, nonfinite numbers and unsupported units and functions. Chromium sets an empty value for /* x */. The reserved name -- is rejected inline. Stylesheet lint accepts --: red and empty values.',
   },
   histories: {
     ...campaign,
@@ -2158,22 +2163,29 @@ oracleProperty({
   },
   reached,
   resolve({ shape, n, index }) {
-    return { shape, n, index };
+    const comment = `/* a ${'/* '.repeat(1 + (n % 4))}${n} */`;
+    const token = `${n}px`;
+    const cases: typeof customProperties = index < 0 ? customProperties : [customProperties[index]];
+    if (shape === 'leading') return { shape, n, cases: [[comment + token, token, true] as const] };
+    if (shape === 'trailing') return { shape, n, cases: [[token + comment, token, true] as const] };
+    if (shape === 'between')
+      return { shape, n, cases: [[token + comment + ' red', token + comment + ' red', true] as const] };
+    return { shape, n, cases };
   },
-  model({ shape, n, index }) {
-    return (index < 0 ? customProperties : [customProperties[index]]).map(([, text, accepted]) => {
+  model({ shape, n, cases }) {
+    return cases.map(([, text, accepted]) => {
       const valid = accepted && shape !== 'reserved';
       const result: Style = { width: n, '--X': String(n) };
       if (valid && text !== null) result['--x'] = text;
       return [valid ? result : 'rejected', result, valid];
     });
   },
-  driver({ shape, n, index }, observe) {
+  driver({ shape, n, cases }, observe) {
     const key = shape === 'reserved' ? '--' : '--x';
     const modes = [engine(true), engine(false)];
     observe(
       'return',
-      (index < 0 ? customProperties : [customProperties[index]]).map(([value]) => {
+      cases.map(([value]) => {
         const writes = modes.map(({ hostStyle, styleKind, StyleSheet }, index) => {
           const base = { width: n, '--X': n, '--x': 'old' };
           const patch = { [key]: value };
@@ -2182,7 +2194,12 @@ oracleProperty({
           try {
             return hostStyle(styleKind('View'), style);
           } catch (error) {
-            if (index === 0 && String(error).includes(key) && String(error).includes('supported subset'))
+            if (
+              index === 0 &&
+              String(error).includes(key) &&
+              String(error).includes('supported subset') &&
+              !String(error).includes(': undefined.')
+            )
               return 'rejected';
             return String(error);
           }
