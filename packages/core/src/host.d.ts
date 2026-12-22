@@ -473,7 +473,10 @@ export declare function parseColor(input: unknown): number;
 export declare function parseDim(val: unknown): any;
 export declare function flattenStyle(style: unknown, out?: Record<string, unknown>): Record<string, unknown>;
 export declare function parseCssInlineString(cssText: string): Record<string, unknown>;
-export declare function encodeExtraInlineCss(style: unknown): string;
+export declare function encodeExtraInlineCss(
+  style: unknown,
+  options: { host: object; svg?: boolean } | { svg: true },
+): string;
 export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra?: boolean; checked?: boolean }): any;
 export declare const swiftHost: Record<string, any>;
 export declare const headerIcons: Record<string, any>;

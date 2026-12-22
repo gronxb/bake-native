@@ -1,3 +1,4 @@
+import { encodeWithMockHost as encodeExtraInlineCss } from '../../test/inline-css-host.ts';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -26,7 +27,6 @@ import {
   UNIT_REM,
   UNIT_VH,
   UNIT_VW,
-  encodeExtraInlineCss,
   encodePropsStyles,
   flattenStyle,
   parseColor,

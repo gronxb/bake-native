@@ -311,7 +311,9 @@ export function encodeExtraInlineCssWithDeps(style, deps, options = null) {
     if (cached !== undefined) return cached;
     const overlay = deps.getStyleOverlay(style);
     if (overlay) {
-      const baseExtra = encodeExtraInlineCssWithDeps(overlay.base, deps);
+      const baseExtra = IS_DEV
+        ? encodeExtraInlineCssWithDeps(overlay.base, deps, options)
+        : encodeExtraInlineCssWithDeps(overlay.base, deps);
       const ovKey = styleKey(overlay.key);
       if (
         !baseExtra &&

@@ -39,6 +39,8 @@ export function createOctaneSignalAdapter(bnOverride) {
     styleMeta.mayHaveExtra = false;
     const nextMap = encodePropsStyles(stylePropsBox, styleMeta);
     stylePropsBox.style = null;
+    // Validate the whole style before changing either the numeric slots or their cache.
+    const checkedCss = IS_DEV && styleMeta.mayHaveExtra ? encodeExtraInlineCss(styleProp, { host: bn }) : '';
     const prevMap = state.map;
     for (const [keyId, entry] of nextMap.entries()) {
       const prev = prevMap ? prevMap.get(keyId) : undefined;
@@ -53,14 +55,8 @@ export function createOctaneSignalAdapter(bnOverride) {
     }
     state.map = nextMap;
     if (styleMeta.mayHaveExtra || state.extra !== '') {
-      const extraCss = styleMeta.mayHaveExtra ? encodeExtraInlineCss(styleProp) : '';
+      const extraCss = IS_DEV ? checkedCss : styleMeta.mayHaveExtra ? encodeExtraInlineCss(styleProp) : '';
       if (extraCss !== state.extra && typeof bn.attr === 'function') {
-        if (IS_DEV && extraCss && typeof bn.lintInlineStyle === 'function') {
-          const lintErr = bn.lintInlineStyle(extraCss);
-          if (lintErr) {
-            throw new Error(`Invalid inline style \`${extraCss}\` on native targets: ${lintErr}`);
-          }
-        }
         bn.attr(handle, 'style', extraCss || null);
         state.extra = extraCss;
       }

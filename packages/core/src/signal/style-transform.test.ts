@@ -1,6 +1,7 @@
+import { encodeWithMockHost as encodeExtraInlineCss } from '../../test/inline-css-host.ts';
 import { describe, expect, it } from 'vitest';
 import { transform } from '../transform.js';
-import { STYLE_KEY, UNIT_DEG, UNIT_POINT, encodeExtraInlineCss, encodePropsStyles } from './style-keys.js';
+import { STYLE_KEY, UNIT_DEG, UNIT_POINT, encodePropsStyles } from './style-keys.js';
 import { parseScaleNum } from './style-transform.js';
 
 function toRecord(style: Record<string, unknown>) {

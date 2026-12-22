@@ -234,6 +234,7 @@ export function resetHandleProps(rec) {
   rec.toggleLabelHandle = null;
 }
 
+const UNVALIDATED_STYLE = {};
 const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 
 /** `onModalOpen(rec, open)`: a `<bake-modal>` opened or closed (its close-request entry). */
@@ -548,7 +549,8 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         ) {
           // Single-property overlay updated in place
         } else {
-          rec.lastStyleRef = rawStyle;
+          // Other style inputs below change before validation. Invalidate the combined cache until it succeeds.
+          rec.lastStyleRef = IS_DEV ? UNVALIDATED_STYLE : rawStyle;
           rec.lastNumLines = props.numberOfLines;
           rec.lastLineColor = props.lineColor;
           rec.lastResizeMode = props.resizeMode;
@@ -601,15 +603,12 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           // custom properties, transitions & animations through the `style` attribute for bake-css
           const extraCss =
             styleObj && mayHaveExtra
-              ? encodeExtraInlineCss(styleObj, rec.kind === TAG_ID.Svg ? { svg: true } : null)
+              ? IS_DEV
+                ? encodeExtraInlineCss(styleObj, { host: bn, svg: rec.kind === TAG_ID.Svg })
+                : encodeExtraInlineCss(styleObj, rec.kind === TAG_ID.Svg ? { svg: true } : null)
               : '';
+          if (IS_DEV) rec.lastStyleRef = rawStyle;
           if (extraCss !== (rec.lastExtraStyle || '')) {
-            if (IS_DEV && extraCss && rec.kind !== TAG_ID.Svg && typeof bn.lintInlineStyle === 'function') {
-              const lintErr = bn.lintInlineStyle(extraCss);
-              if (lintErr) {
-                throw new Error(`Invalid inline style \`${extraCss}\` on native targets: ${lintErr}`);
-              }
-            }
             if (typeof bn.attr === 'function') bn.attr(h, 'style', extraCss || null);
             rec.lastExtraStyle = extraCss;
           }
@@ -739,7 +738,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     if (rawStyle === rec.lastStyleRef) return 2;
     const overlay = getStyleOverlay(rawStyle);
     if (overlay && tryApplyOverlayFast(h, rec, rawStyle, overlay)) return 1;
-    rec.lastStyleRef = rawStyle;
+    if (!IS_DEV) rec.lastStyleRef = rawStyle;
     let styleObj = rawStyle;
     if (Array.isArray(rawStyle)) {
       styleObj = {};
@@ -748,7 +747,8 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     STYLE_ONLY_PROPS.style = styleObj;
     const nextMap = encodePropsStyles(STYLE_ONLY_PROPS);
     STYLE_ONLY_PROPS.style = null;
-    const extraCss = encodeExtraInlineCss(styleObj);
+    const extraCss = IS_DEV ? encodeExtraInlineCss(styleObj, { host: bn }) : encodeExtraInlineCss(styleObj);
+    if (IS_DEV) rec.lastStyleRef = rawStyle;
     if (extraCss !== (rec.lastExtraStyle || '')) {
       if (typeof bn.attr === 'function') bn.attr(h, 'style', extraCss || null);
       rec.lastExtraStyle = extraCss;

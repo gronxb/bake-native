@@ -82,6 +82,7 @@ function encodeTransform(transform, map) {
   encodeTransformEntries(transform, map, TRANSFORM_DEPS);
 }
 
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 const EXTRA_CSS_DEPS = {
   flattenStyle,
   getStyleOverlay,
@@ -104,10 +105,17 @@ const EXTRA_CSS_DEPS = {
  * or `''` when all properties are handled by direct numeric styles.
  */
 export function encodeExtraInlineCss(style, options = null) {
-  return encodeExtraInlineCssWithDeps(style, EXTRA_CSS_DEPS, options);
+  if (IS_DEV && !options?.host && options?.svg !== true) {
+    throw new TypeError('encodeExtraInlineCss requires a host or { svg: true } in checked builds');
+  }
+  // Cache the encoding only. A frozen object can be reused with a different host.
+  const css = encodeExtraInlineCssWithDeps(style, EXTRA_CSS_DEPS, options);
+  if (IS_DEV && css && options.svg !== true && typeof options.host.lintInlineStyle === 'function') {
+    const lintErr = options.host.lintInlineStyle(css);
+    if (lintErr) throw new Error(`Invalid inline style \`${css}\` on native targets: ${lintErr}`);
+  }
+  return css;
 }
-
-const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 
 const frozenStyleMapCache = new WeakMap();
 const frozenMayHaveExtra = new WeakSet();

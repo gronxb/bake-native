@@ -1,8 +1,9 @@
+import { encodeWithMockHost as encodeExtraInlineCss } from '../../test/inline-css-host.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { parseCssInlineString as parseCssInlineValidation } from '../css-var-validation.js';
 import { getStyleOverlay, setStyleOverlay } from '../direct-style.js';
 import { createStyleEngine } from '../style.js';
-import { encodeExtraInlineCss, encodePropsStyles, parseCssInlineString, STYLE_KEY } from './style-keys.js';
+import { encodePropsStyles, parseCssInlineString, STYLE_KEY } from './style-keys.js';
 import { STYLE_KEY_NAMES } from './schema.js';
 import { hasExtraInlineCssProp, styleKey, toCssPropName } from './extra-css.js';
 import { parseCssStyleObject } from './svg.js';

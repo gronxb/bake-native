@@ -179,12 +179,19 @@ export function syncAttributes(bn, handle, meta, props) {
   }
 }
 
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 const EXTRA_WIDTH_RE = /(?:^|;)\s*(?:width|inline-size)\s*:/i;
 const EXTRA_HEIGHT_RE = /(?:^|;)\s*(?:height|block-size)\s*:/i;
 
 export function applyHtmlSizeAttrs(type, props, styleMap, extraCss = undefined) {
   if (TAG_ID[type] !== TAG_ID.Image && TAG_ID[type] !== TAG_ID.Svg) return styleMap;
-  const extra = extraCss ?? encodeExtraInlineCss(props.style);
+  // The reconciler passes precomputed CSS. Standalone callers supply the host as a fifth
+  // argument so the checked fallback can validate without adding a release parameter.
+  const extra =
+    extraCss ??
+    (IS_DEV
+      ? encodeExtraInlineCss(props.style, { host: arguments[4], svg: TAG_ID[type] === TAG_ID.Svg })
+      : encodeExtraInlineCss(props.style));
   const hasInlineWidth = styleMap.has(STYLE_KEY.width) || (extra.length > 0 && EXTRA_WIDTH_RE.test(extra));
   const hasInlineHeight = styleMap.has(STYLE_KEY.height) || (extra.length > 0 && EXTRA_HEIGHT_RE.test(extra));
   if (!hasInlineWidth && props.width !== undefined && props.width !== null) {
@@ -232,7 +239,9 @@ export function applyInitialOrHydratedProps(state, bn, handle, type, props) {
     meta.className = s;
   }
 
-  const extraCss = encodeExtraInlineCss(props.style);
+  const extraCss = IS_DEV
+    ? encodeExtraInlineCss(props.style, { host: bn, svg: meta.kind === TAG_ID.Svg })
+    : encodeExtraInlineCss(props.style);
   const styleMap = resolveStyleMapWithHtmlSizeAttrs(type, props, extraCss);
   for (const [keyId, entry] of styleMap.entries()) {
     bn.style(handle, keyId, entry.value, entry.unit);
@@ -308,7 +317,9 @@ export function applyUpdatedProps(state, bn, handle, type, prevProps, nextProps)
 
   const prevMap =
     meta.styleMap || encodePropsStyles(prevProps, TAG_ID[type] === TAG_ID.Svg ? { checked: false } : undefined);
-  const nextExtraCss = encodeExtraInlineCss(nextProps.style);
+  const nextExtraCss = IS_DEV
+    ? encodeExtraInlineCss(nextProps.style, { host: bn, svg: meta.kind === TAG_ID.Svg })
+    : encodeExtraInlineCss(nextProps.style);
   const nextMap = resolveStyleMapWithHtmlSizeAttrs(type, nextProps, nextExtraCss);
 
   for (const [keyId, nextEntry] of nextMap.entries()) {

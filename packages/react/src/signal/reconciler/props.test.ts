@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import React from 'react';
+import { Text } from '../../primitives.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'vitest';
 import { transform } from '@bake-native/core';
@@ -24,7 +25,36 @@ import {
   syncInputPayload,
 } from './props.js';
 import { createRendererState } from './state.js';
+import {
+  inlineCssHost,
+  invalidStyles,
+  initialStyle,
+  rejectedStyle,
+  recoveredStyle,
+  assertApplied,
+} from '../../../../core/test/inline-css-host.ts';
 
+for (const tag of ['bake-text', Text] as const) {
+  test.each(invalidStyles)(
+    `React ${tag === Text ? 'Text' : 'bake-text'} checks %s on mount and update`,
+    (key, value) => {
+      for (const update of [false, true]) {
+        const { host, writes } = inlineCssHost();
+        const errors: Error[] = [];
+        const root = createRenderer(host).createRoot({ onUncaughtError: (error) => errors.push(error) });
+        const render = (style) => root.render(React.createElement(tag, { style }));
+        if (update) {
+          render({ textAlign: 'center' });
+          assert.deepEqual(writes, ['textAlign=1']);
+        }
+        render({ [key]: value });
+        assert.match(errors[0]?.message ?? '', tag === Text ? new RegExp(key) : /css-value|backgroudColor/);
+        assert.ok(!writes.join('').includes(value));
+        root.unmount();
+      }
+    },
+  );
+}
 function createStubBn() {
   let nextKey = 1;
   const keys = new WeakMap();
@@ -186,7 +216,7 @@ test('applyHtmlSizeAttrs applies width/height only on img, Image, svg when missi
   applyHtmlSizeAttrs('bake-container', { width: 100, height: 50 }, map);
   assert.equal(map.size, 0);
 
-  applyHtmlSizeAttrs('bake-image', { width: 100, height: 50 }, map);
+  applyHtmlSizeAttrs('bake-image', { width: 100, height: 50 }, map, undefined, createMockHost());
   assert.deepEqual(map.get(STYLE_KEY.width), { value: 100, unit: UNIT_POINT });
   assert.deepEqual(map.get(STYLE_KEY.height), { value: 50, unit: UNIT_POINT });
 
@@ -575,4 +605,33 @@ test('React reconciler forwards disabled/checked alongside aria-disabled/aria-ch
       `${label}: Switch value=false wins`,
     );
   }
+});
+
+test('React retries the same rejected style and recovers on the same handle', () => {
+  const { host } = inlineCssHost();
+  const state = createRendererState();
+  const handle = host.create(TAG_ID.Text);
+  const props = { style: initialStyle };
+  applyInitialOrHydratedProps(state, host, handle, 'bake-text', props);
+  const update = (style) => applyUpdatedProps(state, host, handle, 'bake-text', props, { style });
+  for (let i = 0; i < 2; i++) {
+    assert.throws(() => update(rejectedStyle), /css-value/);
+    assertApplied(handle, initialStyle);
+  }
+  update(recoveredStyle);
+  assertApplied(handle, recoveredStyle);
+});
+
+test('the image size fallback checks reused CSS before changing the size map', () => {
+  const { host } = inlineCssHost();
+  const map = new Map();
+  for (let i = 0; i < 2; i++) {
+    assert.throws(
+      () => applyHtmlSizeAttrs('bake-image', { style: rejectedStyle, width: 10 }, map, undefined, host),
+      /css-value/,
+    );
+    assert.equal(map.size, 0);
+  }
+  applyHtmlSizeAttrs('bake-image', { style: { fontFamily: 'serif' }, width: 50 }, map, undefined, host);
+  assert.equal(map.get(STYLE_KEY.width)?.value, 50);
 });

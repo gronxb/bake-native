@@ -1,3 +1,4 @@
+import { encodeWithMockHost as encodeExtraInlineCss } from '../../test/inline-css-host.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -11,7 +12,6 @@ import {
   STYLE_KEY,
   UNIT_DEG,
   UNIT_POINT,
-  encodeExtraInlineCss,
   encodePropsStyles,
   validateInlineStyleEntry,
   validateInlineStyleKey,

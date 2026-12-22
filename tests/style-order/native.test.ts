@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { STYLE_KEY_NAMES } from '../../packages/core/src/signal/schema.js';
-import { encodeExtraInlineCss, encodePropsStyles, flattenStyle } from '../../packages/core/src/signal/style-keys.js';
+import { encodePropsStyles, flattenStyle } from '../../packages/core/src/signal/style-keys.js';
 import { createStyleEngine } from '../../packages/core/src/style.js';
+import { encodeWithMockHost as encodeExtraInlineCss } from '../../packages/core/test/inline-css-host.ts';
 import { mergeStyle } from '../../packages/core/src/style-order.js';
 import { octaneStyle, withDefaults } from '../../packages/octane/src/style.js';
 import {

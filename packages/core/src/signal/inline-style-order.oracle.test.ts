@@ -915,7 +915,9 @@ function simulateMerge(
   effectiveDecls: Decl[],
 ): { slots: Record<string, string>; independentPreserved: boolean } {
   const slots = new Map<string, string>();
-  const extraCss = encodeExtraInlineCss(style);
+  // This oracle checks encoding, so the host accepts every generated declaration.
+  const host = { lintInlineStyle: () => null };
+  const extraCss = encodeExtraInlineCss(style, { host });
   if (extraCss) {
     if (extraCss.includes('undefined') || /:\s*;/.test(extraCss)) {
       throw new Error(`Malformed serialized extraCss: ${extraCss}`);

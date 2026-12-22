@@ -2153,7 +2153,9 @@ oracleProperty({
           h.form === 'invalid' ? { checked: false } : undefined,
         );
         const fallbackRaw = encodeTransformFallbackCss(input, TRANSFORM_FALLBACK_DEPS);
-        const extraCss = encodeExtraInlineCss({ transform: input });
+        // This oracle checks encoding, so the host accepts every generated declaration.
+        const host = { lintInlineStyle: () => null };
+        const extraCss = encodeExtraInlineCss({ transform: input }, { host });
         const hasDirect = TRANSFORM_STYLE_KEYS.some((k) => map.has(k));
         const hasExtra = /(?:^|;)transform:[^;]+;/.test(extraCss);
         const mode = hasDirect ? 'direct' : hasExtra ? 'css' : 'none';
