@@ -96,6 +96,22 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
   Verify A1–A7 (at most 3% regression), Android steady-state allocations (0 B per commit),
   and CoinList and Bouncing Balls p95 and p99 against that baseline.
 
+## Brownfield roots (offset and smaller than the window)
+
+- **Never assume the root fills the window or starts at its top-left.** An embedded root can sit under a
+  navigation bar, inside a card, or beside other native views, and one window can hold several roots.
+  Native desktop roots also start below the title bar.
+- **Give apps window coordinates.** Pointer `clientX`/`clientY`, `getBoundingClientRect()`,
+  `measureInWindow()` and `<Modal>` share one origin, the OS window. Core hit testing stays root-relative
+  and is converted once, where the value reaches JS. Do not add new screen-based or root-based values.
+- **Compute overlap from converted frames, never from the screen size.** Keyboard, safe-area and bar insets are
+  the part that really covers the root, or covers the Modal when the content is in one. Recompute them when
+  the host moves or resizes the root. Do not size a mounted root from `UIScreen.main.bounds` or `DisplayMetrics`.
+- **Stay inside the root.** Only a `<Modal>` or an OS-presented sheet may cover native views outside the root.
+  An embedded card must not change the host's navigation bar, focus or system bars.
+- **Test it.** A change to position, size, insets, keyboard, overlays, focus or scrolling needs a test with a root
+  that is offset and smaller than the window on iOS and Android. A full-window test does not prove it.
+
 ## Primitive & CSS subset standards (W3C/WHATWG strict subset, standard-itself dependencies)
 
 - **14 core primitives + RN/Lynx-sized W3C CSS subset + RN Tier 1 drop-in.** Native targets implement the 14 core primitives (`View`, `Text`, `Image`, `ScrollView`, `List`, `TextInput`, `Switch`, `Slider`, `ActivityIndicator`, `Modal`, `Svg`, `WebView`, `Custom`, `Root`), a deliberately small RN/Lynx-sized CSS subset (box model, flexbox, `position: relative | absolute | sticky`, inset, `z-index`, `overflow`, color/background-color/linear-gradient, border-radius, box-shadow, opacity, transform, `Text` typography/line-clamp, basic transition/animation, CSS variables, simple selectors, `@media`, `:active`/`:focus`/`:disabled`), and React Native Tier 1 drop-in (`reactNativeCompat: true`, applying RN-specific style defaults at the component layer only). Grid, `@container`, `@layer`, complex pseudo-elements, `mask`, `filter`, HTML document tags (`table`, `fieldset`, `inline_ifc`, CSSOM `offsetLeft/Top`), unsupported `display` values (`inline`, `table*`), and third-party RN libraries fail closed by default (`native/rust/crates/bake-css/src/support.rs` and `packages/core/src/native-support.json`) unless proven app demand warrants adding them with standard W3C semantics.
