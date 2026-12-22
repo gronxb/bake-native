@@ -3,6 +3,7 @@
 #   sed -i.bak '51s/adjustNothing/adjustResize/' examples/android-brownfield/app/src/main/AndroidManifest.xml
 # Use API 28 and one of 30 to 34: from 35 on the example (target SDK 36) is always edge-to-edge.
 # On this branch octane/keyboard is the same form as react/keyboard, but in a plain ScrollView and without the toolbar.
+# The same form in plain Android is form.sh. The state before the keyboard is *-closed.png.
 # Opens the keyboard in three screens and writes build/ime-pictures/<label>-<screen>-{closed,open,back}.png and the window's numbers.
 set -eu
 A="adb -s $1"; L=$2; P=com.bakenative.examples.brownfield; mkdir -p build/ime-pictures; cd build/ime-pictures

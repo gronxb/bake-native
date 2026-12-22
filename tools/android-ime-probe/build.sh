@@ -6,7 +6,7 @@ BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1); JAR=$(ls -d "$SDK"/platfor
 rm -rf build/ime-probe; mkdir -p build/ime-probe/classes; cd build/ime-probe
 run() { local t=$1; shift; if [ -e "$BT/$t.bat" ]; then "$BT/$t.bat" "$@"; else "$BT/$t" "$@"; fi; }
 run aapt2 link -o base.apk --manifest "$HERE/AndroidManifest.xml" -I "$JAR"
-javac -nowarn --release 11 -cp "$JAR" -d classes "$HERE/Probe.java"
+javac -nowarn --release 11 -cp "$JAR" -d classes "$HERE"/*.java
 run d8 --min-api 28 --lib "$JAR" --output . classes/com/bakenative/imeprobe/*.class
 jar uf base.apk classes.dex
 run zipalign -f 4 base.apk probe.apk
