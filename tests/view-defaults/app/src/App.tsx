@@ -398,9 +398,11 @@ export default function App() {
               <View className="js-box js-start" testID="grid-js-start" />
               <View className="js-box js-center" testID="grid-js-center" />
               <View className="js-box js-end" testID="grid-js-end" />
+              {/* Refs #366: inline style={{ justifySelf: 'end' }} is currently rejected by the RN style allowlist */}
               <View
+                className="js-inline-end"
                 testID="grid-js-inline-end"
-                style={{ alignSelf: 'flex-end', width: 60, height: 20, backgroundColor: '#7c3aed' }}
+                style={{ width: 60, height: 20, backgroundColor: '#7c3aed' }}
               />
               <View className="js-auto-end" testID="grid-js-auto-end">
                 <View className="js-auto-inner" />

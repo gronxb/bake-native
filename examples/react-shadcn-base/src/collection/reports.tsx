@@ -65,9 +65,9 @@ export function Reports() {
       </Card>
       <Card className="w-full min-w-0 lg:flex-1 p-5">
         <CardTitle>Color studies</CardTitle>
-        <View className="flex flex-row gap-3">
+        <View className="grid grid-cols-3 gap-3">
           {['bg-[#ff946e]', 'bg-[#b3efb5]', 'bg-[#bdacff]'].map((color, i) => (
-            <AspectRatio key={color} ratio={2} className="min-w-0 flex-1">
+            <AspectRatio key={color} ratio={2}>
               <View
                 className={'flex flex-row h-full items-center justify-center rounded-xl text-lg font-semibold ' + color}
               >

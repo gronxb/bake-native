@@ -1,6 +1,5 @@
 .lp-live-counter {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 16px;
   min-width: 160px;
   padding: 24px;
@@ -14,8 +13,8 @@
 }
 
 .lp-live-counter .increment {
-  display: flex;
-  align-items: center; justify-content: center;
+  display: grid;
+  place-items: center;
   min-height: 44px;
   padding: 8px 16px;
   border: 0;

@@ -12,30 +12,18 @@
   line-height: 28px;
   text-align: right;
 }
-.controls,
-.stations {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
+.controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   gap: var(--space-1);
 }
-.control-group {
-  flex: 1 1 14rem;
-}
-@supports not (-bake-native: true) {
-  .controls {
-    display: flex; flex-direction: row; flex-wrap: wrap;
-  }
-  .stations {
-    display: flex; flex-direction: row; flex-wrap: wrap;
-  }
-  .station {
-    display: flex;
-    width: 100%;
-  }
+.stations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  gap: var(--space-1);
 }
 .station {
-  flex: 1 1 6.5rem;
+  width: 100%;
   align-items: center;
   justify-content: center;
   padding: 6px var(--space-1);
@@ -94,14 +82,13 @@
   line-height: 24px;
 }
 .facts {
-  display: flex;
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: var(--space-2);
   padding-top: var(--space-2);
   border-top: 1px solid var(--border);
 }
 .fact {
-  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -118,8 +105,8 @@
   padding: 0;
 }
 .dep {
-  display: flex;
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr) 4.5rem 4rem;
   align-items: center;
   gap: var(--space-1);
   padding: 12px var(--space-2) 12px 13px;
@@ -137,7 +124,6 @@
   opacity: 0.45;
 }
 .dep-time {
-  flex: 0 0 4rem;
   margin: 0;
   font-size: var(--text-md);
   font-weight: 600;
@@ -147,20 +133,16 @@
   color: var(--accent-text);
 }
 .dep-train {
-  flex: 1;
-  min-width: 0;
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-sm);
   line-height: 20px;
 }
 .dep-badge {
-  flex: 0 0 4.5rem;
-  flex-direction: row;
   display: flex;
+  flex-direction: row;
 }
 .dep-ride {
-  flex: 0 0 4rem;
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-sm);

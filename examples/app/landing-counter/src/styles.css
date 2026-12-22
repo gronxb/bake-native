@@ -1,8 +1,8 @@
 @import './counter.css';
 
 body {
-  display: flex;
+  display: grid;
   min-height: 156px;
-  align-items: center; justify-content: center;
+  place-items: center;
   margin: 0;
 }

@@ -8,7 +8,9 @@ import { cn } from '@octanejs/shadcn/cn';
 // drops `@container/card-header` (container queries are web-only).
 export function Card(props) @{
   <View
-    class={cn('workspace-card group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-xl bg-card py-(--card-spacing) text-sm text-card-foreground border border-foreground/10 [--card-spacing:--spacing(4)] data-[size=sm]:[--card-spacing:--spacing(3)]', props.footer ? 'pb-0' : '', props.class)}
+    data-slot="card"
+    data-size={props.size ?? 'default'}
+    class={cn('group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-xl bg-card py-(--card-spacing) text-sm text-card-foreground border border-foreground/10 [--card-spacing:--spacing(4)] data-[size=sm]:[--card-spacing:--spacing(3)]', props.footer ? 'pb-0' : '', props.class)}
   >
     {props.children}
   </View>
@@ -16,7 +18,8 @@ export function Card(props) @{
 
 export function CardHeader(props) @{
   <View
-    class={cn('group/card-header relative flex flex-col items-start gap-1 rounded-t-xl px-(--card-spacing) [.border-b]:pb-(--card-spacing)', props.action ? 'pr-20' : '', props.class)}
+    data-slot="card-header"
+    class={cn('group/card-header grid auto-rows-min items-start gap-1 rounded-t-xl px-(--card-spacing) [.border-b]:pb-(--card-spacing)', props.action ? 'grid-cols-[1fr_auto]' : '', props.class)}
   >
     {props.children}
   </View>
@@ -35,7 +38,7 @@ export function CardDescription(props) @{
 }
 
 export function CardAction(props) @{
-  <View class={cn('absolute top-0 right-4 self-start', props.class)}>
+  <View data-slot="card-action" class={cn('col-start-2 row-span-2 row-start-1 self-start justify-self-end', props.class)}>
     {props.children}
   </View>
 }

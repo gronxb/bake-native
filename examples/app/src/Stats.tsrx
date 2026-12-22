@@ -108,7 +108,7 @@ export function Stats() @{
           <Text accessibilityRole="heading" class="demo-title">Ridership</Text>
           <Text class="demo-sub">Tidewater Line, all stations. Sample data.</Text>
         </View>
-        <View class="segmented range">
+        <View class="segmented seg-2 range">
           @for (const r of RANGES; key r.id) {
             <Pressable
               class={r.id === range ? 'segment segment-on' : 'segment'}
@@ -175,7 +175,7 @@ export function Stats() @{
           <svg class="bars bars-on" viewBox={'0 0 ' + VB_W + ' ' + VB_H} aria-hidden="true">
             <path d={bars[selected].d} fill="currentColor" />
           </svg>
-          <View class="hits">
+          <View class={n === 7 ? 'hits cols-7' : 'hits cols-30'}>
             @for (const d of series; key d.date) {
               <Pressable
                 class="stats-hit"
@@ -186,7 +186,7 @@ export function Stats() @{
             }
           </View>
         </View>
-        <View class="ticks">
+        <View class={n === 7 ? 'ticks cols-7' : 'ticks cols-30'}>
           @for (const t of ticks; key t.id) {
             <Text class={t.span}>{t.label as string}</Text>
           }

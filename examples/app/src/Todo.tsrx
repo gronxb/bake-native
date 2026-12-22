@@ -91,7 +91,7 @@ export function Todo() @{
       </View>
 
       <View class="toolbar">
-        <View class="segmented filters">
+        <View class="segmented seg-3 filters">
           @for (const f of FILTERS; key f.id) {
             <Pressable class={f.id === filter ? 'segment segment-on' : 'segment'} onPress={() => setFilter(f.id)}>
               {f.label as string}

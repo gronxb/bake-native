@@ -77,6 +77,7 @@ const ACTIVITY = [
   { id: 'a12', event: 'Workspace created', who: 'Mina Kim', when: 'Nov 10' },
 ];
 const PAGE_SIZE = 4;
+const ACTIVITY_COLS = 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_7rem_6rem]';
 
 const FAQ = [
   { id: 'faq-seats', q: 'How are seats billed?', a: 'Each member with access is a seat. Adding seats is billed for the rest of the month; removing one takes effect at renewal.' },
@@ -297,14 +298,14 @@ export function App() @{
         </View>
       </View>
 
-      <View class="workspace-cards flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:gap-5 lg:min-w-0 lg:flex-1 lg:gap-6">
-        <View class="flex flex-col gap-1 wide-card w-full">
+      <View class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:min-w-0 lg:flex-1 lg:gap-6">
+        <View class="flex flex-col gap-1 sm:col-span-2">
           <Breadcrumb items={['Acme', 'Settings', section]} onNavigate={(i) => { if (i === 1) setSection('General'); }} />
           <View class="text-xl font-semibold tracking-tight lg:text-2xl">{section}</View>
           <View class="text-sm text-muted-foreground">Manage notifications, your profile, usage and the people in Acme.</View>
         </View>
 
-        <Tabs class="workspace-card">
+        <Tabs class="sm:row-span-2">
           <TabsList class="w-full">
             <TabsTrigger active={tab === 'notifications'} onClick={() => setTab('notifications')}>Notifications</TabsTrigger>
             <TabsTrigger active={tab === 'account'} onClick={() => setTab('account')}>Account</TabsTrigger>
@@ -540,7 +541,7 @@ export function App() @{
           </CardContent>
         </Card>
 
-        <Card class="wide-card w-full">
+        <Card class="sm:col-span-2">
           <CardHeader action>
             <CardTitle>Activity</CardTitle>
             <CardDescription>{loading ? 'Loading page ' + page + '…' : 'Changes across the workspace, newest first.'}</CardDescription>
@@ -550,25 +551,25 @@ export function App() @{
           </CardHeader>
           <CardContent class="flex flex-col gap-3">
             <Table aria-label="Activity">
-              <TableRow header>
-                <TableHead class="flex-1">Event</TableHead>
-                <TableHead class="w-28 hidden sm:flex">By</TableHead>
-                <TableHead class="w-24 justify-end">When</TableHead>
+              <TableRow header cols={ACTIVITY_COLS}>
+                <TableHead>Event</TableHead>
+                <TableHead class="hidden sm:flex">By</TableHead>
+                <TableHead class="justify-end">When</TableHead>
               </TableRow>
               @if (loading) {
                 @for (const r of rows; key r.id) {
-                  <TableRow>
-                    <TableCell class="flex-1"><Skeleton class="h-4 w-48 max-w-full" /></TableCell>
-                    <TableCell class="w-28 hidden sm:flex"><Skeleton class="h-4 w-20" /></TableCell>
-                    <TableCell class="w-24 justify-end"><Skeleton class="h-4 w-14" /></TableCell>
+                  <TableRow cols={ACTIVITY_COLS}>
+                    <TableCell><Skeleton class="h-4 w-48 max-w-full" /></TableCell>
+                    <TableCell class="hidden sm:flex"><Skeleton class="h-4 w-20" /></TableCell>
+                    <TableCell class="justify-end"><Skeleton class="h-4 w-14" /></TableCell>
                   </TableRow>
                 }
               } @else {
                 @for (const r of rows; key r.id) {
-                  <TableRow>
-                    <TableCell class="flex-1"><Text class="truncate">{r.event}</Text></TableCell>
-                    <TableCell class="w-28 hidden text-muted-foreground sm:flex">{r.who}</TableCell>
-                    <TableCell class="w-24 justify-end text-muted-foreground">{r.when}</TableCell>
+                  <TableRow cols={ACTIVITY_COLS}>
+                    <TableCell><Text class="truncate">{r.event}</Text></TableCell>
+                    <TableCell class="hidden text-muted-foreground sm:flex">{r.who}</TableCell>
+                    <TableCell class="justify-end text-muted-foreground">{r.when}</TableCell>
                   </TableRow>
                 }
               }
@@ -577,7 +578,7 @@ export function App() @{
           </CardContent>
         </Card>
 
-        <Card class="wide-card w-full">
+        <Card class="sm:col-span-2">
           <CardHeader action>
             <CardTitle>Danger zone</CardTitle>
             <CardDescription>Deleting the workspace removes every project and member.</CardDescription>
@@ -597,7 +598,7 @@ export function App() @{
           </Dialog>
         </Card>
 
-        <View class="flex flex-col gap-4 wide-card w-full lg:hidden">
+        <View class="flex flex-col gap-4 sm:col-span-2 lg:hidden">
           <TrialAlert />
           <View class="flex flex-row gap-2">
             <Button variant="secondary" class="flex-1" onClick={() => open('invite')}>Invite people</Button>
@@ -713,9 +714,7 @@ function TrialAlert() @{
       <path d="M12 8v4" />
       <path d="M12 16h.01" />
     </svg>
-    <View class="flex flex-1 flex-col gap-0.5">
-      <AlertTitle>Your trial ends in 3 days</AlertTitle>
-      <AlertDescription>Add a payment method to keep your seats and history.</AlertDescription>
-    </View>
+    <AlertTitle icon>Your trial ends in 3 days</AlertTitle>
+    <AlertDescription icon>Add a payment method to keep your seats and history.</AlertDescription>
   </Alert>
 }
