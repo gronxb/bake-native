@@ -100,7 +100,8 @@ class BakeBundleFontsTest {
         val other = app.createConfigurationContext(Configuration().apply { fontScale = 2f; densityDpi = 640 })
         assertNotSame(app.assets, other.assets)
         fun source(context: Context, prefix: String = "app"): BakeFontSource {
-            val assets = BakeFontAssets(context.assets, context.packageCodePath, prefix)
+            // Robolectric has no package path. In an app it is the same for all contexts.
+            val assets = BakeFontAssets(context.assets, "/data/app/base.apk", prefix)
             // The test APK has no bundle: only the manifest is given.
             return object : BakeFontSource by assets {
                 override fun manifest(): String = this@BakeBundleFontsTest.manifest("aa", "fonts/a.ttf", "fonts/b.ttf")

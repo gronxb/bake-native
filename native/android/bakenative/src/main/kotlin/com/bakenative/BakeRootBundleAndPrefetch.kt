@@ -242,7 +242,7 @@ private fun BakeNativeRootView.loadAutoCssIfAvailable(handle: Long) {
 
 private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
     val prefix = bundleAssetPrefix?.trimEnd('/')
-    val assets = if (prefix.isNullOrEmpty()) null else BakeFontAssets(context.assets, context.packageCodePath, prefix)
+    val assets = if (prefix.isNullOrEmpty()) null else BakeFontAssets(context.assets, context.packageCodePath.orEmpty(), prefix)
     val source: BakeFontSource? = bundleDir?.let { BakeFontDirectory(it, assets) } ?: assets
     val fonts = source?.let(BakeBundleFontsTable.shared::open)
     host.bundleFonts = fonts
