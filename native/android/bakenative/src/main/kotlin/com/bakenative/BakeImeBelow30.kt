@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.animation.ValueAnimator
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewTreeObserver
@@ -40,13 +41,20 @@ private class SystemVisibleBottom : VisibleBottom {
 
 internal class ImeBelow30State {
     var visibleBottom: VisibleBottom = SystemVisibleBottom()
+    var animationsAreOn: () -> Boolean = ValueAnimator::areAnimatorsEnabled
     val location = IntArray(2)
+
+    /** What the page was told last, or is on its way to. */
     var overlapPx = 0
+    var motion: BakeImeMotion? = null
+
+    /** A movement ended before its last report. */
+    var isUnsettled = false
 }
 
 /**
  * Follows the keyboard over the window of [view] below API 30, which has no insets for the keyboard and no
- * animation of them. Whatever tells a window about the keyboard there also lays it out. The root has one
+ * animation of them: [BakeImeMotion] makes the movement. Whatever tells a window about the keyboard there also lays it out. The root has one
  * while it is visible, and each of its dialogs has one, because a dialog is a window of its own.
  */
 internal class BakeImeWatcher(val root: BakeNativeRootView, private val view: View) :
@@ -76,12 +84,17 @@ internal class BakeImeWatcher(val root: BakeNativeRootView, private val view: Vi
         imeWindow = BakeImeWindow.join(view.rootView, this)
         if (view !== root) root.devState.imeWatcher?.refresh()
         // The keyboard may have come or gone while nobody watched, and nothing has to lay out again.
-        if (view.isLaidOut) onGlobalLayout()
+        if (view.isLaidOut && isOnTop) root.reportImeBelow30(animate = false)
     }
 
     fun stop() {
         observed?.let { if (it.isAlive) it.removeOnGlobalLayoutListener(this) }
         observed = null
+        root.imeState.below30.run {
+            if (motion?.isRunning != true) return@run
+            motion?.stop()
+            isUnsettled = true
+        }
         // Closing it must not come back here.
         val left = imeWindow ?: return
         imeWindow = null
@@ -119,21 +132,22 @@ internal fun BakeNativeRootView.readImeBelow30(): Int {
     return imeBottomBelow30(systemPx, stablePx, state.location[1] + window.height, visiblePx)
 }
 
-/** One event for each change of the keyboard or of what it covers, with the final height. */
-internal fun BakeNativeRootView.reportImeBelow30() {
+/**
+ * One movement for each change of the keyboard or of what it covers. [BakeNativeRootView.imeBottomInsetPx] has the
+ * final height at once, so Back and `isVisible` do not wait for the movement.
+ */
+internal fun BakeNativeRootView.reportImeBelow30(animate: Boolean = true) {
     val state = imeState.below30
     val previousPx = imeBottomInsetPx
     val nextPx = readImeBelow30()
-    if (previousPx == 0 && nextPx == 0) return
+    if (previousPx == 0 && nextPx == 0 && !state.isUnsettled) return
     imeBottomInsetPx = nextPx
     val overlap = computeImeOverlapPx()
-    if (nextPx == previousPx && overlap == state.overlapPx) return
+    if (nextPx == previousPx && overlap == state.overlapPx && !state.isUnsettled) return
     state.overlapPx = overlap
-    val open = nextPx > 0
-    emitKeyboardEvent(
-        state = if (open) "didShow" else "didHide",
-        overlapPx = overlap,
-        targetOverlapPx = overlap,
-        progress = if (open) 1f else 0f,
-    )
+    state.isUnsettled = false
+    val motion = state.motion ?: BakeImeMotion(this).also { state.motion = it }
+    // When only the root has moved, the keyboard has not, so it is told the new part at once.
+    val moves = nextPx != previousPx || motion.isRunning
+    if (animate && moves && state.animationsAreOn()) motion.start(overlap, nextPx > 0) else motion.settle(overlap, nextPx > 0)
 }

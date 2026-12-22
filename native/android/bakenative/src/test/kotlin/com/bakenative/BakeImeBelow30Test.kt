@@ -26,7 +26,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 /**
  * The keyboard on Android 9 and 10. What Android tells a window is put in by hand here, from what
  * PhoneWindowManager and DisplayPolicy do for each soft input mode. That a device says the same is for the
- * device tests.
+ * device tests. Animations are off here: [BakeImeMotionTest] has the movement.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 29])
@@ -46,6 +46,7 @@ class BakeImeBelow30Test {
             BakeNativeRootView.skipNativeInitForTest = false
         }
         root.imeState.keyboardEventForTest = { state, overlap -> events += state to overlap }
+        root.imeState.below30.animationsAreOn = { false }
         root.imeState.below30.visibleBottom = VisibleBottom {
             reads++
             visibleBottom

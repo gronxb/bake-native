@@ -106,7 +106,7 @@ Remove any `Keyboard.setAvoidanceMode` call and `KeyboardAvoidanceMode` type imp
 For longer forms, [use a scrolling form](/docs/reference/api-keyboard-aware-scroll-view) so users can reach the last field.
 
 In an existing Android app, set `android:windowSoftInputMode="adjustNothing"` on the activity to keep its window at full height.
-This works from Android 9 on. Android 10 and older report the keyboard's final height without an animation.
+This works from Android 9 on. On Android 10 and older, BakeNative times the movement itself, so it does not follow the keyboard frame by frame.
 
 ### Animations [#from-a-tap-to-a-native-update]
 
