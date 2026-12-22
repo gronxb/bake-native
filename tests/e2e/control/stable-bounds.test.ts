@@ -6,6 +6,7 @@ import {
   type LocatorExpression,
   type NodeRef,
   type OperationContext,
+  resolveExpression,
   type SemanticNode,
 } from '@e2e-dev/core/engine';
 import { describe, expect, test, vi } from 'vitest';
@@ -22,7 +23,14 @@ import {
   StableBoundsError,
   waitForStableBounds,
 } from './stable-bounds.ts';
-import { describeNodeLabel, STABLE_BOUNDS_ACTIONS, withStableTap, withStableTapTarget } from './stable-tap.ts';
+import {
+  describeLocatorExpression,
+  describeNodeLabel,
+  STABLE_BOUNDS_ACTIONS,
+  type StableTapBypassInfo,
+  withStableTap,
+  withStableTapTarget,
+} from './stable-tap.ts';
 
 function fakeClock(startMs = 1_000) {
   let time = startMs;
@@ -571,29 +579,260 @@ describe('withStableTap engine wrapper', () => {
     expect(perform.mock.calls[0][1]).toEqual({ kind: 'dragTo', target: { id: 'dst-2', revision: '1' } });
   });
 
-  test('root actions, non-pointer actions, bounds-less UIA nodes, and untracked refs pass straight through', async () => {
+  test('first(), nth(k), and last() indexed queries resolve via kind="index" and stabilize moving targets', async () => {
+    const rowQuery: LocatorExpression = {
+      kind: 'query',
+      query: { kind: 'role', value: { kind: 'string', value: 'button', exact: true } },
+    };
+    const cases: Array<{ name: string; index: 'first' | 'last' | number; pickedIdx: number; settledY: number }> = [
+      { name: 'first()', index: 'first', pickedIdx: 0, settledY: 120 },
+      { name: 'nth(1)', index: 1, pickedIdx: 1, settledY: 200 },
+      { name: 'last()', index: 'last', pickedIdx: 2, settledY: 280 },
+    ];
+
+    for (const tc of cases) {
+      const clock = fakeClock();
+      const offsets = [80, 30, 0, 0];
+      let frameIdx = 0;
+      const tapped: SemanticNode[] = [];
+      const byId = new Map<string, SemanticNode>();
+
+      const locate = vi.fn(async (expr: LocatorExpression) => {
+        const dy = offsets[Math.min(frameIdx, offsets.length - 1)];
+        const gen = ++frameIdx;
+        const root: SemanticNode = {
+          ref: { id: 'root', revision: String(gen) },
+          role: 'window',
+          children: [
+            makeNode(`row0-f${gen}`, { x: 16, y: 120 + dy, width: 320, height: 48 }, { role: 'button', name: 'Row 0' }),
+            makeNode(`row1-f${gen}`, { x: 16, y: 200 + dy, width: 320, height: 48 }, { role: 'button', name: 'Row 1' }),
+            makeNode(`row2-f${gen}`, { x: 16, y: 280 + dy, width: 320, height: 48 }, { role: 'button', name: 'Row 2' }),
+          ],
+        };
+        // Uses @e2e-dev/core's real resolveExpression, matching desktop/windows and mobile's index handling.
+        const matches = resolveExpression(expr, [root]);
+        for (const m of matches) byId.set(m.ref.id, m);
+        return matches;
+      });
+
+      const perform = vi.fn(async (ref: NodeRef) => {
+        const node = byId.get(ref.id);
+        if (node) tapped.push(node);
+      });
+
+      const base = defineEngine({
+        name: 'mock-indexed',
+        version: '0.0.1',
+        spiVersion: 1,
+        platform: 'ios',
+        observe: async () => ({
+          root: { ref: { id: 'root', revision: '1' } },
+          viewport: { width: 390, height: 844 },
+        }),
+        locate,
+        actions: ['tap'],
+        perform,
+      } as any);
+
+      const bypasses: StableTapBypassInfo[] = [];
+      const engine = withStableTap(base, {
+        now: clock.now,
+        sleep: clock.sleep,
+        onBypass: (info) => bypasses.push(info),
+      });
+      const ctx = opContext();
+      const expr: LocatorExpression = { kind: 'index', source: rowQuery, index: tc.index };
+
+      const matches = await engine.locate!(expr, ctx);
+      expect(matches, tc.name).toHaveLength(1);
+      expect(matches[0].rect?.y, tc.name).toBe(tc.settledY + 80);
+
+      await engine.perform!(matches[0].ref, { kind: 'tap' }, ctx);
+
+      expect(bypasses, tc.name).toEqual([]);
+      expect(locate, tc.name).toHaveBeenCalledTimes(4);
+      expect(perform, tc.name).toHaveBeenCalledTimes(1);
+      expect(tapped[0].ref.id, tc.name).toBe(`row${tc.pickedIdx}-f4`);
+      expect(tapped[0].rect?.y, tc.name).toBe(tc.settledY);
+      expect(clock.sleeps, tc.name).toEqual([50, 50, 50]);
+    }
+  });
+
+  test('multi-match locate() tracks every returned ref by (query, index) and stabilizes it without bypassing', async () => {
     const clock = fakeClock();
-    const { base, locate, perform } = mockNativeEngine('windows', [
-      [makeNode('no-box', undefined, { role: 'button', name: 'OK' })],
-      [makeNode('with-box', { x: 10, y: 10, width: 80, height: 32 }, { role: 'textbox', name: 'Name' })],
+    const listExpr: LocatorExpression = {
+      kind: 'query',
+      query: { kind: 'role', value: { kind: 'string', value: 'button', exact: true } },
+    };
+    const { base, locate, perform, tappedNodes } = mockNativeEngine('android', [
+      [
+        makeNode('r0-f1', { x: 16, y: 100, width: 300, height: 44 }, { role: 'button', name: 'A' }),
+        makeNode('r1-f1', { x: 16, y: 260, width: 300, height: 44 }, { role: 'button', name: 'B' }),
+        makeNode('r2-f1', { x: 16, y: 360, width: 300, height: 44 }, { role: 'button', name: 'C' }),
+      ],
+      [
+        makeNode('r0-f2', { x: 16, y: 100, width: 300, height: 44 }, { role: 'button', name: 'A' }),
+        makeNode('r1-f2', { x: 16, y: 210, width: 300, height: 44 }, { role: 'button', name: 'B' }),
+        makeNode('r2-f2', { x: 16, y: 310, width: 300, height: 44 }, { role: 'button', name: 'C' }),
+      ],
+      [
+        makeNode('r0-f3', { x: 16, y: 100, width: 300, height: 44 }, { role: 'button', name: 'A' }),
+        makeNode('r1-f3', { x: 16, y: 180, width: 300, height: 44 }, { role: 'button', name: 'B' }),
+        makeNode('r2-f3', { x: 16, y: 280, width: 300, height: 44 }, { role: 'button', name: 'C' }),
+      ],
+      [
+        makeNode('r0-f4', { x: 16, y: 100, width: 300, height: 44 }, { role: 'button', name: 'A' }),
+        makeNode('r1-f4', { x: 16, y: 180, width: 300, height: 44 }, { role: 'button', name: 'B' }),
+        makeNode('r2-f4', { x: 16, y: 280, width: 300, height: 44 }, { role: 'button', name: 'C' }),
+      ],
+    ]);
+    const bypasses: StableTapBypassInfo[] = [];
+    const engine = withStableTap(base, {
+      now: clock.now,
+      sleep: clock.sleep,
+      onBypass: (info) => bypasses.push(info),
+    });
+    const ctx = opContext();
+
+    const matches = await engine.locate!(listExpr, ctx);
+    expect(matches).toHaveLength(3);
+    // Tap the 2nd returned match (index 1) while the list is still settling.
+    await engine.perform!(matches[1].ref, { kind: 'tap' }, ctx);
+
+    expect(bypasses).toEqual([]);
+    expect(locate).toHaveBeenCalledTimes(4);
+    expect(perform).toHaveBeenCalledTimes(1);
+    expect(perform.mock.calls[0][0]).toEqual({ id: 'r1-f4', revision: '1' });
+    expect(tappedNodes[0].rect).toEqual({ x: 16, y: 180, width: 300, height: 44 });
+    expect(clock.sleeps).toEqual([50, 50, 50]);
+  });
+
+  test('multi-match tracked ref fails cleanly with retryable NODE_STALE if its index disappears mid-motion', async () => {
+    const clock = fakeClock();
+    const listExpr: LocatorExpression = {
+      kind: 'query',
+      query: { kind: 'role', value: { kind: 'string', value: 'button', exact: true } },
+    };
+    const { base, perform } = mockNativeEngine('android', [
+      [
+        makeNode('r0-f1', { x: 16, y: 100, width: 300, height: 44 }, { role: 'button', name: 'A' }),
+        makeNode('r1-f1', { x: 16, y: 260, width: 300, height: 44 }, { role: 'button', name: 'B' }),
+      ],
+      [makeNode('r0-f2', { x: 16, y: 100, width: 300, height: 44 }, { role: 'button', name: 'A' })],
     ]);
     const engine = withStableTap(base, { now: clock.now, sleep: clock.sleep });
     const ctx = opContext();
 
-    // 1. Root swipe skips bounds check.
+    const matches = await engine.locate!(listExpr, ctx);
+    await expect(engine.perform!(matches[1].ref, { kind: 'tap' }, ctx)).rejects.toMatchObject({
+      code: 'NODE_STALE',
+      retryable: true,
+      message: expect.stringMatching(/button "B".*disappeared/),
+    });
+    expect(perform).not.toHaveBeenCalled();
+  });
+
+  test('missing-rect, invalid-rect, and untracked-ref bypasses emit explicit diagnostic logs via console.warn and onBypass', async () => {
+    const clock = fakeClock();
+    const okButtonExpr: LocatorExpression = {
+      kind: 'index',
+      source: {
+        kind: 'query',
+        query: {
+          kind: 'role',
+          value: { kind: 'string', value: 'button', exact: true },
+          name: { kind: 'string', value: 'OK', exact: true },
+        },
+      },
+      index: 'first',
+    };
+    const zeroBoxExpr: LocatorExpression = {
+      kind: 'query',
+      query: { kind: 'testId', value: { kind: 'string', value: 'zero-box', exact: true } },
+    };
+
+    const { base, perform } = mockNativeEngine('windows', [
+      [makeNode('no-box', undefined, { role: 'button', name: 'OK' })],
+      [
+        makeNode(
+          'zero-box',
+          { x: 10, y: 20, width: 0, height: 40 },
+          { role: 'button', name: 'Zero', testId: 'zero-box' },
+        ),
+      ],
+    ]);
+
+    // 1. Default diagnostic sink logs visibly via console.warn (never silent).
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const defaultEngine = withStableTap(base, { now: clock.now, sleep: clock.sleep });
+      const ctx = opContext();
+      const [noBox] = await defaultEngine.locate!(okButtonExpr, ctx);
+      await defaultEngine.perform!(noBox.ref, { kind: 'tap' }, ctx);
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0][0]).toMatch(
+        /^\[stable-tap\] bypassing bounds stability wait before "tap" on ref "no-box" \(button "OK", query: role\("button", name="OK"\)\.first\(\)\): missing bounds rect$/,
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    // 2. Custom onBypass receives structured details for invalid-rect and untracked-ref too.
+    const bypasses: StableTapBypassInfo[] = [];
+    const customEngine = withStableTap(base, {
+      now: clock.now,
+      sleep: clock.sleep,
+      onBypass: (info) => bypasses.push(info),
+    });
+    const ctx = opContext();
+    const [zeroBox] = await customEngine.locate!(zeroBoxExpr, ctx);
+    await customEngine.perform!(zeroBox.ref, { kind: 'tap' }, ctx);
+    await customEngine.perform!({ id: 'agent-ref', revision: 'obs:1' }, { kind: 'focus' }, ctx);
+
+    expect(bypasses).toHaveLength(2);
+    expect(bypasses[0]).toMatchObject({
+      reason: 'invalid-rect',
+      action: 'tap',
+      ref: { id: 'zero-box', revision: '1' },
+      label: 'button "Zero" #zero-box',
+      query: 'testId("zero-box")',
+      rect: { x: 10, y: 20, width: 0, height: 40 },
+    });
+    expect(bypasses[0].message).toContain('invalid bounds rect (x=10, y=20, w=0, h=40)');
+    expect(bypasses[1]).toMatchObject({
+      reason: 'untracked-ref',
+      action: 'focus',
+      ref: { id: 'agent-ref', revision: 'obs:1' },
+    });
+    expect(bypasses[1].message).toContain('before "focus" on ref "agent-ref": untracked ref');
+    expect(describeLocatorExpression(okButtonExpr)).toBe('role("button", name="OK").first()');
+    expect(perform).toHaveBeenCalledTimes(3);
+  });
+
+  test('root actions and non-pointer actions pass straight through with zero bypass warnings', async () => {
+    const clock = fakeClock();
+    const { base, locate, perform } = mockNativeEngine('windows', [
+      [makeNode('with-box', { x: 10, y: 10, width: 80, height: 32 }, { role: 'textbox', name: 'Name' })],
+    ]);
+    const bypasses: StableTapBypassInfo[] = [];
+    const engine = withStableTap(base, {
+      now: clock.now,
+      sleep: clock.sleep,
+      onBypass: (info) => bypasses.push(info),
+    });
+    const ctx = opContext();
+
+    // 1. Root swipe skips bounds check without warning.
     await engine.perform!({ id: 'root', revision: '1' }, { kind: 'swipe', direction: 'down' }, ctx);
-    // 2. Bounds-less UIA pattern node skips bounds check.
-    const [noBox] = await engine.locate!(displayNameExpr, ctx);
-    await engine.perform!(noBox.ref, { kind: 'tap' }, ctx);
-    // 3. Non-coordinate action (`press`) skips bounds check even when tracked with bounds.
+    // 2. Non-coordinate action (`press`) skips bounds check without warning.
     const [withBox] = await engine.locate!(displayNameExpr, ctx);
     await engine.perform!(withBox.ref, { kind: 'press', key: 'Enter' }, ctx);
-    // 4. Untracked ref (e.g. from observe() in agent mode) passes straight through.
-    await engine.perform!({ id: 'agent-ref', revision: 'obs:1' }, { kind: 'tap' }, ctx);
 
-    expect(locate).toHaveBeenCalledTimes(2);
+    expect(bypasses).toEqual([]);
+    expect(locate).toHaveBeenCalledTimes(1);
     expect(clock.sleeps).toEqual([]);
-    expect(perform).toHaveBeenCalledTimes(4);
+    expect(perform).toHaveBeenCalledTimes(2);
   });
 
   test('lifecycle hooks clear tracked locator cache and target wrapper preserves engine brand and workers', async () => {
@@ -601,9 +840,11 @@ describe('withStableTap engine wrapper', () => {
     const { base, locate, perform, restart, endAttempt } = mockNativeEngine('ios', [
       [makeNode('n1', { x: 20, y: 300, width: 100, height: 40 })],
     ]);
+    const bypasses: StableTapBypassInfo[] = [];
     const target = withStableTapTarget(singleSimulator({ name: 'ios', engine: base, app: { bundleId: 'app' } }), {
       now: clock.now,
       sleep: clock.sleep,
+      onBypass: (info) => bypasses.push(info),
     });
 
     expect((target.engine as any)[Symbol.for('e2e.engine.v1')]).toBe(true);
@@ -619,10 +860,12 @@ describe('withStableTap engine wrapper', () => {
     await target.engine.session!.restart!(ctx);
     expect(restart).toHaveBeenCalledTimes(1);
 
-    // After restart, the old tracked entry was cleared, so perform passes through without re-locating stale expr.
+    // After restart, the old tracked entry was cleared, so perform logs an explicit untracked-ref bypass instead of re-locating stale expr.
     await target.engine.perform!(node.ref, { kind: 'tap' }, ctx);
     expect(locate).toHaveBeenCalledTimes(1);
     expect(perform).toHaveBeenCalledTimes(1);
+    expect(bypasses).toHaveLength(1);
+    expect(bypasses[0].reason).toBe('untracked-ref');
 
     await target.engine.endAttempt!(ctx as any);
     expect(endAttempt).toHaveBeenCalledTimes(1);

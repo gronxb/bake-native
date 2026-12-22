@@ -9,11 +9,14 @@ import {
   type NodeRef,
   type OperationContext,
   type SemanticNode,
+  type TextPattern,
 } from '@e2e-dev/core/engine';
 import {
+  type BoundsRect,
   DEFAULT_SETTLE_INTERVAL_MS,
   DEFAULT_STABLE_TIMEOUT_MS,
   DEFAULT_TOLERANCE_PX,
+  formatRect,
   hasValidBounds,
   StableBoundsError,
   waitForStableBounds,
@@ -42,6 +45,18 @@ export const STABLE_BOUNDS_ACTIONS: ReadonlySet<string> = new Set([
   'dragTo',
 ]);
 
+export type StableTapBypassReason = 'untracked-ref' | 'missing-rect' | 'invalid-rect';
+
+export interface StableTapBypassInfo {
+  readonly reason: StableTapBypassReason;
+  readonly action: LocatorAction['kind'];
+  readonly ref: NodeRef;
+  readonly label?: string;
+  readonly query?: string;
+  readonly rect?: BoundsRect;
+  readonly message: string;
+}
+
 export interface StableTapOptions {
   /** Minimum pause between consecutive bounds readings in milliseconds (default: 50). */
   readonly settleIntervalMs?: number;
@@ -53,10 +68,17 @@ export interface StableTapOptions {
   readonly now?: () => number;
   /** Injectable sleep function for unit tests. */
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /**
+   * Diagnostic sink invoked whenever stability waiting is bypassed (e.g., missing/invalid rect or
+   * untracked ref). Defaults to `console.warn(info.message)` so bypasses are never silent.
+   */
+  readonly onBypass?: (info: StableTapBypassInfo) => void;
 }
 
 interface TrackedNode {
   readonly expression: LocatorExpression;
+  /** Defined only when `locate()` returned multiple matches and tracked each match by position. */
+  readonly matchIndex: number | undefined;
   readonly node: SemanticNode;
   readonly label: string;
 }
@@ -87,6 +109,46 @@ export function describeNodeLabel(node: SemanticNode): string {
   return parts.length > 0 ? parts.join(' ') : node.ref.id;
 }
 
+function formatPattern(pattern: TextPattern): string {
+  return pattern.kind === 'regexp' ? `/${pattern.source}/${pattern.flags}` : JSON.stringify(pattern.value);
+}
+
+/** Concise human-readable formatting of a LocatorExpression for diagnostics. */
+export function describeLocatorExpression(expression: LocatorExpression): string {
+  switch (expression.kind) {
+    case 'query': {
+      const q = expression.query;
+      const args = [formatPattern(q.value)];
+      if (q.name) args.push(`name=${formatPattern(q.name)}`);
+      const call = `${q.kind}(${args.join(', ')})`;
+      return expression.scope ? `${describeLocatorExpression(expression.scope)} >> ${call}` : call;
+    }
+    case 'index': {
+      const suffix =
+        expression.index === 'first'
+          ? '.first()'
+          : expression.index === 'last'
+            ? '.last()'
+            : `.nth(${expression.index})`;
+      return `${describeLocatorExpression(expression.source)}${suffix}`;
+    }
+    case 'filter': {
+      const parts: string[] = [];
+      if (expression.hasText) parts.push(`hasText=${formatPattern(expression.hasText)}`);
+      if (expression.hasNotText) parts.push(`hasNotText=${formatPattern(expression.hasNotText)}`);
+      if (expression.has) parts.push(`has=${describeLocatorExpression(expression.has)}`);
+      if (expression.hasNot) parts.push(`hasNot=${describeLocatorExpression(expression.hasNot)}`);
+      return `${describeLocatorExpression(expression.source)}.filter(${parts.join(', ')})`;
+    }
+    case 'union':
+      return `${describeLocatorExpression(expression.left)}.or(${describeLocatorExpression(expression.right)})`;
+    case 'selector':
+      return `selector(${JSON.stringify(expression.selector)})`;
+    case 'frame':
+      return `frame(${JSON.stringify(expression.selector)}) >> ${describeLocatorExpression(expression.source)}`;
+  }
+}
+
 function remainingOperation(
   operation: OperationContext | undefined,
   budgetMs: number,
@@ -103,6 +165,11 @@ function remainingOperation(
  * target's bounding box is stationary across two consecutive readings separated by `settleIntervalMs`,
  * then dispatch the underlying action using the freshest settled `NodeRef`.
  *
+ * Tracks single-match queries (including `.first()`, `.last()`, and `.nth(k)`, which `@e2e-dev/core`
+ * encodes as `{ kind: 'index', source, index }` expressions returning 1 match) as well as every node
+ * of multi-match `locate()` results by `(expression, index)`. Any remaining bypass (missing/invalid
+ * rect or untracked ref) emits an explicit diagnostic warning via `onBypass` (default `console.warn`).
+ *
  * Preserves all own properties of the wrapped engine handle (including its `e2e` engine brand,
  * `capabilities`, `workers`, `fixtures`, and lifecycle hooks).
  */
@@ -116,11 +183,12 @@ export function withStableTap<E extends WrappableEngine>(engine: E, options: Sta
   const defaultTimeoutMs = options.timeoutMs ?? DEFAULT_STABLE_TIMEOUT_MS;
   const now = options.now ?? Date.now;
   const sleep = options.sleep;
+  const onBypass = options.onBypass ?? ((info: StableTapBypassInfo) => console.warn(info.message));
 
   const tracked = new Map<string, TrackedNode>();
 
-  const remember = (expression: LocatorExpression, node: SemanticNode): TrackedNode => {
-    const entry: TrackedNode = { expression, node, label: describeNodeLabel(node) };
+  const remember = (expression: LocatorExpression, node: SemanticNode, matchIndex: number | undefined): TrackedNode => {
+    const entry: TrackedNode = { expression, matchIndex, node, label: describeNodeLabel(node) };
     tracked.delete(node.ref.id);
     tracked.set(node.ref.id, entry);
     for (const oldest of tracked.keys()) {
@@ -140,20 +208,59 @@ export function withStableTap<E extends WrappableEngine>(engine: E, options: Sta
   ): Promise<readonly SemanticNode[]> => {
     const matches = await baseLocate(expression, operation);
     if (matches.length === 1) {
-      remember(expression, matches[0]);
+      remember(expression, matches[0], undefined);
+    } else if (matches.length > 1) {
+      for (let index = 0; index < matches.length; index += 1) {
+        remember(expression, matches[index], index);
+      }
     }
     return matches;
   };
 
+  const reportBypass = (
+    reason: StableTapBypassReason,
+    action: LocatorAction['kind'],
+    ref: NodeRef,
+    entry?: TrackedNode,
+  ): void => {
+    const query = entry
+      ? `${describeLocatorExpression(entry.expression)}${entry.matchIndex !== undefined ? `[${entry.matchIndex}]` : ''}`
+      : undefined;
+    const targetDetail = entry ? ` (${entry.label}, query: ${query})` : '';
+    const rectDetail =
+      reason === 'untracked-ref'
+        ? 'untracked ref (not resolved via locate)'
+        : reason === 'missing-rect'
+          ? 'missing bounds rect'
+          : `invalid bounds rect ${entry?.node.rect ? formatRect(entry.node.rect) : String(entry?.node.rect)}`;
+    const message = `[stable-tap] bypassing bounds stability wait before "${action}" on ref "${ref.id}"${targetDetail}: ${rectDetail}`;
+    onBypass({
+      reason,
+      action,
+      ref,
+      ...(entry ? { label: entry.label, query } : {}),
+      ...(entry?.node.rect ? { rect: entry.node.rect } : {}),
+      message,
+    });
+  };
+
   const stabilizeRef = async (
     ref: NodeRef,
+    actionKind: LocatorAction['kind'],
     operation: OperationContext | undefined,
     startedAt: number,
     opBudgetMs: number,
   ): Promise<NodeRef> => {
     if (ref.id === ROOT_ID) return ref;
     const entry = tracked.get(ref.id);
-    if (!entry || !hasValidBounds(entry.node.rect)) return ref;
+    if (!entry) {
+      reportBypass('untracked-ref', actionKind, ref);
+      return ref;
+    }
+    if (!hasValidBounds(entry.node.rect)) {
+      reportBypass(entry.node.rect === undefined ? 'missing-rect' : 'invalid-rect', actionKind, ref, entry);
+      return ref;
+    }
 
     const remainingBudgetMs = Math.max(0, opBudgetMs - Math.max(0, now() - startedAt));
     const stabilityTimeoutMs = Math.min(defaultTimeoutMs, remainingBudgetMs);
@@ -171,20 +278,25 @@ export function withStableTap<E extends WrappableEngine>(engine: E, options: Sta
         read: async () => {
           const readOp = remainingOperation(operation, opBudgetMs, startedAt, now);
           const matches = await baseLocate(entry.expression, readOp);
-          if (matches.length === 0) return null;
-          if (matches.length > 1) {
-            throw new EngineError(
-              'NODE_STALE',
-              `Target "${entry.label}" became ambiguous (${matches.length} matches) while waiting for stable bounds; re-resolve`,
-              { retryable: true },
-            );
+          let match: SemanticNode | undefined;
+          if (entry.matchIndex !== undefined) {
+            match = matches[entry.matchIndex];
+          } else {
+            if (matches.length === 0) return null;
+            if (matches.length > 1) {
+              throw new EngineError(
+                'NODE_STALE',
+                `Target "${entry.label}" became ambiguous (${matches.length} matches) while waiting for stable bounds; re-resolve`,
+                { retryable: true },
+              );
+            }
+            match = matches[0];
           }
-          const match = matches[0];
-          if (!hasValidBounds(match.rect)) return null;
+          if (!match || !hasValidBounds(match.rect)) return null;
           return { rect: match.rect, value: match };
         },
       });
-      remember(entry.expression, settled.value);
+      remember(entry.expression, settled.value, entry.matchIndex);
       return settled.value.ref;
     } catch (error) {
       if (error instanceof StableBoundsError) {
@@ -209,8 +321,8 @@ export function withStableTap<E extends WrappableEngine>(engine: E, options: Sta
     const opBudgetMs = Number.isFinite(operation?.timeoutMs) ? Math.max(0, operation.timeoutMs) : defaultTimeoutMs;
 
     if (action.kind === 'dragTo') {
-      const settledSource = await stabilizeRef(ref, operation, startedAt, opBudgetMs);
-      const settledTarget = await stabilizeRef(action.target, operation, startedAt, opBudgetMs);
+      const settledSource = await stabilizeRef(ref, action.kind, operation, startedAt, opBudgetMs);
+      const settledTarget = await stabilizeRef(action.target, action.kind, operation, startedAt, opBudgetMs);
       return basePerform(
         settledSource,
         { ...action, target: settledTarget },
@@ -218,7 +330,7 @@ export function withStableTap<E extends WrappableEngine>(engine: E, options: Sta
       );
     }
 
-    const settledRef = await stabilizeRef(ref, operation, startedAt, opBudgetMs);
+    const settledRef = await stabilizeRef(ref, action.kind, operation, startedAt, opBudgetMs);
     return basePerform(settledRef, action, remainingOperation(operation, opBudgetMs, startedAt, now));
   };
 
