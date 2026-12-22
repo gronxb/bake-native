@@ -77,7 +77,16 @@ test('JS only: no Rust tests and no Apple host tests; JS and signal-engine check
 
 test('Android host and JNI changes select JVM tests. Windows-only changes skip them', () => {
   const p = plan(['native/android/bakenative/src/main/kotlin/com/bakenative/BakeNativeRootView.kt']);
-  assert.deepEqual(p.run, ['js-build', 'rules', 'host-coupling', 'brownfield', 'names', 'kotlin-api', 'android-host']);
+  assert.deepEqual(p.run, [
+    'js-build',
+    'rules',
+    'host-coupling',
+    'brownfield',
+    'names',
+    'kotlin-api',
+    'android-host',
+    'android-api',
+  ]);
   assert.ok(ran(['native/android/bakenative/src/test/kotlin/com/bakenative/BakeUnitTest.kt']).includes('android-host'));
   assert.ok(!ran(['native/rust/crates/bake-text-windows/src/lib.rs']).includes('android-host'));
   const q = plan(['native/rust/crates/bake-host-android/src/lib.rs']);
@@ -157,15 +166,39 @@ test('Android public API inventory and checker changes run the kotlin-api stage'
   }
 });
 
+test('Kotlin, Android resources, the app template and the API list run the android-api stage', () => {
+  for (const file of [
+    'native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt',
+    'registry/modules/haptics/Haptics.kt',
+    'examples/android-brownfield/app/src/main/res/values/themes.xml',
+    'packages/create-bake-app/templates/base/android/app/src/main/res/values/themes.xml',
+    'tools/android-api/list.json',
+    'tools/check-android-api.ts',
+  ]) {
+    assert.ok(ran([file]).includes('android-api'), file);
+  }
+  for (const file of ['packages/react/src/index.ts', 'tests/e2e/android/app.e2e.ts']) {
+    assert.ok(!ran([file]).includes('android-api'), file);
+  }
+});
+
 test('Rust core: signal-engine, rust, apple-host, apple-text, licenses, web-virtual', () => {
   for (const crate of ['bake-core', 'bake-jsi', 'bake-host-gpui']) {
     assert.deepEqual(
       ran([`native/rust/crates/${crate}/src/lib.rs`]),
       all.filter(
         (s) =>
-          !['native-tools', 'deps', 'brownfield', 'swift-api', 'kotlin-api', 'docs', 'e2e-helpers', 'react'].includes(
-            s,
-          ),
+          ![
+            'native-tools',
+            'deps',
+            'brownfield',
+            'swift-api',
+            'kotlin-api',
+            'android-api',
+            'docs',
+            'e2e-helpers',
+            'react',
+          ].includes(s),
       ),
     );
   }
@@ -274,7 +307,12 @@ test('classify', () => {
   assert.deepEqual(classify('native/jsi/bake_jsi.cpp').areas, ['rust']);
   assert.deepEqual(classify('native/jsi/bake_console_format.h').areas, ['rust', 'js']);
   assert.deepEqual(classify('Package.swift').areas, ['apple']);
-  assert.deepEqual(classify('registry/modules/clipboard/Clipboard.kt').areas, ['js', 'docs', 'otherhost']);
+  assert.deepEqual(classify('registry/modules/clipboard/Clipboard.kt').areas, [
+    'js',
+    'docs',
+    'otherhost',
+    'android-lint',
+  ]);
   assert.deepEqual(classify('registry/modules/app-info/AppInfo.swift').areas, ['js', 'docs', 'apple']);
   assert.deepEqual(classify('registry/modules/app-info/app_info.rs').areas, ['js', 'docs', 'rust-otherhost']);
   assert.deepEqual(classify('registry/modules/app-info/AppInfo.native.ts').areas, ['js', 'docs']);

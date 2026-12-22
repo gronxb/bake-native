@@ -77,7 +77,7 @@ export const RULES = [
   },
   {
     test: /^registry\/modules\/.*\.kt$/,
-    areas: ['js', 'docs', 'otherhost'],
+    areas: ['js', 'docs', 'otherhost', 'android-lint'],
     why: 'registry module Kotlin (native/android/registry-modules)',
   },
   { test: /^registry\//, areas: ['js', 'docs'], why: 'native module registry (bake add, served by the docs site)' },
@@ -136,7 +136,7 @@ export const RULES = [
   // The runtime AAR's Gradle file adds the third-party notices tools/build-android-aar writes.
   {
     test: /^native\/android\/bakenative\/build\.gradle\.kts$/,
-    areas: ['otherhost', 'android', 'licenses'],
+    areas: ['otherhost', 'android', 'android-lint', 'licenses'],
     why: 'Android runtime AAR build (its third-party notices asset)',
   },
   {
@@ -146,12 +146,12 @@ export const RULES = [
   },
   {
     test: /^native\/android\//,
-    areas: ['otherhost', 'android'],
+    areas: ['otherhost', 'android', 'android-lint'],
     why: 'Android host',
   },
   {
     test: /^examples\/android(-brownfield)?\/|^tools\/build-hermes\/windows\.ps1$/,
-    areas: ['otherhost'],
+    areas: ['otherhost', 'android-lint'],
     why: 'Android / Windows host',
   },
   // The rest of benchmarks/ is not built or run by any stage (the race apps, the video tools).
@@ -160,6 +160,16 @@ export const RULES = [
     test: /^tools\/(check-kotlin-api\.ts$|kotlin-api\/)/,
     areas: ['otherhost'],
     why: 'Android Kotlin public API inventory',
+  },
+  {
+    test: /^tools\/(check-android-api\.ts$|android-api\/)/,
+    areas: ['js', 'android-lint'],
+    why: 'Android API level check (android-api)',
+  },
+  {
+    test: /^packages\/create-bake-app\/templates\/base\/android\/app\/src\//,
+    areas: ['js', 'android-lint'],
+    why: 'Android app template (android-api checks its resources and debug Kotlin)',
   },
   // The Android runtime AAR: its registration table pairs the Kotlin host with the Rust core.
   {
@@ -252,6 +262,13 @@ export const STAGES = [
     id: 'android-host',
     areas: ['android', 'rust'],
     title: 'Android host unit and Robolectric tests',
+  },
+  {
+    id: 'android-api',
+    areas: ['android-lint'],
+    needs: ['js-build'],
+    slow: true,
+    title: 'Android Lint: no unguarded API above the lowest version, except tools/android-api/list.json',
   },
   {
     id: 'rust-apple',
