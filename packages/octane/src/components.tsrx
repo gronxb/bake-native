@@ -98,7 +98,7 @@ export function Pressable(props) @{
   };
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
   if (!WEB) {
-    host.type = 'button';
+    host['data-bake-button'] = true;
     host.role ??= 'button';
   }
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);

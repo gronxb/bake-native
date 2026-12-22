@@ -633,7 +633,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         const v = props[k];
         if (v === undefined || v === null) continue;
         // Sent as HANDLER_BUTTON in the handler mask.
-        if (k === 'type' && v === 'button' && rec.kind === TAG_ID.View) continue;
+        if (k === 'data-bake-button') continue;
         if (
           k === 'style' ||
           k === 'children' ||

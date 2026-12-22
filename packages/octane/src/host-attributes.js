@@ -76,7 +76,7 @@ const COMMON_TEXT_EXPLICIT = [
 ];
 
 export const NATIVE_TEXT_EXPLICIT_ATTRS = new Set(COMMON_TEXT_EXPLICIT);
-export const NATIVE_BOX_EXPLICIT_ATTRS = new Set([...COMMON_TEXT_EXPLICIT, 'data-bake-ime']);
+export const NATIVE_BOX_EXPLICIT_ATTRS = new Set([...COMMON_TEXT_EXPLICIT, 'data-bake-ime', 'data-bake-button']);
 export const NATIVE_IMAGE_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-description']);
 export const NATIVE_SVG_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-hidden']);
 export const NATIVE_SCROLL_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-hidden']);

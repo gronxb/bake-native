@@ -387,6 +387,8 @@ export declare const HANDLER_TOUCH_ACTION_PAN_Y: number;
 export declare const HANDLER_WHEEL: number;
 export declare const HANDLER_LIST_BIND_ONLY: number;
 export declare const HANDLER_BUTTON: number;
+/** Whether a renderer's host view stands for a `<button>`, so a press focuses it whatever its role. */
+export declare function standsForButton(node: { type?: string; kind: number; props?: object }): boolean;
 export declare const CUSTOM_TYPE: Readonly<Record<string, number>>;
 export declare function resolveSignalTag(
   type: string,

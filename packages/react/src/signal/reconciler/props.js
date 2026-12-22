@@ -123,6 +123,7 @@ export function syncAttributes(bn, handle, meta, props) {
   const propKeys = Object.keys(props);
   for (let i = 0; i < propKeys.length; i++) {
     const k = propKeys[i];
+    if (k === 'data-bake-button') continue; // Sent as HANDLER_BUTTON.
     const dataOrAria = isDataOrAriaAttr(k);
     if (isSvg) {
       if (!SVG_STRUCTURAL_ATTR_SET.has(k) && !PASSTHROUGH_ATTR_SET.has(k) && !dataOrAria) continue;

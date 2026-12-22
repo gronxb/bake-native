@@ -252,8 +252,7 @@ export function KeyboardToolbar({
     createElement(
       native ? 'bake-container' : 'button',
       {
-        type: 'button',
-        ...(native ? { role: 'button' } : undefined),
+        ...(native ? { role: 'button', 'data-bake-button': true } : { type: 'button' }),
         'aria-label': label,
         'data-testid': `${testID}-${label.toLowerCase().replace(/\s+/g, '-')}`,
         disabled,

@@ -922,13 +922,13 @@ test('a view that stands for a <button> says so in its handler mask, whatever it
     ];
     session.applyBatch({ commands }, root, (id) => ({ id }));
     session.applyBatch({ commands: [{ op: 'remove', id: 1, parent: null }] }, root, (id) => ({ id }));
-    assert.ok(!attrs.includes('type'));
+    assert.ok(!attrs.includes('data-bake-button'));
     assert.ok(masks.length <= 1);
     return masks[0] ?? 0;
   };
-  assert.equal(mask({ type: 'button', role: 'button' }, 'press'), HANDLER_BUTTON | HANDLER_PRESS);
-  assert.equal(mask({ type: 'button', role: 'tab' }, 'press'), HANDLER_BUTTON | HANDLER_PRESS);
-  assert.equal(mask({ type: 'button', role: 'button', 'aria-disabled': 'true' }), HANDLER_BUTTON);
+  assert.equal(mask({ 'data-bake-button': true, role: 'button' }, 'press'), HANDLER_BUTTON | HANDLER_PRESS);
+  assert.equal(mask({ 'data-bake-button': true, role: 'tab' }, 'press'), HANDLER_BUTTON | HANDLER_PRESS);
+  assert.equal(mask({ 'data-bake-button': true, role: 'button', 'aria-disabled': 'true' }), HANDLER_BUTTON);
   assert.equal(mask({ role: 'button' }, 'press'), HANDLER_PRESS);
   assert.equal(mask({}, 'press'), HANDLER_PRESS);
   assert.equal(mask({ role: 'button' }), 0);
