@@ -507,3 +507,34 @@ test('every property that passes through is one the conversion writes as it is',
     ['letterSpacing', 'fontStyle', 'fontWeight', 'color'],
   );
 });
+
+test('one inline value over a StyleSheet style reaches the host, and goes again', async () => {
+  const { createMockHost, createSignalSession, STYLE_KEY_NAMES } = await import('@bake-native/core/host');
+  const host = createMockHost();
+  const signal = createSignalSession(host);
+  const elements = new Map();
+  const element = (id) => elements.get(id) ?? elements.set(id, { id }).get(id);
+  const driver = {
+    id: 'native',
+    signal,
+    events: { classify: (prop) => ({ type: prop.slice(2).toLowerCase(), priority: 'discrete' }) },
+    updates: { classify: () => 'update' },
+    getPublicInstance: (_, id) => element(id),
+    hasPublicInstance: (id) => elements.has(id),
+    prepareBatch: (_, batch) => ({ apply: () => signal.applyBatch(batch, root, element) }),
+  };
+  const root = reactRenderer.createRoot(driver);
+  signal.setHostContext(root, element);
+  const { card } = StyleSheet.create({ card: { width: 100, opacity: 0.5 } });
+  const Card = ({ pressed }) => h(View, { style: [card, pressed && { transform: 'scale(0.98)' }] });
+  const styles = () =>
+    Object.fromEntries([...signal.getHandle(1).styles].map(([id, entry]) => [STYLE_KEY_NAMES[id], entry.value]));
+
+  root.render(Card, { pressed: false });
+  assert.deepEqual(styles(), { width: 100, opacity: 0.5 });
+  root.render(Card, { pressed: true });
+  assert.deepEqual(styles(), { width: 100, opacity: 0.5, scaleX: 0.98, scaleY: 0.98 });
+  root.render(Card, { pressed: false });
+  assert.deepEqual(styles(), { width: 100, opacity: 0.5 });
+  assert.ok(host._stats.commits > 0);
+});
