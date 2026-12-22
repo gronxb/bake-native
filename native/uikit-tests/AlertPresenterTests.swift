@@ -5,56 +5,52 @@ import XCTest
 
 @MainActor
 final class AlertPresenterTests: XCTestCase {
-  // Observe the actual transition, including the host's completion handler.
-  private final class Presenter: UIViewController {
-    let presented = XCTestExpectation(description: "Alert presentation completed")
-    private(set) var presentingAlert = false
+  // The SwiftPM test runner has no scene driving UIKit transitions. Keep
+  // real windows and responder chains, but control when presentation ends.
+  private final class RecordingViewController: UIViewController {
+    var deferCompletion = false
+    private var shown: UIViewController?
+    private var pending: (() -> Void)?
+    override var presentedViewController: UIViewController? { shown }
 
     override func present(
       _ controller: UIViewController,
       animated: Bool,
       completion: (() -> Void)? = nil
     ) {
-      presentingAlert = true
-      super.present(controller, animated: animated) { [self] in
-        presentingAlert = false
+      shown = controller
+      if deferCompletion {
+        pending = { completion?() }
+      } else {
         completion?()
-        presented.fulfill()
       }
+    }
+
+    func finishPresentation() {
+      let completion = pending
+      pending = nil
+      completion?()
+    }
+
+    override func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
+      // Reproduce UIKit dropping a dismissal during presentation.
+      guard pending == nil else { return }
+      shown = nil
+      completion?()
     }
   }
 
   private func visibleWindow(_ controller: UIViewController) -> UIWindow {
-    let window: UIWindow
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    if let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first {
-      window = UIWindow(windowScene: scene)
-    } else {
-      // A SwiftPM test runner can host UIKit without a scene delegate.
-      window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-    }
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     window.rootViewController = controller
     window.makeKeyAndVisible()
-    window.layoutIfNeeded()
     return window
   }
 
-  private func waitForDismissal(
-    _ alert: UIAlertController, from owner: UIViewController,
-    file: StaticString = #filePath, line: UInt = #line
-  ) {
-    let deadline = Date().addingTimeInterval(3)
-    while (owner.presentedViewController != nil || alert.viewIfLoaded?.window != nil) && Date() < deadline {
-      RunLoop.main.run(until: min(deadline, Date().addingTimeInterval(0.01)))
-    }
-    XCTAssertNil(owner.presentedViewController, file: file, line: line)
-    XCTAssertNil(alert.viewIfLoaded?.window, file: file, line: line)
-  }
-
   func testRootInsidePresentedControllerPresentsFromThatController() throws {
-    let base = UIViewController()
+    let base = RecordingViewController()
     let window = visibleWindow(base)
-    let sheet = Presenter()
+    let sheet = RecordingViewController()
     sheet.modalPresentationStyle = .pageSheet
     let root = BakeNativeRootView(frame: window.bounds)
     defer {
@@ -63,12 +59,14 @@ final class AlertPresenterTests: XCTestCase {
       window.isHidden = true
     }
 
+    XCTAssertNil(BakeResourceLoader.topViewController(from: UIView()))
+    XCTAssertNil(root.host.alertPresenter)
+    base.view.addSubview(sheet.view)
     sheet.view.addSubview(root)
-    let ready = expectation(description: "Sheet presentation completed")
-    base.present(sheet, animated: false) { ready.fulfill() }
-    wait(for: [ready], timeout: 3)
     XCTAssertTrue(root.window === window)
+    // Even before base records the presentation, the nearest responder is the sheet.
     XCTAssertTrue(BakeResourceLoader.topViewController(from: root) === sheet)
+    base.present(sheet, animated: false)
     XCTAssertTrue(root.host.alertPresenter === sheet)
     guard case .sync(let available) = root.host.invokeModule(reqId: 0, module: "BakeDialogs", method: "canPresentAlert") else {
       return XCTFail("Expected a synchronous availability check")
@@ -76,45 +74,46 @@ final class AlertPresenterTests: XCTestCase {
     XCTAssertEqual(available as? Bool, true)
 
     _ = root.host.invokeModule(reqId: 1, module: "BakeDialogs", method: "showAlert", args: ["{}", "nested"])
-    wait(for: [sheet.presented], timeout: 3)
     let alert = try XCTUnwrap(sheet.presentedViewController as? UIAlertController)
-    XCTAssertTrue(alert.presentingViewController === sheet)
+    XCTAssertTrue(root.host.dialogs[1]?.controller === alert)
     XCTAssertTrue(base.presentedViewController === sheet)
     root.destroy()
-    waitForDismissal(alert, from: sheet)
+    XCTAssertNil(sheet.presentedViewController)
     XCTAssertTrue(base.presentedViewController === sheet)
   }
 
   func testBackgroundWindowOwnsItsAlertAndDismissal() throws {
-    let first = Presenter()
-    let second = Presenter()
-    let a = visibleWindow(first)
-    let b = visibleWindow(second)
-    let left = BakeNativeRootView(frame: a.bounds)
-    let right = BakeNativeRootView(frame: b.bounds)
-    defer { left.destroy(); right.destroy(); a.isHidden = true; b.isHidden = true }
-    first.view.addSubview(left)
-    second.view.addSubview(right)
-    XCTAssertTrue(left.host.alertPresenter === first)
-    XCTAssertTrue(right.host.alertPresenter === second)
-    XCTAssertNil(BakeResourceLoader.topViewController(from: UIView()))
+    for deferred in [false, true] {
+      let first = RecordingViewController()
+      let second = RecordingViewController()
+      let a = visibleWindow(first)
+      let b = visibleWindow(second)
+      let left = BakeNativeRootView(frame: a.bounds)
+      let right = BakeNativeRootView(frame: b.bounds)
+      defer { left.destroy(); right.destroy(); a.isHidden = true; b.isHidden = true }
+      first.view.addSubview(left)
+      second.view.addSubview(right)
+      XCTAssertTrue(left.host.alertPresenter === first)
+      XCTAssertTrue(right.host.alertPresenter === second)
 
-    _ = left.host.invokeModule(reqId: 1, module: "BakeDialogs", method: "showAlert", args: ["{}", "left"])
-    let cancelled = try XCTUnwrap(first.presentedViewController as? UIAlertController)
-    XCTAssertNil(second.presentedViewController)
-    _ = right.host.invokeModule(reqId: 1, module: "BakeDialogs", method: "showAlert", args: ["{}", "right"])
+      first.deferCompletion = deferred
+      _ = left.host.invokeModule(reqId: 1, module: "BakeDialogs", method: "showAlert", args: ["{}", "left"])
+      let cancelled = try XCTUnwrap(first.presentedViewController as? UIAlertController)
+      XCTAssertNil(second.presentedViewController)
+      _ = right.host.invokeModule(reqId: 1, module: "BakeDialogs", method: "showAlert", args: ["{}", "right"])
+      let sibling = try XCTUnwrap(second.presentedViewController as? UIAlertController)
 
-    // Destroy A before UIKit calls its completion. B uses the same request ID.
-    XCTAssertTrue(first.presentingAlert)
-    left.destroy()
-    XCTAssertTrue(left.host.dialogs.isEmpty)
-    wait(for: [first.presented, second.presented], timeout: 3)
-    waitForDismissal(cancelled, from: first)
-    let settled = try XCTUnwrap(second.presentedViewController as? UIAlertController)
-    XCTAssertTrue(settled.viewIfLoaded?.window === b)
-    XCTAssertFalse(settled.isBeingPresented)
-    right.releaseDocument()
-    waitForDismissal(settled, from: second)
+      left.destroy()
+      XCTAssertTrue(left.host.dialogs.isEmpty)
+      if deferred {
+        XCTAssertTrue(first.presentedViewController === cancelled)
+        first.finishPresentation()
+      }
+      XCTAssertNil(first.presentedViewController)
+      XCTAssertTrue(second.presentedViewController === sibling)
+      right.releaseDocument()
+      XCTAssertNil(second.presentedViewController)
+    }
   }
 }
 #endif
