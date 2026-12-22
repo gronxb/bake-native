@@ -3180,8 +3180,6 @@
       "__bakeMapMode",
       "__bakeMeasureText",
       "__bakeNet",
-      "__bakePageBody",
-      "__bakePageHtml",
       "__bakeShaderStage",
       "__bakeTextFields",
       "__bakeTextureUsage",
@@ -4614,26 +4612,6 @@
       "__bakeNet": {
         "type": "function",
         "ctor": "Function",
-        "sameAsGlobal": false,
-        "enumerable": true,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
-      "__bakePageBody": {
-        "type": "object",
-        "ctor": "Object",
-        "sameAsGlobal": false,
-        "enumerable": true,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
-      "__bakePageHtml": {
-        "type": "object",
-        "ctor": "Object",
         "sameAsGlobal": false,
         "enumerable": true,
         "writable": true,

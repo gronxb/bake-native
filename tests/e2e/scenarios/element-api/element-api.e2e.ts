@@ -30,4 +30,17 @@ for (const [label, id] of [
       await expect(screen.getByText(EXPECTED_OFFSET_LOG, { exact: true })).toBeVisible();
     },
   );
+
+  test(
+    `toggling a theme class on the top View updates inherited CSS custom properties (${label})`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      await expect(screen.getByText('theme: light #fafafa #2563eb', { exact: true })).toBeVisible();
+      await screen.getByRole('button', 'Toggle theme').tap();
+      await expect(screen.getByText('theme: dark #121216 #60a5fa', { exact: true })).toBeVisible();
+      await screen.getByRole('button', 'Toggle theme').tap();
+      await expect(screen.getByText('theme: light #fafafa #2563eb', { exact: true })).toBeVisible();
+    },
+  );
 }

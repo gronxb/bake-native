@@ -4,7 +4,6 @@ export {
   fetchAndBodyIssues,
   formDataArgIssues,
   globalMemberIssues,
-  pageElementIssues,
   timerStringIssues,
 } from './api-rules.ts';
 export { styleCss, VISITOR_KEYS } from './ast-utils.ts';
@@ -19,7 +18,6 @@ export {
   runtimeGlobals,
   scanBundleCapabilities,
   usesElementApi,
-  usesPageElements,
   usesViewRef,
   VIEW_REF_MEMBERS,
 } from './globals.ts';

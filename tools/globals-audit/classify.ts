@@ -563,11 +563,6 @@ export function buildAuditReport(opts: {
         backing: 'globalThis.__bakeActiveElement',
         note: 'Rewritten at build time by bake build (element-api.js)',
       },
-      {
-        api: 'document.documentElement / document.body',
-        backing: 'globalThis.__bakePageHtml / globalThis.__bakePageBody',
-        note: 'Rewritten at build time by bake build (page-elements.js)',
-      },
     ],
   };
 }

@@ -152,11 +152,14 @@ export function supportMarkdown(css) {
 
   out.push('## Attributes', '');
   out.push(
-    table(['Scope', 'Accepted values'], [
-      ['Every element', [...s.attributes.global, ...s.attributes.prefixes.map((p) => p + '*')].map(code).join(', ')],
-      ['SVG attributes', s.attributes.svg.map(code).join(', ')],
-      [code('role'), s.attributes.values.role.join(', ')],
-    ]),
+    table(
+      ['Scope', 'Accepted values'],
+      [
+        ['Every element', [...s.attributes.global, ...s.attributes.prefixes.map((p) => p + '*')].map(code).join(', ')],
+        ['SVG attributes', s.attributes.svg.map(code).join(', ')],
+        [code('role'), s.attributes.values.role.join(', ')],
+      ],
+    ),
     '',
   );
   const own = supported.filter(([, e]) => Array.isArray(e.attributes));
@@ -223,14 +226,28 @@ export function supportMarkdown(css) {
 
   out.push('## JavaScript globals', '');
   out.push(
-    table(['Source', 'Globals'], [
-      ['Hermes', s.globals.hermes.map(code).join(', ')],
-      ['BakeNative', runtimeGlobals.filter((n) => !['crypto', 'alert', 'confirm', 'prompt'].includes(n)).map(code).join(', ')],
-      ['OS random source', code('crypto.{' + s.globals.crypto.join(', ') + '}') + ' (no crypto.subtle)'],
-      ['System dialogs (return promises)', ['alert', 'confirm', 'prompt'].map(code).join(', ')],
-      ['Logging', code('console.{' + s.globals.console.join(', ') + '}')],
-      [code('Intl'), (s.globals.intl.targets.length === NATIVE.length ? 'Every native target' : names(s.globals.intl.targets)) + '. ' + s.globals.intl.note],
-    ]),
+    table(
+      ['Source', 'Globals'],
+      [
+        ['Hermes', s.globals.hermes.map(code).join(', ')],
+        [
+          'BakeNative',
+          runtimeGlobals
+            .filter((n) => !['crypto', 'alert', 'confirm', 'prompt'].includes(n))
+            .map(code)
+            .join(', '),
+        ],
+        ['OS random source', code('crypto.{' + s.globals.crypto.join(', ') + '}') + ' (no crypto.subtle)'],
+        ['System dialogs (return promises)', ['alert', 'confirm', 'prompt'].map(code).join(', ')],
+        ['Logging', code('console.{' + s.globals.console.join(', ') + '}')],
+        [
+          code('Intl'),
+          (s.globals.intl.targets.length === NATIVE.length ? 'Every native target' : names(s.globals.intl.targets)) +
+            '. ' +
+            s.globals.intl.note,
+        ],
+      ],
+    ),
     '',
     'Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):',
     '',
@@ -281,25 +298,25 @@ export function supportMarkdown(css) {
   out.push(
     'Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target. Every element accepts `inert` and `autoFocus`.',
     '',
-    table(['API', 'Supported members or values'], [
-      ['Geometry', 'getBoundingClientRect(), getClientRects(), offsetLeft, offsetTop, offsetWidth, offsetHeight, offsetParent, clientLeft, clientTop, clientWidth, clientHeight'],
-      ['Scrolling', 'scrollLeft, scrollTop, scrollWidth, scrollHeight'],
-      ['Focus', 'focus(), blur(), contains(), document.activeElement'],
-      ['addEventListener / removeEventListener (capture, once)', s.element.events.map(code).join(', ')],
-      ['getComputedStyle(element)', [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ')],
-    ]),
+    table(
+      ['API', 'Supported members or values'],
+      [
+        [
+          'Geometry',
+          'getBoundingClientRect(), getClientRects(), offsetLeft, offsetTop, offsetWidth, offsetHeight, offsetParent, clientLeft, clientTop, clientWidth, clientHeight',
+        ],
+        ['Scrolling', 'scrollLeft, scrollTop, scrollWidth, scrollHeight'],
+        ['Focus', 'focus(), blur(), contains(), document.activeElement'],
+        ['addEventListener / removeEventListener (capture, once)', s.element.events.map(code).join(', ')],
+        ['getComputedStyle(element)', [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ')],
+      ],
+    ),
     '',
     'Computed styles resolve `env()`. Unsupported properties and events fail at build time for literal names and throw `E_UNSUPPORTED` at runtime.',
     '',
     'A built-in `View` gives you a `ViewRef` with `setTransform(transform)` and `setOpacity(0…1)`. See [Move a view without a render](/docs/concepts/one-engine#move-a-view-without-a-render).',
     '',
   );
-  if (s.element.pageMembers) {
-    out.push(
-      `${code('document.documentElement')} and ${code('document.body')} support ${s.element.pageMembers.map(code).join(', ')}; any other member fails closed (${code('page-element-member')}).`,
-      '',
-    );
-  }
 
   out.push('## System modules', '');
   out.push(

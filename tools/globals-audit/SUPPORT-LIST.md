@@ -176,7 +176,7 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `[-]` wontfix | `DOMRect` | ✅ `setup-env` | — | `unlisted` | BakeNative returns plain BakeRect objects from getBoundingClientRect() — Instead: ref.getBoundingClientRect() |
 | `[-]` wontfix | `DOMRectList` | ✅ `setup-env` | — | `unlisted` | BakeNative getClientRects() returns BakeRect[] |
 | `[-]` wontfix | `DOMRectReadOnly` | ✅ `setup-env` | — | `unlisted` | BakeNative uses plain BakeRect objects |
-| `[-]` wontfix | `Document` | ✅ `setup-env` | — | `unlisted` | Native targets have no Document constructor (supported members use compile-time rewrites) — Instead: document.visibilityState / activeElement / body / documentElement |
+| `[-]` wontfix | `Document` | ✅ `setup-env` | — | `unlisted` | Native targets have no Document constructor (supported members use compile-time rewrites) — Instead: document.visibilityState / activeElement |
 | `[-]` wontfix | `Element` | ✅ `setup-env` | — | `unlisted` | Native targets have no DOM Element constructor — Instead: BakeElement ref handles |
 | `[-]` wontfix | `HTMLCollection` | ✅ `setup-env` | — | `unlisted` | Native targets have no DOM collections |
 | `[-]` wontfix | `HTMLElement` | ✅ `setup-env` | — | `unlisted` | Native targets have no HTMLElement constructor — Instead: BakeElement ref handles |

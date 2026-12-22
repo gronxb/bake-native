@@ -32,14 +32,15 @@ test("locale() reads the host's value, else resolves navigator.languages", async
   assert.equal(web.dir(), 'ltr');
 });
 
-test("dir() is the <html> element's dir when one is set", async () => {
+test("dir() reads web document.documentElement dir when set, else the host's dir", async () => {
   const html = {
     attrs: { dir: 'rtl' },
     getAttribute(k) {
       return this.attrs[k] ?? null;
     },
   };
-  globalThis.__bakePageHtml = html;
+  const prevDoc = globalThis.document;
+  globalThis.document = { documentElement: html };
   globalThis.__bakeAppLocale = { tag: 'en', dir: 'ltr' };
   try {
     const m = await import('./locale.js?html');
@@ -47,7 +48,8 @@ test("dir() is the <html> element's dir when one is set", async () => {
     html.attrs = {};
     assert.equal(m.dir(), 'ltr');
   } finally {
-    delete globalThis.__bakePageHtml;
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
     delete globalThis.__bakeAppLocale;
   }
 });

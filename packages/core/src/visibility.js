@@ -30,7 +30,24 @@ export function installVisibility(g, hostListeners, session) {
     }
   };
 
+  const pageElementError = (prop) =>
+    new TypeError(
+      `document.${prop} is not supported on native targets: there are no global html/body elements because several roots can share one app. Put the class or CSS variable on the app's top <View>/<view>, and use the Appearance API for light and dark mode.`,
+    );
+
   const doc = {
+    get documentElement() {
+      throw pageElementError('documentElement');
+    },
+    set documentElement(_) {
+      throw pageElementError('documentElement');
+    },
+    get body() {
+      throw pageElementError('body');
+    },
+    set body(_) {
+      throw pageElementError('body');
+    },
     get visibilityState() {
       return state;
     },

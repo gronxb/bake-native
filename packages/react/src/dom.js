@@ -5,9 +5,9 @@ import { flushSync, rootPortal } from './native-reconciler.js';
 export { flushSync };
 
 export function createPortal(children, container, key) {
-  if (container != null && container !== globalThis.__bakePageBody) {
-    throw new Error(
-      'createPortal into an element is not supported on native targets: a portal renders after the screen. Instead: omit the container or pass document.body.',
+  if (container != null) {
+    throw new TypeError(
+      'createPortal into a container is not supported on native targets: a portal renders after the screen. Instead: omit the container (createPortal(children)) or use <Overlay> / <Modal>.',
     );
   }
   if (globalThis.__bakeBaking || globalThis.__bakeBakePreview) {

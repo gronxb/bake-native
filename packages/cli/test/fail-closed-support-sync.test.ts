@@ -3,7 +3,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { FAIL_CLOSED_RULES, lookupFailClosedRule, parseSync, SUPPORT } from '@bake-native/compiler';
-import { installPageElements } from '../../core/src/page-elements.js';
 import { installWebCrypto } from '../../core/src/web-crypto.js';
 import { installWebFetch } from '../../core/src/web-fetch.js';
 import { installWebSocket } from '../../core/src/web-socket.js';
@@ -32,12 +31,10 @@ function publicOwnNames(obj: object): string[] {
 }
 
 function bootRuntimeGlobals(): Record<string, any> {
-  const g: Record<string, any> = {
-  };
+  const g: Record<string, any> = {};
   installWebFetch(g, () => {});
   installWebSocket(g, () => new Uint8Array());
   installWebCrypto(g, (count: number) => new Array(count).fill(0));
-  installPageElements(g, () => {});
   return g;
 }
 
@@ -100,25 +97,6 @@ describe('fail-closed SSOT (native-support.json) vs live runtime contract sync',
       expect(publicOwnNames(g[ctorApi]), `static members on ${ctorApi} drifted from native-support.json`).toEqual(
         allowedStatics,
       );
-    }
-  });
-
-  it('matches live installPageElements 1:1 with element.pageMembers and element.pageClassListMembers', () => {
-    const expectedMembers = [...(SUPPORT.element.pageMembers ?? [])].sort();
-    const expectedClassList = [...(SUPPORT.element.pageClassListMembers ?? [])].sort();
-
-    for (const key of ['__bakePageHtml', '__bakePageBody'] as const) {
-      const el = g[key];
-      expect(el, `installPageElements must define ${key}`).toBeDefined();
-      const own = Object.getOwnPropertyNames(el)
-        .filter((k) => !k.startsWith('__'))
-        .sort();
-      expect(own, `${key} members drifted from element.pageMembers`).toEqual(expectedMembers);
-
-      const clOwn = Object.getOwnPropertyNames(el.classList)
-        .filter((k) => !k.startsWith('__'))
-        .sort();
-      expect(clOwn, `${key}.classList members drifted from element.pageClassListMembers`).toEqual(expectedClassList);
     }
   });
 

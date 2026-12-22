@@ -139,3 +139,35 @@ test('platform files: an ambiguous or missing platform file fails the build at t
   );
   assert.ok(build(['android']).targets.android.ok);
 });
+
+test('platform files: *.web.* allows document.documentElement and document.body while native stays clean', (t) => {
+  const { root, build } = app(t);
+  writeFileSync(
+    join(root, 'src/theme.web.ts'),
+    `export function applyWebTheme(dark: boolean) {
+  document.documentElement.classList.toggle('dark', dark);
+  document.body.dataset.theme = dark ? 'dark' : 'light';
+}
+`,
+  );
+  writeFileSync(
+    join(root, 'src/theme.native.ts'),
+    `export function applyWebTheme(_dark: boolean) {}
+`,
+  );
+  writeFileSync(
+    join(root, 'src/App.tsx'),
+    `import { Text, View } from '@bake-native/react';
+import { applyWebTheme } from './theme';
+export default function App() {
+  applyWebTheme(true);
+  return <View className="dark"><Text>Theme</Text></View>;
+}
+`,
+  );
+  const report = build(['web', 'ios', 'android']);
+  for (const target of ['web', 'ios', 'android'] as const) {
+    const r = report.targets[target];
+    assert.ok(r.ok, `${target}: ${JSON.stringify([...(r.errors ?? []), ...(r.diagnostics ?? [])])}`);
+  }
+});

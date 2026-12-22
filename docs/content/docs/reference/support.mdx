@@ -382,7 +382,7 @@ The build checks dot access, literal keys, destructuring and const aliases. Guar
   columns={["Global","Why","Instead"]}
   rows={[
     ["`CloseWatcher`","native overlays are controlled by application state","BackHandler.addEventListener('hardwareBackPress', handler) or <Modal onRequestClose={close}>"],
-    ["`document`","there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, the visibilitychange event, and the class, id, attributes and inline style of document.documentElement and document.body, are supported","element handles from refs (getBoundingClientRect, focus, contains, addEventListener); branch on import.meta.env.BAKE_TARGET === 'web' for web-only code"],
+    ["`document`","there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, and the visibilitychange event are supported (there are no global documentElement/body elements because several roots can share one app)","put classes or CSS variables on the app's top <View>/<view>, use the Appearance API for light and dark mode, use element handles from refs, or branch on import.meta.env.BAKE_TARGET === 'web'"],
     ["`visualViewport`","the visual viewport is a browser API","useKeyboardState (backed by useKeyboardFrame) for keyboard frames, KeyboardController for focus and dismissal, KeyboardAvoidingView or KeyboardAwareScrollView for layout"],
     ["`window`","there is no DOM window on native targets","globalThis, or branch on import.meta.env.BAKE_TARGET === 'web'"],
     ["`self`","there is no DOM window on native targets","globalThis"],
@@ -433,8 +433,6 @@ Read [element handles](/docs/guides/styling-and-controls#element-apis) synchrono
 Computed styles resolve `env()`. Unsupported properties and events fail at build time for literal names and throw `E_UNSUPPORTED` at runtime.
 
 A built-in `View` gives you a `ViewRef` with `setTransform(transform)` and `setOpacity(0…1)`. See [Move a view without a render](/docs/concepts/one-engine#move-a-view-without-a-render).
-
-`document.documentElement` and `document.body` support `tagName`, `id`, `className`, `classList`, `style`, `setAttribute`, `getAttribute`, `hasAttribute`, `removeAttribute`; any other member fails closed (`page-element-member`).
 
 ## System modules
 

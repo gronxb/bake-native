@@ -22,7 +22,6 @@ const NATIVE_DEFINES: Record<string, string> = {
   __BAKE_DIALOGS__: 'false',
   __BAKE_VISIBILITY__: 'false',
   __BAKE_VIEW_REF__: 'false',
-  __BAKE_PAGE_ELEMENTS__: 'false',
   __BAKE_ELEMENT_API__: 'false',
   __BAKE_CANVAS__: 'false',
   __BAKE_MEDIA__: 'false',

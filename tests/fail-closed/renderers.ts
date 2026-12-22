@@ -543,7 +543,10 @@ export class App extends Component {
     JSON.stringify(cloned),
   );
   source("export default function App({ greeting = 'Welcome' }) { return <bake-text>{greeting}</bake-text>; }");
-  for (const locales of [['en', 'ko'], ['ko', 'en']]) {
+  for (const locales of [
+    ['en', 'ko'],
+    ['ko', 'en'],
+  ]) {
     configure(locales);
     const frame = firstFrame(build('ios'));
     assert.ok(frame.bytes.includes(Buffer.from('Welcome')));
@@ -567,7 +570,9 @@ export function App() {
   );
 
   writeFileSync(join(root, 'src/styles.css'), 'body { margin: 0; background-color: #563416; }');
-  source(screen("<bake-container style={{position: 'absolute', width: '24px', height: '24px', backgroundColor: 'red'}} />"));
+  source(
+    screen("<bake-container style={{position: 'absolute', width: '24px', height: '24px', backgroundColor: 'red'}} />"),
+  );
   firstFrame(build('ios'));
 
   source(screen('<bake-textinput placeholder="Loading profile" />'));
@@ -674,7 +679,9 @@ bake-image { width: 24px; height: 24px; }`,
   const bundled = readFileSync(join(withText.dir, 'assets', file));
   assert.deepEqual(bundled, readFileSync(join(root, 'src/ink.png')));
   assert.equal(createHash('sha256').update(bundled).digest('hex'), asset.sha256);
-  screen('<><bake-text style={{position:"absolute", zIndex:2}}>Loading profile</bake-text><bake-container className="cover"/></>');
+  screen(
+    '<><bake-text style={{position:"absolute", zIndex:2}}>Loading profile</bake-text><bake-container className="cover"/></>',
+  );
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Loading profile')));
 });
 
@@ -753,7 +760,11 @@ export function App() { return ${use}; }`);
       /Instead: a class, or write a supported style on the element itself/,
     ],
     ['<Row onClick="open"><bake-text>Ready</bake-text></Row>', 'react-host-props', /Pass a function for onClick/],
-    ['<Row src="/a.png"><bake-text>Ready</bake-text></Row>', 'react-host-props', /Instead: write src on the element itself/],
+    [
+      '<Row src="/a.png"><bake-text>Ready</bake-text></Row>',
+      'react-host-props',
+      /Instead: write src on the element itself/,
+    ],
   ] as Array<[string, string, RegExp]>) {
     screen(use);
     for (const target of ['ios', 'android']) {
@@ -774,11 +785,18 @@ test('React checks an element type chosen at run time and cloneElement against t
 function Tag({ as, ...rest }: any) { return createElement(as, rest); }
 function Slot({ children, ...rest }: any) { return cloneElement(children, rest); }
 export function App() { return ${use}; }`);
-  screen('<Tag as="bake-container" role="region" aria-label="Plan"><Slot data-state="open"><bake-text>Ready</bake-text></Slot></Tag>');
+  screen(
+    '<Tag as="bake-container" role="region" aria-label="Plan"><Slot data-state="open"><bake-text>Ready</bake-text></Slot></Tag>',
+  );
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
   for (const [use, rule, line, alternative] of [
     ['<Tag as="marquee">Ready</Tag>', 'element-unknown', 2, /Instead: a native primitive/],
-    ['<Tag as="bake-container" title="tip"><bake-text>Ready</bake-text></Tag>', 'attribute-title', 2, /Instead: visible text or aria-label/],
+    [
+      '<Tag as="bake-container" title="tip"><bake-text>Ready</bake-text></Tag>',
+      'attribute-title',
+      2,
+      /Instead: visible text or aria-label/,
+    ],
     ['<Slot href="/plan"><bake-text>Ready</bake-text></Slot>', 'attribute-href', 3, /Instead: onClick/],
   ] as Array<[string, string, number, RegExp]>) {
     screen(use);
@@ -816,7 +834,10 @@ export function App() { return <UI.View><UI.Text>Ready</UI.Text></UI.View>; }`);
     source(`import { ${imports} } from 'radix-ui';\nexport function App() { return ${jsx}; }`);
     const result = build('ios');
     assert.equal(result.ok, false, imports);
-    assert.ok(result.errors.some((e) => e.id === 'react-element' && e.file === 'src/App.tsx' && e.line === 2), imports);
+    assert.ok(
+      result.errors.some((e) => e.id === 'react-element' && e.file === 'src/App.tsx' && e.line === 2),
+      imports,
+    );
   }
   source(`import { Dialog } from 'radix-ui';
 function Dynamic({ part }: { part: 'Trigger' }) { const Element = Dialog[part]; return <Element>Ready</Element>; }
@@ -834,9 +855,9 @@ export function App() { return <Dynamic part="Trigger" />; }`);
     'document-event',
     'global-MutationObserver',
     'global-document',
+    'global-document-member',
     'global-unknown',
     'global-window',
-    'page-element-member',
   ]);
 });
 
@@ -885,10 +906,7 @@ export function App() { return <bake-container className="card"><bake-text>Ready
     assert.ok(error, JSON.stringify(report));
     assert.deepEqual([error.file.replaceAll('\\', '/'), error.line], ['src/index.css', 4]);
     assert.match(error.message, /clip-path/);
-    assert.match(
-      error.message,
-      /Instead: use overflow: hidden with border-radius/,
-    );
+    assert.match(error.message, /Instead: use overflow: hidden with border-radius/);
   }
   // css.webOnly: the app names what a native target leaves out, and the build reports it.
   config({ webOnly: ['clip-path'] });
@@ -950,16 +968,17 @@ export function App() { return <bake-container className="title"><bake-text>Read
   // Removing :has() still leaves unsupported attribute selectors and :is() arguments.
   const partial = build('ios');
   assert.equal(partial.ok, false);
-  assert.deepEqual(partial.errors.map((e) => e.id), Array(4).fill('css-selector'));
+  assert.deepEqual(
+    partial.errors.map((e) => e.id),
+    Array(4).fill('css-selector'),
+  );
 
-  const selectors = [
-    '.title:is(:has(> svg))',
-    '.group > .slot:not(:has(~ .slot))',
-    '.other:where(:has(> bake-text))',
-  ];
+  const selectors = ['.title:is(:has(> svg))', '.group > .slot:not(:has(~ .slot))', '.other:where(:has(> bake-text))'];
   writeFileSync(
     join(root, 'src/index.css'),
-    ['@layer utilities {', '.title { padding: 4px; }', ...selectors.map((s) => s + ' { padding: 8px; }'), '}'].join('\n'),
+    ['@layer utilities {', '.title { padding: 4px; }', ...selectors.map((s) => s + ' { padding: 8px; }'), '}'].join(
+      '\n',
+    ),
   );
   for (const target of ['ios', 'android']) {
     const report = build(target);
@@ -1097,7 +1116,10 @@ export default function App() {
     bundle(written),
     /\("bake-container", \/\* @__PURE__ \*\/ (?:require_vendor\.)?View\.\$\$bakeAsWritten\(\{\s*className: "dot"/,
   );
-  assert.match(bundle(written), /\("bake-text", \/\* @__PURE__ \*\/ (?:require_vendor\.)?Text\.\$\$bakeAsWritten\(\{ children: "1" \}\)/);
+  assert.match(
+    bundle(written),
+    /\("bake-text", \/\* @__PURE__ \*\/ (?:require_vendor\.)?Text\.\$\$bakeAsWritten\(\{ children: "1" \}\)/,
+  );
   const dot = created((await deviceRun(written)).batches[0]).slice(-2);
   assert.deepEqual(dot, [
     [

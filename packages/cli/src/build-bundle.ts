@@ -119,7 +119,6 @@ export interface NativeCapabilities {
   elementApi: boolean;
   canvas: boolean;
   media: boolean;
-  pageElements: boolean;
   viewRef: boolean;
   webCrypto: boolean;
   webSocket: boolean;
@@ -149,14 +148,11 @@ export function nativeDefines(
       GPUMapMode: 'globalThis.__bakeMapMode',
     }),
     __BAKE_MEDIA__: JSON.stringify(caps.media),
-    __BAKE_PAGE_ELEMENTS__: JSON.stringify(caps.pageElements),
     __BAKE_VIEW_REF__: JSON.stringify(caps.viewRef),
     __BAKE_WEB_CRYPTO__: JSON.stringify(caps.webCrypto),
     __BAKE_DIALOGS__: JSON.stringify(caps.dialogs),
     __BAKE_VISIBILITY__: JSON.stringify(caps.visibility),
     'document.activeElement': 'globalThis.__bakeActiveElement()',
-    'document.documentElement': 'globalThis.__bakePageHtml',
-    'document.body': 'globalThis.__bakePageBody',
     'window.alert': 'globalThis.alert',
     'window.confirm': 'globalThis.confirm',
     'window.prompt': 'globalThis.prompt',
@@ -307,7 +303,6 @@ export async function bundleNative(
     elementApi: Boolean(prevCaps?.elementApi),
     canvas: Boolean(prevCaps?.canvas),
     media: Boolean(prevCaps?.media),
-    pageElements: Boolean(prevCaps?.pageElements),
     viewRef: Boolean(prevCaps?.viewRef),
     webCrypto: Boolean(prevCaps?.webCrypto),
     webSocket: Boolean(prevCaps?.webSocket),
@@ -347,7 +342,6 @@ export async function bundleNative(
     });
   });
   const elementApi = startCaps.elementApi || canvas || scanned.elementApi;
-  const pageElements = startCaps.pageElements || scanned.pageElements;
   const viewRef = startCaps.viewRef || scanned.viewRef;
   const usage = scanned.usage;
   const webSocket = startCaps.webSocket || usage.bundles.has('webSocket');
@@ -362,7 +356,6 @@ export async function bundleNative(
     elementApi,
     canvas,
     media,
-    pageElements,
     viewRef,
     webCrypto,
     webSocket,
@@ -375,7 +368,6 @@ export async function bundleNative(
     elementApi !== startCaps.elementApi ||
     canvas !== startCaps.canvas ||
     media !== startCaps.media ||
-    pageElements !== startCaps.pageElements ||
     viewRef !== startCaps.viewRef ||
     webCrypto !== startCaps.webCrypto ||
     webSocket !== startCaps.webSocket ||

@@ -161,24 +161,63 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
     }
   });
 
-  test('enforces closed allow-list on document.documentElement / document.body (__bakePageHtml / __bakePageBody)', () => {
+  test('fails closed on literal and dynamic reads/writes of document.documentElement and document.body', () => {
     const ok = parseAst(`
-      globalThis.__bakePageHtml.classList.add('dark');
-      globalThis.__bakePageBody.style.backgroundColor = 'red';
-      globalThis.__bakePageBody.setAttribute('data-open', '1');
-      globalThis.__bakePageHtml.id = 'root';
+      function shadowed(document) {
+        document.documentElement.classList.add('dark');
+        return document.body;
+      }
+      globalThis.__bakeDocument.visibilityState;
+      globalThis.__bakeDocument.hidden;
     `);
     assert.deepEqual(globalIssues(ok), []);
 
-    const bad = parseAst(`
-      globalThis.__bakePageBody.appendChild(node);
-      globalThis.__bakePageHtml.querySelector('.foo');
-      const body = globalThis.__bakePageBody;
-      body.innerHTML = '<b>x</b>';
-      globalThis.__bakePageBody.classList.entries();
+    const badCases = [
+      "document.documentElement.classList.add('dark');",
+      'const html = document.documentElement;',
+      'document.documentElement = null;',
+      "document.body.style.backgroundColor = 'red';",
+      'const b = document.body;',
+      'document.body = null;',
+      "document['documentElement'].setAttribute('data-theme', 'dark');",
+      "document['body'].className = 'dark';",
+      "globalThis.document.documentElement.classList.toggle('dark');",
+      "globalThis.document?.documentElement.classList.contains('dark');",
+      "globalThis.document?.body?.classList.add('dark');",
+      "if (typeof document !== 'undefined') { document.documentElement.classList.add('dark'); }",
+      "typeof document !== 'undefined' && document.body.style.setProperty('--bg', '#000');",
+      'const { documentElement } = document;',
+      'const { body } = globalThis.document;',
+      'let b; ({ body: b } = document);',
+      "const k = 'documentElement'; document[k].classList.add('dark');",
+      'function dynRead(k) { return document[k]; }',
+      'function dynWrite(k, v) { document[k] = v; }',
+      'function guardedDyn(k) { return globalThis.document?.[k]; }',
+      'globalThis.__bakeDocument.documentElement;',
+      'globalThis.__bakeDocument.body = null;',
+      'function dynBakeDoc(k) { return globalThis.__bakeDocument[k]; }',
+    ];
+    for (const src of badCases) {
+      const issues = globalIssues(parseAst(src)).filter((i) => i.id === 'global-document-member');
+      assert.equal(issues.length, 1, `expected 1 global-document-member issue for: ${src}`);
+      assert.match(issues[0].message, /<View>\/<view>/, src);
+      assert.match(issues[0].message, /Appearance/, src);
+    }
+
+    // Element ownerDocument access to documentElement / body / dynamic keys also fails closed with guidance.
+    const ownerBad = parseAst(`
+      const el = globalThis.__bakeActiveElement();
+      el.ownerDocument.documentElement.classList.add('dark');
+      el.ownerDocument.body.className = 'dark';
+      function dynOwner(k) { return el.ownerDocument[k]; }
     `);
-    const issues = globalIssues(bad).filter((i) => i.id === 'page-element-member');
-    assert.equal(issues.length, 4);
+    const ownerIssues = elementRefIssues(ownerBad, new Set(), []);
+    assert.equal(ownerIssues.length, 3);
+    for (const finding of ownerIssues) {
+      assert.equal(finding.id, 'element-ref-member');
+      assert.match(finding.message, /<View>\/<view>/);
+      assert.match(finding.message, /Appearance/);
+    }
   });
 
   test('rejects timer string eval, FormData constructor args, unsupported fetch/Blob/File/Body/Worker/API events, and computedStyle pseudo', () => {
@@ -260,7 +299,10 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
 
   test('computed active element lookups still return native handles', () => {
     const ast = parseAst("globalThis['__bakeActiveElement']()?.querySelector('div')");
-    assert.deepEqual(elementRefIssues(ast, new Set(), []).map((i) => i.subject), ['querySelector']);
+    assert.deepEqual(
+      elementRefIssues(ast, new Set(), []).map((i) => i.subject),
+      ['querySelector'],
+    );
   });
 
   test('enforces closed element handle members, ref events, and canvas context types', () => {

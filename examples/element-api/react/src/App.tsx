@@ -11,9 +11,12 @@ export default function App() {
   const [dialog, setDialog] = useState<'closed' | 'open' | 'closing'>('closed');
   const [menu, setMenu] = useState<string | null>(null);
   const [showOffset, setShowOffset] = useState(false);
+  const [dark, setDark] = useState(false);
+  const [themeStatus, setThemeStatus] = useState('theme: light');
   const [log, setLog] = useState('Open the dialog or a popover');
   const [pos, setPos] = useState({ x: 0, y: 0, placement: '', placed: false });
   const probe = useRef<HTMLElement>(null);
+  const themeProbe = useRef<HTMLElement>(null);
   const [boxes, setBoxes] = useState<Record<string, LayoutRectangle>>({});
   const measure =
     (id: string) =>
@@ -69,6 +72,14 @@ export default function App() {
     if (message) setLog(message);
   }, [showOffset, boxes.wrap, boxes.box, boxes.fixed]);
 
+  useLayoutEffect(() => {
+    if (!themeProbe.current) return;
+    const cs = getComputedStyle(themeProbe.current);
+    const surface = cs.getPropertyValue('--theme-surface').trim();
+    const accent = cs.getPropertyValue('--theme-accent').trim();
+    setThemeStatus('theme: ' + (dark ? 'dark' : 'light') + ' ' + surface + ' ' + accent);
+  }, [dark]);
+
   const returning = useRef(false);
   const mounted = dialog !== 'closed';
   useEffect(() => {
@@ -120,7 +131,7 @@ export default function App() {
   };
 
   return (
-    <View className="app" onLayout={measure('app')}>
+    <View className={dark ? 'app dark' : 'app'} onLayout={measure('app')}>
       <View className="head">
         <Text accessibilityRole="heading" aria-level={1} className="heading">
           Element APIs
@@ -182,14 +193,32 @@ export default function App() {
           </Pressable>
         </View>
         <View className="offset-controls">
-          <Pressable
-            className="btn"
-            testID="measure-offset"
-            onPress={() => setShowOffset((v) => !v)}
-            accessibilityLabel="Measure offset"
-          >
-            <Text>Measure offset</Text>
-          </Pressable>
+          <View className="row">
+            <Pressable
+              className="btn"
+              testID="measure-offset"
+              onPress={() => setShowOffset((v) => !v)}
+              accessibilityLabel="Measure offset"
+            >
+              <Text>Measure offset</Text>
+            </Pressable>
+            <Pressable
+              className="btn"
+              testID="toggle-theme"
+              onPress={() => setDark((v) => !v)}
+              accessibilityLabel="Toggle theme"
+            >
+              <Text>Toggle theme</Text>
+            </Pressable>
+          </View>
+          <View className="theme-controls">
+            <View className="theme-swatch" testID="theme-swatch">
+              <bake-container className="bounds" ref={themeProbe} />
+            </View>
+            <Text className="theme-status" testID="theme-status">
+              {themeStatus}
+            </Text>
+          </View>
           {showOffset && (
             <View className="offset-stage" testID="offset-stage">
               <View className="offset-wrap" onLayout={measure('wrap')}>

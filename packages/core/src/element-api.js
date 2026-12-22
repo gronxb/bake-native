@@ -167,11 +167,27 @@ export function installElementApi(global, element) {
       return nativeDocument;
     },
   };
+  const pageElementError = (prop) =>
+    new TypeError(
+      `document.${prop} is not supported on native targets: there are no global html/body elements because several roots can share one app. Put the class or CSS variable on the app's top <View>/<view>, and use the Appearance API for light and dark mode.`,
+    );
   // The subset of `document` native targets have (`bake build` rewrites document.activeElement).
   const nativeDocument = {
     get activeElement() {
       const id = elementCall(3, 0);
       return id == null ? null : element(id);
+    },
+    get documentElement() {
+      throw pageElementError('documentElement');
+    },
+    set documentElement(_) {
+      throw pageElementError('documentElement');
+    },
+    get body() {
+      throw pageElementError('body');
+    },
+    set body(_) {
+      throw pageElementError('body');
     },
   };
   global.__bakeActiveElement = () => nativeDocument.activeElement;
@@ -180,11 +196,6 @@ export function installElementApi(global, element) {
   // properties (`--name`, case-sensitive, with env() substituted) as written.
   const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
   global.getComputedStyle = function getComputedStyle(el) {
-    if (el != null && (el.tagName === 'HTML' || el.tagName === 'BODY')) {
-      throw new TypeError(
-        `getComputedStyle(document.${el.tagName === 'HTML' ? 'documentElement' : 'body'}) is not supported on native targets: pass a native primitive ref (custom properties set on :root inherit to it)`,
-      );
-    }
     if (el == null || typeof el.id !== 'number')
       throw new TypeError('getComputedStyle: the argument is not an element');
     const id = el.id;

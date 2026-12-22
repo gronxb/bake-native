@@ -10,9 +10,12 @@ export function App() @{
   const [dialog, setDialog] = useState('closed');
   const [menu, setMenu] = useState(null);
   const [showOffset, setShowOffset] = useState(false);
+  const [dark, setDark] = useState(false);
+  const [themeStatus, setThemeStatus] = useState('theme: light');
   const [log, setLog] = useState('Open the dialog or a popover');
   const [pos, setPos] = useState({ x: 0, y: 0, placement: '', placed: false });
   const probe = useRef(null);
+  const themeProbe = useRef(null);
   const [boxes, setBoxes] = useState({});
   const measure = (id) => ({ nativeEvent: { layout } }) => {
     setBoxes((old) => {
@@ -44,6 +47,14 @@ export function App() @{
     if (message) setLog(message);
   }, [showOffset, boxes.wrap, boxes.box, boxes.fixed]);
 
+  useLayoutEffect(() => {
+    if (!themeProbe.current) return;
+    const cs = getComputedStyle(themeProbe.current);
+    const surface = cs.getPropertyValue('--theme-surface').trim();
+    const accent = cs.getPropertyValue('--theme-accent').trim();
+    setThemeStatus('theme: ' + (dark ? 'dark' : 'light') + ' ' + surface + ' ' + accent);
+  }, [dark]);
+
   const returning = useRef(false);
   const mounted = dialog !== 'closed';
   useLayoutEffect(() => {
@@ -68,7 +79,7 @@ export function App() @{
     setLog('dialog unmounted after exit, focus: open-dialog');
   };
 
-  <View class="app" onLayout={measure('app')}>
+  <View class={dark ? 'app dark' : 'app'} onLayout={measure('app')}>
     <View class="head">
       <Text accessibilityRole="heading" class="heading">{'Element APIs'}</Text>
       <Text class="log" testID="log">{log}</Text>
@@ -81,6 +92,13 @@ export function App() @{
       <View class="row">
         <Pressable class="btn primary" testID="open-dialog" nativeID="open-dialog" onFocus={restored} onPress={() => setDialog('open')}><Text>{'Open dialog'}</Text></Pressable>
         <Pressable class="btn" testID="measure-offset" onPress={() => setShowOffset((v) => !v)}><Text>{'Measure offset'}</Text></Pressable>
+      </View>
+      <View class="offset-controls">
+        <View class="theme-controls">
+          <Pressable class="btn" testID="toggle-theme" onPress={() => setDark((v) => !v)}><Text>{'Toggle theme'}</Text></Pressable>
+          <View class="theme-swatch" testID="theme-swatch"><Element class="bounds" ref={themeProbe} /></View>
+          <Text class="theme-status" testID="theme-status">{themeStatus}</Text>
+        </View>
       </View>
       @if (showOffset) {
         <View class="offset-stage" testID="offset-stage">

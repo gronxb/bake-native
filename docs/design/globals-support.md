@@ -60,12 +60,12 @@ Follow these steps to fill items one by one:
 | E2 | Classification, provenance, drift, and formatter unit tests pass | `pnpm exec vitest run tools/globals-audit.test.ts` | 10 passed, 0 failed | ⏳ |
 | E3 | Offline JSON stdout has `rn`, `bakeNative.webStandardByProvider`, and `implementations` | `node tools/globals-audit.ts --no-probe --stdout` | valid JSON with rn.webStandard (61), bakeNative.webStandard (45), and 41 implementation entries | ⏳ |
 | E4 | This page passes the one-page doc gate | `node tools/doc-page.ts docs/design/globals-support.md` | exit 0, prints `passes` | ⏳ |
-| E5 | Live BakeNative Hermes probe succeeds end-to-end | `node tools/globals-audit.ts --stdout` | exit 0, valid JSON with live bakeNative.webStandard (45) and hermesVersion | ✅ 2026-12-21 |
+| E5 | Live BakeNative Hermes probe succeeds end-to-end | `node tools/globals-audit.ts --stdout` | exit 0, valid JSON with live bakeNative.webStandard (45) and hermesVersion | ⏳ |
 | E6 | Strict drift check flags real runtime-to-spec mismatches | `node tools/globals-audit.ts --no-probe --stdout --strict-drift` | exit 1, reports 2 drift(s) | ⏳ |
 
 ## Not doing
 
-- Listing all 163 RN and 151 BakeNative keys or full spec caveats inline: keep them in [support-list.json](../../tools/globals-audit/support-list.json) and [SUPPORT-LIST.md](../../tools/globals-audit/SUPPORT-LIST.md).
+- Listing all 163 RN and 149 BakeNative keys or full spec caveats inline: keep them in [support-list.json](../../tools/globals-audit/support-list.json) and [SUPPORT-LIST.md](../../tools/globals-audit/SUPPORT-LIST.md).
 - Treating custom JSI/JS globals as `full` spec conformance without proof: custom implementations default to `partial` until verified.
 
 ## Risks

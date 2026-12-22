@@ -129,7 +129,7 @@ useEffect(() => {
 
 | Unavailable API | Replacement |
 |---|---|
-| `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)), visibility (`visibilityState`, `hidden`, `visibilitychange`), and `documentElement`/`body` class, attributes, and inline style |
+| `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)) and visibility (`visibilityState`, `hidden`, `visibilitychange`); put classes or CSS variables on the top `<View>`/`<view>` and use `Appearance` for light and dark mode |
 | `EventSource`, `XMLHttpRequest`, `ReadableStream` constructor | `fetch` with a response reader or a [native module](/docs/guides/native-modules) |
 | Link navigation | In `onPress`, call [`router.push`](/docs/guides/router#use-router) inside the app or `Linking.openURL` for external URLs |
 
