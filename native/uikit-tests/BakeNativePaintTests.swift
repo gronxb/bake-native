@@ -162,7 +162,7 @@ final class BakePaintSpanTests: XCTestCase {
       let it = box.inlineFragments[0]
       XCTAssertEqual(it.runIndex, 1)
       XCTAssertTrue(it.rtl)
-      XCTAssertTrue(it.appendEllipsis)
+      XCTAssertTrue(it.isEllipsis)
       XCTAssertEqual(it.baseline, 20.0)
       XCTAssertEqual(it.utf16Start, 2)
       XCTAssertEqual(it.utf16End, 5)

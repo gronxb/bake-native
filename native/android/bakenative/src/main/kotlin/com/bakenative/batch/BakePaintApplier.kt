@@ -193,10 +193,7 @@ internal class BakePaintApplier {
                         borderRight = br,
                         borderBottom = bb,
                         borderLeft = bl,
-                        borderStyleTop = if (bt > 0f) bs else 3,
-                        borderStyleRight = if (br > 0f) bs else 3,
-                        borderStyleBottom = if (bb > 0f) bs else 3,
-                        borderStyleLeft = if (bl > 0f) bs else 3,
+                        borderStyle = bs,
                         radiusTl = bytes.getFloat(p + 8),
                         radiusTr = bytes.getFloat(p + 12),
                         radiusBr = bytes.getFloat(p + 16),
@@ -217,7 +214,7 @@ internal class BakePaintApplier {
                         h = bytes.getFloat(at + 28),
                         runIndex = flags and 0xFFFF,
                         rtl = (flags and (1 shl 16)) != 0,
-                        appendEllipsis = (flags and (1 shl 17)) != 0,
+                        isEllipsis = (flags and (1 shl 17)) != 0,
                         baseline = bytes.getFloat(p),
                         ascent = bytes.getFloat(p + 4),
                         descent = bytes.getFloat(p + 8),
@@ -232,6 +229,12 @@ internal class BakePaintApplier {
                     val lastIdx = state.inlineBoxes.lastIndex
                     val prev = state.inlineBoxes[lastIdx]
                     val f = bytes.getInt(at + 4)
+                    val styleByte = when {
+                        (f and 0xFF) != 3 -> f and 0xFF
+                        ((f ushr 8) and 0xFF) != 3 -> (f ushr 8) and 0xFF
+                        ((f ushr 16) and 0xFF) != 3 -> (f ushr 16) and 0xFF
+                        else -> (f ushr 24) and 0xFF
+                    }
                     state.inlineBoxes[lastIdx] = prev.copy(
                         borderColorTop = bytes.getInt(p),
                         borderColorRight = bytes.getInt(p + 4),
@@ -241,10 +244,7 @@ internal class BakePaintApplier {
                         borderRight = bytes.getFloat(p + 20),
                         borderBottom = bytes.getFloat(p + 24),
                         borderLeft = bytes.getFloat(p + 28),
-                        borderStyleTop = f and 0xFF,
-                        borderStyleRight = (f ushr 8) and 0xFF,
-                        borderStyleBottom = (f ushr 16) and 0xFF,
-                        borderStyleLeft = (f ushr 24) and 0xFF,
+                        borderStyle = styleByte,
                     )
                 }
             }

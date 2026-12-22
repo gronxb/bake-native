@@ -319,7 +319,7 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
             let item = out.next().unwrap();
             let flags = (f.run as u32 & 0xFFFF)
                 | (u32::from(f.rtl) << 16)
-                | (u32::from(f.append_ellipsis) << 17);
+                | (u32::from(f.is_ellipsis) << 17);
             *item = PaintItem {
                 tag: INLINE_TEXT,
                 flags,

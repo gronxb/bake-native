@@ -29,7 +29,7 @@ pub struct InlineTextCmd {
     pub xywh: [f32; 4],
     pub run: usize,
     pub rtl: bool,
-    pub append_ellipsis: bool,
+    pub is_ellipsis: bool,
     pub baseline: f32,
     pub ascent: f32,
     pub descent: f32,
@@ -159,7 +159,7 @@ impl<'a> PaintList<'a> {
                         xywh: item.xywh,
                         run: (item.flags & 0xFFFF) as usize,
                         rtl: (item.flags & (1 << 16)) != 0,
-                        append_ellipsis: (item.flags & (1 << 17)) != 0,
+                        is_ellipsis: (item.flags & (1 << 17)) != 0,
                         baseline: f32::from_bits(p[0]),
                         ascent: f32::from_bits(p[1]),
                         descent: f32::from_bits(p[2]),
@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(paint.inline_texts.len(), 1);
         assert_eq!(paint.inline_texts[0].run, 2);
         assert!(paint.inline_texts[0].rtl);
-        assert!(paint.inline_texts[0].append_ellipsis);
+        assert!(paint.inline_texts[0].is_ellipsis);
         assert_eq!(paint.inline_texts[0].baseline, 20.0);
         assert_eq!((paint.inline_texts[0].utf8_start, paint.inline_texts[0].utf8_end), (0, 9));
         assert_eq!((paint.inline_texts[0].utf16_start, paint.inline_texts[0].utf16_end), (0, 5));

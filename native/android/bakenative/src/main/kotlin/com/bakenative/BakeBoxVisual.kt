@@ -100,7 +100,6 @@ internal class BakeBoxVisual {
     private val strokeRadii = FloatArray(8)
     private val endpoints = FloatArray(4)
     internal val colors = IntArray(4)
-    private val sideStyles = IntArray(4)
     internal var splitBorder = false
         private set
     internal var unequal = false
@@ -121,10 +120,6 @@ internal class BakeBoxVisual {
             colors[1] = v.borderColors.second
             colors[2] = v.borderColors.third
             colors[3] = v.borderColors.fourth
-            sideStyles[0] = borderStyleKind
-            sideStyles[1] = borderStyleKind
-            sideStyles[2] = borderStyleKind
-            sideStyles[3] = borderStyleKind
             splitBorder = v.split
         }
         radii[1] = v.radiusY.first * density
@@ -340,27 +335,23 @@ internal class BakeBoxVisual {
         val bl = box.borderLeft * density
         val widths = floatArrayOf(bt, br, bb, bl)
         val rawColors = intArrayOf(box.borderColorTop, box.borderColorRight, box.borderColorBottom, box.borderColorLeft)
-        val rawStyles = intArrayOf(box.borderStyleTop, box.borderStyleRight, box.borderStyleBottom, box.borderStyleLeft)
+        val styleKind = box.borderStyle and 0x0F
         var maxW = 0f
         var sidesMask = 0
         var firstColor = 0
-        var firstStyle = 0
         var hasAnyBorder = false
         var isSplit = false
         for (i in 0..3) {
             val c = scaleInlineAlpha(rawColors[i], op)
-            val st = rawStyles[i]
-            val active = widths[i] > 0f && st != 3 && (c ushr 24) != 0
+            val active = widths[i] > 0f && styleKind != 3 && (c ushr 24) != 0
             colors[i] = if (active) c else 0
-            sideStyles[i] = if (active) st else 3
             if (active) {
                 sidesMask = sidesMask or (1 shl i)
                 if (widths[i] > maxW) maxW = widths[i]
                 if (!hasAnyBorder) {
                     firstColor = c
-                    firstStyle = st
                     hasAnyBorder = true
-                } else if (c != firstColor || st != firstStyle) {
+                } else if (c != firstColor) {
                     isSplit = true
                 }
             }
@@ -369,7 +360,7 @@ internal class BakeBoxVisual {
         val tr = box.radiusTr * density
         val bbr = box.radiusBr * density
         val bbl = box.radiusBl * density
-        var styleBits = (if (hasAnyBorder) firstStyle else 3) and 0x0F
+        var styleBits = (if (hasAnyBorder) styleKind else 3) and 0x0F
         styleBits = styleBits or ((sidesMask and 0x0F) shl 4)
         if (box.backgroundClip == 1) styleBits = styleBits or 0x100
         if (box.borderIsRing) styleBits = styleBits or 0x200
@@ -392,8 +383,8 @@ internal class BakeBoxVisual {
         unequal = hasAnyBorder && (bt != maxW || br != maxW || bb != maxW || bl != maxW)
         splitBorder = hasAnyBorder && isSplit
         stroke?.let { sp ->
-            sp.strokeCap = if (firstStyle == 2) Paint.Cap.ROUND else Paint.Cap.BUTT
-            sp.pathEffect = when (firstStyle) {
+            sp.strokeCap = if (styleKind == 2) Paint.Cap.ROUND else Paint.Cap.BUTT
+            sp.pathEffect = when (styleKind) {
                 1 -> DashPathEffect(floatArrayOf(maxW * 3f, maxW * 2f), 0f)
                 2 -> DashPathEffect(floatArrayOf(maxW, maxW * 2f), 0f)
                 else -> null

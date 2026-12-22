@@ -47,9 +47,11 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var inlineRuns: [BakeInlineRun] = []
   var preparedInlineBoxes: [BakePreparedInlineBox] = []
   var preparedInlineFragments: [BakePreparedInlineFragment] = []
-  var inlineCacheDirty: Bool = false
+  var inlineBoxesDirty: Bool = false
+  var inlineTextDirty: Bool = false
   var inlineCacheScale: Double = 0
-  var inlinePrepareCount: Int = 0
+  var inlineBoxPrepareCount: Int = 0
+  var inlineTextPrepareCount: Int = 0
   var hasInlinePaint: Bool { !inlineBoxes.isEmpty || !inlineFragments.isEmpty }
 
   override init(frame: CGRect) {
@@ -193,7 +195,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       lastClampedWidth = -1
       refreshClampedTextIfNeeded()
     }
-    invalidateInlineCache()
+    invalidateInlineTextCache()
     updateOverflowTextLayer()
     setNeedsDisplay()
   }
