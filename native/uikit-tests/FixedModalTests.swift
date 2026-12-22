@@ -5,6 +5,18 @@ import XCTest
 
 @MainActor
 final class FixedModalTests: XCTestCase {
+  func testInlineModalBackdropPressDoesNotRequestDismissal() {
+    let modal = BakeModalView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    var events: [String] = []
+    modal.setPressHandler { events.append("press") }
+    modal.onDismiss = { events.append("dismiss") }
+
+    for case let tap as BakeNativeTapGesture in modal.gestureRecognizers ?? [] {
+      tap.invoke()
+    }
+    XCTAssertEqual(events, ["press"])
+  }
+
   func testInlineModalScopesVoiceOverAcrossNavigationChromeUntilDismissed() {
     let host = UIView()
     let page = UIView()
