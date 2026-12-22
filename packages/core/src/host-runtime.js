@@ -55,7 +55,9 @@ if (signalSession) {
     active: () => handle(signalSession.activeElementId),
     last: () => handle(lastTextFieldId),
     isTextField: (el) => el != null && signalSession.isTextField(el.id),
-    focus: (el) => signalSession.focus(el.id),
+    focus: (el) => {
+      if (el.id != null && !current?.closing) signalSession.focus(el.id);
+    },
     watch(fn) {
       focusWatchers.add(fn);
       return () => focusWatchers.delete(fn);
@@ -318,11 +320,11 @@ if (signalSession && !globalThis.__bakeElement) {
   globalThis.__bakeElement = (op, id, a, b) => {
     if (op === 0) return signalSession.readElementGeometry(id);
     if (op === 1) {
-      signalSession.focus(id);
+      if (id != null && !current?.closing) signalSession.focus(id);
       return;
     }
     if (op === 2) {
-      signalSession.blur(id);
+      if (id != null && !current?.closing) signalSession.blur(id);
       return;
     }
     if (op === 3) return signalSession.activeElementId;

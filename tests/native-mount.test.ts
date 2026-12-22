@@ -249,9 +249,12 @@ for (const renderer of ['react', 'octane', 'vanilla'])
       next.click();
       expect(next.target().id).toBe(id);
       expect(next.target()).not.toBe(ref);
+      next.target().focus();
+      expect(next.target().ownerDocument.activeElement).toBe(next.target());
       const check = watchWrites();
       writeRef(ref);
       check();
+      expect(next.target().ownerDocument.activeElement).toBe(next.target());
       writeRef(next.target());
       expect(env.__bn.translate).toHaveBeenCalledTimes(1);
       expect(next.node.focused).toBe(true);
