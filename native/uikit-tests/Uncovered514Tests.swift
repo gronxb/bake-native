@@ -273,50 +273,62 @@ final class Uncovered514Tests: XCTestCase {
     return Array(UnsafeBufferPointer(start: gray + width * (h / 2), count: width * (h - h / 2)))
   }
 
-  /// A line can be up to one device pixel wider than its snapped box. `overflow: hidden` on the
-  /// label must not cut the ink there. The full block has ink up to its advance, which makes it
-  /// the worst case. Ink outside the advance of the line is not part of this rule.
-  @MainActor func testHiddenOverflowKeepsTheExtraPixel() throws {
+  /// Ink can reach past the snapped box: a line can be up to one device pixel wider than the box, and
+  /// a letter such as "f" can be wider than its advance. Chromium draws all of it. With
+  /// `overflow: hidden` it draws none of it and changes nothing inside the box.
+  /// `body` gets the pixels in the narrow and in a wide box, and the first column past the box.
+  @MainActor private func inkPastTheBox(
+    _ name: String, css overflow: String, _ body: (_ shown: [UInt8], _ wanted: [UInt8], _ past: (Int) -> Bool) -> Int
+  ) throws {
     try withWindow { vc, scale in
-      var cut: [String] = []
+      var wrong: [String] = []
       var reached = 0
       for word in ["break", "half", "all\u{2014}", "bar\u{2588}"] {
         let phrase = "after a forced " + word
         let (size, advance, width) = try fit({ size in
           NSAttributedString(string: phrase, attributes: [.font: bakeFont(size: size, weight: 400)])
         }, slack: 0, scale: scale, loss: 0.8...0.97)
-        let columns = Int(ceil(advance * scale))
+        let columns = Int(ceil(advance * scale)) + 4
         let two = [Piece(text: phrase + "\n" + phrase)], one = [Piece(text: phrase + " " + phrase)]
+        let wanted = try mount(in: vc, two, size: size, width: 300) {
+          try shownSecondLine($0, scale: scale, width: columns)
+        }
         // Measured lines, the fallback with a width, the fallback without a width.
         for (kind, pieces, style, css) in [
           ("measured", two, "", ""),
           ("limit", one, "n.style(label, 108, 2, 0);", ""),
           ("balanced", one, "", "text-wrap: balance;"),
         ] {
-          let hidden = css + " overflow: hidden;"
-          let wanted = try mount(in: vc, two, size: size, width: 300, css: hidden) {
-            try shownSecondLine($0, scale: scale, width: columns)
-          }
           var worst = 0, edge = 0
           for i in 0...15 {
             try mount(in: vc, pieces, size: size, width: width, x: CGFloat(i) / (16 * scale),
-                      style: style, css: hidden) { label in
-              XCTAssertTrue(label.clipsToBounds, "overflow: hidden must reach the label")
+                      style: style, css: css + overflow) { label in
               let end = Int((label.bounds.width * scale).rounded())
-              guard end < columns else { return }
-              let pixels = try shownSecondLine(label, scale: scale, width: columns)
-              let ink = wanted.indices.filter { $0 % columns >= end && wanted[$0] < 224 }
-              edge = max(edge, ink.count)
-              worst = max(worst, ink.filter { Int(pixels[$0]) - Int(wanted[$0]) > 24 }.count)
+              let past: (Int) -> Bool = { $0 % columns >= end }
+              let shown = try shownSecondLine(label, scale: scale, width: columns)
+              edge = max(edge, wanted.indices.filter { past($0) && wanted[$0] < 224 }.count)
+              worst = max(worst, body(shown, wanted, past))
             }
           }
           reached += edge
-          print("UNCOVERED514 hidden \(kind) \(word) ink-in-extra-pixel=\(edge) cut=\(worst)")
-          if worst > 0 { cut.append("\(kind) \(word)") }
+          print("UNCOVERED514 \(name) \(kind) \(word) ink-past-the-box=\(edge) wrong=\(worst)")
+          if worst > 0 { wrong.append("\(kind) \(word)") }
         }
       }
-      XCTAssertGreaterThan(reached, 0, "no ink reaches the extra pixel, so this proves nothing")
-      XCTAssertEqual(cut, [])
+      XCTAssertGreaterThan(reached, 0, "no ink reaches past the box, so this proves nothing")
+      XCTAssertEqual(wrong, [])
+    }
+  }
+
+  @MainActor func testVisibleOverflowDrawsTheInkPastTheBox() throws {
+    try inkPastTheBox("visible", css: "") { shown, wanted, _ in
+      wanted.indices.filter { abs(Int(shown[$0]) - Int(wanted[$0])) > 24 }.count
+    }
+  }
+
+  @MainActor func testHiddenOverflowCutsAtTheSnappedEdge() throws {
+    try inkPastTheBox("hidden", css: " overflow: hidden;") { shown, wanted, past in
+      wanted.indices.filter { abs(Int(shown[$0]) - (past($0) ? 255 : Int(wanted[$0]))) > 24 }.count
     }
   }
 
