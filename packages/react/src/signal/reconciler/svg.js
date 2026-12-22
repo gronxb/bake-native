@@ -42,7 +42,7 @@ function elementXml(type, props, root, target) {
   let xml = '<' + type;
   const style = flattenStyle(props.style);
   for (const [key, value] of attributes) {
-    if (value === false || key === 'style') continue;
+    if (key === 'style' || (value === false && !key.startsWith('data-') && !key.startsWith('aria-'))) continue;
     if (root && key === 'opacity' && style?.opacity != null) continue;
     const name = key === 'className' ? 'class' : presentation.test(key) ? kebab(key) : key;
     if (!/^[a-zA-Z_][\w.:-]*$/.test(name)) throw new Error('Invalid SVG attribute: ' + name);

@@ -24,6 +24,7 @@ export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.j
 export { customViewBindings } from './views.js';
 export { imageFit, imageSource } from './image-props.js';
 export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
+export { createLayoutEvent, listPageTop } from './layout-event.js';
 export { virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
 export {
   LIST_FLAG_ALIGN_END,
@@ -103,3 +104,4 @@ export {
   within,
 } from './test-harness/index.js';
 export { webViewProps, webViewSpec } from './web-view.js';
+export { PRESSABLE_ALLOWED_DISPLAYS, checkWebPressableDisplay, pressableDisplayWarning } from './pressable-display.js';

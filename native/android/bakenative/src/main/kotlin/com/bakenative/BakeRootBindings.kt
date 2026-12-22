@@ -102,6 +102,7 @@ internal fun BakeNativeRootView.bindViewHost() {
     val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
     host.rootViewProvider = { pageScrollView }
+    host.modalContainerProvider = { modalState.container }
     // A page opens with nothing focused (the body has the focus, as in a browser). Out of touch
     // mode (after key input) Android gives a new window's focus to its first focusable view, a
     // text field, which would open the keyboard: the root takes that default focus instead.
@@ -112,33 +113,41 @@ internal fun BakeNativeRootView.bindViewHost() {
         defaultFocusHighlightEnabled = false
     }
     host.rootScrollProvider = { pageScrollView.scrollX to pageScrollView.scrollY }
-    host.rootWindowOriginProvider = {
-        fun snapshot(v: View?): WindowOriginCandidate? {
+    host.readRootWindowOriginInto = { out ->
+        fun fillCandidate(v: View?, loc: IntArray, dst: WindowOriginCandidate): WindowOriginCandidate? {
             if (v == null) return null
-            val loc = IntArray(2)
-            if (v.isAttachedToWindow) v.getLocationOnScreen(loc)
-            return WindowOriginCandidate(
-                attached = v.isAttachedToWindow,
-                laidOut = v.isLaidOut,
-                width = v.width,
-                height = v.height,
-                screenX = loc[0],
-                screenY = loc[1],
-            )
+            val attached = v.isAttachedToWindow
+            if (attached) v.getLocationOnScreen(loc) else {
+                loc[0] = 0
+                loc[1] = 0
+            }
+            dst.attached = attached
+            dst.laidOut = v.isLaidOut
+            dst.width = v.width
+            dst.height = v.height
+            dst.screenX = loc[0]
+            dst.screenY = loc[1]
+            return dst
         }
-        val pageLoc = IntArray(2)
-        if (pageScrollView.isAttachedToWindow) pageScrollView.getLocationOnScreen(pageLoc)
+        val pageLoc = host.pageScreenLocScratch
+        val pageAttached = pageScrollView.isAttachedToWindow
+        if (pageAttached) pageScrollView.getLocationOnScreen(pageLoc)
         // Always reference the stable Activity decorView (falling back to rootView) rather than
-        // modalState.container so measuring during Android <Modal> Dialog enter/exit animations or
-        // before the Dialog's first layout traversal never shifts or jumps.
-        resolveRootWindowOriginDp(
-            pageAttached = pageScrollView.isAttachedToWindow,
+        // modalState.container so measuring during Android <Modal> Dialog enter/exit animations
+        // or before the Dialog's first layout traversal never shifts or jumps.
+        resolveRootWindowOriginDpInto(
+            pageAttached = pageAttached,
             pageScreenX = pageLoc[0],
             pageScreenY = pageLoc[1],
-            activityDecor = snapshot(hostActivity()?.window?.decorView),
-            fallbackRoot = snapshot(rootView),
+            activityDecor = fillCandidate(hostActivity()?.window?.decorView, host.refScreenLocScratch, host.decorCandidateScratch),
+            fallbackRoot = fillCandidate(rootView, host.fallbackScreenLocScratch, host.fallbackCandidateScratch),
             density = density,
+            out = out,
         )
+    }
+    host.rootWindowOriginProvider = {
+        host.readRootWindowOriginDp(host.rootOriginScratch)
+        host.rootOriginScratch
     }
     host.onHeaderUpdated = { syncHeaderChrome() }
     pageScrollView.setBackgroundColor(Color.TRANSPARENT)

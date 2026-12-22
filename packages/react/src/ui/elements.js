@@ -171,15 +171,12 @@ function CssSlider(p) {
   const box = useRef();
   function measure(event) {
     const rect = event.currentTarget?.getBoundingClientRect?.();
-    if (rect && rect.width > 0) {
-      const scrollX = typeof event.clientX === 'number' ? event.pageX - event.clientX : 0;
-      box.current = { x: rect.left + scrollX, width: rect.width };
-    }
+    if (rect && rect.width > 0) box.current = { x: rect.left, width: rect.width };
   }
   function move(event) {
     const bounds = box.current;
     if (!bounds || bounds.width <= 0) return;
-    const next = snap(min + ((event.pageX - bounds.x) / bounds.width) * (max - min), min, max, p.step);
+    const next = snap(min + ((event.clientX - bounds.x) / bounds.width) * (max - min), min, max, p.step);
     if (next !== value) p.onValueChange?.(next);
   }
   return h(
@@ -203,14 +200,6 @@ function CssSlider(p) {
         e.preventDefault();
         if (next !== value) p.onValueChange?.(next);
       },
-      onLayout: web
-        ? undefined
-        : (e) => {
-            const layout = e?.nativeEvent?.layout ?? e;
-            if (layout && typeof layout.width === 'number') {
-              box.current = { x: layout.x, width: layout.width };
-            }
-          },
       onPointerDown: (e) => {
         if (p.disabled) return;
         measure(e);

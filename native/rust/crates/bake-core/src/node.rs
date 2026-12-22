@@ -250,9 +250,22 @@ impl Node {
             .map(|(_, v)| v.as_str())
     }
 
+    pub fn get_attr_exact(&self, name: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+
     pub fn set_attr(&mut self, name: &str, value: Option<&str>) -> bool {
-        let lower = name.to_ascii_lowercase();
-        if let Some(pos) = self.attributes.iter().position(|(k, _)| k == &lower) {
+        // SVG attributes (e.g. `viewBox`, `preserveAspectRatio`) are case-sensitive in the DOM
+        // and W3C Selectors 4 §6.3.1; HTML/BakeNative elements normalize attribute names to ASCII lowercase.
+        let key: std::borrow::Cow<'_, str> = if self.kind == Tag::Svg {
+            std::borrow::Cow::Borrowed(name)
+        } else {
+            std::borrow::Cow::Owned(name.to_ascii_lowercase())
+        };
+        if let Some(pos) = self.attributes.iter().position(|(k, _)| k == key.as_ref()) {
             match value {
                 Some(v) => {
                     if self.attributes[pos].1 == v {
@@ -268,7 +281,7 @@ impl Node {
                 }
             }
         } else if let Some(v) = value {
-            self.attributes.push((lower, v.to_owned()));
+            self.attributes.push((key.into_owned(), v.to_owned()));
             true
         } else {
             false
