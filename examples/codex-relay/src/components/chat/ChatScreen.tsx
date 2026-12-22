@@ -28,7 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  AppState,
+  useAppState,
   Keyboard,
   Linking,
   Modal,
@@ -1075,9 +1075,10 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     }, [detachCurrentStream, refresh]),
   );
 
+  const appState = useAppState();
   useEffect(() => {
-    let previousAppState = AppState.currentState;
-    const appStateListener = AppState.addEventListener('change', (nextAppState) => {
+    let previousAppState = appState.currentState;
+    const appStateListener = appState.addEventListener('change', (nextAppState) => {
       const wasInactive = previousAppState !== 'active';
       previousAppState = nextAppState;
 
@@ -1093,7 +1094,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     });
 
     return () => appStateListener.remove();
-  }, [detachCurrentStream, refresh]);
+  }, [appState, detachCurrentStream, refresh]);
 
   useEffect(() => {
     if (!activeThreadId || !isRunning || connection !== 'connected') {

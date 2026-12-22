@@ -30,6 +30,7 @@ class MainActivity : FragmentActivity() {
         }
         rootView = BakeNativeRootView(this).apply {
 __ANDROID_EDGE_TO_EDGE__
+            isAppRoot = true
             syncsHostWindowChrome = true
         }
         setContentView(rootView)

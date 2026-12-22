@@ -4,6 +4,7 @@ import type { KeyboardState, StyleSheetStatic } from '@bake-native/core';
 
 export const StyleSheet: StyleSheetStatic;
 
+export function useAppState(): import('@bake-native/core').AppStateStatic;
 export function useKeyboardState(): KeyboardState;
 export function useWindowDimensions(): {
   readonly width: number;

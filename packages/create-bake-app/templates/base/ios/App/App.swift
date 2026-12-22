@@ -16,6 +16,7 @@ final class RootViewController: UIViewController {
 
   override func loadView() {
 __IOS_EDGE_TO_EDGE__
+    rootView.isAppRoot = true
     view = rootView
   }
 

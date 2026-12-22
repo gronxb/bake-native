@@ -186,6 +186,8 @@ BakeNativeKit var BakeNativeRootView.holdHydration
 BakeNativeKit var BakeNativeRootView.ignoresSafeArea
 BakeNativeKit var BakeNativeRootView.initialProps
 BakeNativeKit var BakeNativeRootView.intrinsicContentSize
+BakeNativeKit var BakeNativeRootView.isAppRoot
+BakeNativeKit var BakeNativeRootView.isHidden
 BakeNativeKit var BakeNativeRootView.isHydrated
 BakeNativeKit var BakeNativeRootView.isSnapshotHeld
 BakeNativeKit var BakeNativeRootView.metrics

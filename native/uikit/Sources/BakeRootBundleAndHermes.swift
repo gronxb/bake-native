@@ -350,6 +350,7 @@ extension BakeNativeRootView {
         defer { bake_jsi_value_free(rawParams) }
         bake_jsi_set_screen_params(rt, rawParams)
       }
+      updateAppRootBinding()
       injectBootstrapPrelude(rt: rt)
       let evaluated = bundle.withUnsafeBytes { raw -> Int32 in
         guard let ptr = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return -1 }
@@ -408,9 +409,8 @@ extension BakeNativeRootView {
 
     let isBackground = (window?.windowScene?.activationState == .background)
       || (UIApplication.shared.applicationState == .background)
-    if isBackground {
-      sendVisibility("hidden")
-    }
+    lifecycleBackground = isBackground
+    updateRootVisibility()
 
     syncPostCommitChrome()
     notifyJsViewportChange()

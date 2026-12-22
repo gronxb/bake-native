@@ -76,6 +76,23 @@ Each page covers one API: a runnable example, a demo of it and its full signatur
   <Card title="useWindowDimensions" href="/docs/reference/api-use-window-dimensions" description="Read the window size inside a component." />
 </Cards>
 
+### Follow app visibility [#app-state]
+
+Call `useAppState()` inside a React or Octane component. It returns a stable `AppStateStatic` for that component’s root.
+Read `currentState` for the initial value and [subscribe to changes](/docs/guides/brownfield#app-state) to keep up with it.
+
+| State | When it applies |
+| --- | --- |
+| `active` | The root is visible and active. |
+| `inactive` | iOS temporarily interrupts the app. |
+| `background` | The root is hidden or the app is in the background. |
+
+In a standalone app with one root, the global `AppState` from `@bake-native/core` works even before mount.
+It reports the same state and changes as the hook.
+
+With multiple roots or no app-level root, reading global `AppState.currentState` or calling `AppState.addEventListener` throws `E_ROOT_CONTEXT` immediately.
+Use `useAppState()` even when the host embeds just one card.
+
 ### Dialogs, language and text [#dialogs]
 
 <Cards>
@@ -147,5 +164,4 @@ Some tasks need the embedding app or an installed module:
 | Open another screen | [Launch screens](/docs/guides/screens) or a [router](/docs/guides/router) | Choose the first screen or navigate after launch. |
 | Open settings or receive links | [Linking](/docs/modules/system#linking) | Core `Linking` delegates to the host when available. Its event listener is inactive. |
 | Share text or links | [Share](/docs/modules/system#share) | Without a host implementation, core `Share.share` can return `sharedAction` without opening a sheet. |
-| Track foreground changes | [Lifecycle](/docs/modules/primitives#lifecycle) | Core `AppState` reports `active` and sends no transitions. |
 | Save preferences | [KvStorage](/docs/modules/storage-and-crypto#keyvalue-storage) | Desktop’s built-in `Storage` keeps data only in memory. |

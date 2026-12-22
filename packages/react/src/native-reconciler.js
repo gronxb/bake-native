@@ -1,3 +1,5 @@
+import { documentRoot, mountRootLifetime } from '@bake-native/core/host';
+import { RootContext } from './root-context.js';
 import { Fragment, use, version as reactVersion } from 'react';
 import { jsx, jsxs } from 'react/jsx-runtime';
 import createReconciler from 'react-reconciler';
@@ -675,7 +677,7 @@ function createSession(driver, options) {
     }
   }
 
-  function prepare(App, props) {
+  function prepare(element) {
     // JSX preserves the props object so the baker can observe reads inside the component.
     // The second sibling suspends the root after the first sibling finishes rendering.
     // React never enters the commit phase, so refs, class lifecycles and effects cannot run.
@@ -683,7 +685,7 @@ function createSession(driver, options) {
     function HoldCommit() {
       return use(pending);
     }
-    const screen = jsx('bake-capture-root', { children: jsx(App, props) }, 'screen');
+    const screen = jsx('bake-capture-root', { children: element }, 'screen');
     capturedTree = { props: screen.props };
     try {
       render(jsxs(Fragment, { children: [screen, jsx(HoldCommit, {}, 'hold')] }));
@@ -712,6 +714,11 @@ function createSession(driver, options) {
 export const reactRenderer = {
   reservedRootProps: ['key', 'ref'],
   createRoot(driver, options = {}) {
+    const lifetime = mountRootLifetime();
+    // The default document needs no extra fiber between the host and App.
+    const withRoot = lifetime === documentRoot()
+      ? (App, props) => jsx(App, props)
+      : (App, props) => jsx(RootContext, { value: lifetime, children: jsx(App, props) });
     let live;
     let disposed = false;
     function session() {
@@ -720,8 +727,9 @@ export const reactRenderer = {
       return live;
     }
     return {
-      render: (App, props) => session().render(jsx(App, props)),
-      prepare: (App, props) => createSession(driver, options).prepare(App, props),
+      lifetime,
+      render: (App, props) => session().render(withRoot(App, props)),
+      prepare: (App, props) => createSession(driver, options).prepare(withRoot(App, props)),
       runInput: (fn) => (disposed ? undefined : session().runInput(fn)),
       eventScope: (_priority, fn) => (disposed ? undefined : session().runInput(fn)),
       dispatchEvent: (id, payload) => live?.dispatchEvent(id, payload),
@@ -729,6 +737,7 @@ export const reactRenderer = {
         const current = live;
         live = null;
         disposed = true;
+        lifetime.dispose();
         liveSessions.delete(current);
         current?.render(null);
       },

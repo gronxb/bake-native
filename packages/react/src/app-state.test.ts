@@ -1,0 +1,45 @@
+import { expect, test } from 'vitest';
+import { AppState, useAppState, type AppStateStatic } from './index.js';
+import { reactRenderer } from './native-reconciler.js';
+
+test('React binds each hook to its own document and keeps module subscriptions through mount', () => {
+  const driver = {
+    id: 'native',
+    events: { classify: () => null },
+    updates: { classify: () => 'update' },
+    prepareBatch: () => ({ apply() {}, abort() {} }),
+  };
+  const globalTrace: string[] = [];
+  AppState.addEventListener('change', (value) => globalTrace.push(value));
+  const a = reactRenderer.createRoot(driver);
+  const states: AppStateStatic[] = [];
+  function Probe() {
+    states.push(useAppState());
+    return null;
+  }
+  try {
+    a.render(Probe, {});
+    a.lifetime.dispatch('hidden');
+    expect(AppState.currentState).toBe('background');
+    const b = reactRenderer.createRoot(driver);
+    try {
+      b.render(Probe, {});
+      a.render(Probe, {});
+      expect(states[0]).toBe(states[2]);
+      expect(states[0].currentState).toBe('background');
+      expect(states[1].currentState).toBe('active');
+      expect(() => AppState.currentState).toThrow(/E_ROOT_CONTEXT.*useAppState/);
+      b.lifetime.dispatch('inactive');
+      expect(states[1].currentState).toBe('inactive');
+      expect(states[0].currentState).toBe('background');
+    } finally {
+      b.dispose();
+    }
+    expect(AppState.currentState).toBe('background');
+  } finally {
+    a.dispose();
+  }
+  a.lifetime.dispatch('visible');
+  expect(globalTrace).toEqual(['background']);
+  expect(a.lifetime.listenerCount).toBe(0);
+});

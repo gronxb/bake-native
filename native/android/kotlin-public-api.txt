@@ -273,7 +273,7 @@ override fun com.bakenative.BakeNativeRootView.onDetachedFromWindow(): Unit
 override fun com.bakenative.BakeNativeRootView.onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeNativeRootView.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
 override fun com.bakenative.BakeNativeRootView.onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int): Unit
-override fun com.bakenative.BakeNativeRootView.onWindowVisibilityChanged(visibility: Int): Unit
+override fun com.bakenative.BakeNativeRootView.onVisibilityAggregated(isVisible: Boolean): Unit
 override fun com.bakenative.BakeRecyclerList.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeRecyclerList.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeRecyclerList.draw(canvas: Canvas): Unit
@@ -402,6 +402,7 @@ var com.bakenative.BakeNativeRootView.holdHydration: Boolean
 var com.bakenative.BakeNativeRootView.hostToolbar: Toolbar?
 var com.bakenative.BakeNativeRootView.ignoresSafeArea: Boolean
 var com.bakenative.BakeNativeRootView.initialProps: Map<String, Any?>?
+var com.bakenative.BakeNativeRootView.isAppRoot: Boolean
 var com.bakenative.BakeNativeRootView.measureHermesPss: Boolean
 var com.bakenative.BakeNativeRootView.onContentHeight: ((Float) -> Unit)?
 var com.bakenative.BakeNativeRootView.onMetricsUpdated: ((BakeNativeMetrics) -> Unit)?

@@ -38,6 +38,47 @@ class ContainerMountTest {
     }
 
     @Test
+    fun globalBindingRequiresOneAppRootAndRestoresItAfterSiblingDisposal() {
+        val app = newRoot().apply { isAppRoot = true }
+        val card = newRoot()
+        val values = mutableMapOf<BakeNativeRootView, Boolean>()
+        val roots = AppRootBinding<BakeNativeRootView> { view, eligible -> values[view] = eligible }
+        roots.start(card, card.isAppRoot)
+        assertEquals(false, values[card])
+        roots.start(app, app.isAppRoot)
+        assertEquals(false, values[app])
+        roots.stop(card)
+        assertEquals(true, values[app])
+        roots.start(card, card.isAppRoot)
+        assertEquals(false, values[app])
+        roots.stop(app)
+        assertEquals(false, values[card])
+        roots.stop(card)
+        app.destroy()
+        card.destroy()
+    }
+
+    @Test
+    fun hidingACardDoesNotHideItsSiblingOrWakeItWhenTheActivityIsStopped() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        activity.get().setContentView(container)
+        val a = newRoot()
+        val b = newRoot()
+        container.addView(a)
+        container.addView(b)
+        a.onVisibilityAggregated(false)
+        assertEquals("hidden", a.devState.visibilityTracker.currentState)
+        assertEquals("visible", b.devState.visibilityTracker.currentState)
+        a.devState.activityStopped = true
+        a.onVisibilityAggregated(true)
+        assertEquals("hidden", a.devState.visibilityTracker.currentState)
+        a.devState.activityStopped = false
+        a.onVisibilityAggregated(true)
+        assertEquals("visible", a.devState.visibilityTracker.currentState)
+        activity.pause().stop().destroy()
+    }
+
+    @Test
     fun keepsHostViewsAndLoadsOnceAtFirstUsableSizeInDp() {
         val sibling = View(container.context)
         container.addView(sibling)

@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
+import android.view.View
 import android.view.ViewTreeObserver
 import org.json.JSONObject
 import java.io.File
@@ -37,7 +38,8 @@ internal class RootDevState {
     val createdAtMs: Long = SystemClock.elapsedRealtime()
     val pendingHostEvents = BakeHostEventQueue()
     val pendingPreHermesEvents = ArrayDeque<QueuedPreHermesEvent>()
-    val visibilityTracker = BakeVisibilityTracker()
+    var visibilityTracker = BakeVisibilityTracker()
+    var activityStopped = false
     var activityLifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
     var registeredLifecycleApp: Application? = null
     var displayListener: DisplayManager.DisplayListener? = null
@@ -163,7 +165,8 @@ internal fun BakeNativeRootView.sendHostEventValueImpl(name: String, payload: An
 }
 
 internal fun BakeNativeRootView.updateVisibilityImpl(state: String) {
-    devState.visibilityTracker.transition(state) { next ->
+    val visible = state == "visible" && !devState.activityStopped
+    devState.visibilityTracker.transition(if (visible) "visible" else "hidden") { next ->
         sendHostEventValue("__bakeVisibility", next)
     }
 }
@@ -214,12 +217,16 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
         val cb = object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {
-                if (activity === act) updateVisibility("visible")
+                if (activity !== act) return
+                devState.activityStopped = false
+                if (isShown && windowVisibility == View.VISIBLE) updateVisibility("visible")
             }
             override fun onActivityResumed(activity: Activity) {}
             override fun onActivityPaused(activity: Activity) {}
             override fun onActivityStopped(activity: Activity) {
-                if (activity === act) updateVisibility("hidden")
+                if (activity !== act) return
+                devState.activityStopped = true
+                updateVisibility("hidden")
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
@@ -417,6 +424,7 @@ private fun BakeNativeRootView.applyDevFrame(frame: BakeDevFrame) {
 private fun BakeNativeRootView.resetForReload(h: Long) {
     releaseDocumentChrome()
     jniReset(h)
+    devState.visibilityTracker = BakeVisibilityTracker()
     hermesStarted = false
     hermesStarting = false
     pendingHbc = null
@@ -507,6 +515,7 @@ internal fun BakeNativeRootView.destroyImpl() {
     releaseDocumentChrome()
     val h = nativeHandle
     if (h != 0L) {
+        appRoots.stop(this)
         nativeHandle = 0L
         jniDestroy(h)
     }

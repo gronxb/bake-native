@@ -329,6 +329,7 @@ internal fun BakeNativeRootView.startHermesIfNeeded() {
     hermesStarting = true
     pendingHbc = null
 
+    appRoots.start(this, isAppRoot)
     queuePreEvalBootstrap(h)
 
     val viewsBefore = host.viewsCreated
@@ -359,7 +360,7 @@ internal fun BakeNativeRootView.startHermesIfNeeded() {
     onMetricsUpdated?.invoke(metrics)
     onAfterNativeMutation()
     notifyJsViewportChange()
-    if (isAttachedToWindow && windowVisibility != View.VISIBLE) {
+    if (isAttachedToWindow && (!isShown || windowVisibility != View.VISIBLE)) {
         updateVisibility("hidden")
     }
     flushPendingHostEvents()

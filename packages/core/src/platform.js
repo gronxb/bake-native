@@ -213,78 +213,7 @@ export const Alert = {
   },
 };
 
-const APP_STATE_HOST_EVENTS = ['__bakeVisibility', '__bakeAppState'];
-const appStateListeners = new Set();
-let currentAppState =
-  typeof globalThis.document !== 'undefined' && globalThis.document.visibilityState === 'hidden'
-    ? 'background'
-    : 'active';
-let appStateAttachedHostMap = null;
-let appStateWebAttached = false;
-
-function normalizeAppState(raw) {
-  if (raw === 'visible' || raw === 'active') return 'active';
-  if (raw === 'hidden' || raw === 'background') return 'background';
-  if (raw === 'inactive' || raw === 'unknown' || raw === 'extension') return raw;
-  return null;
-}
-
-function dispatchAppState(raw) {
-  const next = normalizeAppState(raw);
-  if (!next || next === currentAppState) return;
-  currentAppState = next;
-  for (const fn of [...appStateListeners]) {
-    try {
-      fn(next);
-    } catch (err) {
-      globalThis.console?.error?.(err);
-    }
-  }
-}
-
-function ensureAppStateBridge() {
-  const hostMap = (globalThis.__bakeHostListeners ??= new Map());
-  if (appStateAttachedHostMap !== hostMap) {
-    for (const eventName of APP_STATE_HOST_EVENTS) {
-      let set = hostMap.get(eventName);
-      if (!set) hostMap.set(eventName, (set = new Set()));
-      set.add(dispatchAppState);
-    }
-    appStateAttachedHostMap = hostMap;
-  }
-  if (
-    !appStateWebAttached &&
-    detectOs() === 'web' &&
-    typeof globalThis.document !== 'undefined' &&
-    typeof globalThis.document.addEventListener === 'function'
-  ) {
-    appStateWebAttached = true;
-    globalThis.document.addEventListener('visibilitychange', () => {
-      dispatchAppState(globalThis.document.visibilityState);
-    });
-  }
-}
-
-ensureAppStateBridge();
-
-export const AppState = {
-  get currentState() {
-    ensureAppStateBridge();
-    return currentAppState;
-  },
-  addEventListener(type, handler) {
-    if (type === 'change' && typeof handler === 'function') {
-      ensureAppStateBridge();
-      appStateListeners.add(handler);
-      return {
-        remove() {
-          appStateListeners.delete(handler);
-        },
-      };
-    }
-    return { remove() {} };
-  },
-};
+export { AppState } from './app-state.js';
 
 const keyboardBridge = createKeyboardBridge({ readDimensions, detectOs });
 
