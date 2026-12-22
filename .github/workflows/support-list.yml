@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   check:
+    name: Support list is up to date
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
