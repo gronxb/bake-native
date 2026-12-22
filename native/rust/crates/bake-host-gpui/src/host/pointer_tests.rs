@@ -358,3 +358,72 @@ fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
     assert_eq!(calls(&host), ["outside A", "outside B"]);
     assert_eq!(host.doc.overlays.entries.len(), 2);
 }
+
+#[test]
+fn hit_test_a11y_keys_respects_stacking_order_and_overflow_hidden_clipping() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .stage { position: relative; width: 240px; height: 200px } \
+         .front { position: absolute; left: 0; top: 0; width: 120px; height: 48px } \
+         .behind { width: 200px; height: 48px } \
+         .clip-stage { position: relative; width: 240px; height: 100px } \
+         .back { position: absolute; left: 0; top: 0; width: 200px; height: 40px } \
+         .clip { position: absolute; left: 0; top: 50px; width: 100px; height: 30px; overflow: hidden } \
+         .clipped-child { position: absolute; left: 0; top: -50px; width: 120px; height: 40px }",
+    );
+    let js = format!(
+        r#"
+        var root = __bn.root();
+        var stage = __bn.create({div});
+        __bn.className(stage, "stage");
+        __bn.insert(root, stage, null);
+        // Positioned overlay earlier in DOM order still paints and hit-tests above following normal flow.
+        var front = __bn.create({div});
+        __bn.attr(front, "role", "button");
+        __bn.className(front, "front");
+        __bn.insert(stage, front, null);
+        var behind = __bn.create({div});
+        __bn.attr(behind, "role", "button");
+        __bn.className(behind, "behind");
+        __bn.insert(stage, behind, null);
+
+        var clipStage = __bn.create({div});
+        __bn.className(clipStage, "clip-stage");
+        __bn.insert(root, clipStage, null);
+        var back = __bn.create({div});
+        __bn.attr(back, "role", "button");
+        __bn.className(back, "back");
+        __bn.insert(clipStage, back, null);
+        var clip = __bn.create({div});
+        __bn.className(clip, "clip");
+        __bn.insert(clipStage, clip, null);
+        var clippedChild = __bn.create({div});
+        __bn.attr(clippedChild, "role", "button");
+        __bn.className(clippedChild, "clipped-child");
+        __bn.insert(clip, clippedChild, null);
+        __bn.commit();
+        globalThis.__keys = [__bn.key(front), __bn.key(behind), __bn.key(back), __bn.key(clippedChild)];
+        "#,
+        div = Tag::View as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "a11y_hit_keys.js").unwrap();
+    host.build_scene(320.0, 480.0, 1.0);
+
+    // At (60, 24) in page space (`vy = 58` with `page_top = 34`), `front` covers `behind`.
+    let page_top = 34.0;
+    let front_ptr = unsafe { host.doc.hit_test(60.0, 24.0) };
+    let front_key = crate::a11y::node_key_of(front_ptr as usize);
+    let keys = host.hit_test_a11y_keys_in_window(60.0, 24.0 + page_top, page_top);
+    assert_eq!(keys.first().copied(), Some(front_key));
+    assert!(host.hit_test_a11y_keys_in_window(60.0, 10.0, page_top).is_empty(), "titlebar strip is above page");
+    let behind_ptr = unsafe { host.doc.hit_test(160.0, 24.0) };
+    let behind_key = crate::a11y::node_key_of(behind_ptr as usize);
+    assert_ne!(front_key, behind_key);
+    assert!(!keys.contains(&behind_key), "covered behind node must not appear in front hit chain");
+
+    // At (60, 220) in page space, `clippedChild` is clipped out by its overflow:hidden parent, so `back` is hit.
+    let back_keys = host.hit_test_a11y_keys_in_window(60.0, 220.0 + page_top, page_top);
+    let back_ptr = unsafe { host.doc.hit_test(160.0, 220.0) };
+    assert_eq!(back_keys.first().copied(), Some(crate::a11y::node_key_of(back_ptr as usize)));
+}
