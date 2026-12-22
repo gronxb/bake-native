@@ -45,6 +45,16 @@ struct BakeTextOverflowPadding: Equatable, Sendable {
                 forceOverlay: forceOverlay)
   }
 
+  /// Room for ink outside the box. A shadow of that ink reaches as much further.
+  func including(ink: BakeViewEdgeInsets, shadow: BakeViewEdgeInsets) -> Self {
+    func side(_ own: CGFloat, _ ink: CGFloat, _ shadow: CGFloat) -> CGFloat {
+      ink > 0 ? max(own, shadow + ink) : own
+    }
+    return Self(left: side(left, ink.left, shadow.left), top: side(top, ink.top, shadow.top),
+                right: side(right, ink.right, shadow.right), bottom: side(bottom, ink.bottom, shadow.bottom),
+                forceOverlay: forceOverlay)
+  }
+
   var needsOverlay: Bool {
     left > 0 || top > 0 || right > 0 || bottom > 0 || forceOverlay
   }
@@ -220,6 +230,21 @@ enum BakeTextLayoutLogic {
       box.origin.y += singleLineDeltaY
     }
     return box
+  }
+
+  /// Whole points needed on each side of a box of size `box` to draw `ink`, y down. Less than 1/32 of a
+  /// device pixel cannot be seen. A side stops at 4096 device pixels, so that a long text in a small
+  /// box cannot ask for an endless surface.
+  static func inkOutsets(ink: CGRect, box: CGSize, scale: CGFloat) -> BakeViewEdgeInsets {
+    guard !ink.isNull else { return .zero }
+    let scale = max(scale, 1)
+    func outset(_ excess: CGFloat) -> CGFloat {
+      excess * scale > 1 / 32 ? min(ceil(excess), floor(4096 / scale)) : 0
+    }
+    return BakeViewEdgeInsets(
+      top: outset(-ink.minY), left: outset(-ink.minX),
+      bottom: outset(ink.maxY - box.height), right: outset(ink.maxX - box.width)
+    )
   }
 
   /// Computes the union outset needed around a text box to paint all CSS `text-shadow` layers unclipped.

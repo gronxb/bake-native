@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import Darwin
 import UIKit
 import XCTest
 @testable import BakeNativeKit
@@ -96,5 +97,112 @@ final class Ink514Tests: XCTestCase {
 
   @MainActor func testVisibleOverflowDrawsAccentsAndDescenders() throws { try checkTopAndBottom(hidden: false) }
   @MainActor func testHiddenOverflowCutsAccentsAndDescenders() throws { try checkTopAndBottom(hidden: true) }
+
+  private static let tight = "width: 200px; font-size: 20px; line-height: 16px;"
+
+  /// The larger surface must not reach layout, touches or accessibility.
+  @MainActor func testTheFrameTheHitAreaAndTheAccessibilityFrameStayTheBox() throws {
+    try withLabel(Self.accents, css: Self.tight) { label, _ in
+      let larger = try XCTUnwrap(label.overflowTextView)
+      XCTAssertTrue(larger.frame.minY < 0 && larger.frame.maxY > label.bounds.maxY)
+      XCTAssertEqual(label.frame, CGRect(x: 0, y: 0, width: 200, height: 32))
+      label.isUserInteractionEnabled = true
+      XCTAssertTrue(label.hitTest(CGPoint(x: 10, y: 12), with: nil) === label)
+      XCTAssertNil(label.hitTest(CGPoint(x: 10, y: 32.5), with: nil))
+      XCTAssertNil(label.hitTest(CGPoint(x: 10, y: -0.5), with: nil))
+      XCTAssertEqual(label.accessibilityFrame, UIAccessibility.convertToScreenCoordinates(label.bounds, in: label))
+      XCTAssertFalse(larger.isAccessibilityElement)
+      XCTAssertFalse(larger.isUserInteractionEnabled)
+    }
+  }
+
+  /// The number of layers and the pixels they can hold.
+  @MainActor private func surface(_ layer: CALayer) -> (layers: Int, pixels: Int) {
+    var total = (layers: 1, pixels: Int(layer.bounds.width * layer.bounds.height * layer.contentsScale * layer.contentsScale))
+    for child in layer.sublayers ?? [] {
+      let below = surface(child)
+      total.layers += below.layers
+      total.pixels += below.pixels
+    }
+    return total
+  }
+
+  @MainActor private func expectOneSurface(_ label: BakeText, _ name: String) {
+    XCTAssertNil(label.overflowTextView, name)
+    XCTAssertEqual(label.inkPadding, .zero, name)
+    let found = surface(label.layer)
+    XCTAssertEqual(found.layers, 1, name)
+    let scale = label.layer.contentsScale
+    XCTAssertEqual(found.pixels, Int(label.bounds.width * label.bounds.height * scale * scale), name)
+  }
+
+  @MainActor func testInkInsideTheBoxAddsNothing() throws {
+    for (name, css) in [
+      ("measured", ""), ("limit", "display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;"), ("spaced", "letter-spacing: 0.5px;"),
+      ("centered", "text-align: center;"), ("hidden", "overflow: hidden;"),
+    ] {
+      try withLabel("wraps\nafter a forced break", css: "width: 300px; font-size: 16px; line-height: 24px; " + css) { label, _ in
+        expectOneSurface(label, name)
+        // Looking at the same text again must keep nothing.
+        for _ in 0..<16 { autoreleasepool { label.refreshInkPadding() } }
+        var before = malloc_statistics_t(), after = malloc_statistics_t()
+        malloc_zone_statistics(malloc_default_zone(), &before)
+        for _ in 0..<1000 { autoreleasepool { label.refreshInkPadding() } }
+        malloc_zone_statistics(malloc_default_zone(), &after)
+        let blocks = Int(after.blocks_in_use) - Int(before.blocks_in_use)
+        print("INK514 again \(name) blocks=\(blocks)")
+        XCTAssertLessThan(blocks, 100, name)
+        expectOneSurface(label, name)
+      }
+    }
+  }
+
+  /// The bench rows for an ordinary label are only that if no label there has ink outside.
+  @MainActor func testTheBenchListHasOrdinaryLabels() throws {
+    let list = try String(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "list514", withExtension: "js")), encoding: .utf8)
+    for script in 0..<3 {
+      try withRoot("var script514=\(script),empty514=false;\n" + list) { root, _ in
+        let found = labels(in: root)
+        XCTAssertGreaterThan(found.count, 5)
+        for label in found { expectOneSurface(label, "script \(script)") }
+      }
+    }
+  }
+
+  /// What one label with ink outside costs. A changed text or height must give it back.
+  @MainActor func testTheLargerSurfaceComesAndGoes() throws {
+    try withLabel(Self.accents, css: Self.tight) { label, _ in
+      let found = surface(label.layer)
+      XCTAssertEqual(found.layers, 2)
+      print("INK514 larger layers=\(found.layers) pixels=\(found.pixels) box=\(label.bounds.size)")
+      let meta = try XCTUnwrap(label.lastMeta), width = label.preparedWidth
+      label.applyText("nose\nzoo", meta: meta)
+      label.acceptPreparedText(width: width)
+      expectOneSurface(label, "other text")
+      label.applyText(Self.accents, meta: meta)
+      label.acceptPreparedText(width: width)
+      XCTAssertNotNil(label.overflowTextView)
+      // The core sends no text for a new height.
+      label.applyFrame(CGRect(x: 0, y: 0, width: 200, height: 60))
+      label.layoutIfNeeded()
+      XCTAssertEqual(label.inkPadding.bottom, 0)
+      XCTAssertGreaterThan(label.inkPadding.top, 0)
+    }
+  }
+
+  @MainActor func testOutsetsAreMeasuredFromTheBox() {
+    let box = CGSize(width: 100, height: 20)
+    func outsets(_ ink: CGRect) -> BakeViewEdgeInsets { BakeTextLayoutLogic.inkOutsets(ink: ink, box: box, scale: 2) }
+    XCTAssertEqual(outsets(.null), .zero)
+    XCTAssertEqual(outsets(CGRect(x: 0, y: 0, width: 100, height: 20)), .zero)
+    XCTAssertEqual(outsets(CGRect(x: 0, y: 0, width: 100.01, height: 20)), .zero, "not visible")
+    XCTAssertEqual(outsets(CGRect(x: -0.5, y: -1.5, width: 101, height: 25)),
+                   BakeViewEdgeInsets(top: 2, left: 1, bottom: 4, right: 1))
+    XCTAssertEqual(outsets(CGRect(x: 0, y: 0, width: 10, height: 1e6)).bottom, 2048)
+    let shadow = BakeViewEdgeInsets(top: 5, left: 5, bottom: 5, right: 5)
+    let pad = BakeTextOverflowPadding(left: 5, top: 8, right: 5, bottom: 5, forceOverlay: true)
+      .including(ink: BakeViewEdgeInsets(top: 2, left: 0, bottom: 0, right: 1), shadow: shadow)
+    XCTAssertEqual(pad, BakeTextOverflowPadding(left: 5, top: 8, right: 6, bottom: 5, forceOverlay: true))
+  }
 }
 #endif

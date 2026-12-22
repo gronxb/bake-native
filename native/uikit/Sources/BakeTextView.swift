@@ -17,6 +17,11 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var preparedLines: [CTLine]?
   var preparedWidth: Float = 0
   var preparedGeneration = 0
+  var preparedFont: CTFont?
+  var pendingRows: BakeTextRows?
+  /// Ink outside the box, see `refreshInkPadding`. Stale: the box changed after it was measured.
+  var inkPadding = BakeViewEdgeInsets.zero
+  var inkIsStale = false
   var rawText: String = ""
   var clampedPrefix: String?
   private var lastClampedWidth: CGFloat = -1
@@ -88,7 +93,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       refreshLineHeightModeIfNeeded()
       refreshClampedTextIfNeeded()
       updateOverflowTextLayer()
+      inkIsStale = true
     }
+    // Not in `applyFrame`: the text for a new frame arrives after it in the same commit.
+    if inkIsStale && !clipsToBounds { refreshInkPadding() }
     bakeLayoutOuterRing(of: self)
   }
 
@@ -102,6 +110,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       refreshLineHeightModeIfNeeded()
       refreshClampedTextIfNeeded()
       updateOverflowTextLayer()
+      inkIsStale = true
     }
   }
 
@@ -350,6 +359,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     lastAttributedAttrs = nil
     lastWasPlainText = false
     clampedPrefix = nil
+    preparedLines = nil
+    pendingRows = nil
+    inkPadding = .zero
     rawText = value.string
     contentInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
     lastMaxLines = meta.max_lines
@@ -363,6 +375,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
   func applyText(_ str: String, meta: bake_text_meta) {
     preparedLines = nil
+    pendingRows = nil
     if hasStyledRuns {
       hasStyledRuns = false
       lastMeta = nil

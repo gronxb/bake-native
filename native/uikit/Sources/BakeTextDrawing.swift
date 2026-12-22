@@ -12,6 +12,12 @@ extension BakeText {
   /// Vertical/horizontal overflow padding (pt) needed when an unclipped CoreText label's
   /// ascender/descender, underline, or text-shadow extends beyond `bounds`.
   func computeTextOverflowPadding() -> BakeTextOverflowPadding {
+    let padding = lineBoxOverflowPadding()
+    guard inkPadding != .zero, !clipsToBounds, !hasInlinePaint, !hasStyledRuns, clampedPrefix == nil else { return padding }
+    return padding.including(ink: inkPadding, shadow: BakeTextLayoutLogic.shadowOverflowPadding(shadows: textShadows))
+  }
+
+  private func lineBoxOverflowPadding() -> BakeTextOverflowPadding {
     if let inline = inlinePaint {
       guard bounds.width > 0.5, bounds.height > 0.5 else { return .zero }
       let shadowPad = textShadows.isEmpty ? BakeTextOverflowPadding.zero : BakeTextOverflowPadding.forShadows(
@@ -139,7 +145,7 @@ extension BakeText {
   }
 
   /// Blink's floored device-pixel baseline below the top of a line box of height `lineH` at `scale`.
-  private func lineMetrics(_ font: CTFont, meta: bake_text_meta, scale: Double)
+  func lineMetrics(_ font: CTFont, meta: bake_text_meta, scale: Double)
     -> (baselineY: CGFloat, lineHeight: Double, ascent: Double, descent: Double) {
     let m = BakeTextMeasure.metrics(font, scale: scale)
     let b = BakeTextLayoutLogic.blinkFirstLineBaseline(
@@ -311,149 +317,31 @@ extension BakeText {
     else { return false }
 
     let color = resolvedTextColor
-    var baseAttrs: [NSAttributedString.Key: Any] = [.font: f]
-    if meta.direction == 1 {
-      let ps = NSMutableParagraphStyle()
-      ps.baseWritingDirection = .rightToLeft
-      baseAttrs[.paragraphStyle] = ps
-    }
     let hasTracking = abs(meta.letter_spacing) > 0.01
-
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
     let scale = textScale
-    let fullBuilt = makeCoreTextAttributedString(rawText, meta: meta, fallbackFont: f, baseAttrs: baseAttrs)
-    if !fullBuilt.isCustom {
-      resolvedFontFamily = nil
-    }
-    let (firstBaselineY, lineH, _, _) = lineMetrics(fullBuilt.primaryFont, meta: meta, scale: scale)
-    let alignKind = BakeTextAlignmentKind(textAlignment)
-
-    let hasNewline = rawText.utf8.contains(0x0A)
     if preparedWidth > 0 && preparedGeneration != BakePreparedText.shared.generation {
-      acceptPreparedText(width: preparedWidth)
+      acceptPreparedTextWhileDrawing()
     }
-    if preparedLines == nil && !hasNewline {
-      let line = BakeTextLines.shared.paragraph(fullBuilt.attr, scale: scale).line
-      let baseW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-      let glyphCount = CTLineGetGlyphCount(line)
-      let lineW = hasTracking ? max(0, baseW + CGFloat(glyphCount) * CGFloat(meta.letter_spacing)) : baseW
-      let availH = max(0, rect.height - contentInsets.top - contentInsets.bottom)
-      let fitsSingleLine = BakeTextLayoutLogic.isSingleLineFit(
-        hasNewline: false,
-        maxLines: lastMaxLines,
-        lineWidth: lineW,
-        availWidth: availW,
-        availHeight: availH,
-        lineHeight: lineH
-      )
-      if fitsSingleLine {
-        let lineX = BakeTextLayoutLogic.alignedLineX(
-          alignment: lastMaxLines == 1 && lineW > availW ? (meta.direction == 1 ? .right : .left) : alignKind,
-          insetLeft: contentInsets.left,
-          availWidth: availW,
-          lineWidth: lineW
-        )
-
-        ctx.saveGState()
-        ctx.setShouldSubpixelPositionFonts(true)
-        let offset = !fullBuilt.isCustom && !hasTracking && lineW <= availW && f.lineHeight <= rect.height
-          ? cachedGlyphOffset(line, x: lineX, width: lineW, meta: meta, matrix: ctx.ctm)
-          : nil
-        ctx.setShouldSubpixelQuantizeFonts(offset != nil)
-        ctx.textMatrix = .identity
-        ctx.translateBy(x: 0, y: bounds.height)
-        ctx.scaleBy(x: 1, y: -1)
-        let drawX = lineX + (offset ?? 0)
-        drawCTLine(
-          line,
-          at: CGPoint(x: drawX, y: bounds.height - firstBaselineY),
-          letterSpacing: meta.letter_spacing,
-          color: color,
-          in: ctx
-        )
-        if (meta.text_decoration & 3) != 0 {
-          let trailingW = CGFloat(CTLineGetTrailingWhitespaceWidth(line))
-          drawCoreTextDecorations(
-            textDecoration: meta.text_decoration,
-            font: fullBuilt.primaryFont,
-            fontSize: meta.font_size,
-            color: color,
-            lineX: drawX,
-            lineWidth: max(0, lineW - trailingW),
-            baselineY: firstBaselineY,
-            scale: scale,
-            in: ctx
-          )
-        }
-        ctx.restoreGState()
-        return true
-      }
-    }
-
-    guard availW > 0.5 else { return false }
-    var wrapAttrs = baseAttrs
-    if hasTracking { wrapAttrs[.tracking] = CGFloat(meta.letter_spacing) }
-    let maxLinesLimit = lastMaxLines > 0 ? Int(lastMaxLines) : Int.max
-    var lines = preparedLines ?? []
-    if preparedLines == nil {
-      let breakW = BakeTextLayoutLogic.breakWidth(
-        measured: preparedWidth, available: availW, scale: CGFloat(scale))
-      let paragraphs = rawText.split(separator: "\n", omittingEmptySubsequences: false)
-      outer: for para in paragraphs {
-        if lines.count >= maxLinesLimit { break }
-        let paraStr = String(para)
-        if paraStr.isEmpty {
-          lines.append(CTLineCreateWithAttributedString(NSAttributedString(string: "", attributes: baseAttrs)))
-          continue
-        }
-        let attrStr: NSAttributedString
-        if fullBuilt.isCustom {
-          let mut = NSMutableAttributedString(attributedString: makeCoreTextAttributedString(paraStr, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr)
-          if hasTracking {
-            mut.addAttribute(.tracking, value: CGFloat(meta.letter_spacing), range: NSRange(location: 0, length: mut.length))
-          }
-          attrStr = mut
-        } else {
-          attrStr = NSAttributedString(string: paraStr, attributes: wrapAttrs)
-        }
-        let typesetter = BakeTextLines.shared.paragraph(attrStr, scale: scale).typesetter
-        let totalLen = (paraStr as NSString).length
-        var start = 0
-        while start < totalLen {
-          if lines.count >= maxLinesLimit { break outer }
-          let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(breakW) + 0.05)
-          if count <= 0 { break }
-          if hasTracking {
-            let sub = (paraStr as NSString).substring(with: NSRange(location: start, length: count))
-            let subAttr = makeCoreTextAttributedString(sub, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr
-            lines.append(BakeTextLines.shared.paragraph(subAttr, scale: scale).line)
-          } else {
-            lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
-          }
-          start += count
-        }
-      }
-    }
-    guard !lines.isEmpty else { return false }
+    let ready = pendingRows.flatMap { $0.size == rect.size && $0.scale == scale ? $0 : nil }
+    pendingRows = nil
+    guard let rows = ready ?? makeTextRows(rect.size, font: f, meta: meta) else { return false }
+    let (firstBaselineY, lineH, _, _) = lineMetrics(rows.font, meta: meta, scale: scale)
 
     ctx.saveGState()
     ctx.setShouldSubpixelPositionFonts(true)
-    ctx.setShouldSubpixelQuantizeFonts(false)
     ctx.textMatrix = .identity
+    let matrix = ctx.ctm
     ctx.translateBy(x: 0, y: bounds.height)
     ctx.scaleBy(x: 1, y: -1)
 
-    for (idx, line) in lines.enumerated() {
-      let fullW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-      let trailingW = CGFloat(CTLineGetTrailingWhitespaceWidth(line))
-      let extraTracking = hasTracking ? CGFloat(CTLineGetGlyphCount(line)) * CGFloat(meta.letter_spacing) : 0
-      let visibleW = max(0, fullW - trailingW + extraTracking)
-      let lineX = BakeTextLayoutLogic.alignedLineX(
-        alignment: alignKind,
-        insetLeft: contentInsets.left,
-        availWidth: availW,
-        lineWidth: visibleW
-      )
+    for (idx, line) in rows.lines.enumerated() {
+      var (lineX, lineW) = linePlacement(line, isSingle: rows.isSingle, availWidth: availW, meta: meta)
+      let offset = rows.isSingle && !rows.isCustom && !hasTracking && lineW <= availW && f.lineHeight <= rect.height
+        ? cachedGlyphOffset(line, x: lineX, width: lineW, meta: meta, matrix: matrix)
+        : nil
+      ctx.setShouldSubpixelQuantizeFonts(offset != nil)
+      lineX += offset ?? 0
       let baselineY = firstBaselineY + CGFloat(Double(idx) * lineH)
       drawCTLine(
         line,
@@ -463,13 +351,14 @@ extension BakeText {
         in: ctx
       )
       if (meta.text_decoration & 3) != 0 {
+        if rows.isSingle { lineW = max(0, lineW - CGFloat(CTLineGetTrailingWhitespaceWidth(line))) }
         drawCoreTextDecorations(
           textDecoration: meta.text_decoration,
-          font: fullBuilt.primaryFont,
+          font: rows.font,
           fontSize: meta.font_size,
           color: color,
           lineX: lineX,
-          lineWidth: visibleW,
+          lineWidth: lineW,
           baselineY: baselineY,
           scale: scale,
           in: ctx
@@ -478,6 +367,85 @@ extension BakeText {
     }
     ctx.restoreGState()
     return true
+  }
+
+  /// The lines to draw in a box of `size`: the measured ones, or lines broken here.
+  func makeTextRows(_ size: CGSize, font f: UIFont, meta: bake_text_meta) -> BakeTextRows? {
+    var baseAttrs: [NSAttributedString.Key: Any] = [.font: f]
+    if meta.direction == 1 {
+      let ps = NSMutableParagraphStyle()
+      ps.baseWritingDirection = .rightToLeft
+      baseAttrs[.paragraphStyle] = ps
+    }
+    let hasTracking = abs(meta.letter_spacing) > 0.01
+    let availW = max(0, size.width - contentInsets.left - contentInsets.right)
+    let scale = textScale
+    let fullBuilt = makeCoreTextAttributedString(rawText, meta: meta, fallbackFont: f, baseAttrs: baseAttrs)
+    if !fullBuilt.isCustom {
+      resolvedFontFamily = nil
+    }
+    func rows(_ lines: [CTLine], isSingle: Bool = false) -> BakeTextRows {
+      BakeTextRows(font: fullBuilt.primaryFont, isCustom: fullBuilt.isCustom, isSingle: isSingle,
+                   lines: lines, size: size, scale: scale)
+    }
+
+    if preparedLines == nil && !rawText.utf8.contains(0x0A) {
+      let line = BakeTextLines.shared.paragraph(fullBuilt.attr, scale: scale).line
+      let fits = BakeTextLayoutLogic.isSingleLineFit(
+        hasNewline: false,
+        maxLines: lastMaxLines,
+        lineWidth: linePlacement(line, isSingle: true, availWidth: availW, meta: meta).width,
+        availWidth: availW,
+        availHeight: max(0, size.height - contentInsets.top - contentInsets.bottom),
+        lineHeight: lineMetrics(fullBuilt.primaryFont, meta: meta, scale: scale).lineHeight
+      )
+      if fits { return rows([line], isSingle: true) }
+    }
+
+    guard availW > 0.5 else { return nil }
+    if let preparedLines { return preparedLines.isEmpty ? nil : rows(preparedLines) }
+    var wrapAttrs = baseAttrs
+    if hasTracking { wrapAttrs[.tracking] = CGFloat(meta.letter_spacing) }
+    let maxLinesLimit = lastMaxLines > 0 ? Int(lastMaxLines) : Int.max
+    var lines: [CTLine] = []
+    let breakW = BakeTextLayoutLogic.breakWidth(
+      measured: preparedWidth, available: availW, scale: CGFloat(scale))
+    let paragraphs = rawText.split(separator: "\n", omittingEmptySubsequences: false)
+    outer: for para in paragraphs {
+      if lines.count >= maxLinesLimit { break }
+      let paraStr = String(para)
+      if paraStr.isEmpty {
+        lines.append(CTLineCreateWithAttributedString(NSAttributedString(string: "", attributes: baseAttrs)))
+        continue
+      }
+      let attrStr: NSAttributedString
+      if fullBuilt.isCustom {
+        let mut = NSMutableAttributedString(attributedString: makeCoreTextAttributedString(paraStr, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr)
+        if hasTracking {
+          mut.addAttribute(.tracking, value: CGFloat(meta.letter_spacing), range: NSRange(location: 0, length: mut.length))
+        }
+        attrStr = mut
+      } else {
+        attrStr = NSAttributedString(string: paraStr, attributes: wrapAttrs)
+      }
+      let typesetter = BakeTextLines.shared.paragraph(attrStr, scale: scale).typesetter
+      let totalLen = (paraStr as NSString).length
+      var start = 0
+      while start < totalLen {
+        if lines.count >= maxLinesLimit { break outer }
+        let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(breakW) + 0.05)
+        if count <= 0 { break }
+        if hasTracking {
+          let sub = (paraStr as NSString).substring(with: NSRange(location: start, length: count))
+          let subAttr = makeCoreTextAttributedString(sub, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr
+          lines.append(BakeTextLines.shared.paragraph(subAttr, scale: scale).line)
+        } else {
+          lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
+        }
+        start += count
+      }
+    }
+    return lines.isEmpty ? nil : rows(lines)
   }
 
   /// Draws clamped text whose trailing ellipsis was inserted by truncation (`clampedPrefix != nil`)

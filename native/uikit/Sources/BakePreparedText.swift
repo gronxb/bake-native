@@ -70,15 +70,31 @@ final class BakePreparedText {
 @MainActor
 extension BakeText {
   func acceptPreparedText(width: Float) {
+    pickPreparedLines(width: width)
+    overflowTextView?.setNeedsDisplay()
+    refreshInkPadding()
+  }
+
+  /// While drawing, only the lines may change. The layer tree waits for the next layout.
+  func acceptPreparedTextWhileDrawing() {
+    pickPreparedLines(width: preparedWidth)
+    inkIsStale = true
+    DispatchQueue.main.async { [weak self] in self?.setNeedsLayout() }
+  }
+
+  private func pickPreparedLines(width: Float) {
     preparedWidth = width
     preparedLines = nil
+    preparedFont = nil
+    pendingRows = nil
+    let cache = BakePreparedText.shared
+    preparedGeneration = cache.generation
     guard width > 0, !hasInlinePaint, !hasStyledRuns, !rawText.isEmpty,
           let meta = lastMeta, meta.max_lines == 0, meta.letter_spacing == 0,
           let font, textAlignment != .justified else { return }
-    let cache = BakePreparedText.shared
-    preparedGeneration = cache.generation
     let attrs: [NSAttributedString.Key: Any] = [.font: font]
     let built = makeCoreTextAttributedString(rawText, meta: meta, fallbackFont: font, baseAttrs: attrs)
+    preparedFont = built.primaryFont
     let key = BakePreparedText.Key(rawText, built.primaryFont, textScale, fontVariantNumeric)
     if let picked = cache.accept(key, width: width) {
       preparedLines = picked
