@@ -80,6 +80,7 @@ class BakeImeWindowTest {
             BakeNativeRootView.skipNativeInitForTest = false
         }
         root.imeState.keyboardEventForTest = { state, overlap -> events += state to overlap }
+        root.imeState.below30.animationsAreOn = { false }
         // Only the extra window knows. The window with the root sees no keyboard.
         root.imeState.below30.visibleBottom = VisibleBottom { if (it in open) visibleBottom else 800 }
         decor.addView(root)
