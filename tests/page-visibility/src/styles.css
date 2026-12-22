@@ -1,6 +1,6 @@
 body { margin: 0; background-color: #ffffff; }
 .page { display: flex; flex-direction: column; gap: 12px; padding: 80px 16px 16px; font-family: var(--font-sans, system-ui); font-size: 15px; background-color: #ffffff; }
-.action { padding: 12px; font-size: 16px }
+.action { align-items: center; justify-content: center; padding: 12px; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 6px; background-color: rgba(127, 127, 127, 0.16); font-size: 16px; }
 .opacity-controls { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
 .opacity-btn { padding: 8px 12px; font-size: 14px; }
 .opacity-stage { display: flex; flex-direction: row; gap: 12px; padding: 8px; background-color: #ffffff; }

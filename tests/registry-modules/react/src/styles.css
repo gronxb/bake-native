@@ -72,12 +72,17 @@
   gap: 8px;
 }
 .btn {
+  align-items: center;
+  justify-content: center;
   padding: 6px 10px;
   border: 1px solid #94a3b8;
   border-radius: 6px;
   background-color: #ffffff;
   color: #0f172a;
   font-size: 13px;
+}
+.fold-btn {
+  align-self: flex-start;
 }
 .out {
   margin: 0;

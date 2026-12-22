@@ -215,10 +215,10 @@ export default function App() {
           </scroll-view>
           <text>{scrolled ? 'Inner scrolled' : 'Inner ready'}</text>
           <view style={{ position: 'relative', width: 192, height: 40 }}>
-            <pressable testID="hit-right" style={{ position: 'absolute', left: 96, width: 96, height: 40, zIndex: 1, backgroundColor: '#dcfce7' }} onPress={() => setTarget('Right pressed')}>
+            <pressable testID="hit-right" style={{ position: 'absolute', left: 96, width: 96, height: 40, zIndex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#dcfce7' }} onPress={() => setTarget('Right pressed')}>
               <text>Right</text>
             </pressable>
-            <pressable testID="hit-left" style={{ position: 'absolute', left: 0, width: 96, height: 40, zIndex: 2, backgroundColor: '#dbeafe' }} onPress={() => setTarget('Left pressed')}>
+            <pressable testID="hit-left" style={{ position: 'absolute', left: 0, width: 96, height: 40, zIndex: 2, alignItems: 'center', justifyContent: 'center', backgroundColor: '#dbeafe' }} onPress={() => setTarget('Left pressed')}>
               <text>Left</text>
             </pressable>
             <pressable style={{ position: 'absolute', left: 0, width: 192, height: 40 }} onPress={() => setTarget('Behind pressed')} />
@@ -311,7 +311,7 @@ export default function App() {
         <View className="row" role="group" accessibilityLabel="Size">
           {SIZES.map((s) => (
             <Pressable
-              className={size === s ? 'radio aria-radio-on' : 'radio'}
+              className="radio"
               key={s}
               accessibilityLabel={s}
               accessibilityRole="radio"
@@ -321,6 +321,9 @@ export default function App() {
                 setStatus('Size: ' + s);
               }}
             >
+              <View className={size === s ? 'radio-dot radio-dot-on' : 'radio-dot'} aria-hidden="true">
+                <View className={size === s ? 'radio-core radio-core-on' : 'radio-core'} />
+              </View>
               <Text>{s}</Text>
             </Pressable>
           ))}

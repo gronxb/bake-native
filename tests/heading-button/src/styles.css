@@ -1,5 +1,5 @@
 .page { display: flex; flex-direction: column; gap: 16px; padding: 80px 16px 16px; font-family: var(--font-sans, system-ui); }
 .title { font-size: 20px; font-weight: 600 }
-.trigger { padding: 16px 0; border: 0; background: none; text-align: left; font-size: 16px; font-weight: 500 }
+.trigger { justify-content: center; padding: 16px 0; border: 0; background: none; text-align: left; font-size: 16px; font-weight: 500 }
 
 .heading { display: flex; flex-direction: column; }

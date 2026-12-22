@@ -12,5 +12,5 @@ export function Counter(props) @{
 		}); // the compiler infers [count]
 	}
 
-	<Pressable onPress={() => setCount(count + 1)}>{'Count: ' + count}</Pressable>
+	<Pressable class="counter-btn" onPress={() => setCount(count + 1)}>{'Count: ' + count}</Pressable>
 }

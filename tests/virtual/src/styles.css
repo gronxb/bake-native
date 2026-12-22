@@ -3,3 +3,4 @@
 .bar { display: flex; flex-direction: row; gap: 8px; padding: 8px 12px; }
 .label { font-weight: 500; }
 .value { color: #666; }
+.btn { align-items: center; justify-content: center; padding: 4px 12px; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 6px; background-color: rgba(127, 127, 127, 0.16); font-size: 0.875em; }

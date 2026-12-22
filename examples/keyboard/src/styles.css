@@ -3,7 +3,7 @@
 .title { margin: 0; font-size: 20px; font-weight: 700; }
 .readout { font-size: 13px; color: #334155; }
 .controls { display: flex; flex-direction: row; gap: 8px; }
-.control { padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-size: 14px; }
+.control { align-items: center; justify-content: center; padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-size: 14px; }
 .form { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .label { font-size: 13px; font-weight: 600; color: #475569; }

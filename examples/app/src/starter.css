@@ -78,3 +78,14 @@
   color: var(--text-secondary);
   font-size: 1.25rem;
 }
+.counter-btn {
+  align-items: center;
+  justify-content: center;
+  font-size: 0.875em;
+  line-height: normal;
+  padding: 4px 12px;
+  border: 1px solid rgba(127, 127, 127, 0.32);
+  border-radius: 6px;
+  background-color: rgba(127, 127, 127, 0.16);
+  color: inherit;
+}

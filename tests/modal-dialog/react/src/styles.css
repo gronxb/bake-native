@@ -1,7 +1,7 @@
 .page { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; display: flex; flex-direction: column; gap: 5px; padding: 8px 16px; }
 .title { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
 .status { margin: 0; font-size: 12px; line-height: 16px; }
-.action { height: 34px; padding: 0 12px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 14px; }
+.action { align-items: center; justify-content: center; height: 34px; padding: 0 12px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 14px; }
 .secondary { background-color: #e5e7eb; color: #111827; }
 .measure-action:active { height: 44px; background-color: #86efac; }
 .full-modal { flex: 1; background-color: #0f172a; }
@@ -31,6 +31,6 @@
 .sheet-title { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
 /* CSS 2.2 Appendix E Step 8: nested position:relative inside a static wrapper paints and hits above an earlier position:absolute sibling. */
 .paint-stage { position: relative; width: 160px; height: 64px; }
-.paint-abs { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border: 0; padding: 0; background-color: #ef4444; }
+.paint-abs { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border: 0; border-radius: 6px; padding: 0; background-color: #ef4444; }
 .paint-wrap { padding: 10px; }
-.paint-inner { position: relative; width: 140px; height: 44px; border: 0; background-color: #2563eb; color: #ffffff; font-size: 13px; }
+.paint-inner { position: relative; width: 140px; height: 44px; align-items: center; justify-content: center; border: 0; border-radius: 6px; background-color: #2563eb; color: #ffffff; font-size: 13px; }

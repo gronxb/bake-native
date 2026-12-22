@@ -11,6 +11,8 @@ body {
   gap: 12px;
 }
 .action {
+  align-items: center;
+  justify-content: center;
   background: #0c6662;
   color: white;
   padding: 12px;

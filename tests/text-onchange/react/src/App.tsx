@@ -179,16 +179,16 @@ export default function App() {
         {trace}
       </Text>
       <View className="actions">
-        <Pressable onPress={() => arm('key')} accessibilityLabel="Block key">
+        <Pressable className="btn" onPress={() => arm('key')} accessibilityLabel="Block key">
           <Text>Block key</Text>
         </Pressable>
-        <Pressable onPress={() => arm('edit')} accessibilityLabel="Block edit">
+        <Pressable className="btn" onPress={() => arm('edit')} accessibilityLabel="Block edit">
           <Text>Block edit</Text>
         </Pressable>
-        <Pressable onPress={() => arm('set')} accessibilityLabel="Set value on key">
+        <Pressable className="btn" onPress={() => arm('set')} accessibilityLabel="Set value on key">
           <Text>Set value on key</Text>
         </Pressable>
-        <Pressable onPress={() => editDigits(!digits)}>
+        <Pressable className="btn" onPress={() => editDigits(!digits)}>
           <Text>{digits ? 'Use letters' : 'Use digits'}</Text>
         </Pressable>
       </View>

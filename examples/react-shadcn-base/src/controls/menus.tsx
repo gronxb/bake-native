@@ -67,6 +67,7 @@ export const NavigationMenu = panel('flex flex-row'),
 export function NavigationMenuLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <Pressable
+      accessibilityRole="link"
       onPress={async () => {
         try {
           if (import.meta.env.BAKE_TARGET === 'android') await Share.share({ message: href });

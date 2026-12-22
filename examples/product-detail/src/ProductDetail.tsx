@@ -41,6 +41,7 @@ export function ProductDetail({ id, title, imageUrl }: Preview) {
         <>
           <Text>Could not load product details.</Text>
           <Pressable
+            className="control"
             onPress={() => {
               setFailed(false);
               setAttempt(attempt + 1);

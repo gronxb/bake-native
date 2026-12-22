@@ -12,7 +12,7 @@ body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); backgrou
 .under { transform: scale(0.94) translateY(14px); }
 .hint { color: #475569; font-size: 14px; }
 .log { font-size: 13px; color: #334155; }
-.reset { padding: 8px 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-size: 14px; }
+.reset { align-items: center; justify-content: center; padding: 8px 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-size: 14px; }
 .reset:hover { background: #e2e8f0; }
 .reset:focus { border-color: #2563eb; }
 .actions { display: flex; flex-direction: row; align-items: center; gap: 10px; }
