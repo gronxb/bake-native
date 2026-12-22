@@ -61,6 +61,10 @@ jobs:
           save-if: ${{ env.SAVE_CACHES == 'true' }}
       - name: pnpm check (JS, rules, deps, fail-closed, oracles, react, licenses)
         run: pnpm check --only rules,deps,names,brownfield,react,swift-api,e2e-helpers,licenses --no-cache
+      - name: Bundle every Brownfield example for Android, iOS, macOS and Windows
+        env:
+          BAKE_CSS_LINT: ${{ github.workspace }}/native/rust/target/tools/release/bake-css-lint
+        run: node tools/check-catalog-bundles.ts
       - name: Verify CI macOS parity job planner
         run: pnpm exec vitest run tools/ci-parity-plan.test.ts
 
