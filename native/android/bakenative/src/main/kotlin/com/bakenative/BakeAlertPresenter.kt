@@ -19,7 +19,11 @@ internal class BakeAlertPresenter(private val host: BakeViewHost) {
     private fun owner(root: View?): Activity? {
         val activity = host.hostActivity() ?: return null
         if (activity.isFinishing || activity.isDestroyed || root?.isAttachedToWindow != true) return null
-        if (root.windowToken == null || root.rootView !== activity.window.peekDecorView()) return null
+        if (root.windowToken == null) return null
+        // Dialogs and bottom sheets have their own decor. Verify the window's
+        // themed context, since a child inflated by this Activity can be added elsewhere.
+        val decor = root.rootView
+        if (decor !== activity.window.peekDecorView() && decor.context.findHostActivity() !== activity) return null
         return activity
     }
 
