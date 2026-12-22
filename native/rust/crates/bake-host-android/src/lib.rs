@@ -18,3 +18,7 @@ mod intl;
 mod natives;
 #[cfg(feature = "runtime-aar")]
 mod onload;
+
+#[cfg(all(target_os = "android", not(test)))]
+#[path = "../../../alloc514.rs"]
+mod alloc514;

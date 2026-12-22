@@ -29,13 +29,14 @@ android {
 
     buildTypes {
         release {
+            isDebuggable = true
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
         }
     }
 
     packaging {
-        jniLibs.useLegacyPackaging = false
+        jniLibs.useLegacyPackaging = true
     }
 
     sourceSets.getByName("main").assets.srcDir("../../uikit-tests/Probe514")
