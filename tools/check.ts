@@ -554,12 +554,12 @@ const STEPS = {
           ]),
         ]
       : []),
-    // One Vitest run for repository-wide rules, including LF even with core.autocrlf=true.
     step('Signal ABI, changeset rules, repository rules, line endings, no tracker ids', vitest, [
       'run',
       'tools/signal-schema.test.ts',
       'tools/check-changeset.test.ts',
       'tools/check-repo-rules.test.ts',
+      'tools/check-file-size-ratchet.test.ts',
       'tools/host-coupling.test.ts',
       'tools/line-endings.test.ts',
       'tools/check-no-ticket-ids.test.ts',
