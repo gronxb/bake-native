@@ -1,0 +1,84 @@
+#498 device scale test brief | NEVER MERGE
+
+This branch has one disposable fixture commit on top of the production candidate.
+Use its parent db1496aac3f972924db624d3cf5b25628acff6b1 for suites and timings.
+Use this tip only for the mobile images. Base for timings is main at 31b367050.
+Record both full SHAs, toolchain, device, build flags, command and exit status with each result.
+No change to #498 or merge until Audit sees the timing tables and both mobile image sets.
+The merge follows #441. Never raise the sample count after seeing a result.
+
+Machine assignments
+
+* Mac mini runs bake-core, all Swift tests, macOS bake-host-gpui, the iOS and core timings,
+  and the iOS images. Run GPUI resize tests on the following test-only revisions first.
+  e747ed084 covers read and scroll before the reorder. 3f2d8d8b7 covers the first scene
+  before conditional settling. Then run the same tests and all bake-host-gpui on the parent.
+  Test filter is --test gpui_host_tests gpui_resize. Report each red, green or unexpected pass.
+* Windows follows #489 and #488 PR A in the build queue. No build before the slot.
+  Android :bakenative:testDebugUnitTest with HeaderViewportCommitTest on 75c1122e7,
+  the prepend case on e747ed084 and reload / intervening scroll on 5499d79bf, then the
+  focused tests, all debug JVM unit tests, BatchAllocationTest, Android lint and javap
+  on the parent. Inspect jniCommit for allocations. Label JVM and device results separately.
+  Run Windows GPUI tests as above and the existing arm64 Android commit harness.
+  Require C drive >=42 GB, no competing cargo/rustc/gradle/qemu, CARGO_TARGET_DIR plus
+  --target-dir C:\scratch\cargo-target-1 and external build.build-dir, no worktree target.
+* MacBook Air runs the Android images after #475 and #479. Use the home Simlock pool,
+  a unique session and a matching Android target. Release and disconnect when done.
+
+Timing protocol
+
+* Use the mini's #441 iOS commit harness and method. Run 40 base/head pairs, alternating
+  order. Report median paired differences per row, limit 3%. Rows are 40 plain paragraphs,
+  one plain paragraph and nested flex boxes with a changed width. Confirm layout runs in
+  the last row. Keep all raw pairs.
+* Core uses 40 alternating pairs per harness, 3% median limit per row. Use identical
+  optimized builds and one test thread. Run bake-core --test layout_scale commit_scenes
+  -- --ignored --nocapture --test-threads=1, plus bake-core --lib doc::perf
+  -- --nocapture --test-threads=1. Copy the candidate layout_scale.rs onto the base,
+  replacing only doc.set_device_scale(std::hint::black_box(scale)) with
+  doc.dpr = std::hint::black_box(scale). Save p50/p95/p99 at 1, 2.625 and 3 per case.
+  The earlier single Windows run is informational only. Report timer-resolution ties.
+* For Android arm64 use #489's existing harness, method and count for that same bench.
+  Record the count before starting. Require <=3% regression and 0 B per steady-state commit.
+
+Identical probe in both renderers
+
+This test commit temporarily replaces the existing octane/scroll (tests/scroll) and
+react/scroll (tests/scroll/react) fixtures, using one shared stylesheet. Build these same
+catalog entries for each target. No change to the normal catalog. Use light appearance.
+The 1 CSS px border and 13.12 px text with unitless line height 1.4 sit above three
+96 dp ports. Rows are 32 dp. At initial seed the page is at 96 dp, inner ScrollView
+at 160 dp, first List at 336 dp (16 dp into row 11), second List at 928 dp (rows 30-32
+at the end). The seed runs once per fresh mount. Never reapply it to a retained root.
+
+Capture before the change, after settling the change, and a fresh start at the destination
+scale. Retain the raw PNGs and the four measured offsets for every capture. Compare retained
+and fresh at identical target scale and viewport. They should match, and all four offsets
+must independently equal their pre-change values. Report any differing pixels, cropping,
+wrong offsets, remounts or JS errors. Do not compare raw pixel dimensions across scales.
+
+iOS images on the mini
+
+Use an iOS 17+ simulator. This is a UIWindow trait override, NOT a real display move.
+Use the test commit for ContainerMountTests.testDeviceScaleProbe only. Put the two built
+bundle directories (app.hbc, app.css, fonts and associated files) at
+native/uikit-tests/scale-probe/{react,octane}, or pass their parent path to the test
+process in BAKE_SCALE_PROBE. Use a readable simulator path. Run the selected test in Debug.
+The test uses a smaller, offset root in a window, changes traitOverrides.displayScale
+from 2 to 3, checks the live offsets and compares against a fresh root at 3.
+Export its six keepAlways PNG attachments from the xcresult, plus the Scale probe log lines.
+Do the actual image comparison as well as the offset assertions.
+
+Android images on the Air
+
+Use the parity5 Android demo host and its usual bundle + parity font installation. Launch
+com.bakenative.demo/.Parity5Activity with --es bundle <relative-dir> --es out <unique-dir>
+--ez hold false --ez scaleProbe true. Use a match-parent root, no --es size or innerScroll.
+Normal system density settings must reach the running Activity. Record original physical
+and override density before changing anything and restore the exact original in a finally
+block, including clearing the override if originally unset. Use 420 dpi (2.625), then
+480 dpi (3), then 420 dpi on the same mounted root. Wait for each scale-N.json and PNG
+under the app files output directory before changing density again. Confirm the rootId
+is stable and pinned is true. Capture device screenshots too. Use separate fresh launches
+at 480 and 420 for the two comparisons. Save all files before relaunching. The Activity
+clears the chosen output directory at launch. Repeat for both renderers.

@@ -4,6 +4,67 @@ import UIKit
 import XCTest
 
 final class ContainerMountTests: XCTestCase {
+  // Never merge. The test host receives the two rendered fixture bundles.
+  @available(iOS 17.0, *)
+  @MainActor
+  func testDeviceScaleProbe() async throws {
+    let base = URL(fileURLWithPath: ProcessInfo.processInfo.environment["BAKE_SCALE_PROBE"] ??
+      URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("scale-probe").path)
+    func lists(in view: UIView) -> [BakeCollectionList] {
+      if let list = view as? BakeCollectionList { return [list] }
+      return view.subviews.flatMap { lists(in: $0) }
+    }
+    for renderer in ["react", "octane"] {
+      let bundle = base.appendingPathComponent(renderer)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: bundle.appendingPathComponent("app.hbc").path))
+      for fresh in [false, true] {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.traitOverrides.displayScale = fresh ? 3 : 2
+        let root = BakeNativeRootView(frame: CGRect(x: 16, y: 72, width: 352, height: 640))
+        window.rootViewController = UIViewController()
+        window.rootViewController!.view.addSubview(root)
+        window.makeKeyAndVisible()
+        defer { root.destroy(); window.isHidden = true }
+        root.loadBundle(at: bundle, initialSize: root.bounds.size, deferHermes: false)
+        root.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 600_000_000)
+        let inner = try XCTUnwrap(root.transitionSource(id: "inner") as? UIScrollView)
+        let pair = lists(in: root)
+        guard pair.count == 2 else { XCTFail("Expected two lists"); return }
+        _ = root.scrollContainerForTest(testId: nil, x: 0, y: 96)
+        _ = root.scrollContainerForTest(testId: "inner", x: 0, y: 160)
+        _ = pair[0].scrollToProgrammatic(CGPoint(x: 0, y: 336), animated: false)
+        _ = pair[1].scrollToProgrammatic(CGPoint(x: 0, y: 928), animated: false)
+        for phase in fresh ? ["fresh"] : ["before", "after"] {
+          if phase == "after" {
+            window.traitOverrides.displayScale = 3
+            root.commitViewportIfNeeded()
+          }
+          root.layoutIfNeeded()
+          try await Task.sleep(nanoseconds: 400_000_000)
+          let scale: CGFloat = phase == "before" ? 2 : 3
+          XCTAssertEqual(root.viewportDisplayScale, Float(scale))
+          let offsets = [root.pageScrollView as UIScrollView, inner, pair[0], pair[1]].map {
+            $0.contentOffset.y + $0.adjustedContentInset.top
+          }
+          print("Scale probe", renderer, phase, scale, offsets)
+          let format = UIGraphicsImageRendererFormat()
+          format.scale = scale
+          let data = UIGraphicsImageRenderer(bounds: root.bounds, format: format).pngData { ctx in
+            root.layer.render(in: ctx.cgContext)
+          }
+          let name = renderer + "-" + phase + ".png"
+          let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+          attachment.name = name
+          attachment.lifetime = .keepAlways
+          add(attachment)
+          try data.write(to: FileManager.default.temporaryDirectory.appendingPathComponent(name))
+          XCTAssertEqual(offsets, [96, 160, 336, 928])
+        }
+      }
+    }
+  }
+
   @available(iOS 17.0, *)
   @MainActor
   func testScaleOnlyChangeAndMoveBetweenWindowsKeepTheEmbeddedViewport() {

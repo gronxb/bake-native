@@ -1,79 +1,28 @@
-import { KeyboardAwareScrollView, ScrollView, Text, TextInput, View } from '@bake-native/react';
-import { useState } from 'react';
+import { List, ScrollView, Text, View } from '@bake-native/react';
 import '../../src/styles.css';
 
-// The React version of tests/scroll (src/App.tsrx), on the same stylesheet: inner scroll
-// containers, a header above a vertical list (overflow-y: auto), a horizontal card strip
-// (overflow-x: auto), and a scrolling panel with a strip and a text field inside it. The list's
-// onScroll writes its scrollTop into the header. Below them a tall block makes the page itself
-// scroll, and one more container sits far below the first screen.
-const ROWS = Array.from({ length: 24 }, (_, i) => i + 1);
-const CARDS = Array.from({ length: 10 }, (_, i) => i + 1);
-const CHIPS = Array.from({ length: 8 }, (_, i) => i + 1);
-const PARAGRAPHS = [1, 2, 3, 4, 5, 6];
-const TAIL = [1, 2, 3, 4, 5, 6, 7, 8];
+const rows = Array.from({ length: 32 }, (_, index) => ({ id: String(index + 1) }));
+
+function Row({ item }: { item: { id: string } }) {
+  return <View className="row"><Text className="line">{item.id}</Text></View>;
+}
 
 export default function App() {
-  const [top, setTop] = useState(0);
-
   return (
-    <View accessibilityRole="main" className="page">
-      <View accessibilityRole="banner" className="head">
-        <Text accessibilityRole="heading" className="title">
-          Inner scroll
-        </Text>
-        <Text className="status" testID="status">
-          {'list scrollTop ' + top}
-        </Text>
-      </View>
-      <ScrollView
-        className="list"
-        testID="list"
-        onScroll={(e) => setTop(Math.round((e as React.UIEvent).currentTarget.scrollTop))}
-      >
-        {ROWS.map((r) => (
-          <View className="row" key={r}>
-            <Text className="row-n">{String(r)}</Text>
-            <Text className="row-label">{'Row ' + r}</Text>
-          </View>
-        ))}
+    <View className="probe">
+      <View className="lead" />
+      <Text className="heading">Scale reference / 13.12 px</Text>
+      <Text className="caption">ScrollView</Text>
+      <ScrollView testID="inner" style={{ height: 96, flexGrow: 0, flexShrink: 0 }}>
+        {rows.map((item) => <Row key={item.id} item={item} />)}
       </ScrollView>
-      <ScrollView horizontal className="strip" testID="strip">
-        {CARDS.map((c) => (
-          <View className="card" key={c}>
-            {'Card ' + c}
-          </View>
-        ))}
-      </ScrollView>
-      <KeyboardAwareScrollView
-        className="panel"
-        testID="panel"
-        contentContainerClassName="panel-content"
-        bottomOffset={12}
-      >
-        <Text className="panel-text">A panel that scrolls on its own, with a strip of chips inside it.</Text>
-        <ScrollView horizontal className="chips">
-          {CHIPS.map((c) => (
-            <Text className="chip" key={c}>
-              {'Chip ' + c}
-            </Text>
-          ))}
-        </ScrollView>
-        {PARAGRAPHS.map((r) => (
-          <Text className="panel-text" key={r}>
-            {'Paragraph ' + r + ' of the panel, long enough to wrap onto a second line.'}
-          </Text>
-        ))}
-        <TextInput className="field" testID="panel-field" placeholder="A field at the bottom" />
-      </KeyboardAwareScrollView>
-      <View className="spacer">The page scrolls past this block.</View>
-      <ScrollView className="tail" testID="tail">
-        {TAIL.map((r) => (
-          <View className="tail-row" key={r}>
-            {'Tail row ' + r}
-          </View>
-        ))}
-      </ScrollView>
+      <Text className="caption">List / middle of row</Text>
+      <List data={rows} itemHeight={32} style={{ height: 96, flexShrink: 0 }}
+        keyExtractor={(item) => item.id} renderItem={({ item }) => <Row item={item} />} />
+      <Text className="caption">List / pinned to end</Text>
+      <List data={rows} itemHeight={32} stickyToBottom style={{ height: 96, flexShrink: 0 }}
+        keyExtractor={(item) => item.id} renderItem={({ item }) => <Row item={item} />} />
+      <View className="tail" />
     </View>
   );
 }

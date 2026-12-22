@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowInsets
 import android.widget.FrameLayout
+import com.bakenative.probeScaleOffsets
 import com.bakenative.BakeHeaderView
 import com.bakenative.BakeNativeRootView
 import org.json.JSONArray
@@ -170,11 +171,38 @@ class Parity5Activity : Activity() {
         }
     }
 
+    private var probeIndex = 0
+    private var probeScale = 0f
+
+    private fun captureScaleProbe() {
+        val scale = view.resources.displayMetrics.density
+        if (scale == probeScale) return
+        probeScale = scale
+        val name = "scale-" + probeIndex++
+        val image = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(image))
+        File(out, "$name.png").outputStream().use {
+            check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+        }
+        image.recycle()
+        write("$name.json", base().put("offsets", view.probeScaleOffsets(false)))
+    }
+
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        if (probeIndex > 0) main.postDelayed({ captureScaleProbe() }, 1000)
+    }
+
     private fun waitHydrated() {
         val end = SystemClock.uptimeMillis() + 30_000
         fun poll() {
             if (view.isHydrated) {
-                main.postDelayed({ tapThen(taps) { scrollThenDump() } }, 600)
+                if (intent.getBooleanExtra("scaleProbe", false)) {
+                    main.postDelayed({
+                        view.probeScaleOffsets(true)
+                        main.postDelayed({ captureScaleProbe() }, 600)
+                    }, 600)
+                } else main.postDelayed({ tapThen(taps) { scrollThenDump() } }, 600)
                 return
             }
             if (SystemClock.uptimeMillis() > end) return fail("no hydrated screen after 30 s; errors: $errors")
