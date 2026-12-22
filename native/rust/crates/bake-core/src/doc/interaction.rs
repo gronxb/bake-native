@@ -193,12 +193,10 @@ impl DocCore {
         bounding_client_rect(node)
     }
 
-    /// Whether `node` lies inside an open modal currently laid out in the separate OS modal
-    /// viewport (`modal_viewport`). Such nodes' `node_rect` is already in OS window coordinates.
-    pub unsafe fn is_in_modal_viewport(&self, mut node: *const Node) -> bool {
-        if self.overlays.modal_viewport().is_none() {
-            return false;
-        }
+    /// Whether `node` lies inside an open top-layer `<Modal>` overlay (which hosts present in OS
+    /// window coordinates, including on the commit frame before a deferred host `set_modal_viewport`
+    /// sync runs — e.g. GPUI `useLayoutEffect` right after `show_modal`).
+    pub unsafe fn is_in_modal_overlay(&self, mut node: *const Node) -> bool {
         while !node.is_null() {
             if self.overlays.is_modal(node)
                 || (*node).element_state.contains(bake_css::ElementState::MODAL)
@@ -212,7 +210,7 @@ impl DocCore {
 
     /// Bounding box of `node` in OS window CSS px / dp (matching `<Modal>` coordinates), including
     /// scroll offsets and transforms. Adds the host's live root window origin for page nodes outside
-    /// an active modal viewport. Returns zeros for detached, removed, or `display: none` nodes.
+    /// an open `<Modal>` overlay. Returns zeros for detached, removed, or `display: none` nodes.
     pub unsafe fn measure_in_window(
         &self,
         node: *const Node,
@@ -227,7 +225,7 @@ impl DocCore {
             return Frame::default();
         }
         let mut rect = self.node_rect(node);
-        if !self.is_in_modal_viewport(node) {
+        if !self.is_in_modal_overlay(node) {
             rect.x += root_origin_x;
             rect.y += root_origin_y;
         }

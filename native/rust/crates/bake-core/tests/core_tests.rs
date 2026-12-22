@@ -3138,3 +3138,111 @@ fn measure_in_window_aligns_page_scroll_transform_and_modal_window_coords() {
         assert_eq!((removed_win.x, removed_win.y, removed_win.w, removed_win.h), (0.0, 0.0, 0.0, 0.0));
     }
 }
+
+#[test]
+fn measure_in_window_modal_and_nested_menu_skip_titlebar_origin_with_or_without_modal_viewport() {
+    let mut doc = mock_doc();
+    unsafe {
+        doc.load_stylesheet("body { margin: 0; }");
+        let page = doc.create_node(Tag::View);
+        doc.set_style(page, StyleKey::PaddingLeft, 138.0, UNIT_POINT);
+        doc.set_style(page, StyleKey::PaddingTop, 445.0, UNIT_POINT);
+
+        let target = doc.create_node(Tag::View);
+        doc.set_style(target, StyleKey::Width, 112.0, UNIT_POINT);
+        doc.set_style(target, StyleKey::Height, 32.0, UNIT_POINT);
+
+        let modal = doc.create_node(Tag::Modal);
+        doc.set_style(modal, StyleKey::Position, 1.0, UNIT_POINT); // POSITION_ABSOLUTE
+        for k in [StyleKey::Top, StyleKey::Right, StyleKey::Bottom, StyleKey::Left] {
+            doc.set_style(modal, k, 0.0, UNIT_POINT);
+        }
+
+        // Cover box placed directly inside <Modal> at target's window coords (138, 479) when titlebar = 34.
+        let cover = doc.create_node(Tag::View);
+        doc.set_style(cover, StyleKey::Position, 1.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Left, 138.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Top, 479.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Width, 112.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Height, 32.0, UNIT_POINT);
+
+        // Nested menu inside <Modal>: menu container at (138, 515) with padding (12, 8) holding a menu item.
+        let menu = doc.create_node(Tag::View);
+        doc.set_style(menu, StyleKey::Position, 1.0, UNIT_POINT);
+        doc.set_style(menu, StyleKey::Left, 138.0, UNIT_POINT);
+        doc.set_style(menu, StyleKey::Top, 515.0, UNIT_POINT);
+        doc.set_style(menu, StyleKey::PaddingLeft, 12.0, UNIT_POINT);
+        doc.set_style(menu, StyleKey::PaddingTop, 8.0, UNIT_POINT);
+        let menu_item = doc.create_node(Tag::View);
+        doc.set_style(menu_item, StyleKey::Width, 100.0, UNIT_POINT);
+        doc.set_style(menu_item, StyleKey::Height, 28.0, UNIT_POINT);
+
+        doc.insert_node(menu, menu_item, std::ptr::null_mut());
+        doc.insert_node(modal, cover, std::ptr::null_mut());
+        doc.insert_node(modal, menu, std::ptr::null_mut());
+        doc.insert_node(page, target, std::ptr::null_mut());
+        doc.insert_node(page, modal, std::ptr::null_mut());
+        doc.insert_node(doc.root, page, std::ptr::null_mut());
+
+        // Case 1: Visible title bar (show_titlebar = true -> root_window_origin = (0, 34)),
+        // on the commit frame BEFORE GPUI's sync_modal_layer calls set_modal_viewport (modal_viewport == None).
+        doc.show_modal(modal);
+        doc.commit(800.0, 566.0);
+        assert!(doc.modal_viewport().is_none());
+
+        let page_win = doc.measure_in_window(target, 0.0, 34.0);
+        assert!((page_win.x - 138.0).abs() < 0.5 && (page_win.y - 479.0).abs() < 0.5, "page_win={page_win:?}");
+        // Modal cover and nested menu item must NOT double-add +34 (must be 479 / 523, NOT 513 / 557).
+        let cover_before_vp = doc.measure_in_window(cover, 0.0, 34.0);
+        assert!(
+            (cover_before_vp.x - 138.0).abs() < 0.5 && (cover_before_vp.y - 479.0).abs() < 0.5,
+            "cover_before_vp={cover_before_vp:?}"
+        );
+        let item_before_vp = doc.measure_in_window(menu_item, 0.0, 34.0);
+        assert!(
+            (item_before_vp.x - 150.0).abs() < 0.5
+                && (item_before_vp.y - 523.0).abs() < 0.5
+                && (item_before_vp.w - 100.0).abs() < 0.5
+                && (item_before_vp.h - 28.0).abs() < 0.5,
+            "item_before_vp={item_before_vp:?}"
+        );
+
+        // Case 2: Visible title bar AFTER GPUI sets modal_viewport(800, 600, 34, 0, 0, 0).
+        doc.set_modal_viewport(800.0, 600.0, 34.0, 0.0, 0.0, 0.0);
+        doc.commit(800.0, 566.0);
+        assert!(doc.modal_viewport().is_some());
+
+        let cover_after_vp = doc.measure_in_window(cover, 0.0, 34.0);
+        assert!(
+            (cover_after_vp.x - 138.0).abs() < 0.5 && (cover_after_vp.y - 479.0).abs() < 0.5,
+            "cover_after_vp={cover_after_vp:?}"
+        );
+        let item_after_vp = doc.measure_in_window(menu_item, 0.0, 34.0);
+        assert!(
+            (item_after_vp.x - 150.0).abs() < 0.5 && (item_after_vp.y - 523.0).abs() < 0.5,
+            "item_after_vp={item_after_vp:?}"
+        );
+
+        // Case 3: Hidden title bar (show_titlebar = false -> root_window_origin = (0, 0), modal_viewport == None).
+        doc.clear_modal_viewport();
+        doc.set_style(cover, StyleKey::Top, 445.0, UNIT_POINT);
+        doc.commit(800.0, 600.0);
+        assert!(doc.modal_viewport().is_none());
+
+        let page_hidden_tb = doc.measure_in_window(target, 0.0, 0.0);
+        assert!(
+            (page_hidden_tb.x - 138.0).abs() < 0.5 && (page_hidden_tb.y - 445.0).abs() < 0.5,
+            "page_hidden_tb={page_hidden_tb:?}"
+        );
+        let cover_hidden_tb = doc.measure_in_window(cover, 0.0, 0.0);
+        assert!(
+            (cover_hidden_tb.x - 138.0).abs() < 0.5 && (cover_hidden_tb.y - 445.0).abs() < 0.5,
+            "cover_hidden_tb={cover_hidden_tb:?}"
+        );
+        let item_hidden_tb = doc.measure_in_window(menu_item, 0.0, 0.0);
+        assert!(
+            (item_hidden_tb.x - 150.0).abs() < 0.5 && (item_hidden_tb.y - 523.0).abs() < 0.5,
+            "item_hidden_tb={item_hidden_tb:?}"
+        );
+    }
+}
