@@ -604,7 +604,11 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           const extraCss =
             styleObj && mayHaveExtra
               ? IS_DEV
-                ? encodeExtraInlineCss(styleObj, { host: bn, svg: rec.kind === TAG_ID.Svg })
+                ? encodeExtraInlineCss(styleObj, {
+                    previousCss: rec.lastExtraStyle,
+                    host: bn,
+                    svg: rec.kind === TAG_ID.Svg,
+                  })
                 : encodeExtraInlineCss(styleObj, rec.kind === TAG_ID.Svg ? { svg: true } : null)
               : '';
           if (IS_DEV) rec.lastStyleRef = rawStyle;
@@ -747,7 +751,9 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     STYLE_ONLY_PROPS.style = styleObj;
     const nextMap = encodePropsStyles(STYLE_ONLY_PROPS);
     STYLE_ONLY_PROPS.style = null;
-    const extraCss = IS_DEV ? encodeExtraInlineCss(styleObj, { host: bn }) : encodeExtraInlineCss(styleObj);
+    const extraCss = IS_DEV
+      ? encodeExtraInlineCss(styleObj, { previousCss: rec.lastExtraStyle, host: bn })
+      : encodeExtraInlineCss(styleObj);
     if (IS_DEV) rec.lastStyleRef = rawStyle;
     if (extraCss !== (rec.lastExtraStyle || '')) {
       if (typeof bn.attr === 'function') bn.attr(h, 'style', extraCss || null);

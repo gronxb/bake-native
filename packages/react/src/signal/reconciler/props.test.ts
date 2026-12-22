@@ -213,16 +213,16 @@ test('syncAttributes handles passthrough/data-/aria-, dialog open, Switch value,
 
 test('applyHtmlSizeAttrs applies width/height only on img, Image, svg when missing from styleMap', () => {
   const map = new Map();
-  applyHtmlSizeAttrs('bake-container', { width: 100, height: 50 }, map);
+  applyHtmlSizeAttrs('bake-container', { width: 100, height: 50 }, map, '');
   assert.equal(map.size, 0);
 
-  applyHtmlSizeAttrs('bake-image', { width: 100, height: 50 }, map, undefined, createMockHost());
+  applyHtmlSizeAttrs('bake-image', { width: 100, height: 50 }, map, '');
   assert.deepEqual(map.get(STYLE_KEY.width), { value: 100, unit: UNIT_POINT });
   assert.deepEqual(map.get(STYLE_KEY.height), { value: 50, unit: UNIT_POINT });
 
   // Does not overwrite existing styleMap entries
   const existing = new Map([[STYLE_KEY.width, { value: 200, unit: UNIT_POINT }]]);
-  applyHtmlSizeAttrs('svg', { width: 10, height: 20 }, existing);
+  applyHtmlSizeAttrs('svg', { width: 10, height: 20 }, existing, '');
   assert.equal(existing.get(STYLE_KEY.width)?.value, 200);
   assert.equal(existing.get(STYLE_KEY.height)?.value, 20);
 });
@@ -622,16 +622,26 @@ test('React retries the same rejected style and recovers on the same handle', ()
   assertApplied(handle, recoveredStyle);
 });
 
-test('the image size fallback checks reused CSS before changing the size map', () => {
+test('the image reconciler checks CSS before applying size attributes', () => {
   const { host } = inlineCssHost();
-  const map = new Map();
+  const state = createRendererState();
+  const handle = host.create(TAG_ID.Image);
+  const apply = (style) => applyInitialOrHydratedProps(state, host, handle, 'bake-image', { style, width: 50 });
   for (let i = 0; i < 2; i++) {
-    assert.throws(
-      () => applyHtmlSizeAttrs('bake-image', { style: rejectedStyle, width: 10 }, map, undefined, host),
-      /css-value/,
-    );
-    assert.equal(map.size, 0);
+    assert.throws(() => apply(rejectedStyle), /css-value/);
+    assert.equal(handle.styles.size, 0);
   }
-  applyHtmlSizeAttrs('bake-image', { style: { fontFamily: 'serif' }, width: 50 }, map, undefined, host);
-  assert.equal(map.get(STYLE_KEY.width)?.value, 50);
+  apply({ fontFamily: 'serif' });
+  assert.equal(handle.styles.get(STYLE_KEY.width).value, 50);
+});
+
+test('React reuses checked CSS when only a numeric value changes', () => {
+  const { host, seen } = inlineCssHost();
+  const state = createRendererState();
+  const handle = host.create(TAG_ID.Text);
+  const props = { style: initialStyle };
+  applyInitialOrHydratedProps(state, host, handle, 'bake-text', props);
+  applyUpdatedProps(state, host, handle, 'bake-text', props, { style: { ...initialStyle, width: 11 } });
+  assert.deepEqual(seen, ['font-family:monospace;']);
+  assert.equal(handle.styles.get(STYLE_KEY.width).value, 11);
 });

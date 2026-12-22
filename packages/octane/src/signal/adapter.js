@@ -40,7 +40,8 @@ export function createOctaneSignalAdapter(bnOverride) {
     const nextMap = encodePropsStyles(stylePropsBox, styleMeta);
     stylePropsBox.style = null;
     // Validate the whole style before changing either the numeric slots or their cache.
-    const checkedCss = IS_DEV && styleMeta.mayHaveExtra ? encodeExtraInlineCss(styleProp, { host: bn }) : '';
+    const checkedCss =
+      IS_DEV && styleMeta.mayHaveExtra ? encodeExtraInlineCss(styleProp, { host: bn, previousCss: state.extra }) : '';
     const prevMap = state.map;
     for (const [keyId, entry] of nextMap.entries()) {
       const prev = prevMap ? prevMap.get(keyId) : undefined;

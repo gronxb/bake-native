@@ -475,7 +475,7 @@ export declare function flattenStyle(style: unknown, out?: Record<string, unknow
 export declare function parseCssInlineString(cssText: string): Record<string, unknown>;
 export declare function encodeExtraInlineCss(
   style: unknown,
-  options: { host: object; svg?: boolean } | { svg: true },
+  options: { host: object; svg?: boolean; previousCss?: string } | { svg: true },
 ): string;
 export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra?: boolean; checked?: boolean }): any;
 export declare const swiftHost: Record<string, any>;

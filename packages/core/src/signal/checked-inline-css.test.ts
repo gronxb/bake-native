@@ -123,3 +123,51 @@ test('retrying the last good reference still applies changed top-level style pro
   update(initialStyle);
   expect(host.root().children[0].styles.get(STYLE_KEY.numberOfLines).value).toBe(2);
 });
+
+test.each(['direct', 'batch'])('a %s update checks CSS once per node until it changes', (mode) => {
+  const { host, seen } = inlineCssHost();
+  const session = createSignalSession(host);
+  const batch = (commands) => session.applyBatch({ commands }, { dispatchEvent() {} }, (id) => ({ id }));
+  batch(
+    [1, 2].flatMap((id) => [
+      { op: 'create', id, type: 'bake-text', props: { style: initialStyle } },
+      { op: 'insert', id, parent: null },
+    ]),
+  );
+  const mutations = session.createHostMutations(true);
+  const record = {};
+  for (const style of [{ ...initialStyle, width: 11 }, recoveredStyle]) {
+    if (mode === 'direct') mutations.commitPropUpdate(1, 'bake-text', 'style', style, { style }, record);
+    else batch([{ op: 'update', id: 1, props: { style } }]);
+  }
+  expect(seen).toEqual(['font-family:monospace;', 'font-family:monospace;', 'font-family:serif;']);
+  assertApplied(host.root().children[0], recoveredStyle);
+});
+
+test('100 list rows check once each across 60 opacity frames and reject every invalid CSS retry', () => {
+  const { host, seen } = inlineCssHost();
+  const session = createSignalSession(host);
+  const batch = (commands) => session.applyBatch({ commands }, { dispatchEvent() {} }, (id) => ({ id }));
+  const rows = Array.from({ length: 100 }, (_, i) => i + 2);
+  const props = (frame) => ({ style: { opacity: 0.3 + frame / 100, fontFamily: 'monospace' } });
+  batch([
+    { op: 'create', id: 1, type: 'bake-list', props: { listItemCount: 100, listItemHeight: 32 } },
+    { op: 'insert', id: 1, parent: null },
+    ...rows.flatMap((id) => [
+      { op: 'create', id, type: 'bake-text', props: props(0) },
+      { op: 'insert', id, parent: 1 },
+    ]),
+  ]);
+  expect(seen).toEqual(Array(100).fill('font-family:monospace;'));
+  seen.length = 0;
+  for (let frame = 1; frame <= 60; frame++) batch(rows.map((id) => ({ op: 'update', id, props: props(frame) })));
+  expect(seen).toEqual([]);
+  const children = host.root().children[0].children;
+  expect(children).toHaveLength(100);
+  for (const child of children) expect(child.styles.get(STYLE_KEY.opacity).value).toBeCloseTo(0.9);
+  const reject = () => batch([{ op: 'update', id: 2, props: { style: rejectedStyle } }]);
+  expect(reject).toThrow(/css-value/);
+  expect(reject).toThrow(/css-value/);
+  expect(seen).toEqual(['text-align:bogus;', 'text-align:bogus;']);
+  expect(children[0].attrs.get('style')).toBe('font-family:monospace;');
+});

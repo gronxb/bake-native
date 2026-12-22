@@ -1,6 +1,6 @@
 import { createOctaneSignalAdapter } from './signal/adapter.js';
 import { expect, test } from 'vitest';
-import { createSignalSession } from '@bake-native/core/host';
+import { createSignalSession, STYLE_KEY } from '@bake-native/core/host';
 import {
   inlineCssHost,
   invalidStyles,
@@ -102,4 +102,14 @@ test('a rejected adapter signal keeps its value and leaves all host styles intac
   assertApplied(handle, initialStyle);
   style.set(recoveredStyle);
   assertApplied(handle, recoveredStyle);
+});
+
+test('the adapter reuses checked CSS when only a numeric value changes', () => {
+  const { host, seen } = inlineCssHost();
+  const adapter = createOctaneSignalAdapter(host);
+  const style = adapter.createSignal(initialStyle);
+  const { handle } = adapter.element('bake-text', { style });
+  style.set({ ...initialStyle, width: 11 });
+  expect(seen).toEqual(['font-family:monospace;']);
+  expect(handle.styles.get(STYLE_KEY.width).value).toBe(11);
 });

@@ -110,7 +110,13 @@ export function encodeExtraInlineCss(style, options = null) {
   }
   // Cache the encoding only. A frozen object can be reused with a different host.
   const css = encodeExtraInlineCssWithDeps(style, EXTRA_CSS_DEPS, options);
-  if (IS_DEV && css && options.svg !== true && typeof options.host.lintInlineStyle === 'function') {
+  if (
+    IS_DEV &&
+    css &&
+    css !== options.previousCss &&
+    options.svg !== true &&
+    typeof options.host.lintInlineStyle === 'function'
+  ) {
     const lintErr = options.host.lintInlineStyle(css);
     if (lintErr) throw new Error(`Invalid inline style \`${css}\` on native targets: ${lintErr}`);
   }

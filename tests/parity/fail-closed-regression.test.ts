@@ -1,8 +1,8 @@
-import { encodeWithMockHost as encodeExtraInlineCss } from '../../packages/core/test/inline-css-host.ts';
 import assert from 'node:assert/strict';
 import React, { useEffect, useRef } from 'react';
 import { test } from 'vitest';
 import { checkElement } from '../../packages/core/src/markup-support.js';
+import { encodeWithMockHost as encodeExtraInlineCss } from '../../packages/core/test/inline-css-host.ts';
 import { createStyleEngine, validateStyleProperty } from '../../packages/core/src/style.js';
 import { host, clone } from '../../packages/react/src/checked-host.js';
 import { validatePrimitiveProp } from '../../packages/react/src/primitives.contract.js';
@@ -501,18 +501,7 @@ test('fail-closed: HTML document tags (fieldset, legend, table, s, strike, del) 
       assert.equal(issues[0].id, `element-${tag}`);
     }
     // Calibration: v4 primitives remain supported.
-    assert.deepEqual(
-      checkElement(
-        'bake-container',
-        [
-          ['role', 'radiogroup'],
-          ['aria-label', 'Profile'],
-        ],
-        [],
-        target,
-      ),
-      [],
-    );
+    assert.deepEqual(checkElement('bake-container', [['role', 'radiogroup'], ['aria-label', 'Profile']], [], target), []);
     assert.deepEqual(checkElement('bake-text', [['className', 'price']], [], target), []);
   }
   assert.throws(() => host('Field.tsx:1', 'ios', 'fieldset', { className: 'flex flex-col gap-4' }), /fieldset/);
