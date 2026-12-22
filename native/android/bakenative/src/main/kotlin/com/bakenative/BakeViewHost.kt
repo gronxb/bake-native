@@ -50,6 +50,8 @@ class BakeViewHost(
     internal val netPool = Executors.newCachedThreadPool()
     internal val webSockets = BakeWebSockets(mainHandler, onDispatchHostEvent)
     internal val nextHttpStreamId = AtomicInteger(1)
+    internal var networkGeneration = 0L
+    internal val activeFetches = ConcurrentHashMap<Int, ActiveHttpStream>()
     internal val activeHttpStreams = ConcurrentHashMap<Int, ActiveHttpStream>()
     internal var onPrefetchClaimed: ((Int) -> Unit)? = null
     internal var onPrepareRequest: ((BakePrefetchRequest) -> Boolean)? = null

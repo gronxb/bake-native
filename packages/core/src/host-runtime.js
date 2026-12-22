@@ -183,7 +183,6 @@ const hostTimer = globalThis.__bakeTimer;
 // cleanup, including cached ref writes, but leave the final layout readable.
 globalThis.__bakeUnmount = () => {
   if (!current?.live) return;
-  globalThis.__bakeClosing = true;
   current.closing = true;
   current.handle.unmount();
 };

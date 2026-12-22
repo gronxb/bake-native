@@ -114,6 +114,8 @@ final class BakeUIKitHost {
   var timers: [UInt32: Timer] = [:]
   lazy var webSockets = BakeWebSockets { [weak self] in self?.onDispatchHostEvent?("WebSocket", $0) }
   var nextHttpStreamId: UInt32 = 1
+  var networkGeneration: UInt64 = 0
+  var fetchTasks: [UInt32: URLSessionDataTask] = [:]
   var httpStreams: [UInt32: Task<Void, Never>] = [:]
   lazy var streamSession: URLSession = {
     let cfg = URLSessionConfiguration.default

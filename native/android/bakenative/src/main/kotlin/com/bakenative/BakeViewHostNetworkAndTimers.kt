@@ -41,6 +41,12 @@ internal fun BakeViewHost.openHttpStreamTyped(args: List<Any?>): Array<Any?> {
     }
     val handle = ActiveHttpStream()
     activeHttpStreams[streamId] = handle
+    val generation = networkGeneration
+    fun postStreamEvent(name: String, payload: Any) {
+        mainHandler.post {
+            if (networkGeneration == generation) onDispatchHostEvent(name, payload)
+        }
+    }
 
     netPool.execute {
         var status = 200
@@ -70,7 +76,7 @@ internal fun BakeViewHost.openHttpStreamTyped(args: List<Any?>): Array<Any?> {
                     "status" to status.toDouble(),
                     "aborted" to true,
                 )
-                mainHandler.post { onDispatchHostEvent("HttpStream.done", payload) }
+                postStreamEvent("HttpStream.done", payload)
                 return@execute
             }
             status = conn.responseCode
@@ -83,7 +89,7 @@ internal fun BakeViewHost.openHttpStreamTyped(args: List<Any?>): Array<Any?> {
                 "url" to finalUrl,
                 "redirected" to (finalUrl != parsed.url),
             )
-            mainHandler.post { onDispatchHostEvent("HttpStream.open", openPayload) }
+            postStreamEvent("HttpStream.open", openPayload)
 
             val rawStream = if (status in 200..399) conn.inputStream else conn.errorStream
             if (rawStream != null && parsed.binary) {
@@ -93,7 +99,7 @@ internal fun BakeViewHost.openHttpStreamTyped(args: List<Any?>): Array<Any?> {
                         val n = input.read(buffer)
                         if (n <= 0) break
                         val chunk = mapOf("id" to streamId.toDouble(), "chunk" to buffer.copyOf(n))
-                        mainHandler.post { onDispatchHostEvent("HttpStream.chunk", chunk) }
+                        postStreamEvent("HttpStream.chunk", chunk)
                     }
                 }
             } else if (rawStream != null) {
@@ -110,7 +116,7 @@ internal fun BakeViewHost.openHttpStreamTyped(args: List<Any?>): Array<Any?> {
                                 "id" to streamId.toDouble(),
                                 "chunk" to split.chunk,
                             )
-                            mainHandler.post { onDispatchHostEvent("HttpStream.chunk", chunkPayload) }
+                            postStreamEvent("HttpStream.chunk", chunkPayload)
                         }
                     }
                     if (pendingHighSurrogate != null && !handle.cancelled.get()) {
@@ -118,7 +124,7 @@ internal fun BakeViewHost.openHttpStreamTyped(args: List<Any?>): Array<Any?> {
                             "id" to streamId.toDouble(),
                             "chunk" to pendingHighSurrogate.toString(),
                         )
-                        mainHandler.post { onDispatchHostEvent("HttpStream.chunk", chunkPayload) }
+                        postStreamEvent("HttpStream.chunk", chunkPayload)
                     }
                 }
             }
@@ -127,7 +133,7 @@ internal fun BakeViewHost.openHttpStreamTyped(args: List<Any?>): Array<Any?> {
                 "status" to status.toDouble(),
                 "aborted" to handle.cancelled.get(),
             )
-            mainHandler.post { onDispatchHostEvent("HttpStream.done", donePayload) }
+            postStreamEvent("HttpStream.done", donePayload)
         } catch (t: Throwable) {
             val aborted = handle.cancelled.get()
             val errPayload = linkedMapOf<String, Any?>(
@@ -135,7 +141,7 @@ internal fun BakeViewHost.openHttpStreamTyped(args: List<Any?>): Array<Any?> {
                 "error" to (t.message ?: t.javaClass.simpleName),
                 "aborted" to aborted,
             )
-            mainHandler.post { onDispatchHostEvent("HttpStream.error", errPayload) }
+            postStreamEvent("HttpStream.error", errPayload)
         } finally {
             activeHttpStreams.remove(streamId)
             runCatching { conn?.disconnect() }
@@ -185,6 +191,8 @@ internal fun BakeViewHost.startHttpImpl(
 private fun BakeViewHost.fetchBytes(
     reqId: Int, url: String, method: String, headers: Map<String, String>, body: ByteArray, timeout: Int,
 ) {
+    val handle = ActiveHttpStream()
+    activeFetches[reqId] = handle
     netPool.execute {
         try {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -192,6 +200,8 @@ private fun BakeViewHost.fetchBytes(
                 connectTimeout = timeout
                 readTimeout = timeout
             }
+            handle.connRef.set(conn)
+            if (handle.cancelled.get()) return@execute
             for ((k, v) in headers) {
                 conn.setRequestProperty(k, v)
             }
@@ -203,10 +213,17 @@ private fun BakeViewHost.fetchBytes(
             val respHeaders = normalizeResponseHeaders(conn.headerFields)
             val stream = if (status in 200..399) conn.inputStream else conn.errorStream
             val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-            conn.disconnect()
-            mainHandler.post { onResolveFetch(reqId, status, respHeaders, bytes, null) }
+            mainHandler.post {
+                if (activeFetches.remove(reqId, handle)) onResolveFetch(reqId, status, respHeaders, bytes, null)
+            }
         } catch (t: Throwable) {
-            mainHandler.post { onResolveFetch(reqId, 0, emptyMap(), ByteArray(0), t.message ?: "network error") }
+            mainHandler.post {
+                if (activeFetches.remove(reqId, handle)) {
+                    onResolveFetch(reqId, 0, emptyMap(), ByteArray(0), t.message ?: "network error")
+                }
+            }
+        } finally {
+            runCatching { handle.connRef.getAndSet(null)?.disconnect() }
         }
     }
 }
@@ -270,11 +287,14 @@ internal fun BakeViewHost.cancelAllTimersImpl() {
     timerRunnables.clear()
     for (cb in rafCallbacks.values) Choreographer.getInstance().removeFrameCallback(cb)
     rafCallbacks.clear()
-    for (handle in activeHttpStreams.values) {
-        handle.cancelled.set(true)
-        runCatching { handle.connRef.get()?.disconnect() }
+    networkGeneration++
+    for (requests in listOf(activeFetches, activeHttpStreams)) {
+        for (handle in requests.values) {
+            handle.cancelled.set(true)
+            runCatching { handle.connRef.getAndSet(null)?.disconnect() }
+        }
+        requests.clear()
     }
-    activeHttpStreams.clear()
     prefetchStore.cancelAll()
     webSockets.cancelAll()
 }

@@ -258,7 +258,6 @@ function eventMember(name, key) {
   let fn = eventMembers.get(path);
   if (fn) return fn;
   fn = (listener) => {
-    if (globalThis.__bakeClosing) return () => {};
     if (typeof listener !== 'function')
       throw error(`native.${path}: expected a listener function, got ${typeof listener}`, 'E_ARGUMENT');
     let state = events.get(path);
@@ -474,7 +473,6 @@ export function checkWebModule(name, wrap) {
 export const host = {
   /** Subscribes to `root.send(name, payload)`; returns an unsubscribe function. */
   on(name, handler) {
-    if (globalThis.__bakeClosing) return () => {};
     const listeners = (globalThis.__bakeHostListeners ??= new Map());
     let set = listeners.get(name);
     if (!set) listeners.set(name, (set = new Set()));

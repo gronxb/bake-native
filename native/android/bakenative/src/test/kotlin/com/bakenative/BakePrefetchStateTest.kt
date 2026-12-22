@@ -300,7 +300,7 @@ class PrefetchTeardownTest {
         }
         val store = root.host.prefetchStore
         store.scheduleGraceCleanup()
-        root.releaseDocumentChrome()
+        root.releaseDocument { }
         assertFalse(store.executorsShutdown)
         store.scheduleGraceCleanup()
         root.destroy()

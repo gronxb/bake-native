@@ -81,7 +81,6 @@ public:
   JsiBridge(facebook::jsi::Runtime &rt, JsiDocHandle doc, JsiEnv env);
   ~JsiBridge();
   void beginTeardown() { closing_ = true; }
-  bool closing() const { return closing_; }
 
   JsiBridge(const JsiBridge &) = delete;
   JsiBridge &operator=(const JsiBridge &) = delete;

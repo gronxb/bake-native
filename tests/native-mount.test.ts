@@ -38,7 +38,6 @@ beforeEach(() => {
     'DIRECT',
   ])
     vi.stubGlobal('__BAKE_' + name + '__', false);
-  vi.stubGlobal('__bakeClosing', false);
   vi.stubGlobal('__bakeElement', undefined);
   vi.stubGlobal('__bakeFinishReactCommit', vi.fn());
   vi.stubGlobal('__bnHostEvent', undefined);
@@ -243,7 +242,6 @@ for (const renderer of ['react', 'octane', 'vanilla'])
       env.__bakeUnmount();
       // The host discards both the document and its runtime.
       vi.resetModules();
-      vi.stubGlobal('__bakeClosing', false);
       vi.stubGlobal('__bakeElement', undefined);
       vi.stubGlobal('__bn', createMockHost());
       const next = await start();
@@ -313,7 +311,7 @@ for (const renderer of ['react', 'octane', 'vanilla'])
     });
   });
 
-test('cleanup can stop a subscription and a recorder but cannot subscribe again', async () => {
+test('cleanup can stop a recorder, unsubscribe and start another subscription', async () => {
   const onLevel = vi.fn();
   const stop = vi.fn(async () => true);
   vi.stubGlobal('__bnModules', { Recorder: { onLevel, stop } });
@@ -328,14 +326,54 @@ test('cleanup can stop a subscription and a recorder but cannot subscribe again'
       recorder.stop().catch(() => {});
       recorder.onLevel(() => {})();
       const remove = host.on('late', () => {});
-      expect(env.__bakeHostListeners.has('late')).toBe(false);
+      expect(env.__bakeHostListeners.get('late').size).toBe(1);
       remove();
     },
   });
   mountNative(() => {}, { createRoot });
   env.__bakeUnmount();
-  expect(onLevel.mock.calls).toEqual([[true], [false]]);
+  expect(onLevel.mock.calls).toEqual([[true], [false], [true], [false]]);
   expect(stop).toHaveBeenCalledTimes(1);
+});
+
+test('ordinary removal detaches listeners, containment and focus without unmounting', async () => {
+  const { mount } = await import('../examples/vanilla/src/mount.native.js');
+  let removed: any;
+  let child: any;
+  const listener = vi.fn();
+  mount(({ add, remove }: any) => {
+    const parent = add(
+      null,
+      'bake-container',
+      {},
+      {
+        click: (event: any) => {
+          removed = event.currentTarget;
+          child = event.target;
+          expect(removed.contains(child)).toBe(true);
+          removed.addEventListener('click', listener);
+          removed.focus();
+          expect(removed.ownerDocument.activeElement).toBe(removed);
+          remove(parent);
+        },
+      },
+    );
+    add(parent, 'bake-container', {});
+    add(null, 'bake-container', {}, { click: (event: any) => event.target.focus() });
+  });
+  const [parent, other] = env.__bn.root().children;
+  env.__bnDispatch(parent.children[0]._key, 'click', 0, '{}');
+  expect(env.__bn.root().children).toEqual([other]);
+  expect(removed.ownerDocument.activeElement).toBeNull();
+  expect(removed.contains(child)).toBe(false);
+  expect(removed.contains(removed)).toBe(false);
+  env.__bnDispatch(other._key, 'click', 0, '{}');
+  const active = removed.ownerDocument.activeElement;
+  expect(active).toBeTruthy();
+  expect(active).not.toBe(removed);
+  expect(removed.contains(active)).toBe(false);
+  removed.removeEventListener('click', listener);
+  expect(removed.ownerDocument.activeElement).toBe(active);
 });
 
 test('a failing first render is reported before reentrant, throwing cleanup', async () => {
